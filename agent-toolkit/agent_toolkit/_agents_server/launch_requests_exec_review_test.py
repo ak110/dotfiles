@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-import json
 import pathlib
 from unittest.mock import AsyncMock
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     launch_requests,
     launch_requests_materials,
-    logging_config,
-    mcp_tools,
-    tool_call_metrics,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
@@ -27,32 +23,25 @@ _WI_REFERENCE = "20261028-130047-003.md"
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("material_valid", [False, True])
-async def test_mcp_start_records_input_rejection_separately_from_backend_failure(tmp_path, monkeypatch, material_valid):
+async def test_start_with_an_invalid_material_does_not_reach_the_backend(tmp_path, monkeypatch, material_valid):
     sender = AsyncMock(side_effect=ActionableError("テスト用の起動障害", next_action="テストを確認する"))
     manager_conversation.use(monkeypatch, TaskManager(start=sender))
-    instance = logging_config.ServerInstance("test", tmp_path / "instances/test.jsonl")
-    monkeypatch.setattr(logging_config, "current_server_instance", lambda: instance)
     extra: dict[str, str] = {
         "レビュー基準": "WI",
         "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
         "WI記録": _WI_FIRST if material_valid else "不正なWI名",
         "開始時のHEAD": "abc1234",
     }
-    result = await mcp_tools.mcp._call_registered_tool(
-        None,
-        CallToolRequestParams(
-            name="start",
-            arguments={"cwd": str(tmp_path), "subagent_md_path": "exec-review", "extra_params": extra},
-        ),
+    result = await agent_operations.perform(
+        "start", {"cwd": str(tmp_path), "subagent_md_path": "exec-review", "extra_params": extra}
     )
-    assert isinstance(result, CallToolResult) and result.is_error
+    assert result.is_error
     if material_valid:
         sender.assert_awaited_once()
+        assert "テスト用の起動障害" in result.text
     else:
         sender.assert_not_awaited()
-    rows = [json.loads(line) for line in (tmp_path / tool_call_metrics.FILE_NAME).read_text(encoding="utf-8").splitlines()]
-    [end] = [row for row in rows if row["tool"] == "start" and row["phase"] == "end"]
-    assert end["result"] == ("unexpected_error" if material_valid else "invalid_input")
+        assert "WI記録" in result.text
 
 
 @pytest.mark.parametrize("separator", [" ", "\n", ", ", "、", "，", "､", "; ", "；"])
@@ -126,7 +115,7 @@ async def test_exec_review_without_any_target_is_rejected(tmp_path: pathlib.Path
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     manager_conversation.use(monkeypatch, TaskManager(start=sender))
     with pytest.raises(ActionableError, match="WI記録.*WIのファイル名が1つもない"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     sender.assert_not_awaited()
 
 
@@ -140,7 +129,7 @@ async def test_single_awi_exec_review_launches_without_plan(tmp_path: pathlib.Pa
     }
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     manager_conversation.use(monkeypatch, TaskManager(start=sender))
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     assert response["session_id"] == "review"
     sender.assert_awaited_once()
 
@@ -180,7 +169,7 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     manager_conversation.use(monkeypatch, TaskManager(start=sender))
     with pytest.raises(ActionableError) as rejected:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
     assert expected in str(rejected.value)
     sender.assert_not_awaited()
 
@@ -210,6 +199,6 @@ async def test_exec_review_basis_preflight_accepts_contract_inputs(
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     manager_conversation.use(monkeypatch, TaskManager(start=sender))
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=extra)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path=str(document), extra_params=extra)
     assert response["session_id"] == "review"
     sender.assert_awaited_once()

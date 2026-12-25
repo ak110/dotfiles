@@ -6,7 +6,7 @@ import subprocess
 import time
 
 from agent_toolkit._atk.loop import children
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import agents_capacity, process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 _RETRY_SECONDS = 30.0
@@ -56,7 +56,7 @@ class Waiter:
             return
         with stream:
             argv = children.argv(_WAIT)
-            env = children.environment(session_id, status_host=self.status_host)
+            env = {**children.environment(session_id, status_host=self.status_host), agents_capacity.LEAVE_VACANCY_ENV: "1"}
             try:
                 self.process = subprocess.Popen(
                     argv,

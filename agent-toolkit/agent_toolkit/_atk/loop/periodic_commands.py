@@ -30,6 +30,7 @@ from agent_toolkit._atk.loop import (
     publication_workers,
     report_history,
     snapshot,
+    update_digest,
 )
 from agent_toolkit._atk.loop.followup_records import FOLLOWUP_RECORDS, read_record, record_path
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
@@ -96,21 +97,24 @@ def _failure(args: list[str], result: subprocess.CompletedProcess[str]) -> str:
 def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, log: str) -> str:
     directory = context.directory / "commands"
     directory.mkdir(parents=True, exist_ok=True)
-    previous = sorted(directory.glob("dotfiles-output-*.txt"), reverse=True)
     stamp = context.at.astimezone()
-    path = directory / f"dotfiles-output-{stamp:%Y%m%d-%H%M%S}.txt"
+    name = f"{stamp:%Y%m%d-%H%M%S}.txt"
+    path = directory / f"dotfiles-output-{name}"
+    previous = [old for old in sorted(directory.glob("dotfiles-output-*.txt"), reverse=True) if old != path]
     head = (
         f"{stamp:%Y-%m-%d %H:%M} 所要{result.seconds:.0f}秒、終了{result.exit_code}、"
         f"版の照合{result.versions}、候補{(result.candidate or '')[:12]}"
     )
-    atomic_write(path, f"{head}\n\n{result.output}\n\n## 保存ログ（今回の更新だけ）\n{log}\n")
-    for old in previous[_UPDATE_OUTPUTS - 1 :]:
-        old.unlink(missing_ok=True)
-    lines = [f"今回の出力: {path}", f"- {head}", "前の回の出力（新しい順）:"]
-    for item in previous[: _UPDATE_OUTPUTS - 1]:
-        with item.open(encoding="utf-8") as stream:
-            lines.append(f"- {stream.readline().strip()}: {item}")
-    return "\n".join(lines if previous else [*lines, "- なし"])
+    text = f"{head}\n\n{result.output}\n\n## 保存ログ（今回の更新だけ）\n{log}\n"
+    atomic_write(path, text)
+    kept = previous[: _UPDATE_OUTPUTS - 1]
+    digest = directory / f"dotfiles-digest-{name}"
+    earlier = [old.read_text(encoding="utf-8") for old in kept]
+    atomic_write(digest, f"全文: {path}\n\n{update_digest.digest(text, earlier)}")
+    for pattern in ("dotfiles-output-*.txt", "dotfiles-digest-*.txt"):
+        for old in sorted(directory.glob(pattern), reverse=True)[_UPDATE_OUTPUTS:]:
+            old.unlink(missing_ok=True)
+    return f"点検用のファイル: {digest}\n- {head}\n- 全文（前後の行を見たい時だけ開く）: {path}"
 
 
 def _dotfiles_update(context: Context) -> CommandResult:
@@ -311,6 +315,9 @@ def _queue(context: Context) -> CommandResult:
             lanes = row.get("lanes") or {}
             counts["使用中" + suffix] = lanes.get("used")
             counts["上限" + suffix] = lanes.get("limit")
+            if surplus := lanes.get("surplus"):
+                counts["余り枠のレーンの使用中" + suffix] = surplus["used"]
+                counts["余り枠のレーンの上限" + suffix] = surplus["limit"]
             counts["未割当" + suffix] = (row.get("divisions") or {}).get(listing_candidates.UNASSIGNED)
         freshness = observed.get("freshness") or {}
         if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:

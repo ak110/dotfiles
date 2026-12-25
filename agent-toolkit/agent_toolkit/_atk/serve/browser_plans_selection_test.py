@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _valid_diagram_markdown,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
@@ -170,12 +171,14 @@ async def test_plan_link_resolves_source_before_selecting_file(
     items = page.locator("#files .file")
     selected = page.locator('#files .file[aria-current="true"]')
     if path == "same.md" and not source:
-        await playwright.async_api.expect(page.locator("#preview")).to_contain_text("一覧から保存元を選んでください")
+        await playwright.async_api.expect(page.locator("#preview")).to_contain_text(
+            "同名の記録があります。一覧から保存元を選んでください"
+        )
         await playwright.async_api.expect(selected).to_have_count(0)
         for label in ("従来の保存先", "従来の作業先"):
             origin = items.get_by_text(label, exact=True)
             await playwright.async_api.expect(origin).to_be_visible()
-            assert await origin.evaluate("span => span.scrollWidth <= span.clientWidth")
+            assert await measure(origin, "span => span.scrollWidth <= span.clientWidth")
         return
     await playwright.async_api.expect(selected).to_have_count(1)
     await playwright.async_api.expect(page.locator("#preview h1")).to_be_visible()
@@ -237,6 +240,42 @@ async def test_history_restores_the_source_for_same_named_lists(multi_root_harne
     await playwright.async_api.expect(selected).to_have_attribute("href", new_href)
 
 
+_SIMILAR_LONG_NAMES = (
+    "wi-d9aa3d1bbe-20261209-163007-001.exec-review.tsv",
+    "wi-d9aa3d1bbe-20261209-163007-002.exec-review.tsv",
+    "08-1806_process-wi_レーン20261208-172206-001-3a30.md",
+    "08-1806_process-wi_レーン20261208-172206-001-48cd.md",
+    "13-1834_process-wi_レーン20261213-111013-003整理151群1.md",
+    "13-1834_process-wi_レーン20261213-111013-003整理151群2.md",
+    "17-1351_process-wi_レーン20261215-154009-005_追送未確定の配送IDの問い合わせと再送の重複の防止.md",
+    "17-1351_process-wi_レーン20261215-154009-005_交代の予約の保護とkillの終端と初期化の準備の分離.md",
+    "03-中間の調整の層の廃止-3557.text-docs.md",
+    "03-中間の調整の層の廃止-3557.text-share.md",
+    "05-規範の主体別の分離-901d.after.99-claude-code.md",
+    "05-規範の主体別の分離-901d.after.rules-main.claude-code.md",
+    "05-規範の主体別の分離-901d.after.rules-main.md",
+)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_list_shows_every_letter_of_similar_long_names(screen_harness: _ScreenHarness) -> None:
+    harness, page = screen_harness, screen_harness.page
+    for name in _SIMILAR_LONG_NAMES:
+        (harness.root / name).write_text("# 記録\n" if name.endswith(".md") else "", encoding="utf-8")
+    for width, height in ((1280, 800), (320, 640)):
+        async with _at_viewport(page, width, height):
+            await page.goto(harness.base_url + "/wi-processing-lists")
+            for name in _SIMILAR_LONG_NAMES:
+                await playwright.async_api.expect(page.locator("#files .file").filter(has_text=name)).to_be_visible()
+            clipped = await measure_all(
+                page.locator("#files .name"),
+                "names => names.flatMap(name => [name, ...name.querySelectorAll('*')])"
+                ".filter(part => part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight)"
+                ".map(part => part.textContent)",
+            )
+            assert not clipped, (width, clipped)
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("select_during_initial_fetch", [False, True])
@@ -277,7 +316,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
             await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("後の計画")
             await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
             await page.locator("#screen-plans main").evaluate("element => { element.scrollTop = 240; }")
-            assert await page.locator("#screen-plans main").evaluate("element => element.scrollTop") == 240
+            assert await measure(page.locator("#screen-plans main"), "element => element.scrollTop") == 240
         release.set()
         await fulfilled.wait()
         await page.wait_for_function("window.__screenRequests.pending === 0")
@@ -285,7 +324,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
         await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("後の計画")
         await playwright.async_api.expect(page.locator('#files .file[aria-current="true"]')).to_contain_text("second.md")
         if select_during_initial_fetch:
-            assert await page.locator("#screen-plans main").evaluate("element => element.scrollTop") == 240
+            assert await measure(page.locator("#screen-plans main"), "element => element.scrollTop") == 240
             await page.go_back()
             await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
             await playwright.async_api.expect(page.locator('#files .file[aria-current="true"]')).to_contain_text("plan.md")
@@ -338,7 +377,7 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
     await harness.page.evaluate(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
-    await harness.page.wait_for_function("document.title === '処理対象WI一覧 - atk serve'")
+    await harness.page.wait_for_function("document.title === 'レビューの記録 - atk serve'")
 
     assert await harness.page.get_by_role("heading", name="後の選択").is_visible()
     assert not await harness.page.get_by_role("heading", name="先の選択").is_visible()
@@ -397,7 +436,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
 
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
     assert not await harness.page.locator("#copy-btn").is_disabled()
     assert not await harness.page.locator("#copy-path-btn").is_disabled()
     assert await harness.page.locator("#plan-title").text_content() == "second.md"
@@ -446,7 +485,7 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(screen_harness:
             await page.goto(screen_harness.base_url + "/plans")
             await page.locator("#files .file").first.click()
             await playwright.async_api.expect(page.locator("#copy-btn")).to_be_enabled()
-            gaps = await page.locator("#screen-plans .plan-actions").evaluate(_TOOLBAR_GAPS_SCRIPT)
+            gaps = await measure(page.locator("#screen-plans .plan-actions"), _TOOLBAR_GAPS_SCRIPT)
             assert len(gaps) >= 2, gaps
             assert set(gaps) == {8}, gaps
 
@@ -548,7 +587,7 @@ async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: 
             await watch_retry_presses(page)
             await serve_plans.schedule_broadcast(screen_harness.plans_state)
             notice = page.locator("#update-status")
-            await expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
+            await expect(notice).to_contain_text("レビューの記録の本文を取得できません。")
             await notice.get_by_role("button", name="再取得").click()
             await expect(notice).to_be_hidden()
             await page.evaluate(_NEXT_FRAME)

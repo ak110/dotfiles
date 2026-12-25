@@ -7,7 +7,7 @@
 
 1. 原因分析の基準をそろえるため、`agent-basics:bugfix`を起動し、「観測と推測の区別」「場面ごとの確かめ方」を適用する。
 2. 発生箇所を特定するため、[記録の所在](#記録の所在)から診断を取得する。
-   通常の応答では`seconds_since_activity`で最後の活動からの経過を見て、絶対時刻や実行パラメーターの比較には`show(verbose=True)`を使う。
+   通常の応答では`seconds_since_activity`で最後の活動からの経過を見て、絶対時刻や実行パラメーターの比較には`atk agents show`を使う。
    API失敗の公開診断にはエラー種別・HTTPステータス・経過時間が、初期化診断には受信メッセージの種別と失敗箇所がある。
    Claudeの接続候補は`claude_connection_attempt`・`claude_connection_selected`・`claude_connection_failed`で確かめる。
    API切替は`claude_api_switch`、MCP再接続の成否は`claude_mcp_recovered`・`claude_mcp_recovery_failed`で確かめる。
@@ -36,21 +36,12 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | 委譲先CLIの診断ログ | `delegate-debug/<UTC時刻>-<セッション識別子>-<launch_kind>.log`（初期化に失敗した起動はセッション識別子を含まない） | SessionStartフックの完了、MCPサーバーへの接続、機能フラグの取得、skillsの送信、`[engine] turn 1 start`への到達、セッション間メッセージの保留 |
 | Claude CodeのMCPサーバー接続ログ | Claude CLIのキャッシュディレクトリ配下の`<スラッグ>/mcp-logs-<サーバー名>/<起動時刻>.jsonl`（Windowsは`%LOCALAPPDATA%\claude-cli-nodejs\Cache`） | MCPサーバーごとの接続完了の時刻と接続失敗 |
 | 委譲先のセッション記録 | `~/.claude/projects/<スラッグ>/<session識別子>.jsonl`。IDが`a2-`で始まる担当では会話のIDの名前で、交代のたびに1つ増える。`atk agents logs <担当のID>`は全部を古い順に出す | 委譲先が受けた指示と返した応答。初期化を終えなかった委譲先は作らないため、不在が初期化未到達の証拠になる |
-| Antigravity・OpenCodeの公開イベントログ | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/logs/<session_id>.jsonl`（Antigravity）、`logs/opencode/<session_id>.jsonl`（OpenCode）。IDが`a2-`で始まる担当では`agents-runner/logs/`の下の、担当のIDでなく会話のIDの名前のファイル。`atk agents logs`で読む | 開始、本文、ツール呼び出し、トークン使用量、エラー。OpenCodeの`agent_toolkit_input`は渡した入力と要求モデルの記録で、実モデルの観測ではない。書き込み失敗はbackendの警告ログ、処理の最終状態はセッション状態で判断する |
+| Antigravity・OpenCodeの公開イベントログ | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/logs/<session_id>.jsonl`（Antigravity）、`logs/opencode/<session_id>.jsonl`（OpenCode）。IDが`a2-`で始まる担当では`agents-runner/logs/`の下の、会話のIDの名前のファイル。`atk agents logs`で読む | 開始、本文、ツール呼び出し、トークン使用量、エラー。OpenCodeの`agent_toolkit_input`は渡した入力と要求モデルの記録で、実モデルの観測ではない。書き込み失敗はbackendの警告ログ、処理の最終状態はセッション状態で判断する |
 | Claude CodeのMCP接続失敗 | 設定ディレクトリ直下の`mcp-needs-auth-cache.json` | プラグインのstdioサーバーへの接続失敗と時刻。新規起動・再開ごとに公開再接続APIを1回試し、回復しなかったものだけが`start`・`show`の警告になる |
 | `atk agents wait`の案内済みの鍵 | `agents-server/<待ち行列のルートsession識別子>/wait-journal/journal.jsonl`。終了コード8の標準エラーが所在を示す | 委譲の木のrootで案内した行（`seq`・`keys`・`recipient`・`row`）。案内済みでもエージェントが読み終えたとは限らない。本文は末尾の行の`row`の`agent_message_path`が指すファイルから読む |
 | セッション登録簿（古い版の管理サービスが動かした担当） | 状態ディレクトリの`agents-server/sessions/<session_id>.json`（会話の所有元、`server_instance`、`released_reason`）と、実行ホストの`~/.claude/sessions/<プロセス識別子>.json`（`sessionId`・`cwd`・`kind`・`entrypoint`） | 会話の所有元と起動単位、委譲先プロセスの登録 |
 
 ## 診断ログの読み方
-
-### 同期起動前の失敗
-
-引き継ぎでない同期の`start`で呼び出し元を確定できなかったときは、`agents-server.log`で`stage=caller_scope tool=start`を探す。
-`reason`は`ActionableError`なら`actionable_error`、それ以外は`unexpected_error`になる。
-`connection_present`は接続IDの有無、`identity_keys`は渡された識別用の環境変数の名前（なければ`-`）、`identifier_present`は会話識別子を解決できたか、`native_codex`は要求の情報を優先した後でCodexと判定したかを示す。
-識別処理自体が失敗したときは後の2つが`unconfirmed`になる。
-この記録は識別値と例外の本文を残さないため、個別の会話や所有元は特定できない。
-接続IDや変数があっても、最上位の呼び出し元であることは未確認（`trusted_top_level=unconfirmed`）である。
 
 ### Claudeの受信中のKeyError
 
@@ -98,8 +89,8 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 - 状態ファイルの`heartbeat_at`や、世代を集約した状態ファイル（`aggregate_projection: true`）の更新は、書き手が応答できることと表示が生きていることだけを示し、個々のturnの所有が生きている証拠ではない。
   管理サービスの担当の終了と所有は、登録簿に記録したプロセスの実在で判断する。
   所有サーバーの生存印のロックが保持されている間、いずれかのルートの状態ファイルを読めない間、失効していない直接の書き手を識別できない間は、所有の消失を確定しない。
-- `start`の応答の`persistence_warnings`は永続化の失敗を示す。
-  正常に開始したセッションなら同じ`session_id`で`show`・`send_message`・`atk agents wait`を続け、保存失敗の原因は診断ログで調べる。
+- `atk agents start`の応答の`persistence_warnings`は永続化の失敗を示す。
+  正常に開始したセッションなら同じ`session_id`で`atk agents show`・`atk agents send-message`・`atk agents wait`を続け、保存失敗の原因は診断ログで調べる。
   保存失敗だけを理由に新しい委譲先を起動しない。
 - Claudeの委譲先が実際に動いた根拠は、診断ログの`engine`で確かめる。
   工程別のモデル設定でCodexが選ばれることがあるため、`start`時の`explore`の成功ログは別のbackendの動作を含みうる。
@@ -112,4 +103,4 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 
 ## 担当を持つ古い版の管理サービスを止める
 
-実行中のturnか自動再開待ちの担当を持つ管理サービスを止めるには、担当の終了を待つか、その担当を起動した会話からMCPの`kill`で中断してからSIGTERMを送る。
+実行中のturnか自動再開待ちの担当を持つ管理サービスを止めるには、担当の終了を待つか、その担当を起動した会話から`atk agents kill`で中断してからSIGTERMを送る。

@@ -135,3 +135,26 @@ def test_isolated_development_state_reentry_keeps_non_cli_tools(
         with isolation.isolated_development_state(tmp_path / "probe-root"):
             assert shutil.which("probe-tool") is not None
             assert shutil.which("codex") is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="miseとshimの代わりをPOSIXの実行ビットとシェルで作る")
+def test_isolated_path_runs_the_tools_behind_mise_shims(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data, installed, host_bin = tmp_path / "mise-data", tmp_path / "installed", tmp_path / "host-bin"
+    shims = data / "shims"
+    for path, script in (
+        (shims / "probe-tool", "echo 'Config files are not trusted.' >&2; exit 1"),
+        (shims / "codex", "exit 1"),
+        (installed / "probe-tool", "echo real"),
+        (installed / "codex", "echo real"),
+        (host_bin / "mise", f"[ \"$1\" = bin-paths ] && echo '{installed}'"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+        path.chmod(stat.S_IRWXU)
+    with monkeypatch.context() as host:
+        host.setenv("MISE_DATA_DIR", str(data))
+        host.setitem(isolation._HOST_ENVIRON, "PATH", os.pathsep.join((str(shims), str(host_bin), "/usr/bin", "/bin")))
+        with isolation.isolated_development_state(tmp_path / "probe-root"):
+            result = subprocess.run(["probe-tool"], capture_output=True, text=True, encoding="utf-8", check=False)
+            assert (result.returncode, result.stdout) == (0, "real\n"), result.stderr
+            assert shutil.which("codex") is None

@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
@@ -64,12 +65,12 @@ async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harn
         await page.add_style_tag(content="#detail .event { min-height: 1000px; }")
         main = page.locator("#screen-sessions main")
         await main.evaluate("element => { element.scrollTop = 240; }")
-        assert await main.evaluate("element => element.scrollTop") == 240
+        assert await measure(main, "element => element.scrollTop") == 240
         second_release.set()
         await page.wait_for_function("window.__screenRequests.pending === 0")
         await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         assert page.url == selected_url
-        assert await main.evaluate("element => element.scrollTop") == 240
+        assert await measure(main, "element => element.scrollTop") == 240
     finally:
         subscription_release.set()
         first_release.set()

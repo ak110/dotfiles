@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
 import os
 import pathlib
+import sys
+import time
 import typing
 from collections.abc import Generator
 
-from agent_toolkit._atk import prepare_outputs
+from agent_toolkit._atk import outcome, prepare_outputs
 from agent_toolkit._common import atomic_file, file_lock, state_paths
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 
@@ -31,8 +35,62 @@ def _same_file(stream: typing.IO[str], path: pathlib.Path) -> bool:
         return False
 
 
+SUBMITTING = "`atk lane submit`"
+"""検証とCIの完了まで数分から30分ほどロックを持つ操作。終わりを待つ側は、待たずに断る。 pyfltr: allow-comment(判断の理由)"""
+
+_WAIT_SECONDS = 60.0
+_POLL_SECONDS = 0.1
+
+
+def _write_holder(stream: typing.IO[str], operation: str | None) -> None:
+    """Windowsはロックした先頭の1バイトをほかのプロセスから読めないため、2バイト目から書く。
+    使用者の表示だけに使うため、書けなくても操作は続ける。 pyfltr: allow-comment(外部制約)
+    """
+    with contextlib.suppress(OSError):
+        stream.seek(0)
+        stream.truncate()
+        if operation is not None:
+            started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            stream.write(" " + json.dumps({"operation": operation, "pid": os.getpid(), "started": started}))
+        stream.flush()
+
+
+def _read_holder(lock_path: pathlib.Path) -> tuple[str | None, str]:
+    try:
+        with lock_path.open("rb") as stream:
+            stream.seek(1)
+            holder = json.loads(stream.read())
+        return holder["operation"], f"{holder['operation']}（PID {holder['pid']}、{holder['started']}に開始）"
+    except OSError, ValueError, KeyError, TypeError:
+        return None, "ほかの操作"
+
+
+def _acquire(stream: typing.IO[str], record_path: pathlib.Path, *, blocking: bool) -> None:
+    deadline = None
+    while True:
+        try:
+            file_lock.acquire_lock(stream, blocking=False)
+            return
+        except (BlockingIOError, PermissionError) as error:
+            operation, holder = _read_holder(record_path.with_suffix(".lock"))
+            reason = f"レーン{record_path.stem}を{holder}が使っている"
+            if not blocking:
+                raise ValueError(Check.OWNER.explain(f"{reason}。その終了後に同じ操作を再実行する")) from error
+            now = time.monotonic()
+            if operation == SUBMITTING or (deadline is not None and now >= deadline):
+                raise ActionableError(
+                    Check.OWNER.explain(f"{reason}ため、何も変えずに終えた"),
+                    next_action="その操作の終了後に、同じコマンドを再実行する。"
+                    f"{SUBMITTING}は検証とCIを待つ間もレーンを使い、30分ほどかかる場合があるため、先にほかの作業を進める",
+                ) from error
+            if deadline is None:
+                deadline = now + _WAIT_SECONDS
+                print(f"{outcome.INFO_PREFIX}{reason}。終了を最長{_WAIT_SECONDS:.0f}秒待つ", file=sys.stderr, flush=True)
+        time.sleep(_POLL_SECONDS)
+
+
 @contextlib.contextmanager
-def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generator[LaneLock]:
+def lane_locked(record_path: pathlib.Path, *, operation: str = "ほかの操作", blocking: bool = True) -> Generator[LaneLock]:
     """回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。
     pyfltr: allow-comment(判断の理由)
     """
@@ -45,21 +103,16 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
             continue
         handle = LaneLock()
         with stream:
-            try:
-                file_lock.acquire_lock(stream, blocking=blocking)
-            except OSError as error:
-                if blocking:
-                    raise
-                raise ValueError(
-                    Check.OWNER.explain(f"{record_path.stem}の取り込みが実行中。取り込みの終了後に同じ操作を再実行する")
-                ) from error
+            _acquire(stream, record_path, blocking=blocking)
             try:
                 if not _same_file(stream, lock_path):
                     continue
+                _write_holder(stream, operation)
                 yield handle
                 if handle.retired and os.name != "nt":
                     lock_path.unlink(missing_ok=True)
             finally:
+                _write_holder(stream, None)
                 file_lock.release_lock(stream)
         if handle.retired:
             if os.name == "nt":
@@ -106,7 +159,7 @@ def record_returns(names: set[str], at: float) -> list[str]:
         if not names & set(allocation(dict(row["record"]))["lane_wis"]):
             continue
         path = pathlib.Path(row["record_path"])
-        with lane_locked(path, blocking=False):
+        with lane_locked(path, operation="WIの差し戻しの記録", blocking=False):
             record = json.loads(path.read_text(encoding="utf-8"))
             returned = names & set(allocation(dict(record))["lane_wis"])
             if not returned:
@@ -137,6 +190,19 @@ def list_resources() -> dict[str, typing.Any]:
             except (OSError, UnicodeError, ValueError) as error:
                 errors.append({"record_path": str(path), "reason": str(error)})
     return {"records": records, "errors": errors}
+
+
+def is_surplus(record: dict[str, typing.Any]) -> bool:
+    return record.get("subscription_only") is not None
+
+
+def surplus_lane_wis() -> frozenset[str]:
+    return frozenset(
+        name
+        for row in list_resources()["records"]
+        if is_surplus(row["record"])
+        for name in allocation(dict(row["record"]))["remaining_wis"]
+    )
 
 
 def lane_wis() -> dict[str, frozenset[str]] | None:

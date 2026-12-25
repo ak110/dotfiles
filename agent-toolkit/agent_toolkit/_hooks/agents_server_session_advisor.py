@@ -6,7 +6,7 @@ import json
 import os
 import re
 
-from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, resolve_notice, set_warning_session_id, stage_delivery
+from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, set_warning_session_id, stage_delivery
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import wait_statement_target
@@ -47,45 +47,41 @@ def _continuation_owned(payload: dict) -> bool:
     return _delegated_session.is_delegated(os.environ) and not is_antigravity_payload(payload)
 
 
-def _observation_status(
-    state: dict, owner_agent_id: str, session_id: str
-) -> tuple[list[str], list[str], dict[str, tuple[int, int]]]:
-    pending_session_ids = _observations.pending_session_ids(state, owner_agent_id, conversation_id=session_id)
-    continued = _observations.retained_running_session_ids(state, owner_agent_id, conversation_id=session_id)
-    pending_session_ids = sorted(set(pending_session_ids) | set(continued))
-    sessions = state.get("agents_server_sessions")
-    receivable = (
-        _observations.receivable_runner_agents(session_id)
-        if isinstance(sessions, dict) and any(map(agents_db.is_agent_id, sessions))
-        else {}
+def _waiting(session_id: str) -> tuple[list[str], dict[str, tuple[int, int]]]:
+    receivable = _observations.receivable_agents(session_id)
+    awaiting = {agent_id: snapshot for agent_id in receivable if (snapshot := continuation_wait_snapshot(agent_id)) is not None}
+    return sorted(agent_id for agent_id, waited in receivable.items() if waited), awaiting
+
+
+def _runs_subagent(payload: dict) -> bool:
+    """サブエージェントのシェルが始めた担当は、メインが始めた担当と区別できない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    tasks = payload.get("background_tasks")
+    return isinstance(tasks, list) and any(
+        isinstance(task, dict) and task.get("type") == "subagent" and task.get("status", "running") == "running"
+        for task in tasks
     )
-    awaiting = {
-        identifier: snapshot
-        for identifier, record in (sessions.items() if isinstance(sessions, dict) else ())
-        if isinstance(identifier, str)
-        and isinstance(record, dict)
-        and record.get("owner_agent_id") == owner_agent_id
-        and not record.get("kill_requested")
-        and (not agents_db.is_agent_id(identifier) or identifier in receivable)
-        and (snapshot := continuation_wait_snapshot(identifier)) is not None
-    }
-    return pending_session_ids, continued, awaiting
 
 
 def _ends_are_delivered(session_id: str) -> bool:
     return orchestrator_identity.ends_are_delivered(session_id, os.environ.get(agents_db.AGENT_ENV))
 
 
-def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
-    pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
-    if pending and owner_agent_id == MAIN_AGENT_ID and _ends_are_delivered(session_id):
+def compact_wait_notice(session_id: str) -> str:
+    pending, awaiting = _waiting(session_id)
+    if pending and _ends_are_delivered(session_id):
         pending = []
     if not pending and not awaiting:
         return ""
-    wait_targets = [identifier for identifier in pending if identifier not in awaiting]
-    own_wait = _observations.own_waited_session_ids(wait_targets)
-    missing = [identifier for identifier in wait_targets if identifier not in own_wait]
-    return compact_wait(pending, sorted(own_wait), missing, {child: seconds for child, (_, seconds) in awaiting.items()})
+    unread = [identifier for identifier in pending if identifier not in awaiting]
+    waited = bool(unread) and _observations.waits_for_agents()
+    return compact_wait(
+        pending,
+        unread if waited else [],
+        [] if waited else unread,
+        {child: seconds for child, (_, seconds) in awaiting.items()},
+    )
 
 
 _OUTPUT_FILE_RE = re.compile(r"<output-file>([^<]+)</output-file>")
@@ -185,56 +181,44 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
     if payload.get("stop_hook_active") is True:
         return "approve", ""
 
-    owner_agent_id = resolve_hook_agent_id(payload)
-    item, awaiting = stop_advice(payload, entries)
-    if not item:
+    pending, awaiting, item = stop_advice(payload, entries)
+    if item is None:
         return "approve", ""
-    identity = json.dumps([item.body, item.fix, sorted((child, seq) for child, (seq, _) in awaiting.items())])
-    text = _notice(item, repeat_identity=identity if awaiting else None)
-    for child, (turn_seq, _) in awaiting.items():
-        stage_delivery(text, session_id, _REPLY_NOTICES, f"{owner_agent_id}:{child}", str(turn_seq), replace=True)
+    turns = [(agent_id, turn_seq) for agent_id, (turn_seq, _) in awaiting.items()]
+    identity = json.dumps([item.body, item.fix, turns, agents_db.last_requests(pending)])
+    text = _notice(item, repeat_identity=identity)
+    for agent_id, turn_seq in turns:
+        stage_delivery(text, session_id, _REPLY_NOTICES, agent_id, str(turn_seq), replace=True)
     return "notify", text
 
 
-def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText | None, dict[str, tuple[int, int]]]:
+def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[list[str], dict[str, tuple[int, int]], NoticeText | None]:
     session_id = payload["session_id"]
-    owner_agent_id = resolve_hook_agent_id(payload)
-    state = read_state(session_id)
-    pending_session_ids, continued, awaiting = _observation_status(state, owner_agent_id, session_id)
-    sessions = state.get("agents_server_sessions")
-    if not pending_session_ids and not awaiting:
-        if isinstance(sessions, dict) and any(
-            isinstance(record, dict)
-            and record.get("owner_agent_id") == owner_agent_id
-            and (record.get("pending_observation") is False or agents_db.is_agent_id(identifier))
-            for identifier, record in sessions.items()
-        ):
-            resolve_notice(session_id, _HOOK_ID, "evaluate", subject=owner_agent_id)
-        return None, {}
-    if pending_session_ids and owner_agent_id == MAIN_AGENT_ID and _ends_are_delivered(session_id):
-        pending_session_ids = []
-    observed = _observations.actively_waited_session_ids(pending_session_ids)
+    if resolve_hook_agent_id(payload) != MAIN_AGENT_ID or _runs_subagent(payload):
+        return [], {}, None
+    pending, awaiting = _waiting(session_id)
+    if pending and (_ends_are_delivered(session_id) or _observations.waits_for_agents()):
+        pending = []
     if _continuation_owned(payload):
-        observed |= _declared_waiting_target_ids(payload.get("last_assistant_message")) & set(pending_session_ids)
-    pending_session_ids = [item for item in pending_session_ids if item not in observed]
-    wait_ids = _wait_ids(entries) if entries and pending_session_ids else set()
-    notified = state.get(_REPLY_NOTICES)
+        declared = _declared_waiting_target_ids(payload.get("last_assistant_message"))
+        pending = [item for item in pending if item not in declared]
+    wait_ids = _wait_ids(entries) if entries and pending else set()
+    notified = read_state(session_id).get(_REPLY_NOTICES)
     notified = notified if isinstance(notified, dict) else {}
     awaiting = {
-        child: (turn_seq, seconds)
-        for child, (turn_seq, seconds) in awaiting.items()
-        if notified.get(f"{owner_agent_id}:{child}") != [str(turn_seq)]
+        agent_id: (turn_seq, seconds)
+        for agent_id, (turn_seq, seconds) in awaiting.items()
+        if notified.get(agent_id) != [str(turn_seq)]
     }
     if not awaiting:
         queued = queued_task_notification_contents(entries) if entries and wait_ids else []
-        if not pending_session_ids or any(_matching_wait_notices(text, wait_ids) for text in queued):
-            return None, {}
+        if not pending or any(_matching_wait_notices(text, wait_ids) for text in queued):
+            return [], {}, None
 
     item = agents_server_pending_results(
-        pending=pending_session_ids,
-        awaiting={child: seconds for child, (_, seconds) in awaiting.items()},
-        continued=bool(set(pending_session_ids) & set(continued)),
+        pending=pending,
+        awaiting={agent_id: seconds for agent_id, (_, seconds) in awaiting.items()},
         background_wait=not (is_codex_payload(payload) or is_antigravity_payload(payload)),
         recover_wait=bool(entries and wait_ids and _wait_output_needs_recovery(entries, wait_ids)),
     )
-    return item, awaiting
+    return pending, awaiting, item

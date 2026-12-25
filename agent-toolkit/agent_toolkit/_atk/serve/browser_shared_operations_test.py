@@ -13,13 +13,14 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
     _write_session_records,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _BrowserHarness,
     _serve,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -57,6 +58,8 @@ async def test_back_and_cancel_treat_the_create_dialog_like_escape(screen_harnes
     await expect(dialog).to_be_hidden()
     await navigation.get_by_role("link", name="ワークアイテム").click()
     await opener.click()
+    await expect(content).to_have_value("")
+    await _restore_draft(dialog)
     await expect(content).to_have_value("書きかけ")
     await dialog.get_by_role("button", name="キャンセル").click()
     await expect(dialog).to_be_hidden()
@@ -114,14 +117,15 @@ async def test_group_heading_text_is_vertically_centered(browser_harness: _Brows
     await page.goto(browser_harness.base_url + "/")
     heading = page.get_by_text("priority: low（このページ 1件）")
     await playwright.async_api.expect(heading).to_be_visible()
-    gaps = await heading.evaluate(
+    gaps = await measure(
+        heading,
         """element => {
           const range = document.createRange();
           range.selectNodeContents(element);
           const text = range.getBoundingClientRect();
           const row = element.closest('.ui-table-row').getBoundingClientRect();
           return [text.top - row.top, row.bottom - text.bottom];
-        }"""
+        }""",
     )
     assert abs(gaps[0] - gaps[1]) <= 2, gaps
 
@@ -152,7 +156,7 @@ async def test_user_instructions_appear_as_user_utterances_in_the_log(
         await expect(first).to_contain_text("先に統合する")
         await expect(first).to_contain_text("lane-02の分")
         await expect(second).to_contain_text("今夜は止める")
-        upper, lower = await first.bounding_box(), await second.bounding_box()
+        upper, lower = await measured_box(first), await measured_box(second)
         assert upper is not None and lower is not None and lower["y"] - (upper["y"] + upper["height"]) >= 8
         for shown in (first, second):
             await expect(shown).not_to_contain_text("受領時の操作")

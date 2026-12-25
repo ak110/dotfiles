@@ -16,11 +16,13 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -118,7 +120,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await _open_setting(editor)
     await field.fill("draft-host")
     await field.evaluate("field => field.setSelectionRange(2, 5)")
-    field_before = await field.evaluate("control => control.getBoundingClientRect().top")
+    field_before = await measure(field, "control => control.getBoundingClientRect().top")
     config_screen.update_settings({"action": "set", "key": "serve_host", "value": "saved-host"})
     await page.clock.fast_forward(30_000)
     expect = playwright.async_api.expect
@@ -127,7 +129,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await expect(field).to_have_value("draft-host")
     await expect(field).to_be_focused()
     assert await field.evaluate("field => [field.selectionStart, field.selectionEnd]") == [2, 5]
-    assert await field.evaluate("control => control.getBoundingClientRect().top") == pytest.approx(field_before, abs=1)
+    assert await measure(field, "control => control.getBoundingClientRect().top") == pytest.approx(field_before, abs=1)
     await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
     assert config_settings.load_config()["serve_host"] == "saved-host"
     await editor.get_by_role("button", name="保存", exact=True).click()
@@ -168,7 +170,7 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_search_and_unsaved_value_survives_leaving(
+async def test_settings_search_and_unsaved_value_is_restorable_after_leaving(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = screen_harness.page
@@ -187,6 +189,8 @@ async def test_settings_search_and_unsaved_value_survives_leaving(
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="セッション").click()
     await expect(page.locator("#screen-sessions")).to_be_visible()
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="設定").click()
+    await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("127.0.0.1")
+    await _restore_draft(editor)
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("draft-host")
 
 

@@ -8,18 +8,16 @@ import uuid
 from typing import Any
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
-    mcp_tools,
-    mcp_transport,
+    agent_operations,
     runner,
     runner_client,
     service_start_requests,
     service_transport,
     session_handoff,
 )
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._common import agents_db
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
@@ -66,12 +64,12 @@ async def test_failed_start_reaches_the_wait_of_the_caller_that_did_not_wait_for
     assert ("受け付けた起動が失敗し" in out) is not awaited, out
     assert awaited or code == 0 and "次の操作" in out and place.prompts == []
     (agent,) = agents_db.launched()
-    closed = runner_client.shown(agent.agent_id, False, None)
+    closed = runner_client.shown(agent.agent_id)
     assert closed["status"] == "failed" and closed["error"]["message"] and (awaited or '"status":"failed"' in out)
 
 
-async def _launch(params: CallToolRequestParams) -> Any:
-    return CallToolResult(content=[], structured_content=dict(await mcp_tools.start(**(params.arguments or {}))))
+async def _launch(params: OperationRequest) -> Any:
+    return OperationResult(await agent_operations.start(**params.arguments))
 
 
 @pytest.mark.asyncio
@@ -92,7 +90,7 @@ async def test_submitted_replacement_is_accepted_before_its_conversation_opens_a
     process = service_transport.process_identity(os.getpid())
     requests = service_start_requests.StartRequests(tmp_path / "submissions", process)
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id, request_id = started["session_id"], str(uuid.uuid4())
@@ -101,8 +99,8 @@ async def test_submitted_replacement_is_accepted_before_its_conversation_opens_a
         hold.close()
 
         async def call(tool: str, **arguments: Any) -> dict[str, Any]:
-            params = CallToolRequestParams(name=tool, arguments={"request_id": request_id, **arguments})
-            return (await requests.call("root-session", params, _launch)).structured_content or {}
+            params = OperationRequest(name=tool, arguments={"request_id": request_id, **arguments})
+            return (await requests.call("root-session", params, _launch)).value or {}
 
         submission = {"arguments": {"handoff_from": agent_id}}
         accepted = asyncio.create_task(call("start_submit", **submission))
@@ -137,28 +135,23 @@ async def test_submitted_replacement_is_accepted_before_its_conversation_opens_a
     assert len(place.prompts) == prompts == (1 if fails else 2)
 
 
-async def _launch_through_transport(params: CallToolRequestParams) -> Any:
-    try:
-        return await _launch(params)
-    except ActionableError as error:
-        refusal = ToolError(error.message)
-        refusal.__cause__ = error
-        return mcp_transport._refusal(refusal)
+async def _perform(params: OperationRequest) -> Any:
+    return await agent_operations.perform(params.name, params.arguments)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("launch", [_launch, _launch_through_transport])
+@pytest.mark.parametrize("launch", [_launch, _perform])
 async def test_submitted_replacement_refused_before_it_is_saved_can_be_requested_again(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch: Any
 ) -> None:
     requests = service_start_requests.StartRequests(tmp_path / "submissions", service_transport.process_identity(os.getpid()))
     async with conversation(tmp_path, monkeypatch) as asker:
         started = await start_explore(asker, caller)
-        params = CallToolRequestParams(
+        params = OperationRequest(
             name="start_submit",
             arguments={"request_id": str(uuid.uuid4()), "arguments": {"handoff_from": started["session_id"]}},
         )
-        refused = (await requests.call("root-session", params, launch)).structured_content or {}
+        refused = (await requests.call("root-session", params, launch)).value or {}
         assert refused["request_status"] == "failed" and "前任は実行中" in refused["diagnostics"][0]
         assert refused["next_action"].startswith("前任の終了を") and "新しい要求ID" in refused["next_action"]
         place.release.set()
@@ -187,7 +180,7 @@ def test_start_that_fails_after_its_conversation_was_shown_is_not_shown_as_runni
         agents_db.update(
             connection, "a2-lost", state="closed", answers={opening: {"error": {"message": "起動の途中で止まった"}}}
         )
-    shown = runner_client.shown("a2-lost", False, None)
+    shown = runner_client.shown("a2-lost")
     assert shown["status"] == ("interrupted" if stopped else "failed")
     assert shown["error"] == {"message": "起動の途中で止まった"}
 
@@ -203,14 +196,14 @@ async def test_failed_replacement_reaches_the_wait_of_the_caller_that_did_not_wa
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         await ended(started["session_id"])
         assert (await asyncio.to_thread(_wait, capsys))[0] == 0
         place.start_error = RuntimeError("起動を拒否した")
         with runner_client.REPLY_AWAITED.set(False), pytest.raises(ActionableError):
-            await mcp_tools.start(handoff_from=started["session_id"])
+            await agent_operations.start(handoff_from=started["session_id"])
         await ended(started["session_id"])
         code, out = await asyncio.to_thread(_wait, capsys)
     assert code == 0 and "受け付けた交代が失敗し" in out, out

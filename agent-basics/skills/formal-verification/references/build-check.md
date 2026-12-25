@@ -5,7 +5,7 @@
 | TLC（TLA+、`quint verify --backend=tlc`） | 有限で列挙可能な状態空間を網羅 | 不変条件と時相の性質 | 宣言した前提と範囲の全状態・挙動で成り立つ |
 | [everystate](https://github.com/mattzcarey/everystate)（TLA+） | TLC互換の列挙。別途 `-simulate` で無作為探索 | 対応するTLA+の不変条件と時相の性質 | 列挙完了時は宣言範囲で成立、シミュレーションは試行範囲での反例未発見を示す |
 | Apalache（`quint verify` の既定） | 記号的な有界検証（`--max-steps`、既定10） | 不変条件と一部の時相の性質 | 指定手数までの検証で違反がなく、それより長い実行は未確認 |
-| シミュレータ（`quint run`） | 無作為に生成した有限個の実行 | 不変条件と到達の観測 | 試した実行で反例がなかった（網羅ではない） |
+| シミュレータ（`quint run`） | 無作為に生成した有限個の実行 | 不変条件と到達の観測 | 試した実行で反例がなかった |
 
 everystateはJava不要でネイティブ実行ファイルとWebAssemblyがあり（`npx everystate`・Homebrew・Cargoで導入、`-json`・`-workers auto`・`everystate pcal`対応）、TLAPSの証明検証とJavaモジュール上書きは対象外である。
 

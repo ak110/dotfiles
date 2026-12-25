@@ -8,7 +8,6 @@ from typing import Any
 import anyio
 import claude_agent_sdk
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.message import SessionMessage
 from mcp.types import (
     UNSUPPORTED_PROTOCOL_VERSION,
@@ -21,14 +20,15 @@ from mcp.types import (
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import (
+    agent_operations,
     direct_context,
     logging_config,
     mcp_tools,
     mcp_transport,
     session_errors,
 )
+from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server.mcp_transport_test import (
     _launcher_environment as _launcher_environment,
 )
@@ -46,11 +46,11 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_registered_tool_processing_exception(monkeypatch: pytest.MonkeyPatch) -> None:
 
-    def fail_list(*_args: Any) -> dict[str, Any]:
+    def fail() -> str:
         raise RuntimeError("injected processing failure")
 
-    monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(listing=fail_list))
-    result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="list", arguments={}))
+    monkeypatch.setattr(direct_context, "caller", lambda: SimpleNamespace(launcher_session_id=fail))
+    result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="permissions", arguments={}))
     assert isinstance(result, CallToolResult) and result.is_error
     assert any(
         "injected processing failure" in part.text and NEXT_ACTION_PREFIX in part.text
@@ -124,16 +124,19 @@ async def test_initialization_streams_persist_initialize_diagnostics(
 @pytest.mark.parametrize(
     ("error", "operation"),
     [
-        (ActionableError("理由の本文", next_action="`list`で保持状態を確かめる"), "`list`で保持状態を確かめる"),
+        (
+            ActionableError("理由の本文", next_action="`atk agents list`で保持状態を確かめる"),
+            "`atk agents list`で保持状態を確かめる",
+        ),
         (session_errors.SessionInitializationTimeoutError("initialize timed out"), "atk agents logs"),
         (codex_backend.AppServerError("failed to start codex app-server"), "導入と認証"),
-        (RuntimeError("unexpected failure"), "`show`"),
+        (RuntimeError("unexpected failure"), "`atk agents show <session_id>`"),
         (ValueError("unexpected value"), "受理形式"),
         (claude_agent_sdk.CLINotFoundError("Claude Code not found"), "導入と認証"),
     ],
     ids=["actionable", "initialization-timeout", "backend-start", "other", "plain-value-error", "claude-sdk-cli-missing"],
 )
-async def test_tool_error_body_carries_next_action(
+async def test_operation_error_body_carries_next_action(
     error: Exception,
     operation: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -141,13 +144,12 @@ async def test_tool_error_body_carries_next_action(
     def raise_error(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         raise error
 
-    monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(show=raise_error))
+    monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(kill=raise_error))
 
-    with pytest.raises(ToolError) as raised:
-        await mcp_tools.mcp.call_tool("show", {"session_id": "3468feae-b2bf-4d67-ac55-3c40207e8b5b"})
+    result = await agent_operations.perform("kill", {"session_id": "3468feae-b2bf-4d67-ac55-3c40207e8b5b"})
 
-    body = str(raised.value)
-    reason, next_action = body.split(f"\n{NEXT_ACTION_PREFIX}", 1)
+    assert result.is_error
+    reason, next_action = result.text.split(f"\n{NEXT_ACTION_PREFIX}", 1)
     assert reason.endswith(str(error))
     assert operation in next_action
 
@@ -155,9 +157,9 @@ async def test_tool_error_body_carries_next_action(
 def test_candidate_unavailable_next_action_follows_its_cause() -> None:
     waiting = "解除予定まで待つか、`model_type`へ別のengineの候補を指定して起動し直す"
     limited = codex_backend.StartCandidateUnavailable("利用上限で通常利用できない", next_action=waiting)
-    assert mcp_transport._unexpected_error_next_action(limited) == waiting
+    assert agent_operations._unexpected_error_next_action(limited) == waiting
     plain = codex_backend.StartCandidateUnavailable("candidateDependencyUnavailable")
-    assert "導入と認証" in mcp_transport._unexpected_error_next_action(plain)
+    assert "導入と認証" in agent_operations._unexpected_error_next_action(plain)
 
 
 @pytest.mark.asyncio

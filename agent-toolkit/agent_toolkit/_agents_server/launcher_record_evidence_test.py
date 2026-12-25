@@ -8,7 +8,14 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import launch_requests, manager, mcp_tools, record_paths, shared_roots, state
+from agent_toolkit._agents_server import (
+    agent_operations,
+    launch_requests,
+    manager,
+    record_paths,
+    shared_roots,
+    state,
+)
 from agent_toolkit._common import task_documents
 from agent_toolkit._testing import agents_server_support, legacy_status_files, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
@@ -83,7 +90,7 @@ def _context(prompt: str, directory: pathlib.Path) -> dict[str, Any]:
 async def _start_task(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Path, request: str) -> dict[str, Any]:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:test/medium")
     role = launch_requests.resolve_task_document_path("add-wi")
-    return await mcp_tools.start(
+    return await agent_operations.start(
         cwd=str(directory),
         subagent_md_path=str(role),
         extra_params={"投入する要求": request, "引き継ぎ記録先": str(directory / "handoff.md")},

@@ -7,8 +7,8 @@ import typing
 from agent_toolkit._common.next_action import ActionableError
 
 KILL_NOT_DELIVERED_NEXT_ACTION = (
-    "`atk agents wait`で状態を確認し、turnが続いていて中断が必要なら`kill`を再発行する。"
-    "再発行も配送を確定できなければ同じ前提で繰り返さず、`show`で所有サーバーと活動を確かめる。"
+    "`atk agents wait`で状態を確認し、turnが続いていて中断が必要なら`atk agents kill`を再発行する。"
+    "再発行も配送を確定できなければ同じ前提で繰り返さず、`atk agents show`で所有サーバーと活動を確かめる。"
     "`last_action`がコマンドの実行のまま続く間と`api_error`が続く間は待機し、"
     "どちらも無く活動が止まっている時だけ停滞として巻き取る"
 )
@@ -118,10 +118,6 @@ def start_failure(error: BaseException | None) -> dict[str, typing.Any] | None:
             return value
         error = error.__cause__
     return None
-
-
-class LaunchInputError(ActionableError):
-    pass
 
 
 class StartInputError(ActionableError):

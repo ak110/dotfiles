@@ -72,7 +72,7 @@ def _repository(
     repo = scope.repository
     key = repo.key
     states = collections.Counter(entry[3] for entry in scope.entries if entry[4] == constants.WI_TYPE_AWI)
-    sizes = _regular_lane_sizes(scope, observed.registered_wis)
+    sizes = _regular_lane_sizes(scope, observed.ordinary_lane_wis)
     blocked = scope.readiness.blocked_reasons
     blockers = collections.Counter(blocked.values())
     report.repositories.append(
@@ -176,9 +176,9 @@ def _waiting_long(
                 report.issue("recheck_repeated", key, wi=path.name, rechecks=count)
 
 
-def _regular_lane_sizes(scope: listing.RepositorySnapshot, registered: tuple[frozenset[str], ...]) -> tuple[int, ...]:
+def _regular_lane_sizes(scope: listing.RepositorySnapshot, ordinary: tuple[frozenset[str], ...]) -> tuple[int, ...]:
     merges = {path.name for path, _, text, _, kind in scope.entries if filters.merge_branch_of_text(kind, text) is not None}
-    return tuple(len(names) for names in registered if not filters.is_integration_lane(names, merges))
+    return tuple(len(names) for names in ordinary if not filters.is_integration_lane(names, merges))
 
 
 def _sessions(
@@ -322,13 +322,13 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
             continue
         _tracking, branch = versions.latest_publication(checkout, local_only=True)
         published = published_distribution.published_source(checkout) or _head(checkout)
-        serve_installed = True
+        resident = True
         serve_revision = None
         try:
-            serve_installed = serve_config.installed()
+            resident = serve_config.resident()
             config = serve_config.resolve_config(read_only=True)
             host = {"0.0.0.0": "127.0.0.1", "::": "::1", "localhost": "127.0.0.1"}.get(config.host, config.host)
-            if serve_installed and ipaddress.ip_address(host).is_loopback:
+            if resident and ipaddress.ip_address(host).is_loopback:
                 serve_revision = versions.serve_running(host, config.port)
         except ActionableError, OSError, ValueError:
             pass
@@ -337,7 +337,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
             published,
             published_branch=branch,
             serve_revision=serve_revision,
-            include_serve=serve_installed,
+            include_serve=resident,
             agents=(False, None),
         )
         for check in observed:

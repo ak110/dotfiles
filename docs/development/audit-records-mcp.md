@@ -20,12 +20,12 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 
 取得元は[v2.1.295](https://github.com/anthropics/claude-code/releases/tag/v2.1.295)と[v2.1.296](https://github.com/anthropics/claude-code/releases/tag/v2.1.296)である。
 2026年10月11日の時点の公式MCPガイドには2,048文字の記述が残っていたため、バージョンを特定したリリースノートを根拠とする。
-上限を変える`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`は2026年10月2日の公式資料の記述であり、後のバージョンでの名称は再確認していない。
+上限を変える`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`は2026年10月2日の公式資料の記述による。
 引数の説明への適用は両リリースノートとも記していない。
 初期送信の4,096文字と検索後の16,384文字を同時に満たすため、agents_serverは検索の有無で説明を変えない。
 
 再検証は同じコマンドで後続のバージョンのリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
-値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと説明長のテストを改める。
+値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions_test.py`の説明長の試験を改める。
 
 ## agent-basics/skills/design-standards/references/runtime-services.md：一次資料：2026年10月29日
 
@@ -45,7 +45,6 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 MCPツールの呼び出しで`mayHaveRun`を持つ接続断の例外が起きた場合、本体は実行前の失敗か、ツールの`readOnlyHint===!0`のときに再試行する分岐を持つ。
 別の再試行処理は、実行前の失敗、`isConcurrencySafe`、`annotations?.idempotentHint===!0`のいずれかで再試行する。
 MCPツールの`isConcurrencySafe`は`annotations?.readOnlyHint??!1`を返すため、`readOnlyHint: true`のツールは並行呼び出しの対象にもなる。
-権限の自動許可への注釈の作用は確認していない。
 
 再検証は後続のバージョンの本体を`develop-dotfiles`「ホスト本体のバイナリの検索」の手順で`mayHaveRun`と`isConcurrencySafe(){return`を検索し、再試行と並行実行の条件を比べる。
 条件が変わった場合は同書の「ホスト固有の条件」を改める。

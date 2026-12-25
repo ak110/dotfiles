@@ -12,6 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -99,7 +100,7 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     await _expect(choices).to_have_count(0)
     await _expect(detail.locator("#detail-announcement")).to_have_text(f"{path.name}へ回答しました。")
     await _expect(page.locator("#operation-notice")).to_be_hidden()
-    agent, own = [await posts.nth(index).bounding_box() for index in (0, 1)]
+    agent, own = [await measured_box(posts.nth(index)) for index in (0, 1)]
     assert agent is not None and own is not None
     assert own["x"] > agent["x"] and abs(own["x"] + own["width"] - agent["x"] - agent["width"]) < 1
     await _expect(past.locator("ul")).to_be_hidden()
@@ -179,7 +180,7 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     await send.click()
     await _expect(alert).to_contain_text("まだ送っていません")
     await _expect(posts).to_have_count(5)
-    shown, notice_box = await posts.last.bounding_box(), await alert.bounding_box()
+    shown, notice_box = await measured_box(posts.last), await measured_box(alert)
     assert shown is not None and notice_box is not None
     assert shown["y"] >= notice_box["y"] + notice_box["height"] - 1
     await _expect(posts.last).to_be_in_viewport()
@@ -294,7 +295,7 @@ async def test_moving_keeps_buttons_in_place_and_drops_old_notice(
     following = detail.locator("#waiting-next-button")
 
     async def place() -> float:
-        box = await following.bounding_box()
+        box = await measured_box(following)
         assert box is not None
         return box["y"]
 

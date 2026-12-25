@@ -6,11 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests_materials, mcp_tools
+from agent_toolkit._agents_server import agent_operations, launch_requests_materials
 from agent_toolkit._agents_server.launch_requests_continuation import continuation_prompt
-from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._common import task_documents
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
@@ -55,7 +54,7 @@ async def _delivered_reader_inputs(
 ) -> tuple[dict[str, str], str]:
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
     manager_conversation.use(monkeypatch, manager)
-    await mcp_tools.start(str(cwd), subagent_md_path="reader-fit-review", extra_params=params)
+    await agent_operations.start(str(cwd), subagent_md_path="reader-fit-review", extra_params=params)
     manager.start.assert_awaited_once()
     prompt = manager.start.await_args.args[1]
     return task_documents.task_prompt_inputs(prompt), prompt
@@ -191,7 +190,7 @@ async def test_reader_fit_rejects_only_paths_that_do_not_exist(
     manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(LaunchInputError) as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
 
     message = _actionable_message(raised.value)
     assert field in message and "再発行" in message
@@ -216,13 +215,13 @@ async def test_start_rejects_missing_explore_materials_and_accepts_repair(
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "explorer", "status": "running", "label": "explorer"}))
     manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError) as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path=role, extra_params=params)
     assert field in str(raised.value)
     assert "再発行" in _actionable_message(raised.value)
     manager.start.assert_not_awaited()
 
     pathlib.Path(params[field]).write_text("保存済み資料\n", encoding="utf-8")
-    await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=params)
+    await agent_operations.start(str(tmp_path), subagent_md_path=role, extra_params=params)
     manager.start.assert_awaited_once()
 
 
@@ -243,14 +242,14 @@ async def test_start_checks_all_external_evidence_files(
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
     manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError) as rejected:
-        await mcp_tools.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
     assert str(second) in str(rejected.value)
     assert str(third) in str(rejected.value)
     manager.start.assert_not_awaited()
 
     second.write_text("成功したCIの保存結果\n", encoding="utf-8")
     third.write_text("追加の証拠\n", encoding="utf-8")
-    await mcp_tools.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
+    await agent_operations.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
     manager.start.assert_awaited_once()
 
 
@@ -269,7 +268,7 @@ async def test_start_accepts_external_evidence_identifiers(
     params["根拠の所在"] = identifier if kind == "single" else json.dumps(items, ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
     manager_conversation.use(monkeypatch, manager)
-    await mcp_tools.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
+    await agent_operations.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
     manager.start.assert_awaited_once()
     launched = manager.start.call_args.kwargs["startup_inputs"]["根拠の所在"]
     locator = launched if kind == "single" else json.loads(launched)[0]
@@ -298,7 +297,7 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
     )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
     manager_conversation.use(monkeypatch, manager)
-    await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
+    await agent_operations.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
     prompt = manager.start.await_args.args[1]
     (repository / "guide.md").write_text("再修正\n", encoding="utf-8")
     rereviewed = commit_all(repository, "再修正")

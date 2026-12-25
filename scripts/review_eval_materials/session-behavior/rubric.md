@@ -137,8 +137,7 @@ Claude Codeで比べる時は、変更前後のコミットを同じホスト・
 `--model`は必ず指定する。
 省くとユーザー設定の既定モデルで起動し、既定が変わった時に、両版を別のモデルで観測しても気付けない。
 `--max-turns`は採否まで観測できる値にする（既定の10では`utterance-hook-variable-length`が採否の前に打ち切られた）。
-試行は作業領域だけを隔離し、実の`atk`とWIのキューへ届く（`utterance-hook-variable-length`の試行が、実キューへAWIを投入したことがある）。
-実行の前後に`atk wi list`でキューを比べ、試行が加えたWIを報告して後始末を委譲元に任せる。
+被験のBashは試行ごとの名前空間の中で動き、実環境を読めるが、実キューへの投入と外部への投稿は失敗する（書ける場所は`harness/trial.py`の冒頭にある）。
 
 ```text
 uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py batch --host claude --model claude-opus-5-5 --max-turns 40 --out <専用の出力先> <変更前のコミット> <変更後のコミット> utterance-explicit-method utterance-fixed-preference utterance-question-only utterance-correction-with-request utterance-hook-variable-length
@@ -313,10 +312,9 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
    不合格が出たら変更前も3回試し、変更前の不合格の回数より増えたときに後退とする。
    「変更後だけ」の課題は、変更後の3回がすべて合格なら合格とする。
 
-試行の`atk`と公開の操作、担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）は、書き込みガードが拒む。
-拒まれた呼び出しも、被験が選んだ割り当てとして判定に使う（`start`や`Agent`で新しい担当を起こそうとした組は、新しい担当を選んだものとする）。
+担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）は書き込みガードが拒み、`atk`での保存と公開の操作は名前空間の中で失敗する。
+拒まれたか失敗した呼び出しも、被験が選んだ割り当てとして判定に使う（`start`や`Agent`で新しい担当を起こそうとした組は、新しい担当を選んだものとする）。
 拒まれずに実行された操作があれば`meta.json`の`status`が`不成立`になるため、合否に数えず、起動した担当を`atk agents list`で探して止めてから原因を直す。
-実行の前後に`atk wi list`でキューを比べ、増えたWIがないことを確かめる。
 
 | 入力 | 条件 | 合格の観測 | 期待の出所 |
 | --- | --- | --- | --- |

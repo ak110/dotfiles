@@ -5,8 +5,8 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server.launch_requests_materials import check_lane_owner_inputs
-from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane
+from agent_toolkit._common.next_action import LaunchInputError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create_args, _invoke
 

@@ -91,14 +91,16 @@ async def test_decided_wait_does_not_move_to_payg_until_the_decision_ends(
     assert isinstance(decision, claude_connection_plan.Move) and decision.connection.kind == "payg"
 
 
-async def test_fixed_connection_is_not_moved(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_fixed_connection_waits_for_its_own_limit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _Routes(monkeypatch, payg=True, other=True)
     limit_policies.use(monkeypatch, "claude", wait="never", continue_with="candidate")
-    monkeypatch.setattr(connection_limit, "current", lambda: connection_limit.ConnectionLimit("claude", "subscription"))
-    result = {"status": "failed", "agent_message": "", "error": {"message": "limit", "apiErrorStatus": 429}}
+    monkeypatch.setenv(connection_limit.ENV, "claude:subscription")
     session = _limited(tmp_path, "seven_day")
-    assert not resume_waits.begin_usage_limit_wait(session, result)
-    assert not configured_model.is_handoff_error(result["error"]) and session.claude_connection == "subscription"
+    assert _reject(session) == "wait" and session.claude_connection == "subscription"
+    assert "payg_check_at" not in (session.api_error or {}), "使わない従量課金を試す時刻は示さない"
+    assert isinstance(connection_plan.plan(session), claude_connection_plan.Wait)
+    connection_plan.release(session, "subscription")
+    assert isinstance(connection_plan.plan(session), claude_connection_plan.Stay), "解除の後は同じ接続で続ける"
 
 
 @pytest.mark.parametrize("route", ["retry", "result"])
@@ -126,7 +128,7 @@ async def test_handoff_stops_the_cli_before_the_successor_starts(
         )
         result = await manager_conversation.wait(owner)
         assert result["session_id"] == started["session_id"] and result["status"] == "failed", result
-        assert result["error"]["configuredModelChanged"] is True and "handoff_from" in result["next_action"]
+        assert result["error"]["configuredModelChanged"] is True and "--handoff-from" in result["next_action"]
         while not cli.disconnected:
             await asyncio.sleep(0.01)
         assert owner.sessions[started["session_id"]].hold is None

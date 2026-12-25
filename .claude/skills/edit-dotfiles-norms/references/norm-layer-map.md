@@ -3,6 +3,8 @@
 ## 層の一覧
 
 上の行ほど読む主体が広く、読む契機が早い。
+担当ごとに起動時に届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」が定める。
+届くかの判定は`agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」が定める。
 起動時に読む対象は、その起動契約と、各スキルの本文が書く読む時機の文が定める。
 
 | 層 | 所在 | 読む主体 | 読む契機 | 置く内容 | 置かない内容 |

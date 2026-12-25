@@ -168,7 +168,7 @@ async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, t
             return
         assert response["delivery"] == "reply_failed"
         result = await manager_conversation.wait(root)
-        assert "handoff_from" in result["next_action"]
+        assert "--handoff-from" in result["next_action"]
         restored = root.sessions["provider-thread"]
         assert dict(restored.final_responses)[1] == "編集済み"
         assert restored.followup_prompts == ("最後に検証する",)
@@ -200,7 +200,7 @@ async def test_legacy_resume_requires_observed_state_compatibility(monkeypatch, 
             action = handoff_next_action.result_next_action(
                 {"engine": resumed.engine, "session_id": resumed.session_id, **resumed.previous_result()}
             )
-            assert action is not None and "handoff_from" in action
+            assert action is not None and "--handoff-from" in action
 
 
 @pytest.mark.asyncio

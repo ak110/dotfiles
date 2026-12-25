@@ -11,7 +11,7 @@ from typing import Any
 
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import children, intake_status, lane_timeline, snapshot
-from agent_toolkit._common import display_time
+from agent_toolkit._common import agents_db, display_time
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 HEADING = "## 起動時点の状態"
@@ -107,11 +107,26 @@ def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
     if result.returncode != 0:
         raise ValueError(children.tail(result, 300))
     sessions: Sequence[Mapping[str, Any]] = children.json_output(result)["sessions"]
-    for row in sessions:
+    ended = agents_db.parents_ended()
+    left = False
+    failures = {row["session_id"]: row for row in agents_db.orphaned_failures(supervisor_id)}
+    for row in [*(row for row in sessions if row["session_id"] not in failures), *failures.values()]:
+        failed = row["session_id"] in failures
+        uncollected = "起動の失敗は未回収" if failed else "結果は未回収" if row.get("result_available") else ""
+        parent = row["host_session_id"] if failed else ended.get(row["session_id"])
         visible.add(row["session_id"])
         model = "/".join(str(row[key]) for key in ("engine", "model", "effort") if row.get(key))
-        facts = [model, str(row.get("status")), "結果は未回収" if row.get("result_available") else ""]
+        facts = [model, str(row.get("status")), uncollected]
+        if uncollected and parent is not None:
+            facts.append(f"起動した担当{parent}は終了")
+            left = True
         yield f"- {row.get('label') or '名前なし'}: {row['session_id']}（{'、'.join(filter(None, facts))}）"
+    if left:
+        yield (
+            "\n起動した担当が終了した行は、"
+            "`atk agents transfer-ownership --predecessor-session-id <起動した担当> --session-id <その行のID>`で引き取り、"
+            "届いた結果の失敗と`気付いた改善点:`まで処置する。"
+        )
 
 
 def publication_records(loop: pathlib.Path) -> list[pathlib.Path]:

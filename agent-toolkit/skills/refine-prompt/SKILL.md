@@ -12,7 +12,7 @@ description: >
 
 ## 目的
 
-スキルや役割文書の改訂時に、机上の推測だけで細則を足すのではなく、文書の読み手適合性と実課題での挙動比較を通じて簡潔で裁量を活かせる指示文へ仕上げる。
+スキルや役割文書の改訂時に、文書の読み手適合性と実課題での挙動比較を通じて簡潔で裁量を活かせる指示文へ仕上げる。
 多ターン試行の実行コマンドは`agent-toolkit:refine-prompt/references/refine-prompt-trials.md`を参照する。
 
 ## 主な手順
@@ -52,7 +52,7 @@ description: >
 - 必須入力名: `対象プロンプト`、`シナリオ`
 - 任意入力名: `点検資料`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:refine-prompt:end -->

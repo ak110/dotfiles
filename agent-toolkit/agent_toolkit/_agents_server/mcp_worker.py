@@ -4,24 +4,44 @@ import logging
 import os
 import pathlib
 import sys
+import uuid
 from typing import Any
 
 import anyio
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
+from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 
 from agent_toolkit._agents_server import direct, host_observation, logging_config, mcp_tools, mcp_transport
 from agent_toolkit._common import delegated_session, inherited_venv, runtime_environment
+from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
+class Tools:
+    def __init__(self, caller: runtime_environment.CallerContext) -> None:
+        self._conversations = direct.Conversations(caller)
+
+    async def call(self, _context: Any, params: CallToolRequestParams) -> CallToolResult | InputRequiredResult:
+        try:
+            if (removed := mcp_tools.removed_tool(params.name)) is not None:
+                raise removed
+            async with self._conversations.bound(params.meta):
+                return await mcp_tools.mcp._call_registered_tool(None, params)
+        except ActionableError as error:
+            return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
+
+    async def close(self) -> None:
+        await self._conversations.close()
+
+
 async def _serve(caller: runtime_environment.CallerContext) -> None:
-    tools = direct.Tools(caller)
+    tools = Tools(caller)
     server: Server[Any] = Server(
         "agents_server",
         instructions=mcp_tools.instructions_for(caller.environment),
-        on_list_tools=lambda _context, _params: mcp_tools.list_tools_for(caller.environment),
+        on_list_tools=lambda context, _params: mcp_tools.list_tools_for(caller.environment, context.session.client_params),
         on_call_tool=tools.call,
     )
     tracker = mcp_transport._InitializationLogTracker(caller.connection_id)
@@ -44,7 +64,7 @@ def main() -> int:
     caller = runtime_environment.CallerContext(
         {**os.environ, delegated_session.CALLER_PLUGIN_ROOT_ENV: str(pathlib.Path(__file__).resolve().parents[2])},
         pathlib.Path.cwd(),
-        connection_id=direct.new_connection_id(),
+        connection_id="mcp-" + uuid.uuid4().hex,
         parent_settings=settings,
         host_process=None if host is None else dict(host),
     )

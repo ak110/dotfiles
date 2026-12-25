@@ -2,18 +2,30 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
-from agent_toolkit._atk import lane_records, lane_run, place
+from agent_toolkit._atk import lane_records, place
 from agent_toolkit._atk.loop import children, merge_queue_worker, periodic_commands, scheduled_release, snapshot
 from agent_toolkit._atk.loop.supervisor_records import ACTIVE_STATUSES, Remains
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import lease_owner
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._common import agents_db
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 _LIST_SECONDS = 60
 _INTEGRATING = frozenset({"prepared", "merging", "verified", "git-integrated"})
+
+
+def _left(title: str, row: Mapping[str, Any], parent: str | None) -> str:
+    named = f"{title}: {row.get('label') or '名前なし'}（{row['session_id']}）"
+    if parent is None:
+        return named
+    return (
+        f"{named}。起動した担当が終了しているので、"
+        f"`atk agents transfer-ownership --predecessor-session-id {parent} --session-id {row['session_id']}`で引き取る"
+    )
 
 
 def owned(holder: lease_owner.Holder | None, residents: frozenset[str]) -> bool:
@@ -37,7 +49,7 @@ def processing(notes: pathlib.Path, residents: frozenset[str]) -> dict[str, leas
     return {name: holder for name, holder in holders.items() if holder is not None and owned(holder, residents)}
 
 
-def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[tuple[pathlib.Path, dict]]:
+def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[dict]:
     listed = lane_records.list_resources()
     if listed["errors"]:
         raise ValueError(listed["errors"][0]["reason"])
@@ -47,20 +59,15 @@ def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[tuple[pat
             continue
         holders = lease_owner.current_leases(notes, lane_records.allocation(dict(record))["lane_wis"])
         if not holders or any(owned(holder, residents) for holder in holders.values()):
-            yield pathlib.Path(row["record_path"]), record
+            yield record
 
 
 def started_wis(notes: pathlib.Path, residents: frozenset[str]) -> set[str]:
-    held = processing(notes, residents)
-    found = {
+    return {
         name
-        for name, holder in held.items()
+        for name, holder in processing(notes, residents).items()
         if isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE
     }
-    for path, record in _lanes(notes, residents):
-        if lane_run.is_running(path, record):
-            found |= held.keys() & set(lane_records.allocation(dict(record))["lane_wis"])
-    return found
 
 
 def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, residents: frozenset[str]) -> Remains:
@@ -78,24 +85,25 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
         result = children.atk(["agents", "list", "--json"], session_id=supervisor_id, timeout=_LIST_SECONDS)
         if result.returncode != 0:
             raise ValueError(children.tail(result, 200))
-        rows = [row for row in children.json_output(result)["sessions"] if row["session_id"] not in residents]
+        failures = agents_db.orphaned_failures(supervisor_id)
+        listed = residents | {row["session_id"] for row in failures}
+        rows = [row for row in children.json_output(result)["sessions"] if row["session_id"] not in listed]
         active = [row for row in rows if row.get("status") in ACTIVE_STATUSES]
         workers.append(len(active))
         if active:
             working.append("動いている担当: " + "、".join(str(row.get("label") or row["session_id"]) for row in active))
+        ended = agents_db.parents_ended()
         judgments.extend(
-            f"未回収の結果: {row.get('label') or '名前なし'}（{row['session_id']}）"
+            _left("未回収の結果", row, ended.get(row["session_id"]))
             for row in rows
             if row not in active and row.get("result_available")
         )
+        judgments.extend(_left("失敗した起動", row, row["host_session_id"]) for row in failures)
 
     def lanes() -> None:
-        for path, record in _lanes(notes, residents):
-            name = lane_records.display_lane(record)
-            if lane_run.is_running(path, record):
-                working.append(f"動いているlane-run: {name}")
+        for record in _lanes(notes, residents):
             if (record.get("integration") or {}).get("phase") in _INTEGRATING:
-                judgments.append(f"取り込みの途中のレーン: {name}")
+                judgments.append(f"取り込みの途中のレーン: {lane_records.display_lane(record)}")
 
     def releases() -> None:
         working.extend(f"進行中の定時便: {slot}" for slot in scheduled_release.active(directory))

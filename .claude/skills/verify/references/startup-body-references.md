@@ -8,7 +8,7 @@ Claude CodeとCodexの両構成で採取する対象と、不成立に数えな�
 
 - hook: SessionStartのClaude Codeの`startup`・`compact`とCodexの`startup`、UserPromptSubmitの代表発話
 - `atk run-skill`: 目的文と、その起動入力で始めたSessionStart（claude・codex）
-- agents_serverの公開`start`: 全役割のtask起動と`delegate`・`explore`・`write`（claude・codex）
+- `atk agents start`: 全役割の起動と`delegate`・`explore`・`write`（claude・codex）
 
 失敗した試験は、不成立の参照を`NOFILE`（ファイルがない）、`NOSECTION`（見出しがない）、`NOITEM`（「節」の「項目」の項目が節の見出しにも箇条にもない）、`NOPATH`（絶対パスがない）の一覧で示す。
 本文ごとの採取結果は`<B>/<名前>.txt`、検査結果は`<B>/<名前>.refcheck.txt`にある。
@@ -19,9 +19,9 @@ Claude CodeとCodexの両構成で採取する対象と、不成立に数えな�
 - 未作成の引き継ぎ記録先（`（新規）`を伴うパス）。
   委譲先が初めて書くときに作られる。
 - `atk run-skill`の起動入力の行。
-  受理する作業名の一覧（旧い名前を含む）で、参照でない。
+  受理する作業名の一覧（旧い名前を含む）である。
 - Codexの起動の本文に埋め込まれる`~/.claude/rules`の本文。
-  実行ホストの配布状態に依存し、検証対象のworktreeのファイルでない。
+  実行ホストの配布状態に依存する。
   pytestの隔離ではホームが空のため通常は現れない。
 
 試験の一時パスは試験の終了で消えるため、参照の判定は各試験の中で行う。

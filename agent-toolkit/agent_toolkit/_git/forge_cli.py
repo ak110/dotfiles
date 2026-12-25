@@ -1,9 +1,14 @@
 import base64
 import os
+import pathlib
 import platform
 import shlex
+from collections.abc import Iterator
 from urllib.parse import urlsplit
 
+lazy import yaml
+
+from agent_toolkit._common import storage_locations
 from agent_toolkit._git import remote
 
 _GLAB_HOST_VARIABLES = ("GITLAB_HOST", "GITLAB_URI", "GL_HOST")
@@ -21,6 +26,55 @@ _GLAB_HOST_API_VARIABLES = (
 _GLAB_CI_AUTOLOGIN = "GLAB_ENABLE_CI_AUTOLOGIN"
 
 GITHUB_JOB_LIST = ".jobs[] | [.databaseId, .name, .conclusion] | @tsv"
+
+
+def _registration_files(forge: str) -> Iterator[pathlib.Path]:
+    config = storage_locations.user_directory("XDG_CONFIG_HOME", ".config")
+    if forge == "github":
+        if directory := os.environ.get("GH_CONFIG_DIR"):
+            yield pathlib.Path(directory) / "hosts.yml"
+            return
+        yield config / "gh" / "hosts.yml"
+        yield storage_locations.user_directory("APPDATA", "AppData/Roaming") / "GitHub CLI" / "hosts.yml"
+        return
+    if directory := os.environ.get("GLAB_CONFIG_DIR"):
+        yield pathlib.Path(directory) / "config.yml"
+        return
+    yield storage_locations.home() / ".config" / "glab-cli" / "config.yml"
+    yield config / "glab-cli" / "config.yml"
+    yield storage_locations.local_app_data() / "glab-cli" / "config.yml"
+
+
+def _hostname(authority: str) -> str | None:
+    try:
+        return urlsplit(f"//{authority}").hostname
+    except ValueError:
+        return None
+
+
+def registered_authorities(forge: str, hostname: str) -> set[str]:
+    """forge CLIに登録したホストのうち、Gitのホスト名が`hostname`のもの（`ホスト`か`ホスト:ポート`）を返す。
+
+    `auth status`は通信して認証を確かめ、`config get`は未登録のホストにも既定値を返すため、設定を直接読む。
+    glabは、SSHのホスト名がAPIと違う時に`ssh_host`へ分けて登録する。 pyfltr: allow-comment(外部制約)
+    """
+    found: set[str] = set()
+    for path in dict.fromkeys(_registration_files(forge)):
+        try:
+            data = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        except FileNotFoundError, NotADirectoryError:
+            continue
+        except OSError, UnicodeError, yaml.YAMLError:
+            # 設定には認証情報があり、解析の失敗の説明はその行を含む。 pyfltr: allow-comment(判断の理由)
+            raise ValueError(f"forge CLIの設定を読めない: {path}") from None
+        hosts = data.get("hosts") if forge == "gitlab" and isinstance(data, dict) else data
+        for authority, settings in hosts.items() if isinstance(hosts, dict) else ():
+            names = {_hostname(authority)}
+            if isinstance(settings, dict) and (ssh_host := settings.get("ssh_host")):
+                names.add(_hostname(ssh_host))
+            if hostname.lower() in names:
+                found.add(authority)
+    return found
 
 
 def glab_environment(

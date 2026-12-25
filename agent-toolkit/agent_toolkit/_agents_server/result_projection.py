@@ -22,10 +22,10 @@ _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTEXT_HANDOFF_CLASSIFICATION = "context_handoff"
 _CONTEXT_HANDOFF_ACTION = (
     "委譲先が会話の容量の区切りで未完の単位を返した（`context_handoff`）。"
-    "同じsessionへ`send_message`で続けさせず、前任の終了を確かめてから`start`の`handoff_from`で後任へ"
+    "同じsessionへ`atk agents send-message`で続けさせず、前任の終了を確かめてから`atk agents start --handoff-from`で後任へ"
     "返却の再開情報と残る工程を渡す。完了した単位はそのまま受領する"
 )
-RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`send_message`を再送する"
+RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`atk agents send-message`を再送する"
 
 
 def resend_after_wait(message: str) -> ActionableError:
@@ -99,7 +99,8 @@ def append_result_next_action(result: dict[str, Any], next_action: str) -> dict[
 
 def with_result_next_action(result: dict[str, Any], label: str | None) -> dict[str, Any]:
     if action := child_completion_next_action(result) or refusal_next_action(result):
-        return {**result, "next_action": action}
+        # 出力の直前にもう一度通るため、後から足した案内を残す。 pyfltr: allow-comment(判断の理由)
+        return result if action in str(result.get("next_action")) else {**result, "next_action": action}
     if is_finalized_wait_statement(result):
         result = _without_review_receipt(result)
     guidance = result_guidance(result, label)
@@ -212,17 +213,6 @@ def is_finalized_wait_statement(result: Mapping[str, Any]) -> bool:
     )
 
 
-def has_unobserved_children(result: Mapping[str, Any]) -> bool:
-    error = result.get("error")
-    return (
-        result.get("status") in ("completed", "failed", "interrupted")
-        and not is_finalized_wait_statement(result)
-        and isinstance(error, dict)
-        and isinstance(children := error.get("unobservedSessions"), list)
-        and bool(children)
-    )
-
-
 def visible_result_lines(message: str) -> list[str]:
     lines: list[str] = []
     fence = ""
@@ -299,13 +289,6 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
     message = result.get("agent_message")
     if result.get("status") == "completed" and has_context_handoff(message):
         guidance.append((_CONTEXT_HANDOFF_ACTION, ()))
-    if has_unobserved_children(result):
-        guidance.append(
-            (
-                guidance_variant("unobserved_children"),
-                (),
-            )
-        )
     if isinstance(message, str) and runtime_inserted.reported_improvement_lines(message):
         guidance.append((improvement_result_next_action(), ("agent-toolkit:delegate/SKILL.md#「受領後の扱い」",)))
     return guidance

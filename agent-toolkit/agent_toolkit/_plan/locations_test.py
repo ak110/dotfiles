@@ -87,61 +87,6 @@ def test_file_birth_date_prefers_creation_time_over_mtime(
     assert _plan_file.file_birth_date(plan) == expected
 
 
-@pytest.mark.parametrize("suffix", ["0900_計画.md", "計画-d4f9.md", "legacy-name.md"])
-@pytest.mark.parametrize(
-    ("modified", "day", "expected_month"),
-    [
-        ((2026, 11, 1), 31, "2026/10"),
-        ((2026, 1, 1), 31, "2025/12"),
-        ((2026, 3, 1), 31, "2026/01"),
-        ((2026, 11, 15), 20, "2026/10"),
-        ((2026, 11, 15), 15, "2026/11"),
-        ((2026, 11, 15), 1, "2026/11"),
-        ((2024, 3, 1), 29, "2024/02"),
-        ((2025, 3, 1), 29, "2025/01"),
-    ],
-)
-def test_portable_plan_file_uses_latest_valid_named_day_without_creation_time(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    suffix: str,
-    modified: tuple[int, int, int],
-    day: int,
-    expected_month: str,
-) -> None:
-    home = tmp_path / "home"
-    notes = tmp_path / "notes"
-    working = home / ".claude/plans" / f"{day:02d}-{suffix}"
-    working.parent.mkdir(parents=True)
-    working.write_text("# 計画\n", encoding="utf-8")
-    modified_epoch = datetime.datetime(*modified, 12).timestamp()
-    os.utime(working, (modified_epoch, modified_epoch))
-
-    def unavailable_creation(_path: pathlib.Path, **_kwargs: object) -> None:
-        return None
-
-    monkeypatch.setattr(_plan_file, "_creation_epoch", unavailable_creation)
-
-    portable = _plan_file.to_portable_plan_file(working, private_notes=notes, home=home)
-
-    assert portable == f"$(atk config get private_notes)/plans/{expected_month}/{working.name}"
-    relative = f"{expected_month}/{working.name}"
-    assert _plan_file.validate_migrated_plan_relative_path(relative) == pathlib.Path(relative)
-    assert _plan_file.resolve_plan_file(portable, private_notes=notes, home=home) == working.resolve()
-
-
-def test_portable_plan_file_round_trips_inside_private_notes(tmp_path: pathlib.Path) -> None:
-    private_notes = tmp_path / "private-notes"
-    plan = private_notes / "plans/2026/08/30-計画保存先移行-d4f9.md"
-    plan.parent.mkdir(parents=True)
-    plan.write_text("# 計画\n", encoding="utf-8")
-
-    portable = _plan_file.to_portable_plan_file(plan, private_notes=private_notes)
-
-    assert portable == "$(atk config get private_notes)/plans/2026/08/30-計画保存先移行-d4f9.md"
-    assert _plan_file.resolve_plan_file(portable, private_notes=private_notes) == plan.resolve()
-
-
 @pytest.mark.parametrize(("modified", "month"), [("2026-11-01", "2026/10"), ("2027-01-01", "2026/12")])
 def test_cli_saves_and_checks_out_month_crossing_bundle_without_creation_time(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, modified: str, month: str
@@ -164,8 +109,6 @@ def test_cli_saves_and_checks_out_month_crossing_bundle_without_creation_time(
         return None
 
     monkeypatch.setattr(_plan_file, "_creation_epoch", unavailable_creation)
-    portable = f"$(atk config get private_notes)/plans/{month}/{name}"
-    assert _plan_file.to_portable_plan_file(working / name, private_notes=notes, home=home) == portable
 
     with pytest.raises(SystemExit) as saved:
         atk.main(["plans", "commit", name, "--skip-push"], home=home)
@@ -180,23 +123,10 @@ def test_cli_saves_and_checks_out_month_crossing_bundle_without_creation_time(
     assert {filename: (working / filename).read_bytes() for filename in contents} == contents
     edited = datetime.datetime(2028, 3, 31, 12).timestamp()
     os.utime(working / name, (edited, edited))
-    assert _plan_file.to_portable_plan_file(working / name, private_notes=notes, home=home) == portable
     with pytest.raises(SystemExit) as resaved:
         atk.main(["plans", "commit", name, "--skip-push"], home=home)
     assert resaved.value.code == 0
     assert {path.name: path.read_bytes() for path in (notes / "plans" / month).iterdir()} == contents
-
-
-def test_portable_plan_file_resolves_working_copy_before_saved_copy(tmp_path: pathlib.Path) -> None:
-    home = tmp_path / "home"
-    private_notes = tmp_path / "private-notes"
-    working = home / ".claude/plans/2026/08/30-計画保存先移行-d4f9.md"
-    working.parent.mkdir(parents=True)
-    working.write_text("# 作業中\n", encoding="utf-8")
-    portable = "$(atk config get private_notes)/plans/2026/08/30-計画保存先移行-d4f9.md"
-
-    assert _plan_file.resolve_plan_file(portable, private_notes=private_notes, home=home) == working.resolve()
-    assert _plan_file.to_portable_plan_file(working, private_notes=private_notes, home=home) == portable
 
 
 @pytest.mark.parametrize("root", ["plans", "wi-processing-lists"])
@@ -238,200 +168,76 @@ def test_reject_saved_similar_review_write_guides_checkout_of_its_bundle(
         assert record.rsplit("/", 1)[1] not in error_info.value.next_action
 
 
+@pytest.mark.parametrize("suffix", ["0900_計画.md", "計画-d4f9.md", "legacy-name.md"])
 @pytest.mark.parametrize(
-    ("validator", "value"),
+    ("modified", "day", "expected_month"),
     [
-        (_plan_file.validate_plan_relative_path, "2026/08/計画.md"),
-        (_plan_file.validate_working_plan_relative_path, "2026/08/30-計画-d4f9.md"),
-        (_plan_file.validate_migrated_plan_relative_path, "2026/08"),
+        ((2026, 11, 1), 31, "2026/10"),
+        ((2026, 1, 1), 31, "2025/12"),
+        ((2026, 3, 1), 31, "2026/01"),
+        ((2026, 11, 15), 20, "2026/10"),
+        ((2026, 11, 15), 15, "2026/11"),
+        ((2026, 11, 15), 1, "2026/11"),
+        ((2024, 3, 1), 29, "2024/02"),
+        ((2025, 3, 1), 29, "2025/01"),
     ],
 )
-def test_path_validators_report_accepted_form_as_next_action(validator, value: str) -> None:
-    with pytest.raises(ActionableError) as error_info:
-        validator(value)
-
-    assert "形式で指定し直す" in error_info.value.next_action
-
-
-def test_portable_plan_file_round_trips_direct_working_copy(tmp_path: pathlib.Path) -> None:
-    home = tmp_path / "home"
-    private_notes = tmp_path / "private-notes"
-    working = home / ".claude/plans/30-計画保存先移行-d4f9.md"
-    working.parent.mkdir(parents=True)
-    working.write_text("# 作業中\n", encoding="utf-8")
-    birth_date = _plan_file.file_birth_date(working)
-    portable = f"$(atk config get private_notes)/plans/{birth_date.year:04d}/{birth_date.month:02d}/{working.name}"
-
-    assert _plan_file.to_portable_plan_file(working, private_notes=private_notes, home=home) == portable
-    assert _plan_file.resolve_plan_file(portable, private_notes=private_notes, home=home) == working.resolve()
-
-
-@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
-def test_portable_reference_does_not_substitute_a_same_name_from_another_month(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, directory: str
+def test_file_birth_date_uses_latest_valid_named_day_without_creation_time(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    modified: tuple[int, int, int],
+    day: int,
+    expected_month: str,
 ) -> None:
-    config = tmp_path / "claude"
-    notes = tmp_path / "notes"
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-    name = "05-1200_same.md"
-    working = config / directory / name
-    working.parent.mkdir(parents=True)
-    working.write_text("# 2月の対象\n", encoding="utf-8")
-    working.with_suffix(".created.json").write_text('{"date": "2026-02-05"}', encoding="utf-8")
+    working = tmp_path / f"{day:02d}-{suffix}"
+    working.write_text("# 計画\n", encoding="utf-8")
+    modified_epoch = datetime.datetime(*modified, 12).timestamp()
+    os.utime(working, (modified_epoch, modified_epoch))
+    monkeypatch.setattr(_plan_file, "_creation_epoch", lambda _path: None)
 
-    jan_reference = f"$(atk config get private_notes)/{directory}/2026/01/{name}"
-    feb_reference = f"$(atk config get private_notes)/{directory}/2026/02/{name}"
-    assert _plan_file.resolve_plan_file(jan_reference, private_notes=notes) == notes / directory / "2026/01" / name
-    assert _plan_file.resolve_plan_file(feb_reference, private_notes=notes) == working
-
-    dated = config / directory / "2026/02" / name
-    dated.parent.mkdir(parents=True)
-    dated.write_text("# 取得先\n", encoding="utf-8")
-    assert _plan_file.resolve_plan_file(feb_reference, private_notes=notes) == dated
+    assert _plan_file.file_birth_date(working).strftime("%Y/%m") == expected_month
+    relative = f"{expected_month}/{working.name}"
+    assert _plan_file.validate_list_path(relative) == pathlib.Path(relative)
 
 
-@pytest.mark.parametrize(
-    "filename",
-    ["01-0900_計画.md", "01-計画-d4f9.md", "31-legacy-name.md"],
-)
-def test_validate_working_plan_relative_path_accepts_direct_formats(filename: str) -> None:
-    assert _plan_file.validate_working_plan_relative_path(filename) == pathlib.Path(filename)
-
-
-@pytest.mark.parametrize("filename", ["00-計画-d4f9.md", "32-計画-d4f9.md", "2026/08/30-計画-d4f9.md"])
-def test_validate_working_plan_relative_path_rejects_invalid_day_or_directory(filename: str) -> None:
-    with pytest.raises(ValueError):
-        _plan_file.validate_working_plan_relative_path(filename)
-
-
-def test_portable_plan_file_prefers_saved_copy_after_finalization(tmp_path: pathlib.Path) -> None:
-    home = tmp_path / "home"
-    private_notes = tmp_path / "private-notes"
-    relative = pathlib.Path("2026/08/30-計画保存先移行-d4f9.md")
-    working = home / ".claude/plans" / relative
-    saved = private_notes / "plans" / relative
-    for path in (working, saved):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("# 計画\n", encoding="utf-8")
-    portable = "$(atk config get private_notes)/plans/2026/08/30-計画保存先移行-d4f9.md"
-
-    assert _plan_file.resolve_plan_file(portable, private_notes=private_notes, home=home) == saved.resolve()
+@pytest.mark.parametrize("value", ["01-0900_計画.md", "01-計画-d4f9.md", "31-legacy-name.md", "2026/08/30-計画-d4f9.md"])
+def test_validate_list_path_accepts_working_and_saved_forms(value: str) -> None:
+    assert _plan_file.validate_list_path(value) == pathlib.Path(value)
 
 
 @pytest.mark.parametrize(
     "value",
     [
-        "$(atk config get private_notes)/../outside.md",
-        "$(atk config get private_notes)/$(touch pwned).md",
-        "$(other command)/plans/2026/08/30-plan-d4f9.md",
-        "$(atk config get private_notes)/C:\\outside.md",
+        "00-計画-d4f9.md",
+        "32-計画-d4f9.md",
+        "2026/08/計画.md",
+        "2026/08",
+        "2026/02/30-計画.md",
+        "../2026/08/30-計画.md",
+        "30-計画:禁止.md",
+        "30-計画.detail.md",
     ],
 )
-def test_portable_plan_file_rejects_escape_or_command_substitution(
-    tmp_path: pathlib.Path,
-    value: str,
-) -> None:
-    with pytest.raises(ValueError):
-        _plan_file.resolve_plan_file(value, private_notes=tmp_path / "private-notes")
+def test_validate_list_path_shows_the_accepted_forms(value: str) -> None:
+    with pytest.raises(ActionableError) as error_info:
+        _plan_file.validate_list_path(value)
 
-
-def test_absolute_plan_file_rejects_symlink_escape(tmp_path: pathlib.Path) -> None:
-    private_notes = tmp_path / "private-notes"
-    outside = tmp_path / "outside.md"
-    link = private_notes / "plans" / "2026/08/link.md"
-    outside.write_text("# outside\n", encoding="utf-8")
-    link.parent.mkdir(parents=True)
-    try:
-        link.symlink_to(outside)
-    except OSError:
-        pytest.skip("シンボリックリンクを作成できない環境")
-
-    with pytest.raises(ValueError, match="シンボリックリンク"):
-        _plan_file.resolve_plan_file(link, private_notes=private_notes)
-
-
-def test_processing_list_references_keep_their_saved_roots(tmp_path: pathlib.Path) -> None:
-    notes = tmp_path / "private-notes"
-    relative = "2026/08/30-作業-d4f9.md"
-    old = notes / "plans" / relative
-    current = notes / "wi-processing-lists" / relative
-    for path, body in ((old, "# 旧\n"), (current, "# 新\n")):
-        path.parent.mkdir(parents=True)
-        path.write_text(body, encoding="utf-8")
-
-    for path in (old, current):
-        portable = _plan_file.to_portable_plan_file(path, private_notes=notes)
-        assert portable == f"$(atk config get private_notes)/{path.relative_to(notes).as_posix()}"
-        assert _plan_file.resolve_plan_file(portable, private_notes=notes) == path.resolve()
-
-
-def test_processing_list_reference_falls_back_only_to_the_matching_working_root(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = tmp_path / "claude"
-    notes = tmp_path / "private-notes"
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-    name = "30-作業-d4f9.md"
-    legacy = config / "plans" / name
-    current = config / "wi-processing-lists" / name
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("# 旧\n", encoding="utf-8")
-    portable = f"$(atk config get private_notes)/wi-processing-lists/2026/08/{name}"
-
-    assert _plan_file.resolve_plan_file(portable, private_notes=notes) == notes / "wi-processing-lists/2026/08" / name
-
-    current.parent.mkdir()
-    current.write_text("# 新\n", encoding="utf-8")
-    current.with_suffix(".created.json").write_text('{"date": "2026-08-30"}', encoding="utf-8")
-
-    assert _plan_file.resolve_plan_file(portable, private_notes=notes) == current.resolve()
-    assert _plan_file.to_portable_plan_file(current, private_notes=notes) == portable
-    assert (
-        _plan_file.resolve_plan_file(portable, private_notes=notes, allow_working_fallback=False)
-        == notes / "wi-processing-lists/2026/08" / name
-    )
-
-
-def test_processing_list_reference_rejects_a_link_into_the_other_saved_root(tmp_path: pathlib.Path) -> None:
-    notes = tmp_path / "private-notes"
-    relative = "2026/08/30-作業-d4f9.md"
-    legacy = notes / "plans" / relative
-    current = notes / "wi-processing-lists" / relative
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("# 旧\n", encoding="utf-8")
-    current.parent.mkdir(parents=True)
-    try:
-        current.symlink_to(legacy)
-    except OSError:
-        pytest.skip("シンボリックリンクを作成できない環境")
-
-    with pytest.raises(ActionableError):
-        _plan_file.resolve_plan_file(current, private_notes=notes)
-    with pytest.raises(ActionableError):
-        _plan_file.resolve_plan_file(f"$(atk config get private_notes)/wi-processing-lists/{relative}", private_notes=notes)
+    assert "yyyy/MM/dd-<名称>.md" in error_info.value.next_action
 
 
 @pytest.mark.parametrize("saved", [False, True], ids=["working", "saved"])
-def test_processing_list_root_does_not_follow_a_link_to_the_legacy_root(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, saved: bool
-) -> None:
-    config = tmp_path / "claude"
-    notes = tmp_path / "notes"
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-    parent = notes if saved else config
-    relative = pathlib.Path("2026/08/30-作業-d4f9.md")
-    legacy_root = parent / "plans"
-    old = legacy_root / (relative if saved else relative.name)
+def test_record_input_does_not_follow_a_link_out_of_its_root(tmp_path: pathlib.Path, saved: bool) -> None:
+    home, notes = tmp_path / "home", tmp_path / "notes"
+    parent = notes if saved else _plan_file.working_plans_root(home).parent
+    old = parent / "plans/2026/08/30-作業-d4f9.md"
     old.parent.mkdir(parents=True)
     old.write_text("# 旧\n", encoding="utf-8")
     new_root = parent / "wi-processing-lists"
     try:
-        new_root.symlink_to(legacy_root, target_is_directory=True)
+        new_root.symlink_to(parent / "plans", target_is_directory=True)
     except OSError:
         pytest.skip("シンボリックリンクを作成できない環境")
-    value = f"$(atk config get private_notes)/wi-processing-lists/{relative.as_posix()}"
 
     with pytest.raises(ActionableError):
-        _plan_file.resolve_plan_file(value, private_notes=notes)
-    with pytest.raises(ActionableError):
-        _plan_file.resolve_plan_file(new_root / old.relative_to(legacy_root), private_notes=notes)
+        _plan_file.locate_plan_input(new_root / "2026/08" / old.name, private_notes=notes, home=home)

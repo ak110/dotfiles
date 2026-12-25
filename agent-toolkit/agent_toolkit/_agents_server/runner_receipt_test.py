@@ -7,10 +7,9 @@ import uuid
 from typing import Any
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
-    mcp_tools,
+    agent_operations,
     runner_answers,
     runner_client,
     service_start_requests,
@@ -19,6 +18,7 @@ from agent_toolkit._agents_server import (
     steward,
     wait_journal,
 )
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._atk.loop import supervisor
 from agent_toolkit._atk.loop.supervisor_records import Delivery
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
@@ -223,7 +223,7 @@ def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: 
             row={"turn_seq": 1},
         )
     settled = service_start_requests._settle_from_runner(tmp_path / request_id, lost)
-    response = service_start_requests._response(request_id, settled).structured_content
+    response = service_start_requests._response(request_id, settled).value
     assert response is not None and response["request_status"] == "pending"
 
 
@@ -240,15 +240,15 @@ async def test_submission_is_answered_after_the_agent_is_saved(
         "model_type": HAIKU,
         "model_override": "user_instruction",
     }
-    submission = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
+    submission = OperationRequest(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
 
-    async def start(params: CallToolRequestParams) -> Any:
-        return CallToolResult(content=[], structured_content=dict(await mcp_tools.start(**(params.arguments or {}))))
+    async def start(params: OperationRequest) -> Any:
+        return OperationResult(await agent_operations.start(**params.arguments))
 
     place.takes = False
     async with conversation(tmp_path, monkeypatch):
         receipt = await requests.call("root-session", submission, start)
-        assert receipt.structured_content is not None and receipt.structured_content["request_status"] == "pending"
+        assert receipt.value is not None and receipt.value["request_status"] == "pending"
         agent_id = agents_db.submitted_agent_id(request_id)
         assert agents_db.read(agent_id) is not None, "担当を保存する前に受付済みと答えた"
         await requests.close()
@@ -258,8 +258,8 @@ async def test_submission_is_answered_after_the_agent_is_saved(
         place.release.set()
         place.ensure()
         await until(lambda: (agents_db.read(agent_id) or {})["status"] == "completed")
-        inquiry = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
-        status = (await requests.call("root-session", inquiry, start)).structured_content
+        inquiry = OperationRequest(name="start_status", arguments={"request_id": request_id})
+        status = (await requests.call("root-session", inquiry, start)).value
         assert status is not None and (status["request_status"], status["session_id"]) == ("started", agent_id)
     assert len(place.prompts) == 1
 
@@ -321,4 +321,4 @@ def test_the_judgment_of_a_failed_conversation_is_shown() -> None:
         columns = dict.fromkeys(("owner_root", "owner_writer", "launcher", "cwd", "plugin_root"), "x")
         row = {"turn_seq": 1, "status": "failed", "quota_failure": judgment}
         agent_id = agents_db.adopt(connection, "conversation", caller={}, resume={}, row=row, **columns)
-    assert runner_client.shown(agent_id, False, None)["quota_failure"] == judgment
+    assert runner_client.shown(agent_id)["quota_failure"] == judgment

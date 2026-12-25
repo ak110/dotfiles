@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_records
+from agent_toolkit._atk import lane, lane_records, lane_submit
 from agent_toolkit._testing import git_repository, lane_support, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args
 from agent_toolkit._testing.lane_support import _invoke
@@ -170,3 +170,52 @@ def test_lane_started_from_a_removed_selection_file_continues_with_registered_wi
     assert "selection_file" not in _stored(created)
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", _LANE)
     assert code == 0 and deleted["removed"] == [_LANE], stderr
+
+
+def test_surplus_lane_keeps_its_product_and_an_ordinary_lane_never_becomes_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, ordinary, _head = _ready_lane(tmp_path, monkeypatch, capsys, None)
+    assert "subscription_only" not in _stored(ordinary)
+    surplus = "lane-20261207-100000-003"
+    limited = ("--subscription-only", "claude")
+
+    def create(lane_id: str, wis: tuple[str, ...], *options: str) -> tuple[int, dict, str]:
+        names = [argument for name in wis for argument in ("--wi", name)]
+        return _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", lane_id, *names, *options)
+
+    code, created, stderr = create(surplus, (_ADDED,), *limited)
+    assert code == 0 and created["subscription_only"] == "claude", stderr
+    more = "20261207-100000-004.md"
+    code, _result, stderr = create(surplus, (_ADDED, more))
+    assert code == 0 and _stored(created)["subscription_only"] == "claude", stderr
+    assert _stored(created)["wis"] == [_ADDED, more]
+
+    for lane_id, record, option in ((_LANE, ordinary, limited), (surplus, created, ("--subscription-only", "codex"))):
+        before = _stored(record)
+        code, _result, stderr = create(lane_id, (*before["wis"], "20261207-100000-005.md"), *option)
+        assert code == 2 and "後からは変えられない" in stderr
+        assert _stored(record) == before
+
+
+def test_adding_a_wi_during_a_submission_ends_at_once_and_works_afterwards(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, created, _head = _ready_lane(tmp_path, monkeypatch, capsys, None)
+    before = _stored(created)
+    added: list[tuple[int, dict, str]] = []
+
+    def verifying(*_args: object) -> dict:
+        added.append(_create(capsys, repo, _LANE, _DONE, _PENDING, _ADDED))
+        raise ValueError("検証の途中で終えた")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_submit, "_submit", verifying)
+        _invoke(capsys, "submit", "--lane", _LANE, "--repo", str(repo))
+    [(code, _result, stderr)] = added
+    assert code == 2 and "`atk lane submit`（PID " in stderr and "同じコマンドを再実行する" in stderr, stderr
+    assert _stored(created) == before
+
+    code, result, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING, _ADDED)
+    assert code == 0 and result["reused"], stderr
+    assert _stored(created)["wis"] == [_DONE, _PENDING, _ADDED]

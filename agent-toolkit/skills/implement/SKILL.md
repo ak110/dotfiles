@@ -23,7 +23,7 @@ description: >
 2. **隔離worktreeでの実装・検証・commit**:
    - 最新のクリーンな取り込み済みコミットから隔離worktreeと作業ブランチを作成し、実装・`変更範囲の検証`・commitを行う。
    - 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時と、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える時は、先に`agent-toolkit:implement/references/pre-check.md`の`実装前確認`をする。
-   - 単一AWIの実装では処理対象WI一覧（計画ファイル）の作成を省き、AWI本文を基準にそのまま次工程へ進んでよい（複数のWIをまとめて追跡する時だけ、`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」に従って作る）。
+   - AWI本文を基準にそのまま次工程へ進む（WIをまとめる別の文書は作らない）。
 3. **実行レビューの収束**:
    - `agent-toolkit:exec-review`に従い、実装担当と別コンテキストのレビュー担当で収束させる（画面・通知の変更がある場合は`ui-ux-review`合格も通す）。
 4. **一時ブランチのpushとマージ用AWIの登録**:
@@ -42,6 +42,7 @@ description: >
    - 常駐へ渡す時は`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
      後続のCIは取り込み側が確かめるため、完了を待たずに会話を終えてよい。
      `agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で自分が取り込み・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
+     取り込んだ直後に、pushを待たずに同スキルの「ローカルの開発環境への反映」を始める。
      レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「取り込み」に従って渡す。
 
 ## 注意点

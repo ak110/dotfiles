@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import session_errors, state
-from agent_toolkit._atk import lane_records, lane_run, lane_workers
+from agent_toolkit._atk import lane_records, lane_workers
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import delivery_class, session_registry, task_documents
 from agent_toolkit._testing import legacy_registry
@@ -156,12 +156,3 @@ def test_only_lane_workers_are_counted(lane: lane_workers.Lane, tmp_path: pathli
     for launch, expected in cases.items():
         found = lane_workers.lane_of(lane_workers.Launch(*launch))
         assert (found.record_path if found else None) == expected, launch
-
-
-def test_lane_run_and_worker_exclude_each_other(lane: lane_workers.Lane, monkeypatch: pytest.MonkeyPatch) -> None:
-    owner = lane_workers.reserve(lane, lane_run_owner=True)
-    with owner, pytest.raises(lane_workers.LaneWorkerConflict), lane_workers.reserve(lane):
-        pass
-    monkeypatch.setattr(lane_run, "is_running", lambda *_args: True)
-    with pytest.raises(lane_workers.LaneWorkerConflict, match="lane-run"), lane_workers.reserve(lane):
-        pass

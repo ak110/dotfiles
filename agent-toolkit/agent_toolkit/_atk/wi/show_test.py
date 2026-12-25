@@ -5,6 +5,7 @@ import pytest
 from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
+from agent_toolkit._testing.atk_support import _mark_fetched
 from agent_toolkit._testing.git_fakes import make_current_worktree_fake as _make_current_worktree_fake
 from agent_toolkit._testing.git_fakes import make_git_remote_fake as _make_git_remote_fake
 from agent_toolkit._testing.git_repository import leaf_git_commands as leaf_git_commands
@@ -300,6 +301,7 @@ class TestShowSummary:
         agent_environment: bool,
     ) -> None:
         notes = _setup_notes(tmp_path)
+        _mark_fetched(notes)
         _write_awi_file(notes, "fb-001.md", body=f"# {_SUMMARY_TITLE}\n\n表示を省くAWI本文")
         _write_uwi_file(notes, "uwi-001.md", question="表示する質問の先頭行\n表示を省く質問の続き", answer="表示を省く回答")
         if agent_environment:

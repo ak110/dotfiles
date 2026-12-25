@@ -13,14 +13,13 @@
 - LinuxとWindowsの両対応
 - Python製コマンドラインツール群（`pytools`）の同梱
 - Agent Plugins、Claude Code、Codexで同じルートを共有するagent-toolkitの配布
-- サプライチェーン攻撃対策設定のグローバル適用（uv・npm・pnpm・miseの公開待機。[詳細](docs/guide/security.md)）
+- サプライチェーン攻撃対策設定のグローバル適用（uv・npm・pnpm・miseの公開待機。[詳細](docs/guide/dotfiles-options.md#公開直後のパッケージを避ける)）
 
 agent-toolkitは、Agent Plugins、Claude Code、Codexで共有できるコーディングエージェント向けツールキットである。
 dotfilesでは、`chezmoi apply`後の処理がagent-toolkitと、使うClaude Code CLI・Codex CLI・uvの導入と更新を担う。
 Claude Codeのクラウドでは、`install-claude-cloud.sh`がagent-toolkitを用意する。
 概要と導入は[agent-toolkitのREADME](agent-toolkit/README.md)と[agent-basicsのREADME](agent-basics/README.md)、
-詳細な設定・操作は[agent-toolkit利用ガイド](docs/guide/claude-code-guide.md)、
-Codex固有の詳細は[Codex利用ガイド](docs/guide/codex-guide.md)を参照する。
+日常の操作と設定は[利用ガイド](docs/guide/index.md)を参照する。
 
 ## 前提条件
 
@@ -70,7 +69,7 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 
 ## 設定（任意）
 
-任意の設定は[dotfilesの任意設定](docs/guide/dotfiles-settings.md)、miseの導入失敗時は[導入の補足](docs/guide/dotfiles-installation.md)を参照する。
+任意の設定は[dotfilesの任意設定](docs/guide/dotfiles-options.md)、導入や更新の失敗は[導入と更新](docs/guide/installation.md#困った時)を参照する。
 
 ## 導入モード
 
@@ -85,13 +84,12 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
 Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、使えるgcloudが導入済みなら残す。
-見送ったことは画面に出さず、更新のログ（`update-dotfiles logs`）にだけ残す。
+見送ったかどうかは、画面ではなく更新のログ（`update-dotfiles logs`）で確かめる。
 gcloudを使わない端末と、mise以外で導入したgcloudが使える端末では、何もしなくてよい。
 使いたいのにgcloudがない端末では、次のどれかを選ぶ。
 開発者モードなどでシンボリックリンクを作れるようにすると、その後の`update-dotfiles`がgcloudを導入する。
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
 組織管理端末では承認済みの導入方法を使うか、管理者に相談する。
-更新は端末の権限やOS設定を変更しない。
 
 Windowsでは、WinGetで入れたGitを`update-dotfiles`が更新し、管理者の確認の画面が出ることがある。
 
@@ -125,11 +123,11 @@ update-dotfiles
 update-dotfiles logs
 ```
 
-容量の確認は[開発環境の容量レポート](docs/guide/dotfiles-capacity.md)を参照する。
+容量の確認は[容量を調べる](docs/guide/dotfiles-options.md#容量を調べる)を参照する。
 
 ### 更新の間に止める常駐
 
-Windowsの`update-dotfiles`は[Desktop Commander MCP](docs/guide/desktop-commander-mcp.md)を止めずに更新する。
+Windowsの`update-dotfiles`は[Desktop Commander MCP](docs/guide/desktop-commander.md)を止めずに更新する。
 メディアリモコンが更新対象を使用中の場合だけ、一時的に止める。
 止めたものは、更新が成功・失敗・Ctrl+Cでの中断のどれで終わっても、その回の`update-dotfiles`が終わるまでに再開する。
 ただし、`update-dotfiles`のプロセスごと強制終了された場合や、停電などでPCが止まった場合は再開されない。

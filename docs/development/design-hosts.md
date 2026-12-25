@@ -8,7 +8,6 @@ Codexの起動管理と更新jobは[design-agents-server-engines.md](design-agen
 
 agent-basicsとagent-toolkitは同じリポジトリと生成器で作り、別リポジトリと独自の依存解決器は入れない。
 品質の定義と起動をbasicsへ集め、工程運用をtoolkitへ分けたのは、品質判断のたびに両方のスキルを起動する重複をなくすためである。
-旧スキル名の転送は設けない。
 ホスト別の依存はmanifestごとに投影し、ホストが提供していない自動依存を仮定しない。
 移設では、提供元名・パス・呼び出しの書き換えと、品質本文の移動を分けて検収する。
 basicsだけを使う時は、プロジェクトが採用する認可と作業手順を当てる。
@@ -31,7 +30,7 @@ no-ai-wordsの検出に、変更行だけを見るフィルターは新設しな
 
 ## 規範の集約先と参照方向
 
-WI処理の運用の全体像は[process-loopの設計記録](design-process-loop.md#要求の登録から公開振り返りまで)に置き、人向けの`docs/guide/claude-code-guide.md`は導入と操作の案内に保つ。
+WI処理の運用の全体像は[process-loopの設計記録](design-process-loop.md#要求の登録から公開振り返りまで)に置き、人向けの`docs/guide/`は導入と操作の案内に保つ。
 段ごとの担当と確認のコマンドは、実装を変える時にだけ使い、各担当の判断には自分のスキルで足りるため、配布物には最初に呼ぶスキルごとの役割だけを置く。
 
 複数の主体が使う契約は1か所の基準文書へ集め、各主体の文書には読む時点と固有の差分だけを残す。
@@ -130,7 +129,7 @@ SessionStartの出力を整理する時の目安は、最大構成で8,000文字
 
 - 品質原則の索引と事実・返却の資料は、委譲先の共通基準が示す制約や返却の基準と重なるため一律には入れない。
 - 読込表の読み方は列名から分かるため、`agent-basics:writing-standards/SKILL.md`は一律には入れない。
-- 全体作業契約は作業中に変わる記録なので、本文でなく絶対パスとSHA-256だけを載せ、そのファイルを読ませる。
+- 全体作業契約は作業中に変わる記録なので、絶対パスとSHA-256だけを載せ、そのファイルを読ませる。
 - 委譲先の共通基準・役割文書・役割の起動時資料と、ユーザーの規範は本文を渡す。
   担当が更新する記録ではなく、別に読ませても読み取りの往復が増えるだけであり、ユーザーの規範は常時読込のないホストでも同じに使えるようにするためである。
 
@@ -233,7 +232,6 @@ Codex 0.163.0では、App Serverの`plugin/list` RPCもlocal marketplaceの新�
 この上流のcache寿命の不整合は[openai/codex#31383](https://github.com/openai/codex/issues/31383)で0.142.5から0.162.0までの複数のバージョンとOSから報告され、live hookの再読み込みも[openai/codex#36605](https://github.com/openai/codex/issues/36605)などで未解決である。
 そのためdotfiles向けの生成済みhook定義は、バージョン別のキャッシュの外へ先に置く`atk-hook`を使う。
 共有配布物のhook定義は、dotfilesとClaude Codeのcacheを前提にできないため`${PLUGIN_ROOT}`から起動する。
-cache versionの管理表、キャッシュを配布元のファイルへリンクでつなぐ処理（POSIXとWindowsの両方）、ファイル同期は設けない。
 
 ### 通常整理
 
@@ -260,6 +258,13 @@ Codex 0.172.0はバージョンのディレクトリの名前を文字列の順�
 Claude Code 2.1.303の`claude plugin uninstall`とmarketplaceの削除は、plugin cacheの実体を孤立の標識（`.orphaned_at`）付きで残す。
 他のscopeが残らないpluginでは永続データ領域（`plugins/data/<id>/`）を削除する（どちらも隔離した設定ディレクトリでの観測）。
 deprecated pluginの除去は実体を消さず、データ領域も`--keep-data`で残すため延期の対象にしない。
+
+Claude Codeは、`.claude/settings.json`で有効にしたpluginを、会話を始めた作業ツリーごとに`installed_plugins.json`へ登録し、作業ツリーを消しても登録を残す。
+登録にある版は回収しないため、`update-dotfiles`は、ディレクトリのなくなった`ak110-dotfiles`の登録を先に外す（2026-12-25のcirceでは、`agent-basics`の登録303件のうち299件が該当した）。
+作業ツリーを消す側で登録を外す案は、`git worktree remove`を直接使う経路から漏れるため採らない。
+
+旧版は、名前を変えてから消す（Claude CodeとCodexで同じ`plugin_cache_versions.remove_version`を使う）。
+その場で中身を1つずつ消していた時は、別のプロセスが同じ版へファイルを書き足すと`Directory not empty`で失敗し、更新の後処理を全部やり直した。
 
 新しいバージョンへhookを付け替える案は、既存バージョンのskill・MCP・遅延importを守れないため採らない。
 プロセスの終了まで更新を延期する案は、後から再開できる保存済みセッションを判定できず、Codexを常用する環境で更新が終わらないため採らない。

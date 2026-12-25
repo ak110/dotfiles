@@ -22,11 +22,11 @@ from agent_toolkit._atk.wi.formatters import (
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import display_time
 from agent_toolkit._common import wi_show_attachments as _show_attachments
+from agent_toolkit._common.delegated_session import resolve_conversation_session_id
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.quotation_heading import current_heading
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
-from agent_toolkit._plan.owner_records import resolve_conversation_session_id
 
 THREAD_USER_FIELD = "ユーザーの投稿"
 

@@ -52,7 +52,7 @@ _WORKER = textwrap.dedent(
                 continue
         if tool == "crash":
             os._exit(7)
-        if "id" in message and tool != "slow":
+        if "id" in message and tool not in ("slow", "atk_agents"):
             result = {"pid": os.getpid(), "initialized": initialized}
             print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
     """
@@ -60,7 +60,9 @@ _WORKER = textwrap.dedent(
 
 
 class _Host:
-    def __init__(self, directory: pathlib.Path, *, idle: float = 300.0, environment: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, directory: pathlib.Path, *, idle: float = 300.0, environment: dict[str, str] | None = None, leave: float = 10.0
+    ) -> None:
         self.record = directory / "worker.jsonl"
         self.directory = directory
         worker = directory / "worker.py"
@@ -75,11 +77,22 @@ class _Host:
         code = (
             "import json, pathlib, sys; from agent_toolkit._agents_server import mcp_answers, mcp_door; "
             "place = pathlib.Path(sys.argv[3]); "
+            "mcp_door._EXIT_SECONDS = float(sys.argv[5]); "
             "answers = mcp_answers.Answers(place / 'plugin', json.loads(sys.argv[4]), place / 'answers.json'); "
             "sys.exit(mcp_door.Door(json.loads(sys.argv[1]), answers=answers, idle_seconds=float(sys.argv[2])).run())"
         )
         self.process = subprocess.Popen(
-            [sys.executable, "-S", "-c", code, json.dumps(command), str(idle), str(directory), json.dumps(environment or {})],
+            [
+                sys.executable,
+                "-S",
+                "-c",
+                code,
+                json.dumps(command),
+                str(idle),
+                str(directory),
+                json.dumps(environment or {}),
+                str(leave),
+            ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             cwd=_PLUGIN_ROOT,
@@ -116,8 +129,8 @@ class _Host:
     def receive(self) -> dict[str, Any]:
         return json.loads(self._lines.get(timeout=_WAIT))
 
-    def initialize(self) -> int:
-        self.send("initialize", 1)
+    def initialize(self, client: str = "claude-code") -> int:
+        self.send("initialize", 1, clientInfo={"name": client})
         answer = self.receive()
         assert answer["id"] == 1
         self.send("notifications/initialized")
@@ -153,8 +166,8 @@ def test_a_worker_is_started_only_by_the_first_message(tmp_path: pathlib.Path) -
 
 
 def test_a_later_conversation_opens_without_the_tool_implementation(tmp_path: pathlib.Path) -> None:
-    def opened(host: _Host) -> list[Any]:
-        initialized = host.initialize()
+    def opened(host: _Host, client: str = "claude-code") -> list[Any]:
+        initialized = host.initialize(client)
         host.send("tools/list", 2)
         listed = host.receive()
         assert listed["id"] == 2
@@ -182,6 +195,9 @@ def test_a_later_conversation_opens_without_the_tool_implementation(tmp_path: pa
     with _Host(tmp_path, environment={"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}) as host:
         opened(host)
         assert workers(host) == 4
+    with _Host(tmp_path) as host:
+        opened(host, "codex-mcp-client")
+        assert workers(host) == 5
 
 
 def test_an_idle_worker_stops_and_the_next_request_sees_an_initialized_one(tmp_path: pathlib.Path) -> None:
@@ -303,6 +319,16 @@ def test_closed_input_delivers_the_last_answer_before_the_exit(tmp_path: pathlib
         assert host.process.stdin is not None
         host.process.stdin.close()
         assert host.receive()["id"] == 2
+        assert host.process.wait(timeout=_WAIT) == 0
+        _wait_ended(first)
+
+
+def test_closed_input_does_not_wait_for_an_agent_result_that_nobody_reads(tmp_path: pathlib.Path) -> None:
+    with _Host(tmp_path, leave=3600) as host:
+        first = host.initialize()
+        host.send("tools/call", 2, name="atk_agents")
+        assert host.process.stdin is not None
+        host.process.stdin.close()
         assert host.process.wait(timeout=_WAIT) == 0
         _wait_ended(first)
 

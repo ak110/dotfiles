@@ -17,7 +17,7 @@ from agent_toolkit._agents_server import (
     plugin_root,
     record_paths,
     shared_layout,
-    wait_body_observation,
+    wait_journal,
 )
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
@@ -79,7 +79,7 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
     if not session.prompt or not session.model_type:
         raise ActionableError(
             f"前任の起動入力が保持されていません: {session.session_id}",
-            next_action="前任の記録を読み、確認できた起動条件と残工程を通常の`start`へ渡す",
+            next_action="前任の記録を読み、確認できた起動条件と残工程を通常の`atk agents start`へ渡す",
         )
     if record_only:
         located = record_paths.find_session_record(session.session_id)
@@ -189,7 +189,7 @@ def _collected_wait_results(session_id: str) -> list[tuple[str, pathlib.Path]]:
     area = find_session_temp(session_id)
     if area is None:
         return []
-    directory = area / wait_body_observation.BODY_DIRECTORY
+    directory = area / wait_journal.BODY_DIRECTORY
     if directory.is_symlink() or not directory.is_dir():
         return []
     try:
@@ -275,7 +275,8 @@ def _handoff_lines(original: str, notice: str, history: str) -> list[str]:
 def _children_instruction() -> str:
     return (
         "前任が起動した担当は、そのままこの会話の担当として続く。"
-        "`atk agents list`で確かめ、通知と結果は`atk agents wait`で受け取り、`show`と`send_message`も使える。"
+        "`atk agents list`で確かめ、通知と結果は`atk agents wait`で受け取り、"
+        "`atk agents show`と`atk agents send-message`も使える。"
     )
 
 

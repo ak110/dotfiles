@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, manager_types, mcp_tools
+from agent_toolkit._agents_server import launch_requests, manager_types
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import task_documents
@@ -22,12 +22,6 @@ _REAL_PLUGIN_PREFLIGHT_ASYNC = launch_requests.check_plugin_commands
 
 def _use_real_plugin_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(launch_requests, "check_plugin_commands", _REAL_PLUGIN_PREFLIGHT_ASYNC)
-
-
-def _start_tool() -> Any:
-    tool = mcp_tools.mcp._tool_manager.get_tool("start")
-    assert tool is not None
-    return tool
 
 
 def _role_document_text(

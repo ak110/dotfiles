@@ -52,7 +52,6 @@ async def test_released_conversation_returns_after_the_reset(
     codec = service_state._StateCodec()
     stored = json.loads(json.dumps(codec.encode(state.SessionResumeState.from_session(ended))))
     if version == "before":
-        del stored["fields"]["claude_blocks"]
         stored["fields"]["claude_subscription_retry_at"] = codec.encode(retry_at)
     saved = codec.decode(stored)
     resumed = state.SessionState("ended", str(tmp_path), engine="claude")

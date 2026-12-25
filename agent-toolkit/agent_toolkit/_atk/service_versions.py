@@ -166,6 +166,9 @@ class RunningCode:
         self._read_published_source()
         return self._identity
 
+    def _generation_of(self, published: pathlib.Path) -> str | None:
+        return self._identity.generation if published == self._root else _published_generation(published)
+
     def _read_published_source(self) -> None:
         if self._released:
             # `pytools/_internal/local_plugin_release.py`の公開は一覧、元のcommitの順に書く。
@@ -174,7 +177,7 @@ class RunningCode:
             source = full_oid(published_distribution.published_source(self._dotfiles))
             published = published_distribution.published_root(self._root)
             try:
-                if source and published and _published_generation(published) == self._identity.generation:
+                if source and published and self._generation_of(published) == self._identity.generation:
                     self._identity = dataclasses.replace(self._identity, revision=source, version=_manifest_version(published))
             except OSError as error:
                 _LOGGER.warning("公開中の配布物を読めないため、前に確かめた版を答える: %s", error)
@@ -305,8 +308,12 @@ def serve_identity(host: str, port: int, *, strict: bool = False) -> ServeIdenti
     return identity
 
 
+def reachable_host(host: str) -> str:
+    return {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+
+
 def _query_serve(host: str, port: int, *, strict: bool) -> tuple[ServeIdentity | None, str]:
-    connection = http.client.HTTPConnection({"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host), port, timeout=5)
+    connection = http.client.HTTPConnection(reachable_host(host), port, timeout=5)
     try:
         connection.request("GET", IDENTITY_PATH)
         with connection.getresponse() as response:

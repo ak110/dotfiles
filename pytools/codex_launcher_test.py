@@ -235,10 +235,7 @@ def _peer(tmp_path: pathlib.Path) -> _Peer:
         ("partial", "medium", 0),
         ("error", "medium", 1),
         ("corrupt", "medium", 1),
-        ("mcp-error", "medium", 1),
         ("mcp-unavailable", "medium", 0),
-        ("elicitation", "medium", 0),
-        ("elicitation-cancel", "medium", 130),
     ],
 )
 @pytest.mark.asyncio
@@ -252,18 +249,13 @@ async def test_public_launcher_preserves_work_and_stop_contract(peer: _Peer, mod
     records = peer.records()
     assert len(records) == 1, (stdout, stderr, records)
     record = records[0]
-    assert record["starts"] == (
-        1 if mode in {"completed", "cancel", "error", "corrupt", "mcp-error", "elicitation-cancel"} else 2
-    )
+    assert record["starts"] == (1 if mode in {"completed", "cancel", "error", "corrupt"} else 2)
     assert record["effort"] == effort
 
     launches = peer.root / "discovery-launches"
     assert not launches.exists(), launches.read_text(encoding="utf-8")
-    if mode == "elicitation-cancel":
-        assert not tuple((peer.root / "results").glob("*.json"))
-        return
-    if mode in {"error", "corrupt", "mcp-error"}:
-        assert {"error": "thread/resume", "corrupt": "JSONDecodeError", "mcp-error": "子孫復旧"}[mode] in stderr
+    if mode in {"error", "corrupt"}:
+        assert {"error": "thread/resume", "corrupt": "JSONDecodeError"}[mode] in stderr
         assert not tuple((peer.root / "results").glob("*.json"))
         return
     output = json.loads(stdout)
@@ -271,11 +263,9 @@ async def test_public_launcher_preserves_work_and_stop_contract(peer: _Peer, mod
     if mode not in {"completed", "cancel"}:
         assert output["cwd"] == record["cwd"]
         assert record["turns"][-1]["status"] == "completed"
-        if mode == "mcp-unavailable":
-            assert not (peer.root / "children" / f"{record['id']}.json").exists()
-        else:
-            child = json.loads((peer.root / "children" / f"{record['id']}.json").read_text(encoding="utf-8"))
-            assert child["direct_parent"] == record["id"]
+        checked = json.loads((peer.root / "mcp-checks" / f"{record['id']}.json").read_text(encoding="utf-8"))
+        assert checked == {"server": "agents_server"}
+        assert (peer.root / "mcp-reloaded").exists() == (mode == "mcp-unavailable")
     if mode == "partial":
         assert (peer.root / "metadata-observed").exists()
     if mode == "lost-response":
@@ -333,7 +323,7 @@ async def test_launcher_closes_proxy_pipes_after_proxy_exit(peer: _Peer) -> None
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
-        "子孫の復元中に通常TUIが接続をリセットして終了しても、自動復旧の失敗として報告しない。"
+        "agents_serverの再接続中に通常TUIが接続をリセットして終了しても、自動復旧の失敗として報告しない。"
         + " 実CLIのプロセス境界で終了状態と標準エラーを確認する。"
     ),
 )

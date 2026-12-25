@@ -557,7 +557,7 @@ async def test_session_hands_off_when_its_kind_leaves_the_order(monkeypatch, tmp
         action = handoff_next_action.result_next_action(
             {"engine": session.engine, "session_id": session.session_id, **session.previous_result()}
         )
-        assert action is not None and "handoff_from" in action
+        assert action is not None and "--handoff-from" in action
     assert not any(method == "thread/resume" for method, _ in client.requests)
 
 

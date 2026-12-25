@@ -38,7 +38,7 @@ from agent_toolkit._agents_server.session_errors import (
     mark_start_not_created,
 )
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
-from agent_toolkit._atk import candidate_exclusions, lane_workers
+from agent_toolkit._atk import candidate_exclusions, claude_connection, claude_usage_refresh, lane_workers, launch_refresh
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._common import (
@@ -68,6 +68,20 @@ class NoResolvedCandidates(ActionableError):
         super().__init__("no model candidates remain: " + "; ".join(excluded.values()), next_action=MODEL_TYPE_NEXT_ACTION)
         self.excluded = excluded
         attach_start_failure(self, "no_candidates", excluded_candidate_payload(excluded))
+
+
+def _covered_by_subscription(candidates: list[ModelCandidate]) -> list[ModelCandidate]:
+    def covered() -> list[ModelCandidate]:
+        return [item for item in candidates if _config_resolution.subscription_covers_model(*item[:2])]
+
+    found = covered()
+    if len(found) == len(candidates):
+        return found
+    # 観測が古いだけでも枠の外と判定されるため、断る前に取り直す。 pyfltr: allow-comment(判断の理由)
+    launch_refresh.refresh_for_launch(
+        "claude", lambda: claude_usage_refresh.refresh_claude(claude_connection.configured_connection("subscription"), None)
+    )
+    return covered()
 
 
 def _selects_configured_candidates(model_type: str, phase: str | None, launch_kind: LaunchKind) -> bool:
@@ -299,6 +313,14 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                     Check.AUTHORITY.explain(f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。"),
                     next_action=f"{limit.engine} のモデル候補を指定する",
                 )
+            if limit.kind == "subscription":
+                covered = await run_file_operation(_covered_by_subscription, candidates)
+                if not covered:
+                    raise ActionableError(
+                        Check.AUTHORITY.explain("サブスクリプションの枠で使えると確認できたモデルの候補がありません。"),
+                        next_action="`atk config usage --refresh`で枠を取り直すか、枠に含まれるモデルの候補を指定する",
+                    )
+                candidates = covered
         preferred = candidates[0] if candidates else None
         unsupported = dict(excluded_candidates or {})
         candidates = [candidate for candidate in candidates if candidate not in unsupported]
@@ -342,7 +364,8 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             raise ActionableError(
                 Check.OWNER.explain(f"前任は実行中です: {session_id}"),
                 next_action=(
-                    f"前任`{session_id}`の終了を`atk agents wait`で待つか、同じ前任へ`kill`で中断を要求して終了後に引き継ぐ"
+                    f"前任`{session_id}`の終了を`atk agents wait`で待つか、"
+                    f"同じ前任へ`atk agents kill`で中断を要求して終了後に引き継ぐ"
                 ),
             )
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current

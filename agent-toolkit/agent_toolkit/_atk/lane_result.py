@@ -1,39 +1,27 @@
 from __future__ import annotations
 
-import json
 import pathlib
 import time
-import typing
 from typing import Annotated, Literal
 
 import pydantic
 
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.rejection import Check
 
 REPORTS = "reports"
 
 GitOid = Annotated[str, pydantic.Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
 
 
-class Blocker(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(frozen=True)
-
-    kind: str
-    detail: str
-
-
 class LaneResult(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True)
 
     lane_id: str
-    phase: Literal["integrated", "submitted", "blocked"]
+    phase: Literal["integrated", "submitted"]
     head: GitOid
-    summary: str = ""
     branch: str | None = None
     integrated_head: GitOid | None = None
     treatments: tuple[str, ...] = ()
-    blocker: Blocker | None = None
 
 
 def reports_directory(record_path: pathlib.Path) -> pathlib.Path:
@@ -65,13 +53,3 @@ def save(record_path: pathlib.Path, result: LaneResult) -> pathlib.Path:
     path = directory / f"{result.lane_id}-{time.time_ns()}-{result.phase}.json"
     atomic_write(path, result.model_dump_json(indent=2))
     return path
-
-
-def read_record(record_path: pathlib.Path) -> dict[str, typing.Any]:
-    record = json.loads(record_path.read_text(encoding="utf-8"))
-    if not isinstance(record, dict):
-        raise ValueError(Check.MISTAKE.explain(f"レーンの登録がJSONオブジェクトではない: {record_path}"))
-    missing = [key for key in ("lane", "repo", "branch", "base_branch") if not isinstance(record.get(key), str)]
-    if missing:
-        raise ValueError(Check.MISTAKE.explain(f"レーンの登録に{'、'.join(missing)}が無い: {record_path}"))
-    return record

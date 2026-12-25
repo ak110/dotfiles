@@ -10,9 +10,26 @@ import pytest
 from mcp.types import CallToolResult, TextContent
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import legacy_service, service_owner_lookup, service_rpc, service_transport, tool_commands
+from agent_toolkit._agents_server import (
+    admission,
+    agent_operations,
+    input_validation,
+    launch_requests,
+    launch_requests_preflight,
+    legacy_service,
+    runner_answers,
+    runner_client,
+    service_owner_lookup,
+    service_rpc,
+    service_transport,
+    tool_call_metrics,
+    tool_commands,
+)
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, delivery_class, runtime_environment
+from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted, StartInputError
+from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, state_paths
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.legacy_registry import own_as
 
@@ -163,16 +180,6 @@ def test_cli_rejects_arguments_that_are_not_json_objects(
     assert "次の操作:" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(("command", "tool"), list(tool_commands.TOOLS.items()))
-def test_schema_shows_mcp_tool_definition(command: str, tool: str, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["agents", command, "--schema"])
-
-    definition = json.loads(capsys.readouterr().out)
-    assert definition["name"] == tool
-    assert definition["inputSchema"]["type"] == "object"
-
-
 def _register(monkeypatch: pytest.MonkeyPatch, *, alive: set[str], current: Any) -> None:
     own_as(monkeypatch, "owner")
     legacy_registry.publish(
@@ -249,3 +256,82 @@ def test_cli_send_message_reuses_delivery_id_after_uncertain_failure(monkeypatch
     ids = [payload["params"]["arguments"]["delivery_id"] for _operation, payload, _timeout in sent]
     assert ids[0] == ids[1]
     assert ids[2] != ids[1]
+
+
+@pytest.mark.parametrize("command", ["send-message", "kill", "stop"])
+def test_a_wrong_target_is_refused_without_a_failure_log(command: str, capfd: pytest.CaptureFixture[str]) -> None:
+    unknown = f"a2-{uuid.uuid4()}"
+    assert _run(command, {"session_id": unknown, **({"prompt": "続けて"} if command == "send-message" else {})}) == 1
+    printed = capfd.readouterr()
+    assert (printed.out + printed.err).count(f"unknown session: {unknown}") == 1
+    log = state_paths.state_dir() / "agents-server.log"
+    assert not log.exists() or "予期しない失敗" not in log.read_text(encoding="utf-8")
+
+
+def test_unexpected_failure_is_logged_but_not_repeated_on_the_terminal(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    async def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("想定外の故障")
+
+    monkeypatch.setattr(runner_client, "call", fail)
+    assert _run("kill", {"session_id": f"a2-{uuid.uuid4()}"}) == 1
+    printed = capfd.readouterr()
+    assert (printed.out + printed.err).count("想定外の故障") == 1
+    log = (state_paths.state_dir() / "agents-server.log").read_text(encoding="utf-8")
+    assert "担当の操作の予期しない失敗: operation=kill" in log
+
+
+def _worker_refusal(case: str) -> ActionableError:
+    if case == "answered_cwd":
+        with pytest.raises(ActionableError) as raised:
+            launch_requests_preflight.require_working_directory("/missing/directory")
+        return raised.value
+    if case == "answered_authority":
+        return ActionableError(Check.AUTHORITY.explain("枠の外の候補"), next_action="枠の中の候補を選ぶ")
+    return ActionableError("担当のプロセスが止まった", next_action="状態を確かめる")
+
+
+@pytest.mark.parametrize(
+    ("case", "result"),
+    [
+        ("full", "full"),
+        ("quota", "quota_exhausted"),
+        ("input", "invalid_input"),
+        ("role", "invalid_input"),
+        ("prompt", "invalid_input"),
+        ("answered_cwd", "invalid_input"),
+        ("answered_authority", "authorization_denied"),
+        ("answered_stop", "unexpected_error"),
+        ("crash", "unexpected_error"),
+    ],
+)
+def test_refusals_are_recorded_and_only_unexpected_failures_are_logged(
+    monkeypatch: pytest.MonkeyPatch, case: str, result: str
+) -> None:
+    async def refuse(_name: str, _arguments: Any) -> dict[str, Any]:
+        if case == "full":
+            raise admission.Full(admission.Block("満員"))
+        if case == "quota":
+            raise CandidatesQuotaExhausted("候補がない", next_action="待つ")
+        if case == "input":
+            raise StartInputError("入力がない", next_action="入力を渡す")
+        if case == "role":
+            launch_requests.resolve_task_document_path("general")
+        if case == "prompt":
+            input_validation.validate_prompt(" ")
+        if case.startswith("answered_"):
+            raise runner_client._raised(runner_answers.error_payload(_worker_refusal(case)))
+        raise RuntimeError("想定外")
+
+    monkeypatch.setattr(agent_operations, "call", refuse)
+    assert _run("start", {"prompt": "調べる"}) == 1
+
+    log = state_paths.state_dir() / "agents-server.log"
+    warned = log.exists() and "予期しない失敗" in log.read_text(encoding="utf-8")
+    assert warned == (result == "unexpected_error")
+    rows = (state_paths.state_dir() / tool_call_metrics.FILE_NAME).read_text(encoding="utf-8").splitlines()
+    start_row, end_row = map(json.loads, rows)
+    assert end_row["result"] == result
+    assert start_row["transport"] == end_row["transport"] == "cli"
+    assert start_row["call_id"] == end_row["call_id"]

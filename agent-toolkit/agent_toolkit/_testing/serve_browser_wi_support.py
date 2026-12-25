@@ -445,3 +445,9 @@ async def _wait_and_close_operation_notice(page: playwright.async_api.Page, text
     await page.get_by_role("status").filter(has_text=text).wait_for(state="visible")
     await page.locator("#operation-notice-close-button").click()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
+
+
+async def _restore_draft(scope: playwright.async_api.Locator) -> None:
+    offer = scope.get_by_role("button", name="前回の書きかけを戻す")
+    await offer.click()
+    await playwright.async_api.expect(offer).to_be_hidden()

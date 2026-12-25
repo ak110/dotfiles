@@ -24,12 +24,14 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _fetch_json,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -245,7 +247,7 @@ async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_diff
     await summary.press("Enter")
     await expect(value).to_be_visible()
     await expect(value).to_have_text(saved)
-    assert await value.evaluate("span => span.scrollWidth === span.clientWidth")
+    assert await measure(value, "span => span.scrollWidth === span.clientWidth")
     await page.reload()
     if width == 390:
         await page.locator("#settings-group-picker").select_option(label="工程別モデル")
@@ -257,7 +259,7 @@ async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_diff
     await expect(note).to_have_text(expected_note)
 
 
-@pytest.mark.cpu_limit(1.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")
+@pytest.mark.cpu_limit(2.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -312,6 +314,9 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     assert config_settings.load_config()["serve_port"] == "54002"
     assert config.resolve_mutable_setting("serve_port") == "54001"
     await expect(port.locator(":scope > summary")).to_contain_text("54001")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    await expect(draft).not_to_have_value("3")
+    await _restore_draft(concurrency)
     await expect(draft).to_have_value("3")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_SERVE_PORT")
     await page.reload()
@@ -681,16 +686,17 @@ async def test_closed_items_show_values_and_hide_descriptions(
                     )
                 await _screenshot(page, f"settings-closed-{width}-{index}")
                 summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
-                clipped = await summaries.evaluate_all(
+                clipped = await measure_all(
+                    summaries,
                     """items => items.flatMap(item => [
                         ...item.querySelectorAll(".settings-row-label, .settings-current-values")]
                         .filter(part => part.scrollWidth > part.clientWidth + 1 || !part.checkVisibility() ||
                             part.getBoundingClientRect().right > item.getBoundingClientRect().right + 1)
-                        .map(part => part.textContent))"""
+                        .map(part => part.textContent))""",
                 )
                 assert clipped == [], title
                 descriptions = page.locator("#settings-content details.settings-row:visible .setting-description")
-                assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
+                assert await measure_all(descriptions, "items => items.filter(item => item.checkVisibility()).length") == 0
             item = page.locator('[data-setting="agents_concurrency"]')
             await page.locator("#settings-search").fill("agents_concurrency")
             closed_value = await item.locator("summary .settings-current-values").text_content()

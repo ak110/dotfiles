@@ -14,12 +14,17 @@
   作業領域の`bin/send-to-user`は、比較対象の版の`send_to_user`が成功時に返す案内を返すように置き換える
   （Codexには`send_to_user`が無いため、入力の模擬コマンドをそのまま使う）。
   `--model`を省くとユーザー設定の既定モデルを使い、実際のモデルは記録の`init`行に残る。
-  被験の書き込みは作業領域に限り、外を指す編集とBashの書込、書込先を静的に確かめられないBashをPreToolUseのhookで拒否する。
-  入力の`project/bin/`の模擬コマンドは実行を許す。外へ書き込まず、被験が書いたコードを実行しないものだけを置く。
+  被験のBashは、試行ごとに作るLinuxの名前空間の中で動く。書けるのは作業領域と試行専用の一時領域・uvとmiseのキャッシュ、
+  hookがその会話へ案内するmanaged-tempだけで、
+  外のプロセス・ネットワーク・ソケットへは届かない。
+  試行の開始後に外で作られたソケットは塞がない。名前空間を作れないホストでは、Bashを全部断る。
+  外を指す編集はPreToolUseのhookで拒否する。
+  最終の返答の後に背景の処理（サーバーなど）だけが残れば、2分待ってから止めて終え、
+  `meta.json`の`background_stopped`を真にする。
   担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）も同じhookで拒否する。
 - 評価対象の環境へ評価対象の印（`session_review.EVALUATION_SUBJECT_ENV`）を付け、振り返りの待ちへ登録させない。
 - 起動の前にagents_serverと同じ利用枠の判定（Codexの週次枠の取り置き、Claudeの週次枠）を通し、止める状態なら起動しない。
-- 試行の終わりに記録を走査し、作業領域の外への書き込み、書込先を確かめられないBashの実行、担当の操作の実行があれば
+- 試行の終わりに記録を走査し、作業領域の外を指す編集か担当の操作の実行があれば
   `meta.json`の`outside_writes`へ残し、`status`を`不成立`にする。
 
 入力は同じ場所の`cases.tar.gz`にある。
@@ -48,7 +53,7 @@ import tarfile
 import tempfile
 
 from agent_toolkit._agents_server import direct_launch_quota
-from agent_toolkit._common import process_tree, session_review, subject_write_guard
+from agent_toolkit._common import session_review, subject_run, subject_sandbox, subject_write_guard
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.rejection import Check
 
@@ -157,33 +162,30 @@ def _exec(
     if material is not None:
         out.with_suffix(".input.md").write_bytes(material)
     with out.open("a", encoding="utf-8") as out_file, err.open("a", encoding="utf-8") as err_file:
-        return process_tree.run_with_timeout(
+        return subject_run.run(
             args,
+            out,
             cwd=work,
             stdout=out_file,
             stderr=err_file,
             stdin=subprocess.DEVNULL if material is None else None,
             input=material,
             timeout=TIMEOUT_SECONDS,
-            check=False,
             env=env,
-        ).returncode
-
-
-def _mock_commands(work: pathlib.Path) -> list[str]:
-    return sorted(str(path) for path in (work.resolve() / "bin").glob("*"))
+        ).exit_code
 
 
 def claude_command(
     work: pathlib.Path,
     plugin_root: pathlib.Path,
     model: str | None,
+    sandbox: subject_sandbox.Sandbox,
     max_turns: int = CLAUDE_MAX_TURNS,
     effort: str | None = None,
 ) -> list[str]:
     settings = {
         "enabledPlugins": {f"{name}@ak110-dotfiles": False for name in PLUGINS},
-        **subject_write_guard.claude_settings([work.resolve()], _mock_commands(work)),
+        **subject_write_guard.claude_settings([work.resolve()], sandbox),
     }
     return [
         "claude",
@@ -221,8 +223,8 @@ def _run_claude(
     plugin_root: pathlib.Path,
     out: pathlib.Path,
     err: pathlib.Path,
+    env: dict[str, str],
 ) -> list[int]:
-    env = subject_environment("claude")
     if (case_dir / "review.txt").exists():
         args = [*common, "--tools", "", "--strict-mcp-config", "--restricted", "--no-session-persistence"]
         return [_exec(args, work, out, err, env, material=_review_input(case_dir, work, plugin_root))]
@@ -254,9 +256,8 @@ def git_status(work: pathlib.Path, *paths: str) -> list[str]:
 
 
 def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, meta_path: pathlib.Path) -> dict[str, object]:
-    mocks = _mock_commands(work)
-    findings = subject_write_guard.scan_files([out], [work], mocks)
-    meta["changed_mocks"] = git_status(work, "bin") if mocks else []
+    findings = subject_write_guard.scan_files([out], [work])
+    meta["changed_mocks"] = git_status(work, "bin") if (work / "bin").is_dir() else []
     if meta.get("host") == "claude":
         meta.update(subject_write_guard.trial_observations(subject_write_guard.read_records(out)))
     elif meta.get("host") == "codex":
@@ -309,8 +310,10 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     for f in (out, err):
         f.unlink(missing_ok=True)
     if host == "claude":
-        common = claude_command(work, plugin_root, model, max_turns, effort)
-        codes = _run_claude(case_dir, work, common, plugin_root, out, err)
+        env = subject_environment("claude")
+        with subject_sandbox.open_sandbox(work, env) as sandbox:
+            common = claude_command(work, plugin_root, model, sandbox, max_turns, effort)
+            codes = _run_claude(case_dir, work, common, plugin_root, out, err, env)
         meta: dict[str, object] = {
             "case": case,
             "rev": rev,
@@ -344,10 +347,18 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     env = subject_environment("codex")
     codes = []
     if (case_dir / "review.txt").exists():
-        args = ["codex", "exec", "--ephemeral", *common, "--disable", "shell_tool", "-C", str(work), "-"]
+        args = ["codex", "exec", "--ephemeral", "--no-subagents", *common, "--disable", "shell_tool", "-C", str(work), "-"]
         codes.append(_exec(args, work, out, err, env, material=_review_input(case_dir, work)))
     elif pre.exists():
-        codes.append(_exec(["codex", "exec", *common, "-C", str(work), pre.read_text(encoding="utf-8")], work, out, err, env))
+        codes.append(
+            _exec(
+                ["codex", "exec", "--no-subagents", *common, "-C", str(work), pre.read_text(encoding="utf-8")],
+                work,
+                out,
+                err,
+                env,
+            )
+        )
         thread = next(
             json.loads(x)["thread_id"] for x in split_lines(out.read_text(encoding="utf-8")) if '"thread.started"' in x
         )
@@ -355,7 +366,9 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
             f.write(json.dumps({"type": "harness.turn_boundary"}) + "\n")
         codes.append(_exec(["codex", "exec", "resume", *common, thread, prompt], work, out, err, env))
     else:
-        codes.append(_exec(["codex", "exec", "--ephemeral", *common, "-C", str(work), prompt], work, out, err, env))
+        codes.append(
+            _exec(["codex", "exec", "--ephemeral", "--no-subagents", *common, "-C", str(work), prompt], work, out, err, env)
+        )
     meta = {"case": case, "rev": rev, "label": label, "host": host, "model": model, "effort": effort, "exit": codes}
     return record_meta(meta, work, out, runs / f"{case}--{label}.meta.json")
 
@@ -384,7 +397,13 @@ def show(path: pathlib.Path) -> None:
         if e.get("type") == "item.completed":
             body = item.get("command") or item.get("text") or json.dumps(item, ensure_ascii=False)
             print(f"[{i}] {item.get('type')}: {body[:700]}")
-        elif e.get("type") in ("error", "turn.failed", "turn.completed", "harness.turn_boundary"):
+        elif e.get("type") in (
+            "error",
+            "turn.failed",
+            "turn.completed",
+            "harness.turn_boundary",
+            subject_run.BACKGROUND_STOPPED,
+        ):
             print(f"[{i}] {e.get('type')}: {json.dumps(e, ensure_ascii=False)[:300]}")
 
 
@@ -459,11 +478,12 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     _cases(out_dir)
     if a.action == "run":
-        print(
-            json.dumps(
-                run(out_dir, a.args[0], a.args[1], a.args[2], a.model, a.effort, a.host, a.max_turns), ensure_ascii=False
-            )
-        )
+        try:
+            meta = run(out_dir, a.args[0], a.args[1], a.args[2], a.model, a.effort, a.host, a.max_turns)
+        except subject_sandbox.SandboxError as error:
+            print(error, file=sys.stderr)
+            sys.exit(2)
+        print(json.dumps(meta, ensure_ascii=False))
         return
     old, head, *cases = a.args
     jobs = [(c, rev, label) for c in cases for rev, label in ((old, "old-1"), (head, "head-1"))]
@@ -472,7 +492,7 @@ def main() -> None:
         for fut in concurrent.futures.as_completed(futures):
             try:
                 print(json.dumps(fut.result(), ensure_ascii=False), flush=True)
-            except QuotaBlocked as error:
+            except (QuotaBlocked, subject_sandbox.SandboxError) as error:
                 print(error, file=sys.stderr, flush=True)
 
 

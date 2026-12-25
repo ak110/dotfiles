@@ -46,6 +46,17 @@ def _http_port(target: RepositoryTarget) -> int | None:
     return target.port or _HTTP_PORTS.get(target.protocol or "")
 
 
+def _registered_for_push(forge: str, target: RepositoryTarget, remote: RepositoryTarget) -> bool:
+    """SSHのpush先が、forge CLIの登録で対象のAPIの接続先だけに対応するか。 pyfltr: allow-comment(判断の理由)"""
+    if remote.hostname is None or target.authority is None or remote.protocol in _HTTP_PORTS:
+        return False
+    try:
+        authorities = _forge_cli.registered_authorities(forge, remote.hostname)
+    except ValueError:
+        return False
+    return {authority.lower() for authority in authorities} == {target.authority.lower()}
+
+
 def matches_local_push_target(forge: str, repository: str, timeout: float) -> bool:
     try:
         target = parse_repository(
@@ -79,9 +90,11 @@ def matches_local_push_target(forge: str, repository: str, timeout: float) -> bo
                 remote = parse_repository(url)
             except RunListError:
                 continue
-            if remote.hostname is None or remote.hostname.lower() != hostname.lower():
-                continue
             if remote.project_path.lower() != target.project_path.lower():
+                continue
+            if _registered_for_push(forge, target, remote):
+                return True
+            if remote.hostname is None or remote.hostname.lower() != hostname.lower():
                 continue
             if (
                 target_port is not None
@@ -752,9 +765,11 @@ def resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = Non
         return explicit, repository
     target = parse_repository(repository)
     if target.hostname is not None:
-        if forge := _forge_from_hostname(target.hostname):
+        forge, authorities = _identify_forge(target.hostname)
+        # SSHのポートとホスト名からは、APIの接続先が分からない。 pyfltr: allow-comment(判断の理由)
+        if target.protocol in _HTTP_PORTS or {target.hostname.lower(), target.authority} & authorities:
             return forge, repository
-        raise RunListError("指定ホストのforge種別を判別できない")
+        return forge, _registered_location(forge, authorities, target.project_path)
 
     try:
         registered = config_settings.repository_settings(check_paths=False)
@@ -772,12 +787,32 @@ def resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = Non
     if len(hosts) > 1:
         raise RunListError(Check.MISTAKE.explain(f"同じプロジェクトパスに複数のホストが一致: {', '.join(sorted(hosts))}"))
     if hosts:
-        host = hosts.pop()
-        if forge := _forge_from_hostname(host):
-            if "." not in host or (forge == "github" and target.project_path.count("/") != 1):
-                raise RunListError("自動判定したホストとプロジェクトパスをCI照会用の識別子に変換できない")
-            return forge, f"{host}/{target.project_path}"
+        forge, authorities = _identify_forge(hosts.pop())
+        return forge, _registered_location(forge, authorities, target.project_path)
     raise RunListError("一致するGit remoteとリポジトリ登録から対象forgeを判別できない")
+
+
+def _identify_forge(hostname: str) -> tuple[str, set[str]]:
+    if forge := _forge_from_hostname(hostname):
+        return forge, {hostname.lower()}
+    try:
+        registered = {forge: _forge_cli.registered_authorities(forge, hostname) for forge in ("github", "gitlab")}
+    except ValueError as error:
+        raise RunListError(f"{hostname}のforge種別を判別できない: {error}") from error
+    found = [forge for forge, authorities in registered.items() if authorities]
+    if len(found) == 1:
+        return found[0], registered[found[0]]
+    reason = "ghとglabの両方に登録がある" if found else "ホスト名にgithub・gitlabがなく、gh・glabのどちらにも登録がない"
+    raise RunListError(f"{hostname}のforge種別を判別できない（{reason}）")
+
+
+def _registered_location(forge: str, authorities: set[str], project_path: str) -> str:
+    if len(authorities) > 1:
+        raise RunListError(Check.MISTAKE.explain(f"forge CLIの複数の登録が同じホストに一致: {', '.join(sorted(authorities))}"))
+    location = f"{next(iter(authorities))}/{project_path}"
+    if parse_repository(location).hostname is None or (forge == "github" and project_path.count("/") != 1):
+        raise RunListError("自動判定したホストとプロジェクトパスをCI照会用の識別子に変換できない")
+    return location
 
 
 def _forge_from_hostname(hostname: str) -> str | None:

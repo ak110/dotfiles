@@ -1,6 +1,7 @@
 import dataclasses
 import functools
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -55,11 +56,14 @@ def test_endless_update_is_postponed_after_every_required_step(
     captured = capsys.readouterr()
     shown = captured.out + captured.err
     assert ended.value.code == (0 if usable else 1)
-    postponed = updates if usable else updates[1:]
+    failed = [] if usable else [target for target in updates if f"{target}を使えることを確かめられない" in shown]
+    postponed = [target for target in updates if target not in failed]
     assert f"更新を見送ったツール: {'、'.join(postponed)}。" in shown
     assert "次回の`update-dotfiles`で更新する" in shown
+    assert shown.count("上の秒数は打ち切るまでの時間") == len(postponed)
     if not usable:
-        assert f"{updates[0]}を使えることを確かめられない" in shown
+        assert "Codex CLI" in failed
+        assert not {"miseとmiseが管理するツール", "Git for Windows"} & set(failed)
 
 
 def _run_after_deadline(monkeypatch: pytest.MonkeyPatch, platform: str) -> set[str]:
@@ -123,3 +127,31 @@ def test_required_step_leaves_the_update_of_an_installed_cli(
     assert not updated
     assert module.update().changed
     assert updated == [True]
+
+
+def test_updates_without_shared_resources_run_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    together = threading.Barrier(4, timeout=30)
+    finished: list[str] = []
+
+    def update(target: str) -> post_apply_outcome.PostApplyOutcome:
+        if target == "miseとmiseが管理するツール":
+            assert "Codex CLI" in finished
+        elif target != "Git for Windows":
+            together.wait()
+        finished.append(target)
+        return post_apply_outcome.PostApplyOutcome()
+
+    steps = []
+    for step in post_apply.DEFAULT_STEPS:
+        if isinstance(step.run, functools.partial):
+            target = step.run.args[0].target
+            spec = post_apply._Update(target, functools.partial(update, target), lambda: True, lambda: True)  # noqa: SLF001
+            run = functools.partial(step.run.func, spec)
+        else:
+            run = _make_step(step.name, [])
+        steps.append(dataclasses.replace(step, run=run, platforms=(), host_resources=False))
+
+    results, _ = post_apply.run(steps)
+
+    assert not [result.reason for result in results if not result.ok]
+    assert finished[-1] == "Git for Windows"

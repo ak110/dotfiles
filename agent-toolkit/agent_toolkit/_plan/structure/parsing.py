@@ -73,7 +73,7 @@ def is_wi_list_plan(content: str) -> bool:
     return parsed is not None and "work_kind" not in parsed[0]
 
 
-def _awi_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
+def _awi_plan_metadata(content: str, *, any_os_repo: bool = False) -> tuple[PlanMetadata | None, list[str]]:
     parsed = parse_frontmatter(normalize_newlines(content.lstrip("\ufeff")))
     assert parsed is not None
     header = parsed[0]
@@ -81,7 +81,8 @@ def _awi_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
     errors = []
     if not isinstance(route, str) or not route.strip():
         errors.append("launch_routeは空でない文字列にする")
-    if not isinstance(repo, str) or not pathlib.Path(repo).is_absolute():
+    path_types = (pathlib.PurePosixPath, pathlib.PureWindowsPath) if any_os_repo else (pathlib.Path,)
+    if not isinstance(repo, str) or not any(path_type(repo).is_absolute() for path_type in path_types):
         errors.append("target_repoは対象リポジトリの絶対パスにする")
     if kind is not None and kind not in ("通常変更", "バグ対応"):
         errors.append("work_kindは通常変更またはバグ対応にする")
@@ -100,9 +101,12 @@ def _awi_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
     return PlanMetadata("", tuple(values.items()), values, tuple((name, "") for name in wis), ()), []
 
 
-def parse_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
+def parse_plan_metadata(content: str, *, any_os_repo: bool = False) -> tuple[PlanMetadata | None, list[str]]:
+    """`any_os_repo`は、別のOSのホストで保存した記録を表示する時に指定する。
+    費用の集計は、過去の期間の値を変えないように指定しない。 pyfltr: allow-comment(判断の理由)
+    """
     if is_awi_plan(content):
-        return _awi_plan_metadata(content)
+        return _awi_plan_metadata(content, any_os_repo=any_os_repo)
     body = list(iter_markdown_body_lines(content))
     headings = extract_headings(content)
     sections: dict[str, list[int]] = {}

@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     backends,
     child_environment,
     codex,
@@ -17,7 +18,6 @@ from agent_toolkit._agents_server import (
     launch_requests,
     launcher_records,
     manager,
-    mcp_tools,
     record_paths,
     session_errors,
     state,
@@ -214,11 +214,11 @@ async def test_freeform_start_appends_result_guidance_only_to_delivery(
         if mode == "delegate":
             whole_contract = tmp_path / "work-contract.md"
             whole_contract.write_text("目的: 原稿を確認する。\n", encoding="utf-8")
-            started = await mcp_tools.start(
+            started = await agent_operations.start(
                 cwd=str(tmp_path), mode=mode, prompt=request, model_type="chores", whole_contract_path=str(whole_contract)
             )
         else:
-            started = await mcp_tools.start(cwd=str(tmp_path), mode=mode, prompt=request)
+            started = await agent_operations.start(cwd=str(tmp_path), mode=mode, prompt=request)
 
         session = current.sessions[started["session_id"]]
         assert session.launch_kind == mode
@@ -261,7 +261,7 @@ async def test_public_start_keeps_connection_and_mcp_diagnostics(
     async with manager.AgentsServerManager() as current:
         agents_server_support.install_backend(current, "claude", DiagnosticBackend(current.sessions, "claude"))
         manager_conversation.use(monkeypatch, current)
-        response = await mcp_tools.start(
+        response = await agent_operations.start(
             mode="delegate",
             cwd=str(tmp_path),
             prompt="処理",
@@ -302,10 +302,10 @@ async def test_public_start_classifies_dependency_import_failure(
             monkeypatch.setattr(sys, "prefix", str(environment))
         if engine == "codex":
             with pytest.raises(ModuleNotFoundError):
-                await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="review")
+                await agent_operations.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="review")
             assert not selected.start_calls and not current.sessions
         else:
-            response = await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="review")
+            response = await agent_operations.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="review")
             assert response["session_id"] == "codex-session"
             assert len(selected.start_calls) == 1
             assert "claude-session" not in current.sessions
@@ -328,7 +328,7 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
         manager_conversation.use(monkeypatch, first)
         candidates = "codex:gpt-6-sol/medium,claude:test/medium"
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", candidates)
-        response = await mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt="調査", model_type="chores_fast")
+        response = await agent_operations.start(mode="explore", cwd=str(tmp_path), prompt="調査", model_type="chores_fast")
         assert response["session_id"] == "claude-session"
         assert response["excluded_candidates"][0]["reason"] == "candidateDependencyUnavailable"
         assert probe.probe_calls == 1
@@ -342,7 +342,9 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
             agents_server_support.install_backend(second, "codex", second_probe)
             agents_server_support.install_backend(second, "claude", second_selected)
             manager_conversation.use(monkeypatch, second)
-            repeated = await mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt="再調査", model_type="chores_fast")
+            repeated = await agent_operations.start(
+                mode="explore", cwd=str(tmp_path), prompt="再調査", model_type="chores_fast"
+            )
             assert repeated["session_id"] == "claude-session"
             assert not second_probe.start_calls
             assert second_probe.probe_calls == 0
@@ -366,7 +368,7 @@ async def test_engine_dependency_exhaustion_is_request_local(tmp_path: pathlib.P
         candidates = "codex:gpt-6-sol/medium,codex:gpt-6-astra/high"
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", candidates)
         with pytest.raises(session_errors.ActionableRuntimeError) as raised:
-            await mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt="調査", model_type="chores_fast")
+            await agent_operations.start(mode="explore", cwd=str(tmp_path), prompt="調査", model_type="chores_fast")
         message = str(raised.value)
         assert "no available model candidates" in message
         assert message.count("dependencyUnavailable") == 2
@@ -377,7 +379,7 @@ async def test_engine_dependency_exhaustion_is_request_local(tmp_path: pathlib.P
 
 
 async def _start_chores_task(cwd: pathlib.Path) -> dict[str, Any]:
-    return await mcp_tools.start(
+    return await agent_operations.start(
         cwd=str(cwd),
         subagent_md_path="add-wi",
         extra_params={
@@ -486,7 +488,7 @@ async def test_prelaunch_save_failure_does_not_register_an_unstarted_backend(
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
         manager_conversation.use(monkeypatch, current)
         with pytest.raises(PermissionError):
-            await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
+            await agent_operations.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
         assert not current.sessions
         assert not backend.start_calls
 
@@ -508,7 +510,7 @@ async def test_task_start_delivers_launcher_record_without_manual_input(
         found = record_paths.SessionRecord(engine, paths) if paths else None
         monkeypatch.setattr(record_paths, "find_session_record", lambda _session_id, **_kwargs: found)
         role = launch_requests.resolve_task_document_path("add-wi")
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             cwd=str(tmp_path),
             subagent_md_path=str(role),
             extra_params={

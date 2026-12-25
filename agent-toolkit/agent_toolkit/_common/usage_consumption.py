@@ -21,6 +21,7 @@ class Observation(NamedTuple):
     name: str | None
     resets_at: float | None
     used_percent: float
+    last_observed_at: float | None = None
 
 
 class Increase(NamedTuple):
@@ -28,6 +29,7 @@ class Increase(NamedTuple):
     window: int
     percent: float
     restarted: bool
+    recovered_at: float | None
 
 
 @dataclass
@@ -35,7 +37,7 @@ class _Window:
     number: int
     resets_at: float | None
     peak: float
-    last: dict[str | None, float] = field(default_factory=dict)
+    last: dict[str | None, Observation] = field(default_factory=dict)
     current: set[str | None] = field(default_factory=set)
 
 
@@ -67,17 +69,26 @@ def increases(observations: Iterable[Observation]) -> Iterator[Increase]:
         window = _window_of(windows, row)
         name, used = row.name, row.used_percent
         # 揺れが続いた低下を回復と取り違えないよう、最大値ではなく直前の値と比べる。 pyfltr: allow-comment(判断の理由)
-        recovered = _recovered(window.last.get(name, used), used)
+        before = window.last.get(name, row)
+        recovered = _recovered(before.used_percent, used)
         restarted = recovered or name not in window.current
+        recovered_at = None
         if recovered and name in window.current:
+            # 観測の途切れの間に使った分を短い時間で使ったと見積もると、使いすぎと誤って作業を止める。
+            # pyfltr: allow-comment(判断の理由)
+            recovered_at = row.observed_at if used == 0 else before.last_observed_at or before.observed_at
             window.current.clear()
             window.peak = 0.0
             window.resets_at = row.resets_at
         # 小さい低下は回復とみなさないため、今の最大値に近い値も回復後とみなす。 pyfltr: allow-comment(判断の理由)
         stale = restarted and not recovered and name in window.last and used > window.peak + _WOBBLE_PERCENT
-        window.last[name] = used
+        window.last[name] = row
         if stale:
             continue
         window.current.add(name)
-        yield Increase(row.observed_at, window.number, max(0.0, used - window.peak), restarted)
+        yield Increase(row.observed_at, window.number, max(0.0, used - window.peak), restarted, recovered_at)
         window.peak = max(window.peak, used)
+
+
+def restarted_at(observations: Iterable[Observation]) -> float | None:
+    return max((row.recovered_at for row in increases(observations) if row.recovered_at is not None), default=None)

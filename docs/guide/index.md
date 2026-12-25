@@ -1,51 +1,67 @@
 # 利用者向けガイド
 
-dotfilesとagent-toolkitの導入・設定・日常操作を、目的から探す。
+## 全体の流れ
 
-## agent-toolkit（Claude Code・Codex共通）
+```mermaid
+flowchart LR
+  U["あなた"] -->|"会話・atk serve・CLI"| AWI["AWI（作業の依頼）"]
+  AWI --> P["process-loopかprocess-wiが実装・検証・レビュー"]
+  P --> M["取り込みと公開"]
+  P -->|"判断が要る時"| UWI["UWI（質問と報告）"]
+  UWI -->|"あなたの回答"| P
+  M -->|"終了報告"| UWI
+```
 
-### 最初に使う
+## 始める
 
-| 目的 | 次に読む |
+| 目的 | ページ |
 | --- | --- |
-| 初回導入・最初の操作 | [agent-toolkitのREADME](../../agent-toolkit/README.md)、[端末とランチャー](claude-code-guide.md) |
-| クラウドやZIPでの導入 | [環境ごとの導入](claude-code-installation.md) |
-| dotfilesの導入でmiseが失敗した | [導入の補足](dotfiles-installation.md) |
-| 品質スキルだけを使う | [agent-basicsのREADME](../../agent-basics/README.md) |
+| 端末・claude.ai・クラウドへ導入して更新する | [導入と更新](installation.md) |
+| 初めて使う時の最初の操作を確かめる | [最初の操作](../../agent-toolkit/README.md#最初の操作) |
 
-### 日常の操作
+## 毎日使う
 
-| 目的 | 次に読む |
+| 目的 | ページ |
 | --- | --- |
-| どの方法で作業を頼むか選ぶ | [5つの作業パターン（単回実行型を含む）](claude-code-workflows.md) |
-| WIを登録・回答する、process-loopを運用する | [WIの登録と回答](claude-code-wi.md) |
-| 画面で回答・通知・状態を確認する | [atk serveの画面](claude-code-serve.md#atk-serveの画面) |
-| 他のAIからPCを操作する | [Desktop Commanderの初回準備と停止](desktop-commander-mcp.md) |
+| 作業を頼み、AWIを登録してUWIに答える | [作業の頼み方と回答](requests.md)（[AWIを登録する](requests.md#awiを登録する) / [UWIに答える](requests.md#uwiに答える)） |
+| 頼み方を選ぶ、定期実行する、同期する | [頼み方を選ぶ](requests.md#頼み方を選ぶ) / [定期的に実行する](requests.md#定期的に実行する) / [ほかの端末と同期する](requests.md#ほかの端末と同期する) |
+| process-loopを常駐させて自動処理する | [process-loop](process-loop.md)（[始める](process-loop.md#始める) / [指示を伝える](process-loop.md#指示を伝える) / [止める](process-loop.md#止める)） |
+| 利用枠、工程別モデル、同時実行数を変える | [利用枠とモデル](usage-models.md) |
 
-### 設定画面から探す
+## 設定する
 
-「設定」に出る分類名と同じ順で並べる。
-
-| 分類 | 説明 |
+| 目的 | ページ |
 | --- | --- |
-| 接続・資格情報 | [接続の使い分け](claude-code-connections.md#接続の使い分け)・[設定例](claude-code-connection-examples.md) |
-| 利用枠 | [画面の読み方](claude-code-serve.md#利用枠と従量課金)・[配分とリセット](claude-code-models.md#利用枠とリセット設定) |
-| 工程別モデル | [候補の確認と上書き](claude-code-models.md#工程別モデル) |
-| 週次・自動実行 | [GLATasksの連携](claude-code-serve.md#glatasksのoauth連携)・[週次調査とX API](claude-code-features.md#週次分析と外部情報の調査) |
-| リポジトリ | [処理対象と検証OS](claude-code-wi.md#処理対象と検証os) |
-| atk serve | [起動と画面一覧](claude-code-serve.md#起動と画面一覧)・[パスキーでのログイン](claude-code-serve.md#パスキーでログインした人だけに画面を使わせる) |
-| 環境 | [設定の適用と確認](claude-code-settings.md#atk-config) |
-| 一時指定 | [従量課金の一時指定](claude-code-connections.md#緊急時だけ従量課金を許可する) |
+| 設定の優先順、共有設定、リポジトリ、週次・自動実行を整える | [設定と共有](settings.md) |
+| 接続の使い分け、従量課金の一時許可、Gemini APIを扱う | [接続と費用](connections.md) |
+| 画面を外から開き、パスキー認証や通知、二重暗号化を使う | [画面を外から使う](remote-access.md) |
+| APIキーなどを伏せ、公開前に非公開の語を調べる | [伏せる値と公開前の語](secrets.md) |
 
-### Claude Codeの個別設定
+## 環境ごと
 
-- [Claude Code・VSCodeの設定](claude-code-settings.md) / [Claude Codeの機能](claude-code-features.md)
+| 目的 | ページ |
+| --- | --- |
+| CodexのAPI接続を登録して使う | [Codex](codex.md) |
+| Claude CodeをランチャーやModsで使う | [Claude Code](claude-code-guide.md) |
+| SSHの分割管理、公開直後のパッケージの回避、容量確認、Antigravity CLI、OpenCodeを使う | [dotfilesの任意設定](dotfiles-options.md) |
+| 外部のAIからPCを操作する | [Desktop Commander](desktop-commander.md) |
 
-## Codex固有の操作
+## 資料
 
-- [Codex利用ガイド](codex-guide.md): 起動、更新・信頼、利用枠、接続
+| 目的 | ページ |
+| --- | --- |
+| AIへの頼み方に役立つ分野別の用語を調べる | [用語の参考資料](ai-vocabulary-posts.md) |
+| 品質スキルだけを使う | [agent-basics](../../agent-basics/README.md) |
 
-## dotfiles全般・その他
+## 設定画面から探す
 
-- [dotfilesの任意設定](dotfiles-settings.md): GitHub、回線が遅い時の更新、Antigravity、OpenCode、プラグイン
-- [容量の確認](dotfiles-capacity.md) / [SSH設定](ssh-config.md) / [セキュリティ](security.md) / [用語の参考資料](ai-vocabulary-posts.md)
+| 分類 | ページ |
+| --- | --- |
+| 接続・資格情報 | [接続の使い分け](connections.md#接続の使い分け) |
+| 利用枠 | [利用枠](usage-models.md#利用枠) |
+| 工程別モデル | [工程別モデル](usage-models.md#工程別モデル) |
+| 週次・自動実行 | [週次・自動実行](settings.md#週次自動実行) |
+| リポジトリ | [リポジトリ](settings.md#リポジトリ) |
+| atk serve | [画面を開く](remote-access.md#画面を開く) |
+| 環境 | [設定の優先順](settings.md#設定の優先順) |
+| 一時指定 | [従量課金を一時的に許可する](connections.md#従量課金を一時的に許可する) |

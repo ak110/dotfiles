@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import agent_operations, launch_requests
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.role_runtime import RuntimeCode
 from agent_toolkit._agents_server.session_errors import StartInputError
@@ -68,14 +68,16 @@ async def test_public_start_distinguishes_loaded_code_from_updated_role(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         if stage == "valid":
-            result = await mcp_tools.start(
+            result = await agent_operations.start(
                 str(tmp_path), subagent_md_path=role, extra_params=params, whole_contract_path=str(contract)
             )
             assert result["session_id"] == "codex-session"
             assert len(backend.start_calls) == 1
             return
         with pytest.raises((ActionableError, ValueError)) as rejected:
-            await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=params, whole_contract_path=str(contract))
+            await agent_operations.start(
+                str(tmp_path), subagent_md_path=role, extra_params=params, whole_contract_path=str(contract)
+            )
         assert not backend.start_calls
     message = rejected.value.message if isinstance(rejected.value, ActionableError) else str(rejected.value)
     if stage == "input":
@@ -108,7 +110,7 @@ async def test_start_rejects_prompt_missing_required_input(
     manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
 
     with pytest.raises(ValueError, match=rf"目的.*{re.escape(str(task_document))}"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
 
     assert called is False
 
@@ -130,7 +132,7 @@ async def test_start_accepts_exec_review_prompt_with_documented_input_names(
     manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
     extra_params = _observed_input_params(task_document.name, tmp_path)
 
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
 
     assert response == {"session_id": "session", "status": "running", "label": "担当"}
     assert called is True
@@ -143,7 +145,7 @@ async def test_start_delivers_undeclared_input_with_a_warning(monkeypatch: pytes
     manager_conversation.use(monkeypatch, manager)
     extra_params = _observed_input_params(task_document.name, tmp_path) | {"追加指示": "検証はpytestで行う"}
 
-    response = await mcp_tools.start(str(tmp_path), role="exec", params=extra_params)
+    response = await agent_operations.start(str(tmp_path), role="exec", params=extra_params)
 
     (warning,) = [item["message"] for item in response["warnings"] if item["scope"] == "startup-input"]
     assert "追加指示" in warning and "固有指示" in warning
@@ -185,11 +187,11 @@ async def test_start_input_rejection_points_to_owning_contract(
     manager_conversation.use(monkeypatch, backend)
 
     with pytest.raises(ActionableError) as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
 
     message = _actionable_message(raised.value)
     assert "必須入力が欠けています: " + missing_name in message
-    assert "`start`を再発行" in message
+    assert "`atk agents start`を再発行" in message
     if placement in {"unresolved", "sectionless"}:
         assert "入力説明の起動・受領契約を解決できません" in message
         assert "役割を`起動対象:`に挙げる契約と入力の節を修復" in message
@@ -226,7 +228,7 @@ async def test_start_rejects_invalid_task_document_request_with_next_action(
     path = str(launch_requests.resolve_task_document_path("exec")) if document == "exec.subagent.md" else document
 
     with pytest.raises(ValueError) as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=path, extra_params=extra_params)
+        await agent_operations.start(str(tmp_path), subagent_md_path=path, extra_params=extra_params)
 
     assert operation in _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
     assert "`delegate`" not in _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
@@ -243,7 +245,7 @@ async def test_start_resolves_role_name_to_own_plugin_root(
     manager_conversation.use(monkeypatch, manager)
     subagent_md_path = "add-wi" if form == "role-name" else str(task_document)
 
-    response = await mcp_tools.start(
+    response = await agent_operations.start(
         str(tmp_path), subagent_md_path=subagent_md_path, extra_params=_observed_input_params(task_document.name, tmp_path)
     )
 
@@ -275,7 +277,7 @@ async def test_start_rejects_unresolvable_role_name_with_accepted_roles(
     manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ValueError) as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=subagent_md_path, extra_params={})
+        await agent_operations.start(str(tmp_path), subagent_md_path=subagent_md_path, extra_params={})
 
     message = _actionable_message(raised.value)
     body, next_action = message.split(NEXT_ACTION_PREFIX, 1)
@@ -304,7 +306,7 @@ async def test_start_reports_missing_model_type_declaration_as_defect(
     )
 
     with pytest.raises(ValueError, match="model_type") as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
     assert "frontmatter" in next_action and "start" in next_action
@@ -365,7 +367,7 @@ async def test_start_accepts_declared_optional_inputs(monkeypatch: pytest.Monkey
     manager_conversation.use(monkeypatch, manager)
     extra_params = _observed_input_params(task_document.name, tmp_path) | {"固有指示": "検証は1回"}
 
-    await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
+    await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
 
     prompt = manager.start.await_args.args[1]
     assert "\n入力:\n" in prompt
@@ -399,7 +401,7 @@ async def test_add_wi_start_fills_a_missing_destination_from_the_working_directo
             git_repository.run_git(tmp_path, "remote", "add", "origin", "git@github.com:example/repository.git")
             target = "github.com/example/repository"
         for written, filled in ((None, True), ("調査で確定", False), ("github.com/example/other", False)):
-            response = await mcp_tools.start(str(tmp_path), role="add-wi", params={"投入する要求": request(written)})
+            response = await agent_operations.start(str(tmp_path), role="add-wi", params={"投入する要求": request(written)})
             messages = [item["message"] for item in response.get("warnings", []) if item["scope"] == "startup-input"]
             assert [message.endswith(target) for message in messages] == [True] * filled
             assert (f"投入先: {target}" in backend.prompts[-1].splitlines()) == filled
@@ -416,10 +418,10 @@ async def test_add_wi_destination_is_filled_unless_every_request_has_one(
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = f"共通入力: `{common}`\n\n{text}"
-        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 
@@ -442,10 +444,10 @@ async def test_add_wi_destination_ignores_requirements_and_destinations_in_examp
         manager_conversation.use(monkeypatch, manager)
         text = "## 要求 本文\n- 種別: AWI\n\n" + example
         params = {"投入する要求": text, "引き継ぎ記録先": str(tmp_path / "handoff.md")}
-        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = text.replace("- 種別:", "- 投入先: github.com/example/repository\n- 種別:")
-        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 
@@ -458,10 +460,10 @@ async def test_add_wi_destination_is_read_only_from_an_unfenced_compact_input(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         params = {"投入する要求": f"```text\n{compact}\n```", "引き継ぎ記録先": str(tmp_path / "handoff.md")}
-        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = compact + "\n発話: 依頼の原文"
-        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 

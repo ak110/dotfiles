@@ -18,11 +18,10 @@
 `first_pass` の `stage: ci`（公開CIの初回）は、`--only ci` か `--ci-failure-evidence` を指定したときだけ、GitHub Actionsの実行一覧から数える。
 誰も待たなかったpushも数える。
 対象は `atk config repos` に登録したGitHubのリポジトリで、`gh` で実行一覧と最初の試行を読み取れる権限が要る。
-数えるのは `push` イベントで起動したrunだけで、`pull_request`・`schedule`・`workflow_dispatch`・`release` などのrunは数えない。
+数えるのは `push` イベントで起動したrunだけである。
 commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
 `--previous-since` で前期と当期を比べるときは、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
 単位はpushしたcommitの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<workflow名>`）とする。
-同じSHAでもリポジトリやブランチが異なるrunは同じ単位に数えない。
 初回の成否は最初の試行の結論で決め、結論の読み方は[commitのCIの判定](design-release.md#commitのciの判定)に従う（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
 成功・失敗の件数は `observed_count` に数え、取消は `cancelled_count`、未完了は `incomplete_count`、スキップなど他の結論は `not_performed_count` に分ける。
 `unresolved_count` は最新の試行が成功していない単位の数である。
@@ -48,6 +47,8 @@ GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJU
 設定の宣言値だけでは、実行されたコマンドや試験と、検出した欠陥は特定できない。
 
 `cost-metrics-mcp-tool-call` は、週・ツール・サーバーのバージョンごとに結果別件数と所要の中央値・95パーセンタイルを返す。
+MCPの呼び出しと、`atk agents`のCLIからの同じツールの呼び出しを合わせて数える（元の記録では`transport`が`mcp`と`cli`に分かれる）。
+CLIの呼び出しを数え始めた版より前とは、件数をそのまま比べない。
 `--only mcp` の `cost-metrics-mcp-period` は、指定期間全体のツール・版別の値を返す。
 期間内の個々の計測値から所要の統計を求め、計測件数を `latency_count` で示す。
 所要の計測値がなければ中央値・p95は `null` になる。
@@ -59,9 +60,8 @@ MCPは下限を含み上限を含まないため、連続する2期の比較で�
 所要は期間内の開始と終了を同じサーバー起動・呼び出しIDで結び付けられたものだけを、ミリ秒で集計する。
 終了だけが残った呼び出しは件数に加えない。
 開始だけが残った呼び出しは結果不明とし、記録の欠落数や対象期間より最古の記録が新しい場合は `cost-metrics-coverage` の `mcp_tool_calls` で区別する。
-`--only mcp` はMCPの計測行とそのカバレッジだけを返し、セッションや作業項目の記録を開かない。
+`--only mcp` はMCPの計測行とそのカバレッジだけを返す。
 `--only ci` は公開CIの要約に加え、暦週の `first_pass` のうち公開CIとその失敗の証拠、CI実行一覧のカバレッジを返す。
-セッションや作業項目の記録は開かない。
 通常の全体集計にCI失敗の証拠を追加する場合は、従来どおり `--ci-failure-evidence` を使う。
 `--only efficiency` は、直近7日の予算・利用枠による起動待ちの秒数、採用の種類、現在の見送りを返す（定期の効率の点検が使う）。
 `--batch-observation` は非同期振り返りの起動区間ごとに、期待した工程の実施を確認・対象外・未観測・明確な未達を数える。
@@ -82,13 +82,13 @@ hook通知は、ツール結果だけにある遮断も数え、同一呼び出�
 ## process-wiの工程別の消費（wi-stage-costs）
 
 `atk run-script wi-stage-costs`は、WI 1件の消費を工程・役割・round別に分ける手動の集計コマンドである。
-JSONを1つ返し、永続状態を持たない。
-引数は`--help`、値の計算は`agent-toolkit/skills/atk-mode/scripts/`の各関数のdocstringにあり、ここには写さない。
+JSONを1つ返す。
+引数は`--help`、値の計算は`agent-toolkit/skills/atk-mode/scripts/`の各関数のdocstringにある。
 
 | 調べること | 起動 | 計算の定義 |
 | --- | --- | --- |
 | レーン1つの内訳 | `lane --agents-session-id <レーン担当のID>` | `wi_stage_costs_lane.py`・`wi_stage_costs_records.py` |
-| 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_lane_run.py` |
+| 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_methods.py` |
 | 全部の場所の合計 | 別の場所で`period --summary`、手元で`--table --remote <JSON>`（受け取れない場所は`--exclude`） | `wi_stage_costs_period.py` |
 | 使い道（手順書の読み取り、待つだけの応答など） | `period --table`か`api_cost`の`known_usd_by_use` | `wi_stage_costs_use.py` |
 | 実行レビューの指摘とroundの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
@@ -97,7 +97,7 @@ JSONを1つ返し、永続状態を持たない。
 効率の点検の担当と監査役は、JSONの一部だけを読んで一部の役割を読み残さないよう、`--table`の表を使う。
 次の値は、そのまま読むと誤る。
 
-- `lane-run`が止まって`exec`の担当が引き継いだWIと、1つのレーンに特定できない採用は`exec`に入るため、`exec`の1件あたりの額は低めに出る。
+- 1つのレーンに特定できない採用は`exec`に入るため、`exec`の1件あたりの額は低めに出る。
 - 週枠別の表の続けられる額は、同じ枠をprocess-loop以外の会話も使うと小さく出る。
   費用があって消費が進まなかった枠は「不明」で、合計に入らない。
 - 使い道別の額は、応答の入力の増分をツールの結果のバイト数で分けた推定である。

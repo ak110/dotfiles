@@ -28,6 +28,7 @@ from agent_toolkit._atk.wi.assignments import (
     lanes_root,
     save,
 )
+from agent_toolkit._atk.wi.assignments import SUBMITTING as SUBMITTING
 from agent_toolkit._atk.wi.assignments import lane_locked as lane_locked
 from agent_toolkit._atk.wi.assignments import list_resources as list_resources
 from agent_toolkit._atk.wi.assignments import record_returns as record_returns
@@ -421,7 +422,7 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
     return upstream if upstream in registered.branches else branch
 
 
-def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
+def lane_limit(repo: pathlib.Path, base_branch: str, *, surplus_wis: typing.Collection[str] | None = None) -> int:
     """上限は全レーンで共有する枠なので、今回の割当ではなく対象の候補の総数から決める。
     pyfltr: allow-comment(判断の理由)
     """
@@ -439,7 +440,8 @@ def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
         location.common_dir,
         base_branch if branch_scope(repo, base_branch) is not None else None,
     )
-    return listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0].lane_limit
+    snapshot = listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0]
+    return snapshot.lane_limit if surplus_wis is None else snapshot.surplus_lane_limit(surplus_wis)
 
 
 FINALIZED_TREATMENTS = SETTLED_TREATMENTS - {"done"}

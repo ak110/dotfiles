@@ -23,10 +23,8 @@ run `37327087407`と`37329129743`を個別に取得し、event、head SHA、work
 続く`uv run --frozen python`でpytools、agent_toolkit、pytestのimportが成功した。
 同期の前後で、`uv tool dir`配下の導入記録と共有ツールのPythonから取得したeditable導入元を比較し、変更がないことを確認した。
 Git共通dirのhookの内容・実行権限・リンク先と、`git config --local --get commit.template`の値も変わらなかった。
-アクセス時刻は比較対象へ含めていない。
 共有ツールの導入記録とeditable導入元、Git共通dirのhook、commit.templateを保存した後、回収予定の作業場所で上記の同期を1回実行して再検証する。
 importの成功と登録内容の一致を確認する。
-恒久作業ツリーの初期導入を検証用に再実行する必要はない。
 
 ## develop-dotfiles：ホスト本体のバイナリの検索：2026年10月4日
 

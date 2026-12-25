@@ -107,7 +107,7 @@ def test_claude_reads_both_plugins_at_the_requested_revision(tmp_path: pathlib.P
 
     monkeypatch.setattr(trial, "REPO", repo)
     monkeypatch.setattr(trial, "check_quota", lambda host: None)
-    monkeypatch.setattr(trial.process_tree, "run_with_timeout", capture)
+    monkeypatch.setattr(trial.subject_run.process_tree, "run_with_timeout", capture)
     for rev, label in ((committed, "committed"), ("WORKTREE", "edited")):
         trial.run(tmp_path, "example", rev, label, "sonnet", "medium", "claude", 10)
         trial.run(tmp_path, "example", rev, label + "-2", "test", "medium", "codex", 10)
@@ -148,6 +148,7 @@ def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, 
     trial.run(tmp_path, "example", "WORKTREE", "sample", None, "medium", "codex", 1)
     first, resumed = calls
     assert "resume" in resumed
+    assert "--no-subagents" in first, "再開した会話は最初の指定を引き継ぐ"
     for args in (first, resumed):
         disabled = {value for flag, value in zip(args, args[1:], strict=False) if flag == "--disable"}
         assert {"multi_agent", "multi_agent_v2"} <= disabled

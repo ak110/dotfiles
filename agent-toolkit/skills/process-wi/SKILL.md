@@ -13,8 +13,6 @@ description: >
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・`実行レビュー`・取り込み・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
 レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`にある。
 枝で渡されたレーン（`取り込み待ち`）の受領、マージ用AWIの取り込み、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`にある。
-`lane-run`の下調べと実装の手順は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`にある。
-検収の手順は`agent-toolkit:process-wi/references/lane-run/reviewer.md`にある。
 
 ## 主な手順
 
@@ -48,8 +46,9 @@ GitHubの単回実行の選定前と常駐の監査通知時は、`agent-toolkit
 
 ### 公開の時機と単位（オーケストレーターの判断基準）
 
+レーンの`取り込み完了`を受けるたびに、公開を待たずに`agent-toolkit:publish-changes/SKILL.md`「ローカルの開発環境への反映」を始める（省く条件も同じ節にある）。
 単回実行は選定分のレーン完了後に公開する。
-常駐は取り込みのたびに`publication`で統合先（dotfilesでは`origin/develop`）へpushし、便を待たない。
+常駐は取り込みのたびに`publication`で統合先（dotfilesでは`origin/develop`）へpushする。
 定時便はプロジェクトの公開規範で自動起動の対象を確認する。
 dotfilesでは`docs/development/design-release.md`「定時便の開始と記録」に従う。
 自動起動の対象なら担当を重ねず、記録から未処理の原因を確認する。
@@ -77,4 +76,4 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 - 担当が範囲外として報告した不具合は、メインが`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 - ユーザー確認が必要な事項は質問UWIを登録して該当WIに依存を設定し、`atk wi return-to-inbox`で戻して他レーンの進行を止めない。
 - `all-repos`実行時も対象別の結果は完了報告へ直接まとめ、読み手のいない中間結果ファイルを作らない。
-- セッション終了時は起動した委譲先を`atk agents wait`と`stop`で回収し、通常の`run-skill`セッションは`atk agents-exit-session`で資源を解放する（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。
+- セッション終了時は起動した委譲先を`atk agents wait`と`atk agents stop`で回収し、通常の`run-skill`セッションは`atk agents-exit-session`で資源を解放する（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。

@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, progress_evidence
+from agent_toolkit._agents_server import agent_operations, progress_evidence
 from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_owner_inputs
 from agent_toolkit._atk import lane_create, lane_records
 from agent_toolkit._common import session_registry, task_documents
@@ -87,7 +87,7 @@ async def test_adding_wi_after_finalization_refreshes_same_lane_and_finalizes_ag
         manager_conversation.use(monkeypatch, manager)
 
         async def delivered_by_separate_start() -> tuple[str, dict[str, str]]:
-            started = await mcp_tools.start(str(worktree), subagent_md_path="exec", extra_params=launch_input)
+            started = await agent_operations.start(str(worktree), subagent_md_path="exec", extra_params=launch_input)
             session = manager.sessions[started["session_id"]]
             assert session.start_request is not None
             delivered = task_documents.task_prompt_inputs(session.start_request.prompt)

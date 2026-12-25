@@ -48,7 +48,7 @@ class ResourceReleaseError(session_errors.ActionableRuntimeError):
         super().__init__(
             f"Codex App Server resources for session {session_id} are still running: {'; '.join(residual)}",
             next_action=(
-                "資源は未解放のまま所有側に残っている。同じ`session_id`へ`stop`を再発行して解放を再試行する。"
+                "資源は未解放のまま所有側に残っている。同じ`session_id`へ`atk agents stop`を再発行して解放を再試行する。"
                 "再試行でも残る場合は、示したPIDのプロセスが終了できない原因を調べる"
             ),
         )

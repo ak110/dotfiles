@@ -17,7 +17,7 @@ import yaml
 
 from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.markdown_headings import h2_section_bodies, top_level_atx_headings
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import LaunchInputError
 from agent_toolkit._common.rejection import Check
 
 REQUIRED_INPUT_PREFIX = "必須入力名: "
@@ -154,7 +154,7 @@ def input_contract_body(task_document: pathlib.Path) -> str:
         lines.append(line)
         if label == "必須入力名" and AUTO_PROVIDED_INPUT in names:
             lines.append(f"  - サーバーが用意する入力: `{AUTO_PROVIDED_INPUT}`（本書が置き場所を指定しない限り省略できる）")
-    lines.extend(("", "- 定型の継続指示（`send_message`）:"))
+    lines.extend(("", "- 定型の継続指示（`atk agents send-message`）:"))
     for item in declaration.continuations:
         required = "、".join(f"`{name}`" for name in item.required) or "なし"
         optional = "、".join(f"`{name}`" for name in item.optional) or "なし"
@@ -526,7 +526,7 @@ def parse_named_inputs(lines: list[str], *, rest: list[str] | None = None) -> di
             if rest is not None:
                 rest.extend(lines[number - 2 :])
                 return params
-            raise ActionableError(
+            raise LaunchInputError(
                 Check.MISTAKE.explain(f"入力本文の{number}行目を受理できません: {line}"),
                 next_action="指示と宣言済みの名前付き入力だけで再実行する。本文生成にはdelegation-promptを使う",
             )

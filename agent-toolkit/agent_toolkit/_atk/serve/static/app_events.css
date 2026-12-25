@@ -80,7 +80,9 @@
   background: transparent;
   font-size: var(--font-size-body);
 }
+/* 発話の枠がはみ出しを隠すため、長い文字列を折り返して全文を読めるようにする。 pyfltr: allow-comment(判断の理由) */
 .markdown-body.event-markdown {
+  overflow-wrap: break-word;
   padding: 0 var(--event-gutter) var(--space-3);
 }
 .markdown-body.event-markdown pre {

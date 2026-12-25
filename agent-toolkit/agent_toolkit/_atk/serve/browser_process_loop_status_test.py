@@ -13,6 +13,7 @@ from agent_toolkit._atk.loop import orchestrator_status, repository_counts
 from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_app,
@@ -136,9 +137,9 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(overview).to_have_attribute("aria-selected", "true")
         for theme in ("light", "dark"):
             await page.emulate_media(color_scheme=theme)
-            selected = await overview.evaluate("el => getComputedStyle(el).color")
-            assert selected != await log.evaluate("el => getComputedStyle(el).color")
-            assert await overview.evaluate("el => getComputedStyle(el).borderBottomColor") == selected
+            selected = await measure(overview, "el => getComputedStyle(el).color")
+            assert selected != await measure(log, "el => getComputedStyle(el).color")
+            assert await measure(overview, "el => getComputedStyle(el).borderBottomColor") == selected
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"tabs-{theme}.png")
         await overview.press("ArrowRight")
@@ -178,9 +179,9 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")
-            boxes = [await button.bounding_box() for button in (previous, newer, latest)]
+            boxes = [await measured_box(button) for button in (previous, newer, latest)]
             assert len({box and box["y"] for box in boxes}) == 1, f"{width}pxで点検報告の操作が分かれる: {boxes}"
-            row = await page.locator("#process-loop-history").bounding_box()
+            row = await measured_box(page.locator("#process-loop-history"))
             assert row and boxes[-1]
             assert abs(boxes[-1]["x"] + boxes[-1]["width"] - row["x"] - row["width"]) < 1, "操作が行末にない"
             status = page.locator("#process-loop-status")
@@ -277,7 +278,8 @@ async def test_empty_tabs_look_the_same(
                     await page.locator(f"#process-loop-{tab}-button").click()
                     empty = page.get_by_text(text, exact=True)
                     await playwright.async_api.expect(empty).to_be_visible()
-                    measured[tab] = await empty.evaluate(
+                    measured[tab] = await measure(
+                        empty,
                         """element => {
                           const style = getComputedStyle(element);
                           const box = element.getBoundingClientRect();
@@ -286,14 +288,21 @@ async def test_empty_tabs_look_the_same(
                             text: [style.color, style.fontSize, style.lineHeight, box.left],
                             place: [box.top - panel.top, panel.top, panel.height - box.height],
                           };
-                        }"""
+                        }""",
                     )
                 assert measured["overview"] == measured["log"], measured
                 # 指示の空の文は面の見出しの下に置くため、上端と面の高さはそろわない。 pyfltr: allow-comment(判断の理由)
                 assert measured["overview"]["text"] == measured["directives"]["text"], measured
 
 
-def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped: int = 0) -> dict[str, object]:
+def _lanes(used: int, stopped: int, limit: int) -> dict[str, object]:
+    states = {"担当が動作中": used - stopped, "担当停止": stopped, "回収待ち": 0}
+    return {"used": used, "limit": limit, "states": states, "text": ""}
+
+
+def _repository(
+    name: str, counts: tuple[int, int, int], used: int = 0, stopped: int = 0, surplus: dict[str, object] | None = None
+) -> dict[str, object]:
     return {
         "name": f"github.com/example/{name}",
         "summary": "",
@@ -301,12 +310,7 @@ def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped:
         "branch": None,
         "short_name": None,
         "counts": dict(zip(("unstarted", "waiting", "processing"), counts, strict=True)),
-        "lanes": {
-            "used": used,
-            "limit": 5,
-            "states": {"担当が動作中": used - stopped, "担当停止": stopped, "回収待ち": 0},
-            "text": "",
-        },
+        "lanes": {**_lanes(used, stopped, 5), **({} if surplus is None else {"surplus": surplus})},
     }
 
 
@@ -317,8 +321,8 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     rows: list[dict[str, object]] | None = [
-        _repository("alpha", (3, 1, 47), used=3, stopped=1),
-        _repository("warehouse-inventory-synchronizer", (128, 0, 1024)),
+        _repository("alpha", (3, 1, 47), used=3, stopped=1, surplus=_lanes(2, 1, 2)),
+        _repository("warehouse-inventory-synchronizer", (128, 0, 1024), surplus=_lanes(1, 0, 1)),
         *(_repository(f"repo-{number}", (0, 0, 0)) for number in range(18)),
     ]
     monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
@@ -334,10 +338,18 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         table = page.get_by_role("table", name="リポジトリごとのWIの件数とレーン数")
         await expect(table.get_by_role("row")).to_have_count(21)
         first = table.get_by_role("row", name="alpha")
-        await expect(first.get_by_role("cell")).to_have_text(["3", "1", "47", re.compile("3 / 5.*動作中 2.*担当停止 1")])
-        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        name = await first.get_by_role("rowheader").bounding_box()
-        count = await first.get_by_role("cell").first.bounding_box()
+        await expect(first.get_by_role("cell")).to_have_text(
+            ["3", "1", "47", "3 / 5動作中 2担当停止 1余り枠 2 / 2動作中 1担当停止 1"]
+        )
+        await expect(table.get_by_role("row", name="warehouse").get_by_role("cell").last).to_have_text(
+            "0 / 5余り枠 1 / 1動作中 1"
+        )
+        await expect(table.get_by_text("余り枠")).to_have_count(2)
+        tops = await measure_all(first.locator(".process-loop-lane-states"), "els => els.map(el => el.getBoundingClientRect())")
+        assert tops[1]["top"] >= tops[0]["bottom"]
+        assert await measure(page.locator(".process-loop-body"), "el => el.scrollWidth <= el.clientWidth")
+        name = await measured_box(first.get_by_role("rowheader"))
+        count = await measured_box(first.get_by_role("cell").first)
         assert name is not None and count is not None and abs(name["y"] - count["y"]) < 1
         header = table.get_by_role("columnheader", name="未着手")
         await table.get_by_role("row").last.scroll_into_view_if_needed()
@@ -366,6 +378,56 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_every_tab_fits_the_width_of_the_body(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    word = "w" * 300
+    text = f"- {word}\n\n`{word}`\n\n```text\n{word}\n```\n\n| a | b |\n| - | - |\n| {word} | {word} |"
+    for path in (tmp_path / "claude" / "projects" / "-orchestrator").glob("*.jsonl"):
+        message = {"content": [{"type": "text", "text": text}]}
+        with path.open("a", encoding="utf-8") as file:
+            file.write(json.dumps({"type": "assistant", "timestamp": "2026-12-06T00:00:03Z", "message": message}) + "\n")
+    surplus = _lanes(12, 2, 12)
+    rows: list[dict[str, object]] = []
+    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    expect = playwright.async_api.expect
+    async with _serve(app, browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.get_by_role("tab", name="リポジトリ").click()
+        body = page.locator(".process-loop-body")
+        fits = "el => [el.scrollWidth - el.clientWidth, document.documentElement.scrollWidth - innerWidth]"
+        listed = page.locator("#process-loop-repositories-body")
+        for name, extra in (("alpha", None), ("beta", surplus), ("w" * 31, None), ("x" * 31, surplus)):
+            rows = [_repository(name, (128, 10, 1024), used=12, stopped=2, surplus=extra)]
+            store.request("loop-repositories")
+            await expect(listed).to_contain_text(name)
+            for width in (320, 640, 673, 700, 768, 850, 900, 1280):
+                await page.set_viewport_size({"width": width, "height": 800})
+                over, document = await measure(body, fits)
+                assert over <= 0 and document <= 0, (width, name)
+        spoken = page.locator("#process-loop-transcript .event-markdown").last
+        for tab in ("概要", "指示", "ログ", "介入・停止"):
+            await page.get_by_role("tab", name=tab, exact=True).click()
+            if tab == "ログ":
+                await expect(spoken).to_contain_text(word)
+            for width in (320, 640, 673, 700, 768, 850, 900, 1280):
+                await page.set_viewport_size({"width": width, "height": 800})
+                over, document = await measure(body, fits)
+                assert over <= 0 and document <= 0, (width, tab)
+                if tab == "ログ":
+                    cut = await measure(
+                        spoken,
+                        "el => [el, ...el.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1"
+                        " && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).overflowX !== 'auto')"
+                        ".map(e => e.tagName)",
+                    )
+                    assert not cut, (width, cut)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_body(
     browser: playwright.async_api.Browser,
     tmp_path: pathlib.Path,
@@ -384,14 +446,14 @@ async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_b
                 await expect(_summary_value(status, "オーケストレーター")).not_to_have_text("取得中…")
                 summary_list = status.locator("#process-loop-status-summary")
                 await expect(summary_list.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
-                assert await summary_list.evaluate("el => el.scrollHeight <= el.clientHeight")
+                assert await measure(summary_list, "el => el.scrollHeight <= el.clientHeight")
                 if height > 200:
-                    box = await status.bounding_box()
+                    box = await measured_box(status)
                     assert box is not None and box["height"] <= 160
                 body = page.locator(".process-loop-body")
                 await body.scroll_into_view_if_needed()
                 await expect(body).to_be_in_viewport()
-                assert await body.evaluate("el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
+                assert await measure(body, "el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
                 await page.locator("#process-loop-intervene-button").click()
                 submit = page.locator("#process-loop-tell-submit")
                 await expect(submit).to_be_enabled()

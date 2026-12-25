@@ -15,7 +15,7 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import display_time, session_registry, work_holder
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.atk_support import _make_subprocess_fake
+from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
@@ -52,6 +52,7 @@ def test_candidates_include_answered_uwi_regardless_of_source(
         )
     write_uwi(notes, "held.md", answer="はい", source=source, state="hold")
     write_awi(notes, "dependent.md", depends_on=("approval.md",))
+    _mark_fetched(notes)
     repositories = (_config.ConfiguredRepository("github.com/example/repo", tmp_path, tmp_path / ".git"),)
 
     with pytest.raises(SystemExit) as exc_info:
@@ -254,6 +255,7 @@ class TestListMalformedFrontmatter:
     ) -> None:
         del label
         notes = _setup_notes(tmp_path)
+        _mark_fetched(notes)
         path = entry_path(notes, "malformed.md", fallback_date=datetime.date(2026, 10, 1))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")

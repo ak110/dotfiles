@@ -9,7 +9,6 @@ import logging
 import pathlib
 import sqlite3
 import threading
-import time
 from collections.abc import Iterable, Sequence
 from typing import NamedTuple
 
@@ -116,26 +115,35 @@ def _launching_conversation(
     return launcher if launcher in known else known[0]
 
 
-type _Stamp = tuple[tuple[int, int] | None, ...]
-_trees: dict[pathlib.Path, tuple[_Stamp, LaunchTree]] = {}
+class _Cached(NamedTuple):
+    path: pathlib.Path
+    marks: tuple[object, ...]
+    tree: LaunchTree
+
+
+_cached: _Cached | None = None
+"""変化は、親子を決める列の中身で見分ける。
+
+更新時刻はext3などで1秒刻みになり、読んだ直後の引き取りを見逃して、古い親子を返し続けた。
+接続を開いたまま`PRAGMA data_version`で見分ければ約0.02ミリ秒で済むが、WindowsではDBを消せなくなる。
+2026年12月25日のeuryaleの1,705件のDBでは、中身の照合は約5ミリ秒、毎回の読み直しは約50ミリ秒かかった。
+pyfltr: allow-comment(判断の理由)
+"""
 _lock = threading.Lock()
 
-_SETTLED_NS = 50_000_000
-"""更新時刻は時計の刻み（数ミリ秒）でしか進まず、読んだ直後の書き込みが同じ時刻と大きさになることがある。
-pyfltr: allow-comment(外部制約)
-"""
 
-
-def _stamp(path: pathlib.Path) -> _Stamp:
-    found: list[tuple[int, int] | None] = []
-    for file in (path, path.with_name(f"{path.name}-wal")):
-        try:
-            stat = file.stat()
-        except FileNotFoundError:
-            found.append(None)
-        else:
-            found.append((stat.st_mtime_ns, stat.st_size))
-    return tuple(found)
+def _read(path: pathlib.Path, state_root: pathlib.Path | None) -> LaunchTree | None:
+    global _cached
+    # 読む間のcommitを次の呼び出しで見つけるため、照合する値を先に読む。 pyfltr: allow-comment(判断の理由)
+    marks = agents_db_reads.launch_marks(state_root)
+    if marks is not None and _cached is not None and (_cached.path, _cached.marks) == (path, marks):
+        return _cached.tree
+    places = None if marks is None else agents_db_reads.launch_places(state_root)
+    if marks is None or places is None:
+        _cached = None
+        return None
+    _cached = _Cached(path, marks, LaunchTree(places))
+    return _cached.tree
 
 
 def current(state_root: pathlib.Path | None = None) -> LaunchTree | None:
@@ -145,13 +153,8 @@ def current(state_root: pathlib.Path | None = None) -> LaunchTree | None:
     """
     path = agents_db_storage.database_path(state_root)
     try:
-        read_at = time.time_ns()
-        stamp = _stamp(path)
         with _lock:
-            known = _trees.get(path)
-        if known is not None and known[0] == stamp:
-            return known[1]
-        places = agents_db_reads.launch_places(state_root)
+            return _read(path, state_root)
     except (OSError, sqlite3.Error) as error:
         logger.warning(
             "担当のDBを読めないため、起動した担当を会話の家族に含めずに続けます: %s: %s。DBの読取・書込権限を確認してください",
@@ -159,10 +162,3 @@ def current(state_root: pathlib.Path | None = None) -> LaunchTree | None:
             error,
         )
         return None
-    if places is None:
-        return None
-    tree = LaunchTree(places)
-    if all(file is None or read_at - file[0] > _SETTLED_NS for file in stamp):
-        with _lock:
-            _trees[path] = (stamp, tree)
-    return tree

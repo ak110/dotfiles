@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_shell_support import (
     _SCREEN_STREAMS,
     _open_screen,
@@ -166,7 +167,7 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     expect = playwright.async_api.expect
     await _open_screen(harness, "wi")
     targets = (
-        ("plans", "処理対象WI一覧", "#preview :text-is('本文-初回')"),
+        ("plans", "レビューの記録", "#preview :text-is('本文-初回')"),
         ("sessions", "セッション", "#detail .event-kind"),
         ("agents", "エージェント", "#agents-hosts section"),
         ("usage", "利用枠", "#usage-content .metric-section"),
@@ -404,7 +405,7 @@ async def test_controls_accept_presses_only_after_scripts_load(
     await started.wait()
     create = page.locator("#create-button")
     await expect(create).to_have_css("opacity", "0.55")
-    waiting = await create.bounding_box()
+    waiting = await measured_box(create)
     assert waiting is not None
     await page.mouse.click(waiting["x"] + waiting["width"] / 2, waiting["y"] + waiting["height"] / 2)
     release.set()

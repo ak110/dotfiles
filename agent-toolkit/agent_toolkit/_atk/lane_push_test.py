@@ -1,16 +1,18 @@
 import json
 import pathlib
 import shutil
+import subprocess
 import sys
 import types
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings, place
+from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings, place, plans_wi_review
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
@@ -146,6 +148,31 @@ def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, d
     monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
     args = _submit(flow, head, "--result", str(report))
     return wi, record, bare, head, args
+
+
+@pytest.mark.parametrize("failing", [False, True])
+def test_the_review_table_is_saved_for_the_worker_who_continues_a_returned_branch(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, failing: bool
+) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    table = locations.working_plans_root() / f"wi-{record['initial_head'][:10]}-{pathlib.Path(wi).stem}.exec-review.tsv"
+    table.parent.mkdir(parents=True, exist_ok=True)
+    table.write_bytes(b"review\n")
+    if failing:
+        unreachable = subprocess.CalledProcessError(128, ["git", "pull"])
+        monkeypatch.setattr(plans_wi_review, "archive_review", lambda *_args: (_ for _ in ()).throw(unreachable))
+    code, out, err = flow.atk(*args)
+    assert code == 0 and json.loads(out)["phase"] == "submitted", err
+    assert _states(flow, [wi]) == ["inbox"] and _finished(record) == [wi]
+    saved = list(flow.notes.glob(f"plans/*/*/{table.name}"))
+    if failing:
+        assert saved == [] and table.read_bytes() == b"review\n"
+        assert "atk wi-processing-lists commit" in err
+        return
+    flow.assert_notes_synced()
+    assert not table.exists() and [path.read_bytes() for path in saved] == [b"review\n"]
+    flow.ok("wi-processing-lists", "checkout", str(saved[0]))
+    assert table.read_bytes() == b"review\n"
 
 
 def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -406,6 +433,48 @@ def test_a_wi_continued_after_a_handoff_never_leaves_its_worker(flow: _Flow, mon
     assert _states(flow, [first, second]) == ["adopted", "inbox"] and _finished(record) == [second]
 
 
+def test_a_continued_wi_left_in_the_inbox_is_started_again(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    args = _submit(flow, _implement(flow, record, first), "--continue", second)
+    for _ in range(2):
+        flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
+        flow.ok(*args)
+        assert _states(flow, [first, second]) == ["inbox", "processing"]
+    assert git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
+def test_a_continued_wi_put_on_hold_stops_before_the_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    args = _submit(flow, _implement(flow, record, first), "--continue", second)
+    flow.ok("wi", "hold", second, "--target-repo", str(flow.repo))
+    code, _, err = flow.atk(*args)
+    assert code == 2 and f"{second}（hold）" in err, err
+    assert _states(flow, [first, second]) == ["processing", "hold"]
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
+def test_a_continued_wi_started_elsewhere_stops_before_any_change(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    args = _submit(flow, _implement(flow, record, first), "--continue", second)
+    path = entries.entry_path(flow.notes, second)
+    data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
+    data["owner"] = {**data["owner"], "id": "0" * 32, "host": "elsewhere", "session": "another-session"}
+    path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
+    code, _, err = flow.atk(*args)
+    assert code == 2 and second in err and "elsewhere" in err, err
+    assert _states(flow, [first, second]) == ["processing", "processing"]
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
 def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wis = [_add_awi(flow, title) for title in ("first", "survey", "refused", "untouched")]
     record = _create_lane(flow, "lane-01", *wis)
@@ -414,6 +483,11 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
     head = _implement(flow, record, wis[0])
     args = _submit(flow, head, "--adopt", wis[1], "--reject", f"{wis[2]}=要らない")
     args.remove("--push")
+    code, _, err = flow.atk(*args)
+    assert code == 2 and f"`--continue {wis[3]}`" in err and f"`--leave {wis[3]}`" in err, err
+    assert _states(flow, wis) == ["processing"] * 4
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    args += ["--leave", wis[3]]
     checked = json.loads(flow.ok(*args, "--check-only"))
     assert checked["check_only"] and _states(flow, wis) == ["processing"] * 4
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
@@ -464,12 +538,32 @@ def test_a_verification_the_branch_route_never_runs_is_refused(
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
 
 
+def test_force_hands_off_commits_without_a_wi_trailer_and_reports_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "partial.txt").write_text("途中成果", encoding="utf-8")
+    git_repository.commit_all(worktree, f"途中成果\n\nRefs: {second}")
+    head = _implement(flow, record, first)
+    args = _submit(flow, head, "--continue", second)
+    code, _, err = flow.atk(*args)
+    assert code == 2 and "付け忘れと見分けられない" in err, err
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    result = json.loads(flow.ok(*args, "--force", "--reason", "途中成果のcommit"))
+    assert "付け忘れと見分けられない" in result["bypass_warnings"][0] and result["bypass_reason"] == "途中成果のcommit"
+    assert _states(flow, [first, second]) == ["inbox", "processing"]
+
+
 def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wi = _add_awi(flow, "survey")
     record = _create_lane(flow, "lane-01", wi)
     bare = _bare_origin(flow, monkeypatch)
     args = ["lane", "submit", "--push", "--lane", "lane-01"]
     code, _, err = flow.atk(*args)
+    assert code == 2 and f"`--adopt {wi}`" in err and _states(flow, [wi]) == ["processing"], err
+    code, _, err = flow.atk(*args, "--leave", wi)
     assert code == 2 and "渡す変更も、終えるWIもない" in err and _states(flow, [wi]) == ["processing"], err
     result = json.loads(flow.ok(*args, "--adopt", wi))
     assert result["branch"] is None and _states(flow, [wi]) == ["adopted"]

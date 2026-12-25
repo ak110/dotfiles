@@ -41,7 +41,7 @@
 | 状態 | 同期・再取得・保存の処理中、保存失敗のダイアログ、空の一覧、開閉の前後、縦スクロールバーの有無で外寸と位置を比べる。失敗の文が枠の幅で折り返し、スクロールなしで読めるか |
 | キーボードと押下 | Tabの順、Escapeで閉じた後のフォーカスの戻り先、処理中のフォーカス、ダイアログ内のラベルと余白の押下 |
 | 押した結果 | リンク・ボタンを足すか変えた時は、試験で実際に押し、最後の結果（保存された中身、開いた画面）まで確かめる |
-| 同種の画面と情報量 | 同じ役割のUIコンポーネントをWI・処理対象WI一覧・セッション・設定・利用枠の各画面と並べて比べ、要素ごとの判断か操作を本節冒頭の要素表で確かめる。スクロールバーを表示し（Playwrightは起動時に`ignore_default_args=["--hide-scrollbars"]`）、あふれる量のデータで下へ送った後の全画面（エージェントとprocess-loopを含む）も並べ、残る部分を`docs/development/concepts-user-entrypoints.md`「画面の表示」と比べる |
+| 同種の画面と情報量 | 同じ役割のUIコンポーネントをWI・レビューの記録・セッション・設定・利用枠の各画面と並べて比べ、要素ごとの判断か操作を本節冒頭の要素表で確かめる。スクロールバーを表示し（Playwrightは起動時に`ignore_default_args=["--hide-scrollbars"]`）、あふれる量のデータで下へ送った後の全画面（エージェントとprocess-loopを含む）も並べ、残る部分を`docs/development/concepts-user-entrypoints.md`「画面の表示」と比べる |
 
 既存の画面試験（`browser_layout_stability_test.py`の状態変化、`browser_shell_layout_test.py`のツールバーと文字の下限など）は、試験を足した操作だけを見る。
 変えた操作に当たる試験がなければ、代表操作として上の観点の試験を加える。
@@ -69,7 +69,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 手元では、直している操作の試験だけを、pytestのnode ID（5件まで）か`-k`で指定して動かす。
 ファイル全体は、commitして`uv run --frozen python scripts/ci_candidate.py`を実行し、CIの`browser-e2e`で確かめる。
 並んだ担当がファイルごと動かすとホストのCPUを使い切るため、レーンでファイルかディレクトリだけを指定すると、共通プラグインが断る。
-確かめたcommitのまま`atk lane submit`へ渡すと、CIは同じ結果を使い、やり直さない。
+確かめたcommitのまま`atk lane submit`へ渡すと、CIは同じ結果を使う。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
 操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。

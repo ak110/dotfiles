@@ -16,13 +16,17 @@ import subprocess
 from collections.abc import Sequence
 from typing import Any
 
+from agent_toolkit._common import model_pricing
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git.environment import repository_environment
 
 _INPUT = pathlib.PurePosixPath("/mnt/review")
+_API_KEYS = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
 _TOOLS = "Bash,Read,Grep,Glob"
 _HISTORY_DEPTH = 200
 _MAX_USD = 6.0
+AGY = "agy:"
+_AGY_TIMEOUT = "3600s"
 _OID = re.compile(r"[0-9a-f]{40}")
 _WI = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 EXEC_REVIEW = "exec-review"
@@ -54,30 +58,44 @@ _ROLE_ENVIRONMENT = {
 }
 _ISOLATE = r"""
 set -eu
-home=$1; case=$2; claude=$3; uv=$4; shift 4
+home=$1; case=$2; program=$3; uv=$4; shift 4
+name=$1
+state=.gemini/antigravity-cli
+token=$state/antigravity-oauth-token
 mount --make-rprivate /
 mount -t tmpfs none /mnt
 keep=/mnt/keep
 mkdir -p /mnt/review "$keep/claude" "$keep/uv" "$keep/share"
-touch "$keep/bin" "$keep/uvx"
-mount --bind "$home/.claude" "$keep/claude"
+touch "$keep/bin" "$keep/uvx" "$keep/token"
+if [ "$name" = agy ]; then mount --bind "$home/$token" "$keep/token"; else mount --bind "$home/.claude" "$keep/claude"; fi
 mount --bind "$case" /mnt/review
-mount --bind "$claude" "$keep/bin"
+mount --bind "$program" "$keep/bin"
 mount --bind "$uv" "$keep/uvx"
 [ ! -d "$home/.cache/uv" ] || mount --bind "$home/.cache/uv" "$keep/uv"
 [ ! -d "$home/.local/share/mise/installs" ] || mount --bind "$home/.local/share/mise/installs" "$keep/share"
 mount -t tmpfs none "$home"
-mkdir -p "$home/.claude" "$home/.cache/uv" "$home/.local/share/mise/installs" "$home/bin"
-touch "$home/bin/claude" "$home/bin/uv"
-mount --bind "$keep/claude" "$home/.claude"
-for directory in "$home"/.claude/*/; do
-  [ -L "${directory%/}" ] || mount -t tmpfs none "$directory"
-done
+mkdir -p "$home/.cache/uv" "$home/.local/share/mise/installs" "$home/bin"
+touch "$home/bin/$name" "$home/bin/uv"
+if [ "$name" = agy ]; then
+  mkdir -p /mnt/review/agy "$home/$state"
+  mount --bind /mnt/review/agy "$home/$state"
+  touch "$home/$token"
+  mount --bind "$keep/token" "$home/$token"
+  mount -o remount,bind,ro "$home/$token"
+  umount "$keep/token"
+else
+  mkdir -p "$home/.claude"
+  mount --bind "$keep/claude" "$home/.claude"
+  for directory in "$home"/.claude/*/; do
+    [ -L "${directory%/}" ] || mount -t tmpfs none "$directory"
+  done
+  umount "$keep/claude"
+fi
 mount --bind "$keep/uv" "$home/.cache/uv"
 mount --bind "$keep/share" "$home/.local/share/mise/installs"
-mount --bind "$keep/bin" "$home/bin/claude"
+mount --bind "$keep/bin" "$home/bin/$name"
 mount --bind "$keep/uvx" "$home/bin/uv"
-umount "$keep/claude" "$keep/bin" "$keep/uvx"
+umount "$keep/bin" "$keep/uvx"
 for name in uv share; do ! mountpoint -q "$keep/$name" || umount "$keep/$name"; done
 mount -t tmpfs none /tmp
 export TMPDIR=/tmp
@@ -112,6 +130,10 @@ class Change:
 
 @dataclasses.dataclass(frozen=True)
 class Reviewer:
+    """`model`の先頭が`agy:`ならAntigravity CLIで、ほかはClaude Codeでレビューする。
+    pyfltr: allow-comment(判断の理由)
+    """
+
     model: str
     effort: str
     norms: pathlib.Path
@@ -210,37 +232,29 @@ _REVIEW_SCHEMA = _object(
 _JUDGE_SCHEMA = _object(same={"type": "array", "items": {"type": "integer"}}, reason=_TEXT)
 
 
-def _executables() -> tuple[pathlib.Path, pathlib.Path]:
+def _executables(program: str) -> tuple[pathlib.Path, pathlib.Path]:
     # `uv run`が自分の実体のパスを`UV`へ入れる。PATHにあるmiseの中継は、隔離した場所で動かない。
     # pyfltr: allow-comment(外部制約)
-    found = {"claude": shutil.which("claude"), "uv": os.environ.get("UV") or shutil.which("uv")}
+    found = {program: shutil.which(program), "uv": os.environ.get("UV") or shutil.which("uv")}
     if missing := [name for name, path in found.items() if path is None or not pathlib.Path(path).is_file()]:
         raise RuntimeError(f"{'と'.join(missing)}が見つからない。導入してPATHを通してからやり直す")
-    return pathlib.Path(str(found["claude"])).resolve(), pathlib.Path(str(found["uv"])).resolve()
+    return pathlib.Path(str(found[program])).resolve(), pathlib.Path(str(found["uv"])).resolve()
 
 
-def _claude(
-    directory: pathlib.Path, name: str, prompt: str, schema: dict[str, Any], reviewer: Reviewer, *, tools: str, system: str = ""
-) -> dict[str, Any]:
+def _isolated(directory: pathlib.Path, name: str, command: Sequence[str]) -> tuple[list[dict[str, Any]], str]:
     home = pathlib.Path.home()
-    claude, uv = _executables()
-    model = reviewer.judge_model if name.startswith("judge") else reviewer.model
-    command = [
-        *("claude", "-p", prompt, "--model", model, "--effort", reviewer.effort),
-        *("--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools", tools),
-        *("--allowedTools", tools, "--output-format", "stream-json", "--verbose"),
-        *("--max-budget-usd", str(_MAX_USD), "--json-schema", json.dumps(schema)),
-        *(("--append-system-prompt", system) if system else ()),
-    ]
+    program, uv = _executables(command[0])
     environment = {
-        key: value for key, value in os.environ.items() if not key.startswith(("CLAUDE", "AGENT_TOOLKIT", "AI_AGENT", "GIT_"))
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("CLAUDE", "AGENT_TOOLKIT", "AI_AGENT", "GIT_")) and key not in _API_KEYS
     }
     environment.pop("UV", None)
     environment["PATH"] = os.pathsep.join([str(home / "bin"), "/usr/local/bin", "/usr/bin", "/bin"])
     environment["PYTEST_XDIST_AUTO_NUM_WORKERS"] = "2"
     result = subprocess.run(
         ["nice", "-n", "19", "unshare", "-Urm", "bash", "-c", _ISOLATE, "isolate"]
-        + [str(home), str(directory), str(claude), str(uv), *command],
+        + [str(home), str(directory), str(program), str(uv), *command],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -249,12 +263,54 @@ def _claude(
         check=False,
     )
     (directory / f"{name}.jsonl").write_text(result.stdout, encoding="utf-8")
-    events = [json.loads(line) for line in split_lines(result.stdout) if line.startswith("{")]
+    return [json.loads(line) for line in split_lines(result.stdout) if line.startswith("{")], result.stderr.strip()[-500:]
+
+
+def _claude(
+    directory: pathlib.Path, name: str, prompt: str, schema: dict[str, Any], reviewer: Reviewer, *, tools: str, system: str = ""
+) -> dict[str, Any]:
+    model = reviewer.judge_model if name.startswith("judge") else reviewer.model
+    command = [
+        *("claude", "-p", prompt, "--model", model, "--effort", reviewer.effort),
+        *("--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools", tools),
+        *("--allowedTools", tools, "--output-format", "stream-json", "--verbose"),
+        *("--max-budget-usd", str(_MAX_USD), "--json-schema", json.dumps(schema)),
+        *(("--append-system-prompt", system) if system else ()),
+    ]
+    events, error = _isolated(directory, name, command)
     final = next((event for event in reversed(events) if event.get("type") == "result"), None)
     if final is None or not isinstance(final.get("structured_output"), dict):
-        reason = result.stderr.strip()[-500:] or (final or {}).get("subtype") or "結果のイベントがない"
+        reason = error or (final or {}).get("subtype") or "結果のイベントがない"
         raise RuntimeError(f"{directory.name}の{name}が結果を返さなかった: {reason}")
     return final
+
+
+def _agy(directory: pathlib.Path, prompt: str, reviewer: Reviewer) -> dict[str, Any]:
+    model = reviewer.model.removeprefix(AGY)
+    command = [
+        *("agy", "-p", prompt, "--model", model, "--effort", reviewer.effort, "--no-server"),
+        *("--disable-slash-commands", "--dangerously-skip-permissions", "--print-timeout", _AGY_TIMEOUT),
+        *("--output-format", "stream-json", "--json-schema", json.dumps(_REVIEW_SCHEMA)),
+    ]
+    events, error = _isolated(directory, "review", command)
+    final = next((event["result"] for event in reversed(events) if event.get("event") == "result"), {})
+    output = final.get("structured_output")
+    if final.get("status") != "SUCCESS" or not isinstance(output, dict):
+        reason = error or final.get("status") or "結果のイベントがない"
+        raise RuntimeError(f"{directory.name}のreviewが結果を返さなかった: {reason}")
+    return {"structured_output": output, "total_cost_usd": agy_usd(model, final["usage"])}
+
+
+def agy_usd(model: str, usage: dict[str, int]) -> float:
+    tokens = {
+        "input_tokens": usage["input_tokens"],
+        "cache_read_input_tokens": usage["cache_read_tokens"],
+        "output_tokens": usage["output_tokens"],
+    }
+    prices = model_pricing.component_prices(model, tokens)
+    if prices is None:
+        raise RuntimeError(f"{model}の単価がmodel_pricing.pyにない")
+    return sum(prices)
 
 
 def evaluate(change: Change, reviewer: Reviewer, repo: pathlib.Path, out: pathlib.Path) -> dict[str, Any]:
@@ -263,15 +319,11 @@ def evaluate(change: Change, reviewer: Reviewer, repo: pathlib.Path, out: pathli
     _prepare(change, reviewer, repo, directory)
     common = (reviewer.norms / _SKILLS / "delegate/references/subagent.md").read_text(encoding="utf-8")
     try:
-        final = _claude(
-            directory,
-            "review",
-            review_prompt(change, reviewer.norms),
-            _REVIEW_SCHEMA,
-            reviewer,
-            tools=_TOOLS,
-            system=common,
-        )
+        prompt = review_prompt(change, reviewer.norms)
+        if reviewer.model.startswith(AGY):
+            final = _agy(directory, f"{common}\n\n{prompt}", reviewer)
+        else:
+            final = _claude(directory, "review", prompt, _REVIEW_SCHEMA, reviewer, tools=_TOOLS, system=common)
     finally:
         shutil.rmtree(directory / "repo/.venv", ignore_errors=True)
     findings = final["structured_output"]["findings"]
@@ -317,7 +369,8 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
 def run(
     changes: Sequence[Change], reviewer: Reviewer, repo: pathlib.Path, out: pathlib.Path, parallel: int
 ) -> list[dict[str, Any]]:
-    _executables()
+    for program in {"claude", "agy" if reviewer.model.startswith(AGY) else "claude"}:
+        _executables(program)
     out.mkdir(parents=True)
     with concurrent.futures.ThreadPoolExecutor(parallel) as pool:
         return list(pool.map(lambda change: evaluate(change, reviewer, repo, out), changes))

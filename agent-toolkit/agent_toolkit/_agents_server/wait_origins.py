@@ -23,7 +23,7 @@ from agent_toolkit._common.next_action import recover_from_failure
 _BROKEN_STATE_NEXT_ACTION = recover_from_failure(
     component="待機状態",
     evidence="待機の診断と保存状態",
-    first_step="MCPの`list`で保持状態を確かめてください",
+    first_step="`atk agents list`で保持状態を確かめてください",
     retry="状態を回復し、対象を確認できてから待機を再実行してください",
 )
 

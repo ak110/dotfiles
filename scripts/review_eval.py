@@ -33,8 +33,7 @@ _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュ�
 モデルの費用がかかるため、CIや定期工程からは起動しない。
 
 起動は`uv run --frozen python scripts/review_eval.py <prepare|score|store|changes> ...`とする。
-レビュー担当の起動はagents_serverのMCP（`start`）からしか行えないため、本コマンドは起動に渡す入力の準備と、
-レビュー結果の採点と、消費済み評価worktreeの回収を担う。
+レビュー担当は起動せず、`atk agents start`へ渡す入力の準備と、レビュー結果の採点と、消費済み評価worktreeの回収を担う。
 事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
 `review_eval_materials/`の合成素材（差分・計画・WIのファイル）から小さいリポジトリを作って用意する。
 手順は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「評価の手順」にある。
@@ -769,6 +768,8 @@ def _run_changes(args: argparse.Namespace) -> int:
     changes = [change for change in review_eval_changes.load_changes(CASES_PATH) if change.role == args.role]
     if unknown := sorted(set(args.case) - {change.id for change in changes}):
         raise _invalid_input(f"評価セットのchangesに、{args.role}の題材として無いID: {', '.join(unknown)}")
+    if (args.judge_model or args.model).startswith(review_eval_changes.AGY):
+        raise _invalid_input("判定はClaudeで行う。--judge-modelにClaudeのモデル名を指定する")
     reviewer = review_eval_changes.Reviewer(
         args.model, args.effort, args.norms, args.private_notes, args.judge_model or args.model
     )
@@ -812,7 +813,7 @@ def main(argv: list[str] | None = None) -> int:
         "--role", choices=review_eval_changes.ROLES, default=review_eval_changes.EXEC_REVIEW, help="読ませるレビューの役割"
     )
     ch.add_argument("--norms", type=pathlib.Path, default=_REPO, help="レビューの手順書を読む作業ツリー")
-    ch.add_argument("--model", required=True)
+    ch.add_argument("--model", required=True, help="Claudeのモデル名か、agy:<agyのモデル名>")
     ch.add_argument("--judge-model", help="同じ不具合かを判定するモデル（省略時は--model。モデルを比べる時は固定する）")
     ch.add_argument("--effort", default="medium")
     ch.add_argument("--parallel", type=int, default=2)

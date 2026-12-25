@@ -10,7 +10,7 @@ _SUBCOMMANDS = _registered_subcommands()
 
 
 _UNUSED_BRANCH_MODULES = (
-    "agent_toolkit._agents_server.state",
+    "agent_toolkit._agents_server.managed_interrupt",
     "agent_toolkit._hooks.agents_server_observations",
     "agent_toolkit._hooks.background_tasks",
     "agent_toolkit._hooks.pretooluse.shell_checks",

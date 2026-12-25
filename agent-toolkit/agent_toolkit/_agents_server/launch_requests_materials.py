@@ -10,10 +10,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
-from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import renamed_fields, task_documents
-from agent_toolkit._common.next_action import ActionableError, for_error
+from agent_toolkit._common.next_action import ActionableError, LaunchInputError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import related_wis, wi_originals
@@ -292,7 +291,8 @@ def _lane_input_error(name: str, reason: str) -> LaunchInputError:
     return LaunchInputError(
         f"レーン担当の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
         next_action=(
-            "`atk lane create`の出力（record_path、base_branch、lane）と所有登録を確かめ、同じ入力で`start`を再発行する"
+            "`atk lane create`の出力（record_path、base_branch、"
+            "lane）と所有登録を確かめ、同じ入力で`atk agents start`を再発行する"
         ),
     )
 
@@ -413,7 +413,7 @@ def _review_basis_error(reason: str) -> LaunchInputError:
         f"exec-reviewの起動入力が不成立です: {reason}。委譲先は起動していない。",
         next_action=(
             "`レビュー基準`には`計画`・`CI記録`・`WI`の基準名だけを読点（`、`または`,`）で区切って書き、"
-            "資料は基準ごとの別入力へ渡して`start`を再発行する。"
+            "資料は基準ごとの別入力へ渡して`atk agents start`を再発行する。"
             "`計画`は`計画`に処理対象WI一覧の絶対パス、`CI記録`は`CI記録`・`修正系列の開始時のHEAD`・`原因commitOID`、"
             "`計画`を含まない`WI`は`WI記録`・`開始時のHEAD`を渡す"
             "（例: `レビュー基準: 計画`と`計画: /abs/plan.md`）。"
@@ -444,7 +444,8 @@ def _check_review_bases(params: Mapping[str, str]) -> None:
 def _review_wi_record_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
         f"exec-reviewの起動入力が不成立です: `WI記録`: {reason}。委譲先は起動していない。",
-        next_action="`WI記録`へ、対象のWIのファイル名を書いて`start`を再発行する。対象のWIがなければ`記録なし`と書く",
+        next_action="`WI記録`へ、対象のWIのファイル名を書いて`atk agents start`を再発行する。"
+        "対象のWIがなければ`記録なし`と書く",
     )
 
 

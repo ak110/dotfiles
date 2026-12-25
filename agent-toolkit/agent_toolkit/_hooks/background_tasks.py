@@ -164,9 +164,7 @@ def pending_async_status(
     """MCPツールのバックグラウンドタスクへの移行はStop入力へ現れないため、transcriptから復元した残差を独立した根
     拠とする。 pyfltr: allow-comment(外部制約)
     """
-    pending_observation = _agents_server_observations.has_pending_owned_observation(
-        session_state, owner_agent_id, conversation_id=session_id
-    )
+    pending_observation = owner_agent_id == "main" and bool(_agents_server_observations.pending_agents(session_id))
     observation_key = owner_agent_id, pending_observation
     cache_key = (*_pending_cache_key(transcript_path, session_id, background_tasks, session_state), observation_key)
     if cache_key in _PENDING_ASYNC_WORK_CACHE:

@@ -5,6 +5,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -54,16 +55,16 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     await expect(choice).to_have_value("normal")
     await expect(mark).to_be_disabled()
     delete = detail.locator("#delete-button")
-    before = await delete.bounding_box()
+    before = await measured_box(delete)
     await choice.select_option("low")
     await expect(mark).to_be_enabled()
-    assert await delete.bounding_box() == before, "priorityを選ぶと、隣の「削除」が動く"
+    assert await measured_box(delete) == before, "priorityを選ぶと、隣の「削除」が動く"
     for width in (1280, 320):
         await page.set_viewport_size({"width": width, "height": 800})
         if await actions.get_attribute("open") is None:
             await actions.locator("summary").click()
         await page.screenshot(path=str(harness.root / f"priority-{width}.png"))
-        overlaps = await detail.locator("#detail-footer").evaluate(_OVERLAPS_SCRIPT)
+        overlaps = await measure(detail.locator("#detail-footer"), _OVERLAPS_SCRIPT)
         assert not overlaps, (width, overlaps)
     await page.set_viewport_size({"width": 1280, "height": 720})
     await mark.click()
@@ -155,7 +156,8 @@ async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness
         async with _at_viewport(page, width, 800):
             await page.goto(browser_harness.base_url + "/")
             await playwright.async_api.expect(page.get_by_text("priority: low（このページ 1件）")).to_be_visible()
-            lefts = await page.locator("#entry-list").evaluate(
+            lefts = await measure(
+                page.locator("#entry-list"),
                 """list => {
                   const left = node => {
                     const range = document.createRange();
@@ -164,7 +166,7 @@ async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness
                   };
                   return [left(list.querySelector('[data-key="low-heading"] > *')),
                     left(list.querySelector('.entry-select[data-key="minor.md"]'))];
-                }"""
+                }""",
             )
             assert abs(lefts[0] - lefts[1]) < 0.5, lefts
 
@@ -212,8 +214,10 @@ async def test_repository_name_wraps_only_when_it_cannot_fit(
     await playwright.async_api.expect(row.locator(".status-chip")).to_have_count(
         {"none": 1, "many": 4, "many-and-low": 5}[chips]
     )
-    measured = await row.evaluate(
-        """(row, name) => {
+    # 一覧は描き直すたびに行を作り直すため、行を探すことと測ることを画面の中で続けて行う。 pyfltr: allow-comment(判断の理由)
+    measured = await page.evaluate(
+        """name => {
+          const row = document.querySelector('.entry-select[data-key="chips.md"]').closest('.entry-row');
           const cell = row.querySelector('.target-repo-cell');
           cell.textContent = name;
           const range = document.createRange();

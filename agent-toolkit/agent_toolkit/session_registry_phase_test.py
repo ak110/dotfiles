@@ -15,7 +15,6 @@ from agent_toolkit._agents_server import (
     continuation_wait,
     progress_evidence,
     session_listing,
-    wait_body_observation,
     wait_origins,
     wait_output_tracking,
 )
@@ -200,7 +199,6 @@ def _lane_state(scene: _Scene) -> object:
     lane = types.SimpleNamespace(record_path=scene.root / "lane.json", record={"wis": ["wi.md"], "worktree": str(scene.root)})
     scene.set(lane_workers.lane_records, "delegate_sessions", lambda _wis: [_ID])
     scene.set(lane_workers, "_running_worker", lambda *_a: None)
-    scene.set(lane_workers.lane_run, "is_running", lambda *_a: False)
     scene.set(lane_workers.worktree_usage, "running_sessions", lambda _worktree: [])
     return lane_presence.state({"worker_running": lane_workers.is_working(typing.cast(typing.Any, lane))})
 
@@ -247,10 +245,6 @@ _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
     "待機: 登録だけの対象を外す": (_wait_target, (False, False, True, True, True, True, True, False)),
     "待機: 引き取った子を待つ": (_transferred, (True, True, False, False, False, False, False, False)),
     "待機: 初回turnの回収を反映する": (_first_turn_collected, (True, False, True, True, True, True, True, False)),
-    "待機: 案内済みの現在のturn": (
-        lambda _s: wait_body_observation._current_turn(_ID),
-        (None, None, 1, 1, None, None, None, None),
-    ),
     "進捗: 割当の状態": (_assignment, ("稼働", "不明", "終了", "不明", "不明", "不明", "不明", "不明")),
     "一覧: 担当の行": (
         _listed,

@@ -69,7 +69,6 @@ def test_commit_drops_only_candidates_outside_the_stage(tmp_path: Path, monkeypa
         _candidate("execute", "agy", "gemini-helium"),
         _candidate("orchestrate", "claude", "sonnet[1m]"),
         _candidate("orchestrate", "agy", "claude-sonnet-5-5"),
-        _candidate("execute", "claude", "sonnet[1m]"),
         _candidate("chores", "codex", "gpt-6-luna"),
     ):
         assert commit([candidate]) == 0

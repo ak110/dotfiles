@@ -7,7 +7,7 @@ import types
 import pytest
 
 from agent_toolkit._agents_server import continuation_wait, launch_prompts
-from agent_toolkit._common import agents_db, session_state, task_documents
+from agent_toolkit._common import agents_db, task_documents
 
 _ASKING = "続行できない区分: owner_input\n続行できない理由: 対象HEADが要る"
 
@@ -36,21 +36,14 @@ def test_reply_wait_is_noticed_in_any_layout(monkeypatch: pytest.MonkeyPatch, me
     assert (snapshot is not None and snapshot[0] == 3) is waits
 
 
-@pytest.mark.parametrize("marked", [True, False])
-def test_reply_notice_follows_the_receipt_of_the_result(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, marked: bool
-) -> None:
+def test_reply_notice_follows_the_receipt_of_the_result(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(continuation_wait, "continuation_wait_seconds", lambda *_args, **_kwargs: 5)
-    record = {"owner_agent_id": "main", "pending_observation": marked}
-    tracked = {"agents_server_sessions": {"a2-one": record, "legacy": record}}
-    monkeypatch.setattr(session_state, "read_state", lambda _: tracked)
 
     def noticed(conversation: str = "root") -> set[str]:
         runner_agents = agents_db.receivable(conversation, "root.json", conversation, tmp_path, parent=None)
         notices = continuation_wait.continuation_notices(conversation, set(), tmp_path, runner_agents)
         return {notice["session_id"] for notice in notices}
 
-    legacy = set() if marked else {"legacy"}
     with agents_db.connect(tmp_path) as connection:
         opening = agents_db.create(
             connection,
@@ -68,9 +61,9 @@ def test_reply_notice_follows_the_receipt_of_the_result(
         agents_db.finish_turn(
             connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"}, answers={opening: {}}
         )
-        assert noticed() == legacy
+        assert noticed() == set()
         agents_db.consume(connection, [report["id"] for report in agents_db.pending_reports(connection, ["a2-one"])])
-        assert noticed() == {"a2-one", *legacy}
+        assert noticed() == {"a2-one"}
         agents_db.take_over(connection, ["root"], owner_root="next", owner_writer="root.json", launcher="next", parent_id=None)
-        assert noticed() == legacy
-        assert noticed("next") == {"a2-one", *legacy}
+        assert noticed() == set()
+        assert noticed("next") == {"a2-one"}

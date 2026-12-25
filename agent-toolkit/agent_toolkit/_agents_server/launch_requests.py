@@ -67,7 +67,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.agents_server_tools import LIGHT_ROLES, StartMode
 from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_headings
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import plugin_root
 
@@ -104,14 +104,14 @@ _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 
 _TASK_DOCUMENT_PATH_NEXT_ACTION = (
     "`role`へ、受理する役割名（例: `add-wi`）か、役割文書のない`explore`・`write`・`shell`を渡す。"
-    "当てはまる役割がなければ、`role`を省いて`prompt`だけで`start`を再発行する"
+    "当てはまる役割がなければ、`role`を省いて`prompt`だけで`atk agents start`を再発行する"
 )
 _INPUTS_PATH_NEXT_ACTION = (
     "役割名か役割文書の絶対パスを指定し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
 )
 
 _TASK_DOCUMENT_DEFECT_NEXT_ACTION = (
-    "役割文書の読取を妨げた原因を解消し、同じ`role`で`start`を再発行する。"
+    "役割文書の読取を妨げた原因を解消し、同じ`role`で`atk agents start`を再発行する。"
     "自身で修復できなければ、文書の所在と診断を委譲元（委譲元が無ければユーザー）へ返す"
 )
 
@@ -161,7 +161,7 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
             reason = f"指定した役割文書が古いバージョンのagent-toolkitのshare/を参照しています: {task_document}"
             if current is not None:
                 reason += f"。現在の役割文書: {current}"
-            raise ActionableError(reason, next_action="プラグイン更新後は会話を再起動し、新しいスキル本文を読み直す")
+            raise LaunchInputError(reason, next_action="プラグイン更新後は会話を再起動し、新しいスキル本文を読み直す")
         owner = task_documents.role_document_plugin_root(task_document)
         if owner is None:
             return task_document
@@ -177,7 +177,7 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
         if candidate is not None:
             return candidate
     reason = "役割名に区切り文字か`.subagent.md`を含む" if not is_role_name else "役割名に対応する文書が無い"
-    raise ActionableError(
+    raise LaunchInputError(
         Check.MISTAKE.explain(
             f"役割を決められません: {subagent_md_path}（{reason}）。"
             f"受理する役割名: {', '.join([*sorted(LIGHT_ROLES), *_accepted_role_names()])}。委譲先は起動していない。"
@@ -188,12 +188,12 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
 
 def _require_task_document(task_document: pathlib.Path, *, next_action: str) -> None:
     if not task_document.is_file() or not task_document.name.endswith(_TASK_DOCUMENT_SUFFIX):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"役割文書がありません: {task_document}"),
             next_action=next_action,
         )
     if not _is_agent_toolkit_task_document(task_document):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"agent-toolkitの役割文書ではありません: {task_document}"),
             next_action=next_action,
         )
@@ -224,7 +224,7 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
                 f"混在した入力: {', '.join(mixed) or 'なし'}。"
             ),
             next_action=(
-                "`start`の`handoff_from`へ前任session_idを渡し、`role`など通常起動の引数を省く。"
+                "`atk agents start --handoff-from`へ前任session_idを渡し、`role`など通常起動の引数を省く。"
                 "前任の終了後に分かった事実と依頼は`prompt`へ、作業ディレクトリを変える時だけ`cwd`を添える。"
                 + HANDOFF_MODEL_INPUTS
             ),
@@ -289,7 +289,7 @@ def validate_start_inputs(mode: StartMode, **inputs: Any) -> None:
         details.append(f"`{'`・`'.join(unexpected)}`は`role=shell`でだけ使えます")
     raise StartInputError(
         Check.MISTAKE.explain(f"{'。'.join(details)}。委譲先は起動していない。"),
-        next_action=f"入力を直して`start`を再発行する。呼び出しの例: {START_EXAMPLE}",
+        next_action=f"入力を直して`atk agents start`を再発行する。呼び出しの例: {START_EXAMPLE}",
         kind="missing_required" if missing else "other",
     )
 
@@ -328,7 +328,7 @@ def validate_start_label(label: str | None) -> None:
                 "labelは32文字以内の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
                 "ASCIIの大文字と語の間の空白は受理の前に小文字とハイフンへ変えます。不可視文字や空の語は使えません。"
             ),
-            next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`start`を再実行する",
+            next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`atk agents start`を再実行する",
             kind="type_mismatch",
         )
 
@@ -376,7 +376,7 @@ def _task_document_declaration(
             body = document_text if document_text is not None else task_document.read_text(encoding="utf-8")
             if body.startswith("---"):
                 raise ActionableError(
-                    Check.MISTAKE.explain(declaration),
+                    declaration,
                     next_action="役割文書のfrontmatterを直して同じstartを再発行する。委譲先は起動していない",
                 )
     return declaration
@@ -442,7 +442,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
         error = ActionableError(
             Check.MISTAKE.explain(f"{reason}ため、追送は配送していない: {session.session_id}"),
             next_action=(
-                f"工程と候補を確認し、`start`の`handoff_from`へ`{session.session_id}`を、"
+                f"工程と候補を確認し、`atk agents start --handoff-from`へ`{session.session_id}`を、"
                 + phase_input
                 + (
                     f"。{WRITE_USE_POLICY}"
@@ -486,7 +486,7 @@ def task_document_inputs(subagent_md_path: str) -> manager_types.TaskInputs:
     declaration = task_documents.read_declaration_unchecked(document)
     if isinstance(declaration, str):
         raise ActionableError(
-            Check.MISTAKE.explain(declaration),
+            declaration,
             next_action=(
                 "役割文書の入力宣言の問題を直し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
             ),
@@ -582,7 +582,7 @@ def delegate_request(
     whole_contract = whole_contract_reference(whole_contract_path=whole_contract_path, launcher_session_id=launcher_session_id)
     present, explicit = delegated_session.parse_prompt_handoff_path(prompt)
     if present and explicit is None:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("引き継ぎ記録先を絶対パスとして読めません。委譲先は起動していない。"),
             next_action="引き継ぎ記録先の行を絶対パスへ直すか、行を削ってstartを再発行する",
         )
@@ -596,7 +596,7 @@ def delegate_request(
     return prompt + "\n\n" + handoff_notice(None if present else path) + suffix, path
 
 
-_WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約の絶対パスを指定して`start`を再発行する"
+_WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約の絶対パスを指定して`atk agents start`を再発行する"
 
 
 def _inherited_whole_contract(launcher_session_id: str | None) -> pathlib.Path | None:
@@ -627,13 +627,14 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
         except (OSError, UnicodeError) as error:
             reason = f"UTF-8で読めない（{error}）"
     if reason is not None:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(
                 f"whole_contract_pathの全体作業契約を使えません: {value}: {reason}。委譲先は起動していない。"
             ),
             next_action=(
                 "既存の全体作業契約の絶対パスを`whole_contract_path`へ指定するか、"
-                "`skills/work-contract/SKILL.md`に従い、目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`start`を再発行する"
+                "`skills/work-contract/SKILL.md`に従い、"
+                "目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`atk agents start`を再発行する"
             ),
         )
     return path
@@ -736,7 +737,7 @@ def whole_contract_lifetime_warning(
     return (
         f"全体作業契約が一時領域にある: {path}。"
         "委譲元が交代して会話が終わると一時領域ごと回収され、委譲先と孫は契約のファイルを読めなくなる。"
-        "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`start`は`whole_contract_path`でそのパスを渡す"
+        "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`atk agents start`は`whole_contract_path`でそのパスを渡す"
     )
 
 
@@ -764,7 +765,7 @@ def task_document_request(
     if on_resolved := ON_TASK_DOCUMENT_RESOLVED.get():
         on_resolved(task_document)
     if any(not isinstance(name, str) or not _REQUIRED_INPUT_NAME_PATTERN.fullmatch(name) for name in extra_params):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("paramsの入力の名前を読めません"),
             next_action="`params`のキーを直す。空白・バッククォート・読点を含めず、先頭と末尾をコロンにしない",
         )
@@ -782,7 +783,7 @@ def task_document_request(
     if isinstance(declaration, str) or declaration.model_type is None:
         reason = f": {declaration}" if isinstance(declaration, str) else ""
         raise ActionableError(
-            Check.MISTAKE.explain(f"subagent task has no model_type declaration: {task_document.name}{reason}"),
+            f"subagent task has no model_type declaration: {task_document.name}{reason}",
             next_action="役割文書のfrontmatterへmodel_typeを宣言して同じstartを再発行する",
         )
     model_type = declaration.model_type

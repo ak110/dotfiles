@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from agent_toolkit._agents_server import agent_operations, responses, resume_waits, state
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, responses, resume_waits, state
 from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, _complete
@@ -68,7 +68,7 @@ async def test_send_message_reports_thread_writer_conflict(
                     codex_state_provider=provider,
                 )
                 manager_conversation.adopt(manager, session_id)
-        response = await mcp_tools.send_message(session_id, "残る作業を続ける")
+        response = await agent_operations.send_message(session_id, "残る作業を続ける")
         assert response["delivery"] == "reply_failed"
         _assert_writer_conflict_action(response["next_action"])
         session = manager.sessions[session_id]
@@ -166,10 +166,10 @@ async def test_send_message_preserves_incompatible_resume_guidance(
             "codex",
             codex_state_provider="other",
         )
-        response = await mcp_tools.send_message("opaque-thread", "続行")
+        response = await agent_operations.send_message("opaque-thread", "続行")
         assert response["delivery"] == "reply_failed"
         assert response["next_action"] == responses.REPLY_NEXT_ACTIONS["reply_failed"]
         result = await manager_conversation.wait(manager)
         assert result["error"]["codexErrorInfo"] == "threadStateIncompatible"
-        assert "handoff_from" in result["next_action"]
+        assert "--handoff-from" in result["next_action"]
         assert [method for method, _params in client.requests] == ["config/read", "thread/read"]

@@ -104,7 +104,7 @@ async def test_kill_lock_wait_respects_positive_timeout(tmp_path: pathlib.Path) 
 
         next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
         assert "atk agents wait" in next_action
-        assert "`kill`" in next_action
+        assert "`atk agents kill`" in next_action
         assert backend.interrupt_calls == 0
 
 

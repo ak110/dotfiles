@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import os
@@ -11,12 +12,13 @@ from collections.abc import Iterable
 import pytest
 
 from agent_toolkit._atk import lane, lane_cleanup, lane_records
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import delegated_session, file_lock
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository, lane_support
 from agent_toolkit._testing.lane_support import _invoke
-from agent_toolkit._testing.wi_entry_files import write_awi
+from agent_toolkit._testing.wi_entry_files import entry_path, write_awi
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -110,6 +112,49 @@ def test_lane_with_many_wis_uses_free_slot_within_repository_limit(
     code, third, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", "lane-03", *names)
     assert code == 0, stderr
     assert third["display_lane"] == "lane-03" and third["started_wis"] == wis[2:10]
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_ordinary_and_surplus_lanes_are_limited_by_their_own_wis(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(
+        tmp_path / "repo", initial_branch="main", commit_message="初期状態", origin="https://github.com/example/repo.git"
+    )
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", commit_message="初期状態")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+    ordinary = [f"20261207-100000-{i:03d}.md" for i in range(1, 12)]
+    surplus = [f"20261207-200000-{i:03d}.md" for i in range(1, 11)]
+    for name in (*ordinary, *surplus):
+        write_awi(notes, name)
+    for name in surplus:
+        path = entry_path(notes, name)
+        path.write_text(
+            path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nsource: surplus-improvement\n"),
+            encoding="utf-8",
+        )
+    git_repository.commit_all(notes, "WI")
+
+    def limits(*requested: str) -> tuple[int, int]:
+        return lane_records.lane_limit(repo, "main"), lane_records.lane_limit(repo, "main", surplus_wis=requested)
+
+    def create(name: str, *options: str) -> tuple[int, dict, str]:
+        return _create(capsys, monkeypatch, "a", repo, "--lane", f"lane-{name[:-3]}", "--wi", name, *options)
+
+    limited = ("--subscription-only", "claude")
+    assert limits() == (2, 1), "21件を合わせて数えると3になる"
+    assert limits(ordinary[0]) == (2, 2)
+    code, first, stderr = create(surplus[0], *limited)
+    assert code == 0 and first["display_lane"] == "lane-51", stderr
+    code, _refused, stderr = create(surplus[1], *limited)
+    assert code == 2 and "上限1の内側に空き番号が無い（lane-51" in stderr
+    for number, name in enumerate(ordinary[:2], 1):
+        code, record, stderr = create(name)
+        assert code == 0 and record["display_lane"] == f"lane-0{number}", stderr
+    code, moved, stderr = create(ordinary[2], *limited)
+    assert code == 0 and moved["display_lane"] == "lane-52", stderr
+    assert limits() == (1, 2), "余り枠のレーンへ入れたWIは、通常の件数から外れる"
 
 
 @pytest.mark.cpu_limit(4.0, reason="実Gitで作成・引き継ぎ・回収を別の会話から通す。")
@@ -552,3 +597,36 @@ def test_limit_is_one_for_repository_without_identifiable_origin(tmp_path: pathl
     repo = _repo(tmp_path)
     git_repository.run_git(repo, "remote", "add", "origin", str(tmp_path / "missing"))
     assert lane_records.lane_limit(repo, "main") == 1
+
+
+def test_waiting_operations_leave_at_once_while_a_submission_holds_the_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = tmp_path / "lanes" / "repo" / "lane-01.json"
+    monkeypatch.setattr(assignments.time, "sleep", lambda _seconds: pytest.fail("待たずに終える"))
+    with lane_records.lane_locked(record, operation=lane_records.SUBMITTING):
+        with pytest.raises(ActionableError, match="`atk lane submit`（PID ") as raised, lane_records.lane_locked(record):
+            pass
+        assert "終了後に、同じコマンドを再実行する" in raised.value.next_action
+    with lane_records.lane_locked(record):
+        pass
+
+
+def test_a_short_use_of_the_lane_is_waited_for_and_a_long_one_is_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    record = tmp_path / "lanes" / "repo" / "lane-01.json"
+    held = contextlib.ExitStack()
+    held.enter_context(lane_records.lane_locked(record, operation="レーンの回収"))
+    monkeypatch.setattr(assignments.time, "sleep", lambda _seconds: held.close())
+    with lane_records.lane_locked(record):
+        assert "レーンの回収（PID " in capsys.readouterr().err
+
+    monkeypatch.setattr(assignments, "_WAIT_SECONDS", 0.0)
+    monkeypatch.setattr(assignments.time, "sleep", lambda _seconds: None)
+    with (
+        lane_records.lane_locked(record, operation="レーンの回収"),
+        pytest.raises(ActionableError, match="レーンの回収（PID "),
+        lane_records.lane_locked(record),
+    ):
+        pass

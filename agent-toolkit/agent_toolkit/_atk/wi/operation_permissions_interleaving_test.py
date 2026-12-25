@@ -26,6 +26,7 @@ from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository, wi_bodies
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
+from agent_toolkit._testing.interleaving_properties import Property, completed
 
 _SESSION = "approval-interleavings"
 _ORIGIN = "https://github.com/example/repo.git"
@@ -254,6 +255,28 @@ def _recorded(fixture: _Fixture) -> set[str]:
     }
 
 
+_WITHIN_APPROVAL = Property(
+    "承認と回数の範囲でだけ許可する",
+    "操作承認による許可は、承認に結び付いた対象リポジトリ・作業ディレクトリ・ツール・実入力が一致し、未取消で残り回数のある同一の承認を保存排他の中で1回消費した場合に限る。1つの承認による許可の件数は承認の回数を超えない",
+    "認可していない操作や回数の書込・外部操作が実行される",
+)
+_REVOKED = Property(
+    "取り消した承認で許可しない",
+    "取消が完了した後に始まった要求を、取り消した承認で許可しない。取消と重なった要求で、取消の前に消費が成立したものは対象外とする",
+    "取り消した承認で操作が実行される",
+)
+_VALID_ACCEPTED = Property(
+    "有効な承認を受理する",
+    "2件の要求がともに同じ有効な承認に一致し、取消も保存の失敗もなく、実効設定と対話の条件が保たれるなら、承認の回数と要求の件数の小さい方の件数を許可する（`once`は1件、`count:2`は2件）",
+    "承認済みの作業が通常の権限確認へ戻り、止まる",
+)
+_RECORDED = Property(
+    "保存してから許可する",
+    "直接回答は、消費と実行記録のセッション状態への保存が成功してから許可する。構造化UWIは、消費のUWIへの保存・commitと、実行記録のセッション状態への保存の両方が成功してから許可する。必要な保存のどれかに失敗した要求は許可しない。失敗のときに保存済みの消費を戻すことは求めない",
+    "記録のない許可が残り、取消や回数の管理が機能しない",
+)
+
+
 def _violations(
     scenario: _Scenario,
     run: _Run,
@@ -265,22 +288,22 @@ def _violations(
     found = []
     granted = sum(allowed.values())
     if granted > scenario.limit:
-        found.append("性質1: 承認の回数を超えて許可した")
+        found.append(_WITHIN_APPROVAL.violated("承認の回数を超えて許可した"))
     if used is not None and granted > used:
-        found.append("性質1: 消費した回数を超えて許可した")
+        found.append(_WITHIN_APPROVAL.violated("消費した回数を超えて許可した"))
     revoked_at = next((index for index, event in enumerate(run.events) if event[0] == "revoked"), None)
     if revoked_at is not None:
         late = [actor for index, (kind, actor) in enumerate(run.events) if kind == "begin" and index > revoked_at]
         if any(allowed.get(actor) for actor in late) or probe:
-            found.append("性質2: 取消の完了後に始まった要求を許可した")
+            found.append(_REVOKED.violated("取消の完了後に始まった要求を許可した"))
     if not scenario.revoke and not run.failed and granted != min(len(_REQUESTERS), scenario.limit):
-        found.append("性質3: 取消も保存失敗も無いのに、有効な承認の範囲の要求を拒否した")
+        found.append(_VALID_ACCEPTED.violated("取消も保存失敗も無いのに、有効な承認の範囲の要求を拒否した"))
     if any(allowed.get(actor) for actor in run.failed):
-        found.append("性質4: 保存に失敗した要求を許可した")
+        found.append(_RECORDED.violated("保存に失敗した要求を許可した"))
     if any(allowed[actor] and actor not in recorded for actor in _REQUESTERS):
-        found.append("性質4: 実行記録をセッション状態へ保存していない要求を許可した")
+        found.append(_RECORDED.violated("実行記録をセッション状態へ保存していない要求を許可した"))
     if scenario.source == "uwi" and any(allowed[actor] and actor not in run.committed for actor in _REQUESTERS):
-        found.append("性質4: 消費をUWIへcommitしていない要求を許可した")
+        found.append(_RECORDED.violated("消費をUWIへcommitしていない要求を許可した"))
     return found
 
 
@@ -300,10 +323,18 @@ MUTANTS = Mutants(
         Mutant(
             "approval-state-ignored",
             "承認の状態を見ず、消費や取消の後も有効とみなして照合する。",
-            "性質1: 承認の回数を超えて許可した",
+            _WITHIN_APPROVAL,
             (Swap(operation_approvals, "matches", _approval_state_ignored),),
+            detail="承認の回数を超えて許可した",
         ),
     ),
+)
+
+
+_STOPS = Property(
+    "どの主体も止まらない",
+    "どの順序でも、すべての主体が例外も待ち続けもせずに終わる（`result.deadlock`と`result.exceptions`の判定）",
+    "実行要求か取消がロック待ちで止まり、操作も取消も進まない",
 )
 
 
@@ -342,12 +373,14 @@ def _check_scenario(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sce
     runs = 0
     violations: dict[str, list[str]] = {}
     outcomes: dict[str, int] = {}
-    for result in explorer:
+    for result in completed(explorer, _STOPS):
         if result.equivalent:
             continue
         runs += 1
-        assert not result.exceptions, f"{scenario.key}: 主体が例外で終わった: {result.exceptions!r}、順序: {result.schedule}"
-        assert not result.deadlock, f"{scenario.key}: 主体が止まったまま終わった: {result.blocked}"
+        assert not result.exceptions, _STOPS.violated(
+            f"{scenario.key}で主体が例外で終わった: {result.exceptions!r}、順序: {result.schedule}"
+        )
+        assert not result.deadlock, _STOPS.violated(f"{scenario.key}で主体が止まったまま終わった: {result.blocked}")
         run = current["run"]
         allowed = {name: bool(result.returns[name]) for name in _REQUESTERS}
         approval = _approval(fixture, scenario)
@@ -397,9 +430,8 @@ def test_every_interleaving_keeps_approval_contract(
     report = _check_scenario(tmp_path, monkeypatch, scenario)
     summary = (
         f"{scenario.key}: 順序{report['runs']}通り、{report['seconds']:.1f}秒、"
-        f"結果{dict(sorted(report['outcomes'].items()))}、違反: {sorted(report['violations']) or 'なし'}"
+        f"結果{dict(sorted(report['outcomes'].items()))}、違反{len(report['violations'])}件"
     )
     print(summary)
-    for violation, (schedule,) in sorted(report["violations"].items()):
-        print(f"  {violation}: {schedule}")
-    assert not report["violations"], summary
+    found = [f"{violation}。順序: {schedule}" for violation, (schedule,) in sorted(report["violations"].items())]
+    assert not found, "\n".join([summary, *found])

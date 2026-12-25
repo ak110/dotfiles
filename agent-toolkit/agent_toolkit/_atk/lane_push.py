@@ -4,12 +4,15 @@ import dataclasses
 import datetime
 import json
 import pathlib
+import subprocess
 import sys
 import time
 import typing
 from collections.abc import Iterable
 
 from agent_toolkit._atk import (
+    git_sync,
+    lane_claims,
     lane_integration_steps,
     lane_merge_preflight,
     lane_merge_queue,
@@ -18,13 +21,14 @@ from agent_toolkit._atk import (
     lane_treatments,
     merge_queue_settings,
     outcome,
+    plans_wi_review,
 )
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote
 from agent_toolkit._plan import locations
@@ -126,6 +130,8 @@ class Request:
     answers: typing.Mapping[str, object]
     result: str | None = None
     check_only: bool = False
+    force: bool = False
+    bypass_warnings: list[str] = dataclasses.field(default_factory=list)
 
 
 class Plan(typing.NamedTuple):
@@ -182,7 +188,12 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
     if request.check_only:
         for line in described:
             print(f"{outcome.INFO_PREFIX}{line}", file=sys.stderr)
-    problems = [*decision.problems, *([decision.unlabeled] if decision.unlabeled else [])]
+    problems = list(decision.problems)
+    if decision.unlabeled is not None:
+        if request.force:
+            request.bypass_warnings.append(f"{decision.unlabeled}（--forceにより続行した）")
+        else:
+            problems.append(decision.unlabeled)
     finished, returned = [], []
     for row in decision.rows:
         name, treatment, fact = row["name"], row["treatment"], facts[row["name"]]
@@ -204,6 +215,12 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
         elif fact.commits:
             problems.append(f"{name}: 渡さないWIのcommitが枝にある。そのcommitを除いて再レビューするか、`--adopt {name}`で渡す")
         elif fact.state == WI_STATE_PROCESSING and treatment == "untouched":
+            # 手放すと決めた場合と、足された割当を担当がまだ知らない場合を見分けられない。 pyfltr: allow-comment(判断の理由)
+            if not row.get("chosen"):
+                problems.append(
+                    f"{name}: 割当にあるが、`WI:`の行を持つcommitも指定もない。このレーンで続けるなら`--continue {name}`、"
+                    f"手放して`inbox`へ戻すなら`--leave {name}`、commitなしで終えたなら`--adopt {name}`を足す"
+                )
             returned.append(name)
     traced = lane_settlement.wi_commits(tree, base, head)
     if outside := sorted(traced.keys() - set(names)):
@@ -285,6 +302,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         if _same_request(previous, request, head) and lane_records.allocation(json.loads(json.dumps(record)))[
             "lane_wis"
         ] == previous.get("wis", sorted({*previous["finished"], *previous["unfinished"]})):
+            if not request.check_only:
+                _continue(record, previous.get("chosen", []), callers)
             return previous
         if not lane_records.is_ancestor(tree, previous["head"], published):
             raise ActionableError(
@@ -313,6 +332,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     lane_records.git(tree, "check-ref-format", ref)
     if request.check_only:
         return {"head": head, "merge_branch": branch if plan.finished else None, "treatments": plan.described}
+    _continue(record, plan.rows, callers)
     state = {
         "phase": "submitting",
         "head": head,
@@ -343,6 +363,17 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     lane_records.save(path, record)
     _return(plan, tree, ref, head, branch, f"{report}\n\n{_head_line(head)}\nCI: {ci}\n", texts, notes)
     return _finish(path, record)
+
+
+def _continue(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:
+    claims = lane_claims.claim(lane_treatments.of(rows, {"continue"}), callers, handed=lane_claims.handed_off(record))
+    if blocked := [*(reason for _, reason in claims.taken), *(f"{name}（{reason}）" for name, reason in claims.not_started)]:
+        raise ValueError(
+            Check.OWNER.explain(
+                f"`--continue`のWIをこのレーンで続けられない: {'、'.join(blocked)}。"
+                "`--leave <WI>`へ替えて、同じ`atk lane submit`を再実行する"
+            )
+        )
 
 
 def _return(
@@ -393,4 +424,25 @@ def _finish(path: pathlib.Path, record: dict[str, typing.Any]) -> dict[str, typi
     keys = ("head", "merge_branch", "finished", "unfinished", "wis", "chosen", "treatments")
     record["handoff"] = {key: pending[key] for key in keys if key in pending}
     lane_records.save(path, record)
+    _archive_review(record, pending)
     return record["handoff"]
+
+
+def _archive_review(record: dict[str, typing.Any], pending: dict[str, typing.Any]) -> None:
+    """枝が列から戻された時に、別のホストの担当もレビューの続きを始められるようにする。
+    受け渡しは済んでいるので、保存の失敗では止めない。 pyfltr: allow-comment(判断の理由)
+    """
+    if not pending["finished"] and not lane_treatments.of(pending.get("rows", ()), lane_records.SETTLED_TREATMENTS):
+        return
+    wis = pending.get("wis") or [*pending["finished"], *pending["unfinished"]]
+    try:
+        plans_wi_review.archive_lane_review(record["initial_head"], wis)
+    except (ValueError, OSError, subprocess.SubprocessError, git_sync.RebaseInProgressError) as error:
+        outcome.report_warning(
+            f"変更は渡したが、レビュー指摘管理表を保存できなかった: {error}",
+            next_action=for_error(
+                error,
+                hint="作業先に残る表は`atk wi-processing-lists list`で確かめ、"
+                "`atk wi-processing-lists commit <表の絶対パス>`で保存してください",
+            ),
+        )
