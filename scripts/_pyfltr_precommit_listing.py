@@ -44,8 +44,6 @@ def add_preconditions(root: pathlib.Path, base: str, *, ci_passed: bool, timeout
         timeout=timeout,
     ).stdout
     changed = [os.fsdecode(name) for name in output.split(b"\0") if name]
-    if any(name.startswith("rust/claude-statusline/") for name in changed):
-        _add(["statusline-version"])
     if not ci_passed and verification_records.requires_impact_record(changed):
         _add(["ci-candidate-record"])
 

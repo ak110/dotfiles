@@ -430,16 +430,6 @@ def raw_base_url_fixture() -> typing.Iterator[str]:
     yield from serve_repository()
 
 
-def _statusline_job(workflow: dict[str, object]) -> dict[str, object]:
-    jobs = [
-        job
-        for value in workflow_jobs(workflow).values()
-        if (job := workflow_mapping(value)).get("name") == "statusline-version"
-    ]
-    assert len(jobs) == 1
-    return jobs[0]
-
-
 _FENCE_PATTERN = re.compile(r"^\s*(`{3,}|~{3,})")
 _HEADING_LINE_PATTERN = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 

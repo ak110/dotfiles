@@ -96,23 +96,7 @@ def test_listed_checks_match_the_checks_integration_runs(
     assert listed.returncode == 0, listed.stderr
     names = set(json.loads(listed.stdout))
     assert not list(tmp_path.glob("ran-*"))
-    assert names & {"pytest", "statusline-version", "ci-candidate-record"} == preconditions
+    assert names & {"pytest", "ci-candidate-record"} == preconditions
     _integration(repo, base)
     ran = {path.name.removeprefix("ran-") for path in tmp_path.glob("ran-*")}
     assert ran == {expected} == names & {"unused-definitions", "prose"}
-
-
-@pytest.mark.parametrize("ci_passed", [False, True])
-def test_listed_checks_include_the_statusline_version_when_its_source_changes(tmp_path: pathlib.Path, ci_passed: bool) -> None:
-    repo, base = _repository(tmp_path)
-    changed = repo / "rust/claude-statusline/feature.txt"
-    changed.parent.mkdir(parents=True)
-    changed.write_text("x\n", encoding="utf-8")
-    head = commit_all(repo, "change")
-    if ci_passed:
-        verification_records.record_impact_success(repo, head)
-
-    listed = _integration(repo, base, "--list-checks")
-
-    assert listed.returncode == 0, listed.stderr
-    assert set(json.loads(listed.stdout)) == {"statusline-version"} | (set() if ci_passed else {"prose"})

@@ -7,12 +7,10 @@ import pathlib
 import subprocess
 import sys
 import time
-import tomllib
 import types
 
 import check_update_dotfiles_diagnostics as diagnostics
 import check_update_dotfiles_upgrade as upgrade
-import httpx
 import pytest
 from agent_toolkit._common import service_distribution
 
@@ -21,6 +19,7 @@ from pytools._internal import (
     codex_hook_trust,
     codex_runtime,
     log_format,
+    release_binary,
     restart_codex_daemon,
     setup_atk_launcher,
     setup_herdr_cli,
@@ -407,85 +406,54 @@ def test_expected_update_warnings_succeed(tmp_path: pathlib.Path) -> None:
     )
 
 
+@pytest.mark.parametrize("binary", [setup_atk_launcher.BINARY, setup_statusline_binary.BINARY], ids=lambda value: value.crate)
 @pytest.mark.parametrize("existing", [True, False])
 @pytest.mark.parametrize(
-    ("tags", "accepted"),
-    [
-        (("atk-launcher-tree",), True),
-        (("atk-launcher-tree", "atk-launcher-develop-tree"), True),
-        (("atk-launcher-other",), False),
-        (("atk-launcher-tree", "atk-launcher-other"), False),
-    ],
+    ("suffixes", "accepted"),
+    [(("tree",), True), (("tree", "develop-tree"), True), (("other",), False), (("tree", "other"), False)],
 )
-def test_missing_launcher_release_is_accepted_only_for_verified_tree(
-    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, existing: bool, tags: tuple[str, ...], accepted: bool
+def test_missing_release_is_accepted_only_for_verified_tree(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    binary: release_binary.Binary,
+    existing: bool,
+    suffixes: tuple[str, ...],
+    accepted: bool,
 ) -> None:
-    reason = f"対応するCI成果物が見つからない（{', '.join(tags)}）。対象タグのCIと公開の状態を確認する。"
-    outcome = setup_atk_launcher._not_installed(reason, existing=existing)
+    tags = ", ".join(f"{binary.crate}-{suffix}" for suffix in suffixes)
+    reason = f"対応するCI成果物が見つからない（{tags}）。対象タグのCIと公開の状態を確認する。"
+    outcome = release_binary._not_installed(binary, reason, existing=existing).outcome
     with caplog.at_level(logging.INFO, logger=post_apply.__name__):
         post_apply._print_post_apply_notices(list(outcome.notices))
     (tmp_path / "update-dotfiles.log").write_text(
         "".join(f"2026-10-28 12:00:00,000 run=check {record.levelname} {record.getMessage()}\n" for record in caplog.records),
         encoding="utf-8",
     )
-    unpublished = frozenset({"atk-launcher-tree", "atk-launcher-develop-tree"})
+    unpublished = frozenset({f"{binary.crate}-tree", f"{binary.crate}-develop-tree"})
 
     if accepted:
         upgrade.verify_update_logs(tmp_path, unpublished_release_tags=unpublished)
     else:
-        with pytest.raises(upgrade.UpgradeCheckError, match="atk-launcher-other"):
+        with pytest.raises(upgrade.UpgradeCheckError, match=f"{binary.crate}-other"):
             upgrade.verify_update_logs(tmp_path, unpublished_release_tags=unpublished)
     with pytest.raises(upgrade.UpgradeCheckError, match="対応するCI成果物が見つからない"):
         upgrade.verify_update_logs(tmp_path)
 
 
-@pytest.mark.parametrize(("tag", "accepted"), [("statusline-v1.2.3", True), ("statusline-v1.2.2", False)])
-def test_missing_statusline_release_is_accepted_only_for_verified_version(
-    tmp_path: pathlib.Path,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    tag: str,
-    accepted: bool,
-) -> None:
-    monkeypatch.setattr(setup_statusline_binary, "_INSTALL_DIR", tmp_path / "bin")
-    monkeypatch.setattr(setup_statusline_binary, "_INSTALL_PATH", tmp_path / "bin" / "claude-statusline")
-    monkeypatch.setattr(setup_statusline_binary, "_MARKER_PATH", tmp_path / "bin" / ".claude-statusline.release")
-    release = setup_statusline_binary._Release(tag, "https://example.test/statusline", follows_master=False)
-    with httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(404))) as client:
-        outcome = setup_statusline_binary._download_release(release, client)
-    with caplog.at_level(logging.INFO, logger=post_apply.__name__):
-        post_apply._print_post_apply_notices(list(outcome.notices))
-    (tmp_path / "update-dotfiles.log").write_text(
-        "".join(f"2026-10-28 12:00:00,000 run=check {record.levelname} {record.getMessage()}\n" for record in caplog.records),
-        encoding="utf-8",
-    )
-    unpublished = frozenset({"atk-launcher-tree", "atk-launcher-develop-tree", "statusline-v1.2.3"})
-
-    if accepted:
-        upgrade.verify_update_logs(tmp_path, unpublished_release_tags=unpublished)
-    else:
-        with pytest.raises(upgrade.UpgradeCheckError, match=tag):
-            upgrade.verify_update_logs(tmp_path, unpublished_release_tags=unpublished)
-
-
-def test_release_tags_follow_crate_tree_and_version_of_verified_commit() -> None:
+def test_release_tags_follow_the_crate_trees_of_the_verified_commit() -> None:
     repo = _SCRIPT.parent.parent
-    oid = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "HEAD:rust/atk-launcher"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
-    ).stdout.strip()
-    version = tomllib.loads((repo / "rust" / "claude-statusline" / "Cargo.toml").read_text(encoding="utf-8"))["package"][
-        "version"
-    ]
+    expected = set()
+    for crate in ("atk-launcher", "claude-statusline"):
+        oid = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", f"HEAD:rust/{crate}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout.strip()
+        expected |= {f"{crate}-{oid}", f"{crate}-develop-{oid}"}
 
-    assert upgrade.release_tags(repo, "HEAD") == {
-        f"atk-launcher-{oid}",
-        f"atk-launcher-develop-{oid}",
-        f"statusline-v{version}",
-    }
+    assert upgrade.release_tags(repo, "HEAD") == expected
 
 
 # test-copy-contract: 更新案内の別の生成側とログ検収側の許容定義を一致させ、正常更新の誤失敗を防ぐ。
@@ -627,7 +595,6 @@ def _profile_env(tmp_path: pathlib.Path) -> dict[str, str]:
 def _git_answers(arguments: list[str]) -> subprocess.CompletedProcess[str]:
     _write_update_log(arguments)
     values = {
-        "current-oid:rust/claude-statusline/Cargo.toml": "[package]\nversion = '1.2.3'",
         "rev-parse": "current-oid",
         "show": "1000000",
         "rev-list": "old-oid",
@@ -797,7 +764,6 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
             )
             observations.append((env, pathlib.Path(bin_result.stdout.strip()), pathlib.Path(tools_result.stdout.strip())))
         values = {
-            "current-oid:rust/claude-statusline/Cargo.toml": "[package]\nversion = '1.2.3'",
             "rev-parse": "current-oid",
             "show": "1000000",
             "rev-list": "old-oid",

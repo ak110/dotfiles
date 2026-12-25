@@ -39,8 +39,8 @@ jobs:
       browser: ${{ steps.scope.outputs.browser }}
       scope_reason: ${{ steps.scope.outputs.scope_reason }}
       compare_base: ${{ steps.scope.outputs.compare_base || steps.owner.outputs.lint_base }}
-      statusline_release: ${{ steps.statusline-release.outputs.changed }}
-      launcher_release: ${{ steps.launcher-release.outputs.needed }}
+      statusline_release: ${{ steps.rust-releases.outputs.statusline_release }}
+      launcher_release: ${{ steps.rust-releases.outputs.launcher_release }}
       interleavings: ${{ steps.interleavings.outputs.names }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,48 +78,13 @@ jobs:
           names=$(python3 scripts/interleaving_checks.py select "$BASE")
           echo "選んだ網羅検査: ${names:-なし}"
           echo "names=$names" >> "$GITHUB_OUTPUT"
-      - name: statusline配布物の要否を判定
-        id: statusline-release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
-        shell: bash
-        run: |
-          set -euo pipefail
-          # masterへ入る前に配布物を公開するため、release branchを公開済みのmasterと比べる。
-          # release branchはmasterを祖先に含むため、公開時の --release-prepare のmerge-baseとの比較と一致する。
-          rc=0
-          git diff --quiet origin/master HEAD -- rust/claude-statusline || rc=$?
-          case "$rc" in
-            0) echo "changed=false" >> "$GITHUB_OUTPUT" ;;
-            1) echo "changed=true" >> "$GITHUB_OUTPUT" ;;
-            *) exit "$rc" ;;
-          esac
-      - name: ランチャー配布物の要否を判定
-        id: launcher-release
+      - name: 配布物の要否を判定
+        id: rust-releases
         if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -f rust/atk-launcher/Cargo.toml ]]; then
-            echo 'needed=false' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          oid=$(git rev-parse HEAD:rust/atk-launcher)
-          assets='atk-launcher-x86_64-pc-windows-msvc.exe atk-launcher-x86_64-unknown-linux-musl'
-          release_matches() {
-            local state
-            state=$(gh release view "$1" --json isDraft,isPrerelease,assets --jq \
-              '[.isDraft,.isPrerelease,([.assets[].name] | sort | join(" "))] | @tsv') &&
-              [[ "$state" == "false"$'\t'"$2"$'\t'"$assets" ]]
-          }
-          # release branchは正式なReleaseを公開するため、develop用のプレリリースがあっても作る。
-          if release_matches "atk-launcher-$oid" false ||
-            { [[ "$GITHUB_REF" == refs/heads/develop ]] && release_matches "atk-launcher-develop-$oid" true; }; then
-            echo 'needed=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'needed=true' >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 scripts/rust_releases.py needed --ref "$GITHUB_REF"
   test-linux:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
@@ -357,21 +322,11 @@ jobs:
         with:
           target: x86_64-unknown-linux-musl
           binary: atk-launcher
-      # developへのpushでは、候補の結果を再利用してRustの検証を省く時も版を確かめる。
-      # 専用のjobにするとdevelopのCIが20jobになるため、この短いjobで実行する（リリースでは必須checkのstatusline-versionが確かめる）。
-      - name: statuslineの検査の準備（develop）
-        id: statusline-tools
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
-      - name: statuslineのバージョンとタグを検査（develop）
-        if: ${{ !cancelled() && steps.statusline-tools.outcome == 'success' }}
-        working-directory: ${{ github.workspace }}
-        env:
-          CURRENT_SHA: ${{ github.sha }}
-        run: python3 scripts/check_statusline_version.py
   statusline-build:
     name: statusline-build (${{ matrix.os }})
     needs: common-ci-owner
+    # 配布物は、同じソースのReleaseが無い時だけ、release branchとdevelopのpushで作る。
+    # 来歴を発行する書き込みの権限は、検証のjobへ渡さず、配布物を作るjobだけに与える。
     if: needs.common-ci-owner.outputs.statusline_release == 'true'
     strategy:
       fail-fast: false
@@ -420,8 +375,7 @@ jobs:
   atk-launcher-build:
     name: atk-launcher-build (${{ matrix.os }})
     needs: common-ci-owner
-    # 配布物は、同じソースのReleaseが無い時だけ、release branchとdevelopのpushで作る。
-    # 検証はrust-lintとtest-windows (codex, atk-launcher)が持ち、来歴を発行する書き込みの権限はこのjobだけに与える。
+    # 条件と権限はstatusline-buildと同じ。検証はrust-lintとtest-windows (codex, atk-launcher)が持つ。
     if: needs.common-ci-owner.outputs.launcher_release == 'true'
     strategy:
       fail-fast: false
@@ -466,32 +420,12 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  statusline-version:
-    name: statusline-version
-    needs: plugin-version
-    if: always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')))
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      # masterの必須チェックを通じて、先にplugin-versionの合格を要求する。
-      - name: master向けのプラグインバージョン検査の成功を確認
-        if: github.event_name == 'pull_request'
-        env:
-          PLUGIN_VERSION_RESULT: ${{ needs.plugin-version.result }}
-        run: test "$PLUGIN_VERSION_RESULT" = success
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: '0'
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-      - name: statuslineのバージョンとタグを検査
-        working-directory: ${{ github.workspace }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CURRENT_SHA: ${{ github.sha }}
-        run: python3 scripts/check_statusline_version.py
   plugin-version:
     name: plugin-version
-    if: (github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    # masterの必須check。飛ばしたcheckは合格に数えられるため、PRの検査が登録される前に満たされないよう、release branchのpushでも検査する。
+    if: >-
+      (github.event_name == 'pull_request' && github.base_ref == 'master') ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -501,7 +435,8 @@ jobs:
       - name: 配布プラグインのバージョン据置きを検査
         working-directory: ${{ github.workspace }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # release branchのpushでは空にし、スクリプトが取得した公開済みのmasterと比べる。
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}
           CURRENT_SHA: ${{ github.sha }}
         run: python3 scripts/check_plugin_version.py
   python-lint:
@@ -551,7 +486,7 @@ jobs:
           # 比較元はcommon-ci-ownerがPRの基点か取得できるpush前のOID、無ければorigin/developとのmerge-baseに決める。
           CLAUDE_SETTINGS_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
         # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
-        run: pyfltr ci --disable=pytest,gitleaks,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
+        run: pyfltr ci --disable=pytest,gitleaks,claude-plugin-validate,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
       - name: 失敗した検査を注釈に出す
         # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
         if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}

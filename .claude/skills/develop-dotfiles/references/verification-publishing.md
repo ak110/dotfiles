@@ -10,7 +10,6 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 リリースの候補はpush CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
 - 既存の公開用checkoutでは、反映後の最初のpushより前に`make install-plugin-version-hook`でバージョン検査を導入する。
-- `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
 
 ## 公開前チェックとCIだけが実行するチェック
 
@@ -28,9 +27,7 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
-statuslineの版は、`統合時の検証`とCI（ジョブは本書「CIで持つ検証」）が確かめる。
-`plugin-version`は、リリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめる。
-どちらも手元では実行しない。
+`plugin-version`は、リリースのCIと`scripts/release_dotfiles.py prepare`が確かめるので、手元では実行しない。
 
 ### Windowsだけで動く変更
 
@@ -264,9 +261,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
   `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
 - `skip-check`: 共通CIを所有するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
-  `develop`へのpushでは、statuslineのバージョンとタグも確かめる。
-- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
-- `statusline-version`: release branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。
+- `plugin-version`: release branchと`master`へのpush、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
 - `browser-e2e`: 実ブラウザーE2Eの3分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとfixture）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
