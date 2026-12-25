@@ -132,7 +132,7 @@ Gemini APIの特典を使うときは、[前払いの準備と登録条件](clau
 
 #### GLATasksのOAuth連携
 
-GLATasks連携は既定で無効。
+GLATasks連携は初期設定では無効。
 `glatasks_url`と`glatasks_list_name`は共有設定で、どちらかが空欄なら[定期取り込み](claude-code-wi.md#glatasksからタスクを取り込む)は動かない。
 
 1. 「設定」の「週次・自動実行」を開く。

@@ -144,7 +144,7 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
             outcome.report_warning(
                 f"`撤去:`の行に{'・'.join(missing)}が無い。",
                 next_action="撤去前の判断根拠を確かめ、commit本文に不足する欄を記録してください。"
-                "dotfilesの手順は`edit-dotfiles-norms`「撤去した仕組みの照合」にあります。",
+                "dotfilesの手順は`edit-dotfiles-norms`「撤去した仕組みとの比較」にあります。",
                 source="removal_record",
             )
 

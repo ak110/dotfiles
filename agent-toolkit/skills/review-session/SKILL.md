@@ -19,7 +19,7 @@ description: >
 
 1. 手動では`atk run-script session-review-prepare`で会話・候補・統計を取得し、出力の1行JSONを保存する。
    `batch`では準備済みの記録を使う。
-   表示外も含め`review_index_path`で候補を照合し、`mandatory_candidates`は全件評価する。
+   表示外も含め`review_index_path`で全候補を確かめ、`mandatory_candidates`は全件評価する。
    担当とメインは振り返りが拾う前提で`気付いた改善点:`と`振り返り候補:`の行を書くため、準備結果の`improvement_lines`と`reflection_candidate_lines`も全件に採否と理由を付ける。
    `batch`は分析記録の表に書き、手動では下の`complete`が作る表（準備結果の`work_dir`の`lines.md`）に書く。
 2. 軌道修正・差し戻し・繰り返し警告・長時間停滞・高コスト箇所を優先する。
@@ -43,7 +43,7 @@ description: >
 
 ### 原因と対策
 
-- `atk wi grep`・`atk wi show`（監視中項目を含む）で過去の類似対策を照合し、未反映・未適用・範囲不足・適用後の再発を切り分ける。
+- `atk wi grep`・`atk wi show`（監視中項目を含む）で過去の類似対策と見比べ、未反映・未適用・範囲不足・適用後の再発のどれに当たるかを判別する。
 - 対策は「細則の追記」よりも「複雑な規範の削除・簡素化」または「真に危険な操作だけの機械的ガード」を優先し、新規AWIを起草する場合は`agent-toolkit:draft-wi/SKILL.md`に従う。
 
 手動でAWIを登録する時は、登録の間に何をしているかをユーザーが分かるよう、保存の前に`## 振り返り結果の予告`で原因と対策をすべて示す。
@@ -72,5 +72,5 @@ atk run-script session-review-state -- complete --prepared <準備結果JSONの�
 
 ## 注意点
 
-- 記録の照会は`agent-toolkit:query-session-records/SKILL.md`に従い、推測で原因や数値を断定しない。
+- 記録の照会は`agent-toolkit:query-session-records/SKILL.md`に従い、推測で原因や数値を言い切らない。
 - 規範への追記を提案する時は、既存の文量を増やさず統合・削減で解決できないかを先に検討する。

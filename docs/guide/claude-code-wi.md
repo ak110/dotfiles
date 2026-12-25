@@ -75,7 +75,7 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
 
 要件の整理や確認をエージェントと対話しながら進める場合は、スキルを使う。
 
-- 新規起票（`/agent-toolkit:atk-mode add-awi-by-user <要求>`）: 目的・範囲・選好・認可など判断が要る点だけを対話で確認し、別の担当が元の発言と原稿を読み比べて漏れを確かめてから登録する（詳細は[add-awi-by-user](../../agent-toolkit/skills/add-awi-by-user/SKILL.md)）。
+- 新規起票（`/agent-toolkit:atk-mode add-awi-by-user <要求>`）: 目的・範囲・選好・認可など判断が要る点だけを対話で確認し、別の担当が元の発言と原稿を読み比べて抜けがないか確かめてから登録する（詳細は[add-awi-by-user](../../agent-toolkit/skills/add-awi-by-user/SKILL.md)）。
   関連機能の提案がある場合はその場で範囲に含めるか選べ、本文保存前の一律承認は求めない
 - コメントの反映（`/agent-toolkit:atk-mode process-user-comments`）: `inbox`か`hold`のAWIの原文・対象・目的・完成条件を変えるときは、本文を直接編集せず`## ユーザーコメント`に書いて反映を頼む（詳細は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)）。
   コメント直後に`atk serve`か`atk wi hold`で保留しておくと、起動前に古い本文のまま自動着手されない（元から保留の項目は反映後も保留のまま残す）
@@ -102,7 +102,7 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
 ### 別環境へ経緯を残して移す
 
 `atk wi add --batch`と画面の一括登録では、添付ファイルは移らない。
-経緯のあるWIは、移送先で経緯の保存と照合が終わるまで、移送元の`atk wi rm`を実行しない。
+経緯のあるWIは、移送先で経緯の保存と一致確認が終わるまで、移送元の`atk wi rm`を実行しない。
 削除まで自動で行うバッチは使わない。
 添付の相対パスは、移送元と移送先のそれぞれで`private-notes`のルートからたどる。
 
@@ -111,7 +111,7 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
    `history.md` は移送先で今後の経緯に使う予約名である。
 3. 移送先で登録結果のWI名を確かめ、`atk wi attach <移送先のWI名> <history-source.mdのパス>`で保存する。
    `atk wi attachments <移送先のWI名>`で保存先を確認し、保存したファイルと移送元のファイルのSHA-256を比べる。
-   移送元で経緯が増えたときや照合できないときは、元の項目を残す。
+   移送元で経緯が増えたときや一致を確認できないときは、元の項目を残す。
    別送分は通常の添付として読み、移送先で追加された経緯は`--history`で読む。
 
 ## UWIへの回答と状態確認
@@ -259,7 +259,7 @@ process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindow
 - レーンの上限と`atk status`の要対応は、その場所の分だけを数え、別の場所が処理中のWIはその場所が示す。
 - 公開担当でない場所では、公開担当が別の場所のマージ用AWIを「公開担当の取り込み待ち」として示し、割り当てない。
 - CI失敗の登録、GitHubのIssueとPRの取り込み、未公開の変更の確認、追従一覧の起票は、そのリポジトリの公開担当だけが行う。
-- GLATasksの取り込み、公開投稿と単価表の照合、全体の効率の点検は、公開担当の記録の最初の場所（全部が同じ場所ならその場所）だけが行う。
+- GLATasksの取り込み、公開投稿のチェック、単価表の確認、全体の効率の点検は、公開担当の記録の最初の場所（全部が同じ場所ならその場所）だけが行う。
   ほかの場所の効率の点検は、その場所のClaudeの週の利用枠が尽きる見込みの時だけ行う。
 - 1件あたりのコストは、`atk run-script wi-stage-costs -- period --summary`で別の場所の集計を取り、`--table --remote <JSON>`で全部の場所の合計を出す。
   process-loopの外の会話（対話から始めた`process-wi`・`exec`・`lane-run`など）のコストは、合計に入れず別の行に示す。
@@ -279,7 +279,7 @@ process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindow
 
 #### 同じPCのWindowsとWSLで動かす時
 
-WSLは既定でWindowsと同じホスト名を使うので、そのままでは`status`で見分けられず、`--to`を付けた伝言が両方に当たる。
+WSLは初期設定ではWindowsと同じホスト名を使うので、そのままでは`status`で見分けられず、`--to`を付けた伝言が両方に当たる。
 変える前の名前で処理中のWIは、変えた後は自動で戻らない。
 WSLでprocess-loopを動かしていたなら、止めてから`atk wi list`で、WSLが処理中のWIが無いことを確かめる。
 WSLの`/etc/wsl.conf`の`[network]`に`hostname = <別の名前>`を書き、Windows側で`wsl --shutdown`（動いているWSLがすべて止まる）を実行してから起動し直す（[WSLの設定](https://learn.microsoft.com/windows/wsl/wsl-config)）。
@@ -344,7 +344,7 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
   `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
   非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。
   信頼する作成者のIssueはAWI、それ以外のIssueとPRは質問UWIにし、信頼する作成者のPRは取り込まない。
-  既定では個人リポジトリは所有者のみ・組織リポジトリは誰も信頼せず、`--github-issue-trusted-authors OWNER,ACCOUNT`（空文字列で誰も信頼しない、`@default`で既定へ戻す）で変更できる
+  初期設定では個人リポジトリは所有者のみ・組織リポジトリは誰も信頼せず、`--github-issue-trusted-authors OWNER,ACCOUNT`（空文字列で誰も信頼しない、`@default`で既定へ戻す）で変更できる
 
 ### GLATasksからタスクを取り込む
 
@@ -465,7 +465,7 @@ Windowsなどで前景起動したときのログは、起動元の端末で読�
 ## 同期のタイミングとローカル操作
 
 `atk wi add`などのローカル保存操作は、ローカルcommitが完了した時点で結果を返すため、別ホストへ届くまで時間差がある。
-一覧・表示・検索は既定でローカル状態を読み、前の受信から時間がたっていれば裏で受信する。
+一覧・表示・検索は、`--pull`を付けなければローカル状態を読み、前の受信から時間がたっていれば裏で受信する。
 
 - 最新の受信を待つ: `atk wi pull`または読み取りコマンドの`--pull`を使う
 - 送信を待つ: `atk wi commit`を使う（送る範囲は次の段落）
