@@ -31,6 +31,7 @@ description: >
    - 公開できる単発の実装は作業ブランチを`git push origin HEAD:refs/heads/<ブランチ名>`で送る。
      原稿先頭のfrontmatterに`merge_branch: <ブランチ名>`を書く。
      担当しているAWIの本文に`## 実装と検証の結果（<OS観測の時差付き日時>）`を`atk wi edit <WI> --append --body-file <原稿>`で追記する。
+     指摘の表があれば、`atk wi-processing-lists commit <表の絶対パス>`で保存する。
      送った完全OID、検証・レビュー結果、CIの状態と、失敗時は今回の変更の外に原因があるかの判断と根拠を残す。
    - 対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、追記に`先端: <レビューを通した完全OID>`だけの行を足し、`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
      マージキュー担当が検証して統合先へ取り込むので、自分では取り込まず、`atk wi verify-merge`も要らない。
