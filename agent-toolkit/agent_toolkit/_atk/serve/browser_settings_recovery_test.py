@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    press_when_ready,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
@@ -295,7 +296,7 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     unavailable.remove("cold")
     port = page.locator('[data-setting="serve_port"]')
     port_field = port.get_by_label("browser-test", exact=True)
-    await failures.locator('[data-failed-host="cold"]').get_by_role("button", name="再取得").click()
+    await press_when_ready(failures.locator('[data-failed-host="cold"]').get_by_role("button", name="再取得"))
     try:
         await _open_setting(port)
         await port_field.fill("54010")

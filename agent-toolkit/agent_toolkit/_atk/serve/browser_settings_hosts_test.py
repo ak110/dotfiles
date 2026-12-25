@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure_all, mea
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    press_when_ready,
     retry_pressed,
     watch_retry_presses,
 )
@@ -221,7 +222,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
         await page.evaluate("""document.dispatchEvent(new CustomEvent("atk-observation",
             {detail: {kind: "settings", host: "offline"}}))""")
     await (await refreshed.value).finished()
-    await failures.get_by_role("button", name="offlineの設定を再取得", exact=True).click()
+    await press_when_ready(failures.get_by_role("button", name="offlineの設定を再取得", exact=True))
     await expect(item.get_by_label("offline")).to_have_value("offline-host")
 
 
