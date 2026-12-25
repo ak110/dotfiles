@@ -1,6 +1,7 @@
 import contextlib
 import ctypes
 import ctypes.wintypes
+import logging
 import os
 import pathlib
 import secrets
@@ -245,6 +246,7 @@ def test_windows_parent_handle_is_checked_and_closed(monkeypatch, caplog, same_g
     process = mock.Mock(pid=42)
     process.create_time.return_value = 1.0
     process.is_running.return_value = running
+    caplog.set_level(logging.INFO)
     with pytest.raises(RuntimeError, match="列挙失敗"), process_scan.retain_windows_process(process) as retained:
         assert retained is same_generation
         kernel.CloseHandle.assert_not_called()
@@ -252,6 +254,7 @@ def test_windows_parent_handle_is_checked_and_closed(monkeypatch, caplog, same_g
     kernel.OpenProcess.assert_called_once_with(0x1000, False, process.pid)
     if not handle:
         assert "reason=open-process error=87" in caplog.text
+        assert {record.levelno for record in caplog.records} == {logging.INFO}
     elif not same_generation:
         assert "reason=creation-time" in caplog.text
         assert "handle_created_at=2.0" in caplog.text
