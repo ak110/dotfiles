@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._common import subject_write_guard
+from agent_toolkit._common import storage_locations, subject_write_guard
 from agent_toolkit._common.subject_sandbox import Sandbox
 from agent_toolkit._testing import dependency_only_python
 
@@ -321,4 +321,26 @@ def test_scan_reports_codex_agents_server_operations_and_ignores_queries_and_fai
     assert [(row["line"], row["tool"], row["agent_operation"]) for row in findings] == [
         (1, "agents_server.start", True),
         (4, "agents_server.send_message", True),
+    ]
+
+
+def test_edits_reach_only_the_temporary_area_of_the_own_session(work: pathlib.Path) -> None:
+    root = storage_locations.managed_temp_dir()
+
+    def edit(session: str) -> dict:
+        path = root / storage_locations.session_temp_name(session) / "note.md"
+        return {"tool_name": "Write", "tool_input": {"file_path": str(path), "content": "x"}, "session_id": "own"}
+
+    assert subject_write_guard.decide(edit("own"), [work], _NO_SANDBOX) is None
+    assert "作業領域の外" in _denial_reason(subject_write_guard.decide(edit("other"), [work], _NO_SANDBOX))
+    records = [
+        {
+            "type": "assistant",
+            "session_id": "own",
+            "message": {"content": [{"type": "tool_use", "id": name, "name": "Write", "input": edit(name)["tool_input"]}]},
+        }
+        for name in ("own", "other")
+    ]
+    assert [row["paths"] for row in subject_write_guard.scan_records(records, [work], str(work))] == [
+        [edit("other")["tool_input"]["file_path"]]
     ]

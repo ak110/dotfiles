@@ -11,7 +11,7 @@ from collections.abc import Generator
 import psutil
 import pytest
 
-from agent_toolkit._common import subject_sandbox
+from agent_toolkit._common import storage_locations, subject_sandbox, subject_write_guard
 
 _REAL = [
     pytest.mark.linux_vm,
@@ -94,6 +94,34 @@ class TestRealNamespace:
         assert "Read-only file system" in result.stderr
         assert outside.read_text(encoding="utf-8") == "keep"
         assert not (parent / "created.txt").exists()
+
+    def test_only_the_temporary_area_of_the_own_session_is_writable(self, subject: _Subject) -> None:
+        root = storage_locations.managed_temp_dir()
+        own, other = (root / storage_locations.session_temp_name(name) for name in ("own", "other"))
+        for directory in (own, other):
+            directory.mkdir(parents=True)
+
+        def run(command: str) -> subprocess.CompletedProcess[str]:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(subject.work), "session_id": "own"}
+            decision = subject_write_guard.decide(payload, [subject.work], subject.sandbox)
+            assert decision is not None
+            output = decision["hookSpecificOutput"]
+            assert output["permissionDecision"] == "allow"
+            return subprocess.run(
+                ["bash", "-c", output["updatedInput"]["command"]],
+                env={**os.environ, "LC_ALL": "C"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        for text in ("first", "second"):
+            result = run(f"echo {text} >> {own}/log")
+            assert result.returncode == 0, result.stderr
+        assert (own / "log").read_text(encoding="utf-8") == "first\nsecond\n"
+        for path in (other / "log", root / "log", subject.work.parent / "log"):
+            assert "Read-only file system" in run(f"echo x > {path}").stderr
+            assert not path.exists()
 
     def test_real_queue_directory_is_read_only(self, subject: _Subject) -> None:
         queue = subject.work.parent / "private-notes"

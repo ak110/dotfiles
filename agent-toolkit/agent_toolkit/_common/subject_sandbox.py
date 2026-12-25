@@ -60,6 +60,37 @@ class Sandbox:
         script = f"cd -- {shlex.quote(cwd)} || exit\n{command}"
         return shlex.join([*entry, "--", "env", "TMPDIR=/tmp", "bash", "-c", script])
 
+    def allow_writes(self, directory: pathlib.Path) -> None:
+        """会話の開始後に決まる場所を、動いている名前空間の中で書けるようにする。
+        権限は別のプログラムを起動すると失われるため、`nsenter`でなく自分の子プロセスで入る。
+        pyfltr: allow-comment(外部制約)
+        """
+        if sys.platform != "linux":
+            return
+        with open(f"/proc/{self.pid}/ns/user", "rb") as user, open(f"/proc/{self.pid}/ns/mnt", "rb") as mount:
+            child = os.fork()
+            if child == 0:
+                code = 1
+                try:
+                    os.setns(user.fileno(), os.CLONE_NEWUSER)
+                    os.setns(mount.fileno(), os.CLONE_NEWNS)
+                    _make_writable(str(directory))
+                    code = 0
+                except OSError as error:
+                    os.write(2, f"{error}\n".encode())
+                finally:
+                    os._exit(code)
+        if os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]):
+            raise SandboxError(f"被験の一時領域を書けるようにできない: {directory}")
+
+
+def _make_writable(directory: str) -> None:
+    if not os.statvfs(directory).f_flag & os.ST_RDONLY:
+        return
+    mounts = _Mounts()
+    mounts.mount(directory, directory, flags=_MS_BIND)
+    mounts.set_read_only(directory, enabled=False)
+
 
 def module_command(module: str, *arguments: str) -> list[str]:
     """作業領域の模造モジュールを読まないよう`-I`で起動する。

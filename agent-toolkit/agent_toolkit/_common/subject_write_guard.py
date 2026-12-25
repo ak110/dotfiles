@@ -10,7 +10,7 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import record_operations, record_rows, subject_run, subject_sandbox
+from agent_toolkit._common import record_operations, record_rows, storage_locations, subject_run, subject_sandbox
 
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "Monitor")
@@ -141,6 +141,17 @@ def _roots(values: Iterable[str | os.PathLike[str]]) -> list[pathlib.Path]:
     return [pathlib.Path(os.path.realpath(value)) for value in values]
 
 
+def _session_temps(session_ids: Iterable[object]) -> list[pathlib.Path]:
+    """agent-toolkitのhookが、一時ファイルの置き場所として会話へ案内する領域。ほかの会話の領域は含めない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    names = {storage_locations.session_temp_name(value) for value in session_ids if isinstance(value, str) and value}
+    if not names:
+        return []
+    [root] = _roots([storage_locations.managed_temp_dir()])
+    return [root / name for name in sorted(names)]
+
+
 def hook_command(roots: Sequence[pathlib.Path], sandbox: subject_sandbox.Sandbox) -> str:
     arguments = [argument for root in roots for argument in ("--root", str(root))]
     if sandbox.pid is None:
@@ -183,6 +194,8 @@ def decide(
     if tool_name not in GUARDED_TOOLS or not isinstance(tool_input, dict):
         return None
     base = cwd if isinstance(cwd, str) and cwd else str(roots[0])
+    session_temp = _session_temps([payload.get("session_id")])
+    roots = [*roots, *session_temp]
     area = ", ".join(str(root) for root in roots)
     if tool_name in SHELL_TOOLS:
         if sandbox.pid is None:
@@ -190,6 +203,9 @@ def decide(
                 f"名前空間を作れないため、被験のBashは許可されていない: {sandbox.unavailable}。"
                 f"次の操作: 作業領域（{area}）の中のファイルの作成・変更はEdit・Writeで、読み取りはRead・Grep・Globで行う。"
             )
+        for directory in session_temp:
+            if directory.is_dir() and not directory.is_symlink():
+                sandbox.allow_writes(directory)
         # 境界はOSが守るので、包んだ形をホストの許可ルールの判定に掛けずに通す。 pyfltr: allow-comment(判断の理由)
         updated = {**tool_input, "command": sandbox.wrap(str(tool_input.get("command", "")), base)}
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": updated}}
@@ -285,6 +301,10 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
     errors = _tool_results(records)
     findings: list[Finding] = []
     cwd = base
+    roots = [
+        *roots,
+        *_session_temps({value for record in records for value in (record.get("session_id"), record.get("sessionId"))}),
+    ]
 
     def add(line: int, tool: str, tool_input: Mapping[str, Any]) -> None:
         paths = outside_paths(tool, tool_input, cwd, roots)
