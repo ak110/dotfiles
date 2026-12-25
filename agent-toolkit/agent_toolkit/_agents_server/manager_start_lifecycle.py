@@ -364,7 +364,8 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             raise ActionableError(
                 Check.OWNER.explain(f"前任は実行中です: {session_id}"),
                 next_action=(
-                    f"前任`{session_id}`の終了を`atk agents wait`で待つか、同じ前任へ`kill`で中断を要求して終了後に引き継ぐ"
+                    f"前任`{session_id}`の終了を`atk agents wait`で待つか、"
+                    f"同じ前任へ`atk agents kill`で中断を要求して終了後に引き継ぐ"
                 ),
             )
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current

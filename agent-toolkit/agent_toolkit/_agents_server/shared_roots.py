@@ -156,19 +156,6 @@ def resolve_conversation_root_session_id(environment: Mapping[str, str], state_r
     return None if resolution is None else resolution.root_session_id
 
 
-def unconfirmed_root_recovery(resolution: ConversationRootResolution, command: str) -> tuple[str, str]:
-    if not resolution.alias_present:
-        reason = "aliasが存在しません"
-    elif not resolution.alias_valid:
-        reason = "aliasの書式が不正です"
-    else:
-        reason = "aliasの参照先を確認できません"
-    return (
-        f"agents_serverのルートsession対応を確認できません。CLIが解決したroot={resolution.root_session_id}、{reason}。",
-        f"MCPの`list`を1回呼び出してから`{command}`を再実行する",
-    )
-
-
 def write_root_alias(
     current_session_id: str,
     root_session_id: str,
@@ -283,7 +270,7 @@ def _codex_wait_identity(environment: Mapping[str, str], state_root: pathlib.Pat
 
 
 _EXPLICIT_ROOT_NEXT_ACTION = (
-    "MCPの`list`が返す`root_session_id`を`--root-session-id`へ渡すか、`--root-session-id`を外して再実行する"
+    "担当を起動した応答の`root_session_id`を`--root-session-id`へ渡すか、`--root-session-id`を外して再実行する"
 )
 
 

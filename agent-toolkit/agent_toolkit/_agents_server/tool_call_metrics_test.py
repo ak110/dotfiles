@@ -6,28 +6,15 @@ import json
 import pathlib
 import subprocess
 import sys
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import (
-    admission,
-    input_validation,
-    launch_requests,
-    launch_requests_preflight,
-    logging_config,
-    mcp_transport,
-    runner_answers,
-    runner_client,
-    tool_call_metrics,
-)
-from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted, StartInputError
-from agent_toolkit._common import file_lock, process_tree, state_paths
-from agent_toolkit._common.agents_server_tools import StartMode
+from agent_toolkit._agents_server import logging_config, mcp_transport, tool_call_metrics
+from agent_toolkit._common import file_lock, process_tree
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.rejection import Check
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -47,24 +34,19 @@ def _read(path: pathlib.Path) -> list[dict[str, Any]]:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("name", "arguments", "expected", "mode"),
+    ("name", "arguments", "expected"),
     [
-        ("start", {"mode": "delegate"}, "success", "delegate"),
-        ("start", {"mode": "mode-secret"}, "invalid_input", "その他"),
-        ("start", {"mode": {"secret": "mode-secret"}}, "invalid_input", "その他"),
-        ("start", {"mode": None}, "success", "task"),
-        ("start", {}, "success", "task"),
-        ("unregistered-secret", {}, "invalid_input", None),
-        ("send_message", {"instruction": "instruction-secret"}, "success", None),
-        ("send_message", {}, "invalid_input", None),
-        ("bad_arguments", {}, "invalid_input", None),
-        ("reject", {}, "authorization_denied", None),
-        ("cancel", {}, "cancelled", None),
-        ("collect_handoff", {}, "waiting", None),
-        ("crash", {}, "unexpected_error", None),
-        ("exhausted", {}, "quota_exhausted", None),
-        ("refused", {}, "full", None),
-        ("unclassified", {}, "unexpected_error", None),
+        ("choose", {"mode": "delegate"}, "success"),
+        ("choose", {"mode": "mode-secret"}, "invalid_input"),
+        ("choose", {"mode": {"secret": "mode-secret"}}, "invalid_input"),
+        ("unregistered-secret", {}, "invalid_input"),
+        ("send_message", {"instruction": "instruction-secret"}, "success"),
+        ("send_message", {}, "invalid_input"),
+        ("bad_arguments", {}, "invalid_input"),
+        ("reject", {}, "authorization_denied"),
+        ("cancel", {}, "cancelled"),
+        ("crash", {}, "unexpected_error"),
+        ("unclassified", {}, "unexpected_error"),
     ],
 )
 async def test_registered_tool_records_only_known_values(
@@ -73,12 +55,11 @@ async def test_registered_tool_records_only_known_values(
     name: str,
     arguments: dict[str, Any],
     expected: str,
-    mode: str | None,
 ) -> None:
     server = mcp_transport.AgentsServerMCP("agents_server", instructions="")
 
     @server.tool()
-    def start(mode: StartMode | None = None) -> dict[str, Any]:
+    def choose(mode: Literal["delegate", "explore"]) -> dict[str, Any]:
         return {"status": "running", "response": "response-secret", "mode": mode}
 
     @server.tool()
@@ -101,20 +82,8 @@ async def test_registered_tool_records_only_known_values(
         await asyncio.Future()
 
     @server.tool()
-    def collect_handoff() -> dict[str, str]:
-        return {"status": "running"}
-
-    @server.tool()
     def crash() -> None:
         raise RuntimeError("looks like invalid_input but is crash-secret")
-
-    @server.tool()
-    def exhausted() -> None:
-        raise CandidatesQuotaExhausted("no available model candidates: quota-secret", next_action="Wait")
-
-    @server.tool()
-    def refused() -> None:
-        raise admission.Full(admission.Block("full-secret"))
 
     @server.tool()
     def unclassified() -> None:
@@ -130,14 +99,13 @@ async def test_registered_tool_records_only_known_values(
     else:
         response = await server._call_registered_tool(None, params)
         assert isinstance(response, CallToolResult)
-        assert response.is_error == (expected not in {"success", "waiting"})
+        assert response.is_error == (expected != "success")
         if expected == "authorization_denied":
             assert response.content[0].type == "text" and "authorization-secret" in response.content[0].text
 
     start_row, end_row = _read(metrics_path)
     assert start_row["phase"] == "start"
     assert end_row["phase"] == "end"
-    assert start_row.get("mode") == mode and "mode" not in end_row
     assert end_row["result"] == expected
     exception_type = {"crash": "RuntimeError", "unclassified": "ActionableError"}.get(name)
     assert end_row.get("exception_type") == exception_type
@@ -270,78 +238,3 @@ async def test_rotation_bounds_two_generations_across_midnight(
         rotated,
         metrics_path.with_name(metrics_path.name + ".lock"),
     }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("case", "result"), [("input", "invalid_input"), ("cwd", "unexpected_error")])
-async def test_send_message_separates_input_errors(metrics_path, tmp_path, case, result):
-    from agent_toolkit._agents_server import launch_requests_materials
-
-    server = mcp_transport.AgentsServerMCP("agents_server", instructions="")
-
-    @server.tool()
-    def send_message() -> None:
-        if case == "input":
-            launch_requests_materials.material_paths("指摘の扱い", str(tmp_path / "missing.md"))
-        raise ActionableError("作業場所がない", next_action="確認する")
-
-    response = await server._call_registered_tool(None, CallToolRequestParams(name="send_message", arguments={}))
-    assert isinstance(response, CallToolResult) and response.is_error
-    _, end = _read(metrics_path)
-    assert end["result"] == result
-    assert ("exception_type" in end) == (result == "unexpected_error")
-
-
-def _worker_refusal(case: str) -> ActionableError:
-    if case == "answered_cwd":
-        with pytest.raises(ActionableError) as raised:
-            launch_requests_preflight.require_working_directory("/missing/directory")
-        return raised.value
-    if case == "answered_authority":
-        return ActionableError(Check.AUTHORITY.explain("枠の外の候補"), next_action="枠の中の候補を選ぶ")
-    return ActionableError("担当のプロセスが止まった", next_action="状態を確かめる")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("case", "result"),
-    [
-        ("full", "full"),
-        ("input", "invalid_input"),
-        ("role", "invalid_input"),
-        ("prompt", "invalid_input"),
-        ("answered_cwd", "invalid_input"),
-        ("answered_authority", "authorization_denied"),
-        ("answered_stop", "unexpected_error"),
-        ("crash", "unexpected_error"),
-    ],
-)
-async def test_command_without_server_instance_classifies_and_records_refusals(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, case: str, result: str
-) -> None:
-    monkeypatch.setattr(logging_config, "current_server_instance", lambda: None)
-    server = mcp_transport.AgentsServerMCP("agents_server", instructions="")
-
-    @server.tool()
-    def start() -> None:
-        if case == "full":
-            raise admission.Full(admission.Block("満員"))
-        if case == "input":
-            raise StartInputError("入力がない", next_action="入力を渡す")
-        if case == "role":
-            launch_requests.resolve_task_document_path("general")
-        if case == "prompt":
-            input_validation.validate_prompt(" ")
-        if case.startswith("answered_"):
-            raise runner_client._raised(runner_answers.error_payload(_worker_refusal(case)))
-        raise RuntimeError("想定外")
-
-    response = await server._call_registered_tool(None, CallToolRequestParams(name="start", arguments={}))
-
-    assert isinstance(response, CallToolResult) and response.is_error
-    warnings = [record for record in caplog.records if "予期しない失敗" in record.getMessage()]
-    assert len(warnings) == (result == "unexpected_error")
-    start_row, end_row = _read(state_paths.state_dir() / tool_call_metrics.FILE_NAME)
-    assert end_row["result"] == result
-    assert start_row["transport"] == end_row["transport"] == "cli"
-    assert start_row["instance_id"] == end_row["instance_id"]

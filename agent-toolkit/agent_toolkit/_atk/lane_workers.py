@@ -179,7 +179,7 @@ def reserve(lane: Lane, *, excluded: Collection[str] = ()) -> Generator[None]:
             raise _conflict(
                 lane,
                 f"動作中（session_id={running}）",
-                f"その担当の結果を`atk agents wait`で待つか、指示を`send_message`で{running}へ送る。"
+                f"その担当の結果を`atk agents wait`で待つか、指示を`atk agents send-message`で{running}へ送る。"
                 "交代する時は、その担当の終了を確かめてから起動する",
             )
         unreadable = [

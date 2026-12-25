@@ -68,7 +68,7 @@ REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
 )
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、同時に動かす人数の上限に数えられない。",
-    "同じ依頼を`agents_server`の`start`（または`atk agents start`）で出してください。"
+    "同じ依頼を`atk agents start`で出してください。"
     "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
     "`Agent`で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",
@@ -201,6 +201,7 @@ AFTER_CONTEXT_COMPACTION = NoticeText(
     "それに依拠する前と見当たらないと答える前に、"
     "`atk run-script session-review-evidence`の`--grep`でセッション記録を検索し、原文で確かめてください。",
 )
+_COMPACT_WAIT_UNREADABLE_BODY = "起動した担当の状態を読めない: {error}。`atk agents list`で残る担当を確認してください。"
 _STARTUP_REPOSITORY_FAILURE_BODY = (
     "リポジトリ設定を確認できない: {error}。`atk config repos list`で診断を確認してください。"
     "無認可の書込を防ぐため編集可否が確定するまで直接編集しないでください（読取と診断は可）。"
@@ -239,42 +240,23 @@ ASSEMBLY: dict[str, str] = {
     "COMPACT_NO_OWN_WAIT": "自セッションに有効な待機なし。別セッションの待機は自分の待機に数えない。",
     "COMPACT_RESTART_WAIT": "待機の再開が必要: {identifiers}。自セッションから `atk agents wait` で回収してください。",
     "COMPACT_KEEP_WAIT": "待機の再開は不要。",
-    "COMPACT_AWAITING_DELEGATES": "応答待ち: {summary}。役割が求める指示を `send_message` で返してください。",
-    "AGENTS_SERVER_PENDING_RESULTS_DESCRIPTION": "登録済みの未終了sessionについて、現在有効な待機・自動再開の保証を確認できな"
-    "い。",
-    "AGENTS_SERVER_PENDING_RESULTS_DESCRIPTION_2": "`agents_server`の`session`に、観測を試みていない作業が残っている。",
-    "AGENTS_SERVER_PENDING_RESULTS_PART": "{description}\n対象session: {pending}",
+    "COMPACT_AWAITING_DELEGATES": "応答待ち: {summary}。役割が求める指示を `atk agents send-message` で返してください。",
+    "AGENTS_SERVER_PENDING_RESULTS_PART": "起動した担当に、結果を受け取っていないものがある。\n担当: {pending}",
     "AGENTS_SERVER_PENDING_RESULTS_PART_2": "完了通知の保存出力と終了状態を回収し、その結果で残る対象を特定してください。失敗"
     "・通知不着や別の未回収対象がある場合だけ、次の待機を選んでください。",
     "AGENTS_SERVER_PENDING_RESULTS_PART_3": "バックグラウンド実行が使えるなら実行ホストで引数なしの `atk agents wait` を単独"
     "でバックグラウンド起動し、起動を確認してからターンを終えてください。バックグラウンド実行が使えないなら同じターンでフォア"
-    "グラウンド回収してください。結果が不要なら`kill(session_id)`で破棄してから終了してください。",
-    "AGENTS_SERVER_PENDING_RESULTS_PART_4": "実行ホストの`atk agents wait`で観測するか、結果が不要なら`kill(session_id)`で破"
-    "棄してから終了してください。",
+    "グラウンド回収してください。結果が不要なら`atk agents kill <session_id> --stop`で破棄してから終了してください。",
+    "AGENTS_SERVER_PENDING_RESULTS_PART_4": "実行ホストの`atk agents wait`で観測するか、結果が不要なら"
+    "`atk agents kill <session_id> --stop`で破棄してから終了してください。",
     "AGENTS_SERVER_PENDING_RESULTS_PART_5": "応答待ち: {awaiting_result_summary}",
-    "AGENTS_SERVER_PENDING_RESULTS_PART_6": "役割が求める指示を`send_message`で返してください。",
+    "AGENTS_SERVER_PENDING_RESULTS_PART_6": "役割が求める指示を`atk agents send-message`で返してください。",
     "REPEATED_TOOL_OUTCOME_SCOPE": "同じ操作で",
     "REPEATED_TOOL_OUTCOME_SCOPE_2": "{previous_operation}と{operation}で",
     "REPEATED_TOOL_OUTCOME_PROGRESS": "最後に応答を確認した操作: {last_progress}。",
     "REPEATED_TOOL_OUTCOME_PROGRESS_2": "直近の前進は未確認。",
     "REPEATED_TOOL_OUTCOME_BODY": "{family}: {scope}「{outcome}」が続いた。{progress}同じ前提の再試行で新しい証拠が得られるか"
     "を確かめ、個別の入力と共通の依存先を別々に調べてください。処理中や送達の不明は失敗と区別し、二重実行を防ぐため元の操作を重複して起動しないでください。",
-    "AGENTS_SERVER_MISSING_RESPONSE_BODY": "`list`の応答で{fields}が欠落しているか不正であり、待機対象を識別するための記録を"
-    "更新できなかった。",
-    "AGENTS_SERVER_MISSING_RESPONSE_COMPONENT": "待機対象の識別",
-    "AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE": "元の`list`応答",
-    "AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP": "対象の`session_id`が分かるなら`show`で照会する",
-    "AGENTS_SERVER_MISSING_RESPONSE_RETRY": "誤判定を防ぐため識別できるまで対象の状態を推定せず、修復後に読取だけを再試行する",
-    "AGENTS_SERVER_MISSING_RESPONSE_BODY_2": "{operation}の応答で{fields}が欠落しているか不正であり、終了観測の必要な対象を記"
-    "録できない。",
-    "AGENTS_SERVER_MISSING_RESPONSE_COMPONENT_2": "起動済みセッションの追跡",
-    "AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE_2": "元の応答と表示された識別子",
-    "AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP_2": "`atk agents wait` で識別済みの対象の終了を観測する。結果が不要なら認可の"
-    "範囲で `kill` する",
-    "AGENTS_SERVER_MISSING_RESPONSE_RETRY_2": "二重起動を防ぐため元の起動は再発行せず、追跡だけを回復する",
-    "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_BODY": "`agents_server`の待機対象を登録できない: {error}",
-    "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX": "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agen"
-    "ts_server`の`show`で確認してください。",
     "TRUNCATED_OUTPUT_BODY": "観測した元の出力量は{tokens}トークン。{truncated_output_guidance}",
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     "REVIEW_RECEIPT_MATERIALS_TOPIC": "レビュー返却を受領した。採否を判断する前に、返却が指定した資料を確認してください: ",

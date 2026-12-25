@@ -8,15 +8,12 @@ import os
 import pathlib
 import uuid
 from collections.abc import Awaitable, Callable, Collection
-from typing import Annotated, Any, Literal, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
-from mcp.types import CallToolRequestParams, CallToolResult, TextContent, ToolAnnotations
-from pydantic import Field
-
-from agent_toolkit._agents_server import service_types, start_inputs, tool_arguments
+from agent_toolkit._agents_server import service_types, start_inputs
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
-from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._agents_server.service_transport import process_alive, process_identity
 from agent_toolkit._agents_server.session_errors import (
     START_FAILURE_KEY,
@@ -29,7 +26,7 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._atk.loop_state import orchestrator_identity
-from agent_toolkit._common import agents_db, agents_server_tools, file_lock, session_registry
+from agent_toolkit._common import agents_db, file_lock, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
@@ -37,65 +34,31 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import runner_client
 
 _LOG = logging.getLogger(__name__)
-_USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
+_USE_SAME_ID = "同じ要求IDで`atk agents start-status`を照会する。pending・unknownの間は別のIDで起動し直さない"
+_NOT_FOUND = "この会話が出した要求の記録がない。要求IDを確かめ、合っていれば`atk agents list`で担当がないことを見てから出し直す"
 _NOT_CREATED = "この要求では担当を作成していない。診断にある段階の失敗原因を確認し、解消したら新しい要求IDで再試行できる"
 _REQUEST_SETTLED = "この要求IDは失敗で確定したので、次に依頼する時は新しい要求IDを使う"
-_SHOW_STARTED = "この応答は起動の成立だけを示す。今の状態は、`show`に`session_id`を指定して確かめる"
+_SHOW_STARTED = "この応答は起動の成立だけを示す。今の状態は`atk agents show <session_id>`で確かめる"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
 _HANDOFF_ABANDONED = "起動の処理が打ち切られた（後任のsessionは作られていない）"
 
 
-def note_start_result(
-    previous: bytes | None,
-    arguments: dict[str, Any],
-    result: CallToolResult,
-    *,
-    resolved_role: pathlib.Path | None = None,
-) -> tuple[bytes | None, CallToolResult]:
-    if not result.is_error or not result.content or not isinstance(detail := result.content[0], TextContent):
-        return None, result
-    if refused_full(result.structured_content):
-        return previous, result
-    role = agents_server_tools.canonical_arguments(arguments).get("subagent_md_path")
-    group = (
-        "handoff" if arguments.get("handoff_from") is not None else agents_server_tools.start_mode("start", arguments) or role
-    )
-    if group == "task":
-        group = str(resolved_role) if resolved_role is not None else role
-    reason = detail.text.partition("\n次の操作:")[0]
-    fingerprint = hashlib.sha256(json.dumps([group, reason], ensure_ascii=False).encode()).digest()
-    if fingerprint == previous:
-        hint = (
-            "同じ理由で続けて拒否された。同じ入力での起動を繰り返さない。"
-            "公開説明で受理する形式を確かめて入力を直すか、目的に合う別の委譲手段を選ぶ。"
-            "先行要求の成否が不明なら、後任や別の担当を起動せず`show`や`start_status`で確認する"
-        )
-        result = result.model_copy(
-            update={"content": [detail.model_copy(update={"text": f"{detail.text}\n{hint}"}), *result.content[1:]]}
-        )
-    return fingerprint, result
-
-
 class _Full(Exception):
-    def __init__(self, result: CallToolResult) -> None:
-        text = "\n".join(item.text for item in result.content if isinstance(item, TextContent))
+    def __init__(self, result: OperationResult) -> None:
+        text = result.text
         super().__init__(text)
         self.reason = redact_secrets(text.partition("\n次の操作:")[0])
-        self.next_action = redact_secrets((result.structured_content or {}).get(START_NOT_CREATED_NEXT_ACTION_KEY) or "")
+        self.next_action = redact_secrets((result.value or {}).get(START_NOT_CREATED_NEXT_ACTION_KEY) or "")
 
-    def response(self, request_id: str) -> CallToolResult:
+    def response(self, request_id: str) -> OperationResult:
         value = {
             "request_id": request_id,
             "request_status": "full",
             "diagnostics": [self.reason],
             "next_action": f"{self.next_action}。この要求は残っていないので、同じ要求IDで出し直せる",
         }
-        return CallToolResult(
-            content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))],
-            structured_content=value,
-            is_error=True,
-        )
+        return OperationResult(value, json.dumps(value, ensure_ascii=False))
 
 
 def settle_failure(record: service_types.StartRecord, outcome: object) -> service_types.StartRecord | None:
@@ -104,10 +67,10 @@ def settle_failure(record: service_types.StartRecord, outcome: object) -> servic
         if (evidence := start_not_created_evidence(outcome)) is None:
             return service_types.unknown(record, [diagnostic])
         return _refused(record, [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"], stated_next_action(outcome))
-    if not isinstance(outcome, CallToolResult) or not outcome.is_error:
+    if not isinstance(outcome, OperationResult) or not outcome.is_error:
         return None
-    detail = outcome.structured_content or {}
-    diagnostics = [redact_secrets(item.text) for item in outcome.content if isinstance(item, TextContent)]
+    detail = outcome.value or {}
+    diagnostics = [redact_secrets(outcome.text)]
     if not (isinstance((stage := detail.get(START_NOT_CREATED_KEY)), str) and stage):
         return service_types.unknown(record, diagnostics)
     if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
@@ -192,13 +155,13 @@ class StartRequests:
     async def call(
         self,
         owner: str,
-        params: CallToolRequestParams,
-        start: Callable[[CallToolRequestParams], Awaitable[Any]],
+        params: OperationRequest,
+        start: Callable[[OperationRequest], Awaitable[Any]],
         *,
         admit: Callable[[], None] | None = None,
         handoff_owners: Callable[[str], Awaitable[Collection[str]]] | None = None,
-    ) -> CallToolResult:
-        inputs = params.arguments or {}
+    ) -> OperationResult:
+        inputs = params.arguments
         request_id = inputs.get("request_id")
         handoff = _handoff_status_id(request_id)
         if not isinstance(request_id, str) or not (handoff is not None or _valid_request_id(request_id)):
@@ -207,11 +170,13 @@ class StartRequests:
         if handoff is not None and agents_db.is_agent_id(handoff[0].removeprefix(_HANDOFF_PREFIX)):
             raise ActionableError(
                 Check.MISTAKE.explain("`a2-`で始まる担当の引き継ぎでは、前任のIDからrequest_idを作れません"),
-                next_action="新規起動と同じUUID v4をrequest_idにし、argumentsへ`handoff_from`を渡す",
+                next_action="新規起動と同じUUID v4をrequest_idにし、`--handoff-from <前任のID>`を付ける",
             )
         if params.name == "start_status":
             if set(inputs) != {"request_id"}:
-                raise ActionableError(Check.MISTAKE.explain("start_statusの引数はrequest_idだけです"), next_action=_USE_SAME_ID)
+                raise ActionableError(
+                    Check.MISTAKE.explain("`atk agents start-status`の引数はrequest_idだけです"), next_action=_USE_SAME_ID
+                )
             if handoff is not None:
                 key, attempt = handoff
                 predecessor = key.removeprefix(_HANDOFF_PREFIX)
@@ -227,6 +192,8 @@ class StartRequests:
             record = await self._owned_record(owner, path)
             if record is not None:
                 record = await run_file_operation(_settle_from_runner, path, record)
+                if record["state"] == "failed":
+                    await run_file_operation(runner_client.receive_failure, request_id, owner)
             return _response(request_id, record)
 
         arguments = inputs.get("arguments")
@@ -240,10 +207,10 @@ class StartRequests:
             or {"handoff_from", "handoff_retry_failed"}.intersection(arguments)
         ):
             raise ActionableError(
-                Check.MISTAKE.explain("start_submitにはrequest_idと新規startのargumentsが必要です"),
+                Check.MISTAKE.explain("`atk agents start-submit`には要求IDと新規起動の引数が必要です"),
                 next_action=(
-                    "新規起動は`start`と同じ引数をargumentsへ渡す。"
-                    "引き継ぎはrequest_idを`handoff-<前任ID>`、argumentsを`handoff_from`と任意の`prompt`だけにする"
+                    "新規起動は要求IDに続けて`atk agents start`と同じ引数を渡す。"
+                    "引き継ぎは要求IDを`handoff-<前任ID>`、引数を`--handoff-from`と任意の本文だけにする"
                 ),
             )
         cwd, lane = (value if isinstance(value := arguments.get(name), str) else None for name in ("cwd", "lane"))
@@ -251,7 +218,7 @@ class StartRequests:
         validate_cwd(place or "")
         arguments = {**arguments, "cwd": place}
         receipt: asyncio.Future[service_types.StartRecord] = asyncio.get_running_loop().create_future()
-        request = params.model_copy(update={"name": "start", "arguments": arguments})
+        request = OperationRequest("start", arguments)
         task = asyncio.create_task(self._submit(owner, path, request, start, receipt, admit=admit))
         self.tasks.add(task)
         task.add_done_callback(self._finished)
@@ -267,13 +234,13 @@ class StartRequests:
         self,
         owner: str,
         path: pathlib.Path,
-        params: CallToolRequestParams,
-        start: Callable[[CallToolRequestParams], Awaitable[Any]],
+        params: OperationRequest,
+        start: Callable[[OperationRequest], Awaitable[Any]],
         receipt: asyncio.Future[service_types.StartRecord],
         *,
         admit: Callable[[], None] | None,
     ) -> None:
-        arguments = params.arguments or {}
+        arguments = params.arguments
         digest = hashlib.sha256(json.dumps(arguments, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
         try:
             record, created = await run_file_operation(self._reserve, owner, path, digest, arguments["cwd"], admit=admit)
@@ -343,18 +310,18 @@ class StartRequests:
         self,
         path: pathlib.Path,
         record: service_types.StartRecord,
-        params: CallToolRequestParams,
-        start: Callable[[CallToolRequestParams], Awaitable[Any]],
+        params: OperationRequest,
+        start: Callable[[OperationRequest], Awaitable[Any]],
     ) -> service_types.StartRecord:
         try:
             with runner_client.REQUEST_ID.set(path.name), runner_client.REPLY_AWAITED.set(False):
                 result = await start(params)
-            if isinstance(result, CallToolResult) and result.is_error and refused_full(result.structured_content):
+            if isinstance(result, OperationResult) and result.is_error and refused_full(result.value):
                 await run_file_operation(path.unlink, missing_ok=True)
                 raise _Full(result)
             if (settled := settle_failure(record, result)) is not None:
                 record = settled
-            elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
+            elif isinstance(result, OperationResult) and (data := result.value) and data.get("session_id"):
                 record = service_types.started(record, cast("service_types.StartResult", data))
             else:
                 record = service_types.unknown(record)
@@ -451,10 +418,10 @@ class _PastFailure(TypedDict):
     diagnostics: list[str]
 
 
-def _response(request_id: str, record: service_types.StartRecord | _PastFailure | None) -> CallToolResult:
+def _response(request_id: str, record: service_types.StartRecord | _PastFailure | None) -> OperationResult:
     value: dict[str, Any] = {"request_id": request_id}
     if record is None:
-        value["request_status"] = "not_found"
+        value.update(request_status="not_found", next_action=_NOT_FOUND)
     else:
         state = record["state"]
         if record["state"] == "pending" and not process_alive(record["process"]):
@@ -477,50 +444,4 @@ def _response(request_id: str, record: service_types.StartRecord | _PastFailure 
             if record.get("diagnostics"):
                 value["diagnostics"] = record.get("diagnostics")
             value["next_action"] = _USE_SAME_ID
-    return CallToolResult(
-        content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))], structured_content=value
-    )
-
-
-def register_start_request_tools(mcp: AgentsServerMCP) -> None:
-    @mcp.tool(
-        name="start_submit",
-        title="委譲起動の非同期受付",
-        description=(
-            "バックエンドを待たずに受付する。同じID・同じ入力を再提示しても再起動しない。"
-            "満員ならrequest_statusをfullとして断り、要求を残さないので、同じIDで出し直せる。"
-        ),
-        annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True),
-        structured_output=True,
-    )
-    async def start_submit(
-        request_id: Annotated[str, Field(description=tool_arguments.REQUEST_ID.description)],
-        arguments: Annotated[
-            dict[str, Any],
-            Field(
-                description=(
-                    "`start`と同じ新規起動の引数。引き継ぎは`handoff_from`だけを渡し、"
-                    "request_idを`handoff-<前任ID>`にする（前任ごとの記録を予約した時点で応答する）。"
-                    "前任が`a2-`で始まる時のrequest_idは新規起動と同じUUID v4とする"
-                )
-            ),
-        ],
-    ) -> dict[str, Any]:
-        raise RuntimeError("非同期受付は会話を見分ける入口が応える")
-
-    @mcp.tool(
-        name="start_status",
-        title="非同期受付の起動結果",
-        description=(
-            "同じ会話の起動結果を照会する。request_statusはnot_found、pending、started、failed、unknownのいずれか。"
-            "startedならstartと同じsession_idとroot_session_id（ある場合）を終了待機へ渡す。"
-            "担当の今の状態は返さないため、showで確かめる。"
-            "新規起動はfailedの診断を解消してから新しいIDで再試行できる。pendingやunknownの間は再発行しない。"
-        ),
-        annotations=ToolAnnotations(read_only_hint=True),
-        structured_output=True,
-    )
-    async def start_status(
-        request_id: Annotated[str, Field(description=tool_arguments.START_STATUS[0].description)],
-    ) -> dict[str, Any]:
-        raise RuntimeError("非同期受付の照会は会話を見分ける入口が応える")
+    return OperationResult(value)

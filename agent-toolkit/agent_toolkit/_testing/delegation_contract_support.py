@@ -453,11 +453,10 @@ def _launch_role_errors(plugin_root: pathlib.Path) -> list[str]:
     errors: list[str] = []
     for parent in task_documents.role_documents(plugin_root, ".parent.md"):
         content = parent.read_text(encoding="utf-8")
-        sections = content.split("\n## ")
         targets, _ = _marker_values(parent, _LAUNCH_TARGET_PREFIX, recipient=False)
         for target in targets:
             role = target.removesuffix(".subagent.md")
-            if not any("`role`" in section and f"`{role}`" in section for section in sections):
+            if not re.search(rf"--role {re.escape(role)}(?![\w-])|`role`に`{re.escape(role)}`", content):
                 errors.append(f"起動を述べる節に役割名が無い: {parent.name} -> {role}")
         if _RETIRED_LAUNCH_DELEGATION in content:
             errors.append(f"起動の形を共通節へ委ねている: {parent.name}")

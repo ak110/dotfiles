@@ -33,8 +33,7 @@ _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュ�
 モデルの費用がかかるため、CIや定期工程からは起動しない。
 
 起動は`uv run --frozen python scripts/review_eval.py <prepare|score|store|changes> ...`とする。
-レビュー担当の起動はagents_serverのMCP（`start`）からしか行えないため、本コマンドは起動に渡す入力の準備と、
-レビュー結果の採点と、消費済み評価worktreeの回収を担う。
+レビュー担当は起動せず、`atk agents start`へ渡す入力の準備と、レビュー結果の採点と、消費済み評価worktreeの回収を担う。
 事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
 `review_eval_materials/`の合成素材（差分・計画・WIのファイル）から小さいリポジトリを作って用意する。
 手順は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「評価の手順」にある。

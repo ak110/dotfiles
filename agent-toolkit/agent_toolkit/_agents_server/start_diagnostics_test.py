@@ -4,13 +4,11 @@ import pathlib
 from typing import Any
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import antigravity, codex, launch_requests, manager, mcp_tools
+from agent_toolkit._agents_server import antigravity, codex, launch_requests, manager
 from agent_toolkit._common import display_time, stop_reasons
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
-from agent_toolkit._testing import agents_server_support, manager_conversation
+from agent_toolkit._testing import agent_calls, agents_server_support, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -30,8 +28,8 @@ async def test_public_start_agy_missing_cli(tmp_path: pathlib.Path, monkeypatch:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "agy:gemini-test/medium")
     async with manager.AgentsServerManager() as current:
         manager_conversation.use(monkeypatch, current)
-        with pytest.raises(ToolError) as error:
-            await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
+        with pytest.raises(agent_calls.Refused) as error:
+            await agent_calls.call("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
         assert "agy" in reason and "gemini-test" in reason
         assert "agy:gemini-test/medium" in action and "導入" in action
@@ -82,8 +80,8 @@ async def test_public_start_usage_limit_and_mixed_causes(
         monkeypatch.setattr(limited, "_ensure_client", ensure_client)
         agents_server_support.install_backend(current, "codex", limited)
         manager_conversation.use(monkeypatch, current)
-        with pytest.raises(ToolError) as error:
-            await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
+        with pytest.raises(agent_calls.Refused) as error:
+            await agent_calls.call("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
         assert "利用上限" in reason
         assert "codex:gpt-6-sol/medium" in action and "待" in action and "同じ工程名で再試行" in action
@@ -129,8 +127,8 @@ async def test_public_start_unknown_reason_is_not_a_retry_or_authentication_diag
         monkeypatch.setattr(backend, "start", fail)
         agents_server_support.install_backend(current, "agy", backend)
         manager_conversation.use(monkeypatch, current)
-        with pytest.raises(ToolError) as error:
-            await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
+        with pytest.raises(agent_calls.Refused) as error:
+            await agent_calls.call("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
         assert "opaque-CLI-error" in reason and "起動診断を確認" in action
         if recorded:
@@ -157,15 +155,13 @@ async def test_public_start_preserves_successful_fallback_and_prelaunch_denial(
                 raise ActionableError("access-denied", next_action="必要な認可を得る")
 
             monkeypatch.setattr(launch_requests, "check_plugin_commands", reject)
-            with pytest.raises(ToolError, match="access-denied") as error:
-                await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
+            with pytest.raises(agent_calls.Refused, match="access-denied") as error:
+                await agent_calls.call("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
             assert "必要な認可を得る" in str(error.value) and "no available model candidates" not in str(error.value)
             assert not selected.start_calls and not current.sessions
         else:
-            result = await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
-            assert isinstance(result, CallToolResult)
-            assert result.structured_content is not None
-            response = result.structured_content
+            result = await agent_calls.call("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
+            response = result
             assert response["engine"] == "claude"
             assert response["excluded_candidates"][0]["engine"] == "agy"
             assert "agyが見つかりません" in response["excluded_candidates"][0]["reason"]

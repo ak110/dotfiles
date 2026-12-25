@@ -7,12 +7,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import cli_turn, launch_requests, launch_requests_materials, mcp_tools, mcp_transport
+from agent_toolkit._agents_server import (
+    agent_operations,
+    cli_turn,
+    launch_requests,
+    launch_requests_materials,
+    operation_results,
+)
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import git_repository, manager_conversation
+from agent_toolkit._testing import agent_calls, git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _manager_with_fake,
@@ -44,11 +50,11 @@ async def test_start_explore_result_matches_delivered_role(
         manager_conversation.use(monkeypatch, manager)
         if role:
             document = launch_requests.resolve_task_document_path("bulk-replace-review")
-            response = await mcp_tools.start(
+            response = await agent_operations.start(
                 str(tmp_path), subagent_md_path=str(document), extra_params=_observed_input_params(document.name, tmp_path)
             )
         else:
-            response = await mcp_tools.start(str(tmp_path), mode="explore", prompt="対象の調査", model_type="chores")
+            response = await agent_operations.start(str(tmp_path), mode="explore", prompt="対象の調査", model_type="chores")
         session = manager.sessions[response["session_id"]]
         assert backend.start_calls[0][2] == "explore" and backend.prompts
         cli_turn.finalize_turn(session, {"status": "completed", "agent_message": message, "error": None})
@@ -56,7 +62,7 @@ async def test_start_explore_result_matches_delivered_role(
             assert session.result_contract_recovery_pending and not session.result_available
             session.result_contract_recovery_consumed = True
             cli_turn.finalize_turn(session, {"status": "completed", "agent_message": message, "error": None})
-        shown = await mcp_tools.show_session(session.session_id)
+        shown = await agent_calls.show(session.session_id)
         assert shown["status"] == "completed" and shown["result_available"]
         assert session.agent_message == message and not session.result_contract_recovery_pending
 
@@ -68,7 +74,7 @@ async def test_start_uses_declared_launch_kind(monkeypatch: pytest.MonkeyPatch, 
         manager_conversation.use(monkeypatch, manager)
         explore_role = launch_requests.resolve_task_document_path("bulk-replace-review")
 
-        response = await mcp_tools.start(
+        response = await agent_operations.start(
             str(tmp_path),
             subagent_md_path=str(explore_role),
             extra_params=_observed_input_params(explore_role.name, tmp_path),
@@ -101,7 +107,7 @@ async def test_standard_review_task_documents_launch_with_declared_kinds(
         manager_conversation.use(monkeypatch, manager)
         task_document = launch_requests.resolve_task_document_path(task_name.removesuffix(".subagent.md"))
 
-        response = await mcp_tools.start(
+        response = await agent_operations.start(
             str(tmp_path), subagent_md_path=str(task_document), extra_params=_observed_input_params(task_name, tmp_path)
         )
 
@@ -129,14 +135,14 @@ async def test_start_rejects_role_without_model_type_declaration(
     task_document.write_text(document_text, encoding="utf-8")
 
     with pytest.raises(ActionableError) as rejected:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
 
     if document_text.startswith("---"):
         assert "役割文書のfrontmatterを直して" in rejected.value.message
     else:
         assert "subagent task has no model_type declaration: declared.subagent.md" in rejected.value.message
         assert "frontmatterへmodel_typeを宣言" in rejected.value.message
-    assert mcp_transport._exception_result(rejected.value) == "unexpected_error"
+    assert operation_results.failure_result(rejected.value) == "unexpected_error"
     manager.start.assert_not_awaited()
 
 
@@ -245,12 +251,12 @@ async def test_lane_start_checks_worktree_before_launch(
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "lane-02", "status": "running", "label": "lane-02"}))
     manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
-        await mcp_tools.start(str(first), subagent_md_path="exec", extra_params=params)
+        await agent_operations.start(str(first), subagent_md_path="exec", extra_params=params)
     manager.start.assert_not_awaited()
     with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
         launch_requests.builtin_task_prompt("exec", params, cwd=str(first))
     assert record.read_bytes() == before
-    await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
+    await agent_operations.start(str(second), subagent_md_path="exec", extra_params=params)
     assert "レーン開始時刻:" not in manager.start.await_args.args[1]
     assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
     manager.start.reset_mock()
@@ -265,7 +271,7 @@ async def test_lane_start_checks_worktree_before_launch(
     )
     new_before = new_record.read_bytes()
     with pytest.raises(ActionableError, match="専用branch"):
-        await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
+        await agent_operations.start(str(second), subagent_md_path="exec", extra_params=params)
     manager.start.assert_not_awaited()
     with pytest.raises(ActionableError, match="専用branch"):
         launch_requests.builtin_task_prompt("exec", params, cwd=str(second))
@@ -273,13 +279,13 @@ async def test_lane_start_checks_worktree_before_launch(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
 
     new_params = {**params, "所有登録": str(new_record), "レーン識別子": "replacement"}
-    await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=new_params)
+    await agent_operations.start(str(second), subagent_md_path="exec", extra_params=new_params)
     assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
     assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", new_params, cwd=str(second))
 
     git_repository.run_git(repo, "worktree", "remove", str(second))
     git_repository.run_git(repo, "worktree", "add", str(second), "lane-02")
-    await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
+    await agent_operations.start(str(second), subagent_md_path="exec", extra_params=params)
     assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
     assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", params, cwd=str(second))
     assert record.read_bytes() == before and new_record.read_bytes() == new_before
@@ -314,7 +320,7 @@ async def test_reader_fit_public_start_accepts_declared_review_inputs(
     )
     manager_conversation.use(monkeypatch, manager)
     params = dict(line.split(": ", 1) for line in _observed_input_lines(task.name, tmp_path, rereview=rereview))
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
     assert response["session_id"] == "reader"
     manager.start.assert_awaited_once()
     prompt = manager.start.await_args.args[1]
@@ -323,9 +329,9 @@ async def test_reader_fit_public_start_accepts_declared_review_inputs(
     manager.start.reset_mock()
     missing_scope = {key: value for key, value in params.items() if key != "修正範囲"}
     with pytest.raises(ActionableError, match="修正範囲"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=missing_scope)
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task), extra_params=missing_scope)
     manager.start.assert_not_awaited()
-    await mcp_tools.start(str(tmp_path), role=str(task), params={**params, "追加説明": "全体を再走査"})
+    await agent_operations.start(str(tmp_path), role=str(task), params={**params, "追加説明": "全体を再走査"})
     assert "追加説明: 全体を再走査" in manager.start.await_args.args[1]
 
 
@@ -339,7 +345,7 @@ async def test_exec_review_public_start_records_round_for_initial_review(
     manager_conversation.use(monkeypatch, manager)
     params = {**_observed_input_params(task.name, tmp_path), "round": "6"}
     params.pop("レビュー種別", None)
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
     assert response["session_id"] == "review"
     assert "round: 6" in manager.start.await_args.args[1].splitlines()
 
@@ -358,7 +364,7 @@ async def test_exec_review_public_start_accepts_previous_revision(
         "round": "2",
         "前回確認版": str(tmp_path / "previous.md"),
     }
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
     assert response["session_id"] == "review"
     assert f"前回確認版: {params['前回確認版']}" in manager.start.await_args.args[1]
 
@@ -370,7 +376,7 @@ async def test_public_lane_resolves_high_tier_candidates(tmp_path: pathlib.Path,
     async with _manager_with_fake("claude") as (manager, _backend):
         manager_conversation.use(monkeypatch, manager)
         task_document = launch_requests.resolve_task_document_path("exec")
-        response = await mcp_tools.start(
+        response = await agent_operations.start(
             str(tmp_path),
             subagent_md_path=str(task_document),
             extra_params=_observed_input_params(task_document.name, tmp_path),
@@ -394,7 +400,7 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
         manager_conversation.use(monkeypatch, current)
         task = launch_requests.resolve_task_document_path("add-wi")
         params = {**_observed_input_params(task.name, tmp_path), "投入経路": route}
-        response = await mcp_tools.start(cwd=str(tmp_path), subagent_md_path=str(task), extra_params=params)
+        response = await agent_operations.start(cwd=str(tmp_path), subagent_md_path=str(task), extra_params=params)
         session = current.sessions[response["session_id"]]
         assert (session.engine, session.model, session.effort) == (engine, "wi-owner", "high")
         assert session.model_type == "chores"
@@ -446,7 +452,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
             pathlib.Path(inputs[key]).write_text("# 資料\n", encoding="utf-8")
     if role == "ui-ux-review":
         pathlib.Path(inputs["ユーザー像"]).write_text("## ユーザー像\n", encoding="utf-8")
-    await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
+    await agent_operations.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     assert manager.start.await_args.args[0] == expected
     assert "usage" not in manager.start.await_args.kwargs
 
@@ -470,12 +476,12 @@ async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path
         "round": "1",
     }
     if role == "ui-ux-review":
-        await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
+        await agent_operations.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
         assert manager.start.await_args.args[0] == "review"
         assert f"対象HEAD: {inputs['対象HEAD']}" in manager.start.await_args.args[1].splitlines()
         return
     with pytest.raises(ActionableError, match=f"役割を決められません: {role}（役割名に対応する文書が無い）"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
+        await agent_operations.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     manager.start.assert_not_awaited()
 
 
@@ -503,11 +509,11 @@ async def test_publication_start_migrates_only_toolkit_roles(
     inputs = _observed_input_params(publication.name, tmp_path)
     if reference == "外部文書":
         with pytest.raises(ActionableError, match="agent-toolkitの役割文書ではありません"):
-            await mcp_tools.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
+            await agent_operations.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
         manager.start.assert_not_awaited()
         return
 
-    await mcp_tools.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
+    await agent_operations.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
     assert manager.start.await_args.args[0] == "chores"
     assert manager.start.await_args.kwargs["startup_document"] == publication.resolve()
     assert manager.start.await_args.kwargs["label"] == "publication"
@@ -564,7 +570,7 @@ async def test_ci_fix_start_marks_lane_and_delivers_slot_priority(
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "fix", "status": "running", "label": "exec"}))
     manager_conversation.use(monkeypatch, manager)
 
-    await mcp_tools.start(str(worktree), subagent_md_path=str(task), extra_params=params)
+    await agent_operations.start(str(worktree), subagent_md_path=str(task), extra_params=params)
 
     prompt = manager.start.await_args.args[1]
     assert (delegated_session.SLOT_PRIORITY_ENV in delegated_session.launch_environment(prompt)) is marked

@@ -136,7 +136,7 @@ def _completion_verdict(session_id: str, payload: dict) -> str | None:
             completion_exit.write_state(path, {**state, "status": "approved"})
         else:
             path.unlink(missing_ok=True)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, sqlite3.Error) as error:
         append_stop_log(session_id, "completion_exit_error", {"error": str(error)})
     return None
 

@@ -5,7 +5,7 @@ import functools
 import inspect
 import logging
 import typing
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -31,51 +31,12 @@ from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import ValidationError
 
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
-from agent_toolkit._agents_server.session_errors import (
-    FULL_STAGE,
-    START_FAILURE_KEY,
-    START_NOT_CREATED_EXCEPTION_KEY,
-    START_NOT_CREATED_KEY,
-    START_NOT_CREATED_NEXT_ACTION_KEY,
-    CandidatesQuotaExhausted,
-    DelegateBackendError,
-    SessionInitializationTimeoutError,
-    StartInputError,
-    confirm_before_creation,
-    start_failure,
-    start_not_created_evidence,
-    stated_next_action,
-)
-from agent_toolkit._agents_server.tool_arguments import Argument
+from agent_toolkit._agents_server.operation_results import failure_result
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
-from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import (
-    ActionableError,
-    LaunchInputError,
-    for_error,
-    recover_from_failure,
-    with_next_action,
-)
-from agent_toolkit._common.rejection import Check
+from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure, with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
-_WAITING_STATUS = {
-    "collect_handoff": ("running",),
-    "kill": ("starting", "running"),
-    "show": ("starting", "running"),
-    "start": ("starting",),
-}
-
-
-def _stated_refusal(error: BaseException) -> tool_call_metrics.Result | None:
-    """断った理由の区分は、担当のプロセスからの応答でも文面に残る。型は応答で失われるため、判定を型だけに頼らない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    reason = str(error)
-    if isinstance(error, (LaunchInputError, StartInputError)) or Check.MISTAKE in reason:
-        return "invalid_input"
-    return "authorization_denied" if any(check in reason for check in Check) else None
 
 
 def _exception_result(error: BaseException) -> tool_call_metrics.Result:
@@ -85,19 +46,11 @@ def _exception_result(error: BaseException) -> tool_call_metrics.Result:
         if error.__cause__ is None:
             return "unexpected_error" if sdk_unexpected else "invalid_input"
         error = error.__cause__
-    if isinstance(error, PermissionError) or (
-        isinstance(error, ActionableError) and isinstance(error.__cause__, PermissionError)
-    ):
-        return "authorization_denied"
     if isinstance(error, ValidationError) and not sdk_unexpected:
         return "invalid_input"
     if isinstance(error, anyio.get_cancelled_exc_class()):
         return "cancelled"
-    if isinstance(error, CandidatesQuotaExhausted):
-        return "quota_exhausted"
-    if (evidence := start_not_created_evidence(error)) is not None and evidence[0] == FULL_STAGE:
-        return "full"
-    return _stated_refusal(error) or "unexpected_error"
+    return failure_result(error)
 
 
 def _unexpected_error_type(error: BaseException) -> str:
@@ -114,22 +67,13 @@ def _input_error(tool: str, error: BaseException) -> tool_call_metrics.InputErro
     if isinstance(error, ValidationError):
         kinds = {detail["type"] for detail in error.errors()}
         return "missing_required" if "missing" in kinds else "type_mismatch"
-    if isinstance(error, StartInputError):
-        return error.kind
     return "other"
 
 
-def _response_result(tool: str, response: CallToolResult | InputRequiredResult) -> tool_call_metrics.Result:
+def _response_result(response: CallToolResult | InputRequiredResult) -> tool_call_metrics.Result:
     if isinstance(response, InputRequiredResult):
         return "waiting"
-    if response.is_error:
-        return "unexpected_error"
-    fields = response.structured_content or {}
-    if tool == "start_status" and fields.get("request_status") == "pending":
-        return "waiting"
-    if fields.get("status") in _WAITING_STATUS.get(tool, ()):
-        return "waiting"
-    return "success"
+    return "unexpected_error" if response.is_error else "success"
 
 
 def _serves_new_protocol(error: ErrorData) -> bool:
@@ -269,18 +213,6 @@ class _InitializationLoggingSendStream(ObjectSendStream[SessionMessage]):
 
 
 def _unexpected_error_next_action(error: Exception) -> str:
-    if isinstance(error, SessionInitializationTimeoutError):
-        return (
-            "ホストのCLI（`claude`・`codex`・`agy`・`opencode`）の認証を確かめ、原因を解消して同じ工程で起動し直す。"
-            "原因はエラー本文のdiagnosticと、session_idが分かる場合は`atk agents logs <session_id>`で調べる"
-        )
-    # Claude Agent SDKの例外（CLIの未導入、接続失敗、プロセス異常）はbackendが包まずに届くため、型の所属で同じ分類にする。
-    # pyfltr: allow-comment(外部制約)
-    if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
-        specific = getattr(error, "next_action", None)
-        if isinstance(specific, str) and specific:
-            return specific
-        return "委譲先CLIの導入と認証を確かめ、原因を解消して同じ工程で起動し直す"
     if isinstance(error, ValueError):
         return recover_from_failure(
             component="MCPの引数処理",
@@ -291,29 +223,16 @@ def _unexpected_error_next_action(error: Exception) -> str:
     return recover_from_failure(
         component="MCPの操作",
         evidence="エラー本文とMCPの状態",
-        first_step="`list`か`show`で対象sessionの状態を確かめる",
+        first_step="同じツールの説明で、結果を確かめる方法を読む",
         retry="書込の成否が不明な場合は再発行せず、未適用を確認してから再発行する",
     )
-
-
-def _error_result(text: str, error: BaseException) -> CallToolResult:
-    detail: dict[str, Any] = {}
-    if (failure := start_failure(error)) is not None:
-        detail[START_FAILURE_KEY] = failure
-    if (evidence := start_not_created_evidence(error)) is not None:
-        stage, exception_name = evidence
-        detail[START_NOT_CREATED_KEY] = stage
-        detail[START_NOT_CREATED_EXCEPTION_KEY] = exception_name
-        if (next_action := stated_next_action(error)) is not None:
-            detail[START_NOT_CREATED_NEXT_ACTION_KEY] = next_action
-    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True, structured_content=detail or None)
 
 
 def _refusal(error: ActionableError | ToolError) -> CallToolResult:
     text = error.message if isinstance(error, ActionableError) else str(error)
     if "次の操作:" not in text:
         text = with_next_action(text, "ツールの説明で引数の受理形式を確かめて再発行する")
-    return _error_result(text, error)
+    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
 
 
 def _actionable_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -370,40 +289,19 @@ class AgentsServerMCP(MCPServer[None]):
             structured_output,
         )
 
-    def hide_arguments(self, tool: str, arguments: Sequence[Argument]) -> None:
-        registered = self._tool_manager.get_tool(tool)
-        assert registered is not None, tool
-        hidden = {item.name for item in arguments if item.hidden}
-        properties = {name: value for name, value in registered.parameters["properties"].items() if name not in hidden}
-        registered.parameters = {**registered.parameters, "properties": properties}
-
-    def confirm_start_argument_boundary(self) -> None:
-        registered = self._tool_manager.get_tool("start")
-        assert registered is not None
-        metadata = registered.fn_metadata
-        argument_model = metadata.arg_model
-
-        @classmethod
-        def validate_arguments(_cls: type, *args: Any, **kwargs: Any) -> Any:
-            with confirm_before_creation("start_schema"):
-                return argument_model.model_validate(*args, **kwargs)
-
-        metadata.arg_model = type(argument_model.__name__, (argument_model,), {"model_validate": validate_arguments})
-
     async def _list_registered_tools(
         self, _context: ServerRequestContext[None], _params: PaginatedRequestParams | None
     ) -> ListToolsResult:
         return ListToolsResult(tools=await self.list_tools())
 
-    def _start_metrics(self, params: CallToolRequestParams, tool: str) -> tool_call_metrics.Call:
+    def _start_metrics(self, params: CallToolRequestParams, tool: str) -> tool_call_metrics.Call | None:
+        instance = logging_config.current_server_instance()
+        if instance is None:
+            return None
         registered = self._tool_manager.get_tool(params.name)
         accepted = registered.fn_metadata.arg_model.model_fields if registered is not None else {}
         ignored = sum(1 for key in params.arguments or {} if key not in accepted) if registered is not None else 0
-        mode = None
-        if tool == "start":
-            arguments = params.arguments or {}
-            mode = "引き継ぎ" if arguments.get("handoff_from") else agents_server_tools.start_mode(tool, arguments) or "その他"
-        return tool_call_metrics.Call.start(logging_config.current_server_instance(), tool, mode, ignored)
+        return tool_call_metrics.Call.start(instance, tool, ignored)
 
     async def _call_registered_tool(
         self, _context: ServerRequestContext[None] | None, params: CallToolRequestParams
@@ -420,7 +318,7 @@ class AgentsServerMCP(MCPServer[None]):
                 async with self._request_scope(params) if self._request_scope is not None else contextlib.nullcontext():
                     response = await self.call_tool(params.name, params.arguments or {})
                     with contextlib.suppress(Exception):
-                        result = _response_result(tool, response)
+                        result = _response_result(response)
                     return response
             except BaseException as error:
                 result = "unexpected_error"
@@ -431,7 +329,7 @@ class AgentsServerMCP(MCPServer[None]):
                 if result == "unexpected_error" and isinstance(error, Exception):
                     exception_type = _unexpected_error_type(error)
                     _LOG.warning(
-                        logging_config.TOOL_FAILURE_MESSAGE,
+                        "ツールの予期しない失敗: tool=%s type=%s reason=%s",
                         params.name,
                         exception_type,
                         redact_secrets(str(error) or exception_type),

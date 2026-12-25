@@ -53,7 +53,7 @@
 完成条件の根拠、引き継ぎ記録と再開入力はセッションのmanaged-tempへ置き、作業ツリーとともに捨ててよいものだけを`.git`を含む個別の領域へ置く。
 寿命の異なる保存物を同じ領域へ置くと、作業ツリーの回収で参照先が失われるためである。
 セッションのmanaged-tempはSessionEndで削除せず掃引で回収する。
-SessionEndは`--resume`や`send_message`で同じ会話が続く場合にもturnごとに発火するためである。
+SessionEndは`--resume`や`atk agents send-message`で同じ会話が続く場合にもturnごとに発火するためである。
 
 ## 配布物の保持実体の共有
 

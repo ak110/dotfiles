@@ -8,14 +8,17 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._agents_server import (
+    agent_operations,
     child_environment,
     codex_auto_reset,
     codex_weekly_reserve,
     configured_model,
-    mcp_tools,
+    runner_client,
     runner_manager,
     session_handoff,
+    session_views,
     state,
 )
 from agent_toolkit._atk import (
@@ -72,8 +75,12 @@ def _limits(seen: list[dict[str, str]]) -> list[str | None]:
     return [environment.get(connection_limit.ENV) for environment in seen]
 
 
+def _shown(agent_id: str) -> dict[str, Any]:
+    return session_views.details(session_views.viewer(runtime_environment.environment()), agent_id)
+
+
 async def _start(cwd: pathlib.Path, **options: Any) -> dict[str, Any]:
-    return await mcp_tools.start(
+    return await agent_operations.start(
         str(cwd), prompt=_REQUEST, mode="delegate", model_type=_MODELS, model_override="user_instruction", **options
     )
 
@@ -87,15 +94,15 @@ async def test_the_limit_survives_followup_handoff_and_reaches_descendants(
     async with conversation(tmp_path, monkeypatch):
         started = await _start(caller, subscription_only="claude")
         agent_id = started["session_id"]
-        assert (await mcp_tools.show_session(agent_id))["engine"] == "claude", "候補の先頭のCodexへ移らない"
+        assert _shown(agent_id)["engine"] == "claude", "候補の先頭のCodexへ移らない"
         assert connection_limit.current() is None, "頼んだ側の接続は変えない"
         await ended(agent_id)
-        await mcp_tools.send_message(agent_id, "追加の指示")
+        await agent_operations.send_message(agent_id, "追加の指示")
         await ended(agent_id)
         for _ in range(2):
-            assert (await mcp_tools.start(handoff_from=agent_id))["session_id"] == agent_id
+            assert (await agent_operations.start(handoff_from=agent_id))["session_id"] == agent_id
             await ended(agent_id)
-        await mcp_tools.send_message(agent_id, "後任への指示")
+        await agent_operations.send_message(agent_id, "後任への指示")
         await ended(agent_id)
     assert _limits(seen) == ["claude:subscription"] * 5
     with agents_db.connect() as connection:
@@ -108,7 +115,7 @@ async def test_the_limit_survives_followup_handoff_and_reaches_descendants(
         async with conversation(tmp_path, monkeypatch, **inherited):
             child = await _start(caller)
             await ended(child["session_id"])
-            assert (await mcp_tools.show_session(child["session_id"]))["engine"] == "claude"
+            assert _shown(child["session_id"])["engine"] == "claude"
             with pytest.raises(ActionableError, match="固定"):
                 await _start(caller, subscription_only="codex")
         assert _limits(seen)[-1] == "claude:subscription"
@@ -122,6 +129,24 @@ async def test_a_start_without_the_option_is_not_limited(
     async with conversation(tmp_path, monkeypatch):
         await ended((await _start(caller))["session_id"])
     assert _limits(seen) == [None]
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_the_command_line_option_limits_the_launch(
+    caller: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], engine: str
+) -> None:
+    launched: list[dict[str, str]] = []
+
+    async def start(*_args: Any, **_options: Any) -> dict[str, Any]:
+        launched.append(dict(runtime_environment.environment()))
+        raise ActionableError("起動の直前で止める", next_action="なし")
+
+    monkeypatch.setattr(runner_client, "start", start)
+    with pytest.raises(SystemExit):
+        atk.main(["agents", "start", "-C", str(caller), "--role", "explore", "--subscription-only", engine, _REQUEST])
+    assert launched, capsys.readouterr()
+    given = connection_limit.subscription_only(engine, {})
+    assert {name: launched[0].get(name) for name in given} == given
 
 
 @pytest.fixture(name="paid")
@@ -202,7 +227,7 @@ async def test_a_model_outside_the_subscription_is_refused(
     place.release.set()
     async with conversation(tmp_path, monkeypatch):
         with pytest.raises(ActionableError, match="サブスクリプションの枠で使える"):
-            await mcp_tools.start(
+            await agent_operations.start(
                 str(caller),
                 prompt=_REQUEST,
                 mode="delegate",
@@ -254,7 +279,7 @@ async def test_a_model_is_refused_only_after_the_usage_is_read_again(
     fixed = {} if option else {connection_limit.ENV: "claude:subscription"}
     async with conversation(tmp_path, monkeypatch, **fixed):
         launch = functools.partial(
-            mcp_tools.start,
+            agent_operations.start,
             str(caller),
             prompt=_REQUEST,
             mode="delegate",
@@ -264,7 +289,7 @@ async def test_a_model_is_refused_only_after_the_usage_is_read_again(
         )
         if included:
             started = await launch()
-            assert (await mcp_tools.show_session(started["session_id"]))["model"] == "fable"
+            assert _shown(started["session_id"])["model"] == "fable"
             await ended(started["session_id"])
         else:
             with pytest.raises(ActionableError, match="サブスクリプションの枠で使える"):

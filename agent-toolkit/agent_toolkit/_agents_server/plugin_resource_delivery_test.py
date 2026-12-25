@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     antigravity,
     backends,
     claude,
@@ -19,7 +20,6 @@ from agent_toolkit._agents_server import (
     manager,
     manager_resume,
     manager_start,
-    mcp_tools,
     opencode,
     plugin_root,
     state,
@@ -242,15 +242,17 @@ async def _start(
     whole = resources.root / "work-contract.md"
     whole.write_text("# 作業契約\n目的: 品質資料の配送確認\n", encoding="utf-8")
     if mode == "task":
-        return await mcp_tools.start(
+        return await agent_operations.start(
             cwd=str(project),
             subagent_md_path=str(task_documents.role_document_directory(resources.toolkit) / "resource-probe.subagent.md"),
             extra_params={},
             whole_contract_path=str(whole),
         )
     if mode == "shell":
-        return await mcp_tools.start(cwd=str(project), mode=mode, command="pwd", summary_policy="終了状態", model_type="chores")
-    return await mcp_tools.start(
+        return await agent_operations.start(
+            cwd=str(project), mode=mode, command="pwd", summary_policy="終了状態", model_type="chores"
+        )
+    return await agent_operations.start(
         cwd=str(project),
         mode=mode,
         prompt="品質資料を参照する",
@@ -363,7 +365,7 @@ async def test_public_send_message_refreshes_resource_roots(
         resources.generation = 2
         resources.calls.clear()
         if not saved:
-            response = await mcp_tools.send_message(identifier, prompt="追加入力")
+            response = await agent_operations.send_message(identifier, prompt="追加入力")
             assert response["delivery"] == "steered"
             _assert_resources(backend.delivered[-1], resources, host, project)
             return
@@ -372,7 +374,7 @@ async def test_public_send_message_refreshes_resource_roots(
         backend = ResourceBackend(restored.sessions, host)
         install_backend(restored, host, backend)
         manager_conversation.use(monkeypatch, restored)
-        response = await mcp_tools.send_message(identifier, prompt="保存済みの仕事を再開")
+        response = await agent_operations.send_message(identifier, prompt="保存済みの仕事を再開")
         assert response["delivery"] == "reply_started" and backend.resume_calls == [identifier]
         _assert_resources(backend.delivered[-1], resources, host, project)
 

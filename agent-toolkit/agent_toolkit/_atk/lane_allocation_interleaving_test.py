@@ -31,6 +31,7 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 from agent_toolkit._testing.interleaving_properties import Property, completed
 from agent_toolkit._testing.lane_allocation_judgment_support import (
+    ADDED_OR_REFUSED,
     CLAIMED,
     RELEASED,
     RESULT_MATCHES,
@@ -92,6 +93,7 @@ _SCENARIOS = (
     ),
     Scenario("integrate-vs-delete", "統合に、別の会話の回収が重なる", 2, ("lane", "commit")),
     Scenario("resume-vs-delete", "採否の前で止まった取り込みの再開に、別の会話の回収が重なる", 2, ("lane", "commit", "landed")),
+    Scenario("integrate-vs-add", "統合に、同じ割当へのWIの追加が重なる", 2, ("lane", "commit")),
     Scenario("integrate-vs-publish", "統合に、公開前の照合が重なる", 2, ("lane", "commit")),
     Scenario(
         "failed-reuse-vs-create",
@@ -118,6 +120,16 @@ def _one_more(real: Callable[..., range]) -> Callable[..., range]:
         return range(found.start, found.stop + 1)
 
     return numbers
+
+
+def _adding_before_the_lock(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
+        path = lane_records.find_records(args.lane)[0]
+        record = json.loads(path.read_text(encoding="utf-8"))
+        lane_records.save(path, record | {"wis": sorted(args.wi)})
+        return real(args, callers)
+
+    return create
 
 
 def _held_by_the_creator(real: Callable[[dict[str, Any]], list[str]]) -> Callable[[dict[str, Any]], list[str]]:
@@ -256,6 +268,8 @@ def _actors(world: World, scenario: Scenario) -> dict[str, Callable[[], Any]]:
             return {"B": delete("B"), "C": delete("C")}
         case "integrate-vs-delete" | "resume-vs-delete":
             return {"A": integrate, "B": delete("B")}
+        case "integrate-vs-add":
+            return {"A": integrate, "B": create("B", LANE_X, WI_X, WI_Y)}
         case "integrate-vs-publish":
             return {"A": integrate, "B": publish}
         case "failed-reuse-vs-create":
@@ -537,6 +551,14 @@ MUTANTS = Mutants(
             ),
             ("test_every_interleaving_keeps_lane_allocation_contract[resume-vs-delete]",),
             detail="回収したレーンの仕上がりの記録が、登録の場所に残った",
+        ),
+        Mutant(
+            "add-before-lock",
+            "割当の排他を取る前に、足すWIを登録へ書く。",
+            ADDED_OR_REFUSED,
+            (Swap(lane_create, "create", _adding_before_the_lock),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-add]",),
+            detail="追加の結果と割当のWIが食い違う",
         ),
         Mutant(
             "publication-ignores-state",

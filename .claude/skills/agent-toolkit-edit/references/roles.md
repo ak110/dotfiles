@@ -9,7 +9,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 ## `<役割名>.parent.md`と`<役割名>.subagent.md`の構成
 
-- `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`role`、`params`、`step`）へ渡す役割固有の値を書き、`role`には役割名を指定する。
+- `<役割名>.parent.md`の起動の節には、`atk agents start`の引数（`-C`、`--role`、`--param`、`--step`）へ渡す役割固有の値を書き、`--role`には役割名を指定する。
   共通の起動と省略値は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」に従う。
 - 二重定義を防ぐため、委譲先の恒常手順がClaude Codeの`agents/`に定義済みのときは`<役割名>.parent.md`だけを置き、`起動対象:`にスコープ付き識別子を書く。
   入力名は、Claude Code用のfrontmatterとは別に、定義本文の`## 入力`のtextコードブロックで`必須入力名: 対象, 観点`のようにASCIIカンマ区切りで宣言する。
@@ -77,7 +77,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
   その1行目に`起動対象:`と半角スペースに続けて、直接起動する`<役割名>.subagent.md`のファイル名をASCIIカンマ区切りで並べる。
   この行が起動関係を定義する基準になる。
 - 他の役割の継続（`continuations`）の途中で読まれる役割は、継続の入力と自分の入力の宣言を一致させる。
-  生成する入力契約は`start`ではなく継続の指示と継続元の起動契約を案内する。
+  生成する入力契約は`atk agents start`ではなく継続の指示と継続元の起動契約を案内する。
 - 委譲元の手順書へ統合した契約を書くときはH2の節とし、見出しの直後に同じ起動対象のコードブロックを置く。
   節の中の起動手順、入力の定義、検収基準をH3以下に置き、共有のparentと同じく宣言と入力の自動チェックへ通す。
 - 共有の`<役割名>.parent.md`には、入力専用のH2の節（`入力`か`渡す入力`）を1つ設ける。
@@ -107,7 +107,7 @@ continuations:
 
 | キー | 値と意味 |
 | --- | --- |
-| `mode` | `delegate`・`explore`・`shell`・`write`のいずれか。後の3種は`start`の同名の`role`と同じ軽量な起動条件を使う |
+| `mode` | `delegate`・`explore`・`shell`・`write`のいずれか。後の3種は`atk agents start`の同名の`--role`と同じ軽量な起動条件を使う |
 | `model_type` | `execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`。起動時の上書きは `agent-toolkit:delegate/SKILL.md`「工程別モデル設定」の条件に従う |
 | `required_inputs` | すべての受領条件で必須の入力名の配列 |
 | `optional_inputs` | 任意か条件付きで必要な入力名の配列 |

@@ -227,7 +227,8 @@ def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
         raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
     path = registration(args.lane, args.repo)
     # 仕上がりの記録を保存するまで、ほかの会話にレーンを回収させない。 pyfltr: allow-comment(判断の理由)
-    with lane_records.lane_locked(path):
+    operation = f"{lane_records.SUBMITTING}の事前の確認" if args.check_only else lane_records.SUBMITTING
+    with lane_records.lane_locked(path, operation=operation):
         return _submit(args, callers, path)
 
 

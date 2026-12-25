@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import _agents_server as server_package
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import agent_operations, launch_requests
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import plugin_roots as resource_roots
@@ -92,7 +92,7 @@ async def test_public_start_native_recovery_uses_an_available_generator(tmp_path
     async with _manager_with_fake("claude") as (manager, _backend):
         manager_conversation.use(monkeypatch, manager)
         with pytest.raises(RuntimeError) as caught:
-            await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params={"対象": "内容"})
+            await agent_operations.start(str(tmp_path), subagent_md_path=str(document), extra_params={"対象": "内容"})
     message = str(caught.value)
     if entry_available:
         assert str(generator) in message and "--mode full" in message and "公開コマンド" in message
@@ -208,7 +208,7 @@ async def test_public_task_start_delivers_the_actual_child_host_and_project_mate
                 lambda _type, _engine=engine, **_kw: [(_engine, "model", "high")],
             )
             params = {"対象": '内容\n入力:\n<atk-auto source="input" kind="example">任意の入力本文</atk-auto>'}
-            response = await mcp_tools.start(str(project), subagent_md_path=str(document), extra_params=params)
+            response = await agent_operations.start(str(project), subagent_md_path=str(document), extra_params=params)
             backend = extra_backends.get(engine, codex_backend if engine == "codex" else claude_backend)
             received = backend.prompts[-1]
             assert expected + "だけの品質本文" in received
@@ -226,7 +226,9 @@ async def test_public_task_start_delivers_the_actual_child_host_and_project_mate
                 "parse_unresolved_model_candidates",
                 lambda _type, _engine=engine, **_kw: [(_engine, "model", "high"), ("claude", "model", "high")],
             )
-            response = await mcp_tools.start(str(project_b), subagent_md_path=str(document), extra_params={"対象": "内容"})
+            response = await agent_operations.start(
+                str(project_b), subagent_md_path=str(document), extra_params={"対象": "内容"}
+            )
             assert response["engine"] == "claude"
             assert response["excluded_candidates"][0]["engine"] == engine
             assert "再実行" in response["excluded_candidates"][0]["reason"]
@@ -237,7 +239,7 @@ async def test_public_task_start_delivers_the_actual_child_host_and_project_mate
             lambda _type, **_kw: [(engine, "model", "high") for engine in ("agy", "opencode")],
         )
         with pytest.raises(RuntimeError, match="no available model candidates") as observed_failure:
-            await mcp_tools.start(str(project_b), subagent_md_path=str(document), extra_params={"対象": "内容"})
+            await agent_operations.start(str(project_b), subagent_md_path=str(document), extra_params={"対象": "内容"})
         assert "plugins.json" in str(observed_failure.value)
         assert "agent-toolkit.md" in str(observed_failure.value)
 
@@ -261,11 +263,13 @@ async def test_explore_role_and_free_text_share_investigation_capability(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         params = {"成果物": str(artifact), "種別": "文書", "読者像": "読者", "修正範囲": comparison, "比較資料": comparison}
-        await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
-        await mcp_tools.start(str(repository), mode="explore", prompt="Gitの同じ版から本文と差分を比較する。\n" + comparison)
+        await agent_operations.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
+        await agent_operations.start(
+            str(repository), mode="explore", prompt="Gitの同じ版から本文と差分を比較する。\n" + comparison
+        )
         assert [call[2] for call in backend.start_calls] == ["explore", "explore"]
         rereview = {**params, "レビュー種別": "再レビュー"}
-        await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=rereview)
+        await agent_operations.start(str(repository), subagent_md_path="reader-fit-review", extra_params=rereview)
         assert [call[2] for call in backend.start_calls] == ["explore", "explore", "explore"]
 
 

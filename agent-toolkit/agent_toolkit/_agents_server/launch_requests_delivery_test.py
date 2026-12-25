@@ -7,7 +7,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, result_contract, resume_waits, tool_descriptions
+from agent_toolkit._agents_server import (
+    agent_operations,
+    launch_requests,
+    mcp_tools,
+    result_contract,
+    resume_waits,
+    tool_descriptions,
+)
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import task_documents
@@ -71,7 +78,7 @@ async def test_start_prepares_handoff_path_when_omitted(monkeypatch: pytest.Monk
     mcp_tools._prepare_child_environment()
     assert "CLAUDE_CODE_SESSION_ID" not in launch_requests.os.environ
 
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
 
     handoff = pathlib.Path(response["handoff_record_path"])
     assert handoff.is_absolute()
@@ -94,14 +101,14 @@ async def test_start_keeps_given_handoff_path_and_rejects_other_missing_inputs(
 
     manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
 
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
+    response = await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
 
     assert "handoff_record_path" not in response
     assert f"引き継ぎ記録先: {extra_params['引き継ぎ記録先']}" in prompts[0].splitlines()
 
     without_kind = {name: value for name, value in extra_params.items() if name != "担当種別"}
     with pytest.raises(ValueError, match=rf"担当種別.*{re.escape(str(task_document))}"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=without_kind)
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=without_kind)
     assert len(prompts) == 1
 
 
@@ -193,7 +200,7 @@ async def test_start_validates_required_input_for_task_document_from_other_plugi
     _start_manager(monkeypatch, task_document)
 
     with pytest.raises(ValueError) as exc_info:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
     message = _actionable_message(exc_info.value)
     assert "`params`" in message.split(NEXT_ACTION_PREFIX, 1)[1]
     assert "必須入力が欠けています: 対象" in message
@@ -214,7 +221,7 @@ async def test_start_expands_plugin_root_variable_in_task_document(
     )
     manager = _start_manager(monkeypatch, task_document)
 
-    response = await mcp_tools.start(
+    response = await agent_operations.start(
         str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値", "補足": "${CLAUDE_PLUGIN_ROOT}"}
     )
 
@@ -246,7 +253,7 @@ async def test_start_rejects_task_document_that_cannot_be_read(
     monkeypatch.setattr(pathlib.Path, "read_text", read_text)
 
     with pytest.raises(ValueError, match="`<役割名>.subagent.md`をUTF-8で読めません") as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
     assert "`role`" in next_action and "再発行" in next_action
@@ -268,6 +275,6 @@ async def test_start_rejects_task_document_outside_toolkit_role_directory(
     manager = _start_manager(monkeypatch, task_document)
 
     with pytest.raises(ValueError, match="agent-toolkitの役割文書ではありません"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
+        await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     manager.start.assert_not_awaited()

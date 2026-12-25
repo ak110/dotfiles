@@ -56,7 +56,7 @@ def check_declared_inputs(
             Check.MISTAKE.explain(f"必須入力が欠けています: {', '.join(missing)}; 役割: {task_document}"),
             next_action=(
                 _input_contract_guidance(task_document)
-                + "欠けた入力を`params`へ加えるか、依頼本文を`prompt`へ書いて、`start`を再発行する"
+                + "欠けた入力を`params`へ加えるか、依頼本文を`prompt`へ書いて、`atk agents start`を再発行する"
             ),
         )
     _check_explore_materials(task_document, extra_params)

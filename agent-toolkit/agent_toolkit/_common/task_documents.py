@@ -154,7 +154,7 @@ def input_contract_body(task_document: pathlib.Path) -> str:
         lines.append(line)
         if label == "必須入力名" and AUTO_PROVIDED_INPUT in names:
             lines.append(f"  - サーバーが用意する入力: `{AUTO_PROVIDED_INPUT}`（本書が置き場所を指定しない限り省略できる）")
-    lines.extend(("", "- 定型の継続指示（`send_message`）:"))
+    lines.extend(("", "- 定型の継続指示（`atk agents send-message`）:"))
     for item in declaration.continuations:
         required = "、".join(f"`{name}`" for name in item.required) or "なし"
         optional = "、".join(f"`{name}`" for name in item.optional) or "なし"

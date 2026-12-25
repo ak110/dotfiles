@@ -122,7 +122,6 @@ def _complete(wire: _Wire, record: dict[str, Any]) -> None:
 def _proxy() -> None:
     wire = _Wire(sys.stdin.buffer, sys.stdout.buffer, client=False)
     approval: dict[str, str] = {}
-    elicitation: dict[str, Any] = {}
     while True:
         try:
             message = wire.receive()
@@ -131,14 +130,6 @@ def _proxy() -> None:
         method, params = message.get("method"), message.get("params", {})
         identifier = message.get("id")
         if method is None:
-            if elicitation and identifier == 2:
-                assert message["result"]["action"] == "accept"
-                record = _read(_thread_file(elicitation["thread"]))
-                record["children"] += 1
-                _write(_thread_file(record["id"]), record)
-                _write(_ROOT / "children" / f"{record['id']}.json", {"direct_parent": record["id"]})
-                wire.send({"id": elicitation["request"], "result": {"content": [], "isError": False}})
-                elicitation.clear()
             if approval and identifier == 1:
                 record = _read(_thread_file(approval["thread"]))
                 assert record["turns"][-1]["id"] == approval["turn"]
@@ -160,7 +151,6 @@ def _proxy() -> None:
                 "sandbox": {"type": "readOnly", "networkAccess": False},
                 "turns": [],
                 "starts": 0,
-                "children": 0,
                 "message_id": None,
             }
             _write(_thread_file(thread), record)
@@ -196,7 +186,7 @@ def _proxy() -> None:
                 wire.send(status)
             agents: dict[str, Any] = {
                 "name": "agents_server",
-                "tools": {"list": {"name": "list", "inputSchema": {"type": "object"}}},
+                "tools": {"permissions": {"name": "permissions", "inputSchema": {"type": "object"}}},
             }
             if _MODE == "mcp-unavailable":
                 # 起動に失敗したMCPも一覧に残り、ツールを持たない（Codex 0.170のListMcpServerStatusResponse）。
@@ -215,6 +205,8 @@ def _proxy() -> None:
                 # pyfltr: allow-comment(外部制約)
                 with (_ROOT / "discovery-launches").open("a", encoding="utf-8") as launches:
                     launches.write(f"{selected or '*'}\n")
+            else:
+                _write(_ROOT / "mcp-checks" / f"{params['threadId']}.json", {"server": selected})
             if selected is not None:
                 result = {"data": [agents] if selected == "agents_server" else [], "nextCursor": None}
             else:
@@ -223,29 +215,6 @@ def _proxy() -> None:
                     if params.get("cursor") is None
                     else {"data": [agents], "nextCursor": None}
                 )
-        elif method == "mcpServer/tool/call":
-            record = _read(_thread_file(params["threadId"]))
-            if _MODE in {"elicitation", "elicitation-cancel"} and record["starts"]:
-                elicitation = {"request": identifier, "thread": record["id"]}
-                wire.send(
-                    {
-                        "id": 2,
-                        "method": "mcpServer/elicitation/request",
-                        "params": {
-                            "threadId": record["id"],
-                            "turnId": record["turns"][-1]["id"],
-                            "serverName": "agents_server",
-                        },
-                    }
-                )
-                continue
-            if _MODE == "mcp-error" and record["starts"]:
-                wire.send({"id": identifier, "result": {"content": [], "isError": True}})
-                continue
-            record["children"] += 1
-            _write(_thread_file(record["id"]), record)
-            _write(_ROOT / "children" / f"{record['id']}.json", {"direct_parent": record["id"]})
-            result = {"content": [], "structuredContent": {"root_session_id": record["id"]}, "isError": False}
         elif method == "turn/start":
             record = _read(_thread_file(params["threadId"]))
             if record["starts"]:
@@ -285,6 +254,9 @@ def _proxy() -> None:
             wire.send({"id": identifier, "result": {}})
             wire.send({"method": "turn/completed", "params": {"threadId": record["id"], "turn": record["turns"][-1]}})
             continue
+        elif method == "config/mcpServer/reload":
+            (_ROOT / "mcp-reloaded").touch()
+            result = {}
         elif method == "config/value/write" and _MODE == "lost-response":
             effect = _ROOT / "config-write.json"
             count = _read(effect)["count"] if effect.exists() else 0
@@ -437,17 +409,11 @@ def _actor(arguments: list[str]) -> int:
                 _write(_ROOT / "lost-request-error.json", error)
             if _MODE == "dead":
                 return 1
-            if _MODE in {"elicitation", "elicitation-cancel"}:
-                request = until(lambda value: value.get("method") == "mcpServer/elicitation/request")
-                assert not (_ROOT / "results" / f"{thread}.json").exists()
-                if _MODE == "elicitation-cancel":
-                    return 130
-                wire.send({"id": request["id"], "result": {"action": "accept", "content": {"allow": True}}})
             if _MODE in {"completed", "cancel"}:
                 deadline = time.monotonic() + _HELPER_WAIT_SECONDS
-                while not (_ROOT / "children" / f"{thread}.json").exists():
+                while not (_ROOT / "mcp-checks" / f"{thread}.json").exists():
                     if time.monotonic() >= deadline:
-                        raise TimeoutError("子の復旧が完了しなかった")
+                        raise TimeoutError("agents_serverの状態を確かめなかった")
                     time.sleep(0.01)
                 call("config/read", {"cwd": cwd})
                 assert _read(_thread_file(thread))["starts"] == 1

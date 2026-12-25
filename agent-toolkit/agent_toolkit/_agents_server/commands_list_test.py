@@ -153,27 +153,6 @@ def test_agents_list_human_tree_reports_no_sessions(
     assert capsys.readouterr().out == "sessionはありません\n"
 
 
-def test_agents_list_reports_unconfirmed_conversation_root(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "current-session")
-    monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-
-    with pytest.raises(SystemExit, match="4"):
-        atk.main(["agents", "list"])
-
-    captured = capsys.readouterr()
-    assert not captured.out
-    assert "CLIが解決したroot=current-session" in captured.err
-    assert "MCPの`list`を1回" in captured.err
-    assert "`atk agents list`を再実行" in captured.err
-
-
 def test_agents_list_returns_empty_for_confirmed_root(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,

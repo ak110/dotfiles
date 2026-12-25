@@ -16,12 +16,12 @@ import claude_agent_sdk
 import pytest
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     api_credits,
     child_environment,
     claude,
     claude_options,
     connection_plan,
-    mcp_tools,
     responses,
     resume_waits,
     state,
@@ -108,7 +108,7 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
             install_backend(manager, "claude", backend)
             manager_conversation.use(monkeypatch, manager)
             params = {**_observed_input_params("add-wi.subagent.md", tmp_path), "投入経路": route}
-            result = await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+            result = await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
             session = manager.sessions[result["session_id"]]
             assert (session.engine, session.model, session.effort, session.model_type) == (
                 "claude",

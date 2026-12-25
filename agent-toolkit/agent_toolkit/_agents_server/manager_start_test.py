@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit._agents_server import launch_admission, manager_types, session_errors, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.antigravity_acp import AutoModeRejected
+from agent_toolkit._agents_server.operation_results import OperationRequest
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing import manager_conversation
@@ -393,8 +394,6 @@ def test_initialization_failure_resolves_before_host_moves_call_to_background() 
 async def test_async_initialization_requires_evidence_for_every_attempt(tmp_path, monkeypatch, first, second, prior):
     import uuid
 
-    from mcp.types import CallToolRequestParams
-
     from agent_toolkit._agents_server import service_start_requests
 
     failed = first and second and not prior
@@ -407,8 +406,8 @@ async def test_async_initialization_requires_evidence_for_every_attempt(tmp_path
     requests = service_start_requests.StartRequests(tmp_path, "process")
     request_id = str(uuid.uuid4())
     arguments = {"cwd": str(tmp_path), "mode": "explore", "prompt": "調査"}
-    submit = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
-    query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+    submit = OperationRequest(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
+    query = OperationRequest(name="start_status", arguments={"request_id": request_id})
     evidence = [first, second]
     async with _manager_with_fake("claude") as (manager, backend):
         if prior:
@@ -432,8 +431,8 @@ async def test_async_initialization_requires_evidence_for_every_attempt(tmp_path
         try:
             await requests.call("owner", submit, start)
             await asyncio.gather(*requests.tasks)
-            result = (await requests.call("owner", query, start)).structured_content
-            assert result == (await requests.call("owner", query, start)).structured_content
+            result = (await requests.call("owner", query, start)).value or {}
+            assert result == (await requests.call("owner", query, start)).value
             assert not evidence
             assert result["request_status"] == ("failed" if failed else "unknown")
             assert ("担当を作成していない" in result["next_action"]) == failed

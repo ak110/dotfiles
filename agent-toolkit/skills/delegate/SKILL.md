@@ -41,14 +41,14 @@ description: >
 
 ### 実行手段
 
-標準では`agents_server`の`start`（役割ありは`task`、単発は`explore`・`shell`・`write`、自由本文は`delegate`）と終了待機の`atk agents wait`を使う。
+標準では`atk agents start`（役割ありは`--role <役割名>`、単発は`--role explore|shell|write`、自由本文は`--role`省略）と終了待機の`atk agents wait`を使う。
 同時に動く人数が上限に達していれば（満員）、新しい起動は、仕事の種類によらず、担当を作らずにすぐ断られる。
 ホストの負荷が高い間は、process-loopのオーケストレーターが始める新しい作業だけが、上限に空きがあっても断られる（本書「利用枠の配分」）。
 `atk agents wait`で空きを待ち（ほかの担当の結果も同じコマンドで届く）、空いたら、その時に始めたい順に、断られるまで続けて頼む（途中でやめると、残した仕事の空きは知らされない）。
 動いた担当への追送と後任への交代は、満員でも始まる。
 ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`）で代えてよいのは、次の時だけである。
 
-- `agents_server`がないか、接続できない。
+- `atk agents`が使えない（Codexでは、シェルでもMCPの`atk_agents`でも使えない時に限る。使い分けは`agent-toolkit:host-codex/SKILL.md`「サンドボックス環境での`atk`実行」）。
 - 利用枠を使い切って、全部のモデルの候補が起動できない（満員は含まない）。
 - 専用のagent定義を使うか、forkの条件（本書「会話を引き継ぐ委譲」）を満たす。
 - ユーザーが`Agent`を明示した。
@@ -85,7 +85,7 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 
 #### 送信
 
-対象・権限・完成条件・絶対パス入力をそろえて`start`か`atk agents start`を発行する（引数は同じ定義から作られ、`cwd`などを省くとサーバーが決めた値を応答の`defaults`で返す。`whole_contract_path`は全体作業契約がある場合のみ渡せばよく、省略可能である）。
+対象・権限・完成条件・絶対パス入力をそろえて`atk agents start`を発行する（`-C`などを省くとサーバーが決めた値を応答の`defaults`で返す。`--whole-contract-path`は全体作業契約がある場合のみ渡せばよく、省略可能である）。
 読み取り専用の担当に所見や指摘の記録も頼む時は、書き込みを禁じる対象（作業ツリーなど）と、書いてよい記録先（managed-temp内の絶対パス）を並べて書く。
 記録先を用意しない時は、返却の本文だけで受け取る。
 読む範囲を限定する時も、プロジェクトの必須の規範と、作業に対応する品質資料（画面なら`agent-basics:ui-ux-standards`）は読むよう書く。
@@ -95,16 +95,16 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 #### `<役割名>.parent.md`を持つ委譲の起動
 
 起動の準備では、`<役割名>.parent.md`か契約を載せた手順書（または`atk run-script delegation-prompt -- --kind inputs <役割名>`）で入力を確かめる。
-コンテキストを節約するため、相手の`<役割名>.subagent.md`は先に読まず、形式の確認は`start`に任せる。
-`role`に役割名を、`params`に契約の一覧にある役割固有の入力を渡す（`atk agents start`では`--role <役割名> --param <名前>=<値>`）。
-入力に収まらない事情は本文（`prompt`）に書けば、そのまま担当へ届く。
-全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合だけ、その絶対パスを`params`の外の`whole_contract_path`に渡す。
+コンテキストを節約するため、相手の`<役割名>.subagent.md`は先に読まず、形式の確認は`atk agents start`に任せる。
+`--role <役割名>`に役割名を、`--param <名前>=<値>`に契約の一覧にある役割固有の入力を渡す。
+入力に収まらない事情は依頼本文（位置引数か`--prompt-file`）に書けば、そのまま担当へ届く。
+全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合だけ、その絶対パスを`--whole-contract-path`に渡す。
 
-定型の継続指示がない役割への再依頼は、変えた点だけを`prompt`で送り、初回の入力を再掲しない。
+定型の継続指示がない役割への再依頼は、変えた点だけを`atk agents send-message`の本文で送り、初回の入力を再掲しない。
 
 #### 軽量の起動
 
-単発の読取・コマンド実行・定型書込には、`role`に`explore`・`shell`・`write`を渡し、プロジェクト規範が自動配送されない分は必要な指示を依頼文へ含める。
+単発の読取・コマンド実行・定型書込には、`--role`に`explore`・`shell`・`write`を渡し、プロジェクト規範が自動配送されない分は必要な指示を依頼文へ含める。
 
 #### 日本語の起草と書き直し
 
@@ -117,7 +117,7 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 
 コメント・レビューへの返信・チャット・メール・ユーザーが提出する申請や申告、コミットメッセージ・会話での報告は対象外とし、今回の作業でユーザーが`write_models`のモデルの利用を指定したときだけ使う。
 
-候補や上書きの指定を付けない`start`（`role`は`write`）へ、読者と求める行動、要点と根拠、変えない原文、書かないこと、文章規範の絶対パス、出力ファイル1つ（`cwd`は作業ツリー外の一時ディレクトリ）を渡す。
+候補や上書きの指定を付けない`atk agents start --role write`へ、読者と求める行動、要点と根拠、変えない原文、書かないこと、文章規範の絶対パス、出力ファイル1つ（`-C`は作業ツリー外の一時ディレクトリ）を渡す。
 文章規範は`agent-basics:writing-standards/SKILL.md`とする。
 `~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`があれば推敲用に添え、食い違う所は前者に従うと書く。
 返った文は、委譲元が意図・根拠・原文と照合し、意味の違い、抜け、根拠のない追加を直してから、文章チェック（対象は`agent-basics:writing-standards/references/text-checks.md`の冒頭の節で決める）とレビューを経て保存する。
@@ -138,7 +138,7 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 `atk agents notify`で`助言依頼:`から始め、論点・試した対処と結果・自案を添えて1件送り、独立の作業を進める。
 助言待ちだけなら`owner_input`で理由を返し、助言が実測と異なれば適用前に観測を返す。
 
-委譲元は`atk run-script session-review-prepare -- --agents-session-id <ID> --conversation-only`等で状況を確認し、`send_message`で方針を返すか巻き取る。
+委譲元は`atk run-script session-review-prepare -- --agents-session-id <ID> --conversation-only`等で状況を確認し、`atk agents send-message`で方針を返すか巻き取る。
 
 ## 注意点
 
@@ -177,15 +177,15 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 締切や急ぐ仕事で配分を変えたい時は、`atk config allocation claim --save-claim --work-revision <仕事の版>`を実行すると、次の委譲の時に見直される。
 Claudeの従量課金の週予算がない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数で委譲する。
 
-process-loopのオーケストレーターは、着手済みの作業の仕上げ（公開・取り込み・`実行レビュー`など）と`high`の仕事を始める時、利用枠に余裕があっても`claude_quota_override`（`atk agents start`では`--claude-quota-override`）に理由を書く。
+process-loopのオーケストレーターは、着手済みの作業の仕上げ（公開・取り込み・`実行レビュー`など）と`high`の仕事を始める時、利用枠に余裕があっても`atk agents start`の`--claude-quota-override`に理由を書く。
 ペース保護とホストの負荷が新しい作業として断るのは、オーケストレーターが始める、この指定のない起動だけである。
 ほかの担当と対話の会話の起動は、この指定がなくても断られない（人数の上限は、指定があっても断る）。
 ペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除し、終了後に`clear`で戻す。
 
 #### ユーザー指定による上書き
 
-ユーザーが対象作業と使用モデルを明示した時は、`step`にモデルの候補と、`model_override`に`user_instruction`を渡す。
-ユーザーの指定がない時に`step`へモデルを書くのは、手順書が名指しする時だけで、その工程の設定にある候補なら`model_override`なしで通る。
+ユーザーが対象作業と使用モデルを明示した時は、`--step`にモデルの候補と、`--model-override user_instruction`を渡す。
+ユーザーの指定がない時に`--step`へモデルを書くのは、手順書が名指しする時だけで、その工程の設定にある候補なら`--model-override`なしで通る。
 WIでユーザーが実装モデルを指定した時は、`exec`の`対象WI`にファイル名を渡し、後任も含めそのWIの実装だけに指定を適用する。
 指定したモデルを使えない時は、指定の目的に最も近い候補で進め、変えた内容と理由を報告する。
 利用上限で使えない時は、解除を待つか、同じClaudeの別の接続（従量課金を含む）で続けるか、別の候補へ引き継ぐかを、解除までの時間、従量課金の予算とほかの枠の残り、会話を引き継ぐ損失、急ぎの度合いを比べて決め、結果を報告する。

@@ -34,14 +34,17 @@ from agent_toolkit._common.agents_db_reads import (
     has_work,
     is_agent_id,
     is_working,
+    last_requests,
     launch_text,
     launched,
     launched_by,
     message,
     open_requests,
     opening_request,
+    orphaned_failures,
     owned,
     owners,
+    parents_ended,
     pending_reports,
     phase,
     public_row,
@@ -58,6 +61,7 @@ from agent_toolkit._common.agents_db_reads import (
     stop_requested,
     unread_kinds,
     unsettled,
+    unsettled_children,
     with_conversations,
     working,
 )
@@ -104,6 +108,7 @@ __all__ = [
     "agent_of_conversation",
     "answer",
     "awaited_agents",
+    "last_requests",
     "begin_run",
     "children",
     "connect",
@@ -136,6 +141,8 @@ __all__ = [
     "opening_request",
     "owned",
     "owners",
+    "orphaned_failures",
+    "parents_ended",
     "pending_reports",
     "phase",
     "post",
@@ -165,6 +172,7 @@ __all__ = [
     "transaction",
     "unread_kinds",
     "unsettled",
+    "unsettled_children",
     "untake",
     "update",
     "with_conversations",
@@ -429,9 +437,22 @@ def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, 
         return bool(withdrawn)
 
 
-def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> None:
+def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> bool:
     with transaction(connection):
-        connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
+        return bool(
+            connection.execute(
+                "UPDATE messages SET taken_by=? WHERE id=? AND consumed_at IS NULL", (run_id, message_id)
+            ).rowcount
+        )
+
+
+def take_back(connection: sqlite3.Connection, message_id: int, error: Mapping[str, Any]) -> bool:
+    with transaction(connection):
+        request = message(connection, message_id)
+        if request["taken_by"] is not None or request["consumed_at"] is not None:
+            return False
+        _answer(connection, {message_id: {"error": error}})
+        return True
 
 
 def untake(connection: sqlite3.Connection, message_id: int) -> None:
@@ -498,10 +519,36 @@ def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row,
         return
     body = json.loads(request["body"])
     awaited = (body["options"] if request["kind"] == "replace" else body).get("reply_awaited", True)
-    if awaited or any(other["kind"] in STOPS for other in open_requests(connection, request["agent_id"])):
+    known = awaited or sent(connection, _failed_opening_key(request)) is not None
+    if known or any(other["kind"] in STOPS for other in open_requests(connection, request["agent_id"])):
         return
     text = agents_replies.failed_opening_notice(request, error, stopped=stopped_after(connection, request))
-    _notify(connection, request["agent_id"], text)
+    insert_message(
+        connection,
+        request["agent_id"],
+        "notice",
+        {"sent_at": now(), "body": text},
+        dedup_key=_failed_opening_key(request),
+    )
+
+
+def _failed_opening_key(request: sqlite3.Row) -> str:
+    return f"failed-opening:{request['id']}"
+
+
+def receive_failed_opening(connection: sqlite3.Connection, request_id: str, launcher: str) -> None:
+    """起動の失敗を`start_status`で読んだ会話が、今も届け先である時だけ、同じ失敗の通知を既読にする。
+    pyfltr: allow-comment(判断の理由)
+    """
+    with transaction(connection):
+        request = submission(connection, request_id)
+        if request is None or request["kind"] != "start":
+            return
+        if launched_by(connection, [launcher], request["agent_id"]):
+            connection.execute(
+                "UPDATE messages SET consumed_at=? WHERE dedup_key=? AND consumed_at IS NULL",
+                (now(), _failed_opening_key(request)),
+            )
 
 
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:

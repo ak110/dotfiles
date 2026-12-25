@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, peer_sessions, service_state
+from agent_toolkit._agents_server import agent_operations, peer_sessions, service_state
 from agent_toolkit._common import agents_db
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import Place, conversation, ended, start_explore
@@ -60,7 +60,7 @@ async def test_send_depends_only_on_the_targets_saved_state(
         _break(peer if broken == "peer" else target)
         with caplog.at_level(logging.WARNING):
             if broken == "peer":
-                reply = await mcp_tools.send_message(target, "続きの指示")
+                reply = await agent_operations.send_message(target, "続きの指示")
                 assert (reply["delivery"], reply["session_id"]) == ("reply_started", target)
                 await ended(target)
                 assert "続きの指示" in place.prompts[-1] and len(place.prompts) == 3
@@ -68,7 +68,7 @@ async def test_send_depends_only_on_the_targets_saved_state(
                 assert set(peer_sessions.launch_records()) == {resume.session_id}
             else:
                 with pytest.raises(ValueError) as failure:
-                    await mcp_tools.send_message(target, "続きの指示")
+                    await agent_operations.send_message(target, "続きの指示")
                 assert "resumeに必要な項目がない: cwd。この版にない項目: directory" in str(failure.value)
                 assert str(caller) not in str(failure.value)
     unread = {record.getMessage() for record in caplog.records if "resume_unreadable" in record.getMessage()}

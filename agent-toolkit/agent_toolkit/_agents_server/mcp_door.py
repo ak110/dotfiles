@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server.mcp_answers import Answers
-from agent_toolkit._common import runtime_environment, storage_locations
+from agent_toolkit._common import agents_server_tools, runtime_environment, storage_locations
 
 IDLE_SECONDS = 300.0
 _EXIT_SECONDS = 10.0
@@ -30,10 +30,13 @@ class _Request(NamedTuple):
     key: str | None
 
     @property
-    def label(self) -> str:
+    def tool(self) -> str | None:
         params = self.message.get("params")
-        tool = params.get("name") if isinstance(params, dict) else None
-        return f"{self.message['method']}({tool})" if tool else str(self.message["method"])
+        return params.get("name") if isinstance(params, dict) else None
+
+    @property
+    def label(self) -> str:
+        return f"{self.message['method']}({self.tool})" if self.tool else str(self.message["method"])
 
 
 class _Worker:
@@ -96,7 +99,7 @@ class Door:
                     if line.strip():
                         self._receive(line)
             with self._state:
-                self._state.wait_for(lambda: not self._pending, timeout=_EXIT_SECONDS)
+                self._state.wait_for(self._can_leave, timeout=_EXIT_SECONDS)
             return 0
         except KeyboardInterrupt:
             return 128 + (received or signal.SIGINT)
@@ -109,6 +112,12 @@ class Door:
                 if received:
                     worker.process.terminate()
                 worker.stop()
+
+    def _can_leave(self) -> bool:
+        """担当の結果を待つ呼び出しは、答えを読むホストがいないため待たない。待つと、読まれない結果を受領する。
+        pyfltr: allow-comment(判断の理由)
+        """
+        return all(request.tool == agents_server_tools.UNSANDBOXED_ATK for request in self._pending.values())
 
     def _receive(self, line: bytes) -> None:
         try:
@@ -123,7 +132,7 @@ class Door:
         params = message.get("params")
         params = params if isinstance(params, dict) else {}
         expects_answer = isinstance(method, str) and isinstance(identifier, (str, int)) and not isinstance(identifier, bool)
-        key = self._answers.key(message) if expects_answer else None
+        key = self._answers.key(message, self._client(message)) if expects_answer else None
         with self._state:
             if method == "initialize":
                 self._initialize = message
@@ -162,6 +171,12 @@ class Door:
                 -32000,
                 _not_executed(str(method), failure),
             )
+
+    def _client(self, message: Mapping[str, Any]) -> str | None:
+        initialize = message if message["method"] == "initialize" else self._initialize
+        params = (initialize or {}).get("params")
+        client = params.get("clientInfo") if isinstance(params, dict) else None
+        return client.get("name") if isinstance(client, dict) else None
 
     def _retire_handshaken(self) -> None:
         """初期化を使わない要求を断る実装を、使われる限り残してしまうため、先に手放す。
@@ -208,7 +223,7 @@ class Door:
                     self._state.notify_all()
                 if request is None or request.key is None or not isinstance(result := answer.get("result"), dict):
                     continue
-                if self._answers.key(request.message) == request.key:
+                if self._answers.key(request.message, self._client(request.message)) == request.key:
                     self._answers.save(request.key, result)
         code = worker.process.wait()
         with self._state:

@@ -41,7 +41,7 @@ INSTANCE_DIRECTORY_NAME = "agents-server-instances"
 INSTANCE_FILE_MAX_BYTES = 64 * 1024
 INSTANCE_DIRECTORY_MAX_BYTES = 64 * 1024 * 1024
 LAUNCH_RECORD_ENV = "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD"
-TOOL_FAILURE_MESSAGE = "ツールの予期しない失敗: tool=%s type=%s reason=%s"
+OPERATION_FAILURE_MESSAGE = "担当の操作の予期しない失敗: operation=%s type=%s reason=%s"
 TERMINATION_EVENTS = frozenset({"exited", "signal_received", "process_exited"})
 _INSTANCE_LOCK = threading.Lock()
 
@@ -101,9 +101,9 @@ def configure_logging(*, state_root: pathlib.Path | None = None) -> pathlib.Path
     return log_path
 
 
-def _not_tool_failure(record: logging.LogRecord) -> bool:
+def _not_operation_failure(record: logging.LogRecord) -> bool:
     """CLIは同じ失敗の本文を自分で端末へ出すため、二重に出さない。 pyfltr: allow-comment(判断の理由)"""
-    return record.msg != TOOL_FAILURE_MESSAGE
+    return record.msg != OPERATION_FAILURE_MESSAGE
 
 
 def configure_command_logging() -> None:
@@ -111,7 +111,7 @@ def configure_command_logging() -> None:
     handlers = logging.getLogger("agent-toolkit.agents-server").handlers
     for handler in handlers:
         if isinstance(handler, _StderrHandler):
-            handler.addFilter(_not_tool_failure)
+            handler.addFilter(_not_operation_failure)
     logging.basicConfig(handlers=[handler for handler in handlers if isinstance(handler, LogFileHandler)])
 
 

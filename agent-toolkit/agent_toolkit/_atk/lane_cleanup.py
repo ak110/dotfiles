@@ -138,7 +138,7 @@ def cleanup(
         records: list[tuple[pathlib.Path, dict[str, typing.Any], _lane_records.LaneLock]] = []
         for path in paths:
             try:
-                lock = lane_locks.enter_context(_lane_records.lane_locked(path, blocking=False))
+                lock = lane_locks.enter_context(_lane_records.lane_locked(path, operation="レーンの回収", blocking=False))
                 try:
                     record = json.loads(path.read_text(encoding="utf-8"))
                     if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
@@ -772,7 +772,7 @@ def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None
     path = _lane_records.find_lane(lane, repo)
     result: dict[str, typing.Any] = {"recovered": [], "retained": []}
     try:
-        with _lane_records.lane_locked(path, blocking=False):
+        with _lane_records.lane_locked(path, operation="レーンの中断", blocking=False):
             value = json.loads(path.read_text(encoding="utf-8"))
             if path.stem != value["lane"]:
                 raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))

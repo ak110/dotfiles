@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._testing import isolation, manager_conversation
 
@@ -176,7 +176,7 @@ stream_max_retries = 0
         )
         async with server_manager.AgentsServerManager() as manager:
             manager_conversation.use(monkeypatch, manager)
-            await mcp_tools.start(
+            await agent_operations.start(
                 str(work),
                 mode="delegate",
                 prompt=f"{_TASK_MARKER}: シェルでコマンドを1回実行して結果を報告せよ。",
@@ -191,4 +191,4 @@ stream_max_retries = 0
     assert not fallback, fallback
     assert result["status"] == "failed", result
     assert result["error"]["codexErrorInfo"] == "usageLimitExceeded", result
-    assert result["agent_message"] == _PARTIAL_RESPONSE and "handoff_from" in result["next_action"], result
+    assert result["agent_message"] == _PARTIAL_RESPONSE and "--handoff-from" in result["next_action"], result

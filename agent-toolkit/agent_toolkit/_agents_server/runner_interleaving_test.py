@@ -47,6 +47,7 @@ _EXHAUSTIVE = _MODE == "all"
 _AGENT = "a2-model"
 _MAX_RUNS = 16
 _UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
+_TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 _TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
 _TWICE = ("renew-twice", "renew-ended")
@@ -103,6 +104,8 @@ class _World:
     unanswered: list[str] = dataclasses.field(default_factory=list)
     hidden: bool = False
     sent: bool = False
+    waited: int = 0
+    taken_back: bool | None = None
     renewed: bool = False
     accepted_in: str | None = None
     conversations: dict[str, _Conversation] = dataclasses.field(default_factory=lambda: defaultdict(_Conversation))
@@ -119,6 +122,10 @@ class _World:
             self.boundary == self.arrives or self.operation in _REPLACING and self.boundary > self.arrives
         ):
             self.arrive()
+        elif self.operation in _TAKEN_BACK and self.posted is not None:
+            self.waited += 1
+            if self.waited > _TAKEN_BACK.index(self.operation):
+                self.take_back()
         if self.operation in _REPLACING and self.posted is not None:
             self.hidden |= _waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
@@ -126,6 +133,12 @@ class _World:
             self.dead = True
             raise _Killed
         self.boundary += 1
+
+    def take_back(self) -> None:
+        assert self.posted is not None
+        with _writes_uncounted(), agents_db.connect() as connection:
+            self.taken_back = agents_db.take_back(connection, self.posted, {"message": "送った側が止めた"})
+        self.posted = None
 
     def arrive(self) -> None:
         if self.operation in _RENEWING and not self.sent:
@@ -158,6 +171,8 @@ class _World:
             "send-unread-left": ("send", {"prompt": _TOKENS[1]}),
             "send-unclosed": ("send", {"prompt": _TOKENS[1]}),
             "send": ("send", {"prompt": _TOKENS[1]}),
+            "send-taken-back": ("send", {"prompt": _TOKENS[1]}),
+            "send-taken-back-late": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
             "close": ("close", {}),
@@ -530,6 +545,8 @@ def _violations(world: _World) -> list[str]:
         token = options.get("prompt") or options["instruction"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(_ANSWERED.violated(f"受け付けた依頼を実行していない {token}"))
+    if world.taken_back and world.executed[_TOKENS[1]]:
+        found.append(_ANSWERED.violated("取りやめたと返した追送を実行した"))
     found += world.wrong
     if world.hidden:
         found.append(_WAIT.violated("始まる前の交代を持つ担当が、終わった担当に見えた"))
@@ -654,6 +671,15 @@ def _refuse_untaken(_real: Any) -> Any:
     return lambda connection, message_id: agents_db.answer(connection, message_id, refusal)
 
 
+def _take_always(_real: Any) -> Any:
+    def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> bool:
+        with agents_db.transaction(connection):
+            connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
+        return True
+
+    return take
+
+
 MUTANTS = Mutants(
     "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
     (
@@ -772,6 +798,14 @@ MUTANTS = Mutants(
             detail="runnerが例外で終わった",
         ),
         Mutant(
+            "take-taken-back",
+            "取りやめた追送を、読んだ時の一覧のまま受け取る。",
+            _ANSWERED,
+            (Swap(agents_db, "take", _take_always),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-taken-back]",),
+            detail="取りやめたと返した追送を実行した",
+        ),
+        Mutant(
             "serve-late-replacement",
             "後から届いた交代を、次のrunnerに任せずに始める。",
             _NEXT_RUNNER,
@@ -795,7 +829,18 @@ def _clear() -> None:
     "operation",
     [
         pytest.param(name, marks=HEAVY_SCENARIO_MARKS)
-        for name in ("none", "send", "send-held", *_UNREAD, *_REPLACING, "interrupt", "stop", "close", *_WAITS)
+        for name in (
+            "none",
+            "send",
+            *_TAKEN_BACK,
+            "send-held",
+            *_UNREAD,
+            *_REPLACING,
+            "interrupt",
+            "stop",
+            "close",
+            *_WAITS,
+        )
     ],
 )
 def test_every_kill_and_arrival_keeps_requests_and_results(
@@ -813,10 +858,12 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         if operation in _REPLACING and kill_at is None:
             assert world.executed[_TOKENS[1]] == 1, "交代した会話が始まっていない"
         received[0] += world.received
+        taken_back.add(world.taken_back)
         assert not violations, f"{operation} 届く位置={arrives} 止める位置={kill_at}: {'; '.join(violations)}"
         return world.boundary
 
     received = [0]
+    taken_back: set[bool | None] = set()
     step = 1 if _EXHAUSTIVE else 5
     total = explore(10_000, None)
     explored = 0
@@ -827,6 +874,9 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
             explore(kill_at + 2, kill_at)
             explored += 1
     arrives_step = step if operation not in _RENEWING[1:] else 5 if _EXHAUSTIVE else 20
+    if operation in _TAKEN_BACK:
+        # 受け取りの前後は1か所ずつなので、間引くと外れる。 pyfltr: allow-comment(判断の理由)
+        arrives_step = 1
     for arrives in range(0, total + 1, arrives_step) if operation != "none" else (10_000,):
         crossed = explore(arrives, None)
         for kill_at in range(0, crossed, 1 if operation == "none" else step):
@@ -834,4 +884,5 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
             explored += 1
     print(f"{operation}: 書き込みの前後{total}か所、組{explored}件")
     assert explored > 10
+    assert operation not in _TAKEN_BACK or (operation == "send-taken-back") in taken_back, "狙った時点で取りやめていない"
     assert operation not in _UNREAD or received[0] > 10, "追送が実行中のturnへ届いていない"

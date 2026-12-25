@@ -201,7 +201,8 @@ class AgentsServerManager(manager_send.ManagerSend):
                     if timeout == 0:
                         raise ActionableError(
                             "the active Codex turn has no turn_id",
-                            next_action="`timeout`へ正の秒数を指定して`kill`を再発行するか、`atk agents wait`で終了を観測する",
+                            next_action="`timeout`へ正の秒数を指定して`atk agents kill`を再発行するか、"
+                            "`atk agents wait`で終了を観測する",
                         )
                     assert deadline is not None
                     try:
@@ -264,7 +265,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                 raise ActionableTimeoutError(
                     f"kill timed out: {session_id}; the interrupt request was delivered but the turn did not terminate",
                     next_action=(
-                        "二重中断による状態不整合を防ぐため中断要求配送済みの`kill`は再発行せず、"
+                        "二重中断による状態不整合を防ぐため中断要求配送済みの`atk agents kill`は再発行せず、"
                         "`atk agents wait`で終了を観測する"
                     ),
                 ) from exc

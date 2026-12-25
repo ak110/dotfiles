@@ -5,18 +5,18 @@ import asyncio
 import json
 import os
 import pathlib
+import signal
 import sys
+import threading
 import uuid
-from collections.abc import Mapping
-from typing import Any, cast
+from collections.abc import Coroutine, Mapping
+from typing import Any
 
-lazy from mcp.types import CallToolRequestParams, CallToolResult, TextContent
-
-from agent_toolkit._agents_server import host_observation, logging_config, tool_arguments
+from agent_toolkit._agents_server import host_observation, logging_config, tool_arguments, tool_call_metrics
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, send_delivery_ids
 from agent_toolkit._common.next_action import with_next_action
-lazy from agent_toolkit._agents_server import direct
+lazy from agent_toolkit._agents_server import agent_operations, direct, operation_results
 
 TOOLS = {
     "start": "start",
@@ -28,27 +28,16 @@ TOOLS = {
     "transfer-ownership": "transfer_ownership",
 }
 
-_ARGUMENTS = {
-    "start": tool_arguments.START,
-    "start_submit": (tool_arguments.REQUEST_ID, *tool_arguments.START),
-    "start_status": tool_arguments.START_STATUS,
-    "send_message": tool_arguments.SEND,
-    "kill": tool_arguments.KILL,
-    "stop": tool_arguments.STOP,
-    "transfer_ownership": tool_arguments.TRANSFER,
-}
-
 
 def build_parsers(sub: argparse._SubParsersAction) -> None:
     for command, tool in TOOLS.items():
         parser = _help.add_command(sub, command, **_help.HELP[f"atk agents {command}"])
         parser.set_defaults(error_parser=parser)
-        tool_arguments.add_flags(parser, _ARGUMENTS[tool])
+        tool_arguments.add_flags(parser, tool_arguments.OPERATIONS[tool])
         if tool in _BODY_TOOLS:
             parser.add_argument("--prompt-file", metavar="PATH", help="本文を保持するUTF-8のファイル。`-`は標準入力から読む。")
         parser.add_argument("--arguments", help=argparse.SUPPRESS)
         parser.add_argument("--arguments-file", type=pathlib.Path, help=argparse.SUPPRESS)
-        parser.add_argument("--schema", action="store_true", help=argparse.SUPPRESS)
 
 
 _BODY_TOOLS = frozenset({"start", "start_submit", "send_message"})
@@ -56,9 +45,6 @@ _BODY_TOOLS = frozenset({"start", "start_submit", "send_message"})
 
 def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     tool = TOOLS[args.agents_subcommand]
-    if args.schema:
-        print(json.dumps(_tool_definition(tool), ensure_ascii=False, indent=2))
-        return 0
     arguments = _load_arguments(args, tool)
     if tool != "transfer_ownership" and isinstance(target := arguments.get("session_id"), str):
         arguments = {**arguments, "session_id": agents_db.seat(target) or target}
@@ -67,42 +53,46 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
         arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
     logging_config.configure_command_logging()
+    call = tool_call_metrics.Call.start(None, tool)
+    outcome: tool_call_metrics.Result = "unexpected_error"
     try:
-        if agents_db.is_agent_id(arguments.get("session_id")) and tool in {"send_message", "kill", "stop"}:
-            code = _runner_call(tool, arguments)
-            if tool == "send_message" and code == 0 and conversation:
-                send_delivery_ids.release(conversation, "cli", arguments)
-            return code
-        result = asyncio.run(_run_tool(tool, arguments, environment))
+        result = asyncio.run(_until_terminated(_perform(operation_results.OperationRequest(tool, arguments), environment)))
+        outcome = result.result
+    except asyncio.CancelledError:
+        outcome = "cancelled"
+        return 128 + signal.SIGTERM
     finally:
+        call.finish(outcome)
         logging_config.close_logging()
-    for item in result.content:
-        if isinstance(item, TextContent):
-            print(item.text)
+    print(result.text)
     if tool == "send_message" and not result.is_error and conversation:
         send_delivery_ids.release(conversation, "cli", arguments)
     return 1 if result.is_error else 0
 
 
-async def _run_tool(tool: str, arguments: Mapping[str, Any], environment: Mapping[str, str]) -> CallToolResult:
-    params = CallToolRequestParams(name=tool, arguments=dict(arguments))
-    return cast("CallToolResult", await direct.Tools(_caller(environment)).call(None, params))
+async def _until_terminated[T](operation: Coroutine[Any, Any, T]) -> T:
+    """途中で止められた起動と追送を取りやめるよう、SIGTERMをSIGINTと同じく取り消しとして渡す。
+    Windowsでは、外から止められたプロセスは後始末をできない。 pyfltr: allow-comment(外部制約)
+    """
+    task = asyncio.current_task()
+    assert task is not None
+    if sys.platform != "win32" and threading.current_thread() is threading.main_thread():
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
+    return await operation
 
 
-def _runner_call(tool: str, arguments: Mapping[str, Any]) -> int:
-    from agent_toolkit._agents_server.mcp_tools import mcp
-
-    params = CallToolRequestParams(name=tool, arguments=dict(arguments))
-    result = cast("CallToolResult", asyncio.run(mcp._call_registered_tool(None, params)))
-    if result.is_error:
-        print("\n".join(item.text for item in result.content if item.type == "text"), file=sys.stderr)
-        return 1
-    print(json.dumps(result.structured_content, ensure_ascii=False))
-    return 0
+async def _perform(
+    request: operation_results.OperationRequest, environment: Mapping[str, str]
+) -> operation_results.OperationResult:
+    # 担当のIDだけで行える操作は、頼んだ会話を決められない端末やスーパーバイザーからも実行する。
+    # pyfltr: allow-comment(判断の理由)
+    if request.name in {"send_message", "kill", "stop"} and agents_db.is_agent_id(request.arguments.get("session_id")):
+        return await agent_operations.perform(request.name, request.arguments)
+    return await direct.Operations(_caller(environment)).call(request)
 
 
 def _load_arguments(args: argparse.Namespace, tool: str) -> dict[str, Any]:
-    given = tool_arguments.given(args, _ARGUMENTS[tool])
+    given = tool_arguments.given(args, tool_arguments.OPERATIONS[tool])
     if tool in _BODY_TOOLS and (source := args.prompt_file or ("-" if given.get("prompt") == "-" else None)) is not None:
         try:
             given["prompt"] = sys.stdin.read() if source == "-" else pathlib.Path(source).read_text(encoding="utf-8")
@@ -152,10 +142,3 @@ def _caller(environment: Mapping[str, str]) -> runtime_environment.CallerContext
         parent_settings=settings,
         host_process=dict(host) if host is not None else None,
     )
-
-
-def _tool_definition(tool: str) -> dict[str, Any]:
-    from agent_toolkit._agents_server.mcp_tools import mcp
-
-    definition = next(item for item in asyncio.run(mcp.list_tools()) if item.name == tool)
-    return definition.model_dump(by_alias=True, exclude_none=True)

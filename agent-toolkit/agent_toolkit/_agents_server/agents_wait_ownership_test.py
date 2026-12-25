@@ -258,4 +258,4 @@ def test_codex_top_level_without_alias_guides_root_session_id(
 
     err = capsys.readouterr().err
     assert "--root-session-id" in err
-    assert "MCPの`list`" in err
+    assert "担当を起動した会話の中で" in err

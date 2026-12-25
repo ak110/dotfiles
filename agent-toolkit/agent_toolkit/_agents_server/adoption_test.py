@@ -9,16 +9,16 @@ import pytest
 
 from agent_toolkit._agents_server import (
     adoption,
+    agent_operations,
     commands,
     manager_types,
-    mcp_tools,
     peer_sessions,
     runner_client,
     session_handoff,
 )
 from agent_toolkit._atk.managed_temp import finished_sessions
 from agent_toolkit._common import agents_db, effort, session_registry
-from agent_toolkit._testing import legacy_service_requests
+from agent_toolkit._testing import agent_calls, legacy_service_requests
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _finish, _service, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -63,13 +63,13 @@ async def test_ended_conversation_continues_on_the_new_side(
         assert agent_id is not None and agents_db.seat(previous) == agent_id
         assert adoption.adopt(previous) == agent_id, "同じ会話を2回取り込んだ"
         assert session_registry.handoff_successor(previous) == agent_id, "前の版が同じ会話を再開できる"
-        assert (await mcp_tools.show_session(agent_id))["label"] == "前の側"
+        assert (await agent_calls.show(agent_id))["label"] == "前の側"
 
         if operation == "send":
-            reply = await mcp_tools.send_message(agent_id, "続きの指示")
+            reply = await agent_operations.send_message(agent_id, "続きの指示")
             assert (reply["delivery"], reply["session_id"]) == ("reply_started", agent_id)
         else:
-            assert (await mcp_tools.start(handoff_from=agent_id, model_type=HAIKU, model_override="user_instruction"))[
+            assert (await agent_operations.start(handoff_from=agent_id, model_type=HAIKU, model_override="user_instruction"))[
                 "session_id"
             ] == agent_id
         await ended(agent_id)
@@ -142,7 +142,7 @@ async def test_agent_keeps_its_work_while_and_after_it_is_taken_over(
         assert agent_id is not None
         observed.append(observe(previous))
         assert observed == [("terminal", True)] * 3, "取り込みの前、手放した後、取り込んだ後で判定が変わった"
-        await mcp_tools.send_message(agent_id, "続きの指示")
+        await agent_operations.send_message(agent_id, "続きの指示")
         await until(lambda: len(place.prompts) == 1)
         assert observe(previous) == ("running", False)
         place.release.set()
@@ -186,7 +186,7 @@ async def test_adopted_agent_resumes_after_its_process_stops(
         monkeypatch.setattr(adoption.registry_index, "pending_session_ids", lambda _root: set())
         agent_id = await runner_client.adopt(asker, previous)
         assert agent_id is not None
-        await mcp_tools.send_message(agent_id, "続きの指示")
+        await agent_operations.send_message(agent_id, "続きの指示")
         place.crashes = True
         await ended(agent_id)
         place.crashes = False
@@ -213,7 +213,7 @@ async def test_effort_changes_for_the_agent_and_its_launcher_only(
 
     monkeypatch.setattr("agent_toolkit._testing.runner_support.Engine.set_effort", set_effort, raising=False)
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id = started["session_id"]
@@ -232,10 +232,10 @@ async def test_effort_changes_for_the_agent_and_its_launcher_only(
         done = await runner_client.change_effort(agent_id, "down", launcher)
         assert (done["previous_effort"], done["effort"]) == ("high", "medium")
         await ended(agent_id)
-        assert (await mcp_tools.show_session(agent_id))["effort"] == "medium"
-        await mcp_tools.send_message(agent_id, "続ける")
+        assert (await agent_calls.show(agent_id))["effort"] == "medium"
+        await agent_operations.send_message(agent_id, "続ける")
         await ended(agent_id)
-        assert (await mcp_tools.show_session(agent_id))["effort"] == "medium"
+        assert (await agent_calls.show(agent_id))["effort"] == "medium"
 
 
 def test_show_accepts_the_previous_identifier(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

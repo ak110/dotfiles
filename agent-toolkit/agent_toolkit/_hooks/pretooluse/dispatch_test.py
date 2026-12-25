@@ -8,13 +8,11 @@ import pytest
 from agent_toolkit import atk, hook
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks.notice import NoticeText
-from agent_toolkit._hooks.pretooluse import agent_checks
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.dispatch_support import _assert_plain_pass
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
-from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run, _write_session_state
+from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
 
 
 @pytest.mark.parametrize(
@@ -248,94 +246,6 @@ def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, c
         atk.main(["config", "get", "claude_code_mode"], home=tmp_path)
     assert result.value.code == 0
     assert (capsys.readouterr().out.splitlines()[-1] == setting) is writes
-
-
-@pytest.mark.parametrize("host", ["claude-code", "codex"])
-@pytest.mark.parametrize("tool_name", sorted(agent_checks.AGENTS_SERVER_HOOK_TOOL_NAMES))
-def test_agents_server_pass_uses_host_output_contract(tmp_path: pathlib.Path, host: str, tool_name: str) -> None:
-    _write_session_state(
-        tmp_path,
-        "host-pass",
-        {
-            "agents_server_cwd_by_session": {"remote": str(tmp_path)},
-        },
-    )
-    result = _run(
-        {
-            "tool_name": tool_name,
-            "tool_input": {"session_id": "remote", "prompt": "続行", "cwd": str(tmp_path)},
-            "session_id": "host-pass",
-            **({"turn_id": "codex-turn"} if host == "codex" else {}),
-        },
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    assert result.returncode == 0, result.stderr
-    assert not result.stderr
-    output = json.loads(result.stdout) if result.stdout else {}
-    assert not validate_hook_output("PreToolUse", output, host=host)
-    if host == "codex":
-        assert not output
-    else:
-        assert output["hookSpecificOutput"]["permissionDecision"] == "allow"
-
-
-@pytest.mark.parametrize("host", ["claude-code", "codex"])
-@pytest.mark.parametrize(
-    "tool_input",
-    [
-        {"session_id": "remote", "prompt": "続行する"},
-        {"session_id": "remote", "instruction": "保存開始", "extra_params": {"要求識別子": "r-1"}},
-        {"session_id": "remote", "instruction": "再レビューせよ", "extra_params": {"round": "2"}},
-    ],
-    ids=["free-prompt", "save-start", "rereview"],
-)
-def test_continuation_inputs_pass_without_input_warning(tmp_path: pathlib.Path, host: str, tool_input: dict) -> None:
-    _write_session_state(
-        tmp_path,
-        "host-continuation",
-        {
-            "agents_server_cwd_by_session": {"remote": str(tmp_path)},
-        },
-    )
-    result = _run(
-        {
-            "tool_name": "mcp__agents_server__send_message",
-            "tool_input": tool_input,
-            "session_id": "host-continuation",
-            **({"turn_id": "codex-turn"} if host == "codex" else {}),
-        },
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    _assert_plain_pass(result, host)
-
-
-@pytest.mark.parametrize("host", ["claude-code", "codex"])
-@pytest.mark.parametrize(
-    "operation,tool_input",
-    [
-        ("send_message", {"session_id": "remote"}),
-        ("send_message", {"prompt": "続行"}),
-        ("kill", {}),
-    ],
-)
-def test_continuation_format_errors_pass_to_tool(tmp_path: pathlib.Path, host: str, operation: str, tool_input: dict) -> None:
-    _write_session_state(
-        tmp_path,
-        "host-format",
-        {
-            "agents_server_cwd_by_session": {"remote": str(tmp_path)},
-        },
-    )
-    result = _run(
-        {
-            "tool_name": f"mcp__agents_server__{operation}",
-            "tool_input": tool_input,
-            "session_id": "host-format",
-            **({"turn_id": "codex-turn"} if host == "codex" else {}),
-        },
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    _assert_plain_pass(result, host)
 
 
 def _question_decision(tmp_path: pathlib.Path, question: dict, **payload: str) -> str:

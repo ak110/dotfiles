@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import pathlib
 
-from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.full_reads import full_reads, response_text, skill_entry
 from agent_toolkit._common.json_lines import split_lines
@@ -17,7 +16,6 @@ _GUIDANCE = {
     "agent-basics:review-standards/SKILL.md": "SKILL.md",
     "agent-basics:reviewee-standards/SKILL.md": "reviewee-standards",
 }
-_MCP_DELIVERY_TOOLS = frozenset(prefix + "send_message" for prefix in MCP_NAMESPACES)
 
 
 def _review_document(path: pathlib.Path) -> bool:
@@ -67,23 +65,6 @@ def _wait_delivery(text: str) -> tuple[set[str], set[str]]:
     return result, presented
 
 
-def _mcp_delivery(response: object) -> set[str]:
-    if isinstance(response, str):
-        try:
-            response = json.loads(response)
-        except ValueError:
-            return set()
-    if not isinstance(response, dict) or response.get("isError"):
-        return set()
-    result = response.get("structuredContent", response)
-    previous = result.get("previous_result") if isinstance(result, dict) else None
-    return result_guidance_presented(previous)
-
-
-def is_mcp_delivery(tool_name: str) -> bool:
-    return tool_name in _MCP_DELIVERY_TOOLS
-
-
 def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cwd: str) -> list[str]:
     response = payload.get("tool_response")
     command = tool_input.get("command")
@@ -91,8 +72,6 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
     presented: set[str] = set()
     if isinstance(command, str) and any(map(is_agents_wait_command, bash_commands(command))):
         required, presented = _wait_delivery(response_text(response))
-    elif is_mcp_delivery(tool_name):
-        presented = _mcp_delivery(response)
     read = {_read_key(path): True for path in full_reads(tool_name, tool_input, response, cwd, _review_document)}
     if tool_name == "Skill" and tool_input.get("skill") in (
         "agent-basics:review-standards",

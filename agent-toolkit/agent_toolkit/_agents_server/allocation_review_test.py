@@ -5,9 +5,9 @@ import json
 import uuid
 
 import pytest
-from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import allocation_review, caller_credentials, session_errors
+from agent_toolkit._agents_server.operation_results import OperationResult
 from agent_toolkit._atk import usage_control
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
@@ -69,22 +69,17 @@ def test_an_ended_review_does_not_finish_its_successor(tmp_path):
 
 @pytest.mark.asyncio
 async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
-    from mcp.types import TextContent
-
     caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": str(uuid.uuid4()), "HOME": str(tmp_path)}, tmp_path)
     requests = []
 
-    async def dispatch(_context, request):
+    async def dispatch(request):
         requests.append(request)
-        return CallToolResult(
-            content=[TextContent(type="text", text="起動できる候補がない:\n  claude: Claude週次枠の保護（閾値=50%）")],
-            is_error=True,
-        )
+        return OperationResult(None, "起動できる候補がない:\n  claude: Claude週次枠の保護（閾値=50%）")
 
     with runtime_environment.bind(caller):
         result = await allocation_review._run(dispatch)  # noqa: SLF001
     assert [request.name for request in requests] == ["start"]
-    assert result.reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
+    assert result.reason == "見直しの起動が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
 
 
 @pytest.mark.parametrize("refused_role", ["allocation-review", "allocation-reset-check"])
@@ -98,13 +93,11 @@ async def test_review_refused_while_full_is_due_again_without_new_materials(tmp_
     monkeypatch.setattr(allocation_review, "_checked", lambda: None)
     caller = runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)
 
-    async def dispatch(_context, request):
-        if request.arguments["role"] == refused_role:
-            return CallToolResult(
-                content=[], is_error=True, structured_content={session_errors.START_NOT_CREATED_KEY: session_errors.FULL_STAGE}
-            )
+    async def dispatch(request):
+        if request.arguments.get("role") == refused_role:
+            return OperationResult({session_errors.START_NOT_CREATED_KEY: session_errors.FULL_STAGE}, "断った")
         store.commit(usage_allocation.Decision(reason="判断"), materials=materials)
-        return CallToolResult(content=[], structured_content={"status": "completed"})
+        return OperationResult({"session_id": "child", "status": "completed"})
 
     with runtime_environment.bind(caller):
         await allocation_review._review("first", dispatch)  # noqa: SLF001
@@ -127,9 +120,9 @@ async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_
     caller = runtime_environment.CallerContext({"HOME": str(tmp_path), **inherited}, tmp_path)
     seen = []
 
-    async def dispatch(_context, _request):
+    async def dispatch(_request):
         seen.append(inherited.keys() & runtime_environment.environment().keys())
-        return CallToolResult(content=[], is_error=True)
+        return OperationResult(None, "断った")
 
     with runtime_environment.bind(caller):
         await allocation_review._run(dispatch, role)  # noqa: SLF001
@@ -179,7 +172,7 @@ async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp
         _save(tmp_path)
         return allocation_review._Result("判断を保存せずに終了（completed）")  # noqa: SLF001
 
-    async def dispatch(_context, _request):
+    async def dispatch(_request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
@@ -202,7 +195,7 @@ async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkey
         _save(tmp_path)
         return allocation_review._Result(f"判断を保存せずに終了（{status if role != 'allocation-review' else 'completed'}）")  # noqa: SLF001
 
-    async def dispatch(_context, _request):
+    async def dispatch(_request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
@@ -236,7 +229,7 @@ async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_windo
             choice["value"] = ("a", window_after, False)
         return allocation_review._Result("判断を保存せずに終了（completed）")  # noqa: SLF001
 
-    async def dispatch(_context, _request):
+    async def dispatch(_request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
@@ -262,10 +255,10 @@ async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(t
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
         return allocation_review._Result(
-            "見直しのstart要求が拒否された" if outcome == "拒否" else "判断を保存せずに終了（completed）"
+            "見直しの起動が拒否された" if outcome == "拒否" else "判断を保存せずに終了（completed）"
         )  # noqa: SLF001
 
-    async def dispatch(_context, _request):
+    async def dispatch(_request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_run", run)
@@ -307,7 +300,7 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
     monkeypatch.setattr(allocation_review, "_record_checked", checked.append)
     monkeypatch.setattr(allocation_review, "_finish", lambda *args: finished.append(args))
 
-    async def dispatch(_context, request):
+    async def dispatch(request):
         caller = runtime_environment.current()
         assert caller is not None
         owner = caller.environment["CODEX_THREAD_ID"]
@@ -315,7 +308,7 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
             role = request.arguments["role"]
             owners[role] = owner
             error = {} if status == "completed" else {"error": "engine boom api_key=hidden-value"}
-            return CallToolResult(content=[], structured_content={"status": status, "session_id": role, **error})
+            return OperationResult({"status": status, "session_id": role, **error})
         stops.append((request.name, request.arguments["session_id"], owner))
         if stop == "exception":
             raise ConnectionRefusedError
@@ -381,19 +374,16 @@ def test_claim_includes_active_wis_at_top_level(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_isolate_platformdirs")
 async def test_failed_review_records_the_missing_input_and_is_not_repeated(tmp_path):
-    from mcp.types import CallToolResult
-
     starts = []
 
-    async def dispatch(_context, request):
+    async def dispatch(request):
         starts.append(request.name)
-        return CallToolResult(
-            content=[],
-            structured_content={
+        return OperationResult(
+            {
                 "status": "completed",
                 "session_id": "review-1",
                 "result": "状態: completed\n続行できない区分: inaccessible_input\n続行できない理由: catalogs.codexが未取得",
-            },
+            }
         )
 
     caller = runtime_environment.CallerContext(

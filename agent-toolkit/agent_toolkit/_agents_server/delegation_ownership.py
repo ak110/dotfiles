@@ -155,7 +155,7 @@ def refresh_statusline(root: pathlib.Path) -> bool:
             atomic_write(_database(root).parent.parent / "delegation-statusline.json", json.dumps(payload))
     except OSError, sqlite3.Error:
         logging.getLogger(__name__).warning(
-            "statusLineの参照を更新できない。移譲済みの担当を指定してtransfer_ownershipを再実行する", exc_info=True
+            "statusLineの参照を更新できない。移譲済みの担当を指定して`atk agents transfer-ownership`を再実行する", exc_info=True
         )
         return False
     return True

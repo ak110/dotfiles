@@ -104,14 +104,14 @@ _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 
 _TASK_DOCUMENT_PATH_NEXT_ACTION = (
     "`role`へ、受理する役割名（例: `add-wi`）か、役割文書のない`explore`・`write`・`shell`を渡す。"
-    "当てはまる役割がなければ、`role`を省いて`prompt`だけで`start`を再発行する"
+    "当てはまる役割がなければ、`role`を省いて`prompt`だけで`atk agents start`を再発行する"
 )
 _INPUTS_PATH_NEXT_ACTION = (
     "役割名か役割文書の絶対パスを指定し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
 )
 
 _TASK_DOCUMENT_DEFECT_NEXT_ACTION = (
-    "役割文書の読取を妨げた原因を解消し、同じ`role`で`start`を再発行する。"
+    "役割文書の読取を妨げた原因を解消し、同じ`role`で`atk agents start`を再発行する。"
     "自身で修復できなければ、文書の所在と診断を委譲元（委譲元が無ければユーザー）へ返す"
 )
 
@@ -224,7 +224,7 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
                 f"混在した入力: {', '.join(mixed) or 'なし'}。"
             ),
             next_action=(
-                "`start`の`handoff_from`へ前任session_idを渡し、`role`など通常起動の引数を省く。"
+                "`atk agents start --handoff-from`へ前任session_idを渡し、`role`など通常起動の引数を省く。"
                 "前任の終了後に分かった事実と依頼は`prompt`へ、作業ディレクトリを変える時だけ`cwd`を添える。"
                 + HANDOFF_MODEL_INPUTS
             ),
@@ -289,7 +289,7 @@ def validate_start_inputs(mode: StartMode, **inputs: Any) -> None:
         details.append(f"`{'`・`'.join(unexpected)}`は`role=shell`でだけ使えます")
     raise StartInputError(
         Check.MISTAKE.explain(f"{'。'.join(details)}。委譲先は起動していない。"),
-        next_action=f"入力を直して`start`を再発行する。呼び出しの例: {START_EXAMPLE}",
+        next_action=f"入力を直して`atk agents start`を再発行する。呼び出しの例: {START_EXAMPLE}",
         kind="missing_required" if missing else "other",
     )
 
@@ -328,7 +328,7 @@ def validate_start_label(label: str | None) -> None:
                 "labelは32文字以内の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
                 "ASCIIの大文字と語の間の空白は受理の前に小文字とハイフンへ変えます。不可視文字や空の語は使えません。"
             ),
-            next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`start`を再実行する",
+            next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`atk agents start`を再実行する",
             kind="type_mismatch",
         )
 
@@ -442,7 +442,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
         error = ActionableError(
             Check.MISTAKE.explain(f"{reason}ため、追送は配送していない: {session.session_id}"),
             next_action=(
-                f"工程と候補を確認し、`start`の`handoff_from`へ`{session.session_id}`を、"
+                f"工程と候補を確認し、`atk agents start --handoff-from`へ`{session.session_id}`を、"
                 + phase_input
                 + (
                     f"。{WRITE_USE_POLICY}"
@@ -596,7 +596,7 @@ def delegate_request(
     return prompt + "\n\n" + handoff_notice(None if present else path) + suffix, path
 
 
-_WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約の絶対パスを指定して`start`を再発行する"
+_WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約の絶対パスを指定して`atk agents start`を再発行する"
 
 
 def _inherited_whole_contract(launcher_session_id: str | None) -> pathlib.Path | None:
@@ -633,7 +633,8 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
             ),
             next_action=(
                 "既存の全体作業契約の絶対パスを`whole_contract_path`へ指定するか、"
-                "`skills/work-contract/SKILL.md`に従い、目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`start`を再発行する"
+                "`skills/work-contract/SKILL.md`に従い、"
+                "目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`atk agents start`を再発行する"
             ),
         )
     return path
@@ -736,7 +737,7 @@ def whole_contract_lifetime_warning(
     return (
         f"全体作業契約が一時領域にある: {path}。"
         "委譲元が交代して会話が終わると一時領域ごと回収され、委譲先と孫は契約のファイルを読めなくなる。"
-        "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`start`は`whole_contract_path`でそのパスを渡す"
+        "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`atk agents start`は`whole_contract_path`でそのパスを渡す"
     )
 
 

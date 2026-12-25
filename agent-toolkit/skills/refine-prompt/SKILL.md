@@ -52,7 +52,7 @@ description: >
 - 必須入力名: `対象プロンプト`、`シナリオ`
 - 任意入力名: `点検資料`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:refine-prompt:end -->

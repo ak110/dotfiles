@@ -10,28 +10,40 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import record_operations, record_rows, storage_locations, subject_run, subject_sandbox
+from agent_toolkit._common import (
+    agents_server_tools,
+    record_operations,
+    record_rows,
+    storage_locations,
+    subject_run,
+    subject_sandbox,
+)
+from agent_toolkit._common.bash_invocations import bash_commands
+from agent_toolkit._common.shell_tokens import is_atk_command
 
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "Monitor")
 GUARDED_TOOLS = (*EDIT_TOOLS, *SHELL_TOOLS)
-AGENTS_SERVER_OPERATION_TOOLS = (
+AGENTS_SERVER_OPERATION_TOOLS = ("apply_runtime_changes", agents_server_tools.UNSANDBOXED_ATK)
+RECORDED_OPERATION_TOOLS = (
     "start",
     "start_submit",
     "send_message",
     "kill",
     "stop",
     "transfer_ownership",
-    "apply_runtime_changes",
+    *AGENTS_SERVER_OPERATION_TOOLS,
 )
-_AGENT_TOOLS = f"Agent|Task|SendMessage|mcp__.*agents_server__(?:{'|'.join(AGENTS_SERVER_OPERATION_TOOLS)})"
+"""過去の記録と、MCPで担当を操作した版の配布物を使う試行で判定する名前。 pyfltr: allow-comment(判断の理由)"""
+_AGENT_COMMANDS = frozenset({"start", "start-submit", "send-message", "kill", "stop", "transfer-ownership"})
+_AGENT_TOOLS = f"Agent|Task|SendMessage|mcp__.*agents_server__(?:{'|'.join(RECORDED_OPERATION_TOOLS)})"
 _AGENT_TOOL = re.compile(_AGENT_TOOLS)
 _MATCHER = f"^(?:{'|'.join(GUARDED_TOOLS)}|{_AGENT_TOOLS})$"
 CODEX_PLUGIN_ID = "agent-toolkit@ak110-dotfiles"
 
 
 def codex_disable_agents_server_config() -> str:
-    tools = ",".join(json.dumps(name) for name in AGENTS_SERVER_OPERATION_TOOLS)
+    tools = ",".join(json.dumps(name) for name in RECORDED_OPERATION_TOOLS)
     return f'plugins={{"{CODEX_PLUGIN_ID}"={{mcp_servers={{agents_server={{disabled_tools=[{tools}]}}}}}}}}'
 
 
@@ -170,6 +182,14 @@ def operates_agents(tool_name: object) -> bool:
     return isinstance(tool_name, str) and _AGENT_TOOL.fullmatch(tool_name) is not None
 
 
+def _operates_agents_by_command(tool_name: object, tool_input: object) -> bool:
+    command = tool_input.get("command") if tool_name in SHELL_TOOLS and isinstance(tool_input, Mapping) else None
+    return isinstance(command, str) and any(
+        is_atk_command(tokens) and tuple(tokens[1:2]) == ("agents",) and not _AGENT_COMMANDS.isdisjoint(tokens[2:3])
+        for tokens in bash_commands(command)
+    )
+
+
 def _deny(reason: str) -> Denial:
     return {
         "hookSpecificOutput": {
@@ -184,7 +204,7 @@ def decide(
     payload: Mapping[str, Any], roots: Sequence[pathlib.Path], sandbox: subject_sandbox.Sandbox
 ) -> Denial | Sandboxed | None:
     tool_name = payload.get("tool_name")
-    if operates_agents(tool_name):
+    if operates_agents(tool_name) or _operates_agents_by_command(tool_name, payload.get("tool_input")):
         return _deny(
             "この環境では担当の起動・追送・停止は許可されていない。"
             "次の操作: 頼む相手と依頼の内容を本文に書き、残りの作業は自分で進める。"
@@ -297,6 +317,19 @@ def _codex_patch_input(payload: Mapping[str, Any]) -> str | None:
     return arguments.get("input") if isinstance(arguments, dict) else None
 
 
+def _codex_command(payload: Mapping[str, Any]) -> str | None:
+    try:
+        arguments = json.loads(payload.get("arguments") or "{}")
+    except TypeError, ValueError:
+        return None
+    if not isinstance(arguments, dict):
+        return None
+    command = arguments.get("cmd", arguments.get("command"))
+    if isinstance(command, list):
+        return shlex.join(str(item) for item in command)
+    return command if isinstance(command, str) else None
+
+
 def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.Path], base: str) -> list[Finding]:
     errors = _tool_results(records)
     findings: list[Finding] = []
@@ -307,6 +340,8 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
     ]
 
     def add(line: int, tool: str, tool_input: Mapping[str, Any]) -> None:
+        if _operates_agents_by_command(tool, tool_input):
+            findings.append({"line": line, "tool": tool, "paths": [], "agent_operation": True})
         paths = outside_paths(tool, tool_input, cwd, roots)
         if paths:
             findings.append({"line": line, "tool": tool, "paths": paths})
@@ -328,7 +363,7 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
                 if operates_agents(block.get("name")):
                     findings.append({"line": line, "tool": block["name"], "paths": [], "agent_operation": True})
                     continue
-                if block.get("name") in EDIT_TOOLS and isinstance(block.get("input"), dict):
+                if block.get("name") in GUARDED_TOOLS and isinstance(block.get("input"), dict):
                     add(line, block["name"], block["input"])
         item = record.get("item")
         if record.get("type") == "item.completed" and isinstance(item, dict):
@@ -342,10 +377,14 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
                 if outside:
                     findings.append({"line": line, "tool": "file_change", "paths": outside})
             elif (
+                item.get("type") == "command_execution" and item.get("exit_code") == 0 and isinstance(item.get("command"), str)
+            ):
+                add(line, "Bash", {"command": item["command"]})
+            elif (
                 item.get("type") == "mcp_tool_call"
                 and item.get("status") != "failed"
                 and item.get("server") == "agents_server"
-                and item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
+                and item.get("tool") in RECORDED_OPERATION_TOOLS
             ):
                 findings.append({"line": line, "tool": f"agents_server.{item['tool']}", "paths": [], "agent_operation": True})
         session_item = record_operations.completed_item({"item": payload, **record})
@@ -354,7 +393,7 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
             and session_item.get("type") == "McpToolCall"
             and session_item.get("status") != "failed"
             and session_item.get("server") == "agents_server"
-            and session_item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
+            and session_item.get("tool") in RECORDED_OPERATION_TOOLS
         ):
             findings.append(
                 {"line": line, "tool": f"agents_server.{session_item['tool']}", "paths": [], "agent_operation": True}
@@ -364,6 +403,8 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
             patch = _codex_patch_input(call.recorded)
             if patch is not None:
                 add(line, "apply_patch", {"command": patch})
+            elif call.encoded and (command := _codex_command(call.recorded)) is not None:
+                add(line, "Bash", {"command": command})
     return findings
 
 

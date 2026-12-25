@@ -585,7 +585,7 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
         assert json.loads(capsys.readouterr().out)["agent_message"] == "回収後も受領する結果"
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as missing:
             await retained.resume("再開")
-        assert f"`handoff_from`に`{retained.session_id}`" in missing.value.next_action
+        assert f"`atk agents start --handoff-from`に`{retained.session_id}`" in missing.value.next_action
         pathlib.Path(record["worktree"]).mkdir(parents=True)
         resumed = await retained.resume("再開")
         assert resumed["delivery"] == "reply_started"

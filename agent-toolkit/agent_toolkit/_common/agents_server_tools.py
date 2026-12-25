@@ -23,6 +23,8 @@ def is_send_to_user_tool(name: object) -> bool:
     return isinstance(name, str) and name in _SEND_TO_USER_TOOLS
 
 
+UNSANDBOXED_ATK = "atk_agents"
+
 START_OPERATIONS: frozenset[str] = frozenset(("start",))
 
 type StartMode = Literal["task", "delegate", "explore", "write", "shell"]

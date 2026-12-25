@@ -75,9 +75,7 @@ class Call:
     ignored_fields: int = 0
 
     @classmethod
-    def start(
-        cls, instance: logging_config.ServerInstance | None, tool: str, mode: str | None, ignored_fields: int = 0
-    ) -> Call:
+    def start(cls, instance: logging_config.ServerInstance | None, tool: str, ignored_fields: int = 0) -> Call:
         call = cls(
             (state_paths.state_dir() if instance is None else instance.path.parent.parent) / FILE_NAME,
             tool,
@@ -88,10 +86,7 @@ class Call:
             time.monotonic_ns(),
             ignored_fields,
         )
-        row = call._row("start")
-        if mode is not None:
-            row["mode"] = mode
-        _LOG.append(call.path, row)
+        _LOG.append(call.path, call._row("start"))
         return call
 
     def _row(self, phase: str) -> dict[str, str | int | float]:

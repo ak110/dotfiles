@@ -81,6 +81,7 @@ class World:
     head: str | None = None
     integrated_report: tuple[float, str, pathlib.Path] | None = None
     held: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
+    operations: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     creators: dict[str, str] = dataclasses.field(default_factory=dict)
     commits: dict[str, str] = dataclasses.field(default_factory=dict)
     worktrees: dict[str, pathlib.Path] = dataclasses.field(default_factory=dict)
@@ -91,7 +92,7 @@ class World:
 def instrument_lanes(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
     real_lane_locked, real_keyed = lane_records.lane_locked, lane_records._keyed_locked
     real_save, real_list, real_retire = lane_records.save, lane_records.list_resources, lane_records.retire_record
-    real_report = lane_submit._save
+    real_report, real_sweep = lane_submit._save, lane_records.sweep
     real_prove, real_remove = lane_cleanup.lane_retirement.prove, lane_worktree_cleanup.remove_registered_worktree
 
     @contextlib.contextmanager
@@ -105,14 +106,25 @@ def instrument_lanes(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
             modelcheck.release(key)
 
     @contextlib.contextmanager
-    def lane_locked(path: pathlib.Path, *, blocking: bool = True) -> Generator[lane_records.LaneLock]:
+    def lane_locked(
+        path: pathlib.Path, *, operation: str = "試験の操作", blocking: bool = True
+    ) -> Generator[lane_records.LaneLock]:
         key = ("lane-lock", path.stem)
-        if not blocking:
-            modelcheck.step(key, write=True, label=f"try-lock:{path.stem}")
-            if key in world.held:
-                raise ValueError(f"{path.stem}の取り込みが実行中。取り込みの終了後に同じ操作を再実行する")
-        with hold(key, f"lock:{path.stem}"), real_lane_locked(path, blocking=blocking) as handle:
-            yield handle
+        modelcheck.step(key, write=True, label=f"try-lock:{path.stem}")
+        if key in world.held and (not blocking or world.operations[key] == lane_records.SUBMITTING):
+            with real_lane_locked(path, operation=operation, blocking=blocking):
+                raise AssertionError("使用中の割当の排他を取れた")
+        with (
+            hold(key, f"lock:{path.stem}"),
+            real_lane_locked(path, operation=operation, blocking=blocking) as handle,
+        ):
+            world.operations[key] = operation
+            try:
+                yield handle
+            finally:
+                # 解放を手順にしないと、保持中に確かめる順序が、解放後に確かめる順序と同じとみなされて省かれる。
+                # pyfltr: allow-comment(判断の理由)
+                modelcheck.step(key, write=True, label=f"unlock:{path.stem}")
 
     @contextlib.contextmanager
     def keyed_locked(name: str) -> Generator[None]:
@@ -128,6 +140,10 @@ def instrument_lanes(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
     def retire(path: pathlib.Path, lock: lane_records.LaneLock, *, receipt: pathlib.Path | None = None) -> None:
         modelcheck.step(("records",), write=True, label=f"retire:{path.stem}")
         real_retire(path, lock, receipt=receipt)
+
+    def sweep() -> None:
+        modelcheck.step(("records",), write=True, label="sweep")
+        real_sweep()
 
     def list_resources() -> dict[str, Any]:
         modelcheck.step(("records",), write=False, label="list")
@@ -153,6 +169,7 @@ def instrument_lanes(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
         monkeypatch.setattr(module, "list_resources", list_resources)
     monkeypatch.setattr(lane_records, "_keyed_locked", keyed_locked)
     monkeypatch.setattr(lane_records, "retire_record", retire)
+    monkeypatch.setattr(lane_records, "sweep", sweep)
     monkeypatch.setattr(lane_cleanup.lane_retirement, "prove", prove)
     monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", remove)
 

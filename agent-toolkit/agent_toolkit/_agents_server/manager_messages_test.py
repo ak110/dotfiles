@@ -122,7 +122,7 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
             with pytest.raises(ActionableError, match=diagnostic) as exc:
                 await manager.send_message(session.session_id, "続行")
 
-            assert "handoff_from" in exc.value.next_action
+            assert "--handoff-from" in exc.value.next_action
             assert backend.send_calls == 0
             assert not backend.resume_calls
 
@@ -461,7 +461,7 @@ async def test_send_message_timeout_reports_undetermined_delivery(
             finally:
                 expire.cancel()
         assert "atk agents wait" in _actionable_message(raised.value)
-        assert "`show`" in _actionable_message(raised.value)
+        assert "`atk agents show`" in _actionable_message(raised.value)
         assert "未配送と確かめられた場合だけ" in _actionable_message(raised.value)
 
 
@@ -541,7 +541,7 @@ async def test_send_message_timeout_does_not_confirm_ambiguous_delivery(
         assert backend.send_calls == 1
         message = _actionable_message(raised.value)
         assert "配送結果は確定" not in message
-        assert "`show`" in message and "未配送と確かめられた場合だけ" in message
+        assert "`atk agents show`" in message and "未配送と確かめられた場合だけ" in message
 
 
 @pytest.mark.asyncio

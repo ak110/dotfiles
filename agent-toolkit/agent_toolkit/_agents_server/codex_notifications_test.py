@@ -277,7 +277,7 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
                             "server": "agents_server",
                             "tool": operation,
                             "arguments": {"request_id": f"request-{child}"},
-                            "result": response.model_dump(by_alias=True, exclude_none=True),
+                            "result": {"structuredContent": response.value},
                         },
                     },
                 }

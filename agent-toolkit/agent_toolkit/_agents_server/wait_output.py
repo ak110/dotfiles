@@ -11,7 +11,8 @@ from agent_toolkit._agents_server import (
     handoff_next_action,
     result_projection,
     state,
-    wait_body_observation,
+    unsettled_children,
+    wait_journal,
     wait_summary,
 )
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
@@ -21,16 +22,17 @@ from agent_toolkit._common import delegated_session, display_time, private_direc
 
 _NOTICE_NEXT_ACTION = "`notices`の通知を読んで対処し、終了を待つ場合は`atk agents wait`を再実行する"
 _FAILED_RESULT_NEXT_ACTION = (
-    "`agent_message`と`error`で失敗の種類を確かめる。作業を続けられる失敗なら同じsessionへ`send_message`で継続し、"
+    "`agent_message`と`error`で失敗の種類を確かめる。作業を続けられる失敗なら同じsessionへ`atk agents send-message`で継続し、"
     "継続できなければ作業を巻き取る"
 )
-_INTERRUPTED_RESULT_NEXT_ACTION = "中断を要求していない場合は同じsessionへ`send_message`で継続するか、作業を巻き取る"
+_INTERRUPTED_RESULT_NEXT_ACTION = "中断を要求していない場合は同じsessionへ`atk agents send-message`で継続するか、作業を巻き取る"
 
 
 def api_retry_next_action(seconds: int) -> str:
     return (
         f"委譲先のAPI再試行が{seconds}秒続き、出力が止まっている。"
-        "`show`で`api_error`と活動を確かめ、回復しなければ`kill`で止めてから`start`の`handoff_from`で後任を起動する。"
+        "`atk agents show`で`api_error`と活動を確かめ、"
+        "回復しなければ`atk agents kill`で止めてから`atk agents start --handoff-from`で後任を起動する。"
         + HANDOFF_MODEL_INPUTS
         + "待つ場合は`atk agents wait`を再実行する（同じ再試行は再通知しない）"
     )
@@ -50,7 +52,8 @@ def usage_limit_hold(engine: object, limit_type: object, resets_at: object) -> s
 USAGE_LIMIT_WAIT = "同じセッションで解除を待つなら、`atk agents wait`を再実行する"
 USAGE_LIMIT_HANDOFF = (
     "解除までの時間、従量課金とほかの枠の残り、引き継ぎで失う文脈、急ぎの度合いから別の候補で続ける方がよければ、"
-    "同じ作業を二重に動かさないよう`kill`で止めてから`start`の`handoff_from`で引き継ぐ。" + HANDOFF_MODEL_INPUTS
+    "同じ作業を二重に動かさないよう`atk agents kill`で止めてから`atk agents start --handoff-from`で引き継ぐ。"
+    + HANDOFF_MODEL_INPUTS
 )
 
 
@@ -88,10 +91,10 @@ class BodyFileWriter:
         if self._directory is None:
             session_id = self._conversation_session_id or delegated_session.current_conversation_session_id(os.environ)
             if session_id:
-                directory = _managed_temp.resolve_session_temp(session_id) / wait_body_observation.BODY_DIRECTORY
+                directory = _managed_temp.resolve_session_temp(session_id) / wait_journal.BODY_DIRECTORY
                 directory.mkdir(mode=private_directory.MODE, exist_ok=True)
             else:
-                directory = _managed_temp.create_managed_temp(wait_body_observation.BODY_DIRECTORY)
+                directory = _managed_temp.create_managed_temp(wait_journal.BODY_DIRECTORY)
             self._directory = directory
         return self._directory
 
@@ -155,9 +158,17 @@ def _write_notices(text: str) -> pathlib.Path:
 
 
 def with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | None = None) -> dict[str, Any]:
+    parent = result.get("session_id")
+    if (successor := handoff_next_action.successor_next_action(parent, state_root)) is not None:
+        result = result_projection.with_result_next_action(result, result.get("label"))
+        result = result_projection.append_result_next_action(result, successor)
+        return unsettled_children.with_guidance(result, parent, ())
+    children = unsettled_children.of(result, parent, state_root)
+    return unsettled_children.with_guidance(_with_own_next_action(result, state_root), parent, children)
+
+
+def _with_own_next_action(result: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:
     result = result_projection.with_result_next_action(result, result.get("label"))
-    if (successor := handoff_next_action.successor_next_action(result.get("session_id"), state_root)) is not None:
-        return result_projection.append_result_next_action(result, successor)
     if (
         (status := result.get("status")) == "failed"
         and not result_projection.child_completion_next_action(result)

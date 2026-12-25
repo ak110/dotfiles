@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import launch_prompts, mcp_tools, opencode, runner, runner_test, session_errors
+from agent_toolkit._agents_server import agent_operations, launch_prompts, opencode, runner, runner_test, session_errors
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import config
@@ -243,7 +243,7 @@ async def test_public_start_uses_configured_candidate_and_fallback(
         agents_server_support.install_backend(current, "opencode", actual)
         agents_server_support.install_backend(current, "claude", fallback)
         manager_conversation.use(monkeypatch, current)
-        response = await mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt=case)
+        response = await agent_operations.start(mode="explore", cwd=str(tmp_path), prompt=case)
         assert response["launch_identity"]["engine"] == ("opencode" if case == "ready" else "claude")
         assert len(fallback.start_calls) == (0 if case == "ready" else 1)
         assert capture.exists() is (case != "empty")
