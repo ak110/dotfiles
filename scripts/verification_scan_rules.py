@@ -173,6 +173,7 @@ SCANS: dict[str, dict[str, Scan]] = {
         "toolkit-skills": Scan(("agent-toolkit/skills",), ("SKILL.md",)),
     },
     "defined_names_invariant_test.py": {"skills": Scan(("agent-toolkit/skills",), ("*.md",))},
+    "guide_size_invariant_test.py": {"source": Scan(("docs/guide",), ("*.md",), ("ai-vocabulary-posts.md",))},
     "markdown_link_anchor_invariant_test.py": {"source": Scan(names=("*.md",), mode="tracked")},
     "pytest_fixture_registration_invariant_test.py": {
         "names": Scan(names=("*conftest.py",), mode="tracked-and-untracked", names_only=True),

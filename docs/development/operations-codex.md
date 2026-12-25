@@ -24,6 +24,39 @@
 
 公式のCodexを使う場合はfullモードで導入する。
 
+## 共有daemonの再起動
+
+`codex-daemon-restart`は、接続も実行中の作業もない時だけ共有daemonを再起動する。
+終了コードは、再起動したか再起動が要らない時が0、見送りが2、失敗が1である。
+
+- OSごとの接続判定の差:
+  - Linux: ソケット接続を`/proc/net/unix`で数え、相手プロセスを`ss`で示す
+  - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`など）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除く）。
+    このため、実際には接続していないCodexがあるだけでも延期する場合がある
+- 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
+  `daemon version`や`thread/loaded/list`は疎通とロード済みスレッドを示すだけで、無接続確認に使えない
+- 実行中の作業の判定: 接続を数えた後にdaemonへ問い合わせ、読み込まれた会話ごとの状態を確かめる
+
+### 手動で再起動・起動し直す
+
+`codex-daemon-restart --check`で接続も実行中の作業もないことを、`codex app-server daemon version`で稼働を確かめてから実行する。
+Bashでは`codex app-server daemon restart`、Windows PowerShell 5.1（`ssh-unelevated`経由を含む）では次を実行する。
+PowerShell 5.1は正常な進行通知も標準エラーへ出すため、`$ErrorActionPreference = 'Stop'`のまま呼ぶと停止通知を例外として扱い、起動を待たずに終わることがある。
+
+```powershell
+$previousErrorAction = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    codex app-server daemon restart 2>&1 | ForEach-Object { "$_" }
+    $restartExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $previousErrorAction
+}
+```
+
+`$restartExit`が0でJSON応答の`status`が`restarted`なら成功である。
+失敗して停止したままの場合は、`codex app-server daemon start`（PowerShell 5.1では上の`restart`を`start`へ置換）で起動し、`status: started`と`codex app-server daemon version`の疎通を確認する。
+
 ## Codexの実験的コンテキスト管理
 
 `features.context_management.experimental_mode`は`false`にする。

@@ -415,7 +415,7 @@ function Main {
 
     if (-not $BasicsOnly) {
         [Console]::Error.WriteLine('install-claude.ps1はagent-basicsだけを導入します。-BasicsOnly を付けて実行してください。')
-        [Console]::Error.WriteLine('agent-toolkitはローカルではdotfilesと一緒に導入します（docs/guide/claude-code-installation.md）。')
+        [Console]::Error.WriteLine('agent-toolkitはローカルではdotfilesと一緒に導入します（docs/guide/installation.md）。')
         $script:exitCodeOverride = 2
         return
     }
