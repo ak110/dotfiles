@@ -90,6 +90,24 @@ def _assignment_violations(scenario: Scenario, returns: dict[str, Any], records:
     return found
 
 
+ADDED_OR_REFUSED = Property(
+    "取り込みと重なった追加の結果が割当と一致する",
+    "取り込みと重なったWIの追加は、割当に入って成功するか、割当を変えずに断られる。足したWIを処置済みにしない",
+    "足したはずのWIが担当へ渡らないか、断られたWIが割当に残る",
+)
+
+
+def _addition_violations(returns: dict[str, Any], records: list[dict[str, Any]]) -> list[str]:
+    found = []
+    expected = [WI_X, WI_Y] if isinstance(returns.get("B"), dict) else [WI_X]
+    kept = [record.get("wis") for record in records]
+    if kept != [expected]:
+        found.append(ADDED_OR_REFUSED.violated(f"追加の結果と割当のWIが食い違う（{kept}）"))
+    if any(WI_Y in record.get("treatments", {}) for record in records):
+        found.append(ADDED_OR_REFUSED.violated("足したWIを、処置していないのに処置済みにした"))
+    return found
+
+
 WITHIN_LIMIT = Property(
     "上限内に配置する",
     "新しい配置の番号は、通常のレーンが01から、余り枠のレーンが51から、それぞれの上限以内で、空きがあればどれかの作成は成功する。通常のレーンと余り枠のレーンは、互いの空きを待たない",
@@ -233,6 +251,7 @@ def find_violations(world: World, scenario: Scenario, returns: dict[str, Any]) -
     records = _records()
     return [
         *_assignment_violations(scenario, returns, records),
+        *(_addition_violations(returns, records) if scenario.key == "integrate-vs-add" else ()),
         *_placement_violations(scenario, returns, records),
         *_workspace_violations(world),
         *_integration_violations(world, scenario, returns, records),

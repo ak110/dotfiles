@@ -342,7 +342,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
     if fixed is not None and _held_by_other_allocation(common, fixed, args.lane):
         fixed, automatic = None, True
     path = _lane_records.record_path(common, args.base_branch, args.lane)
-    with _lane_records.lane_locked(path) as lock:
+    with _lane_records.lane_locked(path, operation="`atk lane create`") as lock:
         if path.exists():
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):

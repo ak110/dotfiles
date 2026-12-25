@@ -325,9 +325,9 @@ def test_delete_retains_lane_while_its_integration_runs(
 ) -> None:
     _repo, records = _prepare(tmp_path, monkeypatch, capsys)
     record = records["lane-01"]
-    with lane_records.lane_locked(pathlib.Path(record["record_path"])):
+    with lane_records.lane_locked(pathlib.Path(record["record_path"]), operation=lane_records.SUBMITTING):
         code, result, _stderr = _invoke(capsys, "delete")
     assert code == 1
     reasons = {pathlib.Path(row["record_path"]).stem: row["reason"] for row in result["retained"]}
-    assert "取り込みが実行中" in reasons["lane-01"]
+    assert "`atk lane submit`" in reasons["lane-01"] and "終了後に同じ操作を再実行する" in reasons["lane-01"]
     assert pathlib.Path(record["worktree"]).is_dir() and pathlib.Path(record["record_path"]).is_file()
