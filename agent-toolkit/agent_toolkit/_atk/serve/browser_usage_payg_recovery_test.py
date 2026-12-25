@@ -38,7 +38,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     monkeypatch.setattr(config_access, "remote_hosts", lambda: (host, last_host) if failure == "conflict" else (host,))
 
     def unexpected_remote(_host: str, **_options: bool) -> None:
-        raise AssertionError("設定の遠隔応答はブラウザーのfixtureで置き換える")
+        raise AssertionError("設定の遠隔応答はブラウザーのフィクスチャで置き換える")
 
     monkeypatch.setattr(config_access, "remote_snapshot", unexpected_remote)
     remote_value = "30"

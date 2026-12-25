@@ -34,9 +34,9 @@ def _classifier_snapshot(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "UWIの投入・回答保存とhook判定を通し、許可と拒否の境界を確かめる"
+        "UWIの投入・回答保存とフック判定を通し、許可と拒否の境界を確かめる"
         + "。 実Gitのworkとnotesで許可要求/回答の保存から公開"
-        + "hookの消費・取消までを確認する。Linux CPU最大0.613秒"
+        + "フックの消費・取消までを確認する。Linux CPU最大0.613秒"
         + "。"
     ),
 )

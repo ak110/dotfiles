@@ -54,7 +54,7 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
     """型はClaude Codeの更新のたびに用意し直すため、Function hooksを変えた候補だけで求め、なければ変更のせいにしない。
     pyfltr: allow-comment(判断の理由)
     """
-    # hooksは`_common`の.tsも読み込むため、hooks/の外の変更も対象にする。 pyfltr: allow-comment(判断の理由)
+    # フックは`_common`の.tsも読み込むため、hooks/の外の変更も対象にする。 pyfltr: allow-comment(判断の理由)
     checked = [path for path in changed if path.startswith("agent-toolkit/") and path.endswith((".ts", ".tsx"))]
     if not checked and "scripts/check_function_hooks_types.py" not in changed:
         return PASSED
@@ -89,7 +89,7 @@ def _lacks_release(candidate: str) -> bool:
 
 def verify(root: pathlib.Path, candidate: str) -> int:
     if git.output(["rev-parse", "HEAD"], root) != candidate:
-        print(f"merge-queue: HEADが候補{candidate}でない。候補をcheckoutした作業ツリーで実行する。")
+        print(f"merge-queue: HEADが候補{candidate}でない。候補をチェックアウトした作業ツリーで実行する。")
         return UNKNOWN
     git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
     base = git.output(["merge-base", candidate, "origin/develop"], root)

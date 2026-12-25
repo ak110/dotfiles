@@ -267,7 +267,7 @@ class FamilyCostWarmer:
                 if self._worker_failure.retry():
                     self._pending = []
                     logger.warning(
-                        "背景計算workerの回収が未確認のため再生成しません: %s。"
+                        "背景計算ワーカーの回収が未確認のため再生成しません: %s。"
                         "一覧のPIDと起動コマンドで対象を確かめ、不要なら終了させてください",
                         self._worker_failure.residual,
                     )

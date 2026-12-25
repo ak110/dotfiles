@@ -47,6 +47,8 @@ _HEAD_LINE = re.compile(r"^先端: ([0-9a-f]{40})\s*$", re.MULTILINE)
 _REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE)
 _RETURN_HEADING = "## 列から戻した変更"
 _CONTINUED = "続きのブランチ: `{branch}`"
+# 2026年12月25日までに戻したWIの本文に残る行。 pyfltr: allow-comment(外部制約)
+_CONTINUED_BEFORE_RENAME = "続きの\u679d: `{branch}`"
 _VERIFY_SECONDS = 3600
 _OUTPUT_LENGTH = 3000
 _ERROR_LENGTH = 1000
@@ -236,7 +238,7 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
         if len(parents) != 2 or parents[1] not in heads:
             raise ValueError(
                 Check.AUTHORITY.explain(
-                    f"候補に、渡されたブランチのmergeでないcommitがある: {current}。"
+                    f"候補に、渡されたブランチのマージでないコミットがある: {current}。"
                     "最新の統合先から、渡されたブランチを1本ずつ`git merge --no-ff`して作り直す"
                 )
             )
@@ -245,7 +247,7 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
         if merged.returncode or expected != lane_records.git(tree, "rev-parse", f"{current}^{{tree}}"):
             raise ValueError(
                 Check.AUTHORITY.explain(
-                    f"候補のmerge {current}の中身が、Gitの自動のmergeと違う。競合を直した変更は入れず、担当へ戻す"
+                    f"候補のマージ {current}の中身が、Gitの自動のマージと違う。競合を直した変更は入れず、担当へ戻す"
                 )
             )
         current = parents[0]
@@ -258,7 +260,7 @@ def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) 
     if extra := sorted(traced.keys() - names):
         raise ValueError(
             Check.AUTHORITY.explain(
-                f"入れると指定していないWIのcommitが候補にある: {'、'.join(extra)}。そのcommitを含むブランチも候補から外す"
+                f"入れると指定していないWIのコミットが候補にある: {'、'.join(extra)}。そのコミットを含むブランチも候補から外す"
             )
         )
 
@@ -303,7 +305,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
     _require_publisher(repository)
     candidate = lane_records.git(tree, "rev-parse", "HEAD")
     if lane_records.git(tree, "status", "--porcelain"):
-        raise ValueError(Check.MISTAKE.explain("候補の作業ツリーに未commitの変更がある"))
+        raise ValueError(Check.MISTAKE.explain("候補の作業ツリーに未コミットの変更がある"))
     items = _chosen(queue(tree, base_branch), chosen)
     pushed = False
     if any(not item["landed"] for item in items):
@@ -319,7 +321,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
             )
         _verify_merges(tree, base, candidate, {item["head"] for item in items})
         _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
-        # 列は1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
+        # マージキューは1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
         verify(tree, config.verification, candidate, priority=True)
         # 検証を待つ間に、取り消し・コメント・ブランチの更新があった変更は入れない。 pyfltr: allow-comment(判断の理由)
         if _chosen(queue(tree, base_branch), chosen) != items:
@@ -455,6 +457,5 @@ def _edit(
 
 
 def was_returned(text: str, branch: str, head: str) -> bool:
-    return text.rfind(_CONTINUED.format(branch=branch)) > max(
-        (m.start() for m in _HEAD_LINE.finditer(text) if m[1] == head), default=-1
-    )
+    returned = max(text.rfind(line.format(branch=branch)) for line in (_CONTINUED, _CONTINUED_BEFORE_RENAME))
+    return returned > max((m.start() for m in _HEAD_LINE.finditer(text) if m[1] == head), default=-1)

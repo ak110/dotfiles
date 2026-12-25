@@ -20,14 +20,14 @@ description: >
      `agent-toolkit:add-awi-by-user/SKILL.md`「起草の調査と判断の共通定義」に従い基準AWIを用意する。
      `投入前レビュー`の要否は`agent-toolkit:draft-wi/SKILL.md`「直接起草と投入前レビューの選択」で決め、`atk wi start-processing`（新規は`atk wi add --start-processing`）により完了まで自分の担当にする。
    - 関連する複数未処理AWIをまとめる場合は代表AWIへ要件と逐語引用を統合し、元AWIに代表への`depends_on`を付ける。
-2. **隔離worktreeでの実装・検証・commit**:
-   - 最新のクリーンな取り込み済みコミットから隔離worktreeと作業ブランチを作成し、実装・`変更範囲の検証`・commitを行う。
+2. **隔離worktreeでの実装・検証・コミット**:
+   - 最新のクリーンな取り込み済みコミットから隔離worktreeと作業ブランチを作成し、実装・`変更範囲の検証`・コミットを行う。
    - 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時と、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える時は、先に`agent-toolkit:implement/references/pre-check.md`の`実装前確認`をする。
    - AWI本文を基準にそのまま次工程へ進む（WIをまとめる別の文書は作らない）。
 3. **実行レビューの収束**:
    - `agent-toolkit:exec-review`に従い、実装担当と別コンテキストのレビュー担当で収束させる（画面・通知の変更がある場合は`ui-ux-review`合格も通す）。
-4. **一時ブランチのpushとマージ用AWIの登録**:
-   - ユーザーやプロジェクトがpushを禁じた時は公開せず、隔離worktreeを保ち、所在・完全OID・検証結果と未取り込みであることをAWIに残す。
+4. **一時ブランチのプッシュとマージ用AWIの登録**:
+   - ユーザーやプロジェクトがプッシュを禁じた時は公開せず、隔離worktreeを保ち、所在・完全OID・検証結果と未取り込みであることをAWIに残す。
    - 公開できる単発の実装は作業ブランチを`git push origin HEAD:refs/heads/<ブランチ名>`で送る。
      原稿先頭のfrontmatterに`merge_branch: <ブランチ名>`を書く。
      担当しているAWIの本文に`## 実装と検証の結果（<OS観測の時差付き日時>）`を`atk wi edit <WI> --append --body-file <原稿>`で追記する。

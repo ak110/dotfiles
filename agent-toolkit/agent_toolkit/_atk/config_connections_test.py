@@ -234,12 +234,12 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
     assert codex_connection.configured_provider("credits") == "credits-only"
     assert codex_connection.recorded_explicit_kind("credits-only", None) == "credits"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "openai")
-    with pytest.raises(ValueError, match="別の専用provider"):
+    with pytest.raises(ValueError, match="別の専用プロバイダー"):
         codex_connection.configured_provider("credits")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "paid")
-    with pytest.raises(ValueError, match="別の専用provider"):
+    with pytest.raises(ValueError, match="別の専用プロバイダー"):
         codex_connection.configured_provider("credits")
-    with pytest.raises(ValueError, match="同じprovider ID"):
+    with pytest.raises(ValueError, match="同じプロバイダーID"):
         codex_connection.provider_entries("delegate")
 
 

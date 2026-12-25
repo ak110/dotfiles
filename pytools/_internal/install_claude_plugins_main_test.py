@@ -366,7 +366,7 @@ class TestRunFlow:
         assert any("agent-toolkit@ak110-dotfiles" in c for c in install_calls)
 
         uninstall_calls = [cmd for cmd, _cwd in calls if command_matches(cmd, ["claude", "plugin", "uninstall"])]
-        assert not uninstall_calls, f"project scope を除去している: {uninstall_calls}"
+        assert not uninstall_calls, f"プロジェクトスコープを除去している: {uninstall_calls}"
 
     def test_deprecated_plugin_uninstalled(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(

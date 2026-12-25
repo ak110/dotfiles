@@ -236,14 +236,14 @@ def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None
     if len(writers) != 1:
         raise ActionableError(
             Check.OWNER.explain(
-                "委譲元sessionに対応する書込主体を一意に解決できません: "
+                "委譲元セッションに対応する書込主体を一意に解決できません: "
                 f"host_session_id={host}, writers={','.join(sorted(writers))}"
             ),
             next_action=(
                 recover_from_failure(
                     component="索引の書込主体",
-                    evidence="診断に示されたsession IDと候補",
-                    first_step="同じsessionで`atk agents list`を実行して書込主体を確かめる",
+                    evidence="診断に示されたセッションIDと候補",
+                    first_step="同じセッションで`atk agents list`を実行して書込主体を確かめる",
                     retry="書込主体を一意に解決できるまで書き込まない",
                 )
             ),
@@ -288,7 +288,7 @@ def resolve_wait_identity(
     state_root: pathlib.Path | None = None,
 ) -> StatusFileIdentity | None:
     """ownerを持たないCodex最上位の会話は書込主体を環境から解決できない。
-    この会話のMCPはプロセス専用ルートの`root.json`へ書くため、索引が確認済みのルートを指す場合だけ、そのルートの
+    この会話のMCPはプロセスごとのルートの`root.json`へ書くため、索引が確認済みのルートを指す場合だけ、そのルートの
     `root.json`を読む。 pyfltr: allow-comment(判断の理由)
     """
     direct = _codex_wait_identity(environment, state_root)
@@ -325,7 +325,7 @@ def resolve_wait_identity(
     if confirmed_root is not None and confirmed_root != explicit_root_session_id:
         raise ActionableError(
             Check.OWNER.explain(
-                "確認済みのルートsessionと指定したroot_session_idが一致しません: "
+                "確認済みのルートセッションと指定したroot_session_idが一致しません: "
                 f"conversation={confirmed_root}, explicit={explicit_root_session_id}"
             ),
             next_action="`--root-session-id`を外して再実行する",

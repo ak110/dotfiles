@@ -79,7 +79,7 @@ def _start(directory: pathlib.Path) -> int:
         glatasks_request.write(directory, glatasks_request.Request(now, redact_secrets(text)))
         also = f"（ほかに{others}）" if others else ""
         outcome.report_success(
-            f"未着手のタスク{unstarted}件{also}をオーケストレーターへ渡した。turnの区切りなどで受け取ると、取り込みが始まる"
+            f"未着手のタスク{unstarted}件{also}をオーケストレーターへ渡した。ターンの区切りなどで受け取ると、取り込みが始まる"
         )
         return 0
     periodic.record_command(directory, glatasks_request.JOB, now)

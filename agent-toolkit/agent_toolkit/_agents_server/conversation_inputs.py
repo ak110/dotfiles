@@ -7,10 +7,10 @@ _USER_LINES = {
     "codex": ('"role":"user"',),
     "agy": ('"type":"USER_INPUT"',),
 }
-"""Claudeは、実行中のturnが読んだ追送を`queued_command`の添付として書く。
+"""Claudeは、実行中のターンが読んだ追送を`queued_command`の添付として書く。
 読む前の追送（`queue-operation`）は数えない。
 根拠は`docs/development/audit-records-agents-server.md`の次の節にある。
-「agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py：実行中のturnが読んだ追送の記録：2026年12月24日」
+「agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py：実行中のターンが読んだ追送の記録：2026年12月24日」
 pyfltr: allow-comment(外部制約)
 """
 
@@ -20,8 +20,8 @@ def recorded(engine: str, conversation_id: str, message_id: int) -> bool | None:
 
 
 def read(engine: str, conversation_id: str, message_id: int) -> bool | None:
-    """Claudeは、turnの終わりに残った追送で次のturnを始めるので、入力の後にモデルの応答がある時だけ読んだとする。
-    ほかのエンジンは、実行中のturnへ足した入力を同じturnで処理する。 pyfltr: allow-comment(外部制約)
+    """Claudeは、ターンの終わりに残った追送で次のターンを始めるので、入力の後にモデルの応答がある時だけ読んだとする。
+    ほかのエンジンは、実行中のターンへ足した入力を同じターンで処理する。 pyfltr: allow-comment(外部制約)
     """
     return _find(engine, conversation_id, message_id, answered=engine == "claude")
 

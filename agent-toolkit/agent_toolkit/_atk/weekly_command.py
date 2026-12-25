@@ -38,7 +38,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--atk-command",
         metavar="PATH",
         default=None,
-        help="installで登録する`atk`の絶対パス。省略時はPATHから、プラグインの一時配置以外の`atk`を選ぶ。",
+        help="インストールで登録する`atk`の絶対パス。省略時はPATHから、プラグインの一時配置以外の`atk`を選ぶ。",
     )
 
 

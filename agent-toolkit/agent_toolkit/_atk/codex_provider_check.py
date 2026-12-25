@@ -19,7 +19,7 @@ def provider_warnings(providers: Mapping[str, str], env: Mapping[str, str]) -> l
     for key, value in configured.items():
         if values.count(value) > 1:
             warnings.append(
-                {"key": key, "state": "conflict", "message": f"{key}が別の種別と同じprovider ID（{value}）を指している"}
+                {"key": key, "state": "conflict", "message": f"{key}が別の種別と同じプロバイダーID（{value}）を指している"}
             )
     pending = {key: value for key, value in configured.items() if value not in BUILTIN_PROVIDERS}
     if not pending:
@@ -36,7 +36,7 @@ def provider_warnings(providers: Mapping[str, str], env: Mapping[str, str]) -> l
     defined = loaded.get("model_providers")
     defined = defined if isinstance(defined, dict) else {}
     warnings.extend(
-        {"key": key, "state": "undefined", "message": f"{key}のprovider ID（{value}）が{path}のmodel_providersに無い"}
+        {"key": key, "state": "undefined", "message": f"{key}のプロバイダーID（{value}）が{path}のmodel_providersに無い"}
         for key, value in pending.items()
         if not isinstance(defined.get(value), dict)
     )

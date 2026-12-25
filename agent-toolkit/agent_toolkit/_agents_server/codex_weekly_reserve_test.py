@@ -436,7 +436,7 @@ async def test_reply_to_finished_turn_stops_at_threshold(tmp_path, monkeypatch, 
         before = _turn_starts(client)
         _record(percent)
         if blocked:
-            with pytest.raises(ActionableError, match="新しいturnを開始していない"):
+            with pytest.raises(ActionableError, match="新しいターンを開始していない"):
                 await backend.send_message(session, "続き")
             assert _turn_starts(client) == before
         else:

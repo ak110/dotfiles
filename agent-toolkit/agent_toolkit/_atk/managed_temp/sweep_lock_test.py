@@ -156,7 +156,7 @@ def test_full_disk_retains_caches_unless_unused(monkeypatch: pytest.MonkeyPatch,
 
 
 @pytest.mark.linux_vm
-@pytest.mark.skipif(not hasattr(os, "O_PATH") or os.geteuid() == 0, reason="非rootの実際の権限回復を検証する")
+@pytest.mark.skipif(not hasattr(os, "O_PATH") or os.geteuid() == 0, reason="非ルートの実際の権限回復を検証する")
 @pytest.mark.parametrize("kind", ["expired", "legacy-busy", "legacy-weekend", "live", "unreadable-owner", "broken-marker"])
 def test_pressure_inspects_mode_zero_area_before_removing_it(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
     _first_sweep_done()

@@ -53,7 +53,7 @@ _LOGS_WINDOWS_PREFIX = _LEGACY_WINDOWS_PREFIX.replace(
 )
 
 
-# test-copy-contract: 公開済み旧batchのbyte読取位置で、更新後も終了値取得から再開する互換契約を保つ。
+# test-copy-contract: 公開済み旧バッチのbyte読取位置で、更新後も終了値取得から再開する互換契約を保つ。
 @pytest.mark.parametrize("prefix", [_LEGACY_WINDOWS_PREFIX, _LOGS_WINDOWS_PREFIX], ids=["legacy", "logs"])
 def test_windows_replacement_resumes_at_exit_capture(prefix: str) -> None:
     resume = len(prefix.replace("\n", "\r\n").encode("cp932"))
@@ -405,8 +405,8 @@ def test_logs_public_launcher_reads_saved_log_without_writing_state(
     "version",
     [
         "current",
-        pytest.param("legacy", marks=pytest.mark.skipif(os.name != "nt", reason="旧batchの読取位置はcmd.exeで検証する")),
-        pytest.param("logs", marks=pytest.mark.skipif(os.name != "nt", reason="旧batchの読取位置はcmd.exeで検証する")),
+        pytest.param("legacy", marks=pytest.mark.skipif(os.name != "nt", reason="旧バッチの読取位置はcmd.exeで検証する")),
+        pytest.param("logs", marks=pytest.mark.skipif(os.name != "nt", reason="旧バッチの読取位置はcmd.exeで検証する")),
     ],
 )
 def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, version: str, run_exit: int, real_uv: str) -> None:
@@ -598,7 +598,7 @@ def _windows_warning_script(content: str) -> str:
     return script.removesuffix('"')
 
 
-# test-copy-contract: Windowsの配布形式と旧batchが再開する終了処理の構造を検査する。
+# test-copy-contract: Windowsの配布形式と旧バッチが再開する終了処理の構造を検査する。
 def test_windows_launcher_preserves_encoding_and_uv_contract() -> None:
     raw = _WINDOWS_LAUNCHER.read_bytes()
     assert b"\n" not in raw.replace(b"\r\n", b"")
@@ -884,7 +884,7 @@ def test_public_codex_launcher_uses_native_worker_and_saved_job(
     )
     assert result.returncode == run_exit, result.stdout + result.stderr
     assert "worker update" in result.stdout
-    job_id = next(line.partition(": ")[2] for line in result.stdout.splitlines() if line.startswith("更新job: "))
+    job_id = next(line.partition(": ")[2] for line in result.stdout.splitlines() if line.startswith("更新ジョブ: "))
     for arguments in (["job", job_id], ["job"]):
         retrieved = subprocess.run(
             [*command, *arguments], env=environment, capture_output=True, encoding="utf-8", check=False, timeout=45

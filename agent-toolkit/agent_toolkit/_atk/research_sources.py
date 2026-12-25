@@ -242,12 +242,12 @@ def _claude_code_baseline(fetch: Fetch, now: datetime.datetime) -> str | None:
         {"Accept": "application/vnd.github+json"},
     )
     if not isinstance(commits, list):
-        raise SourceError("変更履歴のcommit一覧の形式が想定と異なる")
+        raise SourceError("変更履歴のコミット一覧の形式が想定と異なる")
     if not commits:
         return None
     sha = commits[0].get("sha") if isinstance(commits[0], dict) else None
     if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise SourceError("変更履歴のcommitの識別子が想定と異なる")
+        raise SourceError("変更履歴のコミットの識別子が想定と異なる")
     status, body = fetch(f"https://raw.githubusercontent.com/{CLAUDE_CODE_REPOSITORY}/{sha}/CHANGELOG.md", {})
     if status != 200:
         raise SourceError(f"7日前の変更履歴を読めない: HTTP {status}")

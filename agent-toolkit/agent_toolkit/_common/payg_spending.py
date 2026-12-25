@@ -377,7 +377,7 @@ class Spending:
             row.ended_at = row.closed_at
 
     def _completion(self, session_id: str, engine: str, started_at: float) -> float | None:
-        """異常終了と追送の仕事は、担当のDBに残るturnの名前が起動時と違う。会話は1つずつ仕事をするため、時刻だけで決める。
+        """異常終了と追送の仕事は、担当のDBに残るターンの名前が起動時と違う。会話は1つずつ仕事をするため、時刻だけで決める。
         pyfltr: allow-comment(判断の理由)
         """
         try:

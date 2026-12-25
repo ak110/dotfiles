@@ -363,11 +363,11 @@ def test_check_and_submit_alerts_writes_kind_specific_completion(
     awis = _saved_awis_by_heading(notes)
     workflow_completion = (
         "## 完成条件\n\n対象ワークフロー`CI`の失敗の原因が決まり、ブランチ`main`でそのワークフローが成功する。"
-        "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
+        "後続の実行の成功だけを理由に閉じない。原因を直したコミットがあれば、それを記録して閉じてよく、追加の変更を要しない。"
     )
     pipeline_completion = (
         "## 完成条件\n\n対象パイプライン`200`の失敗の原因が決まり、ブランチ`main`で後続のパイプラインが成功する。"
-        "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
+        "後続の実行の成功だけを理由に閉じない。原因を直したコミットがあれば、それを記録して閉じてよく、追加の変更を要しない。"
     )
     assert workflow_completion in awis["# ワークフローCI失敗"]
     assert pipeline_completion in awis["# パイプライン200失敗"]
@@ -654,7 +654,7 @@ def test_collectors_report_stale_run_context(collector: str, head: str | None) -
     def head_fn(_repo: str, branch: str) -> str:
         assert branch == "topic/ref"
         if head is None:
-            raise alerts.AlertCollectError("branch APIへ到達不能")
+            raise alerts.AlertCollectError("ブランチAPIへ到達不能")
         return head
 
     if collector == "github":
@@ -689,7 +689,7 @@ def test_collectors_report_stale_run_context(collector: str, head: str | None) -
     alert = result[0]
     assert created in alert.body and "対象コミット: old" in alert.body
     if head is None:
-        assert "取得不能（branch APIへ到達不能）" in alert.body
+        assert "取得不能（ブランチAPIへ到達不能）" in alert.body
         assert "判定不能" in alert.body
     else:
         assert f"ブランチHEAD: {head}" in alert.body

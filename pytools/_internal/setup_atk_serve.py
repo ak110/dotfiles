@@ -28,7 +28,7 @@ _STALE_NEXT_ACTION = (
 # ランチャー本文のテンプレート。起動は dotfiles 作業ツリーの agent-toolkit から始め、
 # 起動した`atk serve`が`update-dotfiles`の公開中の配布物へ移って動く。
 # 依存が変わる更新の途中で起動し直しても失敗を繰り返さないよう、依存環境が未準備なら準備してから始める。
-# 配布物の場所は公開のたびに変わり、使われなくなると消えるため、ランチャーにもunitにも書き込まない。
+# 配布物の場所は公開のたびに変わり、使われなくなると消えるため、ランチャーにもユニットにも書き込まない。
 # uv は systemd user service の PATH に存在しないため、導入時に解決した絶対パスを埋め込む。
 # miseのshimはサービス実行環境でバージョン未解決となり起動しないため使わない。
 # ~/.local/bin/atk は旧 install-claude.sh が生成したラッパーで内容が競合したため、本モジュールは
@@ -125,7 +125,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         raise OSError(f"{launcher} の書き込みに失敗")
     launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    # 文書やほかのツールだけの更新で画面を止めないよう、commitでなく中身の世代を比べる。
+    # 文書やほかのツールだけの更新で画面を止めないよう、コミットでなく中身の世代を比べる。
     # 世代を返さないサービスは、作業ツリーから直接動く古い版なので起動し直す。
     # pyfltr: allow-comment(判断の理由)
     generation = published_distribution.serving_generation(
@@ -160,7 +160,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     failures = [failure for failure in (legacy_failure, stale) if failure is not None]
     next_actions = []
     if legacy_failure is not None:
-        next_actions.append("`update-dotfiles`を再実行して旧unitの撤去とサービス設定をやり直す。")
+        next_actions.append("`update-dotfiles`を再実行して旧ユニットの撤去とサービス設定をやり直す。")
     if stale is not None:
         next_actions.append(_STALE_NEXT_ACTION)
     return post_apply_outcome.PostApplyOutcome(
@@ -211,7 +211,7 @@ def _stale_message(running: service_versions.ServeIdentity | None, generation: s
 
 
 def _remove_legacy_unit() -> str | None:
-    """削除より先にunitファイルを除去すると、稼働中のサービスを停止も無効化もできないまま残すため、停止と無効化を済ませ
+    """削除より先にユニットファイルを除去すると、稼働中のサービスを停止も無効化もできないまま残すため、停止と無効化を済ませ
     てから削除する本工程で扱い、`post_apply`の一括削除の対象に含めない。 pyfltr: allow-comment(判断の理由)
     """
     unit_path = _legacy_unit_path()
@@ -223,11 +223,11 @@ def _remove_legacy_unit() -> str | None:
         tag="atk-serve",
     )
     if result is None or result.returncode != 0:
-        return f"{_LEGACY_SERVICE_UNIT}を停止できないためunitを残した: {common.format_cli_error(result)}"
+        return f"{_LEGACY_SERVICE_UNIT}を停止できないためユニットを残した: {common.format_cli_error(result)}"
     try:
         unit_path.unlink(missing_ok=True)
     except OSError as error:
-        return f"{_LEGACY_SERVICE_UNIT}のunitファイルを削除できないため残した: {error}"
+        return f"{_LEGACY_SERVICE_UNIT}のユニットファイルを削除できないため残した: {error}"
     common.run_subprocess(["systemctl", "--user", "daemon-reload"], timeout=30.0, tag="atk-serve")
     logger.info(log_format.format_status("atk-serve", f"{_LEGACY_SERVICE_UNIT}を停止して削除した"))
     return None

@@ -21,7 +21,7 @@ def test_unconfigured_credits_keeps_parent_api_authentication_isolated(monkeypat
     assert "ANTHROPIC_API_KEY" not in claude_connection.connection_environment(parent, selected)
 
 
-@pytest.mark.cpu_limit(1.5, reason="2 cloneと実Git同期で接続値がホストに留まること・伏せ字・起動時の適用を検証する。")
+@pytest.mark.cpu_limit(1.5, reason="2クローンと実Git同期で接続値がホストに留まること・伏せ字・起動時の適用を検証する。")
 def test_host_environment_cli_masking_and_launch_isolation(tmp_path, monkeypatch, capsys):
     hosts = _Hosts(tmp_path, monkeypatch)
     hosts.use("a")

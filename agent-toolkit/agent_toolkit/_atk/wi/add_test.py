@@ -39,8 +39,8 @@ def test_registration_keeps_new_staged_item_when_git_identity_is_missing(tmp_pat
     (entry,) = set(staged) - {"unrelated.txt"}
     assert (notes / entry).is_file()
     assert f"`{entry}`" in output.err
-    assert "失敗: Gitの著者設定" in output.err and "ローカルcommitに失敗" in output.err
-    assert "未commit・未同期" in output.err and "再投入しない" in output.err
+    assert "失敗: Gitの著者設定" in output.err and "ローカルコミットに失敗" in output.err
+    assert "未コミット・未同期" in output.err and "再投入しない" in output.err
     assert "Traceback" not in output.err and marker not in output.err
     assert "成功:" not in output.out and "claude_code_mode" not in output.out
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
@@ -76,7 +76,7 @@ def test_approval_request_keeps_local_commit_when_push_fails(tmp_path, monkeypat
         atk.main(argv, home=tmp_path)
     assert failure.value.code == 1
     output = capsys.readouterr()
-    assert "pushに失敗" in output.err and "ローカルcommitに失敗" not in output.err
+    assert "pushに失敗" in output.err and "ローカルコミットに失敗" not in output.err
     assert "承認依頼を出し直さない" in output.out and "成功:" not in output.out
     assert git_repository.git_output(notes, "rev-parse", "HEAD^") == before
     assert git_repository.git_output(origin, "rev-parse", "HEAD") == before
@@ -141,7 +141,7 @@ def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch,
         assert add([]) != 0
         expected = {
             "missing-upstream": "宛先refを解決できない",
-            "other-repo": "別repoまたは別ブランチ",
+            "other-repo": "別リポジトリまたは別ブランチ",
             "other-branch": "リポジトリ相対パスが無く",
             "other-line": "既定のブランチmainへ保存される",
         }[case]

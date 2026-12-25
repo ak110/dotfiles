@@ -17,7 +17,7 @@ description: >
 
 1. **コードの形**: 型で不正状態を防ぎ、モジュール境界・副作用分離・正規実装の一意化・パスからの責務判別・広く使われるライブラリの活用が整っている。
    誤った手本になる旧APIや重複コードも整理されている（基準: `agent-basics:design-standards`、`agent-basics:coding-standards`）。
-2. **静的解析**: 型チェック・lint・formatter（必要に応じたimport境界・未使用コードのチェック、既存違反が多い場合の変更分限定段階導入）が違反位置と直し方を示す。
+2. **静的解析**: 型チェック・lint・フォーマッター（必要に応じたインポート境界・未使用コードのチェック、既存違反が多い場合の変更分限定段階導入）が違反位置と直し方を示す。
    基準は`agent-basics:coding-standards/SKILL.md`「lintと機械チェック」と`agent-basics:coding-standards/references/python.md`である。
 3. **試験**: エンドユーザーが観測する挙動と主体間契約・主要な流れが形骸化のない試験とCIで守られている（基準: `agent-basics:testing-standards`、`agent-basics:lock-golden-paths`）。
 4. **形式検証**: 損害が大きく通常試験が届きにくい箇所が宣言範囲で網羅検証されている（基準: `agent-basics:formal-verification`「当てるかの判定」）。
@@ -26,7 +26,7 @@ description: >
 6. **フィードバックループと開発環境**: 1コマンドで環境準備と手元/CI共通のチェックが速く動き、副作用のない隔離環境と実操作検証手順がある。
    基準は`agent-basics:testing-standards/SKILL.md`「速度・網羅範囲の継続管理・private関数・簡潔さ」、`agent-basics:check-execution`、`agent-basics:verify-skill`である。
 7. **エージェント向け文書**: 常時読込文書は短くコマンド・完成条件・資料の所在を指し、強制手段も判断理由もない規則が機械チェック化または削除されている（基準: `agent-basics:agent-document-standards`）。
-8. **セキュリティ**: 秘匿値混入（公開リポジトリではpush前に検出）と依存パッケージの既知脆弱性を変更時点で検出できる（基準: `agent-basics:coding-standards/references/dependencies.md`「既存依存の見直しと脆弱性監査」）。
+8. **セキュリティ**: 秘匿値混入（公開リポジトリではプッシュ前に検出）と依存パッケージの既知脆弱性を変更時点で検出できる（基準: `agent-basics:coding-standards/references/dependencies.md`「既存依存の見直しと脆弱性監査」）。
 
 ## 適用の判定
 

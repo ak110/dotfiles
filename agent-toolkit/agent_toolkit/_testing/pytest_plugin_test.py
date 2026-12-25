@@ -333,10 +333,10 @@ async def test_forbid_backend_process_rejects_every_supported_backend(
 ) -> None:
 
     def unexpected_client(*_args: Any, **_kwargs: Any) -> Any:
-        raise RuntimeError("遮断fixtureがSDKへ到達した")
+        raise RuntimeError("遮断フィクスチャがSDKへ到達した")
 
     async def unexpected_process(*_args: Any, **_kwargs: Any) -> Any:
-        raise RuntimeError("遮断fixtureがイベントループの子プロセス生成へ到達した")
+        raise RuntimeError("遮断フィクスチャがイベントループの子プロセス生成へ到達した")
 
     monkeypatch.setattr(claude_agent_sdk, "ClaudeSDKClient", unexpected_client)
     monkeypatch.setattr(asyncio.get_running_loop(), "subprocess_exec", unexpected_process)
@@ -351,7 +351,7 @@ async def test_forbid_backend_process_rejects_every_supported_backend(
         log_directory=tmp_path,
     )
     try:
-        with pytest.raises(AssertionError, match="実backendの子プロセス"):
+        with pytest.raises(AssertionError, match="実バックエンドの子プロセス"):
             await backend.start("遮断確認", str(tmp_path), model="test/model", effort="low" if engine == "codex" else None)
     finally:
         await backend.close()
@@ -522,7 +522,7 @@ def test_concurrent_controllers_keep_other_fixtures_and_saved_outputs(tmp_path: 
                     data = b""
                     while not data.endswith(b"\n"):
                         part = peer.recv(4096)
-                        assert part, "最初のcontrollerが所有領域の通知前に終了した"
+                        assert part, "最初のコントローラーが所有領域の通知前に終了した"
                         data += part
                     base = pathlib.Path(json.loads(data)["base"])
                     assert base.exists()
@@ -714,7 +714,7 @@ def test_tracker_guard_classifies_generation_boundary(monkeypatch: pytest.Monkey
         assert reports[0].nodeid == "probe" and reports[0].when == "teardown"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのsignal方式だけが主threadで時間切れを扱う")
+@pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのシグナル方式だけが主スレッドで時間切れを扱う")
 @pytest.mark.timeout(60)
 def test_timeout_report_names_what_async_test_awaits(tmp_path: pathlib.Path) -> None:
     probe = tmp_path / "probe_test.py"

@@ -11,7 +11,7 @@ LEGACY_AUTO_INSERTED_ELEMENT = "agent-toolkit-auto-inserted"
 LEGACY_HOOK_MESSAGE_ELEMENT = "agent-toolkit-hook-message"
 AUTO_ELEMENTS = (AUTO_INSERTED_ELEMENT, LEGACY_AUTO_INSERTED_ELEMENT, LEGACY_HOOK_MESSAGE_ELEMENT)
 AUTO_ELEMENT_NAME_PATTERN = "|".join(re.escape(element) for element in AUTO_ELEMENTS)
-# 印の全体は`_atk/secret_values.py`のmarkerが作る。 pyfltr: allow-comment(連動先)
+# 印の全体は`_atk/secret_values.py`のマーカーが作る。 pyfltr: allow-comment(連動先)
 SECRET_MARKER_PREFIX = "[伏せた秘匿値: "
 
 

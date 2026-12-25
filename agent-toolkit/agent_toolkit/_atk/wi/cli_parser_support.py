@@ -45,12 +45,12 @@ def _add_mq_read_sync_args(parser: argparse.ArgumentParser) -> None:
     sync.add_argument(
         "--skip-pull",
         action="store_true",
-        help="remote同期全体をスキップする（ログイン時など軽量参照用）。",
+        help="リモート同期全体をスキップする（ログイン時など軽量参照用）。",
     )
     sync.add_argument(
         "--pull",
         action="store_true",
-        help="直近の同期省略判定を上書きしてremote同期を必ず実行する。",
+        help="直近の同期省略判定を上書きしてリモート同期を必ず実行する。",
     )
 
 

@@ -1,8 +1,8 @@
-"""hook出力をイベントごとに検証し、PreToolUseとStopはホストの契約を区別する。
+"""フック出力をイベントごとに検証し、PreToolUseとStopはホストの契約を区別する。
 
 契約外のフィールドはホストが実行時に破棄し、終了コードに現れないため、公式のHooksリファレンスの契約値を写してテストで照合する。
 判別共用体の選択肢を`oneOf`と`additionalProperties: false`で表せるためJSON Schemaを使い、
-検証器を自作する案と、各hookが実行時に自己検証する案は採らない。
+検証器を自作する案と、各フックが実行時に自己検証する案は採らない。
 CodexのStopの`systemMessage`は、Codex 0.172.0で`hook/completed`の警告として届き、本文と終了の可否を変えないことを確かめた。
 pyfltr: allow-comment(判断の理由)
 """
@@ -274,7 +274,7 @@ def validate_hook_output(event_name: str, output: object, *, host: str = "claude
             ]
         }
     if schema is None:
-        return [f"未定義のhookイベント: {event_name}"]
+        return [f"未定義のフックイベント: {event_name}"]
     validator = Draft202012Validator(schema)
     errors = sorted(validator.iter_errors(cast(Any, output)), key=lambda error: list(error.absolute_path))
     return [f"{'.'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}" for error in errors]

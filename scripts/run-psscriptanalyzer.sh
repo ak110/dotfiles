@@ -9,7 +9,7 @@ if ! command -v pwsh >/dev/null 2>&1; then
     exit 0
 fi
 
-# pwsh の `-Command` は残りの引数を script 本文に連結するため `-- "$@"` で追加引数を渡すことができない。
+# pwsh の `-Command` は残りの引数をスクリプト本文に連結するため `-- "$@"` で追加引数を渡すことができない。
 # pyfltr: allow-comment(外部制約)
 paths=""
 for f in "$@"; do

@@ -144,7 +144,7 @@ async def test_reserve_threshold_stops_only_accounts_without_auto_reset(monkeypa
     else:
         with pytest.raises(backends.StartCandidateUnavailable, match="閾値=95%"):
             await codex_weekly_reserve.check_start("execute")
-        with pytest.raises(ActionableError, match="新しいturnを開始していない"):
+        with pytest.raises(ActionableError, match="新しいターンを開始していない"):
             await launch_admission.check_reply(subscription=True)
 
 

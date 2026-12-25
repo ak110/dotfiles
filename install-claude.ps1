@@ -49,7 +49,7 @@ function Invoke-RequiredClaudeCommand {
 }
 
 function Install-AgentBasicsPlugin {
-    Write-Output 'agent-basics プラグインを user scope にインストール・更新します...'
+    Write-Output 'agent-basics プラグインをユーザースコープにインストール・更新します...'
     & { $ErrorActionPreference = 'Continue'; & claude plugin marketplace add ak110/dotfiles --scope=user 2>&1 | Out-Null }
     Invoke-RequiredClaudeCommand 'Claude Codeマーケットプレイスの更新に失敗しました。' @('plugin', 'marketplace', 'update', 'ak110-dotfiles')
     & { $ErrorActionPreference = 'Continue'; & claude plugin install $basicsPluginId --scope=user 2>&1 | Out-Null }
@@ -92,8 +92,8 @@ function Get-CodexPluginState {
     }
 }
 
-# 期待するバージョンはGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
-# dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、そのバージョンを期待値にする。
+# 期待するバージョンはGitHubのマーケットプレイス（ak110/dotfiles）を登録したCodexが取得したマニフェストから読む。
+# dotfilesのpost-applyはローカルの作業ツリーをマーケットプレイスとして登録し、そのバージョンを期待値にする。
 # 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。 pyfltr: allow-comment(判断の理由)
 function Invoke-CodexMarketplaceScopeMigration {
     $application = (Get-Command codex -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
@@ -119,7 +119,7 @@ function Invoke-CodexMarketplaceScopeMigration {
         $process.StandardInput.WriteLine('{"id":1,"method":"config/read","params":{"includeLayers":true}}')
         $settings = Read-CodexMarketplaceResponse $process 1
         $users = @($settings.layers | Where-Object { $_.name.type -eq 'user' })
-        if ($users.Count -ne 1 -or $null -ne $users[0].name.profile) { throw 'marketplaceの設定元が一意な既定ユーザー設定ではない。' }
+        if ($users.Count -ne 1 -or $null -ne $users[0].name.profile) { throw 'マーケットプレイスの設定元が一意な既定ユーザー設定ではない。' }
         $user = $users[0]
         $marketplaces = $user.config.PSObject.Properties['marketplaces']
         $property = if ($marketplaces) { $marketplaces.Value.PSObject.Properties['ak110-dotfiles'] } else { $null }
@@ -132,7 +132,7 @@ function Invoke-CodexMarketplaceScopeMigration {
         $previous = $source.PSObject.Properties['sparse_paths']
         if ($previous -and ($previous.Value -join '|') -ceq ($scope -join '|')) { return }
         if (@($source.PSObject.Properties | Where-Object { $_.Name -notin @('source_type', 'source') }).Count -gt 0) {
-            throw '独自の参照や取得範囲を指定したmarketplaceは変更しない。'
+            throw '独自の参照や取得範囲を指定したマーケットプレイスは変更しない。'
         }
         $request = @{
             id = 2; method = 'config/value/write'; params = @{
@@ -142,7 +142,7 @@ function Invoke-CodexMarketplaceScopeMigration {
         } | ConvertTo-Json -Depth 5 -Compress
         $process.StandardInput.WriteLine($request)
         $outcome = Read-CodexMarketplaceResponse $process 2
-        if ($outcome.status -cne 'ok') { throw 'marketplaceの更新が他の設定に上書きされた。' }
+        if ($outcome.status -cne 'ok') { throw 'マーケットプレイスの更新が他の設定に上書きされた。' }
     } finally {
         $process.StandardInput.Dispose()
         if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
@@ -234,7 +234,7 @@ function Get-CodexExpectedPluginVersion {
             $manifestPath = Join-Path $pluginRoot '.codex-plugin/plugin.json'
             $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
         } catch {
-            throw "$manifestPath からCodex pluginのversionを取得できません。"
+            throw "$manifestPath からCodexプラグインのversionを取得できません。"
         }
         if ($manifest.name -ne $pluginName) { throw "$manifestPath のnameが期待値と一致しません。" }
         if ($manifest.version -isnot [string]) { throw "$manifestPath のversionが文字列ではありません。" }
@@ -328,7 +328,7 @@ function Restore-CodexPluginCacheSnapshot {
 function Invoke-CodexMarketplaceUpgrade {
     $restored = $false
     try {
-        # marketplace upgrade は無効なプラグインのcacheも入れ替える。
+        # marketplace upgrade は無効なプラグインのキャッシュも入れ替える。
         # agent-toolkitは更新しないが、導入済みの端末の起動中セッションが旧versionのパスを参照し続けるため同様に守る。
         # pyfltr: allow-comment(判断の理由)
         $plugins = @('agent-basics', 'agent-toolkit') | ForEach-Object {
@@ -359,11 +359,11 @@ function Install-CodexBasicsPlugin {
     try {
         Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
     } catch {
-        throw "前回の実行が退避した旧cacheの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
+        throw "前回の実行が退避した旧キャッシュの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
     }
     Initialize-CodexMarketplace
     $beforeState = Get-CodexPluginState $basicsPluginId
-    if ($null -eq $beforeState) { throw 'Codex plugin更新前の状態を確認できません。' }
+    if ($null -eq $beforeState) { throw 'Codexプラグイン更新前の状態を確認できません。' }
     if ($beforeState.Present -and -not $beforeState.Enabled) {
         Write-Output 'Codex側のagent-basics は無効に設定されているため、更新しません。'
         return
@@ -376,7 +376,7 @@ function Install-CodexBasicsPlugin {
         try {
             Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
         } catch {
-            throw "Codex plugin更新前の旧cacheの退避と復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
+            throw "Codexプラグイン更新前の旧キャッシュの退避と復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
         throw $snapshotError
     }
@@ -387,23 +387,23 @@ function Install-CodexBasicsPlugin {
         try {
             Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $true
         } catch {
-            throw "Codex plugin addと旧cacheの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
+            throw "Codex plugin addと旧キャッシュの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
         throw $addError
     }
     try {
         $afterState = Get-CodexPluginState $basicsPluginId
         if ($null -eq $afterState -or -not $afterState.Present -or -not $afterState.Enabled -or $afterState.Version -ne $expectedVersion) {
-            throw 'Codex plugin更新後の状態が期待値と一致しません。'
+            throw 'Codexプラグイン更新後の状態が期待値と一致しません。'
         }
         $skills = @(Get-ChildItem -LiteralPath (Join-Path $codexPluginCacheRoot "$expectedVersion/skills") -Directory -ErrorAction SilentlyContinue |
             Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf })
-        if ($skills.Count -eq 0) { throw 'Codex plugin更新後のskills実体を確認できません。' }
+        if ($skills.Count -eq 0) { throw 'Codexプラグイン更新後のスキル実体を確認できません。' }
     } finally {
         try {
             Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot $expectedVersion $false
         } catch {
-            throw "Codex plugin更新後の旧cache復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
+            throw "Codexプラグイン更新後の旧キャッシュ復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
     }
     Write-Output 'Codex側のagent-basics プラグインを設定しました。'

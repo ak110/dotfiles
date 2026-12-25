@@ -34,7 +34,7 @@ def test_failed_command_summary_precedes_errors_and_warnings_are_dropped() -> No
             "file": "b.py",
             "messages": [
                 {"line": 2, "col": 3, "rule": "W1", "severity": "warning", "msg": "警告相当"},
-                {"line": 5, "col": 1, "rule": "F401", "severity": "error", "msg": "未使用のimport"},
+                {"line": 5, "col": 1, "rule": "F401", "severity": "error", "msg": "未使用のインポート"},
             ],
         },
         {"kind": "summary", "exit": 1},
@@ -44,7 +44,7 @@ def test_failed_command_summary_precedes_errors_and_warnings_are_dropped() -> No
 
     assert lines == [
         "::error title=pyfltr ruff-check::ruff-checkが失敗した（終了コード1、診断2件）。",
-        "::error file=b.py,line=5,col=1,title=ruff-check%3A F401::未使用のimport",
+        "::error file=b.py,line=5,col=1,title=ruff-check%3A F401::未使用のインポート",
         "::error file=b.py,line=2,col=3,title=ruff-check%3A W1::警告相当",
     ]
 

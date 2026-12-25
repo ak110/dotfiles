@@ -164,7 +164,7 @@ HOST_SETTING_REASONS = {
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
     env_values.PROTECTED_VALUES: "秘匿値を共有のリポジトリへ複製しないため",
     "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
-    "codex_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
+    "codex_credits_provider": "端末ごとの専用プロバイダーとAPIクレジット契約に結び付くため",
     "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
     "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
 }
@@ -233,12 +233,12 @@ def load_config_strict() -> dict[str, Any]:
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise _next_action.ActionableError(
             f"設定ファイル{path}を読めない: {error}",
-            next_action=f"{path}をJSONのobjectとして読める内容へ直して再実行する",
+            next_action=f"{path}をJSONのオブジェクトとして読める内容へ直して再実行する",
         ) from error
     if not isinstance(data, dict):
         raise _next_action.ActionableError(
-            Check.MISTAKE.explain(f"設定ファイル{path}がJSONのobjectではない"),
-            next_action=f"{path}をJSONのobjectへ直して再実行する",
+            Check.MISTAKE.explain(f"設定ファイル{path}がJSONのオブジェクトではない"),
+            next_action=f"{path}をJSONのオブジェクトへ直して再実行する",
         )
     try:
         return _revealed_secrets(data)
@@ -270,13 +270,13 @@ def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
 def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
     """`fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、最終取得が古
     ければ裏の取得を予約する。
-    同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。 pyfltr: allow-comment(判断の理由)
+    同期で送信する書込の入口は、予約したワーカーの送信と衝突するため指定しない。 pyfltr: allow-comment(判断の理由)
     """
     root = private_notes.default_private_notes(storage_locations.home())
     if not root.is_dir():
         return None
     if fetch_if_stale:
-        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも
+        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延インポートを無効にした実行でも
         # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。 pyfltr: allow-comment(判断の理由)
         from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 
@@ -295,7 +295,7 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
             raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSON objectで指定してください"))
+            raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSONオブジェクトで指定してください"))
         data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
         for key in MODEL_DEFAULTS.keys() & data.keys():
             try:
@@ -439,8 +439,8 @@ _SETTING_DESCRIPTIONS = {
     "chores_fast_model": "軽量な補助作業を担当するモデル候補",
     "orchestrate_model": "オーケストレーターとrun-skillを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
-    "codex_payg_provider": "Codexの従量課金用provider ID",
-    "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用provider ID",
+    "codex_payg_provider": "Codexの従量課金用プロバイダーID",
+    "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用プロバイダーID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD）",
     "claude_payg_account": (
@@ -522,7 +522,7 @@ def setting_format(key: str) -> str:
     if key in PAYG_ACCOUNT_KEYS:
         return f"{payg_budget.ACCOUNT_NAME_MAX_LENGTH}文字以内の名前（空文字列でこの端末だけの枠）"
     if key in PROVIDER_KEYS:
-        return "config.tomlのprovider ID 1つ、または空文字列"
+        return "config.tomlのプロバイダーID 1つ、または空文字列"
     if key in ARRAY_KEYS:
         return "SSHホスト名のJSON文字列配列"
     return {
@@ -588,7 +588,7 @@ def _account_row_keys(engine: str, identifier: str) -> tuple[str, ...] | None:
 
 
 def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[str, dict[str, str]]:
-    """共有設定は版の異なる端末が読み書きするため、新しい版が足したengineの行とキーを検査せずに保ち、書き戻しても消さな
+    """共有設定は版の異なる端末が読み書きするため、新しい版が足したエンジンの行とキーを検査せずに保ち、書き戻しても消さな
     い（共有設定の最上位の未知のキーを読み飛ばすのと同じ扱い）。 pyfltr: allow-comment(判断の理由)
     """
     try:
@@ -693,7 +693,7 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
             raise ValueError(
-                Check.MISTAKE.explain("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
+                Check.MISTAKE.explain("config.tomlのプロバイダーID 1つ（空白とカンマを含まない）、または空文字列で指定する")
             )
     elif key == "serve_host":
         if not value.strip():
@@ -799,9 +799,9 @@ def repository_settings(*, check_paths: bool = True, read_only: bool = False) ->
                 location = config_repositories.locate(pathlib.Path(item["path"]))
                 if location is None or location.repo_id != repo_id:
                     raise _next_action.ActionableError(
-                        f"{repo_id}のcloneが登録したpathにない: {item['path']}",
+                        f"{repo_id}のクローンが登録したpathにない: {item['path']}",
                         next_action=(
-                            f"`atk config repos set {repo_id} --path <cloneのパス>`で今の場所を登録するか、"
+                            f"`atk config repos set {repo_id} --path <クローンのパス>`で今の場所を登録するか、"
                             f"`atk config repos set {repo_id} --no-process-loop`でprocess-loopの対象から外す"
                         ),
                     )

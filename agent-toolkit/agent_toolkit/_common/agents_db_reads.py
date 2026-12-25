@@ -42,7 +42,7 @@ _FAILED_OPENING = (
 """起動に失敗して閉じ、失敗の通知が未読の担当。
 
 `closed`には破棄した担当も入る。破棄した側は終わりを知っているため、未読の結果が残っていても知らせない。
-起動の失敗だけで閉じた担当は、終わったturnがないため`result`を持たない。続けて失敗して終わった担当は、破棄されて初めて閉じる。
+起動の失敗だけで閉じた担当は、終わったターンがないため`result`を持たない。続けて失敗して終わった担当は、破棄されて初めて閉じる。
 pyfltr: allow-comment(判断の理由)
 """
 _LEFT = f"(agents.state<>'closed' OR {_FAILED_OPENING})"
@@ -160,7 +160,7 @@ def public_status(
 ) -> str | None:
     live = recorded in {"starting", "running"}
     if selected["state"] == "closed":
-        # 起動に失敗して閉じた担当には終わったturnがなく、行に動作中の状態が残る。 pyfltr: allow-comment(判断の理由)
+        # 起動に失敗して閉じた担当には終わったターンがなく、行に動作中の状態が残る。 pyfltr: allow-comment(判断の理由)
         return recorded if not live else "interrupted" if stop_requested(connection, selected["id"]) else "failed"
     if selected["state"] == "done" and any(
         request["kind"] == "replace" for request in open_requests(connection, selected["id"])
@@ -184,7 +184,7 @@ def public_row(
     recorded = row.get("status")
     row["status"] = public_status(connection, selected, recorded)
     if selected["state"] == "closed" and row["status"] != recorded:
-        # 終わったturnがないため、終わり方は起動の返答から示す。 pyfltr: allow-comment(判断の理由)
+        # 終わったターンがないため、終わり方は起動の返答から示す。 pyfltr: allow-comment(判断の理由)
         opening = opening_request(connection, selected["id"])
         response = None if opening is None else message(connection, opening)["response"]
         if response is not None and (error := json.loads(response).get("error")) is not None:

@@ -18,7 +18,7 @@ from agent_toolkit._testing.message_box_support import clone
 
 pytestmark = [
     pytest.mark.cpu_limit(
-        2.0, reason="実Gitの複製3つとbareのremoteで、送り手と2つのスーパーバイザーの取得・commit・pushを順に確かめる"
+        2.0, reason="実Gitの複製3つとベアのリモートで、送り手と2つのスーパーバイザーの取得・コミット・プッシュを順に確かめる"
     ),
 ]
 
@@ -100,7 +100,7 @@ def test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors(host
     first.start()
     second.start()
     code, out = sender.tell("lane-01を先に取り込む")
-    assert code == 0 and "private-notesへpushした" in out and "--status" in out
+    assert code == 0 and "private-notesへプッシュした" in out and "--status" in out
     sent = message_id(out)
     code, out = sender.tell("--status", sent)
     assert code == 0 and "未配達" in out
@@ -273,7 +273,7 @@ def test_only_the_first_mark_in_the_pushed_history_delivers(hosts) -> None:
         mark.write_text("{}\n", encoding="utf-8")
         git_repository.commit_all(host.notes, "mark")
         git_repository.run_git(host.notes, "push", "--quiet")
-    assert first.deliver(NOW + 10) is None, "自分の印をpushしていても、先に別の印があれば届けない"
+    assert first.deliver(NOW + 10) is None, "自分の印をプッシュしていても、先に別の印があれば届けない"
     body = second.deliver(NOW + 10)
     assert body is not None and "lane-04を止める" in body
     assert first.deliver(NOW + 20) is None and _deliveries([first, second], "lane-04を止める") == 1
@@ -339,7 +339,7 @@ def test_an_address_is_checked_against_the_names_places_give(
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: json.dumps(list(_PLACES)))
     monkeypatch.setattr(place_status, "query_running", query)
     code, out = sender.tell("この場所の依頼", "--to", target)
-    assert code == 0 and "private-notesへpushした" in out
+    assert code == 0 and "private-notesへプッシュした" in out
     assert queried == ([] if asked is None else [asked])
     assert ("このホストのスーパーバイザー" in out) is (asked is None)
     unverified = target == "ms@stheno"
@@ -358,7 +358,7 @@ def test_an_unchecked_address_does_not_stop_the_message(
 ) -> None:
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: setting)
     code, out = hosts("circe")[0].tell("依頼", "--to", "euryale")
-    assert code == 0 and "private-notesへpushした" in out and reason in out and "確かめていない" in out
+    assert code == 0 and "private-notesへプッシュした" in out and reason in out and "確かめていない" in out
 
 
 @pytest.mark.parametrize(("keep", "reached"), [(False, False), (True, True)])

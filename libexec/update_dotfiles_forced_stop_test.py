@@ -84,7 +84,7 @@ def test_forced_stop_at_any_step_keeps_unrelated_changes_in_place(
     _git(seed, "commit", "-m", "files")
     _git(seed, "push")
     _git(template, "pull", "--quiet")
-    (template / "committed.txt").write_text("手元のcommit\n", encoding="utf-8")
+    (template / "committed.txt").write_text("手元のコミット\n", encoding="utf-8")
     _git(template, "add", ".")
     _git(template, "commit", "-m", "local")
     (seed / "upstream.txt").write_text("更新後\n", encoding="utf-8")

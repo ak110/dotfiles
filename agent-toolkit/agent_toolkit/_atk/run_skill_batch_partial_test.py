@@ -353,7 +353,7 @@ def test_partial_completion_preserves_new_input(tmp_path, change):
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.cpu_limit(1.0, reason="実Gitで報告の同期とbatchの終了を通すため。初回Linux実測は0.572秒。")
+@pytest.mark.cpu_limit(1.0, reason="実Gitで報告の同期とバッチの終了を通すため。初回Linux実測は0.572秒。")
 def test_batch_finishes_and_saves_report_for_codex_fork(tmp_path, monkeypatch):
     notes = git_repository.init_repository(pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"]))
     codex_home = tmp_path / "codex"

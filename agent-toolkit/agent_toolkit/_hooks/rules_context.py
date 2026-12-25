@@ -112,7 +112,7 @@ def compose_session_start(
     if not delegated and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV)):
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("source") != "run-skill":
-            raise ValueError(Check.MISTAKE.explain("起動入力はsourceがrun-skillのJSON objectで指定する"))
+            raise ValueError(Check.MISTAKE.explain("起動入力はsourceがrun-skillのJSONオブジェクトで指定する"))
         # 過去の実行のUWIの照会は作業開始前の契約であり、終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
         # pyfltr: allow-comment(判断の理由)
         guidance = (
@@ -121,7 +121,7 @@ def compose_session_start(
         )
         if data.get("batch_manifest"):
             guidance += (
-                "\nbatchの起動から保存までは、"
+                "\nバッチの起動から保存までは、"
                 f"review-sessionスキルの参照資料（`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`）に従ってください。"
             )
         guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
@@ -294,7 +294,7 @@ def _parse_payload(payload_text: str) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise ValueError(Check.MISTAKE.explain("フック入力JSONの解析に失敗した")) from exc
     if not isinstance(payload, dict):
-        raise ValueError(Check.MISTAKE.explain("フック入力はJSON objectである必要がある"))
+        raise ValueError(Check.MISTAKE.explain("フック入力はJSONオブジェクトである必要がある"))
     return payload
 
 

@@ -32,7 +32,7 @@ description: >
 | PowerShell | `.ps1`などを書く・直す時、改行・BOMを決める時、COMを操作する時 | `agent-basics:coding-standards/references/powershell.md` | PSScriptAnalyzer |
 | Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時、`.cmd`・`.bat`を書く・直す時 | `agent-basics:coding-standards/references/windows-batch.md` | - |
 | Dockerfile | Dockerfileとコンテナーの実行設定を書く・直す時 | `agent-basics:coding-standards/references/dockerfiles.md` | - |
-| GitHub Actions | GitHub Actionsのworkflowを書く・直す時、CI・公開の構成を決める時 | `agent-basics:coding-standards/references/github-actions.md` | - |
+| GitHub Actions | GitHub Actionsのワークフローを書く・直す時、CI・公開の構成を決める時 | `agent-basics:coding-standards/references/github-actions.md` | - |
 | GitLab CI | `.gitlab-ci.yml`を書く・直す・検証する時、私設GitLabへの`glab`照会がTLS検証エラーになった時 | `agent-basics:coding-standards/references/gitlab-ci.md` | - |
 | Alpine.js | Alpine.jsを使うかを選ぶ時、使うコードを書く・直す時 | `agent-basics:coding-standards/references/alpinejs.md` | - |
 | Tailwind CSS | Tailwind CSSの設定とクラスを書く・直す時 | `agent-basics:coding-standards/references/tailwindcss.md` | - |
@@ -51,7 +51,7 @@ description: >
 - 同じ契約の既存実装は、用語・発生元・利用箇所から探す（まとめる基準は原則9）。
 - 現行の挙動はコード本体と実行結果、守る契約は要求・公開仕様・方針で確かめる（docstringとの不一致は不整合として扱う）。
 - そのプロジェクトで初めて使う処理方式やライブラリの機能は、書き始める前に、使うバージョンの公式ガイドで推奨の書き方と既定の制限（時間切れなど）を確かめる。
-- 値の存在・時機・形式の前提を変える変更では、commit前にその値を読む全箇所を挙げて結果を確かめる（指摘修正は`agent-basics:reviewee-standards/SKILL.md`「修正の範囲」、不具合はbugfixに従う）。
+- 値の存在・時機・形式の前提を変える変更では、コミット前にその値を読む全箇所を挙げて結果を確かめる（指摘修正は`agent-basics:reviewee-standards/SKILL.md`「修正の範囲」、不具合はbugfixに従う）。
 
 ### 記述順序と命名
 
@@ -143,10 +143,10 @@ description: >
 
 コミット待ちの遅延とルール形骸化の双方を防ぐ。
 
-- commit時のフック（pre-commit・prek）はcommitごとの作業停止を防ぐため変更ファイル対象の高速な整形・lint・構文・秘密鍵検出に限定し、テストや全体走査・ビルドはpushの前のチェックとCIで行う。
+- コミット時のフック（pre-commit・prek）はコミットごとの作業停止を防ぐため変更ファイル対象の高速な整形・lint・構文・秘密鍵検出に限定し、テストや全体走査・ビルドはプッシュの前のチェックとCIで行う。
 - 正当な指摘はコードを直して解消し、意図した設計で直すべきでない指摘だけを最小範囲で理由付き抑制にする（診断対応はbugfix「チェックとレビューの初回と2回目以降」に従う）。
 - ファイル行数の上限超過が報告されたら、無関係な数行の削除や機械的な行数分割で文脈を損なう害を避け、責務・ユースケース単位の分割統合と重複削除で同じ作業内に整理する。
-  整理commitは機能変更commitと分け、構造維持が有利な場面は根拠を示して実効設定の抑制か設定見直しで失敗を残さない。
+  整理コミットは機能変更コミットと分け、構造維持が有利な場面は根拠を示して実効設定の抑制か設定見直しで失敗を残さない。
 - ルールの全体緩和や完全無効化は見逃し拡大を防ぐため方針不一致・個別抑制不可・回避不能な誤作動・同等チェックでの代替を確認した場面に限定し、新ルール有効化時は既存の修正対象と意図的抑制対象を分けて根拠を対応付ける。
 - 文章・Markdownのlint（`textlint`・`markdownlint`・`pyfltr`推奨設定例）の緩和は、自然な書き言葉の維持と正しいMarkdown記法の維持に寄与するかで判断する。
   現行バージョンでの再現確認後に閾値変更・除外を決め、運用ガイドと設定コメントを同じ変更で揃える。

@@ -63,5 +63,5 @@ def test_validate_hook_input_rejects_contract_violations(
 def test_validate_hook_input_rejects_unknown_event_and_host() -> None:
     assert validate_hook_input("NoSuchEvent", {"hook_event_name": "NoSuchEvent"})
     assert validate_hook_input("Stop", {"hook_event_name": "Stop"}, host="unknown-host")
-    with pytest.raises(ValueError, match="hook入力契約違反"):
+    with pytest.raises(ValueError, match="フック入力契約違反"):
         build_hook_input("PreToolUse", tool_input="bad")

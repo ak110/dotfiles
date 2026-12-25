@@ -33,7 +33,7 @@
 
 `SECURITY.md`、 `CONTRIBUTING.md`、 `.github/ISSUE_TEMPLATE/`、 `.github/PULL_REQUEST_TEMPLATE.md` は、`ak110/.github` のファイルを編集する。
 共通のアクセシビリティ方針は `policies/accessibility.md` にあり、既定ファイルではない。
-GitHubの既定ファイルはcloneに含まれず、自前のIssueテンプレートが1件でもあるとすべての既定テンプレートが無効になる。
+GitHubの既定ファイルはクローンに含まれず、自前のIssueテンプレートが1件でもあるとすべての既定テンプレートが無効になる。
 
 `CLAUDE.local.md` と `CLAUDE.md` アダプターの配送の観測は、dotfilesの `docs/development/audit-records-project-instructions.md` にある。
 節は「プロジェクト指示のAGENTS.md対応：2026年9月20日」と「プロジェクト指示のCLAUDE.mdアダプター：2026年9月26日」である。

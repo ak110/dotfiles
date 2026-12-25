@@ -193,7 +193,7 @@ _GC_TIMEOUT_RETRY = 0.01
 
 
 def defer_timeout_alarm_outside_gc() -> None:
-    """pytest-timeoutのsignal方式はハンドラーから例外を投げて試験を打ち切る。
+    """pytest-timeoutのシグナル方式はハンドラーから例外を投げて試験を打ち切る。
     GCが呼ぶ`_gc_event`の中で投げると、例外はGCに捨てられて試験が打ち切られず、終了時に
     `PytestUnraisableExceptionWarning`として報告される。 pyfltr: allow-comment(外部制約)
     """

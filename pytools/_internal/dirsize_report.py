@@ -35,7 +35,7 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
 
     for part in (target, *target.parents):
         if _is_link(part.lstat()):
-            raise ValueError(f"targetにリンク・reparse pointは指定できません: {part}")
+            raise ValueError(f"targetにリンク・リパースポイントは指定できません: {part}")
     target = target.resolve(strict=True)
     if not target.is_dir():
         raise ValueError(f"targetはディレクトリを指定してください: {target}")
@@ -127,7 +127,7 @@ def _scan(target: pathlib.Path, excluded: list[pathlib.Path]) -> list[_Node]:
         try:
             metadata = path.lstat()
             if _is_link(metadata):
-                node.status, node.detail = "excluded", "リンク・junction・reparse point"
+                node.status, node.detail = "excluded", "リンク・ジャンクション・リパースポイント"
             elif metadata.st_dev != root_device:
                 node.status, node.detail = "excluded", "別ファイルシステム"
             elif stat.S_ISREG(metadata.st_mode):

@@ -105,7 +105,7 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
 
     for name in ("main", _MAIN):
         code, _, error = check(base, "--destination", name, "--destination-absent")
-        assert code == 1 and "統合先と異なるbranch" in error
+        assert code == 1 and "統合先と異なるブランチ" in error
 
     answers = iter([None, base])
     monkeypatch.setattr(
@@ -133,7 +133,7 @@ def test_same_branch_guidance_in_rejection_and_help(
     oid = "0" * 40
     required = ["--work-dir", ".", "--repository", "github.com/test/repo", "--branch", "main", "--base", oid]
     required += ["--candidate", oid, *own]
-    guidance = "統合先と同じbranchへ送る時は--destination・--destination-head・--destination-absentを3つとも省き"
+    guidance = "統合先と同じブランチへ送る時は--destination・--destination-head・--destination-absentを3つとも省き"
     for extra in (["--destination-head", oid], ["--destination-absent"]):
         with pytest.raises(SystemExit) as ended:
             main([*required, *extra])
@@ -142,7 +142,7 @@ def test_same_branch_guidance_in_rejection_and_help(
     with pytest.raises(SystemExit):
         main(["--help"])
     shown = "".join(capsys.readouterr().out.split())
-    assert "統合先と違うbranchへ送る時だけ、送信先を渡す" in shown
+    assert "統合先と違うブランチへ送る時だけ、送信先を渡す" in shown
 
 
 def test_remote_ref_head_distinguishes_absence_from_failure(tmp_path: pathlib.Path) -> None:

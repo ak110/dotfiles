@@ -15,7 +15,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 
-pytestmark = [pytest.mark.cpu_limit(4.0, reason="実Gitでブランチの受け渡し・候補の作成・push・WIの採用までを試す。")]
+pytestmark = [pytest.mark.cpu_limit(4.0, reason="実Gitでブランチの受け渡し・候補の作成・プッシュ・WIの採用までを試す。")]
 
 _CHECK = """import os, pathlib, sys
 tree = pathlib.Path(__file__).parent
@@ -155,12 +155,12 @@ def test_extra_commit_and_unlisted_branch_do_not_land(queue: _Queue) -> None:
     first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
     queue.merge(first[2], second[2])
     code, _, err = queue.land(first[1])
-    assert code == 2 and "渡されたブランチのmergeでない" in err
+    assert code == 2 and "渡されたブランチのマージでない" in err
     queue.merge(first[2])
     (queue.repo / "extra").write_text("1", encoding="utf-8")
     git_repository.commit_all(queue.repo, "feat: 担当が足した変更")
     code, _, err = queue.land(first[1])
-    assert code == 2 and "渡されたブランチのmergeでない" in err
+    assert code == 2 and "渡されたブランチのマージでない" in err
     queue.merge(first[2])
     code, _, err = queue.land(first[1], second[1])
     assert code == 2 and "先端が候補にない" in err

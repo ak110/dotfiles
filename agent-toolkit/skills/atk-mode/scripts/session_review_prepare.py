@@ -1,6 +1,6 @@
 """セッション振り返りの入力を抽出し、会話・比較材料・候補・統計を作業ディレクトリへ書く。
 
-1回の実行で証拠bundleを抽出し、会話の流れ・比較材料・問題候補・統計を書いて、所在を1行のJSONで返す。
+1回の実行で証拠バンドルを抽出し、会話の流れ・比較材料・問題候補・統計を書いて、所在を1行のJSONで返す。
 会話の流れはメインのユーザー発話ごとの時系列と委譲先ごとの活動概要を、詳細の記録位置とともに示した文書であり、
 メインが最初に全体を通読する。
 原因と対策の確定、AWIの起草と投入はメインが自身のコンテキストで行うため、本スクリプトはキューを変更しない。
@@ -81,14 +81,14 @@ _STATS_MAX_BYTES = 30_000
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     session = parser.add_mutually_exclusive_group(required=True)
-    session.add_argument("--transcript", metavar="PATH", help="Claude Codeのtranscriptパス。")
-    session.add_argument("--codex-thread-id", metavar="ID", help="Codexのthread ID。")
+    session.add_argument("--transcript", metavar="PATH", help="Claude Codeのトランスクリプトパス。")
+    session.add_argument("--codex-thread-id", metavar="ID", help="CodexのスレッドID。")
     parser.add_argument(
         "--codex-home", type=pathlib.Path, metavar="DIR", help="Codexの記録の保存先。省略時はCODEX_HOMEか~/.codex。"
     )
     session.add_argument("--agy-session-id", metavar="ID", help="Antigravityの会話ID。")
     session.add_argument("--opencode-session-id", metavar="ID", help="OpenCodeのses_で始まるセッションID。")
-    session.add_argument("--agents-session-id", metavar="ID", help="agents_serverが起動した委譲先のsession ID。")
+    session.add_argument("--agents-session-id", metavar="ID", help="agents_serverが起動した委譲先のセッションID。")
     parser.add_argument(
         "--opencode-db",
         metavar="PATH",
@@ -111,7 +111,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "全量分析・候補文書・統計・failure ledgerは生成・更新しない。",
     )
     extent = parser.add_mutually_exclusive_group()
-    extent.add_argument("--after", metavar="PATH", help="前回範囲に使うscope JSONを明示する。")
+    extent.add_argument("--after", metavar="PATH", help="前回範囲に使うscope.jsonを明示する。")
     extent.add_argument("--full", action="store_true", help="前回確定済みの範囲を使わず全量を分析する。")
     parser.add_argument(
         "--observation-boundary",
@@ -129,12 +129,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-since",
         type=session_conversation.timestamp,
-        help="開始日時（timezone付きISO8601、境界を含む）。",
+        help="開始日時（タイムゾーン付きISO8601、境界を含む）。",
     )
     parser.add_argument(
         "--conversation-until",
         type=session_conversation.timestamp,
-        help="終了日時（timezone付きISO8601、境界を含む）。",
+        help="終了日時（タイムゾーン付きISO8601、境界を含む）。",
     )
     parser.add_argument(
         "--conversation-recent",
@@ -144,7 +144,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-after",
         type=session_conversation.nonnegative_integer,
-        help="同じwork-dirの保存bundleから定まる時系列順のイベント位置より後。未知時刻は末尾の別区分。0は先頭。",
+        help="同じwork-dirの保存バンドルから定まる時系列順のイベント位置より後。未知時刻は末尾の別区分。0は先頭。",
     )
     parser.add_argument(
         "--conversation-max-bytes",
@@ -173,7 +173,7 @@ _MISSING_NEXT_ACTIONS = {
     ),
     "bundle": (
         "表示した原因と入力引数を確かめ、記録を持つホストで再実行する。"
-        "OpenCodeでは`--opencode-session-id`と`--opencode-db`の値・読取権限・schemaを確認する"
+        "OpenCodeでは`--opencode-session-id`と`--opencode-db`の値・読取権限・スキーマを確認する"
     ),
 }
 
@@ -299,10 +299,10 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
             resolution = session_registry.resolve_conversation(args.agents_session_id)
             info = resolution.resume_info or resolution.handoff_info
             if info is None:
-                raise ValueError("session登録簿から実行エンジンを解決できない")
+                raise ValueError("セッション登録簿から実行エンジンを解決できない")
             record = session_record_paths.find_session_record(args.agents_session_id, codex_home=args.codex_home)
             if record is None or len(record.paths) != 1 or record.engine != info.engine:
-                raise ValueError("登録済みsessionのセッション記録を一意に解決できない")
+                raise ValueError("登録済みセッションのセッション記録を一意に解決できない")
             if info.engine in {"claude", "agy"}:
                 args.transcript = str(record.paths[0])
             elif info.engine == "codex":
@@ -332,7 +332,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
     if args.conversation_since and args.conversation_until and args.conversation_since > args.conversation_until:
         return _missing("bundle", "開始日時が終了日時より後。--conversation-sinceと--conversation-untilを確認する")
     if args.conversation_after is not None and args.work_dir is None:
-        return _missing("bundle", "--conversation-afterには同じbundleを持つ--work-dirを指定する")
+        return _missing("bundle", "--conversation-afterには同じバンドルを持つ--work-dirを指定する")
     if args.codex_home is not None and args.codex_thread_id is None:
         return _missing("bundle", "--codex-homeはCodexの記録の取得と併用する")
     if args.opencode_db is not None and args.opencode_session_id is None:
@@ -398,13 +398,13 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         try:
             source = json.loads(source_path.read_text(encoding="utf-8"))
             if not isinstance(source, dict) or not isinstance(source.get("observed_at"), str):
-                raise ValueError("保存bundleの会話入力情報が不正")
+                raise ValueError("保存バンドルの会話入力情報が不正")
             if source["session_arguments"] != session_arguments:
-                raise ValueError("保存bundleの入力指定が異なる。同じ入力と--work-dirを指定する")
+                raise ValueError("保存バンドルの入力指定が異なる。同じ入力と--work-dirを指定する")
             observed_at = source["observed_at"]
             scope_events = [*_read_jsonl(bundle_dir / "unconfirmed.jsonl"), *_read_jsonl(bundle_dir / "recovered.jsonl")]
         except (OSError, ValueError, KeyError) as error:
-            return _missing("bundle", f"継続用bundleを読めない: {error}。--conversation-afterを外して初回取得する")
+            return _missing("bundle", f"継続用バンドルを読めない: {error}。--conversation-afterを外して初回取得する")
         failure, _ = _extract_bundle(
             session_arguments,
             bundle_dir,
@@ -626,7 +626,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
     elif claims:
         (work_dir / "send-misdetection.md").write_text(claims, encoding="utf-8")
     if len(candidate_text.encode("utf-8")) > _CANDIDATES_MAX_BYTES or len(stats_text.encode("utf-8")) > _STATS_MAX_BYTES:
-        return _missing("bundle", "候補または統計の初回表示が表示予算を超えた。全量の証拠はbundleへ保持した。")
+        return _missing("bundle", "候補または統計の初回表示が表示予算を超えた。全量の証拠はバンドルへ保持した。")
     candidates_path.write_text(candidate_text, encoding="utf-8")
     stats_path.write_text(stats_text, encoding="utf-8")
 

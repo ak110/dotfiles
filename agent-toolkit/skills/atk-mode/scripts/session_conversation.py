@@ -34,9 +34,9 @@ def timestamp(value: str) -> datetime.datetime:
     try:
         parsed = datetime.datetime.fromisoformat(value)
         if parsed.tzinfo is None:
-            raise ValueError("timezoneが無い")
+            raise ValueError("タイムゾーンが無い")
     except ValueError as error:
-        raise argparse.ArgumentTypeError("timezone付きのISO8601日時を指定する") from error
+        raise argparse.ArgumentTypeError("タイムゾーン付きのISO8601日時を指定する") from error
     return parsed
 
 
@@ -70,7 +70,7 @@ def window_document(
 ) -> tuple[str, dict[str, Any]]:
     after = args.conversation_after or 0
     if after > len(events):
-        raise ValueError("--conversation-afterがbundleの範囲外。次の操作: 同じwork-dirの前回位置を指定する")
+        raise ValueError("--conversation-afterがバンドルの範囲外。次の操作: 同じwork-dirの前回位置を指定する")
     records = args.conversation_record
     since, until = args.conversation_since, args.conversation_until
 
@@ -131,8 +131,8 @@ def window_document(
             f"\n対象{len(eligible)}件、件数条件後{len(selected)}件、表示{count}件。"
             f"件数条件の省略{len(eligible) - len(selected)}件、予算による省略{remaining}件（位置{omitted_range}）、"
             f"本文抜粋{clipped}件。\n"
-            f"継続位置: {cursor}。同じbundle・条件の続き: `{continue_command} --conversation-after {cursor}`\n"
-            "継続時は同じwork-dirの保存bundleを使う。件数条件の省略分はrecentを外してafter 0で取得する。\n"
+            f"継続位置: {cursor}。同じバンドル・条件の続き: `{continue_command} --conversation-after {cursor}`\n"
+            "継続時は同じwork-dirの保存バンドルを使う。件数条件の省略分はrecentを外してafter 0で取得する。\n"
             f"全文は元記録から取得する。詳細: `{detail_command} --detail <記録>:<行番号>`。\n"
         )
 

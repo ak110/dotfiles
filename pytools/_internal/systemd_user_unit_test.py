@@ -95,7 +95,7 @@ def test_setup_records_known_restart_reasons_before_restart(tmp_path: pathlib.Pa
         index for index, event in enumerate(events) if event == ("command", "systemctl --user restart tool.service")
     )
     assert journal_index < restart_index
-    assert events[journal_index][1] == ("tool.serviceを再起動します: unit更新, ランチャー更新, 初回有効化, 非稼働\n")
+    assert events[journal_index][1] == ("tool.serviceを再起動します: ユニット更新, ランチャー更新, 初回有効化, 非稼働\n")
 
 
 def test_setup_skips_missing_executable(tmp_path: pathlib.Path) -> None:
@@ -117,7 +117,7 @@ def test_setup_does_not_rewrite_matching_unit(tmp_path: pathlib.Path, monkeypatc
 
     def unexpected_write(*args: object, **kwargs: object) -> None:
         del args, kwargs
-        raise AssertionError("一致するunitを書き直した")
+        raise AssertionError("一致するユニットを書き直した")
 
     monkeypatch.setattr(common, "run_subprocess", _recording(commands, stable=True))
     monkeypatch.setattr(common, "atomic_write_text", unexpected_write)

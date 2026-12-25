@@ -209,7 +209,7 @@ def _limit_claude(monkeypatch: pytest.MonkeyPatch, *, waits: bool) -> None:
         ),
         (_ORCHESTRATOR, "failed", ["動いていない（セッションの状態: failed。後任の起動の見込みは記録から示せない）"]),
         (_ORCHESTRATOR, "running", ["orch-1（第344世代）、動作中"]),
-        (_ORCHESTRATOR, "completed", ["orch-1（第344世代）、turnの区切りで待機中"]),
+        (_ORCHESTRATOR, "completed", ["orch-1（第344世代）、ターンの区切りで待機中"]),
         (_ORCHESTRATOR, None, ["orch-1（第344世代）、待機中", "登録に無い"]),
         (_ORCHESTRATOR, "照会できない", ["セッションの状態を照会できない"]),
     ],
@@ -242,7 +242,7 @@ def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.Mo
     line = cli.orchestrator_line(_ORCHESTRATOR, status, orchestrator_status.usage_wait(entry))
     resets_at, check_at = (display_time.format_display_iso(error[key]) for key in ("resets_at", "payg_check_at"))
     assert f"解除待ち（seven_day、解除予定 {resets_at}、{check_at}に従量課金" in line
-    assert "turnを実行中" not in line
+    assert "ターンを実行中" not in line
 
 
 @pytest.mark.parametrize("wait", [{}, {"failure_pause_until": 1_800_000_000.0}], ids=["idle", "paused"])

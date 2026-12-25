@@ -76,7 +76,7 @@ class LaunchAttempt(pydantic.BaseModel):
     @pydantic.model_validator(mode="after")
     def check_receipt(self) -> Self:
         if (self.status == LaunchStatus.ACCEPTED) != bool(self.manifest_path):
-            raise ValueError("起動試行の受付状態とmanifestが一致しない")
+            raise ValueError("起動試行の受付状態とマニフェストが一致しない")
         return self
 
     def save(self, path: pathlib.Path) -> None:
@@ -126,9 +126,9 @@ class ReviewBatch(pydantic.BaseModel):
     @pydantic.model_validator(mode="after")
     def check_failure(self) -> Self:
         if self.status == BatchStatus.FAILED and (not self.failure_key or not self.error):
-            raise ValueError("失敗batchにfailure_keyまたはerrorが無い")
+            raise ValueError("失敗バッチにfailure_keyまたはerrorが無い")
         if self.status == BatchStatus.USAGE_LIMIT_PAUSED and self.usage_resume_at is None:
-            raise ValueError("利用上限で中断したbatchに再開予定時刻が無い")
+            raise ValueError("利用上限で中断したバッチに再開予定時刻が無い")
         return self
 
 
@@ -236,7 +236,7 @@ class BatchWriter:
     def create(self, value: session_review_storage.BatchInput) -> session_review_storage.SavedBatch:
         with locked():
             if self.path.exists():
-                raise ValueError("既存batchは作成し直せない")
+                raise ValueError("既存バッチは作成し直せない")
             return self._save({**value, "status": BatchStatus.RUNNING})
 
     def _save(self, value: session_review_storage.ActiveBatch) -> session_review_storage.SavedBatch:
@@ -248,7 +248,7 @@ class BatchWriter:
     def _active(self) -> session_review_storage.ActiveBatch:
         batch = self.load()
         if batch.status in {BatchStatus.COMPLETED, BatchStatus.RESOLVED}:
-            raise ValueError("確定済みbatchは更新できない")
+            raise ValueError("確定済みバッチは更新できない")
         return cast(session_review_storage.ActiveBatch, batch.model_dump(exclude_unset=True))
 
     def fail(
@@ -285,7 +285,7 @@ class BatchWriter:
         with locked():
             value = self._active()
             if value["status"] != BatchStatus.FAILED:
-                raise ValueError("失敗していないbatchの失敗報告は確定できない")
+                raise ValueError("失敗していないバッチの失敗報告は確定できない")
             saved = self._save({**value, "report_synced": synced})
             for target in saved["targets"]:
                 TargetGeneration(target["host"], target["session_id"]).fail(
@@ -330,7 +330,7 @@ class BatchWriter:
             if not (value.get("prepared") or value.get("line_ids")) or any(
                 item.get("unconfirmed_scope") and item.get("partial_analysis") is not True for item in value["prepared"]
             ):
-                raise ValueError("未準備または未確認範囲のあるbatchは完了できない")
+                raise ValueError("未準備または未確認範囲のあるバッチは完了できない")
             return self._save({**value, "analysis_succeeded": True})
 
     def prepare(self, prepared: dict[str, Any]) -> session_review_storage.SavedBatch:
@@ -380,7 +380,7 @@ class BatchWriter:
         with locked():
             value = self._active()
             if value["status"] != BatchStatus.RUNNING:
-                raise ValueError("実行中でないbatchは中断の再試行へ移せない")
+                raise ValueError("実行中でないバッチは中断の再試行へ移せない")
             return self._save({**value, "status": BatchStatus.RESOLVED, "error": reason, "interrupted_retry": True})
 
     def resolve(self, *, waiting: set[str] | None = None) -> session_review_storage.SavedBatch:
@@ -388,9 +388,9 @@ class BatchWriter:
             value = self._active()
             if value["status"] == BatchStatus.FAILED:
                 if not value.get("report_synced") or waiting is None or any(t["key"] in waiting for t in value["targets"]):
-                    raise ValueError("未報告または未解消の失敗batchは解決できない")
+                    raise ValueError("未報告または未解消の失敗バッチは解決できない")
             elif any(not target.get("review_batch") for target in value["targets"]):
-                raise ValueError("通常対象の残るbatchは解決できない")
+                raise ValueError("通常対象の残るバッチは解決できない")
             return self._save({**value, "status": BatchStatus.RESOLVED})
 
 
@@ -400,7 +400,7 @@ def timestamp() -> str:
 
 def key(host: str, session_id: str) -> str:
     if host not in {"claude", "codex", "agy", "opencode"} or session_launchers.valid_launcher(session_id) is None:
-        raise ValueError("振り返り対象のhostまたは会話IDが不正")
+        raise ValueError("振り返り対象のホストまたは会話IDが不正")
     return f"{host}-{session_id}"
 
 
@@ -661,7 +661,7 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
         raise ValueError("未確認範囲を含む準備は成功確定できない")
     scope = read(pathlib.Path(str(prepared["scope_path"])))
     if scope.get("version") != 1 or not isinstance(scope.get("records"), dict):
-        raise ValueError("準備済みscopeの形式が不正")
+        raise ValueError("準備済みスコープの形式が不正")
     for record_id, entry in scope["records"].items():
         if (
             not isinstance(entry, dict)
@@ -669,11 +669,11 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
             or isinstance(entry["through_line"], bool)
             or entry["through_line"] < 0
         ):
-            raise ValueError("準備済みscopeの行境界が不正")
+            raise ValueError("準備済みスコープの行境界が不正")
 
         boundary = entry.get("observed_through_line", entry["through_line"]) if partial else entry["through_line"]
         if not isinstance(boundary, int) or isinstance(boundary, bool) or boundary < entry["through_line"]:
-            raise ValueError("準備済みscopeの観測行境界が不正")
+            raise ValueError("準備済みスコープの観測行境界が不正")
         path = pathlib.Path(entry["path"])
         loaded = session_family._load_records_checked(str(path))
         if loaded.records is None and (relocated := _relocated_codex_record(record_id, path)) is not None:
@@ -751,9 +751,10 @@ def cleanup_prepared(
         return _cleanup_prepared(prepared, completed_before, allow_partial_analysis, active_bundles)
     except (OSError, ValueError, KeyError, TypeError) as error:
         logging.getLogger(__name__).warning(
-            "bundle回収を保留: %s: %s。対象の内容とアクセス権を確認し、破損した記録は元のセッション記録から作り直してください。"
+            "バンドル回収を保留: %s: %s。"
+            "対象の内容とアクセス権を確認し、破損した記録は元のセッション記録から作り直してください。"
             "原因の解消後、atk run-skill --args batch agent-toolkit:review-session で回収を再試行できます",
-            prepared.get("scope_path", "scopeの所在不明"),
+            prepared.get("scope_path", "スコープの所在不明"),
             error,
         )
         return False
@@ -782,11 +783,11 @@ def _cleanup_prepared(prepared: Mapping[str, Any], before: float | None, partial
         try:
             previous = previous_scope(prepared)
             if before is None or previous is None or read(previous)["records"] != read(scope)["records"]:
-                logging.getLogger(__name__).info("旧bundleを保持（成功scopeとの一致を未確認、操作不要）: %s", scope)
+                logging.getLogger(__name__).info("旧バンドルを保持（成功スコープとの一致を未確認、操作不要）: %s", scope)
                 return False
         except (OSError, ValueError, KeyError) as error:
             logging.getLogger(__name__).warning(
-                "旧bundle回収を保留: %s: %s。scopeと成功済み範囲記録の内容・アクセス権を確認してください。"
+                "旧バンドル回収を保留: %s: %s。スコープと成功済み範囲記録の内容・アクセス権を確認してください。"
                 "破損した記録は元のセッション記録から作り直し、"
                 "atk run-skill --args batch agent-toolkit:review-session で再試行してください",
                 scope,
@@ -811,7 +812,7 @@ def _cleanup_prepared(prepared: Mapping[str, Any], before: float | None, partial
         except OSError as error:
             succeeded = False
             logging.getLogger(__name__).warning(
-                "bundle回収失敗: %s: %s。対象を使用中の操作が終わるまで待ち、削除権限を確認してください。"
+                "バンドル回収失敗: %s: %s。対象を使用中の操作が終わるまで待ち、削除権限を確認してください。"
                 "原因の解消後、atk run-skill --args batch agent-toolkit:review-session で回収を再試行できます",
                 path,
                 error,
@@ -892,7 +893,7 @@ def sweep_reviewed(*, now: float) -> None:
                 if manifest["status"] != "resolved":
                     referenced.update(target["key"] for target in manifest["targets"])
             except (OSError, ValueError, KeyError, TypeError) as error:
-                raise ValueError(f"batchの実行記録を確認できない: {path}: {error}") from error
+                raise ValueError(f"バッチの実行記録を確認できない: {path}: {error}") from error
         _sweep_reviewed(referenced, expired_before=now - 30 * 24 * 60 * 60)
 
 

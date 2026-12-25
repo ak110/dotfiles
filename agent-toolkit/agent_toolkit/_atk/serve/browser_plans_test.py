@@ -529,7 +529,7 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
     1.5,
     reason=(
         "計画ファイルの一覧と検索の取得に失敗した場合は、エラー表示にserveのホストと、失敗した操作ま"
-        "たは検索条件を示す。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.619秒）。"
+        "たは検索条件を示す。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.619秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

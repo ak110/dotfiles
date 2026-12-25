@@ -34,7 +34,7 @@ def parse_git_timeout(raw_value: str | None) -> int | None:
 
 
 class GitReclaimError(RuntimeError):
-    """残ったGit操作がindexや作業ツリーを書き換え得るため、任意プラグイン更新の失敗として続行せず、chezmoiの適用へ進まず
+    """残ったGit操作がインデックスや作業ツリーを書き換え得るため、任意プラグイン更新の失敗として続行せず、chezmoiの適用へ進まず
     に更新全体を止める。 pyfltr: allow-comment(判断の理由)
     """
 
@@ -113,7 +113,7 @@ def run_git_pull(
 
 
 def _rebase_plugin(step_no: int, total: int, plugin: pathlib.Path, remaining: Callable[[], float | None]) -> int:
-    """自動退避は他の編集者の未commitの変更と競合しうるため使わない。 pyfltr: allow-comment(判断の理由)"""
+    """自動退避は他の編集者の未コミットの変更と競合しうるため使わない。 pyfltr: allow-comment(判断の理由)"""
     behind = _retry_git_value("rev-list", "--count", "HEAD..@{upstream}", plugin=plugin, timeout=remaining())
     if behind == "0":
         return 0
@@ -125,7 +125,7 @@ def _rebase_plugin(step_no: int, total: int, plugin: pathlib.Path, remaining: Ca
         message = f"{plugin}の上流との差分または作業ツリーの状態を確認できないため、取り込みませんでした。"
     elif changes:
         message = (
-            f"{plugin}に未commitの変更があるため、上流の{behind}件のcommitを取り込みませんでした"
+            f"{plugin}に未コミットの変更があるため、上流の{behind}件のコミットを取り込みませんでした"
             "（作業ツリーは変えていません）。"
         )
     else:
@@ -263,7 +263,7 @@ def _run_git_pull_once(
         print(f"=== [{step_no}/{total}] {title} ===", flush=True)
     update_dotfiles_runtime.logger.info("stage開始: %d/%d %s", step_no, update_dotfiles_runtime.LOG_STAGE_TOTAL, title)
     started_at = time.monotonic()
-    # Windowsではreader threadがpipeを閉じる。主スレッドでpipeのロックを待つPopen.__exit__を避ける。
+    # Windowsでは読み取り用のスレッドがパイプを閉じる。主スレッドでパイプのロックを待つPopen.__exit__を避ける。
     # pyfltr: allow-comment(外部制約)
     transport_options: list[str] = []
     environment = update_dotfiles_runtime.git_env() if plugin is None else update_dotfiles_runtime.child_env()

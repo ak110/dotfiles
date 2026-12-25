@@ -2,7 +2,7 @@
 name: git-sync-interleavings
 user-invocable: false
 description: >
-  private-notesのGit同期のロック、pull、push、commit、分岐の合成、WIの適用直前の照合、
+  private-notesのGit同期のロック、プル、プッシュ、コミット、分岐の合成、WIの適用直前の照合、
   `_atk/wi/mutations/targets.py`の保存順序、重なった変更の合成（`_atk/notes_merge.py`・`_atk/wi/conflict_copy.py`・`_atk/wi/entry_merge.py`・`_atk/wi/archive_merge.py`・`_atk/config_shared_merge.py`）、
   完了WIの退避（`_atk/wi/archive_writer.py`）と再開（`_atk/wi/restore.py`）、
   添付の保存（`_atk/wi/attachments.py`）、`_atk/wi/legacy.py`の旧形式の移行、
@@ -22,7 +22,7 @@ description: >
 
 ## 実行
 
-裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）と一括操作で候補が変わっていないかの確認は、停止位置を固定した補助試験も動かす。
+裏の同期（`wi/background_sync.py`のワーカーが、WIの操作とは別にリモートと受信・送信する処理）と一括操作で候補が変わっていないかの確認は、停止位置を固定した補助試験も動かす。
 どちらも総当たり試験を代用しない。
 
 ```bash
@@ -31,7 +31,7 @@ uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/w
 
 補助試験は、指定した停止位置に各主体が1回だけ更新する場合に限る。
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
-`atk serve`の定期の同期は、先端を照会し、変化があれば同じworkerを始めるだけなので列挙しない。
+`atk serve`の定期の同期は、先端を照会し、変化があれば同じワーカーを始めるだけなので列挙しない。
 
 ```bash
 cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file git_sync_interleaving_test.py
@@ -53,37 +53,37 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 - 共有ロックの保持者記録は、取得できなかった照会の診断に使う。
   記録はロックの取得・保持・解放の判断から独立している。
 - 1手順は、`agent_toolkit._git.command._launch`を通る1回のGitの起動、`git_sync_lock._RepoLock.acquire`の最初の取得、1つの項目の書き換えである。
-- 止める手順は、remoteへの操作（`ls-remote`、`fetch`、`push`）、複数の主体が使うcloneのロックの取得、そのcloneへのロックの外の操作である。
-  共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。
+- 止める手順は、リモートへの操作（`ls-remote`、`fetch`、`push`）、複数の主体が使うクローンのロックの取得、そのクローンへのロックの外の操作である。
+  共有しないクローンへの操作と、ロックの保持者のそのクローンへの操作は止めずに続けて実行する。
   配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無や`core.sshCommand`の照会も停止の対象外とする。
   ロックの外の操作は、性質の違反として記録する。
-- sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やremoteの読み取り同士の重複探索を省く。
+- sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やリモートの読み取り同士の重複探索を省く。
   参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
   等価と記された実行も最後まで進め、性質を判定して順序数に含める。
-  workerを含むときは、remoteへの操作と共有cloneへの操作を独立とせずに列挙する。
-  fetchが同期専用refへ書き、pushが通常の追跡refへ及ぶことがあるためである。
+  ワーカーを含むときは、リモートへの操作と共有クローンへの操作を独立とせずに列挙する。
+  フェッチが同期専用refへ書き、プッシュが通常の追跡refへ及ぶことがあるためである。
 - 停止の上限を超えた主体の終了が確認できない場合は、主体名と手順の列を出力し、そのpytestプロセスで後続のシナリオを実行しない。
 - 主体の更新は`wi/mutations/transitions.py`の状態遷移と同じ`Storage.mutation(push_pending=True)`と`Mutation.commit`で行う。
-  主体Cは`atk`を使わない別ホストで、取得・commit・pushを1手順で行う。
+  主体Cは`atk`を使わない別ホストで、取得・コミット・プッシュを1手順で行う。
   非同期のAは`wi_sync.local_save(True)`を使う。
-  Wは同じcloneの`background_sync.run`を1回実行する。
+  Wは同じクローンの`background_sync.run`を1回実行する。
   `atk serve`の`Operations`も`Storage(local_only=True)`で変更を確定する。
   明示同期も同じ取り込み・送り直し・排他の関数を使う。
 - 対象の関数は次のとおりである。
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`ensure_not_rebasing`。
   - どの同期処理からも共通して上流の取り込みを担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`。
-  - 共有先と分かれた手元のcommitを載せ直す`notes_merge.replay`と、残す版を選ぶ`wi/conflict_copy.py`の`choose`。
+  - 共有先と分かれた手元のコミットを載せ直す`notes_merge.replay`と、残す版を選ぶ`wi/conflict_copy.py`の`choose`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
   - `wi/entry_merge.py`の`merge`（両側で変わったWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
   - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の取り込み、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
-- 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。
+- 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、プッシュは参照を1回で更新する。
   参照のロックの競合による失敗、通信・認証の失敗と時間切れ、ロックの待機上限、操作の途中のプロセスの停止は範囲外とする。
   更新回数の上限を超える継続的な書き込みと、Windowsでのプロセス起動の違いも範囲外とする。
   後続の同期は他の主体が動かない状態で1回だけ行う。
-  直前のpushの処理中にremoteが返す一時的な拒否はこの列挙に含めず、「pushの送り直しを範囲を限って確かめる試験」で確かめる。
+  直前のプッシュの処理中にリモートが返す一時的な拒否はこの列挙に含めず、「プッシュの送り直しを範囲を限って確かめる試験」で確かめる。
 
 ## 性質と害、試験が働く証拠
 
@@ -98,7 +98,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file git_syn
 ## シナリオ
 
 シナリオは`_SCENARIOS`にある。
-主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommit、Wは裏の同期で、`x`・`y`・`z`はcloneの名前である。
+主体A・B・Dは`atk`の更新（DはAと同じクローンを使う3つ目の主体）、Cは別ホストのコミット、Wは裏の同期で、`x`・`y`・`z`はクローンの名前である。
 
 次は列挙の範囲外で、対象の関数の試験が直接確かめる。
 
@@ -110,18 +110,18 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file git_syn
 乱数が重なった場合の競合は列挙しない。
 
 上限は3主体とする。
-workerのないシナリオでは各更新主体が1回ずつ更新する。
-workerのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
+ワーカーのないシナリオでは各更新主体が1回ずつ更新する。
+ワーカーのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
 Wの起動1回の内側にある再試行は、製品コードの上限を使う。
 
 ## tellの共有の受付
 
 `agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py`は、`message_box.post`・`message_box.claim`の順序を本書の総当たり試験と同じ枠組み（`scheduled_git`、`Run`）で列挙する。
 2つの関数は、`atk wi process-loop tell`の伝言をprivate-notesの共有の受付で届ける。
-送り手Tと2つのスーパーバイザーS1・S2は別々の複製を使い、各主体は1回ずつ操作する（Tは伝言か取り消しを1件書いてpush、S1・S2は受付を1回取得して印をpush）。
+送り手Tと2つのスーパーバイザーS1・S2は別々の複製を使い、各主体は1回ずつ操作する（Tは伝言か取り消しを1件書いてプッシュ、S1・S2は受付を1回取得して印をプッシュ）。
 後続の取得は他の主体が動かない状態でS1・S2の順に2回ずつ行う。
 各スーパーバイザーは別の場所とし、製品の取り込み（`Inbox._claim_messages`）で項目にした伝言と、契約に残る指示（`kept`）を数える。
-3回以上の取得、3つ以上のスーパーバイザー、印のpushの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない。
+3回以上の取得、3つ以上のスーパーバイザー、印のプッシュの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない。
 
 ```bash
 cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file message_box_interleaving_test.py
@@ -130,20 +130,20 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 送り手の照会（`tell --status`）は列挙しない。
 待つ照会（`tell --status <ID> --wait <秒数>`）の契約は、`uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py`の直接試験で確かめる。
 
-- 照会は受付の取得と印の読み取りだけを行い、未送信のcommitのpushと旧形式の移行をしない。
+- 照会は受付の取得と印の読み取りだけを行い、未送信のコミットのプッシュと旧形式の移行をしない。
 - 上限まで未配達は、最後に終えた照会で確認できる履歴に印が無かったという意味である。
   上限で打ち切った照会と上限後に終えた照会は数えず、上限の時刻まで印が無いことは確かめない。
 - 使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で、手元の履歴を確かめられ、かつ作業ツリーから読んだ受付に伝言が無い時だけである。
-  履歴を確かめられたとは、remoteがあれば手元がupstreamと一致し、remoteが無ければ手元が唯一の履歴であることを指す。
-  履歴の上に伝言が無いこと自体は確かめない（未commitの削除などは区別しない）。
-- 同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は、確認不能とする。
+  履歴を確かめられたとは、リモートがあれば手元がupstreamと一致し、リモートが無ければ手元が唯一の履歴であることを指す。
+  履歴の上に伝言が無いこと自体は確かめない（未コミットの削除などは区別しない）。
+- 同期の失敗、上限内に照会を終えられない時、リモートがあるのにupstreamが無いか未送信のコミットがある時、保存先を読めない時は、確認不能とする。
 
 旧版の印と混在する順序、後から動かし始める場所、終了待ちの場所の受け取りは列挙しない。
 
-## pushの送り直しを範囲を限って確かめる試験
+## プッシュの送り直しを範囲を限って確かめる試験
 
-`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常のpushと上流の状態を確かめてから送るpushの2通りで、pushの拒否からの回復を列挙する。
-対象は、remoteが直前のpushの処理中に返す一時的な拒否と、remoteが手元のHEADを既に持つときの拒否である。
+`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常のプッシュと上流の状態を確かめてから送るプッシュの2通りで、プッシュの拒否からの回復を列挙する。
+対象は、リモートが直前のプッシュの処理中に返す一時的な拒否と、リモートが手元のHEADを既に持つときの拒否である。
 通常のテストに含まれる。
 `git_sync.push_with_retry`とその呼び出し元を変えるときは、範囲・性質・負の対照・実行コマンドを`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`で読んで再実行する。
 
@@ -151,15 +151,15 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 - 反例の各行は、主体と、その主体が実行したGitのコマンドである。
   起こらない手順がある時に見直す試験の枠組みは、`_git_op`の分類、`atk_update`の流れ、前提である。
-- 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
+- 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のインデックスで月単位のコミットを作り、通常のプッシュで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避と再開の重なりは上のシナリオで列挙する。
-  返信・追記・削除・再退避と重なる形、退避のpushの前後の割り込み、途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は、対象の関数の試験が確かめる。
+  返信・追記・削除・再退避と重なる形、退避のプッシュの前後の割り込み、途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は、対象の関数の試験が確かめる。
 - 一括操作の取得・適用直前の受信、排他、候補が変わっていないことの確認は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
   `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定を渡す方法を変えるときは、同期境界の変更として検証する。
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - 過去の追従の記録は`docs/development/audit-records-interleavings.md`「.claude/skills/git-sync-interleavings/SKILL.md：追従：2026年12月1日〜14日」にある。
-- Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
-  WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`atk_update`を合わせる。
+- Gitの起動、ロックの区間、リモートへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
+  WIの状態遷移の流れ（`push_pending`の有無、コミットの単位）を変えたときは`atk_update`を合わせる。

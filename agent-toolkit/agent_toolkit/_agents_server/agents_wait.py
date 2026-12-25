@@ -95,7 +95,7 @@ def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
     known = [f"{session_id} {seconds}秒" for session_id, seconds in elapsed.items() if seconds is not None]
     since_start = f"担当の開始からの経過（{'、'.join(known)}）" if known else "担当の開始からの経過"
     return (
-        f"{since_start}を見込みと比べ、見込みを超えていれば成果物の側（commit、CIのrun、出力ファイル）を観測して"
+        f"{since_start}を見込みと比べ、見込みを超えていれば成果物の側（コミット、CIのrun、出力ファイル）を観測して"
         "進め方を確かめてから、同じ`atk agents wait`を再発行する"
     )
 
@@ -336,7 +336,7 @@ class _Route:
         awaiting = [dict(row) for row in self.awaiting_replies(())]
         if awaiting:
             print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in awaiting), flush=True)
-        message = f"待機対象の登録が0件で、保持中のsessionも0件です: owner={self.writer}"
+        message = f"待機対象の登録が0件で、保持中のセッションも0件です: owner={self.writer}"
         message += "; 判定値: " + wait_origins.absent_diagnostics(
             self.root_session_id, self.writer, self.recipient, self.state_root, self.scope, self.memo.counts
         )
@@ -390,7 +390,7 @@ class _Route:
                 message, code, next_action = target_error
                 return fail(message, code, next_action=next_action)
             # 待機中の対象不在は、全対象の登録簿が終了を示す場合だけ確定する。
-            # 状態投影の消失と登録簿の不在は待機開始後にsessionを喪失した根拠にならないため、その場合は待機上限まで待つ。
+            # 状態投影の消失と登録簿の不在は待機開始後にセッションを喪失した根拠にならないため、その場合は待機上限まで待つ。
             # pyfltr: allow-comment(判断の理由)
             runner_ids = self.runner_targets()
             runner_seen = runner_seen or bool(runner_ids)
@@ -452,7 +452,7 @@ class _Route:
             poll_delay = _poll_seconds(now - started)
             if wakeup is None:
                 time.sleep(min(poll_delay, remaining))
-            # runnerの担当の終わりはファイルの変更として届かないため、短い周期で確かめる。
+            # ランナーの担当の終わりはファイルの変更として届かないため、短い周期で確かめる。
             # pyfltr: allow-comment(判断の理由)
             elif wakeup.wait(min(poll_delay if runner_ids else _POLL_MAX_SECONDS, remaining)):
                 throttle = min(now + poll_delay, deadline) - time.monotonic()

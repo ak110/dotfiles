@@ -478,7 +478,7 @@ def _cmd_add(
         sys.exit(1)
     except subprocess.CalledProcessError:
         _outcome.report_failure(
-            "remote同期に失敗した。確定済みの本文を以下に再表示する",
+            "リモート同期に失敗した。確定済みの本文を以下に再表示する",
             next_action=_wi_cli_input.unsynced_next_action(private_notes),
         )
         for message in messages:

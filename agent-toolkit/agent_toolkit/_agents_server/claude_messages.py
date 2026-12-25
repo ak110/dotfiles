@@ -68,7 +68,7 @@ def recover_api_retry(session: SessionState, data: dict[str, Any], *, record_not
 
 def consume_assistant_message(session: SessionState, message: Any) -> None:
     """正常なメッセージではテキストの有無によらず活動時刻を進める。
-    進めないと、ツール呼び出しだけを長時間続けるsessionへ停滞の印が付き、委譲元が不要な催促と巻き取りへ進む。
+    進めないと、ツール呼び出しだけを長時間続けるセッションへ停滞の印が付き、委譲元が不要な催促と巻き取りへ進む。
     API失敗（429など）は`error`付きの合成メッセージとして`ResultMessage`より前に届くため、モデル出力と活動時
     刻の更新から除く。 pyfltr: allow-comment(判断の理由)
     """

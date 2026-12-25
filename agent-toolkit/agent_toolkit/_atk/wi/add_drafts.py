@@ -547,5 +547,5 @@ def ensure_destinations(
         raw = metadata.get("target_repo", basis.repo)
         if not isinstance(raw, str) or resolve_repo_id_or_raise(raw) != basis.repo or branch != commit_branch:
             raise WebInputError(
-                Check.MISTAKE.explain("起草の基点を使う原稿の宛先が別repoまたは別ブランチ"), next_action=DRAFT_BASIS_NEXT
+                Check.MISTAKE.explain("起草の基点を使う原稿の宛先が別リポジトリまたは別ブランチ"), next_action=DRAFT_BASIS_NEXT
             )

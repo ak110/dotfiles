@@ -198,7 +198,7 @@ def _pin_prepared(manifest: dict[str, Any], *, executor: session_registry.Proces
         try:
             scope = managed_temp.contained_target(path / "bundle/scope.json")
             if not scope.is_file():
-                raise ValueError(f"準備資料が見つからない: {path}。元の記録を確かめ、新しいbatchとして準備し直してください")
+                raise ValueError(f"準備資料が見つからない: {path}。元の記録を確かめ、新しいバッチとして準備し直してください")
             directory = path
             if executor is not None:
                 directory = managed_temp.create_session_temp("review-batch-owner", path.parent) if legacy else scope.parent
@@ -272,13 +272,13 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
     manifest = session_review.BatchWriter(path).load().model_dump(mode="json", exclude_unset=True)
     if str(path) != args.batch_manifest or manifest.get("run_id") != args.run_id:
         outcome.report_failure(
-            "再開するbatchの実行識別子と保存先が一致しない", next_action="元のbatch実行記録を確認する", check=Check.MISTAKE
+            "再開するバッチの実行識別子と保存先が一致しない", next_action="元のバッチ実行記録を確認する", check=Check.MISTAKE
         )
         return 2
     session_review.launch_result(manifest=path)
     if manifest["status"] in {"completed", "resolved"}:
         run_skill_state.mark_completed(args.run_id)
-        outcome.report_success(f"既に完了したbatch: {path}")
+        outcome.report_success(f"既に完了したバッチ: {path}")
         return 0
     if execution_live(manifest):
         outcome.report_warning("振り返りの子が実行中", next_action="終了後に同じ実行を再開する")
@@ -307,7 +307,7 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
             run_skill_batch_failures.fail_batch(
                 manifest,
                 path,
-                getattr(args, "batch_failure", None) or f"run-skill-exit-{code}: 元のbatchの再開が完了しなかった",
+                getattr(args, "batch_failure", None) or f"run-skill-exit-{code}: 元のバッチの再開が完了しなかった",
                 exit_code=code,
             )
             return code

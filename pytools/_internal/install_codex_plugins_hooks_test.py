@@ -194,8 +194,8 @@ def test_external_hook_reports_the_claude_cause_and_command(tmp_path, monkeypatc
     message = capsys.readouterr().err
     assert "Claude Code" in message
     assert "claude plugin list --json" in message
-    assert "Codexのplugin一覧" not in message
-    assert "同じhookを再実行" in message
+    assert "Codexのプラグイン一覧" not in message
+    assert "同じフックを再実行" in message
 
 
 @pytest.mark.parametrize("placement", ["bundled", "installed-new", "installed-legacy"])
@@ -300,7 +300,7 @@ def test_hook_wrapper_restores_missing_pinned_root_from_same_claude_version(
         raise SystemExit(0)
 
     monkeypatch.setattr(os, "execv", execute)
-    monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: pytest.fail("同版Claude cacheで復旧できる"))
+    monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: pytest.fail("同版Claudeキャッシュで復旧できる"))
 
     with pytest.raises(SystemExit, match="0"):
         raise SystemExit(runpy.run_path(str(wrapper))["main"]())

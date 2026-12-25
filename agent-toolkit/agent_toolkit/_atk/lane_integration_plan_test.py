@@ -86,7 +86,7 @@ def test_lane_with_saved_plan_integrates_twice(
         assert "計画" not in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
         adopted = wi_entry_files.entry_path(notes, wi, state="adopted").read_text(encoding="utf-8")
-        assert f"{record['base_branch']}へ取り込んだ（{head[:7]}。pushはまだ含まない）" in adopted
+        assert f"{record['base_branch']}へ取り込んだ（{head[:7]}。プッシュはまだ含まない）" in adopted
     assert not source.exists() and not review.exists()
     relative = saved.with_suffix(".exec-review.tsv").relative_to(notes).as_posix()
     expected = "second" if change == "updated" else "first"
@@ -230,7 +230,7 @@ def test_integration_started_by_old_version_finishes(
     assert source.is_file()
 
 
-@pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteにWIを送る実取り込みを確かめる。")
+@pytest.mark.cpu_limit(3.0, reason="ローカルベアリモートにWIを送る実取り込みを確かめる。")
 def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

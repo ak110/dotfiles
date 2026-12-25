@@ -53,7 +53,7 @@ def test_file_holders_preserves_api_state_and_closes_handle(monkeypatch: pytest.
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
     monkeypatch.setattr(process_scan, "identity", lambda pid, **_kwargs: {"pid": pid, "created_at": 1.0, "ppid": 12})
     if outcome in ("raise", "close-failed"):
-        with pytest.raises(OSError, match="模擬API失敗" if outcome == "raise" else "handleを閉じられません"):
+        with pytest.raises(OSError, match="模擬API失敗" if outcome == "raise" else "ハンドルを閉じられません"):
             resource_diagnostics.file_holders(pathlib.Path("failure"))
     else:
         result = resource_diagnostics.file_holders(pathlib.Path("failure"))
@@ -149,13 +149,13 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
     if diagnostic_failure:
         diagnostic = capsys.readouterr().err
         assert "unavailable=RuntimeError" in diagnostic
-        assert "元の回収例外のtraceback" in diagnostic and "原因分析担当へ渡せ" in diagnostic
+        assert "元の回収例外のトレースバック" in diagnostic and "原因分析担当へ渡せ" in diagnostic
     if failure_stage == "reclaim":
         cleanup.assert_not_called()
     if not diagnostic_failure:
         line = next(line for line in capsys.readouterr().err.splitlines() if line.startswith("resource-diagnostics: "))
         record = json.loads(line.removeprefix("resource-diagnostics: "))
-        assert "元の回収例外のtraceback" in record["next_action"]
+        assert "元の回収例外のトレースバック" in record["next_action"]
         if failure_stage == "delete":
             holders.assert_called_with(target)
             assert record["failures"][0]["path"] == str(target)
@@ -193,7 +193,7 @@ def test_windows_owned_holder_is_identified_and_released(tmp_path: pathlib.Path,
         while holder_pid is None:
             assert child.poll() is None, "保持用の子が準備前に終了した"
             assert time.monotonic() < deadline, "保持用の子が準備完了を通知しなかった"
-            # Windowsでは置換直後のファイルを、走査などの他のhandleが一時的に開いていて読めないことがある。
+            # Windowsでは置換直後のファイルを、走査などの他のハンドルが一時的に開いていて読めないことがある。
             # pyfltr: allow-comment(外部制約)
             with contextlib.suppress(FileNotFoundError, PermissionError):
                 holder_pid = int(ready.read_text(encoding="utf-8"))

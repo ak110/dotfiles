@@ -36,8 +36,8 @@ def schedule(now: datetime.datetime) -> None:
         return
     if low:
         outcome.report_warning(
-            "一時rootを含むディスクの空きが下限を割ったため、自動掃引をバックグラウンドで開始した",
-            next_action=f"空き不足が続く場合は {diagnostic} の回収結果と一時root内外の使用量を確認してください",
+            "一時ルートを含むディスクの空きが下限を割ったため、自動掃引をバックグラウンドで開始した",
+            next_action=f"空き不足が続く場合は {diagnostic} の回収結果と一時ルート内外の使用量を確認してください",
         )
 
 
@@ -92,10 +92,10 @@ def _report_space_pressure(pressure: sweep.SpacePressure) -> None:
     if pressure.still_low:
         held = "、".join(f"{name}={size / gib:.2f}GiB（{reason}）" for name, size, reason in pressure.top_retained)
         outcome.report_warning(
-            f"一時rootを含むディスクの空きが下限（容量の10%）を割っており、自動掃引後も空きが不足している: "
+            f"一時ルートを含むディスクの空きが下限（容量の10%）を割っており、自動掃引後も空きが不足している: "
             f"空き {pressure.free_after / gib:.1f}GiB / 容量 {pressure.total / gib:.1f}GiB"
             + (f"。保持した主な対象: {held}" if held else ""),
-            next_action="この会話が作った作業用ディレクトリを確認し、利用が終わった複製を回収する。一時root内外の使用量も確認してください",
+            next_action="この会話が作った作業用ディレクトリを確認し、利用が終わった複製を回収する。一時ルート内外の使用量も確認してください",
         )
 
 

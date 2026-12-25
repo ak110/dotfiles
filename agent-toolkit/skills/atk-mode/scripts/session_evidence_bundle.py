@@ -99,7 +99,7 @@ def _bundle_events(
     except (OSError, ValueError, KeyError) as error:
         return [
             _error_event(
-                str(error), next_action=for_error(error, hint="処理済みscopeと元記録を確認し、範囲を復元して再実行する")
+                str(error), next_action=for_error(error, hint="処理済みスコープと元記録を確認し、範囲を復元して再実行する")
             )
         ], 2
     session_review.write(resolved / "scope.json", scope)
@@ -247,7 +247,7 @@ def _conversation_bundle(
         session_review.write(directory / "scope.json", scope)
     except (OSError, ValueError, KeyError) as error:
         return [
-            _error_event(str(error), next_action=for_error(error, hint="元記録と保存scopeを確認し、初回取得からやり直す"))
+            _error_event(str(error), next_action=for_error(error, hint="元記録と保存スコープを確認し、初回取得からやり直す"))
         ], 2
     incremental = [
         item._replace(records=[row for row in item.records if row.line > scope["records"][item.record_id]["after_line"]])

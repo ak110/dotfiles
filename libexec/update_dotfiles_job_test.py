@@ -238,7 +238,7 @@ def test_codex_logs_and_help_do_not_start_jobs(
     assert not (pathlib.Path(environment["XDG_STATE_HOME"]) / "agent-toolkit/update-jobs").exists()
 
 
-# test-copy-contract: process-loop環境で公開launcherを実行し、自己更新を省いた本体とpruneの実argvを観測する。
+# test-copy-contract: process-loop環境で公開ランチャーを実行し、自己更新を省いた本体とpruneの実argvを観測する。
 @_POSIX
 def test_process_loop_job_skips_uv_self_update(project: tuple[pathlib.Path, dict[str, str]]) -> None:
     _root, environment = project
@@ -574,7 +574,7 @@ def test_job_retrieval_rejects_result_without_exit_code(
         (job / name).write_bytes(b"")
     (job / "result.json").write_text(json.dumps(result), "utf-8")
     assert update_dotfiles_job.main(["job", job.name]) == 1
-    assert "jobの結果に終了コードか終了時刻がありません" in capsys.readouterr().err
+    assert "ジョブの結果に終了コードか終了時刻がありません" in capsys.readouterr().err
 
 
 @pytest.mark.windows
@@ -630,7 +630,7 @@ def test_job_retrieval_does_not_wait_on_denied_result(
         assert update_dotfiles_job.main(["job", job.name]) == 1
     finally:
         subprocess.run(["icacls", str(result), "/remove:d", user], check=True, capture_output=True, timeout=30)
-    assert "更新jobを取得・開始できません" in capsys.readouterr().err
+    assert "更新ジョブを取得・開始できません" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["controller-killed", "ctrl-c"])
@@ -726,7 +726,7 @@ def test_job_timeout_records_failure_and_reaps_child(
                 os.kill(int(child_marker.read_text(encoding="utf-8")), signal.SIGKILL)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIXのprocess groupとSIGKILLの停止経路を検証する")
+@pytest.mark.skipif(os.name == "nt", reason="POSIXのプロセスグループとSIGKILLの停止経路を検証する")
 def test_tree_listing_failure_still_reaps_direct_child(monkeypatch: pytest.MonkeyPatch) -> None:
     process = Mock(spec=subprocess.Popen)
     process.pid = 42
@@ -749,7 +749,7 @@ def test_tree_listing_failure_still_reaps_direct_child(monkeypatch: pytest.Monke
 @pytest.mark.parametrize("identifier", ["../other", "not-a-uuid", "x; echo injected"])
 def test_job_rejects_non_uuid_without_running_update(identifier: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert update_dotfiles_job.main(["job", identifier]) == 1
-    assert "job" in capsys.readouterr().err
+    assert "更新ジョブ" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -799,7 +799,7 @@ def test_unreadable_jobs_are_skipped_during_collection(tmp_path: pathlib.Path, m
 
     monkeypatch.setattr(update_dotfiles_job.subprocess, "Popen", unavailable)
     assert update_dotfiles_job.main([]) == 1
-    assert started, "回収で止まらず更新workerの起動まで進む"
+    assert started, "回収で止まらず更新ワーカーの起動まで進む"
     assert unreadable.exists()
     assert not expired.exists()
 

@@ -22,7 +22,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "アカウントの識別子は先頭の8文字で、別のホストの表示と同じなら同じアカウントの枠である。"
             "--refreshで観測を更新する。"
             "resetの消費や許可の変更は行わない。\n"
-            "前提: 更新するengineへのログインが必要。\n"
+            "前提: 更新するエンジンへのログインが必要。\n"
             "復元・後始末: 観測は状態ディレクトリへ保持する。"
         ),
         "epilog": "実行例:\n\n  atk config usage\n  atk config usage --refresh\n  atk config usage --json",
@@ -72,7 +72,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "--untilは、claude_weekly_reserveではその解除だけの期限に、ほかのキーではclaude_weekly_reserveを除く集合全体の期限になる。"
             "保存値と期限を表示する。"
             "--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。"
-            "稼働中のturnは切り替えない。\n"
+            "稼働中のターンは切り替えない。\n"
             "前提: claude_weekly_reserve は off と次回のリセット時刻を示す --until を指定する。"
             "ほかの値は通常設定と同じ書式。"
             "期限は時差付きISO 8601で指定する。"
@@ -269,7 +269,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。"
             "`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週の利用枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。"
             "`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。"
-            "`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。"
+            "`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したプロバイダーID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。"
             "`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。"
             "切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。"
             "`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`serve_auth`は登録したパスキーでログインした人だけに画面を使わせるか（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する（`serve_auth`は起動し直さなくても反映する）。"
@@ -282,9 +282,9 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "従量課金アカウント名のある端末の週次予算では、0の指定も`--clear`も共有の値を0にし、同じ名前の全端末に及ぶ。\n"
             "復元・後始末: 週次予算のその場合を除き、`--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。"
             "元の値へ戻す場合は同じコマンドで以前の値を設定する。"
-            "Codexのprovider IDは空文字列を設定して解除する。\n"
+            "CodexのプロバイダーIDは空文字列を設定して解除する。\n"
             "`--account codex:<識別子>|current`は、`codex_auto_reset`を、共有設定の`account_settings`の表のアカウントの行へ書く。"
-            "`current`はそのキーのengineで直近に観測したアカウントを指す。"
+            "`current`はそのキーのエンジンで直近に観測したアカウントを指す。"
             "`--account`と`--clear`でその行のキーを消し、既定値へ戻す（`--account`を付けない`--clear`は端末の保存値を消す）。"
             "行のないアカウントと識別できないアカウントは既定値を使う。"
             "このキーは端末の値として保存せず、atk serveの設定画面でも変更できる。"
@@ -332,9 +332,9 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk config remove remote_hosts remote-host",
     },
     "atk config repos": {
-        "summary": "repositoryの編集可否とprocess-loop対象・検証OS・ブランチ・公開担当を管理する",
+        "summary": "リポジトリの編集可否とprocess-loop対象・検証OS・ブランチ・公開担当を管理する",
         "description": (
-            "repositoryの扱いを管理する。\n\n"
+            "リポジトリの扱いを管理する。\n\n"
             "目的: repositoriesのJSON mapと公開担当を管理する。"
             "公開担当はprivate-notesのatk-repository-publishersに別途保存する。\n"
             "利用場面: 公開担当（set --publisher）を変更するとき。"
@@ -343,7 +343,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "この端末のconfig.jsonに残る共通の属性は、次のatkの実行で共有設定へ自動で移す。"
             "共有設定に同じ登録があって値が違うときは、他の端末が使っている共有の値を残し、この端末の値は使わない。"
             "使わなかった値の記録は14日間、repos listと設定画面の該当する登録に表示する。\n"
-            "前提: 識別子はoriginの正規化URL、originなしは元repositoryの絶対パス。"
+            "前提: 識別子はoriginの正規化URL、originなしは元リポジトリの絶対パス。"
             "worktreeも同じ扱いとなる。"
             "未登録は編集不可。\n"
             "復元・後始末: setで以前の属性へ戻し、removeで登録を削除できる。"
@@ -351,16 +351,16 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk config repos list\n  atk config repos add example.org/team/repo --edit awi",
     },
     "atk config repos add": {
-        "summary": "未登録repositoryを追加する",
+        "summary": "未登録リポジトリを追加する",
         "description": (
-            "未登録repositoryを追加する。\n\n"
+            "未登録リポジトリを追加する。\n\n"
             "目的: REPOを--edit allow|awi|denyで登録する。\n"
             "利用場面: 編集可否を初めて設定するとき。\n"
             "対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。"
-            "private-notesのない端末とoriginのないrepositoryでは、すべての属性をこの端末のconfig.jsonへ保存する。\n"
-            "前提: cloneのないURLも登録できる。"
+            "private-notesのない端末とoriginのないリポジトリでは、すべての属性をこの端末のconfig.jsonへ保存する。\n"
+            "前提: クローンのないURLも登録できる。"
             "ローカルパスならoriginを解決する。"
-            "pathは任意だがprocess-loop対象では同じrepositoryの実在するworktreeが必要。"
+            "pathは任意だがprocess-loop対象では同じリポジトリの実在するworktreeが必要。"
             "platformsはlinux,windowsのカンマ区切りで、省略時は両方を対象とする。"
             "--branchesはoriginに実在するブランチ名のカンマ区切りで、--default-branch（ブランチを省略したWIの宛先）が必要。"
             "--merge-fromは<取り込む側>=<取り込み元>で、取り込む側のリリース前に取り込み元のマージを求める。"
@@ -375,17 +375,17 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
         ),
     },
     "atk config repos set": {
-        "summary": "登録済みrepositoryの指定属性を変更する",
+        "summary": "登録済みリポジトリの指定属性を変更する",
         "description": (
-            "登録済みrepositoryの属性を変更する。\n\n"
+            "登録済みリポジトリの属性を変更する。\n\n"
             "目的: 指定した属性だけを更新して他の属性を保持する。"
             "公開担当は--publisher hereでこの場所、--publisher USER@HOSTでremote_hostsの照会で特定できた場所へ移す。"
             "エージェントはユーザーの指示がある場合だけ--user-instructionを付ける。\n"
             "利用場面: 編集可否・ローカルパス・検証OS・ブランチを変えるとき。\n"
             "対象と出力: private-notesがある場合、パスとprocess_loop以外の属性は共有設定へ、パスとprocess_loopはこの端末のconfig.jsonへ保存する。"
             "端末側だけに残る共通の属性は、変更のときに共有設定へ移す。"
-            "別の端末で登録済みのrepositoryは--pathだけでこの端末のcloneを関連付ける。"
-            "パスはcwd起点の絶対パスへ正規化し、originが登録と違うcloneは拒否する。\n"
+            "別の端末で登録済みのリポジトリは--pathだけでこの端末のクローンを関連付ける。"
+            "パスはcwd起点の絶対パスへ正規化し、originが登録と違うクローンは拒否する。\n"
             "前提: 登録済みの識別子を指定する。"
             "--no-process-loopで対象から外す。"
             '--branches ""でブランチの登録（default_branchのブランチと取り込み元を含む）を外す。'
@@ -399,11 +399,11 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
         ),
     },
     "atk config repos remove": {
-        "summary": "repository登録を削除する",
+        "summary": "リポジトリ登録を削除する",
         "description": (
-            "repository登録を削除する。\n\n"
+            "リポジトリ登録を削除する。\n\n"
             "目的: 未登録時の扱い（編集不可）へ戻す。\n"
-            "利用場面: repositoryを登録対象から外すとき。\n"
+            "利用場面: リポジトリを登録対象から外すとき。\n"
             "対象と出力: config.jsonの登録を削除する。"
             "不在は終了2。\n"
             "前提: 登録済みの識別子を指定する。\n"
@@ -415,7 +415,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
         "summary": "リポジトリの登録内容を一覧表示する",
         "description": (
             "リポジトリの登録内容を一覧表示する。\n\n"
-            "目的: edit・path・process_loop・platformsと、ブランチを登録したrepositoryのbranches・default_branch・merge_fromを確認する。\n"
+            "目的: edit・path・process_loop・platformsと、ブランチを登録したリポジトリのbranches・default_branch・merge_fromを確認する。\n"
             "利用場面: 編集や設定変更の前に扱いを確認するとき。\n"
             "対象と出力: 人の端末では編集可否・process-loopの対象か・検証OSと登録属性を表示する。"
             "公開担当がある場合は端末とJSONの両方にpublisherを表示する。"

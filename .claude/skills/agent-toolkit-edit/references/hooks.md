@@ -1,36 +1,36 @@
-# hookの実装と通知
+# フックの実装と通知
 
 守る結果: 発火条件と通知の宛先・分量を適正に保ち、正当な操作の誤遮断や同期待機による作業停止を防ぐ。
 
-## 同期hookの所要
+## 同期フックの所要
 
 誤った役割指示の注入を防ぐため、委譲判定と発火条件は本書「起動通知と発火の仕様」に合わせ、SessionStartとSubagentStartで委譲側・メイン側を混ぜない。
 
-[Claude Code公式のhook仕様](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)では、既定の同期hookは完了まで実行を止める。
-[タイムアウト](https://code.claude.com/docs/en/hooks#timeouts)はhookの種類・イベントで異なり、個々の処理に許容される所要時間の目安ではない。
-入力の量で所要時間が大きく変わる処理は同期hookから外し、必要な結果を得る手動操作か、結果を回収する主体が明確なバックグラウンド処理へ移す。
+[Claude Code公式のフック仕様](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)では、既定の同期フックは完了まで実行を止める。
+[タイムアウト](https://code.claude.com/docs/en/hooks#timeouts)はフックの種類・イベントで異なり、個々の処理に許容される所要時間の目安ではない。
+入力の量で所要時間が大きく変わる処理は同期フックから外し、必要な結果を得る手動操作か、結果を回収する主体が明確なバックグラウンド処理へ移す。
 
 ## フック実装の配置先（個人フックと配布物）
 
-dotfiles固有の運用（配布先の構成、個人の命名規則など）を前提にするhookは個人のhookへ、前提を持たない汎用の機能はプラグインへ置く。
+dotfiles固有の運用（配布先の構成、個人の命名規則など）を前提にするフックは個人のフックへ、前提を持たない汎用の機能はプラグインへ置く。
 似たチェックが既にある側へ統合する（努力目標。同じ判定を2か所で保守しないため）。
 
-- `pytools/claude_hook/pretooluse.py`（個人のhook）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
+- `pytools/claude_hook/pretooluse.py`（個人のフック）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
   新しいツール名を対象にするときは、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
-  定義は`agent-basics:agent-hook-design/references/hook-implementation.md`「hookスクリプトの基本プロトコル」にある。
+  定義は`agent-basics:agent-hook-design/references/hook-implementation.md`「フックスクリプトの基本プロトコル」にある。
   導入エラーを防ぐため無効な配置は新配布物に残さず、旧版実体の保持か更新時移行処理で更新前パスの呼び出しを保護する。
-- 同じイベントへhookを足すときのエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
+- 同じイベントへフックを足すときのエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
   入力契約の違いなどで統合が難しいときは、理由を書いてエントリを分ける。
-- hookを足すか、処理か登録するイベントを変えた時は、`docs/development/design-hooks-hosts.md`「フックのホスト対応」の表も同じ変更で直す。
+- フックを足すか、処理か登録するイベントを変えた時は、`docs/development/design-hooks-hosts.md`「フックのホスト対応」の表も同じ変更で直す。
 
-## agents_serverのツール呼び出しを判定するhook
+## agents_serverのツール呼び出しを判定するフック
 
 `agents_server`は、ユーザーの承認、対話の入力、認証の更新を代行する操作を公開しない。
-過剰な事前検証で正当なツール入力を拒否する害を防ぐため、担当の起動・追送・中断の入力形式と役割の必須入力は`atk agents`自身のチェックに任せ、hookで重複検証しない。
+過剰な事前検証で正当なツール入力を拒否する害を防ぐため、担当の起動・追送・中断の入力形式と役割の必須入力は`atk agents`自身のチェックに任せ、フックで重複検証しない。
 誤検出を防ぐため、文書読解・引用・比較でのパス参照や引用内の実行命令例など用途未確定の参照はそのまま通し、文脈推測による遮断・警告は行わない。
 
-## 複数hook共存時の識別子
+## 複数フック共存時の識別子
 
 `atk-auto`のタグの`source`属性には、agent-toolkit由来のメッセージなら接頭辞を付けない生成元名を、それ以外の生成元なら`<所有者>/<生成元>`の形を書く。
 XMLタグの境界と属性の書き方は`agent-basics:agent-hook-design/SKILL.md`「エージェント宛てメッセージの標識」に従う。
@@ -41,12 +41,12 @@ XMLタグの境界と属性の書き方は`agent-basics:agent-hook-design/SKILL.
 
 - 反復の抑止は`agent_toolkit._hooks.notice`の`formatter`と`warning_formatter`が行い、単位は同じ会話、呼び出し主体、操作範囲である。
 - 読取観測不能なホストでの回復不能な停止を防ぐため、資料取得・スキル起動の案内は遮断せず、規範未読では書けない引数による拒否も置かない。
-  読み取りの観測はホストごとにhook入力の形が違い、観測できないホストでは遮断から回復できなくなるためである。
+  読み取りの観測はホストごとにフック入力の形が違い、観測できないホストでは遮断から回復できなくなるためである。
 
 ## 通知本文の整形
 
-hookの通知は共有のformatterで作る。
-二重読込と文脈圧迫を防ぐため、hookは規範・資料の本文を配送せず起動スキル名と資料の所在だけを示す（Codexの出力省略対策でも本文は載せない）。
+フックの通知は共有のフォーマッターで作る。
+二重読込と文脈圧迫を防ぐため、フックは規範・資料の本文を配送せず起動スキル名と資料の所在だけを示す（Codexの出力省略対策でも本文は載せない）。
 本文の配送は会話の文脈を消費し、スキルと読込表による読込に加えて同じ本文が二重に届くためである。
 
 生成関数の呼び出しは本書「通知本文の整形例」を参照する。
@@ -56,23 +56,23 @@ hookの通知は共有のformatterで作る。
 - block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で整形し、定義で解消手段の`fix`を本文と分ける。
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
 - `agent-basics:agent-hook-design/SKILL.md`「通知本文の整形」は、次の本文にも適用する。
-  TypeScript製のhookの定型は`agent-toolkit/hooks/automated_message.ts`に置き、`automatedMessage`で包む。
+  TypeScript製のフックの定型は`agent-toolkit/hooks/automated_message.ts`に置き、`automatedMessage`で包む。
   Pythonの`agent-toolkit/agent_toolkit/_common/next_action.py`が組み立てる次の操作にも同じ基準を使う。
 - 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。
-- エージェント宛ての通知は本文3,000文字、1回のhook応答は合計6,000文字以内に収める。
+- エージェント宛ての通知は本文3,000文字、1回のフック応答は合計6,000文字以内に収める。
   ホスト別の上限が厳しければそちらも守る。
   共通の配送枠に収まる代表例を出力契約のテストに含める。
 
 ## 出力フィールドの使い分け
 
 - イベントごとの出力契約は、`agent-toolkit/agent_toolkit/_testing/hook_output_contract.py`が公式のHooksリファレンスからJSON Schemaで定義する。
-  `agent-toolkit/agent_toolkit/_hooks/output_contract_test.py`が、登録済みのすべてのhookの出力をその契約で検証する。
+  `agent-toolkit/agent_toolkit/_hooks/output_contract_test.py`が、登録済みのすべてのフックの出力をその契約で検証する。
 - 永続のログは`_hooks.stop_session.append_stop_log`などの専用のAPIで書く。
 
 ### UserPromptSubmit
 
-- Claude Codeの`UserPromptSubmit`のpayloadは、セッションの現在の名前を`session_title`に持つ。
-- Pythonのコマンドhookは`hookSpecificOutput.sessionTitle`でタイトルを設定し、注記は同じオブジェクトの`additionalContext`に入れて返す。
+- Claude Codeの`UserPromptSubmit`のペイロードは、セッションの現在の名前を`session_title`に持つ。
+- Pythonのコマンドフックは`hookSpecificOutput.sessionTitle`でタイトルを設定し、注記は同じオブジェクトの`additionalContext`に入れて返す。
 - 手動設定の上書き消失を防ぐため、現在の名前が空か前回自動設定名と一致するときだけ更新し、ユーザー設定のタイトルはそのまま保つ。
 - 命名用の種別は`PostToolUse(Skill)`と手動起動時の`UserPromptSubmit`が状態へ記録し、タイトルはその種別から決める。
 - 未対応ホストでのスキーマエラーを防ぐため、`sessionTitle`の出力はClaude Codeだけに限定する。

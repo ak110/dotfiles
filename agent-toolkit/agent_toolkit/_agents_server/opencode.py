@@ -47,7 +47,7 @@ def rate_limited(error: Mapping[str, Any]) -> bool:
 def system_prompt(launch_kind: LaunchKind) -> str:
     root = plugin_roots.SERVER_PLUGIN_ROOT
     sections = [launch_prompts.launch_prompt(launch_kind), launch_prompts.cli_runtime_instructions(root)]
-    sections.append(f"agent-toolkit plugin root: {root}\nagent-toolkitのskillと内部資源はこのrootから読む。")
+    sections.append(f"agent-toolkit plugin root: {root}\nagent-toolkitのスキルと内部資源はこのルートから読む。")
     user_rules = host_homes.claude_config_dir() / "rules"
     if user_rules.is_dir():
         for path in sorted(user_rules.rglob("*.md")):
@@ -76,7 +76,7 @@ class _Step:
 class _Turn:
     """OpenCode 1.19.6は、文脈の上限を超えると`error`を出した後に会話を圧縮して続ける。
 
-    圧縮の要約は、`error`の次のstepか、`compaction_continue`の印を持つ定型文の直前のstepとして届く。
+    圧縮の要約は、`error`の次のステップか、`compaction_continue`の印を持つ定型文の直前のステップとして届く。
     続けて完了した時も終了コードは1になる。 pyfltr: allow-comment(外部制約)
     """
 

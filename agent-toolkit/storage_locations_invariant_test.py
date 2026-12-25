@@ -165,7 +165,7 @@ def violations(source: str, label: str) -> list[str]:
         elif isinstance(node, ast.Attribute) and _is_platformdirs(node.value, platformdirs_names):
             found.append(f"{label}:{line}: platformdirs.{node.attr}")
         elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "platformdirs":
-            found.extend(f"{label}:{line}: platformdirsの{alias.name}の名前でのimport" for alias in node.names)
+            found.extend(f"{label}:{line}: platformdirsの{alias.name}の名前でのインポート" for alias in node.names)
         elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -184,10 +184,10 @@ def violations(source: str, label: str) -> list[str]:
             found.append(f"{label}:{line}: 環境変数{node.slice.value}の読み取り")
         elif isinstance(node, ast.ImportFrom) and node.module in _RESOLVER_MODULES:
             found.extend(
-                f"{label}:{line}: 解決関数{alias.name}の名前でのimport" for alias in node.names if alias.name in _RESOLVERS
+                f"{label}:{line}: 解決関数{alias.name}の名前でのインポート" for alias in node.names if alias.name in _RESOLVERS
             )
     found.extend(
-        f"{label}:{getattr(value, 'lineno', 0)}: import時に固まる保存先"
+        f"{label}:{getattr(value, 'lineno', 0)}: インポート時に固まる保存先"
         for value in _import_time_values(tree)
         if _calls_resolver(value, platformdirs_names)
     )
@@ -215,11 +215,11 @@ def test_storage_locations_are_resolved_in_one_module() -> None:
         ("def f():\n    return platformdirs.user_state_dir('x')\n", "platformdirs.user_state_dir"),
         ("import os\ndef f():\n    return os.environ.get('XDG_STATE_HOME')\n", "環境変数XDG_STATE_HOMEの読み取り"),
         ("def f(env):\n    return env['LOCALAPPDATA']\n", "環境変数LOCALAPPDATAの読み取り"),
-        ("from agent_toolkit._common.state_paths import state_dir\n", "解決関数state_dirの名前でのimport"),
-        ("from agent_toolkit._common import state_paths\nROOT = state_paths.state_dir() / 'x'\n", "import時に固まる保存先"),
-        ("def f(root=storage_locations.home()):\n    return root\n", "import時に固まる保存先"),
-        ("from platformdirs import user_state_dir\n", "platformdirsのuser_state_dirの名前でのimport"),
-        ("from platformdirs.unix import Unix\n", "platformdirsのUnixの名前でのimport"),
+        ("from agent_toolkit._common.state_paths import state_dir\n", "解決関数state_dirの名前でのインポート"),
+        ("from agent_toolkit._common import state_paths\nROOT = state_paths.state_dir() / 'x'\n", "インポート時に固まる保存先"),
+        ("def f(root=storage_locations.home()):\n    return root\n", "インポート時に固まる保存先"),
+        ("from platformdirs import user_state_dir\n", "platformdirsのuser_state_dirの名前でのインポート"),
+        ("from platformdirs.unix import Unix\n", "platformdirsのUnixの名前でのインポート"),
         ("import platformdirs as pd\ndef f():\n    return pd.user_state_dir('x')\n", "platformdirs.user_state_dir"),
         ("from pathlib import Path as P\ndef f():\n    return P.home()\n", "Path.home()"),
         ("import os\ndef f():\n    return os.path.expanduser('~/.config')\n", "`~`の展開"),

@@ -33,12 +33,12 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 - 1手順は、セッション状態の1回の読取（`read_state`）と1回の更新（`update_state`。排他ロックの中の読取・変更・書込を分割しない）である。
   UWIの1回の一覧（`entries.iter_entries`）、1回の書込（`frontmatter.write_entry_text`）、保存排他の取得（`Storage.mutation`）も1手順とする。
 - 承認の出所は、対話の直接回答（`direct`）とUWIの回答（`uwi`）の2つ、回数は`once`と`count:2`である。
-- 保存の失敗は、要求側の最初の1回だけ、セッション状態の書込（`session-write`）かUWIのcommit（`uwi-commit`。作業ツリーへの書込は済んだ後の例外）へ注入する。
+- 保存の失敗は、要求側の最初の1回だけ、セッション状態の書込（`session-write`）かUWIのコミット（`uwi-commit`。作業ツリーへの書込は済んだ後の例外）へ注入する。
 - 前提:
   - `session_state.update_state`の1回は、他の主体の更新が割り込まずに終わる。
   - UWIの保存排他（`Storage.mutation`）は、private-notesのGitの同期を行わない差し替えで、排他の区間だけを再現する。
     Gitの同期の順序は`.claude/skills/git-sync-interleavings/SKILL.md`が扱う。
-  - 承認の分類器（`approval_classifier.inspect`）、対話画面の確認（`function_hook_requests.interactive_available`）、remoteのURLは固定値を返す。
+  - 承認の分類器（`approval_classifier.inspect`）、対話画面の確認（`function_hook_requests.interactive_available`）、リモートのURLは固定値を返す。
     実効設定の変化や対話画面の不在による拒否は範囲の外とする。
   - 範囲は要求2件、取消1回、承認1件である。
 

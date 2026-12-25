@@ -13,7 +13,7 @@ def main(argv: list[str] | None = None) -> int:
     outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
-            "Codexの管理daemon（codex app-server daemon）への接続と実行中のturnを判定し、どちらも無い時だけ再起動する。"
+            "Codexの管理デーモン（codex app-server daemon）への接続と実行中のターンを判定し、どちらも無い時だけ再起動する。"
             "終了コードは再起動した・不要・--checkで再起動できるが0、延期が2、再起動の失敗が1。"
         )
     )

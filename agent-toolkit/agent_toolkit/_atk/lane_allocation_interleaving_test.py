@@ -69,10 +69,10 @@ _SCENARIOS = (
     Scenario("limit-surplus", "上限1で、2つの会話が別々のWIの余り枠の割当を作る", 1, ()),
     Scenario("limit-apart", "上限1で、通常の割当と余り枠の割当の作成が重なる", 1, ()),
     Scenario("same-wi", "2つの会話が、同じWIを含む別々の割当を作る", 2, ()),
-    Scenario("reuse-vs-delete", "未処置の割当の再利用とcommitに、別の会話の回収が重なる", 2, ("lane",)),
+    Scenario("reuse-vs-delete", "未処置の割当の再利用とコミットに、別の会話の回収が重なる", 2, ("lane",)),
     Scenario(
         "partial-reuse-vs-delete",
-        "一部のWIだけを統合した割当の再利用とcommitに、別の会話の回収が重なる",
+        "一部のWIだけを統合した割当の再利用とコミットに、別の会話の回収が重なる",
         2,
         ("lane", "commit", "integrated", "partial"),
         wis=(WI_X, WI_Y),
@@ -104,7 +104,7 @@ _SCENARIOS = (
     ),
     Scenario(
         "returned-reuse-vs-delete",
-        "残りのWIを成果なしで返した割当の再利用とcommitに、別の会話の回収が重なる",
+        "残りのWIを成果なしで返した割当の再利用とコミットに、別の会話の回収が重なる",
         2,
         ("lane", "commit", "integrated", "partial", "returned"),
         wis=(WI_X, WI_Y),
@@ -321,7 +321,7 @@ def _check(
         assert not result.deadlock, _STOPS.violated(f"{scenario.key}で主体が止まったまま終わった: {result.blocked}")
         outcome = "、".join(f"{name}={_label(value)}" for name, value in sorted(result.returns.items()))
         if world.commits:
-            outcome += "、commitあり"
+            outcome += "、コミットあり"
         outcomes[outcome] = outcomes.get(outcome, 0) + 1
         for violation in find_violations(world, scenario, result.returns):
             violations.setdefault(violation, " → ".join(f"{step.actor}:{step.label}" for step in result.steps))
@@ -566,7 +566,7 @@ MUTANTS = Mutants(
             SETTLED_ONLY,
             (Swap(lane_publication, "_settlement", lambda _real: lambda *lane_arguments: "adopted"),),
             ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-publish]",),
-            detail="処置を終えていないWIのcommitが公開前の照合を通った",
+            detail="処置を終えていないWIのコミットが公開前の照合を通った",
         ),
         Mutant(
             "claim-ignores-holder",

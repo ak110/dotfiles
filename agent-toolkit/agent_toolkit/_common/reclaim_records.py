@@ -20,8 +20,8 @@ _DIRECTORY = "recorded-process-reclaim"
 @dataclasses.dataclass(frozen=True)
 class ReclaimRecord:
     """`unreaped`は回収（親による待機）を確認できなかった直接の子である。
-    スレッドグループのリーダーだけが終了した多スレッドの子はzombieと表示されたまま他のスレッドが動くため、`targets`と
-    同じzombie除外で終了済みと扱わず、同じPID世代が残る間は回収待ちとする。 pyfltr: allow-comment(判断の理由)
+    スレッドグループのリーダーだけが終了した多スレッドの子はゾンビと表示されたまま他のスレッドが動くため、`targets`と
+    同じゾンビ除外で終了済みと扱わず、同じPID世代が残る間は回収待ちとする。 pyfltr: allow-comment(判断の理由)
     """
 
     targets: tuple[process_identity.ProcessIdentity, ...]

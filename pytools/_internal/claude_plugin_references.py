@@ -66,7 +66,7 @@ def _referencing_process(pid: int, info: dict[str, typing.Any]) -> ReferencingPr
     exe = exe_value if isinstance(exe_value, str) else ""
     cmdline = [value for value in cmdline_value if isinstance(value, str)] if isinstance(cmdline_value, list) else []
     environ = environ_value if isinstance(environ_value, dict) else {}
-    # 有効化した仮想環境から名前で起動したPythonは、Linuxでは実行ファイルが本体へ解決され、command lineにも環境が現れない。
+    # 有効化した仮想環境から名前で起動したPythonは、Linuxでは実行ファイルが本体へ解決され、コマンドラインにも環境が現れない。
     # pyfltr: allow-comment(外部制約)
     paths = (
         environ.get(key, "")

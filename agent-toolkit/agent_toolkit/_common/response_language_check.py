@@ -34,7 +34,7 @@ _MACHINE_IDENTIFIER_PATTERN = re.compile(
 
 # 委譲先の入口（`agent-toolkit:delegate/references/subagent.md`「返却と終了」）は、委譲先がチェックポイントまたは完了報
 # 告でターンを終える場合に指定形式の文面だけを出力し地の文を加えないことを求める。
-# これらの形式のうち英字だけで構成される行（`status: checkpoint`などのcheckpointブロック、英字の欄名で返す旧形式の返
+# これらの形式のうち英字だけで構成される行（`status: checkpoint`などのチェックポイントブロック、英字の欄名で返す旧形式の返
 # 却、`condition_not_met`のような結果値の単独行）は、地の文へ残すと英語応答と判定され、規定どおりの返却が遮断される。
 # 日本語の欄名（`統合後のHEAD:`など）の行は日本語の地の文として数える。
 # キーを小文字のsnake_caseへ限定するのは、`Summary:`のように大文字で始まる英語の散文を除外対象にせず、人間向け本文が英

@@ -1,12 +1,12 @@
 """サーバー側`sessions.py`とSSH先で単独実行する`atk_serve_sessions_remote_helper.py`の双方が読み込むため、標準ライブラリ
-と`agent_toolkit._common`の標準ライブラリだけを使うモジュールに限ってimportする。
+と`agent_toolkit._common`の標準ライブラリだけを使うモジュールに限ってインポートする。
 親子は、記録自身か記録を作成した主体が親を示す情報源だけから決め、時刻や作業ディレクトリから推測しない。
 情報源は次の順に調べ、最初に親が決まったものを採用する。
-1. Claude Codeのサブエージェントのmetadata（呼び出し元が`parent_path`として渡す）
+1. Claude Codeのサブエージェントのメタデータ（呼び出し元が`parent_path`として渡す）
 2. 親の記録に残る`agents_server`の`start`系の結果（`delegated_ids`）
-3. Codexの記録の最初の`session_meta`が示す親thread
-4. `agents_server`のsession登録簿が持つ委譲元
-登録簿を最後に置くのは、最上位のClaude Codeが起動したMCPサーバーが起動時のsession識別子を保持し続け、`/clear`の後は古
+3. Codexの記録の最初の`session_meta`が示す親スレッド
+4. `agents_server`のセッション登録簿が持つ委譲元
+登録簿を最後に置くのは、最上位のClaude Codeが起動したMCPサーバーが起動時のセッション識別子を保持し続け、`/clear`の後は古
 い会話を指し得るためである。 pyfltr: allow-comment(判断の理由)
 """
 

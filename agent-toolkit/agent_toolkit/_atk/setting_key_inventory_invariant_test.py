@@ -11,7 +11,7 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 __all__ = ["_isolate_platformdirs"]
 
 
-_MODEL_CONSUMER = "config.parse_unresolved_model_candidatesとorchestratorの候補解決"
+_MODEL_CONSUMER = "config.parse_unresolved_model_candidatesとオーケストレーターの候補解決"
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {
@@ -54,9 +54,9 @@ _SETTING_USES = {
         "update_claude_settings・agent_launcher・orchestratorのCode Mode制御",
         "仕事環境等でClaude CodeのCode Modeを無効化する",
     ),
-    "codex_payg_provider": ("codex_connectionのprovider解決", "従量課金を許したproviderを指定する"),
+    "codex_payg_provider": ("codex_connectionのプロバイダー解決", "従量課金を許したプロバイダーを指定する"),
     "codex_credits_provider": (
-        "codex_connectionのprovider解決とconfig_resolution.connection_order",
+        "codex_connectionのプロバイダー解決とconfig_resolution.connection_order",
         "Codexの委譲先でクレジットを先に使い、--creditsの起動にも使うAPIプロバイダーを指定する",
     ),
     "repositories": ("config_settings.resolve_configured_repositories", "巡回と選定の対象を構成する"),

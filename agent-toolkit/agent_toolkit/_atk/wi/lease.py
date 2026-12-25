@@ -224,8 +224,8 @@ class Change:
 
 @dataclasses.dataclass(frozen=True)
 class Unleased:
-    """所有の記録のないprocessingの項目（所有の導入前の着手）と、着手と最終更新のcommitの時刻。
-    旧版の担当は着手の会話もホストも記録せず、private-notesのcommitも全ホストで同じ作者になる。
+    """所有の記録のないprocessingの項目（所有の導入前の着手）と、着手と最終更新のコミットの時刻。
+    旧版の担当は着手の会話もホストも記録せず、private-notesのコミットも全ホストで同じ作者になる。
     旧版は所有を照合せずに確定できるため、まだ処理中なら戻して別の担当が着手し直すと二重に処理する。
     pyfltr: allow-comment(判断の理由)
     """
@@ -292,7 +292,7 @@ def _commit_times(
 
 
 def starts_since(private_notes: pathlib.Path, since: float) -> dict[str, float] | None:
-    """パスで絞ると、該当するcommitが少ない項目では全履歴の差分を調べて時間切れになるため、期間と件名だけで絞る。
+    """パスで絞ると、該当するコミットが少ない項目では全履歴の差分を調べて時間切れになるため、期間と件名だけで絞る。
     pyfltr: allow-comment(判断の理由)
     """
     result = _git_command.run(

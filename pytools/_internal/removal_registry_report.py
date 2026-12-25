@@ -1,8 +1,8 @@
 """撤去表の期限切れ・期限間近の項目を報告するCLI。
 
-定期実行のAudit workflowが`uv run --frozen python -m pytools._internal.removal_registry_report`で毎日実行する。
+定期実行のAuditワークフローが`uv run --frozen python -m pytools._internal.removal_registry_report`で毎日実行する。
 該当項目があれば項目と対処を標準エラーへ出して終了1、なければ終了0とする。
-規則と、commit hookで判定しない理由は`removal_registry.py`の説明を参照する。
+規則と、コミットフックで判定しない理由は`removal_registry.py`の説明を参照する。
 """
 
 import argparse
@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
             print(line, file=sys.stderr)
         print(
             "次の操作: 報告された項目をpytools/_internal/removed_paths.pyと"
-            "pytools/_internal/update_claude_settings.pyの表から外してcommitする",
+            "pytools/_internal/update_claude_settings.pyの表から外してコミットする",
             file=sys.stderr,
         )
         return 1

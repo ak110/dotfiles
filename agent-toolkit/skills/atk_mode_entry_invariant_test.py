@@ -13,7 +13,7 @@ _SKILLS = _ENTRY.parents[1]
 
 # Claude Codeは自動圧縮の後、起動済みのスキルの内容を付け直すが、長い内容は途中までに短縮する。
 # 付け直す内容は「Base directory for this skill: <導入先の絶対パス>」の1行と、frontmatterを除いた本文である。
-# Claude Code 2.1.327のtranscriptの`invoked_skills`では、この内容を19,900文字に縮め、短縮の印を付けて計20,000文
+# Claude Code 2.1.327のトランスクリプトの`invoked_skills`では、この内容を19,900文字に縮め、短縮の印を付けて計20,000文
 # 字にしていた。 pyfltr: allow-comment(外部制約)
 _MAX_BODY_CHARACTERS = 19_000
 

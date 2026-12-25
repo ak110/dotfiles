@@ -160,7 +160,7 @@ def merge_settings(
     if isolate_auth and (
         "apiKeyHelper" in settings or "apiKeyHelper" in claude_settings_sources.setting_keys(cwd, project=project_settings)
     ):
-        # 定義がないのに空値を渡すと、Claude Codeはhelperの指定ありと扱い、Code Modeなどhelperと併用できない機能を無効
+        # 定義がないのに空値を渡すと、Claude Codeはヘルパーの指定ありと扱い、Code Modeなどヘルパーと併用できない機能を無効
         # にする（2.1.326で観測）。 pyfltr: allow-comment(外部制約)
         settings["apiKeyHelper"] = ""
     if key_helper_command is not None:

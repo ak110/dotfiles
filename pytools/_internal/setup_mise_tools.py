@@ -243,9 +243,9 @@ def _global_lock_path() -> Path:
 
 
 def keep_installed_versions(mise_bin: Path) -> None:
-    """miseは、lockの版が未導入なら、ほかの版が導入済みでも起動に失敗する。
-    全体の設定のlockの版を導入済みの版に替えると、`latest`・`lts`・固定の版のどの指定でも、通信なしで導入済みの版に決
-    まる（lockから該当のツールを除く形では、`lts`が通信で得た新しい版に決まり、使えない）。
+    """miseは、ロックの版が未導入なら、ほかの版が導入済みでも起動に失敗する。
+    全体の設定のロックの版を導入済みの版に替えると、`latest`・`lts`・固定の版のどの指定でも、通信なしで導入済みの版に決
+    まる（ロックから該当のツールを除く形では、`lts`が通信で得た新しい版に決まり、使えない）。
     pyfltr: allow-comment(外部制約)
     """
     missing = missing_tools(mise_bin, cwd=Path.home())
@@ -297,7 +297,7 @@ def _newest_for(specifiers: list[str], versions: list[str]) -> str:
 def ensure_tools_installed(mise_bin: Path, *, enabled_tools: tuple[str, ...] | None = None) -> bool:
     """miseは実行時のカレントディレクトリから設定ファイルを探索するため、chezmoi後処理のカレントディレクトリ（配布先ホー
     ム）のままでは working tree の `mise.toml` が対象外になり、そこにだけ定義されたツールが恒久的に未導入のまま残る。
-    lockedモードで失敗しても、lockの書き戻しを招くためlockedを外した再実行はしない。
+    lockedモードで失敗しても、ロックの書き戻しを招くためlockedを外した再実行はしない。
     pyfltr: allow-comment(外部制約)
     """
     environment = _LOCKED_INSTALL_ENV.copy()
@@ -440,9 +440,9 @@ def ensure_tool_bin_paths_present(mise_bin: Path, *, keep_gcloud: bool = False) 
     changed = False
     for tool, version in targets:
         spec = f"{tool}@{version}"
-        # mise 2026.9.17では、lockにURLがあってもlockedモードの`install --force <ツール>@<バージョン>`は
+        # mise 2026.9.17では、ロックにURLがあってもlockedモードの`install --force <ツール>@<バージョン>`は
         # 「No lockfile URL found」で失敗する。
-        # 同じmiseでバージョンを明示した再導入はlockfileを書き戻さないと確かめた。 pyfltr: allow-comment(外部制約)
+        # 同じmiseでバージョンを明示した再導入はロックファイルを書き戻さないと確かめた。 pyfltr: allow-comment(外部制約)
         result = setup_mise_common.run_mise(
             mise_bin, ["install", "--force", spec], timeout=setup_mise_common.MISE_INSTALL_TIMEOUT, cwd=cwd
         )

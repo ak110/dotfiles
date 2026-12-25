@@ -1,6 +1,6 @@
-"""wi-stage-costsの`period`が、レビューの指摘を消費と同じレーン・roundで結び付ける集計。
+"""wi-stage-costsの`period`が、レビューの指摘を消費と同じレーン・ラウンドで結び付ける集計。
 
-実行レビューは、private-notesに保存したレビュー指摘管理表（`*.exec-review.tsv`）の指摘の区分を、レーンのroundの消費へ結ぶ。
+実行レビューは、private-notesに保存したレビュー指摘管理表（`*.exec-review.tsv`）の指摘の区分を、レーンのラウンドの消費へ結ぶ。
 セルフレビューは、担当の返却の`未解決の指摘数`を、その担当の消費と入力トークンへ並べる。
 pyfltr: allow-comment(判断の理由)
 """
@@ -32,7 +32,7 @@ from wi_stage_costs_records import (
 
 FIRST_ROUND = "初回の指摘"
 UNCLASSIFIED = "区分なし"
-NO_FINDINGS = "前roundの指摘なし"
+NO_FINDINGS = "前ラウンドの指摘なし"
 CATEGORIES = (FIRST_ROUND, *format_table.CLASSIFICATION_VALUES, UNCLASSIFIED, NO_FINDINGS)
 SELF_REVIEW_ROLES = tuple(role for role, stage in _STAGES.items() if stage == "セルフレビュー")
 TABLE_MARGIN = datetime.timedelta(days=2)
@@ -77,10 +77,10 @@ def _withdrawn(row: list[str]) -> bool:
 
 
 def table_findings(table: SavedReviewTable) -> dict[int, collections.Counter[str]]:
-    """表の指摘を、roundごとに区分で数える。
+    """表の指摘を、ラウンドごとに区分で数える。
 
     担当の記録と実装時の判断の行（`cost_metrics.saved_review_tables`が指摘から外す行）と、取り下げた行は数えない。
-    round 1の指摘は`初回の指摘`、round 2以降で区分を読めない指摘は`区分なし`とする。
+    ラウンド1の指摘は`初回の指摘`、ラウンド2以降で区分を読めない指摘は`区分なし`とする。
     pyfltr: allow-comment(判断の理由)
     """
     found: dict[int, collections.Counter[str]] = collections.defaultdict(collections.Counter)
@@ -123,7 +123,7 @@ def link_tables(
     1つのときに結ぶ（`mention`）。
     稼働期間はレーンの起動から最後の取り込みの後`INTEGRATION_SLACK`までで、他のレーンの表を参照しただけの会話を除くために使う。
     同名の表が複数ある名前は会話から区別できないため、会話では結ばない。
-    1つのレーンが複数の表を持つときは、同じround番号の指摘を合算する。 pyfltr: allow-comment(判断の理由)
+    1つのレーンが複数の表を持つときは、同じラウンド番号の指摘を合算する。 pyfltr: allow-comment(判断の理由)
     """
     links: dict[int, list[SavedReviewTable]] = collections.defaultdict(list)
     linked: collections.Counter[str] = collections.Counter()
@@ -178,10 +178,10 @@ def _category_bucket() -> dict[str, Any]:
 
 
 def lane_findings(lane: dict[str, Any], tables: list[SavedReviewTable]) -> dict[str, Any]:
-    """レーンの実行レビューのround k（2以上）の消費を、round k-1の指摘の区分へ件数の比で配る。
+    """レーンの実行レビューのラウンドk（2以上）の消費を、ラウンドk-1の指摘の区分へ件数の比で配る。
 
-    round kは、round k-1の指摘を直した後の再レビューとして生じたものとみなす。
-    round k-1の指摘が表になければ`前roundの指摘なし`へ入れる。 pyfltr: allow-comment(判断の理由)
+    ラウンドkは、ラウンドk-1の指摘を直した後の再レビューとして生じたものとみなす。
+    ラウンドk-1の指摘が表になければ`前ラウンドの指摘なし`へ入れる。 pyfltr: allow-comment(判断の理由)
     """
     found: dict[int, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for table in tables:
@@ -230,9 +230,9 @@ def _share(part: int, whole: int) -> float | None:
 
 
 def summarize_findings(lanes: list[dict[str, Any]]) -> dict[str, Any]:
-    """方式ごとに、区分別の指摘数・生んだround数・round 2以降の消費とその割合を合算する。
+    """方式ごとに、区分別の指摘数・生んだラウンド数・ラウンド2以降の消費とその割合を合算する。
 
-    割合の分母は、表を結べたレーンのround 2以降の消費である。表を結べなかったレーンのround 2以降は別に示す。
+    割合の分母は、表を結べたレーンのラウンド2以降の消費である。表を結べなかったレーンのラウンド2以降は別に示す。
     pyfltr: allow-comment(判断の理由)
     """
     categories: dict[str, dict[str, Any]] = {name: _category_bucket() for name in CATEGORIES}

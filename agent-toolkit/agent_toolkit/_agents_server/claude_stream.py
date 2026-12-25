@@ -198,7 +198,7 @@ class ClaudeStream(ClaudeTurns):
 
         early_usage_limit: claude_usage_limit.UsageLimitState | None = None
         early_api_retry: dict[str, Any] | None = None
-        # CLIはコマンドループの先頭で最初のturnの`running`を発行するため、initより先に届き得る。
+        # CLIはコマンドループの先頭で最初のターンの`running`を発行するため、initより先に届き得る。
         # pyfltr: allow-comment(外部制約)
         early_cli_turn_state: str | None = None
         runtime_started_at = shared_state.local_now()
@@ -214,7 +214,7 @@ class ClaudeStream(ClaudeTurns):
             nonlocal session
             await session_identity.validate_identity(self._validate_session_id, session_id, expected_session_id)
             diagnostic.stage = "initialized"
-            _LOG.info("Claude session初期化完了: diagnostic=%s", await diagnostic.public_async())
+            _LOG.info("Claudeセッション初期化完了: diagnostic=%s", await diagnostic.public_async())
             session = existing_session or SessionState(
                 session_id=session_id,
                 cwd=cwd,
@@ -402,9 +402,9 @@ class ClaudeStream(ClaudeTurns):
                             session.context_deliveries.forget()
                             usage_observer.request(session)
                         elif name == "SystemMessage" and getattr(message, "subtype", None) == "session_state_changed":
-                            # `idle`は次のturnが発生しないことを示すため、保留中の結果を確定してよい時点になる。
+                            # `idle`は次のターンが発生しないことを示すため、保留中の結果を確定してよい時点になる。
                             # ただしシェルのバックグラウンドタスクの稼働中も`idle`が届くため、追跡集合が残る間は確定せ
-                            # ず、そのタスクの完了通知による再開turnの結果を待つ。 pyfltr: allow-comment(外部制約)
+                            # ず、そのタスクの完了通知による再開ターンの結果を待つ。 pyfltr: allow-comment(外部制約)
                             data = getattr(message, "data", {})
                             reported = data.get("state") if isinstance(data, dict) else None
                             if not isinstance(reported, str) or not reported:
@@ -444,7 +444,7 @@ class ClaudeStream(ClaudeTurns):
 
         except asyncio.CancelledError:
             raise
-        except BaseException as exc:  # noqa: BLE001  # 受信ループの境界。失敗をsessionへ記録する
+        except BaseException as exc:  # noqa: BLE001  # 受信ループの境界。失敗をセッションへ記録する
             await self._receive_failed(session, exc, diagnostic, initialized)
         finally:
 

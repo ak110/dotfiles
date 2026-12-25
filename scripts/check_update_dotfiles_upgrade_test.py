@@ -92,7 +92,9 @@ def mock_hosted_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RUNNER_OS", "Windows")
 
 
-@pytest.mark.parametrize("escaped", [None, "HOME", "XDG_CONFIG_HOME", "checkout登録", "上流ブランチ", "Gitの上流", "Python"])
+@pytest.mark.parametrize(
+    "escaped", [None, "HOME", "XDG_CONFIG_HOME", "チェックアウト登録", "上流ブランチ", "Gitの上流", "Python"]
+)
 def test_preflight_checks_resolved_paths(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, escaped: str | None) -> None:
     root = tmp_path / "root"
     home = root / "home"
@@ -110,7 +112,7 @@ def test_preflight_checks_resolved_paths(tmp_path: pathlib.Path, monkeypatch: py
         "VIRTUAL_ENV": str(outside),
     }
     _write_old_script(checkout, ">=3.16,<3.18")
-    upgrade.register_upgrade_checkout(checkout if escaped != "checkout登録" else outside, env, "linux")
+    upgrade.register_upgrade_checkout(checkout if escaped != "チェックアウト登録" else outside, env, "linux")
 
     def run(arguments, **kwargs):
         if arguments[1] == "symbolic-ref":
@@ -154,7 +156,7 @@ def test_public_upgrade_refuses_to_launch_with_foreign_home(tmp_path: pathlib.Pa
         return {**isolated_env(*args), "HOME": str(tmp_path / "usual-home")}
 
     def runner(arguments, **_kwargs):
-        assert arguments[0] not in {"chezmoi", "bash"}, "隔離外のhomeに対して初期適用や更新を起動してはならない"
+        assert arguments[0] not in {"chezmoi", "bash"}, "隔離外のホームに対して初期適用や更新を起動してはならない"
         return _git_answers(arguments)
 
     monkeypatch.setattr(upgrade, "isolated_environment", escaped_home)

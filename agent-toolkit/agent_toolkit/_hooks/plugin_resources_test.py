@@ -18,5 +18,5 @@ def test_explicit_invalid_root_is_diagnosed_without_fallback(
         (root / ".claude-plugin/plugin.json").write_text('{"name":"other"}', encoding="utf-8")
         value = str(root)
     monkeypatch.setenv(delegated_session.PLUGIN_ROOT_ENV, value)
-    with pytest.raises(PluginRootError, match="資料rootが不正"):
+    with pytest.raises(PluginRootError, match="資料ルートが不正"):
         plugin_resources.skill_document_path("search/SKILL.md")

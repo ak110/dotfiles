@@ -269,7 +269,7 @@ def interpret_relayed(data: bytes, *, run_id: str, host: str, timeout: int) -> t
 def build_ssh_command(host: str, *, control_path: pathlib.Path | None = None) -> list[str]:
     """sshの既定シェルがcmd.exeの場合の1行の上限（8191文字）に掛からないよう、本文は標準入力で渡す。
     標準入力は`[Console]::In`で読まず、そのハンドルを直接読むFileStreamで読む。
-    Windows PowerShell 5.1（.NET Framework）のコンソールのstreamは、空のまま開いているパイプを読むとパイプのハンドル
+    Windows PowerShell 5.1（.NET Framework）のコンソールのストリームは、空のまま開いているパイプを読むとパイプのハンドル
     を待ち、後から本文やEOFが届いても戻らない。
     本文は末尾の改行で終わりと判断し、EOFを待たない。
     1本の接続で別のコマンドも同時に始めると、本文が届いた後もEOFが届かないことがある（2026年12月25日、sthenoで観測）。

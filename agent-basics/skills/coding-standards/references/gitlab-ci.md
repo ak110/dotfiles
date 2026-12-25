@@ -6,14 +6,14 @@
 
 - 新規・改訂の多いキーワードは対象バージョンの公式資料（[GitLab.com既定](https://docs.gitlab.com/ci/yaml/)、Self-Managedは`glab api version --hostname <host>`で確認した[アーカイブ](https://docs.gitlab.com/archives/)）と`Tier`・`Offering`・API定義で確かめる。
   `enterprise`はエディション判定であり`Tier`と区別し、YAML一覧不在だけでAPI設定可と推測しない。
-- `compare_to`なしの`rules:changes`は新規ブランチや非pushパイプラインで常にtrueになる（[公式仕様](https://docs.gitlab.com/ci/yaml/#ruleschanges)）。
-  差分比較では`compare_to`を指定し除外ジョブは先頭に`when: never`を置き、タグpushは`CI_PIPELINE_SOURCE`が`push`になるため`CI_COMMIT_TAG`で判定する。
+- `compare_to`なしの`rules:changes`は新規ブランチや非プッシュパイプラインで常にtrueになる（[公式仕様](https://docs.gitlab.com/ci/yaml/#ruleschanges)）。
+  差分比較では`compare_to`を指定し除外ジョブは先頭に`when: never`を置き、タグプッシュは`CI_PIPELINE_SOURCE`が`push`になるため`CI_COMMIT_TAG`で判定する。
 
 ## lint / 検証
 
 - ローカル反復には`gitlab-ci-local`等を活用し、最終確認は対象GitLab本体の[CI Lint API](https://docs.gitlab.com/api/lint/)（`/api/v4`）で行う。
   任意YAMLは`POST /projects/:id/ci/lint`、既存構成は`GET`と`content_ref`/`dry_run_ref`で静的チェックと`dry_run: true`の生成シミュレーションを区別する。
-- 生成シミュレーションは指定refへのpushイベントとしてのみ動くため、検証報告には使ったYAML・ref・pushシミュレーションである旨を明記し、未再現のMRやスケジュール実行を検証済みと扱わない（未接続環境では設定案とlint入力を返し接続環境で判定する）。
+- 生成シミュレーションは指定refへのプッシュイベントとしてのみ動くため、検証報告には使ったYAML・ref・プッシュのシミュレーションである旨を明記し、未再現のMRやスケジュール実行を検証済みと扱わない（未接続環境では設定案とlint入力を返し接続環境で判定する）。
 
 ## 自己署名証明書の私設GitLabで`glab`がTLS検証エラーを返す場合
 

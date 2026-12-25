@@ -39,7 +39,7 @@ dependencies = [
     "send2trash",
     "tqdm",
     "wand>=0.7.0",
-    # 再帰inotify監視がKeyErrorで停止するwatchdogのバージョンを除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
+    # 再帰inotify監視がKeyErrorで停止するウォッチドッグのバージョンを除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
     "watchdog>=6.0.0,!=7.0.0",
     "wsproto>=1.3.2",
 ]
@@ -92,7 +92,7 @@ exclude-newer = "1 day"
 exclude-newer-package = { pyfltr2 = false, pytilpack2 = false }
 
 [tool.hatch.build.targets.wheel]
-# agent_toolkitパッケージもこのwheelから導入する。editable導入では直下と`agent-toolkit/`をimportの探索先へ加える。
+# agent_toolkitパッケージもこのwheelから導入する。editable導入では直下と`agent-toolkit/`をインポートの探索先へ加える。
 packages = ["pytools", "agent-toolkit/agent_toolkit"]
 exclude = ["pytools/**/*_test.py", "pytools/**/*_test_helpers.py", "agent-toolkit/agent_toolkit/**/*_test.py"]
 
@@ -138,7 +138,7 @@ mypy = false
 pyright = false
 ty = true
 # linked worktreeの祖先にある複製元のprojectが選ばれても、検査対象の作業ツリーと先頭の探索先をこのcwdへそろえる。
-# CLIスクリプトと、同じスキルのscripts内で共有するモジュールも解決する。
+# CLIスクリプトと、同じスキルのスクリプト内で共有するモジュールも解決する。
 ty-args = [
     "check", "--python-version", "3.15", "--extra-search-path", ".",
     "--output-format", "concise", "--error-on-warning", "--error", "possibly-unresolved-reference",
@@ -148,14 +148,14 @@ ty-args = [
     "--extra-search-path", "agent-toolkit/skills/atk-mode/scripts",
 ]
 # pyfltrの設定を変えない場合は`ruff-format`が整形前に`ruff check --fix --unsafe-fixes`を実行する。
-# formatter段は`--no-fix`でも`pyfltr ci`でも対象ファイルを書き換えるため、`--no-fix`だけでは
+# フォーマッター段は`--no-fix`でも`pyfltr ci`でも対象ファイルを書き換えるため、`--no-fix`だけでは
 # lintの自動修正を止められない。検査だけを行う`make test`が担当範囲外のファイルを
 # 書き換えないよう、`ruff-format`のlint自動修正を無効にする。
 # lintの自動修正は`make format`（`uv run --frozen pyfltr fast`）のfix段が引き続き担う。
 ruff-format-by-check = false
 shellcheck = true
 # atk serveの画面のJavaScriptだけを、未定義の参照（消した変数の参照の残りなど）の検出に限ってoxlintで検査する。
-# 規則は同じディレクトリの.oxlintrc.jsonで定め、hooksのTypeScriptは対象にしない（型の検査はfunction-hooks-typesが担う）。
+# 規則は同じディレクトリの.oxlintrc.jsonで定め、フックのTypeScriptは対象にしない（型の検査はfunction-hooks-typesが担う）。
 oxlint = true
 oxlint-targets = ["agent-toolkit/agent_toolkit/_atk/serve/static/*.js"]
 shfmt = true
@@ -226,7 +226,7 @@ colloquial-check-exclude = [
     "scripts/review_eval_draft_cases.json",
     "scripts/review_eval_materials",
 ]
-# commit hookで、ステージした差分に入った鍵やトークンを止める。
+# コミットフックで、ステージした差分に入った鍵やトークンを止める。
 # ステージした差分がないCIと実行レビュー前の検査では外す（.github/workflows/python-lint.yaml、scripts/pyfltr_precommit.py）。
 # 試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付ける。
 gitleaks = true
@@ -234,12 +234,12 @@ gitleaks-fast = true
 gitleaks-args = ["git", "--pre-commit", "--staged", "--no-banner"]
 gitleaks-subproject-aware = false
 # textlint自身のキャッシュ（--cache）はルール実装の更新を識別しないため、引数から外して毎回現在のルールで検査する。
-# pyfltrの結果キャッシュも同じ理由でcommit時には使わない（scripts/pyfltr_precommit.pyのFAST_ARGUMENTS）。
+# pyfltrの結果キャッシュも同じ理由でコミット時には使わない（scripts/pyfltr_precommit.pyのFAST_ARGUMENTS）。
 textlint-args = []
-# 変更ファイルだけなら数秒で終わり、CIでの失敗が多いためcommit時にも実行する（pyfltrの既定はfalse）。
+# 変更ファイルだけなら数秒で終わり、CIでの失敗が多いためコミット時にも実行する（pyfltrの既定はfalse）。
 textlint-fast = true
 # textlint・markdownlint・oxlintは、package.jsonとpnpm-lock.yamlで固定した版を使う（導入はpnpm-workspace.yamlの設定で自動で行う）。
-# 既定のpnpxは起動のたびに新しい版を取得し、文書を変えていないcommitのCIの結果を変える。
+# 既定のpnpxは起動のたびに新しい版を取得し、文書を変えていないコミットのCIの結果を変える。
 js-runner = "pnpm"
 cargo-fmt-fast = false
 cargo-clippy-fast = false
@@ -263,7 +263,7 @@ extend-exclude = [
     # 上流（kuraneko1/gemini-desktop-commander-mcp）から取り込んだコード。差分を最小に保ち、上流との比較と追従をしやすくする。
     "pytools/desktop_commander_mcp/server.py",
 ]
-# chezmoi命名規則（dot_*・executable_*）のshellスクリプトと、拡張子を持たないbash製CLI
+# chezmoi命名規則（dot_*・executable_*）のシェルスクリプトと、拡張子を持たないbash製CLI
 # （agent-toolkit/scripts/atkとbin/配下）をshfmtの対象に追加する。
 # bin/配下は拡張子を持たないファイルが全てbash製のため、ファイル名を列挙せずに`bin/*`で対象にし、
 # 同じ場所に置くcmdとPythonだけを除外する。新しいCLIを列挙へ書き足さなくても検査対象になる。
@@ -304,7 +304,7 @@ targets = [
     "agent-toolkit/.mcp.json",
     "agent-toolkit/.mcp.codex.json",
     "agent-toolkit/mcp.json",
-    # Codex plugin manifest生成器が入力にするskillsの全階層を同期契機へ含める。
+    # Codexプラグインマニフェスト生成器が入力にするスキルの全階層を同期契機へ含める。
     # pyfltrのPath.matchは`**`を任意階層として扱わないため、実在する深さを明示する。
     "agent-toolkit/*.py",
     "agent-toolkit/skills/*.py",
@@ -327,7 +327,7 @@ targets = [
     "scripts/sync_codex_plugin_manifests.py",
     "scripts/sync_generated_files.py",
 ]
-# 複数の原本と生成物を照合・更新するため、commitでは実行しない。
+# 複数の原本と生成物を照合・更新するため、コミットでは実行しない。
 fast = false
 pass-filenames = false
 
@@ -338,7 +338,7 @@ args = ["run", "--frozen", "python", "scripts/check_file_lines.py", "--"]
 targets = ["*"]
 # 診断として解析し、CIの注釈（scripts/ci_annotations.py）へファイルと行を渡す。
 error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$'
-# 設定の変更で全追跡ファイルを調べる時も1秒未満で終わり、CIでの失敗が多いためcommit時にも実行する。
+# 設定の変更で全追跡ファイルを調べる時も1秒未満で終わり、CIでの失敗が多いためコミット時にも実行する。
 fast = true
 
 # pyfltrの組み込みのcomment-checkは、理由のない印を1つ付ければどの説明も通すため使わない。
@@ -367,7 +367,7 @@ type = "linter"
 path = "uv"
 args = ["run", "--no-project", "--no-frozen", "--script", "scripts/check_script_imports.py"]
 targets = ["*.py", "pyproject.toml"]
-# importの依存先と層の制約をリポジトリ全体で調べる。
+# インポートの依存先と層の制約をリポジトリ全体で調べる。
 fast = false
 pass-filenames = false
 subproject-aware = false
@@ -377,7 +377,7 @@ type = "linter"
 path = "uv"
 args = ["run", "--no-project", "--no-frozen", "--script", "scripts/check_entry_imports.py"]
 targets = ["*.py", "pyproject.toml"]
-# 入口ごとの環境で、遅延importが隠す外部依存の不足と循環importを調べる。
+# 入口ごとの環境で、遅延インポートが隠す外部依存の不足と循環インポートを調べる。
 fast = false
 pass-filenames = false
 subproject-aware = false
@@ -528,7 +528,7 @@ targets = [
     ".chezmoi-source/dot_claude/*/*/*/*.md.tmpl",
     ".claude/skills/*/*.md",
     ".claude/skills/*/*/*.md",
-    # `.agents/skills`は`.claude/skills`へのsymlinkであり、pyfltrは実体単位で重複排除して
+    # `.agents/skills`は`.claude/skills`へのシンボリックリンクであり、pyfltrは実体単位で重複排除して
     # 辞書順で先行する`.agents/`側のパスだけを残す。`.claude/`側だけの指定では対象が0件になる。
     ".agents/skills/*/*.md",
     ".agents/skills/*/*/*.md",
@@ -555,8 +555,8 @@ fast = true
 type = "linter"
 path = "scripts/check_plugin_version.py"
 pass-filenames = false
-# prekのpre-commitが実行する`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう、fastにしない。
-# 判定対象はプラグインroot配下の全ファイルで、対象ファイルの限定はスクリプトがGitの差分で行う。
+# prekのpre-commitが実行する`pyfltr fast`でバージョン更新前の途中コミットを遮断しないよう、fastにしない。
+# 判定対象はプラグインルート配下の全ファイルで、対象ファイルの限定はスクリプトがGitの差分で行う。
 fast = false
 
 # 既存の重複はarid-baseline.jsonで抑制し、新しい重複だけを検出する。
@@ -638,14 +638,14 @@ addopts = [
     "--maxfail=5",
     "--durations=30",
     "--durations-min=0.5",
-    # 失敗・エラーとskipの理由を要約へ表示し、検証報告で未実行の範囲と理由を示せるようにする。
+    # 失敗・エラーとスキップの理由を要約へ表示し、検証報告で未実行の範囲と理由を示せるようにする。
     # 成功した試験の名前も要約へ出し（p）、保存した出力だけで試験ごとの合否を示せるようにする。
     "-rfEsp",
     # コア数追従（-n auto等）を採用せず固定値とする（CI環境での逆効果とメモリ消費増を避けるため）
     "-n", "4",
-    # 完了したworkerへ未実行テストを動的分配し、特定ファイルへの偏りによる律速を回避する。
+    # 完了したワーカーへ未実行テストを動的分配し、特定ファイルへの偏りによる律速を回避する。
     # --dist=loadfileは最大テストファイルへ実行時間が固定され律速となるため、
-    # module scopeのfixtureが1件のみで順序依存が無いことを確認したうえで本方式へ変更した
+    # モジュールスコープのフィクスチャが1件のみで順序依存が無いことを確認したうえで本方式へ変更した
     "--dist=worksteal",
 ]
 markers = [
@@ -653,17 +653,17 @@ markers = [
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧版対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",
-    "linux_vm: CIのコンテナーに無い道具（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要り、CIのtest-linuxが選択して実行する試験",
-    "real_host: 実OSのプロセス走査、実インストーラー・実配布物の起動、SSH、実ネットワークを使う試験。通常のpytest実行に含め、markerの無い試験からはこれらの起動を拒否する",
+    "linux_vm: CIのコンテナーに無いコマンド（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要り、CIのtest-linuxが選択して実行する試験",
+    "real_host: 実OSのプロセス走査、実インストーラー・実配布物の起動、SSH、実ネットワークを使う試験。通常のpytest実行に含め、マーカーの無い試験からはこれらの起動を拒否する",
     "plain_transport(理由): 画面試験で、通信の暗号化を無効にして動かす試験。応答をrouteで差し替えるなど、暗号化すると成り立たない時だけ付ける",
     "real_payg_week: 画面試験で、従量課金の週の境界を固定の経過位置へずらさず、実時計の日曜0時（日本時間）のままにする試験",
-    "real_observer: OSの通知や監視資源の解放を確かめるため、試験で差し替えるポーリング監視ではなくwatchdogの実Observerを使う試験",
+    "real_observer: OSの通知や監視資源の解放を確かめるため、試験で差し替えるポーリング監視ではなくウォッチドッグの実Observerを使う試験",
 ]
-# 読取を終えたpipeの未解放を、GC時の警告も含めてテスト失敗として検出する。
+# 読取を終えたパイプの未解放を、GC時の警告も含めてテスト失敗として検出する。
 filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]
 log_level = "DEBUG"
 xfail_strict = true
 asyncio_mode = "strict"
-# テスト単位で環境変数を隔離するため、推奨設定のsession共有から外して非同期処理の波及を防ぐ。
+# テスト単位で環境変数を隔離するため、推奨設定のセッション共有から外して非同期処理の波及を防ぐ。
 asyncio_default_fixture_loop_scope = "function"
 asyncio_default_test_loop_scope = "function"

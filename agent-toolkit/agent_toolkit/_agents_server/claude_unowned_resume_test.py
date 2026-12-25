@@ -58,7 +58,7 @@ def _fake_transcript(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, pr
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
-@pytest.mark.cpu_limit(1.5, reason="実MCPで、2つのturnの結果回収を通す。")
+@pytest.mark.cpu_limit(1.5, reason="実MCPで、2つのターンの結果回収を通す。")
 @pytest.mark.parametrize("action", ["send_message", "start"])
 @pytest.mark.asyncio
 async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(

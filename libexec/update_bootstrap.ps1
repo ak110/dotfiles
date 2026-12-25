@@ -60,7 +60,7 @@ try {
             $status = & $attempt $uv $arguments
             if ($status -in 0,124,130,-1073741510) { return $status }
             if (-not $record.Matched) { return 1 }
-            $record.WriteLine('uvの導入先の記録を現在の実体へそろえるため、公式installerで再導入する。')
+            $record.WriteLine('uvの導入先の記録を現在の実体へそろえるため、公式インストーラーで再導入する。')
             & $attempt 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'update_uv.ps1'), $uv)
         }
         $null = Invoke-UpdateStage 'uvの自己更新' continue 300 $UvPath @('self', 'update') -Run $selfUpdate

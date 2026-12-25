@@ -161,7 +161,7 @@ class _InitializationLogTracker:
     def transport_closed(self) -> None:
         for request_id in sorted(self._pending_request_ids, key=str):
             _LOG.error(
-                "MCP initializeが未完了のままtransportが終了しました: "
+                "MCP initializeが未完了のままトランスポートが終了しました: "
                 "request_id=%s exception_type=RuntimeError exception=transport closed before initialize response "
                 "connection_id=%s",
                 request_id,

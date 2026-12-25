@@ -541,7 +541,7 @@ def dispatch(
                 "metadata": _cli_metadata(metadata),
                 "refresh_failures": settings.get("refresh_failures", []),
                 "running_sessions": running,
-                "application_boundary": "稼働中のturnは終了させず、次の新規起動・継続境界で実効候補を適用",
+                "application_boundary": "稼働中のターンは終了させず、次の新規起動・継続境界で実効候補を適用",
                 "payg_budget": {budget.engine: budget.to_json() for budget in budgets},
                 "codex_weekly_reserve": reserve,
                 "claude_weekly_quota_guard": claude_guard,

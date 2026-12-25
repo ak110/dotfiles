@@ -56,12 +56,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     target.add_argument(
         "--repo",
         type=pathlib.Path,
-        help="作業ツリーの最上位（bare repoではrepo自身）の絶対パス。--base-branchと一緒に指定する。",
+        help="作業ツリーの最上位（ベアリポジトリではリポジトリ自身）の絶対パス。--base-branchと一緒に指定する。",
     )
     target.add_argument(
-        "--integration-worktree", type=pathlib.Path, help="チェックアウト中のbranchを使う統合先worktreeの絶対パス。"
+        "--integration-worktree", type=pathlib.Path, help="チェックアウト中のブランチを使う統合先worktreeの絶対パス。"
     )
-    create_parser.add_argument("--base-branch", help="--repoを指定した時の統合先branch。")
+    create_parser.add_argument("--base-branch", help="--repoを指定した時の統合先ブランチ。")
     create_parser.add_argument(
         "--lane", required=True, help="割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
     )
@@ -94,7 +94,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "割り当ての表は通常のWIをこのレーンへ足さない。上限は通常のレーンと別に数え、番号はlane-51から付ける。新しい割当だけで指定でき、WIを足す時は省略できる。"
         ),
     )
-    create_parser.add_argument("--branch", help="専用branch名。省略すると統合先branchと割当識別子から決める。")
+    create_parser.add_argument("--branch", help="専用ブランチ名。省略すると統合先ブランチと割当識別子から決める。")
     create_parser.add_argument(
         "--worktree", type=pathlib.Path, help="作成先の絶対パス。省略すると主作業ツリーの固定作成先を使う。"
     )
@@ -162,7 +162,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "送信済みの証拠を引き継いだ後に、公開の検収を待たずに回収する。"
-            "--laneか--recordで取り込みを終えた割当を指定する。未commit・未追跡の変更があれば保持する。"
+            "--laneか--recordで取り込みを終えた割当を指定する。未コミット・未追跡の変更があれば保持する。"
             "送信と引き継ぎは呼出側で確かめる。"
         ),
     )
@@ -170,10 +170,10 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--discard",
         action="store_true",
         help=(
-            "--laneか--recordで指定した割当を不要と確定した時に、未取り込みのcommit、未commit・未追跡の変更、"
+            "--laneか--recordで指定した割当を不要と確定した時に、未取り込みのコミット、未コミット・未追跡の変更、"
             "生成物を退避せずに捨てて回収する。割当のWIを別のセッションが所有する時、稼働中の担当、主・統合先のworktree、"
-            "upstreamを設定したbranch、ロックは保持する。"
-            "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
+            "upstreamを設定したブランチ、ロックは保持する。"
+            "同じworktreeかブランチを別の登録が指す時は、指定した登録だけを外してworktreeと共有のブランチを残す。"
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
         ),
     )
@@ -182,8 +182,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "--laneか--recordで指定した割当について、コマンドの誤検出や破損登録などで回収が停止した時に、"
-            "うっかり対策（未処置WI・稼働プロセス誤検出・作業ツリーbranch不一致・他登録の読取エラー・破損登録）を警告へ降格して回収・登録解放する。"
-            "主・呼出元・統合先のworktree、共有・upstream付きbranch、同一ホストの他のセッションがWIを所有中（foreign_leases）の保護は維持する。"
+            "うっかり対策（未処置WI・稼働プロセス誤検出・作業ツリーのブランチの不一致・他登録の読取エラー・破損登録）を警告へ降格して回収・登録解放する。"
+            "主・呼出元・統合先のworktree、共有・upstream付きブランチ、同一ホストの他のセッションがWIを所有中（foreign_leases）の保護は維持する。"
             "未取り込みの成果を捨てる場合は--discardも併用する。"
         ),
     )
@@ -197,7 +197,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--suspend",
         action="store_true",
         help=(
-            "--laneで指定した部分取り込み済みの割当を中断し、branchと登録を残して作業ツリーだけを外し、番号を空ける。"
+            "--laneで指定した部分取り込み済みの割当を中断し、ブランチと登録を残して作業ツリーだけを外し、番号を空ける。"
             "同じ引数のatk lane createで再開する。"
         ),
     )
@@ -208,9 +208,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--worktree",
             type=pathlib.Path,
             default=None,
-            help="対象リポジトリの作業ツリー。landでは候補をcheckoutした作業ツリー。省略すると現在の場所。",
+            help="対象リポジトリの作業ツリー。landでは候補をチェックアウトした作業ツリー。省略すると現在の場所。",
         )
-        queued.add_argument("--target-branch", required=True, help="統合先branch。")
+        queued.add_argument("--target-branch", required=True, help="統合先ブランチ。")
         queued.set_defaults(session_id=None)
         if name == "land":
             queued.add_argument("--base", required=True, help="候補を作った時の統合先の完全OID（atk lane queueのbase）。")
@@ -362,7 +362,7 @@ def dispatch(args: argparse.Namespace) -> int:
         if result.get("merge_verification_required"):
             head_oid = result["merge_verification_required"]
             outcome.report_warning(
-                f"統合先をレーンへmergeした（新HEAD: {head_oid}）ため、未検証のまま統合先を更新していない",
+                f"統合先をレーンへマージした（新HEAD: {head_oid}）ため、未検証のまま統合先を更新していない",
                 next_action=result["next_action"],
             )
             return 1

@@ -482,7 +482,7 @@ class TestResolveShaViaMain:
         assert result == wait_ci.EXIT_GH_ERROR
         err = capsys.readouterr().err
         assert "deadbee" in err
-        assert "commit解決に失敗" in err
+        assert "コミット解決に失敗" in err
 
     def test_missing_git_returns_sha_resolution_failure(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
@@ -494,7 +494,7 @@ class TestResolveShaViaMain:
         result = wait_ci.main(_main_args(baseline, sha="17561bd"))
 
         assert result == wait_ci.EXIT_GH_ERROR
-        assert "commit解決に失敗" in capsys.readouterr().err
+        assert "コミット解決に失敗" in capsys.readouterr().err
 
     def test_option_like_sha_is_passed_after_end_of_options(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
@@ -610,7 +610,7 @@ def test_cli_resumes_saved_gitlab_target(
     assert_endpoint()
     registry.reset_mock(side_effect=True)
     registry.side_effect = AssertionError("再開時に登録を読み直した")
-    monkeypatch.setattr(git_remote, "remote_urls", mock.Mock(side_effect=AssertionError("再開時にremoteを読んだ")))
+    monkeypatch.setattr(git_remote, "remote_urls", mock.Mock(side_effect=AssertionError("再開時にリモートを読んだ")))
     calls.reset_mock()
     assert wait_ci.main([*args, *resume]) == wait_ci.EXIT_SUCCESS
     assert_endpoint()

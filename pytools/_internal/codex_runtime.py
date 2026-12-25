@@ -21,7 +21,7 @@ def codex_home() -> Path:
 
 
 def shared_daemon_environment(environment: Mapping[str, str] | None = None) -> dict[str, str]:
-    """daemonは後から接続する全ての会話のツールへ自分の環境を引き継ぐため、起動した会話だけの値（委譲の印・所有者・会話
+    """デーモンは後から接続する全ての会話のツールへ自分の環境を引き継ぐため、起動した会話だけの値（委譲の印・所有者・会話
     ID）を共通層の`strip_conversation_context`と同じ名前で除く。
     `run_subprocess`の`env_overrides`は元の環境へ足すため、除いた値が戻らないよう`env`に渡す。
     pyfltr: allow-comment(判断の理由)

@@ -1,6 +1,6 @@
-"""公開ヘルプ・スキル・利用ガイドの完全な実行例を実物から抽出し、実際のparserで受理されるかを確かめる。
+"""公開ヘルプ・スキル・利用ガイドの完全な実行例を実物から抽出し、実際のパーサーで受理されるかを確かめる。
 
-引数の定義は各`build_parser`だけが持つ。文法を写した別のschemaや実行時の監視は、同期する先を増やすため使わない。
+引数の定義は各`build_parser`だけが持つ。文法を写した別のスキーマや実行時の監視は、同期する先を増やすため使わない。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -38,7 +38,7 @@ def registered_parser(script_name: str) -> argparse.ArgumentParser:
             run_script.dispatch(argparse.Namespace(script_name=script_name, script_args=[]))
         except _ParserCaptured as captured:
             return captured.parser
-    raise AssertionError(f"登録スクリプトがparserを構築しなかった: {script_name}")
+    raise AssertionError(f"登録スクリプトがパーサーを構築しなかった: {script_name}")
 
 
 def examples(text: str) -> Iterator[tuple[int, str]]:

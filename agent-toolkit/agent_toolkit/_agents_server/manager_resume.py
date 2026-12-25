@@ -230,7 +230,7 @@ class ManagerResume(responses.ManagerResponses):
                 if owns_recovery():
                     session.result_contract_recovery_consumed = False
                 raise
-            except Exception as exc:  # noqa: BLE001  # 回復入力の失敗をsessionのerrorへ記録する
+            except Exception as exc:  # noqa: BLE001  # 回復入力の失敗をセッションのエラーへ記録する
                 if not owns_recovery():
                     return
                 session.clear_hold()
@@ -327,10 +327,10 @@ class ManagerResume(responses.ManagerResponses):
             prompt = wrap_delivery_body(
                 (
                     "あなたが起動した子は終了した。\n"
-                    f"終了したsession/thread: {', '.join(identifiers)}\n"
+                    f"終了したセッション・スレッド: {', '.join(identifiers)}\n"
                     "各子の結果を受け取り、残る工程を続けて所定の返却形式を返してください。"
                     if identifiers
-                    else "直前のturnの返却本文を確認してください。"
+                    else "直前のターンの返却本文を確認してください。"
                 )
                 + (
                     "\n`atk agents send-message`で自分宛てに送った本文は委譲元へ届いていない。"
@@ -361,7 +361,7 @@ class ManagerResume(responses.ManagerResponses):
                     if repair_message:
                         session.codex_self_message_repair_consumed = False
                     return
-            except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
+            except Exception as exc:  # noqa: BLE001  # 失敗をセッションのエラーへ記録する
                 session.clear_hold()
                 session.live_child_session_ids.clear()
                 session.status = "failed"
@@ -378,8 +378,8 @@ class ManagerResume(responses.ManagerResponses):
             session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
             return
 
-        # 保留対象が背景taskの終了だけで消えた場合は確定しない。
-        # backendはその終了に続く再開turnの結果で保留中の結果を差し替えるため、ここで確定すると再開turnの結果より先に待
+        # 保留対象がバックグラウンドタスクの終了だけで消えた場合は確定しない。
+        # バックエンドはその終了に続く再開ターンの結果で保留中の結果を差し替えるため、ここで確定すると再開ターンの結果より先に待
         # 機表明の結果を公開してしまう。 pyfltr: allow-comment(判断の理由)
         deadline = auto_resume_wait_deadline(session)
         if deadline is not None and asyncio.get_running_loop().time() >= deadline:
@@ -470,7 +470,7 @@ class ManagerResume(responses.ManagerResponses):
                     existing_session=session,
                     finish_on_init_error=False,
                 )
-            except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをsessionのerrorへ記録する
+            except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをセッションのエラーへ記録する
                 if isinstance(exc, payg_spending.Refused) and resume_waits.hold_after_payg_refusal(session, held, exc):
                     await self._notify_waiters()
                     return
@@ -537,7 +537,7 @@ class ManagerResume(responses.ManagerResponses):
                     return
                 await self._resume_claude_wait(
                     session,
-                    "直前のturnはClaudeの利用上限で中断したが、別の接続を使えるようになったため、"
+                    "直前のターンはClaudeの利用上限で中断したが、別の接続を使えるようになったため、"
                     "解除を待たずに同じ会話を再開した。\n"
                     "中断前の作業を続け、所定の返却形式を返せ。",
                 )
@@ -568,7 +568,7 @@ class ManagerResume(responses.ManagerResponses):
         error = pending_result["error"]
         message = error.get("message") if isinstance(error, dict) else None
         prompt = _continuation(
-            "直前のturnはモデルの過負荷（serverOverloaded）で中断した。\n"
+            "直前のターンはモデルの過負荷（serverOverloaded）で中断した。\n"
             f"失敗の内容: {message or 'serverOverloaded'}\n"
             "中断前の作業を続け、所定の返却形式を返せ。",
             await self._unread_followups(session),
@@ -576,7 +576,7 @@ class ManagerResume(responses.ManagerResponses):
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             await self._send_with_resources(session, prompt)
-        except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
+        except Exception as exc:  # noqa: BLE001  # 失敗をセッションのエラーへ記録する
             clear_overload_resume(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]
@@ -587,7 +587,7 @@ class ManagerResume(responses.ManagerResponses):
         session.api_error = None
 
     async def _resume_after_usage_limit(self, session: SessionState) -> None:
-        """再び拒否された場合はbackendが同じ待機へ戻すため、回数と総時間では打ち切らない。
+        """再び拒否された場合はバックエンドが同じ待機へ戻すため、回数と総時間では打ち切らない。
         pyfltr: allow-comment(判断の理由)
         """
         pending_result = session.pending_result
@@ -596,7 +596,7 @@ class ManagerResume(responses.ManagerResponses):
         usage_limit = error.get("usageLimit") if isinstance(error, dict) else None
         limit_type = usage_limit.get("type") if isinstance(usage_limit, dict) else None
         text = (
-            f"直前のturnは{session.engine}の利用上限（{limit_type or '不明'}）で中断し、解除を待った。\n"
+            f"直前のターンは{session.engine}の利用上限（{limit_type or '不明'}）で中断し、解除を待った。\n"
             "中断前の作業を続け、所定の返却形式を返せ。"
         )
         if session.engine == "claude":
@@ -617,7 +617,7 @@ class ManagerResume(responses.ManagerResponses):
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             await self._send_with_resources(session, prompt)
-        except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
+        except Exception as exc:  # noqa: BLE001  # 失敗をセッションのエラーへ記録する
             clear_usage_limit_wait(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]
@@ -764,8 +764,8 @@ class ManagerResume(responses.ManagerResponses):
                 self._pending_resumes.pop(identifier, None)
             await self._notify_waiters()
             raise ActionableError(
-                "再開待ちを取り消した。新しいturnが成立しておらず、中断要求は未配送です",
-                next_action="showで元のturnを確認し、未回収の結果はwaitで回収する",
+                "再開待ちを取り消した。新しいターンが成立しておらず、中断要求は未配送です",
+                next_action="showで元のターンを確認し、未回収の結果はwaitで回収する",
             )
         pending.discard_previous_result()
         self.expired_sessions.pop(session.session_id, None)

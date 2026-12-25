@@ -317,4 +317,4 @@ def test_prepare_targets_skips_legacy_root_without_lock_and_prepares_others(tmp_
     assert prepared.legacy == (legacy,)
     assert not prepared.failures
     assert [command[-1] for command in calls] == [str(current)]
-    assert "旧形式の配布root" in caplog.text
+    assert "旧形式の配布ルート" in caplog.text

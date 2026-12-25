@@ -125,8 +125,8 @@ def no_live_writer(
 
 def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> EndStatus | None:
     """投影の稼働行は書込主体が消えると更新されずに残るため、行ごとに登録簿の記録と突き合わせる。
-    再開予約中、終了の推定（記録プロセスの不在）、読めない・未登録の記録、前のturnの終端は終端と判定しない。
-    稼働中の担当と正当な後続turnを稼働中のまま残すためである。 pyfltr: allow-comment(判断の理由)
+    再開予約中、終了の推定（記録プロセスの不在）、読めない・未登録の記録、前のターンの終端は終端と判定しない。
+    稼働中の担当と正当な後続ターンを稼働中のまま残すためである。 pyfltr: allow-comment(判断の理由)
     """
     try:
         resolution = session_registry.resolve(session_id, state_root=state_root)

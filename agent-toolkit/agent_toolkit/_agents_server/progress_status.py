@@ -675,7 +675,7 @@ def format_text(report: Report) -> str:
         lines.append(f"WIキュー: 共有ロック中のため、ローカルの確定記録 {report.freshness['wi_queue_revision']} を参考表示。")
         if fetched := report.freshness.get("wi_fetch_at"):
             lines.append(
-                f"Gitの最終fetch: {display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
+                f"Gitの最終フェッチ: {display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
             )
     lines.append("リポジトリ・ブランチ:")
     for row in report.repositories:
@@ -715,7 +715,7 @@ def _local_queue_lock_details(error: RepoLockTimeoutError) -> tuple[str, dict[st
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはremote URL。既定は全登録対象")
+    parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはリモートURL。既定は全登録対象")
     parser.add_argument("--pull", action="store_true", help="候補の取得前にprivate-notesを同期する")
     parser.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する")
 

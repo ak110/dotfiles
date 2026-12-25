@@ -38,7 +38,7 @@ fn launch_cache() -> Result<PathBuf> {
 
 fn launch_command(root: &Path, cache: &Path, args: &[OsString]) -> Result<(Command, bool)> {
     if !root.is_absolute() {
-        bail!("配布rootは絶対パスで指定してください: {}", root.display());
+        bail!("配布ルートは絶対パスで指定してください: {}", root.display());
     }
     let (hook, args) = match args {
         [flag, tail @ ..] if flag == "--hook" => (true, tail),
@@ -164,7 +164,7 @@ fn run() -> Result<i32> {
     }
     let root = args
         .next()
-        .context("使い方: atk-launcher <配布root> [--hook] <launch.pyの引数>...")?;
+        .context("使い方: atk-launcher <配布ルート> [--hook] <launch.pyの引数>...")?;
     if root == OsStr::new("--version") && args.len() == 0 {
         println!("atk-launcher {}", env!("CARGO_PKG_VERSION"));
         return Ok(0);

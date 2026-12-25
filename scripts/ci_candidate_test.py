@@ -263,7 +263,7 @@ def test_failed_query_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
     assert _branches(origin) == f"refs/heads/{_own_branch()} {sha}"
     output = capsys.readouterr().out
     assert "照会できなかった" in output and "同じ引数で再実行すると、同じrunの待機を再開する" in output
-    assert "失敗を直したcommit" not in output
+    assert "失敗を直したコミット" not in output
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--baseline"]
     assert _branches(origin) == ""
@@ -278,7 +278,7 @@ def test_unregistered_run_is_started_again_by_the_same_command(
     assert _branches(origin) == ""
     output = capsys.readouterr().out
     assert "登録されなかった" in output and "同じ引数で再実行し" in output
-    assert "失敗を直したcommit" not in output
+    assert "失敗を直したコミット" not in output
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--write-baseline", "--baseline"]
 

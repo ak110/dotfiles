@@ -152,7 +152,7 @@ def _is_expected_log_warning(
         return platform_name != "linux"
     if (match := _MISSING_RELEASE.fullmatch(message)) is not None:
         return set(match["tags"].split(", ")) <= unpublished_release_tags
-    # 隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が隔離home配下へ
+    # 隔離ホームへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が隔離ホーム配下へ
     # 展開され、実在しない項目として報告される。
     # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に
     # 見つかる。 pyfltr: allow-comment(外部制約)

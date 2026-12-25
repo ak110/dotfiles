@@ -100,12 +100,12 @@ HELP: dict[str, dict[str, str]] = {
         ),
     },
     "atk info": {
-        "summary": "実行環境とpluginの位置・バージョンを表示する",
+        "summary": "実行環境とプラグインの位置・バージョンを表示する",
         "description": (
-            "実行環境とpluginの位置・バージョンを表示する。\n\n"
+            "実行環境とプラグインの位置・バージョンを表示する。\n\n"
             "目的: atkが参照する実行環境を診断する。\n"
-            "利用場面: 起動したディレクトリ、pluginのバージョンまたは設定の所在を確かめるとき。\n"
-            "対象と出力: 現在ディレクトリ、実行ファイル、plugin rootとバージョン、設定ファイルと状態ディレクトリの所在を標準出力へ書く。\n"
+            "利用場面: 起動したディレクトリ、プラグインのバージョンまたは設定の所在を確かめるとき。\n"
+            "対象と出力: 現在ディレクトリ、実行ファイル、プラグインルートとバージョン、設定ファイルと状態ディレクトリの所在を標準出力へ書く。\n"
             "前提: なし。\n"
             "復元・後始末: 読み取り専用のため不要。"
         ),
@@ -124,7 +124,7 @@ HELP: dict[str, dict[str, str]] = {
             "`--pull`を指定した場合だけprivate-notesを同期する。\n"
             "復元・後始末: 既定では作業状態を変えない。"
             "`--pull`のときは、同期に加えて所有を照合する。"
-            "所有者の終了を確かめた処理中の項目はinboxへ戻し、添付`history.md`に経緯を追記してprivate-notesにcommit・pushする。"
+            "所有者の終了を確かめた処理中の項目はinboxへ戻し、添付`history.md`に経緯を追記してprivate-notesにコミット・プッシュする。"
         ),
         "epilog": "実行例:\n\n  atk status\n  atk status --target-repo github.com/owner/repo",
     },
@@ -150,13 +150,13 @@ HELP: dict[str, dict[str, str]] = {
             "利用場面: ユーザーがAWIの投入、編集、採否、レビューの記録とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n"
             "対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。"
             "`logs`は直近100行を表示し、`--follow`では追従する。"
-            "systemdのあるLinuxではuser serviceのjournalを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。\n"
+            "systemdのあるLinuxではuser serviceのジャーナルを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。\n"
             "前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。"
             "参照元も`atk config`の`serve_*`キーで指定する。"
             "dotfilesの作業ツリーから起動すると、`update-dotfiles`が公開した配布物へ移って動く。"
             "作業ツリーのコードで動かす時は`--launched-code`を付ける。\n"
             "復元・後始末: 停止はそのプロセスの終了で行う。"
-            "ブラウザーから行った変更はprivate-notesへcommitする。"
+            "ブラウザーから行った変更はprivate-notesへコミットする。"
         ),
         "epilog": "実行例:\n\n  atk serve --port=28766\n  agent-toolkit/scripts/atk serve --launched-code  # 作業ツリーのコードでの試走\n  atk serve logs --follow",
     },
@@ -173,7 +173,7 @@ HELP: dict[str, dict[str, str]] = {
             "`install`はLinuxでは`atk-weekly.service`と`atk-weekly.timer`をsystemdのユーザー設定へ書いて有効にし、Windowsではタスクスケジューラへ`agent-toolkit-weekly`を登録し、15分ごとに週次の起動条件を確かめる。"
             "以前の登録は`install`の再実行で更新する。\n"
             "前提: `install`はPATHのうちプラグインの一時配置以外の`atk`か、`--atk-command`の絶対パスを登録する。"
-            "Linuxの登録はinstall時のPATHを固定する。\n"
+            "Linuxの登録は`install`を実行した時のPATHを固定する。\n"
             "復元・後始末: `uninstall`で登録を解除する。"
             "`run`の実行記録は状態ディレクトリの`session-review/weekly/`に残る。"
         ),
@@ -199,20 +199,20 @@ HELP: dict[str, dict[str, str]] = {
             "定期実行から任意のスキルを自律モードで1回実行する。\n\n"
             "目的: cron、systemd timer、Windowsのタスクスケジューラーなど端末を持たない定期実行から、指定した対象リポジトリで指定したスキルを自律モードの最上位セッションとして1回実行する。\n"
             "利用場面: ログの点検など、ユーザーが定期的に任せたいスキルをcronの1行から起動するとき。\n"
-            "対象と出力: `orchestrate_model`の候補列から可用な候補を選び（Claudeは利用可能なオーケストレーター接続への切替を先に試し、代替がない場合の利用上限の待機はengine別設定に従う）、Claudeは`claude -p`、Codexは`codex exec`で対象リポジトリの作業ツリーのrootから起動する。"
-            "--work-dirで実行cwdを指定した場合は--target-repoに報告先repo URLも受理する。"
+            "対象と出力: `orchestrate_model`の候補列から可用な候補を選び（Claudeは利用可能なオーケストレーター接続への切替を先に試し、代替がない場合の利用上限の待機はエンジン別設定に従う）、Claudeは`claude -p`、Codexは`codex exec`で対象リポジトリの作業ツリーのルートから起動する。"
+            "--work-dirで実行cwdを指定した場合は--target-repoに報告先リポジトリURLも受理する。"
             "review-session batch（--args batch agent-toolkit:review-session）はアカウント共通排他・非活動対象の固定・対象別準備・報告同期後の範囲確定を済ませ、対象0件ではモデルを起動しない。"
-            "報告先は対象最多のrepo、全対象不明なら実行pluginの配布元とする。"
+            "報告先は対象最多のリポジトリ、全対象不明なら実行プラグインの配布元とする。"
             "セッションは結果を報告用UWIへ保存し、判断が要る対応は事前承認型UWIへ回す。"
             "これらのUWIは`source`が`run-skill`、`scope`がスキル名とモードの組（通常起動はスキル名）となり、回答すると同じ対象リポジトリと同じスキルの次回の実行が取り込む。"
             "実行ごとに`atk config get state_dir`が示す状態ディレクトリの`run-skill/`へログを1件作成し、採用した候補、Claudeのセッション識別子、セッションの標準出力と標準エラーおよび終了状態を保存する。"
-            "標準エラーが端末の場合はログ作成直後に絶対パス、取得直後に子の識別子、実行中にassistantの発言とtool呼出の要約を標準エラーへ表示し、同じログに保存する。"
+            "標準エラーが端末の場合はログ作成直後に絶対パス、取得直後に子の識別子、実行中にassistantの発言とツール呼出の要約を標準エラーへ表示し、同じログに保存する。"
             "標準出力だけのリダイレクトでも表示し、端末のない起動では追加表示しない。"
             "思考と生JSON全体は端末に表示しない。"
             "セッションが正常終了したら標準出力へログの絶対パスを含む成功行を1行書く。\n"
             "再開: `atk run-skill --resume <RUN_ID>`で、ログの「実行識別子」を指定する。"
-            "元のセッション・実行ID・報告先・batchの準備範囲・残時間を引き継ぎ、同じログへ追記する。"
-            "再開時はスキル・対象・cwd・引数・timeoutを変更しない。"
+            "元のセッション・実行ID・報告先・バッチの準備範囲・残時間を引き継ぎ、同じログへ追記する。"
+            "再開時はスキル・対象・cwd・引数・タイムアウトを変更しない。"
             "完了済み実行は再起動しない。\n"
             "終了コード: 0は正常終了。"
             "1は同じ対象リポジトリと同じスキル・モードの実行が進行中のため起動しなかった場合、振り返りの起動を保留した場合、セッションを起動できなかった場合。"

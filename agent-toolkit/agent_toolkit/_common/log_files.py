@@ -112,7 +112,7 @@ def journal_connected(stream: TextIO) -> bool:
 
 
 def journal_lines(text: str, level: int) -> str:
-    """journalは1行を1件として重大度を読むため、全ての行に接頭辞（sd-daemonの`<3>`など）を付ける。
+    """ジャーナルは1行を1件として重大度を読むため、全ての行に接頭辞（sd-daemonの`<3>`など）を付ける。
     pyfltr: allow-comment(外部制約)
     """
     severity = next(

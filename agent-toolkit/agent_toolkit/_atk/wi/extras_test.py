@@ -94,8 +94,8 @@ class TestCommitSubcommand:
 
         assert exc_info.value.code == 0
         output = capsys.readouterr().out
-        assert "外部編集分をcommitした" in output
-        assert "2件のcommitをpushした" in output
+        assert "外部編集分をコミットした" in output
+        assert "2件のコミットをプッシュした" in output
         status = subprocess.run(
             ["git", "status", "--porcelain"],
             cwd=notes,
@@ -132,10 +132,10 @@ def test_commit_reports_sent_count_then_zero(
     before = git_repository.git_output(notes, "rev-parse", "HEAD")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "commit"], home=tmp_path)
-    assert "1件のcommitをpushした" in capsys.readouterr().out
+    assert "1件のコミットをプッシュした" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "commit"], home=tmp_path)
-    assert "pushするcommitは無かった" in capsys.readouterr().out
+    assert "プッシュするコミットは無かった" in capsys.readouterr().out
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
     assert git_repository.git_output(notes, "rev-parse", "@{u}") == before
     assert git_repository.git_output(notes, "status", "--porcelain") == ""
@@ -162,14 +162,14 @@ def test_local_only_commit_reports_skipped_remote_operations(
         atk.main(["wi", "commit"], home=tmp_path)
     clean = capsys.readouterr().out
     assert "外部編集の差分は無い" in clean
-    assert "remoteかupstreamが無いためpushしていない" in clean
+    assert "リモートかupstreamが無いためプッシュしていない" in clean
     setup.write_text("外部編集\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "commit"], home=tmp_path)
     edited = capsys.readouterr().out
-    assert "外部編集分をcommitした" in edited
-    assert "remoteかupstreamが無いためpushしていない" in edited
-    assert "pushした" not in clean + edited
+    assert "外部編集分をコミットした" in edited
+    assert "リモートかupstreamが無いためプッシュしていない" in edited
+    assert "プッシュした" not in clean + edited
 
 
 @pytest.mark.parametrize(
@@ -190,7 +190,7 @@ def test_read_commands_fast_forward_remote_entry(
     peer = tmp_path / "peer"
     git_repository.run_git(tmp_path, "clone", str(origin), str(notes))
     git_repository.run_git(tmp_path, "clone", str(origin), str(peer))
-    _write_awi_file(peer, "remote.md", body="remote本文")
+    _write_awi_file(peer, "remote.md", body="リモート本文")
     git_repository.commit_all(peer, "remote entry")
     git_repository.run_git(peer, "push")
 
@@ -199,12 +199,12 @@ def test_read_commands_fast_forward_remote_entry(
 
     assert (notes / "2026/10/remote.md").exists()
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(peer, "rev-parse", "HEAD")
-    assert "remote本文" in (notes / "2026/10/remote.md").read_text(encoding="utf-8")
+    assert "リモート本文" in (notes / "2026/10/remote.md").read_text(encoding="utf-8")
     output = capsys.readouterr().out
     if argv == ["pull"]:
-        assert output == f"成功: private-notesをremoteと同期した: {notes.resolve()}\n"
+        assert output == f"成功: private-notesをリモートと同期した: {notes.resolve()}\n"
     else:
-        assert "remote.md" in output and "remote本文" in output
+        assert "remote.md" in output and "リモート本文" in output
 
 
 def _write_processing_file(

@@ -50,8 +50,8 @@ class SelectedInstallation:
         return PluginRootError(
             f"Claude Codeの{self.plugin_id}で選択した導入先に必須資料が無い: scope={self.scope} "
             f"project={self.project} 導入先={self.root} 不足資料={relative}。"
-            "別のscopeの導入へは切り替えない。"
-            f"`{self.project}`をcwdにして`claude plugin list --json`で{self.plugin_id}の導入scopeと導入先を確認し、"
+            "別のスコープの導入へは切り替えない。"
+            f"`{self.project}`をcwdにして`claude plugin list --json`で{self.plugin_id}の導入スコープと導入先を確認し、"
             f"同じcwdで`claude plugin update {self.plugin_id} --scope {self.scope}`で更新するか、"
             f"不要な導入なら`claude plugin uninstall {self.plugin_id} --scope {self.scope}`で外す。修復後にstartを再実行する"
         )
@@ -128,7 +128,7 @@ def _plugin_inventory(host: str, project: pathlib.Path) -> object:
 
 
 def codex_installed_plugins(executable: str, project: pathlib.Path | None = None) -> list[object]:
-    """marketplaceを指定しない`codex plugin list`は、設定済みmarketplaceに加えてリモートカタログ（chatgpt.com）
+    """マーケットプレイスを指定しない`codex plugin list`は、設定済みマーケットプレイスに加えてリモートカタログ（chatgpt.com）
     へ接続する。
     codex-cli 0.165.0では、応答しないプロキシ経由でこの照会が約30秒かかり、`--disable remote_plugin`を付けて
     も接続は続いた。 pyfltr: allow-comment(判断の理由)
@@ -138,7 +138,7 @@ def codex_installed_plugins(executable: str, project: pathlib.Path | None = None
     if not isinstance(marketplaces, list) or any(
         not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"] for item in marketplaces
     ):
-        raise PluginRootError("codexのmarketplace一覧の形式が不正。codex plugin marketplace list --jsonを確認する")
+        raise PluginRootError("codexのマーケットプレイス一覧の形式が不正。codex plugin marketplace list --jsonを確認する")
     installed: list[object] = []
     for marketplace in marketplaces:
         command = [executable, "plugin", "list", "--json", "--marketplace", marketplace["name"]]
@@ -209,11 +209,13 @@ def _native_inventory(host: str) -> object:
         try:
             body = path.read_text(encoding="utf-8")
             if not body.startswith('<atk-auto source="dotfiles" kind="opencode-host">\n'):
-                raise ValueError("管理対象のroot対応表ではない")
+                raise ValueError("管理対象のルート対応表ではない")
 
             return re.findall(r"(agent-[a-z-]+) plugin root: `([^`\n]+)`", body)
         except (OSError, UnicodeError, ValueError) as error:
-            raise PluginRootError(f"OpenCodeの資料root対応表を読めない: {path}: {error}。" + _native_recovery(host)) from error
+            raise PluginRootError(
+                f"OpenCodeの資料ルート対応表を読めない: {path}: {error}。" + _native_recovery(host)
+            ) from error
     config = storage_locations.home() / ".gemini/config"
     path = config / "plugins.json"
     try:
@@ -223,7 +225,7 @@ def _native_inventory(host: str) -> object:
             raise ValueError("登録の形式が不正")
         return registry["entries"], settings.get("plugins", {})
     except (OSError, UnicodeError, ValueError) as error:
-        raise PluginRootError(f"Antigravityの資料root登録を読めない: {path}: {error}。" + _native_recovery(host)) from error
+        raise PluginRootError(f"Antigravityの資料ルート登録を読めない: {path}: {error}。" + _native_recovery(host)) from error
 
 
 def _native_plugin_root(name: str, host: str, data: Any) -> pathlib.Path:
@@ -249,15 +251,15 @@ def _native_plugin_root(name: str, host: str, data: Any) -> pathlib.Path:
             and directory in entry["include_only"]
         }
     if len(roots) != 1:
-        raise PluginRootError(f"{host}の{name}資料rootが一意でない: {len(roots)}件。{action}")
+        raise PluginRootError(f"{host}の{name}資料ルートが一意でない: {len(roots)}件。{action}")
     root = next(iter(roots))
     if not root.is_absolute():
-        raise PluginRootError(f"{host}の{name}資料rootが絶対パスでない: {root}。{action}")
+        raise PluginRootError(f"{host}の{name}資料ルートが絶対パスでない: {root}。{action}")
     try:
         if plugin_manifest.text(plugin_manifest.read(root), "name") != name or not (root / "skills").is_dir():
-            raise ValueError("manifestの論理名またはskillsが不正")
+            raise ValueError("マニフェストの論理名またはskillsが不正")
     except (OSError, ValueError) as error:
-        raise PluginRootError(f"{host}の{name}資料rootの実体が不正: {root}: {error}。{action}") from error
+        raise PluginRootError(f"{host}の{name}資料ルートの実体が不正: {root}: {error}。{action}") from error
     return root.resolve()
 
 
@@ -273,7 +275,9 @@ def sibling_plugin_root(name: str, toolkit_root: pathlib.Path) -> pathlib.Path |
     if (sibling / "skills").is_dir() and plugin_manifest.text(plugin_manifest.read_if_present(sibling), "name") == name:
         return sibling.resolve()
     if agy:
-        raise PluginRootError(f"Antigravityの正式な{name}生成rootが無いか論理名が異なる: {sibling}。" + _native_recovery("agy"))
+        raise PluginRootError(
+            f"Antigravityの正式な{name}生成ルートが無いか論理名が異なる: {sibling}。" + _native_recovery("agy")
+        )
     return None
 
 
@@ -309,7 +313,7 @@ def resolve_plugin_root(
     caller = runtime_environment.current()
     project = pathlib.Path(project or (caller.cwd if caller else pathlib.Path.cwd())).resolve()
     if host not in {"claude", "codex", "agy", "opencode"}:
-        raise PluginRootError(f"{host}の{name}の導入情報の解決は未対応。対応hostを指定して再実行する")
+        raise PluginRootError(f"{host}の{name}の導入情報の解決は未対応。対応ホストを指定して再実行する")
     data = _plugin_inventory(host, project)
     if host in {"agy", "opencode"}:
         return _native_plugin_root(name, host, data)
@@ -334,7 +338,9 @@ def resolve_plugin_root(
             if item.get("name") == "agent-toolkit" and item.get("installed") is True and item.get("enabled") is True
         }
         if len(marketplaces) != 1:
-            raise PluginRootError("Codexのagent-toolkitの有効なmarketplaceが一意でない。codex plugin list --jsonを確認する")
+            raise PluginRootError(
+                "Codexのagent-toolkitの有効なマーケットプレイスが一意でない。codex plugin list --jsonを確認する"
+            )
         items = [
             item
             for item in installed
@@ -376,7 +382,7 @@ def resolve_plugin_root(
         }
         if len(marketplaces) != 1:
             raise PluginRootError(
-                "Claude Codeのagent-toolkitの有効なmarketplaceが一意でない。claude plugin list --jsonを確認する"
+                "Claude Codeのagent-toolkitの有効なマーケットプレイスが一意でない。claude plugin list --jsonを確認する"
             )
         plugin_id = name + "@" + next(iter(marketplaces))
         try:

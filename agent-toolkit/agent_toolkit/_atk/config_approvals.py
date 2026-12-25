@@ -458,7 +458,7 @@ def consume(tool_input: dict[str, Any], *, session_id: str) -> str | None:
 
 
 def authorize(args: argparse.Namespace, operation: object = None) -> None:
-    """保存の直前で、解析済みの引数から判定する。hookは実行前の文字列しか読めず、書き方によって見逃す。
+    """保存の直前で、解析済みの引数から判定する。フックは実行前の文字列しか読めず、書き方によって見逃す。
     pyfltr: allow-comment(判断の理由)
     """
     session_id = delegated_session.current_conversation_session_id(os.environ) or ""

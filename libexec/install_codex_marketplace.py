@@ -90,7 +90,7 @@ def _migrate_registration() -> None:
         result = exchange("config/read", {"includeLayers": True}, 1)
         users = [layer for layer in result["layers"] if layer["name"]["type"] == "user"]
         if len(users) != 1 or users[0]["name"].get("profile") is not None:
-            raise RuntimeError("marketplaceの設定元が一意な既定ユーザー設定ではない")
+            raise RuntimeError("マーケットプレイスの設定元が一意な既定ユーザー設定ではない")
         user = users[0]
         source = user["config"].get("marketplaces", {}).get(NAME)
         if not isinstance(source, dict) or source.get("source_type") != "git" or source.get("source") != OFFICIAL_URL:
@@ -98,7 +98,7 @@ def _migrate_registration() -> None:
         if source.get("sparse_paths") == SPARSE_PATHS:
             return
         if set(source) != {"source_type", "source"}:
-            raise RuntimeError("独自の参照や取得範囲を指定したmarketplaceは変更しない")
+            raise RuntimeError("独自の参照や取得範囲を指定したマーケットプレイスは変更しない")
         changed = exchange(
             "config/value/write",
             {
@@ -110,7 +110,7 @@ def _migrate_registration() -> None:
             2,
         )
         if changed["status"] != "ok":
-            raise RuntimeError("marketplaceの更新が他の設定に上書きされた")
+            raise RuntimeError("マーケットプレイスの更新が他の設定に上書きされた")
     finally:
         try:
             _close_app_server(process, reader)
@@ -124,7 +124,7 @@ def main() -> int:
         _migrate_registration()
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired) as exc:
         print(
-            f"Codex marketplaceの準備に失敗しました: {exc}。原因を解消してインストーラーを再実行してください。",
+            f"Codexマーケットプレイスの準備に失敗しました: {exc}。原因を解消してインストーラーを再実行してください。",
             file=sys.stderr,
         )
         return 1

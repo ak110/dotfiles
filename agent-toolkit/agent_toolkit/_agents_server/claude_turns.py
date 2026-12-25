@@ -168,13 +168,13 @@ class ClaudeTurns(ClaudeRuntime):
         if configured_model.is_handoff_error(result["error"]):
             session.agent_message = result["agent_message"]
             raise configured_model.ConfiguredModelChanged(result["error"])
-        # 自動再開したturnもバックグラウンドタスクを残して待機を表明し得るため、`origin`によらず保留を判定する。
-        # 完了通知は`ResultMessage`より前にも届く。Stop hookの実行中にバックグラウンドタスクが終わると、
-        # その通知で追跡集合は空になるが、CLIは`ResultMessage`の後に通知の再開turnを開始する。
-        # 次のturnの有無はCLIの`idle`の報告だけが確定できるため、報告が`idle`になるまで保留し、
-        # `session_state_changed`の分岐で確定する。この判定はMCP層の再開済みsessionにも適用する。
+        # 自動再開したターンもバックグラウンドタスクを残して待機を表明し得るため、`origin`によらず保留を判定する。
+        # 完了通知は`ResultMessage`より前にも届く。Stopフックの実行中にバックグラウンドタスクが終わると、
+        # その通知で追跡集合は空になるが、CLIは`ResultMessage`の後に通知の再開ターンを開始する。
+        # 次のターンの有無はCLIの`idle`の報告だけが確定できるため、報告が`idle`になるまで保留し、
+        # `session_state_changed`の分岐で確定する。この判定はMCP層の再開済みセッションにも適用する。
         # 根拠としたSDKのバージョンと順序は`docs/development/audit-records-agents-server.md`の次の節にある。
-        # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」
+        # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とターン状態の報告：2026年10月4日」
         # pyfltr: allow-comment(判断の理由)
         if resume_waits.has_pending_auto_resume_targets(session):
             self._log_turn_state_fallback(session)
@@ -236,7 +236,7 @@ class ClaudeTurns(ClaudeRuntime):
                     future.set_exception(exc)
             else:
                 if session.awaiting_auto_resume:
-                    # モデルのturnは終わっており、Claude Code CLIはturnの外で受けた中断要求へ`ResultMessage`を
+                    # モデルのターンは終わっており、Claude Code CLIはターンの外で受けた中断要求へ`ResultMessage`を
                     # 返さない。 pyfltr: allow-comment(外部制約)
                     iterator = None
                 if not future.done():
@@ -248,7 +248,7 @@ class ClaudeTurns(ClaudeRuntime):
         if command_kind == "effort":
             try:
                 # Python SDK 0.2.179に公開setterがないため、CLIの既存制御プロトコルを所有キューから送る。
-                # 起動時の--effortを重ねるだけでは、CLIが自発的に始める次turnへ反映できない。
+                # 起動時の--effortを重ねるだけでは、CLIが自発的に始める次ターンへ反映できない。
                 # pyfltr: allow-comment(外部制約)
                 await client._query._send_control_request(
                     {"subtype": "apply_flag_settings", "settings": {"effortLevel": prompt}}
@@ -398,7 +398,7 @@ class ClaudeTurns(ClaudeRuntime):
             return
         session.cli_turn_state_fallback_logged = True
         _LOG.warning(
-            "claude_turn_state_unreported session_id=%s: CLIのturn状態の報告が無いため、結果の保留を追跡集合だけで判定する",
+            "claude_turn_state_unreported session_id=%s: CLIのターン状態の報告が無いため、結果の保留を追跡集合だけで判定する",
             session.session_id,
         )
 

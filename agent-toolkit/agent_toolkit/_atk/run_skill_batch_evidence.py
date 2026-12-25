@@ -153,7 +153,7 @@ class _TargetEvidence(TypedDict):
 
 
 def plugin_source(root: pathlib.Path, version: str) -> PluginSource:
-    """実行したagent-toolkitの配布元commitを、別環境で同じコードを取り出せる形で返す。
+    """実行したagent-toolkitの配布元コミットを、別環境で同じコードを取り出せる形で返す。
     pyfltr: allow-comment(判断の理由)
     """
     resolved = root.resolve()
@@ -333,7 +333,7 @@ def _record_location(target: dict[str, Any]) -> str:
             return "Codexホームの sessions"
     if target.get("host") == "claude" and "projects" in parts:
         return "Claude Code設定の projects"
-    return "hookが報告した記録の場所"
+    return "フックが報告した記録の場所"
 
 
 def _prepare_target(target: dict[str, Any]) -> _TargetEvidence:

@@ -32,7 +32,7 @@ pytestmark = [
     1.75,
     reason=(
         "MermaidとSVGを描画し、更新後も能動的な内容を実行させず、古いblob URLを解放する"
-        "。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.738秒）。"
+        "。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.738秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

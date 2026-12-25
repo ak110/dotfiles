@@ -142,7 +142,7 @@ def check(
                 problems.append(f"{label}: {name} が評価領域の外を指す（{resolved}）")
 
     if "--bare" in command:
-        problems.append("--bareが作業領域の外への書込を止めるhookを読まないため受け付けない")
+        problems.append("--bareが作業領域の外への書込を止めるフックを読まないため受け付けない")
     judge("環境", environ)
     try:
         sources = _settings_sources(command, environ, cwd)
@@ -156,7 +156,7 @@ def check(
             problems.append(f"{name}: 設定をJSONとして読めず、envによる保存先の上書きを確かめられない")
             continue
         if isinstance(settings, dict) and settings.get("disableAllHooks"):
-            problems.append(f"{name}: disableAllHooksが作業領域の外への書込を止めるhookを無効にするため受け付けない")
+            problems.append(f"{name}: disableAllHooksが作業領域の外への書込を止めるフックを無効にするため受け付けない")
         overrides = settings.get("env") if isinstance(settings, dict) else None
         if not isinstance(overrides, dict):
             continue
@@ -210,12 +210,12 @@ def build_parser() -> argparse.ArgumentParser:
             "評価用のClaude Codeを、起動ごとに評価領域へ作る新しい専用ホーム（`home-*`）で起動する。"
             "ホーム・Claude設定・XDGの各保存先をその配下に置き、設定・履歴・作業・振り返り待ちの保存先が全て評価領域内と照合できた時だけ起動する。"
             "Claude Codeの設定のenvで保存先の環境変数を上書きする起動は受け付けない。"
-            "専用ホームのユーザー設定へ、作業ディレクトリの外を指す編集と担当の起動・追送・停止を拒否するhookを置き、"
+            "専用ホームのユーザー設定へ、作業ディレクトリの外を指す編集と担当の起動・追送・停止を拒否するフックを置き、"
             "Bashは試行ごとに作る名前空間の中（外への書き込み・プロセス・ネットワークへ届かない）で実行させる。"
             "名前空間を作れないホストではBashを全部断る。"
             "`-p`の起動では、最終の返答の後に背景の処理（サーバーなど）だけが残れば、2分待ってから止めて終える"
             "（`--input-format`を付けた時と、会話の記録を残さない`--no-session-persistence`を付けた時は止めない）。"
-            "hookを無効にする起動（`--bare`、`disableAllHooks`）は受け付けない。"
+            "フックを無効にする起動（`--bare`、`disableAllHooks`）は受け付けない。"
             "起動の前にagents_serverと同じClaudeの週次枠の判定を通し、止める状態なら起動しない。"
             "外を指す保存先か確かめられない保存先があれば起動せず終了コード3で終わる。"
             f"照合の結果と子の終了コードは評価領域の{EVIDENCE_NAME}へ追記する。Linux専用。"

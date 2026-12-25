@@ -1,5 +1,5 @@
-"""linked worktreeのhookなどで動くと、Gitが置いた`GIT_DIR`がcwdと`-C`より優先され、指定と違うリポジトリを操作する。
-2026-12-23、commit hookから動いたprivate-notesの同期が、公開リポジトリへ`git push`した。
+"""linked worktreeのフックなどで動くと、Gitが置いた`GIT_DIR`がcwdと`-C`より優先され、指定と違うリポジトリを操作する。
+2026-12-23、コミットフックから動いたprivate-notesの同期が、公開リポジトリへ`git push`した。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -49,7 +49,7 @@ def index_scope(path: str | pathlib.Path | None) -> Generator[None]:
 
 
 def repository_environment(**overrides: str) -> dict[str, str]:
-    """`git -c`と`GIT_CONFIG_COUNT`の設定は、会話のhookの所在や`safe.directory`を運ぶため、送り先・追跡先・作業ツリーを
+    """`git -c`と`GIT_CONFIG_COUNT`の設定は、会話のフックの所在や`safe.directory`を運ぶため、送り先・追跡先・作業ツリーを
     変えるものだけを外す。 pyfltr: allow-comment(判断の理由)
     """
     environment = {name: value for name, value in os.environ.items() if name not in REPOSITORY_NAMES}

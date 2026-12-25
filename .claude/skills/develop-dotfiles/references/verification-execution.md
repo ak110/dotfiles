@@ -8,7 +8,7 @@
 共有枠の対象と具体コマンドは本書「共有枠の対応表」を使う。
 
 読み取り専用のサンドボックスでは、pytestと枠を使う検証は試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。
-起動オプションを変えて再試行せず、対象のcommitと一致する成功記録を`pyfltr list-runs`で探し、なければ同じコマンドをホストの承認手段でサンドボックスの外で実行する（承認されなければ理由を添えて未検証とする）。
+起動オプションを変えて再試行せず、対象のコミットと一致する成功記録を`pyfltr list-runs`で探し、なければ同じコマンドをホストの承認手段でサンドボックスの外で実行する（承認されなければ理由を添えて未検証とする）。
 
 ### 短い検証を共有枠の外で進める
 
@@ -40,24 +40,24 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 1. 整形: 変更したファイルと整形ツールを明示して実行し、生成物も更新して内容を確定する（全体への適用が要る時だけ`make format`）。
 2. 静的チェック: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
    説明は消し、コードで表せないものだけを失敗の文が示す種類付きの印で残す。
-   JavaScript・CSS・Rust・シェルなどのソースのコメントは、commit時の`dotfiles-comments`が同じ基準で確かめる。
+   JavaScript・CSS・Rust・シェルなどのソースのコメントは、コミット時の`dotfiles-comments`が同じ基準で確かめる。
    同じ書き方を広げる前に代表の1件がチェックの対象に入るかを確かめ、全件が除外された成功はチェック済みに数えない。
 3. 試験: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」の範囲で実行する。
-4. commit: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその静的チェックを省く。
+4. コミット: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、インデックスと実効設定が一致する限りその静的チェックを省く。
 5. `レビュー前チェック`: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のとおり、`--review-static`を実行する。
    変わった試験（`*_test.py`）もここで動く。
-   成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じチェックが動き、落ちればpushされない。
+   成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、プッシュの前に同じチェックが動き、落ちればプッシュされない。
 
 `レビュー前チェック`と`実行レビュー`の後、`atk lane submit`が`scripts/merge_queue_verify.py`で候補を確かめる。
 手順は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」にある。
 `scripts/ci_candidate.py`の`required_reasons`に当たる候補は、CI全体にも通す。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能回帰のチェックの基盤、Windowsだけで動く処理、update-dotfilesによる更新の処理）がありうる時は、レビューへ渡す前にもCIに通す。
-`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
+`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければプッシュせずに終了0で返る。
 
 誤りやすい点:
 
 - `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は、同じ仮想環境のパスでは直列に実行する。
-- `--no-fix`だけでは`ruff-format`などのformatterの書き換えは止まらない。
+- `--no-fix`だけでは`ruff-format`などのフォーマッターの書き換えは止まらない。
   対象と設定だけを調べるなら`--plan`を使う。
 - 分岐の効果を確かめる差分は`git diff --no-ext-diff --src-prefix=a/ --dst-prefix=b/`で保存する（`diff.noprefix=true`でも`git apply`で戻せる形）。
 - 失敗した試験だけの再実行は`--only-failed --from-run <初回のrun_id>`とする。
@@ -85,7 +85,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 試験の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
 
 - 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、試験が失敗することを確かめる。
-  未検出と判定不能（時間切れなど）を分け、試験のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+  未検出と判定不能（時間切れなど）を分け、試験のファイル名と変異の名前をエラーの注釈とログに出してジョブを失敗させる。
 - 対象の順序・ロック・保存の仕方か、試験を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
   性質と害、変異の名前・ねらい・破れる性質は`--list`で出す（`--file`で試験のファイルを絞る）。
 - 性質やシナリオを足したときは、それを破る変異を、同じ試験のファイルの`MUTANTS`へ足す。
@@ -97,14 +97,14 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - 試験ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
   共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`targets`へ加える。
 - 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの試験を手元で動かす。
-  当たる試験の名前は`python3 scripts/interleaving_checks.py select <統合先のcommit>`が、commit済みの変更から出す。
+  当たる試験の名前は`python3 scripts/interleaving_checks.py select <統合先のコミット>`が、コミット済みの変更から出す。
   試験の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
   文面や型だけの変更と、統合先を取り込んだだけの時は、試験も変異も手元で動かさなくてよい。
 - 対象を変えた候補では、CIの`interleaving`が当たる試験を必ず動かす。
   候補のCIに収まらない全範囲（`CHECKS`の`audit`）は、毎日のAuditの`interleaving-full`が`develop`のコードで動かす。
-- 試験をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期commitなどの同期の記録も、どこにも書かない。
+- 試験をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期コミットなどの同期の記録も、どこにも書かない。
   全部のレーンが書き換える行は、並行するレーンの取り込みを競合で止めるためである。
-  この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、試験のファイルを最後に変えたcommitを使う。
+  この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、試験のファイルを最後に変えたコミットを使う。
 - 全範囲を手元で動かす時は、`uv run --frozen python scripts/interleaving_checks.py run --full <試験の名前>`を使う。
   長い試験を10分ほどの区切りで起動し直すため、同じ枠を待つ別の担当の試験が、全範囲の終わりを待たずに始められる。
   区切りの大きさは`CHECKS`の`heavy_per_section`で決める。
@@ -128,7 +128,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   共通プラグインが値を選ぶので、担当は`PYTEST_TIMEOUT`や`--timeout`を指定しない。
   既定を超える試験は先に短縮を検討し、実境界の検証に時間が要る時だけ、手元の所要から`pytest.mark.timeout`で指定する（CIの遅さだけを理由に足したり上げたりしない）。
 
-CI workflowの全体の改善判断値は、CIの作成から終了までの実時間（順番待ちを含み、承認待ちを除く）で12分とする（値の根拠は`docs/development/design-release.md`「CIの所要の改善判断値」）。
+CIワークフローの全体の改善判断値は、CIの作成から終了までの実時間（順番待ちを含み、承認待ちを除く）で12分とする（値の根拠は`docs/development/design-release.md`「CIの所要の改善判断値」）。
 
 - 検収したCIが12分を超えたら、公開とPRの検収の担当がその場で、候補のCIのうち直近に成功した20件の中央値を測る。
   中央値も超えていれば、順番待ちと、律速ジョブ（最後に終わったジョブ）の準備・本体・終了処理のどれが延びたかを分けて原因を調べる。
@@ -148,7 +148,7 @@ gh run list --workflow ci.yaml --status success --limit 100 --json headBranch,cr
 gh api --paginate "repos/{owner}/{repo}/actions/runs/<run ID>/jobs?per_page=100" --jq '.jobs[]|select(.conclusion!="skipped")|[.completed_at,.name,(((.started_at|fromdate)-(.created_at|fromdate))/6|round/10),(((.completed_at|fromdate)-(.started_at|fromdate))/6|round/10)]|@tsv' | sort
 ```
 
-`.github/workflows/`の各ジョブの`timeout-minutes`は、同じジョブの直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
+`.github/workflows/`の各ジョブの`timeout-minutes`は、同じジョブの直近60 runの正常完了（実処理のステップを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
 正常完了が少ないジョブは前の同じ定義の実績で補い、範囲を変更記録に残す。
 構成や律速の処理を変えたら算出し直す。
 pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles/references/verification.md`「pytest分割の所要記録更新」で記録を更新する。
@@ -170,7 +170,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型チェック、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書のチェックを除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
-pytestと`統合時の検証`は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
+pytestと`統合時の検証`は開始からワーカー・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
 ## 検証の操作例
 

@@ -1,6 +1,6 @@
 # GitHub Actions
 
-GitHub Actionsのworkflowと公開設計で注入脆弱性・二重リリース・不要なCI待機を防ぐ基準を示す（`actionlint`・`yamllint`診断に従う）。
+GitHub Actionsのワークフローと公開設計で注入脆弱性・二重リリース・不要なCI待機を防ぐ基準を示す（`actionlint`・`yamllint`診断に従う）。
 
 ## 検証・依存・CIと公開の設計
 
@@ -16,8 +16,8 @@ GitHub Actionsのworkflowと公開設計で注入脆弱性・二重リリース�
 
 ## 並行制御・破壊的ステップ・シェル実行
 
-- 同一資源を扱うworkflowには`concurrency:`を設定し（リリースは`cancel-in-progress: false`、PR CIは`true`）、リリース処理は既存タグ・Release・公開済みパッケージを確かめて冪等にする。
-- 取り消せない公開ステップ（タグpush・PyPI公開・レジストリpush・Release作成）の前に事前検証を置いて復旧費が高いものほど後ろへ並べる。
+- 同一資源を扱うワークフローには`concurrency:`を設定し（リリースは`cancel-in-progress: false`、PR CIは`true`）、リリース処理は既存タグ・Release・公開済みパッケージを確かめて冪等にする。
+- 取り消せない公開ステップ（タグプッシュ・PyPI公開・レジストリプッシュ・Release作成）の前に事前検証を置いて復旧費が高いものほど後ろへ並べる。
   リリース直後の自パッケージ解決は`agent-basics:coding-standards/references/dependencies.md`「公開待機設定」に従う。
 - ステップ間出力は`$GITHUB_OUTPUT`で渡し、`run`シェルは未定義変数・途中失敗停止と`pipefail`を有効にする。
   期待する非0終了は個別条件式か最小区間の`set +e`で判定し、入力打ち切りパイプは`agent-basics:coding-standards/references/bash.md`に従う。

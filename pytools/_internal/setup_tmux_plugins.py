@@ -68,7 +68,7 @@ def _process_plugin(plugin: _Plugin) -> bool:
             log_format.format_status(
                 _TAG,
                 f"`.git`が無いためスキップ: {plugin.dest}。"
-                "このディレクトリを別の場所へ退避して`update-dotfiles`を再実行すると再cloneされる",
+                "このディレクトリを別の場所へ退避して`update-dotfiles`を再実行すると再クローンされる",
             ),
         )
         return False
@@ -77,7 +77,7 @@ def _process_plugin(plugin: _Plugin) -> bool:
             log_format.format_status(
                 _TAG,
                 f"想定外の`origin`のためスキップ: {plugin.dest}。"
-                "このディレクトリを別の場所へ退避して`update-dotfiles`を再実行すると再cloneされる",
+                "このディレクトリを別の場所へ退避して`update-dotfiles`を再実行すると再クローンされる",
             ),
         )
         return False

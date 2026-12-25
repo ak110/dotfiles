@@ -169,7 +169,7 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert "atk serve: 公開OIDを含むか確認できません" in unavailable[0]
         assert "公開バージョン: 配布バージョン不明" in unavailable[0]
         assert published not in unavailable[0]
-        assert unavailable[1].startswith("agents_server: 公開commitが未取得（")
+        assert unavailable[1].startswith("agents_server: 公開コミットが未取得（")
         assert f"公開: {published[:12]}）" in unavailable[1]
         git(checkout, "pull", "--ff-only")
 
@@ -413,8 +413,8 @@ def test_unfetched_publication_guides_fetch_instead_of_unavailable(publication, 
     assert versions.show_versions(checkout, published=None, serve_address=None, agents=(True, identity)) == 1
 
     lines = capsys.readouterr().out.splitlines()
-    assert f"agents_server: 公開commitが未取得（稼働バージョン: 1.0.0.1、公開: {published[:12]}）" in lines
-    assert lines[-1] == f"`git -C {checkout} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。"
+    assert f"agents_server: 公開コミットが未取得（稼働バージョン: 1.0.0.1、公開: {published[:12]}）" in lines
+    assert lines[-1] == f"`git -C {checkout} fetch origin`で公開コミットを取り込んだ後に、同じコマンドで再確認してください。"
     assert not any("バージョンを取得できません" in line for line in lines)
 
 
@@ -737,5 +737,5 @@ def test_a_host_without_services_is_checked_by_its_checkout(
     )
     assert result == (0 if contained else 1)
     output = capsys.readouterr().out
-    assert ("公開commitを含む\n" in output) is contained
+    assert ("公開コミットを含む\n" in output) is contained
     assert ("再確認してください" in output) is not contained

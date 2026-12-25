@@ -23,24 +23,24 @@ def _hooks(repo: pathlib.Path, event: str) -> list[dict[str, typing.Any]]:
             continue
         settings = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(settings, dict):
-            raise ValueError(f"hook設定はobjectで指定する: {path}")
+            raise ValueError(f"フック設定はオブジェクトで指定する: {path}")
         configured_env = settings.get("env", {})
         if not isinstance(configured_env, dict) or not all(
             isinstance(key, str) and isinstance(value, str) for key, value in configured_env.items()
         ):
-            raise ValueError(f"設定envは文字列のobjectで指定する: {path}")
+            raise ValueError(f"設定envは文字列のオブジェクトで指定する: {path}")
         environment.update(configured_env)
         hooks = settings.get("hooks", {})
         if not isinstance(hooks, dict) or not isinstance(hooks.get(event, []), list):
             raise ValueError(f"hooksと{event}の設定形式が不正である: {path}")
         for group in hooks.get(event, []):
             if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-                raise ValueError(f"{event}の登録はhooks配列を持つobjectで指定する: {path}")
+                raise ValueError(f"{event}の登録はhooks配列を持つオブジェクトで指定する: {path}")
             for hook in group["hooks"]:
                 if not isinstance(hook, dict):
-                    raise ValueError(f"{event}のhookはobjectで指定する: {path}")
+                    raise ValueError(f"{event}のフックはオブジェクトで指定する: {path}")
                 if hook.get("type") not in {"command", "http"} or hook.get("async"):
-                    raise ValueError(f"{event}は同期commandまたはHTTP hookで指定する: {path}")
+                    raise ValueError(f"{event}は同期commandまたはHTTPフックで指定する: {path}")
                 result.append(hook)
     return [dict(hook, _environment=environment) for hook in result]
 
@@ -50,7 +50,7 @@ def configured(repo: pathlib.Path, event: str = "WorktreeCreate") -> bool:
 
 
 def _command_line(hook: dict[str, typing.Any], *, windows: bool) -> list[str]:
-    """command hookを、Claude Codeと同じシェルで動かす命令を返す。
+    """コマンドフックを、Claude Codeと同じシェルで動かす命令を返す。
 
     同じ設定をClaude Codeも実行する。Windowsの既定はGit Bashで、見つからなければPowerShellになる
     （https://code.claude.com/docs/en/hooks 、2026-12-24に確認）。 pyfltr: allow-comment(外部制約)
@@ -87,12 +87,12 @@ def _execute(
     **fields: str,
 ) -> list[str]:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
-        raise ValueError("hook所有sessionは英数字・ハイフン・アンダースコアで指定する")
+        raise ValueError("フック所有セッションは英数字・ハイフン・アンダースコアで指定する")
     payload = {"session_id": session_id, "transcript_path": "", "cwd": str(repo), "hook_event_name": event, **fields}
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     output = []
     if not diagnostics_directory.is_absolute():
-        raise ValueError("hook診断の保存先は呼出側が所有する絶対パスで指定する")
+        raise ValueError("フック診断の保存先は呼出側が所有する絶対パスで指定する")
     diagnostics_directory.mkdir(parents=True, exist_ok=True)
     for index, hook in enumerate(_hooks(repo, event)):
         record: dict[str, typing.Any] = {"input": payload, "type": hook["type"]}
@@ -100,7 +100,7 @@ def _execute(
         try:
             seconds = float(hook["timeout"]) if "timeout" in hook else timeout
             if not math.isfinite(seconds) or seconds <= 0:
-                raise ValueError("hookのtimeoutは有限の正の値で指定する")
+                raise ValueError("フックのtimeoutは有限の正の値で指定する")
             if hook["type"] == "command":
                 argv = _command_line(hook, windows=os.name == "nt")
                 env = {**os.environ, **hook["_environment"], "CLAUDE_PROJECT_DIR": str(repo)}
@@ -112,7 +112,7 @@ def _execute(
                     exit_code=completed.returncode, stdout=stdout, stderr=completed.stderr.decode("utf-8", errors="replace")
                 )
                 if completed.returncode:
-                    raise ValueError(f"{event} hookが終了{completed.returncode}: {path}")
+                    raise ValueError(f"{event} フックが終了{completed.returncode}: {path}")
                 clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", stdout).strip()
                 value = clean.splitlines()[-1] if clean else ""
             else:
@@ -127,17 +127,17 @@ def _execute(
                 record.update(exit_code=0, stdout=stdout, stderr="")
                 decoded = json.loads(stdout) if stdout.strip() else {}
                 if not isinstance(decoded, dict):
-                    raise ValueError("HTTP hookの応答はJSON objectで指定する")
+                    raise ValueError("HTTPフックの応答はJSONオブジェクトで指定する")
                 specific = decoded.get("hookSpecificOutput", {})
                 if not isinstance(specific, dict):
-                    raise ValueError("HTTP hookのhookSpecificOutputはJSON objectで指定する")
+                    raise ValueError("HTTPフックのhookSpecificOutputはJSONオブジェクトで指定する")
                 value = specific.get("worktreePath", "") if specific.get("hookEventName") == event else ""
                 if not isinstance(value, str):
-                    raise ValueError("HTTP hookのworktreePathは文字列で指定する")
+                    raise ValueError("HTTPフックのworktreePathは文字列で指定する")
             output.append(value)
         except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException) as error:
             record["error"] = str(error)
-            raise ValueError(f"{event} hookが失敗した。途中資源を保持した: {path}: {error}") from error
+            raise ValueError(f"{event} フックが失敗した。途中資源を保持した: {path}: {error}") from error
         finally:
             for key in ("stdout", "stderr", "error"):
                 if isinstance(record.get(key), str):
@@ -156,10 +156,10 @@ def create(
 ) -> pathlib.Path:
     values = _execute(repo, "WorktreeCreate", session_id, timeout, diagnostics_directory, name=name)
     if not values or not values[-1]:
-        raise ValueError("WorktreeCreate hookが作成先を返さなかった")
+        raise ValueError("WorktreeCreateフックが作成先を返さなかった")
     path = pathlib.Path(values[-1])
     if path.is_absolute() and any(part in {".", ".."} for part in values[-1].replace("\\", "/").split("/")):
-        raise ValueError(f"WorktreeCreate hookの絶対作成先が正規化されていない: {path}")
+        raise ValueError(f"WorktreeCreateフックの絶対作成先が正規化されていない: {path}")
     if not path.is_absolute():
         path = repo / path
     if path.is_relative_to(repo):
@@ -167,9 +167,9 @@ def create(
         for part in path.relative_to(repo).parts:
             current /= part
             if current.is_symlink():
-                raise ValueError(f"WorktreeCreate hookの作成先がrepo内のsymlinkを経由している: {current}")
+                raise ValueError(f"WorktreeCreateフックの作成先がリポジトリ内のシンボリックリンクを経由している: {current}")
     if not path.is_dir():
-        raise ValueError(f"WorktreeCreate hookの返却先がディレクトリではない: {path}")
+        raise ValueError(f"WorktreeCreateフックの返却先がディレクトリではない: {path}")
     return path.resolve()
 
 
@@ -189,4 +189,4 @@ def remove(
         if path.exists():
             raise
     if path.exists():
-        raise ValueError(f"WorktreeRemove hookの後も作成先が残っている: {path}")
+        raise ValueError(f"WorktreeRemoveフックの後も作成先が残っている: {path}")

@@ -48,7 +48,7 @@ def test_integration_and_reuse_protect_dirty_submodules(
     for tree, change in ((worktree, lane_change), (repo, target_change)):
         change.write_text("未保存\n", encoding="utf-8")
         code, _result, stderr = _invoke(capsys, *integrate_args)
-        assert code == 2 and f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {tree}" in stderr
+        assert code == 2 and f"取り込み作業ツリーに未コミットまたは未追跡の変更がある: {tree}" in stderr
         assert change.read_text(encoding="utf-8") == "未保存\n"
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
         assert git_repository.git_output(worktree, "rev-parse", "HEAD") == head
@@ -125,7 +125,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
     assert git_repository.git_output(worktree / name, "rev-parse", "HEAD") == original
     assert git_repository.git_output(repo / name, "rev-parse", "HEAD") == updated
     if scenario == "dirty":
-        assert code == 2 and "取り込み作業ツリーに未commitまたは未追跡の変更がある" in stderr
+        assert code == 2 and "取り込み作業ツリーに未コミットまたは未追跡の変更がある" in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == target
         assert (worktree / name / "tracked").read_text(encoding="utf-8") == "未保存"
     else:
@@ -143,7 +143,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
             alternate = git_repository.git_output(worktree / name, "rev-parse", "HEAD")
             git_repository.run_git(worktree, "add", "--", name)
             code, _result, stderr = _invoke(capsys, *args)
-            assert code == 2 and "未commitまたは未追跡の変更" in stderr
+            assert code == 2 and "未コミットまたは未追跡の変更" in stderr
             git_repository.run_git(worktree, "-c", "submodule.recurse=false", "restore", "--staged", "--", name)
             code, _result, stderr = _invoke(capsys, *args)
             assert code == 2 and "終了42" in stderr
@@ -183,7 +183,7 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
 
 
 @pytest.mark.cpu_limit(
-    3.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.419秒。"
+    3.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.419秒。"
 )
 def test_integrate_additional_wi_uses_current_review_and_collection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -207,7 +207,7 @@ def test_integrate_additional_wi_uses_current_review_and_collection(
 
 
 @pytest.mark.cpu_limit(
-    2.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.874秒。"
+    2.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.874秒。"
 )
 def test_integrate_refreshes_publication_before_rewriting(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -232,7 +232,7 @@ def test_integrate_refreshes_publication_before_rewriting(
 
 
 @pytest.mark.cpu_limit(
-    3.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.459秒。"
+    3.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.459秒。"
 )
 def test_integrate_restarts_after_reviewed_correction(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -251,7 +251,7 @@ def test_integrate_restarts_after_reviewed_correction(
 
 
 @pytest.mark.cpu_limit(
-    2.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.891秒。"
+    2.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.891秒。"
 )
 def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

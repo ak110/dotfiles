@@ -149,7 +149,7 @@ def _verify_frontmatter_target_repos(parsed_messages: list[tuple[dict[str, objec
         if not isinstance(raw_target_repo, str) or not raw_target_repo.strip():
             raise WebInputError(
                 Check.MISTAKE.explain("メッセージfrontmatterのtarget_repoは空でない文字列で指定してください"),
-                next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを書いて再投入する",
+                next_action="frontmatterのtarget_repoへローカルworktreeのパスかリモートURLを書いて再投入する",
             )
         try:
             resolve_repo_id_or_raise(raw_target_repo, warn_non_origin=True)

@@ -103,7 +103,7 @@ def dependency_lock(root: Path) -> Path:
 
 
 def project_environment(root: Path, environment: Mapping[str, str], *, python_executable: Path | None = None) -> Path:
-    """lockfileは依存宣言（manifest）と解決オプションも記録し、同期は宣言との一致を`--locked`で確かめるため、lockfileの
+    """ロックファイルは依存宣言（マニフェスト）と解決オプションも記録し、同期は宣言との一致を`--locked`で確かめるため、ロックファイルの
     内容だけで依存構成を識別する。 pyfltr: allow-comment(判断の理由)
     """
     return _current_environment(dependency_digest(root.resolve()), environment, python_executable)
@@ -282,7 +282,7 @@ def _wait_for_prepare_lock(lock: Path, deadline: float, error: OSError) -> None:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError(
-            f"共有依存環境のprepare lockが{_PREPARE_LOCK_TIMEOUT:.0f}秒以内に解放されませんでした: {lock}"
+            f"共有依存環境の準備のロックが{_PREPARE_LOCK_TIMEOUT:.0f}秒以内に解放されませんでした: {lock}"
         ) from error
     time.sleep(min(_PREPARE_LOCK_INTERVAL, remaining))
 
@@ -312,7 +312,7 @@ def record_source(root: Path, target: Path) -> None:
     except (OSError, ValueError, TypeError) as error:
         logging.getLogger(__name__).warning(
             "共有環境とバージョンの対応を保存できませんでした: %s。%s と %s の内容・読み書き権限を確認してください。"
-            "壊れたバージョン対応のJSONは退避して削除し、配布manifestの破損はプラグインの再インストールで復元してください。"
+            "壊れたバージョン対応のJSONは退避して削除し、配布マニフェストの破損はプラグインの再インストールで復元してください。"
             "原因を解消してから元のプラグイン準備操作を再実行してください。起動可能な環境は保持しています",
             error,
             target / ".agent-toolkit-sources.json",
@@ -327,7 +327,7 @@ def _record_source(root: Path, target: Path) -> None:
     except FileNotFoundError:
         sources = {}
     if not isinstance(sources, dict):
-        raise ValueError(f"バージョン対応がobjectではありません: {path}")
+        raise ValueError(f"バージョン対応がオブジェクトではありません: {path}")
     manifest = plugin_manifest.read_if_present(root) or {}
     sources[str(root.resolve())] = manifest.get("version")
     atomic_write(path, json.dumps(sources, ensure_ascii=False, sort_keys=True))

@@ -67,7 +67,7 @@ def double_start(w: World) -> str:
 def crash(w: World) -> str:
     host = w.host()
     worker = _started(host.tool("start", _launch(w.work)))
-    until(lambda: w.turns(worker), 60, "担当のturnの開始")
+    until(lambda: w.turns(worker), 60, "担当のターンの開始")
     w.kill_all(host)
     began = time.monotonic()
     code, out = w.atk("agents", "wait", session=host.session, seconds=290)
@@ -83,7 +83,7 @@ def crash(w: World) -> str:
 def service_restart(w: World) -> str:
     host = w.host()
     worker = _started(host.tool("start", _launch(w.work)))
-    until(lambda: w.turns(worker), 60, "担当のturnの開始")
+    until(lambda: w.turns(worker), 60, "担当のターンの開始")
     for _ in range(2):
         w.interrupt_service(host)
         host = w.host(host.session)

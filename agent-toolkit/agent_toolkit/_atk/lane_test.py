@@ -47,7 +47,7 @@ def lane_ref_format(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequ
 
 @pytest.mark.parametrize("lane_ref_format", ["files"], indirect=True)
 @pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.766秒。"
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.766秒。"
 )
 def test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
@@ -57,7 +57,7 @@ def test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane(
 
 @pytest.mark.parametrize("lane_ref_format", ["reftable"], indirect=True)
 @pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.766秒。"
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.766秒。"
 )
 def test_reftable_lane_ownership(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
@@ -138,7 +138,7 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
 
 
 @pytest.mark.cpu_limit(
-    2.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.881秒。"
+    2.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.881秒。"
 )
 def test_fixed_creation_reclaims_missing_previous_resource(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -158,13 +158,13 @@ def test_fixed_creation_reclaims_missing_previous_resource(
 
 
 @pytest.mark.parametrize("pruned", [False, True], ids=["registered", "pruned"])
-@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーの消失とbranchの成果からの再開を、公開CLIで確かめる最小の状態列。")
+@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーの消失とブランチの成果からの再開を、公開CLIで確かめる最小の状態列。")
 def test_missing_worktree_is_rebuilt_from_the_lane_commits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pruned: bool
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
-    (worktree / "result.txt").write_text("commit済みの成果\n", encoding="utf-8")
+    (worktree / "result.txt").write_text("コミット済みの成果\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果")
     shutil.rmtree(worktree)
     if pruned:
@@ -193,7 +193,7 @@ def test_missing_detached_worktree_is_rebuilt_without_losing_commits(
         shutil.rmtree(worktree)
         code, _, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
         assert code == 2 and lost in stderr and f"{record['branch']}-detached" in stderr, stderr
-        assert lost in git_repository.git_output(repo, "worktree", "list", "--porcelain"), "示したcommitへの登録を残す"
+        assert lost in git_repository.git_output(repo, "worktree", "list", "--porcelain"), "示したコミットへの登録を残す"
         git_repository.run_git(repo, "branch", f"{record['branch']}-detached", lost)
     else:
         shutil.rmtree(worktree)
@@ -225,7 +225,7 @@ def test_worktree_lost_on_another_branch_is_rebuilt_and_keeps_that_branch(
     assert git_repository.git_output(repo, "rev-parse", "refs/heads/other") == other
 
 
-@pytest.mark.cpu_limit(1.5, reason="実Gitのbranchごと失った割当の拒否を、公開CLIで確かめる最小の状態列。")
+@pytest.mark.cpu_limit(1.5, reason="実Gitのブランチごと失った割当の拒否を、公開CLIで確かめる最小の状態列。")
 def test_reuse_rejects_record_whose_worktree_and_branch_are_missing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -270,7 +270,7 @@ def test_new_lane_requires_explicit_commands_tracked_at_base(
 
 @pytest.mark.parametrize("phase", ["create", "prepare"])
 @pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.905秒。"
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.905秒。"
 )
 def test_failed_preparation_recovers_using_the_same_registered_resource(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
@@ -298,7 +298,7 @@ def test_failed_preparation_recovers_using_the_same_registered_resource(
 
 
 @pytest.mark.cpu_limit(
-    5.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.653秒。"
+    5.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.653秒。"
 )
 def test_interrupted_lane_can_transfer_to_new_session_without_losing_uncommitted_work(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -326,7 +326,7 @@ def test_interrupted_lane_can_transfer_to_new_session_without_losing_uncommitted
 
 
 @pytest.mark.cpu_limit(
-    8.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大4.279秒。"
+    8.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大4.279秒。"
 )
 def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -364,7 +364,7 @@ def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
 
 
 @pytest.mark.cpu_limit(
-    2.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.122秒。"
+    2.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.122秒。"
 )
 def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -393,7 +393,7 @@ def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery
 
 
 @pytest.mark.cpu_limit(
-    6.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大3.193秒。"
+    6.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大3.193秒。"
 )
 def test_project_create_procedure_receives_the_fixed_placement(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -434,7 +434,7 @@ def test_fixed_placement_does_not_overwrite_unregistered_entity(
 
 
 @pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.916秒。"
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.916秒。"
 )
 def test_legacy_managed_temp_lane_is_resumed_and_cleaned_with_its_area(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -461,7 +461,7 @@ def test_legacy_managed_temp_lane_is_resumed_and_cleaned_with_its_area(
 @pytest.mark.parametrize("remove_exit_code", [0, 7])
 @pytest.mark.parametrize("detached", [False, True])
 @pytest.mark.cpu_limit(
-    4.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.323秒。"
+    4.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.323秒。"
 )
 def test_hook_owned_resource(
     tmp_path: pathlib.Path,
@@ -480,7 +480,7 @@ def test_hook_owned_resource(
         " assert p['name']=='process-wi-lane-01'\n"
         " mode=['--detach'] if sys.argv[3]=='True' else ['-b',p['name']]\n"
         " subprocess.run(['git','worktree','add',*mode,sys.argv[1]],check=True,stdout=sys.stderr)\n"
-        " pathlib.Path(sys.argv[1],'hook-result').write_text('hookの成果',encoding='utf-8')\n"
+        " pathlib.Path(sys.argv[1],'hook-result').write_text('フックの成果',encoding='utf-8')\n"
         " print(sys.argv[1])\n"
         "else:\n"
         " assert p['worktree_path']==sys.argv[1]\n"
@@ -503,7 +503,7 @@ def test_hook_owned_resource(
         ),
         encoding="utf-8",
     )
-    git_repository.commit_all(repo, "hook設定を保存")
+    git_repository.commit_all(repo, "フック設定を保存")
     code, record, stderr = _create_in(capsys, monkeypatch, "hook-owner", repo)
     assert code == 0 and record["worktree"] == str(destination), stderr
     diagnostics = pathlib.Path(record["hook_diagnostics"]["WorktreeCreate"])
@@ -512,16 +512,16 @@ def test_hook_owned_resource(
     assert observed["exit_code"] == 0 and observed["input"]["session_id"] == "hook-owner"
     assert git_repository.git_output(destination, "symbolic-ref", "--short", "HEAD") == record["branch"]
     assert git_repository.git_output(destination, "rev-parse", "HEAD") == record["initial_head"]
-    assert (destination / "hook-result").read_text(encoding="utf-8") == "hookの成果"
+    assert (destination / "hook-result").read_text(encoding="utf-8") == "フックの成果"
     code, reused, stderr = _create_in(capsys, monkeypatch, "hook-owner", repo)
     assert code == 0 and reused["reused"] and reused["worktree"] == str(destination), stderr
     assert reused["ready"] and reused["branch"] == record["branch"]
     _integration_setup(tmp_path, monkeypatch, repo)
-    head = git_repository.commit_all(destination, "hookの成果を保存")
+    head = git_repository.commit_all(destination, "フックの成果を保存")
     code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and integrated["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    assert (repo / "hook-result").read_text(encoding="utf-8") == "hookの成果"
+    assert (repo / "hook-result").read_text(encoding="utf-8") == "フックの成果"
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not destination.exists() and not pathlib.Path(record["record_path"]).exists()
@@ -532,7 +532,7 @@ def test_hook_owned_resource(
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
-        "実hookから返る主作業先/別所有のworktreeで、履歴と未保存成果が変わらない境界を残す。"
+        "実フックから返る主作業先/別所有のworktreeで、履歴と未保存成果が変わらない境界を残す。"
         "同じ実Git資源群の所有CPU観測と起動数から有限上限を設定する。"
     ),
 )
@@ -557,11 +557,11 @@ def test_hook_cannot_adopt_preexisting_worktree(
         json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [{"type": "command", "command": command}]}]}}),
         encoding="utf-8",
     )
-    git_repository.commit_all(repo, "ユーザーの開始版とhook設定")
+    git_repository.commit_all(repo, "ユーザーの開始版とフック設定")
     mode = ("--detach",) if returned == "other-detached" else ("-b", "other-owner")
     git_repository.run_git(repo, "worktree", "add", *mode, str(other))
     for tree in (repo, other):
-        (tree / "user.txt").write_text("未commitのユーザー成果", encoding="utf-8")
+        (tree / "user.txt").write_text("未コミットのユーザー成果", encoding="utf-8")
         (tree / "untracked.txt").write_text("未追跡のユーザー成果", encoding="utf-8")
     process = session_registry.owner_process()
     assert process is not None
@@ -684,7 +684,7 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
             "late-replacement": "Git共通ディレクトリ",
             "unknown-common": "照会",
             "unreadable-registration": "worktreeの場所を読めない",
-            "missing-base": "統合先branch",
+            "missing-base": "統合先ブランチ",
             "custom-delete": "delete",
         }[variant]
         assert expected_reason in result["retained"][0]["reason"]

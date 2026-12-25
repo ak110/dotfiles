@@ -66,7 +66,7 @@ def _assert_matches_git(repo: pathlib.Path, listed: list[worktrees.Worktree]) ->
     7.0 if sys.platform == "win32" else 3.0,
     reason=(
         "空白・日本語・改行を含むパスとdetached・locked・prunableの"
-        + "登録を、元の登録と同じパス・branchで返す。 実境界の最小入力を保持。既存入"
+        + "登録を、元の登録と同じパス・ブランチで返す。 実境界の最小入力を保持。既存入"
         + "力のWindows CPU観測最大2.32812秒。目的外の仕事を境界で除き、有"
         + "限の予算は増やさずに検証する。"
     ),
@@ -109,9 +109,9 @@ def test_lists_special_paths_and_states(tmp_path: pathlib.Path) -> None:
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
-        "bareリポジトリの主項目をbareとして返し、そこから作成した"
-        + "worktreeのbranchを返す。 実Gitの主/linked/"
-        + "bareと特殊パスを照合する最小登録構成。Windows同群CPU最大"
+        "ベアリポジトリの主項目をベアとして返し、そこから作成した"
+        + "worktreeのブランチを返す。 実Gitの主/linked/"
+        + "ベアと特殊パスを照合する最小登録構成。Windows同群CPU最大"
         + "1.234秒。"
     ),
 )

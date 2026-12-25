@@ -1,5 +1,5 @@
-# Python製hookが使うPythonのバージョンを固定する。
-# prekはhookリポジトリの`pyproject.toml`からしか`requires-python`を解決しないため、
+# Python製フックが使うPythonのバージョンを固定する。
+# prekはフックリポジトリの`pyproject.toml`からしか`requires-python`を解決しないため、
 # 本リポジトリの`pyproject.toml`の`requires-python`が定める下限を、同じ値でここへ再掲する。
 # どちらかを変更する場合は両方をそろえる。
 # prekはこの値をバージョン要求として解釈し、`>=3.15`のような範囲指定を受理する。
@@ -26,7 +26,7 @@ repos:
       # テキストフォーマット。
       - id: trailing-whitespace
         exclude: '\.cmd$'
-      # Windowsで通常ファイル化するGit symlinkのリンク先へ末尾改行を追加しない。
+      # Windowsで通常ファイル化するGitシンボリックリンクのリンク先へ末尾改行を追加しない。
       - id: end-of-file-fixer
         exclude: '\.cmd$|(^|/)\.agents/skills$'
       - id: mixed-line-ending

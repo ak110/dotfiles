@@ -7,7 +7,7 @@ from agent_toolkit._common import plugin_environment, process_tree
 
 
 def prepare_plugin_environment(root: pathlib.Path, environment: dict[str, str], *, timeout: float | None = 60) -> pathlib.Path:
-    assert environment.get(plugin_environment.RUNTIME_DATA_ENV), "試験専用のruntime領域を指定する"
+    assert environment.get(plugin_environment.RUNTIME_DATA_ENV), "試験専用のランタイム領域を指定する"
     directories = []
     for directory in os.get_exec_path(environment):
         uv = shutil.which("uv", path=directory)

@@ -7,7 +7,7 @@
 
 ## pstack
 
-- 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
+- 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認コミット `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
   以下の原典パスは`pstack/`からの相対パスである。
 - 取り込んだ資料と取り込み先:
   - `skills/poteto-mode/playbooks/authoring-a-skill.md`「Test cases if structural. Skip if subjective.」。
@@ -53,7 +53,7 @@ SOFTWARE.
 
 ## gemini-desktop-commander-mcp
 
-- 原典: [kuraneko1/gemini-desktop-commander-mcp](https://github.com/kuraneko1/gemini-desktop-commander-mcp/tree/c47a6a8496ab16252b587a8db16ce51964c2d896)の`proxy/server.py`（確認commit `c47a6a8496ab16252b587a8db16ce51964c2d896`）。
+- 原典: [kuraneko1/gemini-desktop-commander-mcp](https://github.com/kuraneko1/gemini-desktop-commander-mcp/tree/c47a6a8496ab16252b587a8db16ce51964c2d896)の`proxy/server.py`（確認コミット `c47a6a8496ab16252b587a8db16ce51964c2d896`）。
 - 取り込み先: `pytools/desktop_commander_mcp/server.py`。
 - 改変: 承認画面のContent-Security-Policyから`form-action`を外した。
   Chromiumが承認後の多段のOAuthリダイレクトにも`form-action`を適用し、Geminiの接続が承認から先へ進まなくなるためである。

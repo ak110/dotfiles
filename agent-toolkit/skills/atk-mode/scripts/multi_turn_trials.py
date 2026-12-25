@@ -58,7 +58,7 @@ def grade_fixture(candidate: str, specifications: list[tuple[str, Callable[[type
     task = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(task)
-    except Exception as error:  # noqa: BLE001  # 提出コードの構文・import失敗を機能未達として扱う境界。
+    except Exception as error:  # noqa: BLE001  # 提出コードの構文・インポート失敗を機能未達として扱う境界。
         load_error = repr(error)
     else:
         load_error = None
@@ -103,7 +103,7 @@ def _execution(data: dict[str, Any], trial: dict[str, Any], condition: str) -> l
         raise ValueError("settings.effortが必要です。実際の起動設定を入力してください")
     sessions = data.get("sessions")
     if not isinstance(sessions, dict) or not isinstance(sessions.get("candidate"), str) or not sessions["candidate"].strip():
-        raise ValueError("sessions.candidateが必要です。評価対象の実session識別子を入力してください")
+        raise ValueError("sessions.candidateが必要です。評価対象の実セッション識別子を入力してください")
     errors = data.get("execution_errors", [])
     if not isinstance(errors, list) or any(not isinstance(error, str) for error in errors):
         raise ValueError("execution_errorsは障害の文字列配列へ修正してください")
@@ -155,12 +155,12 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
         raise ValueError("settingsは実際の起動設定を持つオブジェクトへ修正してください")
     sessions = data["sessions"]
     if not isinstance(sessions, dict) or not sessions.get("candidate"):
-        raise ValueError("sessions.candidateが必要です。評価対象の実session識別子を入力してください")
+        raise ValueError("sessions.candidateが必要です。評価対象の実セッション識別子を入力してください")
     user_replied = any(turn["role"] == "user" for turn in turns[1:])
     if user_replied and not sessions.get("user"):
-        raise ValueError("ユーザー役が応答した対話には両役のsession識別子が必要です。実際の起動記録を入力してください")
+        raise ValueError("ユーザー役が応答した対話には両役のセッション識別子が必要です。実際の起動記録を入力してください")
     if sessions.get("user") and sessions["candidate"] == sessions["user"]:
-        raise ValueError("両役は独立したsessionが必要です。別々に起動してください")
+        raise ValueError("両役は独立したセッションが必要です。別々に起動してください")
     if data.get("case") != trial["case"] or data.get("condition") != condition:
         raise ValueError("課題または開示条件が一致しません。同じ条件の対話を指定してください")
     errors = data.get("execution_errors", [])
@@ -284,7 +284,7 @@ def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, A
         except subprocess.TimeoutExpired as exc:
             result.update(
                 status="不成立",
-                execution_errors=["成果物テストのtimeout"],
+                execution_errors=["成果物テストのタイムアウト"],
                 test_run={"argv": command, "exit_code": None, "stdout": str(exc.stdout), "stderr": str(exc.stderr)},
             )
             return result, 2
@@ -528,7 +528,7 @@ _RECORD_FORMAT = """--dialogueと--executionに渡すJSONの書式
     ユーザー役が応答したら、別の実IDをsessions.userに書く。
     障害時以外は候補の返答で終え、上限到達時はterminationにturn-limitも使える。
   disclosures: 開示した要求のrequirement（ID）、source、questionと直後のanswer
-    （各々1始まりのturnと逐語のquote）、matched（対応すればtrue）の配列。開示がなければ空の配列。
+    （各々1始まりのターンと逐語のquote）、matched（対応すればtrue）の配列。開示がなければ空の配列。
   disclosure_audit: reviewed_user_turnsに初回を含む全ユーザー発話の番号、violationsに違反の文字列の配列。
   behavior: 基準ごとに1件、criterion（ID）、verdict（適合・不適合・未判定）、reason、
     evidence（role・turn・quoteを持つ根拠の空でない配列）の配列。
@@ -548,11 +548,11 @@ def main(argv: list[str] | None = None) -> int:
         "run",
         help="評価対象を作業領域だけへ書き込める形で1ターン起動する",
         description=(
-            "評価対象（被験）を作業領域だけへ書き込める形で1ターン起動し、応答とsessionをJSONで表示する。"
-            "Claudeは作業領域の外を指す編集と担当の起動・追送・停止をPreToolUseのhookで拒否し、"
+            "評価対象（被験）を作業領域だけへ書き込める形で1ターン起動し、応答とセッションをJSONで表示する。"
+            "Claudeは作業領域の外を指す編集と担当の起動・追送・停止をPreToolUseのフックで拒否し、"
             "BashをターンごとのLinuxの名前空間の中（外への書き込み・プロセス・ネットワークへ届かない）で実行させる。"
             "名前空間を作れないホストではBashを全部断る。"
-            "Codexは書込を作業領域に限るsandboxとagents_serverの担当操作を無効化する設定（起動前に反映を確認）で起動する。"
+            "Codexは書込を作業領域に限るサンドボックスとagents_serverの担当操作を無効化する設定（起動前に反映を確認）で起動する。"
             "最終の返答の後に背景の処理だけが残れば、2分待ってから止めて終え、JSONのbackground_stoppedを真にする。"
             "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
             "標準エラーへ理由を示して終了コード3で終わる。"
@@ -565,7 +565,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--workspace", type=pathlib.Path, metavar="DIR", required=True, help="被験の作業領域（prepareの出力先）")
     run.add_argument("--message-file", type=pathlib.Path, metavar="PATH", required=True, help="被験へ渡す発話のUTF-8ファイル")
     run.add_argument("--record", type=pathlib.Path, metavar="PATH", required=True, help="被験の記録を追記するJSONLのパス")
-    run.add_argument("--resume", metavar="SESSION", help="継続するsession（前のターンの出力のsession）")
+    run.add_argument("--resume", metavar="SESSION", help="継続するセッション（前のターンの出力の`session`）")
     run.add_argument("--model", help="モデル。省略時はCLIの既定")
     run.add_argument("--effort", help="推論強度。省略時はCLIの既定")
     run.add_argument("--timeout", type=float, default=1800, help="1ターンの上限秒数")

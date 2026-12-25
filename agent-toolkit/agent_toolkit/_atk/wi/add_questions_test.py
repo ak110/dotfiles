@@ -45,8 +45,8 @@ def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, 
         f"{uwi_module.ANSWER_HEADING}\n\n{uwi_module.ANSWER_MARKER}\n"
     )
     report.write_text(content, encoding="utf-8")
-    unmatched = "報告用UWIがHEADのcommitと一致しない"
-    unreached = "報告用UWIのcommitがリモートへ未到達"
+    unmatched = "報告用UWIがHEADのコミットと一致しない"
+    unreached = "報告用UWIのコミットがリモートへ未到達"
     assert _gap_reason(notes) == unmatched
     git_repository.commit_all(notes, "report")
     assert _gap_reason(notes) == unreached

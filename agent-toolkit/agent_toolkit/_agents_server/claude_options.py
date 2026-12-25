@@ -96,7 +96,7 @@ def _build_options(
     """起動区分ごとの自前システム指示と委譲先の印を持つSDKオプションを組む。
 
     `ClaudeAgentOptions.env`は継承環境へ後から重なるため、継承した印を残したまま委譲先の印を追加する。
-    共有状態を所有するManagerから受け取ったrootを委譲先へ渡す。
+    共有状態を所有するManagerから受け取ったルートを委譲先へ渡す。
     親の`--settings`層へ同じenvを合成し、ユーザー・project設定のenvより優先させる。
     親を取得・解析できない場合はenvだけのsettingsを使う。
     合成した設定は内容をargvへ展開せず、起動ごとに作成した所有者だけが読めるファイルを渡す。
@@ -126,7 +126,7 @@ def _build_options(
     }
     env.update(_delegated_session.launch_environment(handoff_prompt))
     cli_instructions = cli_runtime_instructions(plugin_root)
-    # CLIのturn状態の報告（`SystemMessage`のsubtype `session_state_changed`）を受け取る。
+    # CLIのターン状態の報告（`SystemMessage`のsubtype `session_state_changed`）を受け取る。
     # Claude Agent SDKはこの変数がない場合だけ報告を自身の判定用に要求し、呼び出し側のストリームから除く。
     # pyfltr: allow-comment(外部制約)
     env[_ENV_EMIT_SESSION_STATE_EVENTS] = "1"

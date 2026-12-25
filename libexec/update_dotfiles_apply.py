@@ -1,4 +1,4 @@
-"""取得した上流を、未commitの変更を外さずに作業ツリーへ反映する。
+"""取得した上流を、未コミットの変更を外さずに作業ツリーへ反映する。
 
 ほかの人やエージェントが同時に編集しうるため、行き先は作業ツリーの外で先に決め、作業ツリーは`git read-tree -m -u`だけで動かす。
 この操作は、書き換えるファイルに記録と違う内容があれば、何も変えずに断る。
@@ -41,7 +41,7 @@ def apply_upstream(branch: str, upstream: str) -> int:
 def _commit(revision: str, *, worktree: pathlib.Path | None = None) -> str:
     oid = update_dotfiles_process.git_value("rev-parse", "--verify", f"{revision}^{{commit}}", plugin=worktree)
     if oid is None:
-        raise _Stopped(f"{revision}のcommitを解決できません。update-dotfiles logsでGitのエラーを確認してください。")
+        raise _Stopped(f"{revision}のコミットを解決できません。update-dotfiles logsでGitのエラーを確認してください。")
     return oid
 
 
@@ -126,7 +126,7 @@ def _refused(ignored: list[str], recovery_branch: str | None) -> _Stopped:
 def _keep_original(recovery_branch: str, head: str) -> None:
     if not update_dotfiles_process.run_git_change("branch", recovery_branch, head):
         raise _Stopped(
-            "復旧用branchを保存できなかったため、作業ツリーを変えずに更新をやめました。"
+            "復旧用ブランチを保存できなかったため、作業ツリーを変えずに更新をやめました。"
             f"git branch {recovery_branch} {head}が失敗する原因を解消してからupdate-dotfilesを再実行してください。"
         )
 
@@ -136,12 +136,14 @@ def _report_local_commits(branch: str, upstream: str, recovery_branch: str, conf
     if not commits:
         return
     reason = (
-        "手元のcommitが更新と競合したため、" if conflicted is not None else "未コミット変更が更新と競合したため、手元のcommitも"
+        "手元のコミットが更新と競合したため、"
+        if conflicted is not None
+        else "未コミット変更が更新と競合したため、手元のコミットも"
     )
     files = f"競合したファイル: {'、'.join(conflicted)}。" if conflicted else ""
     update_dotfiles_stashing.record_git_recovery(
         f"{reason}{branch}から外してブランチ{recovery_branch}に残し、"
-        f"{branch}を{upstream}に合わせました。外したcommit: {'、'.join(commits.splitlines())}。{files}"
+        f"{branch}を{upstream}に合わせました。外したコミット: {'、'.join(commits.splitlines())}。{files}"
         f"{branch}へ入れ直す場合: `git cherry-pick --no-merges {upstream}..{recovery_branch}`を実行し、"
         "止まった時は、競合を直すなど`git status`の案内に従ってください。"
     )
@@ -170,7 +172,7 @@ def _report_changes(branch: str, recovery_branch: str, ref: str) -> None:
 
 
 def _with_local_commits(head: str, upstream: str, upstream_head: str) -> str:
-    """`git pull --rebase`と同じcommitの並びにする。 pyfltr: allow-comment(判断の理由)"""
+    """`git pull --rebase`と同じコミットの並びにする。 pyfltr: allow-comment(判断の理由)"""
     git_value = update_dotfiles_process.git_value
     base = git_value("merge-base", upstream_head, head)
     if base == head:
@@ -186,13 +188,13 @@ def _with_local_commits(head: str, upstream: str, upstream_head: str) -> str:
             return _commit("HEAD", worktree=worktree)
         git_dir = pathlib.Path(git_value("rev-parse", "--absolute-git-dir", plugin=worktree) or worktree)
         if not any((git_dir / name).exists() for name in ("rebase-merge", "rebase-apply")):
-            raise _Stopped("手元だけのcommitを上流へ載せ直せません。update-dotfiles logsでGitのエラーを確認してください。")
+            raise _Stopped("手元だけのコミットを上流へ載せ直せません。update-dotfiles logsでGitのエラーを確認してください。")
         unmerged = git_value("diff", "--name-only", "-z", "--diff-filter=U", plugin=worktree, strip=False) or ""
         raise _LocalConflict([path for path in unmerged.split("\0") if path])
 
 
 def _merge_changes(ref: str, target: str) -> tuple[str, str] | None:
-    """作業ツリーとindexの合成後のtreeを返す。Noneは競合を表す。 pyfltr: allow-comment(判断の理由)"""
+    """作業ツリーとインデックスの合成後のツリーを返す。Noneは競合を表す。 pyfltr: allow-comment(判断の理由)"""
     changes = _commit(ref)
     with _temporary_worktree(target) as worktree:
         if not update_dotfiles_process.run_git_change("stash", "apply", "--index", "--quiet", changes, worktree=worktree):
@@ -225,14 +227,14 @@ def _temporary_worktree(commit: str) -> Generator[pathlib.Path]:
 def _move(base: str, result: str, *, commit: str, head: str, index: str | None = None) -> bool:
     """作業ツリーを`base`から`result`へ動かす。書き換えるファイルに`base`と違う内容があれば、何も変えずにFalseを返す。
 
-    途中で止まってもindexを元のまま残すため、写しのindexで進め、終えてから置き換える。
-    HEADはindexの後に進める。逆の順では、間で止まると上流の変更を打ち消す差分がindexに残り、次の更新でも消えない。
+    途中で止まってもインデックスを元のまま残すため、写しのインデックスで進め、終えてから置き換える。
+    HEADはインデックスの後に進める。逆の順では、間で止まると上流の変更を打ち消す差分がインデックスに残り、次の更新でも消えない。
     pyfltr: allow-comment(判断の理由)
     """
     change = update_dotfiles_process.run_git_change
     original, publish = update_dotfiles_runtime.update_index, update_dotfiles_runtime.publish_index
     if original is None or publish is None:
-        raise RuntimeError("Git更新にはindexの所有が必要です")
+        raise RuntimeError("Git更新にはインデックスの所有が必要です")
     working = original.with_name(original.name + "-move")
     shutil.copy2(original, working)
     update_dotfiles_runtime.update_index = working
@@ -263,7 +265,7 @@ def _move(base: str, result: str, *, commit: str, head: str, index: str | None =
         except BaseException:
             update_dotfiles_stashing.record_git_recovery(
                 "作業ツリーへの反映が途中で止まりました。次にupdate-dotfilesを実行すると、続きから反映します。"
-                "それまでは、更新の内容がgit statusに未コミット変更として出るため、消したりcommitしたりしないでください。"
+                "それまでは、更新の内容がgit statusに未コミット変更として出るため、消したりコミットしたりしないでください。"
             )
             raise
         return True

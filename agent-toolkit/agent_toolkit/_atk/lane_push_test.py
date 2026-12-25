@@ -193,13 +193,12 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
 
 
-def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("label", ["続きのブランチ", "続きの\u679d"], ids=["今の行", "2026年12月25日までの行"])
+def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.MonkeyPatch, label: str) -> None:
     wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
     branch = json.loads(flow.ok(*args))["branch"]
     with sync.local_save(False):
-        lane_merge_queue._edit(
-            [wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きのブランチ: `{branch}`\n"), branch=branch
-        )
+        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n{label}: `{branch}`\n"), branch=branch)
     flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
     assert json.loads(flow.ok(*args))["branch"] == branch
     assert "merge_branch: " in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
@@ -281,7 +280,7 @@ def test_a_commit_of_an_answered_uwi_is_refused_before_asking_to_read_the_answer
     monkeypatch.setenv("AI_AGENT", "1")
     for options in (["--check-only"], []):
         code, _, err = flow.atk(*_submit(flow, head), *options)
-        assert code == 2 and "UWIのcommitはブランチで渡せない" in err and f"--adopt {uwi}" in err, err
+        assert code == 2 and "UWIのコミットはブランチで渡せない" in err and f"--adopt {uwi}" in err, err
         assert "--answer-dispositions" not in err and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     git_repository.run_git(tree, "commit", "--quiet", "--amend", "-m", f"feat: 回答のとおりに変えた\n\nWI: {wi}")
     args = [*_submit(flow, head), "--adopt", uwi]
@@ -312,9 +311,9 @@ def test_handed_off_lane_is_removed_whatever_the_publisher_does(
     if progress != "claimed":
         git_repository.run_git(bare, "update-ref", "-d", f"refs/heads/handoff/lane-01-{head}")
     draft = pathlib.Path(record["worktree"]) / "draft"
-    draft.write_text("未commit", encoding="utf-8")
+    draft.write_text("未コミット", encoding="utf-8")
     code, result = _delete(flow, record)
-    assert code == 1 and "未commitまたは未追跡" in result["retained"][0]["reason"]
+    assert code == 1 and "未コミットまたは未追跡" in result["retained"][0]["reason"]
     draft.unlink()
     code, result = _delete(flow, record)
     assert code == 0 and result["removed"] == ["lane-01"], result
@@ -474,7 +473,7 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize(
     ("options", "message"),
-    [(("--continue", "first"), "途中のまま続けられない"), (("--reject", "first=要らない"), "渡さないWIのcommit")],
+    [(("--continue", "first"), "途中のまま続けられない"), (("--reject", "first=要らない"), "渡さないWIのコミット")],
 )
 def test_choices_a_branch_cannot_carry_change_nothing(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, options: tuple[str, str], message: str
@@ -510,8 +509,8 @@ def test_force_hands_off_commits_without_a_wi_trailer_and_reports_it(flow: _Flow
     code, _, err = flow.atk(*args)
     assert code == 2 and "付け忘れと見分けられない" in err, err
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
-    result = json.loads(flow.ok(*args, "--force", "--reason", "途中成果のcommit"))
-    assert "付け忘れと見分けられない" in result["bypass_warnings"][0] and result["bypass_reason"] == "途中成果のcommit"
+    result = json.loads(flow.ok(*args, "--force", "--reason", "途中成果のコミット"))
+    assert "付け忘れと見分けられない" in result["bypass_warnings"][0] and result["bypass_reason"] == "途中成果のコミット"
     assert _states(flow, [first, second]) == ["inbox", "processing"]
 
 

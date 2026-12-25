@@ -28,7 +28,7 @@ def update(root: Path) -> None:
         configuration.write_text(rendered, encoding="utf-8")
         shutil.copy2(source / "mise.lock", temporary / "mise.lock")
         existing_locks = source / "dot_mise/locks"
-        # aubeの参照パスはlockfile相対の`.mise/locks`。 pyfltr: allow-comment(外部制約)
+        # aubeの参照パスはロックファイル相対の`.mise/locks`。 pyfltr: allow-comment(外部制約)
         if existing_locks.is_dir():
             for entry in existing_locks.iterdir():
                 if entry.is_dir():

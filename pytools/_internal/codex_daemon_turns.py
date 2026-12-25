@@ -1,7 +1,7 @@
-"""Codexの管理daemonへ問い合わせ、turnを実行中の会話を調べる。
+"""Codexの管理デーモンへ問い合わせ、ターンを実行中の会話を調べる。
 
-端末を閉じてもSSHの接続を失っても、daemonの上のturnは動き続ける（codex-cli 0.180.0）。
-再起動は最大300秒しか待たずにturnを止めるため、接続がないことだけでは再起動してよいと言えない。
+端末を閉じてもSSHの接続を失っても、デーモンの上のターンは動き続ける（codex-cli 0.180.0）。
+再起動は最大300秒しか待たずにターンを止めるため、接続がないことだけでは再起動してよいと言えない。
 pyfltr: allow-comment(外部制約)
 """
 
@@ -29,9 +29,9 @@ def unsettled_threads() -> tuple[str, ...]:
     try:
         return asyncio.run(_query(str(binary)))
     except TimeoutError as error:
-        raise QueryError(f"daemonの応答が{_TIMEOUT:.0f}秒以内に終わらない: {error}") from error
+        raise QueryError(f"デーモンの応答が{_TIMEOUT:.0f}秒以内に終わらない: {error}") from error
     except (OSError, EOFError, ValueError, ProtocolError) as error:
-        raise QueryError(f"daemonへ問い合わせできない: {type(error).__name__}: {error}") from error
+        raise QueryError(f"デーモンへ問い合わせできない: {type(error).__name__}: {error}") from error
 
 
 async def _query(binary: str) -> tuple[str, ...]:

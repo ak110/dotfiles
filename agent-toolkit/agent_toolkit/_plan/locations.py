@@ -101,7 +101,7 @@ def locate_plan_input(
                 bound = _resolve(root.parent) / root.name if directory == WI_PROCESSING_LISTS_DIRECTORY else _resolve(root)
                 if _resolve(path).is_relative_to(bound):
                     return directory, path.relative_to(root), saved
-    raise ActionableError("計画の入力絶対パスが許可root外を指しています", next_action=PLAN_INPUT_NEXT_ACTION)
+    raise ActionableError("計画の入力絶対パスが許可ルート外を指しています", next_action=PLAN_INPUT_NEXT_ACTION)
 
 
 def _lexically_under(path: pathlib.Path, root: pathlib.Path) -> bool:

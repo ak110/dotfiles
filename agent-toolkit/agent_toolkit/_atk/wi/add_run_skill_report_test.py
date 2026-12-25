@@ -29,7 +29,7 @@ def _save(
     notes, header="", *, source="run-skill", question_type="post-approval", title=True, saved_details=None, destination=None
 ):
     body = (
-        "# 報告: 処理結果\n\n2026-12-06のpackageの作業結果について、この対応で問題ありませんか？\n\n確認した。"
+        "# 報告: 処理結果\n\n2026-12-06のパッケージの作業結果について、この対応で問題ありませんか？\n\n確認した。"
         if title
         else question_message("表示順はこれでよいですか？", tuple(POST_APPROVAL_CHOICES), title="表示順を決める")
     )

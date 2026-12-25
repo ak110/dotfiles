@@ -318,7 +318,7 @@ async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_
     1.75,
     reason=(
         "不正な入力欄へフォーカスが戻った直後に対応するエラーの全文が見え、本文をスクロールしてもヘッダー"
-        "とフッターの位置は変わらない。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.748"
+        "とフッターの位置は変わらない。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.748"
         "秒）。"
     ),
 )

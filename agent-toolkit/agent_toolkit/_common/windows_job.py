@@ -1,4 +1,4 @@
-"""PIDの列挙・後からのhandle取得では、列挙から保持までに終了した親の子を所有へ戻せない。
+"""PIDの列挙・後からのハンドル取得では、列挙から保持までに終了した親の子を所有へ戻せない。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -149,7 +149,7 @@ def start_independent_process(
     cwd: str | PathLike[str] | None = None,
     env: Mapping[str, str] | None = None,
 ) -> IndependentProcess:
-    """OSのセッション・プロセスグループ・scope・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
+    """OSのセッション・プロセスグループ・スコープ・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
     そこで、すぐ終わる仲介に始めさせ、親子の関係もなくす。 pyfltr: allow-comment(判断の理由)
     """
     process, left = _leave_job(
@@ -282,7 +282,7 @@ class WindowsJob:
 
     def assign_suspended(self, process_handle: int, pid: int) -> None:
         if self._kernel.GetProcessId(process_handle) != pid:
-            raise OSError("開始したプロセスのhandleとPIDが一致しません")
+            raise OSError("開始したプロセスのハンドルとPIDが一致しません")
         if not self._kernel.AssignProcessToJobObject(self._handle, process_handle):
             raise self._error()
 
@@ -300,7 +300,7 @@ class WindowsJob:
                         raise self._error()
                     try:
                         if self._kernel.GetProcessIdOfThread(thread) != pid:
-                            raise OSError("開始したプロセスとthreadの所属PIDが一致しません")
+                            raise OSError("開始したプロセスとスレッドの所属PIDが一致しません")
                         if self._kernel.ResumeThread(thread) == 0xFFFFFFFF:
                             raise self._error()
                         resumed = True
@@ -312,7 +312,7 @@ class WindowsJob:
             if self._ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES pyfltr: allow-comment(外部制約)
                 raise self._error()
             if not resumed:
-                raise OSError("開始したプロセスの停止中threadが見つかりません")
+                raise OSError("開始したプロセスの停止中スレッドが見つかりません")
         finally:
             if not self._kernel.CloseHandle(snapshot):
                 raise self._error()

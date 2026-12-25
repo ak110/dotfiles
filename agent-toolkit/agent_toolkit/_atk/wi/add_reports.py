@@ -170,9 +170,9 @@ def check_run_report_sync(
                                 capture_output=True,
                                 text=True,
                             )
-                            head_state = "未commit" if entry.returncode == 0 and not entry.stdout else "照会不能"
+                            head_state = "未コミット" if entry.returncode == 0 and not entry.stdout else "照会不能"
                         gap = RunReportGap(
-                            "報告用UWIがHEADのcommitと一致しない",
+                            "報告用UWIがHEADのコミットと一致しない",
                             {"file": relative, "head": head_state},
                             confirmed_unsynced=head_state != "照会不能",
                         )
@@ -203,7 +203,7 @@ def check_run_report_sync(
                         synced_names.append(path.name)
                     return None
                 gap = RunReportGap(
-                    "報告用UWIのcommitがリモートへ未到達",
+                    "報告用UWIのコミットがリモートへ未到達",
                     {"file": relative, "commit": commit, "remote_revision": remote_revision},
                     confirmed_unsynced=reached.returncode == 1,
                 )
@@ -212,7 +212,7 @@ def check_run_report_sync(
         repaired = matched == 1 and len(unsaved) == 1
         if repaired:
             try:
-                _wi_sync.commit_and_push(private_notes, "chore: 振り返りbatchの報告を同期", unsaved, skip_push=True)
+                _wi_sync.commit_and_push(private_notes, "chore: 振り返りバッチの報告を同期", unsaved, skip_push=True)
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                 stderr = getattr(error, "stderr", None)
                 if isinstance(stderr, bytes):
@@ -318,7 +318,7 @@ def print_draft_openings(
     except (OSError, ManagedTempError) as error:
         raise WebInputError(
             f"原稿冒頭の一時保存に失敗した: {error}",
-            next_action="managed-tempの権限・空き容量を確認し、同じ原稿でdry-runを再実行する",
+            next_action="managed-tempの権限・空き容量を確認し、同じ原稿でドライランを再実行する",
         ) from error
 
     for source, path, opening in saved:
@@ -339,8 +339,8 @@ def report_dry_run_result(check: str, target: str = "") -> None:
         _outcome.report_success(f"{check}が成立した（--dry-runのため保存していない）{suffix}")
         return
     _outcome.report_warning(
-        f"dry-runで警告が{len(warnings)}件出たため、{check}は成立していない（--dry-runのため保存していない）{suffix}",
-        next_action="上の警告の原因を除いてdry-runをやり直す",
+        f"ドライランで警告が{len(warnings)}件出たため、{check}は成立していない（--dry-runのため保存していない）{suffix}",
+        next_action="上の警告の原因を除いてドライランをやり直す",
     )
 
 
@@ -377,8 +377,8 @@ def saving_dry_run_output() -> Generator[Callable[[], pathlib.Path]]:
         path = _output_file.save_text("".join(document), directory, filename="dry-run-output.txt")
     except (OSError, ManagedTempError) as error:
         _outcome.report_failure(
-            f"dry-runの出力の一時保存に失敗したため、検証結果を表示しない: {error}",
-            next_action="managed-tempの権限・空き容量を確認し、同じ原稿でdry-runを再実行する",
+            f"ドライランの出力の一時保存に失敗したため、検証結果を表示しない: {error}",
+            next_action="managed-tempの権限・空き容量を確認し、同じ原稿でドライランを再実行する",
         )
         sys.exit(1)
     sys.stdout.write(text)

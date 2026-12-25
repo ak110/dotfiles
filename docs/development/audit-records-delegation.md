@@ -4,15 +4,15 @@
 
 ## agent-toolkit/skills/delegate/SKILL.md：会話を引き継ぐ委譲：2026年9月27日
 
-2026年9月27日、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>「Fork the current conversation」で、forkが親の会話履歴・モデル・ツールを引き継ぐことを確認した。
+2026年9月27日、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>「Fork the current conversation」で、フォークが親の会話履歴・モデル・ツールを引き継ぐことを確認した。
 Codex CLI 0.157.1の`spawn_agent`は、`fork_turns`の省略か`"all"`で全履歴を渡し、モデルとeffortの上書きを受け付けない。
-再検証は両ホストの公開スキーマと公式資料で、通常起動と全履歴forkの入力・モデルの差を比べる。
+再検証は両ホストの公開スキーマと公式資料で、通常起動と全履歴フォークの入力・モデルの差を比べる。
 
 ## agent-toolkit/skills/delegate/SKILL.md：実行手段：2026年12月1日
 
 2026年12月1日、Codex CLI 0.172.0の`codex exec`で`spawn_agent`を呼ばせると、記録では`task_name`と`fork_turns`は平文、`message`は暗号文で、依頼文の平文はどこにもなかった。
-`fork_turns`だけでは役割の起動と正規のforkを区別できないため、起動前の遮断は置かない（WI `20261130-041509-001.md`）。
-再検証は、hookを信頼した状態で`AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`を指定して同じ呼び出しをさせ、PreToolUseの入力に平文の`message`があるかを確かめる。
+`fork_turns`だけでは役割の起動と正規のフォークを区別できないため、起動前の遮断は置かない（WI `20261130-041509-001.md`）。
+再検証は、フックを信頼した状態で`AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`を指定して同じ呼び出しをさせ、PreToolUseの入力に平文の`message`があるかを確かめる。
 
 ## agent-toolkit/skills/delegate/SKILL.md：候補列と設定の確認・変更：2026年12月7日
 

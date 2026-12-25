@@ -480,7 +480,7 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
             found[f"{session_id}が解除で再開"] = resume(session_id)
         if session.status != "running" or session.quota is not None:
             continue
-        found[f"{session_id}({session.role})のturnの完了"] = finish(session_id, "completed")
+        found[f"{session_id}({session.role})のターンの完了"] = finish(session_id, "completed")
         found[f"{session_id}({session.role})の失敗"] = finish(session_id, "failed")
         if session.role == "orchestrator":
             found[f"{session_id}の失敗（待つ上限）"] = finish(session_id, "failed", "failed-wait")

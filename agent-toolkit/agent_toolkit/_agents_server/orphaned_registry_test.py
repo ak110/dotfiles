@@ -189,7 +189,7 @@ async def test_record_whose_owner_and_executor_exited_is_interrupted_on_every_pa
         parent_manager.sessions[parent.session_id] = parent
         await parent_manager._advance_child_session_wait(parent)
         assert _ORPHANED_SESSION_ID not in parent.live_child_session_ids
-        assert any(f"終了したsession/thread: {_ORPHANED_SESSION_ID}" in prompt for prompt in parent_backend.prompts)
+        assert any(f"終了したセッション・スレッド: {_ORPHANED_SESSION_ID}" in prompt for prompt in parent_backend.prompts)
         await parent_manager.close()
 
 

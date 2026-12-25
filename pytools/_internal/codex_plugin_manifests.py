@@ -126,18 +126,18 @@ def _load(source: Path | _Files, relative: Path) -> dict[str, Any]:
         raise FileNotFoundError(f"配布元のファイルがない: {relative}")
     value = json.loads(text)
     if not isinstance(value, dict):
-        raise ValueError(f"JSON objectが必要: {relative}")
+        raise ValueError(f"JSONオブジェクトが必要: {relative}")
     return value
 
 
 def _agent_mcp(source: dict[str, Any]) -> McpDocument:
     if set(source) != {"mcpServers"} or not isinstance(source["mcpServers"], dict):
-        raise ValueError("agent-toolkit/.mcp.jsonはmcpServersだけを持つJSON objectである必要がある")
+        raise ValueError("agent-toolkit/.mcp.jsonはmcpServersだけを持つJSONオブジェクトである必要がある")
 
     servers: dict[str, StdioServer] = {}
     for name, value in source["mcpServers"].items():
         if not isinstance(value, dict):
-            raise ValueError(f"MCP serverはJSON objectである必要がある: {name}")
+            raise ValueError(f"MCP serverはJSONオブジェクトである必要がある: {name}")
         unknown = set(value) - STDIO_SOURCE_FIELDS
         if unknown:
             fields = ", ".join(sorted(unknown))
@@ -157,7 +157,7 @@ def _agent_mcp(source: dict[str, Any]) -> McpDocument:
         if env is not None and (
             not isinstance(env, dict) or not all(isinstance(key, str) and isinstance(item, str) for key, item in env.items())
         ):
-            raise ValueError(f"MCP envは文字列を値に持つJSON objectである必要がある: {name}")
+            raise ValueError(f"MCP envは文字列を値に持つJSONオブジェクトである必要がある: {name}")
         if env is not None:
             env = {key: _replace_plugin_root(item) for key, item in env.items()}
         if env is not None and {"PLUGIN_ROOT", "PLUGIN_DATA"} & set(env):
@@ -173,7 +173,7 @@ def _agent_mcp(source: dict[str, Any]) -> McpDocument:
                 or cwd == "${PLUGIN_DATA}"
                 or cwd.startswith("${PLUGIN_DATA}/")
             ):
-                raise ValueError(f"MCP cwdはAgent Plugins schemaのpatternに一致する必要がある: {name}")
+                raise ValueError(f"MCP cwdはAgent Pluginsスキーマのpatternに一致する必要がある: {name}")
 
         server: StdioServer = {"type": "stdio", "command": command}
         if "args" in value:
@@ -210,7 +210,7 @@ def _outputs(root: Path | _Files) -> dict[Path, str]:
     for source_plugin in (plugin, basics_plugin):
         entries = [item for item in marketplace.get("plugins", []) if item.get("name") == source_plugin.get("name")]
         if len(entries) != 1:
-            raise ValueError(f"Claude Codeのmarketplaceの{source_plugin.get('name')}エントリは1件である必要がある")
+            raise ValueError(f"Claude Codeのマーケットプレイスの{source_plugin.get('name')}エントリは1件である必要がある")
         for key in ("version", "description"):
             if entries[0].get(key) != source_plugin.get(key):
                 raise ValueError(f"{source_plugin.get('name')}のplugin.jsonとmarketplace.jsonで{key}が一致しない")
@@ -221,7 +221,7 @@ def _outputs(root: Path | _Files) -> dict[Path, str]:
         source_hooks = hooks.get("hooks", {})
         for event, projection in CODEX_HOOK_ALLOWLIST.items():
             if event not in CODEX_EVENTS or event not in source_hooks:
-                raise ValueError(f"未知のCodex hookイベント: {event}")
+                raise ValueError(f"未知のCodexフックイベント: {event}")
             projected = []
             for group in source_hooks[event]:
                 handlers = group.get("hooks", [])
@@ -298,7 +298,7 @@ def _outputs(root: Path | _Files) -> dict[Path, str]:
         _agent_mcp(source)
         servers = source.get("mcpServers")
         if not isinstance(servers, dict):
-            raise ValueError("agent-toolkit/.mcp.jsonはmcpServers objectを持つ必要がある")
+            raise ValueError("agent-toolkit/.mcp.jsonはmcpServersオブジェクトを持つ必要がある")
         shared = {name: value for name, value in servers.items() if name in SHARED_MCP_SERVER_NAMES}
         shared_source = {"mcpServers": shared}
         result[MCP_CODEX_TARGET] = json.dumps(_codex_mcp(shared_source), ensure_ascii=False, indent=2) + "\n"
@@ -491,7 +491,7 @@ def _sync_codex_root(root: Path, expected: _Files) -> bool:
         target = target_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         if not common.atomic_write_bytes(target, content, mode=mode, tag="Codex plugin root"):
-            raise OSError(f"Codex plugin rootの書き込みに失敗: {relative}")
+            raise OSError(f"Codexプラグインルートの書き込みに失敗: {relative}")
     if target_root.exists():
         directories = sorted(
             (path for path in target_root.rglob("*") if path.is_dir()),
@@ -524,13 +524,13 @@ class InstallSync(NamedTuple):
 
 
 def sync_install(root: Path, *, published_head: str | None = None) -> InstallSync:
-    """配布物は、最初に決めた1つのcommitのGitの内容だけから作る。
+    """配布物は、最初に決めた1つのコミットのGitの内容だけから作る。
     作業ツリーから作ると、読む間に始まった別の処理の`git merge`で新旧のファイルが混ざり、gitはHEADを最後に動かすた
     め、読み終えた後のHEADの照合でも見つからない。
-    作業ツリーの未commitの変更は配布物に入れず、その件数を`uncommitted_files`に返す。
-    元にするcommitは、`published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、HEADよ
+    作業ツリーの未コミットの変更は配布物に入れず、その件数を`uncommitted_files`に返す。
+    元にするコミットは、`published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、HEADよ
     り前にあれば公開OID、それ以外はHEADとする。
-    HEADに追跡先にないcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、公開中の配布物を残
+    HEADに追跡先にないコミット（プッシュ前の統合など）があれば、CIを経ていない内容を配布物にしないため、公開中の配布物を残
     して新しい配布物の公開を見送り、その件数を`held_commits`に返す。 pyfltr: allow-comment(判断の理由)
     """
     _, stale = _sync_outputs(root)

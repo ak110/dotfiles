@@ -14,7 +14,7 @@ from wi_stage_costs_test import ORCHESTRATOR, SUPERVISOR, _run
 
 _MODEL = "claude-sonnet-5"
 _REPEATED = (
-    "- [end-2] 担当 a のturnが終わった。状態 completed。本文 /events/2.md"
+    "- [end-2] 担当 a のターンが終わった。状態 completed。本文 /events/2.md"
     "\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。\n  次の操作: 応答待ち"
 )
 
@@ -35,7 +35,7 @@ _REPEATED = (
         (["- リリースの便", _REPEATED], "リリースの締切だけ"),
         ([_REPEATED, "- [audit-3] 監査役の伝言。処置する"], "監査役の伝言だけ"),
         ([_REPEATED], "担当の終了だけ"),
-        ([_REPEATED, "- [end-9] 担当 b のturnが終わった。"], "担当の終了だけ"),
+        ([_REPEATED, "- [end-9] 担当 b のターンが終わった。"], "担当の終了だけ"),
         (["- 確認: 起こした"], "その他"),
     ],
 )
@@ -85,7 +85,7 @@ def test_period_splits_the_orchestrator_cost_by_wake(tmp_path: pathlib.Path, cap
     assert {kind: (row["turns"], row["responses"], row["mean_context_tokens"]) for kind, row in wakes.items()} == {
         "定期の仕事だけ": (2, 2, 500),
         "担当の終了だけ": (1, 1, 500),
-        "起動した最初のturn": (1, 2, 200),
+        "起動した最初のターン": (1, 2, 200),
     }
     assert list(wakes)[0] == "定期の仕事だけ", "費用の大きい順に並べる"
     assert sum(row["known_usd"] for row in wakes.values()) == pytest.approx(api["known_usd_by_role"]["オーケストレーター"])

@@ -50,7 +50,7 @@ def test_development_catalog_is_not_registered_as_an_install_source(
 
     assert not outcome.changed
     assert calls == []
-    assert "開発用marketplaceからの導入を中止" in caplog.text
+    assert "開発用マーケットプレイスからの導入を中止" in caplog.text
 
 
 def test_registers_and_installs_with_official_cli(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -192,7 +192,7 @@ def test_running_codex_updates_and_preserves_previous_caches(
     )
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
+@pytest.mark.skipif(sys.platform != "linux", reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する")
 def test_running_codex_session_updates_without_removing_old_cache(
     plugin_env: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -226,7 +226,7 @@ def test_running_codex_session_updates_without_removing_old_cache(
     monkeypatch.setattr(install_codex_plugins, "_codex_json", codex_json)
     monkeypatch.setattr(install_codex_plugins, "_command", command)
     steps: list[tuple[str, Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-        ("Codex plugin のインストール", install_codex_plugins.run)
+        ("Codexプラグインのインストール", install_codex_plugins.run)
     ]
 
     with ResidentProcesses(tmp_path, monkeypatch) as residents:
@@ -310,19 +310,19 @@ def test_post_apply_update_continues_with_new_warmup_version(
 
     steps = [dataclasses.replace(step, run=record_step(step.name), host_resources=False) for step in post_apply.DEFAULT_STEPS]
     for index, step in enumerate(steps):
-        if step.name == "Codex plugin のインストール":
+        if step.name == "Codexプラグインのインストール":
             steps[index] = dataclasses.replace(step, run=install)
         if step.name == "agents_serverのuv環境ウォームアップ":
             steps[index] = dataclasses.replace(step, run=warmup)
     results, _ = post_apply.run(steps)
     assert all(result.ok for result in results)
-    codex_result = next(result for result in results if result.name == "Codex plugin のインストール")
+    codex_result = next(result for result in results if result.name == "Codexプラグインのインストール")
     assert codex_result.changed is enabled
     assert codex_result.deferred is False
     assert warmup_targets == [target_script if enabled else None]
     assert current == {"version": "1.2.3" if enabled else "1.2.2", "enabled": enabled}
-    assert "Codex plugin snapshot の生成" in reached
-    assert "Claude Code plugin のインストール" in reached
+    assert "Codexプラグインスナップショットの生成" in reached
+    assert "Claude Codeプラグインのインストール" in reached
     assert "atk serve の導入設定" in reached
 
 
@@ -457,7 +457,7 @@ def test_same_version_enabled_is_unchanged(plugin_env: Path, monkeypatch: pytest
     monkeypatch.setattr(
         install_codex_plugins.common,
         "run_subprocess",
-        lambda *_args, **_kwargs: pytest.fail("無変更時にdaemonを再起動してはいけない"),
+        lambda *_args, **_kwargs: pytest.fail("無変更時にデーモンを再起動してはいけない"),
     )
 
     outcome = install_codex_plugins.run()

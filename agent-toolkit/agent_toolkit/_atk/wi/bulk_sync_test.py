@@ -61,7 +61,7 @@ def test_bulk_hold_applies_only_to_unchanged_confirmed_entries(
 
     def confirm(_prompt: str) -> str:
         changed_path = wi_entry_files.entry_path(peer, changed)
-        changed_path.write_text(changed_path.read_text(encoding="utf-8") + "別cloneで編集\n", encoding="utf-8")
+        changed_path.write_text(changed_path.read_text(encoding="utf-8") + "別クローンで編集\n", encoding="utf-8")
         wi_entry_files.write_awi(peer, added)
         git_repository.commit_all(peer, "update candidates during confirmation")
         git_repository.run_git(peer, "push")
@@ -80,5 +80,5 @@ def test_bulk_hold_applies_only_to_unchanged_confirmed_entries(
     git_repository.run_git(peer, "pull", "--ff-only")
     assert entry_state_of(wi_entry_files.entry_path(peer, kept)) == "hold"
     assert entry_state_of(wi_entry_files.entry_path(peer, changed)) == "inbox"
-    assert "別cloneで編集" in wi_entry_files.entry_path(peer, changed).read_text(encoding="utf-8")
+    assert "別クローンで編集" in wi_entry_files.entry_path(peer, changed).read_text(encoding="utf-8")
     assert entry_state_of(wi_entry_files.entry_path(peer, added)) == "inbox"

@@ -198,11 +198,11 @@ async def test_accept_tui_timeout_identifies_tui_connection_stage() -> None:
 @pytest.mark.parametrize(
     ("stall_method", "expected_stage"),
     [
-        ("initialize", "daemon交代後の再接続と復元 / 初期化: initialize"),
-        ("thread/resume", "daemon交代後の再接続と復元 / 会話の再開: thread/resume"),
-        ("thread/turns/list", "daemon交代後の再接続と復元 / 会話の再開: thread/turns/list"),
-        ("mcpServerStatus/list", "daemon交代後の再接続と復元 / agents_serverの再接続: mcpServerStatus/list"),
-        ("turn/start", "daemon交代後の再接続と復元 / 未完了turnの継続再開: turn/start"),
+        ("initialize", "デーモン交代後の再接続と復元 / 初期化: initialize"),
+        ("thread/resume", "デーモン交代後の再接続と復元 / 会話の再開: thread/resume"),
+        ("thread/turns/list", "デーモン交代後の再接続と復元 / 会話の再開: thread/turns/list"),
+        ("mcpServerStatus/list", "デーモン交代後の再接続と復元 / agents_serverの再接続: mcpServerStatus/list"),
+        ("turn/start", "デーモン交代後の再接続と復元 / 未完了ターンの継続再開: turn/start"),
     ],
 )
 @pytest.mark.asyncio
@@ -254,7 +254,7 @@ async def test_recovery_timeout_identifies_daemon_handoff_rpc_stage(
     back.receive = AsyncMock(side_effect=receive)
 
     with pytest.raises(TimeoutError) as captured:
-        async with bridge._stage_timeout("daemon交代後の再接続と復元"):
+        async with bridge._stage_timeout("デーモン交代後の再接続と復元"):
             await bridge._recover(front, back)
     assert codex_launcher._safe_error(captured.value) == f"復旧の応答待機が設定した期限に達した（{expected_stage}）"
 
@@ -266,10 +266,10 @@ async def test_reconnect_timeout_identifies_proxy_retry_count(tmp_path: pathlib.
     bridge._reconnect_failures = 2
     stalled = asyncio.Event()
     with pytest.raises(TimeoutError) as captured:
-        async with bridge._stage_timeout("daemon交代後の再接続と復元"):
+        async with bridge._stage_timeout("デーモン交代後の再接続と復元"):
             await stalled.wait()
     assert codex_launcher._safe_error(captured.value) == (
-        "復旧の応答待機が設定した期限に達した（daemon交代後の再接続と復元 / control proxyの再接続（接続失敗2回後の再試行））"
+        "復旧の応答待機が設定した期限に達した（デーモン交代後の再接続と復元 / 制御用プロキシの再接続（接続失敗2回後の再試行））"
     )
 
 

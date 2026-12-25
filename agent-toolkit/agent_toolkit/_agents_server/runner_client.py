@@ -652,7 +652,7 @@ async def _cancel_send(posting: asyncio.Future[int]) -> None:
 
 
 def _take_back(message_id: int) -> None:
-    """担当が受け取った後の追送は取りやめない。取りやめには、進行中のturnを止めるしかない。
+    """担当が受け取った後の追送は取りやめない。取りやめには、進行中のターンを止めるしかない。
     pyfltr: allow-comment(判断の理由)
     """
     error = {"message": "送った側が途中で止めたため、届けていない", "delivery_class": delivery_class.REJECTED}

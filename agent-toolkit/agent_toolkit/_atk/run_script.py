@@ -63,7 +63,7 @@ BACKGROUND_SCRIPTS = frozenset(
 
 
 def _dedicated_process() -> bool:
-    """`dispatch`を同じプロセスから呼ぶ処理（試験のworkerなど）では、呼び出し元の優先度を変えない。
+    """`dispatch`を同じプロセスから呼ぶ処理（試験のワーカーなど）では、呼び出し元の優先度を変えない。
     子プロセスで実行する案は、同じプロセスの差し替え（試験の取得関数など）、`sys.stdout`の捕捉、`run-skill`の準備が共
     有する管理表（`contextvars`）が届かなくなるため採らない。 pyfltr: allow-comment(判断の理由)
     """
@@ -80,7 +80,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "script_name",
         choices=sorted(SCRIPT_PATHS),
         metavar="SCRIPT",
-        help=f"実行する登録済みplugin内スクリプトの公開名（{', '.join(sorted(SCRIPT_PATHS))}）。",
+        help=f"実行する登録済みプラグイン内スクリプトの公開名（{', '.join(sorted(SCRIPT_PATHS))}）。",
     )
     parser.add_argument(
         "script_args",
@@ -95,13 +95,13 @@ def registered_script_path(script_name: str) -> pathlib.Path:
         relative = SCRIPT_PATHS[script_name]
     except KeyError as exc:
         raise _next_action.ActionableError(
-            Check.MISTAKE.explain(f"未登録のscriptです: {script_name}"),
-            next_action=f"登録済みscriptから選び直す: {', '.join(sorted(SCRIPT_PATHS))}",
+            Check.MISTAKE.explain(f"未登録のスクリプトです: {script_name}"),
+            next_action=f"登録済みスクリプトから選び直す: {', '.join(sorted(SCRIPT_PATHS))}",
         ) from exc
     target = (PLUGIN_ROOT / relative).resolve()
     if not target.is_relative_to(PLUGIN_ROOT) or not target.is_file():
         raise _next_action.ActionableError(
-            f"登録済みscriptがplugin root内に存在しません: {script_name}",
+            f"登録済みスクリプトがプラグインルート内に存在しません: {script_name}",
             next_action=recover_from_failure(
                 component="配布物の欠落",
                 evidence="診断に示されたパス",

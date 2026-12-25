@@ -68,7 +68,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         price = f"Codexは1応答の入力が{limit:,}トークンを超えると単価が2倍になります。" if engine == "codex" else ""
         return (
             f"現在のセッションは約{tokens:,}トークンです。{price}作業の区切りで引き継ぎをファイルに書き、"
-            "`atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終えてください。"
+            "`atk wi process-loop handoff --file <ファイル>`で交代を求めてターンを終えてください。"
         )
     if agent_id is not None:
         # 組み込みの子も自分で圧縮を予約できないため、委譲先と同じく後任へ渡す。 pyfltr: allow-comment(外部制約)

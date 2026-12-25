@@ -71,7 +71,7 @@ def _codex_json(args: list[str]) -> dict[str, Any] | None:
 
 
 def plugin_list_args(marketplace: str) -> list[str]:
-    """marketplaceを指定しない`codex plugin list`はリモートカタログ（chatgpt.com）へ接続して応答を待つ。
+    """マーケットプレイスを指定しない`codex plugin list`はリモートカタログ（chatgpt.com）へ接続して応答を待つ。
     codex-cli 0.165.0では、応答しないプロキシ経由で約30秒かかり、`--marketplace`を付けると接続せず0.1秒で終わった。
     pyfltr: allow-comment(外部制約)
     """
@@ -201,15 +201,15 @@ def _migrate_cached_marketplace(root: Path, name: str, registered_root: Path) ->
     if not isinstance(original, dict) or original.get("source_type") != "git" or not isinstance(original.get("source"), str):
         return False
     if set(original) - {"source_type", "source", "ref", "sparse_paths"}:
-        raise RuntimeError("marketplace登録に未対応の設定があるため、元の登録を保持した")
+        raise RuntimeError("マーケットプレイス登録に未対応の設定があるため、元の登録を保持した")
     restore = ["plugin", "marketplace", "add", original["source"]]
     if reference := original.get("ref"):
         if not isinstance(reference, str):
-            raise RuntimeError("marketplaceのrefが文字列ではないため元の登録を保持した")
+            raise RuntimeError("マーケットプレイスのrefが文字列ではないため元の登録を保持した")
         restore.extend(("--ref", reference))
     sparse_paths = original.get("sparse_paths", [])
     if not isinstance(sparse_paths, list) or any(not isinstance(path, str) for path in sparse_paths):
-        raise RuntimeError("marketplaceのsparse_pathsが不正なため元の登録を保持した")
+        raise RuntimeError("マーケットプレイスのsparse_pathsが不正なため元の登録を保持した")
     for path in sparse_paths:
         restore.extend(("--sparse", path))
     return _replace_marketplace(root, name, restore)
@@ -217,13 +217,14 @@ def _migrate_cached_marketplace(root: Path, name: str, registered_root: Path) ->
 
 def _replace_marketplace(root: Path, name: str, restore: list[str]) -> bool:
     if not _command(["plugin", "marketplace", "remove", name]):
-        raise RuntimeError("旧marketplaceの登録を変更できなかった。元の登録を確認する")
+        raise RuntimeError("旧マーケットプレイスの登録を変更できなかった。元の登録を確認する")
     if _command(["plugin", "marketplace", "add", str(root)]):
         return True
     if _command(restore):
-        raise RuntimeError("local marketplaceの追加に失敗した。元の登録を復元済み")
+        raise RuntimeError("ローカルのマーケットプレイスの追加に失敗した。元の登録を復元済み")
     raise RuntimeError(
-        f"local marketplaceの追加と元の登録の復元に失敗した。{_codex_home() / 'config.toml'}のmarketplaces.{name}を復旧する"
+        "ローカルのマーケットプレイスの追加と元の登録の復元に失敗した。"
+        f"{_codex_home() / 'config.toml'}のmarketplaces.{name}を復旧する"
     )
 
 
@@ -266,7 +267,7 @@ def _verify_expected_state(plugin_id: str, version: str) -> None:
     after = _codex_json(plugin_list_args(_marketplace_of(plugin_id)))
     after_known, installed = _installed(after, plugin_id) if after is not None else (False, None)
     if not after_known or installed is None or installed.get("version") != version or installed.get("enabled") is not True:
-        raise RuntimeError("Codex plugin更新後の状態が期待値と一致しない")
+        raise RuntimeError("Codexプラグイン更新後の状態が期待値と一致しない")
 
 
 def _hook_bin() -> Path:
@@ -304,9 +305,9 @@ def _saved_cache_root(marketplace_name: str, plugin_name: str) -> Path:
 
 def _check_cache(new_cache: Path, *, toolkit_plugin: bool) -> None:
     if not toolkit_plugin and not any(path.is_file() for path in (new_cache / "skills").glob("*/SKILL.md")):
-        raise RuntimeError("Codex plugin更新後のskills実体を確認できない")
+        raise RuntimeError("Codexプラグイン更新後のスキル実体を確認できない")
     if toolkit_plugin and not (new_cache / "agent_toolkit" / "hook.py").is_file():
-        raise RuntimeError("Codex plugin更新後のhook実体を確認できない")
+        raise RuntimeError("Codexプラグイン更新後のフック実体を確認できない")
 
 
 def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plugin: bool) -> None:
@@ -344,7 +345,7 @@ def _install_directly(cache_root: Path, saved_root: Path, version: str, plugin_i
             codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=True)
         except OSError as error:
             raise RuntimeError(
-                f"Codex plugin addと旧cacheの復旧に失敗。退避先を保持: {saved_root}: {error}。"
+                f"Codex plugin addと旧キャッシュの復旧に失敗。退避先を保持: {saved_root}: {error}。"
                 f"{_PLUGIN_ADD_DIAGNOSTIC}{_SAVED_CACHE_RETRY}"
             ) from error
         raise RuntimeError(f"Codex plugin addに失敗。{_PLUGIN_ADD_DIAGNOSTIC}")
@@ -355,7 +356,7 @@ def _install_directly(cache_root: Path, saved_root: Path, version: str, plugin_i
             codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=version, rollback=False)
         except OSError as error:
             raise RuntimeError(
-                f"Codex plugin更新後の旧cache復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
+                f"Codexプラグイン更新後の旧キャッシュ復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
             ) from error
 
 
@@ -373,7 +374,7 @@ def _sync_local_plugin(
         codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=False)
     except OSError as error:
         raise RuntimeError(
-            f"前回の実行が退避した旧cacheの復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
+            f"前回の実行が退避した旧キャッシュの復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
         ) from error
     if current is not None and current.get("enabled") is False:
         disabled = plugin_name == "agent-toolkit" and commit_hook_environment.merge_codex_config(
@@ -427,7 +428,7 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     plugin_id,
-                    "plugin一覧の取得に失敗したためスキップ。導入済みpluginを保持して処理は継続します。"
+                    "プラグイン一覧の取得に失敗したためスキップ。導入済みプラグインを保持して処理は継続します。"
                     "codex plugin list --jsonで原因を確認し、解消後にupdate-dotfilesを再実行してください。",
                 )
             )
@@ -437,7 +438,7 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     plugin_id,
-                    "plugin一覧の構造が不正なためスキップ。導入済みpluginを保持して処理は継続します。"
+                    "プラグイン一覧の構造が不正なためスキップ。導入済みプラグインを保持して処理は継続します。"
                     "codex plugin list --jsonの出力とCodexのバージョンを添えてdotfilesの作者へ報告してください。",
                 )
             )
@@ -449,7 +450,7 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     plugin_id,
-                    f"Codexが稼働中のため使用しないpluginの除去を延期: {running_text}。導入済みの実体を保持しました。"
+                    f"Codexが稼働中のため使用しないプラグインの除去を延期: {running_text}。導入済みの実体を保持しました。"
                     + codex_plugin_cache.DEFERRED_RETRY,
                 )
             )
@@ -467,7 +468,7 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     plugin_id,
-                    "plugin除去に失敗したため続行。導入済みの実体は保持した。更新担当はログで失敗理由を確認し、"
+                    "プラグイン除去に失敗したため続行。導入済みの実体は保持した。更新担当はログで失敗理由を確認し、"
                     "原因の解消後にupdate-dotfilesを再実行する。",
                 )
             )
@@ -531,7 +532,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     "codex plugins",
-                    "Codex plugin manifestが不正なためスキップ。update-dotfilesを再実行し、解消しない場合は"
+                    "Codexプラグインマニフェストが不正なためスキップ。update-dotfilesを再実行し、解消しない場合は"
                     f"{root / '.agents/plugins/marketplace.json'}と同ファイルのsourceが指すplugin.jsonの内容を"
                     "dotfilesの作者へ報告してください。",
                 )
@@ -543,7 +544,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     "codex plugins",
-                    "正規のローカル配布物がないため、開発用marketplaceからの導入を中止。"
+                    "正規のローカル配布物がないため、開発用マーケットプレイスからの導入を中止。"
                     "update-dotfilesを再実行して正規の配布物を生成してください。",
                 )
             )
@@ -552,7 +553,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     "codex plugins",
-                    f"Codex pluginのlocal sourceが不正なためスキップ。{root / '.agents/plugins/marketplace.json'}の"
+                    f"Codexプラグインのlocal sourceが不正なためスキップ。{root / '.agents/plugins/marketplace.json'}の"
                     "sourceが作業ツリー内の実在するディレクトリを指すか確認し、update-dotfilesを再実行してください。",
                 )
             )
@@ -572,7 +573,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 logger.error(
                     log_format.format_status(
                         "codex plugins",
-                        f"marketplace登録先が異なるため、現在の登録を保持した: {registered_root}。"
+                        f"マーケットプレイス登録先が異なるため、現在の登録を保持した: {registered_root}。"
                         "更新担当は、ユーザーがこの作業ツリーへの変更を選んだ場合に限り、"
                         f'codex plugin marketplace remove "{marketplace_name}"を実行し、'
                         f'codex plugin marketplace add "{root}"で登録してupdate-dotfilesを再実行する。',
@@ -585,7 +586,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             logger.error(
                 log_format.format_status(
                     "codex plugins",
-                    "更新前のplugin状態を取得できないため中止。codex plugin list --jsonで状態を確認し、"
+                    "更新前のプラグイン状態を取得できないため中止。codex plugin list --jsonで状態を確認し、"
                     "取得できる状態にしてからupdate-dotfilesを再実行してください。",
                 )
             )
@@ -594,7 +595,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             logger.error(
                 log_format.format_status(
                     "codex plugins",
-                    "更新前のplugin状態を取得できないため中止。codex plugin list --jsonで状態を確認し、"
+                    "更新前のプラグイン状態を取得できないため中止。codex plugin list --jsonで状態を確認し、"
                     "取得できる状態にしてからupdate-dotfilesを再実行してください。",
                 )
             )

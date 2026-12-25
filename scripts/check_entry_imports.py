@@ -3,7 +3,7 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-r"""遅延importは外部依存の不足と循環importを、起動時ではなくその名前を初めて使う操作のときまで隠す。
+r"""遅延インポートは外部依存の不足と循環インポートを、起動時ではなくその名前を初めて使う操作のときまで隠す。
 2026-12-04に当時の転送側が`send_message`のたびに`psutil`を読み込もうとして終了し、ホストのMCP接続が切断された。
 pyfltr: allow-comment(判断の理由)
 """
@@ -34,7 +34,7 @@ def _display_path(path: pathlib.Path) -> pathlib.Path:
 
 class _RuntimeImportVisitor(check_script_imports._ImportVisitor):
     """`if TYPE_CHECKING:`だけを除く。
-    例外の捕捉で囲んだimportも集める。
+    例外の捕捉で囲んだインポートも集める。
     捕捉した後に再送出して処理を止める場合があるため、依存がなくても続けられると確かめた辺だけを
     `_STDLIB_ALLOWED_EDGES`へ置く。 pyfltr: allow-comment(判断の理由)
     """
@@ -108,7 +108,7 @@ _ENTRIES: tuple[_Entry, ...] = (
         distributions=("platformdirs", "psutil", "watchdog"),
     ),
     _Entry(
-        "agent-toolkitの共有依存環境（hook・atkのCLI・管理サービス）",
+        "agent-toolkitの共有依存環境（フック・atkのCLI・管理サービス）",
         package="agent-toolkit/agent_toolkit",
         lock="agent-toolkit/scripts/launch.py.lock",
     ),
@@ -151,7 +151,7 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
         "IndependentProcessだけが使う。launchはWindowsJobとstart_owned_processだけを使う"
     ),
     ("agent_toolkit._common.windows_powershell", "agent_toolkit._common.process_tree"): (
-        "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・中継は呼ばない"
+        "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のフックと管理サービスで、起動部分・中継は呼ばない"
     ),
 }
 
@@ -215,7 +215,7 @@ def _check_stdlib_entry_points() -> list[str]:
     problems = [
         f"{_display_path(path)}: 依存を入れていないPythonで動く入口から`{top_level}`を読み込みうる"
         f"（経路: {chain(path)}）。次の操作: 標準ライブラリだけで書き直すか、読み込む処理を入口が呼ばない場所へ移す。"
-        "入口が呼ばない関数だけが遅延か関数内のimportで読み込むと確かめた場合は、scripts/check_entry_imports.pyの"
+        "入口が呼ばない関数だけが遅延か関数内のインポートで読み込むと確かめた場合は、scripts/check_entry_imports.pyの"
         "`_STDLIB_ALLOWED_EDGES`へ辺と根拠を加える"
         for (_importer, top_level), path in sorted(found.items(), key=lambda item: (str(item[1]), item[0][1]))
     ]
@@ -298,7 +298,7 @@ def _load_eagerly(
             f"{entry.name}: {_display_name(target)}を遅延なしに読み込むと失敗する（{error}。経路: "
             f"{' -> '.join(_display_name(frame) for frame in frames)}）。次の操作: 外部依存なら入口の固定内容へ加えるか、"
             "使う関数だけが読み込む形にする（依存の無い入口ではscripts/check_entry_imports.pyの`_STDLIB_ALLOWED_EDGES`へ"
-            "辺と根拠を加える）。循環importなら、起動時に読み込む辺を減らして読み込みの向きを一方にする"
+            "辺と根拠を加える）。循環インポートなら、起動時に読み込む辺を減らして読み込みの向きを一方にする"
             for target, error, frames in json.loads(result.stdout)
         ]
 
@@ -528,12 +528,12 @@ def _check_deferred_use() -> list[str]:
         if package in _NEVER_DEFERRED:
             if extra := sorted(modules - set(_NEVER_DEFERRED[package])):
                 problems.append(
-                    f"{'、'.join(extra)}: {package}は全importの遅延の下で壊れる。次の操作: 使う操作を"
+                    f"{'、'.join(extra)}: {package}は全インポートの遅延の下で壊れる。次の操作: 使う操作を"
                     "`_atk/short_operations.py`に登録していないことを確かめ、`_NEVER_DEFERRED`へ加える"
                 )
         elif package not in _DEFERRED_PROBES:
             problems.append(
-                f"{'、'.join(sorted(modules))}: {package}が全importの遅延の下で動くかを確かめていない。"
+                f"{'、'.join(sorted(modules))}: {package}が全インポートの遅延の下で動くかを確かめていない。"
                 "次の操作: 代表的な使い方を`_DEFERRED_PROBES`へ加える"
             )
         else:
@@ -551,7 +551,7 @@ def _check_deferred_use() -> list[str]:
             )
             if result.returncode:
                 problems.append(
-                    f"{package}: 全importの遅延の下で失敗する（{result.stderr.strip()[-500:]}）。次の操作: 使う操作を"
+                    f"{package}: 全インポートの遅延の下で失敗する（{result.stderr.strip()[-500:]}）。次の操作: 使う操作を"
                     "`_atk/short_operations.py`の登録から外し、`_NEVER_DEFERRED`へ移す"
                 )
     return problems

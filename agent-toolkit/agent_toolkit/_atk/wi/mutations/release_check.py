@@ -109,7 +109,9 @@ def split(
         existing = data.get(WI_OBSERVED_BY_KEY)
         if isinstance(existing, str) and entries.is_active(private_notes, existing):
             save = (
-                "未commitの変更があるので、先に`atk wi commit`で保存する。" if git_sync.is_worktree_dirty(private_notes) else ""
+                "未コミットの変更があるので、先に`atk wi commit`で保存する。"
+                if git_sync.is_worktree_dirty(private_notes)
+                else ""
             )
             raise _rejected(
                 f"公開後の確認は`{existing}`へ分けてある: {path.name}",

@@ -146,7 +146,7 @@ def test_hook_timeout_takes_precedence_over_caller_timeout(
     settings.write_text(json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [hook]}]}}), encoding="utf-8")
     diagnostics = tmp_path / "diagnostics"
     if hook_timeout is None:
-        with pytest.raises(ValueError, match="hookが失敗した"):
+        with pytest.raises(ValueError, match="フックが失敗した"):
             worktree_hooks.create(repo, "fixed", "owner", timeout=1, diagnostics_directory=diagnostics)
     else:
         assert worktree_hooks.create(repo, "fixed", "owner", timeout=1, diagnostics_directory=diagnostics) == destination
@@ -272,7 +272,7 @@ def test_invalid_http_response_preserves_error_and_partial_resource(tmp_path: pa
             hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
             settings.write_text(json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [hook]}]}}), encoding="utf-8")
             diagnostics = tmp_path / "diagnostics"
-            with pytest.raises(ValueError, match="HTTP hook") as failure:
+            with pytest.raises(ValueError, match="HTTPフック") as failure:
                 worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
             evidence = diagnostics / "WorktreeCreate-0.json"
             assert str(evidence) in str(failure.value) and destination.is_dir()

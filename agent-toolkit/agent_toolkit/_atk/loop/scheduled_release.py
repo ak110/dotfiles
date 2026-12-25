@@ -47,10 +47,10 @@ def open_records(directory: pathlib.Path) -> list[pathlib.Path]:
 
 def _ancestor(repo: pathlib.Path, commit: str, head: str) -> bool:
     if not re.fullmatch("[0-9a-f]{40}", commit):
-        raise ValueError("完全なcommit IDが必要")
+        raise ValueError("完全なコミットIDが必要")
     result = git.run(["merge-base", "--is-ancestor", commit, head], cwd=repo, capture_output=True, timeout=10)
     if result.returncode not in (0, 1):
-        raise ValueError("commitの包含を確認できない")
+        raise ValueError("コミットの包含を確認できない")
     return result.returncode == 0
 
 

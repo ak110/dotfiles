@@ -32,7 +32,7 @@ def parse_repository(repository: str) -> RepositoryTarget:
     try:
         return _git_remote.parse_remote_location(repository)
     except ValueError as error:
-        raise RunListError(Check.MISTAKE.explain(f"repository指定が不正: {repository!r}")) from error
+        raise RunListError(Check.MISTAKE.explain(f"リポジトリ指定が不正: {repository!r}")) from error
 
 
 def _glab_environment(repository: str) -> dict[str, str]:
@@ -47,7 +47,7 @@ def _http_port(target: RepositoryTarget) -> int | None:
 
 
 def _registered_for_push(forge: str, target: RepositoryTarget, remote: RepositoryTarget) -> bool:
-    """SSHのpush先が、forge CLIの登録で対象のAPIの接続先だけに対応するか。 pyfltr: allow-comment(判断の理由)"""
+    """SSHのプッシュ先が、forge CLIの登録で対象のAPIの接続先だけに対応するか。 pyfltr: allow-comment(判断の理由)"""
     if remote.hostname is None or target.authority is None or remote.protocol in _HTTP_PORTS:
         return False
     try:
@@ -298,7 +298,7 @@ def _gh_wait_suite_runs(
                     or not isinstance(head_sha, str)
                     or head_sha.lower() != sha.lower()
                 ):
-                    issues.append(f"check suite {suite}: check-run {job['id']} の所属suiteかSHAを確認できない")
+                    issues.append(f"check suite {suite}: check-run {job['id']} の所属スイートかSHAを確認できない")
                     continue
                 run_id = _gh_linked_run_id(target, job)
                 if run_id is None:
@@ -319,7 +319,7 @@ def _gh_wait_suite_runs(
                         or not isinstance(head_sha, str)
                         or head_sha.lower() != sha.lower()
                     ):
-                        raise RunListError(f"workflow run {run_id}: 個別照会のrepoまたはSHAが一致しない")
+                        raise RunListError(f"workflow run {run_id}: 個別照会のリポジトリまたはSHAが一致しない")
                     if (run := _gh_wait_record(item, target, suite, ref, sha)) is not None:
                         validated[run_id] = run
                 except RunListError as error:
@@ -333,7 +333,7 @@ def gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_u
     target = parse_repository(repository)
     deadline = time.monotonic() + timeout
     if target.project_path.count("/") != 1:
-        raise RunListError(Check.MISTAKE.explain(f"GitHubのrepository指定が不正: {repository!r}"))
+        raise RunListError(Check.MISTAKE.explain(f"GitHubのリポジトリ指定が不正: {repository!r}"))
     issues: list[str] = []
     try:
         ordinary = gh_run_list(repository, ref, sha, timeout)
@@ -383,7 +383,7 @@ def gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> l
         raise RunListError(f"GitHub run databaseId is invalid: {run_id!r}")
     target = parse_repository(repository)
     if target.project_path.count("/") != 1:
-        raise RunListError(Check.MISTAKE.explain(f"GitHub repository指定が不正: {repository!r}"))
+        raise RunListError(Check.MISTAKE.explain(f"GitHubリポジトリ指定が不正: {repository!r}"))
     command = [
         "gh",
         "api",
@@ -789,7 +789,7 @@ def resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = Non
     if hosts:
         forge, authorities = _identify_forge(hosts.pop())
         return forge, _registered_location(forge, authorities, target.project_path)
-    raise RunListError("一致するGit remoteとリポジトリ登録から対象forgeを判別できない")
+    raise RunListError("一致するGitリモートとリポジトリ登録から対象forgeを判別できない")
 
 
 def _identify_forge(hostname: str) -> tuple[str, set[str]]:
@@ -914,7 +914,7 @@ def _glab_api(repository: str, endpoint: str, subprocess_timeout: float, descrip
 
 def _glab_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
     if not ref.startswith("refs/heads/"):
-        raise RunListError(Check.MISTAKE.explain(f"GitLabの後続commitの照会はブランチだけに対応する: {ref}"))
+        raise RunListError(Check.MISTAKE.explain(f"GitLabの後続コミットの照会はブランチだけに対応する: {ref}"))
     branch = ref.removeprefix("refs/heads/")
     branches = _glab_api(
         repository,

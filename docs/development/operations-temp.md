@@ -3,8 +3,8 @@
 ## Linuxの一時ディレクトリのディスク上への移動と経過削除
 
 このホストの`/tmp`はメモリー上のtmpfsであり、エージェントの作業とテストの一時ファイルが標準でそこへ溜まるとメモリーとswapの空きがなくなる。
-容量不足による検証の失敗、バックグラウンドタスクとユーザーのsystemdマネージャーの強制終了、`/tmp`に置いたhookのセッション状態ファイルの消失が実際に起きた。
-このため`.bashrc`がLinuxで`TMPDIR`をディスク上の`agent-toolkit/tmp`へ向け、`TMPDIR`を読むプログラム（Pythonの`tempfile`、pytest、Node、Rust、Claude Code本体とhook）を個別の設定なしに移す。
+容量不足による検証の失敗、バックグラウンドタスクとユーザーのsystemdマネージャーの強制終了、`/tmp`に置いたフックのセッション状態ファイルの消失が実際に起きた。
+このため`.bashrc`がLinuxで`TMPDIR`をディスク上の`agent-toolkit/tmp`へ向け、`TMPDIR`を読むプログラム（Pythonの`tempfile`、pytest、Node、Rust、Claude Code本体とフック）を個別の設定なしに移す。
 
 ディスク上の一時領域は再起動で空にならないため、tmpfiles.dで7日より古い項目を削除する。
 7日はmanaged-tempの自動削除の期限に合わせた値である。

@@ -17,8 +17,8 @@
 
 ## 個人プロジェクトのリリース開始手順
 
-`operate-ak110-projects`「リリース運用」で、協調モードの公開範囲、patch・minor・major依頼時の公開コマンド、pushとCI成功後のリリース要否を判断する。
-対象は個人プロジェクトであり、agent-toolkit自身の採番、Dockerイメージ再構築、workflow内部処理は各専用手順で扱う。
+`operate-ak110-projects`「リリース運用」で、協調モードの公開範囲、patch・minor・major依頼時の公開コマンド、プッシュとCI成功後のリリース要否を判断する。
+対象は個人プロジェクトであり、agent-toolkit自身の採番、Dockerイメージ再構築、ワークフロー内部処理は各専用手順で扱う。
 
 ## 公開後の案内を受け取る利用環境
 

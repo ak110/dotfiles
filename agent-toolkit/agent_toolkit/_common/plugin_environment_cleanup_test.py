@@ -124,13 +124,13 @@ def test_cleanup_retains_unknown_usage_and_continues_after_delete_failure(
     _register_released(blocked, removable)
 
     def unknown() -> tuple[list[str], list[str]]:
-        return [], ["PID 7（worker）: AccessDenied"]
+        return [], ["PID 7（ワーカー）: AccessDenied"]
 
     monkeypatch.setattr(subject, "_process_references", unknown)
     held = subject.cleanup([], environment, python_executable=Path(sys.executable))
     assert blocked.is_dir() and removable.is_dir()
     assert {row["status"] for row in held} == {"deferred"}
-    assert all("PID 7（worker）" in row.get("reason", "") for row in held)
+    assert all("PID 7（ワーカー）" in row.get("reason", "") for row in held)
 
     def known() -> tuple[list[str], list[str]]:
         return [], []

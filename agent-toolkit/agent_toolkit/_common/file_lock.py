@@ -18,7 +18,7 @@ _WINDOWS_LOCK_POLL_INTERVAL_SECONDS = 0.02
 """Windows向けのブロッキングロック取得を試し直す間隔（秒）。
 
 待つ指定の`LK_LOCK`は1秒ごとにしか試し直さず、数ミリ秒で空くロックでも約1秒待つため、使わない。
-並列のhookは、共有の状態と記録のロックを毎回取る。 pyfltr: allow-comment(外部制約)
+並列のフックは、共有の状態と記録のロックを毎回取る。 pyfltr: allow-comment(外部制約)
 """
 
 

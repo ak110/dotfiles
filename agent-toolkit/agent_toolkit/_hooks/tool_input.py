@@ -8,7 +8,7 @@ from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 # Codexが版と経路により使うシェルのツール名。入力は`cmd`と任意の`workdir`で届く。 pyfltr: allow-comment(外部制約)
 _CODEX_SHELL_ALIASES: frozenset[str] = frozenset({"exec_command", "functions.exec_command"})
 
-# matcher上は`Edit`・`Write`の別名に一致するが、payloadの`tool_name`は`apply_patch`のまま届く。
+# matcher上は`Edit`・`Write`の別名に一致するが、ペイロードの`tool_name`は`apply_patch`のまま届く。
 # pyfltr: allow-comment(外部制約)
 CODEX_APPLY_PATCH_TOOL = "apply_patch"
 

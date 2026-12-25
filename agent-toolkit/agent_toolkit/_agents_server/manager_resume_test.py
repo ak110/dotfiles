@@ -45,14 +45,16 @@ async def test_reply_delivery_is_independent_of_turn_terminal(
     async with _resume_test_manager(monkeypatch, tmp_path) as (manager, writer):
         identifier = "reply-order-session"
         previous = state.SessionState(identifier, str(tmp_path), engine="codex", turn_seq=1)
-        _complete(previous, message="前turnの結果")
+        _complete(previous, message="前ターンの結果")
         saved = state.SessionResumeState.from_session(previous)
         manager.expired_sessions[identifier] = saved
         backend = FakeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", backend)
 
         def finish(session: state.SessionState) -> None:
-            _complete(session, message="新turnの結果", error={"message": "実行失敗"} if outcome == "execution-failed" else None)
+            _complete(
+                session, message="新ターンの結果", error={"message": "実行失敗"} if outcome == "execution-failed" else None
+            )
 
         async def resume(
             session_id: str, prompt: state.ResumePrompt, cwd: str, model: str | None, effort: str | None, **_kwargs: Any
@@ -79,13 +81,13 @@ async def test_reply_delivery_is_independent_of_turn_terminal(
         response = await manager.send_message(identifier, "再開要求")
         expected = {"start-failed": "reply_failed", "ambiguous": "reply_ambiguous"}.get(outcome, "reply_started")
         assert response["delivery"] == expected
-        assert response["previous_result"]["agent_message"] == "前turnの結果"
+        assert response["previous_result"]["agent_message"] == "前ターンの結果"
         session = manager.sessions[identifier]
         if outcome in {"completed", "execution-failed"}:
             if not finish_before_response:
                 finish(session)
             result = await manager_conversation.wait(manager)
-            assert result["agent_message"] == "新turnの結果"
+            assert result["agent_message"] == "新ターンの結果"
             assert result["status"] == ("failed" if outcome == "execution-failed" else "completed")
         assert bool(session.followup_prompts) is (expected != "reply_failed")
 
@@ -159,13 +161,13 @@ async def test_resumed_session_keeps_created_at_in_status_file(tmp_path: pathlib
         writer.flush()
         session = state.SessionState("created-session", str(tmp_path), engine="claude", turn_seq=2)
         session.created_at = "2026-09-25T21:58:13+00:00"
-        _complete(session, message="前のturn")
+        _complete(session, message="前のターン")
         session.retention_deadline = asyncio.get_running_loop().time() - 1
         manager.sessions[session.session_id] = session
 
         response = await manager.send_message("created-session", "続行")
         assert response["delivery"] == "reply_started"
-        assert response["previous_result"]["agent_message"] == "前のturn"
+        assert response["previous_result"]["agent_message"] == "前のターン"
         writer.flush()
 
         resumed = manager.sessions["created-session"]
@@ -212,7 +214,7 @@ async def test_resumed_session_keeps_every_launch_info_item(
     assert set(launch_values) == {field.name for field in dataclasses.fields(session_registry.LaunchInfo)}
     async with _resume_test_manager(monkeypatch, tmp_path) as (manager, writer):
         session = state.SessionState("launched-session", str(tmp_path), engine="claude", turn_seq=2, **launch_values)
-        _complete(session, message="前のturn")
+        _complete(session, message="前のターン")
         expected_info = dataclasses.replace(session_registry.LaunchInfo.of(session), followup_prompts=("先行追送", "続行"))
 
         prepare_resume(manager, session)
@@ -221,7 +223,7 @@ async def test_resumed_session_keeps_every_launch_info_item(
         assert response["delivery"] == "reply_started"
         assert response["label"] == label
         if prepare_resume is _expire_launched_session:
-            assert response["previous_result"]["agent_message"] == "前のturn"
+            assert response["previous_result"]["agent_message"] == "前のターン"
         else:
             assert "previous_result" not in response
         writer.flush()
@@ -241,7 +243,7 @@ async def test_resumed_session_keeps_every_launch_info_item(
         assert session_registry.LaunchInfo.of(resumed) == expected_info
         assert resume_info.launch_info == expected_info
 
-        _complete(resumed, message="再開後のturn")
+        _complete(resumed, message="再開後のターン")
         writer.flush()
         assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "root-session"}, state_root=tmp_path) == 0
         result = json.loads(capsys.readouterr().out)

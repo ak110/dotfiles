@@ -240,7 +240,7 @@ def show_versions(
         args.serve_parser.error("設定でatk serveが対象外のため、--skip-agents-serverを外してください。")
     repo = versions.comparison_checkout(pathlib.Path.cwd()) if comparison_json else versions.dotfiles_checkout(home)
     if repo is None:
-        _next_action.report("dotfilesのcheckoutを特定できません。", next_action="dotfilesの作業ツリーのatkで照会する")
+        _next_action.report("dotfilesのチェックアウトを特定できません。", next_action="dotfilesの作業ツリーのatkで照会する")
         return 1
     serve_address = None
     if excluded_by_config and not comparison_json:

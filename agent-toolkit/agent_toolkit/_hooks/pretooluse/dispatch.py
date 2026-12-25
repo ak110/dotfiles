@@ -265,7 +265,7 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
             allow=not powershell and setting_changes.is_plain(command),
             context="接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。",
         )
-    # Antigravityのhookは確認を出す応答を持たない。確認に答える人がいない実行は、`atk config`が断る。
+    # Antigravityのフックは確認を出す応答を持たない。確認に答える人がいない実行は、`atk config`が断る。
     # pyfltr: allow-comment(外部制約)
     if is_codex or is_antigravity_payload(payload) or delegated_session.is_delegated(os.environ):
         return shell

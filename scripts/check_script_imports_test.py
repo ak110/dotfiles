@@ -425,7 +425,7 @@ def test_agent_toolkit_rejects_file_level_f821_noqa(
     assert check_script_imports.main() == 1
     err = capsys.readouterr().err
     assert "`F821`（未定義名）の検出を抑止している" in err
-    assert "次の操作: 使う名前を定義元から明示的にimportし" in err
+    assert "次の操作: 使う名前を定義元から明示的にインポートし" in err
 
 
 @pytest.mark.parametrize(
@@ -449,7 +449,7 @@ def test_agent_toolkit_rejects_namespace_injection(
     err = capsys.readouterr().err
     assert "モジュールのトップレベルで名前空間へ書き込んでいる" in err
     assert description in err
-    assert "次の操作: 名前を注入せず、名前を使うモジュールが定義元から明示的にimportする" in err
+    assert "次の操作: 名前を注入せず、名前を使うモジュールが定義元から明示的にインポートする" in err
 
 
 def test_agent_toolkit_allows_line_level_f821_noqa(_isolate_repo_root: pathlib.Path) -> None:
@@ -493,8 +493,8 @@ def test_agent_toolkit_entry_scripts_cannot_import_hooks(
 
     assert check_script_imports.main() == 1
     err = capsys.readouterr().err
-    assert "`_hooks`をimportしている（`_hooks`をimportできる起動スクリプトは`hook.py`だけ）" in err
-    assert "次の操作: hook以外からも使う部品を前の層（`_common`など）へ移し、移動先からimportする" in err
+    assert "`_hooks`をインポートしている（`_hooks`をインポートできる起動スクリプトは`hook.py`だけ）" in err
+    assert "次の操作: フック以外からも使う部品を前の層（`_common`など）へ移し、移動先からインポートする" in err
 
 
 def test_agent_toolkit_hook_entry_may_import_hooks(_isolate_repo_root: pathlib.Path) -> None:

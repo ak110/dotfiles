@@ -2,7 +2,7 @@
 name: review-session
 argument-hint: "[入力]"
 description: >
-  セッションの振り返り（介入・反復・手戻り・無駄の原因と対策）を実行する時と、振り返りのbatchか
+  セッションの振り返り（介入・反復・手戻り・無駄の原因と対策）を実行する時と、振り返りのバッチか
   週次のmeta・research・architecture・ablationを名指しされた時に使う。
 ---
 

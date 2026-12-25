@@ -51,11 +51,11 @@ def test_merge_release_keeps_integrations_and_adds_release(tmp_path, capsys):
 def test_merge_release_refuses_dirty_target_and_leaves_it_unchanged(tmp_path, capsys):
     repo, release = _release_repository(tmp_path)
     develop = lane_records.git(repo, "rev-parse", "HEAD")
-    (repo / "feature").write_text("未commitの変更\n", encoding="utf-8")
+    (repo / "feature").write_text("未コミットの変更\n", encoding="utf-8")
 
     rc, _, stderr = _merge_release(capsys, "--target-worktree", str(repo), "--release-head", release)
 
-    assert rc == 2 and "未commitまたは未追跡の変更" in stderr
+    assert rc == 2 and "未コミットまたは未追跡の変更" in stderr
     assert lane_records.git(repo, "rev-parse", "HEAD") == develop
 
 
@@ -66,7 +66,7 @@ def test_merge_release_refuses_any_untracked_file_in_target(tmp_path, capsys):
 
     rc, _, stderr = _merge_release(capsys, "--target-worktree", str(repo), "--release-head", release)
 
-    assert rc == 2 and "未commitまたは未追跡の変更" in stderr
+    assert rc == 2 and "未コミットまたは未追跡の変更" in stderr
     assert lane_records.git(repo, "rev-parse", "HEAD") == develop
     assert (repo / "unrelated.txt").read_text(encoding="utf-8") == "担当外\n"
 
@@ -142,7 +142,7 @@ def test_merge_release_conflict_after_fast_forward_keeps_published_base(tmp_path
 def _accepted_integration_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, list[str], str]:
     repo, release = _release_repository(tmp_path)
     upstream = lane_records.git(repo, "rev-parse", "HEAD")
-    (repo / "integration").write_text("未pushの取り込み\n", encoding="utf-8")
+    (repo / "integration").write_text("未プッシュの取り込み\n", encoding="utf-8")
     accepted = git_repository.commit_all(repo, "委譲元が含めてよいと認めた取り込み")
     arguments = ["--target-worktree", str(repo), "--release-head", release]
     return repo, [*arguments, "--upstream-head", upstream, "--accepted-head", accepted], accepted

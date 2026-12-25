@@ -86,7 +86,7 @@ def test_normal_main_reports_failure_and_runs_successor(
         calls.append("successor")
         return post_apply_outcome.PostApplyOutcome(changed=True)
 
-    _isolate_default_steps(monkeypatch, {"Claude Code plugin のインストール": fail, "Claude 設定": successor})
+    _isolate_default_steps(monkeypatch, {"Claude Codeプラグインのインストール": fail, "Claude 設定": successor})
     with pytest.raises(SystemExit) as exc_info:
         post_apply.main(["--allow-non-canonical-root"])
     assert exc_info.value.code == 1

@@ -4,13 +4,13 @@
 
 恒久作業ツリーの初期セットアップでは、`mise.toml`の`min_version`以降のmiseとuvを導入し、次を実行する。
 uvは公式インストーラーを使用する。
-uvはbootstrap自身の実行基盤であるため、ルートのmise設定では管理しない。
+uvはブートストラップ自身の実行基盤であるため、ルートのmise設定では管理しない。
 
 ```bash
 mise bootstrap
 ```
 
-`mise bootstrap`はリポジトリ用ツールを導入し、`bootstrap`タスクでPython依存、prek hook、
+`mise bootstrap`はリポジトリ用ツールを導入し、`bootstrap`タスクでPython依存、prekフック、
 コミットメッセージテンプレート、ローカルCLIを設定する。
 Python依存の同期では、Makefileから継承する`UV_FROZEN=1`を解除して`uv sync --locked`を実行する。
 `make setup`も同じタスクを呼ぶため、`uv.lock`が不整合な場合はどちらも失敗する。
@@ -19,7 +19,7 @@ Python依存の同期では、Makefileから継承する`UV_FROZEN=1`を解除�
 宣言済み状態との差分は`mise bootstrap status`で確認する。
 
 専用worktreeや回収予定の検証用複製の準備では、[develop-dotfilesの作業ツリーの準備](../../.claude/skills/develop-dotfiles/SKILL.md#作業ツリーの準備)に従ってmise trustとローカル依存を同期する。
-初期セットアップは共有CLI、Git hookとcommit templateも登録するため、一時作業場所の準備には使わない。
+初期セットアップは共有CLI、Gitフックとコミットテンプレートも登録するため、一時作業場所の準備には使わない。
 共有CLIの導入元は、回収後も存続する恒久作業ツリーに保つ。
 
 PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyzer`に依存する。
@@ -32,18 +32,18 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 | --- | --- |
 | `make format` | 整形・軽量lint・自動修正 |
 | `make test` | 全チェック実行（コミット可否判定） |
-| `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、container内での依存導入の検証、Rustのチェックと試験。Pythonのチェックは含まないため、続けて`make test`を実行する |
+| `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、コンテナー内での依存導入の検証、Rustのチェックと試験。Pythonのチェックは含まないため、続けて`make test`を実行する |
 | `make update-lint-tools` | textlint・markdownlint・oxlintと規則の版を更新し、新しい指摘の有無を確認 |
-| `make update-mise-locks` | リポジトリ用と配布用のmise lockfileを更新 |
+| `make update-mise-locks` | リポジトリ用と配布用のmiseのロックファイルを更新 |
 | `make update-actions` | GitHub Actionsのハッシュピン更新（pinact経由） |
 
 各コマンドの詳細は`Makefile`を参照する。
 
 対応するGitのバージョンは[Gitの対応バージョンの下限](architecture.md#gitの対応バージョンの下限)にある。
 
-### 未commitのstatusLineを手元で試す
+### 未コミットのstatusLineを手元で試す
 
-`update-dotfiles`は公開済みのバイナリを取得し、`rust/claude-statusline/`に未commitの変更があれば導入済みのバイナリを残す。
+`update-dotfiles`は公開済みのバイナリを取得し、`rust/claude-statusline/`に未コミットの変更があれば導入済みのバイナリを残す。
 変更を手元で試す時は、リポジトリのルートでビルドし、導入済みのバイナリへ上書きする（Windowsでは両方の名前に`.exe`が付く）。
 
 ```sh
@@ -60,9 +60,9 @@ CI固有の失敗（依存ライブラリ不足など）をローカルで調査
 作業ツリーのルートから次を実行する。
 元の作業ツリーは読み取り専用で渡し、隔離したXDG領域はコンテナーの専用ボリューム内に作る。
 
-rootで書き込み可能なホストのbind mountを渡すと、生成物がroot所有で残り、実行中のOSアカウントで回収できなくなることがある。
+ルートで書き込み可能なホストのbind mountを渡すと、生成物がルート所有で残り、実行中のOSアカウントで回収できなくなることがある。
 ホストへ書き込む必要がある場合は`--user "$(id -u):$(id -g)"`で起動する。
-正当なroot実行では、所有者と回収方法を確認した上で警告を受けたまま実行できる。
+正当なルート実行では、所有者と回収方法を確認した上で警告を受けたまま実行できる。
 
 ```bash
 docker run --rm -it --user root \
@@ -77,7 +77,7 @@ docker run --rm -it --user root \
 
 コンテナー内で次を実行してから、`/work`で調査する。
 未コミットの内容を含めて複製し、Git管理情報とホストの仮想環境は持ち込まない。
-Git履歴を必要とする調査では、この複製に代えて`/work`へ対象リポジトリをcloneする。
+Git履歴を必要とする調査では、この複製に代えて`/work`へ対象リポジトリをクローンする。
 
 ```bash
 set -o pipefail
@@ -86,7 +86,7 @@ tar -C /source --exclude=.git --exclude=.venv --exclude=.claude/worktrees -cf - 
 uv sync --frozen
 ```
 
-パッケージの導入などのroot作業はコンテナーと専用ボリューム内に限る。
+パッケージの導入などのルート作業はコンテナーと専用ボリューム内に限る。
 診断ファイルを持ち帰る場合は、コンテナーを終了する前に、別のホスト端末で `docker ps` から対象のコンテナーIDを確認する。
 読み取るファイルだけを引数で指定し、`docker exec` の出力をホストのシェルで保存する。
 たとえば、更新コマンドの診断がコンテナーのXDG状態領域にある場合は、次のように保存する。
@@ -115,13 +115,13 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
   波及する。
   Dependabot alertsを有効化し、自動修正PRの作成（Dependabot security updates）は
   無効化する方針を採用する。
-  Python依存は`.github/workflows/audit.yaml`の`uv audit`、Rust依存は同じworkflowの`cargo-audit`で定期に監査し、Rustの検出内容はActionsの「Rust依存の監査」ログで確認する。
+  Python依存は`.github/workflows/audit.yaml`の`uv audit`、Rust依存は同じワークフローの`cargo-audit`で定期に監査し、Rustの検出内容はActionsの「Rust依存の監査」ログで確認する。
   Dependabot alertsの未解決分は自動コードレビュー監査（`atk review-audit pending`）で取得し、削除済みマニフェストに
   紐づく誤検知は却下し、実在する脆弱性は依存更新へ回す。
   AWIは起票しない。
   Code Scanning由来のアラートはこの処理の対象に含めない
 
-鍵やトークンの混入は、commit時に`gitleaks`がステージした差分から探して止める。
+鍵やトークンの混入は、コミット時に`gitleaks`がステージした差分から探して止める。
 試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。
 採否の根拠は[秘匿値の検出を足した理由](audit-records-agent-readiness.md#秘匿値の検出を足した理由)にある。
 
@@ -179,23 +179,23 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 
 ## リリース手順
 
-release branch（`release/<名前>`）の作成、`master`へのリリースPRの作成・マージ、マージ後の取り込みと検収は、`release-dotfiles`スキル（`.claude/skills/release-dotfiles/SKILL.md`）が定める。
-リリース運用の方針と経緯は[concepts-workflows.md](concepts-workflows.md)の「developとmasterのリリース運用」、branchの設計は[design-release.md](design-release.md#developとmasterのbranch)にある。
+リリースブランチ（`release/<名前>`）の作成、`master`へのリリースPRの作成・マージ、マージ後の取り込みと検収は、`release-dotfiles`スキル（`.claude/skills/release-dotfiles/SKILL.md`）が定める。
+リリース運用の方針と経緯は[concepts-workflows.md](concepts-workflows.md)の「developとmasterのリリース運用」、ブランチの設計は[design-release.md](design-release.md#developとmasterのブランチ)にある。
 
-### rulesetの更新手順
+### ルールセットの更新手順
 
-`master`のbranch rulesetは`master-release-pr`という固定名の1件だけを使い、bypass主体を空にし、PR経由の更新、会話threadの解決、最新の`master`を含む必須check、削除禁止およびforce push禁止を設定する。
-必須checkは`common-checks / required / result`、`plugin-version`、`Dependency Review`の3つとする。
+`master`のブランチルールセットは`master-release-pr`という固定名の1件だけを使い、bypass主体を空にし、PR経由の更新、会話スレッドの解決、最新の`master`を含む必須チェック、削除禁止および強制プッシュ禁止を設定する。
+必須チェックは`common-checks / required / result`、`plugin-version`、`Dependency Review`の3つとする。
 今の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む。
 `common-checks.yaml`が`master`に入るまでは、前の名前が並んでいるのが正しい。
-切り替えは、`.claude/skills/release-dotfiles/SKILL.md`「`rust/`のバイナリの公開と必須checkを切り替える最初の便」に当たる便だけで行い、ほかの時に合わせない（早く変えると、新しい名前のcheckを出さないPRがマージできなくなる）。
+切り替えは、`.claude/skills/release-dotfiles/SKILL.md`「`rust/`のバイナリの公開と必須チェックを切り替える最初の便」に当たる便だけで行い、ほかの時に合わせない（早く変えると、新しい名前のチェックを出さないPRがマージできなくなる）。
 
-1. ruleset一覧には個別ref条件が含まれないため、同名候補の完全なIDを取得した後に個別GETで対象repository、branch rulesetおよび`refs/heads/master`を確認する。
+1. ルールセット一覧には個別ref条件が含まれないため、同名候補の完全なIDを取得した後に個別GETで対象リポジトリ、ブランチルールセットおよび`refs/heads/master`を確認する。
    候補が0件なら作成し、1件なら完全IDへPUTし、複数件・取得失敗・対象不一致なら設定を変えない。
 2. 個別GETで、応答の完全IDが`21524717`、`source`が`ak110/dotfiles`、`target`が`branch`、条件が`refs/heads/master`であることを確かめる。
    その完全IDを送信前後の個別GETとPUTのURLパス`repos/ak110/dotfiles/rulesets/21524717`へ固定する。
 3. 更新の本文はmanaged-tempの中のJSONファイルへ保存し、送信前に読み戻す。
-   トップレベルキーが`name`、`target`、`enforcement`、`bypass_actors`、`conditions`、`rules`のいずれかで`id`を含まないこと、`refs/heads/master`条件、必須check名を確かめる。
+   トップレベルキーが`name`、`target`、`enforcement`、`bypass_actors`、`conditions`、`rules`のいずれかで`id`を含まないこと、`refs/heads/master`条件、必須チェック名を確かめる。
 4. 確かめた同じファイルを`gh api --method PUT --input <検証したJSONファイルの絶対パス> repos/ak110/dotfiles/rulesets/21524717`へ渡す。
    擬似端末の標準入力を本文の搬送に使わない（本文が欠落した場合に更新未成立と適用結果不確定を区別できないため）。
 5. 更新要求が失敗したら、追加のPUTの前に個別GETで再取得する。

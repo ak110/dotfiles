@@ -43,7 +43,7 @@ def test_unreaped_direct_child_and_retry_do_not_report_argv(monkeypatch) -> None
     3.0,
     reason=(
         "既知cohortの全終了を検収し、不要な全OS再走査による"
-        + "timeoutを防ぐ。 実Python親1つの正常終了と保持済み世代を"
+        + "タイムアウトを防ぐ。 実Python親1つの正常終了と保持済み世代を"
         + "使い、不要な全OS再走査を拒否する。Windows同種CPU2.203"
         + "秒。"
     ),
@@ -333,10 +333,12 @@ def _fake_process(pid, ppid):
     return process
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="終了済み親のWindows kernel handleを検証する")
+@pytest.mark.skipif(sys.platform != "win32", reason="終了済み親のWindowsのカーネルハンドルを検証する")
 @pytest.mark.cpu_limit(
     4.75,
-    reason=("Windowsの実kernel handleを保持した終了済み親から子を回収する代表例。親1と子1が必要で、CPU合計最大実測2.141秒。"),
+    reason=(
+        "Windowsの実際のカーネルハンドルを保持した終了済み親から子を回収する代表例。親1と子1が必要で、CPU合計最大実測2.141秒。"
+    ),
 )
 def test_stop_tree_reclaims_children_of_exited_parent_with_retained_handle(tmp_path):
     with _reporting_root(tmp_path) as parent:
@@ -479,7 +481,7 @@ ctypes.CDLL(None).pthread_exit(None)
 @pytest.mark.cpu_limit(
     1.25,
     reason=(
-        "Linuxのpthread_exitで主スレッドだけがzombieとなる実子を回収する固有API境界。既存CIの通常上限"
+        "Linuxのpthread_exitで主スレッドだけがゾンビとなる実子を回収する固有API境界。既存CIの通常上限"
         "0.5秒未満での成功を基準に有限の余裕を持つ。"
     ),
 )
@@ -492,7 +494,7 @@ def test_stop_process_tree_reaps_owned_child_whose_leader_is_zombie(tmp_path: pa
                 ready.exists() and psutil.Process(process.pid).status() == psutil.STATUS_ZOMBIE
             ):
                 time.sleep(0.01)
-            assert psutil.Process(process.pid).status() == psutil.STATUS_ZOMBIE, "リーダーがzombie表示にならなかった"
+            assert psutil.Process(process.pid).status() == psutil.STATUS_ZOMBIE, "リーダーがゾンビ表示にならなかった"
             assert process.poll() is None
 
             assert process_tree.stop_process_tree(process) == []
@@ -774,7 +776,7 @@ def _still_holding_resources(descendants: list[psutil.Process]) -> list[int]:
 @pytest.mark.cpu_limit(
     2.5,
     reason=(
-        "実Popenの時間上限とpipe保持を含む孫の解放が、TimeoutExpiredより先に成立する代表1系列。準備完了後"
+        "実Popenの時間上限とパイプ保持を含む孫の解放が、TimeoutExpiredより先に成立する代表1系列。準備完了後"
         "に計時しWindows CPU合計1.125秒。"
     ),
 )

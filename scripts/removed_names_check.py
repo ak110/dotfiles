@@ -170,7 +170,7 @@ def _fixture_alias(tree: ast.Module | None, function: str) -> str | None:
 
 
 def _fixture_still_provided(root: pathlib.Path, relative: str, after: ast.Module, name: str, modules: dict[str, str]) -> bool:
-    """プラグインは別のモジュールのfixtureを代入で公開するため、最上位の名前があれば提供しているとみなす。
+    """プラグインは別のモジュールのフィクスチャを代入で公開するため、最上位の名前があれば提供しているとみなす。
     pyfltr: allow-comment(判断の理由)
     """
     module = module_name(root, relative)

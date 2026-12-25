@@ -481,7 +481,7 @@ def resolve_available_catalog(
 
 
 _ACCOUNT_HELP = (
-    "アカウントごとの値を読み書きする。`codex:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
+    "アカウントごとの値を読み書きする。`codex:<識別子>`か、そのキーのエンジンで直近に観測したアカウントを指す`current`。"
     "対象キー: " + "、".join(_config_settings.ACCOUNT_SETTING_ENGINE)
 )
 

@@ -156,7 +156,7 @@ def test_pre_commit_stops_before_existing_hooks(
     blocked: bool,
 ) -> None:
     repository = git_repository.init_repository(tmp_path / "repo", files={"tracked.txt": "元の内容\n"}, commit_message="基点")
-    (repository / "staged.txt").write_text("commitする内容\n", encoding="utf-8")
+    (repository / "staged.txt").write_text("コミットする内容\n", encoding="utf-8")
     git_repository.run_git(repository, "add", "staged.txt")
     if unstaged:
         (repository / "tracked.txt").write_text("未stageの変更\n", encoding="utf-8")

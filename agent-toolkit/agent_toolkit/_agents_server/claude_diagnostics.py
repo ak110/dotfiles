@@ -166,7 +166,7 @@ def _prepare_debug_file(launch_kind: LaunchKind) -> pathlib.Path | None:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         logger.warning(
-            "診断ログの保存先を準備できません。debug指定なしで再開します。"
+            "診断ログの保存先を準備できません。デバッグ指定なしで再開します。"
             "%sがディレクトリかと書込権限・空き容量を確認してください: %s",
             directory,
             exc,

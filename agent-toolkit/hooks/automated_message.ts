@@ -3,7 +3,7 @@ import type { RuntimeChange } from "./state.d.ts";
 
 export const NOTICE_BODY_CHARS = 3_000;
 export const HOOK_CONTEXT_CHARS = 6_000;
-const OVER_LIMIT = "hookの出力上限を超過。";
+const OVER_LIMIT = "フックの出力上限を超過。";
 
 export function fitsNotice(body: string): boolean {
   return body.length <= NOTICE_BODY_CHARS || Array.from(body).length <= NOTICE_BODY_CHARS;
@@ -114,7 +114,7 @@ export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolea
     "長い報告前は `send_to_user_preflight`。検索は `searchTools`。");
 }
 
-// Claude Codeはpluginのpromptを会話がidleになってから実行するため、実行中のターンには届かず、ターンの終了後にこの本文だ
+// Claude Codeはプラグインのプロンプトを会話がアイドルになってから実行するため、実行中のターンには届かず、ターンの終了後にこの本文だ
 // けで新しいターンが始まる。 pyfltr: allow-comment(外部制約)
 function submitNextTurn($: EngineInterface, text: string): Promise<PromptSubmitResult> {
   const bounded = text.length <= HOOK_CONTEXT_CHARS || Array.from(text).length <= HOOK_CONTEXT_CHARS

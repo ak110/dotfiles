@@ -48,8 +48,8 @@ class _RegistryValidator:
                 f"duplicate session_id: {session_id}; existing={category}; "
                 "委譲先CLIが起動元の会話識別子を継承した可能性があります",
                 next_action=(
-                    "起動元の会話contextの除去を確認してagents_serverを再起動し、`atk agents start`を再実行する。"
-                    "既存sessionの結果は`atk agents wait`で回収する"
+                    "起動元の会話コンテキストの除去を確認してagents_serverを再起動し、`atk agents start`を再実行する。"
+                    "既存セッションの結果は`atk agents wait`で回収する"
                 ),
             )
 
@@ -66,7 +66,7 @@ def identity_validator(
     root_session_id: str | None,
     *retained: Mapping[str, object],
 ) -> IdentityValidator:
-    """新しいsessionの識別子を、共有の一覧へ登録する前に重複で拒む検査を返す。
+    """新しいセッションの識別子を、共有の一覧へ登録する前に重複で拒む検査を返す。
 
     重複した値を登録簿・状態・結果・待機対象・イベントログへ渡さず、識別子をキーとするそれらの記録を保つため、
     登録の前の境界で止める。同じ識別子での再開は`expected_session_id`と完全に一致する時だけ認める。

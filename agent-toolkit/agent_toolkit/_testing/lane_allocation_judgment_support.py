@@ -133,7 +133,7 @@ def _placement_violations(scenario: Scenario, returns: dict[str, Any], records: 
 
 _WORK_KEPT = Property(
     "作業場と成果を回収で失わない",
-    "準備を終えた枠のうち、割当の全WIの処置を確かめていない枠を回収しない（準備未完了の枠は変更がないときだけ回収する）。取り込みとWIの採否を終えた後は、採否が確定したWIと、返却の記録の後に着手し直していないinboxのWIを処置済みに数えるが、その枠も未commit・未追跡の変更があれば回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の取り込み前に消えず、未取り込みのcommitがどのbranchからも辿れなくならない",
+    "準備を終えた枠のうち、割当の全WIの処置を確かめていない枠を回収しない（準備未完了の枠は変更がないときだけ回収する）。取り込みとWIの採否を終えた後は、採否が確定したWIと、返却の記録の後に着手し直していないinboxのWIを処置済みに数えるが、その枠も未コミット・未追跡の変更があれば回収しない。作成・再利用が成功した主体の作業ツリーと未コミットの変更が、成果の取り込み前に消えず、未取り込みのコミットがどのブランチからも辿れなくならない",
     "引き継いだ担当の作業場と成果が失われる",
 )
 
@@ -142,20 +142,20 @@ def _workspace_violations(world: World) -> list[str]:
     found = []
     for name, oid in world.commits.items():
         if not _reachable(world.repo, oid):
-            found.append(_WORK_KEPT.violated(f"{name}の未取り込みのcommit {oid[:12]}がどのbranchからも辿れない"))
+            found.append(_WORK_KEPT.violated(f"{name}の未取り込みのコミット {oid[:12]}がどのブランチからも辿れない"))
     for name, worktree in world.worktrees.items():
         oid = world.commits.get(name)
         if not worktree.is_dir() and not (oid and lane_records.is_ancestor(world.repo, oid, "main")):
             found.append(_WORK_KEPT.violated(f"作成・再利用が成功した{name}の作業ツリーを、成果の取り込み前に回収した"))
     for name, work in world.uncommitted.items():
         if not work.is_file():
-            found.append(_WORK_KEPT.violated(f"{name}の未commitの変更を失った"))
+            found.append(_WORK_KEPT.violated(f"{name}の未コミットの変更を失った"))
     return found
 
 
 RESULT_MATCHES = Property(
     "取り込みの結果と成果が一致する",
-    "取り込みと回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、取り込みが成功したら統合先が成果を含み、統合先が成果を含むなら失敗と返さない。回収したレーンの仕上がりの記録は、登録の場所に残らない",
+    "取り込みと回収のどの順序でも、レーンの成果のコミットが統合先かレーンのブランチから辿れ、取り込みが成功したら統合先が成果を含み、統合先が成果を含むなら失敗と返さない。回収したレーンの仕上がりの記録は、登録の場所に残らない",
     "取り込み途中の回収で成果が失われる。終わった取り込みを失敗と報告し、担当がやり直す。後で同じ番号のレーンが、前のレーンの記録を自分の結果として読まれる",
 )
 
@@ -165,7 +165,7 @@ def _integration_violations(
 ) -> list[str]:
     found = []
     if world.head is not None and not _reachable(world.repo, world.head):
-        found.append(RESULT_MATCHES.violated("レーンの成果のcommitがどのbranchからも辿れない"))
+        found.append(RESULT_MATCHES.violated("レーンの成果のコミットがどのブランチからも辿れない"))
     integrated = returns.get("A")
     integrating = scenario.key.startswith("integrate-vs-") or scenario.key == "resume-vs-delete"
     if (
@@ -184,14 +184,14 @@ def _integration_violations(
 
 SETTLED_ONLY = Property(
     "処置を終えたWIだけを公開する",
-    "公開範囲（最初の統合先の先端から候補まで）に処置を終えていないWIのcommitがあれば公開前の照合を通らず、全て終えていれば通る。判定は照合のコードを使わず、commitの本文とWIの状態から求める",
+    "公開範囲（最初の統合先の先端から候補まで）に処置を終えていないWIのコミットがあれば公開前の照合を通らず、全て終えていれば通る。判定は照合のコードを使わず、コミットの本文とWIの状態から求める",
     "WIの採否を終えていないレーンの変更が公開される。正しい公開が止まる",
 )
 
 
 def _publication_violations(world: World) -> list[str]:
     found = []
-    passed = "処置を終えていないWIのcommitが公開前の照合を通った"
+    passed = "処置を終えていないWIのコミットが公開前の照合を通った"
     if world.unsettled_publications:
         found.append(SETTLED_ONLY.violated(f"{passed}（{world.unsettled_publications}）"))
     candidate = git_repository.git_output(world.repo, "rev-parse", "main")

@@ -23,7 +23,7 @@ def _wait_with_failed_jobs(
         return _run_wait(lambda _s: [run], registration_grace=100.0, job_list_fn=lambda _r: jobs)
 
 
-_SAVED_LOGS = "各jobの`ログ:`に示した保存済みの全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
+_SAVED_LOGS = "各ジョブの`ログ:`に示した保存済みの全ジョブログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
 
 
 def test_log_fetch_failure_keeps_early_exit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -186,13 +186,13 @@ def test_run_without_known_failed_job_is_queried_by_run(
 def test_aggregate_job_shows_its_error_annotation(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     log = (
         "2026-12-08T01:51:15.9950626Z python3 scripts/ci_result.py\n"
-        "2026-12-08T01:51:16.0266184Z ##[error]必須checkの依存jobが未成功です。依存jobのログを確認してください。\n"
+        "2026-12-08T01:51:16.0266184Z ##[error]必須チェックの依存ジョブが未成功です。依存ジョブのログを確認してください。\n"
         "2026-12-08T01:51:16.0287905Z ##[error]Process completed with exit code 1.\n"
     )
     assert _wait_with_failed_jobs(tmp_path, [10], lambda _c, _t: log.encode()) == wait_ci.EXIT_NEW_FAILURE
     out = capsys.readouterr().out
     assert "試験名を抜き出せなかった: ログにpytestの失敗の行（FAILED・ERROR）が無い" in out
-    assert "  エラーの注記: 必須checkの依存jobが未成功です。依存jobのログを確認してください。" in out
+    assert "  エラーの注記: 必須チェックの依存ジョブが未成功です。依存ジョブのログを確認してください。" in out
     assert "Process completed" not in out
 
 

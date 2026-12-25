@@ -39,7 +39,7 @@ H2見出しは`<索引元のパス>：<節名>：<日付>`の形で書き、索�
 - [プロジェクト指示](audit-records-project-instructions.md)
 - [会話圧縮](audit-records-compaction.md)
 - [利用上限と再開](audit-records-usage-limit.md)
-- [commitの打ち切りと復元](audit-records-commit-timeout.md)
+- [コミットの打ち切りと復元](audit-records-commit-timeout.md)
 - [規範の点検](audit-records-norm-review.md)
 - [規範の試行](audit-records-norm-trials.md)
 - [エージェントが作業しやすい状態の点検](audit-records-agent-readiness.md)

@@ -76,7 +76,7 @@ def _run_bridge(log: pathlib.Path, node: pathlib.Path, supergateway: pathlib.Pat
         "--streamableHttpPath",
         "/mcp",
     ]
-    # stdinを閉じるとsupergatewayが`stdin closed`で終了するため、PIPEで開いたまま待つ。 pyfltr: allow-comment(外部制約)
+    # 標準入力を閉じるとsupergatewayが`stdin closed`で終了するため、PIPEで開いたまま待つ。 pyfltr: allow-comment(外部制約)
     return _run_child(log, command, os.environ.copy(), stdin=subprocess.PIPE)
 
 

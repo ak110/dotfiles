@@ -1,6 +1,6 @@
-"""Claude Code agent-toolkit: hook間で共有するセッション状態ファイルのアクセスヘルパー。
+"""Claude Code agent-toolkit: フック間で共有するセッション状態ファイルのアクセスヘルパー。
 
-並列ツール呼び出しで複数のhookプロセスが同一の状態ファイルへ同時書き込みする
+並列ツール呼び出しで複数のフックプロセスが同一の状態ファイルへ同時書き込みする
 仕様に対応するため、状態は排他ロック付き`update_state`経由で書き込む。
 `read_state` → 操作 → 直接 `write_state` する従来パターンは廃止する
 （先発プロセスの追加キーが後発プロセスの書き込みで消失する事象を防ぐ）。
@@ -81,7 +81,7 @@ def _read_optional_json_dict(path: pathlib.Path) -> dict | None:
     except FileNotFoundError:
         return None
     if not isinstance(value, dict):
-        raise ValueError(f"状態記録がJSON objectではない: {path}")
+        raise ValueError(f"状態記録がJSONオブジェクトではない: {path}")
     return value
 
 
@@ -256,10 +256,10 @@ def read_state(session_id: str, *, state_root: pathlib.Path | None = None) -> di
 
 
 def inherit_state_from_transcript(session_id: str, transcript_path: str) -> bool:
-    """現行の状態がない時に、transcriptから一意に決まる前身の状態を継承する。
+    """現行の状態がない時に、トランスクリプトから一意に決まる前身の状態を継承する。
 
-    時間のかかるtranscriptの走査と継承候補の準備はロックの外で行い、ロックを短く保つ。
-    保存は同じロックの下で現行の状態がまだないことを確かめ直してからにし、並行したhookによる二重の継承を防ぐ。
+    時間のかかるトランスクリプトの走査と継承候補の準備はロックの外で行い、ロックを短く保つ。
+    保存は同じロックの下で現行の状態がまだないことを確かめ直してからにし、並行したフックによる二重の継承を防ぐ。
     pyfltr: allow-comment(判断の理由)
     """
     if not isinstance(session_id, str) or not session_id or not isinstance(transcript_path, str) or not transcript_path:

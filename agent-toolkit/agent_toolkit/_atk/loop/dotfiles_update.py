@@ -163,7 +163,7 @@ def _select_develop_candidate(repo: pathlib.Path, slug: str, upstream: str, run:
     except ValueError as error:
         return None, f"CI run一覧を解釈できない: {error}"
     if not isinstance(runs, list) or not runs:
-        return None, "developのpushのCI runが見つからない"
+        return None, "developのプッシュのCI runが見つからない"
 
     by_commit: dict[str, list[object]] = {}
     for item in runs:

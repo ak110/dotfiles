@@ -4,17 +4,17 @@
 
 ## agent-toolkit/agent_toolkit/_hooks/stop.py：未配送通知を次ターンへ返す：2026年10月10日
 
-Claude Code 2.1.296の非対話CLIで、goalなし・ありの専用sessionを1件ずつ起動した。
-対象は基準commit `fb5cbb72380af87aa26c302816b0c87efdb17004`に変更を加えた作業ツリーで、配布するStopの起動コマンドを一時settingsへ登録した。
-各sessionはBashで固定文字列を1回だけ背景出力し、Read前に待機を表明した。
-両方でStopは終了0の`continue: false`を返した後、同じsessionがtask-notificationによる次ターンで再開した。
+Claude Code 2.1.296の非対話CLIで、goalなし・ありの専用セッションを1件ずつ起動した。
+対象は基準コミット `fb5cbb72380af87aa26c302816b0c87efdb17004`に変更を加えた作業ツリーで、配布するStopの起動コマンドを一時settingsへ登録した。
+各セッションはBashで固定文字列を1回だけ背景出力し、Read前に待機を表明した。
+両方でStopは終了0の`continue: false`を返した後、同じセッションがtask-notificationによる次ターンで再開した。
 Readは背景の出力ファイルの全量と`[exited with code 0]`を取得し、最終結果は`terminal_reason: completed`だった。
 goalありでは実際の`Goal set`、待機時の未充足評価、結果受領後の正常終了を保存した。
 追加のgoal観測では`--debug-file`を指定した。
-同じ条件の評価は待機時に`ok: false`、通知からの再開後に`ok: true`となり、その後にsessionのStop評価hookが除去された。
+同じ条件の評価は待機時に`ok: false`、通知からの再開後に`ok: true`となり、その後にセッションのStop評価フックが除去された。
 バックグラウンドコマンドの再発行と追加のユーザー入力はなかった。
 
-再検証は`claude --version`と`--help`を確認し、専用sessionで同じBash・Readの順序を指示する。
+再検証は`claude --version`と`--help`を確認し、専用セッションで同じBash・Readの順序を指示する。
 起動には次の公開引数を使う。
 
 ```sh
@@ -23,7 +23,7 @@ claude -p --session-id <専用UUID> --setting-sources '' --strict-mcp-config \
   --output-format stream-json --include-hook-events --verbose <指示本文>
 ```
 
-goalありは公開された`/goal`を先頭に置き、設定・評価・同一sessionの再開を併せて確認する。
+goalありは公開された`/goal`を先頭に置き、設定・評価・同一セッションの再開を併せて確認する。
 Stopの応答だけやホストのtask_notificationだけを、モデルによる結果受領の代用にしない。
 本実機観測はblockなしのBash結果に限る。
 上流改善後に同条件で警告による継続が通知配送を妨げなくなったことを確認して、回避の撤去を判断する。
@@ -46,23 +46,23 @@ Claude Code 2.1.274の実行ファイルは、UserPromptSubmitの入力スキー
 
 ## agent-toolkit/hooks/hooks.json：SessionEndの非同期化：2026年9月24日
 
-Claude Code 2.1.281を`--plugin-dir`で作業ツリーのプラグインから起動すると、debugログは`SessionEnd:other`を非同期hookとして登録し、予算を`600000ms`と記録した。
-hookの完了状態は0で、標準エラーは空、debugログに`Hook cancelled`は現れなかった。
+Claude Code 2.1.281を`--plugin-dir`で作業ツリーのプラグインから起動すると、デバッグログは`SessionEnd:other`を非同期フックとして登録し、予算を`600000ms`と記録した。
+フックの完了状態は0で、標準エラーは空、デバッグログに`Hook cancelled`は現れなかった。
 `hooks.json`のSessionEnd登録と同じコマンド・`async: true`だけを一時設定へ写し、`--setting-sources ''`と`--settings`で指定した`claude -p`でも同じ結果だった。
 結果JSONは`terminal_reason: completed`、`result: OK`で、CLIは終了コード0だった。
 この検収はSessionEnd単独構成の正常終了を示す。
 
 全プラグイン構成では、最初の試行で終了コード143（経過11.60秒と16.45秒）になった。
 原因は検証元から継承した`AGENT_TOOLKIT_PROCESS_LOOP_SESSION=1`と`DOTFILES_AUTONOMOUS_EXIT_REQUIRED=1`である。
-再現試行の`strace`はagent-toolkitのStop hookの子プロセスからCLI本体への`SIGTERM`送信を記録し、debugログにも無進捗判定と常駐ループへの中断要求があった。
-SessionEnd hook自体は完了状態0だった。
+再現試行の`strace`はagent-toolkitのStopフックの子プロセスからCLI本体への`SIGTERM`送信を記録し、デバッグログにも無進捗判定と常駐ループへの中断要求があった。
+SessionEndフック自体は完了状態0だった。
 常駐ループ用の環境変数を外し、全プラグイン構成で`claude -p`を起動した。
 `--session-id`と`--debug-file`、`--output-format json`を指定し、標準入力を`/dev/null`へ接続した。
 外側に時間制限は設けなかった。
 7秒で終了コード0となり、結果JSONは`terminal_reason: completed`、`result: OK`、`is_error: false`を返した。
-7秒はCLI全体の所要であり、非同期hookの実行時間はdebugログから分離できない。
-標準エラーは空で、debugログは予算`600000ms`と完了状態0を記録し、`Hook cancelled`はなかった。
+7秒はCLI全体の所要であり、非同期フックの実行時間はデバッグログから分離できない。
+標準エラーは空で、デバッグログは予算`600000ms`と完了状態0を記録し、`Hook cancelled`はなかった。
 
-再検証では`claude -p`へ同じSessionEnd設定、専用の`--session-id`、`--debug-file`を指定し、CLIの終了コードと結果JSON、標準エラー、debugログの登録・完了状態・予算・`Hook cancelled`の有無を確認する。
+再検証では`claude -p`へ同じSessionEnd設定、専用の`--session-id`、`--debug-file`を指定し、CLIの終了コードと結果JSON、標準エラー、デバッグログの登録・完了状態・予算・`Hook cancelled`の有無を確認する。
 常駐ループ用の環境変数を検証用CLIへ継承させない。
-セッション単位の領域の終了後の不在は、hookの完了の観測に使わない。
+セッション単位の領域の終了後の不在は、フックの完了の観測に使わない。

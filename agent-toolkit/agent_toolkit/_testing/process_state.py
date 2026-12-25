@@ -1,5 +1,5 @@
 """親を失ったプロセスの回収はPID 1に任される。
-PID 1が子を回収しないコンテナ（CIのcontainer jobの`tail -f /dev/null`など）では、止めたプロセスがゾンビで残り、
+PID 1が子を回収しないコンテナ（CIのコンテナージョブの`tail -f /dev/null`など）では、止めたプロセスがゾンビで残り、
 `psutil.pid_exists`は存在とみなし続ける。 pyfltr: allow-comment(外部制約)
 """
 

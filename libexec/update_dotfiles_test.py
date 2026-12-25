@@ -411,7 +411,7 @@ def test_job_help_describes_its_id(argument: str, capsys: pytest.CaptureFixture[
 def test_job_argument_never_starts_an_update(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(update_dotfiles.sync_report, "write_start", lambda *_args: pytest.fail("更新を始めた"))
     assert update_dotfiles.main(["job", "不正なID"]) == 1
-    assert "更新jobを取得・開始できません" in capsys.readouterr().err
+    assert "更新ジョブを取得・開始できません" in capsys.readouterr().err
     with pytest.raises(SystemExit) as exc_info:
         update_dotfiles.main(["logs", "余分"])
     assert exc_info.value.code == 2
@@ -476,7 +476,7 @@ def test_stage_heading_precedes_child_output_when_stdout_is_not_a_terminal() -> 
 
 _STAGE_FAULT_OPERATIONS = {
     "永続ログの開始": "log",
-    "git timeout設定の検証": "validation",
+    "gitのタイムアウト設定の検証": "validation",
     "更新ロックの取得": "lock",
     "dotfiles自身のGit更新": "git",
     "agent-toolkitの共有依存環境の準備": "prepare",

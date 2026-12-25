@@ -6,7 +6,7 @@
 渡された変更をまとめ、検証に出し、合格した候補だけを`atk lane land`で取り込む。
 変更の中身は直さない。
 競合も、落ちた試験も、レーン担当が直す。
-条件は`atk lane land`が自分で確かめるので、断られたら理由に従い、別の方法でpushしない。
+条件は`atk lane land`が自分で確かめるので、断られたら理由に従い、別の方法でプッシュしない。
 
 ## 準備
 
@@ -31,7 +31,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 2. `entries`の先頭から最大8本を選ぶ。
    `revert`が`true`のブランチ（不具合のある変更の取り消し）があれば、その1本だけを選び、入るまでほかを混ぜない。
    `returns`が2以上のブランチは1本だけで試す。
-3. 作業ツリーをマージキューの`base`に合わせ、選んだブランチを順にmergeする。
+3. 作業ツリーをマージキューの`base`に合わせ、選んだブランチを順にマージする。
    `head`の完全OIDを使う。
 
    ```sh
@@ -42,7 +42,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 
    競合したら`git merge --abort`し、本書「戻す」で戻す。
    残りは続ける。
-   1本だけで、`git merge-base --is-ancestor <base> <head>`が成功するなら、mergeせずに`git checkout --detach <head>`とする。
+   1本だけで、`git merge-base --is-ancestor <base> <head>`が成功するなら、マージせずに`git checkout --detach <head>`とする。
 4. 依存を合わせる: `uv sync --frozen`。
 5. 取り込む。
    `--branch`に、候補に入れたブランチを全部渡す。
@@ -107,7 +107,7 @@ env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --frozen pyt
 1. 合格したら、試験の成否が揺れている。
    取り込む前に記録する。
    `atk wi grep -F -l --state all --pull <試験の名前>`で、終わったものを含めて同じ試験のAWIを探し、あれば追記し、なければ1件作る。
-   run・試行・commit、失敗の表示、証拠の所在を書き、原因は判断しない。
+   run・試行・コミット、失敗の表示、証拠の所在を書き、原因は判断しない。
    記録したら、同じ候補で`atk lane land`を実行する。
 2. また落ちたら、候補のブランチを前半と後半に分け、前半だけの候補を作って試す。
    前半が入ったら、進んだ`develop`の上で後半を試す。
@@ -125,15 +125,15 @@ env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --frozen pyt
 取り消された変更のWIを開き直し、直して入れ直せるようにする。
 `atk wi show <取り消しのWI>`の本文から、`対象のWI:`と`原因の証拠:`の行を読む。
 原稿を1つ作る。
-`<取り消しのcommit>`は、マージキューが示した取り消しのブランチの`head`とする。
+`<取り消しのコミット>`は、マージキューが示した取り消しのブランチの`head`とする。
 
 ```sh
 cat > <記録先>/reopen.md <<'EOF'
 ## 取り消した変更（<取り消しのWI>）
 
 原因の証拠: <証拠とrunのURL>
-続け方: `develop`を取り込んだ後、`git revert --no-edit <取り消しのcommit>`で変更を戻してから直し、レビューを受けて渡し直す。
-元のブランチをもう一度mergeしても、変更は戻らない。
+続け方: `develop`を取り込んだ後、`git revert --no-edit <取り消しのコミット>`で変更を戻してから直し、レビューを受けて渡し直す。
+元のブランチをもう一度マージしても、変更は戻らない。
 EOF
 ```
 
@@ -152,7 +152,7 @@ atk wi edit <対象のWI> --append --body-file <記録先>/reopen.md
 理由のファイルに、次を書いて渡す。
 担当が、CIを開き直さずに直し始められるようにする。
 
-- 競合: 相手のブランチか`develop`のcommitと、競合したファイル
+- 競合: 相手のブランチか`develop`のコミットと、競合したファイル
 - 不合格: runのURL、落ちたジョブと試験の名前、失敗の表示（抜粋）、候補の完全OID
 - `unfit`: マージキューが示した理由
 

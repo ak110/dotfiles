@@ -1,5 +1,5 @@
-"""fixtureは`conftest.py`に置き、テストからimportして使うヘルパーは本ファイルへ置く（リポジトリ内に`conftest.py`が複数あ
-るとモジュール名が衝突し、型チェッカーがimport元を一意に解決できないため）。 pyfltr: allow-comment(外部制約)
+"""フィクスチャは`conftest.py`に置き、テストからインポートして使うヘルパーは本ファイルへ置く（リポジトリ内に`conftest.py`が複数あ
+るとモジュール名が衝突し、型チェッカーがインポート元を一意に解決できないため）。 pyfltr: allow-comment(外部制約)
 """
 
 import json

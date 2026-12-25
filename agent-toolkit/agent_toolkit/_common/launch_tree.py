@@ -134,7 +134,7 @@ _lock = threading.Lock()
 
 def _read(path: pathlib.Path, state_root: pathlib.Path | None) -> LaunchTree | None:
     global _cached
-    # 読む間のcommitを次の呼び出しで見つけるため、照合する値を先に読む。 pyfltr: allow-comment(判断の理由)
+    # 読む間のコミットを次の呼び出しで見つけるため、照合する値を先に読む。 pyfltr: allow-comment(判断の理由)
     marks = agents_db_reads.launch_marks(state_root)
     if marks is not None and _cached is not None and (_cached.path, _cached.marks) == (path, marks):
         return _cached.tree

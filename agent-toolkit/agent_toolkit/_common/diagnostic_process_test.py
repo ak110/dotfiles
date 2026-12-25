@@ -45,7 +45,7 @@ def test_relay_saves_redacted_both_streams_and_exit_code(tmp_path: pathlib.Path)
     assert "fake-output" not in saved_out and "fake-stderr" not in saved_err and "fake-key-body" not in saved_err
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIXのsignal終了コード契約")
+@pytest.mark.skipif(os.name == "nt", reason="POSIXのシグナル終了コード契約")
 def test_relay_preserves_signal_exit() -> None:
     result = subprocess.run(
         diagnostic_process.command([sys.executable, "-c", "import os,signal; os.kill(os.getpid(),signal.SIGTERM)"]),

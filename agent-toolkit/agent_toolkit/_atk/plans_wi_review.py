@@ -87,7 +87,7 @@ def archive_review(
         git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", paths, skip_push=skip_push)
         if sync and not git_sync.remote_contains_head(notes):
             raise WebInputError(
-                Check.MISTAKE.explain("レビュー表のcommitがremote branchへ到達していません"),
+                Check.MISTAKE.explain("レビュー表のコミットがリモートブランチへ到達していません"),
                 next_action=plans_bundle.UNPUSHED_NEXT_ACTION,
             )
         plans_storage.remove_checked_out_working_bundle(

@@ -84,10 +84,10 @@ def _automatic(facts: Facts) -> tuple[Treatment, str | None]:
         return "untouched", None
     if not facts.commits:
         if facts.landed and settled is None:
-            return "untouched", f"`WI:`の行を持つcommitが既に統合先にあり、終えたかを決められない。{CHOICES}"
+            return "untouched", f"`WI:`の行を持つコミットが既に統合先にあり、終えたかを決められない。{CHOICES}"
         return "untouched", None
     if facts.unlanded:
-        return "untouched", f"`WI:`の行を持つcommitが統合先に入っていない。{CHOICES}"
+        return "untouched", f"`WI:`の行を持つコミットが統合先に入っていない。{CHOICES}"
     if settled == "partial":
         return "untouched", f"途中成果の記録があり、残りを終えたかを決められない。{CHOICES}"
     return "adopt", None
@@ -101,7 +101,7 @@ def _chosen(row: Row, facts: Facts) -> tuple[Row, str | None]:
     if treatment in {"untouched", "done"}:
         automatic, problem = _automatic(facts)
         if automatic == "adopt" or (problem is not None and facts.commits):
-            return row, f"扱わないWIのcommitが取り込みの範囲にある。{CHOICES}。外すなら、そのcommitを除いて再レビューする"
+            return row, f"扱わないWIのコミットが取り込みの範囲にある。{CHOICES}。外すなら、そのコミットを除いて再レビューする"
         return {**row, "treatment": automatic}, None
     if facts.state is None:
         return row, "WIのファイルが見つからない。`atk wi pull`で取得する"
@@ -135,9 +135,9 @@ def decide(
     suspected = None
     if unlabeled and unlabeled_wis:
         suspected = (
-            f"`WI:`の行がないcommit（{'、'.join(oid[:12] for oid in unlabeled)}）と、"
-            f"commitのないWI（{'、'.join(unlabeled_wis)}）の両方があり、付け忘れと見分けられない。"
-            "commitメッセージに該当する`WI: <ファイル名>`を付け、treeが同じなら再レビューせずに同じ`atk lane submit`を"
+            f"`WI:`の行がないコミット（{'、'.join(oid[:12] for oid in unlabeled)}）と、"
+            f"コミットのないWI（{'、'.join(unlabeled_wis)}）の両方があり、付け忘れと見分けられない。"
+            "コミットメッセージに該当する`WI: <ファイル名>`を付け、ツリーが同じなら再レビューせずに同じ`atk lane submit`を"
             "再実行する。付け忘れでなければ、扱わないWIを`--leave <WI>`で示す"
         )
     return Decision(rows, problems, suspected)
@@ -216,11 +216,11 @@ def resolve(rows: Mapping[str, Row], tree: pathlib.Path, reviewed: str, target_h
             try:
                 row["commit"] = lane_records.git(tree, "rev-parse", "--verify", f"{row['commit']}^{{commit}}")
             except ValueError:
-                problems.append(f"{name}: commitを解決できない: {row['commit']}")
+                problems.append(f"{name}: コミットを解決できない: {row['commit']}")
                 continue
             heads = (target_head,) if no_merge else (target_head, reviewed)
             if not any(lane_records.is_ancestor(tree, row["commit"], head) for head in heads):
-                problems.append(f"{name}: 取り込みの後も統合先に入らないcommitでは採用できない: {row['commit']}")
+                problems.append(f"{name}: 取り込みの後も統合先に入らないコミットでは採用できない: {row['commit']}")
         for upstream in row.get("upstream", ()):
             if upstream == name or lane_integration_steps.local_wi_state(upstream) is None:
                 problems.append(f"{name}: 待つWIのファイルが見つからない: {upstream}")
@@ -244,7 +244,7 @@ def read_facts(
     wanted = {*names, *traced}
     found = entries.read_named_entries(notes, [(wi, wi) for wi in wanted], target_repo=None)[0] if notes.is_dir() else []
     known = {path.name: (state, text) for path, _, text, state, _ in found}
-    # 更新の直後に止まった取り込みや、ほかのレーンが取り込んだcommitを、手を付けていないと見なさない。
+    # 更新の直後に止まった取り込みや、ほかのレーンが取り込んだコミットを、手を付けていないと見なさない。
     # pyfltr: allow-comment(判断の理由)
     landed = {} if no_merge else lane_settlement.wi_commits(tree, initial, base, published)
     facts = {}
@@ -355,9 +355,9 @@ def of(rows: Iterable[Row], treatments: Collection[str]) -> list[str]:
 
 def describe(row: Row, facts: Facts) -> str:
     if row.get("chosen"):
-        basis = f"指定、`WI:`の行を持つcommit {facts.commits}件"
+        basis = f"指定、`WI:`の行を持つコミット{facts.commits}件"
     else:
-        basis = f"`WI:`の行を持つcommit {facts.commits}件"
+        basis = f"`WI:`の行を持つコミット{facts.commits}件"
     detail = "".join(
         f"、{label}: {value}"
         for label, value in (("commit", row.get("commit")), ("待つWI", "・".join(row.get("upstream", ()))))

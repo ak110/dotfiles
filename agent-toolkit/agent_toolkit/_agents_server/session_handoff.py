@@ -304,7 +304,7 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
     if not has_handoff and notice == _RECORD_HANDOFF_NOTICE:
         notice = _CONVERSATION_HANDOFF_NOTICE
     lines = _handoff_lines(original, notice, history)
-    lines.append(f"前任session: {session.session_id}")
+    lines.append(f"前任セッション: {session.session_id}")
     if has_handoff:
         lines.append(f"引き継ぎ記録: {path}")
     lines += [
@@ -333,13 +333,13 @@ def compose_prompt(
     if path is not None:
         lines += [_record_instruction(pathlib.Path(path))]
     lines += [
-        f"前任session: {session.session_id}",
+        f"前任セッション: {session.session_id}",
         _children_instruction(),
-        f"前任engine: {session.engine}",
+        f"前任エンジン: {session.engine}",
         f"終了状態: {session.status}",
         f"終了理由: {json.dumps(predecessor_error(session), ensure_ascii=False)}",
         f"会話の流れ: {conversation.resolve()}",
-        "会話の流れ・追送・各turnの最終応答を読み、引き継ぎ記録を読めた場合はその記述とも比べ、現在の確定事項と残工程を復元する。",
+        "会話の流れ・追送・各ターンの最終応答を読み、引き継ぎ記録を読めた場合はその記述とも比べ、現在の確定事項と残工程を復元する。",
         "完了済みの操作と作成済みの成果物を現物で確かめ、最新の指示で中止された範囲と既に完了・続行済みの範囲は再実行せず、"
         "残る認可内の工程だけを続ける。",
         *_collected_wait_lines(session.session_id),
@@ -348,7 +348,7 @@ def compose_prompt(
     ]
     for index, prompt in enumerate(session.followup_prompts, 1):
         lines += [f"#### 追送{index}", prompt]
-    lines += ["", "### 前任の各turnの最終応答（全文）"]
+    lines += ["", "### 前任の各ターンの最終応答（全文）"]
     responses = dict(session.final_responses)
     if session.agent_message:
         responses[session.turn_seq] = session.agent_message

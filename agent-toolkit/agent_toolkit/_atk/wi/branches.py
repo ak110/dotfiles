@@ -29,7 +29,7 @@ def registry(*, strict: bool = False) -> Registry:
         if strict:
             raise
         _outcome.report_warning(
-            f"repository登録を読めないためブランチを判定できない: {error}",
+            f"リポジトリ登録を読めないためブランチを判定できない: {error}",
             next_action=for_error(error, hint="登録は`atk config repos list`で確かめる"),
         )
         return _UNREADABLE_REGISTRY
@@ -114,7 +114,7 @@ def resolve_filter(value: str | None, repo_id: str | None, worktree: pathlib.Pat
         return current
     raise WebInputError(
         Check.MISTAKE.explain(
-            f"{repo_id}の作業ツリーが追跡するブランチ{current or '（解決不能）'}は登録したものではない"
+            f"{repo_id}の作業ツリーが追跡するブランチ{current or '（解決不能）'}は登録したブランチではない"
             f"（登録したブランチ: {', '.join(settings.branches)}）"
         ),
         next_action=(
@@ -130,7 +130,7 @@ def requested_filter(args: argparse.Namespace, repo_ids: tuple[str, ...], branch
         return value
     if len(repo_ids) != 1:
         raise WebInputError(
-            Check.MISTAKE.explain("--target-branch autoは対象repositoryが1つの場合だけ使える"),
+            Check.MISTAKE.explain("--target-branch autoは対象リポジトリが1つの場合だけ使える"),
             next_action="--target-repoへ作業ツリーのパスを1つ指定するか、--target-branchへブランチの名前を指定する",
         )
     raw = args.target_repo[0] if isinstance(args.target_repo, list) and args.target_repo else args.target_repo

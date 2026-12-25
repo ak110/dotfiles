@@ -8,9 +8,9 @@
 
 ## 置かないチェックと機械で確かめない決まり
 
-- 抑制コメントやskipの追加そのものを遮断するチェックは置かない。
+- 抑制コメントやスキップの追加そのものを遮断するチェックは置かない。
   迂回防止は`agent-basics:design-standards/SKILL.md`「進行を止める判定の条件」のとおり認可・安全・データ保全・公開契約の保護に限る。
-  流れの試験が実行されたかの確認（`scripts/golden_paths.py`がskipを、`golden_paths_invariant_test.py`が指定の不在を失敗にする）は、試験が働いたことの確認として置いた。
+  流れの試験が実行されたかの確認（`scripts/golden_paths.py`がスキップを、`golden_paths_invariant_test.py`が指定の不在を失敗にする）は、試験が働いたことの確認として置いた。
 - 一覧に載せる流れの選択（ユーザーへの影響と継続費用で選ぶ）は判断であり、機械のチェックにしない。
   載せる・外すときは本書「載せた流れと外した流れ」を更新する。
 - process-loopのオーケストレーター（LLM）の判断（選定、並行数、公開の時機、/interveneで伝える内容）は試験の対象にしない。
@@ -63,11 +63,11 @@
 
 - ユーザーが別環境へWIを移すbatで使う`atk wi list --pull`・`show --all --skip-pull`・`rm --all --skip-pull`を、ユーザーの要望で流れ`wi-transfer`として載せた（2026年12月7日）。
 - オーケストレーターが質問で止まらないことは、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、載せない。
-- update-dotfilesのランチャーからchezmoi・post-applyまでを1本で通す確認は、pytestではなくCIのstep（`scripts/check_update_dotfiles_upgrade.py`）が持つため、流れの試験は公開コマンドごとの試験にした。
+- update-dotfilesのランチャーからchezmoi・post-applyまでを1本で通す確認は、pytestではなくCIのステップ（`scripts/check_update_dotfiles_upgrade.py`）が持つため、流れの試験は公開コマンドごとの試験にした。
 - process-loop画面の実描画の試験（`browser`の印）は通常のpytestで動かないため、流れの試験はAPIの試験にした。
 - オーケストレーターの判断は上記の理由で載せない。
 - 本物のClaude・Codex・agyで委譲を動かす試験（`make test-agents-live`）は2026年12月24日に撤去した。
-  確かめていた流れ（背景実行の完了後の再開、`explore`の読取とコマンド実行、同じsessionの継続、孫を待つ再開）は日々の委譲が同じ処理を通り、動かなくなれば利用中に分かる。
+  確かめていた流れ（背景実行の完了後の再開、`explore`の読取とコマンド実行、同じセッションの継続、孫を待つ再開）は日々の委譲が同じ処理を通り、動かなくなれば利用中に分かる。
   手で動かすだけの試験は動かされず、2026年11月30日から失敗したまま気付かれなかった。
   状態の保存先を隔離すると残高不足と利用枠の観測が見えず、Claudeの接続がAPIクレジットになる問題もあった。
   Codexの利用上限後の終わり方だけは、偽のCodexでは本物との食い違いを見つけられないため、擬似APIを使う`codex_usage_limit_integration_test.py`として残した。

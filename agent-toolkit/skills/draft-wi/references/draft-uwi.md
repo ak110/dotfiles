@@ -27,7 +27,7 @@
 - 既存の表示を指して「同じ」と言われた時は、同じコンポーネント・位置・出し方を使う案だけを示す。
 - 画面の見た目の良し悪しは尋ねない（`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」）。
   使い方の大きな変更など、尋ねると決まった画面の方針で、文では優劣を判断できない時は、確認用の試作をユーザーが開ける環境（選び方は`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」）に置き、見せてから尋ねる。
-  見せる前にcommitし、実装した担当とは別の担当の`ui-ux-review`（`agent-toolkit:delegate/roles/ui-ux-review.parent.md`）に合格させる。
+  見せる前にコミットし、実装した担当とは別の担当の`ui-ux-review`（`agent-toolkit:delegate/roles/ui-ux-review.parent.md`）に合格させる。
   試作は合意前の暫定とし、公開や取り込みに含めない。
   要素を足すかだけを尋ねる時は、画面案を示せば足りる。
 

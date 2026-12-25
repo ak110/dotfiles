@@ -151,7 +151,7 @@ def test_keeps_symlinked_artifact(tmp_path: pathlib.Path, install_into: typing.C
     assert not (cache_dir / ".mypy_cache").exists()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
+@pytest.mark.skipif(sys.platform != "linux", reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する")
 def test_defers_artifact_referenced_by_process(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, install_into: typing.Callable[..., list[list[str]]]
 ) -> None:
@@ -320,7 +320,7 @@ def test_cache_of_another_plugin_is_not_modified(
     assert (other / ".venv" / "lib" / "payload.bin").exists()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
+@pytest.mark.skipif(sys.platform != "linux", reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する")
 @pytest.mark.parametrize("holder", ["mcp-cwd", "claude-session"])
 def test_referenced_incomplete_cache_defers_repair(
     monkeypatch: pytest.MonkeyPatch,

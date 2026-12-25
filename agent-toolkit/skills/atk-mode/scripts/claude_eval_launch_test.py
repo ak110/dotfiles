@@ -279,7 +279,7 @@ def test_launch_disabling_hooks_is_refused(normal: pathlib.Path, area: pathlib.P
     del normal
     assert _launch(area, session_id="x", extra=extra) == claude_eval_launch.EXIT_REFUSED
     [record] = _evidence(area)
-    assert any("hook" in problem for problem in record["problems"])
+    assert any("フック" in problem for problem in record["problems"])
     assert not (area / "work" / "child-env.json").exists()
 
 

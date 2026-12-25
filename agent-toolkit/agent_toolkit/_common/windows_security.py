@@ -27,7 +27,7 @@ _LEGACY_OWNER_RIGHTS_ACE = "(A;OICI;FA;;;OW)"
 
 このACEを持つディレクトリは、配下の項目の読取を所有者に依存させ、昇格したプロセスが書いた配下を非昇格のプロセスから閉ざす。
 対象は保護付きDACL（`_PROTECTED_DACL`）のディレクトリに限り、このACEを継承した配下は対象にしない。
-root内の継承は保護付きのディレクトリを戻すとOSが計算し直し、root外の親から継承したACEはroot内の操作では変わらず、
+ルート内の継承は保護付きのディレクトリを戻すとOSが計算し直し、ルート外の親から継承したACEはルート内の操作では変わらず、
 毎回の走査で全配下を対象と誤認するためである。
 OSが記録したACLでは継承したACEにも`ID`が付かない場合があり（2026-11-19にsthenoで観測）、
 `ID`の有無では継承したACEと区別できない。 pyfltr: allow-comment(判断の理由)
@@ -277,9 +277,9 @@ def user_sid() -> str:
 
 
 def is_elevated_above_user_processes() -> bool:
-    """UACが無効な環境と、承認モードを適用しない組み込みAdministrator（GitHub ActionsのWindows runner）では、通常のプロ
-    セスも昇格したtokenで動く。
-    SSHのログオンのtokenの種類から通常のプロセスの昇格を判別できるかは確かめていないため、UACのポリシーから判定する。
+    """UACが無効な環境と、承認モードを適用しない組み込みAdministrator（GitHub ActionsのWindowsランナー）では、通常のプロ
+    セスも昇格したトークンで動く。
+    SSHのログオンのトークンの種類から通常のプロセスの昇格を判別できるかは確かめていないため、UACのポリシーから判定する。
     pyfltr: allow-comment(外部制約)
     """
     if sys.platform != "win32" or not is_elevated():
@@ -528,9 +528,9 @@ def _acl_handle(native: str) -> Generator[Any]:
         if not kernel.GetFileInformationByHandleEx(handle, _FILE_ATTRIBUTE_TAG_INFO, attributes, ctypes.sizeof(attributes)):
             raise _error(_windows.get_last_error(), native)
         if attributes[0] & _FILE_ATTRIBUTE_REPARSE_POINT:
-            raise NotADirectoryError(None, "リンクまたはjunctionのためACLを変更しない", native)
+            raise NotADirectoryError(None, "リンクまたはジャンクションのためACLを変更しない", native)
         if _comparable(_final_path(handle, native)) != _comparable(native):
-            raise OSError(errno.EXDEV, "パスの途中がリンクまたはjunctionのためACLを変更しない", native)
+            raise OSError(errno.EXDEV, "パスの途中がリンクまたはジャンクションのためACLを変更しない", native)
         standard = _FileStandardInfo()
         if not kernel.GetFileInformationByHandleEx(
             handle, _FILE_STANDARD_INFO, ctypes.byref(standard), ctypes.sizeof(standard)

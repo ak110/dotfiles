@@ -77,7 +77,7 @@ def test_reports_missing_skill_and_absent_name(tmp_path: pathlib.Path) -> None:
         "- **実装担当・公開担当**: 実行と公開の担当\n  （plan）。\n"
         "- **全体検証**: 全体の検証（plan、verify）。\n"
         "- **計画担当・公開工程**: 計画と公開（plan、publish）。\n"
-        "- **hook通知**: hookの通知。\n"
+        "- **フック通知**: フックの通知。\n"
         "- **公開工程**: 公開の工程（plan）。\n"
         "\n## 次\n\n- **対象外**: 別の節（missing）。\n",
         encoding="utf-8",

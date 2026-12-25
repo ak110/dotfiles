@@ -1,8 +1,8 @@
-"""process-wiのレーンとオーケストレーターの利用量を、工程・役割・round別に集計する。
+"""process-wiのレーンとオーケストレーターの利用量を、工程・役割・ラウンド別に集計する。
 
 `lane`はレーン担当のIDから、`period`は期間に取り込みを終えたレーンのすべてと、レーンを起動した主体（オーケストレーター）から集計する。
 担当の木と役割は`agents_server`の登録記録（`launcher_session_id`・`task_role`・`label`・`handoff_successor`）、
-トークンは各担当のセッション記録（Claude Codeのtranscript、Codexのrollout）から取る。
+トークンは各担当のセッション記録（Claude Codeのトランスクリプト、Codexのrollout）から取る。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -85,7 +85,7 @@ def _read_state(path: pathlib.Path, label: str, warnings: list[str], absent: str
     except (OSError, ValueError) as error:
         raise ValueError(f"{label}を読めない: {path}（{error}）") from error
     if not isinstance(raw, dict):
-        raise ValueError(f"{label}がJSONのobjectではない: {path}")
+        raise ValueError(f"{label}がJSONのオブジェクトではない: {path}")
     return raw
 
 
@@ -264,9 +264,9 @@ def orchestrator_costs(
     homes: _RecordSources,
     cache: dict[str, _Usage],
 ) -> dict[str, Any]:
-    """オーケストレーターの期間内のトークン、起こされた回数（turn）と、交代後の最初のturnの消費を集計する。
+    """オーケストレーターの期間内のトークン、起こされた回数（ターン）と、交代後の最初のターンの消費を集計する。
 
-    最初のturnのうち交代で生じた分は、同じオーケストレーターの後のturnの中央値を引いた値を下限、最初のturn全体を上限とする。
+    最初のターンのうち交代で生じた分は、同じオーケストレーターの後のターンの中央値を引いた値を下限、最初のターン全体を上限とする。
     pyfltr: allow-comment(判断の理由)
     """
     since, until = period
@@ -599,7 +599,7 @@ def _time(value: str) -> datetime.datetime:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="process-wiのレーンとオーケストレーターの利用量を、工程・役割・round別に集計する。"
+        description="process-wiのレーンとオーケストレーターの利用量を、工程・役割・ラウンド別に集計する。"
     )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -611,10 +611,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     common.add_argument("--codex-home", type=pathlib.Path, default=None, metavar="DIR", help="Codexの記録の保存先。")
     common.add_argument(
-        "--claude-home", type=pathlib.Path, default=None, metavar="DIR", help="Claude Codeの設定root（`projects/`の親）。"
+        "--claude-home", type=pathlib.Path, default=None, metavar="DIR", help="Claude Codeの設定ルート（`projects/`の親）。"
     )
     sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND", help="`lane`か`period`。")
-    lane = sub.add_parser("lane", parents=[common], help="レーン担当のIDから、工程・役割・round別に集計する。")
+    lane = sub.add_parser("lane", parents=[common], help="レーン担当のIDから、工程・役割・ラウンド別に集計する。")
     lane.add_argument(
         "--agents-session-id", action="append", required=True, metavar="ID", help="レーン担当のID。交代の前後も含める。"
     )
@@ -667,7 +667,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="DIR",
-        help="実行レビューのレビュー指摘管理表を保存したprivate-notesの作業ツリー。指定すると、指摘の区分とroundの消費を結ぶ集計を足す。",
+        help="実行レビューのレビュー指摘管理表を保存したprivate-notesの作業ツリー。指定すると、指摘の区分とラウンドの消費を結ぶ集計を足す。",
     )
     period.add_argument(
         "--table",

@@ -88,7 +88,7 @@ def local_event(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _finalize(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """1turnの最終結果への置換と連番付けを行う。
+    """1ターンの最終結果への置換と連番付けを行う。
     Claude Codeのサブエージェントは報告本文を`SubagentHandback`の引数で渡し、その後に定型文だけを書く。
     pyfltr: allow-comment(外部制約)
     """

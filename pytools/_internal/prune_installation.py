@@ -190,7 +190,7 @@ def _stop_daemon() -> None:
     if any(process.role == "managed-daemon" for process in processes):
         codex = common.resolve_executable("codex")
         if codex is None:
-            raise RuntimeError("稼働中Codex daemonの公開CLIを解決できないため保持しました")
+            raise RuntimeError("稼働中Codexデーモンの公開CLIを解決できないため保持しました")
         _command([str(codex), "app-server", "daemon", "stop"])
 
 
@@ -255,7 +255,7 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
             kept = True
             continue
         if not isinstance(metadata, dict):
-            _warn_unconfirmed_package(manifest, "JSONのobjectではない")
+            _warn_unconfirmed_package(manifest, "JSONのオブジェクトではない")
             kept = True
             continue
         if setup_cli_common.protected_npm_package(package_name, metadata):
@@ -434,7 +434,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
             raise RuntimeError(common.format_cli_error(result))
         installed = json.loads(result.stdout)
         if not isinstance(installed, dict):
-            raise ValueError("mise ls --installed --jsonの出力がobjectではありません")
+            raise ValueError("mise ls --installed --jsonの出力がオブジェクトではありません")
         # minimalの設定はNodeのバージョンを持たずnpmとnodeのshimが失敗するため、mise管理のNodeは導入済みのバージョンを
         # 指定し、mise以外のnpm（nvm、OSのパッケージなど）はshimを除いたPATHで実行する。
         # pyfltr: allow-comment(外部制約)
@@ -471,7 +471,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
                     continue
                 node_reasons.extend(_node_unconfirmed_entries(Path(install_path)))
                 node_reasons.extend(
-                    f"npm経由で導入したCLIを保持したnpm root {modules}"
+                    f"npm経由で導入したCLIを保持したnpmルート {modules}"
                     for modules in retained
                     if common.safe_resolve(modules).is_relative_to(common.safe_resolve(Path(install_path)))
                 )

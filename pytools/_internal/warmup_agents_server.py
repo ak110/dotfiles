@@ -80,7 +80,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             script = Path(command[-1]).resolve(strict=True)
             project = Path(command[command.index("--project") + 1]).resolve(strict=True)
             if script not in approved or script != project / _SCRIPT_RELATIVE:
-                raise ValueError("起動対象が登録済みの主checkoutまたは通常のプラグイン配布先と一致しません")
+                raise ValueError("起動対象が登録済みの主チェックアウトまたは通常のプラグイン配布先と一致しません")
         except (OSError, ValueError, IndexError) as error:
             failures.append(f"{command[-1]}: 準備済みの起動対象を検証できません: {error}")
             continue
@@ -179,7 +179,7 @@ async def _check_startup(command: Sequence[str]) -> _StartupOutcome:
                     if not tools.tools:
                         raise RuntimeError("MCPの公開ツールが0件")
                     phase = "close"
-        except Exception as exc:  # noqa: BLE001  # 公開transportの例外群とstderrをpost-applyへ伝える。
+        except Exception as exc:  # noqa: BLE001  # 公開トランスポートの例外群と標準エラー出力をpost-applyへ伝える。
             errors.seek(0)
             output = errors.read()
             message = f"MCP起動確認に失敗 (段階={phase}、対象={command[-1]}): {_exception_summary(exc)}"
@@ -218,7 +218,7 @@ def _is_primary_checkout(checkout: Path) -> bool:
 
 def _checkout_skip(checkout: Path | None, registered: Path | None) -> str | None:
     if checkout is None:
-        return "起動元のcheckoutを確認できません"
+        return "起動元のチェックアウトを確認できません"
     if registered is not None:
         return None if checkout == registered else "更新元が登録先と一致しません"
     try:
@@ -227,13 +227,14 @@ def _checkout_skip(checkout: Path | None, registered: Path | None) -> str | None
         return f"起動元 {checkout} のGit作業ツリーを確認できません: {error}"
     if primary:
         return None
-    return "未登録の更新元をGitの主checkoutとも確認できません"
+    return "未登録の更新元をGitの主チェックアウトとも確認できません"
 
 
 def _warn_skip(reason: str, registered: Path | None, checkout: Path | None) -> None:
     logger.warning(
         "agents_serverの起動確認を省略: %s。登録先: %s、更新元: %s。"
-        "atk config repos add または atk config repos set の --path で登録を主checkoutに合わせ、通常どおり更新してください。"
+        "atk config repos add または atk config repos set の --path で登録を主チェックアウトに合わせ、"
+        "通常どおり更新してください。"
         "linked worktreeを登録したまま通常の更新で復旧することには対応していません",
         reason,
         registered if registered is not None else "なし・未確認",

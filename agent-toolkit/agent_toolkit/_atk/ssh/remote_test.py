@@ -81,7 +81,7 @@ def test_helper_imports_from_checkout_of_bound_file(
 
 @pytest.mark.parametrize("bootstrap", [bootstrap for bootstrap, _ in _HELPERS])
 def test_bootstrap_avoids_shell_metacharacters(bootstrap: str) -> None:
-    # test-copy-contract: SSHが遠隔シェルへ連結するbootstrapの引用符・展開制御文字を禁止し、POSIX/cmd.exeで引数境界を保つ。
+    # test-copy-contract: SSHが遠隔シェルへ連結するブートストラップの引用符・展開制御文字を禁じ、POSIX/cmd.exeの引数境界を保つ。
     assert not set(bootstrap) & set('"$%<>|&^\\')
 
 
@@ -97,7 +97,7 @@ _INSTALLED_PYTHONS = json.dumps(
 
 
 class _RemoteHost:
-    """昇格したSSHのセッションのWindowsでは、マイナー版（`3.15`）の指定はjunctionをたどれずに失敗し、導入済みのパッチ版
+    """昇格したSSHのセッションのWindowsでは、マイナー版（`3.15`）の指定はジャンクションをたどれずに失敗し、導入済みのパッチ版
     の指定だけが起動する（2026-11-19、sthenoで観測）。 pyfltr: allow-comment(外部制約)
     """
 

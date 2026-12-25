@@ -1,7 +1,7 @@
 """`send_to_user`で送達した報告への警告を、呼び出しごとに預けて同じ呼び出しのPostToolUseで取り出す。
 
 警告を送信結果の本文に入れると、モデルはツール結果の中身をデータとして読み、指示として扱いにくい。
-MCPの`send_to_user`が預け、PostToolUseのhookが結果の外の添付として届ける。
+MCPの`send_to_user`が預け、PostToolUseのフックが結果の外の添付として届ける。
 会話内modの`tool.call`への登録はCode Modeの結果待ちを無効にするため使わない。
 根拠は`docs/development/design-hooks.md`「ユーザーへの本文送達」にある。 pyfltr: allow-comment(判断の理由)
 """

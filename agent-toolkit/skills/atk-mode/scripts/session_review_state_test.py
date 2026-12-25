@@ -231,7 +231,7 @@ def test_finish_requires_a_prepared_quality_report_to_be_persisted(tmp_path, mon
     monkeypatch.setattr(session_review_state.review_quality_sources, "committed_report", quality_report)
     assert session_review_state.main(["finish"]) == 1
     assert not writer.load().analysis_succeeded
-    assert "品質判定の添付がcommitされていない" in capsys.readouterr().err
+    assert "品質判定の添付がコミットされていない" in capsys.readouterr().err
     committed = True
     assert session_review_state.main(["finish"]) == 0
     assert writer.load().analysis_succeeded

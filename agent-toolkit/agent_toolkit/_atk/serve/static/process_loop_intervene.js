@@ -58,9 +58,9 @@ function deliveryText(entry, status) {
 }
 
 function reachNotes(entry, status) {
-  if (!entry.hasRemote) return ["private-notesにremoteが無いため、serveのホストのスーパーバイザーにしか届きません。"];
+  if (!entry.hasRemote) return ["private-notesにリモートが無いため、serveのホストのスーパーバイザーにしか届きません。"];
   if (!entry.pushed && status.state === "undelivered") {
-    return ["private-notesへpushできていないため、他のホストのスーパーバイザーへはまだ届きません。"];
+    return ["private-notesへプッシュできていないため、他のホストのスーパーバイザーへはまだ届きません。"];
   }
   return [];
 }

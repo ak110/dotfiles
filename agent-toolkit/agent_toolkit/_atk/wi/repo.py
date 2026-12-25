@@ -23,7 +23,7 @@ lazy from agent_toolkit._atk.wi.web_input import WebInputError
 
 TARGET_REPO_ALL = "all"
 
-_TARGET_REPO_NEXT_ACTION = "`--target-repo`へローカルworktreeのパスかremote URLを指定して再実行する"
+_TARGET_REPO_NEXT_ACTION = "`--target-repo`へローカルworktreeのパスかリモートURLを指定して再実行する"
 
 
 def _entry_in_directory(private_notes: pathlib.Path, directory: pathlib.Path, filename: str) -> pathlib.Path:
@@ -205,7 +205,7 @@ def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
             next_action=(
                 f"{_in_worktree(worktree, 'git remote set-url origin <URL>')}を実行してoriginを"
                 "`<ホスト>/<owner>/<repo>`を表すURL（https・ssh・scp形式）へ直し、同じコマンドを再実行する。"
-                "ローカルのbareリポジトリへ送るときは`remote.origin.pushurl`へ設定する"
+                "ローカルのベアリポジトリへ送るときは`remote.origin.pushurl`へ設定する"
             ),
             check=Check.MISTAKE,
         )

@@ -44,7 +44,7 @@ def _source(tmp_path: Path) -> Path:
         "agent_toolkit/hook.py": "print('{}')\n",
         "agent_toolkit/hook_test.py": "# 配布しない試験。\n",
         "hooks/hooks.codex.json": '{"hooks":{"PostToolUse":[]}}\n',
-        "scripts/atk-hook": "# hook入口。\n",
+        "scripts/atk-hook": "# フック入口。\n",
         "scripts/atk-hook.cmd": "@exit /b 0\r\n",
         "scripts/launch.py": "# MCP入口。\n",
         "scripts/launch.py.lock": "version = 1\n",

@@ -29,7 +29,7 @@ flowchart LR
 | 保存先 | 主なもの |
 | --- | --- |
 | 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・ブランチ、GLATasksのURLとリスト名 |
-| 端末ごと | APIキーと接続先、`remote_hosts`、`atk serve`の待受とパスキー、同時に動かす数、process-loopの常駐と対象、週次の自動起動、リポジトリのcloneの場所 |
+| 端末ごと | APIキーと接続先、`remote_hosts`、`atk serve`の待受とパスキー、同時に動かす数、process-loopの常駐と対象、週次の自動起動、リポジトリのクローンの場所 |
 | 従量課金の週予算 | 従量課金アカウント名を付けた端末は同じ名前で共有し、付けていない端末は端末ごと（[接続と費用の「設定例」](connections.md#設定例)） |
 
 2台で同じキーを変えた時は、先に同期した方の値が残り、使われなかったキーが警告に出る。
@@ -39,7 +39,7 @@ flowchart LR
 リポジトリは`atk config repos add <パス> --edit allow`で登録する。
 `--edit`は、`allow`が直接の編集を許し、`awi`がAWIの登録だけを許し、`deny`が編集を断る。
 登録していないリポジトリは編集を断る。
-ほかの端末で登録済みなら、cloneの場所だけを`atk config repos set github.com/example/project --path ~/project`で足す。
+ほかの端末で登録済みなら、クローンの場所だけを`atk config repos set github.com/example/project --path ~/project`で足す。
 
 ### 検証OS
 

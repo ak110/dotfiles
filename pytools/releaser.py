@@ -358,18 +358,18 @@ def _push_to_remote() -> None:
         check=False,
     )
     if result.returncode != 0:
-        raise _ReleaserError("上流ブランチが設定されていません。`git push -u origin <branch>`で初回pushを行ってください。")
+        raise _ReleaserError("上流ブランチが設定されていません。`git push -u origin <branch>`で初回プッシュを行ってください。")
     count = int(result.stdout.strip() or "0")
     if count == 0:
-        logger.info("未プッシュコミットはありません。")
+        logger.info("未プッシュのコミットはありません。")
         return
-    logger.info("未プッシュコミット%d件をpushする。", count)
+    logger.info("未プッシュのコミット%d件をプッシュする。", count)
     subprocess.run(["git", "push"], check=True)
 
 
 def _wait_for_ci(git_root: Path, target: _ReleaseTarget) -> None:
     if not _has_non_release_workflow(git_root):
-        logger.info("release.yaml以外のworkflowが無いためCI待機をスキップする。")
+        logger.info("release.yaml以外のワークフローが無いためCI待機をスキップする。")
         return
     sha = target.sha
     release_name = _get_release_workflow_name(target)
@@ -379,7 +379,7 @@ def _wait_for_ci(git_root: Path, target: _ReleaseTarget) -> None:
         logger.warning(
             "コミット %s に対するCI runが見つかりません。ブランチフィルター等の対象外の可能性があるためCI待機をスキップする。"
             "処理は続行します。gh run list --commit=%sでrunを確認し、CI対象外なら対応不要です。"
-            "CIが必要ならworkflowのブランチ・パス条件を修正してください。",
+            "CIが必要ならワークフローのブランチ・パス条件を修正してください。",
             sha[:7],
             sha,
         )
@@ -564,7 +564,7 @@ def _check_ci_success(ci: commit_ci.CommitCi) -> None:
         )
         raise _ReleaserError(
             f"CIの成功を確認できません: {details}。"
-            "gh run listでrun IDを、gh run view <id> --json jobsで失敗jobのIDを取得し、"
+            "gh run listでrun IDを、gh run view <id> --json jobsで失敗ジョブのIDを取得し、"
             "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs --allow-escape-sequencesの全ログで原因を確認・修正してから"
             "releaserを再実行してください。"
         )
@@ -737,7 +737,7 @@ def _watch_run(
                 return
             raise _ReleaserError(
                 f"release run {run_id} が失敗しました（conclusion={conclusion}）。"
-                f"gh run view {run_id} --json jobsで失敗jobのIDを取得し、"
+                f"gh run view {run_id} --json jobsで失敗ジョブのIDを取得し、"
                 "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs "
                 "--allow-escape-sequencesの全ログで原因を確認・修正してください。"
             )

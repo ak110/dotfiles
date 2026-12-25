@@ -63,7 +63,7 @@ async def _assert_row_readable(row: playwright.async_api.Locator, original: list
     1.5,
     reason=(
         "狭幅・一覧自身の切替境界・広幅で、コピーの前後も題名を読めて横幅を超えない。実ブラウザーの観測と"
-        "trace回収が必要（CPU最大実測0.513秒）。"
+        "トレース回収が必要（CPU最大実測0.513秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

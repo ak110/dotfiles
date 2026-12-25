@@ -265,7 +265,7 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     return True
 
 
-CHECKED_OUT_REASON = "レーンのbranchが登録外のworktreeでcheckoutされている"
+CHECKED_OUT_REASON = "レーンのブランチが登録外のworktreeでチェックアウトされている"
 
 
 @dataclasses.dataclass
@@ -377,7 +377,7 @@ def inspect_worktree(
             except _lane_records.record_errors() as error:
                 result.contents.append(f"無視対象を確認できない: {raw}: {error}")
     if dirty:
-        result.contents.append(f"未commitまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
+        result.contents.append(f"未コミットまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
     if ignored:
         result.contents.append(f"Gitの無視対象または新たな変更がある: {', '.join(sorted(ignored))}")
     return result
@@ -467,19 +467,19 @@ def eligibility(
     """登録済みレーンの回収の可否を返す。
 
     割当のWIが処理中（所有のあるprocessing）の間は保持し、不要の明示（discard）は所有する会話だけが行える。
-    稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
-    同じworktreeかbranchを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
+    稼働中の利用、主・統合先のworktree、upstreamのブランチ、ロック、別のworktreeの内包は常に保持する。
+    同じworktreeかブランチを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
     終了済みの委譲先だけが使った作業ツリーに残るCLIは、止めてから利用を判定する。
-    branchのcommitは、統合先から辿れるか、引き渡しの記録の先端と一致するときだけ回収する（`lane_retirement.prove`）。
+    ブランチのコミットは、統合先から辿れるか、引き渡しの記録の先端と一致するときだけ回収する（`lane_retirement.prove`）。
     引き渡しを終えた割当と、返却の後に別の場所が着手したWIは、その処理中を保持の理由にしない。
     早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
     通常の回収では割当の全WIの処置（取り込みの記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
-    最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未commit・未追跡の変更があれば保持する。
-    処置を確かめられない割当は、Gitの状態（部分取り込み、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
+    最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未コミット・未追跡の変更があれば保持する。
+    処置を確かめられない割当は、Gitの状態（部分取り込み、最終化の未完了、ブランチの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当が所有を取る前の再開と回収の競合で作業を失わないためである。
-    準備未完了の割当は、未commit・未追跡の変更がないときだけ回収し、除去は強制せずGitの検査に任せる。
-    force=Trueのときは、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話の所有中（foreign_leases）などの
-    硬い制約を維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーbranch不一致）を警告にして通過させる。
+    準備未完了の割当は、未コミット・未追跡の変更がないときだけ回収し、除去は強制せずGitの検査に任せる。
+    force=Trueのときは、主・呼出元・統合先worktree、共有・upstream付きブランチ、他会話の所有中（foreign_leases）などの
+    硬い制約を維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーのブランチの不一致）を警告にして通過させる。
     pyfltr: allow-comment(判断の理由)
     """
     data = WorktreeData()
@@ -494,9 +494,9 @@ def eligibility(
             if state.worktree_registered or not _lane_records.path_absent(worktree):
                 return WorktreeData(["早期回収で除去した作業ツリーの場所に別の資源がある"])
             if state.branch and not record["early_removed_head"]:
-                return WorktreeData(["早期回収で除去したbranchが再作成されている"])
+                return WorktreeData(["早期回収で除去したブランチが再作成されている"])
         elif not (state.worktree_registered and state.worktree_path and state.branch):
-            return WorktreeData(["早期回収する作業ツリーとbranchの登録を確認できない"])
+            return WorktreeData(["早期回収する作業ツリーとブランチの登録を確認できない"])
     if state.absent and not early:
         return data
     handed_off = (
@@ -525,13 +525,13 @@ def eligibility(
         if not discard and not force:
             return WorktreeData(
                 [
-                    f"同じworktreeかbranchを別の登録が指す: {', '.join(sharing)}。"
+                    f"同じworktreeかブランチを別の登録が指す: {', '.join(sharing)}。"
                     "使い終えた方を`atk lane delete --lane <割当識別子> --repo <統合先worktree> --discard`で外す"
                 ]
             )
         return WorktreeData(force=True, detached=True, bypass_warnings=list(data.bypass_warnings))
     if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
-        return WorktreeData(["登録の統合先branchを確認できない"])
+        return WorktreeData(["登録の統合先ブランチを確認できない"])
     if state.worktree_path:
         try:
             activity = _lane_activity.worktree_activity(
@@ -557,7 +557,7 @@ def eligibility(
         record["branch"] in {"worktree-process-loop", record["base_branch"]}
         or record["branch"] in lane_retirement.upstream_branches(repo)
     ):
-        return WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
+        return WorktreeData(["統合先またはupstreamを設定したブランチを回収しない"])
     if state.branch and any(
         branch == record["branch"] and (_lane_records.recovered(record) or path != str(worktree))
         for path, branch in trees.items()
@@ -569,7 +569,7 @@ def eligibility(
                 return WorktreeData(["worktreeのGit共通ディレクトリが所有記録と異なる"])
             use_delete_procedure = bool(record["commands"].get("delete") and not record["teardown_done"])
             if repo != origin and (record.get("project_hook") or use_delete_procedure):
-                procedure = "WorktreeRemove hookの確認" if record.get("project_hook") else "delete手順"
+                procedure = "WorktreeRemoveフックの確認" if record.get("project_hook") else "delete手順"
                 return WorktreeData([f"{procedure}に必要な統合先worktreeがない: {origin}"])
             data.reasons.extend(_structure_reasons(worktree, trees, listed))
             checked_out = trees.get(str(worktree))
@@ -581,10 +581,11 @@ def eligibility(
                 except _lane_records.record_errors() as error:
                     if force:
                         data.bypass_warnings.append(
-                            f"作業ツリーのbranchが登録と異なり（{checked_out or 'detached'}）、{error}（--forceにより続行した）"
+                            f"作業ツリーのブランチが登録と異なり（{checked_out or 'detached'}）、"
+                            f"{error}（--forceにより続行した）"
                         )
                     else:
-                        data.reasons.append(f"作業ツリーのbranchが登録と異なり（{checked_out or 'detached'}）、{error}")
+                        data.reasons.append(f"作業ツリーのブランチが登録と異なり（{checked_out or 'detached'}）、{error}")
                 else:
                     data.switched = {"branch": checked_out or None, "head": head}
     elif state.worktree_path:
@@ -597,7 +598,7 @@ def eligibility(
             head = lane_retirement.prove(record, repo)["head"]
             if early:
                 if record.get("early_removed_head", head) != head:
-                    return WorktreeData(["早期回収の途中でbranchの先端が変わった"])
+                    return WorktreeData(["早期回収の途中でブランチの先端が変わった"])
                 data.early_head = head
         except _lane_records.record_errors() as error:
             data.reasons.insert(0, str(error))
@@ -622,7 +623,7 @@ def eligibility(
         if data.reason:
             return data
         if data.switched is not None:
-            return WorktreeData(["早期回収には割当時のbranchが必要"])
+            return WorktreeData(["早期回収には割当時のブランチが必要"])
         if remaining:
             return WorktreeData(["未処置の割当は早期回収しない"])
         if state.worktree_path:

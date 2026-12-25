@@ -1,4 +1,4 @@
-"""Antigravity向け配布rootを原本から生成する。"""
+"""Antigravity向け配布ルートを原本から生成する。"""
 
 import argparse
 import sys

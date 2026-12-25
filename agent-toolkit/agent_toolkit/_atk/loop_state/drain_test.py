@@ -228,7 +228,7 @@ def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(
     assert remains.working == (
         "動いている担当: レーン担当",
         "進行中の定時便: 12:00便",
-        "未pushの変更を照会できない: far",
+        "未プッシュの変更を照会できない: far",
     )
     assert remains.judgments == (
         "未回収の結果: 終えた担当（w2）",
@@ -237,7 +237,7 @@ def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(
         "失敗した起動: 始まらなかった担当（a2-refused）。起動した担当が終了しているので、"
         "`atk agents transfer-ownership --predecessor-session-id a2-ended --session-id a2-refused`で引き取る",
         f"処理中のWI: {_FIRST}",
-        "未pushの変更: repo develop",
+        "未プッシュの変更: repo develop",
     ), "人の会話が持つWIは数えない"
 
     monkeypatch.setattr(

@@ -3,7 +3,7 @@
 `needed`は配布物を作る要否を、`tags`は公開の対象を、CIとReleaseのワークフローへ出力する。
 `publish`は、成功したCIの実行が作った配布物の来歴を確かめて公開する。同じソースのReleaseがあれば何もしない。
 ソースが同じなら同じタグになるため、公開のために版番号を変える作業はない。
-CIのrunnerの`python3`で依存を入れずに動かすため、標準ライブラリだけを使う。
+CIのランナーの`python3`で依存を入れずに動かすため、標準ライブラリだけを使う。
 """
 
 import argparse
@@ -96,7 +96,7 @@ def needed(repo: pathlib.Path, ref: str) -> dict[str, bool]:
     result = {}
     for binary in BINARIES:
         oid = source_oid(repo, binary, "HEAD")
-        # release branchは正式なReleaseを公開するため、develop用のプレリリースがあっても作る。
+        # リリースブランチは正式なReleaseを公開するため、develop用のプレリリースがあっても作る。
         # pyfltr: allow-comment(判断の理由)
         published = not release_problems(repo, binary, binary.tag(oid, develop=False)) or (
             develop and not release_problems(repo, binary, binary.tag(oid, develop=True), prerelease=True)
@@ -123,7 +123,7 @@ def _tag_exists(repo: pathlib.Path, tag: str) -> bool:
 def publish(repo: pathlib.Path, binary: Binary, *, branch: str, head: str, run_id: str) -> str:
     develop = branch == _DEVELOP
     if not develop and branch != _MASTER and not branch.startswith(_RELEASE_PREFIX):
-        raise ValueError(Check.AUTHORITY.explain(f"配布物を公開する対象のbranchではない: {branch}"))
+        raise ValueError(Check.AUTHORITY.explain(f"配布物を公開する対象のブランチではない: {branch}"))
     oid = source_oid(repo, binary, head)
     tag = binary.tag(oid, develop=develop)
     if develop and not release_problems(repo, binary, stable := binary.tag(oid, develop=False)):
@@ -133,11 +133,11 @@ def publish(repo: pathlib.Path, binary: Binary, *, branch: str, head: str, run_i
             raise RuntimeError("、".join(problems))
         return f"同じソースの配布物は公開済み: {tag}"
     if branch == _MASTER:
-        # masterのCIは配布物をビルドしない。リリース手順はマージ前にrelease branchで公開する。
+        # masterのCIは配布物をビルドしない。リリース手順はマージ前にリリースブランチで公開する。
         # pyfltr: allow-comment(判断の理由)
         raise RuntimeError(
             f"masterへ入ったソースのReleaseがマージ前に公開されていない: {tag}。"
-            "release branchのRelease Rust binariesの実行結果を確かめ、release branchで公開してください。"
+            "リリースブランチのRelease Rust binariesの実行結果を確かめ、リリースブランチで公開してください。"
         )
     with tempfile.TemporaryDirectory() as directory:
         _download_and_create(repo, binary, tag, branch=branch, head=head, run_id=run_id, folder=pathlib.Path(directory))
@@ -184,13 +184,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("needed", help="HEADのソースの配布物をCIで作るかを、GITHUB_OUTPUTへ出す")
-    build.add_argument("--ref", required=True, help="pushしたref（refs/heads/<branch>）")
+    build.add_argument("--ref", required=True, help="プッシュしたref（refs/heads/<branch>）")
     listed = commands.add_parser("tags", help="HEADのソースの公開タグを、ワークフローのmatrixとしてGITHUB_OUTPUTへ出す")
-    listed.add_argument("--branch", required=True, help="CIを起動したbranch")
+    listed.add_argument("--branch", required=True, help="CIを起動したブランチ")
     release = commands.add_parser("publish", help="CIの実行が作った配布物を確かめて公開する。公開済みなら何もしない")
     release.add_argument("--crate", required=True, choices=[binary.crate for binary in BINARIES], help="公開するクレート")
-    release.add_argument("--branch", required=True, help="CIを起動したbranch（develop、release/<名前>、master）")
-    release.add_argument("--head", required=True, help="CIが検証したcommitの完全OID")
+    release.add_argument("--branch", required=True, help="CIを起動したブランチ（develop、release/<名前>、master）")
+    release.add_argument("--head", required=True, help="CIが検証したコミットの完全OID")
     release.add_argument("--run-id", required=True, help="配布物を作ったCIの実行のID")
     args = parser.parse_args(argv)
     repo = pathlib.Path.cwd()

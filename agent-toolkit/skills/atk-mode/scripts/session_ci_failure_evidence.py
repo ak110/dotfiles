@@ -55,7 +55,7 @@ def _repository_text(repo: str, path: str, commit: str) -> str:
 def _hook_configuration(repo: str, commit: str) -> dict[str, Any]:
     config = yaml.safe_load(_repository_text(repo, ".pre-commit-config.yaml", commit))
     if not isinstance(config, dict) or not isinstance(repositories := config.get("repos"), list):
-        raise ValueError("commit前検査の設定にreposの一覧がない")
+        raise ValueError("コミット前検査の設定にreposの一覧がない")
     hooks = [
         {"repo": item.get("repo"), **{field: hook[field] for field in _HOOK_FIELDS if field in hook}}
         for item in repositories
@@ -88,7 +88,7 @@ def _hook_configuration(repo: str, commit: str) -> dict[str, Any]:
                 "effective_invocation_missing": "宣言からブランチ・対象パス・実行済み検証の条件は確定できない",
             }
         except OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError:
-            findings["pyfltr"] = {"missing": "commit時点のpyfltr設定を取得できない"}
+            findings["pyfltr"] = {"missing": "コミット時点のpyfltr設定を取得できない"}
     return findings
 
 
@@ -118,7 +118,7 @@ def _failure_jobs(repo: str, pages: Any, commit: str) -> tuple[list[dict[str, An
             continue
         name, identifier = job.get("name"), job.get("id")
         if not isinstance(name, str) or not _positive_integer(identifier) or job.get("head_sha") != commit:
-            raise ValueError("失敗ジョブを初回試行のcommitに対応付けられない")
+            raise ValueError("失敗ジョブを初回試行のコミットに対応付けられない")
         steps = [
             step["name"]
             for step in (job.get("steps") or ())
@@ -210,7 +210,7 @@ def _junit_nodes(data: bytes) -> tuple[list[str], int]:
 
 def _artifact_prefix(repo: str, job: str) -> str | None:
     if repo == "ak110/dotfiles":
-        # 再利用workflowのjobの名前には、呼び出し側のjobの名前が前に付く。 pyfltr: allow-comment(外部制約)
+        # 再利用ワークフローのジョブの名前には、呼び出し側のジョブの名前が前に付く。 pyfltr: allow-comment(外部制約)
         job = job.rpartition(" / ")[2]
         if root_shard := re.fullmatch(r"pytest \(\d+\.\d+, (\d+)/(\d+)\)", job):
             return f"pytest-root-junit-{root_shard[1]}-of-{root_shard[2]}"
@@ -322,7 +322,7 @@ def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | 
             or attempt.get("id") != int(run_id)
             or attempt.get("run_attempt") != 1
         ):
-            return {**evidence, "missing": "初回試行とcommitを対応付けられない"}
+            return {**evidence, "missing": "初回試行とコミットを対応付けられない"}
         evidence["commit"] = commit
         for name in ("workflow_id", "run_number"):
             if _positive_integer(attempt.get(name)):
@@ -360,7 +360,7 @@ def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | 
         try:
             evidence["pre_commit"] = _hook_configuration(repo, commit)
         except OSError, ValueError, subprocess.SubprocessError, yaml.YAMLError:
-            evidence["pre_commit"] = {"missing": "失敗commitの.pre-commit-config.yamlを取得できない"}
+            evidence["pre_commit"] = {"missing": "失敗コミットの.pre-commit-config.yamlを取得できない"}
     except OSError, TypeError, ValueError, subprocess.SubprocessError:
         evidence["missing"] = "GitHub Actionsの初回試行または失敗ジョブを取得できない"
     return evidence

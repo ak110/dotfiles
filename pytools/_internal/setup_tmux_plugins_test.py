@@ -171,7 +171,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
     run_git(remote, "tag", "v1")
     if pin_is_tag:
         (remote / "plugin").write_text("master after v1\n", encoding="utf-8")
-        assert commit_all(remote, "v1後に既定branchだけを進める") != first
+        assert commit_all(remote, "v1後に既定ブランチだけを進める") != first
     dest = tmp_path / "plugins" / "plugin"
     origin = remote.as_uri()
     plugin = setup_tmux_plugins._Plugin(dest, origin, "v1" if pin_is_tag else "master", pin_is_tag)
@@ -185,7 +185,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
     run_git(remote, "tag", "v2")
     if pin_is_tag:
         (remote / "plugin").write_text("master after v2\n", encoding="utf-8")
-        assert commit_all(remote, "v2後に既定branchだけを進める") != second
+        assert commit_all(remote, "v2後に既定ブランチだけを進める") != second
         plugin = setup_tmux_plugins._Plugin(dest, origin, "v2", True)
         monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
     assert setup_tmux_plugins.run().changed
@@ -203,7 +203,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
     assert git_output(dest, "rev-parse", "HEAD") == second
     assert (dest / "plugin").read_bytes() == b"user changes\x00\xff"
 
-    fork = init_repository(tmp_path / "fork", commit_message="ユーザーfork")
+    fork = init_repository(tmp_path / "fork", commit_message="ユーザーフォーク")
     run_git(dest, "remote", "set-url", "origin", fork.as_uri())
     assert not setup_tmux_plugins.run().changed
     assert git_output(dest, "remote", "get-url", "origin") == fork.as_uri()
@@ -221,7 +221,7 @@ def test_branch_divergence_preserves_local_commit(tmp_path: Path, monkeypatch: p
     (dest / "local").write_text("keep", encoding="utf-8")
     local_head = commit_all(dest, "ローカル変更")
     (remote / "remote").write_text("remote", encoding="utf-8")
-    commit_all(remote, "remote変更")
+    commit_all(remote, "リモート変更")
     assert not setup_tmux_plugins.run().changed
     assert git_output(dest, "rev-parse", "HEAD") == local_head
     assert (dest / "local").read_text(encoding="utf-8") == "keep"

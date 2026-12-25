@@ -99,7 +99,7 @@ def test_detail_renders_claude_records_in_order(tmp_path: pathlib.Path) -> None:
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
-        "旧5,000件の切り詰め境界を超える最小5,002eventを読み、末尾へ到達できることを検証する。"
+        "旧5,000件の切り詰め境界を超える最小5,002イベントを読み、末尾へ到達できることを検証する。"
         "Linux CPU合計0.560秒を基準とする。"
     ),
 )
@@ -202,7 +202,7 @@ def test_codex_detail_session_name_uses_last_matching_session_index_line(tmp_pat
             json.dumps(record, ensure_ascii=False) + "\n"
             for record in [
                 {"id": thread_id, "thread_name": "最初の名前", "updated_at": "2026-09-01T00:00:00Z"},
-                {"id": "other-thread", "thread_name": "別のthread", "updated_at": "2026-09-01T00:00:01Z"},
+                {"id": "other-thread", "thread_name": "別のスレッド", "updated_at": "2026-09-01T00:00:01Z"},
                 {"id": thread_id, "thread_name": "変更後の名前", "updated_at": "2026-09-01T00:00:02Z"},
             ]
         )

@@ -127,7 +127,7 @@ PATH=/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 WIはprivate-notesのGitで同期する。
 すぐ受け取るには`atk wi pull`、すぐ送るには`atk wi commit`を実行する。
-`atk wi commit`は、WIのほかレビューの記録・設定・添付など、private-notesの未commitの変更をまとめて送る。
+`atk wi commit`は、WIのほかレビューの記録・設定・添付など、private-notesの未コミットの変更をまとめて送る。
 先に見る時は次を実行する。
 
 ```bash

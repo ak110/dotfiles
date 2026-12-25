@@ -150,7 +150,7 @@ def test_agents_list_human_tree_reports_no_sessions(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list"])
 
-    assert capsys.readouterr().out == "sessionはありません\n"
+    assert capsys.readouterr().out == "セッションはありません\n"
 
 
 def test_agents_list_returns_empty_for_confirmed_root(

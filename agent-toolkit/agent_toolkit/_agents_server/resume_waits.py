@@ -38,7 +38,7 @@ CLAUDE_BACKGROUND_BASH_MAX_SECONDS = 7200.0
 
 # 保留が待つBashバックグラウンドタスクの完了通知は背景実行の上限以内に届くため、上限より短い期限は稼働中のバックグラウ
 # ンドタスクを待つ保留を打ち切ってしまう。
-# 完了通知の配送と再開turnの開始に要する時間の余裕を上限へ加える。 pyfltr: allow-comment(判断の理由)
+# 完了通知の配送と再開ターンの開始に要する時間の余裕を上限へ加える。 pyfltr: allow-comment(判断の理由)
 AUTO_RESUME_DEADLINE_SECONDS = CLAUDE_BACKGROUND_BASH_MAX_SECONDS + 600.0
 
 
@@ -62,7 +62,7 @@ WAITING_CHECK_SECONDS = 60.0
 
 
 CONNECTION_FAILURE_NOTICE = (
-    "直前のturnはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
+    "直前のターンはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
     "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
     "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
     "接続の切替と最初からの実行は想定外事象として報告しないでください。"
@@ -116,24 +116,24 @@ class HeldTurn:
 
 
 def cli_turn_may_continue(session: SessionState) -> bool:
-    """CLIは`session_state_changed`の`idle`を、保留した結果の送出と背景エージェントの待機を終えて次のturnが発生しないと
+    """CLIは`session_state_changed`の`idle`を、保留した結果の送出と背景エージェントの待機を終えて次のターンが発生しないと
     確定した時点で発行する（Claude Code 2.1.289のスキーマ記述「authoritative turn-over signal」）。
-    turnの終了前にキューへ入った完了通知は、`ResultMessage`の後に`idle`を送らず次のturnを開始させるため、
+    ターンの終了前にキューへ入った完了通知は、`ResultMessage`の後に`idle`を送らず次のターンを開始させるため、
     `ResultMessage`の受信時点の最新の報告は`running`のままとなる。 pyfltr: allow-comment(外部制約)
     """
     return session.cli_turn_state is not None and session.cli_turn_state != "idle"
 
 
 def has_pending_auto_resume_targets(session: SessionState) -> bool:
-    """自動再開が追跡する子session、Codexの子thread、Claude taskまたはCLIの次のturnが残るかを返す。
+    """自動再開が追跡する子セッション、Codexの子スレッド、ClaudeタスクまたはCLIの次のターンが残るかを返す。
 
-    Claude・Codex backendとMCP層は、開始、解除、再開の全条件で本述語だけを使う。
-    追跡集合（`live_tasks`・`live_child_session_ids`）だけでは、Stop hookの実行中などturnの最終応答から
+    Claude・CodexのバックエンドとMCP層は、開始、解除、再開の全条件で本述語だけを使う。
+    追跡集合（`live_tasks`・`live_child_session_ids`）だけでは、Stopフックの実行中などターンの最終応答から
     `ResultMessage`までの間にバックグラウンドタスクが終わった場合を判別できない。その完了通知で集合は空になるが、
-    CLIは`ResultMessage`の後に完了通知の再開turnを開始する。このためCLIのturn状態の報告も判定へ加える。
+    CLIは`ResultMessage`の後に完了通知の再開ターンを開始する。このためCLIのターン状態の報告も判定へ加える。
     一方、シェルのバックグラウンドタスクが動いている間もCLIは`idle`を報告するため、追跡集合も残す。
     観測したホストのバージョンと順序は`docs/development/audit-records-agents-server.md`
-    「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」にある。
+    「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とターン状態の報告：2026年10月4日」にある。
     pyfltr: allow-comment(判断の理由)
     """
     return bool(
@@ -146,7 +146,7 @@ def is_background_completion_wait(session: SessionState) -> bool:
 
 
 def waits_only_for_children(session: SessionState) -> bool:
-    """検査などほかのタスクが動くか、CLIが次のturnを始めうる間は偽を返す。
+    """検査などほかのタスクが動くか、CLIが次のターンを始めうる間は偽を返す。
     CLIが最後に手を空けた後に届いた追送は、まだ読まれていない。
     止めると失われるため、読み終えるまで偽を返す。 pyfltr: allow-comment(判断の理由)
     """
@@ -175,7 +175,7 @@ def is_observation_preserving_reply(session: SessionState) -> bool:
 
 
 def auto_resume_wait_deadline(session: SessionState) -> float | None:
-    """子session・Codexの子thread・Claude背景エージェントの寿命にはBashの上限を適用できない。
+    """子セッション・Codexの子スレッド・Claude背景エージェントの寿命にはBashの上限を適用できない。
     pyfltr: allow-comment(判断の理由)
     """
     if session.live_child_session_ids or session.codex_live_subagent_thread_ids:
@@ -461,7 +461,7 @@ def usage_recovered(limit_type: str | None, since: float) -> bool:
     """窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で名前と範囲
     の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
     待ちに入った後の観測だけを根拠にする。
-    動いているturnを無用に止めないためである。
+    動いているターンを無用に止めないためである。
     使用率も拒否も示さない観測は読まない。
     5時間枠の通知は使用率を持たないことが多く、数えると、直前の`/usage`が示した回復を隠す。
     pyfltr: allow-comment(外部制約)
@@ -504,7 +504,7 @@ def _latest_window(limit_type: str) -> usage_observation.StoredWindow | None:
 
 
 def resume_on_usage_recovery(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> bool:
-    """Claude Code本体は429の応答が示す解除予定時刻まで、APIを呼ばずにturnの中で待つ。
+    """Claude Code本体は429の応答が示す解除予定時刻まで、APIを呼ばずにターンの中で待つ。
     pyfltr: allow-comment(外部制約)
     """
     if session.interrupt_requested or session.claude_api_resume_pending:
@@ -572,9 +572,9 @@ def begin_auto_resume_wait(session: SessionState, result: dict[str, Any]) -> flo
 
 
 def release_auto_resume_hold(session: SessionState) -> bool:
-    """次のturnの開始を観測した時点で、前のturnの自動再開待ちの保留を解除し、解除したかを返す。
-    保留した結果は前のturnの待機表明であり、その待機期限は完了通知を待つ間だけに作用させる。
-    通知で次のturnが始まった後も残すと、backendの待機ループとMCP層の常駐監視が期限の到来で実行中のturnより先に古い待
+    """次のターンの開始を観測した時点で、前のターンの自動再開待ちの保留を解除し、解除したかを返す。
+    保留した結果は前のターンの待機表明であり、その待機期限は完了通知を待つ間だけに作用させる。
+    通知で次のターンが始まった後も残すと、バックエンドの待機ループとMCP層の常駐監視が期限の到来で実行中のターンより先に古い待
     機表明を公開する。 pyfltr: allow-comment(判断の理由)
     """
     if not is_background_completion_wait(session):

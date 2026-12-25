@@ -22,7 +22,7 @@ def _action_lines(context: Mapping[str, Any] | None) -> str:
     auth: Mapping[str, Any] = raw_auth if isinstance(raw_auth, Mapping) else {}
     auth_kind = auth.get("kind") or "none"
     engines = [str(item) for item in auth.get("engines") or () if item]
-    target = "・".join(engines) if engines else "該当するengine"
+    target = "・".join(engines) if engines else "該当するエンジン"
     lines: list[str] = []
     if auth_kind == "all":
         lines.append(f"{target}へ再ログインしてください。それで直らなければAPIキーとアカウントの権限を確かめてください。")

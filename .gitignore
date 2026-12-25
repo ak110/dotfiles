@@ -7,13 +7,13 @@
 !/.chezmoi-source/.chezmoiignore
 !/.chezmoi-source/.chezmoidata.toml
 
-# 編集ターン整形用の Claude Code hook マーカーと、ローカル上書き設定
+# 編集ターン整形用の Claude Codeフックマーカーと、ローカル上書き設定
 /.claude/.format-dirty
 /.claude/scheduled_tasks.lock
 /.claude/settings.local.json
 # サブプロジェクトも`textlint --cache`を使うため、任意の深さのキャッシュを除外する。
 .textlintcache
-# agent-toolkitの外側のuv起動が配布rootへ作る専用キャッシュ（uvも作成時に`.gitignore`を置く）。
+# agent-toolkitの外側のuv起動が配布ルートへ作る専用キャッシュ（uvも作成時に`.gitignore`を置く）。
 .launch-uv-cache/
 /.codex/
 /agent-toolkit-codex/

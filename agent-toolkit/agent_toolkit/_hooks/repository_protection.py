@@ -53,7 +53,7 @@ def path_restriction(
 
 
 def _isolated_within(storage: config_repositories.GitStorage, root: pathlib.Path) -> bool:
-    """commitは複製の中に留まるため`origin`は問わない。 pyfltr: allow-comment(判断の理由)"""
+    """コミットは複製の中に留まるため`origin`は問わない。 pyfltr: allow-comment(判断の理由)"""
     return storage.worktree.is_relative_to(root) and storage.common_dir.is_relative_to(root)
 
 

@@ -73,7 +73,7 @@ _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
         ),
         "codex": (
             "Codexには会話内modが無く、反映を予約できない。"
-            "ユーザーへ、この会話を終了して`codex resume`で再開し、MCPサーバーとpluginを読み込み直すよう依頼する"
+            "ユーザーへ、この会話を終了して`codex resume`で再開し、MCPサーバーとプラグインを読み込み直すよう依頼する"
         ),
     },
     "compact_conversation": {
@@ -380,7 +380,7 @@ async def permissions(
     ] = "list",
     request_id: Annotated[str | None, Field(description="list以外で対象とする要求ID")] = None,
     source_session: Annotated[
-        str | None, Field(description="adoptで拒否を引き継ぐ、現在のManagerが所有する子のsession ID")
+        str | None, Field(description="adoptで拒否を引き継ぐ、現在のManagerが所有する子のセッションID")
     ] = None,
     scope: Annotated[str | None, Field(description="prepareで表示する試行範囲。onceまたはcount:N")] = None,
 ) -> dict[str, Any]:
@@ -445,7 +445,7 @@ async def compact_conversation(
     name="apply_runtime_changes",
     title="同一会話への変更反映予約",
     description=(
-        "メイン専用。プラグインの再読込とMCPの再接続を予約し、会話を終えずに変更したhook・MCPを同じ会話へ反映する。"
+        "メイン専用。プラグインの再読込とMCPの再接続を予約し、会話を終えずに変更したフック・MCPを同じ会話へ反映する。"
         "受理されたら別の作業を始めず、すぐに現在のターンを終える。反映後の通知で同じ会話の作業に戻る。"
         "受付は反映完了ではない。agents_server再接続で中断した子は既存の復旧経路で再開する。"
     ),
@@ -506,8 +506,8 @@ async def atk_agents(
 
 
 def _prepare_child_environment() -> None:
-    """Claude backendが渡す`ClaudeAgentOptions.env`は継承環境へ重なる仕様であり、キーの削除を表現できない。
-    Codex backendのApp Server子プロセスも本プロセスの環境を継承する。 pyfltr: allow-comment(外部制約)
+    """Claudeバックエンドが渡す`ClaudeAgentOptions.env`は継承環境へ重なる仕様であり、キーの削除を表現できない。
+    CodexバックエンドのApp Server子プロセスも本プロセスの環境を継承する。 pyfltr: allow-comment(外部制約)
     """
     from agent_toolkit._agents_server import launch_requests
 

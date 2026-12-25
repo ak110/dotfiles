@@ -17,9 +17,9 @@ Codex環境でのプラグイン資源パス解決、ツール名の読み替え
 
 Codexで稼働しているセッション（メインおよび`agents_server`委譲先）では、共通スキルに加えて本書のパス解決とツール読み替えを適用する。
 
-### Codexのplugin root解決
+### Codexのプラグインルート解決
 
-委譲の起動の本文が指定する絶対パス、起動通知のroot、同じ導入版の保持値の順で選ぶ。
+委譲の起動の本文が指定する絶対パス、起動通知のルート、同じ導入版の保持値の順で選ぶ。
 `skills/`の実在を確かめ、内部資源も同じ版から読む。
 未確定なら導入元を`codex plugin marketplace list --json`で特定し、次の照会で有効状態と版を確かめる。
 
@@ -36,7 +36,7 @@ codex plugin list --json --marketplace "$MARKETPLACE" |
 
 起動の本文の`agent-basics plugin root`を優先する。
 なければ同じ開発ツリーの隣の`agent-basics`か、前節の同じ導入元で有効な`agent-basics`の版を一意に特定し、`skills/`を確認する。
-版の混在を防ぐため両rootは別々に保持する。
+版の混在を防ぐため両ルートは別々に保持する。
 
 ### Claude Code向けに配置された規範の読込
 

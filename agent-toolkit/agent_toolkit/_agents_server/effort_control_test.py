@@ -169,7 +169,7 @@ async def test_independent_next_turn_consumes_self_resume_reservation():
     session.reserve_effort_resume(0)
 
     async def unexpected(_session, _prompt):
-        raise AssertionError("別経路で開始したturnへ重複送信した")
+        raise AssertionError("別経路で開始したターンへ重複送信した")
 
     await effort_control.resume_changed({"child": session}, unexpected)
     assert session.effort_resume_turn is None

@@ -747,7 +747,7 @@ async def test_monitor_start_failure_preserves_prepared_input_and_reclaims_monit
 
         def start(self) -> None:
             if failure == "start":
-                raise OSError("監視threadを開始できない")
+                raise OSError("監視スレッドを開始できない")
 
         def stop(self) -> None:
             stopped.append(True)
@@ -892,7 +892,7 @@ async def test_explicit_plugin_without_manifest_still_fails_reload(tmp_path: Pat
     async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()) as reloader:
         (root / ".claude-plugin/plugin.json").unlink()
         client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(return_value=_response(root))))
-        with pytest.raises(claude_plugins.PluginReloadError, match="manifestがない"):
+        with pytest.raises(claude_plugins.PluginReloadError, match="マニフェストがない"):
             await reloader.reload(client)
         client._query._send_control_request.assert_not_awaited()
 

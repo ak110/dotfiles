@@ -9,12 +9,12 @@ from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 
 DELIVERED = {"delivery": "steered", "label": ""}
-"""その追送でturnが始まったかは確かめられない。`reply_started`にすると、同じturnが先に受け取った追送を交代で落とす。
+"""その追送でターンが始まったかは確かめられない。`reply_started`にすると、同じターンが先に受け取った追送を交代で落とす。
 pyfltr: allow-comment(判断の理由)
 """
 STOPPED = "担当が中断か破棄を頼まれたため、始まる前の追送を取りやめた"
 REPLACEMENT_STOPPED = {"type": "OpeningStopped", "message": "担当が中断を頼まれたため、始まる前の交代を取りやめた"}
-FAILED = "担当のturnが失敗で終わったため、読まれる前の追送を渡せなかった"
+FAILED = "担当のターンが失敗で終わったため、読まれる前の追送を渡せなかった"
 
 
 def error_payload(error: BaseException) -> dict[str, Any]:

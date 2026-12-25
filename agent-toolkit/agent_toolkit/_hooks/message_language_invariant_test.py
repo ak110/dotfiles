@@ -180,7 +180,7 @@ def _is_japanese_notice(text: str) -> bool:
         ("このセッションのmanaged-temp: {path} is ready.", False),
         ("U+FFFDを検出した。", True),
         ("U+FFFDを検出した。 Retry.", False),
-        ("hookの出力上限を超過。", True),
+        ("フックの出力上限を超過。", True),
         ("hook exceeded its output limit.", False),
         ("日本語の通知。\n判定対象の冒頭: 「English response.」", True),
         ("日本語の通知。判定対象の冒頭: 「English response.」", True),
@@ -200,7 +200,8 @@ def _hook_notice_texts() -> list[tuple[str, str]]:
 
 @pytest.mark.cpu_limit(
     2.0,
-    reason="全hookソースの通知をASTから抽出し日本語を検査する。共有準備も当該試験へ計上し、Linux CPU合計0.813秒を基準とする。",
+    reason="全フックソースの通知をASTから抽出し日本語を検査する。"
+    "共有準備も当該試験へ計上し、Linux CPU合計0.813秒を基準とする。",
 )
 def test_hook_source_notice_texts_are_japanese(hook_notice_texts: list[tuple[str, str]]) -> None:
     texts = hook_notice_texts

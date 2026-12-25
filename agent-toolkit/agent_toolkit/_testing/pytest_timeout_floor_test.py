@@ -32,7 +32,7 @@ _PROBE = textwrap.dedent("""\
 """)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windowsのthread方式は打ち切った値を出さずにプロセスを終える")
+@pytest.mark.skipif(os.name == "nt", reason="Windowsのスレッド方式は打ち切った値を出さずにプロセスを終える")
 @pytest.mark.parametrize(
     ("floor", "expected"),
     [

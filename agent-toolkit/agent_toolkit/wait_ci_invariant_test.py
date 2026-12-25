@@ -38,7 +38,7 @@ def _parse_documented_example(example: str, tmp_path: pathlib.Path) -> argparse.
         "<destination-ref>": "refs/heads/main",
         "<source-ref>": "HEAD",
         "<40桁のSHA>": "a" * 40,
-        "<実際にpushしたSHA>": "a" * 40,
+        "<実際にプッシュしたSHA>": "a" * 40,
     }
     tokens = []
     for token in shlex.split(example.removeprefix("atk run-script wait-ci --")):

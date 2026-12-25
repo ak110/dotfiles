@@ -135,8 +135,8 @@ def _resolve_commit_oid(local_worktree: pathlib.Path, revision: str) -> str:
     commit = result.stdout.strip() if result is not None and result.returncode == 0 else ""
     if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit) is None:
         _outcome.report_failure(
-            f"対応commitを解決できない: {local_worktree} ({revision})",
-            next_action="対象作業ツリーでrevisionを取得して再実行する",
+            f"対応コミットを解決できない: {local_worktree} ({revision})",
+            next_action="対象作業ツリーでリビジョンを取得して再実行する",
         )
         sys.exit(2)
     return commit
@@ -158,8 +158,8 @@ def resolve_commit(local_worktree: pathlib.Path, revision: str) -> CommitMetadat
     short_oid, separator, subject = output.partition("\0")
     if separator != "\0" or not commit.startswith(short_oid) or not short_oid or not subject or "\n" in subject:
         _outcome.report_failure(
-            f"対応commitの短縮OIDと件名を取得できない: {local_worktree} ({revision})",
-            next_action="--commitへ対象リポジトリで解決できるrevisionを指定し直す",
+            f"対応コミットの短縮OIDと件名を取得できない: {local_worktree} ({revision})",
+            next_action="--commitへ対象リポジトリで解決できるリビジョンを指定し直す",
         )
         sys.exit(2)
     return CommitMetadata(short_oid=short_oid, subject=subject)
@@ -211,7 +211,7 @@ def commit_values_by_path(
     if local_worktree is None or candidate_repo is None or unmatched:
         targets = ", ".join(unmatched or sorted(set(target_repos.values())))
         _outcome.report_failure(
-            f"対応commitを検証できる対象リポジトリの作業ツリーを特定できない: {targets}",
+            f"対応コミットを検証できる対象リポジトリの作業ツリーを特定できない: {targets}",
             next_action="対象リポジトリの作業ツリー内で実行するか、--target-repoへその作業ツリーのパスを指定して再実行する",
         )
         sys.exit(2)
@@ -272,7 +272,7 @@ def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = 
             restore.resolve_duplicates(private_notes)
         changed = _atk_git_sync.unsaved_paths(private_notes)
         if changed:
-            # stage済みの削除は、パスがindexにもなく`git add`へ渡せない。 pyfltr: allow-comment(外部制約)
+            # ステージ済みの削除は、パスがインデックスにもなく`git add`へ渡せない。 pyfltr: allow-comment(外部制約)
             _wi_sync.run_git(["reset", "--quiet", "--", *changed], private_notes)
         pushed = (
             _wi_sync.commit_and_push(private_notes, "chore: edit private notes externally", changed)
@@ -322,11 +322,11 @@ def _git_head(private_notes: pathlib.Path) -> str:
     commit = result.stdout.strip()
     if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit) is None:
         raise WebInputError(
-            Check.MISTAKE.explain(f"管理repoのHEADが40桁または64桁OIDではありません: {commit!r}"),
+            Check.MISTAKE.explain(f"管理リポジトリのHEADが40桁または64桁OIDではありません: {commit!r}"),
             next_action=recover_from_failure(
                 component="GitのHEAD",
                 evidence="Gitの診断と元の出力",
-                first_step=f"`git -C {private_notes} status`で管理repoの状態を確認する",
+                first_step=f"`git -C {private_notes} status`で管理リポジトリの状態を確認する",
                 retry="有効なOIDを確認してから未反映の処理を再試行する",
             ),
         )
@@ -335,15 +335,15 @@ def _git_head(private_notes: pathlib.Path) -> str:
 
 def cmd_commit(private_notes: pathlib.Path) -> None:
     result = commit_entries(private_notes)
-    edited = "外部編集分をcommitした" if result.changed else "外部編集の差分は無い"
+    edited = "外部編集分をコミットした" if result.changed else "外部編集の差分は無い"
     if not result.has_remote:
-        push = "remoteかupstreamが無いためpushしていない"
+        push = "リモートかupstreamが無いためプッシュしていない"
     elif result.pushed_commits is None:
-        push = "pushを完了した（送信件数は取得できない）"
+        push = "プッシュを完了した（送信件数は取得できない）"
     elif result.pushed_commits == 0:
-        push = "pushするcommitは無かった"
+        push = "プッシュするコミットは無かった"
     else:
-        push = f"{result.pushed_commits}件のcommitをpushした"
+        push = f"{result.pushed_commits}件のコミットをプッシュした"
     _outcome.report_success(f"{edited}。{push}")
 
 

@@ -30,7 +30,7 @@ _RETRY = (
 )
 
 type MergeInput = tuple[object, object, object, object]
-_PUBLISH_CI = "取り込み先ブランチへのpush後、公開工程のCI成功を確認する"
+_PUBLISH_CI = "取り込み先ブランチへのプッシュ後、公開工程のCI成功を確認する"
 
 
 class PendingCiError(ActionableError):
@@ -267,7 +267,7 @@ def _no_run_verification(
                     f"{target_branch}: {_PUBLISH_CI}",
                 )
         return None
-    raise PendingCiError(f"対象OID {sha} のpush CIが未確認", registered=False)
+    raise PendingCiError(f"対象OID {sha} のプッシュ時のCIが未確認", registered=False)
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:

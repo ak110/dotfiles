@@ -26,7 +26,7 @@ const outputPolicy = {
       "short": "改善点は、委譲先は上流へ中継し、メインは自分で処置を決めてください。"
     },
     "finalized_wait": {
-      "full": "これは再開したturnの結果ではなく待機表明。`atk agents show`で現在のturnと待機対象の状態を確かめる",
+      "full": "これは再開したターンの結果ではなく待機表明。`atk agents show`で現在のターンと待機対象の状態を確かめる",
       "short": null
     },
     "unobserved_children": {

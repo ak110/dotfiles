@@ -395,7 +395,7 @@ class TestLegacyPlansViewerUnit:
 
         def unlink(self: pathlib.Path, **kwargs: typing.Any) -> None:
             if self == legacy:
-                raise PermissionError("unitファイルを削除する権限がない")
+                raise PermissionError("ユニットファイルを削除する権限がない")
             original_unlink(self, **kwargs)
 
         monkeypatch.setattr(setup_atk_serve.pathlib.Path, "unlink", unlink)

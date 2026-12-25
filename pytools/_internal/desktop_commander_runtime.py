@@ -88,7 +88,7 @@ def _run(directory: Path, executable: str, *arguments: str) -> None:
 
 
 def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Path, Path]:
-    # miseは依存をjunctionの先の隣に置くため、入口も実体のパスで起動する。 pyfltr: allow-comment(外部制約)
+    # miseは依存をジャンクションの先の隣に置くため、入口も実体のパスで起動する。 pyfltr: allow-comment(外部制約)
     gateway, commander = gateway.resolve(), commander.resolve()
     base = Path(sys.base_prefix)
     source = Path(_launch.__file__).parent

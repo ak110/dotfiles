@@ -97,7 +97,7 @@ async def resume_changed(
                 session.touch()
             continue
         body = message_format.auto_message(
-            "自身が要求したeffort変更を次のturnへ適用して同じ会話を再開した。"
+            "自身が要求したeffort変更を次のターンへ適用して同じ会話を再開した。"
             "引き継ぎ記録と直前の成果を確認し、残る作業を続けよ。",
             source="agents-server",
             kind="effort-resume",
@@ -107,7 +107,7 @@ async def resume_changed(
                 result = await send(session, body)
             if result.get("delivery") not in {"reply_started", "steered", "queued", "reply_ambiguous"}:
                 raise RuntimeError(f"effort変更後の再開を確認できない: {result}")
-        except Exception as error:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
+        except Exception as error:  # noqa: BLE001  # 失敗をセッションのエラーへ記録する
             session.error = {
                 "message": str(error),
                 "nextAction": "`atk agents show`で状態を確認し、親から`atk agents send-message`で続きを指示する",

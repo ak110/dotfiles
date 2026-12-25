@@ -19,7 +19,7 @@ def test_unreadable_transcript_separates_recovery_from_hook_retry(
     output = capsys.readouterr().err
     assert str(path) in output
     fact, action = output.split("次の操作:", 1)
-    assert "hookが再読する" in fact
+    assert "フックが再読する" in fact
     assert "PreInvocation" not in action and "Stop" not in action
 
 

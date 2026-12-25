@@ -113,7 +113,7 @@ def resolve(
     load_payload: Callable[[pathlib.Path], object] | None = None,
     include_recorded_at: bool = False,
 ) -> SessionResolution:
-    """再起動をまたぐsessionの状態を登録簿だけから解決する。
+    """再起動をまたぐセッションの状態を登録簿だけから解決する。
 
     statusline向けの状態ファイルは書き込み主体を特定できる処理でしか作られないため、入力にしない。
     終了の記録がない`running`は別プロセスが実行中の可能性を否定できないため、記録した全プロセスの消失を確かめた時だけ中断と解決し、
@@ -140,7 +140,7 @@ def resolve(
 def resolve_conversation(
     session_id: str, *, state_root: pathlib.Path | None = None, include_recorded_at: bool = False
 ) -> SessionResolution:
-    """runnerの担当は会話のIDでは登録簿に現れない。
+    """ランナーの担当は会話のIDでは登録簿に現れない。
     `resolve`で解決すると、管理サービスが同じ会話を別に再開できてしまう。 pyfltr: allow-comment(判断の理由)
     """
     payload: object = None

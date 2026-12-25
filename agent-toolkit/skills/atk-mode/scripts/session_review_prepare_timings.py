@@ -48,7 +48,7 @@ def _hook_timing_stats(session_id: str, identity: Mapping[str, object]) -> dict[
             "next_action": (
                 f"`{path}`と親ディレクトリの読取権限、および同じ場所のhook-timings.lockの作成・書込権限を確認せよ。"
                 "`atk run-script session-review-prepare --`の同じ入力で再実行せよ。"
-                "復旧できない場合はhookの統計を除いて振り返りを続け、取得できなかった範囲を報告せよ。"
+                "復旧できない場合はフックの統計を除いて振り返りを続け、取得できなかった範囲を報告せよ。"
             ),
         }
     grouped: dict[tuple[str, str, str], list[float]] = collections.defaultdict(list)
@@ -60,7 +60,7 @@ def _hook_timing_stats(session_id: str, identity: Mapping[str, object]) -> dict[
         try:
             row = json.loads(line)
             if not isinstance(row, dict):
-                raise ValueError("計測がobjectでない")
+                raise ValueError("計測がオブジェクトでない")
             seconds = row["seconds"]
             fields = (row["event"], row["operation"], row["stage"])
             if (

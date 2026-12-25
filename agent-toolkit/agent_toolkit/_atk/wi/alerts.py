@@ -61,8 +61,8 @@ ALERT_FAILURE_NEXT_ACTION = (
 
 
 _CLOSING = (
-    "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
-    "commitを示せなければ、保存された証拠から原因を決め、"
+    "後続の実行の成功だけを理由に閉じない。原因を直したコミットがあれば、それを記録して閉じてよく、追加の変更を要しない。"
+    "コミットを示せなければ、保存された証拠から原因を決め、"
     "`agent-basics:bugfix/references/prevention-and-ci.md`の「試験の成否が揺れた時の扱い」"
     "（試験以外の失敗は「再実行と広域の障害」）に従う。"
 )
@@ -115,7 +115,7 @@ class RunContext:
             return ""
         return (
             "ブランチHEADで実行が作成されない理由（CI定義の有無と起動条件）を確認し、"
-            "失敗の原因がブランチHEADに残るか判定する。原因が残らない場合は、原因をなくしたcommitを記録して完了とし、"
+            "失敗の原因がブランチHEADに残るか判定する。原因が残らない場合は、原因をなくしたコミットを記録して完了とし、"
             "追加の変更や後続の実行を要しない。"
         )
 
@@ -139,7 +139,7 @@ def _branch_head(payload: Any, sha_field: str) -> str:
     commit = payload.get("commit") if isinstance(payload, dict) else None
     sha = commit.get(sha_field) if isinstance(commit, dict) else None
     if not isinstance(sha, str) or not sha:
-        raise AlertCollectError("ブランチ応答にcommitのSHAが無い")
+        raise AlertCollectError("ブランチ応答にコミットのSHAが無い")
     return sha
 
 
@@ -241,9 +241,9 @@ def _diagnostics_section(jobs: list[tuple[str, str, Callable[[], str]]]) -> str:
             excerpt = f"        ログを取得できなかった: {redact_secrets(str(exc))}"
         parts.append(f"- job `{name}`（{summary}）\n\n{excerpt}\n")
     if len(jobs) > _DIAGNOSTIC_JOBS:
-        parts.append(f"- ほか{len(jobs) - _DIAGNOSTIC_JOBS}件の失敗jobは上記の取得手順で確認する。\n")
+        parts.append(f"- ほか{len(jobs) - _DIAGNOSTIC_JOBS}件の失敗ジョブは上記の取得手順で確認する。\n")
     if not jobs:
-        parts.append("失敗したjobを特定できなかった。上記の取得手順で確認する。\n")
+        parts.append("失敗したジョブを特定できなかった。上記の取得手順で確認する。\n")
     return "\n".join(parts)
 
 
@@ -269,13 +269,13 @@ def _github_failure_diagnostics(repo: str, run_id: str) -> str:
 
     def job_entry(job: dict) -> tuple[str, str, Callable[[], str]]:
         steps = [str(step.get("name")) for step in job.get("steps") or [] if _failed(step)]
-        summary = f"{job.get('conclusion')}。失敗したstep: {', '.join(steps) or '不明'}"
+        summary = f"{job.get('conclusion')}。失敗したステップ: {', '.join(steps) or '不明'}"
         command = list(_forge_cli.failure_log_commands("github", repo, str(job["databaseId"]), job=True)[0])
         return (
             str(job.get("name")),
             summary,
             lambda: _run_alert_text_command(
-                command, timeout=_wait_ci_failed_tests.JOB_LOG_TIMEOUT, operation="gh api（jobログ）"
+                command, timeout=_wait_ci_failed_tests.JOB_LOG_TIMEOUT, operation="gh api（ジョブログ）"
             ),
         )
 
@@ -556,7 +556,7 @@ def collect_gitlab_promotion_failures(
     updated = urllib.parse.quote(since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
     requests = _gitlab_list(api_fn, api_target, f"{project}/merge_requests?state=opened")
     for request in _gitlab_list(api_fn, api_target, f"{project}/merge_requests?state=merged&updated_after={updated}"):
-        # コメントなどの後の更新でも`updated_at`は進むため、mergeの時刻で絞り直す。 pyfltr: allow-comment(外部制約)
+        # コメントなどの後の更新でも`updated_at`は進むため、マージの時刻で絞り直す。 pyfltr: allow-comment(外部制約)
         merged_at = request.get("merged_at")
         if isinstance(merged_at, str) and datetime.datetime.fromisoformat(merged_at) >= since:
             requests.append(request)

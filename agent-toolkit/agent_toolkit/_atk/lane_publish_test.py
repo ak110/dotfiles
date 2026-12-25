@@ -180,7 +180,9 @@ def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monke
     assert code == 0 and site.published() == site.candidate, err
 
 
-@pytest.mark.cpu_limit(5.0, reason="実Gitで取り込んだ候補を照合する間に、公開先branchを進めるか、候補を含まない位置へ動かす。")
+@pytest.mark.cpu_limit(
+    5.0, reason="実Gitで取り込んだ候補を照合する間に、公開先ブランチを進めるか、候補を含まない位置へ動かす。"
+)
 @pytest.mark.parametrize("contained", [True, False], ids=["先端が進む", "候補を含まなくなる"])
 def test_branch_moved_during_check(site: _Site, monkeypatch: pytest.MonkeyPatch, contained: bool) -> None:
     repo = site.flow.repo
@@ -323,7 +325,7 @@ def _commit(site: _Site, parent: str, tree: str, message: str) -> str:
     return git_repository.git_output(site.flow.repo, "commit-tree", f"{tree}^{{tree}}", "-p", parent, "-m", message)
 
 
-@pytest.mark.cpu_limit(5.0, reason="実Gitの公開先へ、WIの状態と先端の組ごとの一時branchを置いて回収を確かめる。")
+@pytest.mark.cpu_limit(5.0, reason="実Gitの公開先へ、WIの状態と先端の組ごとの一時ブランチを置いて回収を確かめる。")
 def test_publication_removes_settled_contained_branches_and_explains_the_rest(
     site: _Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -374,7 +376,7 @@ def test_publication_removes_settled_contained_branches_and_explains_the_rest(
     assert result["repository"] == _REPOSITORY
     kept = {branch: reason for branch, (*_, reason) in cases.items() if reason} | {"handoff/lane": "対応するWIがない"}
     assert _remaining(site) == {*kept, *shared, "topic"}, err
-    assert err.count("一時branchを") == 1 and f"一時branchを{len(kept)}件残した" in err
+    assert err.count("一時ブランチを") == 1 and f"一時ブランチを{len(kept)}件残した" in err
     rows = {line[2:].partition(": ")[0]: line for line in err.splitlines() if line.startswith("- ")}
     assert rows.keys() == kept.keys()
     assert all(reason in rows[branch] for branch, reason in kept.items()), err
@@ -402,7 +404,7 @@ def test_publication_removes_ci_branches_only_after_their_ci_ended(site: _Site) 
         assert f"- {branch}: {reason}" in err
 
 
-@pytest.mark.cpu_limit(4.0, reason="実Gitの公開先で、照合の後に進んだ一時branchを残すことを確かめる。")
+@pytest.mark.cpu_limit(4.0, reason="実Gitの公開先で、照合の後に進んだ一時ブランチを残すことを確かめる。")
 def test_publication_keeps_a_branch_moved_after_the_check(site: _Site, monkeypatch: pytest.MonkeyPatch) -> None:
     _push(site, site.base, "ready")
     _record_wi(site, 1, "adopted", "ready", site.base)

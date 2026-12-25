@@ -147,7 +147,7 @@ def test_public_multi_turn_trials_execution_failure_has_retry_action(
 def test_dispatch_rejects_missing_registered_script(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(run_script.SCRIPT_PATHS, "missing", pathlib.Path("missing.py"))
     args = argparse.Namespace(script_name="missing", script_args=[])
-    with pytest.raises(ValueError, match="plugin root内に存在しません"):
+    with pytest.raises(ValueError, match="プラグインルート内に存在しません"):
         run_script.dispatch(args)
 
 

@@ -6,7 +6,7 @@ SCOPE = ("systemd-run", "--user", "--scope", "--collect", "--quiet", "--")
 AGENT_WEIGHT = "CPUWeight=20"
 AGENT_SLICE = "app-atkagents.slice"
 AGENT_SCOPE = (*SCOPE[:-1], f"--slice={AGENT_SLICE}", f"--property={AGENT_WEIGHT}", "--")
-"""担当1人を動かすscope。オーケストレーターには使わない。
+"""担当1人を動かすスコープ。オーケストレーターには使わない。
 
 全員を1つのsliceに入れるのは、人数が増えても、担当の合計の重みをサービス1つ分（100）に収めるためである。
 pyfltr: allow-comment(判断の理由)

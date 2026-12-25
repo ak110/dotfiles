@@ -267,7 +267,7 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
     started = time.monotonic()
     value = update_dotfiles_process.git_value("rev-parse", "--git-path", "index")
     if value is None:
-        return _skip_git_update("対象indexを解決できない", action=_LOG_GUIDANCE)
+        return _skip_git_update("対象インデックスを解決できない", action=_LOG_GUIDANCE)
     index = pathlib.Path(value)
     if not index.is_absolute():
         index = update_dotfiles_runtime.DOTFILES_ROOT / index
@@ -295,12 +295,12 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
         diagnosis = busy.diagnosis
         guidance = "update-dotfiles logsで永続ログを確認し、所有者が終了していることを確かめてから再実行してください。"
         return _skip_git_update(
-            f"対象indexの標準ロックを取得できず、{diagnosis.reason}",
+            f"対象インデックスの標準ロックを取得できず、{diagnosis.reason}",
             action=diagnosis.text(guidance),
         )
     except OSError as error:
-        update_dotfiles_runtime.logger.exception("Git更新のindex管理に失敗")
-        return _skip_git_update(f"対象indexの管理に失敗: {error}", action=_LOG_GUIDANCE)
+        update_dotfiles_runtime.logger.exception("Git更新のインデックス管理に失敗")
+        return _skip_git_update(f"対象インデックスの管理に失敗: {error}", action=_LOG_GUIDANCE)
 
 
 def _update_to_published_head(published_head: str) -> int:
@@ -317,17 +317,18 @@ def _update_to_published_head(published_head: str) -> int:
     if upstream_head is None or upstream_head not in commit_ids:
         return _skip_git_update(
             "追跡先の取得済みOIDが未解決",
-            action="対象checkoutでgit branch -vvを実行して追跡先を確認し、設定済みならgit fetchで追跡refを更新してください。",
+            action="対象チェックアウトでgit branch -vvを実行して追跡先を確認し、"
+            "設定済みならgit fetchで追跡refを更新してください。",
         )
     if published_head not in commit_ids:
         return _skip_git_update(
-            f"対象checkoutで公開OID（{published_head}）が未解決",
-            action="対象checkoutでgit fetchを実行し、追跡refが公開OIDを含むことを確かめてから再実行してください。",
+            f"対象チェックアウトで公開OID（{published_head}）が未解決",
+            action="対象チェックアウトでgit fetchを実行し、追跡refが公開OIDを含むことを確かめてから再実行してください。",
         )
     if git_value("merge-base", upstream_head, published_head, local_only=True) != published_head:
         return _skip_git_update(
             f"追跡先の取得済みOID（{upstream_head}）が公開OID（{published_head}）を含まない",
-            action="対象checkoutでgit fetchを実行し、更新後の追跡refと検収済みの公開OIDを照合してください。"
+            action="対象チェックアウトでgit fetchを実行し、更新後の追跡refと検収済みの公開OIDを照合してください。"
             "追跡先が分岐していれば次の検収済み公開へ引き継いでください。",
         )
     if not _discard_mise_lock_changes():
@@ -355,7 +356,7 @@ def _update_to_published_head(published_head: str) -> int:
 
 def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int:
     if update_dotfiles_runtime.update_index is None:
-        raise RuntimeError("Git更新にはindexの所有が必要です")
+        raise RuntimeError("Git更新にはインデックスの所有が必要です")
     if not update_dotfiles_stashing.sweep_backups():
         print(
             "過去の写しを確認できませんでしたが、更新を続けます。過去の写しは変更されず残ります。",
@@ -392,8 +393,8 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     upstream = update_dotfiles_process.git_value("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     if not branch or not upstream or not update_dotfiles_process.git_value("rev-parse", "HEAD"):
         print(
-            "現在branch、設定済み上流またはHEADを解決できません。git statusとgit branch -vvで状態を確認し、"
-            "branchを選びgit branch --set-upstream-to=<remote>/<branch>で上流を設定して"
+            "現在ブランチ、設定済み上流またはHEADを解決できません。git statusとgit branch -vvで状態を確認し、"
+            "ブランチを選びgit branch --set-upstream-to=<remote>/<branch>で上流を設定して"
             "update-dotfilesを再実行してください。",
             file=sys.stderr,
         )

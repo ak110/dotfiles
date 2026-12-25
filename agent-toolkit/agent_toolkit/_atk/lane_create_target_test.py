@@ -74,7 +74,7 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     git_repository.run_git(target, "checkout", "--detach")
     saved = record_path.read_bytes()
     code, _, stderr = _invoke(capsys, *create)
-    assert code == 2 and "統合先worktreeのbranchを確定できない" in stderr
+    assert code == 2 and "統合先worktreeのブランチを確定できない" in stderr
     assert record_path.read_bytes() == saved
 
     allow_lanes(monkeypatch, 2)
@@ -88,7 +88,7 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     saved = record_path.read_bytes()
     for session_args in ((), ("--session-id", "replacement")):
         code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(moved), *fixed, *session_args)
-        assert code == 2 and "既存レーンのrepoまたは統合先が入力と異なる" in stderr
+        assert code == 2 and "既存レーンのリポジトリまたは統合先が入力と異なる" in stderr
         assert record_path.read_bytes() == saved
         assert git_repository.git_output(record["worktree"], "rev-parse", "HEAD") == target_head
     git_repository.run_git(repo, "worktree", "move", str(moved), str(target))

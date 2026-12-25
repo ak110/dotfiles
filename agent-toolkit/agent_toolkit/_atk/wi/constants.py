@@ -1,5 +1,5 @@
-"""WIの共通処理のモジュール（`sync.py`・`entries.py`など）と`uwi_scan.py`の双方が本モジュールをimportする。
-両者は依存関係を持つため、状態集合をどちらかへ置くと循環importになる。 pyfltr: allow-comment(判断の理由)
+"""WIの共通処理のモジュール（`sync.py`・`entries.py`など）と`uwi_scan.py`の双方が本モジュールをインポートする。
+両者は依存関係を持つため、状態集合をどちらかへ置くと循環インポートになる。 pyfltr: allow-comment(判断の理由)
 """
 
 import typing

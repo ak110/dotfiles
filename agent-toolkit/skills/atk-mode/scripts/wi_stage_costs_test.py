@@ -33,7 +33,7 @@ WI_1 = "20261206-000000-001.md"
 WI_2 = "20261206-000000-002.md"
 FIRST_PROMPT = f"役割: 実行レビュー\n入力:\nレビュー基準: 計画,WI\n対象HEAD: {HEAD_A}\n検証結果のファイル: /v1.md\nround: 1\n"
 RE_REVIEW = f"再レビューせよ\nround: 2\n対象HEAD: {HEAD_B}"
-CORRECTION = "訂正: round 2の検証結果のファイルは/v2.mdです"
+CORRECTION = "訂正: ラウンド2の検証結果のファイルは/v2.mdです"
 
 
 def _register(state: pathlib.Path, session_id: str, released: bool = False, **fields: Any) -> None:
@@ -480,12 +480,12 @@ def test_is_read_finds_read_commands_in_compound_commands(command: str, expected
         ("第3ラウンドの固定HEADは ad04a738 です。", 3),
         ("再レビューせよ\n対象HEAD: " + HEAD_B, 0),
         ("第6回の対象HEADの訂正です。統合候補は 82b6a339 に進みました。", None),
-        ("round 3の起動後、検証でtextlintの警告が出ました", None),
+        ("ラウンド3の起動後、検証でtextlintの警告が出ました", None),
         ("指摘を採用します。", None),
-        ("round 2 として再判定してください（対象HEADは同じ 2daeac0d8）。", 2),
-        ("round 3 の依頼（lane-10）です。範囲は指摘1の修正だけです。", 3),
+        ("ラウンド2 として再判定してください（対象HEADは同じ 2daeac0d8）。", 2),
+        ("ラウンド3 の依頼（lane-10）です。範囲は指摘1の修正だけです。", 3),
         ("別単位の実行レビューの依頼です（lane-10）。CI修正の commit ab7a2ac37 です。", 0),
-        ("round 5（同じ契約の追加分）: 取り込み済みの 25bdfe854 を確かめてください。", 5),
+        ("ラウンド5（同じ契約の追加分）: 取り込み済みの 25bdfe854 を確かめてください。", 5),
     ],
 )
 def test_requested_round_reads_rereview_requests_without_round_line(prompt: str, expected: int | None) -> None:

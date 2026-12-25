@@ -69,7 +69,9 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
             "--branches",
             help="継続して作業が入るoriginのブランチをカンマ区切りで指定する。空文字列でブランチの登録を外す。",
         )
-        command.add_argument("--default-branch", help="ブランチを省略したWIの宛先にするブランチ。branchesの名前を指定する。")
+        command.add_argument(
+            "--default-branch", help="ブランチを省略したWIの宛先にするブランチ。--branchesに挙げた名前を指定する。"
+        )
         command.add_argument(
             "--merge-from",
             help="リリース前に取り込むブランチを<取り込む側>=<取り込み元>のカンマ区切りで指定する。空文字列で外す。",
@@ -131,7 +133,7 @@ def update_repositories(
         validated: config_repositories.RepositoryEntry = normalized[next(iter(normalized))]
         if args.process_loop is True and not validated.get("path"):
             raise ValueError(
-                Check.MISTAKE.explain(f"{repo_id}をこの端末のprocess-loopの対象にするには--pathでcloneを関連付ける")
+                Check.MISTAKE.explain(f"{repo_id}をこの端末のprocess-loopの対象にするには--pathでクローンを関連付ける")
             )
         item = validated
     shareable = config_repositories.is_shared_id(repo_id)
@@ -287,7 +289,9 @@ def _require_matching_origin(repo_id: str, path: str | None) -> None:
     location = config_repositories.locate(pathlib.Path(path))
     if location is None or location.repo_id != repo_id:
         found = "Git作業ツリーではない" if location is None else f"originは{location.repo_id}"
-        raise ValueError(Check.MISTAKE.explain(f"{path}は{repo_id}のcloneではない（{found}）。同じoriginのcloneを指定する"))
+        raise ValueError(
+            Check.MISTAKE.explain(f"{path}は{repo_id}のクローンではない（{found}）。同じoriginのクローンを指定する")
+        )
 
 
 def dispatch(args: argparse.Namespace) -> None:
@@ -306,7 +310,7 @@ def dispatch(args: argparse.Namespace) -> None:
     elif isinstance(result, _ShortNameSaved):
         outcome.report_success(f"短縮名を保存した: {result.repo}")
     else:
-        outcome.report_success(f"repository登録を更新した: {result}")
+        outcome.report_success(f"リポジトリ登録を更新した: {result}")
 
 
 def _print_repositories(
@@ -392,6 +396,6 @@ def _require_remote_branches(repo_id: str, item: config_repositories.RepositoryE
         raise ValueError(
             Check.MISTAKE.explain(
                 f"originに無いブランチは登録できない: {', '.join(missing)}。"
-                f"originへブランチをpushするか、`git -C {path} branch -r`で名前を確かめて--branchesを直す"
+                f"originへブランチをプッシュするか、`git -C {path} branch -r`で名前を確かめて--branchesを直す"
             )
         )

@@ -94,7 +94,7 @@ def test_failures_report_stage(tmp_path: pathlib.Path) -> None:
 
     unreachable = _run(tmp_path, tmp_path / "missing.git", bin_dir)
     assert unreachable.returncode == 1
-    assert "cloneできませんでした" in unreachable.stderr
+    assert "クローンできませんでした" in unreachable.stderr
     assert not (tmp_path / "uv.log").exists()
 
     failing_bin = _uv_stub(tmp_path / "failing", exit_code=3)

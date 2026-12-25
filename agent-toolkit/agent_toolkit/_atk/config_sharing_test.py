@@ -519,14 +519,14 @@ def test_pending_rebase_defers_stage_model_migration(hosts, capsys, monkeypatch)
     hosts.write_local("a", stored)
 
     def refuse(*_args, **_kwargs):
-        raise config_shared_migration.git_sync.RebaseInProgressError("rebase中", hosts.tmp_path)
+        raise config_shared_migration.git_sync.RebaseInProgressError("リベース中", hosts.tmp_path)
 
     monkeypatch.setattr(config_shared_migration.git_sync, "has_remote", lambda _: False)
     monkeypatch.setattr(sync, "ensure_mutation_allowed", refuse)
     assert _main(hosts.tmp_path, "config", "get", "execute_models") == 0
     out, err = capsys.readouterr()
     assert stored["execute_models"] in out
-    assert "共有設定へ移せなかった: rebase中" in err
+    assert "共有設定へ移せなかった: リベース中" in err
     assert hosts.local("a") == stored
 
 

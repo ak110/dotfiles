@@ -37,7 +37,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--adopt",
             "adopt",
             "WI[=COMMIT]",
-            "WI:の行を持つcommitがないWI（調査だけのWI、ほかのcommitで済んだWI）か、途中成果の残りを終えたWIを採用する。",
+            "WI:の行を持つコミットがないWI（調査だけのWI、ほかのコミットで済んだWI）か、途中成果の残りを終えたWIを採用する。",
         ),
         ("--reject", "reject", "WI=REASON", "不採用にするWIと理由。"),
         (
@@ -50,7 +50,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--continue",
             "continue_wi",
             "WI",
-            "処理中のまま同じレーンで続けるWI。ブランチで渡す時はcommitのないWIだけ。",
+            "処理中のまま同じレーンで続けるWI。ブランチで渡す時はコミットのないWIだけ。",
         ),
         ("--leave", "leave", "WI", "今回は扱わないWI。"),
         ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
@@ -75,13 +75,13 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--result",
         type=pathlib.Path,
         metavar="PATH",
-        help="ブランチで渡す時にWIへ書く、実装・検証・レビューの結果のファイル。省くとcommitの件名を書く。",
+        help="ブランチで渡す時にWIへ書く、実装・検証・レビューの結果のファイル。省くとコミットの件名を書く。",
     )
     parser.add_argument("--check-only", action="store_true", help="何も変えずに、WIごとの扱いと、渡せるかを確かめる。")
     parser.add_argument(
         "--push",
         action="store_true",
-        help="ブランチをpushして渡す。GitLabのマージトレインなど、プロジェクトの手順書が自前の取り込みを定める時に付ける。",
+        help="ブランチをプッシュして渡す。GitLabのマージトレインなど、プロジェクトの手順書が自前の取り込みを定める時に付ける。",
     )
     parser.add_argument(
         "--run-verification",
@@ -105,7 +105,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "コマンドの誤判定の時に、レビュー後の差、WI: の行の不足、稼働中の担当の検査を警告にして続ける。"
-            "未commitの変更、統合先の前進、ほかのセッションの所有、リポジトリの検証の失敗は外れない。"
+            "未コミットの変更、統合先の前進、ほかのセッションの所有、リポジトリの検証の失敗は外れない。"
         ),
     )
     parser.add_argument("--reason", metavar="TEXT", default=None, help="--forceを使う理由。")
@@ -174,8 +174,8 @@ def _check_review(record: dict[str, typing.Any], tree: pathlib.Path, head: str, 
         try:
             reviewed = lane_records.git(tree, "rev-parse", "--verify", f"{given}^{{commit}}")
         except ValueError:
-            return f"--reviewed-headのcommitが見つからない: {given}"
-        heads, basis = [reviewed], "--reviewed-headに渡したcommit"
+            return f"--reviewed-headのコミットが見つからない: {given}"
+        heads, basis = [reviewed], "--reviewed-headに渡したコミット"
     else:
         started = record.get("lane_started_at")
         heads = lane_review_rounds.reviewed_heads(
@@ -217,7 +217,8 @@ def _integrate(request: lane_integration.Request, callers: frozenset[str], head:
             break
         # 進んだ統合先の取り込みは、担当が確かめた先端に含まれない。 pyfltr: allow-comment(判断の理由)
         request = dataclasses.replace(request, confirmed=False)
-        # 作業ツリーの先端は読み直さない。その間にほかの担当が足したcommitは、確かめていない。 pyfltr: allow-comment(判断の理由)
+        # 作業ツリーの先端は読み直さない。その間にほかの担当が足したコミットは、確かめていない。
+        # pyfltr: allow-comment(判断の理由)
         head = result["new_head"]
     return result
 
@@ -322,7 +323,7 @@ def _integrated(path: pathlib.Path, record: dict[str, typing.Any], state: dict[s
     head = state.get("new_head") or state["old_head"]
     described = [
         f"{row['name']}: {lane_treatments.LABELS[row['treatment']]}"
-        + (f"（commit {row['commit']}）" if "commit" in row else "")
+        + (f"（コミット {row['commit']}）" if "commit" in row else "")
         for row in state["input"]["wis"]
     ]
     output = _output(

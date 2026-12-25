@@ -95,7 +95,7 @@ def test_exec_review_wi_names_with_plan(tmp_path: pathlib.Path, basis: str, reco
 @pytest.mark.parametrize(
     "record, expected",
     [
-        pytest.param(f"{_WI_FIRST}の修正。{_WI_SECOND}も同じcommitで直した", {_WI_FIRST, _WI_SECOND}, id="prose"),
+        pytest.param(f"{_WI_FIRST}の修正。{_WI_SECOND}も同じコミットで直した", {_WI_FIRST, _WI_SECOND}, id="prose"),
         pytest.param(f"説明\n  対象WI: {_WI_FIRST}\n参考: {_WI_REFERENCE}", {_WI_FIRST}, id="indented-line"),
         pytest.param("記録なし（依頼文だけの作業）", set(), id="no-record"),
     ],

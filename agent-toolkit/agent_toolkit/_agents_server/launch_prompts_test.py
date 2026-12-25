@@ -22,7 +22,7 @@ from agent_toolkit._common import delegated_session, plugin_roots, runtime_envir
 from agent_toolkit._testing.agents_server_claude_support import _capture_options
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX shellによる実行の受入例")
+@pytest.mark.skipif(os.name == "nt", reason="POSIXシェルによる実行の受入例")
 def test_python_runtime_information_runs_json_without_python_on_path(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -337,7 +337,7 @@ def test_distributed_playbook_assembles_every_launch_kind(kind: LaunchKind) -> N
     assert launch_prompts.auto_resume_notice()
 
 
-# test-copy-contract: 起動側とhook側の区分を比べ、スキルを使わない軽量の委譲先へスキルの起動を案内する不整合を防ぐ。
+# test-copy-contract: 起動側とフック側の区分を比べ、スキルを使わない軽量の委譲先へスキルの起動を案内する不整合を防ぐ。
 def test_lightweight_launch_kinds_match_hook_copy() -> None:
     assert delegated_session.LIGHTWEIGHT_LAUNCH_KINDS == launch_prompts.LIGHTWEIGHT_LAUNCH_KINDS
 

@@ -129,7 +129,7 @@ def test_fixed_return_values_are_not_english_prose(text: str) -> None:
         (
             "統合完了\n"
             "統合後のHEAD: 0123456789abcdef0123456789abcdef01234567\n"
-            'adoptを延期したAWIとcommit: [{"awi":"20260101-ccc.md","commit":"0123456789abcdef0123456789abcdef01234567"}]\n'
+            'adoptを延期したAWIとコミット: [{"awi":"20260101-ccc.md","commit":"0123456789abcdef0123456789abcdef01234567"}]\n'
             "adoptしたWI: 20260101-aaa.md, 20260101-bbb.md\n"
             "rejectしたWI: なし\n"
             '変更したエージェント向け文書: ["docs/example/exec.subagent.md"]'
@@ -140,7 +140,7 @@ def test_fixed_return_values_are_not_english_prose(text: str) -> None:
             "保存した計画ファイル: []\n"
             "adoptしたWI: なし\n"
             "rejectしたWI: なし\n"
-            "adoptを延期したAWIとcommit: []\n"
+            "adoptを延期したAWIとコミット: []\n"
             "今回変更したエージェント向け文書: []\n"
             '累積で変更したエージェント向け文書: ["docs/example/exec.subagent.md"]'
         ),

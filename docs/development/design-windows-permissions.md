@@ -4,10 +4,10 @@
 
 ## 所有者だけが使うディレクトリの作成
 
-状態ディレクトリとmanaged-tempは、Windowsでは親（ユーザーprofile配下）から継承するACLで作る。
+状態ディレクトリとmanaged-tempは、Windowsでは親（ユーザープロファイル配下）から継承するACLで作る。
 Windowsの`os.mkdir`と`tempfile.mkdtemp`は0o700のとき`D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)`の保護付きDACLを付ける。
 OWNER RIGHTSは対象の所有者を指し、昇格したプロセスが作ったファイルの所有者は`BUILTIN\Administrators`になるため、同じユーザーの非昇格のプロセスが読めなかった（2026年11月19日、管理サービスの世代索引で発生）。
-ユーザーprofile配下の継承するACLはユーザー・SYSTEM・Administratorsに限られるため、継承に任せても他のユーザーへは公開しない。
+ユーザープロファイル配下の継承するACLはユーザー・SYSTEM・Administratorsに限られるため、継承に任せても他のユーザーへは公開しない。
 作成後に保護付きDACLを継承へ付け替える案は、作成のたびにACLの操作と失敗の分岐が加わるため採らない。
 
 ## 読めない状態ファイルの修復
@@ -20,23 +20,23 @@ OWNER RIGHTSは対象の所有者を指し、昇格したプロセスが作っ�
 外部の仕様と観測は次のとおりである。
 
 - OWNER RIGHTSのACEがなければ、所有者は暗黙にREAD_CONTROLとWRITE_DACを持つ（Microsoftの資料「Owner of a New Object」と、MS-DTYPのOWNER_RIGHTSの定義）。
-  所有者がユーザーの項目を非昇格の実行で戻せることは、Administratorsを拒否専用にしたtokenを使うWindowsのCIで確かめた。
+  所有者がユーザーの項目を非昇格の実行で戻せることは、Administratorsを拒否専用にしたトークンを使うWindowsのCIで確かめた。
 - `CreateFileW`は要求にSYNCHRONIZEを加え（`FILE_FLAG_OVERLAPPED`を付けても同じ）、所有者の暗黙の権限だけでは開けなかった。
   そのため`NtOpenFile`でREAD_CONTROL・WRITE_DAC・FILE_READ_ATTRIBUTESだけを求めて開く。
   FILE_READ_ATTRIBUTESは、ACLが許可しなくても親ディレクトリを列挙できる呼び出し元に許可された（2026年11月19日、WindowsのCI）。
-- 非昇格のtokenで親の保護を外すと、OSは書けない配下を更新しないまま成功を返す。
+- 非昇格のトークンで親の保護を外すと、OSは書けない配下を更新しないまま成功を返す。
   全項目を走査するため、残った配下も同じ走査で見つかる。
-- `icacls /reset /T`はjunctionの先までたどりうるため案内しない。
-- 継承したOWNER RIGHTSのACEも対象にした実装は、WindowsのCIで更新検証のhomeが`tempfile.mkdtemp`の配下にあり、戻した後も全配下を対象と誤認して2823件の配下ごとに走査と再計算を繰り返し、93.7秒かかった。
+- `icacls /reset /T`はジャンクションの先までたどりうるため案内しない。
+- 継承したOWNER RIGHTSのACEも対象にした実装は、WindowsのCIで更新検証のホームが`tempfile.mkdtemp`の配下にあり、戻した後も全配下を対象と誤認して2823件の配下ごとに走査と再計算を繰り返し、93.7秒かかった。
   明示したACEだけを対象にした実装は5件を戻して5.7秒で終えた。
 - 親が自動継承の印を持たないと、`GetFileSecurityW`が返すOSの記録では継承したACEにも`ID`が付かず、明示したACEと区別できない（2026年11月19日、sthenoで観測）。
   `GetNamedSecurityInfoW`は`ID`を補うが1項目あたりの所要が約2倍のため使わず、保護の有無で判定する。
-- OSの継承の再計算がjunctionの先のACLを変えないことをCIで確かめた。
+- OSの継承の再計算がジャンクションの先のACLを変えないことをCIで確かめた。
   WindowsのCIでは空のディレクトリ5051件の走査とACLの読み取りが0.62秒だったため、更新のたびに走査する。
 
-変更する対象は、reparse pointをたどらずに開いたハンドルで判定し直し、同じハンドルで変更する。
-昇格した実行の判定と変更の間に、非昇格のプロセスが対象をjunctionへ差し替えても、差し替え先のACLを変えないためである。
-ディレクトリを戻した時のOSによる配下の継承の再計算が、ハードリンクを通じてroot外の実体のACLを変えうる点は対処していない（推論、未検証）。
+変更する対象は、リパースポイントをたどらずに開いたハンドルで判定し直し、同じハンドルで変更する。
+昇格した実行の判定と変更の間に、非昇格のプロセスが対象をジャンクションへ差し替えても、差し替え先のACLを変えないためである。
+ディレクトリを戻した時のOSによる配下の継承の再計算が、ハードリンクを通じてルート外の実体のACLを変えうる点は対処していない（推論、未検証）。
 修復を管理サービスの起動時に行う案は、起動の上限30秒の内側で配下全体を走査することになり、昇格した実行が書く前に戻す順序も保証できないため採らない。
 
 ## 昇格した更新での管理サービスの扱い
@@ -44,24 +44,24 @@ OWNER RIGHTSは対象の所有者を指し、昇格したプロセスが作っ�
 この版は管理サービスを起動しないため、昇格した実行が管理サービスを公開して非昇格の会話から使えなくなる問題は起きない。
 UACの管理者承認モードのWindowsで、昇格したプロセスから`update-dotfiles`を実行した回は、更新の前から残る管理サービスの片付けを省き、次の非昇格の実行へ延ばす。
 非昇格のプロセスが使う管理サービスを、昇格したプロセスからは接続して確かめられないためである。
-判定にSSHのログオンのtokenの種類を使わないのは、それで通常のプロセスの昇格を判別できるかを確かめていないためである。
+判定にSSHのログオンのトークンの種類を使わないのは、それで通常のプロセスの昇格を判別できるかを確かめていないためである。
 
 `update-dotfiles`自体は昇格した実行を拒否しない。
-GitHub ActionsのWindows runnerは昇格したtokenで初回導入と旧コミットからの更新を検証し、SSHからの更新も昇格したtokenで動くためである。
+GitHub ActionsのWindowsランナーは昇格したトークンで初回導入と旧コミットからの更新を検証し、SSHからの更新も昇格したトークンで動くためである。
 状態ディレクトリは継承するACLで作るため、昇格した実行が書いたファイルも同じユーザーの非昇格のプロセスが読める。
-SSHの昇格したtoken（High Mandatory Level）ではRedirectionGuardが有効になり、非昇格のユーザーが作ったjunctionをたどれず`WinError 448`になった（別の作業の調査）。
-修復の工程はjunctionをたどらないため影響を受けないが、ほかの工程は昇格した実行で同じ形の失敗を起こしうる。
+SSHの昇格したトークン（High Mandatory Level）ではRedirectionGuardが有効になり、非昇格のユーザーが作ったジャンクションをたどれず`WinError 448`になった（別の作業の調査）。
+修復の工程はジャンクションをたどらないため影響を受けないが、ほかの工程は昇格した実行で同じ形の失敗を起こしうる。
 
 ## SSHからの非昇格の実行
 
 `ssh-unelevated`（`pytools/ssh_unelevated/`）は、予定タスク（`LogonType Interactive`、`RunLevel Limited`）を一時登録して、ログオン中のユーザーの対話セッションで実行する。
-鍵認証のsshのセッションのtokenはネットワークのログオン（`NT AUTHORITY\NETWORK`）でHigh Mandatory Levelになる。
-タスクのtokenは対話のログオン（`NT AUTHORITY\INTERACTIVE`、`CONSOLE LOGON`）でMedium Mandatory Levelになり、作ったファイルの所有者はユーザーだった（2026年11月19日、sthenoで観測）。
+鍵認証のsshのセッションのトークンはネットワークのログオン（`NT AUTHORITY\NETWORK`）でHigh Mandatory Levelになる。
+タスクのトークンは対話のログオン（`NT AUTHORITY\INTERACTIVE`、`CONSOLE LOGON`）でMedium Mandatory Levelになり、作ったファイルの所有者はユーザーだった（2026年11月19日、sthenoで観測）。
 sshのセッションは既に管理者の権限を持つため、任意のスクリプトを非昇格で実行できても新しい権限は加わらない。
 
 採らなかった案は次のとおりである。
 
-- `runas /trustlevel`: sshのセッションのtokenから制限付きのtokenを作り、対話のログオンのtokenにはならない（呼び出し元のtokenを制限する仕組みからの推論。sshから試した起動では結果を回収できなかった）。
+- `runas /trustlevel`: sshのセッションのトークンから制限付きのトークンを作り、対話のログオンのトークンにはならない（呼び出し元のトークンを制限する仕組みからの推論。sshから試した起動では結果を回収できなかった）。
 - sthenoに定義した更新・診断のジョブを名前で起動する案: 確認の内容が変わるたびにdotfilesの変更が要る。
 - 起動部の`[Console]::In`のまま、本文の長さを先に送るか、改行までを読む方式: 読み始めた時点でパイプが空なら、`[Console]::In`と同じ待ちに入る。
 - P/Invokeの`Add-Type`で標準入力のハンドルを得る案: 実行ごとにC#のコンパイルが要る。
@@ -102,7 +102,7 @@ EOFが届かないのは、接続先のsshdが同時に始めた別のコマン�
 そのジョブの制限のフラグは0で、`JOB_OBJECT_LIMIT_BREAKAWAY_OK`・`JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`・`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`のどれも持たない。
 Codexは`app-server daemon`を止める前に切り離した起動を試し（openai/codexの`codex-rs/app-server-daemon/src/backend/windows.rs`の`ensure_detached_launch`）。
 それがアクセス拒否で失敗すると`this Windows launcher prevents background processes from outliving it`を返す。
-そのため`update-dotfiles`の「Codex pluginのインストール」がdaemonを再起動できずに失敗した。
+そのため`update-dotfiles`の「Codexプラグインのインストール」がデーモンを再起動できずに失敗した。
 ユーザーが端末から起動したPowerShellと`explorer.exe`はどのジョブにも属していなかった。
 WMIの`Win32_Process.Create`で切り離して起動し直したプロセスはどのジョブにも属さず、Medium Mandatory Levelで動き、切り離した起動も成功した。
 
@@ -112,8 +112,8 @@ WMIの`Win32_Process.Create`で切り離して起動し直したプロセスは�
 - `explorer.exe`に起動させる案（`ShellWindows`のCOMから`ShellExecute`）: 起動したプロセスのIDが得られず、待機と停止の判定を作り直す必要がある。
   遠隔操作の手口と同じ形のため、Defenderの検出も招きやすい（推論）。
 - 親プロセスを指定して`explorer.exe`の子として起動する案（`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`）: 実行ごとにC#のコンパイルが要り、親の偽装は検出の対象になりやすい（推論）。
-- sshのセッションから`explorer.exe`のtokenで`CreateProcessWithTokenW`を呼ぶ案: 予定タスクを使わない作りへの書き換えになり、他のプロセスのtokenの複製も検出の対象になりやすい（推論）。
-- Codexのdaemonの再起動だけを避ける案: 切り離して起動する他の処理が同じ理由で失敗する。
+- sshのセッションから`explorer.exe`のトークンで`CreateProcessWithTokenW`を呼ぶ案: 予定タスクを使わない作りへの書き換えになり、他のプロセスのトークンの複製も検出の対象になりやすい（推論）。
+- Codexのデーモンの再起動だけを避ける案: 切り離して起動する他の処理が同じ理由で失敗する。
 
 ### 後始末
 

@@ -81,7 +81,7 @@ def strip_ansi(text: str) -> str:
 
 
 def format_cli_error(result: subprocess.CompletedProcess[str] | None) -> str:
-    """Claude Code CLI は本質的なエラーメッセージを stdout に書き込むことがあり、stderr のみでは原因特定が難しい。
+    """Claude Code CLI は本質的なエラーメッセージを標準出力に書き込むことがあり、標準エラー出力のみでは原因特定が難しい。
     pyfltr: allow-comment(外部制約)
     """
     if result is None:

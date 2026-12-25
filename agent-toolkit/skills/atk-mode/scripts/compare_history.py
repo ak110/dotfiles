@@ -17,41 +17,41 @@ from agent_toolkit._git import command as git_command
 _HELP_DESCRIPTION = """履歴操作の検収と完全OID対応表の生成。検収しない対応は保存しない。
 
 本スクリプトは履歴を読み取るだけで、認可・公開済みの確認・操作の実行は呼出側が所有する。
-rebaseは変更内容の一意な対応を検収する。統合先に既にある同一変更は、旧commitの変更が新baseに残っている
-（新baseへ逆適用でき、順適用できない）場合に限りその既存commitへ対応付ける。
-統合先の後続commitが変更箇所や文脈を書き換えた場合は、書換えと取消しを差分の適用で区別できないため、
-`--resolved-conflict`で明示した旧commitに限り対応付ける。新baseへ順適用できる取消しは明示しても拒否するが、
+リベースは変更内容の一意な対応を検収する。統合先に既にある同一変更は、旧コミットの変更が新baseに残っている
+（新baseへ逆適用でき、順適用できない）場合に限りその既存コミットへ対応付ける。
+統合先の後続コミットが変更箇所や文脈を書き換えた場合は、書換えと取消しを差分の適用で区別できないため、
+`--resolved-conflict`で明示した旧コミットに限り対応付ける。新baseへ順適用できる取消しは明示しても拒否するが、
 取消し後の文脈編集のように差分の適用で区別できない喪失は機械的に排除できず、明示する側の検収に委ねる。
-明示した競合解消commitは件名・相対順と、旧commitの変更パスのうち統合先に残るものを含むことで対応付ける。
+明示した競合解消コミットは件名・相対順と、旧コミットの変更パスのうち統合先に残るものを含むことで対応付ける。
 同一変更が系列内で繰り返す場合（導入・復元・再導入など）は内容で対応先を決められないため、
-旧新が同数のときに限り位置で対応付ける。rebaseは相対順を保つため、同数の系列で相対順を保つ全単射は
+旧新が同数のときに限り位置で対応付ける。リベースは相対順を保つため、同数の系列で相対順を保つ全単射は
 位置対応だけである。件数が異なる（統合先で一部が省略された）場合は、どの重複が省略されたかを決められず拒否する。
-旧commitの変更パスの一部を意図して外した書換えは、`--exclude-path`で明示した旧commitとパスだけを除いて検収する。
-パスの減少を指定なしに認めると意図しない欠落と区別できないため、除外後の変更パス集合と新commitの変更パス集合の一致、
+旧コミットの変更パスの一部を意図して外した書換えは、`--exclude-path`で明示した旧コミットとパスだけを除いて検収する。
+パスの減少を指定なしに認めると意図しない欠落と区別できないため、除外後の変更パス集合と新コミットの変更パス集合の一致、
 件名、相対順を検収し、残る変更内容は通常と同じ基準で比べる。
 `git range-diff`の表示は差分の類似度による割当であり、同一内容の組の入替えを区別しないため、完全OID対応の根拠にしない。
-autosquashはtree・件数・制御件名・fixup対象以外の変更内容の不変を検収する。
-amendは旧新が異なる1commitで、baseと順序付きの親が一致することを検収する。
-マージcommitではamend前に記録したステージ済みツリーと新HEADのツリーも照合する。
+autosquashはツリー・件数・制御件名・fixup対象以外の変更内容の不変を検収する。
+amendは旧新が異なる1コミットで、baseと順序付きの親が一致することを検収する。
+マージコミットではamend前に記録したステージ済みツリーと新HEADのツリーも照合する。
 """
 
 _CONTROL = ("fixup! ", "squash! ", "amend! ")
 _ACTION = (
-    "エラーが示した対象と端点を確認する。rebaseの競合解消で内容が変わった旧commitだけを"
-    "--resolved-conflictへ反復指定して再実行する。旧commitの変更パスの一部を意図して外した場合は、"
-    "その旧commitと外したパスを--exclude-pathへ反復指定する。それ以外の内容変化は履歴操作を中止して委譲元へ返す"
+    "エラーが示した対象と端点を確認する。リベースの競合解消で内容が変わった旧コミットだけを"
+    "--resolved-conflictへ反復指定して再実行する。旧コミットの変更パスの一部を意図して外した場合は、"
+    "その旧コミットと外したパスを--exclude-pathへ反復指定する。それ以外の内容変化は履歴操作を中止して委譲元へ返す"
 )
 _AUTOSQUASH_ACTION = (
     "エラーが示した対象と端点を確認する。--resolved-conflictと--exclude-pathは--operation rebaseだけで受け付ける。"
     "autosquashが競合した場合は、`agent-toolkit:commit-changes/SKILL.md`「失敗時の扱い」に従って競合を解消し、"
     "rebase --continueで続けた後の新HEADで再実行する。"
-    "fixupを宛先と別のcommitへ統合した履歴は検収できないため、それ以外の内容変化は履歴操作を中止して委譲元へ返す"
+    "fixupを宛先と別のコミットへ統合した履歴は検収できないため、それ以外の内容変化は履歴操作を中止して委譲元へ返す"
 )
 _AMEND_ACTION = (
     "--old-baseと--new-baseへamend前HEADの第1親、--old-headへamend直前のHEAD、--new-headへamend後のHEADを指定する。"
-    "マージcommitの--expected-treeにはamend前にgit write-treeで記録したOIDを渡す。"
+    "マージコミットの--expected-treeにはamend前にgit write-treeで記録したOIDを渡す。"
     "事前に記録していなければamend後の値で代用せず、対応表を発行しない。"
-    "2件以上のcommitを書き換えた場合は--operation rebaseかautosquashで検収する"
+    "2件以上のコミットを書き換えた場合は--operation rebaseかautosquashで検収する"
 )
 
 
@@ -151,7 +151,7 @@ def _same_content(work_dir: pathlib.Path, old_oid: str, new_oid: str, excluded: 
             env=environment,
         )
         if read_tree.returncode:
-            raise ValueError(f"一時indexへの親treeの読込に失敗: {new_oid}")
+            raise ValueError(f"一時インデックスへの親ツリーの読込に失敗: {new_oid}")
         applied = git_command.run(
             ["--no-pager", "-C", str(work_dir), "apply", "--cached", "--3way"],
             input=patch,
@@ -172,7 +172,7 @@ def _same_content(work_dir: pathlib.Path, old_oid: str, new_oid: str, excluded: 
             env=environment,
         )
         if written.returncode:
-            raise ValueError(f"一時indexのtree書込に失敗: {old_oid} -> {new_oid}")
+            raise ValueError(f"一時インデックスのツリー書込に失敗: {old_oid} -> {new_oid}")
     return written.stdout.strip() == _git(work_dir, "rev-parse", f"{new_oid}^{{tree}}").strip()
 
 
@@ -186,14 +186,14 @@ def _upstream_mapping(
     acknowledged: set[str],
     excluded: set[str],
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """重なる書換えは取消しと区別できないため、`acknowledged`（`--resolved-conflict`）で明示された旧commitだけを受理し、
+    """重なる書換えは取消しと区別できないため、`acknowledged`（`--resolved-conflict`）で明示された旧コミットだけを受理し、
     2つ目の戻り値で返す。 pyfltr: allow-comment(判断の理由)
     """
     if len(old) <= len(new):
         return {}, {}
     old_ids = {oid: _content_id(work_dir, oid) for oid in old}
     if len(set(old_ids.values())) != len(old):
-        raise ValueError("変更内容が重複し、commitの対応が一意ではありません")
+        raise ValueError("変更内容が重複し、コミットの対応が一意ではありません")
     new_ids = {_content_id(work_dir, oid) for oid in new}
     upstream = _git(work_dir, "rev-list", "--no-merges", f"{old_base}..{new_base}").splitlines()
     upstream_ids = {oid: _content_id(work_dir, oid) for oid in upstream}
@@ -211,13 +211,13 @@ def _upstream_mapping(
         if state == "retained" and oid not in explicit:
             mapping[oid] = matches[0]
         elif state == "rewritten" and oid in acknowledged and oid in excluded:
-            raise ValueError(f"--exclude-pathを指定した旧commitは、統合先の同一変更への対応付けと併用できません: {oid}")
+            raise ValueError(f"--exclude-pathを指定した旧コミットは、統合先の同一変更への対応付けと併用できません: {oid}")
         elif state == "rewritten" and oid in acknowledged:
             mapping[oid] = matches[0]
             rewritten[oid] = matches[0]
         elif state == "rewritten":
             raise ValueError(
-                f"統合先の同一変更{matches[0]}が後続commitで書き換えられ、取消しと区別できません: {oid}。"
+                f"統合先の同一変更{matches[0]}が後続コミットで書き換えられ、取消しと区別できません: {oid}。"
                 "書換え後の統合先でこの変更に依存するレーンの変更が成立することを確かめた場合だけ、"
                 f"--resolved-conflict {oid}を指定して再実行する"
             )
@@ -262,7 +262,7 @@ def _retention_at(work_dir: pathlib.Path, oid: str, base: str) -> str:
             env=environment,
         )
         if loaded.returncode:
-            raise ValueError(f"新baseを一時indexへ読み込めません: {base}: {loaded.stderr.strip()}")
+            raise ValueError(f"新baseを一時インデックスへ読み込めません: {base}: {loaded.stderr.strip()}")
         if apply("apply", "--cached", "--check") == 0:
             return "lost"
         return "retained" if apply("apply", "--cached", "--check", "-R") == 0 else "rewritten"
@@ -287,10 +287,10 @@ def _check_pair(
         _check_exclusion(work_dir, oid, target, excluded)
     if oid not in conflicts:
         if not _same_content(work_dir, oid, target, excluded):
-            raise ValueError(f"変更内容が対応しない旧commit: {oid} -> {target}。変更内容の全1対1対応ではありません")
+            raise ValueError(f"変更内容が対応しない旧コミット: {oid} -> {target}。変更内容の全1対1対応ではありません")
         return
     if _same_content(work_dir, oid, target, excluded):
-        raise ValueError(f"--resolved-conflictに指定した旧commitの内容が変わっていません: {oid}")
+        raise ValueError(f"--resolved-conflictに指定した旧コミットの内容が変わっていません: {oid}")
     paths, target_paths = _changed_paths(work_dir, oid) - excluded, _changed_paths(work_dir, target)
     missing = sorted(
         path
@@ -298,7 +298,7 @@ def _check_pair(
         if not _exists_in_parent(work_dir, oid, path) or _exists_in_parent(work_dir, target, path)
     )
     if _git(work_dir, "show", "-s", "--format=%s", oid) != _git(work_dir, "show", "-s", "--format=%s", target) or missing:
-        raise ValueError(f"競合解消commitの件名または変更パスが対応しません: {oid} -> {target}")
+        raise ValueError(f"競合解消コミットの件名または変更パスが対応しません: {oid} -> {target}")
     if target_paths - paths:
         added_paths[oid, target] = sorted(target_paths - paths)
     if paths - target_paths:
@@ -307,16 +307,16 @@ def _check_pair(
 
 def _check_exclusion(work_dir: pathlib.Path, oid: str, target: str, excluded: frozenset[str]) -> None:
     if _git(work_dir, "show", "-s", "--format=%s", oid) != _git(work_dir, "show", "-s", "--format=%s", target):
-        raise ValueError(f"--exclude-pathに指定した旧commitの件名が対応しません: {oid} -> {target}")
+        raise ValueError(f"--exclude-pathに指定した旧コミットの件名が対応しません: {oid} -> {target}")
     remaining, target_paths = _changed_paths(work_dir, oid) - excluded, _changed_paths(work_dir, target)
     if excluded & target_paths:
         raise ValueError(
-            f"--exclude-pathに指定したパスが新commitでも変更されています: {oid} -> {target}: "
+            f"--exclude-pathに指定したパスが新コミットでも変更されています: {oid} -> {target}: "
             f"{', '.join(sorted(excluded & target_paths))}"
         )
     if remaining != target_paths:
         raise ValueError(
-            f"除外後の変更パスが新commitの変更パスと一致しません: {oid} -> {target}: "
+            f"除外後の変更パスが新コミットの変更パスと一致しません: {oid} -> {target}: "
             f"{', '.join(sorted(remaining ^ target_paths))}"
         )
 
@@ -326,16 +326,16 @@ def _exclusions(work_dir: pathlib.Path, old: list[str], pairs: list[list[str]]) 
     for value, path in pairs:
         oid = _git(work_dir, "rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}").strip()
         if oid not in old:
-            raise ValueError(f"--exclude-pathの旧commitが旧系列にありません: {oid}")
+            raise ValueError(f"--exclude-pathの旧コミットが旧系列にありません: {oid}")
         collected.setdefault(oid, set()).add(path)
     for oid, excluded in collected.items():
         paths = _changed_paths(work_dir, oid)
         if excluded - paths:
             raise ValueError(
-                f"--exclude-pathに旧commitが変更していないパスがあります: {oid}: {', '.join(sorted(excluded - paths))}"
+                f"--exclude-pathに旧コミットが変更していないパスがあります: {oid}: {', '.join(sorted(excluded - paths))}"
             )
         if excluded == paths:
-            raise ValueError(f"--exclude-pathが旧commitの全ての変更パスを除外しています: {oid}")
+            raise ValueError(f"--exclude-pathが旧コミットの全ての変更パスを除外しています: {oid}")
     return {oid: frozenset(excluded) for oid, excluded in collected.items()}
 
 
@@ -360,7 +360,7 @@ def _rebase(
     removed_paths: dict[tuple[str, str], list[str]],
 ) -> dict[str, str]:
     if len(old) != len(new) or not conflicts <= set(old):
-        raise ValueError(f"旧新の件数または--resolved-conflictの旧commitが不正です: old={old}, new={new}")
+        raise ValueError(f"旧新の件数または--resolved-conflictの旧コミットが不正です: old={old}, new={new}")
     old_ids = [_content_id(work_dir, oid, exclusions.get(oid, frozenset())) for oid in old]
     new_ids = [_content_id(work_dir, oid) for oid in new]
     if len(set(old_ids)) != len(old) or len(set(new_ids)) != len(new):
@@ -372,7 +372,7 @@ def _rebase(
             for oid, target in mapping.items():
                 _check_pair(work_dir, oid, target, conflicts, exclusions, added_paths, removed_paths)
         except ValueError as error:
-            raise ValueError(f"変更内容が重複し、commitの対応が一意ではありません（位置対応の検収: {error}）") from error
+            raise ValueError(f"変更内容が重複し、コミットの対応が一意ではありません（位置対応の検収: {error}）") from error
         return mapping
     destinations = dict(zip(new_ids, new, strict=True))
     mapping = {}
@@ -397,7 +397,7 @@ def _rebase(
             for other, target in mapping.items()
             if other != oid
         ):
-            kind = "競合解消commit" if oid in conflicts else "--exclude-pathに指定した旧commit"
+            kind = "競合解消コミット" if oid in conflicts else "--exclude-pathに指定した旧コミット"
             raise ValueError(f"{kind}の相対順が対応しません: {oid}")
     return {oid: mapping[oid] for oid in old}
 
@@ -406,9 +406,9 @@ def _autosquash(work_dir: pathlib.Path, old: list[str], new: list[str]) -> dict[
     subjects = {oid: _git(work_dir, "show", "-s", "--format=%s", oid).strip() for oid in old}
     originals = [oid for oid in old if not subjects[oid].startswith(_CONTROL)]
     if len(originals) != len(new):
-        raise ValueError(f"旧件数から制御件名のcommit数を引いた値と新件数が一致しません: {len(originals)} != {len(new)}")
+        raise ValueError(f"旧件数から制御件名のコミット数を引いた値と新件数が一致しません: {len(originals)} != {len(new)}")
     if _git(work_dir, "rev-parse", f"{old[-1]}^{{tree}}") != _git(work_dir, "rev-parse", f"{new[-1]}^{{tree}}"):
-        raise ValueError("操作前後のHEADのtreeが一致しません")
+        raise ValueError("操作前後のHEADのツリーが一致しません")
     if any(_git(work_dir, "show", "-s", "--format=%s", oid).strip().startswith(_CONTROL) for oid in new):
         raise ValueError("新系列にfixup!・squash!・amend!の制御件名が残っています")
     targets: dict[str, str] = {}
@@ -420,7 +420,7 @@ def _autosquash(work_dir: pathlib.Path, old: list[str], new: list[str]) -> dict[
         if len(matches) != 1:
             raise ValueError(f"fixup対象が一意な完全OIDまたは件名ではありません: {oid} -> {target!r}")
         if old.index(matches[0]) >= old.index(oid):
-            raise ValueError(f"fixup対象が修正commitより前にありません: {oid} -> {matches[0]}")
+            raise ValueError(f"fixup対象が修正コミットより前にありません: {oid} -> {matches[0]}")
         targets[oid] = matches[0]
     roots: dict[str, str] = {}
     for oid, target in targets.items():
@@ -436,7 +436,7 @@ def _autosquash(work_dir: pathlib.Path, old: list[str], new: list[str]) -> dict[
     amended = {root for oid, root in roots.items() if subjects[oid].startswith("amend! ")}
     for old_oid, new_oid in mapping.items():
         if old_oid not in amended and subjects[old_oid] != _git(work_dir, "show", "-s", "--format=%s", new_oid).strip():
-            raise ValueError(f"元commitの順序または件名が対応しません: {old_oid} -> {new_oid}")
+            raise ValueError(f"元コミットの順序または件名が対応しません: {old_oid} -> {new_oid}")
         if old_oid not in roots.values() and not _same_content(work_dir, old_oid, new_oid):
             raise ValueError(f"fixup対象以外の変更内容が変わりました: {old_oid} -> {new_oid}")
     mapping.update({oid: mapping[root] for oid, root in roots.items()})
@@ -457,7 +457,7 @@ def _amend(
     if old_parents != new_parents:
         raise ValueError(f"amendの旧新HEADの親が順序も含めて一致しません: old={old_parents}, new={new_parents}")
     if len(old_parents) > 1 and expected_tree is None:
-        raise ValueError("マージcommitのamendには、事前に記録したツリーのOIDを--expected-treeへ指定してください")
+        raise ValueError("マージコミットのamendには、事前に記録したツリーのOIDを--expected-treeへ指定してください")
     if expected_tree is not None:
         tree = _git(work_dir, "rev-parse", "--verify", f"{new_head}^{{tree}}").strip()
         if expected_tree != tree:
@@ -472,20 +472,20 @@ def main(argv: list[str] | None = None) -> int:
         "--work-dir", type=pathlib.Path, metavar="DIR", required=True, help="Git比較を実行するworktreeの絶対パス"
     )
     for endpoint in ("old-base", "old-head", "new-base", "new-head"):
-        parser.add_argument(f"--{endpoint}", required=True, help="baseを除くheadまでの系列の端点commit")
+        parser.add_argument(f"--{endpoint}", required=True, help="baseを除くheadまでの系列の端点コミット")
     parser.add_argument(
         "--output", type=pathlib.Path, metavar="PATH", required=True, help="検収済みの完全OID対応を保存するJSONの絶対パス"
     )
     parser.add_argument(
-        "--expected-tree", metavar="OID", help="amend前のgit write-treeが返した完全OID。マージcommitのamendには必須"
+        "--expected-tree", metavar="OID", help="amend前のgit write-treeが返した完全OID。マージコミットのamendには必須"
     )
     parser.add_argument(
         "--resolved-conflict",
         action="append",
         default=None,
         metavar="OID",
-        help="rebaseの競合解消で内容が変わった旧commit。件名・相対順と、旧commitの変更パスのうち統合先に残るものを含むことを検収する。"
-        "統合先の同一変更が後続commitで書き換えられ省略された旧commitは、書換え後の成立を確かめた場合だけ指定して対応付ける。反復指定",
+        help="リベースの競合解消で内容が変わった旧コミット。件名・相対順と、旧コミットの変更パスのうち統合先に残るものを含むことを検収する。"
+        "統合先の同一変更が後続コミットで書き換えられ省略された旧コミットは、書換え後の成立を確かめた場合だけ指定して対応付ける。反復指定",
     )
     parser.add_argument(
         "--exclude-path",
@@ -493,8 +493,8 @@ def main(argv: list[str] | None = None) -> int:
         nargs=2,
         default=None,
         metavar=("OID", "PATH"),
-        help="rebaseで変更パスの一部を意図して外した旧commitと、外したリポジトリ相対パス。パスはパターンとして展開せず文字列で一致させる。"
-        "除外後の変更パスが新commitの変更パスと一致することと、件名・相対順・残る変更内容を検収する。反復指定",
+        help="リベースで変更パスの一部を意図して外した旧コミットと、外したリポジトリ相対パス。パスはパターンとして展開せず文字列で一致させる。"
+        "除外後の変更パスが新コミットの変更パスと一致することと、件名・相対順・残る変更内容を検収する。反復指定",
     )
     args = parser.parse_args(argv)
     exclusions: dict[str, frozenset[str]] = {}

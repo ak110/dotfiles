@@ -34,7 +34,7 @@ agent-toolkitと併用する場合は、Codexでは両プラグインを明示�
 `agent-basics/plugin.json`と同じディレクトリの`skills/`を、Agent Plugins対応ホストへ渡す。
 独立パッケージとして利用できる。
 
-## 単独導入のbootstrap
+## 単独導入のブートストラップ
 
 dotfilesリポジトリの[導入スクリプト](https://github.com/ak110/dotfiles/blob/master/install-claude.sh)は、Claude CodeとCodexへagent-basicsを単独導入でき、既存のtoolkit運用規範・MCP設定・atkラッパーを保持する。
 

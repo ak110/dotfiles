@@ -35,7 +35,7 @@ _CANCELED_OUT = Property(
 )
 _ADOPTED_ONCE = Property(
     "入った変更だけを1回採用する",
-    "採用になるのは入った変更のWIだけで、1回だけである。担当がpushの直後に止まっても、次の担当が採用を終える",
+    "採用になるのは入った変更のWIだけで、1回だけである。担当がプッシュの直後に止まっても、次の担当が採用を終える",
     "入っていない変更が採用済みと記録されるか、入った変更のWIが残り続ける",
 )
 
@@ -199,7 +199,7 @@ MUTANTS = Mutants(
     (
         Mutant(
             "push-without-lease",
-            "統合先が候補を作った時のままかを確かめずにpushする。",
+            "統合先が候補を作った時のままかを確かめずにプッシュする。",
             _NOT_LOST,
             (Swap(lane_records, "git", _without_lease),),
             ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
@@ -284,7 +284,7 @@ def test_two_workers_never_lose_or_repeat_a_change(
             world.land(tmp_path / "next", left)
         states = tuple(f"{name}={state}{'+' if name[0].lower() in landed else ''}" for name, state in world.wis.items())
         results[states] = results.get(states, 0) + 1
-        # pushの直前の読み直しより後の取り消しは間に合わず、変更だけが入る。取り消したWIは採用しない。
+        # プッシュの直前の読み直しより後の取り消しは間に合わず、変更だけが入る。取り消したWIは採用しない。
         # pyfltr: allow-comment(判断の理由)
         if any((world.wis[wi] == "adopted") != (name in landed and world.wis[wi] != "hold") for name, wi in _CHANGES.items()):
             found.append(_ADOPTED_ONCE.violated("入った変更とWIの採用が一致しない"))

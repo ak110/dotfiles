@@ -62,8 +62,8 @@ def sweep_stale_shared_state(
                 shutil.rmtree(directory)
         except OSError as exc:
             _LOG.warning(
-                "stale root状態を回収できませんでした: path=%s error=%s。"
-                "次の操作: root状態の使用状況と書込権限を確認し、使用中なら保持する。"
+                "古いルートの状態を回収できませんでした: path=%s error=%s。"
+                "次の操作: ルート状態の使用状況と書込権限を確認し、使用中なら保持する。"
                 "解消できない場合はこのログを添えて管理者へ報告する。",
                 directory,
                 exc,
@@ -264,7 +264,7 @@ def _sweep_stale_compaction(directory: pathlib.Path, cutoff: float) -> None:
         except OSError as exc:
             _LOG.warning(
                 "期限切れコンパクション記録を回収できませんでした: path=%s error=%s。"
-                "次の操作: コンパクション記録と対応するlockの使用状況と書込権限を確認し、使用中なら保持する。"
+                "次の操作: コンパクション記録と対応するロックの使用状況と書込権限を確認し、使用中なら保持する。"
                 "解消できない場合はこのログを添えて管理者へ報告する。",
                 record,
                 exc,

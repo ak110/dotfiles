@@ -34,7 +34,7 @@ def _autosquash(repo: pathlib.Path, base: str) -> None:
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "最小の実commit系列でtree/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
+        "最小の実コミット系列でツリー/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
     ),
 )
 def test_autosquash_rejects_each_independent_violation(
@@ -66,7 +66,7 @@ def test_autosquash_rejects_each_independent_violation(
     assert _compare(repo, output, "autosquash", (base, old_head, base, _git(repo, "rev-parse", "HEAD"))) != 0
     assert not output.exists()
     expected = {
-        "tree": "tree",
+        "tree": "ツリー",
         "count": "新件数",
         "control": "制御件名",
         "patch": "変更内容",
@@ -79,7 +79,7 @@ def test_autosquash_rejects_each_independent_violation(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "最小の実commit系列でtree/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
+        "最小の実コミット系列でツリー/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
     ),
 )
 def test_autosquash_accepts_fixup_near_untouched_change(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
@@ -102,7 +102,7 @@ def test_autosquash_accepts_fixup_near_untouched_change(repo: pathlib.Path, tmp_
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "最小の実commit系列でtree/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
+        "最小の実コミット系列でツリー/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
     ),
 )
 def test_autosquash_accepts_conflict_resolved_later_change(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
@@ -125,7 +125,7 @@ def test_autosquash_accepts_conflict_resolved_later_change(repo: pathlib.Path, t
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "最小の実commit系列でtree/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
+        "最小の実コミット系列でツリー/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
     ),
 )
 def test_amend_mapping_is_saved_as_one_pair(
@@ -228,7 +228,7 @@ def test_series_operations_still_reject_merge_commits(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "最小の実commit系列でtree/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
+        "最小の実コミット系列でツリー/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
     ),
 )
 def test_amend_rejects_invalid_series(
@@ -256,7 +256,7 @@ def test_amend_rejects_invalid_series(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "最小の実commit系列でtree/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
+        "最小の実コミット系列でツリー/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
     ),
 )
 def test_autosquash_cli_validates_invariants_and_many_to_one_mapping(

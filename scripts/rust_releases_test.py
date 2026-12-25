@@ -193,7 +193,7 @@ def test_publish_stops_without_a_verified_pair(repo: pathlib.Path, monkeypatch: 
         ("master", "formal", None),
         ("master", "incomplete", "配布物が無い"),
         ("master", None, "マージ前に公開されていない"),
-        ("other", None, "対象のbranchではない"),
+        ("other", None, "対象のブランチではない"),
     ],
 )
 def test_publish_reuses_the_same_source_and_only_checks_master(

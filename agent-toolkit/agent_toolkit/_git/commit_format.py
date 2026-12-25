@@ -122,10 +122,10 @@ def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destina
         base = git("rev-parse", "--verify", f"{tracking}^{{commit}}").strip()
         found = publication_violations([(candidate, base)], git, cwd=worktree, env=env)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        raise ValueError(f"公開候補のcommit書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
+        raise ValueError(f"公開候補のコミット書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
     if found:
         raise ValueError(
-            f"公開候補の未公開commitの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(diagnostic_lines(found))
+            f"公開候補の未公開コミットの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(diagnostic_lines(found))
         )
     return {"status": "passed", "tracking_ref": tracking, "base": base, "candidate": candidate}
 
@@ -136,7 +136,7 @@ def diagnostic_lines(found: Iterable[tuple[str, str, list[str]]]) -> list[str]:
 
 # 未公開の判定は押し先の追跡参照からの到達で行うため、
 # 他リポジトリの公開済み履歴を取り込んだリポジトリでは誤って対象に入る。
-# 取り込み元はhookから判定できず、committerの日時で推定すると古い日時のcommitを漏らすため、
+# 取り込み元はフックから判定できず、committerの日時で推定すると古い日時のコミットを漏らすため、
 # 取り込み側がこの設定で検査を外す。 pyfltr: allow-comment(判断の理由)
 _PUSH_CHECK_KEY = "agent-toolkit.pushFormatCheck"
 

@@ -65,8 +65,8 @@ async def _multi_root_harness_fixture(
     legacy_root.mkdir()
     new_plan = new_root / "same.md"
     legacy_plan = legacy_root / "same.md"
-    new_plan.write_text("# 新root\n\nnew needle\n", encoding="utf-8")
-    legacy_plan.write_text("# 旧root\n\nold needle\n", encoding="utf-8")
+    new_plan.write_text("# 新ルート\n\nnew needle\n", encoding="utf-8")
+    legacy_plan.write_text("# 旧ルート\n\nold needle\n", encoding="utf-8")
     app = _browser_app(
         tmp_path,
         hostname="browser-multi",
@@ -101,8 +101,8 @@ async def test_multiple_roots_keep_selection_search_update_and_copy_portable_pat
     assert await items.locator(".name").all_inner_texts() == ["same.md", "same.md"]
 
     expected_paths = {
-        "新root": f"{serve_plans.NEW_PORTABLE_ROOT}/same.md",
-        "旧root": f"{serve_plans.LEGACY_PORTABLE_ROOT}/same.md",
+        "新ルート": f"{serve_plans.NEW_PORTABLE_ROOT}/same.md",
+        "旧ルート": f"{serve_plans.LEGACY_PORTABLE_ROOT}/same.md",
     }
     headings: set[str] = set()
     headings_by_index: list[str] = []
@@ -123,22 +123,22 @@ async def test_multiple_roots_keep_selection_search_update_and_copy_portable_pat
         headings_by_index.append(current_heading)
         await harness.page.get_by_role("button", name="パスをコピー").click()
         assert await harness.page.evaluate("navigator.clipboard.readText()") == expected_paths[current_heading]
-    assert headings == {"新root", "旧root"}
+    assert headings == {"新ルート", "旧ルート"}
 
     await harness.page.locator("#plans-filter").fill("needle")
     await harness.page.locator("#files .file").nth(1).wait_for(state="visible")
     assert await harness.page.locator("#files .file").count() == 2
 
-    legacy_index = headings_by_index.index("旧root")
+    legacy_index = headings_by_index.index("旧ルート")
     await harness.page.locator("#files .file").nth(legacy_index).click()
     await harness.page.wait_for_function(
         "(expected) => document.querySelector('#preview h1')?.innerText === expected",
-        arg="旧root",
+        arg="旧ルート",
     )
 
-    harness.legacy_plan.write_text("# 旧root更新\n\nold needle\n", encoding="utf-8")
+    harness.legacy_plan.write_text("# 旧ルート更新\n\nold needle\n", encoding="utf-8")
     await serve_plans.schedule_broadcast(harness.plans_state)
-    await harness.page.locator("#preview h1", has_text="旧root更新").wait_for(state="visible")
+    await harness.page.locator("#preview h1", has_text="旧ルート更新").wait_for(state="visible")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -164,8 +164,8 @@ async def test_plan_link_resolves_source_before_selecting_file(
     await page.goto(harness.base_url + "/plans?" + urllib.parse.urlencode(query))
     expected = {
         "一意の計画": serve_plans.NEW_SOURCE_ID,
-        "新root": serve_plans.NEW_SOURCE_ID,
-        "旧root": serve_plans.LEGACY_SOURCE_ID,
+        "新ルート": serve_plans.NEW_SOURCE_ID,
+        "旧ルート": serve_plans.LEGACY_SOURCE_ID,
     }
     items = page.locator("#files .file")
     selected = page.locator('#files .file[aria-current="true"]')
@@ -191,7 +191,7 @@ async def test_plan_link_resolves_source_before_selecting_file(
     if path == "unique.md":
         assert heading == "一意の計画"
     else:
-        assert heading in {"新root", "旧root"}
+        assert heading in {"新ルート", "旧ルート"}
     await page.get_by_role("button", name="パスをコピー").click()
     root = serve_plans.NEW_PORTABLE_ROOT if selected_source == serve_plans.NEW_SOURCE_ID else serve_plans.LEGACY_PORTABLE_ROOT
     assert await page.evaluate("navigator.clipboard.readText()") == f"{root}/{path}"
@@ -213,29 +213,29 @@ async def test_history_restores_the_source_for_same_named_lists(multi_root_harne
     legacy_href = f"{list_url}?{urllib.parse.urlencode(query)}"
     new_href = f"{list_url}?{urllib.parse.urlencode({**query, 'source': serve_plans.NEW_SOURCE_ID})}"
     await page.locator(f'#files a[href="{legacy_href}"]').click()
-    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(heading).to_have_text("旧ルート")
     identity = page.locator("#plan-source-identity")
     await playwright.async_api.expect(identity).to_be_visible()
     await playwright.async_api.expect(identity).to_have_text(f"browser-multi · {serve_plans.LEGACY_PORTABLE_ROOT}/same.md")
     await playwright.async_api.expect(selected).to_have_attribute("href", legacy_href)
     await page.locator("#plans-menu-btn").click()
     await page.locator(f'#files a[href="{new_href}"]').click()
-    await playwright.async_api.expect(heading).to_have_text("新root")
+    await playwright.async_api.expect(heading).to_have_text("新ルート")
     await playwright.async_api.expect(identity).to_have_text(f"browser-multi · {serve_plans.NEW_PORTABLE_ROOT}/same.md")
     await page.go_back()
     await playwright.async_api.expect(page).to_have_url(harness.base_url + legacy_href)
-    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(heading).to_have_text("旧ルート")
     await playwright.async_api.expect(selected).to_have_attribute("href", legacy_href)
     await page.go_back()
     await playwright.async_api.expect(page).to_have_url(entry_url)
     await playwright.async_api.expect(page.locator("#plans-app")).to_have_attribute("data-view", "list")
     await page.go_forward()
     await playwright.async_api.expect(page).to_have_url(harness.base_url + legacy_href)
-    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(heading).to_have_text("旧ルート")
     await playwright.async_api.expect(page.locator("#plans-app")).to_have_attribute("data-view", "detail")
     await page.go_forward()
     await playwright.async_api.expect(page).to_have_url(harness.base_url + new_href)
-    await playwright.async_api.expect(heading).to_have_text("新root")
+    await playwright.async_api.expect(heading).to_have_text("新ルート")
     await playwright.async_api.expect(selected).to_have_attribute("href", new_href)
 
 

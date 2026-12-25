@@ -295,7 +295,7 @@ async def test_terminal_work_items_reopen_and_hold_through_browser(browser_harne
 @pytest.mark.cpu_limit(
     1.75,
     reason=(
-        "初回と既知項目の属性変化を通知せず、新規の未回答UWIを通知する。実ブラウザーの観測とtrace"
+        "初回と既知項目の属性変化を通知せず、新規の未回答UWIを通知する。実ブラウザーの観測とトレース"
         "回収が必要（CPU最大実測0.704秒）。"
     ),
 )

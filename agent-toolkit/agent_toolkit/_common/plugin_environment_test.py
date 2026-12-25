@@ -234,7 +234,7 @@ print(json.dumps({
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "コピーした配布物の実launcherと3種の内部再起動で、PYTHONPATHの有無を各1回確認する必要な境界。"
+        "コピーした配布物の実ランチャーと3種の内部再起動で、PYTHONPATHの有無を各1回確認する必要な境界。"
         "Windows CPU合計0.656秒と準備・回収の余裕を基準にする。"
     ),
 )
@@ -351,7 +351,7 @@ def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(tm
     assert "UV_PROJECT_ENVIRONMENT" not in saved
     environment["PATH"] = "user-first::user-last"
     command = 'before=$PATH; source "$1"; printf "%s\\n%s\\n%s\\n" "$before" "$PATH" "$OTHER_HOOK"'
-    # MSYSは一時領域を/tmpにもマウントするため、表記ではなくnative側のパス同一性を確かめる。
+    # MSYSは一時領域を/tmpにもマウントするため、表記ではなくネイティブ側のパス同一性を確かめる。
     # pyfltr: allow-comment(外部制約)
     command += '; cygpath -aw "${PATH%%:*}"' if os.name == "nt" else '; printf "%s\\n" "${PATH%%:*}"'
     observed = subprocess.run(
@@ -442,7 +442,7 @@ def test_bootstrap_executes_from_readonly_root_and_preserves_process_contract(
     environment["UV_PYTHON"] = sys.executable
     environment["CLAUDE_PLUGIN_DATA"] = str(tmp_path / "host-data")
     # WindowsのCreateProcessは実行ファイルのパスにMAX_PATH制約があるため、
-    # テスト名を含まないfixture直下へ64桁の環境キーを持つruntimeを置く。 pyfltr: allow-comment(外部制約)
+    # テスト名を含まないフィクスチャ直下へ64桁の環境キーを持つランタイムを置く。 pyfltr: allow-comment(外部制約)
     writable_data = tmp_path_factory.mktemp("rt")
     environment.update({"XDG_DATA_HOME": str(writable_data), "LOCALAPPDATA": str(writable_data)})
     environment.pop(subject.RUNTIME_DATA_ENV, None)
@@ -507,7 +507,7 @@ def _relock_offline(uv: str, root: Path, environment: dict[str, str]) -> None:
     ):
         completed = subprocess.run(
             [uv, *arguments],
-            # uvは`--script`の設定を作業ディレクトリから探すため、bootstrapの同期と同じく配布rootで固定する。
+            # uvは`--script`の設定を作業ディレクトリから探すため、ブートストラップの同期と同じく配布ルートで固定する。
             # pyfltr: allow-comment(外部制約)
             cwd=root,
             env={**environment, "UV_FROZEN": "0"},
@@ -667,8 +667,8 @@ def test_prepare_lock_reports_timeout_for_windows_lock_contention(tmp_path: Path
     monkeypatch.setattr(subject, "os", types.SimpleNamespace(name="nt"))
     assert os.name == host_os_name
     monkeypatch.setattr(subject, "_PREPARE_LOCK_TIMEOUT", 0.0, raising=False)
-    with pytest.raises(TimeoutError, match="prepare lock"), subject.prepare_lock(tmp_path / "environment"):
-        pytest.fail("競合時にlockを取得してはならない")
+    with pytest.raises(TimeoutError, match="準備のロック"), subject.prepare_lock(tmp_path / "environment"):
+        pytest.fail("競合時にロックを取得してはならない")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのflockを別プロセスから検証する")

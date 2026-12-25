@@ -26,8 +26,8 @@ _MANIFEST = ".claude-plugin/plugin.json"
 _ZERO_OID = re.compile(r"0+")
 _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
 # `ci-candidate/`は、scripts/ci_candidate.pyが同じ照合をし、記録がなければその場で検査を動かす。
-# `handoff/`は、
-# 引き渡しのコマンドがpushの前にscripts/merge_queue_verify.pyで先端を確かめる（取り消しのブランチは手順が確かめる）。
+# `handoff/`は、引き渡しのコマンドがプッシュの前にscripts/merge_queue_verify.pyで先端を確かめる
+# （取り消しのブランチは手順が確かめる）。
 # pyfltr: allow-comment(判断の理由)
 _REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "handoff/")
 
@@ -103,8 +103,8 @@ def _base_revision(repo_root: pathlib.Path) -> str:
         if _ZERO_OID.fullmatch(base_sha):
             raise CheckError(
                 Check.MISTAKE.explain(
-                    "BASE_SHAが全0のOIDで、比較する公開済みcommitが無い（新規ブランチのpushなど）。"
-                    "BASE_SHAへ公開先の直前の公開済みcommitを指定して再実行してください"
+                    "BASE_SHAが全0のOIDで、比較する公開済みコミットが無い（新規ブランチのプッシュなど）。"
+                    "BASE_SHAへ公開先の直前の公開済みコミットを指定して再実行してください"
                 )
             )
         return _commit(repo_root, base_sha, f"BASE_SHA（{base_sha}）の解決")
@@ -151,7 +151,7 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
             Check.MISTAKE.explain("新規refの公開済み基点が無い。既存の公開先へ送るか、公開先の初回作成を別に扱ってください")
         )
     else:
-        base = _commit(repo_root, base, "push前のリモート先端の解決")
+        base = _commit(repo_root, base, "プッシュ前のリモート先端の解決")
     failures = []
     for name, root in _plugins(repo_root, current):
         changed = _changed_files(repo_root, base, current, root)
@@ -196,7 +196,8 @@ def _check_review_static_push(repo_root: pathlib.Path, local_oid: str, remote_re
     return (
         f"{remote_ref}: commit {local_oid[:12]} に対する--review-staticの有効な成功記録が無い"
         "（基点が統合先に含まれる成功記録が必要）。"
-        "`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>` を実行してから再pushしてください。"
+        "`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>` を実行してから"
+        "再プッシュしてください。"
     )
 
 

@@ -76,7 +76,7 @@ def test_every_start_engine_resolves_its_isolated_record(
         "agy": state_root / "agents-server" / "root" / "logs" / f"{identifier}.jsonl",
         "opencode": state_root / "agents-server" / "root" / "logs" / "opencode" / f"{identifier}.jsonl",
     }
-    assert engine in inputs, f"新しい起動engineの記録入力と解決契約を追加する必要がある: {engine}"
+    assert engine in inputs, f"新しい起動エンジンの記録入力と解決契約を追加する必要がある: {engine}"
     record = inputs[engine]
     record.parent.mkdir(parents=True)
     body = json.dumps({"engine_input": engine, "session": identifier}, ensure_ascii=False) + "\n"

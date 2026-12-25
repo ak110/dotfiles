@@ -10,19 +10,19 @@
 
 | 項目 | 定義 |
 | --- | --- |
-| `tokens` | 開始時刻が期間内のルートと全委譲先のトークン。全ルートとprocess-wiを分け、それぞれ合計とruntime別に、非キャッシュ入力・キャッシュ作成入力・キャッシュ読取入力・出力の4成分を示す。Codexの`reasoning_output_tokens`は出力に内包される |
-| `review.rounds`・`five_or_more_ratio` | private-notesの`wi-processing-lists/`と旧`plans/`の実行レビュー指摘管理表を、保存パスごとに最初の追加commitの週へ割り当てる。最大roundごとの表数と、5以上の表の割合を示す。指摘なしは0。旧trackのimplementation-reviewはexec-reviewとして読み、他のtrackは対象外とする |
+| `tokens` | 開始時刻が期間内のルートと全委譲先のトークン。全ルートとprocess-wiを分け、それぞれ合計とランタイム別に、非キャッシュ入力・キャッシュ作成入力・キャッシュ読取入力・出力の4成分を示す。Codexの`reasoning_output_tokens`は出力に内包される |
+| `review.rounds`・`five_or_more_ratio` | private-notesの`wi-processing-lists/`と旧`plans/`の実行レビュー指摘管理表を、保存パスごとに最初の追加コミットの週へ割り当てる。最大ラウンドごとの表数と、5以上の表の割合を示す。指摘なしは0。旧trackのimplementation-reviewはexec-reviewとして読み、他のtrackは対象外とする |
 | `unsaved_table_count` | Claude Codeの設定ディレクトリ直下の`wi-processing-lists/`と旧`plans/`にある表のうち、対応する保存先区分に同名の表がない件数。集計からは除く |
 | `missing_token_records` | 最古の読めた記録より前に始まる週ではtrueとなる。この週の0は使用量0の証拠にならない |
 
 `first_pass` の `stage: ci`（公開CIの初回）は、`--only ci` か `--ci-failure-evidence` を指定したときだけ、GitHub Actionsの実行一覧から数える。
-誰も待たなかったpushも数える。
+誰も待たなかったプッシュも数える。
 対象は `atk config repos` に登録したGitHubのリポジトリで、`gh` で実行一覧と最初の試行を読み取れる権限が要る。
 数えるのは `push` イベントで起動したrunだけである。
-commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
+コミット・ワークフロー・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
 `--previous-since` で前期と当期を比べるときは、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
-単位はpushしたcommitの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<workflow名>`）とする。
-初回の成否は最初の試行の結論で決め、結論の読み方は[commitのCIの判定](design-release.md#commitのciの判定)に従う（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
+単位はプッシュしたコミットの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<ワークフロー名>`）とする。
+初回の成否は最初の試行の結論で決め、結論の読み方は[コミットのCIの判定](design-release.md#コミットのciの判定)に従う（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
 成功・失敗の件数は `observed_count` に数え、取消は `cancelled_count`、未完了は `incomplete_count`、スキップなど他の結論は `not_performed_count` に分ける。
 `unresolved_count` は最新の試行が成功していない単位の数である。
 取得したrunのうち、照会の失敗・一覧の上限到達・必要な値の欠落で初回か成否を確定できないrunは、`rerun_comparison_missing` に理由を示し、`unknown_count` に数える。
@@ -38,10 +38,10 @@ CIの比較では、前期は当期の開始直前まで、当期は指定した
 照会した範囲は、最も早い期間の開始の`lookback_days`日前から、最も遅い期間の終わりまでである。
 集計行がないことや `unknown_count` が0であることを、欠測なしと読まない。
 公開CIの集計行は週ごとに1つで、セッション記録とは結び付けない。
-GitHub Actionsのworkflow名は、各単位（`units[]`）の `work` の末尾にある。
+GitHub Actionsのワークフロー名は、各単位（`units[]`）の `work` の末尾にある。
 `--ci-failure-evidence` と `--only ci` では、初回が失敗したrunに外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
-GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJUnitのnode ID、同じcommitのhook設定を示す。
-対象の集約jobは `aggregation_jobs`、取れない材料は `missing` で区別する。
+GitHub Actionsでは初回試行のコミット、失敗ジョブとステップ、取得できるJUnitのnode ID、同じコミットのフック設定を示す。
+対象の集約ジョブは `aggregation_jobs`、取れない材料は `missing` で区別する。
 権限が足りず取れない材料は未取得であり、失敗がなかったとは判定しない。
 `first_pass` のレビューと最終検証の段階は、記録された初回の合否と母数をそのまま集計する。
 設定の宣言値だけでは、実行されたコマンドや試験と、検出した欠陥は特定できない。
@@ -65,11 +65,11 @@ MCPは下限を含み上限を含まないため、連続する2期の比較で�
 `--batch-observation` は非同期振り返りの起動区間ごとに、期待した工程の実施を確認・対象外・未観測・明確な未達を数える。
 出力は専用の1行だけであり、通常の集計も要る場合は `--batch-observation` なしで別に実行する。
 
-他に、ルートごとの推定費用（`cost-metrics-session`）、hook通知の件数（`cost-metrics-hook-notice`）、読めた記録の範囲（`cost-metrics-coverage`）の行を返す。
+他に、ルートごとの推定費用（`cost-metrics-session`）、フック通知の件数（`cost-metrics-hook-notice`）、読めた記録の範囲（`cost-metrics-coverage`）の行を返す。
 推定費用（`estimated_usd`）は単価不明や記録不足があるとnullになり、`known_usd`と`unknown_responses`・`unknown_tokens`が算出できた部分と不明の量を示す。
 `unknown_models`は単価不明の応答数をモデル名別に示す。
 モデル名のない応答のキーは空文字列になる。
-hook通知は、ツール結果だけにある遮断も数え、同一呼び出しの重複と通常の標準出力・会話中の引用を除く。
+フック通知は、ツール結果だけにある遮断も数え、同一呼び出しの重複と通常の標準出力・会話中の引用を除く。
 レビューの実績をセッション記録と結び付ける場合、ファイル名だけで複数の保存表が該当する記録は表別の内訳に使わない。
 各記録は1回だけ数え、委譲先はルートの開始週へ合算する。
 合算するのは、親か、その上の委譲元が期間内に始まった委譲先だけである。
@@ -79,7 +79,7 @@ hook通知は、ツール結果だけにある遮断も数え、同一呼び出�
 
 ## process-wiの工程別の消費（wi-stage-costs）
 
-`atk run-script wi-stage-costs`は、WI 1件の消費を工程・役割・round別に分ける手動の集計コマンドである。
+`atk run-script wi-stage-costs`は、WI 1件の消費を工程・役割・ラウンド別に分ける手動の集計コマンドである。
 JSONを1つ返す。
 引数は`--help`、値の計算は`agent-toolkit/skills/atk-mode/scripts/`の各関数のdocstringにある。
 
@@ -89,7 +89,7 @@ JSONを1つ返す。
 | 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_methods.py` |
 | 全部の場所の合計 | 別の場所で`period --summary`、手元で`--table --remote <JSON>`（受け取れない場所は`--exclude`） | `wi_stage_costs_period.py` |
 | 使い道（手順書の読み取り、待つだけの応答など） | `period --table`か`api_cost`の`known_usd_by_use` | `wi_stage_costs_use.py` |
-| 実行レビューの指摘とroundの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
+| 実行レビューの指摘とラウンドの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
 | セルフレビューの指摘と消費 | `period --self-reviews` | `wi_review_findings.py` |
 
 効率の点検の担当と監査役は、JSONの一部だけを読んで一部の役割を読み残さないよう、`--table`の表を使う。

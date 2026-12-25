@@ -41,7 +41,7 @@ _REQUEST_SETTLED = "この要求IDは失敗で確定したので、次に依頼�
 _SHOW_STARTED = "この応答は起動の成立だけを示す。今の状態は`atk agents show <session_id>`で確かめる"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
-_HANDOFF_ABANDONED = "起動の処理が打ち切られた（後任のsessionは作られていない）"
+_HANDOFF_ABANDONED = "起動の処理が打ち切られた（後任のセッションは作られていない）"
 
 
 class _Full(Exception):

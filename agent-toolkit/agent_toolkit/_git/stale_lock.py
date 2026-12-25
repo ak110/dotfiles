@@ -180,7 +180,7 @@ class Diagnosis:
             f"{self.reason}のため回収しませんでした。",
         ]
         if self.alternates:
-            parts.append(f"強制停止で残った代替indexがあります（削除していません）: {', '.join(self.alternates)}。")
+            parts.append(f"強制停止で残った代替インデックスがあります（削除していません）: {', '.join(self.alternates)}。")
         parts.append(guidance)
         return "".join(parts)
 

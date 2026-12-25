@@ -45,7 +45,7 @@ _run_required_claude() {
 }
 
 _install_agent_basics() {
-    echo "agent-basics プラグインを user scope にインストール・更新します..."
+    echo "agent-basics プラグインをユーザースコープにインストール・更新します..."
     claude plugin marketplace add ak110/dotfiles --scope=user >/dev/null 2>&1 || true
     _run_required_claude plugin marketplace update ak110-dotfiles
     claude plugin install "$BASICS_PLUGIN_ID" --scope=user >/dev/null 2>&1 || true
@@ -159,7 +159,7 @@ _prepare_codex_marketplace() {
     CODEX_MARKETPLACE_READY=1
 }
 
-# marketplace upgrade は同じmarketplaceの全プラグインのcacheを入れ替える。
+# marketplace upgrade は同じマーケットプレイスの全プラグインのキャッシュを入れ替える。
 # _restore_codex_plugin_caches・_snapshot_codex_plugin_cachesは大域変数を読むため、関数内のlocalで対象を切り替える。
 # pyfltr: allow-comment(外部制約)
 _with_codex_marketplace_plugin() {
@@ -187,7 +187,7 @@ _restore_marketplace_plugin_cache() {
 
 _snapshot_marketplace_plugin_cache() {
     if ! _snapshot_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 1; then
-        echo "マーケットプレイス更新前の旧cacheを退避できませんでした: $CODEX_SAVED_ROOT" >&2
+        echo "マーケットプレイス更新前の旧キャッシュを退避できませんでした: $CODEX_SAVED_ROOT" >&2
         return 1
     fi
 }
@@ -312,13 +312,13 @@ _install_codex_basics() {
     local skills_present=0
     echo "Codex側のagent-basics プラグインを設定します..."
     if ! _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 0; then
-        echo "前回の実行が退避した旧cacheの復旧に失敗しました。退避先を保持します: $CODEX_SAVED_ROOT" >&2
+        echo "前回の実行が退避した旧キャッシュの復旧に失敗しました。退避先を保持します: $CODEX_SAVED_ROOT" >&2
         echo "$CODEX_SAVED_CACHE_RETRY" >&2
         return 1
     fi
     _prepare_codex_marketplace
     if ! before_state=$(_codex_plugin_state); then
-        echo "Codex plugin更新前の状態を確認できません。" >&2
+        echo "Codexプラグイン更新前の状態を確認できません。" >&2
         return 1
     fi
     before_enabled=$(_codex_state_value "$before_state" enabled) || return 1
@@ -328,25 +328,25 @@ _install_codex_basics() {
     fi
     expected_version=$(_codex_expected_plugin_version)
     if ! _snapshot_codex_plugin_caches "$CODEX_SAVED_ROOT" "$expected_version"; then
-        echo "Codex plugin更新前の旧cacheを退避できませんでした。" >&2
+        echo "Codexプラグイン更新前の旧キャッシュを退避できませんでした。" >&2
         _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 0 || echo "$CODEX_SAVED_CACHE_RETRY 退避先: $CODEX_SAVED_ROOT" >&2
         return 1
     fi
     if ! codex plugin add "$BASICS_PLUGIN_ID" --json >/dev/null; then
         if ! _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 1; then
-            echo "Codex plugin addと旧cacheの復旧に失敗しました。退避先を保持します: $CODEX_SAVED_ROOT" >&2
+            echo "Codex plugin addと旧キャッシュの復旧に失敗しました。退避先を保持します: $CODEX_SAVED_ROOT" >&2
             echo "$CODEX_SAVED_CACHE_RETRY" >&2
         fi
         return 1
     fi
     if ! after_state=$(_codex_plugin_state); then
-        post_add_error="Codex plugin更新後の状態を確認できません。"
+        post_add_error="Codexプラグイン更新後の状態を確認できません。"
     else
         after_present=$(_codex_state_value "$after_state" present)
         after_version=$(_codex_state_value "$after_state" version)
         after_enabled=$(_codex_state_value "$after_state" enabled)
         if [ "$after_present" != "true" ] || [ "$after_enabled" != "true" ] || [ "$after_version" != "$expected_version" ]; then
-            post_add_error="Codex plugin更新後の状態が期待値と一致しません。"
+            post_add_error="Codexプラグイン更新後の状態が期待値と一致しません。"
         else
             for skill in "$CODEX_PLUGIN_CACHE_ROOT/$expected_version/skills"/*/SKILL.md; do
                 if [ -f "$skill" ]; then
@@ -355,12 +355,12 @@ _install_codex_basics() {
                 fi
             done
             if [ "$skills_present" -eq 0 ]; then
-                post_add_error="Codex plugin更新後のskills実体を確認できません。"
+                post_add_error="Codexプラグイン更新後のスキル実体を確認できません。"
             fi
         fi
     fi
     if ! _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "$expected_version" 0; then
-        echo "Codex plugin更新後の旧cache復旧に失敗しました。退避先を保持します: $CODEX_SAVED_ROOT" >&2
+        echo "Codexプラグイン更新後の旧キャッシュ復旧に失敗しました。退避先を保持します: $CODEX_SAVED_ROOT" >&2
         echo "$CODEX_SAVED_CACHE_RETRY" >&2
         return 1
     fi

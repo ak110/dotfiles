@@ -252,7 +252,7 @@ def test_report_sync_uses_current_branch_config_with_ref_collisions(tmp_path: pa
     assert not wi_add.has_synced_run_report(notes, run_id="run-1")
     git_repository.run_git(notes, "push", "origin", "HEAD:refs/heads/published/reports")
     assert wi_add.has_synced_run_report(notes, run_id="run-1")
-    report.write_text(content + "未commitの変更\n", encoding="utf-8")
+    report.write_text(content + "未コミットの変更\n", encoding="utf-8")
     assert not wi_add.has_synced_run_report(notes, run_id="run-1")
 
 

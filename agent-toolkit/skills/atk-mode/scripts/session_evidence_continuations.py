@@ -39,8 +39,8 @@ AUTO_RECHECK_PREFIX = "直前の不足申告の前提を一度再確認する。
 AUTO_RECOVERY_MARKER = "担当内で補える作業を完遂した上で所定の返却形式を返せ。"
 CHILD_RESUME_PREFIX = "あなたが起動した子は終了した。"
 INFRA_RESUME_PATTERN = re.compile(
-    r"\A(?:直前のturnはモデルの過負荷|直前のturnは\S+の利用上限|"
-    r"直前のturnはClaudeの接続の失敗|"
+    # `turn`と書いた文面は2026年12月25日まで送っていた。 pyfltr: allow-comment(外部制約)
+    r"\A(?:直前の(?:ターン|turn)は(?:モデルの過負荷|\S+の利用上限|Claudeの接続の失敗)|"
     # 2026-12-24まで、Codexの接続先を替えた後に送っていた文面。過去の記録の集計に残す。 pyfltr: allow-comment(判断の理由)
     r"以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。)"
 )
@@ -432,7 +432,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "agents_serverの登録簿から解決できた委譲先の記録で、継続の入力を送った委譲と継続なしの未完了を、"
-            "帰属するturnのengine・model・effort・model_type・役割別に数える。本文と識別子は出力しない。"
+            "帰属するターンのengine・model・effort・model_type・役割別に数える。本文と識別子は出力しない。"
         ),
         epilog=(
             "continuations: auto_format=返却形式の診断を伴う自動の回復、auto_insufficiency_recheck=不足の申告の再確認、"
@@ -442,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
             "unidentifiedは出所か目的を判別できない入力。uncountedは継続に数えない入力で、after_wait=待機の後、"
             "declared_stage=役割の定型の工程継続、answer=判断・入力・認可・外部の待ちを求めた返却への回答、"
             "new_work_or_inquiry=完了の後の新しい依頼や照会と、未完了の後の照会、infra_resume=障害の後の自動の再開、"
-            "duplicate_for_same_return=同じ返却への2回目以降の継続。継続は直前の返却、継続なしの未完了は最終の返却のturnに帰属させる。"
+            "duplicate_for_same_return=同じ返却への2回目以降の継続。継続は直前の返却、継続なしの未完了は最終の返却のターンに帰属させる。"
             "modelとeffortは記録の観測値（Codexはturn_context、Claudeはassistant行）だけを使い、無ければnullの欠測とする。"
         ),
     )
@@ -500,9 +500,9 @@ def main(argv: list[str] | None = None) -> int:
                 "analyzed_delegations": len(delegations),
                 "excluded": dict(sorted(excluded.items())),
                 **summary,
-                "unattributed_values": "modelとeffortのnullは該当turnの記録に観測値が無い欠測",
+                "unattributed_values": "modelとeffortのnullは該当ターンの記録に観測値が無い欠測",
                 "acceptance": "欠測（登録簿と委譲先の記録に委譲元の受け入れが残らない）",
-                "tokens": "全件欠測（turnごとに集計していない）",
+                "tokens": "全件欠測（ターンごとに集計していない）",
                 "auto_recovery_left_work": (
                     "理由不明（auto_left_work_unidentified）。回復の文面は形式の診断と不足申告の有無だけを示し、"
                     "担当内で続けられる作業を残した返却かは記録から判別できない"

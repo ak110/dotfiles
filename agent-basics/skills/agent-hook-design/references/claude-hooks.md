@@ -1,6 +1,6 @@
-# hookの資料・入出力仕様
+# フックの資料・入出力仕様
 
-Claude CodeとCodexにおけるhookの一次資料、matcherの評価規則、出力フィールドと上限、イベント入力の仕様を示す。
+Claude CodeとCodexにおけるフックの一次資料、matcherの評価規則、出力フィールドと上限、イベント入力の仕様を示す。
 
 ## 公式リファレンス（Claude Code）
 
@@ -28,7 +28,7 @@ Codexの`apply_patch`はmatcherでは`Edit`・`Write`の別名に一致し、入
 | フィールド | 表示先 | 用途 |
 | --- | --- | --- |
 | `hookSpecificOutput.additionalContext` | エージェント | `PreToolUse`・`PostToolUse`・`UserPromptSubmit`では継続を強制せず、`Stop`・`SubagentStop`では強制する |
-| `hookSpecificOutput.updatedToolOutput` | エージェント | `PostToolUse`でツール結果の置換（複数hook並行時は最後に返った置換を採用） |
+| `hookSpecificOutput.updatedToolOutput` | エージェント | `PostToolUse`でツール結果の置換（複数フック並行時は最後に返った置換を採用） |
 | `reason` | エージェント（`decision: "block"`時のみ） | 遮断の理由 |
 | `permissionDecisionReason` | denyではエージェント、allow・askではユーザーのみ | `PreToolUse`の決定理由 |
 | `systemMessage`・`stopReason` | ユーザーのみ | 情報通知、是正通知のコピー、`continue: false`時の終了メッセージ |

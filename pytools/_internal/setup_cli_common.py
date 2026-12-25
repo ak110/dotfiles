@@ -290,7 +290,7 @@ def find_windows_cli_processes(
 
     `native`は導入・更新で置き換える実行ファイルの配置、`packages`は移行で削除するnpmまたはmiseのパッケージである。
     実行ファイルの所在と、パッケージについてはnode・miseが起動したスクリプトの所在でも判定する。
-    ほかの場所から起動した同名の実行体（管理daemon、デスクトップアプリに同梱されたCLI、npxのキャッシュなど）は数えない。
+    ほかの場所から起動した同名の実行体（管理デーモン、デスクトップアプリに同梱されたCLI、npxのキャッシュなど）は数えない。
     権限がなく所在を読めず、書き換える配置からの起動を否定できないプロセスは数える。
     pyfltr: allow-comment(判断の理由)
     """
@@ -377,7 +377,7 @@ def _find_npm_package(npm: Path, package_name: str) -> _NpmPackage | _Unreadable
         return root
     directory = root.joinpath(*package_name.split("/"))
     if not directory.is_dir():
-        return f"packageのディレクトリが不在: {directory}"
+        return f"パッケージのディレクトリが不在: {directory}"
     manifest = directory / "package.json"
     bins = _package_bins(manifest)
     if isinstance(bins, str):
@@ -413,7 +413,7 @@ def _npm_bin_unconfirmed(path: Path, package_dir: Path, target: str | None) -> s
             return f"読み取りに失敗: {error}"
         if entry is not None and direct == common.safe_resolve(entry.parent) / entry.name:
             return None
-        reason = f"package.jsonのbinの実体を直接指さないsymlink（参照先: {direct}）"
+        reason = f"package.jsonのbinの実体を直接指さないシンボリックリンク（参照先: {direct}）"
         resolved = common.safe_resolve(path)
         if _is_relative_to(resolved, common.safe_resolve(package_dir)):
             return f"{reason}。最終的な参照先の{resolved}もパッケージと一緒に削除される"
@@ -450,7 +450,7 @@ def _relative_reference(launcher: Path, entry: Path) -> str | None:
 
 
 def _unconfirmed_launcher_message(launcher: Path, reason: str, canonical_launcher: Path) -> str:
-    return f"npm packageへの帰属を確認できないため保持: {launcher}（{reason}）。{_held_launcher_guidance(canonical_launcher)}"
+    return f"npmパッケージへの帰属を確認できないため保持: {launcher}（{reason}）。{_held_launcher_guidance(canonical_launcher)}"
 
 
 def _held_launcher_guidance(canonical_launcher: Path) -> str:
@@ -462,7 +462,7 @@ def _held_launcher_guidance(canonical_launcher: Path) -> str:
 
 def _launcher_kind(launcher: Path) -> str:
     if launcher.is_symlink():
-        return f"symlink（参照先: {common.safe_resolve(launcher)}）"
+        return f"シンボリックリンク（参照先: {common.safe_resolve(launcher)}）"
     if launcher.is_dir():
         return "ディレクトリ"
     if launcher.is_file():
@@ -565,7 +565,7 @@ def _npm_global_root(npm: Path) -> Path | str:
     prefix = common.safe_resolve(Path(prefix_result.stdout.strip()))
     root = common.safe_resolve(Path(root_result.stdout.strip()))
     if not _is_relative_to(root, prefix):
-        return f"npmのroot（{root}）がprefix（{prefix}）の配下ではない"
+        return f"npmのルート（{root}）がprefix（{prefix}）の配下ではない"
     return root
 
 
@@ -677,7 +677,7 @@ def _package_bins(manifest: Path) -> dict[str, str] | str:
     except ValueError as error:
         return f"JSONとして読めない: {error}"
     if not isinstance(metadata, dict):
-        return "JSONのobjectではない"
+        return "JSONのオブジェクトではない"
     return normalize_npm_package_bins(metadata)
 
 

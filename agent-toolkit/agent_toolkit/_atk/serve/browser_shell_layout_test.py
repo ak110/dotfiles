@@ -107,7 +107,8 @@ async def test_navigation_uses_one_stylesheet(screen_harness: _ScreenHarness) ->
 
 
 @pytest.mark.cpu_limit(
-    1.75, reason=("3画面ともヘッダー下の本文要素をスクロールする。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.686秒）。")
+    1.75,
+    reason=("3画面ともヘッダー下の本文要素をスクロールする。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.686秒）。"),
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_three_screens_scroll_below_the_fixed_header(screen_harness: _ScreenHarness) -> None:
@@ -170,7 +171,7 @@ async def test_three_screens_scroll_below_the_fixed_header(screen_harness: _Scre
     1.75,
     reason=(
         "ヘッダーが折り返す幅でも、主要領域の上端がヘッダーの下端と、下端がビューポートの下端と一致する。"
-        "実ブラウザーの観測とtrace回収が必要（CPU最大実測0.635秒）。"
+        "実ブラウザーの観測とトレース回収が必要（CPU最大実測0.635秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -201,7 +202,7 @@ async def test_panes_follow_header_height_on_narrow_width(screen_harness: _Scree
     3.0,
     reason=(
         "700・701・768pxでは一覧と詳細を切り替え、769pxでは並置する。実ブラウザーの"
-        "観測とtrace回収が必要（CPU最大実測1.259秒）。"
+        "観測とトレース回収が必要（CPU最大実測1.259秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

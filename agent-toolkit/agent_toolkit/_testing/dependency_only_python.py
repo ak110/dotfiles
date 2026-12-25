@@ -1,7 +1,7 @@
 """依存だけを読め、`agent_toolkit`を読めないPython（配布物の共有依存環境と同じ形）を試験用に作る。
 
 開発用の環境は編集可能インストールの`.pth`で`agent_toolkit`を読めるため、そのPythonで子を起動すると
-配布rootを`sys.path`へ入れ忘れた失敗が隠れる。 pyfltr: allow-comment(判断の理由)
+配布ルートを`sys.path`へ入れ忘れた失敗が隠れる。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations

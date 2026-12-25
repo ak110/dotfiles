@@ -1,4 +1,4 @@
-"""リモートヘルパーがimportするため、標準ライブラリ、`platformdirs`と`_common`だけに依存する。
+"""リモートヘルパーがインポートするため、標準ライブラリ、`platformdirs`と`_common`だけに依存する。
 pyfltr: allow-comment(判断の理由)
 """
 

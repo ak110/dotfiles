@@ -319,7 +319,7 @@ def test_storage_saves_locally_and_preserves_commit_failure(
     operations = wi_operations.Operations(notes)
 
     def unexpected_sync(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("画面の保存はremote同期を行わない")
+        pytest.fail("画面の保存はリモート同期を行わない")
 
     def fail_commit(*_args: object, **_kwargs: object) -> None:
         raise subprocess.CalledProcessError(1, ["git", "commit"])

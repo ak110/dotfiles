@@ -86,7 +86,7 @@ def test_output_temp_is_child_of_session_area(monkeypatch: pytest.MonkeyPatch) -
 def test_create_rejects_invalid_prefix_and_outside_session_root(tmp_path: pathlib.Path) -> None:
     with pytest.raises(managed_temp.ManagedTempError, match="prefix"):
         managed_temp.create_managed_temp("Bad_Prefix")
-    with pytest.raises(managed_temp.ManagedTempError, match="一時rootの配下ではない"):
+    with pytest.raises(managed_temp.ManagedTempError, match="一時ルートの配下ではない"):
         managed_temp.create_session_temp("work", tmp_path)
     created = managed_temp.create_managed_temp("work")
     assert created.parent == managed_temp.temp_root_path()

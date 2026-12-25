@@ -352,7 +352,7 @@ async def _usage_limited_manager(
         (message.data["session_id"] for stream in streams for message in stream if isinstance(message, SystemMessage)), None
     )
     if session_id is None:
-        raise ValueError("利用上限の受信列に初期化済みsessionの識別子が必要である")
+        raise ValueError("利用上限の受信列に初期化済みセッションの識別子が必要である")
     owned_streams = [
         list(stream) if any(isinstance(message, SystemMessage) for message in stream) else [SystemMessage(session_id), *stream]
         for stream in streams

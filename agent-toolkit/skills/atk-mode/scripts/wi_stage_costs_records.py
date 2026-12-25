@@ -48,7 +48,7 @@ _STAGES = {
     "add-wi": "WIの登録",
     "wi-draft-review": "WIの登録",
 }
-"""直下の担当の役割から工程を決める。孫以下の担当は直下の担当の工程とroundへ含める。
+"""直下の担当の役割から工程を決める。孫以下の担当は直下の担当の工程とラウンドへ含める。
 
 レーン担当の本体は、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
 その後を取り込みと推定する。
@@ -204,7 +204,7 @@ class _Turn:
     last_at: datetime.datetime | None = None
     texts: list[str] = dataclasses.field(default_factory=list)
     wake: str | None = None
-    """turnを始めたスーパーバイザーの伝言の種類（`wake_kind`）。同じturnへの追送では変えない。
+    """ターンを始めたスーパーバイザーの伝言の種類（`wake_kind`）。同じターンへの追送では変えない。
     pyfltr: allow-comment(判断の理由)
     """
 
@@ -524,11 +524,11 @@ def _responses(
 
 
 def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
-    """セッション記録をturnごとに分け、集計に使う値だけを残す。
+    """セッション記録をターンごとに分け、集計に使う値だけを残す。
 
-    Codexは`task_started`、Claude Codeは`promptId`の変わり目をturnの開始とし、turnの`user`の発言を残して指示と対応付ける。
-    Claude Codeの内部のサブエージェントの記録は、記録の時刻が属するturnへ含める。
-    トークンを読めない実行系と、記録が見つからない担当はturnを持たず、未計測として扱う。
+    Codexは`task_started`、Claude Codeは`promptId`の変わり目をターンの開始とし、ターンの`user`の発言を残して指示と対応付ける。
+    Claude Codeの内部のサブエージェントの記録は、記録の時刻が属するターンへ含める。
+    トークンを読めない実行系と、記録が見つからない担当はターンを持たず、未計測として扱う。
     同じ担当が一度読んだ資料（パス）を範囲や書き方を変えて再び読んだ件数と結果のバイト数を、読み直しの指標として残す。
     担当をまたぐ読み直し（交代の後任、レビュー担当とその子）は含まないため、読み直しの下限である。
     会話に現れた実行レビューのレビュー指摘管理表のファイル名（`*.exec-review.tsv`）も、表とレーンの結び付けに残す。

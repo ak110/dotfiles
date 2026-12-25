@@ -239,7 +239,7 @@ class CodexStartMixin:
                     quota_workspace=selection.quota_workspace,
                     auth_observed_at=selection.auth_observed_at,
                 )
-        except Exception as exc:  # noqa: BLE001  # 起動失敗をsessionの状態へ記録する
+        except Exception as exc:  # noqa: BLE001  # 起動失敗をセッションの状態へ記録する
             if self._turn_start_response_is_ambiguous(session, exc):
                 await self._mark_turn_start_ambiguous(session, exc, client)
             else:
@@ -260,7 +260,7 @@ class CodexStartMixin:
     ) -> tuple[codex_types.StartedThread, codex_providers.ProviderSelection | None, str | None, str | None]:
         start_params: codex_types.StartParams = {
             "cwd": cwd,
-            # Codexが承認を要すると判定するコマンドは拒否され、PermissionRequest hookは呼ばれない。
+            # Codexが承認を要すると判定するコマンドは拒否され、PermissionRequestフックは呼ばれない。
             # pyfltr: allow-comment(外部制約)
             "approvalPolicy": "never",
             "sandbox": "danger-full-access",
@@ -388,7 +388,7 @@ class CodexStartMixin:
                 if callable(diagnostic_method)
                 else {"stage": "thread_start_response_wait", "pid": "unavailable"}
             )
-            _LOG.error("Codex thread/start初期化timeout: diagnostic=%s", diagnostic)
+            _LOG.error("Codex thread/start初期化タイムアウト: diagnostic=%s", diagnostic)
             raise SessionInitializationTimeoutError(
                 f"Codex thread/start did not return within {shared_state.SESSION_INITIALIZATION_TIMEOUT:.0f}s: "
                 f"cwd={cwd}, launch_kind={launch_kind}; diagnostic={diagnostic}"
@@ -473,7 +473,7 @@ class CodexStartMixin:
         except codex_resume_state.IncompatibleResumeError as exc:
             prompt.record_delivery("reply_failed")
             await self._mark_incompatible_resume(session, exc)
-        except Exception as exc:  # noqa: BLE001  # 送信失敗をsessionの状態へ記録する
+        except Exception as exc:  # noqa: BLE001  # 送信失敗をセッションの状態へ記録する
             if self._turn_start_response_is_ambiguous(session, exc):
                 prompt.record_delivery("reply_ambiguous")
                 await self._mark_turn_start_ambiguous(session, exc, client)

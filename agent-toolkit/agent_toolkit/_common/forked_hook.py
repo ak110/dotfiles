@@ -1,6 +1,6 @@
-"""hookの本体を、起動部分の処理系から`exec`せずに分岐した子で実行する。
+"""フックの本体を、起動部分の処理系から`exec`せずに分岐した子で実行する。
 
-hookはツール呼び出しのたびに起動部分（`scripts/launch.py`）と本体（`hook.py`）の2つのPythonを起動していた。
+フックはツール呼び出しのたびに起動部分（`scripts/launch.py`）と本体（`hook.py`）の2つのPythonを起動していた。
 共有依存環境のPythonは起動部分と同じ処理系の実体を指すため、起動部分が`fork`した子で依存環境へ切り替えて本体を実行すれば、
 2つ目の処理系の起動と標準ライブラリの読み込みを省ける。子は新しいセッションに置き、起動部分の時間上限・シグナルの転送・
 プロセス群の回収・標準エラーの中継を`exec`する場合と同じ形で受ける。
@@ -166,7 +166,7 @@ def _run_script(script: Path, arguments: list[str]) -> int:
     sys.argv[:] = [str(script), *arguments]
     code = 0
     try:
-        # `runpy.run_path`は毎回コンパイルするため、importと同じ形でコンパイル結果を再利用する。
+        # `runpy.run_path`は毎回コンパイルするため、インポートと同じ形でコンパイル結果を再利用する。
         # pyfltr: allow-comment(外部制約)
         compiled = SourceFileLoader("__main__", str(script)).get_code("__main__")
         assert compiled is not None

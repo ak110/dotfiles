@@ -17,8 +17,8 @@ agent-toolkitはローカルではdotfilesと一緒に使う。
 | --- | --- |
 | ローカルClaude Code・Claude DesktopのCode | dotfilesの導入でスキル・フック・MCP・CLIを設定する。dotfilesを入れない端末へagent-toolkitだけを導入する方法はない |
 | Codex | dotfilesの導入でプラグインと共有MCP・CLIを設定する。フックはユーザーによる信頼確認が必要 |
-| claude.aiのChat・Claude DesktopのChat | マーケットプレイスまたはZIPからスキルを利用する。CLI・hook・local MCPは使えない |
-| Claude DesktopのCowork | プラグインを追加する。hook・local MCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
+| claude.aiのChat・Claude DesktopのChat | マーケットプレイスまたはZIPからスキルを利用する。CLI・フック・ローカルMCPは使えない |
+| Claude DesktopのCowork | プラグインを追加する。フック・ローカルMCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
 | Claude Codeクラウド | 専用セットアップと環境変数を設定する。[クラウドの手順](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md#claude-codeのクラウドで使う)を参照 |
 | Agent Plugins対応ホスト | `plugin.json`を含むパッケージルートを指定し、ホストが対応するスキル・MCPを利用する |
 | Antigravity CLI | dotfilesの更新処理が自動で登録する |
@@ -92,7 +92,7 @@ atk serve
 ## 構成と機能
 
 - [skills/atk-mode/](skills/atk-mode/): 作業の前に最初に起動するスキル。
-  WI起草・処理、委譲、commit、振り返り、会話の出力などの作業を扱い、部分的な変更はユーザー・プロジェクトの規範やプロンプトで指定できる
+  WI起草・処理、委譲、コミット、振り返り、会話の出力などの作業を扱い、部分的な変更はユーザー・プロジェクトの規範やプロンプトで指定できる
 - [フックの構成](https://github.com/ak110/dotfiles/tree/master/agent-toolkit/hooks): 操作前の警告・遮断、セッション開始時と圧縮後の規範案内、日本語での応答・完了報告の確認など。
   対応範囲はホストごとに異なる
   - Claude Codeでは、接続・課金の設定と、その一時指定の変更を除いてツールの確認ダイアログを自動で許可し、許可した要求をログへ残す
@@ -110,7 +110,7 @@ Claude Codeで応答が終わって入力待ちになったときは、すべて
 
 `update-dotfiles`を実行すると最新のバージョンへ更新される。
 実行中のセッションは更新前のプラグインを使い続けるため、更新後は新しいセッションを開始する。
-Codexのdaemon再起動を案内された場合は、[更新を反映する](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#更新を反映する)に従う。
+Codexのデーモン再起動を案内された場合は、[更新を反映する](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#更新を反映する)に従う。
 
 削除する場合はClaude CodeとCodexのプラグイン管理からagent-toolkitを除去する。
 agent-basicsは単独利用できるため、引き続き使うかに応じて保持または除去する。

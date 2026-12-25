@@ -422,7 +422,7 @@ def claude_session_name(records: typing.Iterable[dict[str, typing.Any]]) -> str 
 
 
 CODEX_SESSION_INDEX = "session_index.jsonl"
-"""ロールアウトの記録はthread名を持たない。 pyfltr: allow-comment(外部制約)"""
+"""ロールアウトの記録はスレッド名を持たない。 pyfltr: allow-comment(外部制約)"""
 
 
 def codex_thread_name(codex_home: pathlib.Path, thread_id: str) -> str | None:

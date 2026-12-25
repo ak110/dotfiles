@@ -6,7 +6,7 @@
 
 - 観測日: 2026年12月12日。
   公式のCSPビルドの資料は、非対応の例に`x-html`と、`x-init`のインライン式から呼ぶ`$el.insertAdjacentHTML()`を挙げる。
-  `x-html`の実装と資料をcommit `5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040`で見比べ、リリースタグの版と一致した。
+  `x-html`の実装と資料をコミット `5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040`で見比べ、リリースタグの版と一致した。
 - 観測したバージョン: `@alpinejs/csp` 3.17.6。
 - 再検証手段: [3.17.6のCSP資料「HTML Injection」](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/docs/src/en/advanced/csp.md#html-injection)で、非対応の2つの例と呼び出し位置を確かめる。
   [同版のCSPビルドの`x-html`実装](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/csp/src/directives/x-html.js)で、`html`ディレクティブが挿入せずエラーを通知することを確かめる。
@@ -20,14 +20,14 @@
   版別資料はSelf-Managed 17.11と既定版で見比べた。
   2版の実装では、GET・POSTのどちらも生成シミュレーションに`:push`を渡す。
 - 観測したバージョン: GitLab 17.11の版別資料、2026年12月12日時点の既定版の資料。
-  実装はタグ `v17.11.0`と、観測日当時のcommit `d7b9a6176ab4e279465ba3ee09922cde2b74de47`。
+  実装はタグ `v17.11.0`と、観測日当時のコミット `d7b9a6176ab4e279465ba3ee09922cde2b74de47`。
 - 再検証手段: [17.11のCI Lint API](https://archives.docs.gitlab.com/17.11/api/lint/)と[既定版のCI Lint API](https://docs.gitlab.com/api/lint/)で、GET・POSTの引数と既定値を比べる。
   イベントはAPI資料ではなく、次の実装で確かめる。
   - `v17.11.0`では、[`lib/api/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/v17.11.0/lib/api/lint.rb#L31-L70)のGET・POSTから[`lib/gitlab/ci/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/v17.11.0/lib/gitlab/ci/lint.rb#L37-L53)の`validate`をたどる。
-  - 当時のcommitでは、[`lib/api/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/api/lint.rb#L45-L89)のGET・POSTから[`lib/gitlab/ci/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/gitlab/ci/lint.rb#L57-L141)の`legacy_validate`をたどる。
+  - 当時のコミットでは、[`lib/api/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/api/lint.rb#L45-L89)のGET・POSTから[`lib/gitlab/ci/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/gitlab/ci/lint.rb#L57-L141)の`legacy_validate`をたどる。
   - 両版とも`dry_run`が真なら`simulate_pipeline_creation`に入り、GETの`dry_run_ref`・POSTの`ref`で対象を選んでも、`Ci::CreatePipelineService#execute`に渡すイベントは`:push`であることを確かめる。
   - 現行環境を再検証するときは、対象ホストの`/api/v4/version`で`version`と`revision`を確認し、その版のAPI資料と対応する実装をたどる。
-    当時のcommitの結果とは区別して記録する。
+    当時のコミットの結果とは区別して記録する。
 
 ## agent-basics/skills/writing-standards/references/text-checks.md：チェックの対象範囲と逐語引用の検出範囲：2026年9月5日
 
@@ -51,9 +51,9 @@ em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_tool
 ## agent-basics/skills/coding-standards/references/python.md：静的解析の誤検出と抑制：2026年10月20日
 
 - 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認）。
-  同記録はLinuxで`sys.platform`による`msvcrt`と`fcntl`の分岐importを抑止なしで解析し、`msvcrt`だけに診断1件が出たと報告している
+  同記録はLinuxで`sys.platform`による`msvcrt`と`fcntl`の分岐インポートを抑止なしで解析し、`msvcrt`だけに診断1件が出たと報告している
 - 観測したバージョン: pylint 4.1.3、astroid 4.3.4
-- 再検証手段: 同じ分岐importを一時Pythonファイルへ保存し、`uv run --frozen pylint --disable=all --enable=import-error <絶対パス>`で解析する。
+- 再検証手段: 同じ分岐インポートを一時Pythonファイルへ保存し、`uv run --frozen pylint --disable=all --enable=import-error <絶対パス>`で解析する。
   Windowsでは`fcntl`側の診断を対照取得する。
   pylintの`checkers/imports.py`にある`_ignore_import_failure`がOS分岐を除外しないことも確認する
 
@@ -61,8 +61,8 @@ em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_tool
 
 - 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認）。
   同記録はpyfltrのWindows CI実行39222530624で`Popen.pid`と子の自己申告PIDの不一致を観測したと報告している。
-  修正commit `60161d7`後の実行39227766095は成功とされる
-- 観測したバージョン: uvが作成したWindows runnerの仮想環境。
+  修正コミット `60161d7`後の実行39227766095は成功とされる
+- 観測したバージョン: uvが作成したWindowsランナーの仮想環境。
   観測したPythonの正確なバージョンは未確認。
   Python公式`Doc/library/venv.rst`の3.7.2の変更記録はredirectorの仕様の根拠であり、観測したバージョンとは区別する
 - 再検証手段: Windows仮想環境の`sys.executable`で子を起動し、`Popen.pid`と子の`os.getpid()`の標準出力を比べる。
@@ -103,7 +103,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_tool
 ## agent-basics/skills/agent-hook-design/references/hook-implementation.md：子Claudeへ環境値を渡す：2026年10月22日
 
 Claude Codeの[公式環境変数資料](https://code.claude.com/docs/en/env-vars)と[settings資料](https://code.claude.com/docs/en/settings)を参照する。
-settingsのenvは変数を削除できず、空の値はBash・MCPサーバー・hookへ継承される。
+settingsのenvは変数を削除できず、空の値はBash・MCPサーバー・フックへ継承される。
 Claude Agent SDK 0.2.168の起動環境はos.environへoptions.envを重ねる。
 2026年10月21日の観測（リポジトリ外の作業記録）では、設定に接続変数がない環境でも、委譲先のBashへ26変数が空の値で渡った。
 再検証はAPI環境ファイルを設定し、user・project・local設定のenvへ同じキーを持つ場合と持たない場合で、新規・再開した子の変数名と空値の件数だけを比較する。
@@ -123,7 +123,7 @@ Claude Agent SDK 0.2.168の起動環境はos.environへoptions.envを重ねる�
   `base.txt`の内容の比較が`'base\n' == 'uncommitted\n'`で失敗し、所要は84.10秒だった。
   どちらも縮小後の反例は`choices=[0, 0, 0, 0, 0, 0, 0, 0]`で、固定の前置きの列だけで失敗した。
   対照の後に`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、差分がないことを確かめてから同じコマンドで成功した（1 passed）。
-- 観測したバージョン: Hypothesis 6.170.24、pytest 9.2.0、Git 2.34.1、基点commit `25566573beef57c1924f59c27830ac4a021fd8e3`。
+- 観測したバージョン: Hypothesis 6.170.24、pytest 9.2.0、Git 2.34.1、基点コミット `25566573beef57c1924f59c27830ac4a021fd8e3`。
 - 再検証手段: 既存の差分を壊さないよう、`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」の手順で回収予定の作業ツリーを作り、`make sync`で環境をそろえる。
   その作業ツリーで、変更なし、負の対照A、負の対照Bの各状態について次のコマンドを実行する。
 

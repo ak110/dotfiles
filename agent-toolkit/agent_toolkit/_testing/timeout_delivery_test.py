@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 
 pytestmark = [
-    pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのsignal方式はPOSIXだけで使われる"),
+    pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのシグナル方式はPOSIXだけで使われる"),
     pytest.mark.timeout(60),
 ]
 

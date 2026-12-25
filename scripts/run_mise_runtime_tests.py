@@ -19,10 +19,10 @@ from pytools._internal.common import format_cli_error
 def main(argv: collections.abc.Sequence[str] | None = None) -> int:
     outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(
-        description="miseのshim経由でruntimeが解決されることを確かめてpytestを実行する。",
+        description="miseのshim経由でランタイムが解決されることを確かめてpytestを実行する。",
         epilog="pytestには-v -n 0 -p no:cacheproviderを先に渡す。以降のpytest引数は順序を保って渡す。",
     )
-    parser.add_argument("runtime", help="shimの所在を確認するruntimeのコマンド名（例: node）")
+    parser.add_argument("runtime", help="shimの所在を確認するランタイムのコマンド名（例: node）")
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="--に続けて渡すpytestの対象・引数")
     args = parser.parse_args(argv)
     try:
@@ -61,8 +61,8 @@ def main(argv: collections.abc.Sequence[str] | None = None) -> int:
         resolved = shutil.which(args.runtime)
         if resolved is None or pathlib.Path(resolved).parent != pathlib.Path(shims_value):
             print(
-                f"runtimeがmiseのshimへ解決されない: {args.runtime} -> {resolved}; shims={shims_value}。"
-                "miseのruntime設定とshimを確認する。",
+                f"ランタイムがmiseのshimへ解決されない: {args.runtime} -> {resolved}; shims={shims_value}。"
+                "miseのランタイム設定とshimを確認する。",
                 file=sys.stderr,
             )
             return 2

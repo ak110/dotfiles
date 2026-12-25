@@ -84,7 +84,7 @@ SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
 )
 _UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
 _UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
-HOOK_OUTPUT_OVER_LIMIT_BODY = "hookの出力上限を超過。"
+HOOK_OUTPUT_OVER_LIMIT_BODY = "フックの出力上限を超過。"
 HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "セッションIDが無いため詳細を保存できなかった。"
 HOOK_OUTPUT_PATH_TOO_LONG_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細の保存先パスが長すぎるため参照を返せなかった。"
 _HOOK_OUTPUT_SAVE_FAILED_BODY = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細を保存できなかった（{error_type}）。"
@@ -346,7 +346,7 @@ ASSEMBLY: dict[str, str] = {
     "。素の`claude`では次の起動から反映される。",
     "CODEX_NOTICE_REFERENCE_FIX": "保存した通知を取得し、必要な対処を行ってください。",
     "CODEX_NOTICE_UNAVAILABLE_REASONS": "セッションIDが無いため保存できなかった。",
-    "CODEX_NOTICE_UNAVAILABLE_REASONS_2": "hook入力のセッションID",
+    "CODEX_NOTICE_UNAVAILABLE_REASONS_2": "フック入力のセッションID",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_3": "保存先のパスが通知枠を超えた。",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_4": "短いパスに収まる配置",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_5": "通知の一時保存に失敗した（{error_type}）。",

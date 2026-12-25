@@ -1,7 +1,7 @@
 """隔離を起動範囲ごとに別定義にすると、範囲によって隔離する次元の集合が異なり、開発機で成功したテストがCIだけで
 失敗する。
-差し替えをセッション全体へ広げると、xdistのworkerが祖先から継承する検証枠のロック位置（pyfltrのユーザーキャッシュ配
-下）も変わり、worker同士が互いの解放を待つため、収集区間に限る。 pyfltr: allow-comment(判断の理由)
+差し替えをセッション全体へ広げると、xdistのワーカーが祖先から継承する検証枠のロック位置（pyfltrのユーザーキャッシュ配
+下）も変わり、ワーカー同士が互いの解放を待つため、収集区間に限る。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -364,7 +364,7 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
             "",
         )
         message = (
-            f"markerの無い試験が{kind}を使おうとした: {detail!r} 呼出元={caller}"
+            f"マーカーの無い試験が{kind}を使おうとした: {detail!r} 呼出元={caller}"
             + f"（実OSが契約の試験は@pytest.mark.{REAL_HOST_MARKER}を付ける）"
         )
         refused.append(message)
@@ -465,7 +465,7 @@ def own_process_tree(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 @contextlib.contextmanager
 def isolated_development_state(root: pathlib.Path) -> Generator[None]:
     root.mkdir(parents=True, exist_ok=True)
-    # 同じrootへ入り直すと既存のリンクの作成が失敗し、CLIと同じディレクトリのツールがPATHから外れるため、区間ごとに作る。
+    # 同じルートへ入り直すと既存のリンクの作成が失敗し、CLIと同じディレクトリのツールがPATHから外れるため、区間ごとに作る。
     # pyfltr: allow-comment(判断の理由)
     links = pathlib.Path(tempfile.mkdtemp(prefix="isolated-path-", dir=root))
     with pytest.MonkeyPatch.context() as monkeypatch:

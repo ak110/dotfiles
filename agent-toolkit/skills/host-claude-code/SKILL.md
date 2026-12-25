@@ -36,7 +36,7 @@ auto modeの案内にある「承認の問いを本文の最後の段落に書�
 
 ### 自身のセッション記録
 
-- メインは開始通知のtranscriptパスとセッションIDを使い、パスがなければ`CLAUDE_CODE_SESSION_ID`を`--claude-session-id`に渡す。
+- メインは開始通知のトランスクリプトパスとセッションIDを使い、パスがなければ`CLAUDE_CODE_SESSION_ID`を`--claude-session-id`に渡す。
   別の会話を取り違えないよう更新時刻順で選ばない。
 - 自身のセッション記録（JSONL）を調べる必要がある時は`agent-toolkit:query-session-records/SKILL.md`に従い`session-review-evidence`で部分照会する。
 

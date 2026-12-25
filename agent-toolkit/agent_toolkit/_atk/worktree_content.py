@@ -1,4 +1,4 @@
-"""未commitの内容をcommitへ写し、写した時と同じ内容のファイルだけを書き換える。
+"""未コミットの内容をコミットへ写し、写した時と同じ内容のファイルだけを書き換える。
 
 `git stash push`は、内容を保存した後に作業ツリー全体を片付けるため、その間に加わった編集と新しいファイルを消す。
 ここでは写す処理と片付ける処理を分け、片付けはファイルごとに、直前の内容が写した内容と同じ時だけ行う。
@@ -43,7 +43,7 @@ def _top(worktree: pathlib.Path) -> pathlib.Path:
 
 @contextlib.contextmanager
 def _scratch(worktree: pathlib.Path) -> Generator[pathlib.Path]:
-    """一時のindexと、置き換えるファイルを作る場所。置き換えを1操作で終えるため、`.git`の中に作る。
+    """一時のインデックスと、置き換えるファイルを作る場所。置き換えを1操作で終えるため、`.git`の中に作る。
     pyfltr: allow-comment(判断の理由)
     """
     git_dir = _oid(worktree, "rev-parse", "--absolute-git-dir")
@@ -99,7 +99,7 @@ def put_back(worktree: pathlib.Path, stash: str) -> list[str]:
 
 
 def _refresh(worktree: pathlib.Path, before: str, after: str) -> None:
-    """書き換えたファイルについて、indexが持つ古い大きさを捨てて調べ直す。
+    """書き換えたファイルについて、インデックスが持つ古い大きさを捨てて調べ直す。
 
     Gitは大きさだけで変更ありと決めることがあり、改行の変換で大きさが変わったファイルを変更ありと示す。
     pyfltr: allow-comment(外部制約)

@@ -306,7 +306,7 @@ class Operations:
     async def _call(self, request: OperationRequest) -> OperationResult:
         async with self._conversations.environment() as find:
             request = await run_file_operation(to_agent, request)
-            # 介入した会話は状態を所有するrootを持たないことがあるため、呼出元の会話を決める前に中断する。
+            # 介入した会話は状態を所有するルートを持たないことがあるため、呼出元の会話を決める前に中断する。
             # pyfltr: allow-comment(判断の理由)
             if request.name == "kill" and (
                 ended := await _interrupt_managed(request.arguments, runtime_environment.environment())

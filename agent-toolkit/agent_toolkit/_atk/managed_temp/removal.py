@@ -135,6 +135,6 @@ def release_stable_plugin_root(root: pathlib.Path) -> None:
         validate_managed_temp(area)
         plugin_root_leases.release_plugin_root_use(area)
     except ManagedTempError as exc:
-        _LOG.debug("配布物rootを保持します: root=%s error=%s", root, exc)
+        _LOG.debug("配布物ルートを保持します: root=%s error=%s", root, exc)
     except (OSError, ValueError) as exc:
-        _LOG.warning("配布物rootの解放に失敗しました: root=%s error=%s", root, exc)
+        _LOG.warning("配布物ルートの解放に失敗しました: root=%s error=%s", root, exc)

@@ -25,7 +25,7 @@ from agent_toolkit._testing.agents_server_support import (
 
 
 class _SilentClient:
-    """実クライアントは取り消された実行での切断では子プロセスの終了処理へ到達しないため、取り消し要求が残るtaskからの切
+    """実クライアントは取り消された実行での切断では子プロセスの終了処理へ到達しないため、取り消し要求が残るタスクからの切
     断では、終了を記録せず例外を送出する。 pyfltr: allow-comment(外部制約)
     """
 

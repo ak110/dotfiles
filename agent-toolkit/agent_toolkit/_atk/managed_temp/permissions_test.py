@@ -32,7 +32,7 @@ def test_directory_restores_retained_mode_after_success_and_failure(tmp_path: pa
         root.chmod(0o700)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIXの所有者とsymlinkを検証する")
+@pytest.mark.skipif(os.name != "posix", reason="POSIXの所有者とシンボリックリンクを検証する")
 def test_directory_preserves_foreign_owner_and_symlink_target(tmp_path: pathlib.Path) -> None:
     root = tmp_path / "locked"
     root.mkdir()
@@ -54,7 +54,7 @@ def test_directory_preserves_foreign_owner_and_symlink_target(tmp_path: pathlib.
         assert f"uid={metadata[4]}" in failure.value.next_action
         assert "通常の掃引では安全を確認できた対象だけを回収する" in failure.value.next_action
         with pytest.raises(managed_temp.ManagedTempError), permissions.directory(link):
-            pytest.fail("symlinkを追跡した")
+            pytest.fail("シンボリックリンクを追跡した")
         assert stat.S_IMODE(root.stat().st_mode) == 0
     finally:
         root.chmod(0o700)

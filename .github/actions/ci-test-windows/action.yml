@@ -37,7 +37,7 @@ runs:
         retention-days: 22
     - name: 性能回帰を測定した分割かを確認
       # 性能回帰検査は一方の分割だけが実行する。実行した分割では、記録が無ければ次の保存で失敗させる。
-      # どの分割も実行しない状態（改名やmarkerの脱落）は、ci_workflow_windows_test.pyが検出する。
+      # どの分割も実行しない状態（改名やマーカーの脱落）は、ci_workflow_windows_test.pyが検出する。
       id: perf
       if: always()
       shell: bash
@@ -55,6 +55,6 @@ runs:
         path: ${{ runner.temp }}/perf-work-windows.jsonl
         if-no-files-found: error
     - name: 失敗時の診断ログを保存
-      # 時間上限で止まったjobはcancelledで終わるため、その場合も原因調査用のログを残す。
+      # 時間上限で止まったジョブはcancelledで終わるため、その場合も原因調査用のログを残す。
       if: ${{ failure() || cancelled() }}
       uses: ./dotfiles/.github/actions/upload-diagnostic-logs

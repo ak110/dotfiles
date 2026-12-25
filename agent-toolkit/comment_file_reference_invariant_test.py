@@ -124,8 +124,8 @@ def test_deleted_sources_are_omitted_but_references_to_deleted_or_untracked_file
         tmp_path / "repo",
         files={
             "agent-toolkit/current.py": '"""retired.pyとuntracked.py、existing.pyとoutside.pyを参照する。"""\n',
-            "agent-toolkit/existing.py": '"""plugin内の追跡中の参照先。"""\n',
-            "scripts/outside.py": '"""plugin外の追跡中の参照先。"""\n',
+            "agent-toolkit/existing.py": '"""プラグイン内の追跡中の参照先。"""\n',
+            "scripts/outside.py": '"""プラグイン外の追跡中の参照先。"""\n',
             "agent-toolkit/retired.py": '"""撤去予定の走査元。"""\n',
         },
     )

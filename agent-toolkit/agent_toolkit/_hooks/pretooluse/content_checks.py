@@ -45,7 +45,7 @@ def _collect_edit_operation_warnings(
             )
     candidates = [
         _warn_mojibake(tool_name, fields, subject=display_path),
-        # PowerShellの改行要件はpatch断片のLF表現から判定できないため、Claudeの`Write`だけへ適用する。
+        # PowerShellの改行要件はパッチ断片のLF表現から判定できないため、Claudeの`Write`だけへ適用する。
         # pyfltr: allow-comment(判断の理由)
         _check_ps1_eol(tool_name, fields, display_path) if tool_name == "Write" and _is_ps1(display_path) else None,
         boundary_warning,

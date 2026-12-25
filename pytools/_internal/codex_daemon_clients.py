@@ -1,15 +1,15 @@
-"""Codexの管理daemonへの接続と実行中のturnを調べ、再起動してよいかを判定する。
+"""Codexの管理デーモンへの接続と実行中のターンを調べ、再起動してよいかを判定する。
 
 app-serverのRPCとCLIには接続中のクライアントを返す照会がない（codex-cli 0.174.0）。
 `daemon version`と`thread/loaded/list`も接続の一覧ではないため、OSの観測で判定する。
-daemonの診断ログ（`logs_2.sqlite`）には接続の初期化は出るが切断は確実には出ないため、判定に使わない。
+デーモンの診断ログ（`logs_2.sqlite`）には接続の初期化は出るが切断は確実には出ないため、判定に使わない。
 
-- Linux: `/proc/net/unix`で、daemonが待ち受けるソケットに確立した接続（状態03）を数える。
+- Linux: `/proc/net/unix`で、デーモンが待ち受けるソケットに確立した接続（状態03）を数える。
   接続相手のプロセスは`ss -xpn`のpeer inodeで引き、`ss`がなければ不明と示す。
 - Windows: AF_UNIXの接続はOSの標準の照会に現れない。稼働中のCodexの実行体のうち、
-  daemonに接続しないと分かる起動形だけを除いた残りを接続とみなす。数えすぎは延期の側に倒れる。
+  デーモンに接続しないと分かる起動形だけを除いた残りを接続とみなす。数えすぎは延期の側に倒れる。
 
-リモート操作が有効なdaemonへは遠隔のクライアントがdaemonの外向きの接続を経由して入り、手元から数えられない。
+リモート操作が有効なデーモンへは遠隔のクライアントがデーモンの外向きの接続を経由して入り、手元から数えられない。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -67,11 +67,11 @@ def judge() -> Judgement:
     try:
         arguments = daemon.cmdline()
     except psutil.Error as error:
-        return Judgement("undetermined", daemon.pid, reason=f"daemonの起動引数を取得できない: {error}")
+        return Judgement("undetermined", daemon.pid, reason=f"デーモンの起動引数を取得できない: {error}")
     try:
         remote_control = _REMOTE_CONTROL_FLAG in arguments or _remote_control_enabled()
     except (OSError, ValueError) as error:
-        return Judgement("undetermined", daemon.pid, reason=f"daemonの設定を読めない: {error}")
+        return Judgement("undetermined", daemon.pid, reason=f"デーモンの設定を読めない: {error}")
     if remote_control:
         return Judgement(
             "undetermined",
@@ -99,7 +99,7 @@ def judge() -> Judgement:
         try:
             threads = codex_daemon_turns.unsettled_threads()
         except codex_daemon_turns.QueryError as error:
-            return Judgement("undetermined", daemon.pid, clients, method, reason=f"実行中のturnを確かめられない: {error}")
+            return Judgement("undetermined", daemon.pid, clients, method, reason=f"実行中のターンを確かめられない: {error}")
         if threads:
             return Judgement("working", daemon.pid, clients, method, threads=threads)
         verdict = "no-clients"
@@ -158,7 +158,7 @@ def _linux_clients(daemon_pid: int) -> tuple[Client, ...]:
     rows = [line.split() for line in _PROC_NET_UNIX.read_text(encoding="ascii").splitlines()[1:]]
     listening = {row[7] for row in rows if len(row) >= 8 and row[5] == _UNIX_LISTEN and row[6] in inodes}
     if not listening:
-        raise ValueError(f"daemonの待ち受けソケットが見つからない: pid={daemon_pid}")
+        raise ValueError(f"デーモンの待ち受けソケットが見つからない: pid={daemon_pid}")
     accepted = [
         row[6] for row in rows if len(row) >= 8 and row[5] == _UNIX_CONNECTED and row[6] in inodes and row[7] in listening
     ]
@@ -226,7 +226,7 @@ def _may_connect(arguments: list[str]) -> bool:
     if "--no-daemon" in rest:
         return False
     # dotfilesの起動管理のTUIは中継（ws://127.0.0.1）へ接続し、中継が起動する`app-server proxy`が
-    # daemonへ接続するため、unix以外への`--remote`を数えるとproxyと二重になる。 pyfltr: allow-comment(判断の理由)
+    # デーモンへ接続するため、unix以外への`--remote`を数えるとプロキシと二重になる。 pyfltr: allow-comment(判断の理由)
     for index, value in enumerate(rest):
         target = rest[index + 1] if value == "--remote" and index + 1 < len(rest) else value.removeprefix("--remote=")
         if (value == "--remote" or value.startswith("--remote=")) and not target.startswith("unix:"):
@@ -251,19 +251,19 @@ def _label(pid: int) -> str:
 def describe(judgement: Judgement) -> list[str]:
     lines = []
     if judgement.daemon_pid is not None:
-        lines.append(f"対象daemon: pid {judgement.daemon_pid}（判定の手段: {judgement.method or '—'}）")
+        lines.append(f"対象デーモン: pid {judgement.daemon_pid}（判定の手段: {judgement.method or '—'}）")
     for client in judgement.clients:
         who = f"pid {client.pid} {client.label}" if client.pid is not None else "接続相手を特定できない"
         if client.executor:
-            thread = f"thread {judgement.executor_thread}" if judgement.executor_thread else "threadは不明"
-            lines.append(f"接続（実行元）: このdaemon上のCodexの会話（{thread}）。接続の1件を実行元とみなす: {who}")
+            thread = f"thread {judgement.executor_thread}" if judgement.executor_thread else "スレッドは不明"
+            lines.append(f"接続（実行元）: このデーモン上のCodexの会話（{thread}）。接続の1件を実行元とみなす: {who}")
         else:
             lines.append(f"接続: {who}")
     lines.extend(f"作業中の会話: {thread}" for thread in judgement.threads)
     if judgement.verdict == "not-running":
-        lines.append("判定: 管理daemonは稼働していない。再起動は不要（次に起動するCodexが更新後のpluginを読む）。")
+        lines.append("判定: 管理デーモンは稼働していない。再起動は不要（次に起動するCodexが更新後のプラグインを読む）。")
     elif judgement.verdict == "no-clients":
-        lines.append("判定: 接続中のクライアントも実行中のturnも無い。再起動できる。")
+        lines.append("判定: 接続中のクライアントも実行中のターンも無い。再起動できる。")
     elif judgement.verdict == "executor-only":
         lines.append(
             "判定: 接続は実行元の会話だけ。この会話から再起動すると実行元の接続を切断するため再起動しない。"

@@ -36,7 +36,7 @@ Linuxではサービスとして常駐させ、PCの再起動の後も自動で�
   解除する時は、指示が届いた場所の「指示」タブで「解除」を押す。
   端末から送った指示は、送った端末で`atk wi process-loop tell --release <ID>`を実行しても解除できる
 - 届いたかは「配達を確認」で見る。
-  pushできなかった伝言も保存済みであり、「配達を確認」が送り直す。
+  プッシュできなかった伝言も保存済みであり、「配達を確認」が送り直す。
   同じ伝言を2回送ると指示が2件になる
 - 原因を調べてから伝えたい時は、セッションで`/agent-toolkit:atk-mode intervene <気になった事>`を起動し、得たい結果を書く
 
@@ -54,7 +54,7 @@ Linuxではサービスとして常駐させ、PCの再起動の後も自動で�
 Claudeのアカウントが違えば、両方の利用枠を使える。
 同じリポジトリも分担する。
 
-1. agent-toolkitを導入し、同じprivate-notesを`~/private-notes`にcloneしてpushできることを確かめる
+1. agent-toolkitを導入し、同じprivate-notesを`~/private-notes`にクローンしてプッシュできることを確かめる
 2. `atk config repos set <リポジトリ> --process-loop --path <作業ツリー>`を実行する
 3. 互いの状態の表示に使うため、各場所で`atk config add remote_hosts <ユーザー>@<ホスト>`を実行する
 4. `atk wi process-loop run`で起動するか、常駐させる

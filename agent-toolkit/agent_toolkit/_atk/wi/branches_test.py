@@ -26,7 +26,7 @@ _NOW = datetime.datetime(2026, 11, 18, 9, 0, 0)
 
 pytestmark = pytest.mark.cpu_limit(
     2.0,
-    reason="2ブランチのbare originとclone・worktreeを実Gitで作ってブランチごとの動作を確かめる（Linux CPU合計0.6〜1.0秒）。",
+    reason="2ブランチのベアoriginとクローン・worktreeを実Gitで作ってブランチごとの動作を確かめる（Linux CPU合計0.6〜1.0秒）。",
 )
 _LEGACY_JSON_KEYS = {
     "filename",
@@ -227,7 +227,7 @@ def test_list_filters_and_shows_branches(
     git.run_git(other, "branch", "--quiet", "--set-upstream-to=origin/topic")
     code, _out, err = _list(tmp_path, capsys, f"--target-repo={other}", "--target-branch=auto")
     assert code == 1
-    assert "topicは登録したものではない" in err
+    assert "topicは登録したブランチではない" in err
     assert "登録したブランチ: release, main" in err
 
 

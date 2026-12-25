@@ -372,7 +372,7 @@ def test_usage_limited_batch_is_preserved_until_due(tmp_path, monkeypatch, capsy
     assert not state.get("failure_key")
 
     def unexpected(_args):
-        pytest.fail("解除予定時刻前に新しいbatchを起動した")
+        pytest.fail("解除予定時刻前に新しいバッチを起動した")
 
     monkeypatch.setattr(run_skill_batch, "time", types.SimpleNamespace(time=lambda: 199.0))
     assert run_skill_batch.dispatch(_args("manual"), unexpected) == 0

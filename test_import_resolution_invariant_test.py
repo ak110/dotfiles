@@ -131,7 +131,7 @@ def _violations(root: pathlib.Path, tests: list[pathlib.Path], search_path: tupl
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "追跡試験の1/4のASTと導入済み検索パスを照合し、実行組合せ依存のimportを検出する全量検査の1片"
+        "追跡試験の1/4のASTと導入済み検索パスを照合し、実行組合せ依存のインポートを検出する全量検査の1片"
         "（分割前の全体でLinux CI CPU4.422秒）"
     ),
 )
@@ -139,7 +139,7 @@ def _violations(root: pathlib.Path, tests: list[pathlib.Path], search_path: tupl
 def test_tracked_tests_resolve_imports_without_run_state(shard: int) -> None:
     violations = _violations(_ROOT, _shard(_tracked_tests(), shard), _installed_search_path())
     assert not violations, (
-        "別ディレクトリのモジュールを裸の名前でimportしている。"
+        "別ディレクトリのモジュールをパッケージ名を付けずにインポートしている。"
         "次の操作: 公開されたCLI（`agent_toolkit._atk.run_script.dispatch`など）経由で呼ぶか、"
         "テスト自身で`sys.path`へ対象ディレクトリを明示的に加える: " + ", ".join(violations)
     )

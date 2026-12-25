@@ -63,7 +63,7 @@ def test_injected_failure_preserves_progress(failed: stages.Stage, error: Except
     declared = [item.name for item in stages.STAGES if item.where == failed.where]
     result = stages.run_stages(dict.fromkeys(declared, run), where=failed.where, sleep=lambda _seconds: None)
     assert {
-        "git timeout設定の検証",
+        "gitのタイムアウト設定の検証",
         "更新ロックの取得",
         "dotfiles自身のGit更新",
         "chezmoi init (テンプレート再展開)",

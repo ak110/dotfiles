@@ -66,7 +66,7 @@ def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str
                 candidates = [skills / rest] if "/" in rest else [skills / rest / "SKILL.md"]
             else:
                 candidates = [path.parent / value] if value.startswith("../") else []
-            # Claude Code・Codexともプラグインのルート（skillsの親）全体を配布するため、
+            # Claude Code・Codexともプラグインのルート（スキルの親）全体を配布するため、
             # ルート直下の第三者表示なども配布物に含める。 pyfltr: allow-comment(外部制約)
             targets = [candidate.resolve() for candidate in candidates]
             if any(target.is_relative_to(distribution) and target.is_file() for target in targets):

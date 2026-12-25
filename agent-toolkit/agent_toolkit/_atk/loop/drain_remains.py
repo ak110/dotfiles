@@ -114,14 +114,14 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
 
     def unpushed() -> None:
         ahead, unknown = periodic_commands.unpublished_refs()
-        judgments.extend(f"未pushの変更: {name}" for name, _count in ahead)
-        working.extend(f"未pushの変更を照会できない: {name}" for name, configured in unknown.items() if configured)
+        judgments.extend(f"未プッシュの変更: {name}" for name, _count in ahead)
+        working.extend(f"未プッシュの変更を照会できない: {name}" for name, configured in unknown.items() if configured)
 
     part("担当", agents)
     part("レーン", lanes)
     part("定時便", releases)
     part("処理中のWI", wis)
-    part("未pushの変更", unpushed)
+    part("未プッシュの変更", unpushed)
     return Remains(workers[0] if workers else None, tuple(working), tuple(judgments))
 
 

@@ -32,7 +32,7 @@ def _plugin_root_lock(base: pathlib.Path) -> pathlib.Path:
     return lock
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windowsのtokenと継承ACLを実APIで確かめる")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windowsのトークンと継承ACLを実APIで確かめる")
 @pytest.mark.parametrize("write", [_registry_index, _managed_temp, _plugin_root_lock])
 def test_state_written_by_elevated_process_stays_readable_without_administrators(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, write: Callable[[pathlib.Path], pathlib.Path]
@@ -40,7 +40,7 @@ def test_state_written_by_elevated_process_stays_readable_without_administrators
     from agent_toolkit._testing import windows_tokens  # noqa: PLC0415
 
     if not windows_security.is_elevated():
-        pytest.skip("昇格したtokenで実行した場合だけ、所有者がAdministratorsのファイルを作成できる")
+        pytest.skip("昇格したトークンで実行した場合だけ、所有者がAdministratorsのファイルを作成できる")
     base = tmp_path / "local-app-data"
     windows_tokens.create_profile_directory(base)
     monkeypatch.setenv("LOCALAPPDATA", str(base))

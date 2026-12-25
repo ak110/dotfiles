@@ -122,10 +122,10 @@ def _stats_document(stats: list[dict[str, Any]]) -> str:
         "全量と表示外の非律速担当はbundle/stats.jsonlとbundle/resource-usage.jsonlへ保持する。"
         "以下の省略件数は表示の省略であり、未解決記録とは別である。",
         f"- 共通4成分の総量: {json.dumps(total.get('tokens', '未確認'), ensure_ascii=False)}",
-        "- 担当別tokensの表示外: "
+        "- 担当別トークンの表示外: "
         f"{max(0, len(by_kind['stats-subagent']) + len(by_kind['stats-agent-thread']) - len(owners))}件",
         f"- 読込・反復・結果量の担当別詳細の表示外: {max(0, len(resources) - 10)}件",
-        f"- 未計測threadの総数: {sum(len(item.get('unmeasured_threads', [])) for item in by_kind['stats-critical-path'])}件",
+        f"- 未計測スレッドの総数: {sum(len(item.get('unmeasured_threads', [])) for item in by_kind['stats-critical-path'])}件",
         "- 担当内・対象別の表示外の件数と粒度は各全量配列から確認できる。原記録は候補文書の詳細照会を使う。",
         "",
         "## 費用確認17観点の照会先",
@@ -146,7 +146,7 @@ def _stats_document(stats: list[dict[str, Any]]) -> str:
         ("複数担当の重複調査", "対象別のby_recordと担当別reads"),
         ("モデル段位の不適合", "stats-agent-threadのobserved_identitiesとtokens"),
         ("委譲の総費用", "全担当のtokens・api_messagesと会話の成果"),
-        ("キャッシュ効率", "全担当のtokensのcache成分と応答間隔"),
+        ("キャッシュ効率", "全担当のtokensのキャッシュ成分と応答間隔"),
         ("会話圧縮と読み直し", "stats-compactionと担当別readsの記録位置"),
         ("照会・待機の反復", "repeatsとstats-thread-gap"),
         ("振り返り自身の費用", "会話の準備・照会と担当別repeats"),
@@ -156,7 +156,7 @@ def _stats_document(stats: list[dict[str, Any]]) -> str:
         ("出力トークンの過大", "stats-token-peakと報告位置"),
         ("使われなかった取得・返却", "会話とreads・結果位置の後続消費"),
     ):
-        pointers.append(f"- {label}: {source}（bundle内）")
+        pointers.append(f"- {label}: {source}（バンドル内）")
     return text + "\n".join(pointers) + "\n"
 
 
@@ -171,7 +171,7 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
         f"- 経過秒: {total.get('elapsed_seconds', 'unknown')}秒（セッションの最初の記録から準備時点まで）",
     ]
     for item in by_kind.get("stats-token-peak", []):
-        lines.append(f"- メインのtoken上位: {json.dumps(item, ensure_ascii=False)}")
+        lines.append(f"- メインのトークン上位: {json.dumps(item, ensure_ascii=False)}")
     quality = list(by_kind["cost-metrics-first-pass"])
     quality.extend(row for week in by_kind["cost-metrics-week"] for row in week.get("first_pass", []))
     lines.extend(["", "## 段階別の初回品質", ""])
@@ -184,20 +184,20 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
         lines.extend(
             [
                 "",
-                "## hookの所要時間",
+                "## フックの所要時間",
                 "",
                 f"- 対象セッション: {item['session_id']}、取得状態: {item['status']}、観測{item['count']}件、"
                 f"不正・書込途中の行{item['invalid_rows']}件。保存先: bundle/hook-timings.jsonl",
                 "- 保持されている計測だけを対象とする。保持上限で古い計測が除かれるため、セッション全体の網羅は保証しない。"
-                "計測に時刻が無いため、batchの差分期間へ限定できない。",
+                "計測に時刻が無いため、バッチの差分期間へ限定できない。",
                 "- total・handler・Stopの内訳は区間別に示し、重なる区間を合算しない。"
-                "並行hookの累積秒数を経過時間の占有率へ変換しない。",
+                "並行フックの累積秒数を経過時間の占有率へ変換しない。",
             ]
         )
         if item["status"] == "unreadable":
             lines.extend(
                 [
-                    f"- hook計測を取得できなかった: {item['source']}。診断: {item['diagnostic']}",
+                    f"- フック計測を取得できなかった: {item['source']}。診断: {item['diagnostic']}",
                     "- " + _next_action.next_action_line(item["next_action"]),
                 ]
             )
@@ -216,7 +216,7 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
             "Claude Codeのinput_tokensは新規入力で、cache_creation_input_tokensとcache_read_input_tokensは別成分。"
             "Codexのinput_tokensはcached_input_tokensを含む総入力で、reasoning_output_tokensはoutput_tokensに含まれる。"
             "stats-totalは共通の4成分へ変換して合算済みであり、個別の原始値と重ねて足さない。",
-            "tokensと応答回数は記録で観測した値だけを示し、不在は未確認とする。",
+            "トークンと応答回数は記録で観測した値だけを示し、不在は未確認とする。",
         ]
     )
     main_record = next(iter(by_kind.get("stats-summary", [])), {}).get("record", "main")
@@ -237,10 +237,11 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
     if critical is not None:
         segments = "、".join(f"{item.get('owner')} {item.get('exclusive_seconds')}秒" for item in critical.get("segments", []))
         lines.append(
-            f"- 律速区間: メインだけの区間{critical.get('main_only_seconds')}秒、agent thread別の排他区間: {segments or 'なし'}"
+            f"- 律速区間: メインだけの区間{critical.get('main_only_seconds')}秒、"
+            f"エージェントスレッド別の排他区間: {segments or 'なし'}"
         )
         if critical.get("unmeasured_threads"):
-            lines.append(f"- 未計測のthread: {'、'.join(str(item) for item in critical['unmeasured_threads'])}")
+            lines.append(f"- 未計測のスレッド: {'、'.join(str(item) for item in critical['unmeasured_threads'])}")
     compaction = next(iter(by_kind.get("stats-compaction-total", [])), {})
     lines.append(
         f"- コンパクション: {compaction.get('count', 0)}回、合計{compaction.get('total_duration_seconds', 0)}秒"
@@ -270,7 +271,7 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
         lines.append(line)
     threads = by_kind.get("stats-agent-thread", [])
     if threads:
-        lines.extend(["", "| thread | 実行系 | 観測identity | 経過秒 | 応答回数 |", "| --- | --- | --- | --- | --- |"])
+        lines.extend(["", "| スレッド | 実行系 | 観測identity | 経過秒 | 応答回数 |", "| --- | --- | --- | --- | --- |"])
         lines.extend(
             "| "
             + " | ".join(
@@ -326,7 +327,7 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
         )
         for field, label in (
             ("generated_inputs", "生成入力"),
-            ("hook_notices", "hook生成元・同一本文"),
+            ("hook_notices", "フック生成元・同一本文"),
             ("partial_repetitions", "文の部分一致候補"),
         ):
             for row in item.get(field, []):
@@ -392,10 +393,10 @@ def _thread_breakdown_lines(
 
     lines = [
         "",
-        f"## 律速threadの内訳: {owner}",
+        f"## 律速スレッドの内訳: {owner}",
         "",
         f"- 排他区間: {segment.get('exclusive_seconds')}秒",
-        f"- turnの経過秒: {thread.get('turn_elapsed_seconds', 'unknown')}秒",
+        f"- ターンの経過秒: {thread.get('turn_elapsed_seconds', 'unknown')}秒",
     ]
     tools = of_thread("stats-thread-tool")
     lines.append(

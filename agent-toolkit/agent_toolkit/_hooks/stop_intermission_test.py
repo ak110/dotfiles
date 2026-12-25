@@ -236,7 +236,7 @@ def test_runtime_stop_then_function_hook(tmp_path: pathlib.Path, host_environ: C
         "ok": True,
         "reason": (
             "変更反映を予約した。まだ反映完了ではない。現在のターンを終えて反映結果を待て。"
-            "agents_serverの再接続は実行中の子turnを中断し、既存の復旧で同じセッションを再開する。"
+            "agents_serverの再接続は実行中の子ターンを中断し、既存の復旧で同じセッションを再開する。"
         ),
     }
     stop_result = runtime_review_stop(tmp_path, {**receipt, "applyBy": time.time() * 1000 + 30_000}, "machine")

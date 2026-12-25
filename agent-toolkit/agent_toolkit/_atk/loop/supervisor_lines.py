@@ -19,7 +19,7 @@ NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない�
 RECEIPT_LINE = (
     f"\n  - 受領時の操作: 指摘の原文と対応済みの範囲を確かめる。{user_utterance.CORRECTION_GUIDANCE}"
     "このIDの正式対応の結果か、残る工程・担当・再開条件を残してから処理済みにする"
-    "（`agent-toolkit:process-loop`「交代とturnの返却」）。"
+    "（`agent-toolkit:process-loop`「交代とターンの返却」）。"
 )
 INLINE_LIMIT_BYTES = 4096
 NOTICE_LABEL = "通知の全文（担当の出力）"
@@ -61,7 +61,7 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
     if "lost" in item:
         return (
             f"{head} 待機記録が古い行を畳んだため、"
-            f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
+            f"スーパーバイザー宛ての担当のターン終了を含みうる行{item['lost']}件を読めなかった。"
             "atk agents list --include-terminatedで担当の状態を確かめる。"
         )
     if "periodic" in item:
@@ -69,7 +69,7 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         capacity = _capacity(item) + _throughput(item) if item["periodic"] == "queue" else ""
         return (
             f"{head} 定期: {title}。{capacity}{action}。"
-            f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのturnで行う。コマンドの出力 {item.get('body')}"
+            f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのターンで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
     if "uwi_answered" in item:
@@ -104,20 +104,20 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
     if "notice" in item:
         return (
-            f"{head} 担当 {item.get('session')} がturnの途中で通知を送った。本文 {item.get('body') or '（保存できなかった）'}"
-            "\n  本文の事項へ対処する。担当のturnは続いており、終了は別の項目で届く。"
+            f"{head} 担当 {item.get('session')} がターンの途中で通知を送った。本文 {item.get('body') or '（保存できなかった）'}"
+            "\n  本文の事項へ対処する。担当のターンは続いており、終了は別の項目で届く。"
             + _inlined(item.get("body"), shown)
             + _improvement_note(item)
         )
     body = item.get("body") or "（本文なし）"
-    line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+    line = f"{head} 担当 {item.get('session')} のターンが終わった。状態 {item.get('status')}。本文 {body}"
     line += _inlined(item.get("body"), shown)
     if notices := item.get("notices"):
         quoted = _inlined(notices, shown, NOTICE_LABEL)
         unread = "" if quoted.startswith(f"\n  {NOTICE_LABEL}") else "通知のファイルも読み、"
         line += (
             f"\n  同じ回収で届いた通知（返却の本文とは別）: {notices}"
-            f"\n  {unread}返却に無い事項（後から失敗したCIのjobなど）にも対処する。" + quoted
+            f"\n  {unread}返却に無い事項（後から失敗したCIのジョブなど）にも対処する。" + quoted
         )
     if diagnostic := item.get("diagnostic"):
         line += "\n  失敗の診断（同じ追送を再送してよいかの判断に使う）: " + json.dumps(diagnostic, ensure_ascii=False)

@@ -108,6 +108,6 @@ def test_main_emits_utf8_in_non_utf8_environment(tmp_path: pathlib.Path) -> None
     assert result.returncode == wait_ci.EXIT_USAGE
     assert result.stdout == b""
     error = result.stderr.decode("utf-8")
-    assert "40桁の完全長commit SHAを指定してください" in error
+    assert "40桁の完全長コミットSHAを指定してください" in error
     assert "次の操作:" in error
     assert "UnicodeEncodeError" not in error

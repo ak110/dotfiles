@@ -163,7 +163,7 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
             remote_before_recovery.append(git_repository.run_git(notes, "ls-remote", "origin", "refs/heads/*").stdout)
         if saved == "unrelated-commit":
             git_repository.run_git(notes, "add", "unrelated.txt")
-            git_repository.run_git(notes, "commit", "-m", "無関係な保留commit")
+            git_repository.run_git(notes, "commit", "-m", "無関係な保留コミット")
         if saved.startswith("push-rejected"):
             hook = origin / "hooks" / "pre-receive"
             hook.write_text("#!/bin/sh\necho 'fixture rejection token=secret-to-hide' >&2\nexit 1\n", encoding="utf-8")

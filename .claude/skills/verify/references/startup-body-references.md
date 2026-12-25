@@ -1,12 +1,12 @@
-# 委譲先の起動の本文とhookの案内の参照の確認: 対象と結果の読み方
+# 委譲先の起動の本文とフックの案内の参照の確認: 対象と結果の読み方
 
-Claude CodeとCodexの両構成で採取する対象と、不成立に数えない参照を示す（手順は`.claude/skills/verify/SKILL.md`「委譲先の起動の本文とhookの案内の参照の確認」）。
+Claude CodeとCodexの両構成で採取する対象と、不成立に数えない参照を示す（手順は`.claude/skills/verify/SKILL.md`「委譲先の起動の本文とフックの案内の参照の確認」）。
 
 採取は`scripts/capture_startup_bodies.py`が行い、子のCLIだけを偽物に置き換えて本文の組み立ては実装のまま通す。
 名前が`*_test.py`でないため、通常のpytestの収集とCIの対象にならず、ファイルを明示したときだけ実行される。
 対象は次の3つである。
 
-- hook: SessionStartのClaude Codeの`startup`・`compact`とCodexの`startup`、UserPromptSubmitの代表発話
+- フック: SessionStartのClaude Codeの`startup`・`compact`とCodexの`startup`、UserPromptSubmitの代表発話
 - `atk run-skill`: 目的文と、その起動入力で始めたSessionStart（claude・codex）
 - `atk agents start`: 全役割の起動と`delegate`・`explore`・`write`（claude・codex）
 

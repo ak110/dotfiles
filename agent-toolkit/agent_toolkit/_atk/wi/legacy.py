@@ -97,7 +97,7 @@ def _plan_legacy_migration(
 
 
 def _tracked_names(private_notes: pathlib.Path, names: Iterable[str]) -> list[str]:
-    """追跡対象を1件も含まないパスを`git add`へ渡すとpathspec不一致で失敗するため、削除済みディレクトリをcommit対象へ含
+    """追跡対象を1件も含まないパスを`git add`へ渡すとpathspec不一致で失敗するため、削除済みディレクトリをコミット対象へ含
     める際の限定に用いる。 pyfltr: allow-comment(外部制約)
     """
     name_list = list(names)

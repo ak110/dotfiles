@@ -58,7 +58,7 @@ class TestUwiAdopt:
 
         assert exc_info.value.code == 2
         assert "state: inbox\n" in _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md").read_text(encoding="utf-8")
-        assert "対応commitを検証できる対象リポジトリ" in capsys.readouterr().err
+        assert "対応コミットを検証できる対象リポジトリ" in capsys.readouterr().err
 
     def test_short_commit_is_resolved_with_explicit_worktree(
         self,
@@ -114,8 +114,8 @@ class TestUwiAdopt:
             )
         assert exc_info.value.code == 0
         content = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md").read_text(encoding="utf-8")
-        assert "- 対応commit作成者日時:" not in content
-        assert f"- 対応commit件名: {subject}" in content
+        assert "- 対応コミット作成者日時:" not in content
+        assert f"- 対応コミット件名: {subject}" in content
         assert f"- 対応commit: {full_oid[:9]}\n" in content
         assert full_oid not in content
 

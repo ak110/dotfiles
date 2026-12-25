@@ -238,7 +238,9 @@ def test_run_keeps_standalone_pnpm_home_holding_legacy_npm_launcher(
     assert "`update-dotfiles`を再実行" in caplog.text
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIXのnpmのglobal root（<prefix>/lib/node_modules）の規則を確かめる")
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIXのnpmのグローバルのルート（<prefix>/lib/node_modules）の規則を確かめる"
+)
 def test_duplicate_prune_checks_root_that_npm_uninstall_uses(tmp_path, monkeypatch):
     prefix = tmp_path / "prefix"
     bin_dir = prefix / "bin"

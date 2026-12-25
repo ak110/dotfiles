@@ -20,7 +20,7 @@ description: >
 
 - dotfilesユーザー: chezmoiのソース、`bin`、`pytools`などを自分の環境へ導入して使う。
 - agent-toolkitユーザー: マーケットプレイスから`agent-toolkit`を導入して使う（dotfilesユーザーを含む）。
-  agent-toolkitのスキルとhookの導入を前提にする案内は、このロール向けに限る。
+  agent-toolkitのスキルとフックの導入を前提にする案内は、このロール向けに限る。
 - agent-basicsユーザー: `agent-basics`の品質スキルを使う（上の2ロールを含む）。
 - 全プロジェクト編集者: 配布された設定（`agent-toolkit`本体と`~/.claude/rules/`の規範）を読んで様々なプロジェクトを編集するコーディングエージェント。
 - dotfiles編集者: 本リポジトリと`agent-toolkit`本体を変えるコーディングエージェント。
@@ -62,7 +62,7 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
   - 全プロジェクトへの誤読込を防ぐため`~/.codex/skills`には全体で使うスキルだけを置き、リポジトリ固有スキルは各リポジトリの`.claude/skills/`へ置く。
 - `.chezmoi-source/dot_gemini/`: Antigravity CLI向けに`~/.gemini/`へ配るファイル群（`GEMINI.md`、`antigravity-cli/skills/`など）。
   共有プラグインは`agent-toolkit/`から`agent-toolkit-agy/`へ、`agent-basics/`から`agent-basics-agy/`へ独立して生成し、`post_apply`が`~/.gemini/config/plugins.json`の登録へ加える。
-  toolkitの生成ルートはスキル、agents、6つのイベントフック、共有MCP、実行リソースを含む。
+  toolkitの生成ルートはスキル、サブエージェント、6つのイベントフック、共有MCP、実行リソースを含む。
   basicsの生成ルートは品質スキルだけで単独で使え、元の名前空間と品質基準の本文を保つ。
 - `.chezmoi-source/dot_config/`: XDGに従う各種ツール設定（`git`、`uv`、`pyfltr`など）の配布元。
   「`~/.config/<tool>`の設定を変えて」は`.chezmoi-source/dot_config/<tool>/`の編集を指す。

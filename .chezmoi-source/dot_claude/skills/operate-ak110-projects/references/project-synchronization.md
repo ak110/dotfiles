@@ -27,13 +27,13 @@
 
 次の差異はプロジェクトごとに確定済みの設定と方針である。
 
-- 非同期テストのloopとfixtureの寿命: dotfilesと同梱のagent-toolkitはfunction単位で隔離し、テスト間の未完了のtaskや状態の混入を防ぐ。
-  姉妹プロジェクトのsession単位の設定は、各プロジェクトの要件として保つ。
-  ブラウザーなどsessionの寿命を明示したfixtureは、宣言した寿命を使う。
+- 非同期テストのloopとフィクスチャの寿命: dotfilesと同梱のagent-toolkitはfunction単位で隔離し、テスト間の未完了のタスクや状態の混入を防ぐ。
+  姉妹プロジェクトのセッション単位の設定は、各プロジェクトの要件として保つ。
+  ブラウザーなどセッションの寿命を明示したフィクスチャは、宣言した寿命を使う。
 - `textlint-rule-prh`（dotfilesのみ）: Claude Codeのコンテキスト汚染を防ぐため、textlint系を特に厳しくする方針である。
 - Pythonの対応バージョンとCIで使うバージョンの集合（dotfilesと同梱のagent-toolkit）: ユーザーが過去のPythonのバージョンをサポートしないと決めたため、対応するバージョンを1つ（現在は3.15）に限り、CIも同じバージョンで実行する。
   他のプロジェクトのPythonのバージョンの行列へそろえず、バージョンの宣言は将来のバージョンを許す下限で表す。
-- pytilpackの`docs.yaml`に`paths:`なし（pytilpackのみ）: mkdocstringsがPythonのソースから文書を生成するため、ソースの変更でもdocs workflowを起動する。
+- pytilpackの`docs.yaml`に`paths:`なし（pytilpackのみ）: mkdocstringsがPythonのソースから文書を生成するため、ソースの変更でもdocsワークフローを起動する。
 - Dependabot alertsの有効・無効（dotfiles・GLATasksは有効、pytilpackは無効）: pytilpackはライブラリであり、ロックファイルが開発専用のため、エンドユーザーの実行環境への脆弱性の影響が限られる。
 - dotfilesの`AGENTS.md`に「開発手順」「注意点」の章なし（dotfilesのみ）: dotfilesの`AGENTS.md`は概要と参照先の案内だけにし、開発手順と注意点を`.claude/skills/`配下のスキルへ置く。
   そのため、`operate-ak110-projects/references/doc-structure.md`の`AGENTS.md`の必須の章のうちこの2章を適用から外す。

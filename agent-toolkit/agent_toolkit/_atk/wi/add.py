@@ -70,7 +70,8 @@ class AddCommitError(WebInputError):
     def __init__(self, private_notes: pathlib.Path, paths: list[str]) -> None:
         targets = "、".join(f"`{path}`" for path in paths)
         super().__init__(
-            f"Gitの著者設定を解決できず、ローカルcommitに失敗した。作成済みのWIはstageにあり、未commit・未同期: {targets}",
+            f"Gitの著者設定を解決できず、ローカルコミットに失敗した。"
+            f"作成済みのWIはステージ済みで、未コミット・未同期: {targets}",
             next_action=(
                 f"`{private_notes}`でGitの著者設定を直し、`git status --short`で対象を確認して、"
                 '`git commit -m "chore: save existing WI" -- <対象パス>`で上記の対象だけを確定する'
@@ -130,7 +131,7 @@ def _track_batch_report_save(
             status = "wrong-destination"
             raise WebInputError(
                 Check.AUTHORITY.explain("振り返りの報告は起動元と同じprivate-notesへ保存する"),
-                next_action="保存先の上書きを外し、振り返りbatch内で保存し直す",
+                next_action="保存先の上書きを外し、振り返りバッチ内で保存し直す",
             )
         yield
         status = "returned"

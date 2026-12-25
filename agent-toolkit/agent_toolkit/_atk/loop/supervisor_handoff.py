@@ -389,7 +389,7 @@ class Handoffs(Wakes):
             LAUNCH_LABEL,
             supervisor_records.launch_failure_reason(launch, skipped),
             launch.detail,
-            hint="理由のengineを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
+            hint="理由のエンジンを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
             stale_after=supervisor_streaks.LAUNCH_FAILURE_STALE_SECONDS,
             auth=supervisor_records.launch_failure_auth(launch, skipped),
         )
@@ -491,7 +491,7 @@ class Handoffs(Wakes):
         print(
             "WARNING process-loop: "
             f"後任の起動が成立しない。前任 {pending['predecessor']} へ配送を戻し、{clock(st.handoff_retry_at)}以降の"
-            f"turnの区切りで交代（理由: {pending['reason']}）を試し直す",
+            f"ターンの区切りで交代（理由: {pending['reason']}）を試し直す",
             flush=True,
         )
         return "continue"

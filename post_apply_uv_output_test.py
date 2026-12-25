@@ -33,7 +33,7 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
     program = (shutil.which("powershell.exe") or shutil.which("pwsh")) if powershell else shutil.which("bash")
     chezmoi = shutil.which("chezmoi")
     if not program or not chezmoi or (not powershell and sys.platform == "win32"):
-        pytest.skip("対象shellとchezmoiが必要")
+        pytest.skip("対象シェルとchezmoiが必要")
     home = tmp_path / "home"
     binary = home / ".local/bin"
     binary.mkdir(parents=True)

@@ -109,7 +109,7 @@ def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
     assert _stored(record)["treatments"] == {first: "adopt"}
 
 
-@pytest.mark.cpu_limit(2.0, reason="統合先branchを別のworktreeに持つリポジトリでの統合を公開CLIで通す。")
+@pytest.mark.cpu_limit(2.0, reason="統合先ブランチを別のworktreeに持つリポジトリでの統合を公開CLIで通す。")
 def test_integration_uses_worktree_with_target_branch(flow: _Flow) -> None:
     first, record, head = _one_lane(flow)
     git_repository.run_git(flow.repo, "switch", "--quiet", "-c", "work")
@@ -170,7 +170,7 @@ def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> Non
     assert _state(flow, first) == "adopted" and _state(flow, second) == "processing"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Gitのhookから統合のプロセスを強制終了する準備がPOSIXのシグナルを使う")
+@pytest.mark.skipif(sys.platform == "win32", reason="Gitのフックから統合のプロセスを強制終了する準備がPOSIXのシグナルを使う")
 @pytest.mark.cpu_limit(5.0, reason="統合先の更新の直後に別プロセスの統合を強制終了し、同じコマンドで採用まで再開する。")
 def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) -> None:
     first, record, head = _one_lane(flow)

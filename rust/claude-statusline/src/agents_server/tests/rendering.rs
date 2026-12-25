@@ -391,7 +391,7 @@ fn rendering_usage_limit_wait_differs_from_api_retry() {
     assert!(waiting_line.contains("30m0s"), "{lines:?}");
     assert!(waiting_line.contains("対応不要"), "{lines:?}");
     assert!(
-        waiting_line.contains("解除後に同じsessionを自動再開"),
+        waiting_line.contains("解除後に同じセッションを自動再開"),
         "{lines:?}"
     );
     assert!(!waiting_line.contains("API再試行"), "{lines:?}");

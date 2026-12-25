@@ -579,7 +579,7 @@ MUTANTS = Mutants(
             "引き受けられた起動も取り下げたとみなして、次を起動する。",
             supervisor_explorer_support.OWNED,
             (Swap(sv.Supervisor, "_withdraw_launch", lambda _real: lambda *_args: True),),
-            detail="誰も持たないorchestratorの会話が残った",
+            detail="誰も持たないオーケストレーターの会話が残った",
         ),
         Mutant(
             "handoff-starts-agent",

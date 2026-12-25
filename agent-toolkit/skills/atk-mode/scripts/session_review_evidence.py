@@ -349,7 +349,7 @@ def main(
                 str(error),
                 next_action=for_error(
                     error,
-                    hint="`--opencode-session-id`と`--opencode-db`の値・読取権限・schemaを確認する。"
+                    hint="`--opencode-session-id`と`--opencode-db`の値・読取権限・スキーマを確認する。"
                     "記録を持つホストで再実行し、取得できないセッションの振り返りは未完了として扱う",
                 ),
             )

@@ -105,7 +105,7 @@ def _without_entries_under(path_value: str, base: pathlib.Path, kept: Sequence[p
 def isolated_environment(
     home: pathlib.Path, uv_executable: pathlib.Path, platform_name: str, verification_root: pathlib.Path
 ) -> dict[str, str]:
-    """親のmiseのshimやツールを子が名前で起動すると、shimと検証homeの実行ファイルの間でexecが往復して止まらないため、子
+    """親のmiseのshimやツールを子が名前で起動すると、shimと検証ホームの実行ファイルの間でexecが往復して止まらないため、子
     へ渡す`PATH`から親のmiseのデータディレクトリ配下を除く。 pyfltr: allow-comment(外部制約)
     """
     uv_name = "uv.exe" if platform_name == "windows" else "uv"
@@ -118,13 +118,13 @@ def isolated_environment(
         shutil.copy2(uvx_source, uv_target.parent / uvx_name)
     codex_home = home / ".codex"
     codex_home.mkdir(parents=True, exist_ok=True)
-    # Windowsのinstallerは可視binのdirectory全体をjunctionへ置き換えるため、uvの共有binと分ける。
+    # Windowsのインストーラーは可視binのディレクトリ全体をジャンクションへ置き換えるため、uvの共有binと分ける。
     # pyfltr: allow-comment(外部制約)
     codex_bin = home / ".local" / "share" / "codex" / "bin" if platform_name == "windows" else uv_target.parent
     env = os.environ.copy()
     mise_dirs = _parent_mise_data_dirs(env, platform_name)
     parent_home = _parent_home(env, platform_name)
-    # 更新処理はWindowsでmise本体の導入にwingetを名前で起動する。wingetなどのapp execution aliasは実ホームの
+    # 更新処理はWindowsでmise本体の導入にwingetを名前で起動する。wingetなどのアプリ実行エイリアスは実ホームの
     # `%LOCALAPPDATA%\Microsoft\WindowsApps`にあり、OSが管理する起動口でユーザーのツール配置ではないため、
     # 実ホーム配下を`PATH`から除く対象から外す。 pyfltr: allow-comment(外部制約)
     kept_path_entries = (
@@ -141,7 +141,7 @@ def isolated_environment(
         env.pop(name, None)
     visible_bins = [str(codex_bin), str(uv_target.parent)]
     if platform_name == "windows":
-        # 通常profileのAppDataを継承すると、検証homeの回収後も通常profileに検証用の配置が残る。
+        # 通常プロファイルのAppDataを継承すると、検証ホームの回収後も通常プロファイルに検証用の配置が残る。
         # pyfltr: allow-comment(判断の理由)
         local_app_data = home / "AppData" / "Local"
         roaming_app_data = home / "AppData" / "Roaming"
@@ -153,7 +153,7 @@ def isolated_environment(
         env["APPDATA"] = str(roaming_app_data)
         visible_bins.append(str(local_app_data / "Programs" / "Herdr" / "bin"))
         # Windowsのnpmは全体導入先の直下へランチャーを置く。
-        # 親の導入先を外すと既定の`%APPDATA%\npm`（検証home内）になるが、通常のユーザー環境と異なり`PATH`にないため、導
+        # 親の導入先を外すと既定の`%APPDATA%\npm`（検証ホーム内）になるが、通常のユーザー環境と異なり`PATH`にないため、導
         # 入したツールを名前で起動できない。 pyfltr: allow-comment(外部制約)
         npm_prefix = roaming_app_data / "npm"
         env["NPM_CONFIG_PREFIX"] = str(npm_prefix)
@@ -184,14 +184,14 @@ def isolated_environment(
             "PYTHONIOENCODING": "utf-8",
             # miseは作業ディレクトリの祖先から設定を探す。
             # 一時ディレクトリが実ホーム配下にあると、祖先の`~/.config/mise/config.toml`を未信頼のプロジェクト設定とし
-            # て読み終了コード1になるため、探索を検証rootで止める。 pyfltr: allow-comment(外部制約)
+            # て読み終了コード1になるため、探索を検証ルートで止める。 pyfltr: allow-comment(外部制約)
             "MISE_CEILING_PATHS": str(verification_root),
         }
     )
     parent_path = _without_mise_entries(env.get("PATH", ""), mise_dirs)
     # 検証自身が名前で起動するchezmoiは実ホームの`~/.local/bin`に導入されることが多いため、
-    # 実ホーム配下を`PATH`から外す前に、uvと同じく検証homeへ複製する。
-    # 解決にmise配下を除いた`PATH`を使うのは、shimを複製すると検証homeとの間でexecが往復するためである。
+    # 実ホーム配下を`PATH`から外す前に、uvと同じく検証ホームへ複製する。
+    # 解決にmise配下を除いた`PATH`を使うのは、shimを複製すると検証ホームとの間でexecが往復するためである。
     # pyfltr: allow-comment(判断の理由)
     chezmoi = shutil.which("chezmoi", path=parent_path)
     if chezmoi is None:
@@ -271,10 +271,10 @@ def restore_and_compare(
 def leak_message(leaks: Sequence[pathlib.Path]) -> str:
     paths = "\n".join(f"  {path}" for path in leaks)
     return (
-        "通常profile側の次の項目が検証の前後で追加または削除された:\n"
+        "通常プロファイル側の次の項目が検証の前後で追加または削除された:\n"
         f"{paths}\n"
         "書込主体として次の2つを確認する。\n"
-        "  (1) 検証が起動した処理: どの環境変数から書込先を決めたかを調べ、`isolated_environment`で検証homeへ向ける。\n"
+        "  (1) 検証が起動した処理: どの環境変数から書込先を決めたかを調べ、`isolated_environment`で検証ホームへ向ける。\n"
         "  (2) 検証と無関係なランナー側の常駐プロセスや予約タスク: 同じ実行者で動くため`isolated_environment`では解消しない。"
         "`.github/workflows/common-checks.yaml`の`update-dotfiles-upgrade-windows`などで、検証より前に発生源を止める。"
     )

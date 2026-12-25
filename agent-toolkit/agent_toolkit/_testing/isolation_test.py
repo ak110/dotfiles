@@ -167,7 +167,7 @@ def test_commit_hook_context_does_not_escape_nested_test_repository(tmp_path: pa
     main = tmp_path / "main"
     worktree = tmp_path / "worktree"
     git("init", "-q", "--initial-branch=main", str(main))
-    (main / "kept.txt").write_text("元repoの内容\n", encoding="utf-8")
+    (main / "kept.txt").write_text("元リポジトリの内容\n", encoding="utf-8")
     git("-C", str(main), "add", ".")
     git("-C", str(main), "commit", "-q", "-m", "base")
     git("-C", str(main), "worktree", "add", "-q", "--detach", str(worktree), "HEAD")
@@ -523,7 +523,7 @@ def test_child_uv_uses_test_project_after_fixture_isolation(
                 result = subprocess.run(
                     [os.environ["ISOLATION_PROBE_UV"], "sync", "--offline", "--no-install-project",
                      "--project", str(project), "--python", sys.executable],
-                    # 新規fixtureにはlockが無い。CIの凍結条件をこの初期同期だけ解除する。
+                    # 新規フィクスチャにはロックが無い。CIの凍結条件をこの初期同期だけ解除する。
                     cwd=project, env={**environment, "UV_FROZEN": "0"},
                     capture_output=True, text=True, check=False, timeout=60,
                 )

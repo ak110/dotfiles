@@ -341,10 +341,10 @@ def wait_for_ci(
     if not follow_cancelled:
         return finish(
             result,
-            "全runが取り消された。後続のpushで置き換えられた場合は`--follow-cancelled`を付けて再実行し、"
+            "全runが取り消された。後続のプッシュで置き換えられた場合は`--follow-cancelled`を付けて再実行し、"
             "後続runの結果を確かめる。それ以外は取り消した主体と理由を確かめる",
         )
-    print_progress(elapsed, f"全runがcancelled。push先{ref}の先端から{sha}の後続SHA集合を取得し追跡へ移行")
+    print_progress(elapsed, f"全runがcancelled。プッシュ先{ref}の先端から{sha}の後続SHA集合を取得し追跡へ移行")
     return _follow_cancelled(
         sha,
         max(0.0, timeout - elapsed),
@@ -396,7 +396,7 @@ def _follow_cancelled(
             try:
                 target = follow_target_fn(original_sha)
                 if target.relation == "diverged":
-                    print_progress(now_fn() - start, f"push先のブランチの先端が{original_sha}を祖先に持たない")
+                    print_progress(now_fn() - start, f"プッシュ先のブランチの先端が{original_sha}を祖先に持たない")
                     return finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
                 follow_shas.update(target.follow_shas)
                 candidates, jobs, superseded_ids, issues, pending_registration = _fetch_follow_snapshot(
@@ -481,5 +481,5 @@ def _follow_cancelled(
             return result
         grace_start = now_fn()
         print_progress(
-            grace_start - start, f"後続runも取り消された。置き換えたcommitを登録猶予{registration_grace:.0f}秒の間確かめる"
+            grace_start - start, f"後続runも取り消された。置き換えたコミットを登録猶予{registration_grace:.0f}秒の間確かめる"
         )

@@ -12,7 +12,7 @@ def _accepts_replacement(connection: sqlite3.Connection, selected: sqlite3.Row, 
     kinds = {request["kind"] for request in agents_db.open_requests(connection, selected["id"])}
     if not fresh:
         return selected["state"] == "done" and not kinds
-    # 動作中の担当を扱えない版のrunnerは、turnを止めずに交代を始めて失敗する。
+    # 動作中の担当を扱えない版のランナーは、ターンを止めずに交代を始めて失敗する。
     # pyfltr: allow-comment(判断の理由)
     running = selected["state"] == "active" and str(selected["run_id"]).startswith(agents_db.FRESH_RUN)
     if selected["conv_id"] is None or not (selected["state"] == "done" or running):

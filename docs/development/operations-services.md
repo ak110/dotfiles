@@ -1,6 +1,6 @@
 # 運用機能: 常駐サービス
 
-unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve.py`、`agent-toolkit/agent_toolkit/_atk/loop_state/service.py`）から読み、本書にはリポジトリの外の構成、手で行う手順、判断の基準だけを置く。
+ユニットやランチャーの内容はソース（`pytools/_internal/setup_atk_serve.py`、`agent-toolkit/agent_toolkit/_atk/loop_state/service.py`）から読み、本書にはリポジトリの外の構成、手で行う手順、判断の基準だけを置く。
 
 ## 特定ホストでの常駐サービス自動起動
 
@@ -26,7 +26,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
   接続先に使える配布物がない時は、接続先の作業ツリーのコードで動く。
   補助は配布物のディレクトリを作業ディレクトリにして動き、使用中の配布物はその間片付けられない。
   接続先を更新しても、動いている補助は前の版のまま続き、次の接続から新しい版になる。
-- `update-dotfiles`は、公開中の配布物の中身（版番号と試験を除く）、ランチャー、unit、設定のどれかが変わった時と、作業ツリーや古い版で動いている時だけ再起動する。
+- `update-dotfiles`は、公開中の配布物の中身（版番号と試験を除く）、ランチャー、ユニット、設定のどれかが変わった時と、作業ツリーや古い版で動いている時だけ再起動する。
 - 更新が再起動の前に失敗した時は、動いているサーバーが前の配布物のまま続く。
   使用中の配布物は、プロセスの引数にそのパスがある間は片付けられない。
   その間にサーバーが落ちるかホストを再起動すると、その時に公開中の配布物で始まる。
@@ -34,7 +34,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 ### 公開単位ごとの反映と稼働中のバージョンの確認
 
 利用環境が古いバージョンのままにならないよう、各ホストが追跡するブランチに公開した変更を反映する。
-`develop`を追跡するホスト（私用のeuryale・stheno・circe）には、`develop`へのpushとそのCIの成功を確認した後に反映する。
+`develop`を追跡するホスト（私用のeuryale・stheno・circe）には、`develop`へのプッシュとそのCIの成功を確認した後に反映する。
 このうち接続元以外のホストへの反映は、多くても3時間に1回とする（手順3）。
 更新の間は常駐が止まり、そのホストを使う作業が途切れるためである。
 この頻度は、頻繁に途切れさせないという2026年12月16日のユーザーの要求から、エージェントが決めた。
@@ -49,7 +49,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    今回のブランチに当てはまる候補で認可を確認できなければ、一覧に残して「未達（認可を確認できない）」と記録し、書き込まない。
    CIと必要なリリースの検収結果から、ホストが追跡する公開ブランチの完全OIDを渡す。
    developを追跡するホストには検収済みのdevelop、masterを追跡するホストには検収済みのmasterのOIDを使う。
-   主checkoutの現在のHEADでは代用しない。
+   主チェックアウトの現在のHEADでは代用しない。
    公開する配布物のバージョンは `git show <公開OID>:agent-toolkit/.claude-plugin/plugin.json` の `version` で確かめる。
    developでは公開コミットのプラグインのバージョンに、対象コミットまでのコミット数を第4成分として加えた開発バージョンを使う。
 3. 今回の公開ブランチを追跡する認可済みのホストに限り、そのホストの接続規範に従って `update-dotfiles` を実行する（Windowsへの書き込みは非昇格）。
@@ -57,16 +57,16 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `exit=0`で、開始からそのホストの現在時刻まで3時間たっていなければ実行せず、「見送り（前回の開始 <時刻>）」と記録して手順4も行わない。
    ユーザーがそのホストへのすぐの反映を求めたとき、`exit=0`でないとき、ログで確かめられないときは、3時間を待たずに実行する。
    見送ったホストでの公開後の確認は、次の反映まで待つ。
-   初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
-   sthenoでのfetchもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
-   process-loopは取り込みのたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
-   `atk serve`は公開中の配布物で動くため、稼働中の版は作業ツリーのHEADではなく、配布物の元commitと比べて確かめる。
-   元commitが公開OIDかその子孫なら反映済みであり、HEADとの差を理由に更新・再起動を繰り返さない。
+   初回・再開とも、対象チェックアウトで追跡先リモートへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
+   sthenoでのフェッチもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
+   process-loopは取り込みのたびにプッシュするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
+   `atk serve`は公開中の配布物で動くため、稼働中の版は作業ツリーのHEADではなく、配布物の元コミットと比べて確かめる。
+   元コミットが公開OIDかその子孫なら反映済みであり、HEADとの差を理由に更新・再起動を繰り返さない。
    照会対象の全サービスの検収は別に行い、他サービスの不一致、稼働版を確認できない場合、更新自体の失敗には個別に対処する。
-   pullはしない。
+   プルはしない。
    コマンドがこの指定をまだ持たないホストでは、追跡先が公開OIDを含むこと、clean、fast-forward可能、他の更新が稼働していないことを確認してから、`git merge --ff-only <検収済み公開OID>` で更新コマンド自体を先に導入する。
    その後に同じOIDを指定して実行する。
-   条件を満たせない場合は通常のpullへ切り替えない。
+   条件を満たせない場合は通常のプルへ切り替えない。
    接続不能、追跡ブランチ不明、更新失敗、稼働版の確認不能・不一致は「未達」とし、他の候補では続行する。
    取得した追跡先が公開OIDを含まない（分岐した）時と反映自体が失敗したときは、旧公開OIDでの未達理由と追跡先OIDを記録する。
    実施済みの工程と他ホストの結果を保持し、同じブランチの次の検収済み公開へ未達ホストを引き継ぐ。
@@ -79,21 +79,21 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[process-loopの設計記録](design-process-loop.md#配布物の更新による交代)）。
    反映後に`atk`で観測する担当（公開担当と、公開後の確認のAWIの担当）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
    `~/dotfiles/bin/atk`（Windowsでは`~/dotfiles/bin/atk.exe`、なければ`atk.cmd`）はcwdが同じリポジトリの別の作業ツリーならその作業ツリーへ転送するため、dotfilesの作業ツリーの外（ホームディレクトリなど）をcwdにして起動する。
-   版の文字列は別の内容のcheckoutでも同じになりうるため、次をすべて観測の結果に残す。
+   版の文字列は別の内容のチェックアウトでも同じになりうるため、次をすべて観測の結果に残す。
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
-   `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装commitを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装commit> HEAD`が終了0）。
+   `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装コミットを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装コミット> HEAD`が終了0）。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
    `atk serve`の画面とAPIは配布物のコードで動く。
    画面とAPIを観測する時は、先に次のコマンドが終了0になることも確かめ、終了0でなければ反映されるまで延ばす。
-   使うコマンドは`~/dotfiles/bin/atk serve versions --published <実装commitの完全OID> --published-branch <追跡ブランチ> --skip-agents-server`である。
+   使うコマンドは`~/dotfiles/bin/atk serve versions --published <実装コミットの完全OID> --published-branch <追跡ブランチ> --skip-agents-server`である。
    公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    設定がないホストで手動で除外するには`--skip-serve`を使う。
    照会に失敗しただけのサービスは外さない。
    `agents_server`は常駐せず、担当ごとに起動した時の版で動くため、`照合の対象外`と表示される（更新後に起動した担当から新しい版になる）。
    比べるサービスがないホストでは、作業ツリーのHEADが公開OIDを含むかで一致を判定する。
-5. Codexの共有daemonの再起動は`update-dotfiles`に任せる。
-   見送りの案内は記録するだけでよく、次の`update-dotfiles`がもう一度試す（[共有daemonの再起動](operations-codex.md#共有daemonの再起動)）。
+5. Codexの共有デーモンの再起動は`update-dotfiles`に任せる。
+   見送りの案内は記録するだけでよく、次の`update-dotfiles`がもう一度試す（[共有デーモンの再起動](operations-codex.md#共有デーモンの再起動)）。
    再起動の失敗の警告が出た時だけ、案内された操作で復旧する。
    developのみの公開とmasterへのリリースの両方に適用する。
 
@@ -103,7 +103,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 
 稼働版の確認結果は次の基準で読む。
 
-- `atk serve`の稼働バージョンは、公開中の配布物の中身が稼働中と同じ間、その配布物の元commitと版番号を示す。
+- `atk serve`の稼働バージョンは、公開中の配布物の中身が稼働中と同じ間、その配布物の元コミットと版番号を示す。
   文書や試験だけの更新では、再起動せずに新しい公開OIDの反映済みになる。
   作業ツリーのコードで動いている時は「配布バージョン不明」と出る。
 - 更新の前から残る古い管理サービスは、持っている担当が終わると自分で終了する。
@@ -113,14 +113,14 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
   これは保存済みの状態（記録に時刻があれば `updated_at` で読める）で、実行の所有はまだ移っていない。
   送達や後任起動が完了したとは判断せず、応答した受付と所有を確認するまで同じ操作を繰り返さない。
 - 再起動の終了コードやHTTP 200だけでは反映を確認できない。
-  各段階の結果と未完了の操作を記録し、失敗したときは成功済みのpush・リリースをやり直さず未完了段階から再開する。
+  各段階の結果と未完了の操作を記録し、失敗したときは成功済みのプッシュ・リリースをやり直さず未完了段階から再開する。
 
 ### 端末で稼働中のバージョンを確認する
 
 日常の確認と再照会には `atk serve versions` を使う。
-「公開commitが未取得」や「公開OIDを含むか確認できません」と表示されても、完全OIDが出力されるとは限らない。
+「公開コミットが未取得」や「公開OIDを含むか確認できません」と表示されても、完全OIDが出力されるとは限らない。
 公開時の検収なら `--published` に渡した完全OIDを使う。
-日常照会では `~/dotfiles` で `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のremoteと完全refを確かめる。
+日常照会では `~/dotfiles` で `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のリモートと完全refを確かめる。
 
 ```sh
 git for-each-ref --format='%(upstream:remotename) %(upstream:remoteref)' <現在の完全ref>
@@ -129,12 +129,12 @@ git ls-remote --exit-code --refs origin <確認した上流の完全ref>
 
 上流が `origin` のブランチなら、2番目の出力で完全refが一致する行のOIDを使う。
 接続失敗や、上流・公開OIDを特定できないときは照会不能として区別する。
-公開OIDを得たら対象のcheckoutで次を確かめる。
+公開OIDを得たら対象のチェックアウトで次を確かめる。
 
 - `git cat-file -e '<公開OID>^{commit}'` でそのコミットがあるかを見る。
   暗黙の取得を避けるには `GIT_NO_LAZY_FETCH=1` を設定する。
-- commitが未取得なら `git fetch origin` で取得し、同じバージョン照会を再実行する。
-- commitを読めても履歴の包含を判定できなければ、照会不能として扱い、対象のcheckoutと追跡ブランチを確かめる。
+- コミットが未取得なら `git fetch origin` で取得し、同じバージョン照会を再実行する。
+- コミットを読めても履歴の包含を判定できなければ、照会不能として扱い、対象のチェックアウトと追跡ブランチを確かめる。
 
 エージェントがsthenoで`git ls-remote`・`git fetch`と、公開OIDを渡さない`atk serve versions`（originを照会する）を実行する時は、上の反映と同じく `ssh-unelevated` を使い、失敗しても昇格したSSHへ振り替えない。
 公開先や稼働サービスに接続できない場合は、ネットワーク、`update-dotfiles logs`、サービスの稼働状態を確認する。
@@ -163,4 +163,4 @@ euryaleでは作成の2分後に、動いていた21本のCodexのどれも`/etc
 grep -ls "^inotify .*ino:$(printf '%x' "$(stat -c %i /etc)") " $(pgrep -f 'codex.*app-server' | sed 's|.*|/proc/&/fdinfo/*|') /dev/null | cut -d/ -f3 | sort -u | wc -l
 ```
 
-root権限が要るため、`update-dotfiles`では作らない。
+ルート権限が要るため、`update-dotfiles`では作らない。
