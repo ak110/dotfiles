@@ -73,7 +73,9 @@ def _codex_model(name: str, *levels: str) -> dict[str, typing.Any]:
 def test_product_initial_candidates(tmp_path, capsys):
     documented = {
         "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
-        "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
+        "execute_model": (
+            "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium,claude:sonnet[1m]/medium"
+        ),
         "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium",
         "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low",
         "chores_model": (
