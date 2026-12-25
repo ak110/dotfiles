@@ -120,7 +120,7 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 候補や上書きの指定を付けない`atk agents start --role write`へ、読者と求める行動、要点と根拠、変えない原文、書かないこと、文章規範の絶対パス、出力ファイル1つ（`-C`は作業ツリー外の一時ディレクトリ）を渡す。
 文章規範は`agent-basics:writing-standards/SKILL.md`とする。
 `~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`があれば推敲用に添え、食い違う所は前者に従うと書く。
-返った文は、委譲元が意図・根拠・原文と照合し、意味の違い、抜け、根拠のない追加を直してから、文章チェック（対象は`agent-basics:writing-standards/references/text-checks.md`の冒頭の節で決める）とレビューを経て保存する。
+返った文は、委譲元が意図・根拠・原文と読み比べ、意味の違い、抜け、根拠のない追加を直してから、文章チェック（対象は`agent-basics:writing-standards/references/text-checks.md`の冒頭の節で決める）とレビューを経て保存する。
 執筆の候補がすべて使えないときや返却を直しきれないときは、別のモデルを起動せず委譲元が仕上げ、その理由を報告に残す。
 
 ### 終了と受領確認
@@ -136,7 +136,7 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 
 起動時に`kind="advice-request"`の通知を受けた担当は、対処を変えても失敗が続く時や、手戻りの大きい技術案の優劣を決めきれない時に直上の委譲元へ相談できる。
 `atk agents notify`で`助言依頼:`から始め、論点・試した対処と結果・自案を添えて1件送り、独立の作業を進める。
-助言待ちだけなら`owner_input`で理由を返し、助言が実測と異なれば適用前に観測を返す。
+助言待ちだけなら`owner_input`で理由を返し、助言が自分の観測と異なれば適用前にその観測を返す。
 
 委譲元は`atk run-script session-review-prepare -- --agents-session-id <ID> --conversation-only`等で状況を確認し、`atk agents send-message`で方針を返すか巻き取る。
 

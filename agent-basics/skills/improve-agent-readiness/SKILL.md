@@ -19,7 +19,7 @@ description: >
    誤った手本になる旧APIや重複コードも整理されている（基準: `agent-basics:design-standards`、`agent-basics:coding-standards`）。
 2. **静的解析**: 型チェック・lint・formatter（必要に応じたimport境界・未使用コードのチェック、既存違反が多い場合の変更分限定段階導入）が違反位置と直し方を示す。
    基準は`agent-basics:coding-standards/SKILL.md`「lintと機械チェック」と`agent-basics:coding-standards/references/python.md`である。
-3. **試験**: エンドユーザーが観測する挙動と主体間契約・重要経路が形骸化のない試験とCIで守られている（基準: `agent-basics:testing-standards`、`agent-basics:lock-golden-paths`）。
+3. **試験**: エンドユーザーが観測する挙動と主体間契約・主要な流れが形骸化のない試験とCIで守られている（基準: `agent-basics:testing-standards`、`agent-basics:lock-golden-paths`）。
 4. **形式検証**: 損害が大きく通常試験が届きにくい箇所が宣言範囲で網羅検証されている（基準: `agent-basics:formal-verification`「当てるかの判定」）。
 5. **実行時**: assertion・不変条件で失敗を隠さず、乱数・時刻・順序固定で結果が揺れず、運用サービスではログ・トレースから失敗区間をたどれる。
    基準は`agent-basics:coding-standards`、`agent-basics:design-standards/references/runtime-services.md`、`agent-basics:testing-standards`である。
@@ -30,7 +30,7 @@ description: >
 
 ## 適用の判定
 
-層・項目ごとに防ぐ害と維持費で採否を決め、外した項目は理由を記録して不足扱いしない（例: 文書中心なら層2・6・7・8秘匿値検出を選び、小規模ツールでは層4・5を省き、層3重要経路固定と層4は高リスク範囲だけに当てる）。
+層・項目ごとに防ぐ害と維持費で採否を決め、外した項目は理由を記録して不足扱いしない（例: 文書中心なら層2・6・7・8秘匿値検出を選び、小規模ツールでは層4・5を省き、層3の主要な流れの固定と層4は高リスク範囲だけに当てる）。
 
 ## 作業中の兆候
 

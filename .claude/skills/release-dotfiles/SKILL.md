@@ -16,7 +16,7 @@ CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 オーケストレーターはprocess-wiを進めるメインを指し、公開を委譲するときは公開担当に本書の工程1から8を割り当てる。
 process-loop（`atk wi process-loop run`）では、緊急便はオーケストレーターが公開担当を起動する。
-統合先へのリリースの取り込みとそのpushは途中の許可制にせず、`merge-pr`手順5の2が照合する許可の条件を公開担当の起動時の入力で渡す（定時便は`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」）。
+統合先へのリリースの取り込みとそのpushは途中の許可制にせず、`merge-pr`手順5の2が今の値と比べる許可の条件を公開担当の起動時の入力で渡す（定時便は`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」）。
 branchの設計と便の締切の根拠は`docs/development/design-release.md`にある。
 
 ## 便
@@ -114,14 +114,14 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
    本書と同じ世代のcheckout（以下、ツールのcheckout。統合先など）を使う。
    そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
    `candidate`と`prepare`は公開担当の判定を通った時だけ進む。
-   originに`release/*`が1本でもあれば新しい便を始めず、表示されたbranchとopen PRを照合して工程8から再開する。
+   originに`release/*`が1本でもあれば新しい便を始めず、表示されたbranchとopen PRの対応を確かめて工程8から再開する。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
    修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
    - 完成条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当がない。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
    - 常駐環境の利用停止を防ぐため、定時便・緊急便とも既知の退行を含む状態は`master`へ入れず手前commitの選定・取消・修正待機から選ぶ。
-     対象は、候補に含まれるcommitが混入させ、`master`を追跡する常駐環境の通常の利用（`scripts/golden_paths.json`の重要経路を含む）を止めるか誤った結果にする、報告済みの不具合である。
+     対象は、候補に含まれるcommitが混入させ、`master`を追跡する常駐環境の通常の利用（`scripts/golden_paths.json`の主要な流れを含む）を止めるか誤った結果にする、報告済みの不具合である。
      WIの状態（inbox・processing）ではなく、その退行を直すcommitが候補に含まれないことで未修正と判定し、処理中のAWIやレーンで完了して未取り込みの修正も対象に含める。
      報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
      CIで成否が揺れた試験の未終了のAWIは、候補に含まれる変更が原因の製品の不具合と分かったか、その疑いが証拠に出ているものだけを退行に含める。
@@ -129,8 +129,8 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
      候補より後に`origin/develop`へ入った修正（`git log --format='%h %s' <候補>..origin/develop`の`fix`）も読む。
      退行を述べる項目は本文を読み、原因のcommitが候補に含まれ、修正のcommitが含まれないかを`git merge-base --is-ancestor`で確かめる。
      該当したら、退行を含まない手前のpush CI成功commitを候補にする、`develop`で退行のcommitを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届けるときは待つ以外の案を先に比べる）。
-     報告されていない不具合はpush CIと重要経路の試験が見つける前提とし、この確認は報告済みの退行を見落とさないことに限る。
-     候補を確定した後に起票された退行を見落とさないよう、`merge-pr`の手順4がマージの直前にこの確認をやり直す。
+     報告されていない不具合はpush CIと主要な流れの試験が見つける前提とし、この確認で探すのは報告済みの退行だけとする。
+     候補を確定した後に起票された退行も見つけられるよう、`merge-pr`の手順4がマージの直前にこの確認をやり直す。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
@@ -142,12 +142,12 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
    引数は`--worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`とする。
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
-   このコマンドは公開済み`master`を取り込み、採番と生成物の同期をcommitしてから`plugin-version`を検査する。
+   このコマンドは公開済み`master`を取り込み、採番と生成物の同期をcommitしてから`plugin-version`のチェックを実行する。
    続けて候補の作業ツリーで、`function-hooks-types`と`claude-plugin-validate`を確かめてからpushする。
    手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」に従う。
-   検査ごとに同じtree・検査環境の確定成功だけを再利用する。
-   stderrに検査名・tree・pyfltrのrun IDと、保存した照合記録の所在が出る。
-   壊れたプラグインマニフェストや型不整合の公開を防ぐため、未実行や暫定成功のままではpushせず原因を直して新しい作業ツリーでやり直す。
+   チェックごとに、同じtreeと同じ実行環境での確定成功だけを再利用する。
+   stderrにチェックの名前・tree・pyfltrのrun IDと、再利用できるかを決めるために保存した記録（`照合記録`）の所在が出る。
+   不正なプラグインマニフェストや型不整合の公開を防ぐため、未実行や暫定成功のままではpushせず原因を直して新しい作業ツリーでやり直す。
    取得できた診断とrun IDを記録し、原因を直してから採番前の候補を使い、新しい作業ツリーでやり直す。
    pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに`release/*`がないときだけ新しく作る。
    このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」のdry-runと「CIの待機」のbaseline作成を適用しない。

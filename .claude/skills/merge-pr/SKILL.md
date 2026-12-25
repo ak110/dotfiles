@@ -63,7 +63,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    2. リリースのcommitを`develop`へ戻して公開する。
       統合先は`git worktree list --porcelain`の`branch refs/heads/develop`のworktree、上流は`git fetch origin develop`の直後の`origin/develop`とし、完全OIDを記録する。
       - 許可の範囲: 起動時に取り込みの許可の条件（上流のOIDと、含めてよい取り込みを載せた統合先HEADのOID）を受けたら、今の値と一致することを確かめる。
-        常駐が起動した定時便では、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の照合を通ったOIDを、受けた条件として扱う。
+        常駐が起動した定時便では、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の条件を満たしたOIDを、受けた条件として扱う。
       - 取り込み: `atk run-script merge-release`へ、上流を`--upstream-head`、確認した`origin/master`を`--release-head`で渡し、含めてよい統合先HEADがあれば`--accepted-head`も渡す。
         返った`merged_head`を記録して候補に固定し、`develop`がさらに進んでも差し替えない。
         `agent-toolkit:publish-changes`の認可・差分・検証の条件はこのOIDで満たす。
@@ -80,7 +80,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    3. `origin/master`がrelease branchの先端を含むことを確かめてから、`git push origin --delete <headのbranch>`でrelease branchを削除する。
    4. マージコミットの完全OIDと一致する`master` pushのCIの結果を確かめる。
       release branchのCIの再利用（`common-ci-owner`の判定。`docs/development/design-release.md`「必須checkとCIの実処理所有権」）を含む成功を受理し、対象外でスキップしたジョブを失敗に数えない。
-      `master`で必要なプラグインのバージョン検査は別に確かめる。
+      `master`で必要なプラグインのバージョンのチェックは別に確かめる。
 6. 配布物のリリースを検収する。
    リリースはrelease branchのCIの成功を受けてマージ前に公開されており（手順2の5）、`master`へのpushでは作り直されない。
    `uv run --frozen python scripts/release_dotfiles.py release-assets --head <マージコミットの完全OID>`が終了0なら、マージしたソースに対応する2つのリリースが公開済みである。
@@ -92,7 +92,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 8. 完了を判定する。
    - リリースPRでは、手順5で`origin/master`がマージコミットを指し、release branchを削除し、マージ対象の必須CIと必要なリリースの検収が成功していること。
      ほかのPRでは、宛先のbranchがマージコミットを含み、宛先のpushのCIが成功していること。
-   - リリースPRでは、手順5の取り込みが `merged_head` を返し、そのOIDを `origin/develop` へ公開してCIの起動と結果を照合していること。
+   - リリースPRでは、手順5の取り込みが `merged_head` を返し、そのOIDを `origin/develop` へ公開し、そのCIの起動と結果を確かめていること。
      続行不能なら公開済みの `master` と `develop` の未完了を分け、止まった工程と再開条件・担当を記録する。
    - 手順3で取得した各指摘の処置が決まっていること（マージ後に届いたレビューは、次の`process-wi`の選定時の監査が回収する）。
 
@@ -108,7 +108,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
   自動再試行・auto-merge有効化・自動修復・自動ロールバックは行わない。
 - CIかリリースのrunが失敗したら、run全体の終了状態と失敗ログを確かめ、`agent-basics:bugfix/references/prevention-and-ci.md`「分類」と`agent-toolkit:publish-changes`「CI失敗の証拠と対処」で分類する。
   失敗した試験がPRの変更と無関係なら、同書「試験の成否が揺れた時の扱い」に従う。
-  一時的な外因が疑われるときは`agent-basics:bugfix/references/prevention-and-ci.md`「再実行と広域の障害」に従って広域障害を確かめる。
+  一時的な外因の疑いがあるときは`agent-basics:bugfix/references/prevention-and-ci.md`「再実行と広域の障害」に従って広域障害を確かめる。
   そのうえで、同じ原因について失敗したジョブを1回だけ再実行して検収を続ける。
-- 再実行でも失敗した場合、初回のログで一時的な外因が疑われず、PRの変更と無関係な試験の失敗でもない場合、ログを取得できない場合は、元のrunの失敗を保ったまま上と同じ内容を報告して停止する。
+- 再実行でも失敗した場合、初回のログで一時的な外因の疑いがなく、PRの変更と無関係な試験の失敗でもない場合、ログを取得できない場合は、元のrunの失敗を保ったまま上と同じ内容を報告して停止する。
 - 必須CIの結果の所要時間の判定は`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」に従う。

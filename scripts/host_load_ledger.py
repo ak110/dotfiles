@@ -21,7 +21,7 @@ _SOURCES = (
     ("atk serve", r"atk\.py serve"),
     ("試験(pytest)", r"(^|[/ ])pytest( |$)|execnet"),
     ("静的検査(pyfltr)", r"pyfltr"),
-    ("網羅検査", r"interleaving|/deep[^/ ]*\.py"),
+    ("総当たり試験", r"interleaving|/deep[^/ ]*\.py"),
     ("フック", r"agent_toolkit/hook\.py"),
     ("agents_server", r"service\.py [^ ]*agents-server"),
     ("スーパーバイザー", r"process-loop run"),
