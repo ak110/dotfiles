@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import agents_wait, shared_layout, wait_journal, wait_origins, wait_targets
+from agent_toolkit._agents_server import admission, agents_wait, shared_layout, wait_journal, wait_origins, wait_targets
 from agent_toolkit._atk.loop import children, runner, sessions, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
@@ -290,3 +290,31 @@ def test_stale_registrations_do_not_multiply_root_scans(tmp_path: pathlib.Path, 
     assert "notice:lane:20261212T013640000000.0123456789abcdef" in log and "end:ci:2:" in log
     assert "registered_only=8" in log
     assert "報告" not in log
+
+
+def test_the_wait_of_the_supervisor_leaves_the_vacancy_for_the_orchestrator(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    root = supervisor.supervisor_id
+    monkeypatch.setattr(ops, "vacancy", lambda: admission.vacancy(root))
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(0, "試験"))
+    asker = admission.Asker(root, root, "root.json")
+    with pytest.raises(admission.Full), admission.seat(asker, model_type="execute", new_work=True):
+        pass
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
+    codes: list[int] = []
+
+    def run(_argv: Any, *, env: dict[str, str], **_options: Any) -> Any:
+        codes.append(agents_wait.wait_for_result(environment=env, deadline=time.monotonic() + 1))
+        return types.SimpleNamespace(poll=lambda: codes[-1], returncode=codes[-1])
+
+    monkeypatch.setattr(sessions, "subprocess", types.SimpleNamespace(Popen=run, DEVNULL=None, STDOUT=None))
+    sessions.Waiter(tmp_path / "wait.log").poll(root, True)
+    assert codes and admission.refused(root), "待機が空きの知らせを受け取り済みにした"
+
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1 and "満員で断られていた担当を始められる空きができた" in ops.sent[0][1]
+    assert not admission.refused(root)

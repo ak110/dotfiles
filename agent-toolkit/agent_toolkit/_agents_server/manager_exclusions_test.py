@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     backends,
     codex_weekly_reserve,
     launch_admission,
+    operation_results,
     session_errors,
     unstarted_switch,
 )
@@ -785,6 +786,8 @@ async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex
         with pytest.raises(session_errors.ActionableRuntimeError, match="no available model candidates") as raised:
             await manager.start("execute", "作業", str(tmp_path))
     assert isinstance(raised.value, session_errors.CandidatesQuotaExhausted) is quota_only
+    expected = "quota_exhausted" if quota_only else "unexpected_error"
+    assert operation_results.failure_result(raised.value) == expected
 
 
 @pytest.mark.asyncio
