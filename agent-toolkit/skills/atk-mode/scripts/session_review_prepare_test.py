@@ -10,7 +10,7 @@ import pytest
 import session_review_evidence as evidence
 import session_review_prepare as prepare
 import session_review_state
-from agent_toolkit._common import response_language_check, session_review
+from agent_toolkit._common import agents_db, response_language_check, session_review
 from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.session_review_prepare_support import (
@@ -88,6 +88,34 @@ def test_agents_session_id_resolves_conversation(tmp_path, monkeypatch, capsys, 
     conversation = pathlib.Path(result["conversation_path"]).read_bytes()
     assert len(conversation) == result["conversation_utf8_bytes"] <= 16000
     assert "調査した結果" in conversation.decode("utf-8")
+
+
+def test_replaced_agent_names_the_conversations_left_unread(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    names = ["cccc-first", "bbbb-second", "aaaa-third"]
+    for name in names:
+        entries = [support.timestamped_entry("2026-09-06T12:00:00Z", f"{name}の依頼")]
+        support.write_jsonl(tmp_path / "claude/projects/project" / f"{name}.jsonl", entries)
+    columns = {"owner_root": "root", "owner_writer": "root.json", "cwd": "/", "plugin_root": "/", "launcher": "root"}
+    launch = {"turn_seq": 1, "engine": "claude", "cwd": "/", "status": "completed", "launch_kind": "delegate"}
+    row = {**launch, "model": None, "effort": None, "model_type": None}
+    with agents_db.connect() as connection:
+        agent_id = agents_db.adopt(connection, names[0], caller={}, resume={}, row=row, **columns)
+        for name in names[1:]:
+            agents_db.update(connection, agent_id, conv_id=name)
+
+    work_dir = _work_dir(tmp_path)
+
+    def read(identifier):
+        arguments = ["--agents-session-id", identifier, "--work-dir", str(work_dir), "--conversation-only"]
+        assert prepare.main(arguments, now=_FIXED_NOW) == 0
+        output = capsys.readouterr()
+        return pathlib.Path(json.loads(output.out)["conversation_path"]).read_text(encoding="utf-8"), output.err
+
+    text, notice = read(agent_id)
+    assert "aaaa-thirdの依頼" in text and "cccc-first, bbbb-second" in notice
+    text, notice = read(names[0])
+    assert "cccc-firstの依頼" in text and not notice
 
 
 @pytest.mark.parametrize("session_id", ["unknown-session", "../invalid"])

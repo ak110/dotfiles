@@ -39,7 +39,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.next_action import recover_from_failure, report
 from agent_toolkit._git import command as _git_command
 from session_conversation_arrivals import ARRIVAL_KIND
 from session_review_prepare_candidates import (
@@ -288,7 +288,14 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
     if args.agents_session_id is not None:
         try:
             if agents_db.is_agent_id(args.agents_session_id):
-                args.agents_session_id = (agents_db.read(args.agents_session_id) or {}).get("conversation_id") or ""
+                agent_id = args.agents_session_id
+                args.agents_session_id = (agents_db.read(agent_id) or {}).get("conversation_id") or ""
+                if previous := [name for name in agents_db.conversation_history(agent_id) if name != args.agents_session_id]:
+                    report(
+                        f"{agent_id}は途中で会話が替わっており、読んだのは最新の会話だけです。"
+                        f"前の会話（古い順）: {', '.join(previous)}",
+                        next_action="前の会話も要るなら、そのIDを`--agents-session-id`へ1つずつ渡して実行してください",
+                    )
             resolution = session_registry.resolve_conversation(args.agents_session_id)
             info = resolution.resume_info or resolution.handoff_info
             if info is None:

@@ -35,7 +35,7 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | 古い版の管理サービスの起動診断 | `state_dir/services/agents-server/<generation>.stderr.log`と世代ごとのready JSON。受付世代は同じ領域の`generations.json`の`current`。Windowsでは昇格状態に応じて`agents-server-standard`（非昇格）か`agents-server-elevated`（昇格） | 新しい受付世代の起動の成否。診断supervisorがserviceの終了状態と標準エラー末尾（16KiB）を残す |
 | 委譲先CLIの診断ログ | `delegate-debug/<UTC時刻>-<セッション識別子>-<launch_kind>.log`（初期化に失敗した起動はセッション識別子を含まない） | SessionStartフックの完了、MCPサーバーへの接続、機能フラグの取得、skillsの送信、`[engine] turn 1 start`への到達、セッション間メッセージの保留 |
 | Claude CodeのMCPサーバー接続ログ | Claude CLIのキャッシュディレクトリ配下の`<スラッグ>/mcp-logs-<サーバー名>/<起動時刻>.jsonl`（Windowsは`%LOCALAPPDATA%\claude-cli-nodejs\Cache`） | MCPサーバーごとの接続完了の時刻と接続失敗 |
-| 委譲先のセッション記録 | `~/.claude/projects/<スラッグ>/<session識別子>.jsonl` | 委譲先が受けた指示と返した応答。初期化を終えなかった委譲先は作らないため、不在が初期化未到達の証拠になる |
+| 委譲先のセッション記録 | `~/.claude/projects/<スラッグ>/<session識別子>.jsonl`。IDが`a2-`で始まる担当では会話のIDの名前で、交代のたびに1つ増える。`atk agents logs <担当のID>`は全部を古い順に出す | 委譲先が受けた指示と返した応答。初期化を終えなかった委譲先は作らないため、不在が初期化未到達の証拠になる |
 | Antigravity・OpenCodeの公開イベントログ | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/logs/<session_id>.jsonl`（Antigravity）、`logs/opencode/<session_id>.jsonl`（OpenCode）。IDが`a2-`で始まる担当では`agents-runner/logs/`の下の、担当のIDでなく会話のIDの名前のファイル。`atk agents logs`で読む | 開始、本文、ツール呼び出し、トークン使用量、エラー。OpenCodeの`agent_toolkit_input`は渡した入力と要求モデルの記録で、実モデルの観測ではない。書き込み失敗はbackendの警告ログ、処理の最終状態はセッション状態で判断する |
 | Claude CodeのMCP接続失敗 | 設定ディレクトリ直下の`mcp-needs-auth-cache.json` | プラグインのstdioサーバーへの接続失敗と時刻。新規起動・再開ごとに公開再接続APIを1回試し、回復しなかったものだけが`start`・`show`の警告になる |
 | `atk agents wait`の案内済みの鍵 | `agents-server/<待ち行列のルートsession識別子>/wait-journal/journal.jsonl`。終了コード8の標準エラーが所在を示す | 委譲の木のrootで案内した行（`seq`・`keys`・`recipient`・`row`）。案内済みでもエージェントが読み終えたとは限らない。本文は末尾の行の`row`の`agent_message_path`が指すファイルから読む |
