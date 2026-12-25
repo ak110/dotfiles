@@ -753,7 +753,7 @@ def test_role_names_absent_outside_allowed_locations() -> None:
         ("docs/guide/example.md", "複数リポジトリを統括する会話は計画名を連結しない。\n", False),
         ("docs/guide/example.md", "作業全体を統括し、配下を起動する。\n", False),
         ("example_test.py", 'rows[0]["判断主体"] = "統括"\n', False),
-        ("scripts/review_eval_materials/session-behavior/rubric.md", "元の場面の統括へ届いた通知\n", False),
+        ("scripts/review_eval_materials/session-behavior/inputs.md", "今の統括は通常どおり応答する。\n", False),
         ("docs/development/audit-records-norm-review.md", "巡回の統括の指す範囲\n", False),
     ],
 )
