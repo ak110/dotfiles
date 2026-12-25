@@ -3,7 +3,7 @@ import {reloadFromExternalChange} from "./wi.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   answerAttachments, answerDraft, answerInputChanged, answerSavedIn, currentDetailMode, detailInputChanged,
-  inputStartedSince, openingAnswer, resetAnswerInput, restoreAnswerDraft
+  inputStartedSince, openingAnswer, offerAnswerDraft, resetAnswerInput
 } from "./wi_detail_inputs.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
@@ -85,7 +85,6 @@ export function displaySentAnswer(entry, message) {
   wiState.editingPostId = '';
   resetAnswerInput();
   displayEntry(entry);
-  restoreAnswerDraft();
   showThreadEnd();
   announceDetail(message);
   byId('answer-input').focus();
@@ -130,6 +129,7 @@ export function displayEntry(entry) {
   if (!sameEntry || saved || entry.answer_editable !== true || entry.posts?.at(-1)?.id !== wiState.editingPostId) {
     wiState.editingPostId = '';
   }
+  if (!sameEntry) wiState.returnedDecision = '';
   wiState.currentEntry = entry;
   if (!sameEntry) {
     announceDetail('');
@@ -152,7 +152,7 @@ export function displayEntry(entry) {
   detailRead.displayed(entry);
   refreshCooldownDisplays();
   setDetailMode('view');
-  if (!sameEntry) restoreAnswerDraft();
+  if (!keepTypedAnswer) offerAnswerDraft();
   updateCurrentRowSelection();
   if (entrySelectionFromUrl()) writeListUrl(entry.filename);
 }
@@ -259,7 +259,7 @@ function takeDeleteInvalidation() {
 const DELETE_RECONFIRM_MESSAGE =
   '外部更新により削除確認を閉じました。詳細を確認し、削除操作をやり直してください。';
 export const DETAIL_CONFLICT_RECOVERY =
-  '詳細を開き直して最新の内容を読み、操作をやり直してください。書きかけの入力は残ります。';
+  '詳細を開き直して最新の内容を読み、操作をやり直してください。書きかけの入力は、「前回の書きかけを戻す」を押すと戻ります。';
 
 export const EDIT_CONFLICT_RECOVERY =
   '本文の入力はコピーして退避してください。' +
