@@ -5,10 +5,9 @@ pyfltr: allow-comment(判断の理由)
 
 from __future__ import annotations
 
-import ast
 import re
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, BinaryIO, Literal, NamedTuple
 
 REDACTED = "[REDACTED]"
@@ -52,122 +51,30 @@ GITHUB_TOKEN = re.compile(
 )
 
 
-_NUMERIC_VALUE = re.compile(r"[+-]?\d+(?:\.\d+)?")
-_IDENTIFIER_VALUE = re.compile(r"(?:[a-z_][a-z_]*(?:\.[a-z_][a-z_]*)*|None|True|False|[A-Za-z_])")
+_ESCAPE = re.compile(r"""\\+[nrtu"']""")
+_EXPRESSION = re.compile(r"(?:[A-Za-z_][\w.]*)?[(\[{]")
 
 
-def _unquote_value(value: str) -> tuple[str, bool]:
-    if len(value) >= 4 and value.startswith('\\"') and value.endswith('\\"'):
-        return value[2:-2], True
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
-        return value[1:-1], True
-    return value, False
+def _written_values(value: str) -> list[str]:
+    for quote in ('\\"', '"', "'"):
+        if len(value) >= 2 * len(quote) and value.startswith(quote) and value.endswith(quote):
+            return [value[len(quote) : -len(quote)]]
+    # pytestの`<ファイル>::<試験名>`の試験名は、ファイル名に`token`があっても値ではない。 pyfltr: allow-comment(判断の理由)
+    if value.startswith(":"):
+        return []
+    value = _ESCAPE.split(value, maxsplit=1)[0]
+    return re.split(r"""[()\[\]{}"']""", value) if _EXPRESSION.match(value) else [value]
 
 
-_EXPRESSION_NODES = (
-    ast.Call,
-    ast.Subscript,
-    ast.IfExp,
-    ast.ListComp,
-    ast.SetComp,
-    ast.DictComp,
-    ast.GeneratorExp,
-    ast.Lambda,
-    ast.BoolOp,
-)
-
-
-def _extract_expression_candidate(text: str, start: int) -> str:
-    length = len(text)
-    index = start
-    while index < length and text[index] in (" ", "\t"):
-        index += 1
-    begin = index
-    depth = 0
-    quote: str | None = None
-    escaped = False
-    while index < length:
-        char = text[index]
-        if char in ("\n", "\r"):
-            break
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == quote:
-                quote = None
-        elif char in ("'", '"'):
-            quote = char
-        elif char in ("(", "[", "{"):
-            depth += 1
-        elif char in (")", "]", "}"):
-            if depth == 0:
-                break
-            depth -= 1
-        elif depth == 0 and char in (",", ";", "#"):
-            break
-        index += 1
-    return text[begin:index].strip()
-
-
-def _has_string_literal(node: ast.AST) -> bool:
-    allowed_slices: set[int] = set()
-    for child in ast.walk(node):
-        if (
-            isinstance(child, ast.Subscript)
-            and isinstance(child.slice, ast.Constant)
-            and isinstance(child.slice.value, str)
-            and _IDENTIFIER_VALUE.fullmatch(child.slice.value) is not None
-        ):
-            allowed_slices.add(id(child.slice))
-    for child in ast.walk(node):
-        if isinstance(child, ast.JoinedStr):
-            return True
-        if isinstance(child, ast.Constant) and isinstance(child.value, (str, bytes)) and id(child) not in allowed_slices:
-            return True
-    return False
-
-
-def _is_code_expression(candidate: str) -> bool:
-    if not candidate:
-        return False
-    try:
-        node = ast.parse(candidate, mode="eval").body
-    except SyntaxError:
-        return False
-    if _has_string_literal(node):
-        return False
-    if isinstance(node, _EXPRESSION_NODES):
-        return True
-    if isinstance(node, (ast.BinOp, ast.Compare)):
-        if "(" in candidate or " " in candidate or "\t" in candidate:
-            return True
-        return any(isinstance(child, (ast.Call, ast.Subscript, ast.IfExp)) for child in ast.walk(node))
-    return False
-
-
-def _is_named_secret_value(value: str, *, text: str, value_start: int) -> bool:
-    inner, quoted = _unquote_value(value)
-    if _NUMERIC_VALUE.fullmatch(inner):
-        return False
-    if quoted:
-        return True
-    if _IDENTIFIER_VALUE.fullmatch(inner) is not None:
-        return False
-    return not _is_code_expression(_extract_expression_candidate(text, value_start))
-
-
-def contains_secret(text: str) -> bool:
-    if any(
-        pattern.search(text) is not None
-        for pattern in (_PRIVATE_KEY, _AUTHORIZATION, _SCHEME_CREDENTIAL, _URL_USERINFO, _QUERY_CREDENTIAL, GITHUB_TOKEN)
-    ):
-        return True
-    return any(
-        _is_named_secret_value(match.group(0)[len(match.group(1)) :], text=text, value_start=match.end(1))
-        for match in _NAMED_SECRET.finditer(text)
-    )
+def credential_values(text: str) -> Iterator[str]:
+    for match in _AUTHORIZATION.finditer(text):
+        for value in _written_values(match[0][len(match[1]) :]):
+            yield from value.split()
+    for pattern in (_NAMED_SECRET, _SCHEME_CREDENTIAL, _QUERY_CREDENTIAL):
+        for match in pattern.finditer(text):
+            yield from _written_values(match[0][len(match[1]) :])
+    for match in _URL_USERINFO.finditer(text):
+        yield from match[0][len(match[1]) : -1].split(":")
 
 
 def redact_secrets(text: str) -> str:

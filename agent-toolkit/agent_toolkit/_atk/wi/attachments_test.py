@@ -129,7 +129,7 @@ def test_accepts_up_to_fixed_limit(tmp_path: pathlib.Path) -> None:
 
 def test_rejects_secret(tmp_path: pathlib.Path) -> None:
     source = tmp_path / "log.txt"
-    source.write_text("password=fake-password", encoding="utf-16")
+    source.write_text("password=k7Qzk7Qzk7Qzk7Qzk7Qz", encoding="utf-16")
     with pytest.raises(ValueError, match="秘匿値"):
         attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
 
@@ -141,6 +141,10 @@ def test_rejects_secret(tmp_path: pathlib.Path) -> None:
         ("summary.md", "| output_tokens: 5120 |\n"),
         ("measure.py", "    short_write_tokens=s\n"),
         ("rec_cost.py", '    "mean_read_tokens": round(sum(reads)/len(reads)) if reads else 0,\n'),
+        ("speed.md", "BOUNDARY_TOKENS = 385_000\n"),
+        ("observe.yaml", "GH_TOKEN: ${{ github.token }}\n"),
+        ("dispositions.md", "`redact_secrets.ts:load（`\n"),
+        ("compare.py", "if token == value:\n"),
     ],
 )
 def test_accepts_token_counts_and_identifier_assignments(tmp_path: pathlib.Path, filename: str, content: str) -> None:
