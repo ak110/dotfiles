@@ -54,6 +54,7 @@ from agent_toolkit._review.review_table_format import (
     withdrawn_reason,
 )
 from agent_toolkit._review.table_inputs import (
+    WI_REVIEW_TABLE_NAME_FORMAT,
     _current_round,
     _is_repair_finding,
     _latest_recheck_candidates,
@@ -61,6 +62,7 @@ from agent_toolkit._review.table_inputs import (
     _read,
     _read_table_text,
     _response_column,
+    is_wi_review_name,
 )
 
 _SAVED_ADD_MISMATCH_NEXT_ACTION = (
@@ -176,6 +178,12 @@ def init(path: str | Path) -> int:
         if target.exists():
             raise _ActionableError(
                 Check.DATA.explain(f"レビュー指摘管理表が既に存在する: {target}"), next_action="既存の表をそのまま使う"
+            )
+        # 決まりと違う名前の表は、取り込みの時に保存されず、指摘の記録が失われる。 pyfltr: allow-comment(判断の理由)
+        if target.name.startswith("wi-") and not is_wi_review_name(target.name):
+            raise _ActionableError(
+                Check.MISTAKE.explain(f"WI単独のレビュー指摘管理表の名前が決まりと違う: {target.name}"),
+                next_action=f"名前を`{WI_REVIEW_TABLE_NAME_FORMAT}`にして作り直す",
             )
         _write_atomic(target, [])
     _outcome.report_success(f"レビュー指摘管理表を作成した: {target}", _outcome.ResultKind.VALUE_OUTPUT)

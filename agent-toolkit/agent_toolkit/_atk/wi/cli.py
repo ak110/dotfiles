@@ -236,6 +236,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
                 ("--scope", args.scope),
                 ("--question-type", args.question_type),
                 ("--question-file", getattr(args, "question_file", None)),
+                ("--notice", args.notice),
                 ("--depends-on", args.depends_on),
                 ("--cooldown-until", args.cooldown_until),
                 ("--cooldown-reason", args.cooldown_reason),
@@ -304,6 +305,8 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
 
 def _validate_uwi_add_args(args: argparse.Namespace) -> None:
     question_files = getattr(args, "question_file", None)
+    if args.notice is not None and args.question_type != _wi_constants.QUESTION_TYPE_REPORT:
+        args.subparser.error("--noticeは--type=uwi --question-type=reportでのみ指定できます。")
     if args.type != _wi_constants.WI_TYPE_UWI:
         uwi_only = [
             name

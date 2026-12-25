@@ -55,7 +55,7 @@ WIにない認可・基準や、判定の対象から外すコミットがある
 
 指摘と応答を追跡するレビュー指摘管理表（7列TSV）は`atk review-table`で操作し、初回レビュー担当が指摘登録時に`atk review-table init`で作成する（指摘0件の単一AWIレビューでは表ファイルなしで完了してよい）。
 レビュー指摘ではない実装側の自主メモ（条件除外や競合解消の記録）を表へ残す時だけ、箇所列を`担当の記録:`で書き始める。
-WI単独の表は、`atk lane submit`がprivate-notesへ保存する（CI対応の表は、収束したら`atk wi-processing-lists commit <表の絶対パス>`で保存する）。
+WI単独の表は、`atk lane submit`がprivate-notesへ保存する（`atk lane submit`を使わずに渡す実装とCI対応の表は、収束したら`atk wi-processing-lists commit <表の絶対パス>`で保存する）。
 保存した表を続ける時は、別のホストでも`atk wi-processing-lists checkout <保存先の絶対パス>`で取り出す。
 
 ### 返却に含まれる既存不良の受領
