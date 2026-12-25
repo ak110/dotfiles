@@ -12,7 +12,7 @@
 
 ### 短い検証を共有枠の外で進める
 
-短い検証は次の2つの経路で共有枠の外を使い、長い検証が枠を2つとも持つ間も待たない。
+短い検証は次の2つの経路で共有枠の外を使う。
 条件を満たさない実行は自動で通常の枠を使う。
 
 - 少数の試験を指定したpytest: 試験ファイルかnode IDだけを5件以下指定し、所要の記録（`agent-toolkit/agent_toolkit/_testing/test_durations.json`）の合計が30秒以下で、既定のマーカー選択のまま分割しない実行が対象である。
@@ -109,7 +109,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   区切りの大きさは`CHECKS`の`heavy_per_section`で決める。
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
   どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
-  通常の試験へ混ぜず、変数がなければ`skip`になる。
+  変数がなければ`skip`になる。
   次の試験は、変数なしで単独に起動すると、収集0件の終了5になる。
   何も確かめていないので、スキルのコマンドで起動し直す。
   - `git_sync_interleaving_test.py`と`message_box_interleaving_test.py`（変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS`）: `.claude/skills/git-sync-interleavings/SKILL.md`
