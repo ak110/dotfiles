@@ -57,7 +57,7 @@ Codex 0.177.3の`codex app-server generate-json-schema`と`--experimental`を付
 
 | 席種・事象 | ベンダーの説明 | atkの扱い |
 | --- | --- | --- |
-| Max・Ultra・Team premium・Enterprise（席課金）premium | Fableは共通の週枠から消費し、週枠の50%までに制限される。週枠を超えて使えるわけではない | 共通の週枠の内数として扱い、独立した追加の資源として数えない |
+| Max・Ultra・Team premium・Enterprise（席課金）premium | Fableは共通の週枠から消費し、週枠の50%までに制限される。週枠を超えて使えるわけではない | 共通の週枠の内数として扱い、独立した追加の資源として扱わない |
 | Pro・Team standard | Fableは利用枠に含まれず、初めからクレジットで請求される | サブスクリプションの残量では賄えない。クレジットの許可と残高の範囲で扱う |
 | Enterprise（席課金）standard | 組織が利用クレジットを有効にした時だけ、クレジットで請求される | 同上 |
 | 従量課金のEnterprise・Claude API | プランの利用枠ではなくAPI料金で請求される | 従量課金の週予算で扱う |

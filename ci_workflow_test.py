@@ -36,7 +36,7 @@ def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
     ((_, value),) = workflow_jobs(load_workflow_file("required-result.yaml")).items()
     result = workflow_mapping(value)
     assert result["name"] == "result"
-    # 飛ばしたチェックは合格に数えられるため、依存ジョブの失敗でも取り消しでも動かす。 pyfltr: allow-comment(判断の理由)
+    # 飛ばしたチェックは合格として扱われるため、依存ジョブの失敗でも取り消しでも動かす。 pyfltr: allow-comment(判断の理由)
     assert result["if"] == "${{ always() }}"
     _, check = workflow_steps(result)
     assert "if" not in check

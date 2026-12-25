@@ -249,7 +249,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
   前の会話が着手したWIと起動した子は、後任のものとして扱う（`agents_db.same_worker`）。
   結果と所有は交代を頼んだ側へ移し、新しい会話は頼んだ側の版と環境で始める。
   新しい会話が始まる前は、DBの`state`は`done`のまま変えず、一覧や`show`に見せる`status`だけを`starting`にする（`agents_db.public_status`）。
-  `atk agents wait`の対象と実行中の担当にも数える（`agents_db.working`）。
+  `atk agents wait`の対象と実行中の担当にも含める（`agents_db.working`）。
   前の会話の終わりのまま見せると、応答を失った側が、受け付けた交代を失敗と読む。
   その間と新しい会話が動く間の頼み直しは、受け付け済みと答えて断る。
   前任の課金先を決めたClaudeの認証（下の「Claudeの課金先を決める値」）を頼んだ側が持たない時は、後任の課金先が替わるため、受け付けずに断る。

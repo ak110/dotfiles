@@ -1,6 +1,6 @@
 # 委譲先の起動の本文とフックの案内の参照の確認: 対象と結果の読み方
 
-Claude CodeとCodexの両構成で採取する対象と、不成立に数えない参照を示す（手順は`.claude/skills/verify/SKILL.md`「委譲先の起動の本文とフックの案内の参照の確認」）。
+Claude CodeとCodexの両構成で採取する対象と、不成立として扱わない参照を示す（手順は`.claude/skills/verify/SKILL.md`「委譲先の起動の本文とフックの案内の参照の確認」）。
 
 採取は`scripts/capture_startup_bodies.py`が行い、子のCLIだけを偽物に置き換えて本文の組み立ては実装のまま通す。
 名前が`*_test.py`でないため、通常のpytestの収集とCIの対象にならず、ファイルを明示したときだけ実行される。
@@ -14,7 +14,7 @@ Claude CodeとCodexの両構成で採取する対象と、不成立に数えな�
 本文ごとの採取結果は`<B>/<名前>.txt`、参照を調べた結果は`<B>/<名前>.refcheck.txt`にある。
 参照の実在は、検証対象のworktreeの`agent-toolkit/`・`agent-basics/`にあるファイルで判定する。
 絶対パスは、worktree、pytestの一時領域、ホームの配下だけを調べる。
-次は不成立に数えず、`.refcheck.txt`に`EXCLUDED`の行で示す。
+次は不成立として扱わず、`.refcheck.txt`に`EXCLUDED`の行で示す。
 
 - 未作成の引き継ぎ記録先（`（新規）`を伴うパス）。
   委譲先が初めて書くときに作られる。

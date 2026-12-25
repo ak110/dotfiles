@@ -284,7 +284,7 @@ def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list
 
 
 def _all_adopted(api_cost: dict[str, Any]) -> int | None:
-    """期間内の全ての採用。代表へまとめた分など、レーンを1つに決められない採用も費用の成果に数える。
+    """期間内の全ての採用。代表へまとめた分など、レーンを1つに決められない採用も費用の成果に含める。
     pyfltr: allow-comment(判断の理由)
     """
     return None if api_cost["adopted"] is None else api_cost["adopted"] + len(api_cost["unassigned_adoptions"])

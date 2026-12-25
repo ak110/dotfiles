@@ -129,7 +129,7 @@ def test_draining_place_refuses_new_lanes_and_unstarted_wis(
     assert start(_FIRST) == 0
     capsys.readouterr()
     started = drain_remains.read_started(directory, notes)
-    assert started == {_FIRST}, "割り当てただけのWIは、着手済みに数えない"
+    assert started == {_FIRST}, "割り当てただけのWIは、着手済みとして扱わない"
     drain.request(directory, 1.0, started)
 
     assert start(_SECOND) != 0 and "未着手のWIに着手しない" in capsys.readouterr().err

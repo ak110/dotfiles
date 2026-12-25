@@ -342,7 +342,7 @@ def respond(
         decision = decision_content(row)
         column = 5 if replacement else 6
         if _valid_verdicts(rows, position):
-            # 変えると、古い判定のまま完了として数えられるため。 pyfltr: allow-comment(判断の理由)
+            # 変えると、古い判定のまま完了として扱われるため。 pyfltr: allow-comment(判断の理由)
             if response_content(row[column]).strip() != (replacement or reason) or (
                 corrected_decision is not None and corrected_decision.strip() != decision
             ):

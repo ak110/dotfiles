@@ -41,7 +41,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 2. 静的チェック: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
    説明は消し、コードで表せないものだけを失敗の文が示す種類付きの印で残す。
    JavaScript・CSS・Rust・シェルなどのソースのコメントは、コミット時の`dotfiles-comments`が同じ基準で確かめる。
-   同じ書き方を広げる前に代表の1件がチェックの対象に入るかを確かめ、全件が除外された成功はチェック済みに数えない。
+   同じ書き方を広げる前に代表の1件がチェックの対象に入るかを確かめ、全件が除外された成功はチェック済みとみなさない。
 3. 試験: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」の範囲で実行する。
 4. コミット: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、インデックスと実効設定が一致する限りその静的チェックを省く。
 5. `レビュー前チェック`: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のとおり、`--review-static`を実行する。

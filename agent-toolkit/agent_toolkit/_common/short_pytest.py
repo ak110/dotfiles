@@ -32,7 +32,7 @@ pyfltr: allow-comment(判断の理由)
 LAUNCH_ENV = "AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH"
 
 _DURATIONS = pathlib.Path(__file__).parents[1] / "_testing" / "test_durations.json"
-# プラグインを外すだけの`-p no:<plugin>`は対象に数える。
+# プラグインを外すだけの`-p no:<plugin>`は対象に含める。
 # ただし少数の試験の上限を担うプラグイン（専用の枠と判定を持つ共通pytestプラグインと、それが登録する`dotfiles-`
 # の補助、ワーカーを扱うxdist、1つしかない専用の枠を止まった試験が持ち続けないよう打ち切るpytest-timeout）を外す
 # 指定は対象から外す。 pyfltr: allow-comment(判断の理由)

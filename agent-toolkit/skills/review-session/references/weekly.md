@@ -62,7 +62,7 @@
 | 警告の発火 | 監視中採用済みAWIの`source`ごとに`atk run-script warning-count -- --source <名前> --since <開始> --until <終了>`を同一ホスト2期間で取得（抜粋や会話識別子は共有しない） |
 | 委譲の継続 | `atk run-script continuation-count -- --since <開始> --until <終了>`を同一`host`の2期間で取得（母数と欠測を添え、判別不能を0件や悪化と読まない） |
 | 修正の手戻り | 終了を実行7日前以前に置いた`atk run-script fix-rework -- --since <開始> --until <終了>`（`excluded_unobserved_commits == 0`を確認し、同一モデルの2期間変化を見る） |
-| バッチの工程 | `atk run-script cost-metrics -- --batch-observation --since <開始> --until <終了>`の2期間比較（未観測を未達に数えない） |
+| バッチの工程 | `atk run-script cost-metrics -- --batch-observation --since <開始> --until <終了>`の2期間比較（未観測を未達として扱わない） |
 | CIの結果 | developのCI結果別件数と失敗率、同一ジョブ反復時の`gh run view`比較 |
 
 ### 目立ったレーンの通読

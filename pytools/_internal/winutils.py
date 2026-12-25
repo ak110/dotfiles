@@ -187,7 +187,7 @@ def append_user_path(entry: str) -> bool:
 
 def describe_tree_users(root: Path, *, limit: int = 10) -> str:
     """Restart Managerはディレクトリのハンドルを報告しないため、共有なしで開き直して共有違反になる項目も数える。
-    ハードリンクは、`root`の外のパスで開いたプロセスも使用者に数えられるが、それだけでは`root`の改名を妨げな
+    ハードリンクは、`root`の外のパスで開いたプロセスも使用者に含まれるが、それだけでは`root`の改名を妨げな
     いため分けて示す。 pyfltr: allow-comment(外部制約)
     """
     unlisted: list[str] = []

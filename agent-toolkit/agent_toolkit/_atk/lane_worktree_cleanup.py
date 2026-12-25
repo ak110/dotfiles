@@ -610,7 +610,7 @@ def eligibility(
             data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
         return data
     if not current["integrated"] and (record.get("integration") or {}).get("phase") == "finalized" and remaining:
-        # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みに数える。
+        # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みとして扱う。
         # pyfltr: allow-comment(判断の理由)
         remaining -= _lane_records.settled_wis(record, remaining)
         if not remaining and not early:

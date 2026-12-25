@@ -47,7 +47,7 @@
 - 〔変〕は本文だけでなく先行の状態による区別の変化も示すので、前の判断を見直す。
 - 別の場所のprocess-loopが処理中のWIと同じ機能・画面・ファイルを変える通常のAWIは、自分の場所に重なるレーンがなければ、1回だけその場所に任せてよい。
   処理中のWIと`owner`は、割り当てる前に`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で見る。
-  重なりに数えるのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、`公開後の確認`のWIは数えない。
+  重なりとみなすのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、`公開後の確認`のWIは含めない。
   任せる時は、`judgment selection`の判断を`別の場所に任せる: <場所>`で始めて記録する。
   そのWIは割り当ての列から外れ、次のキューの再判定で列に戻る（重なりを理由に待たせ続けると、多くと重なるWIほど順番が来ない）。
   相手の場所の稼働を`atk wi process-loop status`で確かめられない時と、処理中の一覧を読めない時は、任せずに割り当てる（待たせるより、後で競合を直す方が損失が小さい）。
@@ -98,7 +98,7 @@ WIへの保存、`方針確認`の合意、`投入前レビュー`は、レー�
 - 対象は、`source`が`surplus-improvement`のWIと、常駐で改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIである。
 - `surplus-improvement`のWIを選ぶのは、リセットまでに通常のWIが使う分を引いても、サブスクの枠が余る見込みの製品（ClaudeかCodex）がある時だけとする。
   見込みは`atk config usage`で確かめる。
-  当たらない時は未着手のまま残し、単回実行ではその回の対象に数えない。
+  当たらない時は未着手のまま残し、単回実行ではその回の対象に含めない。
 - 通常のWIと別の新しい`--lane`を、`atk lane create`に`--subscription-only <claude|codex>`を付けて作る。
   このレーンを`cwd`にして起動した担当は、子と孫も含めてその製品のサブスクの枠だけで動き、枠が尽きたらリセットまで待つ。
   候補の表は、このレーンを通常のWIの追加先から外す。

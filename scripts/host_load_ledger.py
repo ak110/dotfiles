@@ -137,7 +137,7 @@ class Ledger:
     def _count_unseen(self, key: Key, balance: int) -> int:
         """走査の途中で子が回収されると、子の消滅と親の子のCPU時間の増加が隣の標本に分かれるため、打ち消し合う分を除く。
 
-        除かないと、長く動いた子の一生分のCPUを、標本の間に消えた子の分に数える。
+        除かないと、長く動いた子の一生分のCPUを、標本の間に消えた子の分に含める。
         pyfltr: allow-comment(判断の理由)
         """
         if _ADOPTER.search(self._commands.get(key, ("", 0.0))[0]):

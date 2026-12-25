@@ -78,7 +78,7 @@ description: >
 - `pytools/post_apply.py`の各ステップの`run`は`PostApplyOutcome`だけを返す。
   外部ツールや依存を取得・導入できない場合は警告してスキップし、設定・リンク・配布ファイルの書き換えや撤去ができない場合は失敗の理由と次の操作を返す。
   先行工程で導入できなかったツールが必要な工程もスキップする。
-  予期しない例外は`post_apply`が失敗に数える。
+  予期しない例外は`post_apply`が失敗として扱う。
   使用中の環境を守るために延期する場合は、利用の終了後に再実行する手段を案内する。
   結果の型は`pytools/_internal/post_apply_outcome.py`、分類の保護は`pytools/post_apply_failure_classification_test.py`にある。
   対象OSは`_StepSpec.platforms`だけで指定する。

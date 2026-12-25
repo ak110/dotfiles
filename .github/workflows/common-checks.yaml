@@ -337,7 +337,7 @@ jobs:
           python3 scripts/ci_skipped_tests.py "$RUNNER_TEMP/junit"
   required:
     # 必須チェックに要るrunだけで動かし、ほかのrunでは最後に実行枠の列へ並び直さない。
-    # 飛ばしたチェックは合格に数えられるため、再利用ワークフローにして呼び出しごと飛ばす。
+    # 飛ばしたチェックは合格として扱われるため、再利用ワークフローにして呼び出しごと飛ばす。
     # 飛ばした時に出るチェックは`common-checks / required`で、必須チェックの`common-checks / required / result`は出ない。
     needs:
       - test-linux

@@ -237,7 +237,7 @@ ASSEMBLY: dict[str, str] = {
     "AWAITING_RESULT_SUMMARY_BODY": "{identifier}（返却から {seconds} 秒）",
     "PENDING_DELEGATES": "未回収: {identifiers}",
     "COMPACT_OWN_WAIT": "自セッションが待機中: {identifiers}。",
-    "COMPACT_NO_OWN_WAIT": "自セッションに有効な待機なし。別セッションの待機は自分の待機に数えない。",
+    "COMPACT_NO_OWN_WAIT": "自セッションに有効な待機なし。別セッションの待機は自分の待機に含めない。",
     "COMPACT_RESTART_WAIT": "待機の再開が必要: {identifiers}。自セッションから `atk agents wait` で回収してください。",
     "COMPACT_KEEP_WAIT": "待機の再開は不要。",
     "COMPACT_AWAITING_DELEGATES": "応答待ち: {summary}。役割が求める指示を `atk agents send-message` で返してください。",

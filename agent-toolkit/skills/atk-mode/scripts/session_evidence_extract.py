@@ -287,7 +287,7 @@ def _collection_events(
             "reason": (
                 f"帰属不明: 親 codex:{item.fork_parent} の記録と比較できないため、"
                 f"{item.fork_context[0].line}〜{item.fork_context[-1].line} 行の "
-                f"{sum(_is_codex_call(row) for row in item.fork_context)} 操作は子の実行に数えない"
+                f"{sum(_is_codex_call(row) for row in item.fork_context)} 操作は子の実行に含めない"
             ),
             "partial": True,
             "next_action": "親会話の記録を取得して再照会する。取得できなければ、子会話の記録の該当行を詳細照会する。",

@@ -73,7 +73,7 @@ class Divisions:
 
 
 def responsible_here(repo: str) -> bool:
-    """公開担当を読めない時は、待ちを見落とさないよう担当に数える。 pyfltr: allow-comment(判断の理由)"""
+    """公開担当を読めない時は、待ちを見落とさないよう担当に含める。 pyfltr: allow-comment(判断の理由)"""
     try:
         return _publication_scope.responsible(repo)
     except OSError, ValueError:

@@ -215,7 +215,7 @@ jobs:
 
   plugin-version:
     name: plugin-version
-    # masterの必須チェック。飛ばしたチェックは合格に数えられるため、PRの検査が登録される前に満たされないよう、リリースブランチのプッシュでも検査する。
+    # masterの必須チェック。飛ばしたチェックは合格として扱われるため、PRの検査が登録される前に満たされないよう、リリースブランチのプッシュでも検査する。
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'master') ||
       (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')))
