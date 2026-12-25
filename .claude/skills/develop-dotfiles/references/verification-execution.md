@@ -12,21 +12,21 @@
 
 ### 短い検証を共有枠の外で進める
 
-短い検証は次の2つの経路で共有枠の外を使い、長い検証が枠を2つとも持つ間も待たない。
+短い検証は次の2つの方法で共有枠の外を使い、長い検証が枠を2つとも持つ間も待たない。
 条件を満たさない実行は自動で通常の枠を使う。
 
 - 少数の試験を指定したpytest: 試験ファイルかnode IDだけを5件以下指定し、所要の記録（`agent-toolkit/agent_toolkit/_testing/test_durations.json`）の合計が30秒以下で、既定のマーカー選択のまま分割しない実行が対象である。
   少数の試験専用の枠（ホスト全体で1つ）で、xdistを使わず動く。
-- 少数ファイルの静的検査: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
+- 少数ファイルの静的チェック: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
   9件以上は`xargs -0 -r -n 8`などで8件ずつ渡す。
   - ツールは`ruff-format`、`ruff-check`、`ty`、`file-lines`、`claude-plugin-validate`（変更した`plugin.json`か`marketplace.json`を渡す）を使え、`--commands`のすべてを`--short-static`へも並べる。
   - `--short-static`は`=`で値を付ける。
-    `--short-static sample.py`では`sample.py`が検査名になり、対象が0件として全体を検査する。
+    `--short-static sample.py`では`sample.py`がツール名と扱われ、対象のファイルは0件と読まれて全体をチェックする。
   - `ruff-format`は`--no-fix`でも整形を書き込む。
-  - 文書の検査（`textlint`・`markdownlint`）と、全体の設定（`pyproject.toml`・`.gitattributes`・`scripts/check_file_lines.py`）を変えた時の`file-lines`は、通常の枠で実行する。
+  - 文書のチェック（`textlint`・`markdownlint`）と、全体の設定（`pyproject.toml`・`.gitattributes`・`scripts/check_file_lines.py`）を変えた時の`file-lines`は、通常の枠で実行する。
   - 成功記録を他の工程へ渡すときは、本書「操作例1」のように作業ツリーの環境のpyfltrを`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
 
-変更していない利用先まで含む型の崩れは、次節の`--review-static`が全体の型検査で確かめる。
+変更していない利用先まで含む型の崩れは、次節の`--review-static`が全体の型チェックで確かめる。
 
 ### 実行の記録と検証範囲
 
@@ -38,20 +38,20 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 実行する順は次のとおりで、対象は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」で決める。
 
 1. 整形: 変更したファイルと整形ツールを明示して実行し、生成物も更新して内容を確定する（全体への適用が要る時だけ`make format`）。
-2. 静的検査: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
+2. 静的チェック: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
    説明は消し、コードで表せないものだけを失敗の文が示す種類付きの印で残す。
    JavaScript・CSS・Rust・シェルなどのソースのコメントは、commit時の`dotfiles-comments`が同じ基準で確かめる。
-   同じ書き方を広げる前に代表の1件で検査が届くかを確かめ、全件が除外された成功は検査済みに数えない。
+   同じ書き方を広げる前に代表の1件がチェックの対象に入るかを確かめ、全件が除外された成功はチェック済みに数えない。
 3. 試験: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」の範囲で実行する。
-4. commit: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く。
+4. commit: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその静的チェックを省く。
 5. `レビュー前チェック`: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のとおり、`--review-static`を実行する。
    変わった試験（`*_test.py`）もここで動く。
-   成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じ検査が動き、落ちればpushされない。
+   成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じチェックが動き、落ちればpushされない。
 
 `レビュー前チェック`と`実行レビュー`の後、`atk lane submit`が`scripts/merge_queue_verify.py`で候補を確かめる。
 手順は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」にある。
 `scripts/ci_candidate.py`の`required_reasons`に当たる候補は、CI全体にも通す。
-手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。
+手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能回帰のチェックの基盤、Windowsだけで動く処理、update-dotfilesによる更新の処理）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
 
 誤りやすい点:
@@ -78,32 +78,33 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 ### 網羅検査の変異と記録
 
 `-interleavings`で終わる全スキルに共通の手順である。
-対象に固有の追従は各スキルに、変異の定義は検査のファイルの`MUTANTS`だけに置く。
-検査の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
+以下の「試験」は、`scripts/interleaving_checks.py`の`CHECKS`に載る、順序などを列挙する試験を指す。
+対象に固有の追従は各スキルに、変異の定義は試験のファイルの`MUTANTS`だけに置く。
+試験の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
 
-- 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、検査が失敗することを確かめる。
-  未検出と判定不能（時間切れなど）を分け、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
-- 対象の順序・ロック・保存の仕方か、検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
+- 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、試験が失敗することを確かめる。
+  未検出と判定不能（時間切れなど）を分け、試験のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+- 対象の順序・ロック・保存の仕方か、試験を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
   変異の名前・ねらい・破れる性質は`--list`で出す。
-- 性質やシナリオを足したときは、それを破る変異を、同じ検査のファイルの`MUTANTS`へ足す（ほかのファイルは変えなくてよい）。
+- 性質やシナリオを足したときは、それを破る変異を、同じ試験のファイルの`MUTANTS`へ足す（ほかのファイルは変えなくてよい）。
   差し替え先か試験を改名・削除して`MUTANTS`を直し忘れると、変異を当てない普通の実行でも`MissingTarget`で失敗する。
-- 各検査の「止まらない」「いつか届く」の性質は、宣言した範囲と手順数の内側での判定であり、その外は未確認として扱う。
+- 各試験の「止まらない」「いつか届く」の性質は、宣言した範囲と手順数の内側での判定であり、その外は未確認として扱う。
 - 反例が出たら、各手順が実際のコードで起こりうるかを確かめる。
-  起こらない手順があれば、検査の枠組みの誤りとして直す。
+  起こらない手順があれば、試験の枠組みの誤りとして直す。
   すべて起こりうる時の扱いと、性質を変えてよい条件は、`agent-basics:formal-verification/SKILL.md`「作成の手順」4と「追従の手順」4に従う。
-- 検査ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
+- 試験ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
   共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`targets`へ加える。
-- 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの検査を手元で動かす。
-  当たる検査の名前は`python3 scripts/interleaving_checks.py select <統合先のcommit>`が、commit済みの変更から出す。
-  検査の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
-  文面や型だけの変更と、統合先を取り込んだだけの時は、検査も変異も手元で動かさなくてよい。
-- 対象を変えた候補では、CIの`interleaving`が当たる検査を必ず動かす。
+- 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの試験を手元で動かす。
+  当たる試験の名前は`python3 scripts/interleaving_checks.py select <統合先のcommit>`が、commit済みの変更から出す。
+  試験の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
+  文面や型だけの変更と、統合先を取り込んだだけの時は、試験も変異も手元で動かさなくてよい。
+- 対象を変えた候補では、CIの`interleaving`が当たる試験を必ず動かす。
   候補のCIに収まらない全範囲（`CHECKS`の`audit`）は、毎日のAuditの`interleaving-full`が`develop`のコードで動かす。
-- 検査をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期commitなどの同期の記録も、どこにも書かない。
+- 試験をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期commitなどの同期の記録も、どこにも書かない。
   全部のレーンが書き換える行は、並行するレーンの取り込みを競合で止めるためである。
-  この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、検査のファイルを最後に変えたcommitを使う。
-- 全範囲を手元で動かす時は、`uv run --frozen python scripts/interleaving_checks.py run --full <検査の名前>`を使う。
-  長い検査を10分ほどの区切りで起動し直すため、同じ枠を待つ別の担当の検査が、全範囲の終わりを待たずに始められる。
+  この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、試験のファイルを最後に変えたcommitを使う。
+- 全範囲を手元で動かす時は、`uv run --frozen python scripts/interleaving_checks.py run --full <試験の名前>`を使う。
+  長い試験を10分ほどの区切りで起動し直すため、同じ枠を待つ別の担当の試験が、全範囲の終わりを待たずに始められる。
   区切りの大きさは`CHECKS`の`heavy_per_section`で決める。
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
   どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
@@ -152,7 +153,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 
 | 起動 | 共有枠の扱い |
 | --- | --- |
-| `make test`、`uv run --frozen pyfltr run` | 使う。本書「短い検証を共有枠の外で進める」の`--short-static`の静的検査だけは使わない |
+| `make test`、`uv run --frozen pyfltr run` | 使う。本書「短い検証を共有枠の外で進める」の`--short-static`の静的チェックだけは使わない |
 | `git commit`内の`pyfltr run --commands=fast` | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。本書「短い検証を共有枠の外で進める」の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
@@ -162,7 +163,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・取り込みで引数がHEADか完全OIDだけの形） | 使わない |
-| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型チェック、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書のチェックを除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと`統合時の検証`は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。

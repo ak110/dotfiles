@@ -1,6 +1,6 @@
 # 公開前の検証とCI
 
-守る結果: CIが無効化しているローカル専用検査をpush前に確実に通し、CI初回結果の照合で壊れた配布物がホストへ届く事態を防ぐ。
+守る結果: CIが無効化しているローカル専用のチェックをpush前に確実に通し、CIの初回の結果を確かめて、不具合のある配布物がホストへ届く事態を防ぐ。
 
 ## 公開前の検証
 
@@ -9,7 +9,7 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 レーンか取り込みで対象と同じtreeに対して済んだ`全体検証`は繰り返さない（次節の3つのチェックを除く）。
 リリースの候補はpush CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
-- 既存の公開用checkoutでは、反映後の最初のpushより前に`make install-plugin-version-hook`でバージョン検査を導入する。
+- 既存の公開用checkoutでは、反映後の最初のpushより前に`make install-plugin-version-hook`でバージョンのチェックを導入する。
 
 ## 公開前チェックとCIだけが実行するチェック
 
@@ -18,9 +18,9 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を実行する。
-   成功とするのは、終了0で、検査の出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある時だけである。
+   成功とするのは、終了0で、チェックの出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある時だけである。
    成功時は出力が省かれるので、`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
-   止まった時とこの行がない時は、検査の出力が示す操作で同じ版の型を用意し、再実行する。
+   止まった時とこの行がない時は、チェックの出力が示す操作で同じ版の型を用意し、再実行する。
    型は同版の`plugin-authoring`を起動した会話が作るので、既存の会話がなければ、認可と利用枠の内で新しく起動する。
    できなければ暫定の結果と理由を返す。
    成功記録を再利用する時は、その行の版が今の`claude --version`と同じことも確かめる。
@@ -35,7 +35,7 @@ Windowsの分岐の実装、公開ランチャー、テストの入力・配置�
 Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/SKILL.md`「プラットフォーム分岐の検証」に従う。
 
 pushできない実装担当は、レビューの前にWindows実機を使うかを決める（`pytest.mark.windows`の試験かWindows固有の分岐を変え、接続を認可されたホストがある時は実機を勧める）。
-使う時は、検証するcommitを`git bundle`で渡し、Windows上の一時領域の複製で対象HEADを照合し、`uv sync --frozen`の後に変更した試験だけを実行し、自分の複製とbundleを片付ける。
+使う時は、検証するcommitを`git bundle`で渡し、Windows上の一時領域の複製のHEADが検証するcommitと一致することを確かめ、`uv sync --frozen`の後に変更した試験だけを実行し、自分の複製とbundleを片付ける。
 使わない時はWindows未検証を検証結果に明記する。
 
 Windows実機のテストにはテスト側へ`windows` markerを付ける。
@@ -178,7 +178,7 @@ git push origin HEAD:refs/heads/handoff/revert-<番号>
 git rev-parse HEAD > <記録先>/revert-commit
 ```
 
-commitかpushの前の検査に落ちたら止まる。
+commitかpushの前のチェックが失敗したら止まる。
 
 「レビューが要る取り消し」なら、WIと枝を残し、作業ツリーを消して、「実行レビューが要る」と、取り消しのWI・枝・手順2で取り消したcommitを返して終える。
 
@@ -234,45 +234,45 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 - `refs/heads/master`（非削除行）: 配布物に差分があるプラグインのバージョンが上がっていることを確かめ、比較基点が無いときは失敗にする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`以外のブランチ（一時ブランチ。再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
-  `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす（マージキューの検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の成功記録を求める対象から外す。
+  `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件の成功記録があるかを確かめ、なければチェックを動かす（マージキューの検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
   `handoff/*`は、`atk lane submit`がpushの前に`scripts/merge_queue_verify.py`で先端を確かめる。
   取り消しの手順が直接pushする`handoff/revert-*`は確かめる仕組みがないため、手順どおり先に`--review-static`を通す。
 
 ## CIで持つ検証
 
-共通の検査は`.github/workflows/common-checks.yaml`にあり、`ci.yaml`の`common-ci-owner`が、runごとに次のどれかに決める。
+共通の検証は`.github/workflows/common-checks.yaml`にあり、`ci.yaml`の`common-ci-owner`が、runごとに次のどれかに決める。
 
-| run | 動く検査 |
+| run | 動く検証 |
 | --- | --- |
-| 作業ブランチ・`ci-candidate/*`・release branchへのpush、作業ブランチから`master`へのPR | 共通の検査 |
-| 候補のCIに成功したcommitの`develop`へのpush | 比較元が同じなら共通の検査は動かない。違えば`compare-base-lint`だけが動く |
-| release branchをマージした`master`へのpush | 共通の検査は動かない |
-| 上の再利用の条件を満たさない`develop`・`master`へのpush | 共通の検査 |
-| リリースPRの`pull_request` | 共通の検査は動かない（release branchへのpushのrunが持つ） |
+| 作業ブランチ・`ci-candidate/*`・release branchへのpush、作業ブランチから`master`へのPR | 共通の検証 |
+| 候補のCIに成功したcommitの`develop`へのpush | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
+| release branchをマージした`master`へのpush | 共通の検証は動かない |
+| 上の再利用の条件を満たさない`develop`・`master`へのpush | 共通の検証 |
+| リリースPRの`pull_request` | 共通の検証は動かない（release branchへのpushのrunが持つ） |
 
 `handoff/*`へのpushではCIが動かない。
-共通の検査が動かないrunでは、`common-ci-owner`のログが示すrunの結果を、検証の根拠として読む。
+共通の検証が動かないrunでは、`common-ci-owner`のログが示すrunの結果を、検証済みの根拠として読む。
 
 下の名前のうち、`plugin-version`以外は、CIでは前に`common-checks /`が付く。
 `master`の必須checkは`common-checks / required / result`、`plugin-version`、`Dependency Review`である。
-`common-checks / required / result`は、共通の検査の結果をまとめ、release branchへのpushと`master`向けPRだけで動く。
+`common-checks / required / result`は、共通の検証の結果をまとめ、release branchへのpushと`master`向けPRだけで動く。
 ほかのrunの合否は、run全体の結論と各jobの結果で読む。
 
-静的検査は`python-lint / python-lint-other (3.15)`が担い、tyを含むlint（`pyfltr ci`）と性能回帰の比較を動かす。
+静的チェックは`python-lint / python-lint-other (3.15)`が担い、tyを含むlint（`pyfltr ci`）と性能回帰の比較を動かす。
 `compare-base-lint`で動く時の名前は`compare-base-lint / python-lint-other (3.15)`になる。
-外す検査は`.github/workflows/python-lint.yaml`の`--disable`にある。
-PowerShellの静的検査は、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
+外すチェックは`.github/workflows/python-lint.yaml`の`--disable`にある。
+PowerShellの静的チェックは、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
 Python 3.15のpytestは、直下を2分割した`pytest (3.15, 1/2)`・`(3.15, 2/2)`と、toolkitを5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`が担う（分割は`--test-shard`）。
 どれもコンテナーのGitで各テストを1回実行する。
-共通の検査が動くrunは、どのブランチでも同じコマンドで全件を実行する。
+共通の検証が動くrunは、どのブランチでも同じコマンドで全件を実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
 - `test-windows`で始まるjobは3種類ある。
   `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` markerの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的検査、コンテナーで動かせない試験（`linux_vm` marker）を、1つのjobで順に実行する。
+- `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、コンテナーで動かせない試験（`linux_vm` marker）を、1つのjobで順に実行する。
   先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`vm-tests`）と終了コードで見分ける。
   失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
 - `skip-check`: どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。

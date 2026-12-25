@@ -6,7 +6,7 @@ dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなC
 使い方だけを尋ねられたら意図しない変更による環境汚染を防ぐため案内して終え、作業を求められたら品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 
 このリポジトリのコマンド（`update-dotfiles`など）はユーザーが使うツールである。
-`atk`の入口（サブコマンド・オプション・画面）を変える・残す・撤去するときや、その要否を判断するときは、`docs/development/concepts-user-entrypoints.md`を読む。
+`atk`のサブコマンド・オプション・画面を変える・残す・撤去するときや、その要否を判断するときは、`docs/development/concepts-user-entrypoints.md`を読む。
 過剰な防御による実装肥大化を防ぐため、設計・実装・レビューでは同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めず、通常の操作ミス・競合・境界エラーを対象にする。
 Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-project python`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
 規範中の `python -c` は呼び方の例であり、環境差による起動失敗を防ぐため実行ファイル `python` の存在を前提にせず上記の `uv run` を使う。
@@ -33,7 +33,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 | 環境・worktreeの準備、依存更新、整形、検証の選定・実行・取り込み・`公開前チェック`、commit方針、画面・実ブラウザー検証、ホスト本体のバイナリ検索 | `develop-dotfiles` |
 | dotfilesを含む `process-wi` の所要目標と完成条件の適用 | `develop-dotfiles` |
 | `atk` のCLIを変更し、実際の操作で確かめる | `verify` |
-| 稼働中のホストの負荷（load average、CPUの使用）を下げる調査・WIの起草・実装。`atk serve`など1つの部品だけが重いという報告も含む | 先に`docs/development/design-performance-regression.md`「稼働中のホストの負荷を直すとき」を読む |
+| 稼働中のホストの負荷（load average、CPUの使用）を下げる調査・WIの起草・実装。`atk serve`など1つのプログラムか処理だけが重いという報告も含む | 先に`docs/development/design-performance-regression.md`「稼働中のホストの負荷を直すとき」を読む |
 | `develop` と `master` のリリース運用、周期に沿った判定と実施 | `release-dotfiles` |
 | PRのマージと、その後のブランチ同期・CI・必要なリリースの検収 | `merge-pr` |
 
@@ -43,10 +43,10 @@ Desktop Commanderなどの外部MCP経由で作業するときは、先に`docs/
 
 ## 重要経路
 
-ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、別環境へのWIの移送、委譲、hook）は、一覧`scripts/golden_paths.json`に持ち主のファイルと経路の試験を載せている。
-経路の持ち主のファイルを変えたら、`uv run --frozen pytest golden_paths_invariant_test.py`と、一覧の`tests`のうち当たった経路の試験を実行する。
-CIは全件の試験を実行し、経路の試験のskipと、一覧が指す試験の不在を失敗にする。
-経路の追加・削除と一覧の追従は`agent-basics:lock-golden-paths`、設計と経緯は`docs/development/design-golden-paths.md`に従う。
+ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、別環境へのWIの移送、委譲、hook）は、一覧`scripts/golden_paths.json`にそれぞれの持ち主のファイルと試験を載せている。
+流れの持ち主のファイルを変えたら、`uv run --frozen pytest golden_paths_invariant_test.py`と、一覧の`tests`のうち当たった流れの試験を実行する。
+CIは全件の試験を実行し、流れの試験のskipと、一覧が指す試験の不在を失敗にする。
+流れの追加・削除と一覧の追従は`agent-basics:lock-golden-paths`、設計と経緯は`docs/development/design-golden-paths.md`に従う。
 
 ## 記録の所在
 
