@@ -17,7 +17,7 @@ def test_codec_preserves_types_and_all_fields() -> None:
     assert type(restored.content[0]) is TextBlock
     record = codec.encode(original)
     assert record["kind"] == "dataclass"
-    assert set(record["fields"]) == {field.name for field in dataclasses.fields(original)}
+    assert set(record["fields"]) == {"content", "model"}, "既定値の項目を保存した"
     with pytest.raises(TypeError):
         codec.encode(object())
     with pytest.raises(KeyError):
@@ -34,7 +34,7 @@ def test_codec_reads_values_saved_by_another_version() -> None:
         for field in dataclasses.fields(original)
         if field.default is not dataclasses.MISSING or field.default_factory is not dataclasses.MISSING
     )
-    del encoded["fields"][defaulted]
+    assert defaulted not in encoded["fields"]
     assert codec.decode(encoded) == original
     unknown = codec.encode(original)
     assert unknown["kind"] == "dataclass"
@@ -43,5 +43,6 @@ def test_codec_reads_values_saved_by_another_version() -> None:
     missing_required = codec.encode(original)
     assert missing_required["kind"] == "dataclass"
     del missing_required["fields"]["model"]
-    with pytest.raises(ValueError):
+    missing_required["fields"]["renamed"] = {"kind": "value", "value": "秘密の値"}
+    with pytest.raises(ValueError, match="AssistantMessageに必要な項目がない: model。この版にない項目: renamed$"):
         codec.decode(missing_required)

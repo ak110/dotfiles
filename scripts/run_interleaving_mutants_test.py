@@ -1,4 +1,5 @@
 import contextlib
+import itertools
 import pathlib
 import subprocess
 from collections.abc import Generator
@@ -50,14 +51,32 @@ def test_mutant_variables_reach_the_isolated_tests() -> None:
         assert not any(is_development_session_name(name) for name in names), names
 
 
-def test_list_shows_the_aim_and_violation_without_running(
+def test_every_mutant_breaks_a_listed_property() -> None:
+    for case in _CASES:
+        assert case.mutant.breaks in case.properties
+        assert len({item.name for item in case.properties}) == len(case.properties)
+
+
+def test_list_shows_properties_and_mutants_without_running(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(runner, "_check_mutants", lambda _selected: pytest.fail("一覧を出すだけの時に変異を当てた"))
     assert runner.main(["--list"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == len(_CASES) + len({case.path for case in _CASES})
-    assert f"  {_MUTANT.name}: {_MUTANT.aim} → {_MUTANT.violation}" in lines
+    checks = {case.path: case.properties for case in _CASES}
+    assert len(lines) == len(_CASES) + len(checks) + sum(map(len, checks.values()))
+    assert f"  変異{_MUTANT.name}: {_MUTANT.aim} → {_MUTANT.violation}" in lines
+    for item in itertools.chain(*checks.values()):
+        assert f"  性質「{item.name}」: {item.keeps} → 害: {item.harm}" in lines
+
+
+def test_file_limits_the_list_and_rejects_an_unknown_file(capsys: pytest.CaptureFixture[str]) -> None:
+    name = pathlib.PurePosixPath(_CASES[0].path).name
+    assert runner.main(["--list", "--file", name]) == 0
+    assert [line for line in capsys.readouterr().out.splitlines() if not line.startswith(" ")] == [_CASES[0].path]
+    with pytest.raises(SystemExit) as raised:
+        runner.main(["--list", "--file", "no_such_test.py"])
+    assert raised.value.code == 2 and _CASES[0].path in capsys.readouterr().err
 
 
 def test_unknown_name_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:

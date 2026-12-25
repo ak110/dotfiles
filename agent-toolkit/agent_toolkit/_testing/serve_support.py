@@ -1,6 +1,8 @@
 import contextlib
+import json
 import pathlib
 import re
+import subprocess
 import threading
 import types
 import typing
@@ -16,7 +18,7 @@ from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state, wi_operations
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing import isolation, wi_entry_files
 
 _MODULE_IMPORT_RE = re.compile(r"^import\s*\{[^}]*\}\s*from\s*\"[^\"]+\";\n", re.MULTILINE)
 _MODULE_EXPORT_RE = re.compile(r"^export (?=(?:async )?function |const |let |class )", re.MULTILINE)
@@ -26,6 +28,21 @@ def _module_body(source: str) -> str:
     body = _MODULE_IMPORT_RE.sub("", source)
     assert not re.search(r"^import ", body, re.MULTILINE), "解釈できないimport文が残っている"
     return _MODULE_EXPORT_RE.sub("", body)
+
+
+def run_node(script: str) -> dict[str, typing.Any]:
+    completed = subprocess.run(
+        ["node", "--input-type=commonjs"],
+        input=script,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
+        env=isolation.build_host_environ(),
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
 
 
 def serving(app: quart.Quart) -> contextlib.AbstractAsyncContextManager[quart.testing.app.TestApp]:

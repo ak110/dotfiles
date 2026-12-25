@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config_settings, lane_records, lane_run
+from agent_toolkit._atk import config_settings, lane_records
 from agent_toolkit._atk.loop import children, periodic_commands
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository, legacy_registry
@@ -220,9 +220,8 @@ def test_lane_create_guidance_points_to_summary(
     assert code == 2 and "atk lane delete --list --summary" in err
 
 
-@pytest.mark.parametrize("worker", ["session", "lane-run"])
 def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], worker: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, _other = _setup(tmp_path, monkeypatch)
     code, out, err = _run_lane(
@@ -247,20 +246,13 @@ def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
         monkeypatch.setattr(children, "atk", reply)
         return row["worker_running"], periodic_commands.execute("publication", context).handoff
 
-    if worker == "session":
-        owner = session_registry.owner_process()
-        assert owner is not None
-        legacy_registry.publish(
-            "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=record["worktree"], processes=(owner,)
-        )
-        assert publication() == (True, False)
-        legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=record["worktree"])
-    else:
-        record_path = pathlib.Path(record["record_path"])
-        directory = lane_run._run_directory(record_path, json.loads(record_path.read_text(encoding="utf-8")))  # noqa: SLF001
-        directory.mkdir(parents=True)
-        with lane_run._exclusive(directory):  # noqa: SLF001
-            assert publication() == (True, False)
+    owner = session_registry.owner_process()
+    assert owner is not None
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=record["worktree"], processes=(owner,)
+    )
+    assert publication() == (True, False)
+    legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=record["worktree"])
     assert publication() == (False, True)
 
 

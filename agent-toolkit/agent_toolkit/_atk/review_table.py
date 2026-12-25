@@ -43,7 +43,6 @@ from agent_toolkit._review.review_table_format import (
     decision_content,
     display_row,
     issue_content,
-    issue_digest,
     issue_with_decision,
     mark_issue,
     matches_response,
@@ -250,9 +249,7 @@ def _add_rows(target: Path, additions: list[list[str]]) -> int:
             )
 
     rows = _locked_update(target, updater, verify=verify)
-    saved_by_key = {_key(row): row for row in rows}
-    digests = ",".join(issue_digest(issue_content(saved_by_key[_key(row)])) for row in additions)
-    _outcome.report_success(f"指摘行を{len(additions)}件追加した: {target}（{len(rows)}件、照合値: {digests}）")
+    _outcome.report_success(f"指摘行を{len(additions)}件追加した: {target}（{len(rows)}件）")
     return 0
 
 
@@ -561,16 +558,12 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
         return updated
 
     _locked_update(target, updater)
-    saved_rows = _read(target)
-    saved = saved_rows[row_id - 1]
+    saved = _read(target)[row_id - 1]
     if not recorded or not saved[recorded[0][0]].endswith(recorded[0][1]):
         raise _ActionableError(
             Check.DATA.explain(f"再確認の保存を確認できない: {target}"), next_action=_SAVED_UNRESOLVED_NEXT_ACTION
         )
-    carried_digest = (
-        f"、照合値: {issue_digest(issue_content(saved_rows[recorded[0][3] - 1]))}" if recorded[0][3] is not None else ""
-    )
-    _outcome.report_success(f"再確認を記録した: {target}（{_row_position(row_id)}、{recorded[0][2]}{carried_digest}）")
+    _outcome.report_success(f"再確認を記録した: {target}（{_row_position(row_id)}、{recorded[0][2]}）")
     return 0
 
 

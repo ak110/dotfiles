@@ -500,6 +500,13 @@ def remove_link_like(path: Path) -> None:
         path.rmdir()
 
 
+def remove_tree(path: Path) -> None:
+    if is_link_like(path):
+        remove_link_like(path)
+    else:
+        shutil.rmtree(path)
+
+
 def windows_comparison_path(path: Path) -> PureWindowsPath:
     value = str(path)
     if value[:8].lower() == "\\\\?\\unc\\":

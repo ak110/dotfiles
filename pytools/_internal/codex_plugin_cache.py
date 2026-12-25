@@ -58,7 +58,7 @@ def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
     if common.is_link_like(cache_root) or common.is_link_like(cache_root.parent):
         return False
     for leftover in cache_root.glob(f"*{REMOVING_SUFFIX}"):
-        remove_detached(leftover)
+        plugin_cache_versions.remove_detached(leftover)
     if not cache_root.is_dir():
         return False
     versions = [
@@ -89,22 +89,7 @@ def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
 
 
 def detach_version(version_dir: Path) -> bool:
-    detached = version_dir.with_name(version_dir.name + REMOVING_SUFFIX)
-    try:
-        version_dir.rename(detached)
-    except OSError as error:
-        logger.info(
-            log_format.format_status(
-                log_format.home_short(version_dir),
-                f"名前を変更できないため回収候補を保持: {error}。"
-                "使用中の場合は使用の終了後に実行するupdate-dotfilesで削除するため、対応不要です（処理は継続した）。",
-            ),
-            extra=log_format.LOG_ONLY,
-        )
-        return False
-    if remove_detached(detached):
-        logger.info(log_format.format_status(log_format.home_short(version_dir), "回収対象のキャッシュを削除"))
-    return True
+    return plugin_cache_versions.remove_version(version_dir, version_dir.with_name(version_dir.name + REMOVING_SUFFIX))
 
 
 def retire_shadowing_versions(cache_root: Path, version: str) -> tuple[str, ...]:
@@ -142,21 +127,6 @@ def earliest_codex_start() -> float:
     return earliest
 
 
-def remove_detached(path: Path) -> bool:
-    try:
-        remove_tree(path)
-    except OSError as error:
-        logger.warning(
-            log_format.format_status(
-                log_format.home_short(path),
-                f"退避済みキャッシュの削除に失敗: {error}。使用中のキャッシュには影響しません。"
-                "次回のupdate-dotfilesが再び削除します（処理は継続した）。",
-            )
-        )
-        return False
-    return True
-
-
 def snapshot_plugin_caches(cache_root: Path, saved_root: Path, target_version: str) -> None:
     if not cache_root.is_dir():
         return
@@ -188,11 +158,11 @@ def restore_plugin_caches(cache_root: Path, saved_root: Path, *, installed_versi
         copied_marker = saved_root / f"{source.name}~copied"
         staging = cache_root / f"{source.name}~restoring"
         if path_exists(staging):
-            remove_tree(staging)
+            common.remove_tree(staging)
         copied = copied_marker.exists()
         if (rollback or replace_marker.exists()) and not copied and path_exists(destination):
             replace_marker.touch()
-            remove_tree(destination)
+            common.remove_tree(destination)
         if source.name == installed_version or path_exists(destination):
             if copied and source.name != installed_version:
                 complete_from_saved(source, destination)
@@ -232,13 +202,6 @@ def complete_from_saved(source: Path, destination: Path) -> None:
             staging.unlink(missing_ok=True)
             shutil.copy2(directory / name, staging, follow_symlinks=False)
             staging.replace(target / name)
-
-
-def remove_tree(path: Path) -> None:
-    if common.is_link_like(path):
-        common.remove_link_like(path)
-    else:
-        shutil.rmtree(path)
 
 
 def codex_sessions_using_plugin() -> tuple[str, ...]:
