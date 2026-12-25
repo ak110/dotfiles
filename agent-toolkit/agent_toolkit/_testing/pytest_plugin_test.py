@@ -86,8 +86,9 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                 async def screenshot(self, *, path):
                     self.save(path)
 
-                async def stop(self, *, path):
-                    self.save(path)
+                async def stop(self, *, path=None):
+                    if path is not None:
+                        self.save(path)
 
                 async def unroute_all(self, *, behavior):
                     if self.number == 1 and self.browser.mode == "save-only":
@@ -130,7 +131,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                 storage_locations.account_home = lambda: account_home
                 storage_locations.real_user_locations.cache_clear()
                 original = Path.write_text
-                checks = iter(range(20))
+                checks = iter(range(22))
 
                 def write(path, body, *args, **kwargs):
                     if path.name == "failure.txt" and "[call-save-error]" in body:
@@ -150,9 +151,13 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
 
             @pytest.mark.asyncio(loop_scope="session")
             @pytest.mark.parametrize("mode", [
-                "no-directory", "setup", "call", "teardown", "both", "call-save-error", "save-only", "tracker",
+                "no-directory", "setup", "call", "teardown", "both", "call-save-error", "save-only", "tracker", "closed-early",
             ])
-            async def test_probe(prepared, mode):
+            async def test_probe(browser, prepared, mode):
+                if mode in ("closed-early", "save-only"):
+                    await browser.contexts[1].close()
+                if mode == "closed-early":
+                    raise RuntimeError("after close")
                 if mode in ("call", "call-save-error"):
                     raise RuntimeError("browser operation")
 
@@ -231,7 +236,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
     assert result.returncode == 1, result.stdout + result.stderr
     assert "PASSED probe_test.py::test_probe[save-only]" in result.stdout
     rows = [line.removeprefix("- ") for line in summary.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
-    assert len(rows) == 9
+    assert len(rows) == 10
     separate = next(line for line in rows if "test_separate_browser" in line)
     assert "trace: 1/1, PNG: 1" in separate and (pathlib.Path(separate.split(" / ")[2]) / "failure.txt").is_file()
     assert "証拠なし" in next(line for line in rows if "test_unrecorded_browser" in line)
@@ -240,10 +245,11 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
         "no-directory": ("準備", "証拠なし（保存先の作成前に失敗したか、証拠を取らずにブラウザーを使った）"),
         "setup": ("準備", "trace: 2/2, PNG: 2"),
         "call": ("試験中", "trace: 2/2, PNG: 2"),
-        "teardown": ("後始末", "trace: 2/2, PNG: 2"),
+        "teardown": ("後始末", "failure.txt: あり, trace: 0/2, PNG: 0"),
         "both": ("準備・後始末", "trace: 2/2, PNG: 2"),
         "call-save-error": ("試験中", "failure.txt: なし, trace: 1/2, PNG: 1"),
-        "tracker": ("後始末", "trace: 2/2, PNG: 2"),
+        "tracker": ("後始末", "failure.txt: あり, trace: 0/2, PNG: 0"),
+        "closed-early": ("試験中", "trace: 2/2, PNG: 2"),
     }
     for mode, (phases, evidence) in cases.items():
         row = next(line for line in rows if f"[{mode}]" in line)
@@ -270,7 +276,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             if mode == "tracker":
                 assert "resource_tracker生存検査" in details
     evidence_root = runner_temp if location == "ci" else os_temp
-    assert len(list(evidence_root.rglob("browser-failure-*"))) == 7
+    assert len(list(evidence_root.rglob("browser-failure-*"))) == 8
     assert not list((account / ".cache" / "agent-toolkit" / "managed-temp").rglob("browser-failure-*"))
     if retained is not None:
         assert {entry.name for entry in retained.glob("run-[0-9]*")} == {"run-0", "run-3", "run-4", "run-5"}
