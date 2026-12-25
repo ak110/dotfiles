@@ -1,4 +1,4 @@
-"""表に残すのは、起動してみて初めて分かった停止（候補の拒否・モデルの拒否）と、Claudeの週次枠の保護で断った期間
+"""表に残すのは、起動してみて初めて分かった停止（候補・モデル・接続の拒否）と、Claudeの週次枠の保護で断った期間
 だけとする。
 上限への到達・週次枠の保護・Codexの取り置きは、同じDBの観測と今の設定から`launch_admission.judge`が毎回計算する。
 計算の結果も残すと、枠が戻った後も止まり続けるためである。 pyfltr: allow-comment(判断の理由)
@@ -10,7 +10,7 @@ import datetime
 import logging
 import pathlib
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple, TypedDict
 
 from agent_toolkit._common import model_catalog, usage_observation
@@ -22,6 +22,9 @@ _REJECTION_SECONDS = 86400.0
 _BLOCK_KEPT_SECONDS = 7 * 86400.0
 
 _CANDIDATE, _MODEL, _GUARD = "candidate", "model", "weekly_guard"
+_CONNECTION, _WAIT = "connection", "connection_wait"
+SUBSCRIPTION, PAYG = "subscription", "payg"
+USAGE_LIMIT, CREDIT_SHORTAGE = "usage_limit", "api_credits"
 _TABLE = """CREATE TABLE IF NOT EXISTS stop_reasons(
     kind TEXT NOT NULL,
     engine TEXT NOT NULL,
@@ -41,6 +44,45 @@ class Stop(NamedTuple):
     reason: str
     until: datetime.datetime
     recorded_at: datetime.datetime
+
+
+class ConnectionStop(NamedTuple):
+    """接続の区別は`scope`に、上限の種類は`reason`（`usage_limit:five_hour`）に置く。
+
+    列を足すと、更新の前から動くプロセスが、列名を書かないINSERTで候補の拒否を記録できなくなるためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+    engine: str
+    connection: str
+    reason: str
+    until: float
+    recorded_at: float
+    model: str | None = None
+    effort: str | None = None
+    waits: bool = False
+
+    @property
+    def usage_limited(self) -> bool:
+        return self.reason.partition(":")[0] == USAGE_LIMIT
+
+    @property
+    def limit_type(self) -> str | None:
+        return self.reason.partition(":")[2] or None if self.usage_limited else None
+
+    def describe(self) -> str:
+        kind = self.reason.partition(":")[0]
+        payment = "従量課金の" if self.connection == PAYG else ""
+        if kind == USAGE_LIMIT:
+            return f"{payment}利用上限" + (f"（{self.limit_type}）" if self.limit_type else "")
+        return f"{payment}残高不足" if kind == CREDIT_SHORTAGE else payment + self.reason
+
+    def stops(self, candidate: Candidate, connection: str) -> bool:
+        return self.waits or (
+            self.engine == candidate[0]
+            and self.connection == connection
+            and (self.model is None or (self.model, self.effort) == candidate[1:])
+        )
 
 
 class Block(TypedDict):
@@ -157,6 +199,63 @@ def clear(
     if candidate not in load(model_type, launch_kind, now=now, state_root=state_root):
         return
     _write(now.timestamp(), lambda db: _delete_candidate(db, model_type, launch_kind, candidate), state_root)
+
+
+def connection_stops(model_type: str, *, now: float, state_root: pathlib.Path | None = None) -> list[ConnectionStop]:
+    rows = _rows(
+        "SELECT * FROM stop_reasons WHERE kind IN (?, ?) AND model_type=? AND until>? ORDER BY rowid",
+        (_CONNECTION, _WAIT, model_type, now),
+        state_root,
+    )
+    return [
+        ConnectionStop(
+            row["engine"],
+            row["scope"],
+            row["reason"],
+            row["until"],
+            row["recorded_at"],
+            row["model"],
+            row["effort"],
+            row["kind"] == _WAIT,
+        )
+        for row in rows
+    ]
+
+
+def record_connection(model_type: str, stop: ConnectionStop, *, state_root: pathlib.Path | None = None) -> None:
+    kind = _WAIT if stop.waits else _CONNECTION
+    key = (kind, stop.engine, stop.connection, stop.model, stop.effort, model_type)
+
+    def replace(db: sqlite3.Connection) -> None:
+        replaced = db.execute(
+            "DELETE FROM stop_reasons WHERE kind=? AND engine=? AND scope=? AND model IS ? AND effort IS ? AND model_type=?"
+            " RETURNING until",
+            key,
+        ).fetchall()
+        db.execute(
+            "INSERT INTO stop_reasons(kind, engine, scope, model, effort, model_type, reason, recorded_at, until)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (*key, stop.reason, stop.recorded_at, max([stop.until, *(row["until"] for row in replaced)])),
+        )
+
+    _write(stop.recorded_at, replace, state_root)
+
+
+def clear_connections(
+    model_type: str, engine: str | None, connections: Iterable[str], *, now: float, state_root: pathlib.Path | None = None
+) -> None:
+    chosen = set(connections)
+    rows = connection_stops(model_type, now=now, state_root=state_root)
+    if not any(stop.connection in chosen and engine in (None, stop.engine) for stop in rows):
+        return
+
+    def delete(db: sqlite3.Connection) -> None:
+        db.executemany(
+            "DELETE FROM stop_reasons WHERE kind IN (?, ?) AND model_type=? AND scope=? AND engine=COALESCE(?, engine)",
+            [(_CONNECTION, _WAIT, model_type, connection, engine) for connection in chosen],
+        )
+
+    _write(now, delete, state_root)
 
 
 def rejected_models(scope: str) -> set[str]:

@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any, Literal, NamedTuple
 
+from agent_toolkit._common import delegated_session
 from agent_toolkit._common.agents_db_storage import (
     connect,
     exists,
@@ -352,6 +353,53 @@ def with_conversations(session_ids: Iterable[str], state_root: pathlib.Path | No
             for agent_id in agents:
                 found.update(conversations(connection, agent_id))
     return frozenset(found)
+
+
+class LaunchPlace(NamedTuple):
+    agent_id: str
+    launcher: str | None
+    parent_id: str | None
+    rerun_caller: str | None
+    created_at: str
+    conversations: tuple[tuple[str, str], ...]
+    """始まった順の、会話のIDと始まった時刻。担当に会話が1つだけの時と、時刻が残らない時は空にする。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+
+def launch_places(state_root: pathlib.Path | None = None) -> list[LaunchPlace] | None:
+    """破棄済みも含む全部の担当の、起動元と会話。DBがなければ`None`を返す。
+
+    依頼の本文は大きいため、会話の始まりの時刻は、交代した担当の分だけを読む。 pyfltr: allow-comment(判断の理由)
+    """
+    if not exists(state_root):
+        return None
+    with connect(state_root) as connection, snapshot(connection):
+        held: dict[str, dict[str, str]] = {}
+        for row in connection.execute("SELECT agent_id, conv_id FROM conversations ORDER BY rowid"):
+            held.setdefault(row["agent_id"], {})[row["conv_id"]] = ""
+        for row in connection.execute(
+            "SELECT conversations.agent_id, conv_id, coalesce(consumed_at, created_at) AS opened_at"
+            " FROM conversations JOIN messages ON messages.id=opening_id WHERE conversations.agent_id IN"
+            " (SELECT agent_id FROM conversations GROUP BY agent_id HAVING count(*)>1)"
+        ):
+            held[row["agent_id"]][row["conv_id"]] = row["opened_at"]
+        found = connection.execute(
+            "SELECT id, launcher, parent_id, conv_id, created_at, json_extract(caller, ?) AS rerun_caller"
+            " FROM agents ORDER BY created_at, id",
+            (f"$.environment.{delegated_session.RERUN_CALLER}",),
+        ).fetchall()
+    return [
+        LaunchPlace(
+            row["id"],
+            row["launcher"],
+            row["parent_id"],
+            row["rerun_caller"],
+            row["created_at"],
+            tuple((held.get(row["id"]) or ({} if row["conv_id"] is None else {row["conv_id"]: ""})).items()),
+        )
+        for row in found
+    ]
 
 
 class Launched(NamedTuple):

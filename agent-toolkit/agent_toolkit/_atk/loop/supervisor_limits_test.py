@@ -107,7 +107,7 @@ def test_exclusion_without_an_observed_limit_is_notified(
     supervisor: sv.Supervisor, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(supervisor_limits, "observed_reset", lambda _engine, _now: None)
-    supervisor.state.rejected_engines = {"claude": NOW + 30 * 86400}
+    ops.reject("claude", NOW + 30 * 86400)
     _keep_stopping(supervisor, ops, _LIMITED)
     assert len(ops.notified) == 1
 

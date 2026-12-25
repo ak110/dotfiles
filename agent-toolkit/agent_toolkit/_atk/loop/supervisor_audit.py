@@ -156,8 +156,7 @@ class Audits(FailureStreaks):
             if (
                 st.orchestrator is None
                 or st.drain is not None
-                or st.usage_limit_until is not None
-                or st.launch_wait_until is not None
+                or st.launch_wait_engines is not None
                 or st.periodic_origin is None
             ):
                 return
@@ -197,7 +196,7 @@ class Audits(FailureStreaks):
             self._save()
         key = f"audit:{st.audit_attempt}"
         try:
-            payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)
+            payg = supervisor_payg.usable(self.ops.connection_stops(now), AUDIT_MODEL_TYPE)
             launch = self.ops.start(key, self._audit_arguments(payg)) if st.drain is None else self.ops.launch_status(key)
             reason = f"起動を{LAUNCH_TIMEOUT_SECONDS}秒以内に引き受けるプロセスがなかった"
             if (

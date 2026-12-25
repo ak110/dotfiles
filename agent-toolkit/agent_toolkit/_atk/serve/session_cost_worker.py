@@ -43,6 +43,8 @@ def main() -> int:
                 "reusable": estimated.reusable,
                 "started_ns": started_ns,
                 "prices": estimated.prices,
+                "conversations": estimated.conversations,
+                "launched": estimated.launched,
             }
         sys.stdout.write(json.dumps(result) + "\n")
         sys.stdout.flush()

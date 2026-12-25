@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import pathlib
+from typing import Any
 
 from agent_toolkit._common import stop_reasons, usage_observation
 
@@ -94,3 +95,36 @@ def test_unreadable_database_does_not_stop_a_launch(tmp_path: pathlib.Path) -> N
     (tmp_path / "usage-observations.sqlite3").write_text("壊れたDB", encoding="utf-8")
     now = datetime.datetime.now(datetime.UTC)
     assert not stop_reasons.load("plan", "delegate", now=now, state_root=tmp_path)
+
+
+def _stop(connection: str = stop_reasons.SUBSCRIPTION, **changes: Any) -> stop_reasons.ConnectionStop:
+    return stop_reasons.ConnectionStop("claude", connection, "usage_limit:seven_day", 2000.0, 1000.0)._replace(**changes)
+
+
+def test_connection_stops_keep_the_later_deadline_and_the_newer_rejection(tmp_path: pathlib.Path) -> None:
+    for stop in (_stop(), _stop(until=1500.0, recorded_at=1100.0), _stop(stop_reasons.PAYG), _stop(waits=True)):
+        stop_reasons.record_connection("orchestrate", stop, state_root=tmp_path)
+    found = stop_reasons.connection_stops("orchestrate", now=1200.0, state_root=tmp_path)
+    assert found == [_stop(recorded_at=1100.0), _stop(stop_reasons.PAYG), _stop(waits=True)]
+    assert found[0].limit_type == "seven_day"
+    assert not stop_reasons.connection_stops("execute", now=1200.0, state_root=tmp_path), "ほかの工程の起動は止めない"
+    assert not stop_reasons.connection_stops("orchestrate", now=2000.0, state_root=tmp_path)
+    assert not stop_reasons.load(
+        "orchestrate", "delegate", now=datetime.datetime.fromtimestamp(1200, datetime.UTC), state_root=tmp_path
+    )
+
+
+def test_clearing_connection_stops_leaves_other_engines_and_connections(tmp_path: pathlib.Path) -> None:
+    kept = [_stop(stop_reasons.PAYG), _stop(engine="codex")]
+    for stop in (_stop(), *kept):
+        stop_reasons.record_connection("orchestrate", stop, state_root=tmp_path)
+    stop_reasons.clear_connections("orchestrate", "claude", [stop_reasons.SUBSCRIPTION], now=1200.0, state_root=tmp_path)
+    assert stop_reasons.connection_stops("orchestrate", now=1200.0, state_root=tmp_path) == kept
+
+
+def test_processes_started_before_the_update_can_still_record_candidates(tmp_path: pathlib.Path) -> None:
+    stop_reasons.record_connection("orchestrate", _stop(), state_root=tmp_path)
+    with usage_observation.allocation_database(tmp_path, write=True) as db:
+        assert db is not None
+        row = ("candidate", "codex", "terra", "medium", "execute", "delegate", None, "401", 1000.0, 2000.0)
+        db.execute("INSERT INTO stop_reasons VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", row)

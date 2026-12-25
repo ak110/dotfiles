@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import contextlib
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from agent_toolkit._atk import candidate_exclusions, config_resolution, config_stage_models
+from agent_toolkit._atk import candidate_exclusions, launch_admission_port
 from agent_toolkit._atk.loop import (
     judgment,
     retention,
@@ -33,6 +33,8 @@ from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common import session_launchers
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.stop_reasons import PAYG, SUBSCRIPTION, USAGE_LIMIT, ConnectionStop
 
 FAILURE_LIMIT = 3
 DISTRIBUTION_QUIET_SECONDS = 600
@@ -95,10 +97,12 @@ def _handoff_text(note: str, text: str) -> tuple[str, str]:
 
 class Handoffs(Wakes):
     _swept_at: float | None
+    waiting: bool
+    _unknown: bool
+    _hold_until: float
+    _refused_engines: set[str]
 
     if TYPE_CHECKING:
-
-        def _excluded_engines(self, now: float) -> list[str]: ...
 
         def _query_launch(
             self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments, replaces: str | None
@@ -232,10 +236,101 @@ class Handoffs(Wakes):
             arguments["payg_only_engines"] = payg
         return arguments
 
-    def _stage_candidates(self, now: float, filtered: list[str] | None = None) -> list[str]:
-        excluded = {engine for engine, until in self.state.rejected_engines.items() if until > now}
-        value, _ = config_resolution.stage_model_candidates("orchestrate", filtered=filtered)
-        return [raw for raw in value.split(",") if config_stage_models.parse_stage_model(raw)[0] not in excluded]
+    def _admissions(self, now: float) -> Sequence[launch_admission_port.Admission] | None:
+        try:
+            self._end_wait_within_budget(now)
+            return self.ops.admissions(now)
+        except (OSError, ValueError, RuntimeError) as error:
+            self._unknown = True
+            print(f"WARNING process-loop: 起動できる候補を判定できない: {redact_secrets(str(error))}", flush=True)
+            return None
+
+    def _end_wait_within_budget(self, now: float) -> None:
+        if self.state.budget_wait is None:
+            return
+        waits = [stop for stop in self.ops.connection_stops(now) if stop.waits and stop.engine == "claude"]
+        if not waits or not supervisor_payg.available("claude", "orchestrate"):
+            return
+        self.ops.clear_connections("claude", {stop.connection for stop in waits}, now)
+        self._record_stop(now, waits[-1]._replace(connection=SUBSCRIPTION, waits=False))
+
+    def _record_stop(self, now: float, stop: ConnectionStop) -> None:
+        self.ops.record_connection(stop)
+        key = (stop.engine, stop.connection, stop.model, stop.effort, stop.waits)
+        kept = self.ops.connection_stops(now)
+        if not any((item.engine, item.connection, item.model, item.effort, item.waits) == key for item in kept):
+            # 表へ書けない間に同じ失敗を続けないよう、このプロセスの中だけで待つ。 pyfltr: allow-comment(判断の理由)
+            self._hold_until = now + USAGE_LIMIT_WAIT_SECONDS
+
+    def _allowed(self, now: float, admissions: Sequence[launch_admission_port.Admission] | None) -> bool:
+        """起動を待つ経路の全てで利用枠を取り直せるよう、止まった製品は、起動の可否を求めるここだけで記録する。
+        会話が動く間は判定しない点検もあるため、次に判定するまで残す。 pyfltr: allow-comment(判断の理由)
+        """
+        allowed = now >= self._hold_until and (admissions is None or any(item.reason is None for item in admissions))
+        if allowed:
+            self._refused_engines = set()
+        elif admissions is not None:
+            self._refused_engines = {item.candidate[0] for item in admissions if item.reason is not None}
+        return allowed
+
+    def _held(self, now: float, admissions: Sequence[launch_admission_port.Admission] | None) -> bool:
+        st = self.state
+        if self._allowed(now, admissions):
+            return False
+        self.waiting = True
+        refused = [item for item in admissions or () if item.reason is not None]
+        engines = sorted({item.candidate[0] for item in refused})
+        if not refused or engines == st.launch_wait_engines:
+            return True
+        st.launch_wait_engines = engines
+        reasons = supervisor_limits.refusals(refused)
+        supervisor_records.record_exhaustion(st, now, reasons)
+        self._save()
+        release = supervisor_limits.release(refused)
+        expected = "" if release is None else f"（最も早い解除の見込み {clock(release)}）"
+        print(
+            f"利用上限・残高不足で使える候補が無い。どれかの理由が消えるまで{expected}後任を起動せずに待つ"
+            f"（同じ組の間は記録しない）。理由: {'; '.join(reasons)}",
+            flush=True,
+        )
+        return True
+
+    def _record_refusal(self, now: float, launch: supervisor_records.Launch, rejected: set[str], payg: Iterable[str]) -> None:
+        retry = now + USAGE_LIMIT_WAIT_SECONDS
+        releases = supervisor_records.launch_releases(launch, rejected, now, USAGE_LIMIT_WAIT_SECONDS)
+        limit = supervisor_records.claude_launch_limit(launch)
+        scoped = candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
+        for engine in sorted(rejected - scoped):
+            reason = f"{USAGE_LIMIT}:{limit}" if engine == "claude" and limit else USAGE_LIMIT
+            self._record_stop(now, ConnectionStop(engine, SUBSCRIPTION, reason, releases[engine], now))
+        for item in supervisor_records.launch_exclusions(launch):
+            if item.quota and item.engine in rejected & scoped and item.model is not None:
+                until = releases[item.engine]
+                self._record_stop(
+                    now, ConnectionStop(item.engine, SUBSCRIPTION, USAGE_LIMIT, until, now, item.model, item.effort)
+                )
+        tried = {engine for engine in rejected - scoped if supervisor_payg.available(engine, "orchestrate")}
+        for engine in sorted(tried.union(payg)):
+            self._record_stop(now, ConnectionStop(engine, PAYG, USAGE_LIMIT, retry, now))
+        # 判定が起動できると答えた候補も断られたため、同じ候補だけを間隔を空けて試し直す。 pyfltr: allow-comment(判断の理由)
+        for _connection in (SUBSCRIPTION, PAYG):
+            for item in self._admissions(now) or ():
+                engine, model, effort = item.candidate
+                if item.reason is not None:
+                    continue
+                stop = ConnectionStop(engine, SUBSCRIPTION, "起動を断られた", retry, now, model, effort)
+                metered = ConnectionStop(engine, PAYG, "接続での起動を断られた", retry, now)
+                self._record_stop(now, metered if item.payment == "only" else stop)
+
+    def _choices(self, now: float, admissions: Sequence[launch_admission_port.Admission] | None) -> tuple[list[str], list[str]]:
+        stops = self.ops.connection_stops(now)
+        payg = supervisor_payg.usable(stops)
+        skipped = supervisor_payg.engine_stops(stops, SUBSCRIPTION).keys() - set(payg)
+        if admissions is not None:
+            admitted = {item.candidate[0] for item in admissions if item.reason is None}
+            refused = {item.candidate[0] for item in admissions} - admitted
+            skipped |= supervisor_payg.engine_stops(stops, PAYG).keys() & refused
+        return sorted(skipped), payg
 
     def _launch(self, now: float, replaces: str | None = None) -> tuple[supervisor_records.Launch | None, Outcome | None]:
         """照会できない間は成否が分からないため、番号を進めずに次の点検で同じ要求を照会する（進めると二重に起動
@@ -243,9 +338,11 @@ class Handoffs(Wakes):
         """
         st = self.state
         key = f"orchestrator:{st.launch_attempt}"
-        excluded = self._excluded_engines(now)
-        payg = supervisor_payg.usable(st, now)
-        skipped = [engine for engine in excluded if engine not in payg]
+        requested = st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt
+        admissions = self._admissions(now)
+        if not requested and self._held(now, admissions):
+            return None, None
+        skipped, payg = self._choices(now, admissions)
         supervisor_payg.record_request(st, payg)
         self._save()
         launch = self._query_launch(now, key, self._arguments(skipped, payg), replaces)
@@ -264,55 +361,15 @@ class Handoffs(Wakes):
             return launch, None
         quota, rejected = supervisor_records.launch_quota(launch, skipped)
         if quota:
-            supervisor_records.record_exhaustion(st, now, supervisor_records.blocked_connections(launch, skipped))
             self._failure_ended(LAUNCH)
-            releases = supervisor_records.launch_releases(launch, rejected, now, USAGE_LIMIT_WAIT_SECONDS)
-            for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
-                st.rejected_engines[engine] = max(releases[engine], st.rejected_engines.get(engine, 0.0))
-            if "claude" in rejected:
-                st.claude_rejection = {"at": now, "limit_type": supervisor_records.claude_launch_limit(launch)}
-            supervisor_payg.record_launch(st, {*rejected, *payg}, now + USAGE_LIMIT_WAIT_SECONDS)
-            payg_retry = [now + USAGE_LIMIT_WAIT_SECONDS] if payg else []
-            st.launch_wait_until = min(
-                [*st.rejected_engines.values(), *releases.values(), *payg_retry], default=now + USAGE_LIMIT_WAIT_SECONDS
-            )
             st.launch_attempt += 1
             st.launch_since = None
-            engines = sorted(st.rejected_engines)
-            filtered: list[str] = []
-            diagnosis = ""
-            st.launch_wait_candidates = None
-            if supervisor_records.caller_exclusions_only(launch, skipped):
-                try:
-                    st.launch_wait_candidates = self._stage_candidates(now, filtered)
-                except OSError, ValueError:
-                    st.launch_wait_candidates = []
-                    diagnosis = "。orchestrate工程の候補を確認できない"
-                else:
-                    removed = [
-                        candidate
-                        for candidate in filtered
-                        if config_stage_models.parse_stage_model(candidate)[0] not in skipped
-                    ]
-                    if removed:
-                        diagnosis = "。orchestrate工程で利用できる接続がない設定候補: " + ", ".join(removed)
-                    elif not st.launch_wait_candidates:
-                        diagnosis = "。orchestrate工程に外していない候補がない"
-                    else:
-                        diagnosis = "。orchestrate工程に候補あり（起動側では理由を取得できない）"
-            if engines != st.launch_wait_engines:
-                st.launch_wait_engines = engines
-                items = (launch.failure or {}).get("excluded") or ()
-                reasons = "; ".join(
-                    sorted({str(item["reason"]) for item in items if isinstance(item, dict) and item.get("reason")})
-                )
-                print(
-                    f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(engines) or 'なし'}）。"
-                    f"{clock(st.launch_wait_until)}まで後任を起動せずに待ち、その後に"
-                    f"起動を試し直す（同じ組の間は記録しない）。理由: {reasons or '不明'}{diagnosis}",
-                    flush=True,
-                )
             self._save()
+            self._record_refusal(now, launch, rejected, payg)
+            admissions = self._admissions(now)
+            if admissions is None or any(item.reason is None for item in admissions):
+                self._hold_until = now + USAGE_LIMIT_WAIT_SECONDS
+            self._held(now, admissions)
             return None, None
         if launch.state != "failed":
             if st.launch_since is None:
@@ -361,7 +418,7 @@ class Handoffs(Wakes):
         note = self._handoff_note()
         if not failure:
             self._failure_ended(STOPS)
-        elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now):
+        elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, self.ops, now):
             cause = supervisor_limits.cause(st)
             self._failure_continues(
                 now,
@@ -414,7 +471,7 @@ class Handoffs(Wakes):
         if launch is None:
             if (
                 stopped is None
-                and st.launch_attempt != attempt
+                and (st.launch_attempt != attempt or self.waiting)
                 and pending.get("kind") in (HANDOFF_REQUEST, HANDOFF_DISTRIBUTION)
             ):
                 return self._suspend_handoff(now, pending)
@@ -428,7 +485,8 @@ class Handoffs(Wakes):
         st = self.state
         st.handoff_suspended = {key: value for key, value in pending.items() if key in ("reason", "note", "kind")}
         st.handoff_retry_at = now + HANDOFF_RETRY_SECONDS
-        st.pending_handoff = None
+        st.pending_handoff = st.launch_wait_engines = None
+        self.waiting = False
         self._save()
         print(
             "WARNING process-loop: "
@@ -457,6 +515,7 @@ class Handoffs(Wakes):
         # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。
         # pyfltr: allow-comment(判断の理由)
         self._accepted_policies = None
+        self._refused_engines = set()
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution

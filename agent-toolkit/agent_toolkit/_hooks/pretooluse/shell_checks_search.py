@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pathlib
-import re
 lazy from collections.abc import Iterable, Sequence
 
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
@@ -18,9 +17,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
 _GIT_GREP_VALUED_OPTIONS = frozenset(
     {"-A", "-B", "-C", "-m", "--after-context", "--before-context", "--context", "--max-count", "--max-depth", "--threads"}
 )
-
-
-_PROCESS_KILL_BY_PATTERN_RE = re.compile(r"(?<![\w-])(pkill|killall)(?![\w-])")
 
 
 _GIT_GREP_SHORT_FLAGS = frozenset("EFGPivwahnHIlLczonqrsuVpWN")
@@ -88,26 +84,6 @@ def _git_grep_argument_layout(arguments: Sequence[str]) -> tuple[set[int], int |
     indices.add(pattern_index)
     separator = next((i for i in range(pattern_index + 1, len(arguments)) if arguments[i] == "--"), None)
     return indices, separator, index
-
-
-def _git_grep_literal_pattern_indices(arguments: Sequence[str]) -> set[int]:
-    return _git_grep_argument_layout(arguments)[0]
-
-
-def _git_log_literal_search_indices(arguments: Sequence[str]) -> set[int]:
-    indices: set[int] = set()
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        if token == "--":
-            break
-        if token in {"-S", "-G", "--grep"} and index + 1 < len(arguments):
-            index += 1
-            indices.add(index)
-        elif (token.startswith(("-S", "-G")) and len(token) > 2) or token.startswith("--grep="):
-            indices.add(index)
-        index += 1
-    return indices
 
 
 _OPTION_TERMINATOR_PATTERN_COMMANDS = frozenset({"rg", "grep", "egrep", "fgrep"})
