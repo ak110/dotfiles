@@ -548,9 +548,12 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
             break
     assert failed >= before + 3
     offline = False
-    async with page.expect_response(lambda response: read in response.url and response.ok):
-        # 一度に進めると、失敗を受け取る前に時計が進み終わり、やり直しが始まらないことがある。 pyfltr: allow-comment(判断の理由)
-        for _ in range(25):
+    async with page.expect_response(lambda response: read in response.url and response.ok) as answer:
+        # 失敗の知らせが遅れて届く環境では、その間に時計が進み、やり直しの間隔が12秒以上へ延びていることがある。
+        # 回数を決めて進めると、やり直しの前に時計が止まるため、応答が届くまで進める。 pyfltr: allow-comment(判断の理由)
+        for _ in range(120):
             await page.clock.run_for(300)
+            if answer.is_done():
+                break
     await page.clock.run_for(8_000)
     await expect(status).to_be_hidden()

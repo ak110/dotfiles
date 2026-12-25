@@ -51,7 +51,6 @@ startup_documents:
 ## 手順
 
 起動の本文に入っている`agent-toolkit:exec-review/references/reviewer.md`に従う。
-テストの変更を判定する前は`agent-basics:testing-standards/SKILL.md`も読む。
 
 差分の削除行と、期待値を変えた・緩めた・消した試験のうち、使う人から見える形や動きに当たるものは、使う人が前に具体的に指定した形を失わせていないかを確かめる。
 その行か試験を足したコミットを`git log -S`で特定し、同じ時期と主題の依頼にあるユーザーの発言を読む（コミット本文に指定と書かれていないことがある）。
