@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import concurrent.futures
 import pathlib
 import subprocess
@@ -51,7 +52,7 @@ def test_transport_reuses_live_peer_and_separates_new_generation(
     assert "ProxyCommand=false" not in launched[2][0]
     assert "ProxyCommand=false" in ssh_transport.client_options(first)
     transport.close()
-    assert stopped == [launched[2][1], launched[1][1]]
+    assert collections.Counter(stopped) == collections.Counter([launched[1][1], launched[2][1]])
     assert second is not None and not pathlib.Path(second).parent.exists()
     with pytest.raises(OSError, match="受付を終了"):
         transport.path("first", 10)

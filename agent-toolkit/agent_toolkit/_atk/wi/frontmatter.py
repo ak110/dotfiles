@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
+    WI_UPSTREAM_RELEASES_KEY,
 )
 from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
@@ -83,7 +84,7 @@ def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> s
     if data.get("state") != WI_STATE_PROCESSING:
         stale |= {WI_LEASE_KEY, WI_OWNER_KEY}
     if "cooldown_until" not in data:
-        stale.add(WI_COOLDOWN_REASON_KEY)
+        stale |= {WI_COOLDOWN_REASON_KEY, WI_UPSTREAM_RELEASES_KEY}
         if data.get("state") != WI_STATE_PROCESSING:
             stale.add(WI_COOLDOWN_RECHECK_KEY)
     if data.get("state") != WI_STATE_INBOX:

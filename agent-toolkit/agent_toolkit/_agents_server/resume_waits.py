@@ -193,6 +193,26 @@ def auto_resume_wait_deadline(session: SessionState) -> float | None:
     return session.auto_resume_deadline
 
 
+def leaves_only_background_shells(session: SessionState) -> bool:
+    """保留した結果が完了の返却で、残るのが担当自身の裏のシェルの処理だけかを返す。
+
+    子や`Agent`の結果は、担当が受け取ってから返す必要がある。CLIが次のターンを始めうる間は、その結果の通知か、
+    まだ読まれていない追送がキューに残ることがある。このため、どれかに当たる時は偽とする。
+    pyfltr: allow-comment(判断の理由)
+    """
+    result = session.pending_result
+    return (
+        result is not None
+        and result["status"] == "completed"
+        and is_background_completion_wait(session)
+        and not cli_turn_may_continue(session)
+        and bool(session.live_tasks)
+        and all(task.task_type == "local_bash" and not task.waits_for_children for task in session.live_tasks.values())
+        and not (session.live_child_session_ids or session.terminal_child_session_ids)
+        and result_contract.declares_completion(session, result.get("agent_message"))
+    )
+
+
 def is_final_response_with_unobserved_children(session: SessionState) -> bool:
     result = session.pending_result
     return bool(
@@ -224,7 +244,11 @@ def finalize_pending_result(
     wait_statement = is_background_completion_wait(session) and result_contract.is_session_wait_statement(
         session, result.get("agent_message")
     )
-    unfinished_tasks = set(session.live_tasks)
+    if leaves_only_background_shells(session):
+        unfinished_tasks = set[str]()
+        stopped = _task_lines(session)
+    else:
+        unfinished_tasks, stopped = set(session.live_tasks), set[str]()
     unobserved = set(session.live_child_session_ids) | set(session.codex_live_subagent_thread_ids) | set(unobserved_sessions)
     if final_response:
         unobserved.update(session.terminal_child_session_ids)
@@ -242,6 +266,7 @@ def finalize_pending_result(
     session.agent_message = result["agent_message"]
     session.error = result["error"]
     session.record_turn_completed()
+    _merge_error_identifiers(session, STOPPED_BACKGROUND_TASKS_KEY, stopped)
     if not keep_resume_chain and (unfinished_tasks or unobserved or wait_statement):
         _merge_error_identifiers(session, UNFINISHED_BACKGROUND_TASKS_KEY, unfinished_tasks)
         _merge_error_identifiers(session, UNOBSERVED_SESSIONS_KEY, unobserved)
@@ -592,9 +617,12 @@ def record_unobserved_sessions(session: SessionState, session_ids: set[str], *, 
         session.touch()
 
 
+def _task_lines(session: SessionState) -> set[str]:
+    return {f"{task_id}: {' '.join(task.description.split())}" for task_id, task in session.live_tasks.items()}
+
+
 def record_stopped_tasks(session: SessionState) -> None:
-    tasks = {f"{task_id}: {' '.join(task.description.split())}" for task_id, task in session.live_tasks.items()}
-    _merge_error_identifiers(session, STOPPED_BACKGROUND_TASKS_KEY, tasks)
+    _merge_error_identifiers(session, STOPPED_BACKGROUND_TASKS_KEY, _task_lines(session))
 
 
 def _merge_error_identifiers(session: SessionState, key: str, identifiers: set[str]) -> None:

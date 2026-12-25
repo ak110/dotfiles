@@ -50,10 +50,15 @@ class Cooldown:
     reason: str | None = None
     recheck: bool = False
     clear: bool = False
+    releases: tuple[str, ...] = ()
+
+    @property
+    def awaits(self) -> bool:
+        return self.until is not None or self.recheck or bool(self.releases)
 
     @property
     def specified(self) -> bool:
-        return self.until is not None or self.recheck or self.clear
+        return self.awaits or self.clear
 
 
 def _update_transition_metadata(
@@ -77,12 +82,14 @@ def _update_transition_metadata(
         if parsed is None:
             continue
         data, body = parsed
-        if action in {"adopt", "reject"} or (not actor_is_agent and not cooldown.recheck and cooldown.until is None):
+        if action in {"adopt", "reject"} or (not actor_is_agent and not cooldown.awaits):
             _waits.reset_deferrals(data)
         if action in {"adopt", "reject"} or cooldown.clear:
             _waits.clear_deadline(data)
         elif cooldown.recheck:
             _waits.set_recheck(data, body, path.name, now)
+        elif cooldown.releases:
+            _waits.set_release_wait(data, cooldown.releases, body, path.name, now)
         elif cooldown.until is not None and cooldown.reason is not None:
             _waits.set_known_deadline(data, cooldown.until, cooldown.reason)
             if _wi_entries.entry_state_of(path, text) == WI_STATE_PROCESSING:

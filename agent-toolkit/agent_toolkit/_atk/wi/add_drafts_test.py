@@ -1,3 +1,4 @@
+import datetime
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -18,14 +19,14 @@ def _drafts_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
     git_repository.init_repository(notes)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
 
-    def add(*messages: str, options: tuple[str, ...] = ()) -> int:
+    def add(*messages: str, options: tuple[str, ...] = (), now: datetime.datetime = _FIXED_DT) -> int:
         argv = ["wi", "add", "--target-repo=github.com/example/repo", "--source=agent", *options]
         for index, message in enumerate(messages):
             path = tmp_path / f"draft-{index}.md"
             path.write_text(message, encoding="utf-8")
             argv.extend(("--question-file" if message.startswith("{") else "--body-file", str(path)))
         with pytest.raises(SystemExit) as result:
-            atk.main(argv, home=tmp_path, now=_FIXED_DT)
+            atk.main(argv, home=tmp_path, now=now)
         assert isinstance(result.value.code, int)
         return result.value.code
 
@@ -311,6 +312,19 @@ def test_unkeyed_retry_distinguishes_saved_data(
     assert add(draft) == 0
     assert add(draft.replace("確認", "確証") if body_changes else draft, options=options) == 0
     assert len(list(layout.iter_entry_paths(notes))) == 2
+
+
+@pytest.mark.usefixtures("namespace")
+@pytest.mark.parametrize("wait", ["--recheck", "--wait-release=pypi:sample@0.4.1"])
+def test_unkeyed_retry_ignores_a_deadline_counted_from_the_time_of_adding(
+    drafts: tuple[pathlib.Path, Callable[..., int]], capsys: pytest.CaptureFixture[str], wait: str
+) -> None:
+    notes, add = drafts
+    draft = _unkeyed("A") + "\n## 再確認の手順\n\n版を読む。\n"
+    assert add(draft, options=(wait,)) == 0
+    assert add(draft, options=(wait,), now=_FIXED_DT + datetime.timedelta(minutes=5)) == 0
+    (path,) = layout.iter_entry_paths(notes)
+    assert f"再登録しなかった: {path.name}" in capsys.readouterr().err
 
 
 def test_unkeyed_retry_namespace_and_explicit_id_are_independent(

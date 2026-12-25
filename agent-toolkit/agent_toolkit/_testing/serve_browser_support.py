@@ -458,10 +458,16 @@ def browser_timing_records(log: Path) -> list[dict[str, Any]]:
     return [record for record in records if record["source"] == "browser"]
 
 
-async def press_usage_refresh(page: playwright.async_api.Page) -> None:
-    button = page.locator("#usage-refresh")
+async def press_when_ready(button: playwright.async_api.Locator) -> None:
+    """`click`は押せると確かめてから押すまでに間があり、自動の読み直しがその間に始まると、押しても何も起きない。
+    pyfltr: allow-comment(外部制約)
+    """
     while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
         await asyncio.sleep(0.02)
+
+
+async def press_usage_refresh(page: playwright.async_api.Page) -> None:
+    await press_when_ready(page.locator("#usage-refresh"))
 
 
 async def _fetch_json(page: playwright.async_api.Page, path: str, data: Any = None) -> tuple[int, Any]:

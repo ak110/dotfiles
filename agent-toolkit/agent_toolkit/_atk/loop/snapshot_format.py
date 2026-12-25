@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import lane_timeline, neglect, throughput
+from agent_toolkit._atk.loop import lane_timeline, lead_time, neglect, throughput
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._common import display_time
 
@@ -142,6 +142,7 @@ def format_text(data: Snapshot) -> str:
         f"スーパーバイザー: {status_label}（第{gen}世代、最終起こし {wake_age}、未達積残 {pending_text}）",
         *([drain.line(waiting)] if waiting else []),
         *_throughput_lines(data),
+        lead_time.line(data["lead_times"]),
     ]
     for row in sup.get("held_wakes", []):
         lines.append(

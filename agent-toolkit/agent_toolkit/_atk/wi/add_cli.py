@@ -216,6 +216,7 @@ def _cmd_add(
     start = bool(getattr(args, "start_processing", False))
     recheck = bool(getattr(args, "recheck", False))
     try:
+        wait_releases = _waits.normalize_releases(getattr(args, "wait_release", None))
         _validate_initial_state(args, hold=hold, start=start)
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
@@ -370,6 +371,7 @@ def _cmd_add(
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),
                 recheck=recheck,
+                wait_releases=wait_releases,
                 detailed=detailed,
                 draft_sources=sources,
                 now=now,
@@ -465,6 +467,7 @@ def _cmd_add(
             prepare_storage=prepare_storage,
             home=home,
             recheck=recheck,
+            wait_releases=wait_releases,
             owner=owner,
             draft_sources=sources,
             diagnose_commit_identity=True,

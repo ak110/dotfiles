@@ -11,8 +11,15 @@ WIの待機手段・着手・主要frontmatterキーの動作を示す。
 | 先行WIの成果 | `atk wi set-dependencies <WI> --add <先行WI>` | 先行WI終了後 |
 | 先行WIの観測の結果 | 上の依存＋`atk wi edit <WI> --recheck`（本文`## 再確認の手順`に、見る結果を書く） | 先行WI終了後（再確認の期限が過ぎても待つ）。先行の`公開後の確認`が別のAWI（先行の`observed_by`）に分かれていれば、依存に書かれていなくても、その終了まで待つ |
 | 既知の到来時刻 | `--cooldown-until <時差付きISO時刻> --cooldown-reason <根拠>`（3回目見送りは拒否） | 期限到来後 |
-| 時刻不明の外部事象 | `--recheck`＋本文`## 再確認の手順` | 24時間後の再判定時 |
+| PyPIかnpmの新しい版の公開 | `--wait-release <pypi\|npm>:<名前>@<確かめ終えた版>`（反復可）＋本文`## 再確認の手順` | 1日1回の点検で、公開から1日以上たった安定版のどれかが指定より新しくなった後（変わった版は本文の`## 追記: 上流の新しい版`に残る） |
+| ほかの時刻不明の外部事象 | `--recheck`＋本文`## 再確認の手順` | 24時間後の再判定時 |
 | ユーザーの回答・認可 | 事前承認型UWI保存＋元項目への`depends_on`追加 | UWI終了後 |
+
+`--wait-release`は、最も新しい安定版が上がった時だけ気付く。
+旧い系列への修正版、勧告の取り下げ、GitHubだけでの公開のように、PyPIかnpmの最も新しい版が上がらない変化は`--recheck`で待つ。
+`--wait-release`には、WIの条件に関わるパッケージだけを書く（無関係な版が出るたびに着手することになる）。
+版が変わらない間は着手されないため、版を待たずに進められる作業は先に済ませるか、別のWIに分ける。
+版は変わったが条件に届かない時は、本文の追記にあるコマンドで、確かめた版から待ち直す。
 
 冷却期限の解除には`--cooldown-until ''`を使う。
 
@@ -30,7 +37,7 @@ WIの待機手段・着手・主要frontmatterキーの動作を示す。
 
 ## frontmatterの値
 
-次のキーはCLIに任せる: `owner`・`lease`・`rework`・`next_step_missing`・`detailed`・`target_commit`・`cooldown_recheck`など。
+次のキーはCLIに任せる: `owner`・`lease`・`rework`・`next_step_missing`・`detailed`・`target_commit`・`cooldown_recheck`・`upstream_releases`など。
 `submitter_session`・`adopted_at`・`observes`・`observed_by`と各種の`fingerprint`も同じである。
 `公開後の確認`で不合格のAWIを通常のAWIに変える時の`observes: ""`と、確認のAWIが待つブランチを後から変える時の`observes_branch: <ブランチ>`だけは、原稿に書く。
 基本属性（`target_repo`・`target_branch`・`type`・`kind`・`depends_on`・`cooldown_until`・`cooldown_reason`・`source`・`proposal_id`）はCLIまたは原稿frontmatterで指定する。
@@ -50,4 +57,4 @@ AWIの`priority`は、割り当ての順を`high`・`normal`・`low`で決める
 - `low`: ユーザーの操作を増やさずに回避でき、成果やデータを失わず、チェックや集計の結果も欠けない不具合、ユーザーが後でよいと指定したもの、余った利用枠で行う改善の仕事から作るもの（`source: surplus-improvement`）。
   ユーザーの依頼（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）と`kind: feature`は、ユーザーが後でよいと求めた時だけ`low`にする。
   依存の版を止めているAWIのように、修正版の公開へ早く気付くほどよいものは`normal`にする。
-  公開の確認は短時間で済むため、間隔を延ばした`--cooldown-until`にせず、`--recheck`で毎日確かめる。
+  公開の確認は、間隔を延ばした`--cooldown-until`にせず、PyPIかnpmの新しい版なら`--wait-release`、ほかは`--recheck`で待つ。

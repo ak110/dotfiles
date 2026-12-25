@@ -32,6 +32,7 @@ from agent_toolkit._atk.loop import (
     selection,
     snapshot,
     update_digest,
+    upstream_releases,
 )
 from agent_toolkit._atk.loop.followup_records import FOLLOWUP_RECORDS, read_record, record_path
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
@@ -575,6 +576,19 @@ def _followup(context: Context) -> CommandResult:
     return report.result()
 
 
+def _upstream(context: Context) -> CommandResult:
+    entries = snapshot.scan_entries(context.notes)
+    if entries is None:
+        return CommandResult(True, "WIの一覧を読めない")
+    woken, failures = upstream_releases.check(context.notes, context.directory, entries, context.at)
+    report = _Report()
+    if woken:
+        report.reasons.append(f"上流の新しい版が取り込めるようになり、着手できるWIが{len(woken)}件ある: {'、'.join(woken)}")
+    if failures:
+        report.reasons.append(f"上流の版を続けて読めない: {'、'.join(failures)}")
+    return report.result()
+
+
 COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "dotfiles-update": _dotfiles_update,
     "alerts": _alerts,
@@ -584,6 +598,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "operations": _operations,
     "glatasks": _glatasks,
     "followup": _followup,
+    "upstream": _upstream,
 }
 
 

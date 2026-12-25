@@ -49,6 +49,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
     WI_TYPE_UWI,
+    WI_UPSTREAM_RELEASES_KEY,
 )
 from agent_toolkit._atk.wi.repo import resolve_add_target, resolve_head_commit, resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
@@ -279,6 +280,7 @@ def read_saved_entry_details(path: pathlib.Path, *, expected_body: str) -> dict[
         "cooldown_until": data.get("cooldown_until"),
         "cooldown_reason": data.get(WI_COOLDOWN_REASON_KEY),
         "cooldown_recheck": data.get(WI_COOLDOWN_RECHECK_KEY),
+        WI_UPSTREAM_RELEASES_KEY: data.get(WI_UPSTREAM_RELEASES_KEY),
         "source": data.get("source"),
         "extra_frontmatter": {key: value for key, value in data.items() if key not in _RESERVED_FRONTMATTER_KEYS},
     }
@@ -362,6 +364,7 @@ def add_entries_locked(
     dry_run: bool = False,
     auto_marked: set[str] | None = None,
     recheck: bool = False,
+    wait_releases: tuple[str, ...] = (),
     owner: _lease.Owner | None = None,
     attachment_changes: _attachments.Changes | None = None,
 ) -> list[tuple[str, str]]:
@@ -440,6 +443,8 @@ def add_entries_locked(
                     frontmatter_data[WI_COOLDOWN_REASON_KEY] = cooldown_reason
             elif recheck:
                 _waits.set_recheck(frontmatter_data, logical_body, filename, now)
+            elif wait_releases:
+                _waits.set_release_wait(frontmatter_data, wait_releases, logical_body, filename, now)
             if detailed:
                 frontmatter_data[DETAILED_KEY] = True
             if confirm_plan:
@@ -497,6 +502,7 @@ def add_entries(
     prepare_storage: Callable[[], pathlib.Path] | None = None,
     home: pathlib.Path | None = None,
     recheck: bool = False,
+    wait_releases: tuple[str, ...] = (),
     owner: _lease.Owner | None = None,
     draft_sources: list[str] | None = None,
     diagnose_commit_identity: bool = False,
@@ -530,6 +536,7 @@ def add_entries(
         cooldown_reason=cooldown_reason,
         agent_cli=agent_cli,
         recheck=recheck,
+        wait_releases=wait_releases,
         detailed=detailed,
         draft_sources=draft_sources,
         now=now,
@@ -615,6 +622,7 @@ def add_entries(
             draft_namespace=draft_namespace if resolve_draft_links else None,
             auto_marked=auto_marked,
             recheck=recheck,
+            wait_releases=wait_releases,
             owner=owner,
             attachment_changes=attachment_changes,
         )

@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import agent_operations, runner_manager, session_handoff, state
 from agent_toolkit._agents_server import claude as claude_backend
+from agent_toolkit._common import task_documents
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     ControlledClaudeClient,
@@ -54,6 +55,61 @@ async def test_a_handoff_is_published_while_background_work_remains(
         await _await_state(client.messages.empty)
         await manager._process_auto_resume()
         assert session.agent_message == _HANDOFF and session.result_available and len(client.queries) == 1
+
+
+_FINISHED = "調査を終えた。\n\n状態: completed\n結果: 調査済み"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finished", [_FINISHED, "実装完了\n変更: なし"])
+async def test_a_finished_result_is_published_while_only_a_background_shell_remains(
+    finished: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    client = ControlledClaudeClient(report_state=True)
+    async with _manager(client, monkeypatch) as (manager, _backend):
+        session = await _start(manager, tmp_path, monkeypatch)
+        if finished.startswith("実装完了"):
+            document = task_documents.role_document_directory(pathlib.Path(__file__).parents[2]) / "exec.subagent.md"
+            session.prompt = task_documents.task_prompt_header(document)
+        client.emit(TaskStartedMessage("task-1", description="別ホストの記録の走査"))
+        client.finish_turn(ResultMessage(finished))
+        result = await manager_conversation.wait(manager)
+        assert result["agent_message"] == finished
+        assert result.get("error") == {"stoppedBackgroundTasks": ["task-1: 別ホストの記録の走査"]}
+
+        client.emit(TaskNotificationMessage("task-1", "completed"))
+        client.finish_turn(ResultMessage("状態: completed\n結果: 変更なし", origin={"kind": "task-notification"}))
+        await _await_state(client.messages.empty)
+        assert session.agent_message == finished and session.result_available
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remaining", ["wait_statement", "agent", "child", "queued_turn", "classification"])
+async def test_a_result_is_held_while_something_the_worker_has_to_receive_remains(
+    remaining: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    client = ControlledClaudeClient(report_state=True)
+    async with _manager(client, monkeypatch) as (manager, _backend):
+        session = await _start(manager, tmp_path, monkeypatch)
+        client.emit(TaskStartedMessage("task-1", "local_agent" if remaining == "agent" else "local_bash"))
+        if remaining == "child":
+            _emit_child_start(client, "a2-child")
+        if remaining == "queued_turn":
+            client.emit(TaskStartedMessage("task-2", "local_agent"))
+            client.emit(TaskNotificationMessage("task-2", "completed"))
+        last = {"wait_statement": "\n待機中: task-1", "classification": "\n続行できない区分: external_wait"}.get(remaining, "")
+        message = ResultMessage(_FINISHED + last)
+        client.finish_turn(message, next_turn_queued=remaining == "queued_turn")
+        await _await_state(lambda: session.awaiting_auto_resume)
+        await manager._process_auto_resume()
+        assert session.awaiting_auto_resume and not session.result_available
+
+        if remaining == "queued_turn":
+            resumed = "状態: completed\n結果: 子の結果を反映した"
+            client.finish_turn(ResultMessage(resumed, origin={"kind": "task-notification"}))
+            result = await manager_conversation.wait(manager)
+            assert result["agent_message"] == resumed
+            assert result.get("error") == {"stoppedBackgroundTasks": ["task-1: "]}
 
 
 class _Claude(ControlledClaudeClient):

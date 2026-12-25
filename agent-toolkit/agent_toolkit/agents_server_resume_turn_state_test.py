@@ -111,7 +111,7 @@ async def test_unreported_turn_state_falls_back_with_single_warning(
         caplog.set_level("WARNING", logger="agent-toolkit.agents-server.claude")
         session = await _start(manager, tmp_path, monkeypatch)
         client.emit(TaskStartedMessage("task-1"))
-        client.emit(ResultMessage("状態: completed\n結果: 初回結果"))
+        client.emit(ResultMessage("待機中: task-1"))
         await _await_state(lambda: session.awaiting_auto_resume)
         client.emit(TaskNotificationMessage("task-1", "completed"))
         client.emit(ResultMessage("状態: completed\n結果: 再開結果", origin={"kind": "task-notification"}))

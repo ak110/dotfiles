@@ -50,7 +50,7 @@ _SHORT_OPERATIONS = {
 }
 _WITHOUT_EDITOR = {
     "add": ("--body-file", "--question-file"),
-    "edit": ("--body-file", "--cooldown-until", "--recheck"),
+    "edit": ("--body-file", "--cooldown-until", "--recheck", "--wait-release"),
 }
 
 

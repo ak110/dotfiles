@@ -284,7 +284,11 @@ class ManagerResume(responses.ManagerResponses):
         if session.pending_result is not own_pending:
             return
 
-        if not cli_turn_may_continue(session) and is_final_response_with_unobserved_children(session):
+        # 担当のランナーは、結果を公開した後にCLIを止めるので、残した裏の処理が終わっても担当は再開しない。
+        # pyfltr: allow-comment(判断の理由)
+        if resume_waits.leaves_only_background_shells(session) or (
+            not cli_turn_may_continue(session) and is_final_response_with_unobserved_children(session)
+        ):
             self._publish_pending_result(session)
             return
         terminal = {

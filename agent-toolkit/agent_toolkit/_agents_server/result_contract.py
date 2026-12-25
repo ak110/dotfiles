@@ -60,6 +60,14 @@ def wait_statement_target(message: object) -> str | None:
     return targets[-1] if targets else None
 
 
+def declares_completion(session: SessionState, message: object) -> bool:
+    if not isinstance(message, str) or wait_statement_target(message) is not None or reported_classifications(message):
+        return False
+    lines = result_lines(message)
+    heads = declared_result_heads(task_documents.launched_task_document(session.prompt))
+    return has_completed_line(lines) or any(leading_head(line, heads) for line in lines)
+
+
 def is_wait_statement(message: object, result_heads: tuple[str, ...] = ()) -> bool:
     if not isinstance(message, str) or wait_statement_target(message) is None:
         return False

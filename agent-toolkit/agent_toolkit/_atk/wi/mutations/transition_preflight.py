@@ -147,7 +147,7 @@ _AGENT_HOLD_NEXT_ACTION = (
     "自分の担当にして作業する時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で着手し、"
     "作業を続けないなら`atk wi return-to-inbox`で戻す。"
     "先行WIの終了やユーザーの回答を待つ時は`atk wi set-dependencies`で依存（回答は事前承認型UWI）を付ける。"
-    "決まった時刻まで待つ時は冷却期限（既知の時刻は`--cooldown-until`と`--cooldown-reason`、時刻の分からない外部の出来事は`--recheck`）を付ける。"
+    "決まった時刻まで待つ時は冷却期限（既知の時刻は`--cooldown-until`と`--cooldown-reason`、PyPIかnpmの新しい版は`--wait-release`、ほかの時刻の分からない外部の出来事は`--recheck`）を付ける。"
     "ユーザーが会話で明示に保留（解除）を指示した時だけ`--user-instruction`を付けて再実行する。"
     "手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある"
 )
@@ -342,7 +342,7 @@ def validate_transition_targets(
                     check=Check.DATA,
                 )
                 sys.exit(2)
-    if cooldown.until is not None or cooldown.recheck:
+    if cooldown.awaits:
         non_awi = [
             path.name for path in paths if _wi_entries.entry_type_of(path, path.read_text(encoding="utf-8")) != WI_TYPE_AWI
         ]

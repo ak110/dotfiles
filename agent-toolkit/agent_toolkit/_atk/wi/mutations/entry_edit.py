@@ -74,6 +74,9 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     ),
     "cooldown_count": "frontmatterからcooldown_countを除く。見送りの回数はatkが記録する",
     "cooldown_recheck": "frontmatterからcooldown_recheckを除き、再確認は`atk wi edit <FILE> --recheck`で設定する",
+    "upstream_releases": (
+        "frontmatterからupstream_releasesを除き、上流の版の待ちは`atk wi edit <FILE> --wait-release`で設定する"
+    ),
     "next_step_missing": (
         "frontmatterからnext_step_missingを除く"
         "（`atk wi start-processing`の後に`atk wi return-to-inbox --next-step <文>`で外れる）"
