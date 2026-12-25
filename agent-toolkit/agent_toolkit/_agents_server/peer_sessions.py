@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
+import logging
 import pathlib
 import sqlite3
 from collections.abc import Iterable
@@ -14,6 +16,7 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Sessi
 from agent_toolkit._common import agents_db, usage_settings
 
 _CODEC = service_state._StateCodec()
+_LOG = logging.getLogger("agent-toolkit.agents-server.peer-sessions")
 _WEEKLY_LIMITS = frozenset({"seven_day", "seven_day_opus", "seven_day_sonnet"})
 
 
@@ -31,12 +34,32 @@ class Peer:
     weekly_limit_reset: float | None
 
 
-def decode_resume(agent: sqlite3.Row) -> SessionResumeState | None:
-    if agent["resume"] is None:
-        return None
-    resume = _CODEC.decode(json.loads(agent["resume"]))
-    assert isinstance(resume, SessionResumeState)
+@functools.lru_cache
+def _warn_unreadable(agent_id: str, detail: str) -> None:
+    """表示は同じ行を繰り返し読むため、同じ失敗は1回だけ残す。 pyfltr: allow-comment(判断の理由)"""
+    _LOG.warning("resume_unreadable agent=%s error=%s", agent_id, detail)
+
+
+def _decode(agent_id: str, saved: Any) -> SessionResumeState:
+    try:
+        resume = _CODEC.decode(json.loads(saved) if isinstance(saved, str) else saved)
+        if not isinstance(resume, SessionResumeState):
+            raise TypeError(f"保存した再開情報の型が違う: {type(resume).__name__}")
+    except (ValueError, KeyError, TypeError) as error:
+        _warn_unreadable(agent_id, f"{type(error).__name__}: {error}")
+        raise
     return resume
+
+
+def decode_resume(agent: sqlite3.Row) -> SessionResumeState | None:
+    return None if agent["resume"] is None else _decode(agent["id"], agent["resume"])
+
+
+def readable_resume(agent: sqlite3.Row) -> SessionResumeState | None:
+    """ほかの担当の状態を参考にする所で使い、読めない1件で宛先の操作や一覧を止めない。 pyfltr: allow-comment(判断の理由)"""
+    with contextlib.suppress(ValueError, KeyError, TypeError):
+        return decode_resume(agent)
+    return None
 
 
 def weekly_limit_reset(session: SessionState) -> float | None:
@@ -102,7 +125,7 @@ def of_agents(launcher: str | None, state_root: pathlib.Path | None = None, *, e
         ).fetchall()
     found = []
     for agent in agents:
-        if agent["id"] == excluded or (resume := decode_resume(agent)) is None:
+        if agent["id"] == excluded or (resume := readable_resume(agent)) is None:
             continue
         row = json.loads(agent["row"])
         found.append(_peer(resume, agent["id"], row.get("weekly_limit_reset"), failing=row.get("api_error") is not None))
@@ -118,8 +141,11 @@ def launch_records(state_root: pathlib.Path | None = None) -> dict[str, dict[str
             replaced = connection.execute(
                 "SELECT body FROM messages WHERE agent_id=? AND kind='replace' ORDER BY id", (agent["id"],)
             ).fetchall()
-            versions = [json.loads(row["body"])["previous"]["resume"] for row in replaced] + [json.loads(agent["resume"])]
-            chain = {resume.session_id: resume for resume in map(_CODEC.decode, versions)}
+            versions = [json.loads(row["body"])["previous"]["resume"] for row in replaced] + [agent["resume"]]
+            try:
+                chain = {resume.session_id: resume for resume in (_decode(agent["id"], saved) for saved in versions)}
+            except ValueError, KeyError, TypeError:
+                continue
             for (conversation, resume), successor in zip(chain.items(), [*list(chain)[1:], None], strict=True):
                 found[conversation] = {
                     **dataclasses.asdict(resume),
