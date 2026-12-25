@@ -172,8 +172,9 @@ def test_main_delivers_large_script_to_remote(
 @pytest.mark.linux_vm
 @_requires_pwsh
 @pytest.mark.skipif(sys.platform == "win32", reason="偽のsshをshebangのPythonスクリプトで作る")
-def test_main_reports_stdin_not_arriving(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("arrives", [False, True], ids=["body-missing", "end-missing"])
+def test_main_needs_only_the_body_of_stdin(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], arrives: bool
 ) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -182,15 +183,18 @@ def test_main_reports_stdin_not_arriving(
         f"#!{sys.executable}\n"
         "import subprocess, sys\n"
         "process = subprocess.Popen(['pwsh', *sys.argv[-1].split()[1:]], stdin=subprocess.PIPE)\n"
+        f"if {arrives}:\n"
+        "    process.stdin.write(sys.stdin.buffer.read())\n"
+        "    process.stdin.flush()\n"
         "sys.exit(process.wait())\n",
         encoding="utf-8",
     )
     fake_ssh.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(_cli, "_STDIN_TIMEOUT_SECONDS", 3)
+    monkeypatch.setattr(_cli, "_STDIN_TIMEOUT_SECONDS", 15 if arrives else 3)
     monkeypatch.setattr(_cli, "_SSH_MARGIN_SECONDS", 60)
     script = tmp_path / "script.ps1"
-    script.write_text("Write-Output 'script-ran'", encoding="utf-8")
+    script.write_text("Write-Output 'script-ran'\n" * 5000, encoding="utf-8")
 
     with pytest.raises(SystemExit) as excinfo:
         _cli.main(["--timeout", "1", "stheno", str(script)])
@@ -198,8 +202,9 @@ def test_main_reports_stdin_not_arriving(
     captured = capsys.readouterr()
     assert excinfo.value.code == 125
     assert "script-ran" not in captured.out
-    assert "標準入力から本文を3秒以内に読み終えられなかった" in captured.err
-    assert "結果が返らなかった" in captured.err
+    assert ("標準入力から本文を3秒以内に読み終えられなかった" in captured.err) != arrives
+    assert ("結果が返らなかった" in captured.err) != arrives
+    assert ("sthenoでの準備か後始末に失敗した" in captured.err) == arrives
 
 
 _SHELLS = [

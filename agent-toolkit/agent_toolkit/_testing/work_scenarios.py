@@ -256,7 +256,6 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
 
 
 def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
-    import importlib  # noqa: PLC0415
     import logging  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
 
@@ -275,21 +274,11 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     ):
         subprocess.run(["git", *command], check=True)  # noqa: S603, S607
 
+    from agent_toolkit._atk import serve_config as config  # noqa: PLC0415
     from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
     from agent_toolkit._atk.serve import runtime, state, web_push  # noqa: PLC0415
     from agent_toolkit._atk.serve.plans import views  # noqa: PLC0415
-    from agent_toolkit._atk.wi import background_sync, readiness, sync  # noqa: PLC0415
-
-    # 比べる基点の版では、索引と設定が`serve/`にある。基点が移動後の版だけになったら、except側を消す。
-    # pyfltr: allow-comment(判断の理由)
-    try:
-        from agent_toolkit._atk.wi import entry_index  # noqa: PLC0415
-    except ImportError:
-        entry_index = importlib.import_module("agent_toolkit._atk.serve.entry_index")
-    try:
-        from agent_toolkit._atk import serve_config as config  # noqa: PLC0415
-    except ImportError:
-        config = importlib.import_module("agent_toolkit._atk.serve.config")
+    from agent_toolkit._atk.wi import background_sync, entry_index, readiness, sync  # noqa: PLC0415
     from agent_toolkit._common import payg_budget  # noqa: PLC0415
 
     # 試験の環境は裏の同期を止めている。この測定では、送受信先の一時のリポジトリを照会させる。
@@ -392,6 +381,10 @@ SCENARIOS = {
     "lifetime": lifetime,
     "managed_temp_startup": managed_temp_startup,
 }
+
+# 数える仕事の内容を変えた時だけ上げる。番号が違う版とは比べない。関数の移動や改名では上げない（上げると比較が抜ける）。
+# pyfltr: allow-comment(判断の理由)
+CONTENT_NUMBERS = {"serve_idle": 1, "session_end": 1, "lifetime": 1, "managed_temp_startup": 1}
 
 
 def prepare_fake_environment(runtime: pathlib.Path, python: pathlib.Path) -> None:

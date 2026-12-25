@@ -6,6 +6,7 @@ import functools
 import json
 import os
 import pathlib
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,7 @@ class Entry:
     name: str
     measure: Callable[[pathlib.Path, pathlib.Path, int], dict[str, float]]
     judge: Callable[[work_probe.Series], work_probe.Verdict]
+    scenario: str | None = None
 
 
 def isolated_environment(workdir: pathlib.Path) -> dict[str, str]:
@@ -64,10 +66,12 @@ def tree_environment(tree: pathlib.Path, workdir: pathlib.Path) -> dict[str, str
     return {**isolated_environment(workdir), "PYTHONPATH": str(tree)}
 
 
-def scenario(tree: pathlib.Path, name: str, workdir: pathlib.Path, size: int) -> dict[str, object]:
+def scenario(
+    tree: pathlib.Path, name: str, workdir: pathlib.Path, size: int, *, script: pathlib.Path = SCENARIOS
+) -> dict[str, object]:
     workdir.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(  # noqa: S603
-        [sys.executable, str(SCENARIOS), str(tree), name, str(workdir), str(size)],
+        [sys.executable, str(script), str(tree), name, str(workdir), str(size)],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -90,6 +94,33 @@ class EntryUnavailable(Exception):
     pass
 
 
+def _own_scenarios(tree: pathlib.Path) -> pathlib.Path:
+    return tree / "agent_toolkit" / "_testing" / SCENARIOS.name
+
+
+def _content_number(tree: pathlib.Path, name: str) -> int:
+    script = _own_scenarios(tree)
+    if not script.is_file():
+        raise EntryUnavailable(f"{tree}に測定用のシナリオが無い")
+    members = runpy.run_path(str(script))
+    if name not in members["SCENARIOS"]:
+        raise EntryUnavailable(f"{tree}にシナリオ{name}が無い")
+    # 番号を持つ前の版は、最初の番号と同じ内容を数える。 pyfltr: allow-comment(判断の理由)
+    return members.get("CONTENT_NUMBERS", {}).get(name, 1)
+
+
+def require_comparable(entry: Entry, base: pathlib.Path, candidate: pathlib.Path) -> None:
+    if entry.scenario is None:
+        return
+    try:
+        current = _content_number(candidate, entry.scenario)
+    except EntryUnavailable as error:
+        raise work_probe.MissingMeasurement(f"候補で{entry.name}を測れない: {error}") from error
+    numbers = _content_number(base, entry.scenario), current
+    if numbers[0] != numbers[1]:
+        raise EntryUnavailable(f"シナリオ{entry.scenario}が数える内容が違う（基点{numbers[0]}、候補{numbers[1]}）")
+
+
 def _checked(result: dict[str, object]) -> dict[str, float]:
     checks = result["checks"]
     assert isinstance(checks, dict)
@@ -101,11 +132,13 @@ def _checked(result: dict[str, object]) -> dict[str, float]:
     return counts
 
 
-def _in_process(name: str) -> Callable[[pathlib.Path, pathlib.Path, int], dict[str, float]]:
+def in_process(
+    name: str, scenario_name: str, judge: Callable[[work_probe.Series], work_probe.Verdict] = work_probe.judge_constant
+) -> Entry:
     def measure(tree: pathlib.Path, workdir: pathlib.Path, size: int) -> dict[str, float]:
-        return _checked(scenario(tree, name, workdir, size))
+        return _checked(scenario(tree, scenario_name, workdir, size, script=_own_scenarios(tree)))
 
-    return measure
+    return Entry(name, measure, judge, scenario_name)
 
 
 def _shared_state(state: pathlib.Path, size: int) -> None:
@@ -245,16 +278,16 @@ ENTRIES = (
         _hook("sessionend", {"hook_event_name": "SessionEnd", "reason": "other"}, repeat=2),
         work_probe.judge_constant,
     ),
-    Entry("serve_idle", _in_process("serve_idle"), work_probe.judge_constant),
-    Entry("sessionend_body", _in_process("session_end"), work_probe.judge_constant),
-    Entry("atk_startup", _in_process("managed_temp_startup"), STARTUP_JUDGE),
+    in_process("serve_idle", "serve_idle"),
+    in_process("sessionend_body", "session_end"),
+    in_process("atk_startup", "managed_temp_startup", STARTUP_JUDGE),
     Entry("atk_agents_list", _atk("agents", "list", sessions=True), work_probe.judge_linear),
     Entry("atk_wi_list", _atk("wi", "list"), work_probe.judge_linear),
     Entry("atk_wi_show", _atk("wi", "show", "20261001-000000-001.md"), work_probe.judge_constant),
     Entry("atk_wi_hold", _atk("wi", "hold", "20261001-000001-001.md"), work_probe.judge_constant),
 )
 
-IN_PROCESS = frozenset({"serve_idle", "sessionend_body", "atk_startup"})
+IN_PROCESS = frozenset(entry.name for entry in ENTRIES if entry.scenario)
 
 
 def measure_series(
@@ -270,6 +303,22 @@ def measure_series(
         directory = pathlib.Path(tempfile.mkdtemp(prefix=f"{entry.name}-{size}-", dir=workdir))
         series[size] = entry.measure(tree, directory, size)
     return series
+
+
+def compare_series(
+    entry: Entry, base: pathlib.Path, candidate: pathlib.Path, workdir: pathlib.Path
+) -> tuple[dict[int, dict[str, float]], dict[int, dict[str, float]]]:
+    """基点と候補を、それぞれの木が持つシナリオで測る。
+
+    候補のシナリオを基点へ当てると、候補だけにある名前や置き場所を読んで、測る前に終わる。
+    基点と比べられない時だけ`EntryUnavailable`を送る。候補で測れない時は失敗にする。 pyfltr: allow-comment(判断の理由)
+    """
+    require_comparable(entry, base, candidate)
+    before = measure_series(entry, base, workdir)
+    try:
+        return before, measure_series(entry, candidate, workdir)
+    except EntryUnavailable as error:
+        raise work_probe.MissingMeasurement(f"候補で{entry.name}を測れない: {error}") from error
 
 
 def counts_only(series: dict[int, dict[str, float]]) -> dict[int, dict[str, float]]:
