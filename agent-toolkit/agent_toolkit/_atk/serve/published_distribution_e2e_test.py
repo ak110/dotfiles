@@ -4,7 +4,6 @@ import contextlib
 import json
 import os
 import pathlib
-import shutil
 import socket
 import subprocess
 import sys
@@ -25,20 +24,8 @@ pytestmark = [
     pytest.mark.skipif(sys.platform == "win32", reason="常駐として導入するのはLinuxだけで、起動し直しの経路もPOSIXのもの"),
 ]
 
-_PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 _STATIC = pathlib.PurePath("agent_toolkit", "_atk", "serve", "static")
 _START_SECONDS = 60.0
-
-
-def _copy_distribution(target: pathlib.Path) -> None:
-    ignored = shutil.ignore_patterns("*_test.py", "__pycache__", "node_modules", ".*cache", ".hypothesis", ".venv")
-    shutil.copytree(_PLUGIN_ROOT, target, ignore=ignored)
-
-
-def _replace_every_file_with_code_that_raises(plugin_root: pathlib.Path) -> None:
-    for path in (plugin_root / "agent_toolkit").rglob("*"):
-        if path.is_file():
-            path.write_text("raise RuntimeError('作業ツリーの新しい版を読んだ')\n", encoding="utf-8")
 
 
 def _get(port: int, path: str) -> tuple[int, bytes]:
@@ -83,8 +70,8 @@ def _dotfiles(tmp_path: pathlib.Path, share_package_caches: None) -> pathlib.Pat
     del share_package_caches
     root = tmp_path / "dotfiles"
     marketplace = root / published_distribution.LOCAL_MARKETPLACE
-    _copy_distribution(root / "agent-toolkit")
-    _copy_distribution(marketplace / "releases" / "a" / "agent-toolkit")
+    distribution_files.copy_plugin(root / "agent-toolkit")
+    distribution_files.copy_plugin(marketplace / "releases" / "a" / "agent-toolkit")
     (root / "libexec").mkdir()
     (root / "libexec" / "update_dotfiles.py").touch()
     distribution_files.publish(root, "a")
@@ -97,7 +84,7 @@ def test_a_running_server_keeps_its_version_while_the_checkout_changes(dotfiles:
     with _serve(dotfiles, tmp_path) as (port, process):
         assert process.cmdline()[1] == str(release / "agent_toolkit" / "atk.py")
 
-        _replace_every_file_with_code_that_raises(dotfiles / "agent-toolkit")
+        distribution_files.replace_code_with_raising(dotfiles / "agent-toolkit")
 
         for path in ("/", "/plans", "/sessions", "/agents", "/process-loop", "/usage", "/settings"):
             assert _get(port, path)[0] == 200, path

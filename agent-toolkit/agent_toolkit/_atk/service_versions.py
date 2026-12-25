@@ -159,8 +159,14 @@ class RunningCode:
         if revision is not None and revision != startup_revision(self._dotfiles):
             revision = None
         self._identity = ServeIdentity(revision, generation, _manifest_version(root) if self._released else None)
+        # 照会の前に中身の違う配布物が公開されると、元のcommitを知る手段がなくなる。 pyfltr: allow-comment(判断の理由)
+        self._read_published_source()
 
     def identity(self) -> ServeIdentity:
+        self._read_published_source()
+        return self._identity
+
+    def _read_published_source(self) -> None:
         if self._released:
             # `pytools/_internal/local_plugin_release.py`の公開は一覧、元のcommitの順に書く。
             # 逆の順に読めば、次の配布物のcommitを今の版と取り違えない。
@@ -172,7 +178,6 @@ class RunningCode:
                     self._identity = dataclasses.replace(self._identity, revision=source, version=_manifest_version(published))
             except OSError as error:
                 _LOGGER.warning("公開中の配布物を読めないため、前に確かめた版を答える: %s", error)
-        return self._identity
 
 
 def _manifest_version(root: pathlib.Path) -> str | None:

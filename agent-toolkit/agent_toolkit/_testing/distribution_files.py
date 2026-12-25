@@ -2,8 +2,22 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 
 from agent_toolkit._common import published_distribution
+
+_PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def copy_plugin(target: pathlib.Path) -> None:
+    ignored = shutil.ignore_patterns("*_test.py", "__pycache__", "node_modules", ".*cache", ".hypothesis", ".venv")
+    shutil.copytree(_PLUGIN_ROOT, target, ignore=ignored)
+
+
+def replace_code_with_raising(plugin_root: pathlib.Path) -> None:
+    for path in (plugin_root / "agent_toolkit").rglob("*"):
+        if path.is_file():
+            path.write_text("raise RuntimeError('作業ツリーの新しい版を読んだ')\n", encoding="utf-8")
 
 
 def write_distribution(directory: pathlib.Path, version: str) -> pathlib.Path:

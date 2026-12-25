@@ -3,10 +3,13 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
+import sys
+import types
 
 import pytest
 
-from agent_toolkit._common import plugin_environment, published_distribution
+from agent_toolkit._common import native_launch, plugin_environment, published_distribution
 from agent_toolkit._testing import distribution_files
 
 
@@ -186,3 +189,103 @@ def test_checkout_is_the_same_from_the_working_tree_and_the_distribution(dotfile
     root = dotfiles.resolve()
     assert published_distribution.checkout(root / "agent-toolkit") == root
     assert published_distribution.checkout(distribution_files.release(dotfiles, "b")) == root
+
+
+def _run_as_windows(monkeypatch: pytest.MonkeyPatch, launcher: pathlib.Path) -> None:
+    def execv(*_args: object) -> None:
+        raise AssertionError("起動元の終了を待たせずに置き換えた")
+
+    monkeypatch.setattr(published_distribution, "os", types.SimpleNamespace(name="nt", environ=os.environ, execv=execv))
+    for module in (plugin_environment, native_launch):
+        monkeypatch.setattr(module, "native_launcher", lambda: launcher)
+
+
+def test_windows_foreground_restart_waits_for_the_distribution_and_returns_its_exit_code(
+    dotfiles: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = distribution_files.release(dotfiles, "a")
+    launcher = dotfiles / "atk-launcher.exe"
+    _run_as_windows(monkeypatch, launcher)
+    started: list[list[str]] = []
+    popen = subprocess.Popen
+
+    def start(argv: list[str]) -> subprocess.Popen[bytes]:
+        started.append(argv)
+        return popen([sys.executable, "-c", "import time; time.sleep(0.2); raise SystemExit(7)"])
+
+    monkeypatch.setattr(published_distribution.subprocess, "Popen", start)
+
+    assert published_distribution.restart_in_foreground(release, ["serve", "--port", "1"]) == 7
+    script = str(release / "agent_toolkit" / "atk.py")
+    assert started == [[str(launcher), str(release), "--prepare-if-missing", script, "serve", "--port", "1"]]
+
+
+def test_windows_foreground_restart_keeps_waiting_until_the_interrupted_child_ends(
+    dotfiles: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run_as_windows(monkeypatch, dotfiles / "atk-launcher.exe")
+    outcomes: list[int | type[KeyboardInterrupt]] = [KeyboardInterrupt, KeyboardInterrupt, 3]
+
+    class Child:
+        def __enter__(self) -> Child:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            assert not outcomes, "子の終了を待たずに戻った"
+
+        def wait(self) -> int:
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, int):
+                return outcome
+            raise outcome
+
+    monkeypatch.setattr(published_distribution.subprocess, "Popen", lambda _argv: Child())
+
+    assert published_distribution.restart_in_foreground(distribution_files.release(dotfiles, "a"), ["serve"]) == 3
+
+
+def test_windows_restart_keeps_an_argument_with_a_space_whole(dotfiles: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = distribution_files.release(dotfiles, "a")
+    launcher = dotfiles / "a b" / "atk-launcher.exe"
+    _run_as_windows(monkeypatch, launcher)
+    monkeypatch.setattr(published_distribution, "release_inherited_locks", lambda: None)
+    started: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(published_distribution.os, "execv", lambda path, argv: started.append((path, argv)))
+
+    published_distribution.restart(release, ["serve"])
+
+    # Windowsの`os.execv`は、引数を空白でつないだ1つの文字列を渡す。 pyfltr: allow-comment(外部制約)
+    ((path, argv),) = started
+    script = release / "agent_toolkit" / "atk.py"
+    assert path == str(launcher)
+    assert " ".join(argv) == f'"{launcher}" {release} --prepare-if-missing {script} serve'
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(os.name != "nt", reason="Windowsの起動し直しの経路")
+def test_foreground_restart_returns_the_exit_code_of_the_windows_launcher(
+    dotfiles: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = distribution_files.release(dotfiles, "a")
+    (release / "scripts" / "atk.cmd").write_text("@exit /b 7\r\n", encoding="utf-8", newline="")
+    monkeypatch.setattr(plugin_environment, "native_launcher", lambda: None)
+
+    assert published_distribution.restart_in_foreground(release, ["serve"]) == 7
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの起動し直しの経路")
+def test_posix_foreground_restart_replaces_the_process(dotfiles: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Replaced(Exception):
+        pass
+
+    def execv(path: str, argv: list[str]) -> None:
+        raise Replaced(path, argv)
+
+    release = distribution_files.release(dotfiles, "a")
+    monkeypatch.setattr(published_distribution.os, "execv", execv)
+
+    with pytest.raises(Replaced) as replaced:
+        published_distribution.restart_in_foreground(release, ["serve"])
+
+    expected = published_distribution.restart_argv(release, ["serve"])
+    assert replaced.value.args == (expected[0], expected)

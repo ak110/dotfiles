@@ -143,23 +143,20 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         )
         if needed
     ]
+    stale = None
     try:
-        changed = systemd_user_unit.setup(
-            unit_path=_unit_path(),
-            executable_path=launcher,
-            unit_content=_UNIT_CONTENT,
-            log_tag="atk-serve",
-            service_name=_SERVICE_UNIT,
-            restart_needed=bool(reasons),
-            restart_reason=", ".join(reasons),
-            journal_identifier="atk-serve-setup",
-        )
+        changed = _apply_unit(launcher, reasons)
+        if changed and address is not None:
+            running = _wait_for_generation(address, generation, accept_other=not reasons)
+            if not reasons and running is not None and running.generation != generation:
+                # 起動の途中で上の照会に答えなかったサーバーが、公開の前の版で始まっていた。 pyfltr: allow-comment(判断の理由)
+                _apply_unit(launcher, ["コード更新"])
+                running = _wait_for_generation(address, generation)
+            if running is None or running.generation != generation:
+                stale = _stale_message(running, generation)
     except systemd_user_unit.UserManagerUnavailableError as error:
         failure = str(error) if legacy_failure is None else f"{legacy_failure} / {error}"
         return post_apply_outcome.PostApplyOutcome(failure=failure, next_action=error.next_action)
-    stale = None
-    if changed and address is not None:
-        stale = _wait_for_generation(address, generation)
     failures = [failure for failure in (legacy_failure, stale) if failure is not None]
     next_actions = []
     if legacy_failure is not None:
@@ -181,14 +178,31 @@ def _serve_address() -> tuple[str, int] | None:
     return config.host, config.port
 
 
-def _wait_for_generation(address: tuple[str, int], generation: str) -> str | None:
+def _apply_unit(launcher: pathlib.Path, reasons: list[str]) -> bool:
+    return systemd_user_unit.setup(
+        unit_path=_unit_path(),
+        executable_path=launcher,
+        unit_content=_UNIT_CONTENT,
+        log_tag="atk-serve",
+        service_name=_SERVICE_UNIT,
+        restart_needed=bool(reasons),
+        restart_reason=", ".join(reasons),
+        journal_identifier="atk-serve-setup",
+    )
+
+
+def _wait_for_generation(
+    address: tuple[str, int], generation: str, *, accept_other: bool = False
+) -> service_versions.ServeIdentity | None:
     deadline = time.monotonic() + _IDENTITY_WAIT_SECONDS
     while (running := service_versions.serve_identity(*address)) is None or running.generation != generation:
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= deadline or (accept_other and running is not None):
             break
         time.sleep(_IDENTITY_POLL_SECONDS)
-    else:
-        return None
+    return running
+
+
+def _stale_message(running: service_versions.ServeIdentity | None, generation: str) -> str:
     return (
         f"atk serveが公開中の配布物で動いていない（稼働: {(running and running.generation) or '取得不能'}、"
         f"配布物: {generation}、"

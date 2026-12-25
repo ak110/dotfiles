@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import pathlib
+import subprocess
 from typing import NoReturn
 
 from agent_toolkit._common import json_file, plugin_environment
@@ -135,9 +136,29 @@ def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
 
 
 def restart(plugin_root: pathlib.Path, arguments: list[str]) -> NoReturn:
+    """Windowsの`os.execv`は引数を空白でつなぐだけなので、空白を含む引数は引用符で囲んで渡す。
+    pyfltr: allow-comment(外部制約)
+    """
     argv = restart_argv(plugin_root, arguments)
     release_inherited_locks()
-    os.execv(argv[0], argv)
+    os.execv(argv[0], [subprocess.list2cmdline([value]) for value in argv] if os.name == "nt" else argv)
+
+
+def restart_in_foreground(plugin_root: pathlib.Path, arguments: list[str]) -> int:
+    """端末から起動した人へ、サーバーが終わるまで制御を返さず、終了コードを渡す。
+
+    Windowsの`os.execv`は今のプロセスを先に終えるため、子として起こして待つ。
+    Ctrl+Cは同じコンソールの子にも届くので、待つ側は子が終わるまで待ち続ける。
+    pyfltr: allow-comment(外部制約)
+    """
+    if os.name != "nt":
+        restart(plugin_root, arguments)
+    with subprocess.Popen(restart_argv(plugin_root, arguments)) as process:
+        while True:
+            try:
+                return process.wait()
+            except KeyboardInterrupt:
+                continue
 
 
 def release_inherited_locks(fd_directory: pathlib.Path = pathlib.Path("/proc/self/fd")) -> None:

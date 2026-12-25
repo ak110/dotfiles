@@ -478,6 +478,7 @@ class TestRunCodeGeneration:
         monkeypatch.setattr(setup_atk_serve.service_versions, "serve_identity", serve_identity)
         monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
         outcome = setup_atk_serve.run()
+        assert len(calls) == 1
         return outcome, calls[0]
 
     @pytest.mark.parametrize(("published", "restarts"), [("a", False), ("same", False), ("changed", True)])
@@ -524,6 +525,35 @@ class TestRunCodeGeneration:
 
         assert outcome.failure is None
         assert setup["restart_needed"] is False
+
+    @pytest.mark.parametrize("recovers", [True, False])
+    def test_restarts_once_when_a_silent_service_later_answers_with_old_code(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, recovers: bool
+    ) -> None:
+        old = self._running(distribution_files.release(prepared, "a"))
+        distribution_files.publish(prepared, "changed")
+        target = self._running(distribution_files.release(prepared, "changed"))
+        answers = [None, None, old]
+        calls: list[dict[str, typing.Any]] = []
+
+        def setup(**kwargs: typing.Any) -> bool:
+            calls.append(kwargs)
+            if kwargs["restart_needed"]:
+                answers[:] = [None, target if recovers else old]
+            return True
+
+        def serve_identity(_host: str, _port: int) -> ServeIdentity | None:
+            return answers.pop(0) if len(answers) > 1 else answers[0]
+
+        monkeypatch.setattr(systemd_user_unit, "setup", setup)
+        monkeypatch.setattr(setup_atk_serve.service_versions, "serve_identity", serve_identity)
+        if not recovers:
+            monkeypatch.setattr(setup_atk_serve, "_IDENTITY_WAIT_SECONDS", 0.05)
+
+        outcome = setup_atk_serve.run()
+
+        assert [(call["restart_needed"], call["restart_reason"]) for call in calls] == [(False, ""), (True, "コード更新")]
+        assert (outcome.failure is None) is recovers
 
     @pytest.mark.parametrize("answers", [False, True])
     def test_reports_failure_when_restarted_service_keeps_old_code(

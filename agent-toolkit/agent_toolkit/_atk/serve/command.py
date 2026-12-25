@@ -65,12 +65,13 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _move_to_published_distribution() -> None:
+def _move_to_published_distribution() -> int | None:
     launched = _child_atk.PLUGIN_ROOT
     target = _published_distribution.serving_root(launched)
-    if target != launched:
-        print(f"公開中の配布物{target}で起動し直す（起動したコードは{launched}）", file=sys.stderr, flush=True)
-        _published_distribution.restart(target, sys.argv[1:])
+    if target == launched:
+        return None
+    print(f"公開中の配布物{target}で起動し直す（起動したコードは{launched}）", file=sys.stderr, flush=True)
+    return _published_distribution.restart_in_foreground(target, sys.argv[1:])
 
 
 def dispatch(
@@ -100,8 +101,8 @@ def dispatch(
         args.serve_parser.error(
             "--published・--published-branch・--skip-serve・--skip-agents-serverは`atk serve versions`で指定してください。"
         )
-    if args.serve_action is None and not args.launched_code:
-        _move_to_published_distribution()
+    if args.serve_action is None and not args.launched_code and (moved := _move_to_published_distribution()) is not None:
+        return moved
     serve_cli = importlib.import_module("agent_toolkit._atk.serve.cli")
     if args.serve_action == "logs":
         return serve_cli.show_logs(follow=args.follow, since=args.since, priority=args.priority)

@@ -19,7 +19,13 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 - 起動は作業ツリーのランチャーから始まり、公開中の配布物へ移る。
   移る処理は、process-loopのスーパーバイザーと同じ`agent-toolkit/agent_toolkit/_common/published_distribution.py`を使う。
 - 配布物がない時と、公開中の配布物が版の照合に対応する前の版の時は、起動した作業ツリーのコードで動く。
-- 作業ツリーのコードで動かす時は`--launched-code`を付ける。
+- 作業ツリーのコードで試す時は、その作業ツリーのルートで`agent-toolkit/scripts/atk serve --launched-code`（Windowsでは`agent-toolkit\scripts\atk.cmd serve --launched-code`）を実行する。
+  `--launched-code`は、起動した`atk`のコードのまま動かす指定である。
+  エージェントの会話のPATHの`atk`は配布物のものになりうるため、付けても作業ツリーの変更は動かない。
+- 画面に出す別ホストの情報は、接続先の公開中の配布物のコードで動く補助が返す。
+  接続先に使える配布物がない時は、接続先の作業ツリーのコードで動く。
+  補助は配布物のディレクトリを作業ディレクトリにして動き、使用中の配布物はその間片付けられない。
+  接続先を更新しても、動いている補助は前の版のまま続き、次の接続から新しい版になる。
 - `update-dotfiles`は、公開中の配布物の中身（版番号と試験を除く）、ランチャー、unit、設定のどれかが変わった時と、作業ツリーや古い版で動いている時だけ再起動する。
 - 更新が再起動の前に失敗した時は、動いているサーバーが前の配布物のまま続く。
   使用中の配布物は、プロセスの引数にそのパスがある間は片付けられない。
@@ -77,6 +83,9 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
    `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装commitを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装commit> HEAD`が終了0）。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
+   `atk serve`の画面とAPIは、作業ツリーのHEADでなく配布物のコードで動く。
+   画面とAPIを観測する時は、先に次のコマンドが終了0になることも確かめ、終了0でなければ反映されるまで延ばす。
+   使うコマンドは`~/dotfiles/bin/atk serve versions --published <実装commitの完全OID> --published-branch <追跡系統> --skip-agents-server`である。
    公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    設定がないホストで手動で除外するには`--skip-serve`を使う。

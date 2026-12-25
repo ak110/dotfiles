@@ -351,6 +351,19 @@ def test_a_served_distribution_reports_the_commit_whose_content_it_runs(publicat
     assert _status(checkout, changed, running.identity()) == "mismatch"
 
 
+def test_a_served_distribution_knows_its_commit_even_if_first_asked_after_the_next_publication(publication):
+    _origin, checkout, first = publication
+    root = _release(checkout, "a", "1.0.0.1", "old")
+    _publish_release(checkout, "a", first)
+    running = versions.RunningCode(root)
+    changed = publish(checkout, "1.0.1")
+    _release(checkout, "b", "1.0.1.2", "new")
+    _publish_release(checkout, "b", changed)
+
+    assert (running.identity().revision, running.identity().version) == (first, "1.0.0.1")
+    assert _status(checkout, changed, running.identity()) == "mismatch"
+
+
 def test_a_distribution_published_without_its_source_commit_keeps_the_last_answer(publication):
     _origin, checkout, first = publication
     running = versions.RunningCode(_release(checkout, "a", "1.0.0.1", "old"))
