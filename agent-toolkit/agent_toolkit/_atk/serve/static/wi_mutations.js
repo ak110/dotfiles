@@ -18,6 +18,7 @@ import {
   answerWord, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
 import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {maskedNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
   loadEntriesAfterChange
@@ -239,7 +240,7 @@ export async function saveEntry() {
   try {
     await (runDetailMutation('save', byId('save-entry-button'),
       timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
-    `${key}を保存しました。`, null, matchesSaved));
+    result => `${key}を保存しました。${maskedNotice(result)}`, null, matchesSaved));
   } catch (error) {
     if (error.payload?.code === 'edit_conflict' || changesAttachments && error.status === 400) {
       const entry = await readCurrentMutationEntry(sent);
@@ -326,7 +327,7 @@ export async function saveAnswer() {
   try {
     await (runDetailMutation('answer', byId('save-answer-button'), send, result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :
-        answer.trim() ? `${key}へ${word}しました。` : `${key}の${word}を削除しました。`,
+        answer.trim() ? `${key}へ${word}しました。${maskedNotice(result)}` : `${key}の${word}を削除しました。`,
     showSent, matchesSaved));
   } catch (error) {
     if (error.payload?.code === 'edit_conflict') {

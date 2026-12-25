@@ -206,7 +206,7 @@ atk agents notify
 
 {markers["scope"]}
 
-### 作業ツリーと認証情報の扱い
+### 作業ツリーの扱い
 
 {markers["worktree"]}
 

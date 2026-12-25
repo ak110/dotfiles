@@ -30,6 +30,7 @@ MINIMUM_LENGTH = env_values.PROTECTED_MINIMUM_LENGTH
 _MAX_FILE_BYTES = 1024 * 1024
 
 PRIVATE_KEY_NAME = "秘密鍵"
+CREDENTIAL_NAME = "認証に使う名前に続く長い値"
 _BREAK = r"(?:\\[nr]|[ \t\r\n]|[0-9]+[\t→])+"
 _PRIVATE_KEY = (
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
@@ -117,7 +118,7 @@ class Catalog:
         return (*self.expressions, *PATTERNS)
 
     def markers(self) -> frozenset[str]:
-        names = (PRIVATE_KEY_NAME, *(name for name, _ in self.values), *(name for name, _ in self.patterns()))
+        names = (PRIVATE_KEY_NAME, CREDENTIAL_NAME, *(name for name, _ in self.values), *(name for name, _ in self.patterns()))
         return frozenset(marker(name) for name in names)
 
 
@@ -351,8 +352,12 @@ def _irregular(value: str) -> bool:
     return _IRREGULAR.fullmatch(value) is not None and not _ordinary(value)
 
 
-def contains(text: str, catalog: Catalog) -> bool:
-    return redact(text, catalog) != text or any(map(_irregular, diagnostic_redaction.credential_values(text)))
+def redact_for_storage(text: str, catalog: Catalog) -> str:
+    text = redact(text, catalog)
+    while found := {value for value in diagnostic_redaction.credential_values(text) if _irregular(value)}:
+        for value in sorted(found, key=len, reverse=True):
+            text = text.replace(value, marker(CREDENTIAL_NAME))
+    return text
 
 
 def redact_tree(value: Any, catalog: Catalog) -> Any:
