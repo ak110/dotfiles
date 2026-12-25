@@ -37,7 +37,7 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     await navigation.wait_for(state="visible")
     assert await navigation.locator("a").all_inner_texts() == [
         "ワークアイテム",
-        "処理対象WI一覧",
+        "レビューの記録",
         "process-loop",
         "エージェント",
         "セッション",
@@ -46,11 +46,11 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     ]
     assert await navigation.locator('a[aria-current="page"]').inner_text() == "ワークアイテム"
 
-    await navigation.get_by_role("link", name="処理対象WI一覧").click()
+    await navigation.get_by_role("link", name="レビューの記録").click()
     await harness.page.locator("#preview h1", has_text="初回").wait_for(state="visible")
     assert harness.page.url == harness.base_url + "/wi-processing-lists"
     assert (
-        await harness.page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]').inner_text() == "処理対象WI一覧"
+        await harness.page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]').inner_text() == "レビューの記録"
     )
 
     await harness.page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
@@ -73,9 +73,9 @@ async def test_navigation_does_not_reload_document(screen_harness: _ScreenHarnes
 
     await page.evaluate("() => { window.__atkReloadMarker = 'kept'; }")
 
-    await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
+    await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
     await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
-    assert await page.title() == "処理対象WI一覧 - atk serve"
+    assert await page.title() == "レビューの記録 - atk serve"
     assert await page.evaluate("() => window.__atkReloadMarker") == "kept"
     assert await page.evaluate("() => location.pathname") == "/wi-processing-lists"
 
@@ -110,7 +110,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.goto(harness.base_url + "/")
         await page.locator('.entry-select[data-key="awi.md"]').click()
         await delayed.requested.wait()
-        await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
+        await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await delayed.finish(page)
         await page.unroute("**/api/entries/awi.md", delayed)
@@ -122,7 +122,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await page.locator("#plans-filter").fill("初回")
         await delayed.requested.wait()
-        await playwright.async_api.expect(page.get_by_role("progressbar", name="処理対象WI一覧の本文を検索中")).to_be_visible()
+        await playwright.async_api.expect(page.get_by_role("progressbar", name="レビューの記録の本文を検索中")).to_be_visible()
         await playwright.async_api.expect(page.locator("#search-status")).to_be_empty()
         await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
         await page.locator("#sessions .session-item").first.wait_for(state="visible")
@@ -148,7 +148,7 @@ async def test_back_navigation_restores_previous_screen(screen_harness: _ScreenH
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
 
-    await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
+    await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
     await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
 
     await page.go_back()
@@ -176,7 +176,7 @@ async def test_direct_load_of_each_screen(screen_harness: _ScreenHarness) -> Non
             await harness.page.title()
             == {
                 "/": "ワークアイテム - atk serve",
-                "/plans": "処理対象WI一覧 - atk serve",
+                "/plans": "レビューの記録 - atk serve",
                 "/sessions": "セッション - atk serve",
                 "/agents": "エージェント - atk serve",
                 "/settings": "設定 - atk serve",
@@ -332,7 +332,7 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
     clicked: dict[str, object] = {}
     await page.goto(screen_harness.base_url + "/")
     for name, path in (
-        ("処理対象WI一覧", "/wi-processing-lists"),
+        ("レビューの記録", "/wi-processing-lists"),
         ("エージェント", "/agents"),
         ("セッション", "/sessions"),
         ("利用枠", "/usage"),
@@ -367,7 +367,7 @@ async def test_narrow_navigation_select_changes_screen_without_reload(screen_har
     ("path", "screen", "title"),
     [
         ("/", "wi", "ワークアイテム"),
-        ("/plans", "plans", "処理対象WI一覧"),
+        ("/plans", "plans", "レビューの記録"),
         ("/process-loop", "process-loop", "process-loop"),
         ("/sessions", "sessions", "セッション"),
         ("/agents", "agents", "エージェント"),
@@ -482,26 +482,26 @@ async def test_attached_plan_navigation_is_symmetric(screen_harness: _ScreenHarn
 
     await harness.page.locator('a[data-plan-path="plan.detail.md"]').click()
     await harness.page.get_by_role("heading", name="詳細ページ").wait_for(state="visible")
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.bugs.md"]').click()
     await harness.page.get_by_role("heading", name="バグページ").wait_for(state="visible")
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.plan-review.tsv"]').click()
     await playwright.async_api.expect(harness.page.locator("#plan-title")).to_have_text("plan.plan-review.tsv")
     await harness.page.get_by_role("columnheader", name="箇所").wait_for(state="visible")
     await harness.page.get_by_role("cell", name="implementation-review").wait_for(state="visible")
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.exec-review.tsv"]').click()
     await playwright.async_api.expect(harness.page.locator("#plan-title")).to_have_text("plan.exec-review.tsv")
     await harness.page.get_by_role("columnheader", name="箇所").wait_for(state="visible")
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.md"]').click()
     await harness.page.get_by_role("heading", name="初回").wait_for(state="visible")
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
 
 
 @pytest.mark.cpu_limit(

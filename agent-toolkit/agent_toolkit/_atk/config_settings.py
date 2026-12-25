@@ -486,7 +486,7 @@ _SETTING_DESCRIPTIONS = {
     ),
     "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
-    "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
+    "remote_hosts": "設定・レビューの記録・エージェント・セッションのSSH接続先",
 }
 
 

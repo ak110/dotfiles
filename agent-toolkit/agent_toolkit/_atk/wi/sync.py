@@ -14,7 +14,6 @@ import filelock
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
-from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
@@ -102,7 +101,6 @@ def has_remote(private_notes: pathlib.Path) -> bool:
 def init_local_private_notes_repo(root: pathlib.Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     run_git(["init"], cwd=root)
-    _file_lock.ensure_plan_lock_ignored(root / "plans" / ".agent-toolkit-plan-create.lock")
     run_git(["add", "-A"], cwd=root)
     run_git(
         [
@@ -135,11 +133,10 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
             )
             sys.exit(1)
         init_local_private_notes_repo(root)
-    _file_lock.ensure_plan_lock_ignored(root / "plans" / ".agent-toolkit-plan-create.lock")
     migrate_legacy_layout(root)
     if _private_notes.private_notes_override() is None and not (home / "private-notes").exists() and _has_no_items(root):
         _outcome.report_warning(
-            f"省略時の保存先へ自動生成したローカル管理用のprivate-notesを使っている（WIと処理対象WI一覧は0件）: {root}",
+            f"省略時の保存先へ自動生成したローカル管理用のprivate-notesを使っている（WIとレビューの記録は0件）: {root}",
             next_action="既存のprivate-notesを使う場合は、環境変数AGENT_TOOLKIT_PRIVATE_NOTESへそのパスを設定するか"
             "~/private-notesへ配置して再実行してください。この保存先を使い続ける場合は対応不要で、処理は継続しました。"
             f"AGENT_TOOLKIT_PRIVATE_NOTES={root}を設定すると、この警告は出力されなくなります",

@@ -2,6 +2,7 @@
 条件を変える場合は両方を変える。 pyfltr: allow-comment(連動先)
 """
 
+import os
 import pathlib
 import re
 from collections.abc import Mapping
@@ -71,6 +72,20 @@ def current_conversation_session_id(environ: Mapping[str, str]) -> str | None:
         if value:
             return value
     return None
+
+
+PROCESS_ROOT_SESSION_PREFIX = "mcp-"
+
+
+def resolve_owner_session_id() -> str | None:
+    return owner_session_id(os.environ) or current_conversation_session_id(os.environ)
+
+
+def resolve_conversation_session_id() -> str | None:
+    session_id = resolve_owner_session_id()
+    if session_id is None or session_id.startswith(PROCESS_ROOT_SESSION_PREFIX):
+        return None
+    return session_id
 
 
 HANDOFF_PATH_ENV = "AGENT_TOOLKIT_HANDOFF_PATH"

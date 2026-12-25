@@ -337,7 +337,7 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
     await harness.page.evaluate(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
-    await harness.page.wait_for_function("document.title === '処理対象WI一覧 - atk serve'")
+    await harness.page.wait_for_function("document.title === 'レビューの記録 - atk serve'")
 
     assert await harness.page.get_by_role("heading", name="後の選択").is_visible()
     assert not await harness.page.get_by_role("heading", name="先の選択").is_visible()
@@ -396,7 +396,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
 
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
     assert not await harness.page.locator("#copy-btn").is_disabled()
     assert not await harness.page.locator("#copy-path-btn").is_disabled()
     assert await harness.page.locator("#plan-title").text_content() == "second.md"
@@ -549,7 +549,7 @@ async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: 
     await watch_retry_presses(page)
     await serve_plans.schedule_broadcast(screen_harness.plans_state)
     notice = page.locator("#update-status")
-    await expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
+    await expect(notice).to_contain_text("レビューの記録の本文を取得できません。")
     await notice.get_by_role("button", name="再取得").click()
     await expect(notice).to_be_hidden()
     await page.evaluate(_NEXT_FRAME)
