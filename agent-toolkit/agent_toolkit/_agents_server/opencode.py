@@ -85,6 +85,7 @@ class _Turn:
     error: dict[str, Any] | None = None
     recovered: bool = False
     compacting: bool = False
+    continuing: bool = False
 
     @property
     def message(self) -> str:
@@ -97,9 +98,11 @@ class _Turn:
 
     def fail(self, error: Any) -> None:
         self.error = {"message": error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)}
+        self.continuing = False
         self.compacting |= isinstance(error, dict) and error.get("name") == "ContextOverflowError"
 
     def start_step(self) -> None:
+        self.continuing = True
         if self.error is not None and self.steps and self.steps[-1].reason is None:
             self.steps.pop()
         self.steps.append(_Step(summary=self.compacting))
@@ -191,6 +194,11 @@ class OpenCodeManager(CliTurnManager):
                 context_usage.record_context_usage(session, total, None)
         session.agent_message = turn.message
         return False
+
+    def interrupted_error(self, session: SessionState) -> dict[str, Any] | None:
+        turn = self._turn(session)
+        self._turns.pop(session.session_id, None)
+        return None if turn.continuing else turn.error
 
     def finish_process(self, session: SessionState, returncode: int | None, stderr: str, finalized: bool) -> None:
         del finalized
