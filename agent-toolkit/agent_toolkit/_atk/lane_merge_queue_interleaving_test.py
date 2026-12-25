@@ -134,6 +134,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
         lane_records, "is_ancestor", lambda _tree, head, tip: world.contents.get(head, {head}) <= world.contents[tip]
     )
     monkeypatch.setattr(lane_merge_queue, "queue", world.queue)
+    monkeypatch.setattr(lane_merge_queue, "_read", lambda *_values: dict.fromkeys(_CHANGES))
     monkeypatch.setattr(lane_merge_queue, "verify", world.verify)
     monkeypatch.setattr(lane_merge_queue, "transition_entries", world.adopt)
     monkeypatch.setattr(lane_merge_queue, "_repository", lambda _tree: "repo")

@@ -231,13 +231,17 @@ def _contains(tree: pathlib.Path, branch: str, head: str, base: str, tips: dict[
 
 
 @contextlib.contextmanager
-def _checking_candidate(tree: pathlib.Path, candidate: str) -> Generator[None]:
+def _checking_place(tree: pathlib.Path, *, suspect: typing.Callable[[], bool] = lambda: True) -> Generator[None]:
     """場所を取り違えた担当は、断られた理由だけを見ると正しい候補を作り直す。 pyfltr: allow-comment(判断の理由)"""
     try:
         yield
     except ValueError as error:
+        if not suspect():
+            raise
+        head = git_command.optional_stdout(["rev-parse", "--verify", "HEAD"], tree)
+        checked = f"候補として調べたHEAD: {head.strip()}\n" if head else ""
         raise ActionableError(
-            f"{error}\n候補として調べたHEAD: {candidate}\n候補として調べた作業ツリー: {tree}",
+            f"{error}\n{checked}候補として調べた場所: {tree}",
             next_action="調べた場所が候補の作業ツリーでなければ、候補は作り直さず、"
             "候補の作業ツリーを`--worktree`に指定して実行し直す。"
             f"候補の作業ツリーであれば、{for_error(error)}",
@@ -253,7 +257,8 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
         if len(parents) != 2 or parents[1] not in heads:
             raise ActionableError(
                 Check.AUTHORITY.explain(f"候補に、渡されたブランチのマージでないコミットがある: {current}"),
-                next_action="最新の統合先から、渡されたブランチを1本ずつ`git merge --no-ff`して候補を作り直す",
+                next_action="最新の統合先から、渡されたブランチを1本ずつ"
+                f"`git -C {tree} merge --no-ff`でマージして候補を作り直す",
             )
         merged = git_command.run(["merge-tree", "--write-tree", *parents], tree, capture_output=True, text=True, check=False)
         expected = merged.stdout.partition("\n")[0]
@@ -315,16 +320,19 @@ def verify(tree: pathlib.Path, argv: list[str], candidate: str, *, priority: boo
 
 
 def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[str]) -> dict[str, typing.Any]:
-    repository = _repository(tree)
+    with _checking_place(tree):
+        repository = _repository(tree)
     _require_publisher(repository)
-    candidate = lane_records.git(tree, "rev-parse", "HEAD")
-    with _checking_candidate(tree, candidate):
+    with _checking_place(tree):
+        candidate = lane_records.git(tree, "rev-parse", "HEAD")
         if lane_records.git(tree, "status", "--porcelain"):
             raise ActionableError(
                 Check.MISTAKE.explain("候補の作業ツリーに未コミットの変更がある"),
-                next_action="`git status`で変更の出所を確かめ、なくしてから同じ引数で再実行する",
+                next_action=f"`git -C {tree} status`で変更の出所を確かめ、なくしてから同じ引数で再実行する",
             )
-    items = _chosen(queue(tree, base_branch), chosen)
+    # 通信の失敗や待ちは、このリポジトリのブランチなら場所と関係がない。 pyfltr: allow-comment(判断の理由)
+    with _checking_place(tree, suspect=lambda: not set(chosen) <= _read(repository, base_branch).keys()):
+        items = _chosen(queue(tree, base_branch), chosen)
     pushed = False
     if any(not item["landed"] for item in items):
         tip = _fetch_base(tree, base_branch)
@@ -337,7 +345,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
             raise ValueError(
                 Check.AUTHORITY.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
             )
-        with _checking_candidate(tree, candidate):
+        with _checking_place(tree):
             _verify_merges(tree, base, candidate, {item["head"] for item in items})
             _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
         # マージキューは1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
@@ -389,11 +397,12 @@ def _chosen(current: Queue, chosen: Sequence[str]) -> list[Entry]:
         raise ValueError(Check.MISTAKE.explain("入れるブランチを重複なく1本以上指定する"))
     if missing := [branch for branch in chosen if branch not in known]:
         reasons = {item["branch"]: item["reason"] for item in (*current["unfit"], *current["waiting"])}
-        raise ValueError(
+        raise ActionableError(
             Check.AUTHORITY.explain(
                 "マージキューにないブランチは取り込まない: "
                 + "、".join(f"{branch}（{reasons.get(branch, 'マージキューにない')}）" for branch in missing)
-            )
+            ),
+            next_action="マージキューの一覧を読み直し、入れられるブランチだけで候補を作り直す",
         )
     return [known[branch] for branch in chosen]
 

@@ -168,23 +168,43 @@ def test_extra_commit_and_unlisted_branch_do_not_land(queue: _Queue) -> None:
     assert queue.tip() == queue.base
 
 
-@pytest.mark.parametrize("mistake", ["elsewhere", "uncommitted", "extra-commit"])
-def test_refused_candidate_tells_what_was_checked_and_how_to_point_elsewhere(queue: _Queue, mistake: str) -> None:
+@pytest.mark.parametrize(
+    "mistake", ["base", "uncommitted", "extra-commit", "not-git", "other-repository", "other-repository-without-the-base"]
+)
+def test_wrong_place_is_shown_with_how_to_point_to_the_candidate(queue: _Queue, mistake: str) -> None:
     _, branch, head = queue.add("first", {"a": "1"})
     queue.merge(head)
-    candidate = queue.flow.tmp / "candidate"
+    candidate, place, origin = queue.flow.tmp / "candidate", queue.repo, queue.origin
     queue.git("worktree", "add", "--quiet", "--detach", str(candidate), "HEAD")
     queue.git("checkout", "--quiet", "--detach", queue.base)
-    if mistake != "elsewhere":
+    if mistake in {"uncommitted", "extra-commit"}:
         (queue.repo / "extra").write_text("1", encoding="utf-8")
     if mistake == "extra-commit":
         git_repository.commit_all(queue.repo, "feat: 別の作業")
-    code, _, err = queue.land(branch)
-    assert code == 2
-    assert queue.git("rev-parse", "HEAD") in err and str(queue.repo) in err
-    assert "候補の作業ツリーを`--worktree`に指定" in err.partition("次の操作: ")[2]
+    if mistake == "not-git":
+        place = queue.flow.tmp / "plain"
+        place.mkdir()
+    if mistake.startswith("other-repository"):
+        url = "https://github.com/test/other.git"
+        place = git_repository.init_repository(queue.flow.tmp / "other", origin=url, commit_message="init")
+    if mistake == "other-repository-without-the-base":
+        queue.origin = git_repository.init_bare_repository(queue.flow.tmp / "other-origin.git")
+    code, _, err = queue.land(branch, tree=place)
+    queue.origin = origin
+    reason, _, action = err.partition("次の操作: ")
+    assert code == 2 and str(place) in reason and "候補の作業ツリーを`--worktree`に指定" in action
+    assert mistake == "not-git" or git_repository.git_output(place, "rev-parse", "HEAD") in reason
+    assert mistake != "uncommitted" or f"git -C {place} status" in action
     assert queue.tip() == queue.base
     assert queue.land(branch, tree=candidate)[0] == 0, "案内のとおり場所を直せば、同じ候補が入る"
+
+
+def test_failure_unrelated_to_the_place_does_not_blame_it(queue: _Queue) -> None:
+    _, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    queue.origin = queue.flow.tmp / "unreachable.git"
+    code, _, err = queue.land(branch)
+    assert code == 2 and "git fetch" in err and "--worktree" not in err
 
 
 def test_commit_of_another_wi_inside_a_branch_does_not_land(queue: _Queue) -> None:
@@ -234,7 +254,7 @@ def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
     place = "waiting" if change == "hold" else "unfit"
     assert [item["branch"] for item in listed[place]] == [branch]
     code, _, err = queue.land(branch)
-    assert code == 2 and "マージキューにないブランチは取り込まない" in err
+    assert code == 2 and "マージキューにないブランチは取り込まない" in err and "--worktree" not in err
     assert queue.tip() == queue.base
 
 
