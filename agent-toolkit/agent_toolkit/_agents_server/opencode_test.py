@@ -284,6 +284,9 @@ events, code = turns[1 if "--session" in sys.argv else 0]
 for event in events:
     if "sleep" in event:
         time.sleep(event["sleep"])
+    elif "wait" in event:
+        while not os.path.exists(event["wait"]):
+            time.sleep(0.01)
     elif "signal" in event:
         os.kill(os.getpid(), getattr(signal, event["signal"]))
     else:
@@ -419,14 +422,69 @@ async def test_error_of_an_ended_turn_does_not_reach_the_followup(
     assert (session.status, session.error, session.agent_message) == ("completed", None, _FINAL)
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize("pause", [0, 0.3])
-@pytest.mark.parametrize("continues", [False, True])
-def test_runner_waits_for_the_process_to_decide_after_an_error(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pause: float, continues: bool
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("events", "reason"),
+    [
+        pytest.param([*_WORK, _START, _API_ERROR, _text("途中")], "bad request example", id="unrecovered"),
+        pytest.param([*_CUT, _START, _text("途中")], None, id="continuing"),
+        pytest.param([*_CUT, *_SUMMARY, _CONTINUE, _START, _text("途中")], None, id="recovered"),
+    ],
+)
+async def test_interrupt_keeps_an_error_that_the_turn_has_not_continued_from(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]], reason: str | None
 ) -> None:
+    _replay(tmp_path, monkeypatch, ([*events, {"sleep": 60}], 0))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("依頼", str(tmp_path), "local/qwen")
+        async with manager._condition:
+            await manager._condition.wait_for(lambda: session.progress == "途中")
+        await manager.interrupt(session)
+    assert session.status == "interrupted"
+    assert session.error is None if reason is None else reason in session.error["message"]
+
+
+def _order_runner_around_the_error(monkeypatch: pytest.MonkeyPatch, looked: pathlib.Path | None) -> None:
+    handled: list[str] = []
+    process_event = opencode.OpenCodeManager.process_event
+    step = runner.Runner._step
+
+    async def handle(self: opencode.OpenCodeManager, session: SessionState, payload: dict[str, Any]) -> bool:
+        result = await process_event(self, session, payload)
+        if handled or payload["type"] == "error":
+            handled.append(payload["type"])
+        return result
+
+    async def look(self: runner.Runner) -> bool:
+        if looked is None and len(handled) == 1:
+            return False
+        sees_error = bool(handled) and all(task.done() for task in self._all_tasks())
+        result = await step(self)
+        if looked is not None and sees_error:
+            looked.touch()
+        return result
+
+    monkeypatch.setattr(opencode.OpenCodeManager, "process_event", handle)
+    monkeypatch.setattr(runner.Runner, "_step", look)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize(
+    ("looks_between", "continues"),
+    [
+        pytest.param(False, False, id="ends-before-the-runner-looks"),
+        pytest.param(False, True, id="continues-before-the-runner-looks"),
+        pytest.param(True, True, id="continues-after-the-runner-looks"),
+    ],
+)
+def test_runner_waits_for_the_process_to_decide_after_an_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, looks_between: bool, continues: bool
+) -> None:
+    looked = tmp_path / "looked"
+    pause = [{"wait": str(looked)}] if looks_between else []
     rest = [*_SUMMARY, _CONTINUE, *_ANSWER] if continues else []
-    _replay(tmp_path, monkeypatch, ([*_WORK, _START, _OVERFLOW, {"sleep": pause}, _text("途中"), *rest], 1))
+    _replay(tmp_path, monkeypatch, ([*_WORK, _START, _OVERFLOW, *pause, _text("途中"), *rest], 1))
+    _order_runner_around_the_error(monkeypatch, looked if looks_between else None)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _CREATE_PROCESS)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
