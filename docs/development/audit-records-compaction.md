@@ -12,7 +12,7 @@
   `source=compact`のAPI要求はなかった。
 - 同じ条件でAgentツールの子に読ませた会話: 子の自動圧縮4回で`source=compact`の要約要求が出た（窓100kで1回あたり約12〜18秒）。
 - tmux上の対話会話（同じ窓）: 自動圧縮11回がすべて置き換えで終わり、`source=compact`はなかった。
-- いずれも`routing through reactive`で、先行要約の経路は出なかった。
+- いずれも`routing through reactive`で、先行要約へ進んだ記録は出なかった。
   hookの`precompute`の`skip`自体は実機で観測していない。
 - 2.1.318の非対話の会話では、直接の`session.compact`がHooksErrorになり、`command.run({command:"compact"})`は圧縮と背景タスクの結果の回収に成功した（2026年11月4日）。
 - 予約の実行方法: 同じpluginからの`$.session.compact()`は、対話会話の2回と、置き換えだけを返す検証用pluginのどちらでも同じ結果になった。
@@ -22,7 +22,7 @@
 - 再検証: 使い捨てのディレクトリに大きな文書を置き、上の起動方法で順に読ませて文脈を窓まで増やす。
   デバッグログを`core never ran`、`source=compact`、`precompute`で検索し、メインの置き換えと子の要約要求を数える。
   対話会話はtmuxなどの擬似端末で起動する。
-  予約経路は、同じ対話会話で`compact_conversation`を引数なしで1回呼ばせてターンを終える。
+  予約から実行する手順は、同じ対話会話で`compact_conversation`を引数なしで1回呼ばせてターンを終える。
   ログに`session.compact (manual)`と`core never ran`の行が出て、`source=compact`と`skipped: re-entry`の行が出ないことを確かめる。
 
 ## agent-toolkit/skills/work-contract/SKILL.md：圧縮と再開の後の復元：2026年12月20日

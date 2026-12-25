@@ -90,7 +90,7 @@ gcloudを使わない端末と、mise以外で導入したgcloudが使える端�
 使いたいのにgcloudがない端末では、次のどれかを選ぶ。
 開発者モードなどでシンボリックリンクを作れるようにすると、その後の`update-dotfiles`がgcloudを導入する。
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
-組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
+組織管理端末では承認済みの導入方法を使うか、管理者に相談する。
 更新は端末の権限やOS設定を変更しない。
 
 Windowsでは、WinGetで入れたGitを`update-dotfiles`が更新し、管理者の確認の画面が出ることがある。

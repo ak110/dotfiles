@@ -19,17 +19,17 @@
 ## 同期先ドキュメント
 
 - engineを足すときは、委譲先と対話のホストのそれぞれへの導入の要否を判断し、導入を見送った理由を設計の記録に残す。
-- `docs/development/`に書くのは、ユーザーの決定、複数の部品にまたがる判断の理由と採らなかった案（1件2〜3文）、外部の仕様を確かめた記録、人かエージェントが実際に行う手順だけにする。
+- `docs/development/`に書くのは、ユーザーの決定、複数のモジュールにまたがる判断の理由と採らなかった案（1件2〜3文）、外部の仕様を確かめた記録、人かエージェントが実際に行う手順だけにする。
   1つのモジュールに収まる理由は、そのdocstringに1〜2文で書き、末尾に`pyfltr: allow-comment(判断の理由)`を付ける。
-  `__doc__`を`--help`に使うファイルでは、印が画面に出るため付けない（付けなくても検査を通る）。
+  `__doc__`を`--help`に使うファイルでは、印が画面に出るため付けない（付けなくてもチェックを通る）。
   今の動作の説明は書かない。
 - WIの登録から公開までの段と担当は`docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」にある。
   ユーザーの運用形態、WIの登録方法、回答の操作が変わるときは、`docs/guide/claude-code-workflows.md`「推奨ワークフロー」も同じ変更でそろえる。
 - `docs/guide/claude-code-models.md`「設定確認」は、ユーザーが実行する確認のコマンド、期待する結果、復旧の手順が変わるときに直す。
 - `.chezmoi-source/dot_codex/AGENTS.md`は`.chezmoi-source/dot_claude/rules/myprojects-common.md`から生成する。
-  Codexのメインへは入口`agent-toolkit:atk-mode`をSessionStartのhook案内で届ける。
+  Codexのメインへは最初に読むスキル`agent-toolkit:atk-mode`をSessionStartのhook案内で届ける。
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
-- 入口`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
+- 最初に読むスキル`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
   各起動の区分へ届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」で確かめる。
   `agent-toolkit/skills/delegate/references/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる元のファイルであり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。
 - 読込表は各文書の本文の表に置く。
@@ -43,7 +43,7 @@ basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で
 `version`と`description`の同期は`.claude/skills/agent-toolkit-edit/references/distribution.md`「生成物の同期」に従う。
 未対応フィールドによる導入失敗を防ぐため、toolkitのClaudeの依存配列は`.claude-plugin/plugin.json`だけに保ち、Agent Pluginsのルートマニフェストへは複製しない。
 
-`agent-basics/`の文書を編集したときは、toolkit未導入環境での破綻を防ぐため、agent-basics単独の読者でも完結して使えることを確かめる。
+`agent-basics/`の文書を編集したときは、toolkit未導入環境で手順や参照が成り立たなくなるのを防ぐため、agent-basics単独の読者でも完結して使えることを確かめる。
 
 1. 本文の用語、手順、参照先が、agent-basicsの中で定義されているか一般の語かを1つずつ確かめる。
 2. agent-toolkitの工程名、WI系の語、`atk`の操作、役割文書や`atk-mode`の手順書の名前などを前提なしに使っていれば、一般の語へ置き換えるか、プロジェクトがその運用を定める場合に従う条件付きの記述にする。

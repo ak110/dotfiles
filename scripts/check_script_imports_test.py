@@ -149,7 +149,7 @@ def test_atk_foundation_cannot_call_upper_parts(
     target.write_text(source, encoding="utf-8")
 
     assert check_script_imports.main() == 1
-    assert f"{path}:" in (error := capsys.readouterr().err) and "`_atk`の土台から" in error
+    assert f"{path}:" in (error := capsys.readouterr().err) and "`_atk`の下層から" in error
 
 
 @pytest.mark.parametrize(

@@ -24,7 +24,11 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _fetch_json  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+    _fetch_json,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -43,51 +47,52 @@ async def _open_setting(row: playwright.async_api.Locator) -> None:
     await playwright.async_api.expect(row).to_have_attribute("open", "")
 
 
-@pytest.mark.parametrize("mobile", [False, True])
 @pytest.mark.cpu_limit(1.5, reason="実ブラウザーで3分類の設定配置と検索結果を、PC・モバイルの両方で確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarness, mobile: bool) -> None:
+async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    if mobile:
-        await page.set_viewport_size({"width": 390, "height": 844})
-    await page.goto(screen_harness.base_url + "/settings")
-    expect = playwright.async_api.expect
-    await expect(page.locator('[data-setting="weekly_research_x_env"]')).to_have_count(1)
-    for title, group, keys in (
-        (
-            "週次・自動実行",
-            "automation",
-            [
-                "weekly_research_auto_start",
+    for width, height in ((1280, 720), (390, 844)):
+        async with _at_viewport(page, width, height):
+            await page.goto(screen_harness.base_url + "/settings")
+            expect = playwright.async_api.expect
+            await expect(page.locator('[data-setting="weekly_research_x_env"]')).to_have_count(1)
+            for title, group, keys in (
+                (
+                    "週次・自動実行",
+                    "automation",
+                    [
+                        "weekly_research_auto_start",
+                        "weekly_research_x_api",
+                        "weekly_research_x_env",
+                        "weekly_meta_auto_start",
+                        "session_review_auto_start",
+                    ],
+                ),
+                (
+                    "接続・資格情報",
+                    "connections",
+                    ["claude_credits_env", "codex_payg_provider", "gemini_credits_api_key", "gemini_payg_api_key"],
+                ),
+                ("利用枠", "usage", ["gemini_payg_account", "gemini_payg_weekly_budget_usd"]),
+                ("環境", "other", ["agents_concurrency"]),
+            ):
+                if width == 390:
+                    await page.locator("#settings-group-picker").select_option(label=title)
+                else:
+                    await (
+                        page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
+                    )
+                for key in keys:
+                    await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
+            await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(3)
+            await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
+            await page.locator("#settings-search").fill("weekly_research_x")
+            rows = page.locator("[data-setting]:visible")
+            await expect(rows).to_have_count(2)
+            assert set(await rows.evaluate_all("rows => rows.map(row => row.dataset.setting)")) == {
                 "weekly_research_x_api",
                 "weekly_research_x_env",
-                "weekly_meta_auto_start",
-                "session_review_auto_start",
-            ],
-        ),
-        (
-            "接続・資格情報",
-            "connections",
-            ["claude_credits_env", "codex_payg_provider", "gemini_credits_api_key", "gemini_payg_api_key"],
-        ),
-        ("利用枠", "usage", ["gemini_payg_account", "gemini_payg_weekly_budget_usd"]),
-        ("環境", "other", ["agents_concurrency"]),
-    ):
-        if mobile:
-            await page.locator("#settings-group-picker").select_option(label=title)
-        else:
-            await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
-        for key in keys:
-            await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
-    await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(3)
-    await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
-    await page.locator("#settings-search").fill("weekly_research_x")
-    rows = page.locator("[data-setting]:visible")
-    await expect(rows).to_have_count(2)
-    assert set(await rows.evaluate_all("rows => rows.map(row => row.dataset.setting)")) == {
-        "weekly_research_x_api",
-        "weekly_research_x_env",
-    }
+            }
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -654,60 +659,63 @@ async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
         await page.screenshot(path=pathlib.Path(directory) / f"{name}.png")
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_items_show_values_and_hide_descriptions(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _remotes(tmp_path, monkeypatch, ("alpha",))
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/settings")
-    expect = playwright.async_api.expect
-    await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-    groups = ("接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
-    for index, title in enumerate(groups):
-        if width < 600:
-            await page.locator("#settings-group-picker").select_option(label=title)
-        else:
-            await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
-        await _screenshot(page, f"settings-closed-{width}-{index}")
-        summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
-        clipped = await summaries.evaluate_all(
-            """items => items.flatMap(item => [...item.querySelectorAll(".settings-row-label, .settings-current-values")]
-                .filter(part => part.scrollWidth > part.clientWidth + 1 || !part.checkVisibility() ||
-                    part.getBoundingClientRect().right > item.getBoundingClientRect().right + 1)
-                .map(part => part.textContent))"""
-        )
-        assert clipped == [], title
-        descriptions = page.locator("#settings-content details.settings-row:visible .setting-description")
-        assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
-    item = page.locator('[data-setting="agents_concurrency"]')
-    await page.locator("#settings-search").fill("agents_concurrency")
-    closed_value = await item.locator("summary .settings-current-values").text_content()
-    assert closed_value
-    await _open_setting(item)
-    await expect(item.locator(".setting-description")).to_be_visible()
-    await expect(item.locator("summary .settings-current-values")).to_be_hidden()
-    await expect(item.locator("summary .settings-row-label")).to_be_visible()
-    await _screenshot(page, f"settings-item-open-{width}")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/settings")
+            expect = playwright.async_api.expect
+            await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
+            groups = ("接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
+            for index, title in enumerate(groups):
+                if width < 600:
+                    await page.locator("#settings-group-picker").select_option(label=title)
+                else:
+                    await (
+                        page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
+                    )
+                await _screenshot(page, f"settings-closed-{width}-{index}")
+                summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
+                clipped = await summaries.evaluate_all(
+                    """items => items.flatMap(item => [
+                        ...item.querySelectorAll(".settings-row-label, .settings-current-values")]
+                        .filter(part => part.scrollWidth > part.clientWidth + 1 || !part.checkVisibility() ||
+                            part.getBoundingClientRect().right > item.getBoundingClientRect().right + 1)
+                        .map(part => part.textContent))"""
+                )
+                assert clipped == [], title
+                descriptions = page.locator("#settings-content details.settings-row:visible .setting-description")
+                assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
+            item = page.locator('[data-setting="agents_concurrency"]')
+            await page.locator("#settings-search").fill("agents_concurrency")
+            closed_value = await item.locator("summary .settings-current-values").text_content()
+            assert closed_value
+            await _open_setting(item)
+            await expect(item.locator(".setting-description")).to_be_visible()
+            await expect(item.locator("summary .settings-current-values")).to_be_hidden()
+            await expect(item.locator("summary .settings-row-label")).to_be_visible()
+            await _screenshot(page, f"settings-item-open-{width}")
 
 
-@pytest.mark.parametrize("width", [390, 1280])
 @pytest.mark.cpu_limit(3.0, reason="通常幅と狭幅で一覧を追加、変更、削除して毎回ページを読み直す。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_private_terms_edit(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_private_terms_edit(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 844})
-    await page.goto(screen_harness.base_url + "/settings")
-    for value in ('["架空","Qz"]', '["Qz"]', "[]"):
-        await page.locator("#settings-search").fill("private_terms")
-        row = page.locator('[data-setting="private_terms"]')
-        await _open_setting(row)
-        field = row.locator('input:not([type="hidden"]), textarea').first
-        await field.fill(value)
-        await row.get_by_role("button", name="保存", exact=True).click()
-        await playwright.async_api.expect(row.get_by_text("保存しました。", exact=True)).to_contain_text("保存")
-        assert config_settings.saved_private_terms() == tuple(json.loads(value))
-        await page.reload()
+    for width in [390, 1280]:
+        async with _at_viewport(page, width, 844):
+            await page.goto(screen_harness.base_url + "/settings")
+            for value in ('["架空","Qz"]', '["Qz"]', "[]"):
+                await page.locator("#settings-search").fill("private_terms")
+                row = page.locator('[data-setting="private_terms"]')
+                await _open_setting(row)
+                field = row.locator('input:not([type="hidden"]), textarea').first
+                await field.fill(value)
+                await row.get_by_role("button", name="保存", exact=True).click()
+                await playwright.async_api.expect(row.get_by_text("保存しました。", exact=True)).to_contain_text("保存")
+                assert config_settings.saved_private_terms() == tuple(json.loads(value))
+                await page.reload()

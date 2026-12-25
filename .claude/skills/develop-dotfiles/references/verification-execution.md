@@ -117,6 +117,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 - pytestは試験が所有するCPU（子プロセスと待機は除く）と実時間を別に判定する。
   net CPUが0.5秒以上（暗号化した通信で動かす画面の試験は1秒以上）なら警告だけで、マージまで進めてよい。
+  どちらの上限にも、1件の中で`_at_viewport`により確かめた画面の大きさの数を掛ける。
   個別の警告ラインは`pytest.mark.cpu_limit(seconds, reason=...)`（試験本体だけなら`call_limit`）で指定し、gross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
 - ハングはpytest-timeoutで打ち切る（既定10秒、CIは90秒、`統合時の検証`・`-m browser`・エージェントの会話の中の起動は60秒）。
   共通プラグインが値を選ぶので、担当は`PYTEST_TIMEOUT`や`--timeout`を指定しない。
@@ -142,7 +143,7 @@ gh run list --workflow ci.yaml --status success --limit 100 --json headBranch,cr
 gh api --paginate "repos/{owner}/{repo}/actions/runs/<run ID>/jobs?per_page=100" --jq '.jobs[]|select(.conclusion!="skipped")|[.completed_at,.name,(((.started_at|fromdate)-(.created_at|fromdate))/6|round/10),(((.completed_at|fromdate)-(.started_at|fromdate))/6|round/10)]|@tsv' | sort
 ```
 
-`ci.yaml`・`audit.yaml`・`release-rust-binaries.yaml`の各ジョブの`timeout-minutes`は、同じジョブの直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
+`.github/workflows/`の各ジョブの`timeout-minutes`は、同じジョブの直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
 正常完了が少ないジョブは前の同じ定義の実績で補い、範囲を変更記録に残す。
 構成や律速の処理を変えたら算出し直す。
 pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles/references/verification.md`「pytest分割の所要記録更新」で記録を更新する。

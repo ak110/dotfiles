@@ -6,7 +6,7 @@
 
 - 観測日: 2026年12月12日。
   公式のCSPビルドの資料は、非対応の例に`x-html`と、`x-init`のインライン式から呼ぶ`$el.insertAdjacentHTML()`を挙げる。
-  `x-html`の実装と資料をcommit `5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040`で照合し、リリースタグの版と一致した。
+  `x-html`の実装と資料をcommit `5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040`で見比べ、リリースタグの版と一致した。
 - 観測したバージョン: `@alpinejs/csp` 3.17.6。
 - 再検証手段: [3.17.6のCSP資料「HTML Injection」](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/docs/src/en/advanced/csp.md#html-injection)で、非対応の2つの例と呼び出し位置を確かめる。
   [同版のCSPビルドの`x-html`実装](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/csp/src/directives/x-html.js)で、`html`ディレクティブが挿入せずエラーを通知することを確かめる。
@@ -15,9 +15,9 @@
 ## agent-basics/skills/coding-standards/references/gitlab-ci.md：lint / 検証：2026年12月12日
 
 - 観測日: 2026年12月12日。
-  公式APIの資料では、CI lintの入口は`POST /projects/:id/ci/lint`（送ったYAMLを検査）と`GET /projects/:id/ci/lint`（リポジトリの構成を検査）だけである。
-  GETは`content_ref`を省くと既定ブランチを検査し、どちらも静的チェックと生成のシミュレーション（`dry_run`）を区別する。
-  版別資料はSelf-Managed 17.11と既定版で照合した。
+  公式APIの資料では、CI lintのエンドポイントは`POST /projects/:id/ci/lint`（送ったYAMLを検証）と`GET /projects/:id/ci/lint`（リポジトリの構成を検証）だけである。
+  GETは`content_ref`を省くと既定ブランチを検証し、どちらも静的チェックと生成のシミュレーション（`dry_run`）を区別する。
+  版別資料はSelf-Managed 17.11と既定版で見比べた。
   2版の実装では、GET・POSTのどちらも生成シミュレーションに`:push`を渡す。
   実サーバーでのlintとパイプラインの実行は行っていない。
 - 観測したバージョン: GitLab 17.11の版別資料、2026年12月12日時点の既定版の資料。
@@ -82,7 +82,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_tool
 
 - 観測日: 2026年12月12日。
   公式資料はattachmentを「available in Svelte 5.29 and newer」とし、attachmentはeffectの中で動き、同期的に読んだリアクティブな値だけを追跡して再実行する。
-  5.29.0の実装を照合し、資料と一致した。
+  5.29.0の実装と見比べ、資料と一致した。
 - 観測したバージョン: Svelte 5.29.0。
 - 再検証手段: [`{@attach}`の公式資料](https://svelte.dev/docs/svelte/@attach)の冒頭で、利用可能な版と実行・再実行・後片付けの条件を確かめる。
   [`$effect`の依存の説明](https://svelte.dev/docs/svelte/$effect#Understanding-dependencies)で、同期的に読む値と`await`の後などで読む値の扱いを比べる。
@@ -121,7 +121,7 @@ Claude Agent SDK 0.2.168の起動環境はos.environへoptions.envを重ねる�
   `assert observed == local_changes`が`local-0.txt`の欠落で失敗し、縮小を含む所要は164.66秒だった（CPUの上限超過も報告）。
   負の対照Bは、`_pull_impl`の`if is_worktree_dirty(private_notes, result_runner=result_runner):`（基点の270行、2つの回復関数の後で分岐とdirtyが重なるときだけ通る分岐）の内側の先頭へ1行を足した。
   足した行は`run_git(["checkout", "--", "."], private_notes)`で、直後の`_forward_error_output(merge_error)`以降は変えない。
-  dirty判定より前に置くと別の経路と失敗になるため、この位置に限る。
+  dirty判定より前に置くと別の分岐を通って別の失敗になるため、この位置に限る。
   `base.txt`の内容の比較が`'base\n' == 'uncommitted\n'`で失敗し、所要は84.10秒だった。
   どちらも縮小後の反例は`choices=[0, 0, 0, 0, 0, 0, 0, 0]`で、固定の前置きの列だけで失敗した。
   対照の後に`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、差分がないことを確かめてから同じコマンドで成功した（1 passed）。

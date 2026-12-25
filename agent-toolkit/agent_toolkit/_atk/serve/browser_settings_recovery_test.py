@@ -16,7 +16,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -334,30 +337,31 @@ async def test_focus_moves_to_the_common_row_when_a_peer_row_is_merged(
     await expect(editor.get_by_label("共通")).to_be_focused()
 
 
-@pytest.mark.parametrize("width", [1280, 320])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_merged_host_caption_wraps_between_host_names(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_merged_host_caption_wraps_between_host_names(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 800})
-    await page.goto(screen_harness.base_url + "/settings")
-    await page.locator("#settings-content details.settings-row").first.wait_for(state="visible")
-    names = ["browser-test", "helios-workstation", "euryale"]
-    clipped = await page.evaluate(
-        """async names => {
-          const base = document.querySelector('script[type="module"]').src.replace(/[^/]+$/, '');
-          const {setHostCaption} = await import(base + 'settings_parts.js');
-          const rows = document.createElement('div');
-          rows.className = 'settings-host-rows';
-          rows.innerHTML = '<div class="settings-host-row"><label></label><div class="settings-host-value"><input></div></div>';
-          document.querySelector('#settings-content > section').append(rows);
-          const label = rows.querySelector('label');
-          setHostCaption(label, names);
-          const parts = [...label.querySelectorAll('.settings-host-name')];
-          const clipped = parts.filter(part => part.scrollWidth > part.clientWidth).length;
-          const result = [label.title, parts.map(part => part.textContent), clipped];
-          rows.remove();
-          return result;
-        }""",
-        names,
-    )
-    assert clipped == ["・".join(names), names, 0]
+    for width in [1280, 320]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(screen_harness.base_url + "/settings")
+            await page.locator("#settings-content details.settings-row").first.wait_for(state="visible")
+            names = ["browser-test", "helios-workstation", "euryale"]
+            clipped = await page.evaluate(
+                """async names => {
+                  const base = document.querySelector('script[type="module"]').src.replace(/[^/]+$/, '');
+                  const {setHostCaption} = await import(base + 'settings_parts.js');
+                  const rows = document.createElement('div');
+                  rows.className = 'settings-host-rows';
+                  rows.innerHTML = '<div class="settings-host-row"><label></label>'
+                    + '<div class="settings-host-value"><input></div></div>';
+                  document.querySelector('#settings-content > section').append(rows);
+                  const label = rows.querySelector('label');
+                  setHostCaption(label, names);
+                  const parts = [...label.querySelectorAll('.settings-host-name')];
+                  const clipped = parts.filter(part => part.scrollWidth > part.clientWidth).length;
+                  const result = [label.title, parts.map(part => part.textContent), clipped];
+                  rows.remove();
+                  return result;
+                }""",
+                names,
+            )
+            assert clipped == ["・".join(names), names, 0]

@@ -7,12 +7,9 @@ import pytest
 import yaml
 
 from _test_helpers import (
-    _JUNIT_UPLOAD,
-    _OWNS,
-    _RESULT_RUNS,
     REPO_ROOT,
     expanded_workflow_steps,
-    owner_container_value,
+    load_workflow_file,
     workflow_jobs,
     workflow_mapping,
     workflow_steps,
@@ -22,32 +19,88 @@ from _test_helpers import (
 )
 
 
-@pytest.mark.parametrize(
-    "job_name,dependencies",
-    [
-        ("pytest-toolkit-result", ["pytest-toolkit"]),
-        ("python-lint-result", ["python-lint"]),
-        ("browser-e2e-result", ["browser-e2e-shards"]),
-    ],
-)
-def test_required_results_use_needs(workflow_data: dict[str, object], job_name: str, dependencies: list[str]) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
-    assert job["needs"] == ["common-ci-owner", *dependencies]
-    assert job["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
-    step = workflow_steps(job)[-1]
-    assert workflow_mapping(step["env"]) == {
-        "OWNS": "${{ needs.common-ci-owner.outputs.owns }}",
-        "OWNER_REASON": "${{ needs.common-ci-owner.outputs.reason }}",
-        "NEEDS": "${{ toJSON(needs) }}",
+def _common_jobs() -> dict[str, dict[str, object]]:
+    return {name: workflow_mapping(job) for name, job in workflow_jobs(load_workflow_file("common-checks.yaml")).items()}
+
+
+def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
+    jobs = _common_jobs()
+    call = jobs.pop("required")
+    # 表示名は、飛ばした時に`common-checks / required`、動かした時に`common-checks / required / result`になる。
+    # pyfltr: allow-comment(外部制約)
+    assert call["uses"] == "./.github/workflows/required-result.yaml"
+    assert call["if"] == "${{ always() && inputs.required != 'false' }}"
+    needs = call["needs"]
+    assert isinstance(needs, list) and sorted(needs) == sorted(jobs)
+    assert workflow_mapping(call["with"])["needs"] == "${{ toJSON(needs) }}"
+    ((_, value),) = workflow_jobs(load_workflow_file("required-result.yaml")).items()
+    result = workflow_mapping(value)
+    assert result["name"] == "result"
+    # 飛ばしたcheckは合格に数えられるため、依存jobの失敗でも取り消しでも動かす。 pyfltr: allow-comment(判断の理由)
+    assert result["if"] == "${{ always() }}"
+    _, check = workflow_steps(result)
+    assert "if" not in check
+    assert check["run"] == "python3 scripts/ci_result.py"
+    assert workflow_mapping(check["env"]) == {
+        "NEEDS": "${{ inputs.needs }}",
+        "RUST": "${{ inputs.rust }}",
+        "BROWSER": "${{ inputs.browser }}",
+        "INTERLEAVINGS": "${{ inputs.interleavings }}",
+        "SCOPE_REASON": "${{ inputs.scope_reason }}",
     }
-    assert step["run"] == "python3 scripts/ci_result.py"
 
 
-@pytest.mark.parametrize("name", ["ci.yaml", "audit.yaml", "release-rust-binaries.yaml"])
+def test_required_result_runs_only_where_the_ruleset_needs_it() -> None:
+    owner = workflow_mapping(workflow_jobs(load_workflow_file("ci.yaml"))["common-ci-owner"])
+    assert workflow_mapping(owner["env"])["REQUIRED"] == (
+        "${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/') }}"
+    )
+    assert workflow_mapping(owner["outputs"])["required"] == "${{ env.REQUIRED }}"
+
+
+def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> None:
+    # 条件つきのjobを足した時は、`scripts/ci_result.py`が`skipped`を許すjobと、`ci.yaml`のstep
+    # 「全部の検査を実行する。飛ばすjob:」に書く名前も直す。 pyfltr: allow-comment(連動先)
+    jobs = _common_jobs()
+    assert {name: job["if"] for name, job in jobs.items() if "if" in job} == {
+        "rust-lint": "inputs.rust != 'false'",
+        "browser-e2e-shards": "inputs.browser != 'false'",
+        "interleaving": "inputs.interleavings != ''",
+        "required": "${{ always() && inputs.required != 'false' }}",
+    }
+    lint = workflow_jobs(load_workflow_file("python-lint.yaml"))
+    skippable = {
+        (name, str(step.get("name")), str(step["if"]))
+        for name, job in {**jobs, **lint}.items()
+        for step in workflow_steps(workflow_mapping(job))
+        if "if" in step and not re.match(r"\$\{\{ (?:failure|!cancelled)\(\)(?! && inputs)", str(step["if"]))
+    }
+    marker = "共通CI比較元: ${{ inputs.compare_base }} (attempt ${{ github.run_attempt }})"
+    assert skippable == {
+        ("test-windows-codex", "atk-launcherの検証", "${{ !cancelled() && inputs.rust != 'false' }}"),
+        ("test-windows-codex", "atk.exeの検証", "inputs.rust != 'false'"),
+        ("python-lint-other", marker, "github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')"),
+    }
+
+
+def test_called_workflows_receive_every_input() -> None:
+    for name in ("ci.yaml", "common-checks.yaml"):
+        for value in workflow_jobs(load_workflow_file(name)).values():
+            job = workflow_mapping(value)
+            if "uses" in job:
+                called = load_workflow_file(str(job["uses"]).rsplit("/", 1)[1])
+                inputs = workflow_mapping(workflow_mapping(workflow_mapping(called["on"])["workflow_call"])["inputs"])
+                assert workflow_mapping(job["with"]).keys() == inputs.keys(), name
+
+
+@pytest.mark.parametrize("name", sorted(path.name for path in (REPO_ROOT / ".github/workflows").glob("*.yaml")))
 def test_every_job_fails_on_unintended_slowdown(name: str) -> None:
     text = (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
     jobs = workflow_jobs(workflow_mapping(yaml.load(text, Loader=yaml.BaseLoader)))
     for job_name, job in jobs.items():
+        # 再利用workflowを呼ぶjobは上限を指定できず、呼ばれる側のjobが持つ。 pyfltr: allow-comment(外部制約)
+        if "uses" in workflow_mapping(job):
+            continue
         minutes = str(workflow_mapping(job).get("timeout-minutes", ""))
         assert minutes.isdecimal() and 0 < int(minutes) < 360, job_name
 
@@ -98,24 +151,6 @@ def test_diagnostic_log_uploads_stay_on_one_drive() -> None:
     assert f"$destination = Join-Path $env:RUNNER_TEMP '{staging_dir}'" in str(collection["run"])
 
 
-def test_required_check_display_names(workflow_data: dict[str, object]) -> None:
-    jobs = workflow_jobs(workflow_data)
-    for key, display in {
-        "test-linux": "test-linux",
-        "test-windows-result": "test-windows",
-        "python-lint-result": "python-lint (3.15)",
-        "pytest-root-result": "pytest (3.15)",
-        "pytest-toolkit-result": "pytest-toolkit (3.15)",
-        "rust-lint": "rust-lint",
-        "browser-e2e-result": "browser-e2e",
-        "update-dotfiles-upgrade-windows": "update-dotfiles-upgrade (windows)",
-    }.items():
-        assert workflow_mapping(jobs[key])["name"] == (
-            f"${{{{ needs.common-ci-owner.outputs.owns == 'false' && '{display} (non-owner)' || '{display}'" + " }}"
-        )
-    assert workflow_mapping(jobs["plugin-version"])["name"] == "plugin-version"
-
-
 def _makefile_variable(name: str) -> str:
     text = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     match = re.search(rf"^{re.escape(name)} := (.+)$", text, flags=re.MULTILINE)
@@ -124,8 +159,8 @@ def _makefile_variable(name: str) -> str:
 
 
 def test_ci_deps_check_matches_ci_container(workflow_data: dict[str, object]) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)["python-lint"])
-    assert _makefile_variable("CI_CONTAINER_IMAGE") == owner_container_value(job, "image")
+    job = workflow_mapping(workflow_jobs(workflow_data)["python-lint-other"])
+    assert _makefile_variable("CI_CONTAINER_IMAGE") == workflow_mapping(job["container"])["image"]
 
     install = next(step for step in expanded_workflow_steps(job) if step.get("name") == "ネイティブ依存インストール")
     install_lines = [line.strip() for line in str(install["run"]).splitlines() if "apt-get install" in line]
@@ -136,7 +171,7 @@ def test_ci_deps_check_matches_ci_container(workflow_data: dict[str, object]) ->
     versions = {
         str(workflow_mapping(workflow_mapping(value)["env"])["UV_PYTHON"])
         for name, value in workflow_jobs(workflow_data).items()
-        if name in {"python-lint", "pytest-root", "pytest-toolkit"}
+        if name in {"python-lint-other", "pytest-root", "pytest-toolkit"}
     }
     assert set(_makefile_variable("CI_PYTHON_VERSIONS").split()) == versions
 
@@ -168,7 +203,6 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
     pytest_index = names.index(pytest_name)
     assert names.count(pytest_name) == 1
     pytest_step = steps[pytest_index]
-    assert str(pytest_step["if"]).startswith(_OWNS)
 
     command = str(pytest_step["run"])
     assert command.startswith("set -euo pipefail\n")
@@ -181,7 +215,7 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
     annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
     assert "scripts/ci_annotations.py" in str(annotate["run"])
     assert str(upload["uses"]).startswith("actions/upload-artifact@")
-    assert upload["if"] == _JUNIT_UPLOAD
+    assert upload["if"] == "${{ !cancelled() && steps.pytest.outputs.junit != '' }}"
     assert "continue-on-error" not in pytest_step and "continue-on-error" not in upload
     settings = workflow_mapping(upload["with"])
     assert settings["path"] == "${{ steps.pytest.outputs.junit }}"
@@ -200,25 +234,19 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
 
 def test_root_pytest_uses_job_local_memory_for_dependencies(workflow_data: dict[str, object]) -> None:
     root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
-    mount = owner_container_value(root, "options")
+    mount = str(workflow_mapping(root["container"])["options"])
     assert "--tmpfs /opt/pytest-env:exec,size=3g" in mount
     steps = workflow_steps(root)
     link = next(i for i, step in enumerate(steps) if step.get("run") == "ln -s /opt/pytest-env .venv")
     sync = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/prepare-python-check")
     assert link < sync
-    assert steps[link]["if"] == steps[sync]["if"]
 
 
-def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, object]) -> None:
-    jobs = workflow_jobs(workflow_data)
-    root = workflow_mapping(jobs["pytest-root"])
-    result = workflow_mapping(jobs["pytest-root-result"])
+def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
+    root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
     strategy = workflow_mapping(root["strategy"])
     assert strategy["fail-fast"] == "false"
     assert workflow_mapping(strategy["matrix"])["shard"] == ["1/2", "2/2"]
-    assert result["needs"] == ["common-ci-owner", "pytest-root"]
-    assert result["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
-    assert workflow_steps(result)[-1]["run"] == "python3 scripts/ci_result.py"
 
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
@@ -234,7 +262,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/3", "2/3", "3/3"]}}
     steps = expanded_workflow_steps(job)
     e2e = next(step for step in steps if step.get("uses") == "./.github/actions/ci-browser-e2e")
-    assert e2e["if"] == "steps.selection.outputs.selected == 'true'"
+    assert job["if"] == "inputs.browser != 'false'" and "if" not in e2e
     assert e2e["with"] == {"shard": "${{ matrix.shard }}"}
     names = [step.get("name") for step in steps]
     pytest_index = names.index("ブラウザーE2E")
@@ -284,9 +312,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
 
 def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["test-linux"])
-    assert job["needs"] == "common-ci-owner"
-    _, checkout, action = workflow_steps(job)
-    assert checkout["if"] == action["if"] == _OWNS
+    checkout, _ = workflow_steps(job)
     assert "ref" not in workflow_mapping(checkout["with"])
     steps = expanded_workflow_steps(job)
     names = [str(step.get("name", "")) for step in steps]
@@ -319,11 +345,11 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
 def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
     job = workflow_mapping(jobs["skip-check"])
-    assert job["needs"] == ["common-ci-owner", "test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"]
-    # 共通CIを所有しないrunでは飛ばすので、マージ用の候補の確認が試験の未実行とみなす名前にしない。
-    # pyfltr: allow-comment(判断の理由)
+    assert job["needs"] == ["test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"] and "if" not in job
+    # 枝のCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす名前にしない。
+    # pyfltr: allow-comment(連動先)
     assert "test" not in str(job["name"])
-    assert job["if"] == _OWNS
+    steps = {step.get("name"): step for step in workflow_steps(job)}
     vm_steps = expanded_workflow_steps(workflow_mapping(jobs["test-linux"]))
     command = next(str(step["run"]) for step in vm_steps if step.get("id") == "vm-tests")
     assert "pytest -v -m linux_vm --maxfail=0" in command
@@ -332,7 +358,7 @@ def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dic
         for step in vm_steps
         if str(step.get("uses", "")).startswith("actions/upload-artifact@")
     ]
-    download = str(workflow_steps(job)[-1]["run"])
+    download = str(steps["どのjobでも動かなかった試験の検出"]["run"])
     assert "linux-vm-junit" in names
     assert "--pattern 'pytest-*-junit-*' --pattern linux-vm-junit" in download
 
@@ -343,13 +369,13 @@ def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dic
         (
             "rust-lint",
             "./.github/actions/ci-rust-lint",
-            "steps.selection.outputs.selected == 'true'",
+            "${{ !cancelled() }}",
             {"target": "x86_64-unknown-linux-musl", "binary": "atk-launcher"},
         ),
         (
             "test-windows-codex",
             "./dotfiles/.github/actions/ci-codex-windows",
-            "needs.common-ci-owner.outputs.rust == 'true'",
+            "${{ !cancelled() && inputs.rust != 'false' }}",
             {"source": "dotfiles", "target": "x86_64-pc-windows-msvc", "binary": "atk-launcher.exe"},
         ),
     ],
@@ -362,7 +388,7 @@ def test_launcher_checks_run_after_a_failure_without_publishing_rights(
     assert before["uses"] == previous
     assert launcher["name"] == "atk-launcherの検証"
     assert str(launcher["uses"]).endswith("/.github/actions/ci-atk-launcher")
-    assert launcher["if"] == f"${{{{ !cancelled() && {condition} }}}}"
+    assert launcher["if"] == condition
     assert workflow_mapping(launcher["with"]) == settings
     assert "permissions" not in job
     build = next(step for step in expanded_workflow_steps(job) if step.get("name") == "atk-launcherのビルドと試験")
@@ -374,9 +400,9 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # interleavingはcommon-ci-ownerの、skip-checkは試験の各jobの終了後に、入れ替わりで動く。
-        # pyfltr: allow-comment(判断の理由)
-        if name in {"interleaving", "skip-check"} or name.endswith(("-result", "-build", "-version")):
+        # interleavingはcommon-ci-ownerの、skip-checkとresultは他の各jobの終了後に、入れ替わりで動く。
+        # 再利用workflowを呼ぶjobは、実行枠を使わない。 pyfltr: allow-comment(判断の理由)
+        if name in {"interleaving", "skip-check", "result"} or "uses" in job or name.endswith(("-build", "-version")):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
         shards = matrix.get("shard", [""])

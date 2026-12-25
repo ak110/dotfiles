@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _isolate_screen_server,
 )
@@ -141,43 +142,45 @@ async def test_touch_session_moves_to_next_user_after_moving_back(screen_harness
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(("width", "height"), [(900, 360), (390, 844)])
-async def test_session_detail_keeps_navigation_and_focus_in_view(
-    screen_harness: _ScreenHarness, width: int, height: int
-) -> None:
+async def test_session_detail_keeps_navigation_and_focus_in_view(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="claude"]').click()
-    await page.locator("#detail .event").first.wait_for(state="visible")
-    await page.locator("#detail").evaluate(
-        "element => { const spacer = document.createElement('div'); spacer.style.height = '600px'; element.append(spacer); }"
-    )
-    toolbar = page.locator("#detail-title")
-    reading_toolbar = page.locator("#session-reading")
-    search = reading_toolbar.get_by_label("記録内検索")
-    end = reading_toolbar.get_by_role("button", name="末尾へ", exact=True)
-    await playwright.async_api.expect(search).to_be_visible()
-    await playwright.async_api.expect(end).to_be_visible()
-    before = await toolbar.bounding_box()
-    assert before is not None
+    for width, height in [(900, 360), (390, 844)]:
+        async with _at_viewport(page, width, height):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            await page.locator("#detail .event").first.wait_for(state="visible")
+            await page.locator("#detail").evaluate(
+                """element => {
+                  const spacer = document.createElement('div');
+                  spacer.style.height = '600px';
+                  element.append(spacer);
+                }"""
+            )
+            toolbar = page.locator("#detail-title")
+            reading_toolbar = page.locator("#session-reading")
+            search = reading_toolbar.get_by_label("記録内検索")
+            end = reading_toolbar.get_by_role("button", name="末尾へ", exact=True)
+            await playwright.async_api.expect(search).to_be_visible()
+            await playwright.async_api.expect(end).to_be_visible()
+            before = await toolbar.bounding_box()
+            assert before is not None
 
-    scroll_top = await page.locator("#screen-sessions main").evaluate(
-        "element => { element.scrollTop = 120; return element.scrollTop; }"
-    )
-    after = await toolbar.bounding_box()
+            scroll_top = await page.locator("#screen-sessions main").evaluate(
+                "element => { element.scrollTop = 120; return element.scrollTop; }"
+            )
+            after = await toolbar.bounding_box()
 
-    assert scroll_top > 0
-    assert after is not None
-    assert after["y"] < before["y"]
-    await end.press("Enter")
-    await playwright.async_api.expect(end).to_be_focused()
-    await playwright.async_api.expect(end).to_be_in_viewport(ratio=1)
-    await playwright.async_api.expect(search).to_be_in_viewport(ratio=1)
-    await search.fill("Claude")
-    await playwright.async_api.expect(page.locator("#session-search-count")).not_to_be_empty()
-    await reading_toolbar.get_by_role("button", name="先頭へ", exact=True).click()
-    assert await page.locator("#screen-sessions main").evaluate("element => element.scrollTop") == 0
+            assert scroll_top > 0
+            assert after is not None
+            assert after["y"] < before["y"]
+            await end.press("Enter")
+            await playwright.async_api.expect(end).to_be_focused()
+            await playwright.async_api.expect(end).to_be_in_viewport(ratio=1)
+            await playwright.async_api.expect(search).to_be_in_viewport(ratio=1)
+            await search.fill("Claude")
+            await playwright.async_api.expect(page.locator("#session-search-count")).not_to_be_empty()
+            await reading_toolbar.get_by_role("button", name="先頭へ", exact=True).click()
+            assert await page.locator("#screen-sessions main").evaluate("element => element.scrollTop") == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -653,19 +656,17 @@ _READING_GAPS_SCRIPT = """bar => {
 }"""
 
 
-@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_reading_toolbar_separates_groups_with_wider_gaps(
-    screen_harness: _ScreenHarness, width: int, height: int
-) -> None:
+async def test_reading_toolbar_separates_groups_with_wider_gaps(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="claude"]').click()
-    toolbar = page.locator("#session-reading")
-    await toolbar.wait_for(state="visible")
-    for query in ("", "発話"):
-        await toolbar.get_by_label("記録内検索").fill(query)
-        gaps = await toolbar.evaluate(_READING_GAPS_SCRIPT)
-        assert gaps, query
-        assert set(gaps) == ({8, 24} if width == 1280 else {8}), (query, gaps)
+    for width, height in [(1280, 800), (320, 640)]:
+        async with _at_viewport(page, width, height):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            toolbar = page.locator("#session-reading")
+            await toolbar.wait_for(state="visible")
+            for query in ("", "発話"):
+                await toolbar.get_by_label("記録内検索").fill(query)
+                gaps = await toolbar.evaluate(_READING_GAPS_SCRIPT)
+                assert gaps, query
+                assert set(gaps) == ({8, 24} if width == 1280 else {8}), (query, gaps)

@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
@@ -511,35 +512,33 @@ async def _tab_to_filters(page: playwright.async_api.Page) -> None:
     await playwright.async_api.expect(page.locator("#state-filter")).to_be_focused()
 
 
-@pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
 @pytest.mark.parametrize("source", ["toolbar", "empty"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_clear_search_preserves_keyboard_position(
-    browser_harness: _BrowserHarness, width: int, height: int, source: str
-) -> None:
+async def test_clear_search_preserves_keyboard_position(browser_harness: _BrowserHarness, source: str) -> None:
     page = browser_harness.page
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(browser_harness.base_url + "/")
-    rows = page.locator("#entry-list .entry-select")
-    await playwright.async_api.expect(rows).to_have_count(4)
-    search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
-    await search.fill("検索結果にない語" if source == "empty" else "編集対象")
-    await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
-    if source != "empty":
-        await page.locator("#wi-mode-search").click()
-    button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
-    await button.focus()
-    await playwright.async_api.expect(button).to_be_focused()
-    await page.keyboard.press("Enter")
-    await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
-    await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
-    await playwright.async_api.expect(search).to_have_value("")
-    if source != "empty":
-        await playwright.async_api.expect(button).to_be_focused()
-    else:
-        await playwright.async_api.expect(button).to_be_hidden()
-        await playwright.async_api.expect(search).to_be_focused()
-        await _tab_to_filters(page)
+    for width, height in [(1366, 900), (390, 844), (320, 450)]:
+        async with _at_viewport(page, width, height):
+            await page.goto(browser_harness.base_url + "/")
+            rows = page.locator("#entry-list .entry-select")
+            await playwright.async_api.expect(rows).to_have_count(4)
+            search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
+            await search.fill("検索結果にない語" if source == "empty" else "編集対象")
+            await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
+            if source != "empty":
+                await page.locator("#wi-mode-search").click()
+            button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
+            await button.focus()
+            await playwright.async_api.expect(button).to_be_focused()
+            await page.keyboard.press("Enter")
+            await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
+            await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
+            await playwright.async_api.expect(search).to_have_value("")
+            if source != "empty":
+                await playwright.async_api.expect(button).to_be_focused()
+            else:
+                await playwright.async_api.expect(button).to_be_hidden()
+                await playwright.async_api.expect(search).to_be_focused()
+                await _tab_to_filters(page)
 
 
 @routed_responses

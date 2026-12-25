@@ -19,7 +19,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/poteto-mode/playbooks/eval.md`、`skills/poteto-mode/playbooks/authoring-a-skill.md`の評価に関する文。
   - `skills/poteto-mode/playbooks/bug-fix.md`、`feature.md`、`refactoring.md`、`perf-issue.md`、`hillclimb.md`、`prototype.md`、`visual-parity.md`。
 - 取り込み先:
-  - `skills/atk-mode/SKILL.md`（入口が作業の種類から手順書を1つ選ぶ構成、調査だけの依頼の成果物の境界）。
+  - `skills/atk-mode/SKILL.md`（最初に読むスキルが作業の種類から手順書を1つ選ぶ構成、調査だけの依頼の成果物の境界）。
   - `skills/confirm-with-user/SKILL.md`（認可された範囲の可逆な技術判断は先に進めてから示す）。
   - `skills/draft-wi/SKILL.md`（最も元に近い資料へ戻る、第三者が合否を判定できる条件を置く）。
   - `skills/intake-request/SKILL.md`（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
@@ -36,7 +36,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/process-wi/references/lane.md`の「実装」。
     先に終えないと他が進まない工程を先に終える。
     整理は、構造を動かす前に今の挙動を固定する。
-    速くする作業は実測の基準値から始める。
+    速くする作業は実際に測った基準値から始める。
     繰り返して改善する作業は、1回に1つだけ変えて1回測る。
     試作は、決める問いがあるときだけ作る。
   - `skills/exec-review/SKILL.md`「証拠を残す」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。

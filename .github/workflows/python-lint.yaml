@@ -1,0 +1,83 @@
+# 比較元に依存する静的検査と性能回帰の検査。common-checks.yamlの中と、比較元だけが違うrunのやり直しで使う。
+name: python-lint
+on:
+  workflow_call:
+    inputs:
+      # 比較元を決められない時は空になる。
+      compare_base:
+        type: string
+permissions:
+  actions: read
+  contents: read
+# 呼び出し元のworkflowのenvは引き継がれない。
+env:
+  # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
+  PYTEST_TIMEOUT: "90"
+  # コンテナーのイメージはバイトコードの保存を止めている。試験は多数のPythonを起動するため、
+  # 保存しないと起動のたびに全モジュールをコンパイルし直し、toolkitの1分割のCPU時間が約1.8倍になる。空の値で保存を有効にする。
+  PYTHONDONTWRITEBYTECODE: ""
+jobs:
+  python-lint-other:
+    name: python-lint-other (3.15)
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDEVMODE: '1'
+      UV_FROZEN: '1'
+      UV_PYTHON: '3.15'
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: '0'
+      - name: ユーザー設定から隔離したlockfile検証
+        run: |
+          set -euo pipefail
+          config_dir="$(mktemp -d)"
+          trap 'rm -r -- "$config_dir"' EXIT
+          env --unset=UV_FROZEN XDG_CONFIG_HOME="$config_dir" uv lock --check
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          cache-mise: 'true'
+          native: 'true'
+      - name: Python 3.15 pytest以外の検査
+        id: pyfltr
+        env:
+          # 比較元はcommon-ci-ownerがPRの基点か取得できるpush前のOID、無ければorigin/developとのmerge-baseに決める。
+          CLAUDE_SETTINGS_BASE: ${{ inputs.compare_base }}
+        # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
+        run: pyfltr ci --disable=pytest,gitleaks,claude-plugin-validate,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
+      - name: 失敗した検査を注釈に出す
+        # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
+        if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
+        run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
+      - name: 性能回帰の旧版対照と基点比較
+        # 旧版と基点の取り出しに全履歴が要るため、全履歴をcheckoutするこのjobで実行する（設計: docs/development/design-performance-regression.md）。
+        id: perf
+        if: ${{ !cancelled() }}
+        env:
+          AGENT_TOOLKIT_PERF_BASE: ${{ inputs.compare_base }}
+        # container jobではrunner.tempがコンテナー内のパスと異なるため、記録先をstep出力で保存の手順へ渡す。
+        run: |
+          set -euo pipefail
+          export AGENT_TOOLKIT_WORK_RECORD="$RUNNER_TEMP/perf-work-linux.jsonl"
+          echo "record=$AGENT_TOOLKIT_WORK_RECORD" >> "$GITHUB_OUTPUT"
+          uv run --frozen pytest -v -m perf_controls --maxfail=0 agent-toolkit/agent_toolkit/perf_regression_controls_test.py
+      - name: '共通CI比較元: ${{ inputs.compare_base }} (attempt ${{ github.run_attempt }})'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')
+        run: ':'
+      - name: 性能回帰の測定記録を保存
+        if: ${{ !cancelled() && steps.perf.outputs.record != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-work-linux
+          path: ${{ steps.perf.outputs.record }}
+          if-no-files-found: error
+      - name: Prune uv cache for CI
+        run: uv cache prune --ci

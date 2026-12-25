@@ -13,7 +13,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -53,11 +56,10 @@ async def _row_parts(row: playwright.async_api.Locator) -> dict:
 
 
 @routed_responses
-@pytest.mark.parametrize("width", [1280, 360])
 @pytest.mark.cpu_limit(1.0, reason="サブスクリプションと従量課金の5行を実ブラウザーで描き、行ごとの部品を比べる")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_payg_rows_follow_the_subscription_format_for_each_state(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = time.time()
     fixed = datetime.datetime.fromtimestamp(now, datetime.UTC)
@@ -96,60 +98,62 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.clock.set_fixed_time(fixed)
-    await page.set_viewport_size({"width": width, "height": 900})
     await _route_payg(page, local, remotes, fixed)
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    subscription = page.locator("#usage-content .metric-row").first
-    await expect(subscription.locator(".metric-marker")).to_be_visible()
-    claude = page.locator('[data-payg-engine="claude"]')
-    codex = page.locator('[data-payg-engine="codex"]')
-    shared = claude.locator('.payg-host-row[data-payg-account="team"]')
-    disabled = claude.locator('.payg-host-row[data-payg-host="peer-b"]')
-    unlimited = codex.locator('.payg-host-row[data-payg-host=""]')
-    reached = codex.locator('.payg-host-row[data-payg-host="peer-a"]')
-    within = codex.locator('.payg-host-row[data-payg-host="peer-b"]')
-    await expect(shared.locator("h6")).to_have_text("team（browser-test・peer-a）")
-    gemini = page.get_by_role("region", name="Antigravity（Gemini API）", exact=True).locator(".payg-host-row")
-    await expect(gemini.locator(".metric-reading")).to_have_text("USD 8 / 10")
-    await expect(gemini.get_by_role("progressbar")).to_have_attribute("value", "80")
-    await expect(gemini.locator(".metric-warning")).to_contain_text("上限に達する見込み")
-    await expect(shared.locator(".metric-reading")).to_have_text("USD 14 / 20")
-    await expect(within.locator(".metric-reading")).to_have_text("USD 3 / 30")
+    for width in [1280, 360]:
+        async with _at_viewport(page, width, 900):
+            await page.mouse.move(0, 0)
+            await page.goto(screen_harness.base_url + "/usage")
+            subscription = page.locator("#usage-content .metric-row").first
+            await expect(subscription.locator(".metric-marker")).to_be_visible()
+            claude = page.locator('[data-payg-engine="claude"]')
+            codex = page.locator('[data-payg-engine="codex"]')
+            shared = claude.locator('.payg-host-row[data-payg-account="team"]')
+            disabled = claude.locator('.payg-host-row[data-payg-host="peer-b"]')
+            unlimited = codex.locator('.payg-host-row[data-payg-host=""]')
+            reached = codex.locator('.payg-host-row[data-payg-host="peer-a"]')
+            within = codex.locator('.payg-host-row[data-payg-host="peer-b"]')
+            await expect(shared.locator("h6")).to_have_text("team（browser-test・peer-a）")
+            gemini = page.get_by_role("region", name="Antigravity（Gemini API）", exact=True).locator(".payg-host-row")
+            await expect(gemini.locator(".metric-reading")).to_have_text("USD 8 / 10")
+            await expect(gemini.get_by_role("progressbar")).to_have_attribute("value", "80")
+            await expect(gemini.locator(".metric-warning")).to_contain_text("上限に達する見込み")
+            await expect(shared.locator(".metric-reading")).to_have_text("USD 14 / 20")
+            await expect(within.locator(".metric-reading")).to_have_text("USD 3 / 30")
 
-    expected = await _row_parts(subscription)
-    assert expected["ticks"] == 6
-    assert expected["reset"] == ["次回リセット"]
-    for row in (shared, unlimited, reached, within, gemini):
-        parts = await _row_parts(row)
-        assert parts["ticks"] == expected["ticks"]
-        assert parts["marker"] == "期間の経過 50%", parts
-        assert parts["reset"] == expected["reset"]
+            expected = await _row_parts(subscription)
+            assert expected["ticks"] == 6
+            assert expected["reset"] == ["次回リセット"]
+            for row in (shared, unlimited, reached, within, gemini):
+                parts = await _row_parts(row)
+                assert parts["ticks"] == expected["ticks"]
+                assert parts["marker"] == "期間の経過 50%", parts
+                assert parts["reset"] == expected["reset"]
 
-    await expect(shared.locator(".metric-percent")).to_have_text("68%")
-    await expect(shared.locator(".metric-warning")).to_have_text(re.compile(r"^上限に達する見込み: \d{4}-\d{2}-\d{2}"))
-    await expect(shared.get_by_role("progressbar")).to_have_attribute("data-warning", "")
-    await expect(reached.locator(".metric-percent")).to_have_text("120%")
-    await expect(reached.locator(".metric-warning")).to_have_text("上限に到達")
-    await expect(within.locator(".metric-percent")).to_have_text("10%")
-    await expect(within.locator(".metric-warning")).to_have_count(0)
-    await expect(within.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
+            await expect(shared.locator(".metric-percent")).to_have_text("68%")
+            await expect(shared.locator(".metric-warning")).to_have_text(re.compile(r"^上限に達する見込み: \d{4}-\d{2}-\d{2}"))
+            await expect(shared.get_by_role("progressbar")).to_have_attribute("data-warning", "")
+            await expect(reached.locator(".metric-percent")).to_have_text("120%")
+            await expect(reached.locator(".metric-warning")).to_have_text("上限に到達")
+            await expect(within.locator(".metric-percent")).to_have_text("10%")
+            await expect(within.locator(".metric-warning")).to_have_count(0)
+            await expect(within.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
 
-    await expect(disabled).to_have_count(0)
-    await expect(unlimited.locator(".metric-reading")).to_have_text("USD 3 / 無制限")
-    await expect(unlimited.get_by_role("progressbar")).to_have_count(0)
-    await expect(unlimited.locator(".metric-warning")).to_have_count(0)
-    await expect(unlimited).not_to_contain_text("見込み")
+            await expect(disabled).to_have_count(0)
+            await expect(unlimited.locator(".metric-reading")).to_have_text("USD 3 / 無制限")
+            await expect(unlimited.get_by_role("progressbar")).to_have_count(0)
+            await expect(unlimited.locator(".metric-warning")).to_have_count(0)
+            await expect(unlimited).not_to_contain_text("見込み")
 
-    amount = shared.locator(".metric-reading")
-    await expect(shared).not_to_contain_text("￥")
-    await amount.hover()
-    assert "約￥2,025" in await amount.evaluate("node => getComputedStyle(node, '::after').content")
-    await page.keyboard.press("Escape")
-    assert await amount.evaluate("node => getComputedStyle(node, '::after').content") == "none"
-    await expect(page.locator("#usage-payg")).not_to_contain_text("次の区切り")
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.locator("#usage-workspace").screenshot(path=Path(directory) / f"usage-payg-format-{width}.png")
+            amount = shared.locator(".metric-reading")
+            await expect(shared).not_to_contain_text("￥")
+            await amount.hover()
+            assert "約￥2,025" in await amount.evaluate("node => getComputedStyle(node, '::after').content")
+            await page.keyboard.press("Escape")
+            assert await amount.evaluate("node => getComputedStyle(node, '::after').content") == "none"
+            await expect(page.locator("#usage-payg")).not_to_contain_text("次の区切り")
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.locator("#usage-workspace").screenshot(path=Path(directory) / f"usage-payg-format-{width}.png")
 
 
 @routed_responses
@@ -300,12 +304,12 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
 
 
 @routed_responses
-@pytest.mark.parametrize(("width", "payg_engines"), [(1440, 1), (899, 1), (390, 1), (1440, 3)])
+@pytest.mark.parametrize(("widths", "payg_engines"), [((1440, 899, 390), 1), ((1440,), 3)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_more(
     screen_harness: _ScreenHarness,
     monkeypatch: pytest.MonkeyPatch,
-    width: int,
+    widths: tuple[int, ...],
     payg_engines: int,
 ) -> None:
     now = time.time()
@@ -363,32 +367,34 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
     }
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": width, "height": 900})
     await _route_payg(page, local, {})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    sub_cards = page.locator("#usage-content > .metric-section:not([hidden])")
-    payg_cards = page.locator("#usage-payg > .metric-columns > .metric-section:not([hidden])")
-    await expect(sub_cards).to_have_count(2)
-    await expect(payg_cards).to_have_count(payg_engines)
-    await expect(payg_cards.first.locator(".metric-reading")).to_have_text("USD 0 / 20")
+    for width in widths:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage")
+            sub_cards = page.locator("#usage-content > .metric-section:not([hidden])")
+            payg_cards = page.locator("#usage-payg > .metric-columns > .metric-section:not([hidden])")
+            await expect(sub_cards).to_have_count(2)
+            await expect(payg_cards).to_have_count(payg_engines)
+            await expect(payg_cards.first.locator(".metric-reading")).to_have_text("USD 0 / 20")
 
-    boxes = await page.evaluate(
-        """() => ({
-            sub: [...document.querySelectorAll('#usage-content > .metric-section:not([hidden])')].map(n => {
-                const r = n.getBoundingClientRect();
-                return {left: r.left, width: r.width, top: r.top, bottom: r.bottom};
-            }),
-            payg: [...document.querySelectorAll('#usage-payg > .metric-columns > .metric-section:not([hidden])')].map(n => {
-                const r = n.getBoundingClientRect();
-                return {left: r.left, width: r.width, top: r.top, bottom: r.bottom};
-            }),
-        })"""
-    )
-    assert abs(boxes["payg"][0]["left"] - boxes["sub"][0]["left"]) <= 1.0, boxes
-    assert abs(boxes["payg"][0]["width"] - boxes["sub"][0]["width"]) <= 1.0, boxes
-    if width == 1440:
-        assert boxes["payg"][0]["width"] < 750, boxes
-    if payg_engines == 3 and width == 1440:
-        assert abs(boxes["payg"][1]["left"] - boxes["sub"][1]["left"]) <= 1.0, boxes
-        assert boxes["payg"][2]["top"] >= boxes["payg"][0]["bottom"], boxes
+            boxes = await page.evaluate(
+                """() => ({
+                    sub: [...document.querySelectorAll('#usage-content > .metric-section:not([hidden])')].map(n => {
+                        const r = n.getBoundingClientRect();
+                        return {left: r.left, width: r.width, top: r.top, bottom: r.bottom};
+                    }),
+                    payg: [...document.querySelectorAll(
+                        '#usage-payg > .metric-columns > .metric-section:not([hidden])')].map(n => {
+                        const r = n.getBoundingClientRect();
+                        return {left: r.left, width: r.width, top: r.top, bottom: r.bottom};
+                    }),
+                })"""
+            )
+            assert abs(boxes["payg"][0]["left"] - boxes["sub"][0]["left"]) <= 1.0, boxes
+            assert abs(boxes["payg"][0]["width"] - boxes["sub"][0]["width"]) <= 1.0, boxes
+            if width == 1440:
+                assert boxes["payg"][0]["width"] < 750, boxes
+            if payg_engines == 3 and width == 1440:
+                assert abs(boxes["payg"][1]["left"] - boxes["sub"][1]["left"]) <= 1.0, boxes
+                assert boxes["payg"][2]["top"] >= boxes["payg"][0]["bottom"], boxes

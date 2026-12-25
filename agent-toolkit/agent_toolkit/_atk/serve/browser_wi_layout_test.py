@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
@@ -25,8 +26,7 @@ pytestmark = [
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 1280])
-async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     names = [f"same-prefix-unique-00{index}.md" for index in (1, 2)]
     for index, name in enumerate(names):
@@ -34,55 +34,56 @@ async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness
             f"---\ntype: awi\nstate: inbox\ntarget_repo: example/repo-{index}\n---\n\n" + "同じ要約の接頭辞" * 30 + "\n",
             encoding="utf-8",
         )
-    await page.set_viewport_size({"width": width, "height": 800})
-    await page.goto(browser_harness.base_url + "/")
-    for name in names:
-        row = page.locator(".entry-row").filter(has=page.locator(".entry-select", has_text=name))
-        for selector in (".filename-cell", ".target-repo-cell"):
-            cell = row.locator(selector)
-            await playwright.async_api.expect(cell).to_be_visible()
-            assert await cell.evaluate("element => element.scrollWidth <= element.clientWidth")
-        await row.click()
-        await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(name)
-        await page.locator("#detail-close-button").click()
-    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    for width in [320, 1280]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(browser_harness.base_url + "/")
+            for name in names:
+                row = page.locator(".entry-row").filter(has=page.locator(".entry-select", has_text=name))
+                for selector in (".filename-cell", ".target-repo-cell"):
+                    cell = row.locator(selector)
+                    await playwright.async_api.expect(cell).to_be_visible()
+                    assert await cell.evaluate("element => element.scrollWidth <= element.clientWidth")
+                await row.click()
+                await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(name)
+                await page.locator("#detail-close-button").click()
+            assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 1280])
-async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     filename = "20251201-235500-004.md"
     _entry_path(browser_harness.root, filename).write_text(
         "---\ntype: awi\nstate: inbox\ncooldown_until: '2099-01-02T00:00:10+00:00'\n---\n\n# 冷却中の項目\n",
         encoding="utf-8",
     )
-    await page.set_viewport_size({"width": width, "height": 840})
-    await page.goto(browser_harness.base_url + "/")
-    row = page.locator(".entry-row").filter(has=page.get_by_text(filename, exact=True))
-    await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("cooldown")
-    expect = playwright.async_api.expect
-    await expect(row.locator("time")).to_have_count(0)
-    await expect(row).not_to_contain_text("2099-01-02 09:00")
-    assert await row.locator(".state-badge").get_attribute("title") is None
-    assert "2099-01-02 09:00" not in (await row.locator(".entry-select").get_attribute("aria-label") or "")
-    geometry = await row.evaluate("""row => {
-        const scroller = row.closest('.wi-table-scroll');
-        const clip = scroller.getBoundingClientRect();
-        const bounds = ['.entry-select', '.state-badge'].map(selector => {
-            const range = document.createRange();
-            range.selectNodeContents(row.querySelector(selector));
-            return [...range.getClientRects()].map(rect => [rect.left, rect.right]);
-        });
-        return {left: clip.left, right: clip.right, scroll: scroller.scrollLeft, bounds};
-    }""")
-    assert geometry["scroll"] == 0
-    assert all(
-        fragments and all(geometry["left"] <= left < right <= geometry["right"] for left, right in fragments)
-        for fragments in geometry["bounds"]
-    ), geometry
-    await row.locator(".entry-select").click()
-    await expect(page.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02T00:00:10+00:00")
+    for width in [320, 1280]:
+        async with _at_viewport(page, width, 840):
+            await page.goto(browser_harness.base_url + "/")
+            row = page.locator(".entry-row").filter(has=page.get_by_text(filename, exact=True))
+            await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("cooldown")
+            expect = playwright.async_api.expect
+            await expect(row.locator("time")).to_have_count(0)
+            await expect(row).not_to_contain_text("2099-01-02 09:00")
+            assert await row.locator(".state-badge").get_attribute("title") is None
+            assert "2099-01-02 09:00" not in (await row.locator(".entry-select").get_attribute("aria-label") or "")
+            geometry = await row.evaluate("""row => {
+                const scroller = row.closest('.wi-table-scroll');
+                const clip = scroller.getBoundingClientRect();
+                const bounds = ['.entry-select', '.state-badge'].map(selector => {
+                    const range = document.createRange();
+                    range.selectNodeContents(row.querySelector(selector));
+                    return [...range.getClientRects()].map(rect => [rect.left, rect.right]);
+                });
+                return {left: clip.left, right: clip.right, scroll: scroller.scrollLeft, bounds};
+            }""")
+            assert geometry["scroll"] == 0
+            assert all(
+                fragments and all(geometry["left"] <= left < right <= geometry["right"] for left, right in fragments)
+                for fragments in geometry["bounds"]
+            ), geometry
+            await row.locator(".entry-select").click()
+            await expect(page.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02T00:00:10+00:00")
 
 
 @pytest.mark.cpu_limit(
@@ -295,97 +296,99 @@ _NOTICE_REACH_SCRIPT = """button => {
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
-    ("width", "height", "long_error"),
-    [pytest.param(390, 700, False, id="390-700"), pytest.param(320, 720, False, id="320-720"), (320, 720, True)],
+    ("long_error", "sizes"), [(False, ((390, 700), (320, 720))), (True, ((320, 720),))], ids=["short", "long"]
 )
 async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
-    browser_harness: _BrowserHarness, width: int, height: int, long_error: bool
+    browser_harness: _BrowserHarness, long_error: bool, sizes: tuple[tuple[int, int], ...]
 ) -> None:
     page = browser_harness.page
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(browser_harness.base_url + "/")
     rows = page.locator("#entry-list .entry-select")
-    await rows.first.wait_for(state="visible")
-    await _wait_connected(page)
-    await page.locator("#search-input").fill("編集対象")
-    await playwright.async_api.expect(rows).to_have_count(1)
-    await playwright.async_api.expect(page.locator("#result-status")).to_have_text("1件を表示")
     controls = ["#refresh-button", "#create-button", "#search-input"]
 
     async def control_positions() -> list[dict[str, float]]:
         return [await page.locator(selector).evaluate("e => e.getBoundingClientRect().toJSON()") for selector in controls]
 
-    before = await control_positions()
-
-    error = "同期失敗"
-    if long_error:
-        error += " /" + "private-notes/work-items/" * 10 + "診断の末尾"
-
     async def fail_sync(route: playwright.async_api.Route) -> None:
         await route.fulfill(status=500, json={"error": error})
 
-    await page.route("**/api/sync", fail_sync)
-    await page.locator("#refresh-button").click()
-    notice = page.locator("#operation-notice")
-    message = page.locator("#operation-notice-message")
-    await playwright.async_api.expect(notice).to_be_visible()
-    await playwright.async_api.expect(message).to_contain_text(error)
-    assert await control_positions() == before
-    await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
-    copy_button = page.locator("#entry-list .entry-copy").first
-    assert await rows.first.evaluate(_NOTICE_REACH_SCRIPT), "先頭行が通知に覆われる"
-    assert await copy_button.evaluate(_NOTICE_REACH_SCRIPT), "コピーが通知に覆われる"
-    await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
-    box = await copy_button.bounding_box()
-    assert box is not None
-    await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
+    for width, height in sizes:
+        async with _at_viewport(page, width, height):
+            await page.goto(browser_harness.base_url + "/")
+            await rows.first.wait_for(state="visible")
+            await _wait_connected(page)
+            await page.locator("#search-input").fill("編集対象")
+            await playwright.async_api.expect(rows).to_have_count(1)
+            await playwright.async_api.expect(page.locator("#result-status")).to_have_text("1件を表示")
+            before = await control_positions()
 
-    copied = await page.evaluate("navigator.clipboard.readText()")
-    assert await copy_button.get_attribute("data-copy-key") == f"entry:{copied}"
-    if long_error:
-        await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
-        assert await message.evaluate("e => e.scrollTop === 0")
-        await message.hover()
-        await page.mouse.wheel(0, 5000)
-        await page.wait_for_function(
-            """() => {
-              const e = document.getElementById('operation-notice-message');
-              return e.scrollTop > 0 && e.scrollHeight - e.scrollTop <= e.clientHeight + 1;
-            }"""
-        )
-        error += "（再試行）"
-        await page.locator("#refresh-button").click()
-        await playwright.async_api.expect(message).to_contain_text(error)
-        assert await message.evaluate("e => e.scrollTop === 0")
+            error = "同期失敗"
+            if long_error:
+                error += " /" + "private-notes/work-items/" * 10 + "診断の末尾"
 
-    await page.unroute("**/api/sync", fail_sync)
-    await page.get_by_role("button", name="操作通知を閉じる").click()
-    await playwright.async_api.expect(notice).to_be_hidden()
-    await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
-    assert await control_positions() == before
-
-    await page.route("**/api/sync", fail_sync)
-    await page.locator("#refresh-button").click()
-    await playwright.async_api.expect(notice).to_be_visible()
-    await page.unroute("**/api/sync", fail_sync)
-    if long_error:
-        await page.locator("#search-input").clear()
-        await playwright.async_api.expect(rows.nth(1)).to_be_visible()
-        for row in await rows.all():
+            await page.route("**/api/sync", fail_sync)
+            await page.locator("#refresh-button").click()
+            notice = page.locator("#operation-notice")
+            message = page.locator("#operation-notice-message")
             await playwright.async_api.expect(notice).to_be_visible()
-            assert await row.evaluate(_NOTICE_REACH_SCRIPT), f"{await row.inner_text()}が通知に覆われる"
-            await row.click()
-            await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(await row.inner_text())
-            await page.locator("#detail-close-button").click()
-        await playwright.async_api.expect(notice).to_be_visible()
-    scroll_area = page.locator("#screen-wi .wi-screen-scroll")
-    last_row = rows.last
-    await scroll_area.evaluate("e => { e.scrollTop = e.scrollHeight; }")
-    scrolled = (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box())
-    await notice.evaluate("e => { e.hidden = true; }")
-    await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-    assert (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box()) == scrolled
+            await playwright.async_api.expect(message).to_contain_text(error)
+            assert await control_positions() == before
+            await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
+            copy_button = page.locator("#entry-list .entry-copy").first
+            assert await rows.first.evaluate(_NOTICE_REACH_SCRIPT), "先頭行が通知に覆われる"
+            assert await copy_button.evaluate(_NOTICE_REACH_SCRIPT), "コピーが通知に覆われる"
+            await browser_harness.context.grant_permissions(
+                ["clipboard-read", "clipboard-write"], origin=browser_harness.base_url
+            )
+            box = await copy_button.bounding_box()
+            assert box is not None
+            await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
+
+            copied = await page.evaluate("navigator.clipboard.readText()")
+            assert await copy_button.get_attribute("data-copy-key") == f"entry:{copied}"
+            if long_error:
+                await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
+                assert await message.evaluate("e => e.scrollTop === 0")
+                await message.hover()
+                await page.mouse.wheel(0, 5000)
+                await page.wait_for_function(
+                    """() => {
+                      const e = document.getElementById('operation-notice-message');
+                      return e.scrollTop > 0 && e.scrollHeight - e.scrollTop <= e.clientHeight + 1;
+                    }"""
+                )
+                error += "（再試行）"
+                await page.locator("#refresh-button").click()
+                await playwright.async_api.expect(message).to_contain_text(error)
+                assert await message.evaluate("e => e.scrollTop === 0")
+
+            await page.unroute("**/api/sync", fail_sync)
+            await page.get_by_role("button", name="操作通知を閉じる").click()
+            await playwright.async_api.expect(notice).to_be_hidden()
+            await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
+            assert await control_positions() == before
+
+            await page.route("**/api/sync", fail_sync)
+            await page.locator("#refresh-button").click()
+            await playwright.async_api.expect(notice).to_be_visible()
+            await page.unroute("**/api/sync", fail_sync)
+            if long_error:
+                await page.locator("#search-input").clear()
+                await playwright.async_api.expect(rows.nth(1)).to_be_visible()
+                for row in await rows.all():
+                    await playwright.async_api.expect(notice).to_be_visible()
+                    assert await row.evaluate(_NOTICE_REACH_SCRIPT), f"{await row.inner_text()}が通知に覆われる"
+                    await row.click()
+                    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(await row.inner_text())
+                    await page.locator("#detail-close-button").click()
+                await playwright.async_api.expect(notice).to_be_visible()
+            scroll_area = page.locator("#screen-wi .wi-screen-scroll")
+            last_row = rows.last
+            await scroll_area.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+            scrolled = (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box())
+            await notice.evaluate("e => { e.hidden = true; }")
+            await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            assert (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box()) == scrolled
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -535,10 +538,9 @@ async def test_wi_rows_are_readable_and_keep_geometry_on_text_only_update(browse
     assert await rows.evaluate_all(geometry) == before
 
 
-@pytest.mark.parametrize("width", [320, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_processing_state_remains_readable_with_long_repository_on_narrow_screen(
-    browser_harness: _BrowserHarness, browser: playwright.async_api.Browser, width: int
+    browser_harness: _BrowserHarness, browser: playwright.async_api.Browser
 ) -> None:
     prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
     name = f"{prefix}-120500-001.md"
@@ -548,49 +550,53 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
         encoding="utf-8",
     )
     context = await browser.new_context(
-        viewport={"width": width, "height": 844}, is_mobile=True, has_touch=True, color_scheme="dark"
+        viewport={"width": 320, "height": 844}, is_mobile=True, has_touch=True, color_scheme="dark"
     )
     try:
         page = await context.new_page()
-        await page.goto(browser_harness.base_url + "/")
-        row = page.locator("#entry-list .entry-row").filter(has_text=name)
-        badge = row.locator(".state-badge")
-        await playwright.async_api.expect(badge).to_have_text("processing")
-        assert await page.evaluate("matchMedia('(any-pointer: coarse)').matches")
-        limits = await row.evaluate(
-            """row => {
-              const badge = row.querySelector('.state-badge');
-              const filename = row.querySelector('.filename-cell');
-              const copy = row.querySelector('.entry-copy').getBoundingClientRect();
-              return {
-                afterBadge: Math.min(copy.left, row.getBoundingClientRect().right)
-                  - badge.getBoundingClientRect().right,
-                overflowBadge: badge.scrollWidth - badge.clientWidth,
-                overflowFilename: filename.scrollWidth - filename.clientWidth,
-              };
-            }"""
-        )
-        assert await page.evaluate("document.documentElement.scrollWidth === innerWidth")
-        target = row.locator(".target-repo-cell")
-        await playwright.async_api.expect(target).to_have_text("a-very-long-repository-name")
-        await target.scroll_into_view_if_needed()
-        await playwright.async_api.expect(target).to_be_in_viewport()
-        assert await target.evaluate("node => node.scrollWidth <= node.clientWidth")
-        assert limits["afterBadge"] >= 0, limits
-        assert limits["overflowBadge"] <= 0 and limits["overflowFilename"] <= 0, limits
+        for width in (320, 390):
+            async with _at_viewport(page, width, 844):
+                await page.goto(browser_harness.base_url + "/")
+                row = page.locator("#entry-list .entry-row").filter(has_text=name)
+                badge = row.locator(".state-badge")
+                await playwright.async_api.expect(badge).to_have_text("processing")
+                assert await page.evaluate("matchMedia('(any-pointer: coarse)').matches")
+                limits = await row.evaluate(
+                    """row => {
+                      const badge = row.querySelector('.state-badge');
+                      const filename = row.querySelector('.filename-cell');
+                      const copy = row.querySelector('.entry-copy').getBoundingClientRect();
+                      return {
+                        afterBadge: Math.min(copy.left, row.getBoundingClientRect().right)
+                          - badge.getBoundingClientRect().right,
+                        overflowBadge: badge.scrollWidth - badge.clientWidth,
+                        overflowFilename: filename.scrollWidth - filename.clientWidth,
+                      };
+                    }"""
+                )
+                assert await page.evaluate("document.documentElement.scrollWidth === innerWidth")
+                target = row.locator(".target-repo-cell")
+                await playwright.async_api.expect(target).to_have_text("a-very-long-repository-name")
+                await target.scroll_into_view_if_needed()
+                await playwright.async_api.expect(target).to_be_in_viewport()
+                assert await target.evaluate("node => node.scrollWidth <= node.clientWidth")
+                assert limits["afterBadge"] >= 0, limits
+                assert limits["overflowBadge"] <= 0 and limits["overflowFilename"] <= 0, limits
 
-        question = page.locator("#entry-list .entry-row").filter(has=page.locator('.entry-select[data-key="question.md"]'))
-        unanswered = question.locator(".unanswered-badge")
-        await playwright.async_api.expect(unanswered).to_have_text("unanswered")
-        assert await unanswered.evaluate(
-            """badge => {
-              const box = badge.getBoundingClientRect();
-              const status = badge.parentElement.getBoundingClientRect();
-              const copy = badge.closest('.entry-row').querySelector('.entry-copy').getBoundingClientRect();
-              return badge.scrollWidth <= badge.clientWidth &&
-                box.right <= Math.min(status.right, copy.left);
-            }"""
-        )
+                question = page.locator("#entry-list .entry-row").filter(
+                    has=page.locator('.entry-select[data-key="question.md"]')
+                )
+                unanswered = question.locator(".unanswered-badge")
+                await playwright.async_api.expect(unanswered).to_have_text("unanswered")
+                assert await unanswered.evaluate(
+                    """badge => {
+                      const box = badge.getBoundingClientRect();
+                      const status = badge.parentElement.getBoundingClientRect();
+                      const copy = badge.closest('.entry-row').querySelector('.entry-copy').getBoundingClientRect();
+                      return badge.scrollWidth <= badge.clientWidth &&
+                        box.right <= Math.min(status.right, copy.left);
+                    }"""
+                )
     finally:
         await context.close()
 
@@ -631,9 +637,8 @@ async def test_active_awi_detail_highlights_edit_without_highlighting_adoption(b
     await expected(dialog.get_by_role("button", name="保存", exact=True)).to_have_class("button-primary")
 
 
-@pytest.mark.parametrize("width", [360, 1440])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     filename = "旧形式で保存された長いファイル名-0123456789-0123456789-0123456789.md"
     _entry_path(screen_harness.root.parent, filename).write_text(
@@ -641,7 +646,6 @@ async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_har
         encoding="utf-8",
     )
     screen_harness.plan_path.write_text(f"# 参照の確認\n\n本文から `{filename}` を開く。\n", encoding="utf-8")
-    await page.set_viewport_size({"width": width, "height": 900})
     expect = playwright.async_api.expect
 
     async def check_title(dialog: playwright.async_api.Locator) -> None:
@@ -660,12 +664,14 @@ async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_har
         await close.click()
         await expect(dialog).to_be_hidden()
 
-    await page.goto(screen_harness.base_url + "/?filename=" + filename)
-    await check_title(page.locator("#detail-dialog"))
-    await page.goto(screen_harness.base_url + "/plans")
-    await page.locator("#files .pane-item").filter(has_text=screen_harness.plan_path.name).click()
-    await page.locator("#preview").get_by_role("link", name=filename, exact=True).click()
-    await check_title(page.locator(".wi-reference-dialog"))
+    for width in [360, 1440]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/?filename=" + filename)
+            await check_title(page.locator("#detail-dialog"))
+            await page.goto(screen_harness.base_url + "/plans")
+            await page.locator("#files .pane-item").filter(has_text=screen_harness.plan_path.name).click()
+            await page.locator("#preview").get_by_role("link", name=filename, exact=True).click()
+            await check_title(page.locator(".wi-reference-dialog"))
 
 
 @pytest.mark.asyncio(loop_scope="session")

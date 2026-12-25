@@ -19,5 +19,5 @@ WI・委譲・承認・記録・工程管理はagent-toolkitが担い、toolkit�
 個々の規範をこの基準でどのスキルへ置くかは、エージェントが`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`で決める。
 
 ローカル端末の対応形態は、agent-basics単体とdotfiles全体の2つとする（2026年12月5日のユーザーの決定、案1）。
-dotfilesを入れずにagent-toolkitだけを導入する経路は撤去し、Claude Codeクラウドの`install-claude-cloud.sh`、claude.aiとCowork向けの案内、公開マーケットプレイスへの掲載は保つ。
+dotfilesを入れずにagent-toolkitだけを導入する手順は撤去し、Claude Codeクラウドの`install-claude-cloud.sh`、claude.aiとCowork向けの案内、公開マーケットプレイスへの掲載は保つ。
 no-ai-wordsによるAI調の語の検出は、2026年9月25日にユーザーが「やっぱり有効にしよう」と求め、候補を全件自然な文へ書き換える案を選んだもので、維持する。

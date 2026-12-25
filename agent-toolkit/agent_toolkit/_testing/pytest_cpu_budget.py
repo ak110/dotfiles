@@ -18,11 +18,18 @@ _CALL_CPU_BUDGET = pytest.StashKey[cpu_accounting.CpuBudget]()
 _CALL_ONLY = pytest.StashKey[bool]()
 _CPU_PROCESS_STARTED = pytest.StashKey[float]()
 _CPU_WARNING = "CPU警告"
+_checked_sizes = {"count": 0}
+
+
+def count_checked_size() -> None:
+    _checked_sizes["count"] += 1
 
 
 def measure(item: pytest.Item, phase: str) -> Generator[None, object, object]:
     budget_key = _CALL_CPU_BUDGET if phase == "call" and item.stash.get(_CALL_ONLY, False) else _CPU_BUDGET
     budget = item.stash.setdefault(budget_key, cpu_accounting.CpuBudget())
+    if phase == "setup":
+        _checked_sizes["count"] = 0
     with cpu_accounting.activate(budget):
         excluded = cpu_accounting.main_snapshot()
         if _CPU_PROCESS_STARTED not in item.stash:
@@ -46,6 +53,8 @@ def apply_report(item: pytest.Item, report: pytest.TestReport) -> None:
         recorded = item.stash.get(_CPU_TIMES, {})
         times = {phase: recorded.get(phase, 0.0) for phase in ("setup", "call", "teardown")}
         limit, reason = item.stash.get(_CPU_LIMIT, (0.5, "通常上限"))
+        sizes = max(1, _checked_sizes["count"])
+        limit *= sizes
         call_only = item.stash.get(_CALL_ONLY, False)
         shared_workers = _worker_times(item.stash.get(_CPU_BUDGET, None))
         call_workers = _worker_times(item.stash.get(_CALL_CPU_BUDGET, None))
@@ -61,7 +70,7 @@ def apply_report(item: pytest.Item, report: pytest.TestReport) -> None:
             for kind in ("gc", "import")
         }
         budget = max(0.0, scope_total - sum(deductions.values()))
-        gross_limit = item.stash.get(_CPU_GROSS_LIMIT, 10.0)
+        gross_limit = item.stash.get(_CPU_GROSS_LIMIT, 10.0) * sizes
         report.user_properties.extend(
             [(f"cpu_{phase}_seconds", times.get(phase, 0.0)) for phase in ("setup", "call", "teardown")]
             + [

@@ -61,7 +61,7 @@ Codexの委譲先（`codex:sol/medium`）とClaudeの委譲先（`claude:sonnet[
 Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provider`、providerを持たない`turn_context`、`response_item`のreasoning内`encrypted_content`を観測した。
 対象はリポジトリ外のセッション記録である。
 値を再掲せず、フィールドの所在と型を確認した。
-再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて照合する。
+再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて見比べる。
 元障害の別ホストの原記録を再現したという証拠には用いない。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日
@@ -77,7 +77,7 @@ codex-cli 0.179.0と0.180.0の`codex app-server`へ、loopbackの擬似APIを指
 codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`でschemaを生成した。
 生成された`v2/ThreadStartParams.json`と`v2/ThreadResumeParams.json`は、どちらも`baseInstructions`と`developerInstructions`を受理する。
 ベース指示の差替えと既存のdeveloper指示の配送を併用できる。
-外部モデルによる回答内容の実測は含まない。
+外部モデルに回答させて確かめた結果は含まない。
 再検証はCodexのバージョンを`codex --version`で確認し、同じ公開コマンドが生成する両schemaで行う。
 
 ## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日
@@ -85,11 +85,11 @@ codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`で
 2026年12月22日、Claude Code 2.1.355の`claude-opus-5-6`（`medium`）で、済んだ`reader-fit-review`と`wi-draft-review`を3件ずつ、当時の入力とリポジトリに戻した。
 `FOCUSED_READING_NOTICE`の文を付けた時と付けない時を1回ずつ動かした。
 コストの合計は6.94ドルから5.45ドルへ22%下がり、6件とも下がった。
-採用された指摘16個の見落としは、どちらも4個だった（両方が見落としたもの1個、片方だけが見落としたもの3個ずつ）。
-採用の条件は、動かす前に、合計が10%以上下がること、4件以上で下がること、見落としの数が増えないことと決めた。
+採用された指摘16個のうち挙げられなかったのは、どちらも4個だった（両方が挙げなかったもの1個、片方だけが挙げなかったもの3個ずつ）。
+採用の条件は、動かす前に、合計が10%以上下がること、4件以上で下がること、挙げられない指摘の数が増えないことと決めた。
 試行では文を依頼の一番上へそのまま置いた。
 製品では配布元の案内の要素の中の先頭へ置いており、この位置での効果は比べていない。
-判定に使わなかった先行の6件では、合計が20%下がり、見落としは11個のうち付けない時5個、付けた時3個だった。
+判定に使わなかった先行の6件では、合計が20%下がり、挙げられなかった指摘は11個のうち付けない時5個、付けた時3個だった。
 `process-loop-audit`・`add-wi`・`uwi-question-review`では比べていない。
 起動時の共通の指示とhookは外して比べた。
 文の出所は<https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6>の「Keep research focused」である。
