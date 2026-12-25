@@ -109,7 +109,7 @@ def ci_only_reasons(paths: list[str]) -> list[str]:
             ),
         ),
         (
-            "Windowsだけで動く経路",
+            "Windowsだけで動く処理",
             lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
         ),
     )
