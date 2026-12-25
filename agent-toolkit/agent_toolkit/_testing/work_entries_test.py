@@ -54,6 +54,13 @@ def test_incomparable_scenario_is_unavailable(tmp_path: pathlib.Path, candidate:
         work_entries.compare_series(entry, base, changed, tmp_path)
 
 
+def test_scenario_missing_in_candidate_fails(tmp_path: pathlib.Path) -> None:
+    base = _tree(tmp_path / "base", module="place", name="work")
+    changed = _tree(tmp_path / "candidate", module="place", name="work", scenario="other")
+    with pytest.raises(work_probe.MissingMeasurement):
+        work_entries.compare_series(_ENTRY, base, changed, tmp_path)
+
+
 def test_scenario_broken_in_candidate_fails(tmp_path: pathlib.Path) -> None:
     base = _tree(tmp_path / "base", module="place", name="work")
     broken = _tree(tmp_path / "candidate", module="place", name="work")

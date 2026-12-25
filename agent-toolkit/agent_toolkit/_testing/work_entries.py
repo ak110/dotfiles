@@ -112,7 +112,11 @@ def _content_number(tree: pathlib.Path, name: str) -> int:
 def require_comparable(entry: Entry, base: pathlib.Path, candidate: pathlib.Path) -> None:
     if entry.scenario is None:
         return
-    numbers = _content_number(base, entry.scenario), _content_number(candidate, entry.scenario)
+    try:
+        current = _content_number(candidate, entry.scenario)
+    except EntryUnavailable as error:
+        raise work_probe.MissingMeasurement(f"候補で{entry.name}を測れない: {error}") from error
+    numbers = _content_number(base, entry.scenario), current
     if numbers[0] != numbers[1]:
         raise EntryUnavailable(f"シナリオ{entry.scenario}が数える内容が違う（基点{numbers[0]}、候補{numbers[1]}）")
 
