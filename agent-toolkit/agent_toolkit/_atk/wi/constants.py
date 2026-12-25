@@ -24,6 +24,7 @@ type Priority = typing.Literal["high", "normal", "low"]
 WI_PRIORITIES: tuple[Priority, ...] = ("high", "normal", "low")
 
 PERIODIC_FOLLOWUP_SOURCE = "periodic-followup"
+SURPLUS_SOURCE = "surplus-improvement"
 
 HISTORY_NAME = "history.md"
 

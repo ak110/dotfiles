@@ -9,7 +9,7 @@ from typing import Any
 
 from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import snapshot
-from agent_toolkit._atk.wi import frontmatter, lease_owner, listing_candidates
+from agent_toolkit._atk.wi import assignments, frontmatter, lease_owner, listing_candidates
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes, session_registry
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
@@ -48,6 +48,7 @@ def classify(rows: list[dict[str, Any]], ready: set[str]) -> tuple[list[str], li
 class Usage:
     states: tuple[str, ...]
     limit: int
+    surplus: Usage | None = None
 
     @property
     def full(self) -> bool:
@@ -59,10 +60,12 @@ class Usage:
 
     def text(self) -> str:
         detail = "・".join(f"{name}{count}" for name, count in self.counts().items())
-        return f"使用中{len(self.states)}/上限{self.limit}（{detail}）"
+        shown = f"使用中{len(self.states)}/上限{self.limit}（{detail}）"
+        return shown if self.surplus is None else f"{shown}、余り枠のレーン {self.surplus.text()}"
 
     def as_json(self) -> dict[str, Any]:
-        return {"used": len(self.states), "limit": self.limit, "states": self.counts(), "text": self.text()}
+        shown: dict[str, Any] = {"used": len(self.states), "limit": self.limit, "states": self.counts(), "text": self.text()}
+        return shown if self.surplus is None else {**shown, "surplus": self.surplus.as_json()}
 
 
 def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
@@ -71,13 +74,12 @@ def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
     from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
 
     by_path = {str(row.get("record_path")): row for row in rows}
-    return Usage(
-        tuple(
-            RECOVERY if lane_records.allocation(dict(record))["integrated"] else state(by_path.get(str(path), {}))
-            for path, record in lane_create.slot_records(scope.repository)
-        ),
-        scope.lane_limit,
-    )
+    ordinary: list[str] = []
+    surplus: list[str] = []
+    for path, record in lane_create.slot_records(scope.repository):
+        found = RECOVERY if lane_records.allocation(dict(record))["integrated"] else state(by_path.get(str(path), {}))
+        (surplus if assignments.is_surplus(record) else ordinary).append(found)
+    return Usage(tuple(ordinary), scope.lane_limit, Usage(tuple(surplus), scope.surplus_lane_limit()) if surplus else None)
 
 
 def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
