@@ -9,10 +9,8 @@ import pytest
 from agent_toolkit._testing import git_repository
 
 from pytools._internal import common as _common
-from pytools._internal import post_apply_outcome
 from pytools._internal import warmup_agents_server as _warmup
 from pytools._internal.warmup_agents_server import _check_startup as _CHECK_STARTUP
-from pytools._internal.warmup_agents_server import _StartupOutcome as _STARTUP_OUTCOME
 from pytools._internal.warmup_agents_server_test_support import (
     _PLUGIN_ID,
     _main_checkout_config,
@@ -20,31 +18,6 @@ from pytools._internal.warmup_agents_server_test_support import (
     _setup,
     _write_script,
 )
-
-
-def test_startup_cache_ignores_install_detail(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    _setup(monkeypatch, tmp_path)
-    monkeypatch.setattr(_warmup.post_apply_cache, "record_path", lambda name: tmp_path / f"{name}.json")
-    monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda _prepared, **_kwargs: None)
-    started: list[list[str]] = []
-
-    async def startup(command: list[str]):
-        started.append(command)
-        return _STARTUP_OUTCOME(True, "起動確認済み")
-
-    monkeypatch.setattr(_warmup, "_check_startup", startup)
-    monkeypatch.setenv("DOTFILES_PYTOOLS_INSTALL_STATE", "deferred")
-    monkeypatch.setenv("DOTFILES_PYTOOLS_INSTALL_DETAIL", "agents-server.exe (PID=1001)")
-    assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-    assert len(started) == 1
-
-    monkeypatch.setenv("DOTFILES_PYTOOLS_INSTALL_DETAIL", "agents-server.exe (PID=1002)")
-    assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-    assert len(started) == 1
-
-    monkeypatch.setenv("AGENT_TOOLKIT_RUNTIME_DATA", str(tmp_path / "new-runtime"))
-    assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-    assert len(started) == 2
 
 
 @pytest.mark.windows
@@ -102,10 +75,7 @@ def test_warmup_checks_only_registered_locations(
     monkeypatch.chdir(primary if cwd_is_primary else linked)
     monkeypatch.setattr(_common, "find_dotfiles_root", lambda: None if origin == "unknown" else repository)
     monkeypatch.setattr(_warmup, "_check_startup", _CHECK_STARTUP)
-    saves: list[object] = []
     cleanups: list[pathlib.Path] = []
-    monkeypatch.setattr(_warmup.post_apply_cache, "matches", lambda *args: args in saves)
-    monkeypatch.setattr(_warmup.post_apply_cache, "save", lambda *args: saves.append(args))
     monkeypatch.setattr(
         _warmup.plugin_warmup,
         "cleanup_prepared",
@@ -153,7 +123,6 @@ def test_warmup_checks_only_registered_locations(
     else:
         roots = [installed, agy, project] if origin == "primary" else [installed, project]
     assert sorted(connections) == sorted(root / "agent_toolkit" / "agents_server_mcp.py" for root in roots)
-    assert bool(saves) is not blocked
     assert sorted(cleanups) == sorted(connections)
     if blocked:
         assert "agents_serverの起動確認を省略" in caplog.text

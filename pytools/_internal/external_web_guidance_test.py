@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pytools._internal import claude_common
+from pytools._internal import claude_common, post_apply_cache
 from pytools._internal import external_web_guidance as guidance
 
 
@@ -242,3 +242,46 @@ def test_claude_plugin_update_runs_only_for_new_version(monkeypatch, tmp_path, a
     assert calls.count(["plugin", "marketplace", "update", "googlechrome"]) == 1
     assert (["plugin", "update", guidance.PLUGIN, "--scope=user"] in calls) is updated
     assert not list((tmp_path / ".claude").glob(".web-guidance-backup-*"))
+
+
+@pytest.mark.parametrize(
+    ("host", "skill"),
+    [
+        ("claude", ".claude/plugins/cache/googlechrome/modern-web-guidance/1.0.0/skills/modern-web-guidance"),
+        ("codex", ".codex/plugins/cache/googlechrome/modern-web-guidance/1.0.0/skills/modern-web-guidance"),
+        ("antigravity", ".gemini/config/skills/modern-web-guidance"),
+    ],
+)
+def test_installed_guidance_is_refreshed_once_a_day(monkeypatch, tmp_path, host, skill):
+    monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
+    now = 1_000_000.0
+    monkeypatch.setattr(post_apply_cache.time, "time", lambda: now)
+    post_apply_cache.mark_external_refreshed(f"modern-web-guidance-{host}")
+    resolved = []
+
+    def unresolved(name, **_kwargs):
+        resolved.append(name)
+
+    monkeypatch.setattr(guidance.common, "resolve_executable", unresolved)
+    monkeypatch.setattr(guidance.shutil, "which", unresolved)
+    guidance.run(host, claude_common.PluginListing([], []))
+    assert len(resolved) == 1
+
+    (tmp_path / skill).mkdir(parents=True)
+    (tmp_path / skill / "SKILL.md").write_text("verified", encoding="utf-8")
+    if host != "antigravity":
+        guidance.run(host, claude_common.PluginListing([], []))
+        assert len(resolved) == 2
+    resolved.clear()
+    listing = claude_common.PluginListing([{"id": guidance.PLUGIN}], [{"name": "googlechrome"}])
+    if host == "codex":
+        (tmp_path / ".codex/config.toml").write_text(
+            f'[marketplaces.googlechrome]\nsource_type = "git"\n[plugins."{guidance.PLUGIN}"]\nenabled = true\n',
+            encoding="utf-8",
+        )
+    assert not guidance.run(host, listing)
+    assert not resolved
+
+    now += 24 * 60 * 60
+    guidance.run(host, listing)
+    assert len(resolved) == 1
