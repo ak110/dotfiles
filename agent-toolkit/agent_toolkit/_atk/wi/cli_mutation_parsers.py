@@ -25,6 +25,16 @@ _RECHECK_HELP = (
     "--cooldown-untilとは併用できない。"
 )
 
+_WAIT_RELEASE_HELP = (
+    "PyPIかnpmの新しい版の公開を待つ（反復可）。`pypi:<名前>@<確かめ終えた版>`か`npm:<名前>@<確かめ終えた版>`で指定する。"
+    "process-loopが1日1回、公開から1日以上たった最新の安定版を読み、どれかが指定より新しくなった時だけ候補へ戻して本文に残す。"
+    "本文に`## 再確認の手順`が必須で、--cooldown-until・--recheckとは併用できない。"
+)
+
+
+def _add_wait_release_arg(parser: Any) -> None:
+    parser.add_argument("--wait-release", metavar="PACKAGE@VERSION", action="append", default=None, help=_WAIT_RELEASE_HELP)
+
 
 def _add_user_instruction_arg(parser: Any, operation: str) -> None:
     parser.add_argument(
@@ -143,6 +153,7 @@ def _add_wi_add_parser(sub: Any) -> None:
     )
     add.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
     add.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
+    _add_wait_release_arg(add)
     add.add_argument(
         "--start-processing",
         action="store_true",
@@ -224,13 +235,14 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         default=None,
         help=(
             "既知の時刻まで再処理の対象から外す。タイムゾーン付きISO 8601日時を指定し、--cooldown-reasonとの併用が必須。"
-            "--cooldown-untilと--recheckをどちらも省くと保存済みの待ちを変えない。空文字列で期限・根拠・再確認の回数を外す。"
+            "--cooldown-until・--recheck・--wait-releaseをどれも省くと保存済みの待ちを変えない。空文字列で期限・根拠・再確認の回数を外す。"
             "processingのAWIへの既知の期限はeditとreturn-to-inboxを合わせて2回まで。3回目は保存せずに拒否する。"
             + _WAITS_REFERENCE
         ),
     )
     return_to_inbox.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
     return_to_inbox.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
+    _add_wait_release_arg(return_to_inbox)
     return_to_inbox.add_argument(
         "--next-step",
         metavar="TEXT",
@@ -334,6 +346,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     )
     edit.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
     edit.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
+    _add_wait_release_arg(edit)
     edit.add_argument(
         "--move-user-comment",
         metavar="PATH",

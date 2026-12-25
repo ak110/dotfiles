@@ -3,18 +3,20 @@ from __future__ import annotations
 import datetime
 import pathlib
 import re
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Iterable, Mapping, MutableMapping
 
 from agent_toolkit._atk.wi.constants import (
     DEFERRAL_LIMIT,
     RECHECK_INTERVAL_HOURS,
     RECHECK_PROCEDURE_HEADING,
+    RELEASE_WAIT_DAYS,
     WI_ACTIVE_STATES,
     WI_COOLDOWN_COUNT_KEY,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_NEXT_STEP_MISSING_KEY,
     WI_TYPE_AWI,
+    WI_UPSTREAM_RELEASES_KEY,
     normalized_wi_type,
 )
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
@@ -26,12 +28,43 @@ from agent_toolkit._common.rejection import Check
 COOLDOWN_REASON_NEXT_ACTION = (
     "--cooldown-reasonに、期限の時刻の根拠を1行で渡す"
     "（例: 利用枠の回復時刻が12-10 09:00と画面に出ている）。"
-    "時刻の分からない外部の出来事（上流の版の公開など）を待つ時は、期限の代わりに--recheckを指定する。"
+    "PyPIかnpmの新しい版の公開を待つ時は--wait-releaseを、ほかの時刻の分からない外部の出来事を待つ時は--recheckを、"
+    "期限の代わりに指定する。"
     "作業で解ける条件は担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
     "手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある"
 )
 
 _RECHECK_HEADING = re.compile(rf"^## {re.escape(RECHECK_PROCEDURE_HEADING)}\s*$", re.MULTILINE)
+
+_DEADLINE_KEYS = ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY, WI_UPSTREAM_RELEASES_KEY)
+_PACKAGE = r"pypi:[A-Za-z0-9][A-Za-z0-9._-]*|npm:(?:@[a-z0-9~-][a-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*"
+_RELEASE = re.compile(rf"(?P<package>{_PACKAGE})@(?P<version>[0-9]+(?:\.[0-9]+)*(?:\.post[0-9]+)?)")
+_RELEASE_REASON_HEAD = "上流の新しい版の公開を待つ"
+_RELEASE_REASON = f"{_RELEASE_REASON_HEAD}（1日1回の点検が版を確かめ、期限も延ばす）"
+
+
+def split_release(value: str) -> tuple[str, str]:
+    matched = _RELEASE.fullmatch(value)
+    if matched is None:
+        raise WebInputError(
+            Check.MISTAKE.explain(f"--wait-releaseの書き方が不正です: {value}"),
+            next_action=(
+                "`pypi:<名前>@<確かめ終えた版>`か`npm:<名前>@<確かめ終えた版>`で、安定版の番号を指定する"
+                "（例: pypi:dill@0.4.1、npm:@scope/name@1.2.3）"
+            ),
+        )
+    return matched["package"], matched["version"]
+
+
+def normalize_releases(values: Iterable[str] | None) -> tuple[str, ...]:
+    releases = tuple(dict.fromkeys(value.strip() for value in values or ()))
+    packages = [split_release(value)[0] for value in releases]
+    if repeated := sorted({name for name in packages if packages.count(name) > 1}):
+        raise WebInputError(
+            Check.MISTAKE.explain(f"--wait-releaseに同じパッケージが2回あります: {'、'.join(repeated)}"),
+            next_action="パッケージごとに、確かめ終えた最新の版を1つだけ指定する",
+        )
+    return releases
 
 
 def normalize_reason(value: str | None, *, option: str) -> str | None:
@@ -66,13 +99,20 @@ def reject_reason_without_deadline(reason: str | None, *, deadline_option: str) 
         )
 
 
-def validate_cooldown_options(until: str | None, reason: str | None, recheck: bool, *, deadline_option: str) -> str | None:
+def validate_cooldown_options(
+    until: str | None, reason: str | None, recheck: bool, *, deadline_option: str, releases: tuple[str, ...] = ()
+) -> str | None:
+    if releases and (until or recheck):
+        raise WebInputError(
+            Check.MISTAKE.explain(f"--wait-releaseは{deadline_option}・--recheckと同時に指定できません"),
+            next_action="版の公開を待つなら--wait-releaseだけを指定する",
+        )
     if recheck and until:
         raise WebInputError(
             Check.MISTAKE.explain(f"--recheckと{deadline_option}は同時に指定できません"),
             next_action=f"時刻が分かっていれば{deadline_option}と--cooldown-reasonを、分からなければ--recheckだけを指定する",
         )
-    if recheck:
+    if recheck or releases:
         reject_reason_without_deadline(reason, deadline_option=deadline_option)
         return None
     if until:
@@ -81,10 +121,10 @@ def validate_cooldown_options(until: str | None, reason: str | None, recheck: bo
     return None
 
 
-def require_recheck_procedure(body: str, name: str) -> None:
+def require_recheck_procedure(body: str, name: str, *, option: str = "--recheck") -> None:
     if _RECHECK_HEADING.search(body) is None:
         raise WebInputError(
-            Check.MISTAKE.explain(f"--recheckを付ける項目は本文に`## {RECHECK_PROCEDURE_HEADING}`の見出しが必要です: {name}"),
+            Check.MISTAKE.explain(f"{option}を付ける項目は本文に`## {RECHECK_PROCEDURE_HEADING}`の見出しが必要です: {name}"),
             next_action=(
                 f"待つ条件を確かめるコマンドか手順を書いた`## {RECHECK_PROCEDURE_HEADING}`の節を"
                 "`atk wi edit <ファイル名> --append --body-file <原稿>`で追記してから再実行する"
@@ -101,7 +141,7 @@ def recheck_count(data: MutableMapping[str, object]) -> int:
 
 
 def set_known_deadline(data: MutableMapping[str, object], until: str, reason: str) -> None:
-    for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
+    for key in _DEADLINE_KEYS:
         data.pop(key, None)
     data["cooldown_until"] = until
     data.pop(WI_NEXT_STEP_MISSING_KEY, None)
@@ -111,7 +151,7 @@ def set_known_deadline(data: MutableMapping[str, object], until: str, reason: st
 def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: datetime.datetime) -> None:
     require_recheck_procedure(body, name)
     count = recheck_count(data) + 1
-    for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
+    for key in _DEADLINE_KEYS:
         data.pop(key, None)
     deadline = now.astimezone(datetime.UTC).replace(microsecond=0) + datetime.timedelta(hours=RECHECK_INTERVAL_HOURS)
     data["cooldown_until"] = deadline.isoformat()
@@ -119,8 +159,48 @@ def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: da
     data[WI_COOLDOWN_RECHECK_KEY] = str(count)
 
 
+def set_release_wait(
+    data: MutableMapping[str, object], releases: tuple[str, ...], body: str, name: str, now: datetime.datetime
+) -> None:
+    """期限も併せて付けるのは、このキーを知らない版の`atk`にも待たせ、点検が止まった時は期限で着手できるようにするためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+    require_recheck_procedure(body, name, option="--wait-release")
+    clear_deadline(data)
+    data["cooldown_until"] = _release_deadline(now)
+    data[WI_COOLDOWN_REASON_KEY] = _RELEASE_REASON
+    data[WI_UPSTREAM_RELEASES_KEY] = list(releases)
+    data.pop(WI_NEXT_STEP_MISSING_KEY, None)
+
+
+def _release_deadline(now: datetime.datetime) -> str:
+    deadline = now.astimezone(datetime.UTC).replace(microsecond=0) + datetime.timedelta(days=RELEASE_WAIT_DAYS)
+    return deadline.isoformat()
+
+
+def release_wait(data: Mapping[str, object]) -> tuple[str, ...]:
+    """根拠も照らすのは、このキーを知らない版の`atk`で別の待ちに替えると、キーだけが残るためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+    releases = data.get(WI_UPSTREAM_RELEASES_KEY)
+    if not str(data.get(WI_COOLDOWN_REASON_KEY)).startswith(_RELEASE_REASON_HEAD) or data.get("cooldown_until") is None:
+        return ()
+    return tuple(str(value) for value in releases) if isinstance(releases, list) else ()
+
+
+def extend_release_wait(data: MutableMapping[str, object], now: datetime.datetime) -> bool:
+    """過ぎた期限を延ばさないのは、期限で着手して続きを残して戻したWIを、また候補から隠さないためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+    deadline = display_time.parse_aware(data.get("cooldown_until"))
+    if deadline is None or not now < deadline < now + datetime.timedelta(days=RELEASE_WAIT_DAYS / 2):
+        return False
+    data["cooldown_until"] = _release_deadline(now)
+    return True
+
+
 def clear_deadline(data: MutableMapping[str, object]) -> None:
-    for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
+    for key in _DEADLINE_KEYS:
         data.pop(key, None)
 
 
@@ -155,6 +235,8 @@ def reset_deferrals(data: MutableMapping[str, object]) -> None:
 def basis_line(data: Mapping[str, object]) -> str | None:
     if data.get("cooldown_until") is None:
         return None
+    if releases := release_wait(data):
+        return f"{WI_UPSTREAM_RELEASES_KEY}: {'、'.join(releases)}（これより新しい版の公開待ち。cooldown_untilは点検が延ばす）"
     recheck = data.get(WI_COOLDOWN_RECHECK_KEY)
     if recheck is not None:
         return f"cooldown_recheck: {recheck}（時刻の分からない出来事の再確認待ち。数値は待ち直した回数）"

@@ -80,6 +80,8 @@ WI_COOLDOWN_REASON_KEY = "cooldown_reason"
 
 WI_COOLDOWN_RECHECK_KEY = "cooldown_recheck"
 
+WI_UPSTREAM_RELEASES_KEY = "upstream_releases"
+
 WI_COOLDOWN_COUNT_KEY = "cooldown_count"
 
 WI_NEXT_STEP_KEY = "next_step"
@@ -88,6 +90,8 @@ WI_NEXT_STEP_MISSING_KEY = "next_step_missing"
 DEFERRAL_LIMIT = 2
 
 RECHECK_INTERVAL_HOURS = 24
+
+RELEASE_WAIT_DAYS = 30
 
 RECHECK_PROCEDURE_HEADING = "再確認の手順"
 

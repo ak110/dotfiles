@@ -43,6 +43,7 @@ JOBS: tuple[Job, ...] = (
     Job("operations", Scope.PLACE, 3 * 3600),
     Job("glatasks", Scope.PUBLISHING, 6 * 3600),
     Job("followup", Scope.REPOSITORY, 24 * 3600),
+    Job("upstream", Scope.REPOSITORY, 24 * 3600),
     Job("efficiency", Scope.PUBLISHING_OR_PRESSED, 24 * 3600, command=False),
 )
 KEYS = tuple(job.key for job in JOBS)

@@ -44,16 +44,17 @@ def _cooldown(args: argparse.Namespace) -> Cooldown:
     raw = getattr(args, "cooldown_until", None)
     until = raw or None
     recheck = bool(getattr(args, "recheck", False))
+    releases = _waits.normalize_releases(getattr(args, "wait_release", None))
     reason = _waits.validate_cooldown_options(
-        until, getattr(args, "cooldown_reason", None), recheck, deadline_option="--cooldown-until"
+        until, getattr(args, "cooldown_reason", None), recheck, deadline_option="--cooldown-until", releases=releases
     )
     clear = raw == ""
-    if clear and recheck:
+    if clear and (recheck or releases):
         raise WebInputError(
-            Check.MISTAKE.explain("--recheckと空文字列の--cooldown-untilは同時に指定できません"),
-            next_action="待ちを外すなら--cooldown-until ''だけを、再確認で待ち直すなら--recheckだけを指定する",
+            Check.MISTAKE.explain("--recheck・--wait-releaseと空文字列の--cooldown-untilは同時に指定できません"),
+            next_action="待ちを外すなら--cooldown-until ''だけを、待ち直すなら--recheckか--wait-releaseだけを指定する",
         )
-    return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck, clear)
+    return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck, clear, releases)
 
 
 def _next_step(args: argparse.Namespace) -> str | None:

@@ -87,10 +87,17 @@ def _resolve_edit_message(args: argparse.Namespace) -> str | None:
 
 
 _RECHECK = "\0recheck"
+_WAIT_RELEASE = "\0wait-release"
 
 
 def _apply_cooldown_edit(
-    content: str, value: str, filename: str, reason: str | None = None, *, processing: bool = False
+    content: str,
+    value: str,
+    filename: str,
+    reason: str | None = None,
+    *,
+    processing: bool = False,
+    releases: tuple[str, ...] = (),
 ) -> str:
     parsed = _frontmatter.parse_frontmatter(content)
     if parsed is None:
@@ -115,6 +122,8 @@ def _apply_cooldown_edit(
         )
     if value == _RECHECK:
         _waits.set_recheck(data, body, filename, datetime.datetime.now(datetime.UTC))
+    elif value == _WAIT_RELEASE:
+        _waits.set_release_wait(data, releases, body, filename, datetime.datetime.now(datetime.UTC))
     else:
         if processing:
             _waits.count_deferral(data, filename)
@@ -188,13 +197,18 @@ def _cmd_edit(
         args.target_repo = None
     recheck = bool(getattr(args, "recheck", False))
     try:
+        releases = _waits.normalize_releases(getattr(args, "wait_release", None))
         _waits.validate_cooldown_options(
-            args.cooldown_until or None, getattr(args, "cooldown_reason", None), recheck, deadline_option="--cooldown-until"
+            args.cooldown_until or None,
+            getattr(args, "cooldown_reason", None),
+            recheck,
+            deadline_option="--cooldown-until",
+            releases=releases,
         )
     except WebInputError as error:
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
-    deadline = _RECHECK if recheck else args.cooldown_until
+    deadline = _RECHECK if recheck else _WAIT_RELEASE if releases else args.cooldown_until
     if args.dry_run:
         if deadline is not None:
             args.subparser.error("--dry-runは--cooldown-untilと併用できません。")
@@ -316,6 +330,7 @@ def _cmd_edit(
                 path.name,
                 getattr(args, "cooldown_reason", None),
                 processing=_wi_entries.entry_state_of(path, original) == _constants.WI_STATE_PROCESSING,
+                releases=releases,
             )
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
