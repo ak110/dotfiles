@@ -693,6 +693,7 @@ async def test_failure_after_closing_the_creation_dialog_is_reported(browser_har
         await page.locator("#create-content").fill("---\ntarget_repo: example/repo\n---\n\n合成の本文")
         await page.locator("#create-submit-button").click()
         await held.started.wait()
+        await _expect(page.locator("#create-content")).to_be_disabled()
         await page.locator("#create-close-button").click()
         if opened:
             await _open(page, "next.md")
