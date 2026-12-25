@@ -7,6 +7,7 @@ import os
 import pathlib
 import signal
 import sys
+import threading
 import uuid
 from collections.abc import Coroutine, Mapping
 from typing import Any
@@ -70,7 +71,7 @@ async def _until_terminated[T](operation: Coroutine[Any, Any, T]) -> T:
     """
     task = asyncio.current_task()
     assert task is not None
-    if sys.platform != "win32":
+    if sys.platform != "win32" and threading.current_thread() is threading.main_thread():
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
     return await operation
 
