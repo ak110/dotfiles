@@ -176,13 +176,18 @@ class ClaudeTurns(ClaudeRuntime):
         # 根拠としたSDKのバージョンと順序は`docs/development/audit-records-agents-server.md`の次の節にある。
         # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とターン状態の報告：2026年10月4日」
         # pyfltr: allow-comment(判断の理由)
-        if resume_waits.has_pending_auto_resume_targets(session):
+        # 交代の返却は同じ会話の再開を前提にしないため、裏の処理が残っていても公開する。担当のランナーは、
+        # CLIを止めてから結果を委譲元へ渡すので、前任と後任は同時に動かない。 pyfltr: allow-comment(判断の理由)
+        handed_over = result["status"] == "completed" and result_projection.has_context_handoff(result["agent_message"])
+        if resume_waits.has_pending_auto_resume_targets(session) and not handed_over:
             self._log_turn_state_fallback(session)
             resume_waits.begin_auto_resume_wait(session, cast(dict[str, Any], result))
             session.touch()
         else:
             self._log_turn_state_fallback(session)
             self._finalize_turn(session, result)
+            if handed_over:
+                resume_waits.record_stopped_tasks(session)
 
     async def _handle_command(
         self,

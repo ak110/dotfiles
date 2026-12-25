@@ -45,6 +45,9 @@ AUTO_RESUME_DEADLINE_SECONDS = CLAUDE_BACKGROUND_BASH_MAX_SECONDS + 600.0
 UNFINISHED_BACKGROUND_TASKS_KEY = "unfinishedBackgroundTasks"
 
 
+STOPPED_BACKGROUND_TASKS_KEY = "stoppedBackgroundTasks"
+
+
 UNOBSERVED_SESSIONS_KEY = "unobservedSessions"
 
 
@@ -587,6 +590,11 @@ def record_unobserved_sessions(session: SessionState, session_ids: set[str], *, 
     _merge_error_identifiers(session, UNOBSERVED_SESSIONS_KEY, session_ids)
     if touch:
         session.touch()
+
+
+def record_stopped_tasks(session: SessionState) -> None:
+    tasks = {f"{task_id}: {' '.join(task.description.split())}" for task_id, task in session.live_tasks.items()}
+    _merge_error_identifiers(session, STOPPED_BACKGROUND_TASKS_KEY, tasks)
 
 
 def _merge_error_identifiers(session: SessionState, key: str, identifiers: set[str]) -> None:
