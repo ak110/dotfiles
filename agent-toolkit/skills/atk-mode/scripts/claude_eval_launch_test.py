@@ -11,7 +11,7 @@ import claude_eval_launch
 import pytest
 from agent_toolkit._agents_server import direct_launch_quota
 from agent_toolkit._atk import run_skill_batch_targets
-from agent_toolkit._common import session_review
+from agent_toolkit._common import session_review, subject_sandbox
 
 pytestmark = [
     pytest.mark.skipif(sys.platform != "linux", reason="評価起動の保存先の照合はLinux専用"),
@@ -294,6 +294,19 @@ def test_quota_guard_refuses_launch(normal: pathlib.Path, area: pathlib.Path, mo
     assert _evidence(area)[-1]["decision"] == "refused"
     err = capsys.readouterr().err
     assert "利用枠の保護" in err and "次の操作:" in err
+
+
+def test_unconfirmed_sandbox_refuses_launch(normal: pathlib.Path, area: pathlib.Path, monkeypatch, capsys) -> None:
+    del normal
+
+    def unconfirmed(*_args: object) -> None:
+        raise subject_sandbox.SandboxError("書き込めるマウントが残る")
+
+    monkeypatch.setattr(subject_sandbox, "open_sandbox", unconfirmed)
+    assert _launch(area, session_id="x") == claude_eval_launch.EXIT_REFUSED
+    assert not (area / "work" / "child-env.json").exists()
+    assert _evidence(area)[-1]["decision"] == "refused"
+    assert "書き込めるマウントが残る" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("mode", ["ok", "no_login", "interrupted", "failed"])

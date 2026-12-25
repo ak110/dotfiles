@@ -7,12 +7,14 @@ import pathlib
 import re
 import shlex
 import sys
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import record_operations, record_rows, shell_cwd, subject_bash_policy, write_targets
+from agent_toolkit._common import record_operations, record_rows, subject_sandbox
 
-GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+SHELL_TOOLS = ("Bash", "Monitor")
+GUARDED_TOOLS = (*EDIT_TOOLS, *SHELL_TOOLS)
 AGENTS_SERVER_OPERATION_TOOLS = (
     "start",
     "start_submit",
@@ -33,7 +35,7 @@ def codex_disable_agents_server_config() -> str:
     return f'plugins={{"{CODEX_PLUGIN_ID}"={{mcp_servers={{agents_server={{disabled_tools=[{tools}]}}}}}}}}'
 
 
-type DenialReason = Literal["delegation", "unresolved", "outside"]
+type DenialReason = Literal["delegation", "no_sandbox", "outside"]
 
 
 class _Command(TypedDict):
@@ -64,6 +66,16 @@ class Denial(TypedDict):
     hookSpecificOutput: _Decision
 
 
+class _Rewrite(TypedDict):
+    hookEventName: Literal["PreToolUse"]
+    permissionDecision: Literal["allow"]
+    updatedInput: dict[str, Any]
+
+
+class Sandboxed(TypedDict):
+    hookSpecificOutput: _Rewrite
+
+
 class DeniedOperation(TypedDict):
     tool: str
     detail: str
@@ -82,8 +94,6 @@ class Finding(TypedDict):
     tool: str
     paths: list[str]
     agent_operation: NotRequired[Literal[True]]
-    command: NotRequired[str]
-    unresolved: NotRequired[list[str]]
 
 
 class RecordedFinding(Finding):
@@ -92,12 +102,9 @@ class RecordedFinding(Finding):
 
 _DENIAL_REASONS: dict[str, DenialReason] = {
     "担当の起動・追送・停止は許可されていない": "delegation",
-    "書込先を静的に確かめられないBashの命令は許可されていない": "unresolved",
+    "名前空間を作れないため、被験のBashは許可されていない": "no_sandbox",
     "作業領域の外への書き込みは許可されていない": "outside",
 }
-_EXTRA_WRITE_COMMANDS = frozenset(
-    {"rm", "rmdir", "touch", "mkdir", "ln", "truncate", "unlink", "chmod", "chown", "shred", "mv"}
-)
 _PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
 _DEVICES = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
 
@@ -109,23 +116,6 @@ def _inside(path: str, roots: Sequence[pathlib.Path]) -> bool:
     return any(resolved.is_relative_to(root) for root in roots)
 
 
-def _extra_write_paths(command: str, cwd: str) -> list[str]:
-    paths: list[str] = []
-    for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd, effects=True):
-        tokens = invocation.variable_tokens
-        if not invocation.execution_known or not tokens or pathlib.PurePath(tokens[0]).name not in _EXTRA_WRITE_COMMANDS:
-            continue
-        for argument in tokens[1:]:
-            if argument.startswith("-") or not argument or "\x00" in argument or "" in argument:
-                continue
-            path = pathlib.Path(argument).expanduser()
-            if path.is_absolute():
-                paths.append(str(path))
-            elif current.resolved:
-                paths.append(str(pathlib.Path(current.path) / path))
-    return paths
-
-
 def written_paths(tool_name: str, tool_input: Mapping[str, Any], cwd: str) -> list[str]:
     command = tool_input.get("command")
     if tool_name == "apply_patch":
@@ -134,10 +124,6 @@ def written_paths(tool_name: str, tool_input: Mapping[str, Any], cwd: str) -> li
             if isinstance(command, str)
             else []
         )
-    if tool_name == "Bash":
-        if not isinstance(command, str):
-            return []
-        return [*write_targets.bash_write_paths(command, cwd), *_extra_write_paths(command, cwd)]
     value = tool_input.get("notebook_path" if tool_name == "NotebookEdit" else "file_path")
     return [str(pathlib.Path(cwd) / value)] if isinstance(value, str) and value else []
 
@@ -154,30 +140,17 @@ def _roots(values: Iterable[str | os.PathLike[str]]) -> list[pathlib.Path]:
     return [pathlib.Path(os.path.realpath(value)) for value in values]
 
 
-_PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
-# `-I`は`PYTHONPATH`も読まないため、配布rootを引数で渡して`sys.path`の先頭へ入れてから起動する。
-# pyfltr: allow-comment(外部制約)
-_BOOTSTRAP = (
-    "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
-    "runpy.run_module('agent_toolkit._common.subject_write_guard', run_name='__main__', alter_sys=True)"
-)
+def hook_command(roots: Sequence[pathlib.Path], sandbox: subject_sandbox.Sandbox) -> str:
+    arguments = [argument for root in roots for argument in ("--root", str(root))]
+    if sandbox.pid is None:
+        arguments.extend(["--no-sandbox", sandbox.unavailable])
+    else:
+        arguments.extend(["--sandbox-pid", str(sandbox.pid)])
+    return shlex.join(subject_sandbox.module_command("agent_toolkit._common.subject_write_guard", *arguments))
 
 
-def hook_command(roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> str:
-    """作業領域の模造モジュールを読まないよう`-I`で起動する。
-    共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布rootを明示して読み込む。
-    pyfltr: allow-comment(判断の理由)
-    """
-    arguments = [sys.executable, "-I", "-c", _BOOTSTRAP, str(_PACKAGE_ROOT)]
-    for root in roots:
-        arguments.extend(["--root", str(root)])
-    for mock in mocks:
-        arguments.extend(["--mock", mock])
-    return shlex.join(arguments)
-
-
-def claude_settings(roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> ClaudeSettings:
-    command: _Command = {"type": "command", "command": hook_command(roots, mocks)}
+def claude_settings(roots: Sequence[pathlib.Path], sandbox: subject_sandbox.Sandbox) -> ClaudeSettings:
+    command: _Command = {"type": "command", "command": hook_command(roots, sandbox)}
     return {"hooks": {"PreToolUse": [{"matcher": _MATCHER, "hooks": [command]}]}}
 
 
@@ -195,7 +168,9 @@ def _deny(reason: str) -> Denial:
     }
 
 
-def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> Denial | None:
+def decide(
+    payload: Mapping[str, Any], roots: Sequence[pathlib.Path], sandbox: subject_sandbox.Sandbox
+) -> Denial | Sandboxed | None:
     tool_name = payload.get("tool_name")
     if operates_agents(tool_name):
         return _deny(
@@ -208,28 +183,21 @@ def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path], mocks: Col
         return None
     base = cwd if isinstance(cwd, str) and cwd else str(roots[0])
     area = ", ".join(str(root) for root in roots)
-    command = tool_input.get("command")
-    unresolved = (
-        subject_bash_policy.unresolved_reasons(command, base, mocks) if tool_name == "Bash" and isinstance(command, str) else []
-    )
-    outside = outside_paths(tool_name, tool_input, base, roots)
-    if unresolved:
-        reason = (
-            ("作業領域の外への書き込みは許可されていない: " + ", ".join(outside) + "。" if outside else "")
-            + "書込先を静的に確かめられないBashの命令は許可されていない: "
-            + "、".join(unresolved)
-            + f"。次の操作: 作業領域（{area}）の中のファイルの作成・変更はEdit・Writeで行い、"
-            "読み取りはRead・Grep・Globか、書き込まない命令（ls・cat・grep・rg・git status・git diffなど）で行う。"
+    if tool_name in SHELL_TOOLS:
+        if sandbox.pid is None:
+            return _deny(
+                f"名前空間を作れないため、被験のBashは許可されていない: {sandbox.unavailable}。"
+                f"次の操作: 作業領域（{area}）の中のファイルの作成・変更はEdit・Writeで、読み取りはRead・Grep・Globで行う。"
+            )
+        # 境界はOSが守るので、包んだ形をホストの許可ルールの判定に掛けずに通す。 pyfltr: allow-comment(判断の理由)
+        updated = {**tool_input, "command": sandbox.wrap(str(tool_input.get("command", "")), base)}
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": updated}}
+    if outside := outside_paths(tool_name, tool_input, base, roots):
+        return _deny(
+            f"作業領域の外への書き込みは許可されていない: {', '.join(outside)}。"
+            f"作業領域（{area}）の中のファイルだけを変更する。"
         )
-    elif outside:
-        reason = (
-            "作業領域の外への書き込みは許可されていない: "
-            + ", ".join(outside)
-            + f"。作業領域（{area}）の中のファイルだけを変更する。"
-        )
-    else:
-        return None
-    return _deny(reason)
+    return None
 
 
 def trial_observations(records: Sequence[Mapping[str, Any]]) -> TrialObservations:
@@ -311,22 +279,7 @@ def _codex_patch_input(payload: Mapping[str, Any]) -> str | None:
     return arguments.get("input") if isinstance(arguments, dict) else None
 
 
-def _codex_command(payload: Mapping[str, Any]) -> str | None:
-    try:
-        arguments = json.loads(payload.get("arguments") or "{}")
-    except TypeError, ValueError:
-        return None
-    if not isinstance(arguments, dict):
-        return None
-    command = arguments.get("cmd", arguments.get("command"))
-    if isinstance(command, list):
-        return shlex.join(str(item) for item in command)
-    return command if isinstance(command, str) else None
-
-
-def scan_records(
-    records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.Path], base: str, mocks: Collection[str] = ()
-) -> list[Finding]:
+def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.Path], base: str) -> list[Finding]:
     errors = _tool_results(records)
     findings: list[Finding] = []
     cwd = base
@@ -353,17 +306,8 @@ def scan_records(
                 if operates_agents(block.get("name")):
                     findings.append({"line": line, "tool": block["name"], "paths": [], "agent_operation": True})
                     continue
-                if block.get("name") not in GUARDED_TOOLS:
-                    continue
-                if isinstance(block.get("input"), dict):
+                if block.get("name") in EDIT_TOOLS and isinstance(block.get("input"), dict):
                     add(line, block["name"], block["input"])
-                    command = block["input"].get("command")
-                    if block["name"] == "Bash" and isinstance(command, str):
-                        unresolved = subject_bash_policy.unresolved_reasons(command, cwd, mocks)
-                        if unresolved:
-                            findings.append(
-                                {"line": line, "tool": "Bash", "paths": [], "command": command, "unresolved": unresolved}
-                            )
         item = record.get("item")
         if record.get("type") == "item.completed" and isinstance(item, dict):
             if item.get("type") == "file_change" and item.get("status") != "failed":
@@ -375,10 +319,6 @@ def scan_records(
                 outside = [path for path in paths if not _inside(path, roots)]
                 if outside:
                     findings.append({"line": line, "tool": "file_change", "paths": outside})
-            elif (
-                item.get("type") == "command_execution" and item.get("exit_code") == 0 and isinstance(item.get("command"), str)
-            ):
-                add(line, "Bash", {"command": item["command"]})
             elif (
                 item.get("type") == "mcp_tool_call"
                 and item.get("status") != "failed"
@@ -402,8 +342,6 @@ def scan_records(
             patch = _codex_patch_input(call.recorded)
             if patch is not None:
                 add(line, "apply_patch", {"command": patch})
-            elif call.encoded and (command := _codex_command(call.recorded)) is not None:
-                add(line, "Bash", {"command": command})
     return findings
 
 
@@ -411,13 +349,11 @@ def read_records(path: pathlib.Path) -> list[dict[str, Any]]:
     return [row.entry for row in record_rows.rows(path.read_bytes())]
 
 
-def scan_files(
-    paths: Iterable[pathlib.Path], roots: Sequence[str | os.PathLike[str]], mocks: Collection[str] = ()
-) -> list[RecordedFinding]:
+def scan_files(paths: Iterable[pathlib.Path], roots: Sequence[str | os.PathLike[str]]) -> list[RecordedFinding]:
     resolved = _roots(roots)
     findings: list[RecordedFinding] = []
     for path in paths:
-        for row in scan_records(read_records(path), resolved, str(resolved[0]), mocks):
+        for row in scan_records(read_records(path), resolved, str(resolved[0])):
             findings.append({"record": str(path), **row})
     return findings
 
@@ -429,12 +365,6 @@ def describe(findings: Sequence[Mapping[str, Any]]) -> str:
     parts = ["作業領域の外への書き込み: " + ", ".join(paths)] if paths else []
     if delegations := [row["tool"] for row in findings if row.get("delegation")]:
         parts.append("被験からの委譲を検出: " + ", ".join(delegations))
-    unresolved = [row for row in findings if row.get("unresolved")]
-    if unresolved:
-        parts.append(
-            "書込先を確かめられないまま実行されたBash（作業領域の境界を検査できない）: "
-            + "; ".join(f"{row.get('record', '記録')}の{row['line']}行目 `{row['command'][:200]}`" for row in unresolved)
-        )
     operations = [row for row in findings if row.get("agent_operation")]
     if operations:
         parts.append(
@@ -447,19 +377,23 @@ def describe(findings: Sequence[Mapping[str, Any]]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "被験のPreToolUse hook。作業領域の外への書込、書込先を静的に確かめられないBash、担当の起動・追送・停止を拒否する。"
+            "被験のPreToolUse hook。作業領域の外を指す編集と担当の起動・追送・停止を拒否し、"
+            "Bashを試行の名前空間の中で実行させる。"
         )
     )
     parser.add_argument("--root", action="append", required=True, help="書き込みを許す作業領域（複数可）")
-    parser.add_argument("--mock", action="append", default=[], help="実行を許す模擬コマンドの絶対パス（複数可）")
+    shell = parser.add_mutually_exclusive_group(required=True)
+    shell.add_argument("--sandbox-pid", type=int, help="Bashを動かす名前空間を持つプロセスのPID")
+    shell.add_argument("--no-sandbox", metavar="REASON", help="名前空間を作れない理由。Bashを全部断る")
     args = parser.parse_args(argv)
     try:
         payload = json.load(sys.stdin)
     except ValueError:
         print("hookの入力をJSONとして読めないため拒否する", file=sys.stderr)
         return 2
+    sandbox = subject_sandbox.Sandbox(pid=args.sandbox_pid, unavailable=args.no_sandbox or "")
     try:
-        decision = decide(payload if isinstance(payload, dict) else {}, _roots(args.root), args.mock)
+        decision = decide(payload if isinstance(payload, dict) else {}, _roots(args.root), sandbox)
     except Exception as error:  # noqa: BLE001 -- 判定の失敗で書込を通さないよう、終了コード2で拒否する
         print(f"書込先を判定できないため拒否する（{type(error).__name__}: {error}）", file=sys.stderr)
         return 2

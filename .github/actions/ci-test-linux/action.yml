@@ -35,6 +35,11 @@ runs:
       working-directory: ${{ env.DOTFILES_DIR }}
       run: bash scripts/ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh
       shell: bash
+    - name: 一般ユーザーの名前空間を許可
+      # Ubuntu 24.04のAppArmorは、一般ユーザーが作った名前空間の中でのマウントを断る。被験のBashの隔離の試験が使う。
+      if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      shell: bash
     - name: コンテナーで動かせない試験
       # コンテナーのpytestに無い道具（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要る試験を、このVMで動かす。
       # 試験の状態が導入前のhomeへ混ざらないよう、導入の確認の後に置く。どのjobでも動かない試験はskip-checkのjobが検出する。
