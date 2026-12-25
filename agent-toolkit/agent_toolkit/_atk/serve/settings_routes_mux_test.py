@@ -5,8 +5,12 @@ import subprocess
 import sys
 
 import pytest
+import quart
 
+from agent_toolkit._atk.serve import settings_routes
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access, ssh_mux, ssh_transport
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import process_tree
 
 _TOKEN = f"{ssh_mux.TOKEN_PREFIX}1"
@@ -104,3 +108,95 @@ def test_old_ssh_unelevated_without_split_execution_falls_back_to_direct_ssh(mon
     assert config_access.run_unelevated("windows-host", "atk config snapshot --read-only").stdout == b"ok"  # noqa: SLF001
     assert commands[1][:2] == ["ssh-unelevated", "--timeout"]
     assert "--control-path" not in commands[1]
+
+
+_LOGGED_ON = {"status": "completed", "exit_code": 1}
+
+
+@pytest.mark.parametrize("multiplexed", [True, False], ids=["mux", "direct"])
+@pytest.mark.parametrize(
+    ("output", "result", "expected"),
+    [
+        (b"", {"status": "not_logged_on", "user": "ms"}, "SSH先でユーザーがログオンしていません"),
+        (b"", {"status": "not_started", "task_result": 267011}, "予定タスクが30秒以内に開始しなかった"),
+        (
+            "ssh-unelevated: 予定タスクの外で起動できなかった".encode(),
+            {"status": "no_result", "task_result": 1},
+            "予定タスクの外で起動できなかった",
+        ),
+        (b"", {"status": "error", "message": "disk full"}, "準備か後始末に失敗した: disk full"),
+        (b"", None, "開始を確認したが、実行結果は不明"),
+        (
+            b"ATK_REMOTE_STDERR:" + base64.b64encode("失敗: 設定を読めない\n次の操作: 権限を確かめる\n".encode()) + b"\n",
+            _LOGGED_ON,
+            "設定を読めない。次の操作: 権限を確かめる",
+        ),
+        (
+            b"ATK_REMOTE_STDERR:" + base64.b64encode(b"Traceback\nRuntimeError: boom") + b"\n",
+            _LOGGED_ON,
+            "atkの起動を確認してください（終了コード1、Traceback RuntimeError: boom）",
+        ),
+    ],
+    ids=["not-logged-on", "not-started", "no-result", "error", "unknown", "atk", "atk-without-reason"],
+)
+@pytest.mark.asyncio
+async def test_settings_failure_shows_and_logs_its_own_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    multiplexed: bool,
+    output: bytes,
+    result: dict[str, object] | None,
+    expected: str,
+) -> None:
+    real = _real_ssh_unelevated([])
+
+    def channel(command, *, input, timeout):  # noqa: A002, ARG001
+        stdout = _remote_stdout(input, output, result or {})
+        return subprocess.CompletedProcess(command, 0, stdout, b"")
+
+    def direct(command, **kwargs):
+        prepared = real(["ssh-unelevated", "--emit-request", *command[1:]], **kwargs)
+        request = json.loads(prepared.stdout)
+        done = channel(command, input=base64.b64decode(request["stdin"]), timeout=1)
+        relayed = {"returncode": 0, "stdout": base64.b64encode(done.stdout).decode()}
+        arguments = ["ssh-unelevated", "--interpret-result", request["run_id"], *command[1:-1]]
+        return real(arguments, **{**kwargs, "input": json.dumps(relayed).encode()})
+
+    monkeypatch.setattr(config_access, "is_posix_host", lambda _host: False)
+    monkeypatch.setattr(ssh_mux, "run", channel)
+    monkeypatch.setattr(config_access, "run_with_timeout", real if multiplexed else direct)
+    if not multiplexed:
+        monkeypatch.setattr(ssh_transport, "control_path", lambda _host, _timeout: None)
+    app = quart.Quart(__name__)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    sample = settings_routes.retained.Sample()
+    await settings_routes.retained.for_app(app).refresh("settings", "host", sample)
+    assert sample.error is not None
+    for shown in (settings_routes._read_failure_reason(sample.error), caplog.text):  # noqa: SLF001
+        assert expected in shown
+        assert ("ログオン" in shown) == (result is not None and result["status"] == "not_logged_on")
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr"), [(255, "ssh: connect to host: Connection refused"), (127, "atk: command not found")]
+)
+def test_posix_settings_failure_shows_the_remote_error(monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: str) -> None:
+    monkeypatch.setattr(config_access, "is_posix_host", lambda _host: True)
+    failed = subprocess.CompletedProcess([], returncode, b"", stderr.encode())
+    monkeypatch.setattr(config_access, "run_posix", lambda *_args, **_kwargs: failed)
+    with pytest.raises(ValueError, match="接続とSSH先のatkの起動を確認してください") as caught:
+        config_access.remote_snapshot("host", read_only=True)
+    assert stderr in str(caught.value)
+
+
+def test_unconfirmed_save_and_wallet_show_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    failed = subprocess.CompletedProcess([], 125, b"", "ssh-unelevated: 予定タスクが開始しなかった\n".encode())
+    monkeypatch.setattr(config_access, "run_unelevated", lambda *_args, **_kwargs: failed)
+    snapshot = {"settings": {"serve_port": {"read_only": False}}}
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: (snapshot, config_access.run_unelevated))
+    with pytest.raises(WebInputError, match="結果を確認できません（予定タスクが開始しなかった）"):
+        settings_routes._remote_update("host", {"action": "set", "key": "serve_port", "value": "1"})  # noqa: SLF001
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(config_access, "is_posix_host", lambda _host: False)
+    with pytest.raises(ValueError, match="予定タスクが開始しなかった"):
+        config_access.wallet_rpc("host", {})
