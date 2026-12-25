@@ -69,7 +69,7 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import auth_store, config_accounts, git_sync
+lazy from agent_toolkit._atk import auth_store, config_accounts, config_local_migration, git_sync
 lazy from agent_toolkit._atk.loop_state import service as _loop_service
 lazy from agent_toolkit._atk.wi import background_sync
 
@@ -194,7 +194,10 @@ def account_setting_guidance(key: str) -> str:
 
 
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
-    return config_shared_migration.update_shared_settings(path, lambda current: current | updates)
+    changed = config_shared_migration.update_shared_settings(path, lambda current: current | updates)
+    if _config_settings.SHARED_COPY.keys & updates.keys():
+        config_local_migration.copy_saved_weekly(path)
+    return changed
 
 
 def _public_setting(key: str) -> str:

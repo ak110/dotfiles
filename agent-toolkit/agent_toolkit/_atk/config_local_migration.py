@@ -59,26 +59,36 @@ def notices() -> list[dict[str, str]]:
 
 
 def _weekly_place() -> bool | None:
-    """週次を動かす端末か。担当の記録を読めない間は、どの端末の値も動かさないために`None`を返す。
+    """公開担当の端末か。未登録か記録を読めない間は`None`を返し、端末の値を動かさない。
+    未登録の間に先着の値を共有すると、1台だけで動かすためにほかの端末へ保存した`false`が、全部の端末を止める。
     pyfltr: allow-comment(判断の理由)
     """
     try:
         owner = publication_scope.publishing_owner()
-        return owner is None or owner == publisher.here()
+        return None if owner is None else owner == publisher.here()
     except OSError, ValueError:
         return None
 
 
-def _copy_weekly(shared: dict[str, str]) -> dict[str, Any]:
-    copied = {key: value for key, value in shared.items() if key in config_settings.SHARED_COPY.keys}
+def _weekly_values(shared: dict[str, str]) -> dict[str, str]:
+    return {key: value for key, value in shared.items() if key in config_settings.SHARED_COPY.keys}
+
+
+def _copy_weekly(shared_path: pathlib.Path) -> dict[str, Any]:
     local = config_settings.load_config_strict()
-    if copied.items() <= local.items():
+    if _weekly_values(config_settings.load_shared_settings(shared_path)).items() <= local.items():
         return local
     path = config_settings.config_file_path()
     with config_settings.local_config_lock(path):
-        local = config_settings.load_config_strict() | copied
+        # ロックを待つ間に保存された値を、待つ前に読んだ値で戻さない。 pyfltr: allow-comment(判断の理由)
+        local = config_settings.load_config_strict() | _weekly_values(config_settings.load_shared_settings(shared_path))
         config_settings.write_config_locked(path, local)
     return local
+
+
+def copy_saved_weekly(shared_path: pathlib.Path) -> None:
+    if _weekly_place() is not False:
+        _copy_weekly(shared_path)
 
 
 def _plan(local: dict[str, Any], shared: dict[str, str], *, weekly_place: bool | None) -> _Plan:
@@ -231,10 +241,10 @@ def migrate(*, suppress_repeats: bool = False) -> None:
         state: dict[str, Any] = _read_state()
         weekly_place = _weekly_place() if config_settings.SHARED_COPY.keys & (local.keys() | shared.keys()) else None
         if weekly_place and state.get(_COPIED):
-            local = _copy_weekly(shared)
+            local = _copy_weekly(shared_path)
         plan = _plan(local, shared, weekly_place=weekly_place)
         if weekly_place and not state.get(_COPIED) and not config_settings.SHARED_COPY.keys & plan.keys.keys():
-            _copy_weekly(shared)
+            _copy_weekly(shared_path)
             state = {**state, _COPIED: True}
             _write_state(state)
     except OSError, ValueError:
@@ -260,7 +270,7 @@ def migrate(*, suppress_repeats: bool = False) -> None:
         config_shared_migration.update_shared_settings(shared_path, lambda shared: _merge_into_shared(plan, shared, discarded))
         _clean_local(plan, local)
         if config_settings.SHARED_COPY.keys & plan.keys.keys() and _weekly_place():
-            _copy_weekly(config_settings.load_shared_settings(shared_path))
+            _copy_weekly(shared_path)
             state[_COPIED] = True
     except (_next_action.ActionableError, ValueError, OSError) as error:
         reason = str(error)

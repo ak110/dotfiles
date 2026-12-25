@@ -136,7 +136,7 @@ def test_settings_reach_other_clone_but_host_values_stay(hosts, capsys):
     assert shown[0] == ""
     assert shown[1] == str(config_settings.serve_default_port())
     assert shown[2:] == ["true", ""]
-    assert hosts.local("b") == {"weekly_research_auto_start": "true"}
+    assert hosts.local("b") == {}
 
 
 def test_clear_removes_shared_and_leftover_host_values_for_every_clone(hosts, capsys):
@@ -590,6 +590,7 @@ def test_publisher_remote_identity(monkeypatch):
         publisher._destination("user@pc")
 
 
+_META = "weekly_meta_auto_start"
 _RESEARCH = "weekly_research_auto_start"
 _ARCHITECTURE = "weekly_architecture_auto_start"
 
@@ -598,6 +599,7 @@ def _places(hosts: _Hosts, publishing: str | None) -> Callable[[str], None]:
     if publishing is not None:
         notes = hosts.notes["a"]
         path = notes / "atk-repository-publishers" / "00.json"
+        git.run_git(notes, "pull", "--ff-only")
         path.parent.mkdir()
         path.write_text(json.dumps({"host": publishing, "user": "test", "system": "Linux"}), encoding="utf-8")
         git.commit_all(notes, "publisher")
@@ -684,18 +686,64 @@ def test_turning_a_weekly_setting_off_elsewhere_is_not_undone_by_the_publishing_
         assert hosts.local("a") == {_RESEARCH: value}
 
 
-def test_unregistered_places_share_the_first_value_and_report_the_other(hosts, capsys):
+@pytest.mark.parametrize("weekly_first", ["a", "b"])
+def test_unregistered_places_keep_their_own_values_until_one_is_registered(hosts, capsys, weekly_first):
     use = _places(hosts, None)
+    hosts.write_local("b", {_META: "false"})
+    for name in (weekly_first, "a", "b", "a"):
+        use(name)
+        assert _get(hosts, capsys, _META)[0] == [{"a": "true", "b": "false"}[name]]
+    assert hosts.local("b") == {_META: "false"}
+    use = _places(hosts, "a")
+    use("b")
+    shown, err = _get(hosts, capsys, _META)
+    assert shown == ["true"] and "この端末の値 false を使わず" in err
+
+
+def test_a_single_unregistered_place_keeps_a_weekly_work_off(hosts, capsys):
+    use = _places(hosts, None)
+    hosts.write_local("a", {_META: "false"})
+    use("a")
+    assert _get(hosts, capsys, _META)[0] == ["false"]
+    use = _places(hosts, "a")
+    use("a")
+    assert _get(hosts, capsys, _META)[0] == ["false"]
+    use("b")
+    assert _get(hosts, capsys, _META)[0] == ["false"]
+
+
+def test_a_value_saved_on_the_publishing_place_survives_an_immediate_old_version_save(hosts, capsys):
+    use = _places(hosts, "a")
     hosts.write_local("a", {_RESEARCH: "true"})
-    hosts.write_local("b", {_RESEARCH: "false"})
     use("a")
     _get(hosts, capsys, _RESEARCH)
+    assert _main(hosts.tmp_path, "config", "set", _RESEARCH, "false") == 0
+    _old_version_saves(hosts, "b")
+    use("a")
+    assert _get(hosts, capsys, _RESEARCH)[0] == ["false"]
     use("b")
-    shown, err = _get(hosts, capsys, _RESEARCH)
-    assert shown == ["true"] and "共有の値 true を残した" in err
-    head = git.run_git(hosts.notes["b"], "rev-parse", "HEAD").stdout
-    assert "使わず" not in _get(hosts, capsys, _RESEARCH)[1]
-    assert git.run_git(hosts.notes["b"], "rev-parse", "HEAD").stdout == head
+    assert _get(hosts, capsys, _RESEARCH)[0] == ["false"]
+
+
+def test_a_waiting_copy_does_not_bring_back_the_value_it_read_before_the_save(hosts, capsys):
+    use = _places(hosts, "a")
+    hosts.write_local("a", {_RESEARCH: "true"})
+    use("a")
+    _get(hosts, capsys, _RESEARCH)
+    assert _main(hosts.tmp_path, "config", "set", _ARCHITECTURE, "true") == 0
+    hosts.write_local("a", {_RESEARCH: "true"})
+    lock = config_settings.local_config_lock
+    saved = []
+
+    def save_while_waiting(path):
+        hosts.monkeypatch.setattr(config_settings, "local_config_lock", lock)
+        saved.append(_main(hosts.tmp_path, "config", "set", _RESEARCH, "false"))
+        return lock(path)
+
+    hosts.monkeypatch.setattr(config_settings, "local_config_lock", save_while_waiting)
+    config_local_migration.migrate()
+    assert saved == [0]
+    assert hosts.local("a") == {_RESEARCH: "false", _ARCHITECTURE: "true"}
 
 
 def test_an_unreadable_publisher_moves_no_weekly_value(hosts, capsys):
@@ -714,3 +762,13 @@ def test_the_old_name_of_the_x_credentials_guides_to_the_new_one(tmp_path, capsy
     action, *value = arguments
     assert _main(tmp_path, "config", action, "weekly_research_x_env", *value) == 2
     assert "x_api_envへ改名した" in capsys.readouterr().err
+
+
+def test_the_x_credentials_accept_only_the_name_that_is_read(tmp_path, capsys):
+    assert _main(tmp_path, "config", "set", "x_api_env", "BEARER_TOKEN=fixture-wrong") == 2
+    error = capsys.readouterr().err
+    assert "使える名前はX_BEARER_TOKENだけ" in error and "fixture-wrong" not in error
+    with pytest.raises(ValueError, match="X_BEARER_TOKEN"):
+        config_screen.update_settings({"action": "set", "key": "x_api_env", "value": "BEARER_TOKEN=fixture-wrong"})
+    assert _main(tmp_path, "config", "set", "claude_payg_env", "CUSTOM_NAME=kept") == 0
+    assert _main(tmp_path, "config", "set", "x_api_env", "X_BEARER_TOKEN=fixture-x") == 0

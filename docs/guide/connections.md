@@ -4,6 +4,7 @@
 
 対象は、エージェントが起動する委譲先・process-loop・`atk run-skill`である。
 自分で開いたClaude CodeとCodexは、ログインした接続のまま動く。
+Xの認証（`x_api_env`）は、[外部情報の調査でXを読む](settings.md#外部情報の調査でxを読む)手順で登録する。
 
 ```mermaid
 flowchart TD

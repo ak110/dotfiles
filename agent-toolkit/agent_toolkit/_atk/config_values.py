@@ -163,7 +163,13 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         ):
             raise ValueError(Check.MISTAKE.explain("Gemini APIキーは新しいキー1つ、または削除する場合は空欄を指定してください"))
     elif key in env_values.SETTING_FILES:
-        env_values.parse(value)
+        names = env_values.parse(value).keys()
+        if key == env_values.X_API_KEY and not stored and names - {env_values.X_TOKEN_VARIABLE}:
+            raise ValueError(
+                Check.MISTAKE.explain(
+                    f"使える名前は{env_values.X_TOKEN_VARIABLE}だけです（例: {env_values.X_TOKEN_VARIABLE}=<値>）"
+                )
+            )
     elif key == env_values.PROTECTED_ENV_NAMES:
         env_values.parse_names(value)
     elif key == env_values.PROTECTED_VALUES:

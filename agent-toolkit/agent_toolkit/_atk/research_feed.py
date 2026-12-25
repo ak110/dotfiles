@@ -18,7 +18,7 @@ from agent_toolkit._common import display_time, env_values
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 X_API_BASE = "https://api.x.com/2"
-X_TOKEN_VARIABLE = "X_BEARER_TOKEN"
+X_TOKEN_VARIABLE = env_values.X_TOKEN_VARIABLE
 INITIAL_DAYS = 7
 RELEASE_EXCERPT_CHARS = 4000
 

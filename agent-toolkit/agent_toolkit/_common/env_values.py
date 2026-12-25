@@ -19,10 +19,12 @@ GEMINI_NOTICE = (
 GEMINI_MIGRATION = "gemini_api_keyはgemini_credits_api_keyへ移したため、今後はgemini_credits_api_keyを使ってください。"
 OBFUSCATED_PREFIX = "atk-obfuscated-v1:"
 _OBFUSCATION_KEY = b"agent-toolkit-config"
+X_API_KEY = "x_api_env"
+X_TOKEN_VARIABLE = "X_BEARER_TOKEN"
 SETTING_FILES = {
     "claude_credits_env": "claude-credits.env",
     "claude_payg_env": "claude-payg.env",
-    "x_api_env": "x-api.env",
+    X_API_KEY: "x-api.env",
 }
 PROTECTED_ENV_NAMES = "protected_env_names"
 PROTECTED_VALUES = "protected_values"

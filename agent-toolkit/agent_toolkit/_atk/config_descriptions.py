@@ -42,7 +42,9 @@ _SETTING_DESCRIPTIONS = {
     "repositories": "処理対象リポジトリと編集可否・検証OS・ブランチの登録",
     "session_review_auto_start": "セッションの終わりに振り返りの候補を自動で処理するか",
     **{
-        work.setting: f"Claudeの週間上限のリセットから12時間後に、公開担当の端末で{work.title}を自動で起動するか"
+        work.setting: (
+            f"Claudeの週間上限のリセットから12時間後に、公開担当の端末（未登録なら各端末）で{work.title}を自動で起動するか"
+        )
         for work in weekly_work.DEFINITIONS.values()
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
@@ -88,6 +90,8 @@ def setting_format(key: str) -> str:
         )
     if key in env_values.GEMINI_KEYS:
         return "空白を含まないキー1つ。空欄で削除"
+    if key == env_values.X_API_KEY:
+        return f"{env_values.X_TOKEN_VARIABLE}=<値>の1行。行を削除すると登録を削除"
     if key in env_values.SETTING_FILES:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
     if key == env_values.PROTECTED_ENV_NAMES:
@@ -124,6 +128,12 @@ def setting_format(key: str) -> str:
 
 
 def setting_description(key: str) -> str:
+    if key == env_values.X_API_KEY:
+        return (
+            f"週次の外部情報の調査でXを読むための認証（{env_values.X_TOKEN_VARIABLE}）。"
+            "この端末だけに保存するため、公開担当の端末に入れる。"
+            "保存済みの値は[REDACTED]と表示し、[REDACTED]のまま保存すると元の値を保つ"
+        )
     if key in env_values.SETTING_FILES:
         return (
             "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"

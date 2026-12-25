@@ -59,7 +59,8 @@ def main(argv: list[str] | None = None) -> int:
             "次の操作: 報告された項目をpytools/_internal/removed_paths.pyと"
             "pytools/_internal/update_claude_settings.pyと"
             "agent-toolkit/agent_toolkit/_atk/config_keys.pyの表から外してコミットする。"
-            "SHARED_COPYは、参照する移行の処理も一緒に外す",
+            "SHARED_COPYは、参照する控えの処理も一緒に外す"
+            "（公開担当が未登録の間に端末の値を残す条件は、docs/development/design-session-review.mdに従って残す）",
             file=sys.stderr,
         )
         return 1

@@ -62,9 +62,13 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 ## 週次・自動実行
 
 週次の作業は、Claudeの週の利用枠のリセットから12時間後に1回動く。
-設定は全端末で共通で、公開担当の端末だけが動かす（決まり方は次の「GLATasksの連携」と同じ）。
-公開担当の登録がなければ、`true`の間はどの端末も動かす。
-1台だけで動かすには、その端末で`atk config repos set <リポジトリ> --publisher here`を実行する。
+する・しないは全端末共通で、動かすのは[公開担当](process-loop.md#公開担当を移す)の端末だけである。
+担当がリポジトリごとに違う時は、そのうち1台が自動で決まる。
+どの端末かは、`atk weekly run`をほかの端末で実行すると出る。
+その端末を変えるには、出た端末が担当するリポジトリを、全部移す先の担当にする（取り込みと公開も一緒に移る）。
+
+公開担当の登録がなければ、それぞれの端末が動かす。
+端末ごとに保存していた値は、登録するか、どれかの端末で保存し直すまで、その端末で使う。
 
 | キー | すること | 初期値 |
 | --- | --- | --- |
@@ -73,13 +77,13 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 | `weekly_architecture_auto_start` | 設計の点検 | `false` |
 | `weekly_ablation_auto_start` | 指示を短くする試行 | `false` |
 
-`atk serve`を常駐させない端末では`atk weekly install`で登録する。
+動かす端末で`atk serve`を常駐させない時は、その端末で`atk weekly install`を実行する。
 
 ### 外部情報の調査でXを読む
 
 先に[X Developer Consoleの支出上限](https://docs.x.com/x-api/getting-started/pricing#spending-limits)を決める。
-公開担当の端末で`x_api_env`に`X_BEARER_TOKEN=<値>`を保存し、`weekly_research_x_api`を`true`にする。
-資格情報は共有しないため、公開担当を移したら、移した先の端末にも保存する。
+週次の作業を動かす端末で`x_api_env`に`X_BEARER_TOKEN=<値>`を保存し、`weekly_research_x_api`を`true`にする。
+資格情報は共有しないため、動かす端末を変えたら、変えた先の端末にも保存する。
 1回に読むのは100投稿・20ユーザーまでである。
 購読するアカウントと検索語は、結果のUWIへの回答かコマンドで変える。
 
@@ -110,7 +114,7 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 
 ### 週次の作業が動かない
 
-キーが`true`で、公開担当の端末に`atk serve`の常駐か`atk weekly install`の登録があることを確かめる。
+キーが`true`で、動かす端末に`atk serve`の常駐か`atk weekly install`の登録があることを確かめる。
 `atk weekly run`は、動かせる作業があればその場で始め、なければ理由を出す。
 それでも動かない時は、`atk config usage --refresh`を実行する。
 `weekly_meta_auto_start`は、`session_review_auto_start`が`false`でも止まる。
