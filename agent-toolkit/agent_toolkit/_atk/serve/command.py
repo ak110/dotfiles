@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import child_atk as _child_atk
 from agent_toolkit._atk import cli_support as _cli_support
+from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import published_distribution as _published_distribution
 
 if TYPE_CHECKING:
@@ -31,8 +32,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "serve_action",
         nargs="?",
-        choices=("logs", "versions"),
-        help="ログの表示、または公開バージョンとの照合と共有索引で確認した非受付世代の生存数の表示",
+        choices=("start", "stop", "logs", "versions"),
+        help="サービスの起動・停止、ログの表示、または公開バージョンとの照合と共有索引で確認した非受付世代の生存数の表示",
     )
     parser.add_argument("--since", help="logsの開始日時（journalctl形式、指定時は行数制限なし）")
     parser.add_argument("--priority", help="logsの重大度（例: err）")
@@ -74,6 +75,38 @@ def _move_to_published_distribution() -> int | None:
     return _published_distribution.restart_in_foreground(target, sys.argv[1:])
 
 
+def _control_service(args: argparse.Namespace) -> int:
+    if args.follow or args.host is not None or args.port is not None:
+        args.serve_parser.error(
+            f"`atk serve {args.serve_action}`は、待受を`atk config`のserve_host・serve_portから決めるため、"
+            "--host・--port・--followを受け取らない。"
+        )
+    service = importlib.import_module("agent_toolkit._atk.serve_service")
+    try:
+        if args.serve_action == "start":
+            config = service.start(lambda limit: _outcome.report_info(f"atk serveの応答を待っている（最大{limit:.0f}秒）"))
+            _outcome.report_success(f"atk serveをサービスとして起動した（http://{config.host}:{config.port}/）")
+        else:
+            stopped = service.stop()
+            if stopped.kept_until is not None:
+                note = f"。`atk serve start`か{stopped.kept_until}まで、更新でも起動しない"
+            elif stopped.was_running:
+                note = "。常駐させない設定のため、次の`update-dotfiles`でサービスの登録も消える"
+            else:
+                note = ""
+            if stopped.was_running:
+                _outcome.report_success(f"atk serveのサービスを止めた{note}")
+            else:
+                _outcome.report_info(f"atk serveのサービスは動いていない{note}")
+    except service.OperationFailedError as error:
+        _outcome.report_failure(error.reason, next_action=error.next_action)
+        return 1
+    except ValueError as error:
+        _cli_support.report_rejected(args, error)
+        return 1
+    return 0
+
+
 def dispatch(
     args: argparse.Namespace,
     *,
@@ -85,7 +118,7 @@ def dispatch(
     if args.serve_action != "logs" and (args.since or args.priority):
         args.serve_parser.error("--since・--priorityは`atk serve logs`で指定してください。")
     if args.serve_action is not None and args.launched_code:
-        args.serve_parser.error("--launched-codeは、logs・versionsを付けない`atk serve`で指定してください。")
+        args.serve_parser.error("--launched-codeは、start・stop・logs・versionsを付けない`atk serve`で指定してください。")
     if args.serve_action == "versions":
         if args.follow:
             args.serve_parser.error("--followは`atk serve logs`で指定してください。")
@@ -101,6 +134,8 @@ def dispatch(
         args.serve_parser.error(
             "--published・--published-branch・--skip-serve・--skip-agents-serverは`atk serve versions`で指定してください。"
         )
+    if args.serve_action in ("start", "stop"):
+        return _control_service(args)
     if args.serve_action is None and not args.launched_code and (moved := _move_to_published_distribution()) is not None:
         return moved
     serve_cli = importlib.import_module("agent_toolkit._atk.serve.cli")

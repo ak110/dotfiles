@@ -23,10 +23,11 @@ from pathlib import Path
 
 from agent_toolkit._common import private_directory, published_distribution
 
-from pytools._internal import claude_plugin_references, common, winutils
+from pytools._internal import claude_plugin_references, common, log_format, winutils
 
 logger = logging.getLogger(__name__)
 _WINDOWS = os.name == "nt"
+_RENAME_RETRY_SECONDS = 1.0
 MARKETPLACE_SOURCE = Path(".claude-plugin/marketplace.json")
 MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
@@ -139,7 +140,7 @@ def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previ
         try:
             staging.rename(release)
         except PermissionError:
-            if not (_WINDOWS and _rename_after_diagnosis(staging, release)):
+            if not (_WINDOWS and _retry_denied_rename(staging, release)):
                 raise
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
@@ -156,10 +157,21 @@ def _place(staging: Path, relative: Path, item: tuple[bytes, int], previous: Pat
     target.chmod(mode)
 
 
-def _rename_after_diagnosis(staging: Path, release: Path) -> bool:
-    """原因が一時的な使用だと示せるまで、待ち時間と回数は増やさない。 pyfltr: allow-comment(判断の理由)"""
+def _retry_denied_rename(staging: Path, release: Path) -> bool:
+    """診断は1分を超えることがあるため、一度待って改名し直しても拒否された時だけ行う。 pyfltr: allow-comment(判断の理由)"""
     denied = time.monotonic()
     release_existed = os.path.lexists(release)
+    time.sleep(_RENAME_RETRY_SECONDS)
+    with contextlib.suppress(OSError):
+        staging.rename(release)
+        logger.info(
+            "ローカル導入用の配布物の公開で改名が拒否されたが、%.3f秒後の改名で公開した（%s -> %s）",
+            time.monotonic() - denied,
+            staging,
+            release,
+            extra=log_format.LOG_ONLY,
+        )
+        return True
     diagnosis_started = time.monotonic()
     users = winutils.describe_tree_users(staging)
     diagnosis_finished = time.monotonic()
@@ -171,7 +183,7 @@ def _rename_after_diagnosis(staging: Path, release: Path) -> bool:
         failure = error
     logger.warning(
         "ローカル導入用の配布物の公開で改名が拒否された（%s -> %s）。%s。拒否の時点の改名先: %s。"
-        "拒否からの経過: 診断の開始%.3f秒、診断の終了%.3f秒、2回目の改名%.3f秒。2回目の改名: %s",
+        "拒否からの経過: 診断の開始%.3f秒、診断の終了%.3f秒、3回目の改名%.3f秒。2回目の改名: 失敗。3回目の改名: %s",
         staging,
         release,
         users,

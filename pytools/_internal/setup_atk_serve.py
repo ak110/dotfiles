@@ -2,11 +2,15 @@ import logging
 import pathlib
 import shlex
 import stat
+import sys
 import time
 
 from agent_toolkit._atk import config as toolkit_config
-from agent_toolkit._atk import serve_config, service_versions
+from agent_toolkit._atk import config_settings, serve_config, service_versions
+from agent_toolkit._atk import serve_service as service
+from agent_toolkit._atk import serve_service_state as service_state
 from agent_toolkit._common import plugin_environment, published_distribution
+from agent_toolkit._common.next_action import ActionableError
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome, systemd_user_unit
 
@@ -40,16 +44,14 @@ exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
   "{dotfiles}/agent-toolkit/scripts/launch.py" --prepare-if-missing agent_toolkit/atk.py serve "$@"
 """
 
-_SERVE_SETTINGS = {"serve_installed": "true"}
-
-
 _UNIT_CONTENT = f"""[Unit]
 Description=agent-toolkit work item server
 After=network.target
 
 [Service]
 Type=simple
-{systemd_user_unit.USER_UNIT_PATH_ENVIRONMENT}ExecStart=%h/.local/bin/atk-serve
+{systemd_user_unit.USER_UNIT_PATH_ENVIRONMENT}Environment={service_state.SERVICE_ENV}=1
+ExecStart=%h/.local/bin/atk-serve
 Restart=on-failure
 RestartSec=5
 KillMode=control-group
@@ -61,22 +63,93 @@ WantedBy=default.target
 """
 
 
-def _save_settings(settings: dict[str, str]) -> post_apply_outcome.PostApplyOutcome:
-    try:
-        changed = toolkit_config.save_mutable_settings(settings)
-    except (ValueError, OSError) as error:
-        return post_apply_outcome.PostApplyOutcome(
-            failure=f"atk serveの設定を統一設定へ保存できない: {error}",
-            next_action=getattr(error, "next_action", None)
-            or "`atk config show`で設定ファイルの状態を確かめて直し、`update-dotfiles`を再実行する。",
-        )
-    return post_apply_outcome.PostApplyOutcome(changed=changed)
-
-
 def run() -> post_apply_outcome.PostApplyOutcome:
-    if not host_roles.is_linux_server():
-        return _save_settings({"serve_installed": "false"})
+    try:
+        # 壊れた設定を既定値と読み、動いているサービスを外さないよう、先に確かめる。 pyfltr: allow-comment(判断の理由)
+        config_settings.load_config_strict()
+        wanted = _wanted()
+        if sys.platform == "win32":
+            return _run_windows() if wanted else post_apply_outcome.PostApplyOutcome(changed=service.unregister_task())
+        if not wanted:
+            return _remove_linux_service()
+        with service.operation():
+            return _run_linux()
+    except ActionableError as error:
+        return post_apply_outcome.PostApplyOutcome(failure=error.reason, next_action=error.next_action)
 
+
+def _wanted() -> bool:
+    value = toolkit_config.resolve_mutable_setting(config_settings.SERVE_SERVICE_SETTING)
+    return host_roles.is_linux_server() if value == "auto" else value == "true"
+
+
+def _remove_linux_service() -> post_apply_outcome.PostApplyOutcome:
+    if not _unit_path().exists():
+        return post_apply_outcome.PostApplyOutcome()
+    with service.operation():
+        failure = _remove_unit(_unit_path(), _SERVICE_UNIT)
+        if failure is not None:
+            return post_apply_outcome.PostApplyOutcome(
+                failure=failure, next_action="`update-dotfiles`を再実行して、サービスの撤去をやり直す。"
+            )
+        # 残すと、再び常駐させる時に、止めてあると見てunitを作らない。 pyfltr: allow-comment(判断の理由)
+        service_state.clear_stopped()
+    _launcher_path().unlink(missing_ok=True)
+    return post_apply_outcome.PostApplyOutcome(changed=True)
+
+
+def _left_alone(config: serve_config.ServeConfig, *, after_stop: str) -> bool:
+    if service_state.stopped_by() == "user":
+        logger.info(log_format.format_status("atk-serve", "`atk serve stop`で止めてあるため、起動しない"))
+        return True
+    if (holder := service.foreground(config)) is None:
+        return False
+    logger.info(
+        log_format.format_status(
+            "atk-serve",
+            f"{holder}ため、常駐するサービスに触れない。"
+            "その端末でCtrl+Cを押して（ほかのプログラムなら終了して）から"
+            f"{after_stop}を実行すると、新しい版のサービスになる",
+        ),
+        extra=log_format.SHOW,
+    )
+    return True
+
+
+def _run_windows() -> post_apply_outcome.PostApplyOutcome:
+    dotfiles = common.find_dotfiles_root()
+    if dotfiles is None:
+        return post_apply_outcome.PostApplyOutcome()
+    root = (dotfiles / "agent-toolkit").resolve()
+    changed = service.register_task(root)
+    config = serve_config.resolve_config()
+    if _left_alone(config, after_stop="`atk serve start`"):
+        return post_apply_outcome.PostApplyOutcome(changed=changed)
+    if not service.launching() and not service.interactive_session():
+        logger.info(log_format.format_status("atk-serve", "Windowsへログオンしていないため、次のログオンで起動する"))
+        return post_apply_outcome.PostApplyOutcome(changed=changed)
+    generation = published_distribution.serving_generation(published_distribution.serving_root(root))
+    address = config.host, config.port
+    if service.launching() and not service_state.is_stopped():
+        # ログオン時の起動がまだ待受の前なら、終わりを待ってから比べる。 pyfltr: allow-comment(判断の理由)
+        running = _wait_for_generation(address, generation, accept_other=True)
+        if running is not None and running.generation == generation:
+            return post_apply_outcome.PostApplyOutcome(changed=changed)
+    if not service.restart_for_update():
+        _left_alone(config, after_stop="`atk serve start`")
+        return post_apply_outcome.PostApplyOutcome(changed=changed)
+    running = _wait_for_generation(address, generation)
+    if running is None or running.generation != generation:
+        return post_apply_outcome.PostApplyOutcome(
+            changed=True,
+            failure=_stale_message(running, generation),
+            next_action="`atk serve logs`で起動の失敗を確かめ、直してから`update-dotfiles`を再実行する。",
+        )
+    logger.info(log_format.format_status("atk-serve", "新しい版で起動し直した"))
+    return post_apply_outcome.PostApplyOutcome(changed=True)
+
+
+def _run_linux() -> post_apply_outcome.PostApplyOutcome:
     uv = common.resolve_uv_path()
     if uv is None:
         logger.warning(
@@ -102,14 +175,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
     legacy_failure = _remove_legacy_unit()
 
-    settings = _save_settings(_SERVE_SETTINGS)
-    if settings.failure is not None:
-        return post_apply_outcome.PostApplyOutcome(
-            failure=settings.failure if legacy_failure is None else f"{legacy_failure} / {settings.failure}",
-            next_action=settings.next_action,
-        )
-    settings_changed = settings.changed
-
     launcher = _launcher_path()
     native = plugin_environment.native_launcher()
     if native is None:
@@ -125,6 +190,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         raise OSError(f"{launcher} の書き込みに失敗")
     launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
+    if service_state.stopped_by() == "user":
+        logger.info(log_format.format_status("atk-serve", "`atk serve stop`で止めてあるため、起動しない"))
+        return _linux_outcome(launcher_changed, legacy_failure, None)
+
     # 文書やほかのツールだけの更新で画面を止めないよう、commitでなく中身の世代を比べる。
     # 世代を返さないサービスは、作業ツリーから直接動く古い版なので起動し直す。
     # pyfltr: allow-comment(判断の理由)
@@ -132,13 +201,14 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
     )
     address = _serve_address()
+    if address is not None and _left_alone(serve_config.ServeConfig(*address), after_stop="`update-dotfiles`"):
+        return _linux_outcome(launcher_changed, legacy_failure, None)
     running = service_versions.serve_identity(*address) if address is not None else None
     code_changed = running is not None and running.generation != generation
     reasons = [
         reason
         for reason, needed in (
             ("ランチャー更新", launcher_changed),
-            ("設定更新", settings_changed),
             ("コード更新", code_changed),
         )
         if needed
@@ -157,6 +227,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     except systemd_user_unit.UserManagerUnavailableError as error:
         failure = str(error) if legacy_failure is None else f"{legacy_failure} / {error}"
         return post_apply_outcome.PostApplyOutcome(failure=failure, next_action=error.next_action)
+    return _linux_outcome(changed, legacy_failure, stale)
+
+
+def _linux_outcome(changed: bool, legacy_failure: str | None, stale: str | None) -> post_apply_outcome.PostApplyOutcome:
     failures = [failure for failure in (legacy_failure, stale) if failure is not None]
     next_actions = []
     if legacy_failure is not None:
@@ -211,25 +285,25 @@ def _stale_message(running: service_versions.ServeIdentity | None, generation: s
 
 
 def _remove_legacy_unit() -> str | None:
-    """削除より先にunitファイルを除去すると、稼働中のサービスを停止も無効化もできないまま残すため、停止と無効化を済ませ
-    てから削除する本工程で扱い、`post_apply`の一括削除の対象に含めない。 pyfltr: allow-comment(判断の理由)
+    """停止と無効化を済ませてから削除する本工程で扱い、`post_apply`の一括削除の対象に含めない。
+    pyfltr: allow-comment(判断の理由)
     """
-    unit_path = _legacy_unit_path()
+    return _remove_unit(_legacy_unit_path(), _LEGACY_SERVICE_UNIT)
+
+
+def _remove_unit(unit_path: pathlib.Path, name: str) -> str | None:
+    """先にunitファイルを消すと、稼働中のサービスを停止も無効化もできないまま残す。 pyfltr: allow-comment(外部制約)"""
     if not unit_path.exists():
         return None
-    result = common.run_subprocess(
-        ["systemctl", "--user", "disable", "--now", _LEGACY_SERVICE_UNIT],
-        timeout=30.0,
-        tag="atk-serve",
-    )
+    result = common.run_subprocess(["systemctl", "--user", "disable", "--now", name], timeout=30.0, tag="atk-serve")
     if result is None or result.returncode != 0:
-        return f"{_LEGACY_SERVICE_UNIT}を停止できないためunitを残した: {common.format_cli_error(result)}"
+        return f"{name}を停止できないためunitを残した: {common.format_cli_error(result)}"
     try:
         unit_path.unlink(missing_ok=True)
     except OSError as error:
-        return f"{_LEGACY_SERVICE_UNIT}のunitファイルを削除できないため残した: {error}"
+        return f"{name}のunitファイルを削除できないため残した: {error}"
     common.run_subprocess(["systemctl", "--user", "daemon-reload"], timeout=30.0, tag="atk-serve")
-    logger.info(log_format.format_status("atk-serve", f"{_LEGACY_SERVICE_UNIT}を停止して削除した"))
+    logger.info(log_format.format_status("atk-serve", f"{name}を停止して削除した"))
     return None
 
 

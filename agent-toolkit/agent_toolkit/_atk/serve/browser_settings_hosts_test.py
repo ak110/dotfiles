@@ -260,9 +260,9 @@ async def test_host_summary_groups_nondefault_values(
 ) -> None:
     remotes = _remotes(tmp_path, monkeypatch, ("stheno", "eco@circe"))
     for values in remotes.values.values():
-        values.update(remote_hosts="[]", serve_host="same", serve_installed="true")
+        values.update(remote_hosts="[]", serve_host="same", serve_service="true")
     remotes.values["stheno"].update(
-        serve_installed="false", serve_encrypted_transport="true", weekly_research_x_env="X_BEARER_TOKEN=[REDACTED]"
+        serve_service="false", serve_encrypted_transport="true", weekly_research_x_env="X_BEARER_TOKEN=[REDACTED]"
     )
     candidates = ", ".join(f"agy:fixture-{index}/medium" for index in range(10))
     stage = remotes.local["settings"]["review_models"]["stage"]
@@ -278,7 +278,7 @@ async def test_host_summary_groups_nondefault_values(
     for key, value in (
         ("weekly_research_x_api", "false"),
         ("weekly_research_x_env", "stheno: X_BEARER_TOKEN=[REDACTED]"),
-        ("serve_installed", "stheno: false"),
+        ("serve_service", "stheno: false eco@circe: true"),
         ("serve_encrypted_transport", "browser-test: true（次回起動: false） stheno: true"),
         ("remote_hosts", 'browser-test: ["stheno", "eco@circe"]'),
     ):
@@ -286,6 +286,9 @@ async def test_host_summary_groups_nondefault_values(
     await expect(page.locator('[data-setting="serve_host"] .settings-current-values')).to_contain_text(
         "stheno・eco@circe: same"
     )
+    service = page.locator('[data-setting="serve_service"]')
+    await expect(service).to_contain_text("反映: 次回のupdate-dotfiles")
+    assert (await service.text_content() or "").count("update-dotfiles") == 1
     await _screenshot(page, "settings-grouped")
     await page.get_by_role("button", name="工程別モデル", exact=True).click()
     summaries = page.locator("#settings-group-models .settings-current-values")

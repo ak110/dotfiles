@@ -16,6 +16,7 @@ from pytools._internal import (
     common,
     host_roles,
     install_codex_plugins,
+    log_format,
     plugin_warmup,
     post_apply_outcome,
 )
@@ -517,25 +518,27 @@ def test_failed_codex_command_logs_cli_output(
 
 
 @pytest.mark.parametrize(
-    ("call", "args", "stdout"),
+    ("call", "args", "stdout", "operation"),
     [
-        (install_codex_plugins._command, ["plugin", "add", "agent-toolkit@ak110-dotfiles"], "ok"),
-        (install_codex_plugins._codex_json, ["plugin", "list", "--json", "--marketplace", "ak110-dotfiles"], "{}"),
+        (install_codex_plugins._command, ["plugin", "add", "a@b"], "ok", "codex plugin add a@b"),
+        (install_codex_plugins._codex_json, ["plugin", "list", "--json", "--marketplace", "b"], "{}", "codex plugin list"),
     ],
 )
-def test_successful_codex_command_logs_nothing(
+def test_successful_codex_command_logs_only_its_duration(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     call: Callable[[list[str]], object],
     args: list[str],
     stdout: str,
+    operation: str,
 ) -> None:
     monkeypatch.setattr(common, "run_subprocess", lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 0, stdout, ""))
 
     with caplog.at_level("INFO"):
         assert call(args) in (True, {})
 
-    assert not caplog.records
+    assert [record.getMessage().split("（")[0] for record in caplog.records] == [f"    内訳: {operation}"]
+    assert all(log_format.is_log_only(record) for record in caplog.records)
 
 
 @pytest.mark.parametrize("failure", ["exit", pytest.param("timeout", marks=pytest.mark.real_host), "oserror"])
