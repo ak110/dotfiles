@@ -269,7 +269,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function ready(host) {
-    return state.entries.get(host)?.state !== "error" && Boolean(data(host)?.settings);
+    return Boolean(data(host)?.settings);
   }
 
   function sharedWith(key, host) {
