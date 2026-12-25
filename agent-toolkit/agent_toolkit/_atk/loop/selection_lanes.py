@@ -28,14 +28,14 @@ class OwnLane:
 
 
 def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> dict[assignment.Lane, OwnLane]:
-    from agent_toolkit._atk import lane_create, lane_records, lane_run  # noqa: PLC0415
+    from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
 
     found: dict[assignment.Lane, OwnLane] = {}
     if supervisor_id is None:
         return found
     for path, record in lane_create.slot_records(repository):
         try:
-            if record.get("ready") is not True or lane_run.is_running(path, record):
+            if record.get("ready") is not True:
                 continue
             owner, wis = lane_records.lane_wi_ownership(record, frozenset({supervisor_id}))
             state = lane_records.allocation(dict(record))

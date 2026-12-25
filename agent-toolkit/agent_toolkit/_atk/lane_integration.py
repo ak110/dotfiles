@@ -33,7 +33,6 @@ class Request:
     check_only: bool = False
     writer_sessions: tuple[str, ...] = ()
     run_verification: str | None = None
-    without_merge: bool = False
     force: bool = False
     reason: str | None = None
 
@@ -555,8 +554,6 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
         merging = not _lane_records.is_ancestor(worktree, target_head, head)
         new_head = head
         if merging:
-            if request.without_merge:
-                return dict(state, target_advanced={"expected": head, "actual": target_head}, record_path=str(path))
             state.update(phase="merging", new_base=target_head)
             if not request.force:
                 state["merge_verification_required"] = head

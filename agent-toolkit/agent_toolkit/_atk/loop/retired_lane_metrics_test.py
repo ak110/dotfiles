@@ -55,7 +55,7 @@ def _accept_same_second_report(
 ) -> pathlib.Path:
     with monkeypatch.context() as patch:
         patch.setattr(lane_result.time, "time_ns", lambda: (now - 100) * 1_000_000_000 + 500_000_000)
-        return lane_result.save(record, lane_result.read_report(example).model_copy(update={"summary": "同じ秒の記録"}))
+        return lane_result.save(record, lane_result.read_report(example).model_copy(update={"treatments": ("同じ秒の記録",)}))
 
 
 def _verification(record: dict[str, Any], now: int) -> pathlib.Path:
