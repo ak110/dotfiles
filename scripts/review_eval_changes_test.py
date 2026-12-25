@@ -1,6 +1,7 @@
 import json
 import pathlib
 import subprocess
+import sys
 
 import pytest
 import review_eval
@@ -97,3 +98,68 @@ def test_summary_counts_found_and_control_findings() -> None:
         "controls": 1,
         "usd": 3.0,
     }
+
+
+def _agy_events(status: str) -> list[dict]:
+    usage = {"input_tokens": 200_000, "cache_read_tokens": 2_000_000, "output_tokens": 20_000, "thinking_tokens": 9_000}
+    return [
+        {"event": "step_update", "step_update": {"usage": {"input_tokens": 1}}},
+        {"event": "result", "result": {"status": status, "structured_output": {"findings": [], "report": ""}, "usage": usage}},
+    ]
+
+
+def test_agy_findings_and_cost_come_from_the_final_event(tmp_path, monkeypatch) -> None:
+    commands = []
+
+    def isolated(_directory, _name, command):
+        commands.append(command)
+        return _agy_events("SUCCESS"), ""
+
+    monkeypatch.setattr(review_eval_changes, "_isolated", isolated)
+    reviewer = review_eval_changes.Reviewer("agy:gemini-4-hydrogen", "medium", _REPO, tmp_path, "m")
+    final = review_eval_changes._agy(tmp_path, "依頼", reviewer)
+    assert final["structured_output"] == {"findings": [], "report": ""}
+    assert final["total_cost_usd"] == pytest.approx(0.2 * 1.5 + 2 * 0.075 + 0.02 * 7.5)
+    assert commands[0][commands[0].index("--model") + 1] == "gemini-4-hydrogen"
+    assert "--no-server" in commands[0]
+
+
+def test_agy_failure_is_not_counted_as_a_review_without_findings(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(review_eval_changes, "_isolated", lambda *_: (_agy_events("ERROR"), ""))
+    reviewer = review_eval_changes.Reviewer("agy:gemini-4-hydrogen", "medium", _REPO, tmp_path, "m")
+    with pytest.raises(RuntimeError, match="ERROR"):
+        review_eval_changes._agy(tmp_path, "依頼", reviewer)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="隔離はLinuxの名前空間を使う")
+def test_agy_isolation_hides_home_and_protects_the_login(tmp_path) -> None:
+    if subprocess.run(["unshare", "-Urm", "true"], capture_output=True, check=False).returncode:
+        pytest.skip("ユーザーの名前空間を作れない")
+    home, case = tmp_path / "home", tmp_path / "case"
+    state = home / ".gemini/antigravity-cli"
+    state.mkdir(parents=True)
+    (state / "antigravity-oauth-token").write_text("login", encoding="utf-8")
+    (state / "history.jsonl").write_text("過去の会話", encoding="utf-8")
+    (home / "private-notes").mkdir()
+    (case / "repo").mkdir(parents=True)
+    program = tmp_path / "agy"
+    program.write_text(
+        '#!/bin/sh\nls -A "$1" "$1/.gemini/antigravity-cli"\n'
+        'cat "$1/.gemini/antigravity-cli/antigravity-oauth-token"\n'
+        'echo changed > "$1/.gemini/antigravity-cli/antigravity-oauth-token"\ntrue\n',
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    result = subprocess.run(
+        ["unshare", "-Urm", "bash", "-c", review_eval_changes._ISOLATE, "isolate", str(home), str(case)]
+        + [str(program), "/bin/true", "agy", str(home)],
+        env={"PATH": f"{home}/bin:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "login" in result.stdout
+    assert "private-notes" not in result.stdout
+    assert "history.jsonl" not in result.stdout
+    assert (state / "antigravity-oauth-token").read_text(encoding="utf-8") == "login"
