@@ -56,6 +56,8 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 依頼するかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 端末操作を依頼する時はそのまま貼り付けて実行できるコマンドと期待出力を添える。
 
+拒否された操作の承認を尋ねる時は、`agent-toolkit:handle-permission-denial/SKILL.md`「拒否を伝える文」の形で書く。
+
 ## 自律モードの質問を保存する前に
 
 ```text
