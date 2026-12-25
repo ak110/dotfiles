@@ -380,7 +380,7 @@ def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     monkeypatch.setattr(prune_claude_plugin_cache, "_INSTALLED_PLUGINS_PATH", tmp_path / "plugins" / "installed_plugins.json")
     monkeypatch.setattr(prune_claude_plugin_cache, "_current_install_paths", lambda: {("market", "plugin"): {cache / "1.0.3"}})
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: ())
-    monkeypatch.setattr(prune_claude_plugin_cache.shutil, "rmtree", _raise(PermissionError("denied")))
+    monkeypatch.setattr(prune_claude_plugin_cache.common.shutil, "rmtree", _raise(PermissionError("denied")))
 
 
 def _codex_session_prune_start_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -583,7 +583,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],
     "dotfiles の commit・push 検査 hook": [(_commit_hook_install_fails, 0)],
     "Claude Code plugin のインストール": [(_claude_plugins_install_fails, 0)],
-    "Claude Code plugin cache の旧版削除": [(_plugin_cache_removal_fails, 1)],
+    "Claude Code plugin cache の旧版削除": [(_plugin_cache_removal_fails, 0)],
     "Codex の共有daemonの再起動": [(_codex_daemon_restart_fails, 0)],
     "Codex 古いセッションの削除": [(_codex_session_prune_start_fails, 1)],
     "Codex plugin snapshot の生成": [(_codex_snapshot_write_fails, 1)],

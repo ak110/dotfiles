@@ -1,6 +1,7 @@
 import contextlib
 import json
 import os
+import shutil
 import sys
 import time
 import types
@@ -10,7 +11,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from pytools._internal import claude_plugin_references, log_format, prune_claude_plugin_cache
+from pytools._internal import claude_plugin_references, common, log_format, prune_claude_plugin_cache
 
 from ._test_helpers import ResidentProcesses
 
@@ -423,3 +424,165 @@ def test_kept_versions_have_one_screen_summary_and_detailed_saved_reasons(
     assert not any("pid" in message for message in screen)
     assert len(details) == 3
     assert all(all(reason in message for reason in reasons) for message in details)
+
+
+def _register(path: Path, scope: str, project: Path | str | None = None) -> dict:
+    entry = {"scope": scope, "installPath": str(path), "version": path.name}
+    return entry if project is None else entry | {"projectPath": str(project)}
+
+
+def _write_entries(plugins_root: Path, plugins: dict[str, list[dict]]) -> Path:
+    path = plugins_root / "installed_plugins.json"
+    path.write_text(json.dumps({"version": 2, "plugins": plugins}, indent=2), encoding="utf-8")
+    return path
+
+
+def _registered(plugins_root: Path) -> dict[str, list[dict]]:
+    return json.loads((plugins_root / "installed_plugins.json").read_text(encoding="utf-8"))["plugins"]
+
+
+def test_removes_vanished_projects_and_the_versions_only_they_used(plugins_root: Path, tmp_path: Path) -> None:
+    vanished_version = _make_version(plugins_root, "ak110-dotfiles", "tool", "1", 30)
+    live_version = _make_version(plugins_root, "ak110-dotfiles", "tool", "2", 20)
+    current = _make_version(plugins_root, "ak110-dotfiles", "tool", "3", 10)
+    _fill_recent_versions(plugins_root, "ak110-dotfiles")
+    live, gone = tmp_path / "live", tmp_path / "removed" / "lane"
+    live.mkdir()
+    kept = [_register(current, "user"), _register(live_version, "project", live)]
+    others = [_register(current, "project", gone)]
+    _write_entries(
+        plugins_root,
+        {
+            "tool@ak110-dotfiles": [
+                *kept,
+                _register(vanished_version, "project", gone),
+                _register(vanished_version, "local", gone),
+            ],
+            "tool@other": others,
+        },
+    )
+
+    result = prune_claude_plugin_cache.run()
+
+    assert result.changed and result.failure is None
+    assert _registered(plugins_root) == {"tool@ak110-dotfiles": kept, "tool@other": others}
+    assert not vanished_version.exists()
+    assert live_version.is_dir() and current.is_dir()
+
+
+@pytest.mark.parametrize("error", [PermissionError("denied"), OSError("device not ready")])
+def test_keeps_registration_when_project_cannot_be_examined(
+    plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    current = _make_version(plugins_root, "ak110-dotfiles", "tool", "1", 1)
+    project = tmp_path / "unreadable"
+    entries = {"tool@ak110-dotfiles": [_register(current, "project", project)]}
+    _write_entries(plugins_root, entries)
+    original = Path.stat
+
+    def refuse(self: Path, **kwargs) -> os.stat_result:
+        if self == project:
+            raise error
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", refuse)
+    assert not prune_claude_plugin_cache.run().changed
+    assert _registered(plugins_root) == entries
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ドライブ名はWindowsだけにある")
+def test_keeps_registration_on_a_disconnected_drive(plugins_root: Path) -> None:
+    drive = next(f"{letter}:\\" for letter in "QRSTUVWXYZ" if not Path(f"{letter}:\\").exists())
+    current = _make_version(plugins_root, "ak110-dotfiles", "tool", "1", 1)
+    entries = {"tool@ak110-dotfiles": [_register(current, "project", drive + "work")]}
+    _write_entries(plugins_root, entries)
+    assert not prune_claude_plugin_cache.run().changed
+    assert _registered(plugins_root) == entries
+
+
+def test_registration_added_by_claude_while_saving_survives(
+    plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current = _make_version(plugins_root, "ak110-dotfiles", "tool", "1", 1)
+    gone, added = tmp_path / "gone", tmp_path / "added"
+    added.mkdir()
+    user, new = _register(current, "user"), _register(current, "project", added)
+    vanished = _register(current, "project", gone)
+    _write_entries(plugins_root, {"tool@ak110-dotfiles": [user, vanished]})
+    original = common.write_settings_hybrid
+    raced = False
+
+    def race(*args, **kwargs) -> bool:
+        nonlocal raced
+        if not raced:
+            raced = True
+            _write_entries(plugins_root, {"tool@ak110-dotfiles": [user, vanished, new]})
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(common, "write_settings_hybrid", race)
+    assert prune_claude_plugin_cache.run().changed
+    assert _registered(plugins_root) == {"tool@ak110-dotfiles": [user, new]}
+
+
+def _retired(plugins_root: Path) -> Path:
+    old = _make_version(plugins_root, "mkt", "tool", "1", 30)
+    _write_installed(plugins_root, {"tool@mkt": [_make_version(plugins_root, "mkt", "tool", "2", 20)]})
+    _fill_recent_versions(plugins_root)
+    return old
+
+
+def test_file_added_during_removal_leaves_no_partial_version(plugins_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    old = _retired(plugins_root)
+    original = shutil.rmtree
+    refused: list[OSError] = []
+
+    def write_while_removing(path: Path, ignore_errors: bool = False) -> None:
+        try:
+            (old / ".orphaned_at").write_text("1", encoding="utf-8")
+        except OSError as error:
+            refused.append(error)
+        original(path, ignore_errors=ignore_errors)
+
+    monkeypatch.setattr(shutil, "rmtree", write_while_removing)
+    result = prune_claude_plugin_cache.run()
+
+    assert result.changed and result.failure is None and len(refused) == 1
+    assert not old.exists()
+    assert {path.name for path in plugins_root.iterdir()} == {"cache", "installed_plugins.json"}
+
+
+def test_removal_failure_after_detaching_is_finished_by_the_next_run(
+    plugins_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = _retired(plugins_root)
+
+    def refuse(path: Path, *_args, **_kwargs) -> None:
+        raise OSError(39, "Directory not empty", str(path))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", refuse)
+        assert prune_claude_plugin_cache.run().failure is None
+    assert not old.exists()
+    assert len(list((plugins_root / "dotfiles-removing").iterdir())) == 1
+
+    assert prune_claude_plugin_cache.run().failure is None
+    assert not (plugins_root / "dotfiles-removing").exists()
+
+
+def test_version_in_use_is_left_for_the_next_run(plugins_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    old = _retired(plugins_root)
+    original = Path.rename
+
+    def refuse(self: Path, target: Path) -> Path:
+        if self == old:
+            raise PermissionError("in use")
+        return original(self, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", refuse)
+        result = prune_claude_plugin_cache.run()
+    assert result.deferred and not result.changed and result.failure is None
+    assert (old / ".claude-plugin" / "plugin.json").is_file()
+
+    assert prune_claude_plugin_cache.run().changed
+    assert not old.exists()
