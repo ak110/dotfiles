@@ -1,5 +1,5 @@
 {
-  "description": "重要経路の一覧。手順はagent-basics:lock-golden-paths、実行の確認はscripts/golden_paths.py、記録はdocs/development/design-golden-paths.md。",
+  "description": "主要な流れの一覧。手順はagent-basics:lock-golden-paths、実行の確認はscripts/golden_paths.py、記録はdocs/development/design-golden-paths.md。",
   "shared": [
     "agent-toolkit/agent_toolkit/atk.py",
     "agent-toolkit/agent_toolkit/_atk/outcome.py",
@@ -236,7 +236,30 @@
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_hooks/output_contract_test.py::test_registered_hook_output_matches_event_contract",
-        "agent-toolkit/agent_toolkit/hook_test.py::test_registered_pretooluse_command_preserves_denial"
+        "agent-toolkit/agent_toolkit/hook_test.py::test_registered_pretooluse_command_preserves_denial",
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_the_report_alone_closes_the_terminal_after_the_turn",
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_a_dialogue_continues_once_and_exits_after_the_report",
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_waiting_neither_urges_nor_exits",
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_only_a_delivered_report_of_this_turn_exits"
+      ],
+      "formal_verification": []
+    },
+    "dialogue-completion-exit": {
+      "summary": "対話のatk-modeが完了報告を送ると、待つものがなければターンの後に自動で終了し、報告を忘れると同じ発話で1回だけ続行する",
+      "entry": "opus・sonnet・fableで起動した対話の/atk-modeなどと、send_to_userのkind: completion",
+      "state": "agent-toolkit-function-hooks/completion-exit-<起動ID>.txt（requested・held・approved・exiting）、session_stateのcompletion_dialogueとcompletion_reminded_input",
+      "owners": [
+        "agent-toolkit/hooks/session_exit.ts",
+        "agent-toolkit/hooks/ui_requests.tsx",
+        "agent-toolkit/agent_toolkit/_common/completion_exit.py",
+        "agent-toolkit/agent_toolkit/_common/skill_modes.py",
+        "pytools/agent_launcher.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_the_report_alone_closes_the_terminal_after_the_turn",
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_a_dialogue_continues_once_and_exits_after_the_report",
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_waiting_neither_urges_nor_exits",
+        "agent-toolkit/agent_toolkit/_hooks/completion_dialogue_test.py::test_only_a_delivered_report_of_this_turn_exits"
       ],
       "formal_verification": []
     },

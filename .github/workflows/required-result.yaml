@@ -1,4 +1,4 @@
-# 共通の検査の結果をまとめ、masterの必須checkにする。common-checks.yamlが、必須checkに要るrunでだけ呼ぶ。
+# 共通の検証の結果をまとめ、masterの必須checkにする。common-checks.yamlが、必須checkに要るrunでだけ呼ぶ。
 name: required-result
 on:
   workflow_call:
@@ -15,7 +15,7 @@ on:
       scope_reason:
         type: string
         required: true
-      # 当たる網羅検査がない時は空になる。
+      # 当たる総当たり試験がない時は空になる。
       interleavings:
         type: string
 permissions:

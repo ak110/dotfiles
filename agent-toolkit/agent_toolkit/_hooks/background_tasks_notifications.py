@@ -73,6 +73,10 @@ def _has_queued_task_notification(entries: list[dict]) -> bool:
 
 
 def queued_task_notification_contents(entries: list[dict]) -> list[str]:
+    return [content for content in queued_contents(entries) if "<task-notification>" in content]
+
+
+def queued_contents(entries: list[dict]) -> list[str]:
     scoped = [entry for entry in entries if entry_in_scan_scope(entry, include_sidechain=False)]
     delivered_bodies = _next_delivered_user_bodies(scoped)
     queue: deque[object] = deque()
@@ -87,7 +91,7 @@ def queued_task_notification_contents(entries: list[dict]) -> list[str]:
         elif operation in {"remove", "popAll", "popOne"}:
             with contextlib.suppress(ValueError):
                 queue.remove(entry.get("content"))
-    return [content for content in queue if isinstance(content, str) and "<task-notification>" in content]
+    return [content for content in queue if isinstance(content, str)]
 
 
 def _next_delivered_user_bodies(entries: list[dict]) -> list[str | None]:

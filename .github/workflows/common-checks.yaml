@@ -1,4 +1,4 @@
-# 共通の検査。ci.yamlが、同じ内容を検証済みでないrunでだけ呼ぶ。
+# 共通の検証。ci.yamlが、同じ内容を検証済みでないrunでだけ呼ぶ。
 # jobを足す時は、requiredのneedsへも加える（ci_workflow_test.pyが漏れを検出する）。
 # 条件（if）つきのjobを足す時は、ci.yamlのstep「全部の検査を実行する。飛ばすjob:」に書く名前も直す（scripts/ci_result_test.pyが漏れを検出する）。
 name: common-checks
@@ -19,7 +19,7 @@ on:
       required:
         type: string
         required: true
-      # 次の2つは、比較元を決められない時と、当たる網羅検査がない時に空になる。
+      # 次の2つは、比較元を決められない時と、当たる総当たり試験がない時に空になる。
       compare_base:
         type: string
       interleavings:
@@ -303,7 +303,7 @@ jobs:
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'false'
-      - name: 変更に当たる網羅検査の実行
+      - name: 変更に当たる総当たり試験の実行
         env:
           NAMES: ${{ inputs.interleavings }}
         run: |

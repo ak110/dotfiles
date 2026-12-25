@@ -397,6 +397,9 @@ def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, sta
 
 PROCESS_WI_STATE_KEY = "process_wi_skill_invoked"
 
+COMPLETION_DIALOGUE_KEY = "completion_dialogue"
+"""最後に入力された作業が、終わったら報告して終える対話か。入力がなければキーがない。 pyfltr: allow-comment(判断の理由)"""
+
 PROCESS_WI_STARTED_AT_KEY = "process_wi_started_at"
 
 
@@ -405,6 +408,11 @@ def set_automated_session(state: dict) -> dict | None:
         return None
     state[AUTOMATED_SESSION_KEY] = True
     return state
+
+
+def ends_with_report(state: dict) -> bool:
+    found = state.get(COMPLETION_DIALOGUE_KEY)
+    return found if isinstance(found, bool) else not state.get(PROCESS_WI_STATE_KEY)
 
 
 def set_process_wi_invoked(state: dict) -> dict | None:

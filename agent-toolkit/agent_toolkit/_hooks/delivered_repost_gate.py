@@ -85,7 +85,7 @@ def turn_prompt(entry: dict) -> str | None:
     ):
         prompt = attachment.get("prompt")
         return prompt if isinstance(prompt, str) else None
-    return input_text(entry) or _delivered_user_body(entry)
+    return text if (text := input_text(entry)) is not None else _delivered_user_body(entry)
 
 
 def turn_boundary(entry: dict) -> bool:
@@ -256,7 +256,7 @@ def _unconfirmed_scope_attempt(entries: list[dict]) -> str | None:
     return first_failure if failed else None
 
 
-def _awaits_answer(filenames: list[str]) -> bool:
+def awaits_answer(filenames: list[str]) -> bool:
     if not filenames:
         return False
     root = uwi_scan.private_notes_root()
@@ -290,7 +290,7 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     turn = _progress_turn(path, session_id)
     if payload.get("tool_name") in tool_input.CLAUDE_EDIT_TOOLS:
         if (attempt := _unconfirmed_scope_attempt(turn)) is not None:
-            pending_uwi = _awaits_answer(uwi_watch.awaiting(session_state.read_state(session_id)))
+            pending_uwi = awaits_answer(uwi_watch.awaiting(session_state.read_state(session_id)))
             item = SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI if pending_uwi else SCOPE_DELIVERY_UNCONFIRMED
             item = item._replace(body=f"{item.body} 対象の送信: {attempt!r}。")
             return (

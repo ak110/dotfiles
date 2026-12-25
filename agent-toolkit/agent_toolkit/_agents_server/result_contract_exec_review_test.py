@@ -10,7 +10,7 @@ _ASPECTS = """読者別探索: 文章成果物なし
 前回確認版HEAD: なし
 再レビュー: 不要（指摘なし）
 20261223-000000-001.md 完成条件1: 達成 — 根拠: a.py:1と試験の成功"""
-_REMAINING = "\n残る経路: 保存が失われる — 画面とCLIの保存を追った／なし"
+_REMAINING = "\n残る箇所: 保存が失われる — 画面とCLIの保存を追った／なし"
 
 
 def _reason(tmp_path, message: str) -> str | None:

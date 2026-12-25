@@ -114,7 +114,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 ## 機能一覧
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
-重要経路の一覧（`scripts/golden_paths.json`）に載る流れは、一覧の対応する試験も実行する。
+主要な流れの一覧（`scripts/golden_paths.json`）に載る流れは、一覧の対応する試験も実行する。
 対応する項目は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、hookが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する手段で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。

@@ -6,7 +6,8 @@ lazy import dataclasses
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_approvals
-lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
+lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
+lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference, resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import (
     commit_hook_environment,
@@ -16,6 +17,7 @@ lazy from agent_toolkit._common import (
     operation_approvals,
 )
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
+lazy from agent_toolkit._common.send_to_user import COMPLETION_KIND
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import (
@@ -33,6 +35,7 @@ lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payl
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.notice import (
     _WARN_TAG,
+    NoticeText,
     begin_delivery,
     emit_response,
     new_notices,
@@ -180,6 +183,19 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             return Decision(block=_block_notice(user_output_invalid_reference(diagnostic=str(error)), check=Check.MISTAKE))
         hydrated = {key: value for key, value in tool_input.items() if key != "body_ref"} | {"message": text}
         tool_input = hydrated
+    if (
+        is_send_to_user_tool(tool_name)
+        and tool_input.get("kind") == COMPLETION_KIND
+        and claim_unresolved_correction_hold(session_id, payload.get("transcript_path"))
+    ):
+        guidance = resend_guidance(
+            session_id,
+            tool_input.get("message"),
+            tool_name=tool_name,
+            tool_use_id=payload.get("tool_use_id"),
+            kind=COMPLETION_KIND,
+        )
+        return Decision(block=f"{_block_notice(NoticeText(HOLD_REASON, HOLD_NEXT_ACTION), check=Check.MISTAKE)}\n{guidance}")
     if tool_name in user_facing_checks.USER_FACING_TEXT_TOOL_NAMES:
         return user_facing_checks.decide_user_facing_text_tool(payload, tool_name, tool_input)
     if tool_name in _MAIN_ONLY_MCP_TOOLS:
