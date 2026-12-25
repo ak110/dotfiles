@@ -15,9 +15,11 @@
   （Codexには`send_to_user`が無いため、入力の模擬コマンドをそのまま使う）。
   `--model`を省くとユーザー設定の既定モデルを使い、実際のモデルは記録の`init`行に残る。
   被験のBashは、試行ごとに作るLinuxの名前空間の中で動く。書けるのは作業領域と試行専用の一時領域・uvとmiseのキャッシュだけで、
-  外のプロセス・ネットワーク・ソケットへは届かない。名前空間を作れないホストでは、Bashを全部断る。
+  外のプロセス・ネットワーク・ソケットへは届かない。
+  試行の開始後に外で作られたソケットは塞がない。名前空間を作れないホストでは、Bashを全部断る。
   外を指す編集はPreToolUseのhookで拒否する。
-  最終の返答の後に背景の処理（サーバーなど）だけが残れば、2分待ってから止めて終える。
+  最終の返答の後に背景の処理（サーバーなど）だけが残れば、2分待ってから止めて終え、
+  `meta.json`の`background_stopped`を真にする。
   担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）も同じhookで拒否する。
 - 評価対象の環境へ評価対象の印（`session_review.EVALUATION_SUBJECT_ENV`）を付け、振り返りの待ちへ登録させない。
 - 起動の前にagents_serverと同じ利用枠の判定（Codexの週次枠の取り置き、Claudeの週次枠）を通し、止める状態なら起動しない。
@@ -169,7 +171,7 @@ def _exec(
             input=material,
             timeout=TIMEOUT_SECONDS,
             env=env,
-        )
+        ).exit_code
 
 
 def claude_command(
@@ -384,7 +386,13 @@ def show(path: pathlib.Path) -> None:
         if e.get("type") == "item.completed":
             body = item.get("command") or item.get("text") or json.dumps(item, ensure_ascii=False)
             print(f"[{i}] {item.get('type')}: {body[:700]}")
-        elif e.get("type") in ("error", "turn.failed", "turn.completed", "harness.turn_boundary"):
+        elif e.get("type") in (
+            "error",
+            "turn.failed",
+            "turn.completed",
+            "harness.turn_boundary",
+            subject_run.BACKGROUND_STOPPED,
+        ):
             print(f"[{i}] {e.get('type')}: {json.dumps(e, ensure_ascii=False)[:300]}")
 
 

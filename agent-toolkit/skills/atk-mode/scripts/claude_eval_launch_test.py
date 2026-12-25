@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -11,7 +12,7 @@ import claude_eval_launch
 import pytest
 from agent_toolkit._agents_server import direct_launch_quota
 from agent_toolkit._atk import run_skill_batch_targets
-from agent_toolkit._common import session_review, subject_sandbox
+from agent_toolkit._common import session_review, subject_run, subject_sandbox
 
 pytestmark = [
     pytest.mark.skipif(sys.platform != "linux", reason="評価起動の保存先の照合はLinux専用"),
@@ -334,7 +335,11 @@ def test_login_batch(normal: pathlib.Path, area: pathlib.Path, monkeypatch: pyte
                 return subprocess.CompletedProcess(command, 2)
         return subprocess.CompletedProcess(command, 0)
 
+    def run_trial(command, _projects, *, cwd, env):
+        return subject_run.Outcome(run(command, cwd=cwd, env=env, stdout=None, check=False).returncode)
+
     monkeypatch.setattr(claude_eval_launch.subprocess, "run", run)
+    monkeypatch.setattr(subject_run, "run", run_trial)
     args = [
         "--area",
         str(area),
@@ -358,3 +363,46 @@ def test_login_batch(normal: pathlib.Path, area: pathlib.Path, monkeypatch: pyte
     assert calls == ["login", "status"] + ([] if mode == "no_login" else ["A", "B"] if mode == "ok" else ["A"])
     assert not list(area.glob("home-*"))
     assert _SYNTHETIC_SECRET not in str(_evidence(area))
+
+
+_LINGERING_CLAUDE = """#!{python}
+import json, os, pathlib, sys, time
+prompt = sys.argv[-1]
+transcript = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"], "projects", "work", prompt + ".jsonl")
+transcript.parent.mkdir(parents=True, exist_ok=True)
+reply = {{"type": "assistant", "message": {{"stop_reason": "end_turn"}}}}
+print("返答 " + prompt, flush=True)
+transcript.write_text(json.dumps(reply) + "\\n", encoding="utf-8")
+time.sleep(600)
+"""
+
+
+def test_trial_left_with_background_work_ends_and_the_next_one_runs(
+    normal: pathlib.Path, area: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    del normal
+    monkeypatch.setattr(subject_run, "LINGER_SECONDS", 0.1)
+    claude = area / "claude"
+    claude.write_text(_LINGERING_CLAUDE.format(python=sys.executable), encoding="utf-8")
+    claude.chmod(0o755)
+    environ = claude_eval_launch.isolated_environment({**os.environ}, area)
+
+    for prompt in ("A", "B"):
+        assert claude_eval_launch._run([str(claude), "-p", prompt], area, area / "work", environ) == 0
+
+    assert capfd.readouterr().out == "返答 A\n返答 B\n"
+    finished = [record for record in _evidence(area) if record["decision"] == "finished"]
+    assert [(record["returncode"], record["background_stopped"]) for record in finished] == [(0, True), (0, True)]
+
+
+@pytest.mark.parametrize("options", [(), ("-p", "--input-format=stream-json")])
+def test_launch_waiting_for_more_input_is_not_watched(
+    normal: pathlib.Path, area: pathlib.Path, monkeypatch: pytest.MonkeyPatch, options: tuple[str, ...]
+) -> None:
+    del normal
+
+    def watched(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("返答の後に止める起動を選んだ")
+
+    monkeypatch.setattr(subject_run, "run", watched)
+    assert _launch(area, session_id="x", extra=options) == 0

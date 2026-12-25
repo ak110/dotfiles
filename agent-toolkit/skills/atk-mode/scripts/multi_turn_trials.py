@@ -480,7 +480,7 @@ def _run_subject(args: argparse.Namespace) -> int:
                 stderr=err,
                 env=environment,
                 timeout=args.timeout,
-            )
+            ).exit_code
         except subprocess.TimeoutExpired:
             exit_code = None
         except OSError as error:
@@ -553,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
             "BashをターンごとのLinuxの名前空間の中（外への書き込み・プロセス・ネットワークへ届かない）で実行させる。"
             "名前空間を作れないホストではBashを全部断る。"
             "Codexは書込を作業領域に限るsandboxとagents_serverの担当操作を無効化する設定（起動前に反映を確認）で起動する。"
-            "最終の返答の後に背景の処理だけが残れば、2分待ってから止めて終える。"
+            "最終の返答の後に背景の処理だけが残れば、2分待ってから止めて終え、JSONのbackground_stoppedを真にする。"
             "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
             "標準エラーへ理由を示して終了コード3で終わる。"
             "記録を走査して作業領域の外を指す編集か担当の操作の実行を見つけた時と、"

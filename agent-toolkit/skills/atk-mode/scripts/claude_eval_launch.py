@@ -22,6 +22,7 @@ from agent_toolkit._common import (
     session_activity,
     state_paths,
     storage_locations,
+    subject_run,
     subject_sandbox,
     subject_write_guard,
 )
@@ -29,6 +30,7 @@ from agent_toolkit._common.inherited_venv import strip_inherited_venv
 
 EVIDENCE_NAME = "launch-evidence.jsonl"
 EXIT_REFUSED = 3
+_PRINT_OPTIONS = frozenset({"-p", "--print"})
 _XDG_DEFAULTS = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share", "XDG_CACHE_HOME": ".cache"}
 _LOCATION_KEYS = ("HOME", host_homes.CLAUDE_CONFIG_DIR_ENV, "XDG_STATE_HOME", *_XDG_DEFAULTS)
 _INLINE_SETTINGS = "<--settingsのインラインJSON。値は記録しない>"
@@ -211,6 +213,8 @@ def build_parser() -> argparse.ArgumentParser:
             "専用ホームのユーザー設定へ、作業ディレクトリの外を指す編集と担当の起動・追送・停止を拒否するhookを置き、"
             "Bashは試行ごとに作る名前空間の中（外への書き込み・プロセス・ネットワークへ届かない）で実行させる。"
             "名前空間を作れないホストではBashを全部断る。"
+            "`-p`の起動では、最終の返答の後に背景の処理（サーバーなど）だけが残れば、2分待ってから止めて終える"
+            "（`--input-format`を付けた時と、会話の記録を残さない`--no-session-persistence`を付けた時は止めない）。"
             "hookを無効にする起動（`--bare`、`disableAllHooks`）は受け付けない。"
             "起動の前にagents_serverと同じClaudeの週次枠の判定を通し、止める状態なら起動しない。"
             "外を指す保存先か確かめられない保存先があれば起動せず終了コード3で終わる。"
@@ -325,7 +329,14 @@ def _run(
             if sandbox is not None:
                 install_write_guard(environ, cwd, sandbox)
             _append(evidence, {**record, "decision": "launched", "write_roots": [str(cwd)]})
-            returncode = subprocess.run(command, cwd=cwd, env=environ, stdout=output, check=False).returncode
+            # 入力を続けて受ける起動では、返答の後の静止は次の発話を待つ状態である。 pyfltr: allow-comment(外部制約)
+            takes_more_input = any(argument.startswith("--input-format") for argument in command)
+            if not auth and not takes_more_input and _PRINT_OPTIONS.intersection(command):
+                projects = pathlib.Path(environ[host_homes.CLAUDE_CONFIG_DIR_ENV]) / "projects"
+                outcome = subject_run.run(command, projects, cwd=cwd, env=environ)
+            else:
+                completed = subprocess.run(command, cwd=cwd, env=environ, stdout=output, check=False)
+                outcome = subject_run.Outcome(completed.returncode)
     except subject_sandbox.SandboxError as error:
         _append(evidence, {**record, "decision": "refused", "problems": [str(error)]})
         print(f"拒否: {error}", file=sys.stderr)
@@ -333,8 +344,9 @@ def _run(
     except KeyboardInterrupt:
         _append(evidence, {"decision": "interrupted", "argv": argv})
         raise
-    _append(evidence, {"area": str(area.resolve()), "argv": argv, "decision": "finished", "returncode": returncode})
-    return returncode
+    result = {"returncode": outcome.exit_code, "background_stopped": outcome.background_stopped}
+    _append(evidence, {"area": str(area.resolve()), "argv": argv, "decision": "finished", **result})
+    return outcome.exit_code
 
 
 if __name__ == "__main__":

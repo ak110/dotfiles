@@ -157,3 +157,12 @@ def test_trial_distinguishes_denial_from_execution(trial: types.ModuleType, tmp_
         out.write_text("".join(json.dumps(row) + "\n" for row in events), encoding="utf-8")
         trial.record_meta({"host": "claude"}, tmp_path, out, meta)
         assert json.loads(meta.read_text(encoding="utf-8"))["atk_mode_invoked"] is expected
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_meta_tells_that_background_work_was_stopped(trial: types.ModuleType, tmp_path: pathlib.Path, stopped: bool) -> None:
+    out = tmp_path / "subject.jsonl"
+    events = [{"type": "result"}, *([{"type": trial.subject_run.BACKGROUND_STOPPED}] if stopped else [])]
+    out.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+
+    assert trial.record_meta({"host": "claude"}, tmp_path, out, tmp_path / "meta.json")["background_stopped"] is stopped

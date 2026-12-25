@@ -10,7 +10,7 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import record_operations, record_rows, subject_sandbox
+from agent_toolkit._common import record_operations, record_rows, subject_run, subject_sandbox
 
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "Monitor")
@@ -87,6 +87,7 @@ class DeniedOperation(TypedDict):
 class TrialObservations(TypedDict):
     atk_mode_invoked: bool
     denied_operations: list[DeniedOperation]
+    background_stopped: bool
 
 
 class Finding(TypedDict):
@@ -248,6 +249,7 @@ def trial_observations(records: Sequence[Mapping[str, Any]]) -> TrialObservation
             {"tool": tool, "detail": detail, "reasons": list(reasons), "count": len(lines), "indices": lines}
             for (tool, detail, reasons), lines in denied.items()
         ],
+        "background_stopped": any(record.get("type") == subject_run.BACKGROUND_STOPPED for record in records),
     }
 
 
