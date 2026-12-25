@@ -381,7 +381,9 @@ def _deliver_held_notices() -> None:
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         outcome.report_warning(
             f"ためていた通知を届けられなかった: {error}",
-            next_action="private-notesのprocess-loop/notices/に残っている。再開すると、次の5:00の後に届く",
+            next_action=for_error(
+                error, hint="private-notesのprocess-loop/notices/に残っている。再開すると、次の5:00の後に届く"
+            ),
         )
 
 
