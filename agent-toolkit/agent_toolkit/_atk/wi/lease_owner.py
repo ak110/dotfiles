@@ -21,12 +21,11 @@ from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
-lazy from agent_toolkit._common import session_activity, session_launchers, session_state
+lazy from agent_toolkit._common import session_activity, session_state, work_holder
 
 KEY = WI_OWNER_KEY
 LEGACY_KEY = WI_LEASE_KEY
 LEGACY_TTL = datetime.timedelta(hours=6)
-_DELEGATOR_DEPTH = 8
 _HELD = "wi_held_leases"
 
 
@@ -416,17 +415,4 @@ def guard(
 
 
 def launched_from(sessions: Iterable[str], targets: frozenset[str]) -> bool:
-    for start in sessions:
-        if start in targets:
-            return True
-        seen = {start}
-        current = start
-        for _ in range(_DELEGATOR_DEPTH):
-            launcher = session_launchers.launcher_of(current)
-            if launcher is None or launcher in seen:
-                break
-            if launcher in targets:
-                return True
-            seen.add(launcher)
-            current = launcher
-    return False
+    return any(start in targets or not targets.isdisjoint(work_holder.launchers(start)) for start in sessions)

@@ -16,6 +16,7 @@ import pathlib
 import re
 from collections.abc import Callable, Iterable, Mapping
 
+from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.managed_temp import creation, paths
 from agent_toolkit._atk.managed_temp.ownership import marked_owner_alive
 from agent_toolkit._atk.wi.constants import (
@@ -37,6 +38,7 @@ from agent_toolkit._common import (
     session_state,
     state_paths,
     wi_layout,
+    work_holder,
 )
 
 _FINISHED = session_registry.END_PHASES | session_registry.RELEASED_PHASES
@@ -76,26 +78,12 @@ def session_finished(area: pathlib.Path, recorded: SessionAreas, registered: Ses
     return _root_process_alive(recorded().get(area)) is False, False
 
 
-def _session_alive(session_id: str) -> bool:
-    area = creation.find_session_temp(session_id)
-    return (
-        (area is not None and marked_owner_alive(area) is True)
-        or session_registry.resolve_conversation(session_id).phase in session_registry.ACTIVE_PHASES
-        or _root_process_alive(session_id) is True
-    )
-
-
-def _ancestor_alive(session_id: str, entries: Mapping[str, registry_index.Entry]) -> bool:
-    seen = {session_id}
-    entry = entries.get(session_id)
-    parent = entry.launcher if entry is not None else None
-    while parent is not None and parent not in seen:
-        if _session_alive(parent):
-            return True
-        seen.add(parent)
-        entry = entries.get(parent)
-        parent = entry.launcher if entry is not None else None
-    return False
+def _handed_on(session_id: str, supervisor: work_holder.Supervisor) -> bool:
+    """スーパーバイザーは終わらないため、それだけが引き継ぐ領域まで残すと、領域が増え続ける。
+    結果の未回収、処理中のWI、参照されている領域は、別の判定で残す。 pyfltr: allow-comment(判断の理由)
+    """
+    answer = work_holder.trace(session_id, supervisor)
+    return answer.state is work_holder.State.UNKNOWN or answer.holder not in {None, supervisor[0], session_id}
 
 
 def _wi_records(notes: pathlib.Path) -> tuple[set[str], list[str]]:
@@ -216,9 +204,9 @@ def _record_texts(state_root: pathlib.Path) -> list[str]:
 
 
 def protected_state_sessions() -> set[str]:
-    entries = registry_index.conversation_entries()
+    supervisor = state_file.supervisor_state()
     return processing_sessions(private_notes.default_private_notes()) | {
-        session_id for session_id in entries if _ancestor_alive(session_id, entries)
+        session_id for session_id in registry_index.conversation_entries() if _handed_on(session_id, supervisor)
     }
 
 
@@ -314,8 +302,9 @@ class FinishedSessions:
         session_id = self._registered.get(area) or self._recorded().get(area) or self._known_sessions.get(area)
         if session_id is not None and session_id in self._protected_ids:
             return None, False
+        # 掃除の間に起動元が再開しうるため、答えを保存せずに毎回読む。 pyfltr: allow-comment(判断の理由)
         if not finished or (
-            session_id is not None and session_id in self._entries and _ancestor_alive(session_id, self._entries)
+            session_id is not None and session_id in self._entries and _handed_on(session_id, state_file.supervisor_state())
         ):
             return None, False
         if self._is_automated_session(area, session_id):
@@ -329,6 +318,7 @@ class FinishedSessions:
     def _requests(
         self, temp_root: pathlib.Path, protected_ids: set[str], protected_areas: set[pathlib.Path]
     ) -> tuple[list[str], set[pathlib.Path]]:
+        supervisor = state_file.supervisor_state()
         pending_ids = registry_index.pending_conversations()
         registry_dir = session_registry.registry_directory()
         runner = registry_index.runner_conversations()
@@ -342,7 +332,7 @@ class FinishedSessions:
                 or session_id in protected_ids
                 or creation.session_temp_path(session_id) in protected_areas
                 or session_registry.resolve_conversation(session_id).phase not in _FINISHED
-                or _ancestor_alive(session_id, self._entries)
+                or _handed_on(session_id, supervisor)
             )
             raw: object
             if session_id in runner:

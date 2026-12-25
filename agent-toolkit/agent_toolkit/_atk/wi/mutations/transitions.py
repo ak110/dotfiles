@@ -14,7 +14,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import restore
+from agent_toolkit._atk.wi import restore, rework
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
@@ -24,6 +24,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
     WI_OBSERVED_BY_KEY,
+    WI_REWORK_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -165,6 +166,7 @@ def _apply_transition(
                     data.pop(key, None)
         if handoff and path.name in handoff:
             data["merge_branch"], result = handoff[path.name]
+            data[WI_REWORK_KEY] = rework.handed_off()
             body = body.rstrip() + "\n\n" + result
         if action == "return-to-inbox":
             if next_step is not None:

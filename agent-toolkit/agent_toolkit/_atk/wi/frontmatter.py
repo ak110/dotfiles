@@ -13,6 +13,8 @@ from agent_toolkit._atk.wi.constants import (
     WI_OWNER_KEY,
     WI_PRIORITY_KEY,
     WI_PROCESSABLE_STATES,
+    WI_REWORK_KEY,
+    WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
 )
@@ -84,6 +86,8 @@ def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> s
         stale.add(WI_COOLDOWN_REASON_KEY)
         if data.get("state") != WI_STATE_PROCESSING:
             stale.add(WI_COOLDOWN_RECHECK_KEY)
+    if data.get("state") != WI_STATE_INBOX:
+        stale.add(WI_REWORK_KEY)
     if data.get("state") not in WI_PROCESSABLE_STATES:
         stale.add(WI_NEXT_STEP_MISSING_KEY)
     if data.get("state") not in WI_ACTIVE_STATES:

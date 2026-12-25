@@ -47,7 +47,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "WI[=UPSTREAM]",
             "差し戻すWI。上流のWI（コンマ区切り）を渡すと、それを待つ依存を付けてから戻す。",
         ),
-        ("--continue", "continue_wi", "WI", "途中成果を取り込み、処理中のまま続けるWI。枝で渡すリポジトリでは使えない。"),
+        (
+            "--continue",
+            "continue_wi",
+            "WI",
+            "処理中のまま同じレーンで続けるWI。枝で渡す時はcommitのないWIだけ。",
+        ),
         ("--leave", "leave", "WI", "今回は扱わないWI。"),
         ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
         ("--note-file", "note_file", "WI=PATH", "採用のメモか不採用の理由を書いたファイル。"),
@@ -282,8 +287,13 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
             return _checked(output, review)
-        output["report"] = _save(path, output)
-        output["next_action"] = f"応答の最後に`取り込み待ち`と`報告: {output['report']}`の2行を返して終える"
+        output["report"] = report = _save(path, output)
+        continued = lane_treatments.of(pushed.get("chosen", []), {"continue"})
+        output["next_action"] = _next_action("取り込み待ち", report, continued)
+        if continued:
+            output["next_action"] += (
+                "。渡した枝が統合先に入るまでは断られる。枝が列から戻されたら、先に`atk wi start-processing`で着手し直して直す"
+            )
         return _warned(output, warnings, request)
     confirmed = args.reviewed_head is not None and head.startswith(args.reviewed_head)
     result = _integrate(dataclasses.replace(request, confirmed=confirmed), callers, head)
@@ -324,7 +334,7 @@ def _integrated(path: pathlib.Path, record: dict[str, typing.Any], state: dict[s
     output = _output(
         record, "integrated", head, described, branch=record["base_branch"], integrated_head=state["integrated_head"]
     )
-    output["report"] = _save(path, output)
+    output["report"] = report = _save(path, output)
     if lines := verification_summary(state):
         output = {"verification_summary": lines, **output}
     if EMPTY_RANGE_KEY in state:
@@ -333,10 +343,12 @@ def _integrated(path: pathlib.Path, record: dict[str, typing.Any], state: dict[s
         output["verification_skipped"] = skipped["skipped"]
     if state.get("bypass_warnings"):
         output.update(bypass_warnings=state["bypass_warnings"], bypass_reason=state.get("bypass_reason"))
-    if continued := lane_treatments.of(state["input"]["wis"], {"continue"}):
-        output["next_action"] = (
-            f"{'、'.join(continued)}の残りを同じレーンで実装し、レビューの後にもう一度`atk lane submit`を実行する"
-        )
-    else:
-        output["next_action"] = f"応答の最後に`取り込み完了`と`報告: {output['report']}`の2行を返して終える"
+    continued = lane_treatments.of(state["input"]["wis"], {"continue"})
+    output["next_action"] = _next_action("取り込み完了", report, continued)
     return output
+
+
+def _next_action(result: str, report: str, continued: typing.Sequence[str]) -> str:
+    if continued:
+        return f"{'、'.join(continued)}の残りを同じレーンで実装し、レビューの後にもう一度`atk lane submit`を実行する"
+    return f"応答の最後に`{result}`と`報告: {report}`の2行を返して終える"

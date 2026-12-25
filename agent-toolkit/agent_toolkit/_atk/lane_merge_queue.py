@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi import (
     entry_index,
     frontmatter,
     readiness,
+    rework,
     sync,
     user_comment,
 )
@@ -408,7 +409,8 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
     found: dict[str, list[str]] = {item["branch"]: item["wis"] for item in (*current["entries"], *current["unfit"])}
     if branch not in found:
         raise ValueError(Check.MISTAKE.explain(f"マージキューにない枝は戻せない: {branch}"))
-    stamp = display_time.format_display_time_with_offset(datetime.datetime.now().astimezone().replace(microsecond=0))
+    now = datetime.datetime.now().astimezone()
+    stamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
 
     def update(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:
         section = (
@@ -417,7 +419,8 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         )
         # ユーザーコメントは本文の最後の節でなければ読めない。 pyfltr: allow-comment(外部制約)
         before, comment = user_comment.split_before_user_comment(body)
-        return {**data, WI_PRIORITY_KEY: "high"}, f"{before.rstrip()}\n\n{section}{comment and f'\n{comment}'}"
+        updated = {**rework.returned(data, now), WI_PRIORITY_KEY: "high"}
+        return updated, f"{before.rstrip()}\n\n{section}{comment and f'\n{comment}'}"
 
     with sync.local_save(False):
         _edit(found[branch], f"chore: {len(found[branch])}件を列から担当へ戻す", update, branch=branch)

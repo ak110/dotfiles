@@ -366,14 +366,28 @@ class _Table:
     kept: dict[str, str]
 
 
-def _arrange(
+type _Entries = list[tuple[RepositorySnapshot, tuple[pathlib.Path, str, str, str, str | None]]]
+
+
+@dataclasses.dataclass(frozen=True)
+class _Queue:
+    entries: _Entries
+    immediate: set[str]
+    away: set[str]
+    prerequisites: dict[str, tuple[str, ...]]
+    own: dict[str, dict[assignment.Lane, selection_lanes.OwnLane]]
+    groups: list[assignment.Group]
+    following: assignment.Assignment | None
+    draining: bool
+
+
+def _queue(
     record: Record,
     snapshots: tuple[RepositorySnapshot, ...],
     divisions: Mapping[str, listing_candidates.Divisions],
     directory: pathlib.Path,
     supervisor_id: str | None,
-    now: datetime.datetime,
-) -> _Table:
+) -> _Queue:
     done = periodic.read_observed(directory)
     returned = float("inf") if done is None else done.get("queue", 0.0)
     away = {name for name, at in record.entrusted.items() if at > returned}
@@ -410,6 +424,46 @@ def _arrange(
         for item in snapshots
     ]
     groups = assignment.queue(targets)
+    draining = drain.read(directory) is not None
+    following = None if draining else assignment.following(targets, groups)
+    return _Queue(entries, immediate, away, prerequisites, own, groups, following, draining)
+
+
+@dataclasses.dataclass(frozen=True)
+class NextAssignment:
+    target: str
+    wis: tuple[str, ...]
+    place: str
+
+
+def next_assignment(
+    directory: pathlib.Path,
+    snapshots: tuple[RepositorySnapshot, ...],
+    divisions: Mapping[str, listing_candidates.Divisions],
+) -> NextAssignment | None:
+    if not (here := observer(directory)).lanes_readable:
+        return None
+    queue = _queue(read(directory), snapshots, divisions, directory, here.supervisor_id)
+    if (found := queue.following) is None:
+        return None
+    return NextAssignment(found.target, found.names, _place(queue, found))
+
+
+def _place(queue: _Queue, found: assignment.Assignment) -> str:
+    return "新しいレーン" if found.lane is None else f"{queue.own[found.target][found.lane].title}へ足す"
+
+
+def _arrange(
+    record: Record,
+    snapshots: tuple[RepositorySnapshot, ...],
+    divisions: Mapping[str, listing_candidates.Divisions],
+    directory: pathlib.Path,
+    supervisor_id: str | None,
+    now: datetime.datetime,
+) -> _Table:
+    queue = _queue(record, snapshots, divisions, directory, supervisor_id)
+    entries, immediate, away, own, groups = queue.entries, queue.immediate, queue.away, queue.own, queue.groups
+    prerequisites = queue.prerequisites
     joined = {row.name: own[group.target][group.lane].title for group in groups if group.lane for row in group.members}
     order = [row.name for group in groups for row in group.members]
     rows: dict[str, _Row] = {}
@@ -425,17 +479,13 @@ def _arrange(
         rows[name] = _row(entry, wait, record.judged.get(name), now, target)
     waiting = [row for name, row in rows.items() if name not in {*order, *immediate, *away}]
     held = {row.name for row in waiting}
-    if drain.read(directory) is not None:
-        following = "次の割り当て: なし（終了待ちの間は新しいWIを割り当てない）"
-    else:
-        following = _following(targets, groups, own, {item.repository.key: item for item in snapshots})
     return _Table(
         [rows[name] for name in order],
         [row for name, row in rows.items() if name in immediate],
         [row for name, row in rows.items() if name in away and name not in immediate],
         waiting,
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
-        following,
+        _following(queue, {item.repository.key: item for item in snapshots}),
         {
             **dict.fromkeys(held, "先行の終了を待つ"),
             **dict.fromkeys(immediate, "すぐ処置する"),
@@ -446,20 +496,16 @@ def _arrange(
     )
 
 
-def _following(
-    targets: list[assignment.Target],
-    groups: list[assignment.Group],
-    own: Mapping[str, Mapping[assignment.Lane, selection_lanes.OwnLane]],
-    snapshots: Mapping[str, RepositorySnapshot],
-) -> str:
-    found = assignment.following(targets, groups)
-    if found is None:
-        reason = "どの対象も、レーンが上限で、追加を受けられるレーンもない" if groups else "割り当てられるWIがない"
+def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> str:
+    if queue.draining:
+        return "次の割り当て: なし（終了待ちの間は新しいWIを割り当てない）"
+    if (found := queue.following) is None:
+        reason = "どの対象も、レーンが上限で、追加を受けられるレーンもない" if queue.groups else "割り当てられるWIがない"
         return f"次の割り当て: なし（{reason}）"
     item = snapshots[found.target]
+    own = queue.own
     lane = None if found.lane is None else own[found.target][found.lane]
-    place = "新しいレーン" if lane is None else f"{lane.title}へ足す"
-    lines = [f"次の割り当て: {target_name(item)}の{len(found.names)}件、{place}"]
+    lines = [f"次の割り当て: {target_name(item)}の{len(found.names)}件、{_place(queue, found)}"]
     if lane is not None:
         lines.append(f"足すWI: {'、'.join(found.names)}")
         if others := [entry.title for key, entry in own[found.target].items() if key != found.lane]:

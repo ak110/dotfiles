@@ -187,9 +187,12 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
     for row in decision.rows:
         name, treatment, fact = row["name"], row["treatment"], facts[row["name"]]
         if treatment == "continue":
-            problems.append(
-                f"{name}: 渡した後はレーンの担当が続けられないため、`--continue`は使えない。{lane_treatments.CHOICES}"
-            )
+            # `inbox`へ戻してから着手し直すと、その間に別の場所が着手できる。 pyfltr: allow-comment(判断の理由)
+            if fact.commits:
+                problems.append(
+                    f"{name}: 枝で渡す時は、commitのあるWIを途中のまま続けられない。"
+                    f"残りを終えて`--adopt {name}`で渡すか、そのcommitを除いて再レビューする"
+                )
         elif fact.commits and treatment == "adopt":
             finished.append(name)
             if (frontmatter.parse_frontmatter(fact.text) or ({}, ""))[0].get("type") == WI_TYPE_UWI:

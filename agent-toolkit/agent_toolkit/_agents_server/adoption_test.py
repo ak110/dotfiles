@@ -17,7 +17,6 @@ from agent_toolkit._agents_server import (
     session_handoff,
 )
 from agent_toolkit._atk.managed_temp import finished_sessions
-from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import agents_db, effort, session_registry
 from agent_toolkit._testing import legacy_service_requests
 from agent_toolkit._testing.agents_server_support import install_backend
@@ -117,7 +116,9 @@ async def test_agent_keeps_its_work_while_and_after_it_is_taken_over(
     def observe(session_id: str) -> tuple[str, bool]:
         finished, by_registry = finished_sessions.session_finished(area, dict, lambda: {area: session_id})
         assert by_registry
-        return lease._registry_state(session_id), finished
+        resolution = session_registry.resolve_conversation(session_id)
+        stopped = resolution.phase is session_registry.Phase.STOPPED
+        return "stopped" if stopped else resolution.state.value, finished
 
     save = agents_db.adopt
 
@@ -169,7 +170,7 @@ async def test_a_failed_takeover_leaves_no_reservation(
             patched.setattr(agents_db, "adopt", fail)
             with pytest.raises(OSError, match="書けない"):
                 await runner_client.adopt(asker, previous)
-        assert lease._registry_state(previous) == "stopped" and place.prompts == []
+        assert session_registry.resolve_conversation(previous).phase is session_registry.Phase.STOPPED and place.prompts == []
         assert await runner_client.adopt(asker, previous) is not None
 
 
