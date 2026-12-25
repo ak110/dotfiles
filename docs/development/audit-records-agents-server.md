@@ -62,7 +62,6 @@ Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provide
 対象はリポジトリ外のセッション記録である。
 フィールドの所在と型を確認した。
 再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて見比べる。
-元障害の別ホストの原記録を再現したという証拠には用いない。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日
 

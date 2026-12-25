@@ -64,7 +64,6 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 - 再検証手段: 固定したBash操作のPreToolUseへ、連番本文と末尾の`END-MARK-QZX`を標準エラーへ出力して終了2を返すhookを装着する。
   stream-jsonのツール結果との全文一致とモデルが回答した末尾を比べる。
   JSON各値と通常の標準出力は10,000文字の前後で保存先とプレビューを確認する。
-  標準エラーの単一条件の成功から、配送量が無制限とは判断しない。
 
 ## agent-basics/skills/agent-hook-design/references/hook-implementation.md：組織向け設定：2026年10月20日
 

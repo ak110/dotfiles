@@ -6,7 +6,6 @@
 
 Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋め込んだ`agents_server`の`start`が、ホストのJSON解析で拒否された。
 リポジトリ外のセッション記録の`__unparsedToolInput.raw`には文字列中の未エスケープの改行と閉じていない末尾があり、ツール結果に`InputValidationError`と`could not be parsed as JSON`が残る。
-長文一般や容量上限による拒否を示す観測ではない。
 
 同じセッション記録では`投入する要求`へ要求ファイル`r1.md`の絶対パスと、同書が共通入力`common.md`を参照する旨を渡し、ツール結果にsession識別子と`running`が返った。
 これはファイル参照入力による起動の受理を示す。
