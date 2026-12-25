@@ -8,6 +8,12 @@ from typing import Any, TypedDict
 
 from agent_toolkit._common import agents_db
 
+LEAVE_VACANCY_ENV = "AGENT_TOOLKIT_WAIT_LEAVES_VACANCY"
+"""スーパーバイザーが動かす`atk agents wait`は、出力を誰も読まない。
+空きの知らせをこの待機が受け取ると、オーケストレーターを起こす点検へ届かないため、受け取らせない。
+pyfltr: allow-comment(判断の理由)
+"""
+
 
 def occupying(state_root: pathlib.Path | None = None) -> list[dict[str, Any]]:
     """始まる前の起動・追送・交代も、必ず始まるため含む。 pyfltr: allow-comment(判断の理由)"""

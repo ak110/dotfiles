@@ -38,6 +38,7 @@ from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
+    agents_capacity,
     agents_db,
     delivery_diagnostic,
     quota_failure,
@@ -194,6 +195,7 @@ def wait_for_result(
         state_root=state_root,
         scope=env.get(service_distribution.SCOPE_ENV),
         runner_agent=env.get(agents_db.AGENT_ENV),
+        leaves_vacancy=bool(env.get(agents_capacity.LEAVE_VACANCY_ENV)),
     )
     released_interruptions: list[wait_summary.InterruptedTarget] = []
     resolving = time.perf_counter()
@@ -276,13 +278,14 @@ class _Route:
         state_root: pathlib.Path | None,
         scope: str | None = None,
         runner_agent: str | None = None,
+        leaves_vacancy: bool = False,
     ) -> None:
         self.root_session_id = root_session_id
         self.scope = scope
         self.writer = writer
         self.recipient = recipient
         self.runner_agent = runner_agent
-        self.asker = runner_agent or recipient
+        self.asker = None if leaves_vacancy else runner_agent or recipient
         self.vacancy_due = 0.0
         self.state_root = state_root
         self.own_status_path = shared_layout.status_directory(root_session_id, state_root) / writer
