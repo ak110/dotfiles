@@ -221,7 +221,7 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
             if not row.get("chosen"):
                 problems.append(
                     f"{name}: 割当にあるが、`WI:`の行を持つコミットも指定もない。このレーンで続けるなら`--continue {name}`、"
-                    f"手放して`inbox`へ戻すなら`--leave {name}`、commitなしで終えたなら`--adopt {name}`を足す"
+                    f"手放して`inbox`へ戻すなら`--leave {name}`、コミットなしで終えたなら`--adopt {name}`を足す"
                 )
             returned.append(name)
     traced = lane_settlement.wi_commits(tree, base, head)
