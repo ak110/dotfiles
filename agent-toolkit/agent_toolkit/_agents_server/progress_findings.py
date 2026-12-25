@@ -144,7 +144,9 @@ def inspect_scope(
     rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
     usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-    unattended = _unattended(ready, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
+    # 余る見込みを待つWIを、担当のいないWIとして知らせない。 pyfltr: allow-comment(判断の理由)
+    expected = ready - scope.surplus_wis.intersection(divisions.names(listing_candidates.UNASSIGNED))
+    unattended = _unattended(expected, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     overruns = ((), ())
     if any(state == constants.WI_STATE_PROCESSING and kind == constants.WI_TYPE_AWI for _, _, _, state, kind in scope.entries):
         overruns = time_overruns(

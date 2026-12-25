@@ -24,6 +24,7 @@ from agent_toolkit._atk import (
     codex_connection,
     config,
     config_resolution,
+    lane_records,
     payg_launch,
     usage_limit_policy,
     usage_refresh,
@@ -270,3 +271,23 @@ async def test_a_model_is_refused_only_after_the_usage_is_read_again(
                 await launch()
     assert fetched and set(fetched) == {"subscription"}
     assert bool(place.prompts) == included
+
+
+@pytest.mark.asyncio
+async def test_an_agent_in_a_surplus_lane_is_limited_without_the_option(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, seen: list[dict[str, str]]
+) -> None:
+    record = {"lane": "lane-01", "display_lane": "lane-01", "worktree": str(caller), "subscription_only": "claude"}
+    monkeypatch.setattr(
+        lane_records, "list_resources", lambda: {"records": [{"record_path": str(tmp_path / "lane.json"), "record": record}]}
+    )
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch):
+        started = await _start(caller)
+        await ended(started["session_id"])
+        with pytest.raises(ActionableError, match="固定"):
+            await _start(caller, subscription_only="codex")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        await ended((await _start(outside))["session_id"])
+    assert _limits(seen) == ["claude:subscription", None]

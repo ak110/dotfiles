@@ -140,11 +140,14 @@ def register_session_tools(
             cwd, lane = await run_file_operation(start_inputs.working_directory, cwd, lane), None
 
         async def prepare(scopes: contextlib.ExitStack) -> Callable[[], Awaitable[dict[str, Any]]]:
-            if subscription_only is not None:
+            def limit(engine: str) -> None:
                 caller = runtime_environment.current()
                 assert caller is not None
-                environment = connection_limit.subscription_only(subscription_only, caller.environment)
+                environment = connection_limit.subscription_only(engine, caller.environment)
                 scopes.enter_context(runtime_environment.bind(dataclasses.replace(caller, environment=environment)))
+
+            if subscription_only is not None:
+                limit(subscription_only)
             if (excluded_engines or payg_only_engines) and (
                 handoff_from is not None or mode in agents_server_tools.LIGHT_ROLES
             ):
@@ -228,6 +231,9 @@ def register_session_tools(
             if place is None:
                 launch_requests.require_start_cwd()
             assert place is not None
+            # 余った枠だけで進めるレーンで指定を付け忘れても、従量課金を使わない。 pyfltr: allow-comment(判断の理由)
+            if (lane_engine := await run_file_operation(lane_naming.subscription_only, place, extra_params)) is not None:
+                limit(lane_engine)
             defaults: dict[str, str] = {} if place == cwd else {"cwd": place}
             ignored_contract = whole_contract_path is not None and launch_mode in agents_server_tools.LIGHT_ROLES
             contract_path = None if ignored_contract else whole_contract_path

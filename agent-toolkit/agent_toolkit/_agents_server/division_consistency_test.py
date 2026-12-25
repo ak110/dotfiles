@@ -21,7 +21,9 @@ from agent_toolkit._testing.wi_entry_files import HELD_LEASE, entry_path
 
 REPO = "github.com/example/foo"
 DIVISIONS = "未割当2件、一括着手可1件、レーンに割り当て済み2件、他のセッションが処理中1件、公開担当の取り込み待ち1件"
-LANES = "使用中3/上限1（担当が動作中1・担当停止1・回収待ち1）"
+LANES = (
+    "使用中3/上限1（担当が動作中1・担当停止1・回収待ち1）、余り枠のレーン 使用中1/上限1（担当が動作中1・担当停止0・回収待ち0）"
+)
 
 
 def _name(number: int) -> str:
@@ -57,6 +59,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
         (lanes / "lane-01.json", {"wis": [running]}, {"worker_running": True, "delete_action": "retained"}),
         (lanes / "lane-02.json", {"wis": [stopped]}, {"worker_running": False, "delete_action": "retained"}),
         (lanes / "lane-03.json", {"wis": [done], "processed_wis": [done]}, {"delete_action": "removable"}),
+        (lanes / "lane-51.json", {"wis": [], "subscription_only": "claude"}, {"worker_running": True}),
     ]
     listed = [
         {
