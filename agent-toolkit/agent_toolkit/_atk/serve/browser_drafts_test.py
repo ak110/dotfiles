@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
@@ -155,20 +156,20 @@ async def test_detail_field_starts_clean_until_the_draft_is_restored(
     await _expect(control).to_be_focused()
     await page.reload()
     await start()
-    top = await control.evaluate("node => node.offsetTop")
+    top = await measure(control, "node => node.offsetTop")
     await control.fill(saved + "別の文")
     await _expect(_offer(detail)).to_have_count(0)
-    assert await control.evaluate("node => node.offsetTop") == top
+    assert await measure(control, "node => node.offsetTop") == top
     await page.reload()
     await start()
     await _restore_draft(detail)
     await _expect(control).to_have_value(saved + "別の文")
     await page.reload()
     await start()
-    top = await control.evaluate("node => node.offsetTop")
+    top = await measure(control, "node => node.offsetTop")
     await control.fill(saved + "消す文")
     await control.fill(saved)
-    assert await control.evaluate("node => node.offsetTop") == top
+    assert await measure(control, "node => node.offsetTop") == top
     await page.reload()
     await _expect(detail.locator("#detail-filename")).to_have_text("target.md")
     await start()

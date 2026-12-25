@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -119,7 +120,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await _open_setting(editor)
     await field.fill("draft-host")
     await field.evaluate("field => field.setSelectionRange(2, 5)")
-    field_before = await field.evaluate("control => control.getBoundingClientRect().top")
+    field_before = await measure(field, "control => control.getBoundingClientRect().top")
     config_screen.update_settings({"action": "set", "key": "serve_host", "value": "saved-host"})
     await page.clock.fast_forward(30_000)
     expect = playwright.async_api.expect
@@ -128,7 +129,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await expect(field).to_have_value("draft-host")
     await expect(field).to_be_focused()
     assert await field.evaluate("field => [field.selectionStart, field.selectionEnd]") == [2, 5]
-    assert await field.evaluate("control => control.getBoundingClientRect().top") == pytest.approx(field_before, abs=1)
+    assert await measure(field, "control => control.getBoundingClientRect().top") == pytest.approx(field_before, abs=1)
     await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
     assert config_settings.load_config()["serve_host"] == "saved-host"
     await editor.get_by_role("button", name="保存", exact=True).click()

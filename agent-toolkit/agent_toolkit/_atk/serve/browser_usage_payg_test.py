@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -67,7 +68,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(section.get_by_text("起動元端末の週次計上。", exact=False)).to_have_count(0)
     await expect(section.get_by_text("円換算の参考値は未取得です。", exact=True)).to_have_count(0)
     await expect(section.get_by_role("button", name=re.compile("週予算"))).to_have_count(0)
-    assert await section.evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    assert await measure(section, "(node) => node.scrollWidth <= node.clientWidth")
     await _settings(page, screen_harness.base_url)
     for key, initial, final in (("gemini_payg_weekly_budget_usd", "0", "10"), (claude, "20", "0")):
         row = page.locator(f'[data-setting="{key}"]')

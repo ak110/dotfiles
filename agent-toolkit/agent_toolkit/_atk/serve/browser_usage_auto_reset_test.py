@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -109,12 +110,13 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
         await row.locator("summary").click()
     await group.scroll_into_view_if_needed()
     await _shot(page, f"settings-codex-auto-reset-{width}")
-    overflow = await group.evaluate(
+    overflow = await measure(
+        group,
         """node => {
           const edge = node.getBoundingClientRect().right;
           return [...node.querySelectorAll("label, input, select, button, span, p")]
             .filter(item => item.getBoundingClientRect().right > edge + 0.5).map(item => item.textContent);
-        }"""
+        }""",
     )
     assert overflow == []
 

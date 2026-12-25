@@ -24,6 +24,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -246,7 +247,7 @@ async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_diff
     await summary.press("Enter")
     await expect(value).to_be_visible()
     await expect(value).to_have_text(saved)
-    assert await value.evaluate("span => span.scrollWidth === span.clientWidth")
+    assert await measure(value, "span => span.scrollWidth === span.clientWidth")
     await page.reload()
     if width == 390:
         await page.locator("#settings-group-picker").select_option(label="工程別モデル")
@@ -685,16 +686,17 @@ async def test_closed_items_show_values_and_hide_descriptions(
                     )
                 await _screenshot(page, f"settings-closed-{width}-{index}")
                 summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
-                clipped = await summaries.evaluate_all(
+                clipped = await measure_all(
+                    summaries,
                     """items => items.flatMap(item => [
                         ...item.querySelectorAll(".settings-row-label, .settings-current-values")]
                         .filter(part => part.scrollWidth > part.clientWidth + 1 || !part.checkVisibility() ||
                             part.getBoundingClientRect().right > item.getBoundingClientRect().right + 1)
-                        .map(part => part.textContent))"""
+                        .map(part => part.textContent))""",
                 )
                 assert clipped == [], title
                 descriptions = page.locator("#settings-content details.settings-row:visible .setting-description")
-                assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
+                assert await measure_all(descriptions, "items => items.filter(item => item.checkVisibility()).length") == 0
             item = page.locator('[data-setting="agents_concurrency"]')
             await page.locator("#settings-search").fill("agents_concurrency")
             closed_value = await item.locator("summary .settings-current-values").text_content()

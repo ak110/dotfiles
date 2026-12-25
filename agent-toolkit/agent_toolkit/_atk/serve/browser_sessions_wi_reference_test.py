@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
@@ -205,18 +206,21 @@ async def test_compact_rows_show_hosts_and_dates_beside_the_same_wi(screen_harne
     await playwright.async_api.expect(rows).to_have_count(7)
     for width in (320, 390, 1440):
         await page.set_viewport_size({"width": width, "height": 900})
-        heights = await rows.evaluate_all("rows => rows.map(row => row.getBoundingClientRect().height)")
+        heights = await measure_all(rows, "rows => rows.map(row => row.getBoundingClientRect().height)")
         assert len(set(heights)) == 1
         for suffix, date in (("p-01", "2026-08-04 15:00"), ("p-02", "2026-08-04 15:00"), ("-001", "2025-"), ("-002", "2025-")):
             tail = page.locator(".session-host > :last-child").get_by_text(suffix, exact=True)
             row = rows.filter(has=tail)
             await playwright.async_api.expect(row.locator(".session-meta")).to_be_visible()
             await playwright.async_api.expect(row.locator(".session-meta")).to_contain_text(date)
-            bounds = await row.locator(".session-host > :last-child").evaluate("""node => {
+            bounds = await measure(
+                row.locator(".session-host > :last-child"),
+                """node => {
                 const tail = node.getBoundingClientRect();
                 const host = node.closest('.session-meta').getBoundingClientRect();
                 return {tail: tail.toJSON(), host: host.toJSON(), text: node.scrollWidth};
-            }""")
+            }""",
+            )
             assert 0 < bounds["text"] <= bounds["tail"]["width"] + 0.5 and bounds["tail"]["left"] >= bounds["host"]["left"], (
                 width,
                 suffix,
@@ -226,7 +230,8 @@ async def test_compact_rows_show_hosts_and_dates_beside_the_same_wi(screen_harne
             await playwright.async_api.expect(row.get_by_role("link", name=_FILENAME, exact=True)).to_be_in_viewport()
         for suffix in ("branch-a", "branch-b"):
             directory = rows.locator(".session-directory").filter(has_text=suffix)
-            assert await directory.evaluate(
+            assert await measure(
+                directory,
                 """(node, suffix) => {
                 const text = node.firstElementChild.firstChild;
                 const range = document.createRange();
@@ -262,17 +267,20 @@ async def test_session_reference_links_are_independent_on_touch(screen_harness: 
         heading = block.locator(":scope > summary")
         await heading.wait_for(state="visible")
         headings = page.locator("#detail .event:not([open]) > summary")
-        heights = await headings.evaluate_all("nodes => nodes.map(node => node.getBoundingClientRect().height)")
+        heights = await measure_all(headings, "nodes => nodes.map(node => node.getBoundingClientRect().height)")
         assert len(heights) > 1
         assert len(set(heights)) == 1
         kind = heading.locator(".event-kind")
-        assert await kind.evaluate("node => node.scrollWidth <= node.clientWidth")
+        assert await measure(kind, "node => node.scrollWidth <= node.clientWidth")
         permalink = heading.get_by_role("link", name="この発話を開く")
-        assert await permalink.evaluate("""node => {
+        assert await measure(
+            permalink,
+            """node => {
             const link = node.getBoundingClientRect();
             const heading = node.closest('summary').getBoundingClientRect();
             return link.width > 0 && link.left >= heading.left && link.right <= heading.right;
-        }""")
+        }""",
+        )
         await _open_reference(page, heading.get_by_role("link", name=_FILENAME, exact=True), touch=True)
         assert not await block.evaluate("element => element.open")
         result_heading = page.locator("#detail .kind-tool_result > summary")
@@ -286,11 +294,14 @@ async def test_session_reference_links_are_independent_on_touch(screen_harness: 
         await playwright.async_api.expect(report.locator(".event-kind")).to_have_text("ユーザーへの報告（成功）")
         await playwright.async_api.expect(report.locator(".report-recipient")).to_be_hidden()
         report_link = report.get_by_role("link", name="この発話を開く")
-        assert await report_link.evaluate("""node => {
+        assert await measure(
+            report_link,
+            """node => {
             const link = node.getBoundingClientRect();
             const heading = node.closest('summary').getBoundingClientRect();
             return link.width > 0 && link.left >= heading.left && link.right <= heading.right;
-        }""")
+        }""",
+        )
         await report_link.tap()
         await playwright.async_api.expect(page).to_have_url(re.compile(r"[?&]line=3(?:&|$)"))
     finally:

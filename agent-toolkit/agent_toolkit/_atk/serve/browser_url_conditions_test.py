@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -194,13 +195,13 @@ async def test_paging_shows_the_top_and_returning_keeps_the_reading_position(
 
             middle = rows.nth(25)
             await middle.scroll_into_view_if_needed()
-            position = await scroller.evaluate("element => element.scrollTop")
+            position = await measure(scroller, "element => element.scrollTop")
             assert position > 0
             await middle.click()
             await _expect(page.locator("#detail-dialog")).to_be_visible()
             await page.keyboard.press("Escape")
             await _expect(page.locator("#detail-dialog")).to_be_hidden()
-            assert await scroller.evaluate("element => element.scrollTop") == position
+            assert await measure(scroller, "element => element.scrollTop") == position
             navigation = page.locator("nav.app-nav:visible")
             if width == 390:
                 await navigation.locator("select").select_option(label="設定")
@@ -209,7 +210,7 @@ async def test_paging_shows_the_top_and_returning_keeps_the_reading_position(
             await _expect(scroller).to_be_hidden()
             await page.go_back()
             await _expect(middle).to_be_in_viewport()
-            assert await scroller.evaluate("element => element.scrollTop") == position
+            assert await measure(scroller, "element => element.scrollTop") == position
 
 
 @pytest.mark.cpu_limit(1.5, reason="2画面を実ブラウザーで描き、選ぶ前後の幅と太さを比べる")
@@ -219,16 +220,16 @@ async def test_selecting_does_not_change_the_text_width(browser_harness: _Browse
     await page.goto(browser_harness.base_url + "/")
     labels = page.locator(".wi-display-mode label")
     widths = "labels => labels.map(label => label.getBoundingClientRect().width)"
-    before = await labels.evaluate_all(widths)
+    before = await measure_all(labels, widths)
     await page.locator("#wi-mode-waiting").check()
-    assert await labels.evaluate_all(widths) == before
+    assert await measure_all(labels, widths) == before
 
     await page.goto(browser_harness.base_url + "/settings?group=serve")
     row = page.locator('[data-settings-group="serve"] details.settings-row').first
     label = row.locator(".settings-row-label")
     await label.wait_for()
     weight = "label => getComputedStyle(label).fontWeight"
-    closed = await label.evaluate(weight)
+    closed = await measure(label, weight)
     await row.locator(":scope > summary").click()
     await _expect(label).to_have_css("text-decoration-line", "underline")
-    assert await label.evaluate(weight) == closed
+    assert await measure(label, weight) == closed
