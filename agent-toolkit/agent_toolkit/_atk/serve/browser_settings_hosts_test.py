@@ -278,7 +278,7 @@ async def test_host_summary_groups_nondefault_values(
     for key, value in (
         ("weekly_research_x_api", "false"),
         ("weekly_research_x_env", "stheno: X_BEARER_TOKEN=[REDACTED]"),
-        ("serve_service", "stheno: false"),
+        ("serve_service", "stheno: false eco@circe: true"),
         ("serve_encrypted_transport", "browser-test: true（次回起動: false） stheno: true"),
         ("remote_hosts", 'browser-test: ["stheno", "eco@circe"]'),
     ):
@@ -286,6 +286,9 @@ async def test_host_summary_groups_nondefault_values(
     await expect(page.locator('[data-setting="serve_host"] .settings-current-values')).to_contain_text(
         "stheno・eco@circe: same"
     )
+    service = page.locator('[data-setting="serve_service"]')
+    await expect(service).to_contain_text("反映: 次回のupdate-dotfiles")
+    assert (await service.text_content() or "").count("update-dotfiles") == 1
     await _screenshot(page, "settings-grouped")
     await page.get_by_role("button", name="工程別モデル", exact=True).click()
     summaries = page.locator("#settings-group-models .settings-current-values")

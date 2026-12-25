@@ -30,7 +30,8 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
   接続先に使える配布物がない時は、接続先の作業ツリーのコードで動く。
   補助は配布物のディレクトリを作業ディレクトリにして動き、使用中の配布物はその間片付けられない。
   接続先を更新しても、動いている補助は前の版のまま続き、次の接続から新しい版になる。
-- `update-dotfiles`は、公開中の配布物の中身（版番号と試験を除く）、ランチャー、unit、設定のどれかが変わった時と、作業ツリーや古い版で動いている時だけ再起動する。
+- `update-dotfiles`は、公開中の配布物の中身（版番号と試験を除く）、ランチャー、unitのどれかが変わった時と、止まっている時、作業ツリーや古い版で動いている時だけ再起動する（ランチャーとunitはLinuxだけ）。
+  `serve_port`など待受の設定を変えた時は、`atk serve stop`の後に`atk serve start`を実行する。
 - Windowsでは、ログオン時に動くタスク`atk-serve`が、`pythonw.exe`から画面を出さずに起動する（`agent-toolkit/agent_toolkit/_atk/serve_windows_service.py`）。
   `atk.exe`と`uv.exe`を使用中にしないため、更新で止まるのは、新しい版への入れ替えの間と、使用中の管理Pythonを入れ替える間（`libexec/atk_serve_service.ps1`）だけである。
 - `atk serve stop`で止めたものは、更新では起動しない。

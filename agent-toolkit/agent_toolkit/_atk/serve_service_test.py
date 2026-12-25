@@ -1,7 +1,9 @@
+import argparse
 import json
 import os
 import pathlib
 import socket
+import subprocess
 import sys
 import time
 
@@ -11,6 +13,7 @@ from agent_toolkit._atk import config, config_settings, serve_config
 from agent_toolkit._atk import serve_service as service
 from agent_toolkit._atk import serve_service_state as service_state
 from agent_toolkit._atk import serve_windows_service as windows_service
+from agent_toolkit._atk.serve import command
 from agent_toolkit._common.next_action import ActionableError
 
 _CONFIG = serve_config.ServeConfig("127.0.0.1", 28766)
@@ -70,7 +73,7 @@ def test_start_leaves_a_server_run_from_a_terminal(monkeypatch: pytest.MonkeyPat
         service_state.hold(record, started=time.time(), service=False, subject="atk serve", next_action="止める"),
         pytest.raises(ActionableError, match="端末で起動した"),
     ):
-        service.start()
+        service.start(lambda _limit: pytest.fail("待たない"))
 
 
 @pytest.mark.parametrize(
@@ -91,9 +94,9 @@ def test_a_former_version_without_a_record_is_found_by_its_port(
         monkeypatch.setattr(service, "_start_windows", started.append)
         if refused:
             with pytest.raises(ActionableError, match="前の版のatk serve"):
-                service.start()
+                service.start(lambda _limit: None)
         else:
-            service.start()
+            service.start(lambda _limit: None)
         assert bool(started) is not refused
 
 
@@ -111,8 +114,8 @@ def test_an_update_checks_the_users_choice_again_before_restarting(monkeypatch: 
 def test_a_start_that_never_answers_tells_how_to_apply_a_changed_port(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service, "_READY_SECONDS", 0.0)
     monkeypatch.setattr(service, "_answers", lambda _config: False)
-    monkeypatch.setattr(service, "_run", lambda _argv, _failure: "")
-    with pytest.raises(ActionableError) as error:
+    monkeypatch.setattr(service, "_run", lambda *_args: "")
+    with pytest.raises(service.OperationFailedError) as error:
         service._start_linux(_CONFIG)
     assert "`atk serve stop`の後に`atk serve start`" in (error.value.next_action or "")
 
@@ -121,23 +124,112 @@ def test_a_start_that_never_answers_tells_how_to_apply_a_changed_port(monkeypatc
 def test_linux_stop_lasts_until_the_next_start(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 
-    def run(argv: list[str], _failure: str) -> str:
+    def run(argv: list[str], _failure: str, _next_action: str) -> str:
         assert service_state.stopped_by() is None
         calls.append(argv[2])
         return ""
 
     monkeypatch.setattr(serve_config, "resolve_config", lambda: _CONFIG)
-    monkeypatch.setattr(service, "_require_linux_unit", lambda: None)
+    monkeypatch.setattr(serve_config, "resident", lambda: True)
+    monkeypatch.setattr(service, "_linux_unit_registered", lambda _action: True)
     monkeypatch.setattr(service, "_systemctl_active", lambda: True)
     monkeypatch.setattr(service, "_answers", lambda _config: True)
     monkeypatch.setattr(service, "foreground", lambda _config: None)
     monkeypatch.setattr(service, "_run", run)
 
-    assert service.stop()
+    assert service.stop() == service.Stopped(was_running=True, kept_until="PCの起動")
     assert service_state.stopped_by() == "user"
-    service.start()
+    service.start(lambda _limit: None)
     assert not service_state.is_stopped()
     assert calls == ["stop", "start"]
+
+
+class TestStop:
+    @pytest.fixture(autouse=True)
+    def _unit(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+        monkeypatch.setattr(serve_config, "linux_unit_path", lambda: tmp_path / "atk-serve.service")
+
+    def _stop(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], setting: str) -> tuple[int, str]:
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", setting)
+        parser = argparse.ArgumentParser()
+        command.build_parser(parser)
+        code = command.dispatch(parser.parse_args(["stop"]), home=pathlib.Path.home())
+        output = capsys.readouterr()
+        return code, output.out + output.err
+
+    @pytest.mark.parametrize("running", [True, False])
+    @pytest.mark.parametrize(("setting", "keeps"), [("false", False), ("auto", False), ("true", True)])
+    def test_windows(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        setting: str,
+        keeps: bool,
+        running: bool,
+    ) -> None:
+        monkeypatch.setattr(service.sys, "platform", "win32")
+        service._task_record().parent.mkdir(parents=True, exist_ok=True)
+        service._task_record().write_text("{}", encoding="utf-8")
+        asked: list[bool] = []
+
+        def alive(_record: pathlib.Path) -> service_state.Running | None:
+            asked.append(service_state.is_stopped())
+            return service_state.Running(1, 0.0, service=True) if running and len(asked) < 3 else None
+
+        monkeypatch.setattr(service, "_alive", alive)
+        code, shown = self._stop(monkeypatch, capsys, setting)
+        assert code == 0 and all(asked)
+        assert ("サービスを止めた" if running else "動いていない") in shown
+        assert ("ログオンまで" in shown) is keeps
+        assert "serve_service true" not in shown
+        assert service_state.stopped_by() == ("user" if keeps else None)
+
+    @pytest.mark.parametrize("unit", [True, False])
+    @pytest.mark.parametrize("setting", ["false", "true"])
+    def test_linux(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        setting: str,
+        unit: bool,
+    ) -> None:
+        monkeypatch.setattr(service.sys, "platform", "linux")
+        monkeypatch.setattr(service, "_linux_unit_registered", lambda _action: unit)
+        monkeypatch.setattr(service, "_systemctl_active", lambda: True)
+        stopped: list[list[str]] = []
+        monkeypatch.setattr(service, "_run", lambda argv, *_rest: stopped.append(argv))
+        code, shown = self._stop(monkeypatch, capsys, setting)
+        keeps = unit and setting == "true"
+        assert code == 0 and bool(stopped) is unit
+        assert ("サービスを止めた" if unit else "動いていない") in shown
+        assert ("PCの起動まで" in shown) is keeps
+        assert "serve_service true" not in shown
+        assert service_state.stopped_by() == ("user" if keeps else None)
+
+
+@pytest.mark.parametrize(("action", "guides"), [("start", "`atk serve logs`"), ("stop", "`atk serve stop`を再実行")])
+def test_a_failed_operation_is_not_shown_as_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], action: str, guides: str
+) -> None:
+    monkeypatch.setattr(service.sys, "platform", "linux")
+    monkeypatch.setattr(serve_config, "resolve_config", lambda: _CONFIG)
+    monkeypatch.setattr(service, "_linux_unit_registered", lambda _action: True)
+    monkeypatch.setattr(service, "_systemctl_active", lambda: True)
+    monkeypatch.setattr(service, "foreground", lambda _config: None)
+    monkeypatch.setattr(service.process_tree, "run_with_timeout", _failed_command)
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    assert command.dispatch(parser.parse_args([action]), home=pathlib.Path.home()) == 1
+    output = capsys.readouterr()
+    assert "拒否" not in output.err and "接続できない" in output.err
+    next_action = output.err.partition("次の操作: ")[2]
+    assert guides in next_action
+    assert ("serve start" in next_action) is (action == "start")
+    assert ("応答を待っている（最大180秒）" in output.out) is (action == "start")
+
+
+def _failed_command(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(argv, 1, "", "接続できない")
 
 
 class TestWindowsLauncher:

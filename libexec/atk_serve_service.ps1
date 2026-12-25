@@ -51,7 +51,7 @@ function Invoke-AtkServeServiceStop {
         while ($true) {
             $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($listed.ProcessId)" -OperationTimeoutSec 30
             if (-not $current -or $current.CreationDate -ne $listed.CreationDate) { break }
-            if ([DateTime]::UtcNow -ge $deadline) { throw "atk serve（PID=$($listed.ProcessId)）が停止しません。" }
+            if ([DateTime]::UtcNow -ge $deadline) { throw "atk serve（PID=$($listed.ProcessId)）が停止しません" }
             Start-Sleep -Milliseconds 200
         }
     }
@@ -67,7 +67,7 @@ function Invoke-AtkServeServiceStart {
     # 起動しない間は目印を残し、更新の終わりの再開か次の更新が起動できるようにする。 pyfltr: allow-comment(外部制約)
     while (($by = Get-AtkServeStoppedBy) -in 'update', 'unknown') {
         $now = [DateTime]::UtcNow
-        if ($now -ge $deadline) { throw 'atk serveのタスクを起動できません。' }
+        if ($now -ge $deadline) { throw 'atk serveのタスクを起動できません' }
         if ($by -eq 'update' -and $now -ge $request) {
             Start-ScheduledTask -TaskName 'atk-serve' -TaskPath '\'
             $request = $now.AddSeconds(3)

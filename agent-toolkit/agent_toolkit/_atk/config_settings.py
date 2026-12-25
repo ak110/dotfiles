@@ -503,7 +503,7 @@ _SETTING_DESCRIPTIONS = {
     ),
     SERVE_SERVICE_SETTING: (
         "atk serveを、画面を出さないサービスとしてこの端末に常駐させるか（LinuxのsystemdとWindows）。"
-        "変更は次のupdate-dotfilesで反映する。autoは、dotfilesがサーバーと定めたLinuxの端末だけで常駐させる"
+        "autoは、dotfilesがサーバーと定めたLinuxの端末だけで常駐させる"
     ),
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
     "remote_hosts": "設定・レビューの記録・エージェント・セッションのSSH接続先",

@@ -211,6 +211,7 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
         json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
     )
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", "true")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: published)
@@ -229,8 +230,10 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     assert "agents_server" not in observed
 
 
-@pytest.mark.parametrize("installed", ["false", "true", None])
-def test_dotfiles_status_checks_atk_serve_only_where_it_is_installed(tmp_path, monkeypatch, capsys, installed):
+@pytest.mark.parametrize(
+    ("service", "unit", "covered"), [("false", True, False), ("true", False, True), (None, False, False), (None, True, True)]
+)
+def test_dotfiles_status_checks_atk_serve_only_where_it_is_resident(tmp_path, monkeypatch, capsys, service, unit, covered):
     repo_id = "github.com/ak110/dotfiles"
     checkout = git_repository.init_repository(
         tmp_path / "dotfiles",
@@ -251,10 +254,14 @@ def test_dotfiles_status_checks_atk_serve_only_where_it_is_installed(tmp_path, m
         json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
     )
     monkeypatch.setenv("AI_AGENT", "1")
-    if installed is None:
-        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", raising=False)
+    if service is None:
+        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", raising=False)
     else:
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", installed)
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", service)
+    unit_path = tmp_path / "atk-serve.service"
+    if unit:
+        unit_path.touch()
+    monkeypatch.setattr(progress_status.serve_config, "linux_unit_path", lambda: unit_path)
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: None)
 
     with pytest.raises(SystemExit):
@@ -263,7 +270,7 @@ def test_dotfiles_status_checks_atk_serve_only_where_it_is_installed(tmp_path, m
     payload = json.loads(capsys.readouterr().out)
     services = {item["service"] for item in payload["repositories"][0]["versions"]}
     unconfirmed = [item for item in payload["unconfirmed"] if item.get("service") == "atk serve"]
-    assert ("atk serve" in services, len(unconfirmed)) == ((False, 0) if installed == "false" else (True, 1))
+    assert ("atk serve" in services, len(unconfirmed)) == ((True, 1) if covered else (False, 0))
 
 
 @pytest.mark.parametrize("checkout_ahead", [False, True])
@@ -294,6 +301,7 @@ def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, 
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
         json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
     )
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", "true")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: applied)

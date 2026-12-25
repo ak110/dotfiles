@@ -84,12 +84,23 @@ def _control_service(args: argparse.Namespace) -> int:
     service = importlib.import_module("agent_toolkit._atk.serve_service")
     try:
         if args.serve_action == "start":
-            config = service.start()
+            config = service.start(lambda limit: _outcome.report_info(f"atk serveの応答を待っている（最大{limit:.0f}秒）"))
             _outcome.report_success(f"atk serveをサービスとして起動した（http://{config.host}:{config.port}/）")
-        elif service.stop():
-            _outcome.report_success("atk serveのサービスを止めた。`atk serve start`かPCの起動まで、更新でも起動しない")
         else:
-            _outcome.report_info("atk serveのサービスは動いていない。`atk serve start`かPCの起動まで、更新でも起動しない")
+            stopped = service.stop()
+            if stopped.kept_until is not None:
+                note = f"。`atk serve start`か{stopped.kept_until}まで、更新でも起動しない"
+            elif stopped.was_running:
+                note = "。常駐させない設定のため、次の`update-dotfiles`でサービスの登録も消える"
+            else:
+                note = ""
+            if stopped.was_running:
+                _outcome.report_success(f"atk serveのサービスを止めた{note}")
+            else:
+                _outcome.report_info(f"atk serveのサービスは動いていない{note}")
+    except service.OperationFailedError as error:
+        _outcome.report_failure(error.reason, next_action=error.next_action)
+        return 1
     except ValueError as error:
         _cli_support.report_rejected(args, error)
         return 1
