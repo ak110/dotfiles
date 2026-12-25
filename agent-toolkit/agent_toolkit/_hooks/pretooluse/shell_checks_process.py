@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import pathlib
 import re
+import shlex
 import warnings
 lazy from collections.abc import Sequence
 
@@ -24,6 +25,7 @@ _KILL_NAMES = frozenset({"pkill", "killall"})
 _USAGE_ARGUMENTS = frozenset({("--help",), ("-h",), ("--version",), ("-V",)})
 _PARENT_PID_RE = re.compile(rf"[1-9]\d+|{STATIC_UNKNOWN}")
 _SSH_VALUE_OPTIONS = frozenset(f"-{letter}" for letter in "BbcDEeFIiJLlmOoPpQRSWw")
+_XARGS_VALUE_OPTIONS = frozenset(f"-{letter}" for letter in "adEILnPs")
 
 
 def _name(item: BashInvocation) -> str:
@@ -46,28 +48,29 @@ def _kills_only_known_children(item: BashInvocation) -> bool:
 def _launched_names(item: BashInvocation) -> list[str]:
     name, arguments = _name(item), item.variable_tokens[1:]
     launched = [name]
-    if name == "xargs":
-        launched.extend(arguments)
-    elif name == "find":
+    if name == "find":
         launched.extend(
             word for option, word in itertools.pairwise(arguments) if option in {"-exec", "-execdir", "-ok", "-okdir"}
         )
     return [pathlib.PurePosixPath(word).name for word in launched]
 
 
+def _after_options(arguments: Sequence[str], valued: frozenset[str]) -> Sequence[str]:
+    index = 0
+    while index < len(arguments) and arguments[index].startswith("-"):
+        index += 2 if arguments[index] in valued else 1
+    return arguments[index:]
+
+
 def _passed_script(item: BashInvocation) -> str | None:
     name, arguments = _name(item), item.variable_tokens[1:]
     if name == "eval":
         return " ".join(arguments)
+    if name == "xargs":
+        return shlex.join(_after_options(arguments, _XARGS_VALUE_OPTIONS))
     if name != "ssh":
         return None
-    words = iter(arguments)
-    for word in words:
-        if word in _SSH_VALUE_OPTIONS:
-            next(words, None)
-        elif not word.startswith("-"):
-            break
-    script = " ".join(words).removeprefix("-- ")
+    script = " ".join(_after_options(arguments, _SSH_VALUE_OPTIONS)[1:]).removeprefix("-- ")
     if item.stdin_text is None:
         return script
     return f"{script} <<'ATK_STDIN'\n{item.stdin_text}\nATK_STDIN" if script else item.stdin_text
