@@ -595,8 +595,8 @@ def _only_open_states(_real: Any) -> Any:
 
 
 def _phase_by_state_only(_real: Any) -> Any:
-    return lambda _connection, selected: (
-        session_registry.Phase.RUNNING if selected["state"] in agents_db.OPEN_STATES else session_registry.Phase.ENDED
+    return lambda state, _unread: (
+        session_registry.Phase.RUNNING if state in agents_db.OPEN_STATES else session_registry.Phase.ENDED
     )
 
 
@@ -672,7 +672,7 @@ MUTANTS = Mutants(
             "hide-waiting-replacement",
             "始まる前の交代を持つ担当を、実行中と数えない。",
             "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
-            (Swap(agents_db_reads, "phase", _phase_by_state_only),),
+            (Swap(agents_db_reads, "_phase", _phase_by_state_only),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
         ),
         Mutant(
