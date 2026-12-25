@@ -67,10 +67,11 @@ def _announce(versions: list[dict[str, object]]) -> None:
         )
     else:
         status, operation = _describe(versions)
-        setup_mise_common.logger.warning(
+        setup_mise_common.logger.info(
             log_format.format_status(
                 "mise",
-                f"シンボリックリンク作成の特権がないためgcloudだけ導入・更新を見送り（{status}）。{operation}"
+                f"シンボリックリンク作成の特権がないためgcloudだけ導入・更新を見送り（{status}）。"
+                f"gcloudを使わなければ対応不要。使う場合: {operation}"
                 "私用端末では許可されている場合にGoogle公式のユーザー単位の導入も検討してください。"
                 "組織管理端末では承認済みの導入経路を利用するか、管理者へ相談してください。",
             ),

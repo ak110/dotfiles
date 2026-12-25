@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit import hook
 from agent_toolkit._atk import run_skill_batch_hook
 from agent_toolkit._common import automated_prompt, session_state, skill_modes
-from agent_toolkit._hooks import progress_self_check
+from agent_toolkit._hooks import progress_self_check, repeated_test_failures
 from agent_toolkit._hooks.notice_text import VERIFICATION_NOTICE_BODY
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.helpers import _read_state as _read_full_state
@@ -671,7 +671,8 @@ def test_task_completion_notice_has_japanese_automated_boundary(tmp_path: pathli
 
 def test_unchanged_progress_notice_reaches_posttooluse_every_cycle(monkeypatch, capsys):
     sid = "progress-posttooluse-cycles"
-    opening = '<atk-auto source="progress-self-check" kind="notice">'
+    opening = '<atk-auto source="progress-self-check" kind="warn">'
+    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *_args: {"a_test.py::test_a": 3})
     started_at = 2000000.0
     contexts = []
     for minute in (0, 30, 60, 90):
@@ -699,7 +700,8 @@ def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypa
 
     monkeypatch.setattr(run_skill_batch_hook, "hook_request", lambda *_args, **_kwargs: None)
     sid = "progress-prompt-cycles"
-    opening = '<atk-auto source="progress-self-check" kind="notice">'
+    opening = '<atk-auto source="progress-self-check" kind="warn">'
+    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *_args: {"a_test.py::test_a": 3})
     started_at = 1000000.0
     observations = []
     last_notified_minute = 0

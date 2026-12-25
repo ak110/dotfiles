@@ -52,6 +52,7 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.notice_text import (
     AFTER_CONTEXT_COMPACTION,
+    ANSWERED_UWIS_FIX,
     BACKGROUND_TASKS_DISABLED_NOTICE,
     CODEX_ENTRY_READ_NOTICE,
     ENTRY_COMPACT_NOTICE,
@@ -410,7 +411,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 if not delegated and subject == MAIN_AGENT_ID:
                     answered = progress_self_check.answered_wi_notice(session_id)
                     if answered:
-                        recovery = f"{recovery}\n{_llm_notice(answered)}"
+                        recovery = f"{recovery}\n{_llm_notice(answered, fix=ANSWERED_UWIS_FIX)}"
                 content = f"{content}\n\n{recovery}" if content else recovery
     elif event_name == "SubagentStart":
         content = compose_subagent_start()
