@@ -7,15 +7,13 @@ import pytest
 from agent_toolkit import perf_regression_test
 
 from _test_helpers import (
-    _RESULT_RUNS,
+    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
+)
+from _test_helpers import (
     expanded_workflow_steps,
     workflow_jobs,
     workflow_mapping,
     workflow_step_source,
-    workflow_steps,
-)
-from _test_helpers import (
-    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
 )
 
 
@@ -171,15 +169,6 @@ def test_windows_codex_installer_requires_pinned_executable(
         assert version in result.stdout
     else:
         assert not github_path.exists()
-
-
-def test_windows_required_check_waits_for_tests_codex_and_install(workflow_data: dict[str, object]) -> None:
-    result = workflow_mapping(workflow_jobs(workflow_data)["test-windows-result"])
-    assert result["needs"] == ["common-ci-owner", "test-windows-tests", "test-windows-codex", "test-windows-install"]
-    assert result["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
-    step = workflow_steps(result)[-1]
-    assert workflow_mapping(step["env"])["NEEDS"] == "${{ toJSON(needs) }}"
-    assert step["run"] == "python3 scripts/ci_result.py"
 
 
 @pytest.mark.linux_vm

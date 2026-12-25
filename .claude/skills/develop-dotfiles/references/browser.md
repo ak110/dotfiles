@@ -135,7 +135,7 @@ pytest末尾の「ブラウザー試験の失敗」で保存先を確認する�
 CIではブラウザー失敗証拠のartifactにある。
 
 CIの画面試験（`browser-e2e`）の失敗を同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の形で起動する。
-起動には`--init`と、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）の環境変数を加える。
+起動には`--init`と、CIのjob（`.github/workflows/common-checks.yaml`の`browser-e2e-shards`）の環境変数を加える。
 `--env PYTHONDONTWRITEBYTECODE=`（空の値）も加え、イメージが止めているバイトコードの保存をCIと同じく有効にする（省くと手元だけが遅くなり、所要を比べられない）。
 準備と実行の条件は`.github/actions/ci-browser-e2e/action.yml`に合わせる。
 `uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`の順に準備する。

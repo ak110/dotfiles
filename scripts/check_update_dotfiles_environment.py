@@ -276,7 +276,7 @@ def leak_message(leaks: Sequence[pathlib.Path]) -> str:
         "書込主体として次の2つを確認する。\n"
         "  (1) 検証が起動した処理: どの環境変数から書込先を決めたかを調べ、`isolated_environment`で検証homeへ向ける。\n"
         "  (2) 検証と無関係なランナー側の常駐プロセスや予約タスク: 同じ実行者で動くため`isolated_environment`では解消しない。"
-        "`.github/workflows/ci.yaml`の`update-dotfiles-upgrade-windows`などで、検証より前に発生源を止める。"
+        "`.github/workflows/common-checks.yaml`の`update-dotfiles-upgrade-windows`などで、検証より前に発生源を止める。"
     )
 
 

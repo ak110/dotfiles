@@ -40,7 +40,10 @@
   結果の集約ジョブは、必須checkに要る場面だけで動かす。
   変更領域を選ぶCIでは、未知の変更を全体の実行へ戻し、失敗を必須checkへ伝える。
   所要基準は、プロジェクトの実績から定める
-- 参照先: `github.com/ak110/dotfiles`の`.github/workflows/ci.yaml`と`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」
+- 参照先: 次のとおり（どれも`github.com/ak110/dotfiles`）。
+  - `.github/workflows/ci.yaml`: 動かすジョブの選択と結果の再利用
+  - `.github/workflows/common-checks.yaml`: 分割と、必須checkに要る場面だけのまとめ
+  - `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」
 - 適用済みの見分け方: 必須チェックの集合と失敗伝播が検証され、変更領域の選択理由と、順番待ちを含む全体・律速ジョブの所要時間を基準と比較できる
 
 ## 試験の途中終了でも失敗名を保存する
@@ -51,7 +54,7 @@
 - 理由: 最後の詳細表示へ到達しない場合にも、調査と再検証の対象を選べるようにする
 - 当てはまる条件: CIで失敗したテスト名を実行末尾の出力だけから得る
 - 適用方法: 詳細進捗の出力を既存の収集へ加え、巨大な自動IDは短い明示IDへ直し、途中終了のログでも失敗名・外側終了状態・未完了範囲を区別する
-- 参照先: `github.com/ak110/dotfiles`の`.github/workflows/ci.yaml`と`.github/actions/prepare-python-check/action.yml`
+- 参照先: `github.com/ak110/dotfiles`の`.github/workflows/common-checks.yaml`と`.github/actions/prepare-python-check/action.yml`
 - 適用済みの見分け方: pytestなら詳細表示の引数があり、打ち切った保存ログにも完了済みの失敗node IDと結果が残る
 
 ## 任意pytestをマーカーで選択する
@@ -107,7 +110,7 @@
 - 当てはまる条件: 追加・削除を判定する検証をpull requestとpushの両方で使い、比較元の選択や取得をCIが保証していない
 - 適用方法: pull requestはbase、pushは更新前のコミットを比較元として渡し、そのオブジェクトを取得する。
   履歴がない初回pushや比較元を解決できない場合の扱いも決め、通常の削除と比較不能を区別する
-- 参照先: `github.com/ak110/dotfiles` の `.github/workflows/ci.yaml` と `scripts/check_managed_claude_settings_removals.py`
+- 参照先: `github.com/ak110/dotfiles` の `.github/workflows/python-lint.yaml`、比較元を決める `scripts/ci_scope.py`、`scripts/check_managed_claude_settings_removals.py`
 - 適用済みの見分け方: CIログにイベント別の比較元と判定結果が残り、比較元を取得できないときに比較が成功したと表示しない
 
 ## 同じツリーの検証結果を昇格先で使う
@@ -119,7 +122,7 @@
 - 当てはまる条件: 検証を終えたブランチからリリース用ブランチへ同じツリーを反映し、両方で同じCIジョブを実行する
 - 適用方法: 正規のワークフローで全必須ジョブと分割が成功した結果だけを使う。
   ツリー、検証条件、必要な結果のいずれかを確認できない場合は検証を実行する
-- 参照先: `github.com/ak110/dotfiles` の `.github/workflows/ci.yaml` とコミット `9b1ac0e62`
+- 参照先: `github.com/ak110/dotfiles` の `.github/workflows/ci.yaml`、`scripts/ci_owner.py` とコミット `9b1ac0e62`
 - 適用済みの見分け方: 同じツリーの成功時にだけ昇格先のCIジョブを省き、失敗・未実行・ツリー差分がある入力では昇格先で検証する
 
 ## 公開配布物にビルド来歴の証明を付ける

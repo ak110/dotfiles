@@ -259,7 +259,8 @@ def read_log_lines(log_path: pathlib.Path) -> list[str]:
     return [line for line in log_path.read_text(encoding="utf-8").splitlines() if line]
 
 
-WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yaml"
+WORKFLOW_DIRECTORY = REPO_ROOT / ".github" / "workflows"
+_REUSABLE_WORKFLOWS = "./.github/workflows/"
 
 
 def workflow_mapping(value: object) -> dict[str, object]:
@@ -267,17 +268,9 @@ def workflow_mapping(value: object) -> dict[str, object]:
     return typing.cast(dict[str, object], value)
 
 
-_OWNER_CONTAINER = re.compile(r"\$\{\{ needs\.common-ci-owner\.outputs\.(?:owns|lint) != 'false' && '([^']+)' \|\| '' \}\}")
-
-
-def owner_container_value(job: dict[str, object], key: str) -> str:
-    value = workflow_mapping(job["container"])[key]
-    match = _OWNER_CONTAINER.fullmatch(str(value))
-    assert match is not None, value
-    return match.group(1)
-
-
 def workflow_steps(job: dict[str, object]) -> list[dict[str, object]]:
+    if str(job.get("uses", "")).startswith(_REUSABLE_WORKFLOWS):
+        return []
     value = job["steps"]
     assert isinstance(value, list)
     return [workflow_mapping(step) for step in value]
@@ -314,10 +307,21 @@ def workflow_jobs(workflow: dict[str, object]) -> dict[str, object]:
     return workflow_mapping(workflow["jobs"])
 
 
-def load_workflow() -> dict[str, object]:
-    with WORKFLOW_PATH.open(encoding="utf-8") as stream:
-        value = yaml.load(stream, Loader=yaml.BaseLoader)
-    return workflow_mapping(value)
+def load_workflow_file(name: str) -> dict[str, object]:
+    return workflow_mapping(yaml.load((WORKFLOW_DIRECTORY / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader))
+
+
+def load_workflow(name: str = "ci.yaml") -> dict[str, object]:
+    """呼び出す再利用workflowのjobも、同じ一覧へ加える。 pyfltr: allow-comment(判断の理由)"""
+    workflow = load_workflow_file(name)
+    jobs = dict(workflow_jobs(workflow))
+    for job in workflow_jobs(workflow).values():
+        uses = str(workflow_mapping(job).get("uses", ""))
+        if uses.startswith(_REUSABLE_WORKFLOWS):
+            called = workflow_jobs(load_workflow(uses.removeprefix(_REUSABLE_WORKFLOWS)))
+            assert all(jobs.get(key, value) == value for key, value in called.items()), uses
+            jobs.update(called)
+    return {**workflow, "jobs": jobs}
 
 
 def direct_pytest_targets(workflow: dict[str, object]) -> list[str]:
@@ -416,13 +420,6 @@ def _run_git(cwd: Path, *args: str) -> str:
 @pytest.fixture(scope="module", name="workflow_data")
 def _workflow_fixture() -> dict[str, object]:
     return load_workflow()
-
-
-_OWNS = "needs.common-ci-owner.outputs.owns == 'true'"
-_RESULT_RUNS = "(github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/'))"
-
-
-_JUNIT_UPLOAD = "${{ !cancelled() && " + _OWNS + " && steps.pytest.outputs.junit != '' }}"
 
 
 @pytest.fixture(name="raw_base_url", scope="module")

@@ -241,28 +241,44 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 
 ## CIで持つ検証
 
-分けたjobの結果を集約する5件（`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
-他のpushではスキップされるため、合否はrunの結論と、分けた各jobの結果で読む。
+共通の検査は`.github/workflows/common-checks.yaml`にあり、`ci.yaml`の`common-ci-owner`が、runごとに次のどれかに決める。
 
-CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci`）の失敗を集約する。
-外す検査は`.github/workflows/ci.yaml`の`--disable`にある。
-PowerShellの静的検査は、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
-Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
+| run | 動く検査 |
+| --- | --- |
+| 作業ブランチ・`ci-candidate/*`・release branchへのpush、作業ブランチから`master`へのPR | 共通の検査 |
+| 候補のCIに成功したcommitの`develop`へのpush | 比較元が同じなら共通の検査は動かない。違えば`compare-base-lint`だけが動く |
+| release branchをマージした`master`へのpush | 共通の検査は動かない |
+| 上の再利用の条件を満たさない`develop`・`master`へのpush | 共通の検査 |
+| リリースPRの`pull_request` | 共通の検査は動かない（release branchへのpushのrunが持つ） |
+
+`handoff/*`へのpushではCIが動かない。
+共通の検査が動かないrunでは、`common-ci-owner`のログが示すrunの結果を、検証の根拠として読む。
+
+下の名前のうち、`plugin-version`以外は、CIでは前に`common-checks /`が付く。
+`master`の必須checkは`common-checks / required / result`、`plugin-version`、`Dependency Review`である。
+`common-checks / required / result`は、共通の検査の結果をまとめ、release branchへのpushと`master`向けPRだけで動く。
+ほかのrunの合否は、run全体の結論と各jobの結果で読む。
+
+静的検査は`python-lint / python-lint-other (3.15)`が担い、tyを含むlint（`pyfltr ci`）と性能回帰の比較を動かす。
+`compare-base-lint`で動く時の名前は`compare-base-lint / python-lint-other (3.15)`になる。
+外す検査は`.github/workflows/python-lint.yaml`の`--disable`にある。
+PowerShellの静的検査は、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
+Python 3.15のpytestは、直下を2分割した`pytest (3.15, 1/2)`・`(3.15, 2/2)`と、toolkitを5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`が担う（分割は`--test-shard`）。
 どれもコンテナーのGitで各テストを1回実行する。
-作業ブランチ、`develop`、統合候補のどのCIも、同じコマンドで全件を実行する。
+共通の検査が動くrunは、どのブランチでも同じコマンドで全件を実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
-- 必須checkの`test-windows`は、次の3種類のjobを集約する。
+- `test-windows`で始まるjobは3種類ある。
   `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` markerの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
 - `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的検査、コンテナーで動かせない試験（`linux_vm` marker）を、1つのjobで順に実行する。
   先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`vm-tests`）と終了コードで見分ける。
-  `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
-- `skip-check`: 共通CIを所有するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
+  失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
+- `skip-check`: どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
 - `plugin-version`: release branchと`master`へのpush、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
-- `browser-e2e`: 実ブラウザーE2Eの3分割の結果を集約する必須check（ローカルでは`make test-browser`）。
+- `browser-e2e (1/3)`〜`(3/3)`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとfixture）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回push、`master`・`develop`・release branch・`ci-candidate/*`へのpushは両方を実行する。
