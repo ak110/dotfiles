@@ -4,7 +4,7 @@ import pathlib
 import subprocess
 from collections.abc import Callable, Iterable
 
-from agent_toolkit._atk import lane_records, lane_run, place
+from agent_toolkit._atk import lane_records, place
 from agent_toolkit._atk.loop import children, merge_queue_worker, periodic_commands, scheduled_release, snapshot
 from agent_toolkit._atk.loop.supervisor_records import ACTIVE_STATUSES, Remains
 from agent_toolkit._atk.loop_state import drain, state_file
@@ -37,7 +37,7 @@ def processing(notes: pathlib.Path, residents: frozenset[str]) -> dict[str, leas
     return {name: holder for name, holder in holders.items() if holder is not None and owned(holder, residents)}
 
 
-def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[tuple[pathlib.Path, dict]]:
+def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[dict]:
     listed = lane_records.list_resources()
     if listed["errors"]:
         raise ValueError(listed["errors"][0]["reason"])
@@ -47,20 +47,15 @@ def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[tuple[pat
             continue
         holders = lease_owner.current_leases(notes, lane_records.allocation(dict(record))["lane_wis"])
         if not holders or any(owned(holder, residents) for holder in holders.values()):
-            yield pathlib.Path(row["record_path"]), record
+            yield record
 
 
 def started_wis(notes: pathlib.Path, residents: frozenset[str]) -> set[str]:
-    held = processing(notes, residents)
-    found = {
+    return {
         name
-        for name, holder in held.items()
+        for name, holder in processing(notes, residents).items()
         if isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE
     }
-    for path, record in _lanes(notes, residents):
-        if lane_run.is_running(path, record):
-            found |= held.keys() & set(lane_records.allocation(dict(record))["lane_wis"])
-    return found
 
 
 def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, residents: frozenset[str]) -> Remains:
@@ -90,12 +85,9 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
         )
 
     def lanes() -> None:
-        for path, record in _lanes(notes, residents):
-            name = lane_records.display_lane(record)
-            if lane_run.is_running(path, record):
-                working.append(f"動いているlane-run: {name}")
+        for record in _lanes(notes, residents):
             if (record.get("integration") or {}).get("phase") in _INTEGRATING:
-                judgments.append(f"取り込みの途中のレーン: {name}")
+                judgments.append(f"取り込みの途中のレーン: {lane_records.display_lane(record)}")
 
     def releases() -> None:
         working.extend(f"進行中の定時便: {slot}" for slot in scheduled_release.active(directory))

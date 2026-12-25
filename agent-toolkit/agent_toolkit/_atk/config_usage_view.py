@@ -345,25 +345,9 @@ def _cli_metadata(metadata: dict[str, dict[str, Any]]) -> dict[str, dict[str, An
 
 def normalized_window(original: StoredWindow) -> NormalizedWindow:
     window: NormalizedWindow = {**original}
-    kind, scope = window["window_id"], window["scope"]
     if window["engine"] != "claude":
         return window
-    if kind in claude_usage_limit.REPORT_WINDOWS:
-        kind, scope = claude_usage_limit.REPORT_WINDOWS[kind]
-    elif kind in {"session", "weekly_all"}:
-        scope = "all"
-    elif kind == "weekly_scoped" and scope.startswith("{"):
-        try:
-            parts = json.loads(scope)
-        except ValueError:
-            parts = {}
-        model = parts.get("model") if isinstance(parts, dict) else None
-        if isinstance(model, dict):
-            model = model.get("display_name")
-        if isinstance(model, str):
-            family = next((part for part in ("opus", "sonnet") if part in model.lower()), "")
-            if family:
-                scope = f"model:{family}"
+    kind, scope = claude_usage_limit.report_window(window["window_id"], window["scope"])
     window.update(
         window_id=kind,
         scope=scope,
@@ -458,6 +442,7 @@ USAGE_WINDOW_FIELDS = (
     "window_id",
     "used_percent",
     "resets_at",
+    "started_at",
     "observed_at",
     "usage_observed_at",
     "scope",

@@ -314,11 +314,9 @@ def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, A
         return result, 0 if all(item["passed"] for item in checks) else 1
 
 
-def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
+def _subject_command(args: argparse.Namespace, message: str, settings: Mapping[str, Any] | None = None) -> list[str]:
     workspace = args.workspace.resolve()
-    if args.engine == "claude":
-        from agent_toolkit._common import subject_write_guard  # noqa: PLC0415
-
+    if settings is not None:
         return [
             "claude",
             "-p",
@@ -326,7 +324,7 @@ def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
             "stream-json",
             "--verbose",
             "--settings",
-            json.dumps(subject_write_guard.claude_settings([workspace]), ensure_ascii=False),
+            json.dumps(settings, ensure_ascii=False),
             *(["--model", args.model] if args.model else []),
             *(["--effort", args.effort] if args.effort else []),
             *(["--resume", args.resume] if args.resume else []),
@@ -429,8 +427,9 @@ def _run_subject(args: argparse.Namespace) -> int:
     from agent_toolkit._common import (  # noqa: PLC0415
         delegated_session,
         mcp_environment,
-        process_tree,
         session_review,
+        subject_run,
+        subject_sandbox,
         subject_write_guard,  # noqa: PLC0415
     )
     from agent_toolkit._common.inherited_venv import strip_inherited_venv  # noqa: PLC0415
@@ -462,20 +461,26 @@ def _run_subject(args: argparse.Namespace) -> int:
             out = stack.enter_context(args.record.open("a", encoding="utf-8"))
         except (OSError, ValueError) as error:
             return _not_launched(f"発話か記録を準備できない: {error}")
-        command = _subject_command(args, message)
+        settings = None
+        if args.engine == "claude":
+            try:
+                sandbox = stack.enter_context(subject_sandbox.open_sandbox(workspace, environment))
+            except subject_sandbox.SandboxError as error:
+                return _not_launched(str(error))
+            settings = subject_write_guard.claude_settings([workspace], sandbox)
+        command = _subject_command(args, message, settings)
         launch_error: str | None = None
         try:
-            proc = process_tree.run_with_timeout(
+            exit_code: int | None = subject_run.run(
                 command,
+                args.record,
                 cwd=workspace,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=err,
                 env=environment,
                 timeout=args.timeout,
-                check=False,
-            )
-            exit_code: int | None = proc.returncode
+            ).exit_code
         except subprocess.TimeoutExpired:
             exit_code = None
         except OSError as error:
@@ -544,11 +549,14 @@ def main(argv: list[str] | None = None) -> int:
         help="評価対象を作業領域だけへ書き込める形で1ターン起動する",
         description=(
             "評価対象（被験）を作業領域だけへ書き込める形で1ターン起動し、応答とsessionをJSONで表示する。"
-            "Claudeは作業領域の外を指す編集とBashの書込、書込先を静的に確かめられないBash、担当の起動・追送・停止をPreToolUseのhookで拒否し、"
+            "Claudeは作業領域の外を指す編集と担当の起動・追送・停止をPreToolUseのhookで拒否し、"
+            "BashをターンごとのLinuxの名前空間の中（外への書き込み・プロセス・ネットワークへ届かない）で実行させる。"
+            "名前空間を作れないホストではBashを全部断る。"
             "Codexは書込を作業領域に限るsandboxとagents_serverの担当操作を無効化する設定（起動前に反映を確認）で起動する。"
+            "最終の返答の後に背景の処理だけが残れば、2分待ってから止めて終え、JSONのbackground_stoppedを真にする。"
             "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
             "標準エラーへ理由を示して終了コード3で終わる。"
-            "記録を走査して作業領域の外への書き込み、書込先を確かめられないBashの実行、担当の操作の実行を見つけた時と、"
+            "記録を走査して作業領域の外を指す編集か担当の操作の実行を見つけた時と、"
             "被験の起動・実行や記録の取得に失敗した時は終了コード2で終わる。理由はJSONのexecution_errorsか標準エラーに示す。"
             "引数や準備の誤りでは起動せず、記録に追記せずに標準エラーへ理由を示す（終了コード2）。"
         ),
@@ -581,7 +589,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         action="append",
         help=(
-            "被験の記録（runの記録かセッション記録）。作業領域の外への書き込み、書込先を確かめられないBashの実行、担当の操作の実行があれば"
+            "被験の記録（runの記録かセッション記録）。作業領域の外を指す編集か担当の操作の実行があれば"
             "不成立にする。省くと記録を走査せず、結果のoutside_writesはnullになる。複数指定可"
         ),
     )

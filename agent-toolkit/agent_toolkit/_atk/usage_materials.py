@@ -334,7 +334,9 @@ def _window_material(row: usage_observation.StoredWindow, now: float) -> allocat
         return allocation.WindowMaterial(exhausted=exhausted)
     pace = None
     if used is not None and not exhausted:
-        pace = used - 100 * (1 - (resets_at - row["observed_at"]) / duration)
+        start = usage_forecast.window_start({**row, "duration_seconds": duration})
+        assert start is not None
+        pace = used - 100 * (row["observed_at"] - start) / (resets_at - start)
     return allocation.WindowMaterial(resets_at=resets_at, exhausted=exhausted, pace=pace)
 
 
