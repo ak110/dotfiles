@@ -118,17 +118,65 @@ def _run_setting_attempts(
     )
 
 
+_REMOTE_STDERR = b"ATK_REMOTE_STDERR:"
+_DIAGNOSTIC_PREFIX = "ssh-unelevated: "
+_NOT_LOGGED_ON = "対話ログオンしていない"
+
+
+def _restore_remote_stderr(result: subprocess.CompletedProcess[bytes]) -> subprocess.CompletedProcess[bytes]:
+    output, marker, encoded = (result.stdout or b"").rpartition(_REMOTE_STDERR)
+    if not marker:
+        return result
+    remote = base64.b64decode(encoded.strip())
+    return subprocess.CompletedProcess(result.args, result.returncode, output, remote + (result.stderr or b""))
+
+
+def remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
+    lines = iter((stderr or b"").decode("utf-8", errors="replace").splitlines())
+    reason = next((line.removeprefix("失敗: ") for line in lines if line.startswith("失敗: ")), None)
+    action = next((line.removeprefix("次の操作: ") for line in lines if line.startswith("次の操作: ")), None)
+    if not reason or not action:
+        return None
+    return reason, action
+
+
+def known_failure_reason(result: subprocess.CompletedProcess[bytes]) -> str | None:
+    """標準エラーは渡した設定の値を含むことがあるため、`atk`と`ssh-unelevated`が人へ向けて書いた行だけを返す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if (failure := remote_failure(result.stderr)) is not None:
+        return f"{failure[0]}。次の操作: {failure[1]}"
+    lines = (result.stderr or b"").decode("utf-8", errors="replace").splitlines()
+    diagnostics = [line.removeprefix(_DIAGNOSTIC_PREFIX) for line in lines if line.startswith(_DIAGNOSTIC_PREFIX)]
+    if any(_NOT_LOGGED_ON in line for line in diagnostics):
+        return "SSH先でユーザーがログオンしていません。SSH先のWindowsへログオンしてください"
+    return " ".join(diagnostics) or None
+
+
+def failure_reason(result: subprocess.CompletedProcess[bytes]) -> str:
+    return known_failure_reason(result) or f"SSH先は理由を示しませんでした（終了コード{result.returncode}）"
+
+
 def run_unelevated(
     host: str, operation: str, payload: dict[str, typing.Any] | None = None, *, timeout: int | None = None
 ) -> subprocess.CompletedProcess[bytes]:
     arguments = ", ".join("'" + arg.replace("'", "''") + "'" for arg in operation.removeprefix("atk ").split())
     script = "$env:PYTHONIOENCODING = 'utf-8'\n$global:LASTEXITCODE = 1\n"
     script += f"$atkArgs = @({arguments})\n"
+    # 出力は標準エラーも含めて1つのファイルで戻るため、`atk`の標準エラーは分けて末尾へ付ける。
+    # pyfltr: allow-comment(判断の理由)
+    script += "$errorLines = New-Object Collections.Generic.List[string]\ntry {\n"
     if payload is not None:
         encoded = base64.b64encode(json.dumps(payload).encode("ascii")).decode("ascii")
         script += f"$packet = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String('{encoded}'))\n"
         script += "$packet | "
-    script += "& atk @atkArgs 2>$null\nexit $global:LASTEXITCODE\n"
+    script += "& atk @atkArgs 2>&1 | ForEach-Object {\n"
+    script += "  if ($_ -is [Management.Automation.ErrorRecord]) { $errorLines.Add($_.Exception.Message) } else { $_ }\n"
+    script += "}\n} catch { $errorLines.Add([string]$_) }\n"
+    script += "if ($errorLines.Count -gt 0) {\n"
+    script += '  $bytes = [Text.Encoding]::UTF8.GetBytes(($errorLines -join "`n") + "`n")\n'
+    script += f"  '{_REMOTE_STDERR.decode()}' + [Convert]::ToBase64String($bytes)\n}}\n"
+    script += "exit $global:LASTEXITCODE\n"
     timeout = setting_timeout(operation, payload) if timeout is None else timeout
     retry = _can_retry_setting_read(operation, payload)
 
@@ -152,7 +200,7 @@ def run_unelevated(
         )
 
     try:
-        return _run_setting_attempts(host, operation, payload, timeout, launch)
+        return _restore_remote_stderr(_run_setting_attempts(host, operation, payload, timeout, launch))
     except FileNotFoundError as error:
         raise ValueError("SSH先の設定を非昇格で操作するため、このホストにssh-unelevatedを導入してください") from error
 
@@ -232,7 +280,9 @@ def wallet_rpc(host: str, payload: dict[str, typing.Any]) -> dict[str, typing.An
         raise ValueError("共有財布の接続先が登録されていない")
     runner = run_posix if is_posix_host(host) else run_unelevated
     result = runner(host, "atk config update --wallet-rpc", payload, timeout=90)
-    if result.returncode or not isinstance(response := json.loads(result.stdout), dict):
+    if result.returncode:
+        raise ValueError(f"共有財布の応答を確認できない（{failure_reason(result)}）")
+    if not isinstance(response := json.loads(result.stdout), dict):
         raise ValueError("共有財布の応答を確認できない")
     return response
 
@@ -258,19 +308,20 @@ def remote_snapshot(
                 item["read_only"] = True
         return snapshot, runner
     if runner is run_unelevated and result.returncode == 125:
-        raise ValueError("非昇格の設定取得に失敗しました。SSH先でユーザーがログオンしているかを確認してください")
+        raise ValueError(f"非昇格の設定取得に失敗しました。{failure_reason(result)}")
     if result.returncode == 124:
         stage = "非昇格の設定取得" if runner is run_unelevated else "設定取得"
         level = logging.INFO if read_only else logging.WARNING
         logging.getLogger(__name__).log(level, "%s: %sで時間切れ（終了124）", host, stage)
+        raise ValueError(f"{stage}が時間内に終わりませんでした。SSH先の負荷と接続を確認してください")
     if result.returncode != 2:
-        raise ValueError("SSH先で設定を取得できません。接続とSSH先のatkの起動を確認してください")
+        raise ValueError(f"SSH先で設定を取得できません。{failure_reason(result)}")
 
     if read_only:
         capability = runner(host, "atk config snapshot --help", None)
         if capability.returncode == 2 or (capability.returncode == 0 and b"--read-only" not in capability.stdout):
             raise ReadOnlyUnsupported
-        raise ValueError("SSH先の読み取り専用の設定取得に失敗しました")
+        raise ValueError(f"SSH先の読み取り専用の設定取得に失敗しました。{failure_reason(result)}")
     legacy = runner(host, "atk config show", None)
     if legacy.returncode != 0:
         raise ValueError("SSH先で設定を取得できません。SSH先でatk config showの実行結果を確認してください")
