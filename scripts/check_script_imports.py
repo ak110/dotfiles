@@ -830,6 +830,9 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
     problems: list[str] = []
     for boundary in _IMPORT_BOUNDARIES if boundaries is None else boundaries:
         observed: set[tuple[str, str]] = set()
+        # 全ファイルの構文解析はCPUを約7秒使う。
+        # importする対象の末尾の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
+        named = re.compile(rf"\b(?:{'|'.join(re.escape(name.rpartition('.')[2]) for name in boundary.internals)})\b")
         inside = [
             path
             for path in package_root.rglob("*.py")
@@ -839,8 +842,10 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
         for path in sorted([*inside, *(path for root in boundary.outside for path in (_REPO_ROOT / root).rglob("*.py"))]):
             if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
                 continue
-            tree = _parse(path, path.read_text(encoding="utf-8"))
-            for name in _static_import_names(tree):
+            text = path.read_text(encoding="utf-8")
+            if named.search(text) is None:
+                continue
+            for name in _static_import_names(_parse(path, text)):
                 internal = _within(name, boundary.internals)
                 if internal is not None:
                     observed.add((_display_path(path).as_posix(), internal))
