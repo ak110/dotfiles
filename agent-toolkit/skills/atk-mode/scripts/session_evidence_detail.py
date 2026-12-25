@@ -28,6 +28,8 @@ from session_evidence_extract import (
 )
 
 _MAX_DETAIL_LENGTH = 8000
+_RANGE_TEXT_LENGTH = 1000
+_LINE_RANGE = re.compile(r"(?:(?P<record>.+):)?(?P<start>[0-9]+)-(?P<end>[0-9]+)")
 
 
 def _grep_events(records: list[_Record], pattern: re.Pattern[str]) -> list[dict[str, Any]]:
@@ -195,6 +197,8 @@ def _codex_detail_events(line: int, entry: dict[str, Any], budget: _DetailBudget
 
 
 def _message_texts(entry: dict[str, Any]) -> list[tuple[str, str]]:
+    if entry.get("type") == "attachment" and (queued := _transcript.queued_message(entry.get("attachment"))) is not None:
+        return [("user", queued[0])] if queued[0].strip() else []
     message = entry.get("message")
     if (
         isinstance(message, dict)
@@ -427,9 +431,38 @@ def _resolve_record_locator(
     return selected, line, None
 
 
+def _range_events(selected: _CollectedRecord, start: int, end: int) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for record in selected.records:
+        if not start <= record.line <= end:
+            continue
+        for event in _entry_detail_events(
+            record.line,
+            record.raw_entry,
+            limit=_RANGE_TEXT_LENGTH,
+            full_message_text=True,
+            codex=selected.runtime == "codex",
+        ):
+            if not event.keys() & {"role", "name", "tool"}:
+                continue
+            if "role" in event and len(event["text"]) > _RANGE_TEXT_LENGTH:
+                event.update(text=_clip(event["text"], _RANGE_TEXT_LENGTH), omitted=True)
+            events.append(event)
+    return events
+
+
 def _detail_collection_events(collected: list[_CollectedRecord], locators: list[str]) -> tuple[list[dict[str, Any]], int]:
     events: list[dict[str, Any]] = []
     for locator in locators:
+        span = _LINE_RANGE.fullmatch(locator)
+        # `-`を含む記録IDと1行だけの位置は、範囲と読まない。 pyfltr: allow-comment(判断の理由)
+        name = (span["record"] or "main") if span is not None else ""
+        if span is not None and (found := _resolve_record_alias(collected, name)[0]) is not None:
+            start, end = int(span["start"]), int(span["end"])
+            if not any(start <= record.line <= end for record in found.records):
+                return [_error_event(f"行{start}から{end}に記録がない", next_action=_RECORD_LOCATOR_NEXT_ACTION)], 2
+            events.extend(_events_with_record(_range_events(found, start, end), found.record_id))
+            continue
         selected, line, error_events = _resolve_record_locator(collected, locator)
         if error_events is not None:
             return error_events, 2

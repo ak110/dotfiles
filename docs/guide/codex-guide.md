@@ -49,8 +49,9 @@ Codex向けプラグインは`update-dotfiles`または`chezmoi apply`で更新�
 
 ### daemonの再起動
 
-agent-toolkit更新後も共有daemonは自動再起動しない。
-全クライアントの進行中作業が終わった保守時間に、次のコマンドで無接続を確認して再起動する（Linux・Windows PowerShell 5.1共通。確認のみは`codex-daemon-restart --check`）。
+共有daemonが今のプラグインの導入より前に起動していれば、`update-dotfiles`が最後に再起動する。
+つながっているCodexか実行中の作業がある時は見送って理由を知らせ、次の`update-dotfiles`がもう一度試すため、通常は手動の操作は要らない。
+すぐに替えたい時は、Codexの会話を終えてから次のコマンドを実行する（Linux・Windows PowerShell 5.1共通。確認のみは`codex-daemon-restart --check`）。
 
 ```bash
 codex-daemon-restart
@@ -58,11 +59,12 @@ codex-daemon-restart
 
 | 判定 | 動作 | 終了コード | 次の操作 |
 | --- | --- | --- | --- |
-| 接続なし | 再起動し、終了コード0と`status: restarted`を確認 | 0 | 不要 |
+| 接続も実行中の作業もない | 再起動し、終了コード0と`status: restarted`を確認 | 0 | 不要 |
 | daemonが停止中 | 再起動しない | 0 | 不要（次回起動時に更新版を読む） |
 | 実行元以外の接続あり | 接続元プロセスを示して再起動しない | 2 | 接続元のセッションの終了後に再実行 |
 | 接続は実行元だけ | 再起動しない | 2 | Codex以外の端末（Claude Code・SSHなど）かセッションの終了後に再実行 |
-| 無接続を確定できない | 理由を示して再起動しない | 2 | 理由を解消して再実行 |
+| 接続はないが、端末を閉じた後も作業が続く会話がある（状態がエラーの会話も含む） | 会話のIDを示して再起動しない | 2 | 作業が終わった後に再実行 |
+| 接続か実行中の作業を確かめられない | 理由を示して再起動しない | 2 | 理由を解消して再実行 |
 | 再起動の失敗 | 診断を表示 | 1 | 下の手動復旧手順を実行 |
 
 - OSごとの接続判定の差:
@@ -71,10 +73,11 @@ codex-daemon-restart
     このため、実際には接続していないCodexがあるだけでも延期する場合がある
 - 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
   `daemon version`や`thread/loaded/list`は疎通とロード済みスレッドを示すだけで、無接続確認に使えない
+- 実行中の作業の判定: 接続を数えた後にdaemonへ問い合わせ、読み込まれた会話ごとの状態を確かめる
 
 #### 手動で再起動・起動し直す場合
 
-無接続と`codex app-server daemon version`での稼働を確かめてから実行する。
+`codex-daemon-restart --check`で接続も実行中の作業もないことを、`codex app-server daemon version`で稼働を確かめてから実行する。
 Bashでは`codex app-server daemon restart`、Windows PowerShell 5.1（`ssh-unelevated`経由を含む）では次を実行する。
 PowerShell 5.1は正常な進行通知も標準エラーへ出すため、`$ErrorActionPreference = 'Stop'`のまま呼ぶと停止通知を例外として扱い、起動を待たずに終わることがある。
 
@@ -90,7 +93,7 @@ try {
 ```
 
 `$restartExit`が0でJSON応答の`status`が`restarted`なら成功である。
-失敗して停止したまま同じ保守条件が続く場合は、`codex app-server daemon start`（PowerShell 5.1では上の`restart`を`start`へ置換）で起動し、`status: started`と`codex app-server daemon version`の疎通を確認する。
+失敗して停止したままの場合は、`codex app-server daemon start`（PowerShell 5.1では上の`restart`を`start`へ置換）で起動し、`status: started`と`codex app-server daemon version`の疎通を確認する。
 
 ## フックの信頼確認
 

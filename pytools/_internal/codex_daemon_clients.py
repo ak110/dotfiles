@@ -1,4 +1,4 @@
-"""Codexの管理daemonへ接続しているクライアントを数え、再起動してよいかを判定する。
+"""Codexの管理daemonへの接続と実行中のturnを調べ、再起動してよいかを判定する。
 
 app-serverのRPCとCLIには接続中のクライアントを返す照会がない（codex-cli 0.174.0）。
 `daemon version`と`thread/loaded/list`も接続の一覧ではないため、OSの観測で判定する。
@@ -24,7 +24,7 @@ import typing
 
 import psutil
 
-from pytools._internal import codex_processes, common
+from pytools._internal import codex_daemon_turns, codex_processes, common
 
 _MANAGED_DAEMON_FLAG = "--managed-daemon"
 _REMOTE_CONTROL_FLAG = "--remote-control"
@@ -34,7 +34,7 @@ _PROC_NET_UNIX = pathlib.Path("/proc/net/unix")
 _UNIX_LISTEN = "01"
 _UNIX_CONNECTED = "03"
 
-Verdict = typing.Literal["no-clients", "executor-only", "clients", "undetermined", "not-running"]
+Verdict = typing.Literal["no-clients", "executor-only", "clients", "working", "undetermined", "not-running"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -52,6 +52,12 @@ class Judgement:
     method: str = ""
     reason: str = ""
     executor_thread: str | None = None
+    threads: tuple[str, ...] = ()
+
+
+def daemon_started_at() -> float | None:
+    daemon = _managed_daemon()
+    return None if daemon is None else daemon.create_time()
 
 
 def judge() -> Judgement:
@@ -89,6 +95,13 @@ def judge() -> Judgement:
     elif executor:
         verdict = "executor-only"
     else:
+        # 問い合わせも1つの接続になるため、接続を数え終えてから行う。 pyfltr: allow-comment(判断の理由)
+        try:
+            threads = codex_daemon_turns.unsettled_threads()
+        except codex_daemon_turns.QueryError as error:
+            return Judgement("undetermined", daemon.pid, clients, method, reason=f"実行中のturnを確かめられない: {error}")
+        if threads:
+            return Judgement("working", daemon.pid, clients, method, threads=threads)
         verdict = "no-clients"
     return Judgement(verdict, daemon.pid, clients, method, executor_thread=thread)
 
@@ -246,10 +259,11 @@ def describe(judgement: Judgement) -> list[str]:
             lines.append(f"接続（実行元）: このdaemon上のCodexの会話（{thread}）。接続の1件を実行元とみなす: {who}")
         else:
             lines.append(f"接続: {who}")
+    lines.extend(f"作業中の会話: {thread}" for thread in judgement.threads)
     if judgement.verdict == "not-running":
         lines.append("判定: 管理daemonは稼働していない。再起動は不要（次に起動するCodexが更新後のpluginを読む）。")
     elif judgement.verdict == "no-clients":
-        lines.append("判定: 接続中のクライアントは無い。再起動できる。")
+        lines.append("判定: 接続中のクライアントも実行中のturnも無い。再起動できる。")
     elif judgement.verdict == "executor-only":
         lines.append(
             "判定: 接続は実行元の会話だけ。この会話から再起動すると実行元の接続を切断するため再起動しない。"
@@ -257,8 +271,14 @@ def describe(judgement: Judgement) -> list[str]:
         )
     elif judgement.verdict == "clients":
         lines.append("判定: 実行元以外の接続がある。再起動を延期する。次の操作: 上の接続元の会話が終了した後に再判定する。")
+    elif judgement.verdict == "working":
+        lines.append(
+            "判定: 接続は無いが、作業が続いているか状態を確かめられない会話がある。再起動を延期する。"
+            "次の操作: 上の会話の作業が終わった後に再判定する。"
+        )
     else:
         lines.append(
-            f"判定: 無接続を確定できない（{judgement.reason}）。再起動を延期する。次の操作: 理由を解消した後に再判定する。"
+            f"判定: 再起動してよいと確定できない（{judgement.reason}）。再起動を延期する。"
+            "次の操作: 理由を解消した後に再判定する。"
         )
     return lines

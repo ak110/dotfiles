@@ -20,7 +20,8 @@ class TestDefaultSteps:
         "pnpm サプライチェーン対策": {"mise セットアップ", "mise 管理ツールと重複する導入物の削除"},
         "Codex CLI の導入": {"mise セットアップ"},
         "Codex plugin snapshot の生成": {"Codex CLI の導入"},
-        "Codex 古いセッションの削除": {"Codex CLI の更新", "Codex plugin のインストール"},
+        "Codex の共有daemonの再起動": {"Codex CLI の更新", "Codex plugin のインストール"},
+        "Codex 古いセッションの削除": {"Codex の共有daemonの再起動"},
         "Claude Code CLI の導入": {"mise セットアップ"},
         "OpenCode CLI の導入": {"mise セットアップ", "Codex CLI の導入", "Claude Code CLI の導入"},
         "OpenCode toolkit の同期": {"OpenCode CLI の導入"},
@@ -137,9 +138,10 @@ class TestDefaultSteps:
 
         assert all(result.ok for result in results)
         assert calls.count(plugin.name) == 1
-        prune = "Codex 古いセッションの削除"
+        restart, prune = "Codex の共有daemonの再起動", "Codex 古いセッションの削除"
         after = calls[calls.index(plugin.name) + 1 :]
-        assert after.index(prune) > after.index("Codex CLI の更新")
+        assert after.index("Codex CLI の更新") < after.index(restart) < after.index(prune)
+        after.remove(restart)
         after.remove(prune)
         after.remove("dotfiles の commit・push 検査 hook")
         windows_only = [
