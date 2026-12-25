@@ -38,8 +38,7 @@ _COMMON_CHECKS = frozenset(
     }
 )
 
-_MASTER_ONLY_SKIPPED = frozenset({"plugin-version"})
-_STATUSLINE_VERSION_CHECK = "statusline-version"
+_PLUGIN_VERSION_CHECK = "plugin-version"
 _COMPARE_BASE_STEP = re.compile(r"共通CI比較元: ([0-9a-f]{40}) \(attempt (\d+)\)")
 _COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
 _OPTIONAL_CHECKS = frozenset(
@@ -100,10 +99,8 @@ def _candidate_compare_base(steps: list[dict[str, typing.Any]], attempt: int) ->
 
 
 def _has_required_checks(jobs: typing.Iterable[dict[str, typing.Any]], *, release: bool) -> bool:
-    required = _COMMON_CHECKS | {_STATUSLINE_VERSION_CHECK} if release else _COMMON_CHECKS - _RESULT_CHECKS
-    expected_skips = (
-        _MASTER_ONLY_SKIPPED if release else _MASTER_ONLY_SKIPPED | _SKIPPED_RESULT_CHECKS | {_STATUSLINE_VERSION_CHECK}
-    )
+    required = _COMMON_CHECKS | {_PLUGIN_VERSION_CHECK} if release else _COMMON_CHECKS - _RESULT_CHECKS
+    expected_skips = frozenset() if release else _SKIPPED_RESULT_CHECKS | {_PLUGIN_VERSION_CHECK}
     seen = set()
     checks = set()
     selected_steps = {

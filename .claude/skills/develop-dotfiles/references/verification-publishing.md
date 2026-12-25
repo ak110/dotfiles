@@ -10,7 +10,6 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 リリースの候補はpush CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
 - 既存の公開用checkoutでは、反映後の最初のpushより前に`make install-plugin-version-hook`でバージョン検査を導入する。
-- `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
 
 ## 公開前チェックとCIだけが実行するチェック
 
@@ -28,9 +27,7 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
-statuslineの版は、`統合時の検証`とCI（ジョブは本書「CIで持つ検証」）が確かめる。
-`plugin-version`は、リリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめる。
-どちらも手元では実行しない。
+`plugin-version`は、リリースのCIと`scripts/release_dotfiles.py prepare`が確かめるので、手元では実行しない。
 
 ### Windowsだけで動く変更
 
@@ -252,7 +249,7 @@ CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci`）の失敗を集�
 PowerShellの静的検査は、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれもコンテナーのGitで各テストを1回実行する。
-作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
+作業ブランチ、`develop`、統合候補のどのCIも、同じコマンドで全件を実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
 - 必須checkの`test-windows`は、次の3種類のjobを集約する。
@@ -262,11 +259,9 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的検査、コンテナーで動かせない試験（`linux_vm` marker）を、1つのjobで順に実行する。
   先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`vm-tests`）と終了コードで見分ける。
   `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
-- `skip-check`: 全件を実行するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
+- `skip-check`: 共通CIを所有するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
-  `develop`へのpushでは、statuslineのバージョンとタグも確かめる。
-- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
-- `statusline-version`: release branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。
+- `plugin-version`: release branchと`master`へのpush、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
 - `browser-e2e`: 実ブラウザーE2Eの3分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとfixture）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。

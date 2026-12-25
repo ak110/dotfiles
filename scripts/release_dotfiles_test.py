@@ -9,6 +9,7 @@ import typing
 import pytest
 import release_dotfiles
 import release_verification
+import rust_releases
 from agent_toolkit._testing import git_repository
 
 _JST = datetime.timezone(datetime.timedelta(hours=9))
@@ -67,7 +68,6 @@ def test_candidate_is_newest_commit_whose_ci_succeeded_by_cutoff(repo):
     assert result["unreleased_commits"] == 2
     bumps = result["plugins_to_bump"]
     assert isinstance(bumps, list) and len(bumps) == 1 and "demo" in bumps[0]
-    assert result["statusline_changed"] is False
 
 
 def test_candidate_ignores_runs_outside_develop_and_already_released(repo):
@@ -476,9 +476,6 @@ def test_prepare_fails_when_release_branch_appears_before_push(repo, tmp_path, m
     assert _git(origin, "rev-parse", ref) == expected
 
 
-_STATUSLINE_MANIFEST = '[package]\nname = "claude-statusline"\nversion = "{version}"\n'
-
-
 def _write(repo: pathlib.Path, relative: str, text: str) -> None:
     (repo / relative).parent.mkdir(parents=True, exist_ok=True)
     (repo / relative).write_text(text, encoding="utf-8")
@@ -493,12 +490,11 @@ def _release_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     _git(repo, "config", "user.email", "test@example.com")
     _git(repo, "config", "user.name", "test")
     _write(repo, "rust/atk-launcher/src/main.rs", "fn main() {}\n")
-    _write(repo, "rust/claude-statusline/Cargo.toml", _STATUSLINE_MANIFEST.format(version="0.1.0"))
+    _write(repo, "rust/claude-statusline/src/main.rs", "fn main() {}\n")
     _commit(repo, "README.md")
     _git(repo, "push", "--quiet", "origin", "HEAD:master", "HEAD:develop")
     _git(repo, "switch", "--quiet", "-c", "release/2026-12-09-08")
     _write(repo, "rust/atk-launcher/src/main.rs", "fn main() { println!(); }\n")
-    _write(repo, "rust/claude-statusline/Cargo.toml", _STATUSLINE_MANIFEST.format(version="0.1.1"))
     _commit(repo, "release.md")
     _git(repo, "push", "--quiet", "origin", "HEAD")
     _git(repo, "fetch", "--quiet", "origin")
@@ -512,13 +508,14 @@ def _fake_gh(monkeypatch: pytest.MonkeyPatch, releases: dict[str, dict[str, obje
     def run(argv: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
         if argv[0] != "gh":
             return original(argv, **kwargs)
+        argv = list(argv)
         calls.append(argv)
-        assert argv[1:3] == ["release", "view"] and argv[4:] == ["--json", "isDraft,isPrerelease,assets"]
+        assert argv[1:3] == ["release", "view"] and argv[-2:] == ["--json", "isDraft,isPrerelease,assets"]
         if (release := releases.get(argv[3])) is None:
             return subprocess.CompletedProcess(argv, 1, "", "release not found")
         return subprocess.CompletedProcess(argv, 0, json.dumps(release), "")
 
-    monkeypatch.setattr(release_dotfiles.subprocess, "run", run)
+    monkeypatch.setattr(rust_releases.subprocess, "run", run)
     return calls
 
 
@@ -530,103 +527,51 @@ def _published(assets: tuple[str, ...], *, draft: bool = False, prerelease: bool
     }
 
 
-def _launcher_tag(repo: pathlib.Path, revision: str = "HEAD") -> str:
-    return "atk-launcher-" + _git(repo, "rev-parse", f"{revision}:rust/atk-launcher")
+def _tag(repo: pathlib.Path, binary: rust_releases.Binary) -> str:
+    return f"{binary.crate}-" + _git(repo, "rev-parse", f"HEAD:{binary.source}")
 
 
-def test_release_assets_names_match_release_workflows() -> None:
-    workflows = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
-    launcher = (workflows / "release-atk-launcher.yaml").read_text(encoding="utf-8")
-    statusline = (workflows / "release-statusline.yaml").read_text(encoding="utf-8")
-    for name in release_dotfiles.LAUNCHER_ASSETS:
-        assert f"assets/{name}\n" in launcher
-    for name in release_dotfiles.STATUSLINE_ASSETS:
-        assert f"assets/{name}\n" in statusline
-    assert len(set(re.findall(r"assets/(atk-launcher-[\w.-]+)", launcher))) == len(release_dotfiles.LAUNCHER_ASSETS)
-    assert len(set(re.findall(r"assets/(claude-statusline-[\w.-]+)", statusline))) == len(release_dotfiles.STATUSLINE_ASSETS)
-
-
-def test_release_assets_accepts_published_releases_for_release_head(release_repo, monkeypatch):
+def test_release_assets_accepts_published_releases_for_release_head(release_repo, monkeypatch, capsys):
     head = _git(release_repo, "rev-parse", "HEAD")
-    _git(release_repo, "tag", "statusline-v0.1.1", head)
-    _git(release_repo, "push", "--quiet", "origin", "refs/tags/statusline-v0.1.1")
-    _git(release_repo, "tag", "-d", "statusline-v0.1.1")
-    launcher = _launcher_tag(release_repo)
-    calls = _fake_gh(
-        monkeypatch,
-        {
-            launcher: _published(release_dotfiles.LAUNCHER_ASSETS),
-            "statusline-v0.1.1": _published(release_dotfiles.STATUSLINE_ASSETS),
-        },
-    )
+    monkeypatch.chdir(release_repo)
+    tags = [_tag(release_repo, binary) for binary in rust_releases.BINARIES]
+    releases = {tag: _published(binary.assets) for tag, binary in zip(tags, rust_releases.BINARIES, strict=True)}
+    calls = _fake_gh(monkeypatch, releases)
 
-    result = release_dotfiles.release_assets(release_repo, head)
+    assert release_dotfiles.main(["release-assets", "--head", head]) == 0
 
-    assert result == {"head": head, "tags": [launcher, "statusline-v0.1.1"], "published": True}
-    assert [call[3] for call in calls] == [launcher, "statusline-v0.1.1"]
+    assert json.loads(capsys.readouterr().out) == {"head": head, "tags": tags, "published": True}
+    assert [call[3] for call in calls] == tags
 
 
-def test_release_assets_skips_statusline_without_change_from_master(release_repo, monkeypatch):
-    _git(release_repo, "switch", "--quiet", "-c", "release/launcher-only", "origin/master")
-    _write(release_repo, "rust/atk-launcher/src/main.rs", "fn main() { todo!() }\n")
-    head = _commit(release_repo, "launcher.md")
-    launcher = _launcher_tag(release_repo)
-    _fake_gh(monkeypatch, {launcher: _published(release_dotfiles.LAUNCHER_ASSETS)})
-
-    assert release_dotfiles.release_assets(release_repo, head) == {"head": head, "tags": [launcher], "published": True}
-
-
+@pytest.mark.parametrize("binary", rust_releases.BINARIES, ids=lambda binary: binary.crate)
 @pytest.mark.parametrize(
-    ("launcher_release", "statusline_tag_on", "expected"),
+    ("options", "expected"),
     [
-        pytest.param({"draft": True}, "head", "下書き", id="launcher-draft"),
-        pytest.param({"prerelease": True}, "head", "プレリリース", id="launcher-prerelease"),
-        pytest.param({"assets": release_dotfiles.LAUNCHER_ASSETS[:1]}, "head", "配布物が無い", id="launcher-asset-missing"),
-        pytest.param(None, "head", "照会できない", id="launcher-unpublished"),
-        pytest.param({}, "master", "先端と異なる", id="statusline-tag-other-source"),
-        pytest.param({}, None, "取得できない", id="statusline-tag-missing"),
+        pytest.param({"draft": True}, "下書き", id="draft"),
+        pytest.param({"prerelease": True}, "プレリリース", id="prerelease"),
+        pytest.param({"missing": True}, "配布物が無い", id="asset-missing"),
+        pytest.param(None, "照会できない", id="unpublished"),
     ],
 )
-def test_release_assets_reports_unpublished_release(release_repo, monkeypatch, launcher_release, statusline_tag_on, expected):
-    head = _git(release_repo, "rev-parse", "HEAD")
-    if statusline_tag_on is not None:
-        target = head if statusline_tag_on == "head" else _git(release_repo, "rev-parse", "origin/master")
-        _git(release_repo, "push", "--quiet", "origin", f"{target}:refs/tags/statusline-v0.1.1")
-    launcher = _launcher_tag(release_repo)
-    releases = {"statusline-v0.1.1": _published(release_dotfiles.STATUSLINE_ASSETS)}
-    if launcher_release is not None:
-        options = dict(launcher_release)
-        releases[launcher] = _published(options.pop("assets", release_dotfiles.LAUNCHER_ASSETS), **options)
+def test_release_assets_reports_unpublished_release(release_repo, monkeypatch, capsys, binary, options, expected):
+    monkeypatch.chdir(release_repo)
+    releases = {_tag(release_repo, each): _published(each.assets) for each in rust_releases.BINARIES}
+    tag = _tag(release_repo, binary)
+    if options is None:
+        del releases[tag]
+    else:
+        flags = dict(options)
+        releases[tag] = _published(binary.assets[:1] if flags.pop("missing", False) else binary.assets, **flags)
     _fake_gh(monkeypatch, releases)
 
-    result = release_dotfiles.release_assets(release_repo, head)
+    assert release_dotfiles.main(["release-assets", "--head", "HEAD"]) == 1
 
+    result = json.loads(capsys.readouterr().out)
     assert result["published"] is False
-    problems = result["problems"]
-    assert isinstance(problems, list) and len(problems) == 1 and expected in problems[0]
-    assert "マージせずに止める" in str(result["next"])
-
-
-def test_release_assets_cli_exit_code_and_output(release_repo, monkeypatch, capsys):
-    head = _git(release_repo, "rev-parse", "HEAD")
-    _git(release_repo, "push", "--quiet", "origin", f"{head}:refs/tags/statusline-v0.1.1")
-    monkeypatch.chdir(release_repo)
-    launcher = _launcher_tag(release_repo)
-    _fake_gh(monkeypatch, {launcher: _published(release_dotfiles.LAUNCHER_ASSETS)})
-
-    assert release_dotfiles.main(["release-assets", "--head", head]) == 1
-    missing = json.loads(capsys.readouterr().out)
-    assert missing["published"] is False and "statusline-v0.1.1" in missing["problems"][0]
-
-    _fake_gh(
-        monkeypatch,
-        {
-            launcher: _published(release_dotfiles.LAUNCHER_ASSETS),
-            "statusline-v0.1.1": _published(release_dotfiles.STATUSLINE_ASSETS),
-        },
-    )
-    assert release_dotfiles.main(["release-assets", "--head", head]) == 0
-    assert json.loads(capsys.readouterr().out)["tags"] == [launcher, "statusline-v0.1.1"]
+    [problem] = result["problems"]
+    assert tag in problem and expected in problem
+    assert "マージせずに止める" in result["next"]
 
 
 @pytest.mark.parametrize("available", [False, True])

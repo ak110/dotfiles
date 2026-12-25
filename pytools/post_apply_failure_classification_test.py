@@ -290,9 +290,10 @@ def _libarchive_download_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     monkeypatch.setattr(install_libarchive, "_download_dlls", _raise(OSError("network unreachable")))
 
 
-def _statusline_build_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _statusline_release_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     del tmp_path
-    monkeypatch.setattr(setup_statusline_binary, "_find_development_tree", _raise(RuntimeError("ビルドに失敗")))
+    monkeypatch.setattr(setup_statusline_binary.release_binary, "_release_tags", _raise(RuntimeError("Gitに失敗")))
+    monkeypatch.setattr(setup_statusline_binary.release_binary.platform, "machine", lambda: "AMD64")
 
 
 def _bin_path_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -595,7 +596,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Gemini 設定": [(_gemini_settings_write_fails, 1)],
     "Antigravity plugin の生成と登録": [(_agy_plugin_write_fails, 1)],
     "libarchive (Windows)": [(_libarchive_download_fails, 0)],
-    "claude-statusline バイナリの取得": [(_statusline_build_fails, 0)],
+    "claude-statusline バイナリの取得": [(_statusline_release_fails, 0)],
     "atk serve の導入設定": [(_atk_serve_launcher_write_fails, 1)],
     "一時ファイルの経過削除タイマー セットアップ (Linux)": [(_autoupdate_removal_fails, 1)],
     "Windowsレジストリ設定": [(_registry_write_fails, 1)],

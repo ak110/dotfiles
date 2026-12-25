@@ -114,7 +114,7 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
         "unexpanded-success",
         "statusline-built",
         "statusline-build-failed",
-        "statusline-version-skipped",
+        "plugin-version-skipped",
         "unknown-skipped",
         "missing",
         "skipped",
@@ -168,7 +168,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 },
             ]
         )
-        assert len(jobs) == 32
+        assert len(jobs) == 31
     elif evidence in {"plugin-failed", "plugin-running"}:
         plugin = next(job for job in jobs if job["name"] == "plugin-version")
         if evidence == "plugin-running":
@@ -179,8 +179,8 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         for job in jobs:
             if job["name"].startswith("statusline-build ("):
                 job["conclusion"] = "success" if evidence == "statusline-built" else "failure"
-    elif evidence == "statusline-version-skipped":
-        next(job for job in jobs if job["name"] == "statusline-version")["conclusion"] = "skipped"
+    elif evidence == "plugin-version-skipped":
+        next(job for job in jobs if job["name"] == "plugin-version")["conclusion"] = "skipped"
     elif evidence == "rust-step-missing":
         next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
     elif evidence == "linux-step-missing":
@@ -251,7 +251,7 @@ def _complete_owner_jobs() -> list[dict[str, Any]]:
         "test-windows (codex, atk-launcher)": ["atk-launcherの検証"],
     }
     for job in jobs:
-        if job["name"] == "plugin-version" or job["name"].startswith(("statusline-build (", "atk-launcher-build (")):
+        if job["name"].startswith(("statusline-build (", "atk-launcher-build (")):
             job["conclusion"] = "skipped"
         if steps := selected.get(job["name"]):
             job["steps"] = [{"name": step, "conclusion": "success"} for step in steps]
@@ -319,7 +319,7 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
         "unexecuted-toolkit-step",
         "unexecuted-lint-step",
         "unexecuted-comparison",
-        "failed-statusline-job",
+        "failed-plugin-job",
         "empty-base",
         "different-base",
         "missing-marker",
@@ -350,8 +350,8 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     for job in jobs:
         if skipped := result_names.get(job["name"]):
             job.update(name=skipped, conclusion="skipped")
-    statusline = next(job for job in jobs if job["name"] == "statusline-version")
-    statusline["conclusion"] = "failure" if candidate == "failed-statusline-job" else "skipped"
+    plugin_version = next(job for job in jobs if job["name"] == "plugin-version")
+    plugin_version["conclusion"] = "failure" if candidate == "failed-plugin-job" else "skipped"
     linux = next(job for job in jobs if job["name"] == "test-linux")
     if candidate == "failed-common-job":
         linux["conclusion"] = "failure"

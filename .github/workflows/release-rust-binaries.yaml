@@ -1,0 +1,71 @@
+name: Release Rust binaries
+# develop・masterと、同じ枝のpush・pull_requestのCIで起動するため、確認手順が起動元のrelease branchのrunを表題で選べるよう、起動元の枝名とイベントを表題に出す。
+run-name: Release Rust binaries (${{ github.event.workflow_run.head_branch }}, ${{ github.event.workflow_run.event }})
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    branches:
+      - master
+      - develop
+      - 'release/**'
+    types:
+      - completed
+
+permissions: {}
+
+jobs:
+  source:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop' ||
+      startsWith(github.event.workflow_run.head_branch, 'release/')) &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      releases: ${{ steps.source.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: クレートのGitツリーから公開タグを決める
+        id: source
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: python3 scripts/rust_releases.py tags --branch "$HEAD_BRANCH"
+
+  release:
+    name: release (${{ matrix.release.crate }})
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.source.outputs.releases) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: release-${{ matrix.release.tag }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      attestations: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: ビルド来歴を検証して公開
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CRATE: ${{ matrix.release.crate }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/rust_releases.py publish --crate "$CRATE" --branch "$HEAD_BRANCH" --head "$HEAD_SHA" --run-id "$RUN_ID"
