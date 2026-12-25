@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import gc
 import pathlib
 import subprocess
 import sys
@@ -673,9 +672,4 @@ def test_import_boundary_reports_resolved_allowed_edge(
 def test_import_boundaries_match_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(check_script_imports, "_REPO_ROOT", _REAL_REPO_ROOT)
     assert _REAL_IMPORT_BOUNDARIES
-    # 構文木を全部保持する間にGCが動くと、CPU時間が2倍以上になる。CLIの起動時と同じく止める。 pyfltr: allow-comment(判断の理由)
-    gc.disable()
-    try:
-        assert check_script_imports._check_import_boundaries(_REAL_IMPORT_BOUNDARIES) == []  # noqa: SLF001
-    finally:
-        gc.enable()
+    assert check_script_imports._check_import_boundaries(_REAL_IMPORT_BOUNDARIES) == []  # noqa: SLF001
