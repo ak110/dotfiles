@@ -116,7 +116,7 @@ def cleanup(
     targetを指定すると、その1つの登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
     discardは不要の明示で、未取り込みの成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
-    forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有branch、他会話の所有）は維持する。
+    forceは誤検出・破損登録などで回収が停止したときのバイパス。取り返しのつかない害を防ぐチェック（主・統合先worktree、共有branch、他会話の所有）は維持する。
     pyfltr: allow-comment(判断の理由)
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}

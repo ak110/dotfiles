@@ -8,7 +8,7 @@ from scripts.verification_scan_rules import scan_files
 _ROOT = pathlib.Path(__file__).resolve().parent
 _ENTRY_PATH = pathlib.PurePosixPath("agent-toolkit/skills/atk-mode/SKILL.md")
 _SKILLS_PATH = pathlib.PurePosixPath("agent-toolkit/skills")
-_GLOSSARY_HEADING = "## 用語"
+_GLOSSARY_HEADING = "### 用語"
 _NAME_PATTERN = re.compile(r"\*\*([^*]+)\*\*")
 _SKILL_PATTERN = re.compile(r"（([a-z][a-z0-9-]*(?:、[a-z][a-z0-9-]*)*)）。?$")
 
@@ -72,7 +72,7 @@ def test_reports_missing_skill_and_absent_name(tmp_path: pathlib.Path) -> None:
     (tmp_path / _SKILLS_PATH / "plan/SKILL.md").write_text("# plan\n\n計画担当は計画工程を担う。\n", encoding="utf-8")
     (tmp_path / _SKILLS_PATH / "plan/references/roles.md").write_text("実装担当は実行工程を担う。\n", encoding="utf-8")
     (tmp_path / _ENTRY_PATH).write_text(
-        "# atk-mode\n\n## 用語\n\n"
+        "# atk-mode\n\n### 用語\n\n"
         "- **計画担当**: 計画工程の担当（plan）。\n"
         "- **実装担当・公開担当**: 実行と公開の担当\n  （plan）。\n"
         "- **全体検証**: 全体の検証（plan、verify）。\n"
