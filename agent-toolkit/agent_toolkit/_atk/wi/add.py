@@ -56,9 +56,9 @@ from agent_toolkit._common import display_time, markdown_headings, session_revie
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import uwi_watch as _uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.delegated_session import resolve_conversation_session_id
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
 lazy from agent_toolkit._atk import research_sources
 
@@ -331,7 +331,7 @@ def missing_dependency_warnings(
 
 
 def resolve_submitter_session() -> str | None:
-    return _owner_records.resolve_conversation_session_id()
+    return resolve_conversation_session_id()
 
 
 def add_entries_locked(

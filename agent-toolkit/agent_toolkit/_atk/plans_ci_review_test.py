@@ -6,7 +6,8 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import plans as _atk_plans
+from agent_toolkit._atk import plans_checkout as _plans_checkout
+from agent_toolkit._atk import plans_commit as _plans_commit
 from agent_toolkit._atk import review_table as _review_table
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -49,7 +50,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
     _review_table.add(working, "1", "exec-review", "sample.py:1", "初回指摘", "仕様")
 
     monkeypatch.setattr(background_sync, "schedule", lambda _notes: None)
-    first = _atk_plans.commit_plan(notes, str(working), home=home)
+    first = _plans_commit.commit_plan(notes, str(working), home=home)
     assert background_sync.run(notes) is True
 
     saved_relative = pathlib.Path("ci") / name
@@ -64,7 +65,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
     assert (clone / directory / saved_relative).read_bytes() == saved.read_bytes()
     assert not (notes / other_directory / saved_relative).exists()
 
-    assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working,)
+    assert _plans_checkout.checkout_plan(notes, str(saved), home=home) == (working,)
     assert _review_table.validate(working, require_responses=False) == 0
     record = review_bodies.similar_review_record(working, 1, 2)
     _review_table.record_decision(working, 1, repair_decision())
@@ -97,12 +98,12 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
     )
     assert _review_table.validate(working) == 0
 
-    second = _atk_plans.commit_plan(notes, name, home=home)
+    second = _plans_commit.commit_plan(notes, name, home=home)
     assert background_sync.run(notes) is True
 
     assert second["plan_file"] == saved_relative.as_posix()
     assert not working.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name), directory=directory, home=home) is None
+    assert _plans_checkout.read_checkout_record(pathlib.Path(name), directory=directory, home=home) is None
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
     git_repository.run_git(clone, "pull", "--ff-only")
     assert (clone / directory / saved_relative).read_bytes() == saved.read_bytes()
@@ -117,7 +118,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         f"{directory}/{path.as_posix()}" for path in (saved_relative, saved_relative.with_name(record.name))
     )
     record_text = saved_record.read_text(encoding="utf-8")
-    assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working, record)
+    assert _plans_checkout.checkout_plan(notes, str(saved), home=home) == (working, record)
     assert record.read_text(encoding="utf-8") == record_text
 
 
@@ -136,7 +137,7 @@ def test_commit_ci_review_rejects_noncanonical_working_name(tmp_path: pathlib.Pa
     _init_local_notes(notes)
 
     with pytest.raises(_wi_web_input.WebInputError):
-        _atk_plans.commit_plan(notes, name, home=tmp_path / "home")
+        _plans_commit.commit_plan(notes, name, home=tmp_path / "home")
 
 
 def test_ci_review_name_errors_guide_series_head_format(
@@ -172,16 +173,16 @@ def test_commit_ci_review_rejects_saved_change_after_checkout(tmp_path: pathlib.
     _review_table.init(saved)
     git_repository.run_git(notes, "add", saved.relative_to(notes).as_posix())
     git_repository.run_git(notes, "commit", "-m", "add review")
-    (working,) = _atk_plans.checkout_plan(notes, saved_relative.as_posix(), home=home)
+    (working,) = _plans_checkout.checkout_plan(notes, saved_relative.as_posix(), home=home)
     _review_table.add(working, "1", "exec-review", "sample.py:1", "作業側", "詳細")
     _review_table.add(saved, "1", "exec-review", "sample.py:2", "保存側", "詳細")
 
     with pytest.raises(_wi_web_input.WebInputError, match="取得後に保存元") as exc_info:
-        _atk_plans.commit_plan(notes, name, home=home)
+        _plans_commit.commit_plan(notes, name, home=home)
 
     _assert_guides_series_head_name(exc_info.value.next_action)
     assert working.is_file()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is not None
+    assert _plans_checkout.read_checkout_record(pathlib.Path(name)) is not None
 
 
 def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_path: pathlib.Path) -> None:
@@ -195,15 +196,15 @@ def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_pat
     _review_table.init(saved)
     git_repository.run_git(notes, "add", saved.relative_to(notes).as_posix())
     git_repository.run_git(notes, "commit", "-m", "add legacy review")
-    (working,) = _atk_plans.checkout_plan(notes, saved_relative.as_posix(), home=home)
+    (working,) = _plans_checkout.checkout_plan(notes, saved_relative.as_posix(), home=home)
     _review_table.add(working, "1", "exec-review", "sample.py:1", "保存済み表の更新", "詳細")
 
-    result = _atk_plans.commit_plan(notes, name, home=home, skip_push=True)
+    result = _plans_commit.commit_plan(notes, name, home=home, skip_push=True)
 
     assert result["plan_file"] == saved_relative.as_posix()
     assert saved.read_bytes() != b""
     assert not working.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is None
+    assert _plans_checkout.read_checkout_record(pathlib.Path(name)) is None
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -219,21 +220,21 @@ def test_ci_review_edit_returns_to_explicit_new_root(tmp_path: pathlib.Path) -> 
         _review_table.init(path)
     before = old.read_bytes()
     with pytest.raises(_wi_web_input.WebInputError, match="同名の保存済み"):
-        _atk_plans.checkout_plan(notes, relative.as_posix(), home=home)
+        _plans_checkout.checkout_plan(notes, relative.as_posix(), home=home)
 
-    (working,) = _atk_plans.checkout_plan(notes, str(saved), home=home)
+    (working,) = _plans_checkout.checkout_plan(notes, str(saved), home=home)
     assert working == _plan_file.working_plans_root(home).with_name("wi-processing-lists") / saved.name
     _review_table.add(working, "1", "exec-review", "sample.py:1", "指摘", "仕様")
     expected = working.read_bytes()
     saved.write_bytes(before + b"concurrent")
     with pytest.raises(_wi_web_input.WebInputError, match="取得後に保存元") as conflict:
-        _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+        _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
     assert str(working) in conflict.value.next_action
     assert str(_plan_file.working_plans_root(home) / working.name) not in conflict.value.next_action
     assert old.read_bytes() == before
     assert working.read_bytes() == expected
     saved.write_bytes(before)
-    result = _atk_plans.commit_plan(notes, working.name, home=home, skip_push=True)
+    result = _plans_commit.commit_plan(notes, working.name, home=home, skip_push=True)
 
     assert result.get("kind") == "ci-review"
     assert result["paths"] == (f"wi-processing-lists/{relative.as_posix()}",)
@@ -256,7 +257,7 @@ def test_ci_checkout_does_not_remove_dangling_working_link(tmp_path: pathlib.Pat
     working.symlink_to(target)
 
     with pytest.raises(_wi_web_input.WebInputError, match="同名ファイル"):
-        _atk_plans.checkout_plan(notes, str(saved), home=home)
+        _plans_checkout.checkout_plan(notes, str(saved), home=home)
 
     assert working.readlink() == target
     assert saved.is_file()
@@ -282,12 +283,12 @@ def test_explicit_wi_review_save_keeps_other_work_and_retries_conflict(
     saved.parent.mkdir(parents=True, exist_ok=True)
     saved.write_bytes(b"conflict")
     with pytest.raises(_wi_web_input.WebInputError, match="異な"):
-        _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+        _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
     assert saved.read_bytes() == b"conflict"
     assert working.read_bytes() == b""
     assert record.read_bytes() == content
     saved.unlink()
-    result = _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    result = _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
     assert result.get("kind") == "wi-review"
     assert not working.exists() and not record.exists()
     assert other.is_file()
@@ -295,7 +296,7 @@ def test_explicit_wi_review_save_keeps_other_work_and_retries_conflict(
     assert saved.with_name(record.name).read_bytes() == content
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
     assert git_repository.run_git(notes, "rev-list", "--count", "@{u}..HEAD").stdout.strip() == "1"
-    assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working, record)
+    assert _plans_checkout.checkout_plan(notes, str(saved), home=home) == (working, record)
     assert working.read_bytes() == b"" and record.read_bytes() == content
 
 
@@ -306,7 +307,7 @@ def _checked_out_wi_review(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathli
     saved.parent.mkdir(parents=True)
     saved.write_bytes(b"saved")
     git_repository.commit_all(notes, "レビュー表を保存")
-    (working,) = _atk_plans.checkout_plan(notes, str(saved), home=home)
+    (working,) = _plans_checkout.checkout_plan(notes, str(saved), home=home)
     return home, notes, saved, working
 
 
@@ -315,7 +316,7 @@ def test_wi_review_checkout_keeps_the_table_already_checked_out(tmp_path: pathli
     home, notes, saved, working = _checked_out_wi_review(tmp_path)
     working.write_bytes(b"edited")
     with pytest.raises(_wi_web_input.WebInputError, match="作業先に同名ファイルがあります"):
-        _atk_plans.checkout_plan(notes, str(saved), home=home)
+        _plans_checkout.checkout_plan(notes, str(saved), home=home)
     assert working.read_bytes() == b"edited"
 
 
@@ -323,6 +324,6 @@ def test_wi_review_checkout_keeps_the_table_already_checked_out(tmp_path: pathli
 def test_wi_review_saved_in_an_earlier_month_is_updated_in_place(tmp_path: pathlib.Path) -> None:
     home, notes, saved, working = _checked_out_wi_review(tmp_path)
     working.write_bytes(b"edited")
-    _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
     assert saved.read_bytes() == b"edited"
     assert list(notes.glob(f"plans/*/*/{saved.name}")) == [saved]

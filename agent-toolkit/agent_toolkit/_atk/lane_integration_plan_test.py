@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import sys
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_treatments
+from agent_toolkit._atk import lane_treatments, plans_checkout
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
@@ -91,6 +92,48 @@ def test_lane_with_saved_plan_integrates_twice(
     assert git_repository.git_output(notes, "show", f"HEAD:{relative}") == expected
 
 
+@pytest.mark.parametrize("stage", ["working", "checked-out"])
+@pytest.mark.cpu_limit(4.0, reason="更新の前の版が残した形から、保存・取り出し・再保存・取り込みを実Gitで通す。")
+def test_lane_started_with_a_list_of_the_previous_version_finishes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stage: str
+) -> None:
+    repo, record, notes, working = _prepare(tmp_path, monkeypatch, capsys)
+    source, review = _working_plan(working, record["worktree"])
+    owner = source.with_suffix(".owner.json")
+    owner.write_text('{"session_id": "previous", "recorded_at": "2026-10-23T10:23:00+09:00"}\n', encoding="utf-8")
+    source.with_name(f"{source.name}.lock").touch()
+    (working / ".agent-toolkit-plan-create.lock").touch()
+    saved = notes / "plans/2026/10" / _NAME
+    if stage == "checked-out":
+        # 更新の前の版は、旧形式の付属も取り出し、取得記録へ書いていた。 pyfltr: allow-comment(判断の理由)
+        detail = source.with_suffix(".detail.md")
+        detail.write_text("# 詳細\n", encoding="utf-8")
+        members = (source, review, detail)
+        saved.parent.mkdir(parents=True)
+        checkout = plans_checkout.checkout_record_root(pathlib.Path(_NAME))
+        (checkout / "files").mkdir(parents=True)
+        (checkout / "meta.json").write_text(json.dumps({"relative_main": f"2026/10/{_NAME}"}), encoding="utf-8")
+        for member in members:
+            shutil.copy(member, saved.parent)
+            shutil.copy(member, checkout / "files")
+        git_repository.commit_all(notes, "以前の版の一覧")
+        git_repository.run_git(notes, "push")
+    review.write_text("更新の後の指摘\n", encoding="utf-8")
+
+    _lists(capsys, "commit", source)
+    assert not source.exists() and not review.exists() and not owner.exists()
+    assert not source.with_suffix(".created.json").exists()
+    assert plans_checkout.read_checkout_record(pathlib.Path(_NAME)) is None
+    _lists(capsys, "checkout", saved)
+    review.write_text("再開した後の指摘\n", encoding="utf-8")
+    _lists(capsys, "commit", source)
+    head = _commit(record, _WI)
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head, "--leave", _OTHER_WI))
+    assert (code, result.get("phase")) == (0, "finalized"), stderr
+    assert saved.with_suffix(".exec-review.tsv").read_text(encoding="utf-8") == "再開した後の指摘\n"
+    assert saved.with_suffix(".detail.md").is_file() is (stage == "checked-out"), "旧形式の付属は保存先に残す"
+
+
 @pytest.mark.parametrize("lane", ["plan", "wi-only"])
 @pytest.mark.cpu_limit(5.0, reason="レビューの記録から表の取り直しを経て、同じレーンを実Gitで2回取り込む。")
 def test_findings_added_after_save_keep_earlier_findings(
@@ -133,29 +176,6 @@ def test_findings_added_after_save_keep_earlier_findings(
     [saved] = notes.glob(f"plans/*/*/{table.name}")
     content = git_repository.git_output(notes, "show", f"HEAD:{saved.relative_to(notes).as_posix()}")
     assert "初回の指摘" in content and "二回目の指摘" in content
-
-
-@pytest.mark.cpu_limit(3.0, reason="未保存の計画を残した取り込みを、事前の検査と本実行の両方で通す。")
-def test_unsaved_plan_is_reported_without_stopping(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, record, _notes, working = _prepare(tmp_path, monkeypatch, capsys)
-    source, review = _working_plan(working, record["worktree"])
-    unrelated, _ = _working_plan(working, record["worktree"], "20261023-000000-009.md", "23-1024_other.md")
-    unreadable = working / "23-1025_unreadable.md"
-    unreadable.write_bytes(b"\xff")
-    before = source.read_bytes(), review.read_bytes()
-    head = _commit(record, _WI)
-    args = _integration_args(record, repo, head)
-    code, _, stderr = _invoke(capsys, *args, "--check-only")
-    assert code == 0 and "計画が保存されずに残っている" not in stderr, "渡す前の確認では保存を求めない"
-    code, result, stderr = _invoke(capsys, *args)
-    assert code == 0, stderr
-    [line] = [line for line in stderr.splitlines() if "計画が保存されずに残っている" in line]
-    assert str(source) in line and unrelated.name not in line and unreadable.name not in line
-    assert "atk wi-processing-lists commit" in stderr
-    assert result["phase"] == "finalized"
-    assert (source.read_bytes(), review.read_bytes()) == before
 
 
 @pytest.mark.parametrize("phase", ["verified", "git-integrated"])
@@ -206,7 +226,7 @@ def test_integration_started_by_old_version_finishes(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert f"{head[:7]}で取り込んだ" in wi_entry_files.entry_path(notes, _WI, state="adopted").read_text(encoding="utf-8")
     assert json.loads(path.read_text(encoding="utf-8"))["treatments"] == {_WI: "adopt"}
-    assert source.is_file() and str(source) in stderr
+    assert source.is_file()
 
 
 @pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteにWIを送る実取り込みを確かめる。")

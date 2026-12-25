@@ -2,16 +2,13 @@ import argparse
 import json
 import os
 import pathlib
-import subprocess
 import sys
 
 import pytest
 
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import next_action, plugin_environment
-from agent_toolkit._plan import locations
-from agent_toolkit._testing import git_repository, plan_fixture, subprocess_diagnostics
-from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
+from agent_toolkit._common import next_action
+from agent_toolkit._testing import subprocess_diagnostics
 
 
 @pytest.mark.parametrize("case,kind", [("weekday-queries", "dialogue"), ("verification-status", "single")])
@@ -279,62 +276,11 @@ def test_dispatch_keeps_worktree_inputs_independent(
     ]
 
 
-@pytest.mark.usefixtures("share_package_caches")
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "外部cwdと隔離homeから実登録済みwi-processing-list-createを起動し、独立したimport解決と保存を確認する（Linux CI "
-        "CPU合計最大0.815秒）。"
-    ),
-)
-def test_registered_list_create_runs_outside_repository_without_pythonpath(tmp_path: pathlib.Path) -> None:
-    repository = git_repository.init_repository(tmp_path / "repository", commit_message="base")
-    source = tmp_path / "source.md"
-    source.write_text(plan_fixture.wi_list_plan(repo=repository), encoding="utf-8")
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    isolated_home = tmp_path / "home"
-    executable = run_script.PLUGIN_ROOT / "scripts/atk"
-    assert executable.is_file()
-    environment = dict(os.environ)
-    environment.pop("PYTHONPATH", None)
-    environment.pop("VIRTUAL_ENV", None)
-    environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
-    prepare_plugin_environment(run_script.PLUGIN_ROOT, environment)
-
-    result = subprocess.run(
-        [
-            executable,
-            "run-script",
-            "wi-processing-list-create",
-            "--",
-            "--main-source",
-            str(source),
-            "--name",
-            "01-0000_external-entry",
-            "--home",
-            str(isolated_home),
-            "--work-dir",
-            str(repository),
-        ],
-        cwd=outside,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    output = pathlib.Path(result.stdout.strip())
-    assert output == isolated_home / ".claude" / locations.CREATION_DIRECTORY / "01-0000_external-entry.md"
-    assert output.is_file()
-
-
 def test_unregistered_script_lists_registered_names() -> None:
     with pytest.raises(next_action.ActionableError) as raised:
         run_script.registered_script_path("unknown-script")
 
-    assert "wi-processing-list-create" in raised.value.next_action
+    assert "session-review-prepare" in raised.value.next_action
     assert "session-review-prepare" in raised.value.next_action
 
 
@@ -347,10 +293,10 @@ def test_string_system_exit_is_reported_as_failure_with_next_action(
 
     monkeypatch.setattr(run_script.runpy, "run_path", exit_with_message)
 
-    assert run_script.dispatch(argparse.Namespace(script_name="wi-processing-list-create", script_args=[])) == 1
+    assert run_script.dispatch(argparse.Namespace(script_name="session-review-prepare", script_args=[])) == 1
 
     lines = capsys.readouterr().err.splitlines()
     assert lines[0].startswith("失敗: ")
     assert "入力ファイルが無い" in lines[0]
     assert lines[1].startswith("次の操作: ")
-    assert "atk run-script wi-processing-list-create -- --help" in lines[1]
+    assert "atk run-script session-review-prepare -- --help" in lines[1]

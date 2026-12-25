@@ -297,6 +297,44 @@ async def test_render_file_html_keys_cache_by_text_digest(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("header", "body", "expected"),
+    [
+        (
+            "launch_route: implement\ntarget_repo: C:/Users/me/repo\nrelated_wis:\n  - 20261216-162228-001.md\n",
+            "# 題\n",
+            ("implement", "C:/Users/me/repo", "20261216-162228-001.md"),
+        ),
+        (
+            "launch_route: implement\ntarget_repo: /home/me/repo\nrelated_wis:\n  - 20261216-162228-001.md\n",
+            "# 題\n\n## 判断\n\n本文の1行\n",
+            ("/home/me/repo", "20261216-162228-001.md", "<h2>判断</h2>", "本文の1行"),
+        ),
+        (
+            "type: list\nrepo: github.com/example/repo\nrelated_wis:\n  - 20261216-162228-001.md\n",
+            "# 題\n\n本文の1行\n",
+            ("repo: github.com/example/repo", "20261216-162228-001.md", "<h1>題</h1>", "本文の1行"),
+        ),
+        (
+            "launch_route: implement\ntarget_repo: 相対パス\nrelated_wis: []\n",
+            "# 題\n",
+            ("target_repo: 相対パス", "<h1>題</h1>"),
+        ),
+    ],
+)
+async def test_saved_wi_list_is_never_blank(
+    tmp_path: pathlib.Path, index_path: pathlib.Path, header: str, body: str, expected: tuple[str, ...]
+) -> None:
+    del index_path
+    root = tmp_path / "plans"
+    root.mkdir()
+    context = _context(root)
+    _plan(root, "plan.md", f"---\n{header}---\n\n{body}", mtime=3_000.0)
+    rendered = await plans.render_file_html(context, "local-host", context.roots[0].source_id, "plan.md")
+    assert not [text for text in expected if text not in rendered]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["schedule", "start", "none"])
 async def test_local_watch_acquisition_and_release_are_owned(
     tmp_path: pathlib.Path, index_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str

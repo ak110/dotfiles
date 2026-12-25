@@ -667,7 +667,7 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
     nav = page.get_by_role("navigation", name="画面")
     try:
         await noticed.wait()
-        await nav.get_by_role("link", name="処理対象WI一覧").click()
+        await nav.get_by_role("link", name="レビューの記録").click()
         assert attempts == 1
     finally:
         release.set()
@@ -723,7 +723,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     status = page.locator("#sessions-search-status")
     await expect(status).to_contain_text("検索できない記録")
     nav = page.get_by_role("navigation", name="画面")
-    await nav.get_by_role("link", name="処理対象WI一覧").click()
+    await nav.get_by_role("link", name="レビューの記録").click()
     await expect(status).to_have_text("検索を中断しました。")
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")

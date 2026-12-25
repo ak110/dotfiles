@@ -492,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     state = read_state(args.session_id)
     print(
         json.dumps(
-            {key: state.get(key) for key in ("session_title_kind", "last_hook_session_title", "current_plan_file_path")},
+            {key: state.get(key) for key in ("session_title_kind", "last_hook_session_title")},
             ensure_ascii=False,
         )
     )

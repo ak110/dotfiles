@@ -98,10 +98,8 @@ def _build_fixture(
         payload["last_assistant_message"] = ""
     elif fixture_name == "user_prompt_submit":
         home = tmp_path / "home-prompt"
-        plan = home / ".claude" / "plans" / "draft.md"
-        plan.parent.mkdir(parents=True)
-        plan.write_text("# 計画\n", encoding="utf-8")
-        assert session_state.update_state(session_id, lambda _previous: {"current_plan_file_path": str(plan)})
+        home.mkdir()
+        assert session_state.update_state(session_id, lambda _previous: {"session_title_kind": "process-wi"})
         payload["prompt"] = "続行します"
         env.update({"HOME": str(home), "USERPROFILE": str(home)})
     return payload, env
@@ -155,7 +153,7 @@ def test_registered_hook_output_matches_event_contract(
         assert validate_hook_output(event_name, output, host=host) == []
         _assert_context_fits_without_fallback(output)
         if event_name == "UserPromptSubmit" and host == "claude-code":
-            assert output["hookSpecificOutput"]["sessionTitle"] == "draft"
+            assert output["hookSpecificOutput"]["sessionTitle"] == "process-wi"
             assert not (tmp_path / "claude-agent-toolkit-session-title").exists()
 
 
