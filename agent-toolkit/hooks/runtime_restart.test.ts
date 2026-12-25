@@ -10,7 +10,6 @@ for (const scenario of ["restart", "update", "none", "other", "repl", "failure",
     let core = 0;
     on("session.id", () => ({ value: scenario === "path" ? "invalid/id" : "controller" }));
     on("session.start", (_$, e) => ({ cwd: e.cwd }));
-    on("command.register", (_$, e) => ({ value: { command: e.name } }));
     on("command.run", () => { core++; return ["other", "repl"].includes(scenario) ? { text: "Can't restart while work is running in the background" } : {}; });
     on("fs.list", () => ({ value: withWait ? [{ name: `ui-request-controller-${"a".repeat(32)}.txt`, kind: "file", size: 1, mtimeMs: 0, isLink: false }] : [] }));
     on("fs.exists", () => ({ value: true }));
@@ -63,7 +62,6 @@ for (const status of ["completed", "failed", "killed"] as const) {
     const stopped: string[] = [];
     on("session.id", () => ({ value: "controller" }));
     on("session.start", (_$, e) => ({ cwd: e.cwd }));
-    on("command.register", (_$, e) => ({ value: { command: e.name } }));
     on("command.run", () => ({ text: "再起動を受理した" }));
     on("fs.list", () => ({ value: Object.keys(requests).map((id) => ({ name: `ui-request-controller-${id}.txt`, kind: "file", size: 1, mtimeMs: 0, isLink: false })) }));
     on("fs.exists", () => ({ value: true }));
@@ -112,7 +110,6 @@ for (const outcome of ["failed-write", "new-record", "unknown-command"] as const
     const isRestartRecord = (path: string) => path.endsWith("/restart-controller.txt");
     on("session.id", () => ({ value: "controller" }));
     on("session.start", (_$, e) => ({ cwd: e.cwd }));
-    on("command.register", (_$, e) => ({ value: { command: e.name } }));
     const waitRequest = `ui-request-controller-${"a".repeat(32)}.txt`;
     on("fs.list", () => ({ value: [{ name: waitRequest, kind: "file", size: 1, mtimeMs: 0, isLink: false }] }));
     on("fs.exists", () => ({ value: true }));

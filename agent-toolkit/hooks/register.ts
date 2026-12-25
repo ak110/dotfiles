@@ -8,7 +8,6 @@ import { register as registerUsageLimitResume } from "./usage_limit_resume.ts";
 import { questionRoute, recoveryRoute, toolDescription } from "./send_to_user.tsx";
 import { register as registerUIRequests } from "./ui_requests.tsx";
 import { register as registerRuntimeRestart, restoreRuntimeRestart } from "./runtime_restart.ts";
-import { register as registerAgentPanel } from "./agent_panel.ts";
 import { register as registerRuntimeChanges, registerRecoveryTool, restoreRuntimeChange } from "./runtime_changes.ts";
 
 const SEND_TO_USER = "mcp__plugin_agent-toolkit_agents_server__send_to_user";
@@ -51,9 +50,6 @@ export const register: Register = (on) => {
   });
   on("session.start", async ($, e, next) => {
     usageLimitSession.delegated = await isDelegated($);
-    if (!(await isDelegated($))) {
-      await $.command.register({ name: "atk", description: "担当への追送・effort変更・推定費用を表示する", immediate: true });
-    }
     const result = await next(e);
     await restoreRuntimeChange($);
     const sessionId = await $.session.id();
@@ -76,6 +72,5 @@ export const register: Register = (on) => {
   registerUIRequests(on);
   registerUsageLimitResume(on, usageLimitSession);
   registerRuntimeRestart(on, usageLimitSession);
-  registerAgentPanel(on);
   registerRuntimeChanges(on);
 };

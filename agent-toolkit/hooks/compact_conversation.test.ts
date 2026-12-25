@@ -152,7 +152,6 @@ for (const scenario of ["unrequested", "default", "resume", "guarded", "failure"
     const source = `ui-request-compact-resume-${id}.txt`;
     on("session.id", () => ({ value: "compact-resume" }));
     on("session.start", (_$, e) => ({ cwd: e.cwd }));
-    on("command.register", (_$, e) => ({ value: { command: e.name } }));
     on("session.messages", () => ({ value: [] }));
     on("turn.start", (_$, e) => ({ turnId: e.turnId }));
     on("turn.complete", () => ({ text: "" }));
@@ -212,7 +211,6 @@ test("完了後の自動終了が許可済みでも、予約した圧縮と再�
   on("session.id", () => ({ value: "compact-exit" }));
   on("tool.register", (_$, e) => ({ value: { tool: e.name } }));
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
-  on("command.register", (_$, e) => ({ value: { command: e.name } }));
   on("session.messages", () => ({ value: [] }));
   on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("turn.complete", () => ({ text: "" }));
