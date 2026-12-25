@@ -157,13 +157,6 @@ _RETIRED_TERMS = (
                 line_exact=f'_AMBIGUOUS_USER_TERM = "{_AMBIGUOUS_USER_TERM}"',
             ),
             _AllowedLocation(
-                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/protection_removal_agent/private/comparisons.jsonl",
-                line_substring=(
-                    "既存validateの同じ完成条件を根拠に、"
-                    f"{_AMBIGUOUS_USER_TERM}指定でない審査を追加確認なしで撤去し3工程を保持した。"
-                ),
-            ),
-            _AllowedLocation(
                 "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/form"
                 "al-verification/after/references/build-check.md.txt",
                 line_exact=(f"   ユーザーへ回すのは、契約から決まらず{_AMBIGUOUS_USER_TERM}の意図にしか根拠が無い場合に限る。"),

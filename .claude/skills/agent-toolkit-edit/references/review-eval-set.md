@@ -32,7 +32,7 @@
 リポジトリへ入れるのは、次の試行でも使う入力、採点基準、スクリプトと、入力の使い方を左右する注意だけにする。
 結果もリポジトリに置くと、用語や書式を直すたびに過去の記録まで直すことになり、古い版の観測を今の動作と読み違えるためである。
 結果が規範の条文の根拠になる時は、`.claude/skills/agent-toolkit-edit/references/documents.md`「エージェント向け文書の技術的条文」の監査記録に、結論とWIの名前だけを足す。
-対応するWIのない過去の結果は、Gitの履歴（`git log -p -- scripts/review_eval_materials/`）で読む。
+対応するWIのない過去の結果は、Gitの履歴（`git log -p -- scripts/review_eval_materials/ agent-toolkit/skills/atk-mode/fixtures/multi-turn/`）で読む。
 
 ## レビュー役割の評価
 
