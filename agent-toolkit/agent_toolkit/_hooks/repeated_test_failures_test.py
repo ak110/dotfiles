@@ -36,29 +36,75 @@ def _write(path: pathlib.Path, rows: list[dict]) -> str:
     return str(path)
 
 
-def _failures(tmp_path: pathlib.Path, *outputs: str, since: float = 0.0) -> dict[str, int]:
-    path = _write(tmp_path / f"{_SESSION}.jsonl", [_claude(at, text) for at, text in enumerate(outputs, start=1)])
+def _run(at: float, command: str, text: str) -> list[dict]:
+    call = {"type": "tool_use", "id": f"t{at}", "name": "Bash", "input": {"command": command}}
+    return [{"type": "assistant", "timestamp": _stamp(at), "message": {"content": [call]}}, _claude(at, text)]
+
+
+def _failures(tmp_path: pathlib.Path, *runs: tuple[str, str], since: float = 0.0) -> dict[str, int]:
+    rows = [row for at, (command, text) in enumerate(runs, start=1) for row in _run(at, command, text)]
+    path = _write(tmp_path / f"{_SESSION}.jsonl", rows)
     return repeated_test_failures.repeated_failures({"session_id": _SESSION, "transcript_path": path}, since)
 
 
+_RUN_A, _RUN_B, _RUN_ALL = "pytest tests/a_test.py", "pytest tests/b_test.py", "pytest tests"
+
+
 @pytest.mark.parametrize(
-    ("outputs", "expected"),
+    ("runs", "expected"),
     [
-        ((_pytest(1.1, _A), _pytest(1.2, _A), _pytest(1.3, _A, _B)), {_A: 3}),
-        ((_pytest(1.1, _A), "編集した", _pytest(1.2, _A)), {_A: 2}),
-        ((_pytest(1.1, _A), _pytest(1.1, _A), _pytest(1.1, _A)), {}),
-        ((_pytest(1.1, _A), _pytest(1.2, _A), _pytest(1.3)), {}),
-        ((_pytest(1.1, _A), _pytest(1.2, _B)), {}),
-        ((f"FAILED {_A}", f"FAILED {_A} 読み直し"), {}),
+        (((_RUN_A, _pytest(1.1, _A)), (_RUN_A, _pytest(1.2, _A)), (_RUN_ALL, _pytest(1.3, _A, _B))), {_A: 3}),
+        (
+            (
+                (_RUN_A, _pytest(1.1, _A)),
+                (_RUN_B, "5 passed in 1.0s"),
+                (_RUN_A, _pytest(1.2, _A)),
+                (_RUN_B, "5 passed in 2.0s"),
+                (_RUN_A, _pytest(1.3, _A)),
+                (_RUN_B, "5 passed in 3.0s"),
+            ),
+            {_A: 3},
+        ),
+        (((_RUN_A, _pytest(1.1, _A)), (_RUN_A, _pytest(1.2, _A)), (_RUN_A, "1 failed, 3 passed in 1.3s")), {_A: 2}),
+        (((_RUN_A, "1 failed in 0.03s\nFAILED " + _A),) * 3, {_A: 3}),
+        (((_RUN_A + " > a.log", ""), ("tail a.log", _pytest(1.1, _A)), ("tail a.log", _pytest(1.1, _A))), {}),
+        (((_RUN_A, _pytest(1.1, _A)), ("grep FAILED a.log; tail a.log", _pytest(1.1, _A))), {}),
+        (((_RUN_A, _pytest(1.1, _A)), (_RUN_A, _pytest(1.2, _A)), (_RUN_A, _pytest(1.3))), {}),
+        (((_RUN_A, _pytest(1.1, _A)), (_RUN_A, _pytest(1.2, _A)), (_RUN_ALL, "90 passed in 1.3s")), {}),
+        (((_RUN_A, _pytest(1.1, _A)), (_RUN_A, _pytest(1.2, _A)), (_RUN_A + " -k other", _pytest(1.3))), {_A: 2}),
+        (
+            (
+                (_RUN_A, _pytest(1.1, _A)),
+                (_RUN_A, _pytest(1.2, _A)),
+                (_RUN_A + " > $M/a.log 2>&1", ""),
+                ("sleep 5; tail -3 $M/a.log", _pytest(1.3)),
+            ),
+            {},
+        ),
+        (((_RUN_A, _pytest(1.1, _A)), (_RUN_B, _pytest(1.2, _B))), {}),
+        (((_RUN_A, f"FAILED {_A}"), (_RUN_A, f"FAILED {_A} 読み直し")), {}),
     ],
-    ids=["repeated", "other-output-between", "same-log-reread", "fixed", "different-tests", "no-run-summary"],
+    ids=[
+        "repeated",
+        "other-tests-between",
+        "names-hidden",
+        "same-duration",
+        "same-log-reread",
+        "reread-after-direct-run",
+        "fixed",
+        "fixed-in-wider-run",
+        "deselected",
+        "fixed-in-redirected-run",
+        "different-tests",
+        "no-run-summary",
+    ],
 )
-def test_counts_only_the_failures_that_still_continue(tmp_path, outputs, expected) -> None:
-    assert _failures(tmp_path, *outputs) == expected
+def test_counts_failures_until_the_test_is_seen_to_pass(tmp_path, runs, expected) -> None:
+    assert _failures(tmp_path, *runs) == expected
 
 
 def test_counts_only_after_the_previous_check(tmp_path) -> None:
-    runs = [_pytest(1 + n / 10, _A) for n in range(4)]
+    runs = [(_RUN_A, _pytest(1 + n / 10, _A)) for n in range(4)]
     assert _failures(tmp_path, *runs, since=2.0) == {_A: 2}
     assert _failures(tmp_path, *runs, since=3.0) == {}
 
@@ -76,7 +122,7 @@ def test_counts_only_after_the_previous_check(tmp_path) -> None:
     ids=["playwright", "vitest", "cargo"],
 )
 def test_reads_the_failures_of_other_test_runners(tmp_path, template, name) -> None:
-    assert _failures(tmp_path, template.format(1.1), template.format(1.2)) == {name: 2}
+    assert _failures(tmp_path, ("make test", template.format(1.1)), ("make test", template.format(1.2))) == {name: 2}
 
 
 def test_each_worker_is_judged_by_its_own_record(tmp_path) -> None:

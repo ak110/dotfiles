@@ -227,7 +227,7 @@ ASSEMBLY: dict[str, str] = {
     "LANGUAGE_COMPLETION_BODY": "今回の完了本文を日本語の説明として判定できない。判定対象の冒頭: {plain_text}\n",
     "LANGUAGE_COMPLETION_FIX": "検出された箇所が自身の説明なら、成果・判断・未達と指定の返却形式、引用・入力素材を保って次の"
     "説明は日本語で書いてください。日本語以外が引用・入力素材・技術的な識別子だけなら、完了本文の書き直しや再出力は不要です。",
-    "REPEATED_TEST_FAILURES": "前の点検の後に、同じ試験が続けて失敗している: {tests}。",
+    "REPEATED_TEST_FAILURES": "前の点検の後に、同じ試験が繰り返し失敗し、成功を確かめていない: {tests}。",
     "REPEATED_TEST_FAILURE": "`{test}`（{count}回）",
     "ANSWERED_UWIS": "回答が届いたのに、まだ着手していないUWIがある: {names}。",
     "ANSWERED_UWIS_UNKNOWN": "回答が届いて未着手のUWIがあるかを確かめられない（{error}）。",
