@@ -201,7 +201,7 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
    - 使い方と見た目の変更は、`develop`への公開で知らせてあるので、便では通知しない（`agent-toolkit:publish-changes/SKILL.md`「使い方が変わる変更」）。
      便で初めて必要になったユーザーの操作と、放っておくと使えなくなる機能やなくなるデータだけを知らせる。
-     知らせ先は、協調モードでは起動元の会話の完了報告、`process-wi`では`agent-toolkit:draft-wi/references/draft-uwi.md`「通知UWIの届け方」に従う通知とする。
+     知らせ先は、対話と単回実行では起動元の会話の完了報告か報告用UWI、process-loopでは通知UWIとする（`agent-toolkit:draft-wi/references/draft-uwi.md`「通知UWIの届け方」）。
      自動で更新される環境に`update-dotfiles`の実行を頼まない。
    - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（ブランチ、PR、run）と再開に必要な情報を記録する。
