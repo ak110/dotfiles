@@ -168,8 +168,9 @@ export function createSettingsView({content, navigation, actions}) {
 
   async function refreshGlatasksStatus() {
     if (!glatasksCard) return;
+    let response;
     try {
-      const response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
+      response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
       if (!response.ok) throw new Error();
       const info = await response.json();
       glatasksCard.retryButton.hidden = true;
@@ -200,7 +201,10 @@ export function createSettingsView({content, navigation, actions}) {
       }
       if (!glatasksBusy) glatasksCard.connectButton.disabled = glatasksCard.connectDisabled;
     } catch {
-      if (readFailing(state.entries.get(""))) {
+      if (!response || readFailing(state.entries.get(""))) {
+        if (glatasksCard.retryButton.hidden) return;
+        glatasksCard.summaryValue.textContent = "確認中…";
+        glatasksCard.statusText.textContent = "連携状態を確認中…";
         glatasksCard.retryButton.hidden = true;
         return;
       }

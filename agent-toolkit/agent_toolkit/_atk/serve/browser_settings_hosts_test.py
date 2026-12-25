@@ -366,9 +366,9 @@ async def test_one_retry_per_cause(
     await expect(reasons).to_have_count(1)
     await _screenshot(page, f"read-error-{initial}-{len(failed)}-{failed[0]}")
     await watch_retry_presses(page)
-    await page.evaluate(_WATCH_FAILED_HOSTS)
     if failed != ("",) and "" in failed:
         await expect(page.locator("[data-failed-host]")).to_have_count(0)
+    await page.evaluate(_WATCH_FAILED_HOSTS)
     for host in failed[:1] if unreachable else failed:
         target = page.locator(f'[data-failed-host="{host}"] button') if host else retry
         await target.click()
@@ -400,7 +400,7 @@ async def test_host_failure_from_before_the_recovery_is_read_again(
             started.set()
             await release.wait()
             await route.abort()
-        elif cut:
+        elif cut and not await retry_pressed(page):
             await route.abort()
         else:
             await route.continue_()
@@ -421,8 +421,8 @@ async def test_host_failure_from_before_the_recovery_is_read_again(
     await expect(retry).to_have_count(1)
     held = True
     await read_again("alpha")
-    await asyncio.wait_for(started.wait(), 10)
-    cut = False
+    await started.wait()
+    await watch_retry_presses(page)
     await page.evaluate(_WATCH_FAILED_HOSTS)
     await retry.click()
     await expect(retry).to_have_count(0)
@@ -430,6 +430,34 @@ async def test_host_failure_from_before_the_recovery_is_read_again(
         release.set()
     await (await again.value).finished()
     await page.evaluate("() => new Promise(requestAnimationFrame)")
+    assert await page.evaluate("window.shownHosts") == []
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saving_a_host_while_the_server_is_down_shows_one_cause(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remotes(tmp_path, monkeypatch, ("alpha",))
+    await screen_harness.prepare_values()
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings?group=serve")
+    item = page.locator('[data-setting="serve_host"]')
+    await _open_setting(item)
+    await expect(item.get_by_label("alpha")).to_have_value("alpha-host")
+    oauth = page.locator("#settings-glatasks-oauth .settings-current-values")
+    await expect(oauth).not_to_have_text("確認中…")
+    before = await oauth.text_content()
+    assert before
+    await page.evaluate(_WATCH_FAILED_HOSTS)
+    await page.route("**/api/**", lambda route: route.abort())
+    await item.get_by_label("alpha").fill("alpha-new")
+    await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(page.get_by_role("button", name=re.compile(r"^(?:.+の設定を)?再取得$"))).to_have_count(1)
+    await expect(page.locator("#settings-glatasks-oauth button", has_text="再取得")).to_be_hidden()
+    await expect(oauth).to_have_text(before)
+    await expect(item.get_by_label("alpha")).to_have_value("alpha-new")
     assert await page.evaluate("window.shownHosts") == []
 
 

@@ -329,10 +329,10 @@ async def test_failed_refresh_keeps_the_field_being_edited(
     snapshot["repositories"] = {repo: {"edit": "allow", "path": "/srv/project"}}
     peer = copy.deepcopy(snapshot)
     peer["shared_identity"] = "other"
-    broken = False
+    broken = ""
 
     async def settings(route: playwright.async_api.Route) -> None:
-        if broken:
+        if broken == "all" or broken == "remote" and "host=remote" in route.request.url:
             await route.abort()
             return
         data = {**peer, "settings_state": "ready"} if "host=remote" in route.request.url else snapshot
@@ -355,10 +355,10 @@ async def test_failed_refresh_keeps_the_field_being_edited(
     failed_host = page.locator(f'#settings-group-{group} [data-failed-host="remote"]')
     failed_screen = page.get_by_text("設定を取得できません", exact=False).filter(visible=True)
     value = "1"
-    for broken in (True, False):
+    for broken in ("remote", "", "all", ""):
         await page.evaluate(_READ_AGAIN)
-        await expect(failed_host).to_have_count(int(broken))
-        await expect(failed_screen).to_have_count(2 * int(broken))
+        await expect(failed_host).to_have_count(int(broken == "remote"))
+        await expect(failed_screen).to_have_count(int(bool(broken)))
         await expect(item).to_have_attribute("open", "")
         await expect(field).to_be_focused()
         assert await field.evaluate("field => field === window.editedField")
@@ -377,7 +377,7 @@ async def test_entering_a_deadline_scrolls_back_to_the_field_pushed_out_by_failu
     broken = False
 
     async def settings(route: playwright.async_api.Route) -> None:
-        if broken:
+        if broken and "host=remote" in route.request.url:
             await route.abort()
         else:
             await route.fulfill(json={**snapshot, "settings_state": "ready", "hosts": ["remote"]})

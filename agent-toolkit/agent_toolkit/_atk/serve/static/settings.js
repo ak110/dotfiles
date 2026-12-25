@@ -112,6 +112,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       }
       return true;
     } catch (error) {
+      if (host) await loadHost("", {background: true});
       if (!entries.has(host)) return;
       again = Boolean(host) && began !== recoveries;
       if (again) return;
@@ -159,7 +160,9 @@ async function readLocal(background, preload) {
   } catch (error) {
     if (background || readFailure(error.status) !== "temporary") throw error;
     await new Promise(resolve => setTimeout(resolve, 1500));
-    return await request("");
+    const data = await request("");
+    recoveries++;
+    return data;
   }
 }
 
