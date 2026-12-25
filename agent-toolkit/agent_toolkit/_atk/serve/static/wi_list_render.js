@@ -282,7 +282,7 @@ function hasNonStateFilters() {
   const query = buildQuery();
   return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
     query.has('target_repo') || query.has('target_branch') || query.has('source') ||
-    query.has('merge_pending') || query.has('cooldown');
+    query.has('merge_pending') || query.has('cooldown') || query.has('priority');
 }
 
 let emptyClearable = false;

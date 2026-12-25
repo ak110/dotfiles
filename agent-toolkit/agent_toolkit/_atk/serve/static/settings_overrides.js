@@ -1,4 +1,5 @@
 import {formatCliTime} from "./common.js";
+import {confirmAction} from "./confirm_dialog.js";
 import {createDraftOffer, draftInField, focusRestored, hasRestorableValues, leaveField, readDraft, restoreValues, storeValues} from "./drafts.js";
 import {button, control, createRowSummary, element, hostLabel, onItemClose, setValue} from "./settings_parts.js";
 
@@ -128,9 +129,12 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       submit.type = "submit";
       const footer = element("div", "", "form-actions settings-form-actions");
       footer.append(output, submit);
-      const clear = button("一時指定を全解除", () => {
-        if (Object.keys(values).length) void actions.run(host, {action: "temporary-clear"}, output);
-      }, "button-secondary settings-form-start form-actions-start");
+      const clear = button("一時指定を全解除", async () => {
+        const size = Object.keys(values).length;
+        if (!size) return;
+        if (await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
+          action: "全解除する", danger: true})) void actions.run(host, {action: "temporary-clear"}, output);
+      }, "button-danger settings-form-start form-actions-start");
       const showClear = () => clear.classList.toggle("settings-reserved", !Object.keys(values).length);
       showClear();
       const removal = element("div", "", "form-actions settings-form-actions");

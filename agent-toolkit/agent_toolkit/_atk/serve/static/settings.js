@@ -337,7 +337,10 @@ document.getElementById("settings-search-clear").addEventListener("click", () =>
 });
 content.addEventListener("input", ({target}) => {
   const row = view.allRows().find(({inputs}) => inputs.includes(target));
-  if (row) storeRowDraft(row);
+  if (row) {
+    storeRowDraft(row);
+    if (row.result.textContent.startsWith("保存しました。")) row.result.textContent = "";
+  }
   updateUnsaved();
 });
 content.addEventListener("change", updateUnsaved);

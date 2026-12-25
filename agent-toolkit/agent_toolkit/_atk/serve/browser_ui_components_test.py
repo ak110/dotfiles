@@ -133,6 +133,8 @@ async def test_irreversible_actions_require_the_danger_part(browser: playwright.
       <button class="button-primary wide" hidden>受け付けを止めて、終わったら停止</button>
       <button class="button-secondary">受け付けを止める</button>
       <button aria-label="登録を削除"></button>
+      <button class="button-secondary">一時指定を全解除</button><button class="button-secondary">解除</button>
+      <button class="button-secondary">保留を解除</button>
       <button class="button-danger">削除</button>
       <button class="button-danger-confirm">本文を置き換える</button>
       <button class="button-primary">確認した</button><button class="button-secondary">確認した</button>
@@ -145,4 +147,6 @@ async def test_irreversible_actions_require_the_danger_part(browser: playwright.
         "受け付けを止めて、終わったら停止: button-primary wide",
         "受け付けを止める: button-secondary",
         "登録を削除: 部品なし",
+        "一時指定を全解除: button-secondary",
+        "解除: button-secondary",
     ]

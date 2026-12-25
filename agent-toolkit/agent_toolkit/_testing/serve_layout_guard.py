@@ -40,7 +40,7 @@ DANGER_ROLES_SCRIPT = """() => [...document.querySelectorAll('button')]
   .filter(button => !button.closest('#answer-choices') && button.getAttribute('role') !== 'tab')
   .filter(button => !button.className || /(^|\\s)button-/.test(button.className))
   .map(button => ({label: button.textContent.trim() || button.getAttribute('aria-label') || '', part: button.className}))
-  .filter(({label, part}) => /削除|破棄|消去|停止|止め|置き換える/.test(label))
+  .filter(({label, part}) => /削除|破棄|消去|停止|止め|置き換える|全解除|^解除/.test(label))
   .filter(({part}) => !/(^|\\s)button-danger(-confirm)?(\\s|$)/.test(part))
   .map(({label, part}) => `${label}: ${part || '部品なし'}`)"""
 

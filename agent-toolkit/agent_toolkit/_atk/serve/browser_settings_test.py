@@ -176,6 +176,7 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     await expect(note).not_to_contain_text("初回の自動選定候補: ")
     assert config_screen.saved_setting_value("write_models") == "agy:missing,claude:missing,codex:missing"
     await clear.click()
+    await expect(row.locator(".settings-row-result")).to_have_text("")
     await save.click()
     await expect(clear).to_be_hidden()
     assert config_screen.saved_setting_value("write_models") == ""
@@ -582,6 +583,10 @@ async def test_settings_temporary_repository_and_array_operations(
     await playwright.async_api.expect(key).to_contain_text("実効値: false（一時指定）")
     temporary = page.locator('[data-temporary-host=""]')
     await temporary.get_by_role("button", name="一時指定を全解除").click()
+    await page.locator("#confirm-dialog").get_by_role("button", name="キャンセル").click()
+    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("false")
+    await temporary.get_by_role("button", name="一時指定を全解除").click()
+    await page.locator("#confirm-dialog").get_by_role("button", name="全解除する").click()
     await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("true")
 
 

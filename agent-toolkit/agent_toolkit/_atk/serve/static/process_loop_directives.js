@@ -1,4 +1,5 @@
 import {BASE_PATH, formatDisplayTime, setBusy, textWithIdentifiers, loadingState} from "./common.js";
+import {confirmAction} from "./confirm_dialog.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
@@ -38,7 +39,6 @@ function setDirectivesResult(text, kind) {
 }
 
 async function releaseKeptDirective(id, button) {
-  if (button.getAttribute("aria-disabled") === "true") return;
   setBusy(button, true);
   setDirectivesResult("", "");
   const {state, payload, message} = await settleAnswer(
@@ -75,11 +75,15 @@ function renderDirectiveRow(row, {releasable}) {
   if (releasable && row.id) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "button-secondary process-loop-directive-release";
+    button.className = "button-danger process-loop-directive-release";
     button.dataset.end = "";
     button.textContent = "解除";
     button.setAttribute("aria-label", `解除: ${row.id}`);
-    button.addEventListener("click", () => void releaseKeptDirective(row.id, button));
+    button.addEventListener("click", async () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      if (await confirmAction({title: "指示の解除の確認", text: `次の指示を解除しますか？守られなくなり、一覧からも消えます。\n\n${row.text ?? ""}`,
+        action: "解除する", danger: true})) void releaseKeptDirective(row.id, button);
+    });
     header.append(button);
   }
   const body = document.createElement("p");
