@@ -263,7 +263,8 @@ def test_malformed_payload_allows_stop() -> None:
 @pytest.mark.parametrize("completion", [False, True])
 def test_an_unreadable_agent_database_keeps_the_other_stop_output(monkeypatch, tmp_path, completion) -> None:
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor", "permission_denial_notice"))
-    monkeypatch.setattr(permission_denial_notice, "evaluate", lambda _payload: ("notify", "ほかの案内"))
+    other = ("approve", "") if completion else ("notify", "ほかの案内")
+    monkeypatch.setattr(permission_denial_notice, "evaluate", lambda _payload: other)
     agent_rows.start(_CHILD, _OWNER)
     agents_db.database_path().write_bytes(b"broken" * 1000)
     logged: list[tuple[str, dict]] = []
@@ -278,7 +279,7 @@ def test_an_unreadable_agent_database_keeps_the_other_stop_output(monkeypatch, t
         transcript = tmp_path / "transcript.jsonl"
         transcript.write_text("", encoding="utf-8")
         payload["transcript_path"] = str(transcript)
-    assert _stop(**payload) == "ほかの案内"
+    assert _stop(**payload) == ("" if completion else "ほかの案内")
     assert {"check_error"} | ({"completion_exit_error"} if completion else set()) <= {kind for kind, _context in logged}
 
 

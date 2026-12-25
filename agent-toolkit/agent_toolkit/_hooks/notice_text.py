@@ -50,7 +50,8 @@ FREE_TEXT_ANSWER = NoticeText(
 
 REPORT_DELIVERY_CONTINUED_AFTER_TEXT = NoticeText(
     "送達指定のあるセッションで、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
-    "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。",
+    "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。"
+    "作業が全部終わった時の完了報告は、最後でも `send_to_user` の `kind: completion` で送ります。",
 )
 SCOPE_DELIVERY_UNCONFIRMED = NoticeText(
     "この発話の理解は送達結果を確認できていません。未表示とは限りません。",
@@ -64,7 +65,13 @@ SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI = NoticeText(
 )
 REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
     "送達指定のあるセッションで、ツール呼び出しと同じ応答に通常本文があります。",
-    "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、最後の回答は通常のテキストで書いてください。",
+    "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、最後の回答は通常のテキストで書いてください。"
+    "作業が全部終わった時の完了報告は、最後でも `send_to_user` の `kind: completion` で送ります。",
+)
+COMPLETION_REPORT_MISSING = NoticeText(
+    "完了報告も質問もないまま、ターンを終えようとしています。同じ発話では、この停止を繰り返しません。",
+    "終わったなら、`agent-toolkit:report-to-user/SKILL.md`「工程」の4に従って完了報告を送ってください。"
+    "残っていれば続けてください。ユーザーの返事を待つなら、本文で問わずに質問かUWIにしてください。",
 )
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、同時に動かす人数の上限に数えられない。",

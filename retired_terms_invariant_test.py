@@ -790,7 +790,7 @@ _UTTERANCE_CATEGORIES = ("是正", "要望", "質問", "提案", "承認", "回�
 
 
 def _opening_utterance_categories(text: str) -> tuple[str, ...]:
-    _, _, after = text.partition("### 発話を受けた最初の応答\n")
+    _, _, after = text.partition("## 発話を受けた最初の応答\n")
     section, _, _ = after.partition("\n## ")
     declared, _, _ = section.partition("\n\n提案・質問・是正のうち")
     items = re.findall(r"^- ([^:\n]+):", declared, flags=re.MULTILINE)
@@ -803,7 +803,7 @@ def test_current_utterance_categories_are_defined_once() -> None:
 
 
 def test_retired_utterance_category_is_distinguished_from_an_ordinary_request() -> None:
-    text = "### 発話を受けた最初の応答\n\n- 要望: 変更。\n  別の担当への依頼はそのまま記す。\n- 承認・回答: 決定。\n"
+    text = "## 発話を受けた最初の応答\n\n- 要望: 変更。\n  別の担当への依頼はそのまま記す。\n- 承認・回答: 決定。\n"
     assert _opening_utterance_categories(text) == ("要望", "承認", "回答")
     assert _opening_utterance_categories(text.replace("- 要望:", "- 依頼:")) == ("依頼", "承認", "回答")
 

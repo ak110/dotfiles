@@ -34,7 +34,7 @@ from agent_toolkit._common import (
     work_holder,
 )
 from agent_toolkit._common.session_registry import Phase, Resolution
-from agent_toolkit._hooks import commit_delegate_guard, stop, work_contract
+from agent_toolkit._hooks import commit_delegate_guard, completion_waits, work_contract
 from agent_toolkit._testing.agents_server_support import exited_process_identity
 
 _ID = "child-session"
@@ -204,8 +204,9 @@ def _lane_state(scene: _Scene) -> object:
 
 
 def _lane_collected(scene: _Scene) -> object:
-    scene.set(registry_index, "result_collected", lambda *_a, **_kw: True)
-    return worktree_usage._exited_and_collected(_ID, scene.root)
+    results = registry_index.CollectedResults(scene.root)
+    scene.set(results, "collected", lambda *_a: True)
+    return worktree_usage._exited_and_collected(_ID, scene.root, results)
 
 
 def _release_request(scene: _Scene) -> object:
@@ -226,7 +227,7 @@ def _release_request(scene: _Scene) -> object:
 def _stop_bell(scene: _Scene) -> object:
     scene.set(work_contract, "owned_delegations", lambda _id: {_ID})
     try:
-        return stop._has_running_delegations("own")
+        return completion_waits.has_running_delegations("own")
     except ValueError:
         return "不明"
 

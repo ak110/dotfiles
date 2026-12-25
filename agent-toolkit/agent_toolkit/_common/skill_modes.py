@@ -20,6 +20,14 @@ ENTRY_WORKS = (
 )
 
 AUTONOMOUS_WORKS = frozenset({"process-wi", "process-loop"})
+_DIALOGUE_ENTRIES = frozenset({ENTRY_SKILL, "add-awi-by-user", "implement", "process-user-comments", "intervene"})
+
+
+def ends_with_report(typed: str, resolved: str) -> bool | None:
+    """終わり方を変えないコマンドはNoneを返す。 pyfltr: allow-comment(判断の理由)"""
+    if resolved.removeprefix("agent-toolkit:") in AUTONOMOUS_WORKS:
+        return False
+    return True if typed.removeprefix("agent-toolkit:") in _DIALOGUE_ENTRIES else None
 
 
 PROCESS_WI = "agent-toolkit:process-wi"

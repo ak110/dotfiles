@@ -465,8 +465,10 @@ def worktree_activity(
     read_only: bool = False,
     inspection: ReadOnlyActivityInspection | None = None,
     stop_released_delegates: bool = False,
+    results: registry_index.CollectedResults | None = None,
 ) -> str | None:
     state_root = state_paths.state_dir()
+    results = results or registry_index.CollectedResults(state_root)
     directory = session_launchers.registry_directory(state_root)
     deadline: float | None = None
     released: list[str] = []
@@ -502,7 +504,7 @@ def worktree_activity(
         if agents_db.is_agent_id(path.stem):
             continue
         if resolution.phase in session_registry.END_PHASES:
-            if _exited_and_collected(path.stem, state_root):
+            if _exited_and_collected(path.stem, state_root, results):
                 continue
             if read_only:
                 owner = resolution.owner_process
@@ -549,7 +551,7 @@ def worktree_activity(
     return activity
 
 
-def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
+def _exited_and_collected(session_id: str, state_root: pathlib.Path, results: registry_index.CollectedResults) -> bool:
     """所有側は担当を記憶から外した後（委譲元の会話を閉じた後など）、生存したまま解放要求へ応答しない場合がある。
     この場合に残る資源は登録簿の記録だけであり、回収側は記録を書き換えない。 pyfltr: allow-comment(判断の理由)
     """
@@ -562,7 +564,7 @@ def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
     ):
         return False
     try:
-        return registry_index.result_collected(session_id, info.turn_seq, state_root=state_root)
+        return results.collected(session_id, info.turn_seq)
     except OSError:
         return False
 

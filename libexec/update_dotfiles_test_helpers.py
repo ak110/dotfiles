@@ -402,12 +402,11 @@ def _push_upstream_change(local: pathlib.Path, seed: pathlib.Path) -> str:
 
 class _PacedTime:
     def __init__(self, on_sleep: Any = None) -> None:
-        self.base = time.monotonic()
         self.offset = 0.0
         self.on_sleep = on_sleep
 
     def monotonic(self) -> float:
-        return self.base + self.offset
+        return self.offset
 
     def sleep(self, seconds: float) -> None:
         if self.on_sleep is not None:

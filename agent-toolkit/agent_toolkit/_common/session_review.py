@@ -49,12 +49,10 @@ BATCH_SCOPE = "agent-toolkit:review-session batch"
 BATCH_ENV = "AGENT_TOOLKIT_SESSION_REVIEW_BATCH"
 TARGET_ENV = "AGENT_TOOLKIT_RUN_SKILL_TARGET_REPO"
 LAUNCH_ENV = "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"
-EVALUATION_SUBJECT_ENV = "AGENT_TOOLKIT_EVALUATION_SUBJECT"
-"""委譲先の印は委譲先向けの通知を変えるため流用しない。 pyfltr: allow-comment(判断の理由)"""
 
 
 def evaluation_subject_environment(base: Mapping[str, str]) -> dict[str, str]:
-    return {**base, EVALUATION_SUBJECT_ENV: "1"}
+    return {**base, delegated_session.EVALUATION_SUBJECT_ENV: "1"}
 
 
 class LaunchStatus(enum.StrEnum):
@@ -569,7 +567,7 @@ def record(payload: Mapping[str, Any], *, host: str, target_repo: str | None = N
         not isinstance(session_id, str)
         or session_launchers.valid_launcher(session_id) is None
         or delegated_session.is_delegated(os.environ)
-        or os.environ.get(EVALUATION_SUBJECT_ENV) == "1"
+        or delegated_session.is_evaluation_subject(os.environ)
         or session_activity.started_by_agent_tool(payload.get("hook_event_name"))
         or payload.get("agent_id")
     ):

@@ -6,8 +6,8 @@ import os
 import random
 import subprocess
 import sys
+from collections.abc import Container
 
-lazy import businesstimedelta
 lazy import holidays
 
 from pytools._internal.cli import enable_completion
@@ -55,22 +55,37 @@ def _get_commits(start_commit: str, end_commit: str) -> list[str]:
     return commits
 
 
-def _business_hours() -> businesstimedelta.Rules:
-    return businesstimedelta.Rules(
-        [
-            businesstimedelta.WorkDayRule(
-                start_time=datetime.time(9),
-                end_time=datetime.time(18),
-                working_days=[0, 1, 2, 3, 4],
-            ),
-            businesstimedelta.LunchTimeRule(
-                start_time=datetime.time(12),
-                end_time=datetime.time(12, 45),
-                working_days=[0, 1, 2, 3, 4],
-            ),
-            businesstimedelta.HolidayRule(holidays.country_holidays("JP")),
+def _periods(date: datetime.date, days_off: Container[datetime.date]) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    if date.weekday() >= 5 or date in days_off:
+        return []
+    return [
+        (datetime.datetime.combine(date, start), datetime.datetime.combine(date, end))
+        for start, end in [
+            (datetime.time(9), datetime.time(12)),
+            (datetime.time(12, 45), datetime.time(18)),
         ]
-    )
+    ]
+
+
+def _business_span(start: datetime.datetime, end: datetime.datetime, days_off: Container[datetime.date]) -> datetime.timedelta:
+    span = datetime.timedelta()
+    for days in range((end.date() - start.date()).days + 1):
+        for period_start, period_end in _periods(start.date() + datetime.timedelta(days=days), days_off):
+            span += max(min(period_end, end) - max(period_start, start), datetime.timedelta())
+    return span
+
+
+def _go_back(end: datetime.datetime, span: datetime.timedelta, days_off: Container[datetime.date]) -> datetime.datetime:
+    date = end.date()
+    while True:
+        for period_start, period_end in reversed(_periods(date, days_off)):
+            if period_start >= end:
+                continue
+            latest = min(period_end, end)
+            if latest - period_start >= span:
+                return latest - span
+            span -= latest - period_start
+        date -= datetime.timedelta(days=1)
 
 
 def _adjust_dates(
@@ -81,20 +96,16 @@ def _adjust_dates(
 ) -> list[datetime.datetime]:
     if num_commits == 0:
         return []
-    businesshrs = None if no_business else _business_hours()
-    span = end_date - start_date if businesshrs is None else businesshrs.difference(start_date, end_date).timedelta
+    days_off = None if no_business else holidays.country_holidays("JP")
+    span = end_date - start_date if days_off is None else _business_span(start_date, end_date, days_off)
     interval_sec = span.total_seconds() / num_commits
     rand_range = int(interval_sec / 2)
     dates: list[datetime.datetime] = []
     for i in range(num_commits):
         jitter_sec = random.randrange(rand_range) if rand_range > 0 else 0
         offset_sec = int(i * interval_sec + jitter_sec)
-        if businesshrs is None:
-            d: datetime.datetime = end_date - datetime.timedelta(seconds=offset_sec)
-        else:
-            delta = businesstimedelta.BusinessTimeDelta(businesshrs, seconds=offset_sec)
-            d = end_date - delta  # type: ignore[assignment]
-        dates.append(d)
+        offset = datetime.timedelta(seconds=offset_sec)
+        dates.append(end_date - offset if days_off is None else _go_back(end_date, offset, days_off))
     return dates
 
 

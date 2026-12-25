@@ -128,6 +128,19 @@ def test_reply_saves_the_referenced_file_and_accepts_a_saved_one(notes: pathlib.
     assert attachments.read_attachment(notes, _UWI, "fixed.png")[0] == b"first"
 
 
+def test_reply_accepts_the_same_file_saved_with_a_hidden_secret(
+    notes: pathlib.Path, drafts: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _question(notes)
+    body = drafts / "reply.md"
+    body.write_text("結果: attachment:log.txt\n", encoding="utf-8")
+    (drafts / "log.txt").write_text(f"password={'k7Qz' * 5}\n", encoding="utf-8")
+    assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
+    assert capsys.readouterr().err.count("秘匿値を伏せて保存した: log.txt") == 1
+    assert b"k7Qz" not in attachments.read_attachment(notes, _UWI, "log.txt")[0]
+    assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
+
+
 def test_asking_again_saves_the_referenced_file(notes: pathlib.Path, drafts: pathlib.Path) -> None:
     _question(notes)
     (drafts / "plan.png").write_bytes(b"plan")

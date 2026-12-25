@@ -12,7 +12,7 @@ import {
   clearFilters
 } from "./wi_list.js";
 import {
-  createAttachmentInput
+  createAttachmentInput, maskedNotice
 } from "./wi_attachments.js";
 import {createDraftOffer, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 
@@ -229,7 +229,7 @@ function createResultMessage(isBatch, result) {
       (ignored.length
         ? ` 使わなかった入力欄: ${ignored.map(name => IGNORED_SINGLE_FIELD_LABELS[name] || name).join('、')}`
         : '')
-    : (filenames[0] ? `${filenames[0]}を追加しました。` : '項目を追加しました。');
+    : (filenames[0] ? `${filenames[0]}を追加しました。` : '項目を追加しました。') + maskedNotice(result);
   return warnings.length ? diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 項目登録`, `${summary} 警告: ${warnings.join('、')}`) : summary;
 }
 

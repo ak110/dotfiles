@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import layout
 from agent_toolkit._common import (
     agents_db,
     agy_records,
+    delegated_session,
     private_notes,
     runtime_inserted,
     session_launchers,
@@ -62,7 +63,7 @@ def _legacy_sessions() -> Iterator[tuple[str, str | None, bool]]:
 
 def _is_trial(caller: str) -> bool:
     environment = json.loads(caller).get("environment") or {}
-    return environment.get(session_review.EVALUATION_SUBJECT_ENV) == "1"
+    return delegated_session.is_evaluation_subject(environment)
 
 
 def _process_loop_sessions(ledger: session_review_lines.Ledger) -> tuple[list[str], list[session_review_lines.Found]]:

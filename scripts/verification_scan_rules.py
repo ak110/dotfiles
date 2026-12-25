@@ -14,7 +14,7 @@ _TOOLKIT = "agent-toolkit/agent_toolkit"
 _HOOKS = f"{_TOOLKIT}/_hooks"
 _ROLES = f"agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}"
 _DOC_ROOTS = ("agent-basics", "agent-toolkit", ".claude/skills")
-BASICS_SEARCH_SKILLS = ("search", "secret-files")
+BASICS_SEARCH_SKILLS = ("search",)
 ScanMode = Literal["tree", "tracked", "tracked-and-untracked"]
 
 

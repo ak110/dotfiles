@@ -4,6 +4,10 @@ import re
 from scripts.verification_scan_rules import scan_files
 
 ALLOWED_BLOCK_HOOKS = {
+    "completion_reminder": (
+        "完了報告も質問もないまま終わる対話を、同じ発話で1回だけ続行させる。"
+        "報告を送るか、質問・UWIにするか、もう一度ターンを終えれば解消する"
+    ),
     "repository-protection": (
         "認可の境界。登録の編集可否を変えるのはユーザーの判断。巡回のオーケストレーターは書かずに担当へ渡す"
     ),

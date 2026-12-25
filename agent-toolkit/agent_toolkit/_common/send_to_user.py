@@ -6,8 +6,10 @@ COMPLETION_KIND = "completion"
 COMPLETION_ENDING = "以上で、このセッションの作業は全て終わった。"
 CLAUDE_TOOL_NAME = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
 UNKNOWN_DELIVERY_ACTION = "配置結果を確認できないため再送せず、必要な情報だけを通常の応答本文で伝える"
+COMPLETION_NEXT_ACTION = "完了報告を表示済み。本文を繰り返さず、ほかの操作をせずにターンを終える"
 DELIVERED_NEXT_ACTION = (
     "表示済み。後の送達と最後の回答では、この本文を繰り返さず言い換えもしない。"
+    "全部が終わった時の完了報告（kind: completion）だけは、冒頭の1〜2文にこの本文の結論も書く（implement --uwiの会話を除く）。"
     "この後に決まった結果、変わった点、ユーザーにしてもらう操作を書き、この本文の結論が要る時は「先に送ったとおり」と指す"
     "（agent-toolkit:confirm-with-user/references/presentation.md「手段の選択」）"
 )

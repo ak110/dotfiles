@@ -66,7 +66,6 @@ skills:
 - agent-basics:fetch-sources
 - agent-basics:formal-verification
 - agent-basics:search
-- agent-basics:secret-files
 - agent-basics:testing-standards
 - agent-basics:ui-ux-standards
 - agent-basics:writing-standards

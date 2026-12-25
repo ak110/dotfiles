@@ -240,3 +240,29 @@ async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: 
     release.set()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     await page.unroute("**/api/entries/answer", hold)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("lost", [False, True], ids=["saved", "lost-response"])
+async def test_hidden_secret_is_shown_after_answering(browser_harness: _BrowserHarness, lost: bool) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness.root)
+    detail = await _open(harness)
+    await detail.locator("#answer-attachment-input").set_input_files(
+        {"name": "server.log", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
+    )
+
+    async def lose(route: playwright.async_api.Route) -> None:
+        await route.fetch()
+        await route.abort()
+
+    if lost:
+        await page.route("**/api/entries/answer", lose)
+        await detail.locator("#answer-input").press("Control+Enter")
+        await _expect(detail.locator("#detail-alert")).to_contain_text("同じ入力のまま「送信」")
+        await page.unroute("**/api/entries/answer", lose)
+    await detail.locator("#answer-input").press("Control+Enter")
+    await _expect(detail.locator("#detail-status")).to_have_text("秘匿値を伏せて保存した添付: server.log")
+    await _expect(detail.locator("#detail-status")).to_be_in_viewport()
+    assert len(_bodies(path)) == 1

@@ -7,6 +7,7 @@ import pathlib
 import signal
 import subprocess
 import sys
+import threading
 import time
 import types
 import typing
@@ -72,6 +73,40 @@ def test_cost_warmer_warns_only_when_worker_was_not_asked_to_stop(tmp_path, monk
     assert warmer._compute("claude", "unused") is None
     warmer.stop()
     assert ("算出を止めます" in caplog.text) is warned
+
+
+def test_cost_warmer_checks_launches_once_while_nothing_is_computed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subject = sessions._session_costs
+    cache = subject.FamilyCostCache(None)
+    records = [tmp_path / f"{index}.jsonl" for index in range(5)]
+    for record in records:
+        cache.put(
+            record,
+            [record],
+            {},
+            time.time_ns(),
+            prices=cache.public_prices().identity,
+            conversations=[record.stem],
+            launched=None,
+        )
+    readings: list[object] = []
+    monkeypatch.setattr(subject.launch_tree, "current", readings.append)
+    computed: list[str] = []
+    done = threading.Event()
+
+    def compute(_engine: str, path: str) -> None:
+        computed.append(path)
+        done.set()
+
+    warmer = subject.FamilyCostWarmer(cache, claude_home=tmp_path, codex_home=tmp_path, state_dir=None, slim_directory=None)
+    monkeypatch.setattr(warmer, "_compute", compute)
+    warmer.request([("claude", str(path)) for path in (*records, tmp_path / "new.jsonl")])
+    assert done.wait(30)
+    warmer.stop()
+    assert computed == [str(tmp_path / "new.jsonl")]
+    assert len(readings) == 1
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

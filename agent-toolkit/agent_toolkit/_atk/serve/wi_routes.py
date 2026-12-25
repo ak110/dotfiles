@@ -118,6 +118,10 @@ def _attachment_changes(data: _wi_operations.JsonObject) -> attachments.Changes 
     return attachments.Changes(added=added, removed=removed) if added or removed else None
 
 
+def _masked(changes: attachments.Changes | None) -> dict[str, list[str]]:
+    return {"masked_attachments": changes.masked} if changes is not None and changes.masked else {}
+
+
 _UPLOAD_PATH = re.compile(r".*/api/entries(?:/[^/]+){0,2}")
 
 
@@ -197,6 +201,7 @@ class _Attachment(typing.TypedDict):
     name: str
     image: bool
     size: int
+    masked: typing.NotRequired[bool]
 
 
 class _DetailWithAttachments(_wi_operations.Detail):
@@ -217,6 +222,7 @@ def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, fi
                 "name": path.name,
                 "image": not history and attachments.previewable(ops.private_notes, name, path.name),
                 "size": path.stat().st_size,
+                **({"masked": True} if attachments.has_marker(path.read_bytes()) else {}),
             }
         )
     return {**entry, "attachments": files}
@@ -476,11 +482,9 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if not isinstance(data["content"], str) or not data["content"].strip():
             raise _wi_operations.WebApiInputError("contentは空でない文字列で指定してください")
         expected_content = _specified_string(data, "expected_content")
-        return quart.jsonify(
-            changed=await workers.run(
-                ops.edit, state_name, filename, data["content"], expected_content, _attachment_changes(data)
-            )
-        )
+        changes = _attachment_changes(data)
+        changed = await workers.run(ops.edit, state_name, filename, data["content"], expected_content, changes)
+        return quart.jsonify(changed=changed, **_masked(changes))
 
     @app.put("/api/entries/<filename>")
     async def stable_edit_entry(filename: str) -> quart.Response:
@@ -584,7 +588,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             confirm_plan=confirm_plan,
             attachment_changes=attachment_changes,
         )
-        return quart.jsonify(filenames=filenames), 201
+        return quart.jsonify(filenames=filenames, **_masked(attachment_changes)), 201
 
     @app.post("/api/entries/batch")
     async def add_batch() -> tuple[quart.Response, int]:
@@ -625,6 +629,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             wi_constants.WI_STATE_REJECTED,
         ):
             raise _wi_operations.WebApiInputError("stateはinbox、processing、hold、adoptedまたはrejectedで指定してください")
+        changes = _attachment_changes(data)
         changed = await workers.run(
             ops.answer_uwi,
             data["filename"],
@@ -632,12 +637,12 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             expected_content,
             state_name,
             edit_latest=edit_latest,
-            attachment_changes=_attachment_changes(data),
+            attachment_changes=changes,
         )
         saved = await runtime.read_workers.run(
             _detail_with_attachments, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"]
         )
-        return quart.jsonify(changed=changed, state=saved["state"], entry=saved)
+        return quart.jsonify(changed=changed, state=saved["state"], entry=saved, **_masked(changes))
 
     @app.post("/api/entries/confirm-reply")
     async def confirm_reply() -> quart.Response:

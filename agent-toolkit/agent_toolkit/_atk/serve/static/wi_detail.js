@@ -81,10 +81,11 @@ function showThreadEnd() {
   }
 }
 
-export function displaySentAnswer(entry, message) {
+export function displaySentAnswer(entry, message, notice = '') {
   wiState.editingPostId = '';
   resetAnswerInput();
   displayEntry(entry);
+  setTextMessage('detail-status', notice);
   showThreadEnd();
   announceDetail(message);
   byId('answer-input').focus();

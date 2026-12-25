@@ -90,8 +90,11 @@ def results_directory(root_session_id: str, state_root: pathlib.Path | None = No
     return status_directory(root_session_id, state_root) / "results"
 
 
+PUBLISHED_DIRECTORY = ".published"
+
+
 def published_markers_directory(results: pathlib.Path, session_id: str) -> pathlib.Path:
-    return results / ".published" / session_id
+    return results / PUBLISHED_DIRECTORY / session_id
 
 
 def wait_targets_directory(

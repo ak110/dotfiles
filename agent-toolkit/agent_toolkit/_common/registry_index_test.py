@@ -147,6 +147,30 @@ def test_pending_sessions_follow_states_results_waits_and_ancestors(tmp_path: pa
     assert registry_index.pending_session_ids(tmp_path) == expected - {"claimed"}
 
 
+def test_collected_results_share_one_reading_and_notice_later_results(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = session_layout.results_directory("root", tmp_path)
+    names = [f"session-{index}" for index in range(5)]
+    for name in names:
+        _settle(_publish(tmp_path, name))
+        markers = session_layout.published_markers_directory(results, name)
+        markers.mkdir(parents=True)
+        (markers / "1-end").touch()
+        _settle(markers / "1-end")
+    readings: list[object] = []
+    read = registry_index.pending_session_ids
+    monkeypatch.setattr(registry_index, "pending_session_ids", lambda root: readings.append(root) or read(root))
+    shared = registry_index.CollectedResults(tmp_path)
+
+    assert all(shared.collected(name, 1) for name in names)
+    assert len(readings) == 1
+
+    (results / f"{names[0]}.json").write_text("{}", encoding="utf-8")
+    (session_layout.published_markers_directory(results, names[0]) / "2-end").touch()
+    assert not shared.collected(names[0], 2)
+
+
 def test_unreadable_and_corrupt_index_are_handled(tmp_path: pathlib.Path) -> None:
     registry = session_registry.registry_directory(tmp_path)
     registry.mkdir(parents=True)
