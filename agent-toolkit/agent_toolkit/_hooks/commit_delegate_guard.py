@@ -12,28 +12,15 @@ import pathlib
 import sqlite3
 from collections.abc import Mapping
 
-from agent_toolkit._common import agents_db, json_file, session_layout, session_registry
+from agent_toolkit._common import agents_db, session_layout, session_registry, work_holder
 
 _SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
-_CHAIN_LIMIT = 32
 
 
 @dataclasses.dataclass(frozen=True)
 class Finding:
     blocking: tuple[tuple[str, str], ...] = ()
     warning: str | None = None
-
-
-def _parent(session_id: str, directory: pathlib.Path) -> str | None:
-    parent = (json_file.read_object(directory / f"{session_id}.json") or {}).get("launcher_session_id")
-    return parent if isinstance(parent, str) and parent else None
-
-
-def _chain(session_id: str, directory: pathlib.Path) -> list[str]:
-    chain = [session_id]
-    while len(chain) < _CHAIN_LIMIT and (parent := _parent(chain[-1], directory)) is not None and parent not in chain:
-        chain.append(parent)
-    return chain
 
 
 def _inside(cwd: pathlib.Path, top: pathlib.Path) -> bool:
@@ -67,9 +54,12 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
         runner_children = [
             agent.agent_id
             for agent in agents_db.launched()
-            if agent.launcher in own_conversations and agent.working and _inside(pathlib.Path(agent.cwd).resolve(), top)
+            if agent.working
+            and _inside(pathlib.Path(agent.cwd).resolve(), top)
+            and not own_conversations.isdisjoint(work_holder.launchers(agent.agent_id))
         ]
         labels = agents_db.launch_text("label", runner_children)
+        chains = {session: frozenset(work_holder.launchers(session)) for session, _label in candidates}
     except (OSError, sqlite3.Error) as error:
         return Finding(warning=f"委譲先の共有状態を読めないため、同じ作業ツリーで稼働中の委譲先を確かめていません: {error}")
     unreadable_warning = (
@@ -89,9 +79,8 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
             warning="commitするセッションを識別できないため、同じ作業ツリーで稼働中の委譲先が自分の委譲先かを確かめていません: "
             + ", ".join(session for session, _label in candidates)
         )
-    chains = {session: _chain(session, directory) for session, _label in candidates}
-    blocking = tuple((session, label) for session, label in candidates if own in chains[session][1:])
-    if blocking or (directory / f"{own}.json").exists() or any(own in chain for chain in chains.values()):
+    blocking = tuple((session, label) for session, label in candidates if not own_conversations.isdisjoint(chains[session]))
+    if blocking or (directory / f"{own}.json").exists() or agents_db.seat(own) is not None:
         return Finding(blocking=blocking, warning=unreadable_warning)
     return Finding(
         warning=f"commitするセッション（{own}）を共有状態の親子関係へ対応付けられないため、"

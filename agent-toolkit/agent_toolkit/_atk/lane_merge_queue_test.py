@@ -1,3 +1,4 @@
+import datetime
 import json
 import pathlib
 import re
@@ -6,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_records
+from agent_toolkit._atk import lane_merge_queue, lane_records, place
 from agent_toolkit._atk.help_text import HELP
-from agent_toolkit._atk.wi import entries, frontmatter, sync, user_comment
+from agent_toolkit._atk.wi import entries, frontmatter, readiness, rework, sync, user_comment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
@@ -282,6 +283,28 @@ def test_returned_branch_leaves_the_queue_with_the_reason(queue: _Queue) -> None
     assert branch in body and "test_xが落ちた" in body
     assert git_repository.git_output(queue.origin, "rev-parse", branch) == head
     assert queue.listed()["entries"] == []
+
+
+def test_a_returned_branch_is_kept_for_the_place_that_handed_it_off(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, branch, _ = queue.add("first", {"a": "1"})
+    _edit_elsewhere(queue.flow, wi, lambda data, body: (data.update(rework=rework.handed_off()), body)[1])
+    reason = queue.flow.tmp / "reason"
+    reason.write_text("競合した", encoding="utf-8")
+    argv = ["lane", "unqueue", "--worktree", str(queue.repo), "--target-branch", "main", "--branch", branch]
+    queue.flow.ok(*argv, "--reason-file", str(reason))
+    now = datetime.datetime.now(datetime.UTC)
+
+    def ready(at: datetime.datetime) -> tuple[bool, str | None]:
+        result = readiness.calculate_readiness(queue.flow.notes, None, now=at)
+        return wi in result.ready, result.blocked_reasons.get(wi)
+
+    assert ready(now) == (True, None), "渡した場所はすぐ着手できる"
+    with monkeypatch.context() as patch:
+        patch.setattr(place, "current", lambda: place.Place("far", "ak", "Linux"))
+        assert ready(now) == (False, readiness.REWORK_WAIT)
+        assert ready(now + rework.LIMIT + datetime.timedelta(seconds=5)) == (True, None), "渡した場所が止まっていれば引き取れる"
+    queue.flow.ok("wi", "start-processing", wi, "--target-repo", str(queue.repo))
+    assert "rework" not in queue.wi(wi)[0], "着手すれば役目を終える"
 
 
 def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:

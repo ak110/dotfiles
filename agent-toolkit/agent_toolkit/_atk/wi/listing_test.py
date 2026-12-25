@@ -13,7 +13,7 @@ from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_path
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, session_registry, work_holder
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
@@ -405,7 +405,12 @@ def test_owner_view_names_the_kind_from_local_lanes_only_and_shows_ended_owners(
     host, owner_kind = holder
     process = ProcessIdentity(4242, 1000.0, None) if owner_kind is _wi_lease.Kind.CONVERSATION else None
     owner = _wi_lease.Owner("a" * 32, host, owner_kind, "s-1", process, now - datetime.timedelta(hours=1))
-    observer = _wi_lease.Observer("here", frozenset(), lambda _session: "running", alive=lambda _identity: False)
+    observer = _wi_lease.Observer(
+        "here",
+        frozenset(),
+        lambda _session: work_holder.Answer(work_holder.State.CONTINUES, None, session_registry.Phase.RUNNING),
+        alive=lambda _identity: False,
+    )
     monkeypatch.setattr(_wi_listing, "_lane_wis", lambda: frozenset({"owned.md"} if lane else ()))
     view = _wi_listing.OwnerView(now)
     monkeypatch.setattr(view, "observer", lambda: observer)

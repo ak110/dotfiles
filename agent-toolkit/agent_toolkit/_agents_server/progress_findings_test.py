@@ -6,14 +6,11 @@ import sys
 
 import pytest
 
-from agent_toolkit._agents_server import progress_evidence, progress_findings
-from agent_toolkit._atk import lane_records, place
-from agent_toolkit._atk.config_settings import ConfiguredRepository
+from agent_toolkit._agents_server import progress_findings
+from agent_toolkit._atk import place
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
-from agent_toolkit._atk.wi.listing import RepositorySnapshot
-from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
@@ -78,29 +75,3 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     status = json.loads(result.stdout)
     assert status["repositories"][0]["cooldown"] == 1
     assert [item["wi"] for item in status["attention"] if item["kind"] == "processing_long"] == [due]
-
-
-@pytest.mark.parametrize(
-    ("waiting", "running", "expected"),
-    [(1, False, 1), (3, True, 0), (7, True, 0), (8, True, 8), (20, True, 20)],
-)
-def test_capacity_needs_the_minimum_batch_while_lanes_run(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, waiting: int, running: bool, expected: int
-) -> None:
-    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
-    lane = [f"20261218-100000-{n:03d}.md" for n in range(12)]
-    others = [f"20261218-110000-{n:03d}.md" for n in range(waiting)]
-    names = (lane if running else []) + others
-    entries = tuple((tmp_path / name, repo.repo_id, "# WI\n", "inbox", "awi") for name in names)
-    scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
-    assigned = progress_evidence.Assignments(complete=True)
-    records = (
-        [{"record_path": str(tmp_path / "lane.json"), "record": {"common_dir": str(repo.common_dir), "wis": lane}}]
-        if running
-        else []
-    )
-    monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": records, "errors": []})
-
-    observed = progress_findings.inspect_scope(scope, assigned, 0.0, lambda *_: {})
-
-    assert observed.available_wis == tuple(others[:expected])

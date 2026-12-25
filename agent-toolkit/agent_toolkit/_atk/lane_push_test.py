@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings
+from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings, place
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._common.next_action import ActionableError
@@ -385,6 +385,27 @@ def test_an_answered_uwi_is_read_before_the_branch_is_pushed(flow: _Flow, monkey
     assert _states(flow, [wi, uwi]) == ["inbox", "adopted"]
 
 
+def test_a_wi_continued_after_a_handoff_never_leaves_its_worker(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, first)
+    args = _submit(flow, head, "--continue", second)
+    before = entries.entry_path(flow.notes, second).read_text(encoding="utf-8")
+    result = json.loads(flow.ok(*args))
+    assert f"{second}の残りを同じレーンで" in result["next_action"] and "返して終える" not in result["next_action"]
+    assert json.loads(flow.ok(*args))["next_action"] == result["next_action"]
+    assert _states(flow, [first, second]) == ["inbox", "processing"]
+    assert entries.entry_path(flow.notes, second).read_text(encoding="utf-8") == before, "所有者も変えない"
+    assert json.loads(flow.ok(*args))["head"] == head
+    git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
+    flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo))
+    successor = _implement(flow, record, second)
+    assert "`取り込み待ち`" in json.loads(flow.ok(*_submit(flow, successor)))["next_action"]
+    assert _states(flow, [first, second]) == ["adopted", "inbox"] and _finished(record) == [second]
+
+
 def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wis = [_add_awi(flow, title) for title in ("first", "survey", "refused", "untouched")]
     record = _create_lane(flow, "lane-01", *wis)
@@ -408,6 +429,9 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
         "手を付けていない",
     ]
     assert _states(flow, wis) == ["inbox", "adopted", "rejected", "inbox"] and _finished(record) == [wis[0]]
+    here = place.current()
+    data, _ = frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wis[0]).read_text(encoding="utf-8")) or ({}, "")
+    assert data["rework"] == {"host": here.host, "user": here.user, "system": here.system}
     assert "merge_branch" not in entries.entry_path(flow.notes, wis[3]).read_text(encoding="utf-8")
     assert git_repository.git_output(bare, "rev-parse", result["branch"]) == head
     assert json.loads(flow.ok(*args)) == result
@@ -417,7 +441,7 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize(
     ("options", "message"),
-    [(("--continue", "first"), "続けられない"), (("--reject", "first=要らない"), "渡さないWIのcommit")],
+    [(("--continue", "first"), "途中のまま続けられない"), (("--reject", "first=要らない"), "渡さないWIのcommit")],
 )
 def test_choices_a_branch_cannot_carry_change_nothing(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, options: tuple[str, str], message: str

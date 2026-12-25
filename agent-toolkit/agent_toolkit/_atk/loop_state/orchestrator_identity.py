@@ -7,16 +7,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk.loop_state import state_file
-from agent_toolkit._common import delegated_session, state_paths
+from agent_toolkit._atk.loop_state.state_file import supervisor_directory as supervisor_directory
+from agent_toolkit._atk.loop_state.state_file import supervisor_of as supervisor_of
+from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._atk import child_atk
 lazy from agent_toolkit._common import agents_db, plugin_environment, session_launchers
 
 MODEL_TYPE = "orchestrate"
 WORK_DIRECTORY = "work"
-
-
-def supervisor_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    return (state_root or state_paths.state_dir()) / "process-loop" / "supervisor"
 
 
 def orchestrator_cwd() -> pathlib.Path:
@@ -28,11 +26,6 @@ def own_session() -> str | None:
         if value := os.environ.get(name):
             return value
     return None
-
-
-def supervisor_of(state: dict[str, Any] | None) -> str | None:
-    supervisor = None if state is None else state.get("supervisor_id")
-    return supervisor if isinstance(supervisor, str) and supervisor else None
 
 
 def supervisor() -> str | None:

@@ -87,6 +87,7 @@ _DISPLAY_REASONS = {
     "dependency-unmet-internal": "blocked",
     "dependency-unmet-external": "blocked",
     _wi_readiness.RELEASE_WAIT: "blocked",
+    _wi_readiness.REWORK_WAIT: "blocked",
 }
 
 
