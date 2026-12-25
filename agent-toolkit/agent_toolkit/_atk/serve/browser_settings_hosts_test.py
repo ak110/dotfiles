@@ -195,6 +195,8 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     assert await failures.locator("button").evaluate_all(
         "buttons => new Set(buttons.map(button => button.getBoundingClientRect().right)).size === 1"
     )
+    lines = [await line.bounding_box() for line in await failures.locator("[data-failed-host]").all()]
+    assert lines[0] and lines[1] and lines[1]["y"] - lines[0]["y"] - lines[0]["height"] >= 8
     await _screenshot(page, "settings-unreachable-host")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
