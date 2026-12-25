@@ -20,7 +20,7 @@ REVIEW_KEY = "question_review"
 _REVIEW_ROLE = "uwi-question-review"
 _POLICY_CONFIRMATION_SOURCE = "glatasks"
 _REVIEW_NEXT_ACTION = (
-    f"agents_serverの`atk agents start`で`{_REVIEW_ROLE}.subagent.md`を起動し、返った`session_id`を"
+    f"`atk agents start`で`{_REVIEW_ROLE}.subagent.md`を起動し、返った`session_id`を"
     'この質問のfrontmatterへ`question_review: {"session": "<session_id>"}`と書く。'
     "判定と理由は`atk`がその担当の記録から取り込む。"
     '担当を起動できない時だけ`{"status": "unavailable", "reason": "<起動できない理由>"}`と書く。'

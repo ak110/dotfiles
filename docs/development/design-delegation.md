@@ -210,7 +210,8 @@
 
 ### 委譲手段の選択
 
-- 通常の手段: Claude CodeとCodexからの委譲は通常`atk agents`（`agents_server`）を使い、専用agent定義、ユーザーか上位主体の明示指示、fork、`atk agents`を実行できない場合だけAgentツールへ切り替える。
+- 通常の手段: Claude CodeとCodexからの委譲は通常`atk agents`（`agents_server`）を使う。
+  Agentツールへ切り替えるのは、専用agent定義、ユーザーか上位主体の明示指示、fork、`atk agents`を実行できない場合（Codexでは`atk_agents`も使えない場合）だけとする。
   Agentツールは工程別モデル設定のeffortを渡せずengineとモデルも変わり得るため、切り替えた工程・本来の設定値・理由を報告に残す。
   手段を一律に固定する案はこれらの切替条件を表せず、Agentツールへの統一はeffortを渡せなくなるため採らない。
 - 終了の観測と組にする: 起動手段は終了の観測手段と組で選び、要る機能と権限が同じなら機械的な待機を持つ`agents_server`を優先する。

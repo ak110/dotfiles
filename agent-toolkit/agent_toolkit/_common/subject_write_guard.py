@@ -10,12 +10,19 @@ import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import record_operations, record_rows, shell_cwd, subject_bash_policy, write_targets
+from agent_toolkit._common import (
+    agents_server_tools,
+    record_operations,
+    record_rows,
+    shell_cwd,
+    subject_bash_policy,
+    write_targets,
+)
 from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.shell_tokens import is_atk_command
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
-AGENTS_SERVER_OPERATION_TOOLS = ("apply_runtime_changes",)
+AGENTS_SERVER_OPERATION_TOOLS = ("apply_runtime_changes", agents_server_tools.UNSANDBOXED_ATK)
 RECORDED_OPERATION_TOOLS = (
     "start",
     "start_submit",

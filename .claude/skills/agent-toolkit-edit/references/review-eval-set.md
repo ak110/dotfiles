@@ -53,7 +53,9 @@
    - ユーザーがモデルの比較を指示した場合は、`--step`に比較対象、`--model-override user_instruction`を指定する。
    - 指示がなければ同じ工程の設定で、モデル以外の違いを比較する。
      正解漏洩を防ぐため事例IDと種類を持つ外側の出力は伏せ、担当へは`start`だけを渡す。
-2. `prepare`の`start`が示す役割と入力を保って`atk agents start`へ渡す（`params`は`--param`、`whole_contract_path`は`--whole-contract-path`に当たり、役割名は稼働版を指す）。
+2. `prepare`の`start`が示す役割と入力を保って`atk agents start`へ渡す。
+   `cwd`は`-C`、`role`は`--role`、`params`は1項目ずつ`--param <名前>=<値>`、`whole_contract_path`は`--whole-contract-path`に当たる（`-C`を省くと、担当が別のcommitを読む）。
+   役割名は稼働版を指す。
    役割文書単体の差分切り分け時に限って`--role`へ候補絶対パスを渡してよいが、配送全体の検証を欠くため候補全体の最終結果には含めない。
    関連する手順や入力の配送も含めて比べるときは、候補の反映直前に変更前の版で事例ごとに2回実行して保存し、反映直後に変更後の版で1回実行する。
    役割文書だけを直接比べるときも、変更前を2回保存してから変更後を1回実行する。

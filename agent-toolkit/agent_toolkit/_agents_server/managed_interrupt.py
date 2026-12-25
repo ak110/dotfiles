@@ -197,7 +197,7 @@ def check_agent(arguments: Mapping[str, Any], environment: Mapping[str, str]) ->
         return
     raise ActionableError(
         Check.OWNER.explain(f"process-loopの担当を止められるのは、起動した側と、対話の会話からの中断だけ: {session_id}"),
-        next_action="対話の会話では`atk agents stop`と`force`を付けずに中断する。"
+        next_action="対話の会話では、`atk agents kill`へ`--stop`と`--force`を付けずに中断する。"
         "それ以外では、起動した側へ`atk agents notify`で頼む",
     )
 

@@ -209,7 +209,9 @@ Codexのサンドボックスが`workspace-write`の場合、シェルから実�
 `atk`を使うときは、Codexが求める承認に応じて、サンドボックスの外で実行する。
 承認を求めない設定（`approval_policy = "never"`）と組み合わせても、委譲は使える。
 CodexがMCPサーバー`agents_server`の`atk_agents`を通して、`atk agents`をサンドボックスの外で実行する。
-委譲以外の`atk`（`atk wi`など）もその設定で使うなら、承認を求める設定か`danger-full-access`に変える。
+委譲以外の`atk`（`atk wi`など）も使うなら、承認を求める設定に変える。
+`danger-full-access`でも使えるが、`atk`だけでなくCodexの全部のコマンドがサンドボックスなしで動く。
+`approval_policy = "never"`のままにすると、確認も制限もなく実行される。
 
 ## Codex CLI本体
 

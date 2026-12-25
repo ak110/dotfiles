@@ -160,6 +160,7 @@ def wait_for_result(
     state_root: pathlib.Path | None = None,
     root_session_id: str | None = None,
     deadline: float | None = None,
+    receipt: pathlib.Path | None = None,
 ) -> int:
     logging_config.configure_logging()
     env = os.environ if environment is None else environment
@@ -185,6 +186,7 @@ def wait_for_result(
         state_root=state_root,
         scope=env.get(service_distribution.SCOPE_ENV),
         runner_agent=env.get(agents_db.AGENT_ENV),
+        receipt=receipt,
     )
     released_interruptions: list[wait_summary.InterruptedTarget] = []
     resolving = time.perf_counter()
@@ -260,12 +262,14 @@ class _Route:
         state_root: pathlib.Path | None,
         scope: str | None = None,
         runner_agent: str | None = None,
+        receipt: pathlib.Path | None = None,
     ) -> None:
         self.root_session_id = root_session_id
         self.scope = scope
         self.writer = writer
         self.recipient = recipient
         self.runner_agent = runner_agent
+        self.receipt = receipt
         self.asker = runner_agent or recipient
         self.vacancy_due = 0.0
         self.state_root = state_root
@@ -427,7 +431,9 @@ class _Route:
                     self.diagnostic,
                 )
             lock_deadline = min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS)
-            delivered = runner_wait.collect(runner_ids, self.runner_result_row, self.record_runner_rows, self.state_root)
+            delivered = runner_wait.collect(
+                runner_ids, self.runner_result_row, self.record_runner_rows, self.state_root, self.receipt
+            )
             if delivered is None:
                 return WaitExit.BODY_FILE_UNWRITABLE
             outcome = self.collect(ordered_ids, current_origins, transferred, lock_deadline)

@@ -369,7 +369,8 @@ class RequestHandler:
         self._settle()
         session = self.session
         turn = None if session is None else session.turn_seq
-        agents_db.take(self.connection, message_id, self.run_id)
+        if not agents_db.take(self.connection, message_id, self.run_id):
+            return
         self.reopening = session is None or session.result_available
         if self.reopening:
             agents_db.update(self.connection, self.agent_id, state="active")

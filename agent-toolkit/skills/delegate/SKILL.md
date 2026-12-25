@@ -48,7 +48,7 @@ description: >
 動いた担当への追送と後任への交代は、満員でも始まる。
 ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`）で代えてよいのは、次の時だけである。
 
-- `atk agents`が使えない。
+- `atk agents`が使えない（Codexでは、シェルでもMCPの`atk_agents`でも使えない時に限る。使い分けは`agent-toolkit:host-codex/SKILL.md`「サンドボックス環境での`atk`実行」）。
 - 利用枠を使い切って、全部のモデルの候補が起動できない（満員は含まない）。
 - 専用のagent定義を使うか、forkの条件（本書「会話を引き継ぐ委譲」）を満たす。
 - ユーザーが`Agent`を明示した。

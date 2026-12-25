@@ -605,17 +605,23 @@ async def send(
         raise delivery_class.mark(error, delivery_class.REJECTED) from None
     body = {"prompt": prompt, **{key: arguments[key] for key in ("contract_changes", "new_assignment") if arguments.get(key)}}
     key = None if delivery_id is None else _delivery_key(agent_id, delivery_id)
-    message_id = await asyncio.to_thread(_post, agent_id, "send", body, key)
+    posting = asyncio.ensure_future(asyncio.to_thread(_post, agent_id, "send", body, key))
     try:
+        message_id = await asyncio.shield(posting)
         response = await _response(message_id, timeout)
         if (
             key is None
             and caller_credentials.MISSING in (response.get("error") or {})
             and await asyncio.to_thread(_holds_credentials, agent_id)
         ):
-            message_id = await asyncio.to_thread(_post, agent_id, "send", body)
+            posting = asyncio.ensure_future(asyncio.to_thread(_post, agent_id, "send", body))
+            message_id = await asyncio.shield(posting)
             response = await _response(message_id, timeout)
+    except asyncio.CancelledError:
+        await asyncio.shield(_cancel_send(posting))
+        raise
     except TimeoutError:
+        message_id = await posting
         queued: dict[str, Any] = {
             "delivery": "reply_queued",
             "next_action": ("追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、結果は担当の終了の後に受け取る"),
@@ -626,6 +632,23 @@ async def send(
     if (error := response.get("error")) is not None and "message" in error:
         raise _raised(error)
     return {**responses.public_send_message_response(response), "session_id": agent_id}
+
+
+async def _cancel_send(posting: asyncio.Future[int]) -> None:
+    try:
+        message_id = await posting
+    except ActionableError:
+        return
+    await asyncio.to_thread(_take_back, message_id)
+
+
+def _take_back(message_id: int) -> None:
+    """担当が受け取った後の追送は取りやめない。取りやめには、進行中のturnを止めるしかない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    error = {"message": "送った側が途中で止めたため、届けていない", "delivery_class": delivery_class.REJECTED}
+    with agents_db.connect() as connection:
+        agents_db.take_back(connection, message_id, error)
 
 
 def deliver(agent_id: str, delivery_id: str, prompt: str | None, caller: runtime_environment.CallerContext) -> str:

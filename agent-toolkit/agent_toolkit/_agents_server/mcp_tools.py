@@ -9,6 +9,7 @@ import logging
 import os
 import pathlib
 import subprocess
+import tempfile
 import threading
 from collections.abc import AsyncGenerator, Mapping
 from typing import Annotated, Any, Literal
@@ -31,6 +32,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
 )
 from agent_toolkit._common import (
     agents_db,
+    agents_server_tools,
     delegated_session,
     function_hook_requests,
     mcp_environment,
@@ -49,6 +51,7 @@ from agent_toolkit._common.send_to_user import (
     normalize_completion_message,
     requests_decision,
 )
+lazy from agent_toolkit._agents_server import runner_wait
 lazy from agent_toolkit._atk import child_atk
 lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
@@ -208,7 +211,7 @@ def removed_tool(name: str) -> ActionableError | None:
 
 
 _CODEX_CLIENT = "codex-mcp-client"
-_UNSANDBOXED_ATK = "atk_agents"
+_UNSANDBOXED_ATK = agents_server_tools.UNSANDBOXED_ATK
 """Codexのサンドボックスが`workspace-write`だと、シェルの`atk`は状態の書き込みも担当のプロセスの起動もできない。
 `sandbox_workspace_write.writable_roots`を足しても`atk agents start`は終わらず、承認の記録まで書き込みを許すことになる
 （2026-12-25、Codex 0.180で確認）。 pyfltr: allow-comment(判断の理由)
@@ -480,20 +483,25 @@ async def atk_agents(
         raise ValueError(Check.MISTAKE.explain(f"cwdは実在するディレクトリの絶対パスで指定する: {cwd}"))
     environment = {**runtime_environment.environment(), "PYTHONPATH": str(child_atk.PLUGIN_ROOT)}
     cancelled = threading.Event()
-    try:
-        process = await asyncio.to_thread(
-            process_tree.run_with_timeout,
-            child_atk.argv(["agents", *args]),
-            cwd=cwd,
-            env=environment,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            cancelled=cancelled,
-        )
-    finally:
-        cancelled.set()
+    with tempfile.TemporaryDirectory(prefix="atk-agents-", ignore_cleanup_errors=True) as directory:
+        receipt = pathlib.Path(directory) / "receipt.json"
+        try:
+            process = await asyncio.to_thread(
+                process_tree.run_with_timeout,
+                child_atk.argv(["agents", *args, *(("--receipt-file", str(receipt)) if args[0] == "wait" else ())]),
+                cwd=cwd,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                cancelled=cancelled,
+            )
+        finally:
+            cancelled.set()
+        # 取り消された呼び出しの出力は誰も読まないため、返す直前まで受領にしない。待ちを挟むと、その間の取り消しで失う。
+        # pyfltr: allow-comment(判断の理由)
+        runner_wait.receive(receipt)
     return {"exit_code": process.returncode, "stdout": process.stdout, "stderr": process.stderr}
 
 

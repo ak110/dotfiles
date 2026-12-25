@@ -26,7 +26,7 @@ Claude Codeが同じプロセスのままsession識別子を切り替えると�
 `claude --resume`でもMCPサーバーと会話のBash・フックで識別子が異なり得ることを2026年10月2日に観測した。
 このため`agents-server/aliases/<現行のsession識別子>.json`の索引を経てルートを解決し、`atk agents notify`は所有者sessionを直接解決して索引を読まない。
 
-- 索引を書くPostToolUseフックは操作名を列挙せず、`root_session_id`を持つ応答なら書く。
+- 索引は、`atk agents`とMCPサーバーが、操作を頼んだ会話を初めて見分けた時に、操作の種類によらず書く（`direct.Conversations`）。
   再起動後の最初の操作が終了済みsessionへの`atk agents send-message`でも索引を残すためである。
 - 状態ファイルは1秒単位で集約され応答直後には未反映であり得るため、状態ディレクトリの走査による逆引きはしない。
 - Claude Codeプロセスの識別子で両側を解決する案は、MCPサーバーに`CLAUDE_PID`が渡らないため成立しない。

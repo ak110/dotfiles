@@ -5,9 +5,10 @@ import asyncio
 import json
 import os
 import pathlib
+import signal
 import sys
 import uuid
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import host_observation, logging_config, tool_arguments
@@ -52,13 +53,26 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
     logging_config.configure_command_logging()
     try:
-        result = asyncio.run(_perform(operation_results.OperationRequest(tool, arguments), environment))
+        result = asyncio.run(_until_terminated(_perform(operation_results.OperationRequest(tool, arguments), environment)))
+    except asyncio.CancelledError:
+        return 128 + signal.SIGTERM
     finally:
         logging_config.close_logging()
     print(result.text)
     if tool == "send_message" and not result.is_error and conversation:
         send_delivery_ids.release(conversation, "cli", arguments)
     return 1 if result.is_error else 0
+
+
+async def _until_terminated[T](operation: Coroutine[Any, Any, T]) -> T:
+    """途中で止められた起動と追送を取りやめるよう、SIGTERMをSIGINTと同じく取り消しとして渡す。
+    Windowsでは、外から止められたプロセスは後始末をできない。 pyfltr: allow-comment(外部制約)
+    """
+    task = asyncio.current_task()
+    assert task is not None
+    if sys.platform != "win32":
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
+    return await operation
 
 
 async def _perform(

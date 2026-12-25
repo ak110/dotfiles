@@ -59,6 +59,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--root-session-id",
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",
     )
+    wait.add_argument("--receipt-file", type=pathlib.Path, help=argparse.SUPPRESS)
     notify = _help.add_command(sub, "notify", **_help.HELP["atk agents notify"])
     notify.set_defaults(error_parser=notify)
     notification_body = notify.add_mutually_exclusive_group(required=True)
@@ -121,7 +122,9 @@ def _dump(payload: Any, environment: Mapping[str, str]) -> str:
 
 def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None = None) -> int:
     if args.agents_subcommand == "wait":
-        return agents_wait.wait_for_result(environment=environment, root_session_id=args.root_session_id)
+        return agents_wait.wait_for_result(
+            environment=environment, root_session_id=args.root_session_id, receipt=args.receipt_file
+        )
     if args.agents_subcommand == "notify":
         body = args.body
         if args.body_file is not None:

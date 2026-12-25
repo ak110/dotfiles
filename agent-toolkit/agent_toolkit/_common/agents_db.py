@@ -431,9 +431,22 @@ def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, 
         return bool(withdrawn)
 
 
-def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> None:
+def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> bool:
     with transaction(connection):
-        connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
+        return bool(
+            connection.execute(
+                "UPDATE messages SET taken_by=? WHERE id=? AND consumed_at IS NULL", (run_id, message_id)
+            ).rowcount
+        )
+
+
+def take_back(connection: sqlite3.Connection, message_id: int, error: Mapping[str, Any]) -> bool:
+    with transaction(connection):
+        request = message(connection, message_id)
+        if request["taken_by"] is not None or request["consumed_at"] is not None:
+            return False
+        _answer(connection, {message_id: {"error": error}})
+        return True
 
 
 def untake(connection: sqlite3.Connection, message_id: int) -> None:

@@ -10,7 +10,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import agent_operations, direct, mcp_tools, mcp_worker, tool_commands
 from agent_toolkit._atk import child_atk
-from agent_toolkit._common import agents_db, runtime_environment
+from agent_toolkit._common import agents_db, runtime_environment, subject_write_guard
 
 
 @pytest.mark.asyncio
@@ -42,6 +42,15 @@ async def test_a_removed_tool_runs_nothing_and_names_its_command(
 async def test_every_agent_operation_is_refused_by_name_and_not_listed() -> None:
     assert set(tool_commands.TOOLS.values()) <= mcp_tools._REMOVED_TOOLS.keys()
     assert not {tool.name for tool in await mcp_tools.mcp.list_tools()} & mcp_tools._REMOVED_TOOLS.keys()
+
+
+@pytest.mark.asyncio
+async def test_a_trial_subject_is_kept_from_every_tool_that_is_not_known_to_be_safe() -> None:
+    safe = {"send_to_user", "send_to_user_preflight", "permissions", "compact_conversation"}
+    listed = {tool.name for tool in await mcp_tools.mcp.list_tools()}
+    assert listed - safe == set(subject_write_guard.AGENTS_SERVER_OPERATION_TOOLS), (
+        "足したツールで担当を動かせるなら`subject_write_guard.AGENTS_SERVER_OPERATION_TOOLS`へ、動かせないならこの試験の`safe`へ足す"
+    )
 
 
 @pytest.mark.asyncio

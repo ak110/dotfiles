@@ -67,7 +67,7 @@ REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
 )
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、同時に動かす人数の上限に数えられない。",
-    "同じ依頼を`agents_server`の`atk agents start`（または`atk agents start`）で出してください。"
+    "同じ依頼を`atk agents start`で出してください。"
     "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
     "`Agent`で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",

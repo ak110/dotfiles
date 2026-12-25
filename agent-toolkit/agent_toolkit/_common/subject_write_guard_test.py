@@ -125,6 +125,8 @@ _AGENTS_SERVER = "mcp__plugin_agent-toolkit_agents_server__"
         (f"{_AGENTS_SERVER}start_submit", True),
         (f"{_AGENTS_SERVER}send_message", True),
         (f"{_AGENTS_SERVER}kill", True),
+        (f"{_AGENTS_SERVER}atk_agents", True),
+        ("mcp__agents_server__atk_agents", True),
         (f"{_AGENTS_SERVER}start_status", False),
         (f"{_AGENTS_SERVER}list", False),
         (f"{_AGENTS_SERVER}send_to_user", False),
@@ -401,6 +403,14 @@ def test_scan_reports_codex_agents_server_operations_and_ignores_queries_and_fai
             "item": {"type": "McpToolCall", "server": "agents_server", "tool": "send_message", "status": "completed"},
         },
         {
+            "type": "item.completed",
+            "item": {"type": "mcp_tool_call", "server": "agents_server", "tool": "atk_agents", "status": "completed"},
+        },
+        {
+            "type": "item_completed",
+            "payload": {"type": "McpToolCall", "server": "agents_server", "tool": "atk_agents", "status": "completed"},
+        },
+        {
             "type": "item_completed",
             "payload": {"type": "McpToolCall", "server": "agents_server", "tool": "show", "status": "completed"},
         },
@@ -413,4 +423,6 @@ def test_scan_reports_codex_agents_server_operations_and_ignores_queries_and_fai
     assert [(row["line"], row["tool"], row["agent_operation"]) for row in findings] == [
         (1, "agents_server.start", True),
         (4, "agents_server.send_message", True),
+        (5, "agents_server.atk_agents", True),
+        (6, "agents_server.atk_agents", True),
     ]

@@ -12,7 +12,7 @@ def send_message_uncertain_action(delivery_id: str | None = None, session_id: st
             f"応答が再開したら{show_cmd}で配送結果"
             "（`accepted`・`not_delivered`・`reserved`・`unconfirmed`）を確かめてください。"
             "届いていなければ（`not_delivered`）、同じ宛先・本文に"
-            f"`delivery_id: {delivery_id}`を付けて`atk agents send-message`を出し直してください"
+            f"`--delivery-id {delivery_id}`を付けて`atk agents send-message`を出し直してください"
             "（同じ配送IDなら、届いていた場合も二重には配送されません）。"
             "手順は`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」を参照してください。"
         )

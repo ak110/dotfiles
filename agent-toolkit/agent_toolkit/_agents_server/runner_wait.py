@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import sqlite3
 from collections.abc import Callable, Mapping
 from typing import Any, cast
@@ -24,7 +25,12 @@ def targets(root: str, writer: str, recipient: str | None, state_root: Any = Non
     return agents_db.awaited_agents(root, writer, recipient, state_root, parent=parent)
 
 
-def collect(agent_ids: list[str], result_row: ResultRow, record: Record, state_root: Any = None) -> int | None:
+def collect(
+    agent_ids: list[str], result_row: ResultRow, record: Record, state_root: Any = None, receipt: pathlib.Path | None = None
+) -> int | None:
+    """`receipt`は、出力を受け取った側が`receive`へ渡すまで結果を未受領のまま残すために使う。
+    pyfltr: allow-comment(連動先)
+    """
     if not agent_ids:
         return 0
     steward.ensure_for_open_agents()
@@ -57,10 +63,23 @@ def collect(agent_ids: list[str], result_row: ResultRow, record: Record, state_r
         if rows:
             wait_output.print_rows(rows)
             record(list(zip(keys, rows, strict=True)))
-            agents_db.consume(connection, consumed)
-            for key in announced:
-                agents_db.set_setting(connection, f"announced:{key}", agents_db.now())
+            if receipt is None:
+                _receive(connection, consumed, announced)
+            else:
+                receipt.write_text(json.dumps([consumed, announced]), encoding="utf-8")
         return len(rows)
+
+
+def receive(receipt: pathlib.Path) -> None:
+    if receipt.exists():
+        with agents_db.connect() as connection:
+            _receive(connection, *json.loads(receipt.read_text(encoding="utf-8")))
+
+
+def _receive(connection: sqlite3.Connection, consumed: list[int], announced: list[str]) -> None:
+    agents_db.consume(connection, consumed)
+    for key in announced:
+        agents_db.set_setting(connection, f"announced:{key}", agents_db.now())
 
 
 def _waiting_row(

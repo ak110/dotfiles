@@ -52,7 +52,7 @@ _WORKER = textwrap.dedent(
                 continue
         if tool == "crash":
             os._exit(7)
-        if "id" in message and tool != "slow":
+        if "id" in message and tool not in ("slow", "atk_agents"):
             result = {"pid": os.getpid(), "initialized": initialized}
             print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
     """
@@ -60,7 +60,9 @@ _WORKER = textwrap.dedent(
 
 
 class _Host:
-    def __init__(self, directory: pathlib.Path, *, idle: float = 300.0, environment: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, directory: pathlib.Path, *, idle: float = 300.0, environment: dict[str, str] | None = None, leave: float = 10.0
+    ) -> None:
         self.record = directory / "worker.jsonl"
         self.directory = directory
         worker = directory / "worker.py"
@@ -75,11 +77,22 @@ class _Host:
         code = (
             "import json, pathlib, sys; from agent_toolkit._agents_server import mcp_answers, mcp_door; "
             "place = pathlib.Path(sys.argv[3]); "
+            "mcp_door._EXIT_SECONDS = float(sys.argv[5]); "
             "answers = mcp_answers.Answers(place / 'plugin', json.loads(sys.argv[4]), place / 'answers.json'); "
             "sys.exit(mcp_door.Door(json.loads(sys.argv[1]), answers=answers, idle_seconds=float(sys.argv[2])).run())"
         )
         self.process = subprocess.Popen(
-            [sys.executable, "-S", "-c", code, json.dumps(command), str(idle), str(directory), json.dumps(environment or {})],
+            [
+                sys.executable,
+                "-S",
+                "-c",
+                code,
+                json.dumps(command),
+                str(idle),
+                str(directory),
+                json.dumps(environment or {}),
+                str(leave),
+            ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             cwd=_PLUGIN_ROOT,
@@ -306,6 +319,16 @@ def test_closed_input_delivers_the_last_answer_before_the_exit(tmp_path: pathlib
         assert host.process.stdin is not None
         host.process.stdin.close()
         assert host.receive()["id"] == 2
+        assert host.process.wait(timeout=_WAIT) == 0
+        _wait_ended(first)
+
+
+def test_closed_input_does_not_wait_for_an_agent_result_that_nobody_reads(tmp_path: pathlib.Path) -> None:
+    with _Host(tmp_path, leave=3600) as host:
+        first = host.initialize()
+        host.send("tools/call", 2, name="atk_agents")
+        assert host.process.stdin is not None
+        host.process.stdin.close()
         assert host.process.wait(timeout=_WAIT) == 0
         _wait_ended(first)
 
