@@ -84,7 +84,7 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
 Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、使えるgcloudが導入済みなら残す。
-見送ったことは更新のログ（`update-dotfiles logs`）に残す。
+見送ったかどうかは、画面ではなく更新のログ（`update-dotfiles logs`）で確かめる。
 gcloudを使わない端末と、mise以外で導入したgcloudが使える端末では、何もしなくてよい。
 使いたいのにgcloudがない端末では、次のどれかを選ぶ。
 開発者モードなどでシンボリックリンクを作れるようにすると、その後の`update-dotfiles`がgcloudを導入する。

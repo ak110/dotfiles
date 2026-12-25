@@ -596,6 +596,7 @@ effortだけを変えて同じ会話を続ける時は`atk agents effort`を使�
 
 Codexの利用上限はrolloutの`task_complete.error.codex_error_info`が`usage_limit_exceeded`であることで判定する。
 根拠は、2026年10月14日にCodex CLI 0.162.1のrolloutで、上限で失敗したturnと直前の`token_count.rate_limits`の`used_percent`・`resets_at`を対応付けた観測である。
+実上限の到達からの再開と、即時拒否turnの`token_count`の有無は観測していない。
 ホスト側の失敗時の終了とStop hookの条件は[turn.rs](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/session/turn.rs)、goalの上限停止は[goalのextension](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/ext/goal/src/extension.rs)で確かめられる。
 再検証は偽のrollout・codex・時計でrun-skillとprocess-loopの再開を確かめる。
 run-skillは`run_skill_usage_limit_test.py`の`test_usage_limit_resumes_work_conversation_outside_timeout`で確かめる。
@@ -677,7 +678,7 @@ runnerの担当のeffortの変更は[design-agents-server.md](design-agents-serv
 `atk agents effort up|down`は期限付きの要求を既存のsession登録領域へ書き、所有MCPの監視loopが処理する。
 保存前に登録簿の`effort_receiver`宣言、所有者、PID世代の一致を確かめるのは、ディスク上のコードの更新では旧Managerの稼働コードが変わらないためである。
 一致しなければ保存せず`request_sent: false`を返し、送信後の応答喪失は現在値を照会して自動再送しない。
-session解放要求にも同じ観点（配布ファイルの存在は受信側の機能を保証しない）が当てはまる。
+session解放要求にも同じ観点（配布ファイルの存在は受信側の機能を保証しない）が当てはまるが、解放のプロトコルにはこの照合がない。
 呼び出し元は最も近い実行祖先とPID世代が一致するsessionだけとする。
 
 ### 対象外
