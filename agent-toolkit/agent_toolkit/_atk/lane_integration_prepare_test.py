@@ -64,3 +64,41 @@ def test_merged_dependencies_are_prepared_before_verification(
     head = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
     code, _, stderr = _invoke(capsys, *_integration_args(record, repo, head, *verification))
     assert code == 0 and log.read_text() == "verify ", f"取り込みのない統合で準備した: {stderr}"
+
+
+@pytest.mark.parametrize(
+    ("stopped", "prepares"),
+    [("conflict", True), ("failed-prepare", True), ("conflict", False)],
+    ids=["conflict", "failed-prepare", "conflict-without-prepare"],
+)
+def test_verification_done_before_preparation_is_not_accepted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stopped: str, prepares: bool
+) -> None:
+    log, broken = tmp_path / "log", tmp_path / "broken"
+    argv = [sys.executable, "-c", _PREPARE, str(log), "{worktree}"]
+    commands = tmp_path / "commands.json"
+    commands.write_text(json.dumps({"prepare": argv} if prepares else {}), encoding="utf-8")
+    repo, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    _integration_setup(tmp_path, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / ("dependency" if stopped == "conflict" else "feature")).write_text("old", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    (repo / "dependency").write_text("new", encoding="utf-8")
+    upstream = git_repository.commit_all(repo, "依存の変更")
+    broken.touch()
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, head))
+    assert code == 2, stderr
+    if stopped == "conflict":
+        assert ("準備コマンドを実行してから検証する" in stderr) is prepares, stderr
+        (worktree / "dependency").write_text("new", encoding="utf-8")
+        git_repository.commit_all(worktree, "競合の解消")
+    broken.unlink()
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
+    if prepares:
+        assert code == 1 and result["merge_verification_required"] == head, stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
+        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head

@@ -208,8 +208,12 @@ def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typi
         )
 
 
-_RESUME_AFTER_CONFLICT = (
-    "検証してから、解消した先端を--reviewed-headへ渡して`atk lane submit`をやり直す。"
+_RESUME_AFTER_CONFLICT = "検証してから、解消した先端を--reviewed-headへ渡して`atk lane submit`をやり直す。"
+_PREPARE_AFTER_CONFLICT = (
+    "解消した先端を--reviewed-headへ渡し、`--run-verification`を足して`atk lane submit`をやり直す"
+    "（準備コマンドを実行してから検証する。その前に手で行った検証は、古い依存での結果のため使わない）。"
+)
+_REVIEW_AFTER_CONFLICT = (
     "解消が統合先の変更への追随だけなら再レビューしない。レーン自身の変更の意味を変えた時だけ、"
     "変えた箇所を再レビューしてからやり直す"
 )
@@ -221,7 +225,7 @@ def _changed_while_checking(head: str, current: str) -> ValueError:
     )
 
 
-def _merge_target(worktree: pathlib.Path, head: str, base: str) -> str:
+def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: bool) -> str:
     """ほかの担当がmergeの前後に足したcommitは、確かめていないため取り込まない。 pyfltr: allow-comment(判断の理由)"""
     try:
         _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
@@ -232,7 +236,10 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str) -> str:
         raise ActionableError(
             f"統合先（{base}）のレーンへのmergeが競合した: {'、'.join(conflicts.splitlines())}。"
             f"競合はレーンの作業ツリーに残した: {worktree}",
-            next_action=f"レーンの作業ツリーで競合を解消してcommitし、{_RESUME_AFTER_CONFLICT}",
+            next_action=(
+                "レーンの作業ツリーで競合を解消してcommitし、"
+                f"{_PREPARE_AFTER_CONFLICT if prepares else _RESUME_AFTER_CONFLICT}{_REVIEW_AFTER_CONFLICT}"
+            ),
         ) from error
     merged = _lane_records.git(worktree, "rev-parse", "HEAD")
     if _lane_records.git(worktree, "rev-list", "--parents", "-n1", merged).split()[1:] != [head, base]:
@@ -576,16 +583,19 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     if not no_merge:
         # 直前に確かめた後に統合先が進んでいても、更新の直前にもう一度照合する。 pyfltr: allow-comment(判断の理由)
         merging = not _lane_records.is_ancestor(worktree, target_head, head)
+        prepares = "prepare" in record["commands"]
         new_head = head
         if merging:
             state.update(phase="merging", new_base=target_head)
-            state[_PREPARE_KEY] = True
+            if prepares:
+                state[_PREPARE_KEY] = True
             if not request.force:
                 state["merge_verification_required"] = head
             _lane_records.save(path, record)
-            new_head = _merge_target(worktree, head, target_head)
+            new_head = _merge_target(worktree, head, target_head, prepares=prepares)
         state.update(phase="verified", new_head=new_head, verified_base=target_head, new_base=target_head)
-        if (merging or unverified) and not request.force:
+        # 準備の前に担当が行った検証は、古い依存での結果である。 pyfltr: allow-comment(判断の理由)
+        if (merging or unverified or unprepared) and not request.force:
             state["merge_verification_required"] = new_head
         _lane_records.save(path, record)
         if merging and request.force and request.run_verification is None:
