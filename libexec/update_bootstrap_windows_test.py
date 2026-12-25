@@ -390,6 +390,7 @@ def test_bootstrap_does_not_reinstall_resolvable_exact_python(
         encoding="utf-8-sig",
     )
     shutil.copyfile(_ROOT / "libexec/update_stopped.ps1", tmp_path / "update_stopped.ps1")
+    shutil.copyfile(_ROOT / "libexec/atk_serve_service.ps1", tmp_path / "atk_serve_service.ps1")
     (tmp_path / "update_stage.ps1").write_text(_EXACT_PYTHON_STAGE, encoding="utf-8-sig")
     uv = tmp_path / "uv-stub"
     uv.touch()
@@ -493,6 +494,7 @@ def test_bootstrap_keeps_desktop_commander_running(
         "    Add-Content -LiteralPath $env:CALLS -Value 'stop'; @('DesktopCommanderBridge')\n}\n",
         encoding="utf-8-sig",
     )
+    shutil.copyfile(_ROOT / "libexec/atk_serve_service.ps1", tmp_path / "atk_serve_service.ps1")
     (tmp_path / "update_stopped.ps1").write_text(
         (_ROOT / "libexec/update_stopped.ps1").read_text(encoding="utf-8-sig") + "\nfunction Test-DesktopCommanderMcpRole {\n"
         "    if ($env:OUTCOME -eq 'role-error') { throw 'role failure' }; $env:OUTCOME -ne 'no-role' }\n"
@@ -555,6 +557,7 @@ def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_r
     bootstrap = tmp_path / "update_bootstrap.ps1"
     shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
     shutil.copyfile(_ROOT / "libexec/update_stopped.ps1", tmp_path / "update_stopped.ps1")
+    shutil.copyfile(_ROOT / "libexec/atk_serve_service.ps1", tmp_path / "atk_serve_service.ps1")
     (tmp_path / "locking_process.ps1").write_text(
         "function Get-CimInstance {}\n"
         "function Get-PytoolsEnvLockingProcess {\n"
@@ -589,3 +592,81 @@ def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_r
     assert operations.index("stop marked=True") < operations.index("python install cpython-3.15.2")
     assert "tool dir" not in operations
     assert (tmp_path / "dotfiles" / "update-stopped" / "media-remote").exists()
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(_PS is None, reason="PowerShellがない")
+@pytest.mark.parametrize("other", [False, True])
+def test_bootstrap_stops_atk_serve_only_while_python_is_replaced(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, other: bool
+) -> None:
+    for name in ("update_bootstrap.ps1", "update_stopped.ps1", "atk_serve_service.ps1"):
+        shutil.copyfile(_ROOT / "libexec" / name, tmp_path / name)
+    serve = tmp_path / "agent-toolkit" / "serve"
+    serve.mkdir(parents=True)
+    (serve / "service.json").write_text(json.dumps({"pid": 10, "started": 0, "service": True}), encoding="utf-8")
+    (tmp_path / "locking_process.ps1").write_text(
+        r"""
+$script:table = @(
+    @(10, 1, 'pythonw.exe C:\dotfiles\serve_windows_service.py'),
+    @(11, 10, 'python.exe C:\dotfiles\atk.py serve'),
+    @(12, 11, 'python.exe C:\dotfiles\atk.py serve'),
+    @(20, 1, 'python.exe other.py')
+)
+function Get-CimInstance {
+    param($Class, $Filter, $OperationTimeoutSec)
+    $stopped = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agent-toolkit\serve\service-stopped')
+    foreach ($row in $script:table) {
+        if ($stopped -and $row[0] -ne 20) { continue }
+        if ($Filter -and $Filter -ne "ProcessId=$($row[0])") { continue }
+        [pscustomobject]@{ ProcessId = $row[0]; ParentProcessId = $row[1]; CommandLine = $row[2]; Name = 'python.exe'
+            CreationDate = [DateTime]::new(2026, 1, 1); IsMediaRemote = $false
+            ExecutablePath = 'C:\managed\cpython-3.15-windows-x86_64-none\python.exe' }
+    }
+}
+function Get-PytoolsEnvLockingProcess {
+    Get-CimInstance | Where-Object { $_.ProcessId -eq 12 -or ($_.ProcessId -eq 20 -and $env:OTHER -eq '1') }
+}
+function Format-LockingProcessDetail { param($Processes) ($Processes | ForEach-Object { $_.ProcessId }) -join ',' }
+function Invoke-PytoolsMediaRemoteStop { param($Processes) }
+function Start-ScheduledTask {
+    param($TaskName, $TaskPath)
+    $stopped = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agent-toolkit\serve\service-stopped')
+    Add-Content -LiteralPath $env:CALLS -Value "start $TaskName stopped=$stopped"
+}
+""",
+        encoding="utf-8-sig",
+    )
+    stage = _EXACT_PYTHON_STAGE.replace(
+        "Add-Content -LiteralPath $env:CALLS -Value $call",
+        r"""Add-Content -LiteralPath $env:CALLS -Value $call
+    $stopped = Join-Path $env:LOCALAPPDATA 'agent-toolkit\serve\service-stopped'
+    if ($call -like 'python install *' -and (Test-Path -LiteralPath $stopped)) {
+        Add-Content -LiteralPath $env:CALLS -Value 'installing while stopped'
+    }""",
+    )
+    (tmp_path / "update_stage.ps1").write_text(stage, encoding="utf-8-sig")
+    uv = tmp_path / "uv-stub"
+    uv.touch()
+    calls = tmp_path / "calls"
+    environment = {
+        "CALLS": calls,
+        "CASE": "missing",
+        "OTHER": int(other),
+        "LOCALAPPDATA": tmp_path,
+        "PYTHON_ROOT": tmp_path / "managed",
+        "PYTHON_PROBE_PATH": tmp_path / "missing.exe",
+        "PYTHON_RUNTIME_PATH": tmp_path / "previous-python.exe",
+        "UPDATE_DOTFILES_BOOTSTRAP_REPORT": tmp_path / "report.json",
+    }
+    result = _run_exact_python_bootstrap(monkeypatch, tmp_path / "update_bootstrap.ps1", uv, environment)
+    assert result.returncode == 0, result.stderr
+    operations = calls.read_text(encoding="utf-8-sig").splitlines()
+    if other:
+        assert "20" in result.stderr and "python install cpython-3.15.2" not in operations
+        assert not any(operation.startswith("start") for operation in operations)
+    else:
+        start = operations.index("start atk-serve stopped=False")
+        assert operations.index("installing while stopped") < start < operations.index("python find --no-cache 3.15")
+    assert not (serve / "service-stopped").exists()
+    assert not (tmp_path / "dotfiles" / "update-stopped" / "atk-serve").exists()

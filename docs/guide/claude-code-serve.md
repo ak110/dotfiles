@@ -11,6 +11,20 @@
 `atk serve`を実行し、起動ログに表示されたURL（初期値は`http://127.0.0.1:28766/`、Windowsではポート28876）をブラウザーで開く。
 終了するには、起動したターミナルで`Ctrl+C`を押す。
 
+ターミナルを開かずに使い続けるには、サービスとして常駐させる。
+次のコマンドの後は、Windowsではログオン時、LinuxではPCの起動時に自動で起動する。
+
+```bash
+atk config set serve_service true
+update-dotfiles
+```
+
+- 起動と停止: `atk serve start`と`atk serve stop`で行う。
+  止めたものは、次の`atk serve start`か、ログオン（LinuxではPCの起動）まで止まったままになる
+- `update-dotfiles`の間: 新しい版へ入れ替える時だけ自動で止まり、入れ替えるとすぐに再開する。
+  ターミナルで起動した`atk serve`は止まらず、新しい版には自分で起動し直した時に替わる
+- 常駐をやめる: `atk config set serve_service false`の後に`update-dotfiles`を実行する
+
 | 画面 | 主な用途 |
 | --- | --- |
 | ワークアイテム | 未回答のUWIへの回答、AWIの検索・作成・コメント追記・採否確認 |
@@ -243,7 +257,7 @@ HTTPSと、画面を使う人の認証（リバースプロキシの認証か[`s
   1. `atk serve`を起動する環境に環境変数`AGENT_TOOLKIT_CONFIG_SERVE_ENCRYPTED_TRANSPORT`が無いか確かめる（環境変数は保存値より優先される）。
      常駐サービス（Linuxの`atk-serve.service`）では`systemctl --user cat atk-serve.service`と`systemctl --user show-environment`で、手動で起動する場合は起動するシェルで確かめ、あれば外すか`false`にする
   2. `atk config set serve_encrypted_transport false`を実行する
-  3. `atk serve`を起動し直す（常駐サービスでは`systemctl --user restart atk-serve.service`。unitを変えた時は先に`systemctl --user daemon-reload`）
+  3. `atk serve`を起動し直す（常駐サービスでは`atk serve stop`の後に`atk serve start`。Linuxでunitを変えた時は先に`systemctl --user daemon-reload`）
   4. ブラウザーにエラー画面が出たら「再読み込み」を押すと通常の表示に戻る
 
 ### WIに検証の画像やログを添付する
@@ -279,6 +293,7 @@ WIの新規追加・回答・コメント・編集・採否のメモとその添
 - エラーのログを読む: `atk serve logs`で直近100行を表示する。
   systemdのあるLinuxでは常駐サービスのjournalを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。
   ファイルは`atk config get state_dir`配下の`serve/atk-serve.log`にあり、ウィンドウを閉じた後も残る。
+  Windowsの常駐サービスが起動の前に失敗した時の出力は、同じ場所の`service-launch.log`にある。
   systemdのあるLinuxで`atk serve`を手動で起動した分は、`atk serve logs`には出ないため、このファイルを直接開く。
   1ファイル2MiBで切り替え、古い3世代（`atk-serve.log.1`から`.3`）まで残す。
   パスワードやトークンなどの秘匿値は伏せて保存する。

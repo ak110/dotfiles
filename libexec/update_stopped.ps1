@@ -1,7 +1,8 @@
-﻿# 目印の場所は`libexec/update_stopped_services.py`、`libexec/desktop_commander_mcp.ps1`、
+﻿# 目印の場所は`libexec/update_stopped_services.py`、`libexec/atk_serve_service.ps1`、`libexec/desktop_commander_mcp.ps1`、
 # `pytools/_internal/setup_media_remote.py`、`bin/update-dotfiles.cmd`と共有する。 pyfltr: allow-comment(連動先)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'atk_serve_service.ps1')
 
 function Get-UpdateStoppedDirectory { Join-Path $env:LOCALAPPDATA 'dotfiles\update-stopped' }
 
@@ -89,6 +90,9 @@ function Invoke-UpdateStoppedResume {
                             [Console]::Error.WriteLine("旧配置を削除できません: $_。登録と待ち受けを確認し、update-dotfilesを再実行してください。")
                         }
                     }
+                }
+                'atk-serve' {
+                    if (Invoke-AtkServeServiceStart) { $result.Resumed += 'atk serve' }
                 }
                 'media-remote' {
                     if (Invoke-UpdateStoppedMediaRemoteStart) { $result.Resumed += 'メディアリモコン' }

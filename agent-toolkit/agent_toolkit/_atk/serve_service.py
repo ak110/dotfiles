@@ -1,0 +1,351 @@
+"""`atk serve`を、画面を出さないサービスとして起動・停止する。
+
+Linuxはsystemdのユーザーサービス、Windowsはタスクスケジューラのタスクで動かす。
+Windowsでタスクを使うのは、次の3つを満たすためである。
+
+- 起動した端末・SSH・`update-dotfiles`のどれが終わっても、時間切れで子孫ごと止められても、巻き込まれずに動き続ける。
+- 昇格した端末やSSHから操作しても、ログオン中の画面と同じ非昇格の権限で動き、後で普段の端末から止められる。
+- ログオン時に、更新を待たずに起動する。
+
+`stop`は次の`start`かログオン（LinuxではPCの起動）まで続き、`update-dotfiles`は起動し直さない。
+`update-dotfiles`が止めた時は別の値を残すので、途中で終わっても次の更新が起動する。
+pyfltr: allow-comment(判断の理由)
+"""
+
+import base64
+import contextlib
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Generator
+
+import psutil
+
+from agent_toolkit._atk import child_atk, serve_config, service_versions
+from agent_toolkit._atk import serve_service_state as service_state
+from agent_toolkit._atk import serve_windows_service as windows_service
+from agent_toolkit._common import file_lock, json_file, plugin_environment, process_tree, storage_locations
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
+
+LINUX_UNIT = "atk-serve.service"
+_READY_SECONDS = 180.0
+"""依存環境の準備から始める時も含める。 pyfltr: allow-comment(判断の理由)"""
+_STOP_SECONDS = 20.0
+_LAUNCH_SECONDS = 3.0
+_OPERATION_SECONDS = _READY_SECONDS + _STOP_SECONDS + 60.0
+_POLL_SECONDS = 0.2
+_COMMAND_SECONDS = 60.0
+_LOGS = "`atk serve logs`で起動の失敗を確かめて直し、`atk serve start`を再実行する"
+_ENABLE = "`atk config set serve_service true`を実行してから`update-dotfiles`を実行する。端末で動かすだけなら`atk serve`を使う"
+
+
+def task_name() -> str:
+    """保存先を隔離した試行が、普段のサービスのタスクを書き換えないようにする。 pyfltr: allow-comment(判断の理由)"""
+    root = os.environ.get(storage_locations.STORAGE_ROOT_ENV)
+    return "atk-serve" if not root else f"atk-serve-{hashlib.sha256(root.encode()).hexdigest()[:8]}"
+
+
+@contextlib.contextmanager
+def operation() -> Generator[None]:
+    path = service_state.directory() / "service-operation.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as lock:
+        try:
+            file_lock.acquire_until(lock, time.monotonic() + _OPERATION_SECONDS, target=str(path))
+        except OSError as error:
+            raise ActionableError(
+                Check.OWNER.explain("別の操作がatk serveのサービスを起動か停止している"),
+                next_action="少し待ってから再実行する",
+            ) from error
+        try:
+            yield
+        finally:
+            file_lock.release_lock(lock)
+
+
+def _alive(record: pathlib.Path) -> service_state.Running | None:
+    running = service_state.read(record)
+    if running is None:
+        return None
+    try:
+        process = psutil.Process(running.pid)
+        # 記録の後に作られたプロセスは、PIDを再利用した別物である。 pyfltr: allow-comment(外部制約)
+        return running if process.create_time() <= running.started + 1 and process.is_running() else None
+    except psutil.Error:
+        return None
+
+
+def launching() -> bool:
+    return _alive(service_state.launcher_record()) is not None
+
+
+def running(port: int) -> service_state.Running | None:
+    return _alive(service_state.server_record(port))
+
+
+def _answers(config: serve_config.ServeConfig) -> bool:
+    host = service_versions.reachable_host(config.host)
+    try:
+        with socket.create_connection((host, config.port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def _run(argv: list[str], failure: str) -> str:
+    try:
+        result = process_tree.run_with_timeout(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_COMMAND_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ActionableError(f"{failure}: {error}", next_action=_LOGS) from error
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()[-600:]
+        raise ActionableError(f"{failure}（終了{result.returncode}）: {detail}", next_action=_LOGS)
+    return result.stdout
+
+
+def _powershell(body: str, failure: str) -> str:
+    script = (
+        "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n"
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n" + body
+    )
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    return _run(["powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], failure)
+
+
+def _quoted(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _task_definition(root: pathlib.Path) -> dict[str, str]:
+    pythonw = plugin_environment.base_python().with_name("pythonw.exe")
+    arguments = [str(root / "agent_toolkit" / "_atk" / "serve_windows_service.py")]
+    if storage := os.environ.get(storage_locations.STORAGE_ROOT_ENV):
+        arguments.append(storage)
+    return {"name": task_name(), "execute": str(pythonw), "arguments": subprocess.list2cmdline(arguments)}
+
+
+def _task_record() -> pathlib.Path:
+    return service_state.directory() / "service-task.json"
+
+
+def _task_root() -> pathlib.Path:
+    """作業ツリーや版ごとに変わる置き場所から実行しても、消えない場所を登録する。 pyfltr: allow-comment(判断の理由)"""
+    if os.environ.get(storage_locations.STORAGE_ROOT_ENV):
+        return child_atk.PLUGIN_ROOT
+    checkout = service_versions.dotfiles_checkout(storage_locations.process_home())
+    return child_atk.PLUGIN_ROOT if checkout is None else checkout / "agent-toolkit"
+
+
+def register_task(root: pathlib.Path | None = None) -> bool:
+    """既定の優先度（7）はCPUとディスクの両方で後回しにされ、起動が遅くなるため4にする。 pyfltr: allow-comment(外部制約)"""
+    definition = _task_definition(_task_root() if root is None else root)
+    if json_file.read_object(_task_record()) == definition:
+        return False
+    _powershell(
+        f"""
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$action = New-ScheduledTaskAction -Execute {_quoted(definition["execute"])} -Argument {_quoted(definition["arguments"])}
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
+$principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName {_quoted(definition["name"])} -TaskPath '\\' -Action $action -Trigger $trigger `
+    -Principal $principal -Settings $settings -Force | Out-Null
+""",
+        "atk serveのタスクを登録できない",
+    )
+    service_state.directory().mkdir(parents=True, exist_ok=True)
+    atomic_write(_task_record(), json.dumps(definition, ensure_ascii=False))
+    return True
+
+
+def unregister_task() -> bool:
+    if not _task_record().is_file():
+        return False
+    with operation():
+        _stop_windows("update")
+        name = _quoted(task_name())
+        _powershell(
+            f"Get-ScheduledTask -TaskName {name} -TaskPath '\\' -ErrorAction Ignore | Unregister-ScheduledTask -Confirm:$false",
+            "atk serveのタスクを消せない",
+        )
+        _task_record().unlink(missing_ok=True)
+        service_state.clear_stopped()
+    return True
+
+
+def _start_windows(config: serve_config.ServeConfig) -> None:
+    register_task()
+    deadline = time.monotonic() + _READY_SECONDS
+    requested = 0.0
+    while True:
+        launcher = _alive(service_state.launcher_record())
+        server = running(config.port)
+        if launcher is not None and server is not None and server.service and _answers(config):
+            return
+        now = time.monotonic()
+        if now >= deadline:
+            _raise_not_ready(config)
+        # 直前の停止の終わりをタスク側が反映する前の起動要求は、断りなく捨てられる。 pyfltr: allow-comment(外部制約)
+        if launcher is None and (not requested or now - requested >= _LAUNCH_SECONDS):
+            if requested and not interactive_session():
+                raise ActionableError(
+                    "同じユーザーがWindowsへログオンしていないため、atk serveのサービスを起動できない",
+                    next_action="Windowsへログオンする（ログオンすると自動で起動する）",
+                )
+            _request_task()
+            requested = time.monotonic()
+        time.sleep(_POLL_SECONDS)
+
+
+def interactive_session() -> bool:
+    user = psutil.Process().username()
+    for process in psutil.process_iter(["name", "username"]):
+        if (process.info["name"] or "").lower() == "explorer.exe" and process.info["username"] in (user, None):
+            return True
+    return False
+
+
+def _request_task() -> None:
+    command = f"Start-ScheduledTask -TaskName {_quoted(task_name())} -TaskPath '\\'"
+    try:
+        _powershell(command, "atk serveのタスクを起動できない")
+    except ActionableError:
+        # 登録の記録だけが残り、タスクが消されている時に登録し直す。 pyfltr: allow-comment(判断の理由)
+        _task_record().unlink(missing_ok=True)
+        register_task()
+        _powershell(command, "atk serveのタスクを起動できない")
+
+
+def _stop_windows(by: service_state.StoppedBy) -> bool:
+    service_state.mark_stopped(by)
+    launcher = _alive(service_state.launcher_record())
+    if launcher is None:
+        return False
+    deadline = time.monotonic() + _STOP_SECONDS
+    while _alive(service_state.launcher_record()) is not None:
+        if time.monotonic() >= deadline:
+            result = process_tree.stop_tree_by_pid(launcher.pid)
+            if result is not None and result.residual:
+                raise ActionableError(
+                    f"atk serveのサービスが止まらない: {', '.join(result.descriptions())}",
+                    next_action="タスクマネージャーで示したPIDを終了してから再実行する",
+                )
+            break
+        time.sleep(_POLL_SECONDS)
+    return True
+
+
+def _raise_not_ready(config: serve_config.ServeConfig) -> None:
+    detail = ""
+    if os.name == "nt":
+        with contextlib.suppress(OSError):
+            detail = windows_service.launch_log().read_text(encoding="utf-8", errors="replace").strip()[-600:]
+    raise ActionableError(
+        f"atk serveを起動したが、{_READY_SECONDS:.0f}秒待っても{config.host}:{config.port}が応答しない"
+        + (f": {detail}" if detail else ""),
+        next_action=_LOGS,
+    )
+
+
+def _require_linux_unit() -> None:
+    if os.environ.get(storage_locations.STORAGE_ROOT_ENV):
+        raise ActionableError(
+            Check.AUTHORITY.explain("保存先を隔離した環境から、普段のサービスは操作しない"),
+            next_action="`atk serve --port <空きポート>`で起動する",
+        )
+    if shutil.which("systemctl") is None or not serve_config.linux_unit_path().is_file():
+        raise ActionableError("この端末には、atk serveのサービスが登録されていない", next_action=_ENABLE)
+
+
+def _systemctl_active() -> bool:
+    return (
+        process_tree.run_with_timeout(
+            ["systemctl", "--user", "is-active", "--quiet", LINUX_UNIT], stdin=subprocess.DEVNULL, timeout=_COMMAND_SECONDS
+        ).returncode
+        == 0
+    )
+
+
+def _start_linux(config: serve_config.ServeConfig) -> None:
+    _run(["systemctl", "--user", "start", LINUX_UNIT], "atk serveのサービスを起動できない")
+    deadline = time.monotonic() + _READY_SECONDS
+    while not _answers(config):
+        if time.monotonic() >= deadline:
+            _raise_not_ready(config)
+        time.sleep(_POLL_SECONDS)
+
+
+def _require_enabled() -> None:
+    if not serve_config.resident():
+        raise ActionableError(
+            "この端末では、atk serveを常駐させない設定になっている",
+            next_action="`atk config set serve_service true`を実行してから、`atk serve start`を再実行する。"
+            "端末で動かすだけなら`atk serve`を使う",
+        )
+
+
+def _reject_foreground(config: serve_config.ServeConfig) -> None:
+    server = running(config.port)
+    if server is not None and not server.service:
+        raise ActionableError(
+            Check.OWNER.explain(f"端末で起動したatk serveがポート{config.port}で動いている（PID {server.pid}）"),
+            next_action="その端末でCtrl+Cを押して止めてから、`atk serve start`を再実行する",
+        )
+
+
+def start() -> serve_config.ServeConfig:
+    config = serve_config.resolve_config()
+    if sys.platform != "win32":
+        _require_linux_unit()
+    else:
+        _require_enabled()
+    with operation():
+        _reject_foreground(config)
+        service_state.clear_stopped()
+        if sys.platform == "win32":
+            _start_windows(config)
+        else:
+            _start_linux(config)
+    return config
+
+
+def stop() -> bool:
+    if sys.platform == "win32":
+        _require_enabled()
+        with operation():
+            return _stop_windows("user")
+    _require_linux_unit()
+    with operation():
+        active = _systemctl_active()
+        _run(["systemctl", "--user", "stop", LINUX_UNIT], "atk serveのサービスを止められない")
+        # 起動の途中のサーバーが目印を消すため、止め終えてから置く。 pyfltr: allow-comment(判断の理由)
+        service_state.mark_stopped("user")
+        return active
+
+
+def restart_for_update() -> None:
+    """`update-dotfiles`がWindowsで新しい版へ入れ替える。Linuxの入れ替えは、`dotfiles`側のsystemdの設定工程が行う。
+    pyfltr: allow-comment(判断の理由)
+    """
+    config = serve_config.resolve_config()
+    with operation():
+        _stop_windows("update")
+        service_state.clear_stopped()
+        _start_windows(config)

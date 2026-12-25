@@ -144,22 +144,24 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk setup-project\n  atk setup-project --clean",
     },
     "atk serve": {
-        "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する",
+        "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動・停止しログを表示する",
         "description": (
-            "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n"
+            "WI・処理対象WI一覧・セッションのWebサーバーを起動・停止しログを表示する。\n\n"
             "目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n"
             "利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n"
             "対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。"
+            "`start`と`stop`は、画面を出さないサービスを起動・停止する（LinuxのsystemdとWindows。先に`atk config set serve_service true`を実行し、Linuxでは続けて`update-dotfiles`を実行する）。"
+            "`stop`は、次の`start`かPCの起動（Windowsではログオン）まで続き、`update-dotfiles`も起動し直さない。\n"
             "`logs`は直近100行を表示し、`--follow`では追従する。"
             "systemdのあるLinuxではuser serviceのjournalを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。\n"
             "前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。"
             "参照元も`atk config`の`serve_*`キーで指定する。"
             "dotfilesの作業ツリーから起動すると、`update-dotfiles`が公開した配布物へ移って動く。"
             "作業ツリーのコードで動かす時は`--launched-code`を付ける。\n"
-            "復元・後始末: 停止はそのプロセスの終了で行う。"
+            "復元・後始末: 端末で起動した分はCtrl+C、サービスは`atk serve stop`で止める。"
             "ブラウザーから行った変更はprivate-notesへcommitする。"
         ),
-        "epilog": "実行例:\n\n  atk serve --port=28766\n  agent-toolkit/scripts/atk serve --launched-code  # 作業ツリーのコードでの試走\n  atk serve logs --follow",
+        "epilog": "実行例:\n\n  atk serve --port=28766\n  agent-toolkit/scripts/atk serve --launched-code  # 作業ツリーのコードでの試走\n  atk serve start\n  atk serve stop\n  atk serve logs --follow",
     },
     "atk weekly": {
         "summary": "週次の作業を実行し、OSのスケジューラへ定期確認を登録する",

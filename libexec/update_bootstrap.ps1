@@ -89,7 +89,11 @@ try {
         $locking = @(Get-PytoolsEnvLockingProcess -Directory $pythonRoot -ExcludeIds $excluded | Where-Object {
             $_.IsMediaRemote -or ($_.ExecutablePath -and [regex]::IsMatch($_.ExecutablePath, $targetKeyPattern, $matchOptions))
         })
-        $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote })
+        $atkServe = @(Get-AtkServeServiceProcess -Processes $processes)
+        $atkServeIds = @($atkServe | ForEach-Object { $_.ProcessId })
+        $stopsAtkServe = @($locking | Where-Object { $_.ProcessId -in $atkServeIds }).Count -gt 0
+        $mediaRemote = @($locking | Where-Object { $_.IsMediaRemote })
+        $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote -and $_.ProcessId -notin $atkServeIds })
         $installed = @(Get-ManagedPythonEntry '--only-installed' | Where-Object {
             $_.key -eq $downloads[0] -and $_.path -and
             [string]::Equals(
@@ -111,10 +115,15 @@ try {
             $pythonDeferred = $true
             Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。導入済みの管理Pythonで続行し次回再試行します。")
         } else {
-            if ($locking.Count) { Set-UpdateStoppedMarker 'media-remote' }
-            Invoke-PytoolsMediaRemoteStop -Processes $locking
-            $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', $requirement)
-            if ($code -eq 0) { Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue }
+            if ($mediaRemote.Count) { Set-UpdateStoppedMarker 'media-remote' }
+            Invoke-PytoolsMediaRemoteStop -Processes $mediaRemote
+            try {
+                if ($stopsAtkServe) { Invoke-AtkServeServiceStop -Processes $atkServe }
+                $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', $requirement)
+                if ($code -eq 0) { Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue }
+            } finally {
+                if ($stopsAtkServe) { [void](Invoke-AtkServeServiceStart) }
+            }
         }
     }
     } catch [System.TimeoutException] { throw }

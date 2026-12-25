@@ -3,11 +3,15 @@ import pathlib
 import re
 import stat
 import subprocess
+import sys
 import typing
 
 import pytest
 from agent_toolkit._atk import config as toolkit_config
+from agent_toolkit._atk import serve_service as service
+from agent_toolkit._atk import serve_service_state as service_state
 from agent_toolkit._atk.serve import remote_reads
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.service_versions import ServeIdentity
 from agent_toolkit._common import published_distribution
 from agent_toolkit._testing import distribution_files
@@ -27,24 +31,119 @@ def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) 
     monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: None)
 
 
-class TestRunPlatformGuard:
+class TestWantedService:
     @pytest.mark.parametrize(
-        ("platform", "hostname"),
-        [("win32", "euryale"), ("linux", "other-host")],
+        ("saved", "server", "wanted"),
+        [(None, False, False), (None, True, True), ("false", True, False), ("true", False, True)],
     )
-    def test_non_target_environment_excludes_serve(
+    def test_the_users_choice_wins_over_the_role(
+        self, monkeypatch: pytest.MonkeyPatch, saved: str | None, server: bool, wanted: bool
+    ) -> None:
+        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", raising=False)
+        monkeypatch.setattr(host_roles, "is_linux_server", lambda: server)
+        if saved is not None:
+            toolkit_config.save_mutable_settings({"serve_service": saved})
+        assert setup_atk_serve._wanted() is wanted
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="systemdのunitはLinuxだけが扱う")
+    def test_an_unwanted_host_loses_only_the_managed_service(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        _run_linux_euryale(monkeypatch, tmp_path)
+        toolkit_config.save_mutable_settings({"serve_service": "false"})
+        monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: pytest.fail(str(kwargs)))
+        calls: list[list[str]] = []
+        monkeypatch.setattr(
+            common, "run_subprocess", lambda cmd, **_kwargs: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")
+        )
+        assert not setup_atk_serve.run().changed and not calls
+        unit = tmp_path / ".config" / "systemd" / "user" / "atk-serve.service"
+        unit.parent.mkdir(parents=True)
+        unit.touch()
+        assert setup_atk_serve.run().changed
+        assert calls[0] == ["systemctl", "--user", "disable", "--now", "atk-serve.service"]
+        assert not unit.exists()
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="systemdのunitはLinuxだけが扱う")
+    @pytest.mark.parametrize(("by", "starts"), [("user", False), ("update", True)])
+    def test_only_a_users_stop_survives_an_update(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
-        platform: str,
-        hostname: str,
+        by: typing.Literal["user", "update"],
+        starts: bool,
     ) -> None:
-        monkeypatch.setattr(common.sys, "platform", platform)
-        monkeypatch.setattr(host_roles.socket, "gethostname", lambda: hostname)
-        monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: pytest.fail(str(kwargs)))
-        assert setup_atk_serve.run().changed
-        assert toolkit_config.resolve_mutable_setting("serve_installed") == "false"
-        assert not setup_atk_serve.run().changed
+        _run_linux_euryale(monkeypatch, tmp_path)
+        calls: list[dict[str, typing.Any]] = []
+        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
+        service_state.mark_stopped(by)
+        assert setup_atk_serve.run().failure is None
+        assert bool(calls) is starts
+
+
+class TestWindowsService:
+    _CONFIG = ServeConfig("127.0.0.1", 28766)
+
+    @pytest.fixture(name="calls")
+    def _calls(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> list[str]:
+        calls: list[str] = []
+        distribution_files.write_distribution(tmp_path / "agent-toolkit", "2.1.0")
+        monkeypatch.setattr(setup_atk_serve.sys, "platform", "win32")
+        monkeypatch.setattr(setup_atk_serve, "_wanted", lambda: True)
+        monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
+        monkeypatch.setattr(setup_atk_serve.serve_config, "resolve_config", lambda: self._CONFIG)
+        monkeypatch.setattr(setup_atk_serve, "_IDENTITY_POLL_SECONDS", 0.0)
+        monkeypatch.setattr(service, "register_task", lambda _root: bool(calls.append("register")))
+        monkeypatch.setattr(service, "unregister_task", lambda: bool(calls.append("unregister")))
+        monkeypatch.setattr(service, "restart_for_update", lambda: calls.append("restart"))
+        monkeypatch.setattr(service, "running", lambda _port: None)
+        monkeypatch.setattr(service, "launching", lambda: True)
+        monkeypatch.setattr(service, "interactive_session", lambda: True)
+        return calls
+
+    def _answer(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, calls: list[str], *, current: bool) -> None:
+        generation = published_distribution.serving_generation(tmp_path / "agent-toolkit")
+        monkeypatch.setattr(
+            setup_atk_serve.service_versions,
+            "serve_identity",
+            lambda *_a: ServeIdentity("a" * 40, generation if current or "restart" in calls else "old"),
+        )
+
+    @pytest.mark.parametrize(("current", "expected"), [(True, ["register"]), (False, ["register", "restart"])])
+    def test_restarts_only_for_a_new_version(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, calls: list[str], current: bool, expected: list[str]
+    ) -> None:
+        self._answer(monkeypatch, tmp_path, calls, current=current)
+        assert setup_atk_serve.run().failure is None
+        assert calls == expected
+
+    def test_an_interrupted_update_is_resumed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, calls: list[str]
+    ) -> None:
+        self._answer(monkeypatch, tmp_path, calls, current=True)
+        monkeypatch.setattr(service, "launching", lambda: False)
+        service_state.mark_stopped("update")
+        assert setup_atk_serve.run().failure is None
+        assert calls == ["register", "restart"]
+
+    @pytest.mark.parametrize("reason", ["user", "foreground", "logged-off"])
+    def test_leaves_what_the_update_must_not_touch(
+        self, monkeypatch: pytest.MonkeyPatch, calls: list[str], reason: str
+    ) -> None:
+        monkeypatch.setattr(service, "launching", lambda: False)
+        if reason == "user":
+            service_state.mark_stopped("user")
+        elif reason == "foreground":
+            monkeypatch.setattr(service, "running", lambda _port: service_state.Running(1, 0.0, service=False))
+        else:
+            monkeypatch.setattr(service, "interactive_session", lambda: False)
+        assert setup_atk_serve.run().failure is None
+        assert calls == ["register"]
+
+    def test_unwanted_service_is_removed(self, monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> None:
+        monkeypatch.setattr(setup_atk_serve, "_wanted", lambda: False)
+        assert setup_atk_serve.run().failure is None
+        assert calls == ["unregister"]
 
 
 class TestRunUvResolution:
@@ -183,7 +282,6 @@ class TestRunLauncherDeployment:
             encoding="utf-8",
         )
         launcher.chmod(0o755)
-        toolkit_config.save_mutable_settings(setup_atk_serve._SERVE_SETTINGS)
 
         def unexpected_write(*args: object, **kwargs: object) -> None:
             del args, kwargs
@@ -222,7 +320,7 @@ class TestRunServeSettings:
     @pytest.fixture(name="prepared")
     def _prepared(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
         _run_linux_euryale(monkeypatch, tmp_path)
-        for key in (*setup_atk_serve._SERVE_SETTINGS, *self._USER_KEYS):
+        for key in ("serve_service", *self._USER_KEYS):
             monkeypatch.delenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", raising=False)
         return tmp_path
 
@@ -250,7 +348,7 @@ class TestRunServeSettings:
         assert setup_atk_serve.run().changed
 
         assert restarts == [True, False]
-        for key, value in {**saved, "serve_installed": "true"}.items():
+        for key, value in saved.items():
             assert toolkit_config.resolve_mutable_setting(key) == value
 
     def test_unsaved_host_keeps_defaults_without_writing_user_keys(
@@ -265,8 +363,7 @@ class TestRunServeSettings:
 
         path = toolkit_config.process_loop_configuration_path()
         stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        assert "serve_installed" not in stored
-        assert toolkit_config.resolve_mutable_setting("serve_installed") == "true"
+        assert "serve_service" not in stored
         assert not set(self._USER_KEYS) & set(stored)
         assert toolkit_config.resolve_mutable_setting("remote_hosts") == "[]"
         assert toolkit_config.resolve_mutable_setting("serve_host") == "127.0.0.1"
@@ -285,7 +382,7 @@ class TestRunServeSettings:
         result = setup_atk_serve.run()
 
         assert result.failure is not None
-        assert "保存できない" in result.failure
+        assert str(path) in result.failure
         assert result.next_action
         assert path.read_text(encoding="utf-8") == "{broken"
 
@@ -437,15 +534,12 @@ class TestRunCodeGeneration:
     def _prepared(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
         _run_linux_euryale(monkeypatch, tmp_path)
         monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: self._ADDRESS)
-        for key in setup_atk_serve._SERVE_SETTINGS:
-            monkeypatch.delenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", raising=False)
         launcher = tmp_path / ".local" / "bin" / "atk-serve"
         launcher.write_text(
             setup_atk_serve._LAUNCHER_TEMPLATE.format(uv=tmp_path / ".local" / "bin" / "uv", dotfiles=tmp_path),
             encoding="utf-8",
         )
         launcher.chmod(0o755)
-        toolkit_config.save_mutable_settings(setup_atk_serve._SERVE_SETTINGS)
         monkeypatch.setattr(setup_atk_serve, "_IDENTITY_POLL_SECONDS", 0.0)
         for name, module in (("a", "A = 1\n"), ("same", "A = 1\n"), ("changed", "A = 2\n")):
             self._write_release(tmp_path, name, module)
