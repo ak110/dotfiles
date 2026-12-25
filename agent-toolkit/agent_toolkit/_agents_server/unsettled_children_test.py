@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import result_projection, wait_output
+from agent_toolkit._common import agents_db
 from agent_toolkit._testing.runner_support import add_child
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -23,6 +24,9 @@ def _received(result: dict[str, Any]) -> dict[str, Any]:
 def test_only_children_left_in_the_database_are_handed_to_the_upstream() -> None:
     add_child(_PARENT, None, status="completed", label="親", received=True)
     add_child("a2-received", _PARENT, status="completed", label="受領済み", received=True)
+    add_child("a2-discarded", _PARENT, status="completed", label="破棄済み")
+    with agents_db.connect() as connection:
+        agents_db.update(connection, "a2-discarded", state="closed")
     tracked = {"error": {"unobservedSessions": ["a2-received"]}}
     assert _received(tracked) == {"session_id": _PARENT, "status": "completed", "agent_message": "結果"}
 

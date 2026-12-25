@@ -282,7 +282,7 @@ def unsettled_children(parent_id: str, state_root: pathlib.Path | None = None) -
         return [
             public_row(connection, _full(connection, row["id"]))
             for row in children(connection, parent_id, unsettled=True)
-            if awaited(row["state"], unread.get(row["id"], ()))
+            if row["state"] != "closed" and awaited(row["state"], unread.get(row["id"], ()))
         ]
 
 
