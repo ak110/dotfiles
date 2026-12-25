@@ -86,6 +86,23 @@ async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: 
 
 
 @pytest.mark.asyncio
+async def test_a_failure_names_the_viewport_it_happened_at() -> None:
+    applied = []
+
+    class Page:
+        async def set_viewport_size(self, size: dict[str, int]) -> None:
+            applied.append((size["width"], size["height"]))
+
+    page = cast(playwright.async_api.Page, Page())
+    with pytest.raises(AssertionError) as failure:
+        for width in (1280, 390, 320):
+            async with serve_browser_support._at_viewport(page, width, 800):
+                assert width != 390
+    assert applied == [(1280, 800), (390, 800)]
+    assert failure.value.__notes__ == ["失敗した画面の大きさ: 390×800"]
+
+
+@pytest.mark.asyncio
 async def test_served_requests_record_when_the_body_left_and_what_was_active(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

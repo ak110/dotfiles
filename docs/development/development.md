@@ -41,6 +41,18 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 
 対応するGitのバージョンは[Gitの対応バージョンの下限](architecture.md#gitの対応バージョンの下限)にある。
 
+### 未commitのstatusLineを手元で試す
+
+`update-dotfiles`は公開済みのバイナリを取得し、`rust/claude-statusline/`に未commitの変更があれば導入済みのバイナリを残す。
+変更を手元で試す時は、リポジトリのルートでビルドし、導入済みのバイナリへ上書きする（Windowsでは両方の名前に`.exe`が付く）。
+
+```sh
+mise exec -- cargo build --release --locked --manifest-path rust/claude-statusline/Cargo.toml
+install -m 755 rust/claude-statusline/target/release/claude-statusline ~/.local/bin/claude-statusline
+```
+
+変更を公開した後の`update-dotfiles`で、公開したバイナリへ戻る。
+
 ### CI環境のDocker再現検証
 
 CI固有の失敗（依存ライブラリ不足など）をローカルで調査する場合、CIワークフローが使用する
@@ -173,7 +185,10 @@ release branch（`release/<名前>`）の作成、`master`へのリリースPR�
 ### rulesetの更新手順
 
 `master`のbranch rulesetは`master-release-pr`という固定名の1件だけを使い、bypass主体を空にし、PR経由の更新、会話threadの解決、最新の`master`を含む必須check、削除禁止およびforce push禁止を設定する。
-必須checkの名前は、`Dependency Review`と`statusline-version`を除き、共通CIのjob表示名と一致させる（現在の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む）。
+必須checkは`common-checks / required / result`、`plugin-version`、`Dependency Review`の3つとする。
+今の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む。
+`common-checks.yaml`が`master`に入るまでは、前の名前が並んでいるのが正しい。
+切り替えは、`.claude/skills/release-dotfiles/SKILL.md`「`rust/`のバイナリの公開と必須checkを切り替える最初の便」に当たる便だけで行い、ほかの時に合わせない（早く変えると、新しい名前のcheckを出さないPRがマージできなくなる）。
 
 1. ruleset一覧には個別ref条件が含まれないため、同名候補の完全なIDを取得した後に個別GETで対象repository、branch rulesetおよび`refs/heads/master`を確認する。
    候補が0件なら作成し、1件なら完全IDへPUTし、複数件・取得失敗・対象不一致なら設定を変えない。

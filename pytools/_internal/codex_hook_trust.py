@@ -13,7 +13,7 @@ from typing import Any
 import psutil
 from agent_toolkit._common import process_tree
 
-from pytools._internal import post_apply_outcome
+from pytools._internal import common, post_apply_outcome
 
 # 再信頼の操作だけではSessionStartの通知が届くことを検収できないため、
 # 新しいセッションでの確認まで案内する。 pyfltr: allow-comment(判断の理由)
@@ -227,5 +227,6 @@ def notice_required(result: dict[str, Any] | None, plugin_id: str) -> bool:
 def installed_bundle(source: Path | None, cache: Path) -> str | None:
     if source is None or not cache.is_dir():
         return None
+    common.read_ahead(cache)
     expected = bundle_hash(source)
     return expected if expected is not None and bundle_hash(cache) == expected else None

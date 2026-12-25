@@ -272,6 +272,9 @@ class CliTurnManager:
     def use_api_key(self, process: asyncio.subprocess.Process) -> None:
         del process
 
+    def interrupted_error(self, session: SessionState) -> dict[str, Any] | None:
+        del session
+
     async def interrupt(self, session: SessionState) -> None:
         if session.terminal:
             return
@@ -279,7 +282,8 @@ class CliTurnManager:
         session.touch()
         await self._stop_owned_task(session.session_id)
         if not session.terminal:
-            finalize_turn(session, {"status": "interrupted", "agent_message": session.agent_message, "error": None})
+            error = self.interrupted_error(session)
+            finalize_turn(session, {"status": "interrupted", "agent_message": session.agent_message, "error": error})
         session.interrupt_requested = False
         await self._notify_waiters()
 

@@ -51,7 +51,7 @@ uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_tool
 - HEADが、指定した統合先のcommitを含む。
 - 作業ツリーに、未追跡のファイルを含む未commitの変更がない。
 
-このとき確かめるのは、`rust/claude-statusline/`に差分がある時の版の検査と、CIのどのjobも実行しない印付きの試験（`pytools/dirsize_browser_test.py`）の変更である。
+このとき確かめるのは、CIのどのjobも実行しない印付きの試験（`pytools/dirsize_browser_test.py`）の変更だけである。
 
 上の3条件のどれかを欠くHEADのうち、Pythonファイル・役割文書・画面の資産（`_atk/serve/static/`）のどれかの変更があり、HEADそのものの成功記録も、取り込み前から引き継げる成功記録もないものは、検査を始めずに不合格にする。
 ほかのHEADは、変わったファイルのlint、変わった試験と常時対象の試験、印付きの試験の順に実行し、どれかが失敗したら後を起動しない。

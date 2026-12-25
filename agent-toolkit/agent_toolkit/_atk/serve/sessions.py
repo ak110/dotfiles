@@ -79,7 +79,9 @@ def create_context(
     resolved_state_dir = state_dir if state_dir is not None else _state_paths.state_dir()
     state = SessionsState(
         record_index=session_watch.RecordSummaryIndex(cache_path=resolved_state_dir / "serve" / "session-summaries.json"),
-        family_costs=_session_costs.FamilyCostCache(resolved_state_dir / "serve" / "session-costs.json"),
+        family_costs=_session_costs.FamilyCostCache(
+            resolved_state_dir / "serve" / "session-costs.json", state_root=resolved_state_dir
+        ),
         slim_records=session_cost_slim.SlimRecordStore(resolved_state_dir / "serve" / "cost-records"),
         local_list_path=resolved_state_dir / "serve" / "session-list.json",
     )

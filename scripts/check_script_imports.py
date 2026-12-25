@@ -49,7 +49,7 @@ _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
 class _ImportBoundary:
     """`importers`から`internals`への静的importを、`allowed_edges`の既存の辺を除いて失敗にする境界。
 
-    境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存の検査と段階計画」が示す。
+    境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存のチェックと段階計画」が示す。
     pyfltr: allow-comment(判断の理由)
     """
 
@@ -484,8 +484,8 @@ def _check_atk_foundation() -> list[str]:
             for match in _ATK_UPPER_STRING_RE.finditer(line)
         }
         problems.extend(
-            f"{_display_path(path)}:{lineno}: `_atk`の土台から、上に載る`{upper}`を呼んでいる。"
-            "次の操作: 両方が使う処理を土台へ移すか、呼ぶ側の処理を上へ移す"
+            f"{_display_path(path)}:{lineno}: `_atk`の下層から、上層の`{upper}`を呼んでいる。"
+            "次の操作: 両方が使う処理を下層へ移すか、呼ぶ側の処理を上層へ移す"
             "（関数の中のimportや遅延読み込みに変えても向きは残る）"
             for lineno, upper in sorted(found)
         )
@@ -830,6 +830,9 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
     problems: list[str] = []
     for boundary in _IMPORT_BOUNDARIES if boundaries is None else boundaries:
         observed: set[tuple[str, str]] = set()
+        # 全ファイルの構文解析はCPUを約7秒使う。
+        # importする対象の末尾の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
+        named = re.compile(rf"\b(?:{'|'.join(re.escape(name.rpartition('.')[2]) for name in boundary.internals)})\b")
         inside = [
             path
             for path in package_root.rglob("*.py")
@@ -839,8 +842,10 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
         for path in sorted([*inside, *(path for root in boundary.outside for path in (_REPO_ROOT / root).rglob("*.py"))]):
             if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
                 continue
-            tree = _parse(path, path.read_text(encoding="utf-8"))
-            for name in _static_import_names(tree):
+            text = path.read_text(encoding="utf-8")
+            if named.search(text) is None:
+                continue
+            for name in _static_import_names(_parse(path, text)):
                 internal = _within(name, boundary.internals)
                 if internal is not None:
                     observed.add((_display_path(path).as_posix(), internal))

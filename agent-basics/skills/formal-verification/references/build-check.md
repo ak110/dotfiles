@@ -4,17 +4,17 @@
 | --- | --- | --- | --- |
 | TLC（TLA+、`quint verify --backend=tlc`） | 有限で列挙可能な状態空間を網羅 | 不変条件と時相の性質 | 宣言した前提と範囲の全状態・挙動で成り立つ |
 | [everystate](https://github.com/mattzcarey/everystate)（TLA+） | TLC互換の列挙。別途 `-simulate` で無作為探索 | 対応するTLA+の不変条件と時相の性質 | 列挙完了時は宣言範囲で成立、シミュレーションは試行範囲での反例未発見を示す |
-| Apalache（`quint verify` の既定） | 記号的な有界検査（`--max-steps`、既定10） | 不変条件と一部の時相の性質 | 指定手数までの検査で違反がなく、それより長い実行は未確認 |
+| Apalache（`quint verify` の既定） | 記号的な有界検証（`--max-steps`、既定10） | 不変条件と一部の時相の性質 | 指定手数までの検証で違反がなく、それより長い実行は未確認 |
 | シミュレータ（`quint run`） | 無作為に生成した有限個の実行 | 不変条件と到達の観測 | 試した実行で反例がなかった（網羅ではない） |
 
-everystateはJava不要でネイティブ実行ファイルとWebAssemblyがあり（`npx everystate`・Homebrew・Cargoで導入、`-json`・`-workers auto`・`everystate pcal`対応）、TLAPS証明検査とJavaモジュール上書きは対象外である。
+everystateはJava不要でネイティブ実行ファイルとWebAssemblyがあり（`npx everystate`・Homebrew・Cargoで導入、`-json`・`-workers auto`・`everystate pcal`対応）、TLAPSの証明検証とJavaモジュール上書きは対象外である。
 
 ## 設計のモデルと実装
 
-設計モデルの検査成功はモデル内部の結果であり、実装の保証にはモデルと実装を結ぶ次の確認を添える。
+設計モデルの検証成功はモデル内部の結果であり、実装の保証にはモデルと実装を結ぶ次の確認を添える。
 
 - モデルベーステスト（MBT）: モデルから生成した多数のトレースを1つのテストドライバーで実装へ順に適用し、各手順後の状態・性質をモデル値と比べる。
-- トレース検証: 実装のJSONL実行記録がモデル遷移列に適合するかを検査する（例: `everystate conform -trace run.jsonl Spec.tla`）。
+- トレース検証: 実装のJSONL実行記録がモデル遷移列に適合するかを確かめる（例: `everystate conform -trace run.jsonl Spec.tla`）。
 
 ### 操作列と独立モデルの例
 

@@ -16,27 +16,13 @@ from agent_toolkit._atk.loop import runner
 from agent_toolkit._common import (
     native_launch,
     plugin_environment,
+    published_distribution,
 )
+from agent_toolkit._testing import distribution_files
 
 
 class _Restarted(Exception):
     pass
-
-
-@pytest.mark.skipif(os.name == "nt", reason="POSIXの起動し直しの経路")
-def test_restart_argv_bypasses_uv(tmp_path: pathlib.Path) -> None:
-    argv = runner.restart_argv(tmp_path, ["wi", "process-loop", "run"])
-
-    assert argv[0] == str(plugin_environment.base_python())
-    assert not any(pathlib.Path(part).name in ("uv", "atk", "atk-launcher") for part in argv)
-    assert argv[1:] == [
-        str(tmp_path / "scripts" / "launch.py"),
-        "--prepare-if-missing",
-        str(tmp_path / "agent_toolkit" / "atk.py"),
-        "wi",
-        "process-loop",
-        "run",
-    ]
 
 
 def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,7 +44,7 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
 
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(runner, "_Loop", FakeLoop)
-    monkeypatch.setattr(runner, "published_root", lambda running: None)
+    monkeypatch.setattr(published_distribution, "published_root", lambda running: None)
     monkeypatch.setattr(runner.os, "execv", fake_execv)
     monkeypatch.setattr(sys, "argv", ["atk.py", "wi", "process-loop", "run"])
     monkeypatch.delenv(runner.RESTARTED_ENV, raising=False)
@@ -66,100 +52,9 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     with pytest.raises(_Restarted):
         runner.run()
 
-    expected = runner.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])
+    expected = published_distribution.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])
     assert calls == [(expected[0], expected)]
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
-
-
-@pytest.mark.skipif(not pathlib.Path("/proc/self/fd").is_dir(), reason="記述子の参照先を/procで読めるOSだけ")
-def test_release_inherited_locks(tmp_path: pathlib.Path) -> None:
-    with (tmp_path / "env.usage-lock").open("a+b") as lock, (tmp_path / "other").open("a+b") as other:
-        os.set_inheritable(lock.fileno(), True)
-        os.set_inheritable(other.fileno(), True)
-
-        runner.release_inherited_locks()
-
-        assert not os.get_inheritable(lock.fileno())
-        assert os.get_inheritable(other.fileno())
-
-
-def test_generation_ignores_tests_and_test_support_but_not_runtime_code(tmp_path: pathlib.Path) -> None:
-    package = tmp_path / "agent_toolkit"
-    (package / "_testing").mkdir(parents=True)
-    (tmp_path / "skills" / "s").mkdir(parents=True)
-    (tmp_path / ".claude-plugin").mkdir()
-    (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
-    (package / "module.py").write_text("A = 1\n", encoding="utf-8")
-    (package / "module_test.py").write_text("B = 1\n", encoding="utf-8")
-    (package / "_testing" / "support.py").write_text("C = 1\n", encoding="utf-8")
-    (tmp_path / "skills" / "s" / "SKILL.md").write_text("手順\n", encoding="utf-8")
-    before = runner.generation(tmp_path)
-
-    (package / "_testing" / "support.py").write_text("C = 2\n", encoding="utf-8")
-    (package / "module_test.py").write_text("B = 2\n", encoding="utf-8")
-    assert runner.generation(tmp_path) == before
-
-    (package / "module.py").write_text("A = 2\n", encoding="utf-8")
-    after_code = runner.generation(tmp_path)
-    assert after_code != before
-    (tmp_path / "skills" / "s" / "SKILL.md").write_text("手順2\n", encoding="utf-8")
-    assert runner.generation(tmp_path) != after_code
-
-
-@pytest.mark.parametrize(
-    "changed",
-    [
-        "agent_toolkit/_agents_server/service.py",
-        "agent_toolkit/_hooks/hook.py",
-        "scripts/launch.py",
-        "scripts/launch.py.lock",
-        "hooks/hooks.json",
-        "hooks/runtime_restart.ts",
-        "mcp.json",
-        "agent_toolkit/_atk/serve/static/app.js",
-        "skills/s/scripts/tool.py",
-        ".claude-plugin/plugin.json",
-    ],
-)
-def test_generation_ignores_version_only_but_changes_with_any_runtime_content(tmp_path: pathlib.Path, changed: str) -> None:
-    manifest = tmp_path / ".claude-plugin" / "plugin.json"
-    manifest.parent.mkdir(parents=True)
-    for relative in (
-        "agent_toolkit/atk.py",
-        "agent_toolkit/_agents_server/service.py",
-        "agent_toolkit/_hooks/hook.py",
-        "hooks/hooks.json",
-        "hooks/runtime_restart.ts",
-        "mcp.json",
-        "agent_toolkit/_atk/serve/static/app.js",
-        "skills/s/scripts/tool.py",
-    ):
-        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / relative).write_text("A = 1\n", encoding="utf-8")
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "launch.py").write_text("A = 1\n", encoding="utf-8")
-    (tmp_path / "scripts" / "launch.py.lock").write_text("lock-1\n", encoding="utf-8")
-    manifest.write_text('{"version": "1.0.0"}', encoding="utf-8")
-    before = runner.generation(tmp_path)
-
-    manifest.write_text('{"version": "1.0.1"}', encoding="utf-8")
-    assert runner.generation(tmp_path) == before
-
-    if changed.endswith("plugin.json"):
-        manifest.write_text('{"version": "1.0.1", "mcpServers": {}}', encoding="utf-8")
-    else:
-        (tmp_path / changed).write_text("A = 2\n", encoding="utf-8")
-    assert runner.generation(tmp_path) != before
-
-
-def test_generation_ignores_tests_and_test_helpers(tmp_path: pathlib.Path) -> None:
-    (tmp_path / "agent_toolkit" / "_testing").mkdir(parents=True)
-    (tmp_path / "agent_toolkit" / "atk.py").write_text("A = 1\n", encoding="utf-8")
-    before = runner.generation(tmp_path)
-    for relative in ("agent_toolkit/atk_test.py", "agent_toolkit/_testing/helper.py", "conftest.py", "hooks/hook.test.ts"):
-        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / relative).write_text("A = 2\n", encoding="utf-8")
-    assert runner.generation(tmp_path) == before
 
 
 def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Loop:
@@ -175,63 +70,9 @@ def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Lo
     return loop
 
 
-def _distribution(directory: pathlib.Path, version: str) -> pathlib.Path:
-    (directory / ".claude-plugin").mkdir(parents=True)
-    (directory / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
-    for name in ("scripts/launch.py", "scripts/atk.cmd", "agent_toolkit/atk.py", "agent_toolkit/module.py"):
-        (directory / name).parent.mkdir(parents=True, exist_ok=True)
-        (directory / name).write_text(f"# {version}\n", encoding="utf-8")
-    return directory.resolve()
-
-
-def _publish(dotfiles: pathlib.Path, release: str) -> None:
-    catalog = dotfiles / runner.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json"
-    catalog.parent.mkdir(parents=True, exist_ok=True)
-    plugins = [
-        {"name": "agent-basics", "source": f"./releases/{release}/agent-basics"},
-        {"name": "agent-toolkit", "source": f"./releases/{release}/agent-toolkit"},
-    ]
-    catalog.write_text(json.dumps({"name": "ak110-dotfiles", "plugins": plugins}), encoding="utf-8")
-
-
 @pytest.fixture(name="dotfiles")
 def _dotfiles(tmp_path: pathlib.Path) -> pathlib.Path:
-    dotfiles = tmp_path / "dotfiles"
-    _distribution(dotfiles / "agent-toolkit", "1.0.0")
-    for release in ("a", "b"):
-        _distribution(dotfiles / runner.LOCAL_MARKETPLACE / "releases" / release / "agent-toolkit", f"1.0.0.{release}")
-    _publish(dotfiles, "a")
-    return dotfiles
-
-
-def _release(dotfiles: pathlib.Path, release: str) -> pathlib.Path:
-    return (dotfiles / runner.LOCAL_MARKETPLACE / "releases" / release / "agent-toolkit").resolve()
-
-
-def test_published_root_is_read_from_the_same_marketplace(dotfiles: pathlib.Path) -> None:
-    assert runner.published_root((dotfiles / "agent-toolkit").resolve()) == _release(dotfiles, "a")
-    assert runner.published_root(_release(dotfiles, "a")) == _release(dotfiles, "a")
-    assert runner.published_root(_release(dotfiles, "b")) == _release(dotfiles, "a")
-
-
-@pytest.mark.parametrize(
-    "catalog",
-    [
-        None,
-        "{",
-        json.dumps({"plugins": [{"name": "agent-basics", "source": "./releases/a/agent-basics"}]}),
-        json.dumps({"plugins": [{"name": "agent-toolkit", "source": "./releases/missing/agent-toolkit"}]}),
-    ],
-    ids=["no-marketplace", "unreadable", "no-agent-toolkit", "missing-target"],
-)
-def test_published_root_is_none_when_it_cannot_be_resolved(dotfiles: pathlib.Path, catalog: str | None) -> None:
-    path = dotfiles / runner.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json"
-    if catalog is None:
-        path.unlink()
-    else:
-        path.write_text(catalog, encoding="utf-8")
-
-    assert runner.published_root((dotfiles / "agent-toolkit").resolve()) is None
+    return distribution_files.dotfiles(tmp_path)
 
 
 class _FakeSupervisor:
@@ -244,10 +85,10 @@ class _FakeSupervisor:
                 "pending_handoff": None,
                 "orchestrator": None,
                 "failure_pause_until": None,
-                "launch_wait_until": None,
                 "service_scope": "normal",
             },
         )()
+        self.waiting = False
         self.retries_at_check_interval = lambda: False
         self.distributions: list[str] = []
         self._actions = actions
@@ -302,31 +143,33 @@ def test_worktree_changes_neither_restart_nor_change_the_distribution(
     actions = [
         lambda: worktree_module.write_text("# 取り込み1\n", encoding="utf-8"),
         lambda: (dotfiles / "agent-toolkit" / "scripts" / "launch.py").write_text("# 取り込み2\n", encoding="utf-8"),
-        lambda: _publish(dotfiles, "b"),
+        lambda: distribution_files.publish(dotfiles, "b"),
     ]
 
-    target, distributions = _run_loop(monkeypatch, tmp_path, _release(dotfiles, "a"), actions, launched_code=False)
+    target, distributions = _run_loop(
+        monkeypatch, tmp_path, distribution_files.release(dotfiles, "a"), actions, launched_code=False
+    )
 
-    assert f"コード {_release(dotfiles, 'a')}、" in capsys.readouterr().out
-    assert target == _release(dotfiles, "b")
-    assert distributions == [runner.generation(_release(dotfiles, "a"))] * 3
-    assert runner.generation(_release(dotfiles, "b")) != distributions[0]
+    assert f"コード {distribution_files.release(dotfiles, 'a')}、" in capsys.readouterr().out
+    assert target == distribution_files.release(dotfiles, "b")
+    assert distributions == [published_distribution.generation(distribution_files.release(dotfiles, "a"))] * 3
+    assert published_distribution.generation(distribution_files.release(dotfiles, "b")) != distributions[0]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの起動し直しの経路")
 def test_a_new_published_distribution_restarts_through_its_launcher(dotfiles: pathlib.Path) -> None:
-    target = runner.restart_target(_release(dotfiles, "a"), "unused", launched_code=False)
+    target = runner.restart_target(distribution_files.release(dotfiles, "a"), "unused", launched_code=False)
     assert target is None
-    _publish(dotfiles, "b")
+    distribution_files.publish(dotfiles, "b")
 
-    target = runner.restart_target(_release(dotfiles, "a"), "unused", launched_code=False)
+    target = runner.restart_target(distribution_files.release(dotfiles, "a"), "unused", launched_code=False)
 
-    assert target == _release(dotfiles, "b")
-    argv = runner.restart_argv(target, ["wi", "process-loop", "run"])
+    assert target == distribution_files.release(dotfiles, "b")
+    argv = published_distribution.restart_argv(target, ["wi", "process-loop", "run"])
     assert argv[1:4] == [
-        str(_release(dotfiles, "b") / "scripts" / "launch.py"),
+        str(distribution_files.release(dotfiles, "b") / "scripts" / "launch.py"),
         "--prepare-if-missing",
-        str(_release(dotfiles, "b") / "agent_toolkit" / "atk.py"),
+        str(distribution_files.release(dotfiles, "b") / "agent_toolkit" / "atk.py"),
     ]
 
 
@@ -339,13 +182,13 @@ def test_a_new_published_distribution_restarts_through_its_windows_launcher(
     launcher = tmp_path / "atk-launcher.exe"
     for module in (plugin_environment, native_launch):
         monkeypatch.setattr(module, "native_launcher", lambda: launcher if native else None)
-    _publish(dotfiles, "b")
+    distribution_files.publish(dotfiles, "b")
 
-    target = runner.restart_target(_release(dotfiles, "a"), "unused", launched_code=False)
+    target = runner.restart_target(distribution_files.release(dotfiles, "a"), "unused", launched_code=False)
 
-    assert target == _release(dotfiles, "b")
-    argv = runner.restart_argv(target, ["wi", "process-loop", "run"])
-    root = _release(dotfiles, "b")
+    assert target == distribution_files.release(dotfiles, "b")
+    argv = published_distribution.restart_argv(target, ["wi", "process-loop", "run"])
+    root = distribution_files.release(dotfiles, "b")
     launch = (
         [str(launcher), str(root), "--prepare-if-missing", str(root / "agent_toolkit" / "atk.py")]
         if native
@@ -359,7 +202,7 @@ def test_launched_code_restarts_only_when_its_own_generation_changes(
 ) -> None:
     worktree = (dotfiles / "agent-toolkit").resolve()
     actions = [
-        lambda: _publish(dotfiles, "b"),
+        lambda: distribution_files.publish(dotfiles, "b"),
         lambda: (worktree / "agent_toolkit" / "module.py").write_text("# 取り込み\n", encoding="utf-8"),
     ]
 
@@ -404,19 +247,21 @@ def test_starting_from_the_worktree_moves_to_the_published_distribution(
 ) -> None:
     calls = _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=False)
 
-    assert calls == runner.restart_argv(_release(dotfiles, "a"), ["wi", "process-loop", "run"])
+    assert calls == published_distribution.restart_argv(
+        distribution_files.release(dotfiles, "a"), ["wi", "process-loop", "run"]
+    )
 
 
 def test_starting_from_the_published_distribution_stays(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _start(monkeypatch, tmp_path, _release(dotfiles, "a"), launched_code=False) == []
+    assert _start(monkeypatch, tmp_path, distribution_files.release(dotfiles, "a"), launched_code=False) == []
 
 
 def test_starting_without_a_marketplace_stays_on_the_launched_code(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (dotfiles / runner.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json").unlink()
+    (dotfiles / published_distribution.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json").unlink()
 
     assert _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=False) == []
 
@@ -446,7 +291,7 @@ def test_a_new_start_retries_the_launch_at_once_and_an_update_keeps_the_pause(
 
     monkeypatch.setattr(runner.sv, "Supervisor", Supervisor)
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
-    monkeypatch.setattr(runner, "published_root", lambda running: None)
+    monkeypatch.setattr(published_distribution, "published_root", lambda running: None)
     monkeypatch.setattr(runner.leases, "reconcile", lambda session_id, now: None)
     monkeypatch.setattr(runner, "_claim_publishers", lambda: None)
     monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)

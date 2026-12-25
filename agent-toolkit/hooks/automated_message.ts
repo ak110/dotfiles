@@ -114,16 +114,6 @@ export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolea
     "長い報告前は `send_to_user_preflight`。検索は `searchTools`。");
 }
 
-export function permissionRequestNotice({ requestId, display }: { requestId: string; display: string }): string {
-  const instructions = "要求JSON全体を質問本文に逐語で含め、AskUserQuestionでユーザーへ確認してください。" +
-    "無認可実行と情報欠落を防ぐため、allow_choiceの選択肢と拒否の選択肢を提示して回答を代筆せず実回答を待ち、" +
-    "コード全体・実入力・出所・scopeを省略しないでください。";
-  const inline = instructions + "\n" + display;
-  const readRequest = JSON.stringify({ action: "get", request_id: requestId });
-  const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${readRequest} を取得し、保留中の要求と既存UWIの回答原文・出所を確認してください。未確認の承認を防ぐため、全文を取得できない場合は確認を進めないでください。\n` + instructions;
-  return automatedMessage("permissions-panel", "notice", fitsNotice(inline) ? inline : reference);
-}
-
 // Claude Codeはpluginのpromptを会話がidleになってから実行するため、実行中のターンには届かず、ターンの終了後にこの本文だ
 // けで新しいターンが始まる。 pyfltr: allow-comment(外部制約)
 function submitNextTurn($: EngineInterface, text: string): Promise<PromptSubmitResult> {

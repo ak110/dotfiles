@@ -63,7 +63,6 @@ Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと�
 Modsを使うにはCLIが2.1.287以降であることを`claude --version`で確認する。
 読み込み状況の確認と個別停止は`/plugin`のInstalledタブから行う（`disableAllHooks: true`は設定hookやstatuslineも止めるため個別停止を優先する。読み込み条件は[公式の読み込み条件](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)）。
 
-- 対話パネル（`/atk`）: agent-toolkitのModを読み込んだメインのターミナルのセッションで`/atk`を実行すると、担当の選択、指示の追送、effortの相対変更（次ターンから適用）、セッションと子孫の推定費用確認を行える
 - 再読み込みと再接続: Modを読み込んだセッションでは、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Modなしでは`/reload-plugins`・`/mcp`を使う）
 - 再起動をまたぐ待機: Mod有効のメインのセッションで単独バックグラウンド処理として`atk agents wait`を実行していた場合、手動の`/restart`や`/update`の後も同じセッションで待機を続ける。
   ほかのバックグラウンド処理とREPL内の実行は止めないため、それらの実行中は本体が再起動を拒否する場合がある
@@ -149,30 +148,30 @@ atk config repos set github.com/example/project --path ~/project
 CLIの例は `atk config set private_terms '["架空の語","Qz"]'`。
 実際の語をシェル履歴に残したくない場合は画面を使う。
 一覧はprivate-notesで共有し、環境変数では上書きせず保存値だけを使う。
-空の配列に戻すと照合しない。
+空の配列に戻すとチェックしない。
 
 dotfilesのpre-pushとエージェントのgh投稿前に、大文字と小文字を区別せず部分一致で調べる。
 検出したら、表示された場所を直して再実行する。
 非公開と確認できた宛先への送信は調べない。
-一覧が空か読めなければ未照合と表示し、送信を妨げない。
-エージェントのgh投稿前の照合は、Issue・PR・Release・gist・ラベルと、リポジトリの説明の文面を対象にする。
-gistは作成と編集の両方を照合する。
+一覧が空か読めなければチェックしていない旨を表示し、送信を妨げない。
+エージェントのgh投稿前のチェックは、Issue・PR・Release・gist・ラベルと、リポジトリの説明の文面を対象にする。
+gistは作成と編集の両方を調べる。
 BashとPowerShellの両方で働く。
 Bashでは、直接書いた文面と`--body-file`などのファイルのほか、同じコマンドで値を入れた変数、`$(cat ファイル)`、ヒアドキュメント、呼び出した関数の中も読む。
 PowerShellでは、直接書いた文面と`--body-file`などのファイルを読み、変数と`(Get-Content ファイル)`は読まない。
-読めない内容があれば、照合していない箇所をエージェントへ知らせ、送信は妨げない。
+読めない内容があれば、調べられなかった箇所をエージェントへ知らせ、送信は妨げない。
 
 既存のpre-pushフックは自動で置き換わらない。
 dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のようにリモート名と送信先URLを渡しているか確認する。
-引数がなければ語を照合しない。
-prekがある開発端末では、`update-dotfiles`がpyfltr、pytilpack、GLATasks、lc、gv、.githubにも語を照合するpre-pushを入れる。
+引数がなければ語をチェックしない。
+prekがある開発端末では、`update-dotfiles`がpyfltr、pytilpack、GLATasks、lc、gv、.githubにも語をチェックするpre-pushを入れる。
 対象はこの端末で登録した`path`とリポジトリが一致し、既存のpre-pushがない作業ツリーである。
 未登録なら`atk config repos set <リポジトリ> --path <パス>`で登録し、再度更新する。
 ただし、`core.hooksPath`がGit共通ディレクトリの外を指す場合は、既存のpre-pushがなくても自動では導入しない。
-更新時に、pre-pushの場所の確認か既存のpre-pushへの照合の追加を促す案内が出た場合だけ、そのリポジトリの担当へ照合の追加をAWIで依頼する。
+更新時に、pre-pushの場所の確認か既存のpre-pushへのチェック追加を促す案内が出た場合だけ、そのリポジトリの担当へチェックの追加をAWIで依頼する。
 自動導入済みで案内が出ない場合は依頼しない。
 担当は送信元の作業ツリーで次のコマンドを実行し、失敗したら送信を止める。
-既存の検査も標準入力を読む場合は、更新する参照の一覧を一度保存し、両方の検査へ同じ入力を渡す。
+既存のチェックも標準入力を読む場合は、更新する参照の一覧を一度保存し、両方のチェックへ同じ入力を渡す。
 
 ```sh
 uv run --frozen --project "$HOME/dotfiles" python "$HOME/dotfiles/scripts/check_push_terms.py" "$2" || exit 1
@@ -181,11 +180,11 @@ uv run --frozen --project "$HOME/dotfiles" python "$HOME/dotfiles/scripts/check_
 `$2`はGitがpre-pushへ渡す送信先URLである。
 dotfilesを別の場所に置いた場合は両方のパスを読み替える。
 
-dotfilesを登録した環境でprocess-loopが定期照合するのは、dotfiles、pyfltr、pytilpack、GLATasks、lc、gv、.githubの公開投稿である。
+dotfilesを登録した環境でprocess-loopが定期的に調べるのは、dotfiles、pyfltr、pytilpack、GLATasks、lc、gv、.githubの公開投稿である。
 Issue・PR・Releaseの題名と本文、IssueとPRのコメント、PRのレビュー本文とレビューコメントを調べる。
 該当する投稿の場所は各リポジトリ宛ての報告用UWIで知らせる。
 本文や編集履歴は自動で変更しない。
-実行前に読めなかった内容や、ブラウザー・`ssh`先・`curl`からの投稿は次の照合まで公開されることがある。
+実行前に読めなかった内容や、ブラウザー・`ssh`先・`curl`からの投稿は次の定期チェックまで公開されることがある。
 gist、ラベル、リポジトリの説明は、投稿前だけが対象である。
 process-loopの停止中は確認できない。
 他者のリポジトリは投稿前だけが対象で、画像や添付の中は調べない。

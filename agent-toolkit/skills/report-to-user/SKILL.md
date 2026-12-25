@@ -16,7 +16,7 @@ description: >
 
 ### 是正報告の検収
 
-送達前に、再発防止の各策が後のセッションにも効く形（規範・コード・検査・AWI）で残ったかを確かめる。
+送達前に、再発防止の各策が後のセッションでも機能する形（規範・コード・チェック・AWI）で残ったかを確かめる。
 会話の約束、一時メモ、判断記録だけの策は足りない。
 process-loopの`judgment lane-reason`とAWIの先行適用は、後任への引き継ぎであり応急処置として分ける。
 
@@ -97,7 +97,7 @@ process-loopの`judgment lane-reason`とAWIの先行適用は、後任への引�
 
 #### 進捗点検
 
-途中経過や改善点の処置状況を報告する時と、30分点検通知（`source="progress-self-check"`）を受けた時は、`agent-toolkit:report-to-user/references/progress.md`で該当する書式と点検手順を確認する。
+途中経過や改善点の処置状況を報告する時と、30分ごとの点検の通知（`source="progress-self-check"`）を受けた時は、`agent-toolkit:report-to-user/references/progress.md`で書式と対応を確認する。
 
 ## 注意点
 

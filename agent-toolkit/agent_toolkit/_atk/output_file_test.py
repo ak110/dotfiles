@@ -675,19 +675,3 @@ def test_failed_user_events_query_shows_error_instead_of_zero_count(
     code, output, error = run_atk(["run-script", "session-review-evidence", "--", str(trace), "--user-events"], capsys)
     assert code == 0, error
     assert output.splitlines()[2:] == ["発話: 0件"]
-
-
-def test_progress_detail_preserves_unknown_category_guidance(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    unknown = "x" * 50_000
-    code, stdout, stderr = run_atk(["run-script", "progress-check-detail", "--", "--category", unknown, "--json"], capsys)
-    assert code == 2 and stdout == ""
-    lines = stderr.splitlines()
-    assert lines[0].startswith("標準エラー保存先: ")
-    saved = pathlib.Path(lines[0].removeprefix("標準エラー保存先: ")).read_text(encoding="utf-8").splitlines()
-    assert saved == [f"未知の種類が指定された: {unknown}", lines[-1]]
-    assert lines[-2] == "失敗: 未知の種類が指定された"
-    assert lines[-1].startswith("次の操作: 有効値（")

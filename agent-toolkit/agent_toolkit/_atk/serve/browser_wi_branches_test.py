@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
 )
@@ -24,6 +25,7 @@ pytestmark = [
 
 _REGISTERED = "github.com/example/branched"
 _PLAIN = "github.com/example/plain"
+_WITHOUT_BRANCHES = "github.com/example/without-branches"
 
 
 def _write_entry(harness: _BrowserHarness, filename: str, repo: str, *, branch: str | None = None) -> None:
@@ -43,7 +45,10 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
         tmp_path,
         {
             "repositories": json.dumps(
-                {_REGISTERED: {"edit": "allow", "branches": ["maint", "develop"], "default_branch": "develop"}}
+                {
+                    _REGISTERED: {"edit": "allow", "branches": ["maint", "develop"], "default_branch": "develop"},
+                    _WITHOUT_BRANCHES: {"edit": "allow"},
+                }
             )
         },
     )
@@ -76,6 +81,9 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
     await playwright.async_api.expect(create_dialog.locator(f'#create-target option[value="{_PLAIN}"]')).to_have_count(0)
     await create_dialog.locator("#create-target").select_option(_REGISTERED)
     await playwright.async_api.expect(branch_choice).to_be_visible()
+    await create_dialog.locator("#create-target").select_option(_WITHOUT_BRANCHES)
+    await playwright.async_api.expect(branch_choice).to_be_hidden()
+    await create_dialog.locator("#create-target").select_option(_REGISTERED)
     await playwright.async_api.expect(branch_choice).to_have_value("develop")
     await branch_choice.select_option("maint")
     await create_dialog.locator("#create-content").fill("系統を選んだ本文")
@@ -114,34 +122,34 @@ async def test_unregistered_repositories_show_no_branch_ui_and_send_no_branch(br
     await create_dialog.wait_for(state="hidden")
 
 
-@pytest.mark.parametrize("width", [1280, 320])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_only_missing_registered_branch_has_reason_in_list(
-    browser_harness: _BrowserHarness, tmp_path: pathlib.Path, width: int
+    browser_harness: _BrowserHarness, tmp_path: pathlib.Path
 ) -> None:
     harness = browser_harness
     page = harness.page
-    await page.set_viewport_size({"width": width, "height": 800})
     _write_config(
         tmp_path,
         {"repositories": json.dumps({_REGISTERED: {"edit": "allow", "branches": ["maint"], "default_branch": "maint"}})},
     )
     _write_entry(harness, "removed.md", _REGISTERED, branch="old")
     _write_entry(harness, "explicit.md", _PLAIN, branch="old")
-    await page.goto(harness.base_url + "/")
-    rows = page.locator("#entry-list .entry-row")
-    removed = rows.filter(has_text="removed.md")
-    explicit = rows.filter(has_text="explicit.md")
-    await playwright.async_api.expect(removed).to_contain_text("branch-unregistered")
-    await playwright.async_api.expect(explicit.locator(".branch-badge")).to_have_text("old")
-    await playwright.async_api.expect(explicit).not_to_contain_text("branch-unregistered")
-    if width == 320:
-        filename = removed.get_by_role("link", name=re.compile(r"^removed\.md"))
-        reason = removed.locator(".blocked-badge")
-        await playwright.async_api.expect(reason).to_have_text("branch-unregistered")
-        await playwright.async_api.expect(reason).to_be_in_viewport(ratio=1)
-        await playwright.async_api.expect(filename).to_be_in_viewport(ratio=1)
-        await removed.locator(".target-repo-cell").scroll_into_view_if_needed()
-        await playwright.async_api.expect(filename).to_be_in_viewport(ratio=1)
-        await filename.click()
-        await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_visible()
+    for width in [1280, 320]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(harness.base_url + "/")
+            rows = page.locator("#entry-list .entry-row")
+            removed = rows.filter(has_text="removed.md")
+            explicit = rows.filter(has_text="explicit.md")
+            await playwright.async_api.expect(removed).to_contain_text("branch-unregistered")
+            await playwright.async_api.expect(explicit.locator(".branch-badge")).to_have_text("old")
+            await playwright.async_api.expect(explicit).not_to_contain_text("branch-unregistered")
+            if width == 320:
+                filename = removed.get_by_role("link", name=re.compile(r"^removed\.md"))
+                reason = removed.locator(".blocked-badge")
+                await playwright.async_api.expect(reason).to_have_text("branch-unregistered")
+                await playwright.async_api.expect(reason).to_be_in_viewport(ratio=1)
+                await playwright.async_api.expect(filename).to_be_in_viewport(ratio=1)
+                await removed.locator(".target-repo-cell").scroll_into_view_if_needed()
+                await playwright.async_api.expect(filename).to_be_in_viewport(ratio=1)
+                await filename.click()
+                await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_visible()

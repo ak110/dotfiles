@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,7 @@ from agent_toolkit._common import (
     background_priority,
     diagnostic_redaction,
     host_homes,
+    launch_tree,
     model_pricing,
     private_notes,
     process_tree,
@@ -65,6 +66,12 @@ _JUDGMENT_RECORD = re.compile(r"(?:実装時|実装中)の(?:技術)?(?:判断|�
 class _Session:
     item: _CollectedRecord
     start: datetime.datetime | None
+    ancestors: frozenset[str] = frozenset()
+    is_subagent: bool = False
+
+    @property
+    def identity(self) -> str:
+        return self.item.record_id.partition(":")[2]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -320,7 +327,13 @@ def _scan_sessions(
 ) -> tuple[list[_Session], dict[str, tuple[Path, _Runtime]], dict[str, Any]]:
     sessions: list[_Session] = []
     paths: dict[str, list[tuple[Path, _Runtime]]] = collections.defaultdict(list)
-    referenced: set[str] = set()
+    parents: dict[str, set[str]] = collections.defaultdict(set)
+    tree = launch_tree.current()
+
+    def refer(parent: str, references: Iterable[tuple[str, int]]) -> None:
+        for child, _line in launch_tree.child_references(tree, parent, references):
+            parents[child].add(parent)
+
     by_runtime: dict[str, dict[str, Any]] = {
         runtime: {"oldest_record_at": None, "unreadable_record_count": 0} for runtime in roots
     }
@@ -361,8 +374,7 @@ def _scan_sessions(
                         else path.stem
                     )
                     paths[identity].append((path, "codex" if runtime == "codex" else "agy" if runtime == "agy" else "claude"))
-
-                    referenced.update(meta.child_ids)
+                    refer(identity, meta.child_references)
                     continue
             except OSError:
                 by_runtime[runtime]["unreadable_record_count"] += included
@@ -379,14 +391,49 @@ def _scan_sessions(
                 coverage["unknown_start_count"] += 1
             session_id = item.record_id.partition(":")[2]
             paths[session_id].append((path, meta.runtime))
-            referenced.update(meta.child_ids)
-            if meta.is_subagent:
-                referenced.add(session_id)
-
-            sessions.append(_Session(item, start))
+            refer(session_id, meta.child_references)
+            if path.parent.name == "subagents":
+                parents[session_id].add(path.parent.parent.name)
+            sessions.append(_Session(item, start, is_subagent=meta.is_subagent))
         by_runtime[runtime]["oldest_record_at"] = oldest.astimezone().isoformat() if oldest else None
     candidates = {identity: items[0] for identity, items in paths.items() if len(items) == 1}
-    return [session for session in sessions if session.item.record_id.partition(":")[2] not in referenced], candidates, coverage
+    linked = [dataclasses.replace(session, ancestors=_ancestors(session.identity, parents)) for session in sessions]
+    return linked, candidates, coverage
+
+
+def _ancestors(identity: str, parents: dict[str, set[str]]) -> frozenset[str]:
+    found: set[str] = set()
+    pending = [identity]
+    while pending:
+        added = parents.get(pending.pop(), set()) - found
+        found |= added
+        pending.extend(added)
+    return frozenset(found - {identity})
+
+
+def _root_sessions(sessions: list[_Session]) -> list[_Session]:
+    """期間内に始まった会話から、集計の起点を選ぶ。同じ期間内の祖先がある会話だけを、その家族に入るため除く。
+
+    期間より前に始まった親は集計されないため、その子も除くと、子の費用がどこにも数えられない。
+    間の会話が期間より前に始まっていても、それを引き取った祖先が期間内なら家族に入るため、親だけでなく祖先の全部を見る。
+    会話の中のサブエージェントは、親の会話の一部なので、起点にしない。 pyfltr: allow-comment(判断の理由)
+    """
+    starters = {session.identity: session for session in sessions if not session.is_subagent}
+
+    def precedes(other: _Session, session: _Session) -> bool:
+        if session.identity not in other.ancestors:
+            return True
+        # 互いを祖先に持つ壊れた記録では、片方だけを残す。 pyfltr: allow-comment(判断の理由)
+        return other.identity < session.identity
+
+    return [
+        session
+        for session in sessions
+        if not session.is_subagent
+        and not any(
+            (other := starters.get(ancestor)) is not None and precedes(other, session) for ancestor in session.ancestors
+        )
+    ]
 
 
 def _session_metrics(
@@ -414,9 +461,9 @@ def _session_metrics(
     unresolved: set[tuple[str, int, str]] = set()
     unreadable: set[Path] = set()
     session_rows: list[dict[str, Any]] = []
-    for session in sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))):
-        if session.start is None or not since <= session.start <= until:
-            continue
+    started = [session for session in sessions if session.start is not None and since <= session.start <= until]
+    for session in sorted(_root_sessions(started), key=lambda value: (value.start or until, str(value.item.path))):
+        assert session.start is not None
         records = _load_records(str(session.item.path))
         if records is None:
             unreadable.add(session.item.path)

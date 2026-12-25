@@ -7,8 +7,8 @@ export UV_PROJECT_ENVIRONMENT := $(CURDIR)/.venv
 # 個別テストの合否の根拠に使えるようにする。`-o addopts=''`はpyproject.tomlの並列実行などの設定を外す。
 PYTEST_RUN = env --unset=UV_PYTHON UV_NO_SYNC=true uv run pytest -v -o addopts='' -p no:cacheprovider
 
-# CIのpython-lint jobが使うcontainer image、`ネイティブ依存インストール`stepの導入パッケージとmatrixのPython版。
-# `ci-deps-check`がこの値でCIの依存導入を再現し、ci_workflow_test.pyがci.yamlとの一致を確かめる。
+# CIのpython-lint-other jobが使うcontainer image、`ネイティブ依存インストール`stepの導入パッケージとPython版。
+# `ci-deps-check`がこの値でCIの依存導入を再現し、ci_workflow_test.pyが.github/workflows/の定義との一致を確かめる。
 CI_CONTAINER_IMAGE := ghcr.io/ak110/pyfltr:latest
 CI_NATIVE_PACKAGES := poppler-utils libarchive13
 CI_PYTHON_VERSIONS := 3.15
@@ -18,7 +18,7 @@ help:
 
 # 依存パッケージをアップグレードし導入とRustを検証
 update: check-worktree-venv
-	env --unset=UV_FROZEN uv sync --upgrade --reinstall-package pyfltr2 --all-groups --no-group pytest-impact --all-extras
+	env --unset=UV_FROZEN uv sync --upgrade --reinstall-package pyfltr2 --all-groups --all-extras
 	env --unset=UV_FROZEN uv lock --upgrade --script agent-toolkit/scripts/launch.py
 	$(MAKE) update-lint-tools
 	$(MAKE) ci-deps-check
@@ -104,7 +104,7 @@ setup-pwsh:
 check-worktree-venv:
 	@env --unset=UV_FROZEN --unset=UV_PYTHON uv run --no-project --no-config python pytools/_internal/verify_worktree_venv.py "$$PWD" "$$UV_PROJECT_ENVIRONMENT"
 
-SYNC_VENV = uv sync --all-groups --no-group pytest-impact --all-extras --python "$$(cat .python-version)"
+SYNC_VENV = uv sync --all-groups --all-extras --python "$$(cat .python-version)"
 
 # 旧pyfltr・pytilpackと、同じ場所を使うpyfltr2・pytilpack2が共存すると、旧版の除去で新版のファイルも消える。
 sync: check-worktree-venv
@@ -125,7 +125,7 @@ ci-deps-check:
 			rm -rf /work; mkdir /work; \
 			tar -C /src --exclude=.venv --exclude=node_modules --exclude=target -cf - . | tar -C /work -xf -; \
 			echo "uv sync: Python $$version"; \
-			(cd /work && UV_PYTHON=$$version uv sync --all-groups --no-group pytest-impact --all-extras); \
+			(cd /work && UV_PYTHON=$$version uv sync --all-groups --all-extras); \
 		done'
 
 # `format`と`test`は`UV_PYTHON`を外してpyfltrを起動する。`sync`の`--python`は後続のuv起動へ引き継がれず、

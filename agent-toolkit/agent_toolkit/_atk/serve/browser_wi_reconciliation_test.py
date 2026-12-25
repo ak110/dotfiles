@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _CountedRoute,
     _wait_connected,
     _wait_read_retry,
 )
@@ -113,6 +114,7 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
     await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
 
     await detail.get_by_role("button", name="削除").click()
+    await playwright.async_api.expect(delete_dialog.locator("#delete-state")).to_have_text("processing")
     await playwright.async_api.expect(delete_dialog.locator("#force-delete-row")).to_be_visible()
     moving.unlink()
     harness.current_state.publish()
@@ -245,42 +247,32 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
 ) -> None:
     harness = browser_harness
     page = harness.page
-    failure_path = _entry_path(harness.root, "dialog-failure.md")
+    failure_paths = [_entry_path(harness.root, name) for name in ("dialog-failure.md", "dialog-unreadable.md")]
     conflict_path = _entry_path(harness.root, "delete-conflict.md")
     original = "---\ntype: awi\nstate: inbox\ntarget_repo: example/old\n---\n\n変更前の要約\n"
-    failure_path.write_text(original, encoding="utf-8")
+    for path in failure_paths:
+        path.write_text(original, encoding="utf-8")
     conflict_path.write_text(original, encoding="utf-8")
     await page.goto(harness.base_url + "/")
     detail = page.locator("#detail-dialog")
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
 
-    await page.locator('.entry-select[data-key="dialog-failure.md"]').click()
-    await detail.get_by_role("button", name="削除").click()
+    changed = original.replace("example/old", "example/new").replace("変更前", "変更後").encode()
+    for failure_path, updated in zip(failure_paths, (changed, b"\xff"), strict=True):
+        await page.locator(f'.entry-select[data-key="{failure_path.name}"]').click()
+        await detail.get_by_role("button", name="削除").click()
 
-    detail_failures = 0
-
-    async def fail_detail(route: playwright.async_api.Route) -> None:
-        nonlocal detail_failures
-        detail_failures += 1
-        await route.fulfill(
-            status=500,
-            content_type="application/json",
-            body='{"error":"詳細取得に失敗しました"}',
-        )
-
-    await page.route("**/api/entries/dialog-failure.md", fail_detail)
-    failure_path.write_text(
-        "---\ntype: awi\nstate: inbox\ntarget_repo: example/new\n---\n\n変更後の要約\n",
-        encoding="utf-8",
-    )
-    harness.current_state.publish()
-    await delete_dialog.wait_for(state="hidden")
-    await _wait_read_retry(lambda: detail_failures)
-    await playwright.async_api.expect(detail.locator("#update-status")).to_contain_text("WIの詳細を取得できません。")
-    assert "削除操作をやり直してください" in await detail.locator("#detail-alert").inner_text()
-    await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
-    await page.unroute("**/api/entries/dialog-failure.md", fail_detail)
-    await page.keyboard.press("Escape")
+        failing = _CountedRoute(lambda route: route.fulfill(status=500, json={"error": "詳細取得に失敗しました"}))
+        await page.route(f"**/api/entries/{failure_path.name}", failing)
+        failure_path.write_bytes(updated)
+        harness.current_state.publish()
+        await delete_dialog.wait_for(state="hidden")
+        await _wait_read_retry(lambda failing=failing: failing.count)
+        await playwright.async_api.expect(detail.locator("#update-status")).to_contain_text("WIの詳細を取得できません。")
+        assert "削除操作をやり直してください" in await detail.locator("#detail-alert").inner_text()
+        await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
+        await page.unroute(f"**/api/entries/{failure_path.name}", failing)
+        await page.keyboard.press("Escape")
 
     await page.locator('.entry-select[data-key="delete-conflict.md"]').click()
     await detail.get_by_role("button", name="削除").click()

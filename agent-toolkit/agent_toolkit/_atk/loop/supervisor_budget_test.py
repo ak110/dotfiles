@@ -1,9 +1,10 @@
 import dataclasses
 import datetime
+import types
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, config_resolution, payg_launch
+from agent_toolkit._atk import claude_connection, config_resolution, launch_admission_port, payg_launch
 from agent_toolkit._atk.loop import cli, failure_questions, supervisor, supervisor_budget, supervisor_payg
 from agent_toolkit._atk.loop.message_box_test import _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
@@ -37,8 +38,16 @@ def budget(monkeypatch):
     return current
 
 
+def _show_admissions(monkeypatch, ops, now):
+    shown = types.SimpleNamespace(
+        evaluate=lambda _stage, **_options: ops.admissions(now),
+        connection_stops=lambda _stage, _now: ops.connection_stops(now),
+    )
+    monkeypatch.setattr(launch_admission_port, "admissions", lambda: shown)
+
+
 @pytest.mark.parametrize("running", [True, False])
-def test_budget_wait_survives_restart_until_a_turn_fits(tmp_path, budget, running, capsys):
+def test_budget_wait_survives_restart_until_a_turn_fits(tmp_path, monkeypatch, budget, running, capsys):
     ops = FakeOps(tmp_path)
     loop, first = _started(tmp_path, ops)
     ops.quota[first] = dataclasses.replace(_waiting(NOW + 86400), waits=True, limit_type="seven_day")
@@ -49,6 +58,7 @@ def test_budget_wait_survives_restart_until_a_turn_fits(tmp_path, budget, runnin
         budget[0] = dataclasses.replace(budget[0], used_usd=100, allowed=False)
     now = NOW + 10
     loop.step(now, "gen-1")
+    _show_admissions(monkeypatch, ops, now)
     line = cli.orchestrator_line(dataclasses.asdict(loop.state), ops.status[first])
     notice = "週予算で停止中、設定で解除できる"
     assert "Claudeの週予算不足。設定変更で解除可能" in line and "利用上限の解除待ち" not in line
@@ -76,7 +86,8 @@ def test_regular_quota_or_missing_credentials_do_not_request_a_budget(tmp_path, 
     ops.status[first] = "failed"
     loop.step(NOW + 10, "gen-1")
     assert not ops.notified
-    assert "利用上限の解除待ち" in cli.orchestrator_line(dataclasses.asdict(loop.state), "failed")
+    _show_admissions(monkeypatch, ops, NOW + 10)
+    assert "利用上限の解除待ち（seven_day、" in cli.orchestrator_line(dataclasses.asdict(loop.state), "failed")
     monkeypatch.setattr(claude_connection, "payg_configured", lambda: True)
     original = budget[0]
     for update in ({"budget_usd": 0}, {"budget_usd": 104}, {"missing_hosts": ("other",)}, {"reason": "不明"}):

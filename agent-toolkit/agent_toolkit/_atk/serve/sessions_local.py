@@ -345,7 +345,15 @@ def read_local_cost(context: SessionsContext, engine: str, raw_path: str) -> dic
     cost = dict(estimated.cost)
     context.state.family_costs.request_prices(cost)
     if estimated.reusable:
-        context.state.family_costs.put(pathlib.Path(raw_path), estimated.members, cost, started_ns, prices=estimated.prices)
+        context.state.family_costs.put(
+            pathlib.Path(raw_path),
+            estimated.members,
+            cost,
+            started_ns,
+            prices=estimated.prices,
+            conversations=estimated.conversations,
+            launched=estimated.launched,
+        )
     return cost
 
 

@@ -11,16 +11,12 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-import yaml
 
 from _test_helpers import (
-    _JUNIT_UPLOAD,
-    _OWNS,
     REPO_ROOT,
     _run_git,
-    _statusline_job,
     expanded_workflow_steps,
-    owner_container_value,
+    load_workflow_file,
     workflow_jobs,
     workflow_mapping,
     workflow_step_source,
@@ -38,102 +34,41 @@ _RELEASE_PULL_REQUEST_CONDITIONS = (
 )
 
 
-def _common_job_names(workflow: dict[str, object]) -> list[str]:
-    return [name for name, job in workflow_jobs(workflow).items() if "(non-owner)" in str(workflow_mapping(job)["name"])]
-
-
-def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> None:
-    common_jobs = _common_job_names(workflow_data)
-    assert set(common_jobs) == {
-        "test-linux",
-        "test-windows-tests",
-        "test-windows-codex",
-        "test-windows-install",
-        "test-windows-result",
-        "update-dotfiles-upgrade-windows",
-        "python-lint",
-        "pytest-root",
-        "pytest-root-result",
-        "pytest-toolkit",
-        "pytest-toolkit-result",
-        "python-lint-result",
-        "browser-e2e-shards",
-        "browser-e2e-result",
-        "rust-lint",
+def test_only_the_calls_depend_on_the_ownership(workflow_data: dict[str, object]) -> None:
+    entry = workflow_jobs(load_workflow_file("ci.yaml"))
+    conditions = {name: workflow_mapping(job).get("if") for name, job in entry.items() if "uses" in workflow_mapping(job)}
+    assert conditions == {
+        "common-checks": "needs.common-ci-owner.outputs.owns == 'true'",
+        "compare-base-lint": "needs.common-ci-owner.outputs.lint_base != ''",
     }
-    owner = workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"])
+    for name in conditions:
+        job = workflow_mapping(entry[name])
+        # 飛ばした時にこの名前だけが出るよう、式を含めない。必須checkの`common-checks / result`とも一致しない。
+        # pyfltr: allow-comment(判断の理由)
+        assert job["name"] == name and job["needs"] == "common-ci-owner"
+    assert set(entry) == {"common-ci-owner", *conditions, "statusline-build", "atk-launcher-build", "plugin-version"}
+    for name in ("common-checks.yaml", "python-lint.yaml"):
+        text = (REPO_ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+        assert "needs.common-ci-owner" not in text and "outputs.owns" not in text
+    owner = workflow_mapping(entry["common-ci-owner"])
     assert owner["permissions"] == {"actions": "read", "contents": "read"}
     outputs = workflow_mapping(owner["outputs"])
     assert outputs["owns"] == "${{ steps.owner.outputs.owns }}"
-    assert outputs["reason"] == "${{ steps.owner.outputs.reason }}"
+    assert outputs["lint_base"] == "${{ steps.owner.outputs.lint_base }}"
     judgment = next(step for step in workflow_steps(owner) if step.get("id") == "owner")
-    assert judgment["id"] == "owner"
     release_expression = str(workflow_mapping(judgment["env"])["RELEASE_PULL_REQUEST"])
     assert release_expression == "${{ " + " && ".join(_RELEASE_PULL_REQUEST_CONDITIONS) + " }}"
     assert str(workflow_steps(owner)[0]["uses"]).startswith("actions/checkout@")
-    comparison_evidence_steps = 0
-    for job_name in common_jobs:
-        job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
-        owns = _OWNS.replace("outputs.owns", "outputs.lint") if job_name == "python-lint" else _OWNS
-        assert owns.replace("'true'", "'false'") in str(job["name"])
-        steps = workflow_steps(job)
-        if job_name.endswith("-result"):
-            continue
-        marker, *real = steps
-        assert marker["if"] == owns.replace("'true'", "'false'")
-        assert workflow_mapping(marker["env"])["OWNER_REASON"] == "${{ needs.common-ci-owner.outputs.reason }}"
-        if job_name in {"rust-lint", "browser-e2e-shards"}:
-            assert job["if"] == "${{ !cancelled() }}"
-            selected = "steps.selection.outputs.selected == 'true'"
-            assert [step["if"] for step in real if "/ci-" in str(step.get("uses", ""))] == (
-                [selected, f"${{{{ !cancelled() && {selected} }}}}"] if job_name == "rust-lint" else [selected]
-            )
-        else:
-            assert "if" not in job
-            for index, step in enumerate(real):
-                action = str(step.get("uses", ""))
-                expected = _JUNIT_UPLOAD if "upload-artifact@" in action else owns
-                command = str(step.get("run", ""))
-                if "scripts/ci_annotations.py" in command:
-                    checked = real[index - 1]
-                    assert checked.get("if") == owns, checked
-                    junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
-                    expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
-                elif step.get("name") == "atk-launcherの検証":
-                    expected = "${{ !cancelled() && needs.common-ci-owner.outputs.rust == 'true' }}"
-                elif step.get("name") == "atk.exeの検証":
-                    expected = "needs.common-ci-owner.outputs.rust == 'true'"
-                elif step.get("id") == "perf":
-                    expected = "${{ !cancelled() && " + owns + " }}"
-                elif "steps.perf.outputs.record" in str(workflow_mapping(step.get("with", {})).get("path", "")):
-                    expected = "${{ !cancelled() && steps.perf.outputs.record != '' }}"
-                elif str(step.get("name", "")).startswith("共通CI比較元: "):
-                    assert job_name == "python-lint"
-                    assert step["name"] == (
-                        "共通CI比較元: ${{ needs.common-ci-owner.outputs.compare_base }} (attempt ${{ github.run_attempt }})"
-                    )
-                    assert step["run"] == ":" and not action
-                    expected = owns + " && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')"
-                    comparison_evidence_steps += 1
-                elif job_name in {"pytest-root", "pytest-toolkit"}:
-                    if step.get("id") == "impact-history":
-                        expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
-                    elif step.get("name") == "pytestの依存の記録を成果物に保存":
-                        expected = _OWNS + " && steps.pytest.outputs.impact_record == 'true'"
-                assert step.get("if") == expected, step
 
-    assert comparison_evidence_steps == 1
-    version = _statusline_job(workflow_data)
-    assert "common-ci-owner" not in str(version.get("needs", ""))
+    version = workflow_mapping(entry["plugin-version"])
+    assert version["name"] == "plugin-version" and "needs" not in version
     assert version["if"] == (
-        "always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || "
-        "(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')))"
+        "(github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && "
+        "(github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')))"
     )
-    prepared, checked = workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["rust-lint"]))[-2:]
-    assert str(prepared["uses"]).startswith("jdx/mise-action@")
-    assert prepared["if"] == "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}"
-    assert checked["if"] == f"${{{{ !cancelled() && steps.{prepared['id']}.outcome == 'success' }}}}"
-    assert checked["run"] == "python3 scripts/check_statusline_version.py"
+    assert workflow_mapping(workflow_steps(version)[-1]["env"])["BASE_SHA"] == (
+        "${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}"
+    )
     assert workflow_data["concurrency"] == {
         "group": (
             "ci-${{ github.event_name }}-"
@@ -143,19 +78,10 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
     }
 
 
-class _WorkflowRunsResponse(io.BytesIO):
-    headers: typing.ClassVar[dict[str, str]] = {}
-
-
-def test_container_jobs_start_containers_only_when_owning(workflow_data: dict[str, object]) -> None:
-    jobs = workflow_jobs(workflow_data)
-    container_jobs = [name for name, job in jobs.items() if "container" in workflow_mapping(job) and name != "interleaving"]
-    assert container_jobs
-    assert set(container_jobs) <= set(_common_job_names(workflow_data))
-    for name in container_jobs:
-        job = workflow_mapping(jobs[name])
-        assert owner_container_value(job, "image") == "ghcr.io/ak110/pyfltr:latest", name
-        assert owner_container_value(job, "options").startswith("--user root --init"), name
+def test_handoff_branches_do_not_start_the_ci(workflow_data: dict[str, object]) -> None:
+    push = workflow_mapping(workflow_mapping(workflow_data["on"])["push"])
+    # 後の否定が前の一致を取り消すため、順序も契約である。 pyfltr: allow-comment(外部制約)
+    assert push["branches"] == ["**", "!handoff/**"]
 
 
 def _run_owner_judgment(
@@ -197,6 +123,7 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
     workflow_data: dict[str, object],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     event: str,
     branch: str,
     *,
@@ -207,7 +134,7 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
         if (event, branch) != ("push", "develop"):
             raise AssertionError(f"master・develop以外のpushとPRはAPIを照会しない: {request.full_url}")
         assert "head_sha=" + "a" * 40 in request.full_url
-        return _EmptyRunsResponse(b'{"workflow_runs": []}')
+        return _EmptyRunsResponse(b'{"total_count": 0, "workflow_runs": []}')
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     values = _run_owner_judgment(
@@ -222,65 +149,9 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
         },
     )
     assert values["owns"] == str(expected_owns).lower()
+    assert values["lint_base"] == ""
     if not expected_owns:
-        assert "release branch" in values["reason"]
-
-
-@pytest.mark.parametrize(
-    ("event", "conclusion", "branch", "repository", "eligible"),
-    [
-        ("push", "success", "release/2026-12-09", "ak110/dotfiles", True),
-        ("push", "success", "master", "ak110/dotfiles", False),
-        ("push", "success", "develop", "ak110/dotfiles", False),
-        ("push", "failure", "release/2026-12-09", "ak110/dotfiles", False),
-        ("pull_request", "success", "release/2026-12-09", "ak110/dotfiles", False),
-        ("push", "success", "release/2026-12-09", "other/repo", False),
-    ],
-)
-def test_common_ci_release_boundary(
-    tmp_path: Path,
-    event: str,
-    conclusion: str,
-    branch: str,
-    repository: str,
-    *,
-    eligible: bool,
-) -> None:
-    release = workflow_mapping(
-        yaml.load(
-            (REPO_ROOT / ".github/workflows/release-statusline.yaml").read_text(encoding="utf-8"),
-            Loader=yaml.BaseLoader,
-        )
-    )
-    trigger = workflow_mapping(workflow_mapping(release["on"])["workflow_run"])
-    assert trigger == {"workflows": ["CI"], "branches": ["release/**"], "types": ["completed"]}
-    jobs = workflow_jobs(release)
-    gate = expanded_workflow_steps(workflow_mapping(jobs["gate"]))[0]
-    assert workflow_mapping(gate["env"])["CONCLUSION"] == "${{ github.event.workflow_run.conclusion }}"
-    output = tmp_path / "gate-output"
-    result = subprocess.run(
-        ["bash"],
-        input=str(gate["run"]),
-        check=False,
-        capture_output=True,
-        text=True,
-        env={
-            "PATH": os.pathsep.join((str(Path(sys.executable).parent), "/usr/bin", "/bin")),
-            "EVENT": event,
-            "CONCLUSION": conclusion,
-            "HEAD_BRANCH": branch,
-            "HEAD_REPOSITORY": repository,
-            "REPOSITORY": "ak110/dotfiles",
-            "HEAD_SHA": "a" * 40,
-            "GITHUB_OUTPUT": str(output),
-        },
-    )
-    assert result.returncode == 0, result.stderr
-    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert values["eligible"] == str(eligible).lower()
-    prepare = workflow_mapping(jobs["prepare"])
-    assert prepare["if"] == "needs.gate.outputs.eligible == 'true'"
-    assert workflow_mapping(expanded_workflow_steps(prepare)[0]["with"])["ref"] == "${{ needs.gate.outputs.head_sha }}"
+        assert "release branch" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -399,15 +270,12 @@ def test_ci_scope_runs_real_workflow_selection(
     )
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert set(values) == {"rust", "browser", "pytest_impact", "pytest_record", "scope_reason", "compare_base"}
+    assert set(values) == {"rust", "browser", "scope_reason", "compare_base"}
     uses_before = mode in {"branch-history", "diverged"} and not branch.startswith("ci-candidate/")
     expected_base = environment["PR_BASE_SHA"] if event == "pull_request" else before if uses_before else base
     assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected
-    integration = branch in {"develop", "master"} or branch.startswith(("release/", "ci-candidate/"))
-    assert values["pytest_impact"] == str(event == "push" and not integration).lower()
-    assert values["pytest_record"] == str(event == "push" and branch == "develop").lower()
     assert values["scope_reason"] and values["scope_reason"] in result.stdout
     print(
         json.dumps(
@@ -416,63 +284,7 @@ def test_ci_scope_runs_real_workflow_selection(
     )
 
 
-@pytest.mark.parametrize("job_name", ["rust-lint", "browser-e2e-shards"])
-@pytest.mark.parametrize(
-    ("owns", "owner_result", "selected", "expected_exit"),
-    [
-        ("true", "success", "true", 0),
-        ("true", "success", "false", 0),
-        ("true", "failure", "true", 1),
-        ("true", "success", "", 1),
-        ("", "failure", "", 1),
-        ("false", "success", "", 0),
-    ],
-)
-def test_ci_scope_failure_is_not_an_intentional_skip(
-    workflow_data: dict[str, object],
-    tmp_path: Path,
-    job_name: str,
-    owns: str,
-    owner_result: str,
-    selected: str,
-    expected_exit: int,
-) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
-    assert job["if"] == "${{ !cancelled() }}"
-    step = next(step for step in expanded_workflow_steps(job) if step.get("name") == "検査領域の判定を確認")
-    assert "if" not in step
-    environment = workflow_mapping(step["env"])
-    flag = "rust" if job_name == "rust-lint" else "browser"
-    assert environment["SELECTED"] == f"${{{{ needs.common-ci-owner.outputs.{flag} }}}}"
-    child_environment: dict[str, str] = {
-        key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in os.environ
-    }
-    child_environment.update(
-        {
-            "OWNS": owns,
-            "OWNER_RESULT": owner_result,
-            "SELECTED": selected,
-            "CHECK_NAME": job_name,
-            "SCOPE_REASON": "文書だけの変更",
-            "GITHUB_OUTPUT": str(tmp_path / "output"),
-        }
-    )
-    result = subprocess.run(
-        ["bash"],
-        input=workflow_step_source(step),
-        cwd=tmp_path,
-        env=child_environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert result.returncode == expected_exit, result.stdout + result.stderr
-    if owns == "true" and expected_exit == 0:
-        assert f"実行={selected}" in result.stdout and "文書だけの変更" in result.stdout
-
-
-def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dict[str, object]) -> None:
+def test_launcher_build_attests_and_uploads_the_same_file(workflow_data: dict[str, object]) -> None:
     launcher = workflow_mapping(workflow_jobs(workflow_data)["atk-launcher-build"])
     assert launcher["if"] == "needs.common-ci-owner.outputs.launcher_release == 'true'"
     matrix = workflow_mapping(workflow_mapping(launcher["strategy"])["matrix"])
@@ -490,264 +302,3 @@ def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dic
     assert workflow_mapping(attestation["with"])["subject-path"] == "${{ env.ASSET }}"
     assert workflow_mapping(upload["with"])["name"] == "atk-launcher-release-${{ env.ASSET }}"
     assert workflow_mapping(upload["with"])["path"] == "${{ env.ASSET }}"
-    release = workflow_mapping(
-        yaml.load(
-            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
-        )
-    )
-    trigger = workflow_mapping(workflow_mapping(release["on"])["workflow_run"])
-    assert trigger == {"workflows": ["CI"], "branches": ["master", "develop", "release/**"], "types": ["completed"]}
-    jobs = workflow_jobs(release)
-    source = workflow_mapping(jobs["source"])
-    assert str(source["if"]).split(" && ") == [
-        "github.event.workflow_run.event == 'push'",
-        "github.event.workflow_run.conclusion == 'success'",
-        "(github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop' || "
-        "startsWith(github.event.workflow_run.head_branch, 'release/'))",
-        "github.event.workflow_run.head_repository.full_name == github.repository",
-    ]
-    publish = workflow_mapping(jobs["release"])
-    assert publish["needs"] == "source"
-    steps = workflow_steps(publish)
-    download = next(step for step in steps if "download-artifact@" in str(step.get("uses", "")))
-    assert workflow_mapping(download["with"])["run-id"] == "${{ github.event.workflow_run.id }}"
-    assert workflow_mapping(download["with"])["pattern"] == "atk-launcher-release-*"
-    assert "assets/atk-launcher-x86_64-unknown-linux-musl" in str(steps[-1]["run"])
-    assert "assets/atk-launcher-x86_64-pc-windows-msvc.exe" in str(steps[-1]["run"])
-
-
-@pytest.mark.parametrize(
-    ("branch", "proof", "published"),
-    [
-        ("release/2026-12-09", "valid", True),
-        ("master", "valid", False),
-        ("develop", "valid", True),
-        ("develop", "mismatch", False),
-        ("develop", "missing", False),
-        ("other", "valid", False),
-    ],
-)
-def test_launcher_release_checks_both_proofs_before_publishing(
-    tmp_path: Path, branch: str, proof: str, published: bool
-) -> None:
-    release = workflow_mapping(
-        yaml.load(
-            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
-        )
-    )
-    publish = workflow_mapping(workflow_jobs(release)["release"])
-    step = workflow_steps(publish)[-1]
-    assets = tmp_path / "assets"
-    assets.mkdir()
-    (assets / "atk-launcher-x86_64-unknown-linux-musl").write_bytes(b"linux")
-    if proof != "missing":
-        (assets / "atk-launcher-x86_64-pc-windows-msvc.exe").write_bytes(b"windows")
-    calls = tmp_path / "calls"
-    digest = "a" * 40
-    tag = "atk-launcher-" + ("develop-" if branch == "develop" else "") + "b" * 40
-    environment = {
-        **os.environ,
-        "GITHUB_REPOSITORY": "ak110/dotfiles",
-        "HEAD_SHA": digest,
-        "HEAD_BRANCH": branch,
-        "TAG": tag,
-        "PROOF": proof,
-        "CALLS": str(calls),
-    }
-    preamble = r"""
-gh() {
-  if [[ "$1" == attestation ]]; then
-    printf '%s\n' "$*" >> "$CALLS"
-    if [[ "$PROOF" == mismatch && "$3" == *.exe ]]; then return 1; fi
-  elif [[ "$1" == release && "$2" == create ]]; then
-    printf '%s\n' "${*:1:9}" >> "$CALLS"
-  else
-    return 2
-  fi
-}
-"""
-    result = subprocess.run(
-        ["bash"],
-        input=preamble + workflow_step_source(step),
-        cwd=tmp_path,
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    requests = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
-    assert (result.returncode == 0) is published, result.stderr
-    assert any(request.startswith("release create ") for request in requests) is published
-    attestations = [request for request in requests if request.startswith("attestation verify ")]
-    assert len(attestations) == (0 if branch in {"other", "master"} else 1 if proof == "missing" else 2)
-    for request in attestations:
-        assert "--signer-workflow ak110/dotfiles/.github/workflows/ci.yaml" in request
-        assert f"--source-ref refs/heads/{branch} --source-digest {digest} --deny-self-hosted-runners" in request
-    if published:
-        assert requests[-1].startswith(f"release create {tag} ")
-        assert f"--target {digest} --latest=false" in requests[-1]
-        assert ("--prerelease" in requests[-1]) is (branch == "develop")
-
-
-@pytest.mark.parametrize(
-    ("branch", "existing", "expected_exit", "publish"),
-    [
-        ("release/2026-12-09", "formal", 0, False),
-        ("release/2026-12-09", "missing", 0, True),
-        ("release/2026-12-09", "incomplete", 1, False),
-        ("master", "formal", 0, False),
-        ("master", "missing", 1, False),
-        ("master", "incomplete", 1, False),
-    ],
-)
-def test_launcher_release_is_published_on_release_branch_and_only_checked_on_master(
-    tmp_path: Path, branch: str, existing: str, expected_exit: int, *, publish: bool
-) -> None:
-    workflow = workflow_mapping(
-        yaml.load(
-            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
-        )
-    )
-    source = next(
-        step for step in workflow_steps(workflow_mapping(workflow_jobs(workflow)["source"])) if step.get("id") == "source"
-    )
-    crate = tmp_path / "rust/atk-launcher"
-    crate.mkdir(parents=True)
-    (crate / "Cargo.toml").touch()
-    preamble = r"""
-git() {
-  case "$*" in
-    'rev-parse HEAD:rust/atk-launcher') printf 'source-tree\n' ;;
-    'show-ref --verify --quiet refs/tags/atk-launcher-source-tree') [[ "$EXISTING" != missing ]] ;;
-    *) return 3 ;;
-  esac
-}
-gh() {
-  local assets='atk-launcher-x86_64-pc-windows-msvc.exe atk-launcher-x86_64-unknown-linux-musl'
-  case "$3:$EXISTING" in
-    atk-launcher-source-tree:formal) printf 'false\tfalse\t%s\n' "$assets" ;;
-    atk-launcher-source-tree:incomplete) printf 'false\tfalse\tatk-launcher-x86_64-pc-windows-msvc.exe\n' ;;
-    *) return 1 ;;
-  esac
-}
-"""
-    output = tmp_path / "github-output"
-    environment = {**os.environ, "GITHUB_OUTPUT": str(output), "EXISTING": existing, "HEAD_BRANCH": branch}
-    result = subprocess.run(
-        ["bash"],
-        input=preamble + workflow_step_source(source),
-        cwd=tmp_path,
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert result.returncode == 0, result.stderr
-    assert output.read_text(encoding="utf-8") == "tag=atk-launcher-source-tree\n"
-
-    release = workflow_mapping(workflow_jobs(workflow)["release"])
-    step = next(step for step in workflow_steps(release) if step.get("id") == "existing")
-    output.write_text("", encoding="utf-8")
-    result = subprocess.run(
-        ["bash"],
-        input=preamble + workflow_step_source(step),
-        cwd=tmp_path,
-        env={**environment, "TAG": "atk-launcher-source-tree"},
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert result.returncode == expected_exit, result.stderr
-    assert output.read_text(encoding="utf-8") == ("publish=true\n" if publish else "")
-    if branch == "master" and existing == "missing":
-        assert "マージ前に公開されていない" in result.stderr
-
-
-@pytest.mark.parametrize(
-    ("branch", "existing", "needed"),
-    [
-        ("develop", "formal", "false"),
-        ("develop", "develop", "false"),
-        ("develop", "missing", "true"),
-        ("develop", "incomplete", "true"),
-        ("release/2026-12-09", "formal", "false"),
-        ("release/2026-12-09", "develop", "true"),
-        ("release/2026-12-09", "missing", "true"),
-        ("release/2026-12-09", "incomplete", "true"),
-    ],
-)
-def test_launcher_build_reuses_only_complete_release(
-    tmp_path: Path, workflow_data: dict[str, object], branch: str, existing: str, needed: str
-) -> None:
-    ci = workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"])
-    step = next(step for step in workflow_steps(ci) if step.get("id") == "launcher-release")
-    assert step["if"] == (
-        "github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))"
-    )
-    crate = tmp_path / "rust/atk-launcher"
-    crate.mkdir(parents=True)
-    (crate / "Cargo.toml").touch()
-    output = tmp_path / "github-output"
-    preamble = r"""
-git() {
-  case "$*" in
-    'rev-parse HEAD:rust/atk-launcher') printf 'source-tree\n' ;;
-    'show-ref --verify --quiet refs/tags/atk-launcher-develop-source-tree') [[ "$EXISTING" == develop ]] ;;
-    *) return 3 ;;
-  esac
-}
-gh() {
-  local assets='atk-launcher-x86_64-pc-windows-msvc.exe atk-launcher-x86_64-unknown-linux-musl'
-  case "$3:$EXISTING" in
-    atk-launcher-source-tree:formal) printf 'false\tfalse\t%s\n' "$assets" ;;
-    atk-launcher-develop-source-tree:develop) printf 'false\ttrue\t%s\n' "$assets" ;;
-    atk-launcher-source-tree:incomplete|atk-launcher-develop-source-tree:incomplete)
-      printf 'false\ttrue\tatk-launcher-x86_64-pc-windows-msvc.exe\n' ;;
-    *) return 1 ;;
-  esac
-}
-"""
-    result = subprocess.run(
-        ["bash"],
-        input=preamble + workflow_step_source(step),
-        cwd=tmp_path,
-        env={**os.environ, "GITHUB_OUTPUT": str(output), "EXISTING": existing, "GITHUB_REF": f"refs/heads/{branch}"},
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert result.returncode == 0, result.stderr
-    assert output.read_text(encoding="utf-8") == f"needed={needed}\n"
-    if branch != "develop":
-        return
-
-    workflow = workflow_mapping(
-        yaml.load(
-            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
-        )
-    )
-    release = workflow_mapping(workflow_jobs(workflow)["release"])
-    step = next(step for step in workflow_steps(release) if step.get("id") == "existing")
-    output.write_text("", encoding="utf-8")
-    result = subprocess.run(
-        ["bash"],
-        input=preamble + workflow_step_source(step),
-        cwd=tmp_path,
-        env={
-            **os.environ,
-            "GITHUB_OUTPUT": str(output),
-            "EXISTING": existing,
-            "TAG": "atk-launcher-develop-source-tree",
-            "HEAD_BRANCH": "develop",
-        },
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert result.returncode == 0, result.stderr
-    assert output.read_text(encoding="utf-8") == ("publish=true\n" if needed == "true" else "")

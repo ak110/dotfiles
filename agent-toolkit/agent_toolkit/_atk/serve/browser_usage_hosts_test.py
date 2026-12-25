@@ -17,7 +17,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -263,30 +266,30 @@ async def test_usage_hides_internal_fields_even_from_older_hosts(
         assert hidden not in visible
 
 
-@pytest.mark.parametrize("width", [1440, 390, 320])
 async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_right_edge(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _observe_local(time.time())
     _serve_local_only(monkeypatch)
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    links = page.get_by_role("navigation", name="公式の利用状況").get_by_role("link")
-    await playwright.async_api.expect(links).to_have_count(2)
-    boxes = await page.locator("#usage-workspace .monitor-toolbar").evaluate(
-        """toolbar => {
-          const box = node => node.getBoundingClientRect();
-          return {toolbar: box(toolbar), refresh: box(document.getElementById("usage-refresh")),
-            links: [...toolbar.querySelectorAll("a")].map(box)};
-        }"""
-    )
-    await _shot(page, f"usage-toolbar-{width}")
-    assert abs(boxes["refresh"]["right"] - boxes["toolbar"]["right"]) <= 1
-    if width >= 1024:
-        assert all(abs(link["top"] - boxes["links"][0]["top"]) <= 1 for link in boxes["links"])
-        assert boxes["refresh"]["top"] <= boxes["links"][0]["bottom"]
+    for width in [1440, 390, 320]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage")
+            links = page.get_by_role("navigation", name="公式の利用状況").get_by_role("link")
+            await playwright.async_api.expect(links).to_have_count(2)
+            boxes = await page.locator("#usage-workspace .monitor-toolbar").evaluate(
+                """toolbar => {
+                  const box = node => node.getBoundingClientRect();
+                  return {toolbar: box(toolbar), refresh: box(document.getElementById("usage-refresh")),
+                    links: [...toolbar.querySelectorAll("a")].map(box)};
+                }"""
+            )
+            await _shot(page, f"usage-toolbar-{width}")
+            assert abs(boxes["refresh"]["right"] - boxes["toolbar"]["right"]) <= 1
+            if width >= 1024:
+                assert all(abs(link["top"] - boxes["links"][0]["top"]) <= 1 for link in boxes["links"])
+                assert boxes["refresh"]["top"] <= boxes["links"][0]["bottom"]
 
 
 async def test_usage_shows_only_values_without_an_account_identifier(

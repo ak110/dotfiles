@@ -551,10 +551,9 @@ def release_tags(repo: pathlib.Path, current_oid: str, *, runner: Runner = subpr
     配布物はCIの成功後にリリースのワークフローが公開するため、同じCIの検証の時点では存在しない場合がある。
     このタグだけを探して見つからない案内に限り、更新の失敗と区別する。 pyfltr: allow-comment(判断の理由)
     """
-    oid = _git_value(repo, "rev-parse", f"{current_oid}:rust/atk-launcher", runner=runner)
-    manifest = _git_value(repo, "show", f"{current_oid}:rust/claude-statusline/Cargo.toml", runner=runner)
-    version = tomllib.loads(manifest)["package"]["version"]
-    return frozenset({f"atk-launcher-{oid}", f"atk-launcher-develop-{oid}", f"statusline-v{version}"})
+    crates = ("atk-launcher", "claude-statusline")
+    oids = {crate: _git_value(repo, "rev-parse", f"{current_oid}:rust/{crate}", runner=runner) for crate in crates}
+    return frozenset(tag for crate, oid in oids.items() for tag in (f"{crate}-{oid}", f"{crate}-develop-{oid}"))
 
 
 def main() -> int:

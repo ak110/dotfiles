@@ -5,11 +5,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from agent_toolkit._common import session_cost
+from agent_toolkit._common import launch_tree, session_cost
 from agent_toolkit._common import session_record_paths as record_paths
 from agent_toolkit._common.session_family import (
     _collect_records,
     _CollectedRecord,
+    _conversation_id,
     _load_records_checked,
     _Record,
     _RecordLoad,
@@ -56,6 +57,11 @@ class DetailCost:
     members: tuple[Path, ...]
     complete: bool
     reusable: bool
+    conversations: tuple[str, ...] = ()
+    launched: tuple[str, ...] | None = None
+    """`conversations`が起動した会話。DBの親子は記録の更新なしに変わるため、費用の保存を使う前に照合する。
+    pyfltr: allow-comment(判断の理由)
+    """
     prices: str = ""
 
 
@@ -80,18 +86,24 @@ def estimate_detail_family(
             return None
         return found.paths[0], cast(_Runtime, found.engine)
 
+    # 集めた後に読むと、集める間に増えた子を含まない額が、含む額として保存される。 pyfltr: allow-comment(判断の理由)
+    tree = launch_tree.current(state_root) if include_descendants else None
     family, unresolved = _collect_records(
         str(path),
         [_Record(line, "", entry) for line, entry in enumerate(entries, 1)],
         main_only=not include_descendants,
         session_resolver=resolve,
         record_loader=record_loader,
+        state_root=state_root,
     )
+    conversations = tuple(dict.fromkeys(map(_conversation_id, family)))
     records = [_cost_record(item, engine if index == 0 else "unknown") for index, item in enumerate(family)]
     complete = not unresolved and broken_lines == 0 and not any(item.gaps for item in family)
     return DetailCost(
         session_cost.estimate_family(records, incomplete=not complete),
         tuple(item.path for item in family),
         complete,
-        not unresolved,
+        not any(launch_tree.may_resolve(item.record_id) for item in unresolved if item.kind == "unresolved-record"),
+        conversations if include_descendants else (),
+        launch_tree.launched_conversations(tree, conversations),
     )

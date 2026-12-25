@@ -9,15 +9,15 @@ import re
 import sys
 import time
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
-from agent_toolkit._atk import candidate_exclusions
+from agent_toolkit._atk import candidate_exclusions, launch_admission_port
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
 from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
 from agent_toolkit._atk.loop_state import place_status, state_file
-from agent_toolkit._common import claude_quota_guard, quota_failure
+from agent_toolkit._common import claude_quota_guard, quota_failure, stop_reasons
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
 
 if TYPE_CHECKING:
@@ -102,27 +102,31 @@ def _usage_wait(error: object, engine: str | None) -> quota_failure.Failure | No
 
 
 @dataclasses.dataclass(frozen=True)
-class _LaunchExclusion:
+class LaunchExclusion:
     engine: str
+    model: str | None
+    effort: str | None
     reason: str
     resets_at: object
     quota: bool
 
 
-def _launch_exclusions(launch: Launch) -> Iterable[_LaunchExclusion]:
+def launch_exclusions(launch: Launch) -> Iterable[LaunchExclusion]:
     for item in (launch.failure or {}).get("excluded") or ():
         if not isinstance(item, Mapping):
             continue
         engine = item.get("engine")
         if isinstance(engine, str):
             reason = str(item.get("reason") or "")
-            yield _LaunchExclusion(engine, reason, item.get("resets_at"), candidate_exclusions.quota_exclusion(engine, reason))
+            model, effort = (value if isinstance(value := item.get(key), str) else None for key in ("model", "effort"))
+            limited = candidate_exclusions.quota_exclusion(engine, reason)
+            yield LaunchExclusion(engine, model, effort, reason, item.get("resets_at"), limited)
 
 
 def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
     skipped = set(excluded)
     other: dict[str, str] = {}
-    for item in _launch_exclusions(launch):
+    for item in launch_exclusions(launch):
         if item.engine not in skipped and not item.quota:
             other.setdefault(item.engine, item.reason.splitlines()[0] if item.reason else "理由なし")
     return "; ".join(f"{engine}: {re.sub(r'[0-9]+', '#', reason)}" for engine, reason in sorted(other.items())) or launch.state
@@ -132,7 +136,7 @@ def launch_failure_auth(launch: Launch, excluded: Iterable[str] = ()) -> dict[st
     skipped = set(excluded)
     auth_engines: set[str] = set()
     other_found = False
-    for item in _launch_exclusions(launch):
+    for item in launch_exclusions(launch):
         if item.engine in skipped or item.quota:
             continue
         if quota_failure.authentication_reason(item.reason):
@@ -152,18 +156,12 @@ def stops_failure_auth(state: State) -> dict[str, Any]:
     return {"kind": kind, "engines": engines}
 
 
-def caller_exclusions_only(launch: Launch, skipped: Iterable[str]) -> bool:
-    excluded = set(skipped)
-    reported = {item.engine for item in _launch_exclusions(launch)}
-    return (launch.failure or {}).get("kind") == "no_candidates" and bool(reported) and reported <= excluded
-
-
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     failure = launch.failure
     if failure is None or launch.state != "failed":
         return False, set()
     skipped = set(excluded)
-    items = tuple(_launch_exclusions(launch))
+    items = tuple(launch_exclusions(launch))
     engines = {item.engine for item in items}
     limited = {item.engine for item in items if item.quota} - skipped
     kind = failure.get("kind")
@@ -178,7 +176,7 @@ def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str
 
 def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: float) -> dict[str, float]:
     times: dict[str, list[float]] = {engine: [] for engine in engines}
-    for item in _launch_exclusions(launch):
+    for item in launch_exclusions(launch):
         if not item.quota or item.engine not in times:
             continue
         try:
@@ -192,7 +190,7 @@ def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: fl
 
 
 def claude_launch_limit(launch: Launch) -> str | None:
-    reasons = {item.reason for item in _launch_exclusions(launch) if item.engine == "claude" and item.quota}
+    reasons = {item.reason for item in launch_exclusions(launch) if item.engine == "claude" and item.quota}
     status, _, kind = reasons.pop().partition(":") if len(reasons) == 1 else ("", "", "")
     return kind if status == "429" and kind not in ("", "rate_limit") else None
 
@@ -285,6 +283,16 @@ class Operations(Protocol):
     def quota_pressed(self, now: float) -> bool: ...
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool: ...
+
+    def refresh_codex(self) -> None: ...
+
+    def admissions(self, now: float) -> Sequence[launch_admission_port.Admission]: ...
+
+    def connection_stops(self, now: float) -> list[stop_reasons.ConnectionStop]: ...
+
+    def record_connection(self, stop: stop_reasons.ConnectionStop) -> None: ...
+
+    def clear_connections(self, engine: str | None, connections: Iterable[str], now: float) -> None: ...
 
     def vacancy(self) -> AbstractContextManager[bool]: ...
 
@@ -471,14 +479,8 @@ class State:
     distribution_first_at: float | None = None
     distribution_changed_at: float | None = None
     budget_wait: dict[str, Any] | None = None
-    budget_check_at: float = 0
-    usage_wait_claude: bool = False
-    usage_limit_until: float | None = None
-    rejected_engines: dict[str, float] = dataclasses.field(default_factory=dict)
-    claude_rejection: dict[str, Any] | None = None
     usage_wait_seen: list[Any] | None = None
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
-    rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
     launch_payg: dict[str, Any] | None = None
     orchestrator_payg: list[str] = dataclasses.field(default_factory=list)
     payg_stops: list[list[Any]] = dataclasses.field(default_factory=list)
@@ -488,9 +490,7 @@ class State:
     distribution_update_status: dict[str, Any] | None = None
     failure_pause_cause: str | None = None
     quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    launch_wait_until: float | None = None
     launch_wait_engines: list[str] | None = None
-    launch_wait_candidates: list[str] | None = None
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     neglect: NeglectHistory | None = None
@@ -523,10 +523,6 @@ class State:
 
     def held_wake_items(self) -> set[str]:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
-
-
-def claude_wait_until(state: State) -> float:
-    return max(state.rejected_engines.get("claude", 0.0), state.usage_limit_until or 0.0)
 
 
 def load(directory: pathlib.Path) -> State:
@@ -570,9 +566,3 @@ def record_exhaustion(state: State, now: float, causes: list[str]) -> None:
     history.append({"at": now, "causes": causes})
     while len(history) > 1 and history[1]["at"] <= now - 7 * 86400:
         history.pop(0)
-
-
-def blocked_connections(launch: Launch, skipped: Iterable[str]) -> list[str]:
-    causes = {f"{item.engine}: {item.reason}" for item in _launch_exclusions(launch) if item.quota}
-    causes.update(f"{engine}: 利用上限・残高不足で除外中" for engine in skipped)
-    return sorted(causes) or ["接続不明: 利用上限・残高不足"]

@@ -34,6 +34,7 @@ from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import (
     display_time,
     loop_cgroup,
+    published_distribution,
     released_leftovers,
     session_activity,
     session_state,
@@ -320,7 +321,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
         if repository.common_dir != checkout / ".git":
             continue
         _tracking, branch = versions.latest_publication(checkout, local_only=True)
-        published = _head(checkout)
+        published = published_distribution.published_source(checkout) or _head(checkout)
         serve_installed = True
         serve_revision = None
         try:

@@ -14,8 +14,9 @@ from agent_toolkit._atk import run_script
 from agent_toolkit._common import display_time, record_metadata_index, session_family
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.launch_records_support import add_agent
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
-from cost_metrics import _scan_sessions
+from cost_metrics import _root_sessions, _scan_sessions
 
 _CHILD = "11111111-1111-4111-8111-111111111111"
 
@@ -512,7 +513,7 @@ def test_history_invalid_wi_identifies_path_and_commit(
 
 @pytest.mark.parametrize("child_time", ["2026-10-06T12:00:00Z", "2026-09-01T12:00:00Z"])
 @pytest.mark.parametrize("reuse_metadata", [False, True])
-def test_old_mtime_parent_reference_excludes_independent_child(
+def test_child_of_a_parent_before_the_period_is_counted_once(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], child_time: str, reuse_metadata: bool
 ) -> None:
     claude, codex, _ = dataset
@@ -523,22 +524,66 @@ def test_old_mtime_parent_reference_excludes_independent_child(
     since = datetime.datetime(2026, 10, 5, tzinfo=datetime.UTC)
 
     sessions, candidates, coverage = _scan_sessions({"claude": claude, "codex": codex}, since, reuse_metadata=reuse_metadata)
-    assert {session.item.record_id for session in sessions} == {"codex:other"}
+    assert {session.item.record_id for session in _root_sessions(sessions)} == {"codex:other", f"codex:{_CHILD}"}
     assert "parent" in candidates and _CHILD in candidates
     assert all(not session.item.records for session in sessions)
     assert coverage["by_runtime"]["claude"]["oldest_record_at"] == display_time.local_iso("2026-10-06T12:00:00+00:00")
     assert coverage["by_runtime"]["claude"]["unreadable_record_count"] == 0
     events = _run(dataset, capsys, "--since", since.isoformat(), "--until", "2026-10-12T00:00:00Z")
     week = next(event for event in events if event["kind"] == "cost-metrics-week")
-    assert week["root_session_count"] == {"all": 1, "process-wi": 0}
+    counted = [_CHILD, "other"] if child_time.startswith("2026-10") else ["other"]
+    assert week["root_session_count"] == {"all": len(counted), "process-wi": 0}
     assert week["tokens"]["all"]["total"] == {
-        "input_tokens": 75,
+        "input_tokens": 75 * len(counted),
         "cache_creation_input_tokens": 0,
-        "cache_read_input_tokens": 25,
-        "output_tokens": 50,
+        "cache_read_input_tokens": 25 * len(counted),
+        "output_tokens": 50 * len(counted),
     }
-    assert [event["session_id"] for event in events if event["kind"] == "cost-metrics-session"] == ["other"]
+    assert [event["session_id"] for event in events if event["kind"] == "cost-metrics-session"] == counted
     assert events[-1]["unresolved_delegate_count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("parent_time", "roots"),
+    [
+        ("2026-10-06T11:00:00Z", ["other", "parent"]),
+        ("2026-09-01T12:00:00Z", [_CHILD, "other"]),
+        (None, [_CHILD, "other"]),
+    ],
+    ids=["within", "before", "absent"],
+)
+def test_agent_cost_is_counted_once_wherever_its_parent_started(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], parent_time: str | None, roots: list[str]
+) -> None:
+    claude, codex, _ = dataset
+    (claude / "project-a/parent/subagents/agent-sub.jsonl").unlink()
+    if parent_time is None:
+        (claude / "project-a/parent.jsonl").unlink()
+    else:
+        write_jsonl(claude / "project-a/parent.jsonl", _claude(parent_time))
+    write_jsonl(claude / "project-a/grandchild.jsonl", _claude("2026-10-06T13:00:00Z"))
+    add_agent(None, "a2-child", "2026-10-06T21:00:00+09:00", _CHILD, launcher="parent")
+    add_agent(None, "a2-grandchild", "2026-10-06T22:00:00+09:00", "grandchild", launcher=_CHILD, parent_id="a2-child")
+    events = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
+    assert sorted(event["session_id"] for event in events if event["kind"] == "cost-metrics-session") == roots
+    within = parent_time is not None and parent_time.startswith("2026-10")
+    assert events[0]["tokens"]["all"]["by_runtime"]["codex"]["output_tokens"] == 100
+    assert events[0]["tokens"]["all"]["by_runtime"]["claude"]["output_tokens"] == (80 if within else 40)
+    assert events[-1]["unresolved_delegate_count"] == 0
+
+
+def test_child_of_an_older_agent_taken_over_within_the_period_is_counted_once(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude, _, _ = dataset
+    write_jsonl(claude / "project-a/new-owner.jsonl", _claude("2026-10-07T12:00:00Z"))
+    write_jsonl(claude / "project-a/old-agent.jsonl", _claude("2026-10-04T12:00:00Z"))
+    write_jsonl(claude / "project-a/grandchild.jsonl", _claude("2026-10-06T12:00:00Z"))
+    add_agent(None, "a2-old", "2026-10-04T21:00:00+09:00", "old-agent", launcher="new-owner")
+    add_agent(None, "a2-grandchild", "2026-10-06T21:00:00+09:00", "grandchild", launcher="old-agent", parent_id="a2-old")
+    events = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
+    roots = {event["session_id"] for event in events if event["kind"] == "cost-metrics-session"}
+    assert roots == {"parent", "other", "new-owner"}
 
 
 def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypatch) -> None:
@@ -566,14 +611,15 @@ def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypat
     roots = {"claude": claude, "codex": codex}
     monkeypatch.setattr(Path, "open", open_record)
     sessions, _, coverage = _scan_sessions(roots, since, reuse_metadata=True)
-    assert [session.item.record_id for session in sessions] == [f"codex:{_CHILD}"]
+    assert [session.item.record_id for session in _root_sessions(sessions)] == [f"codex:{_CHILD}"]
     assert coverage["by_runtime"]["codex"]["unreadable_record_count"] == 1
     reads.clear()
     broken.clear()
 
     recovered = _scan_sessions(roots, since, reuse_metadata=True)
     assert set(reads) == {parent, current}
-    assert [session.item.record_id for session in recovered[0]] == ["codex:other"]
+    ancestors = {session.identity: session.ancestors for session in recovered[0]}
+    assert ancestors[_CHILD] == {"parent"} and ancestors["other"] == frozenset()
     assert recovered == _scan_sessions(roots, since)
 
 

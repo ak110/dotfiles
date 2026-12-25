@@ -45,8 +45,6 @@ def main() -> None:
     integration = event == "push" and (
         ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith(("refs/heads/release/", _CANDIDATE_REF_PREFIX))
     )
-    pytest_impact = event == "push" and not integration
-    pytest_record = event == "push" and ref == "refs/heads/develop"
     if integration:
         reason = "master・develop・release・統合候補のbranchへのpushは全体を実行する。"
     elif event == "push" and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
@@ -111,11 +109,10 @@ def main() -> None:
                 stderr = error.stderr.decode("utf-8", errors="replace") if isinstance(error.stderr, bytes) else error.stderr
                 detail += f": {stderr.strip()}"
             reason = "比較元・履歴・差分を確認できないため全体を実行する。理由: " + " ".join(detail.splitlines())
-    print(f"Rust={str(rust).lower()}, browser={str(browser).lower()}, pytest_impact={str(pytest_impact).lower()}: {reason}")
+    print(f"Rust={str(rust).lower()}, browser={str(browser).lower()}: {reason}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(
             f"rust={str(rust).lower()}\nbrowser={str(browser).lower()}\n"
-            f"pytest_impact={str(pytest_impact).lower()}\npytest_record={str(pytest_record).lower()}\n"
             f"scope_reason={reason}\n"
             f"compare_base={compare_base(event, os.environ['CURRENT_SHA'], ref)}\n"
         )

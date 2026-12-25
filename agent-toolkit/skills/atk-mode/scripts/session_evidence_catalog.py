@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server import record_paths as _record_paths
 from agent_toolkit._common import agents_server_tools as _agents_server_tool_names
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, launch_tree
 from agent_toolkit._common import record_metadata_index as _record_metadata_index
 from agent_toolkit._common import shell_tokens as _shell_tokens_module
 from agent_toolkit._common import skill_modes as _skill_modes
@@ -292,8 +292,9 @@ def _catalog_scan(
     by_directory: dict[Path, list[_CollectedRecord]] = {}
     for path, child in path_items.items():
         by_directory.setdefault(path.parent, []).append(child)
+    tree = launch_tree.current()
     for session_id, item in list(loaded.items()):
-        for child_id, source_line in metadata[session_id].child_references:
+        for child_id, source_line in launch_tree.child_references(tree, session_id, metadata[session_id].child_references):
             if child_id not in loaded and (agy_child := _catalog_agy_child(child_id)) is not None:
                 loaded[child_id] = agy_child
                 children[child_id] = []

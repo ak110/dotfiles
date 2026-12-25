@@ -125,9 +125,8 @@ class Drains(Handoffs):
         self._withdraw_drain_items()
         st.drain = st.orchestrator = None
         st.pending_handoff = st.handoff_suspended = None
-        st.handoff_retry_at = st.usage_limit_until = st.launch_wait_until = st.failure_pause_until = None
-        st.launch_wait_candidates = None
-        st.failure_pause_cause = None
+        st.handoff_retry_at = st.failure_pause_until = None
+        st.failure_pause_cause = st.launch_wait_engines = None
         st.wake_attempts = {}
         self._write_contract()
         self._save()

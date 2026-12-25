@@ -1,137 +1,174 @@
+import io
+import itertools
 import json
-import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 import ci_owner
+import ci_result
 import pytest
 import yaml
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
+_WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
+_FLAGS = {"rust-lint": "RUST", "browser-e2e-shards": "BROWSER", "interleaving": "INTERLEAVINGS"}
 
-@pytest.mark.parametrize("owns", ["true", "false", ""])
-@pytest.mark.parametrize("result", ["success", "failure", "skipped", "cancelled"])
-@pytest.mark.parametrize("job", ["browser-e2e-shards", "python-lint"])
-def test_required_check_result(
-    tmp_path: Path,
-    owns: str,
-    result: str,
-    job: str,
+
+def _workflow(name: str) -> dict[str, Any]:
+    return yaml.load((_WORKFLOWS / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+
+def test_required_result_accepts_only_unselected_skips(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    environment = {
-        **os.environ,
-        "OWNS": owns,
-        "OWNER_REASON": "release PRの非所有run",
-        "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, job: {"result": result}}),
-        "PYTHONIOENCODING": "utf-8",
-    }
-    process = subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("ci_result.py"))],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    expected = owns == "false" or (owns == "true" and result == "success")
-    assert process.returncode == (0 if expected else 1), process.stderr
-    shell_notice = Path(__file__).with_name("mistake_notice.txt").read_text(encoding="utf-8").strip()
-    assert process.stdout.splitlines().count(shell_notice) == (0 if expected else 1)
-    assert ("うっかり防止" in process.stdout and "自分で進めて" in process.stdout) == (not expected)
-    if owns == "false":
-        assert environment["OWNER_REASON"] in process.stdout
-
-
-def _workflow_job_names() -> set[str]:
-    root = Path(__file__).resolve().parents[1]
-    workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    names = set()
-    for job_id, job in workflow["jobs"].items():
-        name = job.get("name", job_id)
-        if expanded := re.search(r"\|\| '([^']+)'", name):
-            names.add(expanded[1])
-        elif formatted := re.search(r"\|\| format\('([^']+)', matrix\.(\w+)\)", name):
-            values = job["strategy"]["matrix"][formatted[2]]
-            if isinstance(values, str):
-                owner_values = re.search(r"&& '(\[[^']+\])' \|\|", values)
-                assert owner_values is not None, values
-                values = json.loads(owner_values[1])
-            names.update(formatted[1].format(value) for value in values)
-        elif job_id in {"statusline-build", "atk-launcher-build"}:
-            names.update(name.replace("${{ matrix.os }}", entry["os"]) for entry in job["strategy"]["matrix"]["include"])
-        else:
-            names.add(name)
-    return names
-
-
-def _result_job_names() -> dict[str, str]:
-    root = Path(__file__).resolve().parents[1]
-    workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    names = [job["name"] for job_id, job in workflow["jobs"].items() if job_id.endswith("-result")]
-    return {name.rsplit("'", 2)[1]: name.removeprefix("${{ ").removesuffix(" }}") for name in names}
+    jobs = _workflow("common-checks.yaml")["jobs"]["required"]["needs"]
+    assert set(_FLAGS) <= set(jobs)
+    monkeypatch.setenv("SCOPE_REASON", "変更領域: 文書")
+    for rust, browser, interleavings in itertools.product(["true", "false", ""], ["true", "false", ""], ["", "git-sync"]):
+        monkeypatch.setenv("RUST", rust)
+        monkeypatch.setenv("BROWSER", browser)
+        monkeypatch.setenv("INTERLEAVINGS", interleavings)
+        unselected = {
+            name
+            for name, off in {
+                "rust-lint": rust == "false",
+                "browser-e2e-shards": browser == "false",
+                "interleaving": interleavings == "",
+            }.items()
+            if off
+        }
+        base = {name: "skipped" if name in unselected else "success" for name in jobs}
+        for job, result in itertools.product(jobs, ["success", "failure", "cancelled", "skipped", None]):
+            needs = {name: {"result": value} for name, value in {**base, job: result}.items()}
+            monkeypatch.setenv("NEEDS", json.dumps(needs))
+            expected = result == "success" or (result == "skipped" and job in unselected)
+            assert ci_result.main() == (0 if expected else 1), (job, result, unselected)
+            out = capsys.readouterr().out
+            assert (f"{job}={result}" in out and "うっかり防止" in out) == (not expected)
+    monkeypatch.setenv("NEEDS", "{}")
+    assert ci_result.main() == 1
 
 
 def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
-    root = Path(__file__).resolve().parents[1]
-    workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    owner = workflow["jobs"]["common-ci-owner"]
+    entry = _workflow("ci.yaml")["jobs"]
+    owner = entry["common-ci-owner"]
     owner_step = next(step for step in owner["steps"] if step.get("id") == "owner")
     scope_step = next(step for step in owner["steps"] if step.get("id") == "scope")
     assert owner_step["env"]["BEFORE_SHA"] == scope_step["env"]["BEFORE_SHA"] == "${{ github.event.before }}"
-    assert owner["outputs"]["compare_base"] == "${{ steps.scope.outputs.compare_base || steps.owner.outputs.lint_base }}"
-    assert owner["outputs"]["lint"] == "${{ steps.owner.outputs.lint }}"
+    assert owner["outputs"]["compare_base"] == "${{ steps.scope.outputs.compare_base }}"
+    outputs = "${{{{ needs.common-ci-owner.outputs.{} }}}}"
+    assert entry["common-checks"]["with"]["compare_base"] == outputs.format("compare_base")
+    assert entry["compare-base-lint"]["with"]["compare_base"] == outputs.format("lint_base")
+    base = "${{ inputs.compare_base }}"
+    assert _workflow("common-checks.yaml")["jobs"]["python-lint"]["with"]["compare_base"] == base
 
-    steps = workflow["jobs"]["python-lint"]["steps"]
+    steps = _workflow("python-lint.yaml")["jobs"]["python-lint-other"]["steps"]
     lint = next(step for step in steps if step.get("id") == "pyfltr")
     perf = next(step for step in steps if step.get("id") == "perf")
-    base = "${{ needs.common-ci-owner.outputs.compare_base }}"
     assert lint["env"]["CLAUDE_SETTINGS_BASE"] == perf["env"]["AGENT_TOOLKIT_PERF_BASE"] == base
     marker = next(step for step in steps if step.get("name", "").startswith("共通CI比較元: "))
     assert marker["name"] == f"共通CI比較元: {base} (attempt ${{{{ github.run_attempt }}}})"
     assert steps.index(lint) < steps.index(perf) < steps.index(marker)
 
 
+def test_owner_reads_the_names_shown_by_the_workflows() -> None:
+    entry = _workflow("ci.yaml")["jobs"]
+    owner = entry["common-ci-owner"]
+    assert owner["name"] == ci_owner._OWNER_JOB
+    assert f"{entry['common-checks']['name']} / " == ci_owner._COMMON_CHECKS_PREFIX
+    (scope,) = [step for step in owner["steps"] if step.get("name", "").startswith(ci_owner._ALL_CHECKS_STEP_PREFIX)]
+    selected = "steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true'"
+    assert scope["if"] == f"steps.owner.outputs.owns == 'true' && {selected}"
+    declaration = scope["name"].removeprefix(ci_owner._ALL_CHECKS_STEP_PREFIX)
+    assert declaration == (
+        "${{ steps.interleavings.outputs.names == '' && ' interleaving' || '' }}"
+        "${{ env.REQUIRED == 'false' && ' required' || '' }}"
+    )
+    # 名前を書き足さないと、そのjobを飛ばしたrunの結果が再利用されず、`develop`と`master`へのpushのたびに全部のjobが動く。
+    # Rustとブラウザーのjobは、このstepが動くrunでは飛ばない。 pyfltr: allow-comment(判断の理由)
+    conditional = {
+        job.get("name", key)
+        for key, job in _workflow("common-checks.yaml")["jobs"].items()
+        if "if" in job and job["if"] not in {"inputs.rust != 'false'", "inputs.browser != 'false'"}
+    }
+    assert set(re.findall(r"&& ' ([^']+)' ", declaration)) == conditional, "ci.yamlのstepの「飛ばすjob:」に書く名前を直す"
+
+
+@pytest.mark.parametrize(("total", "complete"), [(3, True), (4, False)])
+def test_truncated_list_is_not_used_as_evidence(monkeypatch: pytest.MonkeyPatch, total: int, complete: bool) -> None:
+    api = "https://api.example.org"
+    pages = {f"{api}/jobs": ([1, 2], f'<{api}/jobs?page=2>; rel="next"'), f"{api}/jobs?page=2": ([3], "")}
+
+    class Response(io.BytesIO):
+        def __init__(self, body: bytes, link: str) -> None:
+            super().__init__(body)
+            self.headers = {"Link": link}
+
+    def urlopen(request: Any, **_kwargs: object) -> Response:
+        items, link = pages[request.full_url]
+        return Response(json.dumps({"total_count": total, "jobs": items}).encode(), link)
+
+    monkeypatch.setenv("GITHUB_API_URL", api)
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+    monkeypatch.setattr(ci_owner.urllib.request, "urlopen", urlopen)
+    if complete:
+        assert list(ci_owner._paginated("jobs", "jobs")) == [1, 2, 3]
+    else:
+        with pytest.raises(ValueError, match="一部を取得できない"):
+            list(ci_owner._paginated("jobs", "jobs"))
+
+
+def _job(name: str, conclusion: str | None = "success", steps: dict[str, str] | None = None) -> dict[str, Any]:
+    return {
+        "name": name,
+        "status": "completed" if conclusion else "in_progress",
+        "conclusion": conclusion,
+        "steps": [{"name": step, "conclusion": result} for step, result in (steps or {}).items()],
+    }
+
+
+def _complete_jobs() -> dict[str, dict[str, Any]]:
+    jobs = [
+        _job("common-ci-owner", steps={f"{ci_owner._ALL_CHECKS_STEP_PREFIX} interleaving": "success"}),
+        _job("common-checks / required / result"),
+        _job("common-checks / python-lint / python-lint-other (3.15)", steps=_lint_steps("c" * 40)),
+        _job("common-checks / 後から足した検査"),
+        _job("common-checks / interleaving", "skipped"),
+        _job("statusline-build (${{ matrix.os }})", "skipped"),
+        _job("plugin-version"),
+    ]
+    return {job["name"]: job for job in jobs}
+
+
 @pytest.mark.parametrize(
-    "evidence",
+    ("evidence", "reuses"),
     [
-        "complete",
-        "observed-attempt",
-        "plugin-failed",
-        "plugin-running",
-        "retired-lint-failed",
-        "rust-step-missing",
-        "linux-step-missing",
-        "launcher-step-missing-on-linux",
-        "launcher-step-missing-on-windows",
-        "unexpanded-skipped",
-        "unexpanded-in-progress",
-        "unexpanded-failure",
-        "unexpanded-success",
-        "statusline-built",
-        "statusline-build-failed",
-        "statusline-version-skipped",
-        "unknown-skipped",
-        "missing",
-        "skipped",
-        "neutral",
-        "non-owner",
-        "browser-first-step-skipped",
-        "browser-second-step-skipped",
-        "launcher-built",
-        "failed-atk-launcher-build",
-        "missing-python-lint",
-        "failed-python-lint",
-        "root-shard-step-cancelled",
-        "interleaving-skipped",
-        "interleaving-failed",
+        ("complete", True),
+        ("built", True),
+        ("plugin-failed", False),
+        ("plugin-running", False),
+        ("plugin-skipped", False),
+        ("plugin-missing", False),
+        ("all-ran", True),
+        ("scope-narrowed", False),
+        ("scope-unrecorded", False),
+        ("scope-duplicated", False),
+        ("result-skipped", False),
+        ("undeclared-skip", False),
+        ("declared-check-missing", False),
+        ("only-skips", False),
+        ("check-cancelled", False),
+        ("check-running", False),
+        ("call-skipped", False),
+        ("check-failed", False),
+        ("check-neutral", False),
+        ("build-failed", False),
     ],
 )
-def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
+def test_master_reuses_only_a_run_that_ran_every_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str, reuses: bool
+) -> None:
     project, second = "example/dotfiles", "release-sha"
     run = {
         "id": 21,
@@ -144,74 +181,35 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         "head_repository": {"full_name": project},
         "html_url": "https://example.org/actions/runs/21",
     }
-    jobs = _complete_owner_jobs()
-    unix_job = next(job for job in jobs if job["name"] == "test-linux")
-    if evidence.startswith("unexpanded-"):
-        jobs[:] = [job for job in jobs if not job["name"].startswith("statusline-build (")]
-        conclusion = evidence.removeprefix("unexpanded-")
-        jobs.append(
-            {
-                "name": "statusline-build (${{ matrix.os }})",
-                "status": "in_progress" if conclusion == "in-progress" else "completed",
-                "conclusion": None if conclusion == "in-progress" else conclusion,
-            }
-        )
-    elif evidence in {"observed-attempt", "retired-lint-failed"}:
-        jobs[:] = [job for job in jobs if not job["name"].startswith("statusline-build (")]
-        jobs.extend(
-            [
-                {"name": "statusline-build (${{ matrix.os }})", "status": "completed", "conclusion": "skipped"},
-                {
-                    "name": "pylint (3.15) (cross-module)",
-                    "status": "completed",
-                    "conclusion": "success" if evidence == "observed-attempt" else "failure",
-                },
-            ]
-        )
-        assert len(jobs) == 32
-    elif evidence in {"plugin-failed", "plugin-running"}:
-        plugin = next(job for job in jobs if job["name"] == "plugin-version")
-        if evidence == "plugin-running":
-            plugin.update(status="in_progress", conclusion=None)
-        else:
-            plugin["conclusion"] = "failure"
-    elif evidence in {"statusline-built", "statusline-build-failed"}:
-        for job in jobs:
-            if job["name"].startswith("statusline-build ("):
-                job["conclusion"] = "success" if evidence == "statusline-built" else "failure"
-    elif evidence == "statusline-version-skipped":
-        next(job for job in jobs if job["name"] == "statusline-version")["conclusion"] = "skipped"
-    elif evidence == "rust-step-missing":
-        next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
-    elif evidence == "linux-step-missing":
-        unix_job["steps"].clear()
-    elif evidence.startswith("launcher-step-missing-on-"):
-        name = "rust-lint" if evidence.endswith("linux") else "test-windows (codex, atk-launcher)"
-        steps = next(job for job in jobs if job["name"] == name)["steps"]
-        steps[:] = [step for step in steps if step["name"] != "atk-launcherの検証"]
-    elif evidence == "root-shard-step-cancelled":
-        next(job for job in jobs if job["name"] == "pytest (3.15, 2/2)")["steps"][0]["conclusion"] = "cancelled"
-    elif evidence == "unknown-skipped":
-        jobs.append({"name": "other-build (${{ matrix.os }})", "status": "completed", "conclusion": "skipped"})
-    elif evidence == "missing":
-        jobs.remove(unix_job)
-    elif evidence in {"skipped", "neutral"}:
-        unix_job["conclusion"] = evidence
-    elif evidence == "non-owner":
-        unix_job["name"] = "test-linux (non-owner)"
-    elif evidence in {"browser-first-step-skipped", "browser-second-step-skipped"}:
-        name = "browser-e2e (1/3)" if evidence == "browser-first-step-skipped" else "browser-e2e (3/3)"
-        next(job for job in jobs if job["name"] == name)["steps"][0]["conclusion"] = "skipped"
-    elif evidence in {"launcher-built", "failed-atk-launcher-build"}:
-        build = next(job for job in jobs if job["name"] == "atk-launcher-build (windows-latest)")
-        build["conclusion"] = "success" if evidence == "launcher-built" else "failure"
-    elif evidence == "missing-python-lint":
-        jobs.remove(next(job for job in jobs if job["name"] == "python-lint-other (3.15)"))
-    elif evidence.startswith("interleaving-"):
-        job = next(job for job in jobs if job["name"] == "interleaving")
-        job["conclusion"] = "skipped" if evidence == "interleaving-skipped" else "failure"
-    elif evidence == "failed-python-lint":
-        next(job for job in jobs if job["name"] == "python-lint-other (3.15)")["conclusion"] = "failure"
+    jobs = _complete_jobs()
+    owner, step, check = "common-ci-owner", ci_owner._ALL_CHECKS_STEP_PREFIX, "common-checks / 後から足した検査"
+    build = "statusline-build (${{ matrix.os }})"
+    changes: dict[str, list[dict[str, Any]]] = {
+        "built": [_job(build)],
+        "plugin-failed": [_job("plugin-version", "failure")],
+        "plugin-running": [_job("plugin-version", None)],
+        "plugin-skipped": [_job("plugin-version", "skipped")],
+        "all-ran": [_job(owner, steps={step: "success"}), _job("common-checks / interleaving")],
+        "scope-narrowed": [_job(owner, steps={f"{step} interleaving": "skipped"})],
+        "scope-unrecorded": [_job(owner)],
+        "scope-duplicated": [_job(owner, steps={f"{step} interleaving": "success", step: "success"})],
+        "result-skipped": [_job("common-checks / required", "skipped")],
+        "undeclared-skip": [_job(check, "skipped")],
+        "check-failed": [_job(check, "failure")],
+        "check-neutral": [_job(check, "neutral")],
+        "check-cancelled": [_job(check, "cancelled")],
+        "check-running": [_job(check, None)],
+        "build-failed": [_job(build, "failure")],
+    }
+    jobs |= {job["name"]: job for job in changes.get(evidence, [])}
+    if evidence.endswith("-missing"):
+        del jobs["plugin-version" if evidence == "plugin-missing" else "common-checks / interleaving"]
+    listed = list(jobs.values())
+    if evidence == "only-skips":
+        kept = {"common-checks / interleaving"}
+        listed = [job for job in listed if job["name"] in kept or not job["name"].startswith("common-checks / ")]
+    elif evidence == "call-skipped":
+        listed = [job for job in listed if not job["name"].startswith("common-checks / ")] + [_job("common-checks", "skipped")]
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if key == "workflow_runs":
@@ -219,43 +217,13 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
             assert f"head_sha={second}" in path
             return [run]
         assert path == f"repos/{project}/actions/runs/21/attempts/2/jobs?per_page=100"
-        return jobs
+        return listed
 
     monkeypatch.setattr(ci_owner, "_paginated", pages)
     monkeypatch.setattr(ci_owner, "_second_parent_for_reuse", lambda _sha: second)
     output = _owner_input(tmp_path, monkeypatch, "master-sha")
     ci_owner.main()
-    reuses = evidence in {
-        "complete",
-        "observed-attempt",
-        "unexpanded-skipped",
-        "unexpanded-success",
-        "statusline-built",
-        "launcher-built",
-        "interleaving-skipped",
-    }
     assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
-
-
-def _complete_owner_jobs() -> list[dict[str, Any]]:
-    jobs: list[dict[str, Any]] = [
-        {"name": name, "status": "completed", "conclusion": "success", "steps": []} for name in _workflow_job_names()
-    ]
-    selected = {
-        "test-linux": ["Linuxの旧版更新と新規導入"],
-        **{f"browser-e2e ({shard}/3)": ["ブラウザーE2Eの実行"] for shard in range(1, 4)},
-        "pytest (3.15, 1/2)": ["Python 3.15 pytest 直下"],
-        "pytest (3.15, 2/2)": ["Python 3.15 pytest 直下"],
-        **{f"pytest-toolkit (3.15, {shard}/5)": ["Python 3.15 pytest toolkit"] for shard in range(1, 6)},
-        "rust-lint": ["Rust検証の実行", "atk-launcherの検証"],
-        "test-windows (codex, atk-launcher)": ["atk-launcherの検証"],
-    }
-    for job in jobs:
-        if job["name"] == "plugin-version" or job["name"].startswith(("statusline-build (", "atk-launcher-build (")):
-            job["conclusion"] = "skipped"
-        if steps := selected.get(job["name"]):
-            job["steps"] = [{"name": step, "conclusion": "success"} for step in steps]
-    return jobs
 
 
 def _owner_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sha: str) -> Path:
@@ -314,12 +282,9 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
         "other-repository",
         "absent",
         "failed-common-job",
-        "missing-common-job",
-        "unexecuted-common-step",
-        "unexecuted-toolkit-step",
-        "unexecuted-lint-step",
-        "unexecuted-comparison",
-        "failed-statusline-job",
+        "narrowed-scope",
+        "unexpected-skip",
+        "failed-lint-job",
         "empty-base",
         "different-base",
         "missing-marker",
@@ -329,7 +294,7 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
     ],
 )
 def test_develop_reuses_the_candidate_run_of_the_same_commit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, candidate: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], candidate: str
 ) -> None:
     project, sha = "example/dotfiles", "a" * 40
     base = "c" * 40
@@ -344,49 +309,33 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         "head_repository": {"full_name": "fork/dotfiles" if candidate == "other-repository" else project},
         "html_url": "https://example.org/actions/runs/31",
     }
-    jobs = _complete_owner_jobs()
-    result_names = _result_job_names()
-    assert len(result_names) == 5
-    for job in jobs:
-        if skipped := result_names.get(job["name"]):
-            job.update(name=skipped, conclusion="skipped")
-    statusline = next(job for job in jobs if job["name"] == "statusline-version")
-    statusline["conclusion"] = "failure" if candidate == "failed-statusline-job" else "skipped"
-    linux = next(job for job in jobs if job["name"] == "test-linux")
+    jobs = _complete_jobs()
+    jobs["plugin-version"] = _job("plugin-version", "skipped")
+    del jobs["common-checks / required / result"]
+    jobs["common-checks / required"] = _job("common-checks / required", "skipped")
+    scope = f"{ci_owner._ALL_CHECKS_STEP_PREFIX} interleaving required"
+    jobs["common-ci-owner"] = _job("common-ci-owner", steps={scope: "skipped" if candidate == "narrowed-scope" else "success"})
     if candidate == "failed-common-job":
-        linux["conclusion"] = "failure"
-    elif candidate == "missing-common-job":
-        jobs.remove(linux)
-    elif candidate == "unexecuted-common-step":
-        linux["steps"][0]["conclusion"] = "skipped"
-    elif candidate == "unexecuted-toolkit-step":
-        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/5)")["steps"][0]["conclusion"] = "skipped"
-    lint = next(job for job in jobs if job["name"] == "python-lint-other (3.15)")
+        jobs["common-checks / 後から足した検査"]["conclusion"] = "failure"
+    elif candidate == "unexpected-skip":
+        jobs["common-checks / 後から足した検査"]["conclusion"] = "skipped"
+    lint = jobs["common-checks / python-lint / python-lint-other (3.15)"]
+    marker = {"different-base": "d" * 40}.get(candidate, base)
     lint["steps"] = [
-        {"name": "Python 3.15 pytest以外の検査", "conclusion": "skipped" if candidate == "unexecuted-lint-step" else "success"},
-        {
-            "name": "性能回帰の旧版対照と基点比較",
-            "conclusion": "skipped" if candidate == "unexecuted-comparison" else "success",
-        },
+        {"name": name, "conclusion": "skipped" if candidate == "unexecuted-marker" else "success"}
+        for name in ([] if candidate == "missing-marker" else _lint_steps(marker, 2 if candidate == "wrong-attempt" else 1))
     ]
-    if candidate != "missing-marker":
-        recorded_base = "d" * 40 if candidate == "different-base" else base
-        attempt = 2 if candidate == "wrong-attempt" else 1
-        lint["steps"].append(
-            {
-                "name": f"共通CI比較元: {recorded_base} (attempt {attempt})",
-                "conclusion": "skipped" if candidate == "unexecuted-marker" else "success",
-            }
-        )
     if candidate == "conflicting-marker":
         lint["steps"].append({"name": f"共通CI比較元: {'d' * 40} (attempt 1)", "conclusion": "success"})
+    elif candidate == "failed-lint-job":
+        lint["conclusion"] = "failure"
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if key == "workflow_runs":
             assert f"head_sha={sha}" in path
             return [] if candidate == "absent" else [run]
         assert path == f"repos/{project}/actions/runs/31/attempts/1/jobs?per_page=100"
-        return jobs
+        return list(jobs.values())
 
     monkeypatch.setattr(ci_owner, "_paginated", pages)
     monkeypatch.setattr(ci_owner.ci_scope, "compare_base", lambda _event, _sha: "" if candidate == "empty-base" else base)
@@ -396,32 +345,9 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     reused = candidate in {"success", "different-base"}
     assert values["owns"] == str(not reused).lower()
-    assert values["lint"] == str(candidate != "success").lower()
     assert values["lint_base"] == (base if candidate == "different-base" else "")
     if reused:
-        assert "統合候補のCI https://example.org/actions/runs/31" in values["reason"]
-
-
-@pytest.mark.parametrize("verified", [True, False])
-def test_handoff_branch_does_not_repeat_the_candidate_ci(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified: bool
-) -> None:
-    run = {"id": 1, "run_attempt": 1, "html_url": "https://example.org/actions/runs/1"}
-    jobs = [{"name": "python-lint-other (3.15)", "steps": _lint_steps("d" * 40)}]
-    seen = []
-
-    def runs(_repository: str, sha: str, prefix: str) -> list[Any]:
-        seen.append((sha, prefix))
-        return [(run, jobs)] if verified else []
-
-    monkeypatch.setattr(ci_owner, "_successful_runs", runs)
-    monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
-    output = _owner_input(tmp_path, monkeypatch, "a" * 40)
-    monkeypatch.setenv("GITHUB_REF", "refs/heads/handoff/lane-01-aaaa")
-    ci_owner.main()
-    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert seen == [("a" * 40, "ci-candidate/")]
-    assert values["owns"] == values["lint"] == str(not verified).lower()
+        assert "統合候補のCI https://example.org/actions/runs/31" in capsys.readouterr().out
 
 
 def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -429,12 +355,12 @@ def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytes
     runs = [
         (
             {"id": number, "run_attempt": 1},
-            [{"name": "python-lint-other (3.15)", "steps": _lint_steps(base)}],
+            [_job("lint", steps=_lint_steps(base))],
         )
         for number, base in bases.items()
     ]
     monkeypatch.setattr(ci_owner, "_successful_runs", lambda *_args: runs)
-    monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(ci_owner, "_ran_all_checks", lambda *_args, **_kwargs: True)
     assert ci_owner._reusable_candidate_run("example/dotfiles", "a" * 40, "c" * 40) == (runs[1][0], True)
     assert ci_owner._reusable_candidate_run("example/dotfiles", "a" * 40, "e" * 40) == (runs[0][0], False)
 
@@ -453,17 +379,16 @@ def test_develop_reuses_the_second_lane_after_a_late_push(tmp_path: Path, monkey
     recorded = ci_owner.ci_scope.compare_base("push", second, "refs/heads/ci-candidate/aaaaaaaaaaaa")
     assert recorded == base
     run = {"id": 1, "run_attempt": 1, "html_url": "https://example.org/actions/runs/1"}
-    jobs = [{"name": "python-lint-other (3.15)", "steps": _lint_steps(recorded)}]
+    jobs = [_job("lint", steps=_lint_steps(recorded))]
     monkeypatch.setattr(ci_owner, "_successful_runs", lambda *_args: [(run, jobs)])
-    monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(ci_owner, "_ran_all_checks", lambda *_args, **_kwargs: True)
     output = _owner_input(tmp_path, monkeypatch, second)
     monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
     monkeypatch.setenv("BEFORE_SHA", first)
     ci_owner.main()
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert (values["owns"], values["lint"], values["lint_base"]) == ("false", "true", first)
+    assert (values["owns"], values["lint_base"]) == ("false", first)
 
 
-def _lint_steps(base: str) -> list[dict[str, str]]:
-    names = ("Python 3.15 pytest以外の検査", "性能回帰の旧版対照と基点比較", f"共通CI比較元: {base} (attempt 1)")
-    return [{"name": name, "conclusion": "success"} for name in names]
+def _lint_steps(base: str, attempt: int = 1) -> dict[str, str]:
+    return {"Python 3.15 pytest以外の検査": "success", f"共通CI比較元: {base} (attempt {attempt})": "success"}

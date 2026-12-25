@@ -109,7 +109,6 @@ dev = [
     "ty>=1.0,<1.1",
     "types-PyYAML",
 ]
-pytest-impact = ["testscope==0.4.2"]
 
 [tool.agent-toolkit.lane-integration]
 # atk lane submitがこのargvの末尾に統合先OIDを渡す。試験の選定は.claude/skills/develop-dotfiles/references/verification-integration.md「統合時の検証の実装と観測」。
@@ -139,7 +138,7 @@ mypy = false
 pyright = false
 ty = true
 # linked worktreeの祖先にある複製元のprojectが選ばれても、検査対象の作業ツリーと先頭の探索先をこのcwdへそろえる。
-# CLIスクリプトと、同じスキルのscripts内・通知の照合スクリプト（notice-audit）内で共有するモジュールも解決する。
+# CLIスクリプトと、同じスキルのscripts内で共有するモジュールも解決する。
 ty-args = [
     "check", "--python-version", "3.15", "--extra-search-path", ".",
     "--output-format", "concise", "--error-on-warning", "--error", "possibly-unresolved-reference",
@@ -147,7 +146,6 @@ ty-args = [
     "--extra-search-path", "libexec",
     "--extra-search-path", "agent-toolkit",
     "--extra-search-path", "agent-toolkit/skills/atk-mode/scripts",
-    "--extra-search-path", "scripts/review_eval_materials/session-behavior/notice-audit",
 ]
 # pyfltrの設定を変えない場合は`ruff-format`が整形前に`ruff check --fix --unsafe-fixes`を実行する。
 # formatter段は`--no-fix`でも`pyfltr ci`でも対象ファイルを書き換えるため、`--no-fix`だけでは
@@ -183,10 +181,6 @@ dotfiles-markdown-structure-subproject-aware = false
 file-lines-subproject-aware = false
 dotfiles-comments-subproject-aware = false
 file-lines = true
-# rust/claude-statusline/はCargo.tomlを持つためサブプロジェクトとして検出され、スクリプトの相対パスが
-# サブプロジェクト基準で解決できなくなる。判定はリポジトリ全体の履歴を使うため分割を無効にする。
-statusline-version-subproject-aware = false
-statusline-version = false
 # 配布プラグインのバージョン検査は公開担当がmasterへの反映前のローカル検証で`--enable=plugin-version`を指定して起動する。
 # 判定はリポジトリ全体の履歴を使うため、サブプロジェクトへの分割を無効にする。
 plugin-version-subproject-aware = false
@@ -223,7 +217,7 @@ colloquial-check-exclude = [
     "scripts/review_eval_materials",
 ]
 # commit hookで、ステージした差分に入った鍵やトークンを止める。
-# ステージした差分がないCIと実行レビュー前の検査では外す（.github/workflows/ci.yaml、scripts/pyfltr_precommit.py）。
+# ステージした差分がないCIと実行レビュー前の検査では外す（.github/workflows/python-lint.yaml、scripts/pyfltr_precommit.py）。
 # 試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付ける。
 gitleaks = true
 gitleaks-fast = true
@@ -547,16 +541,6 @@ targets = ["*.md", "*.md.tmpl"]
 error-pattern = '^(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): (?P<severity>error): (?P<message>.+)$'
 fast = true
 
-[tool.pyfltr.custom-commands.statusline-version]
-type = "linter"
-path = "scripts/check_statusline_version.py"
-pass-filenames = false
-# prekのpre-commitが実行する`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう、fastにしない。
-# 統合時の検証はstatusline配下に差分がある時だけ同じスクリプトを呼ぶ。
-# pyfltrのPath.matchは`**`を任意階層として扱わないため、Git管理下にある深さを明示する。
-targets = ["rust/claude-statusline/*", "rust/claude-statusline/src/*"]
-fast = false
-
 [tool.pyfltr.custom-commands.plugin-version]
 type = "linter"
 path = "scripts/check_plugin_version.py"
@@ -614,10 +598,6 @@ exclude = [
     ".local-plugin-marketplace",
     "pytools/desktop_commander_mcp/server.py",
 ]
-
-[tool.ty.analysis]
-# testscopeはCIのpytest（直下・toolkit）が作業ブランチへのpushで導入する依存グループ（pytest-impact）にあり、lintと手元の環境には無い。
-allowed-unresolved-imports = ["testscope", "testscope.**"]
 
 [tool.typos.default.extend-words]
 # gitエイリアス名（ba = branch --all）・CSSクラス名（.pl-ba）

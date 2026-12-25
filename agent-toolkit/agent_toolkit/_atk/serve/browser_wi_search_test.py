@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
@@ -68,6 +69,7 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     await expect(page.locator(".entry-row:has(.entry-select[data-key='second.md']) .target-repo-cell")).to_have_text(ending)
     await _open_filters(page)
     repo_filter = page.locator("#target-filter")
+    await expect(repo_filter.locator("option").first).to_have_text("all")
     await expect(repo_filter.locator(f'option[value="{first}"]')).to_have_text("運用")
     for identifier in (second, third):
         await expect(repo_filter.locator(f'option[value="{identifier}"]')).to_have_text(identifier)
@@ -427,6 +429,9 @@ async def test_an_empty_result_offers_one_clear_button_whether_the_conditions_ar
     search = page.get_by_label("ワークアイテムを検索", exact=True)
     await search.fill("一致しない語")
     await expect(page.locator("#empty-state")).to_be_visible()
+    await expect(page.locator("#result-status")).to_have_text("一致する項目はありません")
+    await expect(page.locator("#list-warning")).to_contain_text("invalid.md")
+    await expect(page.locator("#operation-notice")).to_be_hidden()
     await expect(page.locator("#wi-filter-options")).to_be_hidden()
     await expect(buttons).to_have_count(1)
     await expect(page.locator("#empty-clear-button")).to_be_visible()
@@ -463,6 +468,9 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await page.get_by_label("期間", exact=True).select_option("8w")
     await page.locator("#screen-wi").get_by_label("target_repo", exact=True).select_option("adopted/repo")
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await playwright.async_api.expect(page.get_by_label("ワークアイテムを検索", exact=True)).to_have_value("")
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_text(["question.md"])
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     conditions = page.locator("#wi-effective-conditions")
@@ -504,35 +512,33 @@ async def _tab_to_filters(page: playwright.async_api.Page) -> None:
     await playwright.async_api.expect(page.locator("#state-filter")).to_be_focused()
 
 
-@pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
 @pytest.mark.parametrize("source", ["toolbar", "empty"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_clear_search_preserves_keyboard_position(
-    browser_harness: _BrowserHarness, width: int, height: int, source: str
-) -> None:
+async def test_clear_search_preserves_keyboard_position(browser_harness: _BrowserHarness, source: str) -> None:
     page = browser_harness.page
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(browser_harness.base_url + "/")
-    rows = page.locator("#entry-list .entry-select")
-    await playwright.async_api.expect(rows).to_have_count(4)
-    search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
-    await search.fill("検索結果にない語" if source == "empty" else "編集対象")
-    await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
-    if source != "empty":
-        await page.locator("#wi-mode-search").click()
-    button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
-    await button.focus()
-    await playwright.async_api.expect(button).to_be_focused()
-    await page.keyboard.press("Enter")
-    await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
-    await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
-    await playwright.async_api.expect(search).to_have_value("")
-    if source != "empty":
-        await playwright.async_api.expect(button).to_be_focused()
-    else:
-        await playwright.async_api.expect(button).to_be_hidden()
-        await playwright.async_api.expect(search).to_be_focused()
-        await _tab_to_filters(page)
+    for width, height in [(1366, 900), (390, 844), (320, 450)]:
+        async with _at_viewport(page, width, height):
+            await page.goto(browser_harness.base_url + "/")
+            rows = page.locator("#entry-list .entry-select")
+            await playwright.async_api.expect(rows).to_have_count(4)
+            search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
+            await search.fill("検索結果にない語" if source == "empty" else "編集対象")
+            await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
+            if source != "empty":
+                await page.locator("#wi-mode-search").click()
+            button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
+            await button.focus()
+            await playwright.async_api.expect(button).to_be_focused()
+            await page.keyboard.press("Enter")
+            await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
+            await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
+            await playwright.async_api.expect(search).to_have_value("")
+            if source != "empty":
+                await playwright.async_api.expect(button).to_be_focused()
+            else:
+                await playwright.async_api.expect(button).to_be_hidden()
+                await playwright.async_api.expect(search).to_be_focused()
+                await _tab_to_filters(page)
 
 
 @routed_responses
@@ -577,6 +583,7 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await _step_read_retry(page, lambda: failures)
     error = page.get_by_text("WI一覧を取得できません。", exact=True)
     await playwright.async_api.expect(error).to_be_visible()
+    await playwright.async_api.expect(page.locator("#result-status")).to_have_text("一致する項目はありません")
     await playwright.async_api.expect(rows).to_have_count(0)
     await playwright.async_api.expect(button).to_be_in_viewport(ratio=1)
     await playwright.async_api.expect(button).to_be_focused()

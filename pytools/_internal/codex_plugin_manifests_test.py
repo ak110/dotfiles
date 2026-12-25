@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from agent_toolkit._atk import config as toolkit_config
-from agent_toolkit._common import mcp_environment, plugin_environment
+from agent_toolkit._common import mcp_environment, plugin_environment, published_distribution
 
 from pytools._internal import claude_plugin_references, local_plugin_release, setup_atk_launcher
 from pytools._internal import codex_plugin_manifests as subject
@@ -901,7 +901,7 @@ def test_install_publishes_one_commit_while_another_process_merges(
     release = _release(manifest_root)
     for root in ("agent-toolkit", subject.CODEX_PLUGIN_ROOT_TARGET):
         assert {(release / root / source.name).read_text(encoding="utf-8") for source in sources} == {"旧"}
-    assert local_plugin_release.published_source(manifest_root) == commit
+    assert published_distribution.published_source(manifest_root) == commit
 
 
 @pytest.mark.windows
@@ -920,6 +920,22 @@ def test_install_leaves_out_uncommitted_changes_and_counts_them(manifest_root: P
     assert (release / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "commit済み"
     assert not (release / "agent-basics/untracked.txt").exists()
     assert marker.read_text(encoding="utf-8") == "未commit"
+
+
+def test_install_leaves_out_test_only_files(manifest_root: Path) -> None:
+    excluded = ("agent_toolkit/module_test.py", "agent_toolkit/_testing/support.py", "hooks/panel.test.ts", "conftest.py")
+    kept = ("agent_toolkit/module.py", "agent_toolkit/_testing/test_durations.json")
+    for name in (*excluded, *kept):
+        path = manifest_root / "agent-toolkit" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+
+    _install(manifest_root)
+
+    for root in (Path("agent-toolkit"), subject.CODEX_PLUGIN_ROOT_TARGET):
+        published = _release(manifest_root) / root
+        assert not [name for name in excluded if (published / name).exists()]
+        assert all((published / name).is_file() for name in kept)
 
 
 def test_install_publishes_without_upstream(manifest_root: Path) -> None:

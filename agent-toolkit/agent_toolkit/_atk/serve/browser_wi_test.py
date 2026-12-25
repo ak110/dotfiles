@@ -1,4 +1,5 @@
 import functools
+import os
 import urllib.parse
 
 import playwright.async_api
@@ -11,6 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _fetch_json,
@@ -29,9 +31,11 @@ pytestmark = [
 async def test_effect_check_uses_generic_metadata_display(browser_harness: _BrowserHarness) -> None:
     path = _entry_path(browser_harness.root, "effect.md")
     path.write_text(
-        "---\ntype: awi\nstate: adopted\neffect_check: confirmed\nconfirmation: required\n---\n\n本文\n",
+        "---\ntype: awi\nstate: adopted\neffect_check: confirmed\nconfirmation: required\n"
+        "target_repo: example/repo\nsource: agent\nvalues: [one, {enabled: yes}]\n---\n\n本文\n",
         encoding="utf-8",
     )
+    os.utime(path, (0, 0))
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/?filename=" + path.name)
     dialog = page.locator("#detail-dialog")
@@ -40,7 +44,17 @@ async def test_effect_check_uses_generic_metadata_display(browser_harness: _Brow
     await playwright.async_api.expect(dialog.locator("#detail-metadata").get_by_text("状態", exact=True)).to_have_count(0)
     await playwright.async_api.expect(dialog.locator("#detail-metadata dt").filter(has_text="effect_check")).to_have_count(1)
     await playwright.async_api.expect(dialog.locator("#detail-metadata dd").filter(has_text="confirmed")).to_have_count(1)
-    await playwright.async_api.expect(dialog.locator("#detail-metadata dt").filter(has_text="confirmation")).to_have_count(1)
+    await playwright.async_api.expect(dialog.locator("#detail-metadata dt")).to_have_text(
+        ["effect_check", "confirmation", "target_repo", "source", "values", "updated_at"]
+    )
+    assert await dialog.locator("#detail-metadata dd").all_text_contents() == [
+        "confirmed",
+        "required",
+        "repo",
+        "agent",
+        '[\n  "one",\n  {\n    "enabled": "yes"\n  }\n]',
+        "1970-01-01T09:00:00+09:00",
+    ]
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -194,6 +208,11 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
         "<!-- ユーザーはこの行以降に回答を追記する -->\n",
         encoding="utf-8",
     )
+    working = _entry_path(harness.root, "working-awi.md")
+    working.write_text(
+        "---\ntype: awi\nstate: processing\ntarget_repo: held/repo\nsource: session-review\n---\n\n処理中の本文\n",
+        encoding="utf-8",
+    )
     await page.goto(browser_harness.base_url + "/")
     await _open_filters(page)
     await page.locator("#state-filter").select_option("all")
@@ -203,6 +222,7 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     for button_name in ("編集", "採用", "却下", "保留を解除", "削除"):
         await playwright.async_api.expect(detail.get_by_role("button", name=button_name, exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#user-comment-button")).to_be_visible()
+    await playwright.async_api.expect(detail.locator("#return-to-inbox-button")).to_be_hidden()
     await page.keyboard.press("Escape")
 
     await page.locator('.entry-select[data-key="held-question.md"]').click()
@@ -216,6 +236,18 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     await page.locator('.entry-select[data-key="rejected.md"]').click()
     await playwright.async_api.expect(detail.get_by_role("button", name="inboxへ戻す", exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#hold-button")).to_be_visible()
+    for hidden in ("adopt", "reject", "unhold"):
+        await playwright.async_api.expect(detail.locator(f"#{hidden}-button")).to_be_hidden()
+    await page.keyboard.press("Escape")
+
+    held = _entry_path(harness.root, "held-awi.md")
+    for path, action, state in ((working, "adopt", "adopted"), (held, "reject", "rejected")):
+        await page.locator(f'.entry-select[data-key="{path.name}"]').click()
+        await playwright.async_api.expect(detail.locator("#unhold-button")).to_be_visible(visible=path == held)
+        await detail.locator(f"#{action}-button").click()
+        await detail.locator(f"#confirm-{action}-button").click()
+        await playwright.async_api.expect(detail).to_be_hidden()
+        assert wi_entries.entry_state_of(path) == state
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -453,8 +485,7 @@ async def test_uwi_detail_offers_answer_and_other_operations_at_once(browser_har
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [1280, 360])
-async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     for filename, body in (
         (
@@ -468,51 +499,52 @@ async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _Brow
     ):
         _entry_path(harness.root, filename).write_text("---\ntype: awi\nstate: inbox\n" + body, encoding="utf-8")
     page = harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(harness.base_url + "/?filename=parent.md")
-    detail = page.locator("#detail-dialog")
-    await playwright.async_api.expect(detail.locator("#detail-content a")).to_have_count(2)
-    links = detail.locator("#detail-metadata").get_by_role("link")
-    await playwright.async_api.expect(links).to_have_count(2)
-    await playwright.async_api.expect(detail.locator("#detail-metadata")).not_to_contain_text('["child.md"')
-    await links.last.click()
-    missing = page.locator(".wi-reference-dialog").first
-    await playwright.async_api.expect(missing).to_contain_text("WIが見つかりません。")
-    await page.keyboard.press("Escape")
-    await links.first.click()
-    child = page.locator(".wi-reference-dialog").first
-    await playwright.async_api.expect(child.get_by_role("button")).to_have_count(3)
-    await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
-    await child.get_by_role("button", name="ファイル名をコピー").click()
-    await playwright.async_api.expect(child.locator("[data-copy-key]")).to_have_attribute("data-copied", "true")
-    assert await page.evaluate("navigator.clipboard.readText()") == "child.md"
-    await playwright.async_api.expect(child.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
-    preview_metadata = child.locator(".detail-metadata")
-    await playwright.async_api.expect(preview_metadata).to_have_css("display", "grid")
-    await playwright.async_api.expect(preview_metadata.get_by_text("状態", exact=True)).to_have_count(0)
-    await playwright.async_api.expect(child.locator(".state-badge")).to_have_text("inbox")
-    preview_values = await preview_metadata.text_content()
-    parent_rect = await detail.bounding_box()
-    child_rect = await child.bounding_box()
-    assert parent_rect is not None and child_rect is not None
-    assert child_rect["x"] + child_rect["width"] == pytest.approx(parent_rect["x"] + parent_rect["width"], abs=1)
-    assert child_rect["y"] + child_rect["height"] == pytest.approx(parent_rect["y"] + parent_rect["height"], abs=1)
-    if width == 360:
-        assert (child_rect["x"], child_rect["y"]) == pytest.approx((parent_rect["x"], parent_rect["y"]), abs=1)
-    else:
-        assert child_rect["x"] > parent_rect["x"]
-        assert child_rect["y"] > parent_rect["y"]
-    grandchild_link = child.get_by_role("link", name="20261011-203736-1000.md")
-    await grandchild_link.click()
-    grandchild = page.locator('dialog[aria-labelledby="wi-reference-title-2"]')
-    await playwright.async_api.expect(grandchild).to_have_accessible_name("20261011-203736-1000.md inbox")
-    await playwright.async_api.expect(grandchild).to_contain_text("孫の本文")
-    await page.keyboard.press("Escape")
-    await playwright.async_api.expect(grandchild).to_have_count(0)
-    await playwright.async_api.expect(grandchild_link).to_be_focused()
-    await child.get_by_role("button", name="このWIを開く").click()
-    await playwright.async_api.expect(detail.locator("#detail-filename")).to_have_text("child.md")
-    assert await detail.locator("#detail-metadata").text_content() == preview_values
+    for width in [1280, 360]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(harness.base_url + "/?filename=parent.md")
+            detail = page.locator("#detail-dialog")
+            await playwright.async_api.expect(detail.locator("#detail-content a")).to_have_count(2)
+            links = detail.locator("#detail-metadata").get_by_role("link")
+            await playwright.async_api.expect(links).to_have_count(2)
+            await playwright.async_api.expect(detail.locator("#detail-metadata")).not_to_contain_text('["child.md"')
+            await links.last.click()
+            missing = page.locator(".wi-reference-dialog").first
+            await playwright.async_api.expect(missing).to_contain_text("WIが見つかりません。")
+            await page.keyboard.press("Escape")
+            await links.first.click()
+            child = page.locator(".wi-reference-dialog").first
+            await playwright.async_api.expect(child.get_by_role("button")).to_have_count(3)
+            await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
+            await child.get_by_role("button", name="ファイル名をコピー").click()
+            await playwright.async_api.expect(child.locator("[data-copy-key]")).to_have_attribute("data-copied", "true")
+            assert await page.evaluate("navigator.clipboard.readText()") == "child.md"
+            await playwright.async_api.expect(child.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
+            preview_metadata = child.locator(".detail-metadata")
+            await playwright.async_api.expect(preview_metadata).to_have_css("display", "grid")
+            await playwright.async_api.expect(preview_metadata.get_by_text("状態", exact=True)).to_have_count(0)
+            await playwright.async_api.expect(child.locator(".state-badge")).to_have_text("inbox")
+            preview_values = await preview_metadata.text_content()
+            parent_rect = await detail.bounding_box()
+            child_rect = await child.bounding_box()
+            assert parent_rect is not None and child_rect is not None
+            assert child_rect["x"] + child_rect["width"] == pytest.approx(parent_rect["x"] + parent_rect["width"], abs=1)
+            assert child_rect["y"] + child_rect["height"] == pytest.approx(parent_rect["y"] + parent_rect["height"], abs=1)
+            if width == 360:
+                assert (child_rect["x"], child_rect["y"]) == pytest.approx((parent_rect["x"], parent_rect["y"]), abs=1)
+            else:
+                assert child_rect["x"] > parent_rect["x"]
+                assert child_rect["y"] > parent_rect["y"]
+            grandchild_link = child.get_by_role("link", name="20261011-203736-1000.md")
+            await grandchild_link.click()
+            grandchild = page.locator('dialog[aria-labelledby="wi-reference-title-2"]')
+            await playwright.async_api.expect(grandchild).to_have_accessible_name("20261011-203736-1000.md inbox")
+            await playwright.async_api.expect(grandchild).to_contain_text("孫の本文")
+            await page.keyboard.press("Escape")
+            await playwright.async_api.expect(grandchild).to_have_count(0)
+            await playwright.async_api.expect(grandchild_link).to_be_focused()
+            await child.get_by_role("button", name="このWIを開く").click()
+            await playwright.async_api.expect(detail.locator("#detail-filename")).to_have_text("child.md")
+            assert await detail.locator("#detail-metadata").text_content() == preview_values
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -589,9 +621,8 @@ async def test_wi_reference_stops_offset_at_readable_boundary(
     await playwright.async_api.expect(opened_from).to_be_focused()
 
 
-@pytest.mark.parametrize(("width", "height"), [(1280, 976), (320, 640)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_long_wi_references_stay_inside_the_viewport(browser_harness: _BrowserHarness, width: int, height: int) -> None:
+async def test_long_wi_references_stay_inside_the_viewport(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     names = ["long-parent.md", "long-child.md", "long-grandchild.md"]
     for name, target in zip(names, [*names[1:], ""], strict=True):
@@ -599,25 +630,26 @@ async def test_long_wi_references_stay_inside_the_viewport(browser_harness: _Bro
         _entry_path(harness.root, name).write_text(f"---\ntype: awi\nstate: inbox\n---\n\n{body}", encoding="utf-8")
     page = harness.page
     expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(f"{harness.base_url}/?filename={names[0]}")
-    parent = page.locator("#detail-dialog")
-    shift = 16 if width == 1280 else 0
-    for depth, name in enumerate(names[1:], start=1):
-        await parent.get_by_role("link", name=name).click()
-        child = page.locator(f'.wi-reference-dialog[data-depth="{depth}"]')
-        await expect(child).to_contain_text("本文の末尾")
-        before, after = await parent.bounding_box(), await child.bounding_box()
-        assert before is not None and after is not None
-        assert (after["x"], after["y"]) == pytest.approx((before["x"] + shift, before["y"] + shift), abs=1)
-        assert after["y"] + after["height"] == pytest.approx(before["y"] + before["height"], abs=1)
-        await expect(child.locator(".detail-filename")).to_be_in_viewport(ratio=1)
-        await expect(child.get_by_role("button", name="閉じる")).to_be_in_viewport(ratio=1)
-        end = child.get_by_text("本文の末尾", exact=True)
-        await expect(end).not_to_be_in_viewport()
-        await child.locator(".dialog-body").press("End")
-        await expect(end).to_be_in_viewport(ratio=1)
-        parent = child
+    for width, height in [(1280, 976), (320, 640)]:
+        async with _at_viewport(page, width, height):
+            await page.goto(f"{harness.base_url}/?filename={names[0]}")
+            parent = page.locator("#detail-dialog")
+            shift = 16 if width == 1280 else 0
+            for depth, name in enumerate(names[1:], start=1):
+                await parent.get_by_role("link", name=name).click()
+                child = page.locator(f'.wi-reference-dialog[data-depth="{depth}"]')
+                await expect(child).to_contain_text("本文の末尾")
+                before, after = await parent.bounding_box(), await child.bounding_box()
+                assert before is not None and after is not None
+                assert (after["x"], after["y"]) == pytest.approx((before["x"] + shift, before["y"] + shift), abs=1)
+                assert after["y"] + after["height"] == pytest.approx(before["y"] + before["height"], abs=1)
+                await expect(child.locator(".detail-filename")).to_be_in_viewport(ratio=1)
+                await expect(child.get_by_role("button", name="閉じる")).to_be_in_viewport(ratio=1)
+                end = child.get_by_text("本文の末尾", exact=True)
+                await expect(end).not_to_be_in_viewport()
+                await child.locator(".dialog-body").press("End")
+                await expect(end).to_be_in_viewport(ratio=1)
+                parent = child
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -640,8 +672,7 @@ async def test_observation_awi_requires_condition_search(browser_harness: _Brows
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [1280, 390])
-async def test_wi_history_starts_collapsed(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_wi_history_starts_collapsed(browser_harness: _BrowserHarness) -> None:
     path = _entry_path(browser_harness.root, "past.md")
     path.write_text("---\ntype: awi\nstate: inbox\n---\n\n# 現在の本文\n", encoding="utf-8")
     folder = browser_harness.root / "attachments" / path.stem
@@ -651,16 +682,17 @@ async def test_wi_history_starts_collapsed(browser_harness: _BrowserHarness, wid
         encoding="utf-8",
     )
     page = browser_harness.page
-    await page.set_viewport_size({"width": width, "height": 844})
-    await page.goto(browser_harness.base_url + "/?filename=" + path.name)
-    content = page.locator("#detail-content")
-    await playwright.async_api.expect(content.get_by_text("現在の本文")).to_be_visible()
-    toggle = content.locator("summary", has_text="経緯: 1件")
-    await playwright.async_api.expect(toggle).to_be_visible()
-    record = content.get_by_role("heading", name="追記: 見送り理由", include_hidden=True)
-    await playwright.async_api.expect(record).to_be_hidden()
-    await toggle.click()
-    await playwright.async_api.expect(record).to_be_visible()
-    await playwright.async_api.expect(content.locator("details script")).to_have_count(0)
-    await toggle.click()
-    await playwright.async_api.expect(record).to_be_hidden()
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 844):
+            await page.goto(browser_harness.base_url + "/?filename=" + path.name)
+            content = page.locator("#detail-content")
+            await playwright.async_api.expect(content.get_by_text("現在の本文")).to_be_visible()
+            toggle = content.locator("summary", has_text="経緯: 1件")
+            await playwright.async_api.expect(toggle).to_be_visible()
+            record = content.get_by_role("heading", name="追記: 見送り理由", include_hidden=True)
+            await playwright.async_api.expect(record).to_be_hidden()
+            await toggle.click()
+            await playwright.async_api.expect(record).to_be_visible()
+            await playwright.async_api.expect(content.locator("details script")).to_have_count(0)
+            await toggle.click()
+            await playwright.async_api.expect(record).to_be_hidden()

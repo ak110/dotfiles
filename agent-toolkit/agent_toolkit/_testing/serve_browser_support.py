@@ -28,7 +28,7 @@ from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing import browser_evidence, serve_browser_transport
+from agent_toolkit._testing import browser_evidence, pytest_cpu_budget, serve_browser_transport
 
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
@@ -105,14 +105,17 @@ async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[
         await asyncio.sleep(0.02)
 
 
-async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
+async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str) -> None:
     await page.add_init_script(
+        f"window.__observedPaths = {json.dumps(paths)};\n"
         """(() => {
           // completedByUrlは、同じパスへ並行する別条件の取得と区別して特定の要求の本文消費を待つ試験が使う。
           const probe = window.__screenRequests = {
             pending: 0, completed: {}, completedByUrl: {}, opened: {}, subscribed: {}, heartbeats: {}
           };
-          const observed = new Set(['/api/entries', '/api/repos', '/api/sessions/list', '/api/plans/files']);
+          const observed = new Set([
+            '/api/entries', '/api/repos', '/api/sessions/list', '/api/plans/files', ...window.__observedPaths
+          ]);
           const originalFetch = window.fetch.bind(window);
           window.fetch = async (...args) => {
             const requestUrl = new URL(args[0]?.url || args[0], location.href);
@@ -435,6 +438,24 @@ async def _browser_fixture(
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     async with browser_evidence.recorded(request, shared_serve_browser, browser_evidence_root) as browser:
         yield browser
+
+
+@contextlib.asynccontextmanager
+async def _at_viewport(page: playwright.async_api.Page, width: int, height: int) -> AsyncGenerator[None]:
+    pytest_cpu_budget.count_checked_size()
+    try:
+        await page.set_viewport_size({"width": width, "height": height})
+        yield
+    except BaseException as error:
+        error.add_note(f"失敗した画面の大きさ: {width}×{height}")
+        raise
+
+
+def browser_timing_records(log: Path) -> list[dict[str, Any]]:
+    if not log.exists():
+        return []
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return [record for record in records if record["source"] == "browser"]
 
 
 async def press_usage_refresh(page: playwright.async_api.Page) -> None:

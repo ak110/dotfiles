@@ -8,8 +8,8 @@
 原因分析と再発防止は`agent-basics:bugfix`、検証の実行と合否判定は`agent-basics:check-execution`、外部資料の取得手順は`agent-basics:fetch-sources`が扱う。
 変更を複数モデルに壊させる敵対的レビューは`agent-basics:review-standards`、指摘の採否は`agent-basics:reviewee-standards`、仕組みと経緯の説明は`agent-basics:explain`が扱う。
 アプリを操作して確かめる手順のスキル生成は`agent-basics:verify-skill`、形式検証のスキル生成は`agent-basics:formal-verification`が扱う。
-履歴から繰り返す誤りを型にまとめて構造や検査で防ぐ作業は`agent-basics:harden-from-history`が扱う。
-重要な利用経路を一覧化してCIで固定する作業は`agent-basics:lock-golden-paths`が扱う。
+履歴から繰り返す誤りを型にまとめて構造や自動チェックで防ぐ作業は`agent-basics:harden-from-history`が扱う。
+重要な操作の流れを一覧化してCIで固定する作業は`agent-basics:lock-golden-paths`が扱う。
 プロジェクト全体でエージェントが誤りを入れにくい状態かを層ごとに点検・改善する作業は`agent-basics:improve-agent-readiness`が扱う。
 
 ## Claude Codeへの導入

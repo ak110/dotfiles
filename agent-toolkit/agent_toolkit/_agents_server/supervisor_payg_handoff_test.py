@@ -51,7 +51,7 @@ async def test_payg_orchestrator_start_shares_running_turn(
     monkeypatch.setattr(launch_admission, "check_claude_quota", lambda _role, **_kwargs: None)
     ops = FakeOps(tmp_path)
     controller = supervisor.Supervisor(tmp_path / "supervisor", ops)
-    controller.state.rejected_engines = {"claude": NOW + 3600}
+    ops.reject("claude", NOW + 3600)
     assert controller.step(NOW, "gen-1") == "continue"
     arguments = dict(ops.arguments[-1])
     assert arguments["payg_only_engines"] == ["claude"]
