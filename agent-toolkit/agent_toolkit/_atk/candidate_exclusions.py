@@ -84,9 +84,14 @@ def _recovered(candidate: stop_reasons.Candidate, stop: stop_reasons.Stop, now: 
     engine, model, _ = candidate
     if not recovers_by_record(engine, stop.reason):
         return False
-    recorded_at = stop.recorded_at.timestamp()
+    return observed_recovery(engine, model, stop.recorded_at.timestamp(), now.timestamp())
+
+
+def observed_recovery(engine: str, model: str | None, recorded_at: float, now: float) -> bool:
     if engine == "codex":
-        return codex_reserve.recovered_since(recorded_at, now=now.timestamp())
+        return codex_reserve.recovered_since(recorded_at, now=now)
+    if engine != "agy":
+        return False
     try:
         observed = usage_observation.latest_windows(engine, antigravity_cli.USAGE_ACCOUNT)
     except OSError, ValueError:
@@ -98,7 +103,7 @@ def _recovered(candidate: stop_reasons.Candidate, stop: stop_reasons.Stop, now: 
             (used := usage_forecast.finite_number(window["used_percent"])) is not None
             and used < 100
             or (end := usage_forecast.finite_number(window["resets_at"])) is not None
-            and end <= now.timestamp()
+            and end <= now
         )
         for window in windows
     )

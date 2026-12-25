@@ -5,16 +5,18 @@ import json
 import os
 import pathlib
 import re
+import types
 from unittest import mock
 
 import pytest
 
-from agent_toolkit._atk import config, help_text, place
+from agent_toolkit._atk import config, config_resolution, help_text, launch_admission_port, payg_launch, place
 from agent_toolkit._atk.loop import cli, orchestrator_status, runner
 from agent_toolkit._atk.loop_state import place_status, service, state_file
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import entry_index, frontmatter
-from agent_toolkit._common import display_time, status_reader
+from agent_toolkit._common import display_time, status_reader, stop_reasons
+from agent_toolkit._testing.launch_stops_support import LaunchStops
 from agent_toolkit._testing.wi_entry_files import write_awi
 
 _START = "atk wi process-loop runで起動する"
@@ -166,23 +168,38 @@ def test_a_place_behind_an_ssh_alias_is_named_as_an_address(
 _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}
 
 
+def _limit_claude(monkeypatch: pytest.MonkeyPatch, *, waits: bool) -> None:
+    table = LaunchStops()
+    table.stops = []
+    table.record_connection(
+        stop_reasons.ConnectionStop("claude", "subscription", "usage_limit:five_hour", 1_800_000_000.0, 1.0, waits=waits)
+    )
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *_args: ("claude:opus/medium", "user"))
+    monkeypatch.setattr(payg_launch, "available", lambda *_args: False)
+    shown = types.SimpleNamespace(
+        evaluate=lambda _stage, **_options: table.admissions(1.0),
+        connection_stops=lambda _stage, _now: table.connection_stops(1.0),
+    )
+    monkeypatch.setattr(launch_admission_port, "admissions", lambda: shown)
+
+
 @pytest.mark.parametrize(
     ("state", "status", "expected"),
     [
         (
             {
                 **_ORCHESTRATOR,
-                "launch_wait_until": 1_800_000_000.0,
-                "launch_wait_engines": ["claude"],
-                "launch_wait_candidates": [],
+                "supervisor_id": "supervisor-1",
+                "pending_handoff": {"reason": "停止"},
+                "limited": "claude",
             },
             "failed",
             [
                 "動いていない",
-                "利用上限・ペース保護で使える候補が無い",
-                "claude",
-                "に起動を試す",
-                "他の候補と従量課金を5分ごとに再確認",
+                "利用上限・残高不足で使える候補が無い",
+                "claude: 利用上限（five_hour）",
+                "最も早い解除の見込み",
+                "理由が消え次第、起動を試す",
                 "直前のセッション: orch-1",
             ],
         ),
@@ -200,8 +217,10 @@ _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}
     ids=["ended-with-usage-wait", "handoff", "ended-without-wait", "running", "idle", "released", "unreachable"],
 )
 def test_orchestrator_line_tells_whether_it_runs_and_when_the_next_launch_is(
-    state: dict[str, object], status: str | None, expected: list[str]
+    state: dict[str, object], status: str | None, expected: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if "limited" in state:
+        _limit_claude(monkeypatch, waits=False)
     line = cli.orchestrator_line(state, status)
     assert all(part in line for part in expected), line
     if "動いていない" not in expected[0]:
@@ -281,7 +300,11 @@ def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(state_file, "is_running", lambda _directory: True)
     monkeypatch.setattr(state_file, "read_heartbeat", lambda _directory: {"pid": 1})
-    monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, "usage_limit_until": 1_800_000_000.0})
+    waiting = {**_ORCHESTRATOR, "supervisor_id": "supervisor-1", "pending_handoff": {"reason": "利用上限"}}
+    monkeypatch.setattr(state_file, "read", lambda _directory: waiting)
+    _limit_claude(monkeypatch, waits=True)
+    monkeypatch.setattr(cli, "claude_guard_line", lambda _now: "")
+    monkeypatch.setattr(cli.config_usage_view, "stage_model_lines", list)
     monkeypatch.setattr(service, "status_line", lambda: None)
     monkeypatch.setattr(
         orchestrator_status,

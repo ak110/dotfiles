@@ -4,11 +4,11 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk import config_resolution, payg_launch
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._common import quota_failure
+from agent_toolkit._common import quota_failure, stop_reasons
 
 _RELEASE = NOW + 4 * 86400
 _STEP = 60.0
@@ -23,7 +23,8 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
 def _supervisor(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> sv.Supervisor:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: True)
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
-    supervisor.state.rejected_engines = {"claude": _RELEASE, "codex": _RELEASE + 3600}
+    ops.reject("claude", _RELEASE)
+    ops.reject("codex", _RELEASE + 3600)
     return supervisor
 
 
@@ -56,12 +57,12 @@ def test_repeated_stops_on_one_payg_connection_drop_only_that_connection(
 ) -> None:
     for index in range(sv.FAILURE_LIMIT - 1):
         _stop(supervisor, ops, NOW + index * _STEP)
-        assert not _paused(supervisor) and not supervisor.state.rejected_payg
+        assert not _paused(supervisor) and not ops.rejected(stop_reasons.PAYG)
     assert ops.arguments[-1]["payg_only_engines"] == ["claude", "codex"]
     _stop(supervisor, ops, NOW + 2 * _STEP)
 
     assert not _paused(supervisor)
-    assert supervisor.state.rejected_payg == {"claude": _RELEASE}
+    assert ops.rejected(stop_reasons.PAYG) == {"claude": _RELEASE}
     assert ops.arguments[-1]["excluded_engines"] == ["claude"]
     assert ops.arguments[-1]["payg_only_engines"] == ["codex"]
     assert supervisor.state.orchestrator is not None and ops.status[supervisor.state.orchestrator] == "running"
@@ -70,12 +71,11 @@ def test_repeated_stops_on_one_payg_connection_drop_only_that_connection(
 
     for index in range(sv.FAILURE_LIMIT - 1):
         _stop(supervisor, ops, NOW + (3 + index) * _STEP, engine="codex")
-        assert not _paused(supervisor) and "codex" not in supervisor.state.rejected_payg
+        assert not _paused(supervisor) and "codex" not in ops.rejected(stop_reasons.PAYG)
     _stop(supervisor, ops, NOW + 5 * _STEP, engine="codex")
     assert not _paused(supervisor)
-    assert supervisor.state.rejected_payg == {"claude": _RELEASE, "codex": _RELEASE + 3600}
-    assert ops.arguments[-1]["excluded_engines"] == ["claude", "codex"]
-    assert "payg_only_engines" not in ops.arguments[-1]
+    assert ops.rejected(stop_reasons.PAYG) == {"claude": _RELEASE, "codex": _RELEASE + 3600}
+    assert supervisor.waiting and supervisor.state.pending_handoff is not None
 
 
 def test_dropped_payg_returns_with_the_engine_after_the_deadline(supervisor: sv.Supervisor, ops: FakeOps) -> None:
@@ -97,15 +97,15 @@ def test_mixed_stops_pause_as_before(supervisor: sv.Supervisor, ops: FakeOps, ot
         engine, connection = other if index == position else ("claude", "payg")
         _stop(supervisor, ops, NOW + index * _STEP, engine=engine, connection=connection)
     assert _paused(supervisor)
-    assert not supervisor.state.rejected_payg and not supervisor.state.payg_stops
+    assert not ops.rejected(stop_reasons.PAYG) and not supervisor.state.payg_stops
 
 
 def test_payg_chosen_without_the_request_pauses_as_before(supervisor: sv.Supervisor, ops: FakeOps) -> None:
-    del supervisor.state.rejected_engines["claude"]
+    ops.clear_connections("claude", [stop_reasons.SUBSCRIPTION], NOW)
     for index in range(sv.FAILURE_LIMIT):
         _stop(supervisor, ops, NOW + index * _STEP)
     assert ops.arguments[-1]["payg_only_engines"] == ["codex"]
-    assert _paused(supervisor) and not supervisor.state.rejected_payg
+    assert _paused(supervisor) and not ops.rejected(stop_reasons.PAYG)
 
 
 def test_launch_failure_among_the_stops_pauses_as_before(supervisor: sv.Supervisor, ops: FakeOps) -> None:
@@ -114,7 +114,7 @@ def test_launch_failure_among_the_stops_pauses_as_before(supervisor: sv.Supervis
     assert len(supervisor.state.failures) == 1
     for index in range(1, sv.FAILURE_LIMIT):
         _stop(supervisor, ops, NOW + index * _STEP)
-    assert _paused(supervisor) and not supervisor.state.rejected_payg
+    assert _paused(supervisor) and not ops.rejected(stop_reasons.PAYG)
 
 
 def test_old_stops_neither_pause_nor_drop(supervisor: sv.Supervisor, ops: FakeOps) -> None:
@@ -122,7 +122,7 @@ def test_old_stops_neither_pause_nor_drop(supervisor: sv.Supervisor, ops: FakeOp
     _stop(supervisor, ops, NOW)
     for index in range(sv.FAILURE_LIMIT - 1):
         _stop(supervisor, ops, later + index * _STEP)
-    assert not _paused(supervisor) and not supervisor.state.rejected_payg
+    assert not _paused(supervisor) and not ops.rejected(stop_reasons.PAYG)
     assert len(supervisor.state.failures) == len(supervisor.state.payg_stops) == sv.FAILURE_LIMIT - 1
 
 
@@ -131,7 +131,7 @@ def test_quota_stop_keeps_its_own_handling(supervisor: sv.Supervisor, ops: FakeO
     quota = quota_failure.Failure(quota_failure.CREDIT_SHORTAGE, engine="claude", connections=rejected)
     _stop(supervisor, ops, NOW, quota=quota)
     assert not supervisor.state.failures and not supervisor.state.payg_stops
-    assert "claude" in supervisor.state.rejected_payg
+    assert "claude" in ops.rejected(stop_reasons.PAYG)
     assert ops.arguments[-1]["payg_only_engines"] == ["codex"]
 
 
@@ -149,15 +149,16 @@ def test_request_seen_with_a_changed_choice_keeps_only_the_common_engines(
     assert supervisor.state.orchestrator_payg == ["codex"]
 
 
-def test_no_candidate_after_the_drop_waits_without_a_pause(supervisor: sv.Supervisor, ops: FakeOps) -> None:
-    supervisor.state.rejected_engines = {"claude": _RELEASE}
+def test_no_candidate_after_the_drop_waits_without_a_pause(
+    supervisor: sv.Supervisor, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *_args: ("claude:opus/medium", "user"))
     for index in range(sv.FAILURE_LIMIT - 1):
         _stop(supervisor, ops, NOW + index * _STEP)
-    failure = {"kind": "no_candidates", "excluded": [{"engine": "claude", "reason": "利用上限"}]}
-    ops.server_start = lambda _key, _arguments: supervisor_records.Launch("failed", failure=failure)
+    starts = len(ops.arguments)
     _stop(supervisor, ops, NOW + 2 * _STEP)
     state = supervisor.state
-    assert state.rejected_payg["claude"] == _RELEASE
-    assert "payg_only_engines" not in ops.arguments[-1]
-    assert state.launch_wait_until is not None and not _paused(supervisor)
+    assert ops.rejected(stop_reasons.PAYG)["claude"] == _RELEASE
+    assert len(ops.arguments) == starts
+    assert supervisor.waiting and not _paused(supervisor)
     assert not state.failures and state.pending_handoff is not None

@@ -15,11 +15,13 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, publication_scope
 from agent_toolkit._common import delegated_session, status_reader
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._testing.launch_stops_support import LaunchStops
 from agent_toolkit._testing.message_box_support import clone
 
 
-class _Agents:
+class _Agents(LaunchStops):
     def __init__(self, journal: list[dict[str, Any]]) -> None:
+        self.stops = []
         self.supervisor_id = ""
         self.entries = journal
         self.launches: list[tuple[str, Mapping[str, Any]]] = []

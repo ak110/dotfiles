@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from agent_toolkit._atk import config_resolution
 from agent_toolkit._atk.loop import judgment, supervisor_handoff, supervisor_records, supervisor_wakes
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
@@ -104,12 +105,12 @@ def test_a_failing_successor_launch_returns_delivery_to_the_requesting_predecess
     assert ops.sent[-1][0] == successor and "end-2" in _ids(ops.sent[-1][1]), "後任の起動後は後任だけに届く"
 
 
-@pytest.mark.parametrize("candidates", [[], ["codex:model/high"]])
+@pytest.mark.parametrize("candidates", ["", ",codex:model/high"])
 def test_a_waiting_predecessor_is_replaced_only_when_another_candidate_can_start(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, candidates: list[str]
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, candidates: str
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    monkeypatch.setattr(supervisor, "_stage_candidates", lambda _now: candidates)
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *_args: ("claude:opus/medium" + candidates, "user"))
     ops.quota[orchestrator] = _waiting(NOW + 3600)
     ops.end("worker-a")
     supervisor.step(NOW + 10, "gen-1")

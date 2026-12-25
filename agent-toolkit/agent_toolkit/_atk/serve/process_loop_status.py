@@ -183,7 +183,7 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
         return None
     if not running:
         return "停止"
-    waits = orchestrator_status.launch_waits(state)
+    waits = orchestrator_status.waits(state)
     status: str | None = None
     usage_waiting = False
     usage_resets: str | None = None
@@ -191,14 +191,11 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
         status, entry = orchestrator_status.session_state(state)
         if entry is not None:
             usage_waiting, usage_resets = orchestrator_status.usage_wait_resets(entry)
-    label = orchestrator_status.classify(waits, status, usage_waiting=usage_waiting)
+    label = orchestrator_status.classify([wait.text for wait in waits], status, usage_waiting=usage_waiting)
     if label == "解除待ち":
         return f"{label} {usage_resets}" if usage_resets else label
-    if waits:
-        for key in ("failure_pause_until", "launch_wait_until", "usage_limit_until"):
-            if isinstance(until := state.get(key), (int, float)):
-                return f"{label} {display_time.format_display_time(until)}"
-    return label
+    until = next((wait.until for wait in waits if wait.until is not None), None)
+    return label if until is None else f"{label} {display_time.format_display_time(until)}"
 
 
 class ThroughputWindow(TypedDict):

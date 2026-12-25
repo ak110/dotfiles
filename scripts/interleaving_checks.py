@@ -179,6 +179,7 @@ CHECKS = (
             f"{_ATK}/loop/supervisor_records.py",
             f"{_ATK}/loop/supervisor_streaks.py",
             f"{_ATK}/loop/supervisor_wakes.py",
+            "agent-toolkit/agent_toolkit/_common/stop_reasons.py",
             "agent-toolkit/agent_toolkit/_testing/supervisor_explorer_support.py",
             "agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py",
         ),

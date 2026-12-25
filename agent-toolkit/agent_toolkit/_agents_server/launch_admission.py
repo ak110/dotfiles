@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime
 import logging
@@ -31,12 +32,14 @@ from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import launch_refresh as _launch_refresh
+from agent_toolkit._atk.loop import supervisor_payg
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
     connection_limit,
     delegated_session,
     runtime_environment,
+    stop_reasons,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -56,6 +59,7 @@ CLAUDE_PACE_NEXT_ACTION = (
 )
 
 
+CODEX_REFRESH_SECONDS = 60.0
 RECOVERY_FRESH_SECONDS = claude_connection_plan.CHECK_SECONDS / 2
 """点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
 pyfltr: allow-comment(判断の理由)
@@ -116,6 +120,14 @@ def claude_usage_recovered(limit_type: str | None, since: float, model_type: str
     if observed_at is not None and time.time() - observed_at <= RECOVERY_FRESH_SECONDS:
         return False
     return _refresh_claude_quota(_claude_role(model_type)) and resume_waits.usage_recovered(limit_type, since)
+
+
+def refresh_codex() -> bool:
+    async def refresh() -> bool:
+        async with asyncio.timeout(CODEX_REFRESH_SECONDS):
+            return await codex_weekly_reserve.refresh()
+
+    return asyncio.run(refresh())
 
 
 def _claude_subscription_applies(model_type: str) -> bool:
@@ -340,8 +352,48 @@ def quota_recorded(excluded: Mapping[ModelCandidate, str], candidates: list[Mode
     }
 
 
+def _recovered(stop: stop_reasons.ConnectionStop, now: float) -> bool:
+    if stop.waits or stop.connection != stop_reasons.SUBSCRIPTION:
+        return False
+    try:
+        return candidate_exclusions.observed_recovery(stop.engine, stop.model, stop.recorded_at, now)
+    except OSError, ValueError:
+        return False
+
+
+def connection_stops(model_type: str, now: float) -> list[stop_reasons.ConnectionStop]:
+    return [stop for stop in stop_reasons.connection_stops(model_type, now=now) if not _recovered(stop, now)]
+
+
+def _connection_refusal(
+    candidate: ModelCandidate,
+    model_type: str,
+    payment: _config_resolution.PaygMode | Literal["recorded"],
+    stops: list[stop_reasons.ConnectionStop],
+) -> Admission | None:
+    connection = stop_reasons.PAYG if payment == "only" else stop_reasons.SUBSCRIPTION
+    held = [stop for stop in stops if stop.stops(candidate, connection)]
+    if held:
+        stop = max(held, key=lambda item: item.until)
+        until = _timestamp(stop.until)
+        blocked = backends.StartCandidateUnavailable(stop.describe(), retain_until=until)
+        return Admission(candidate, blocked, review_at=until, payment=payment)
+    if payment == "only" and model_type == "orchestrate" and not supervisor_payg.available(candidate[0], model_type):
+        blocked = backends.StartCandidateUnavailable("従量課金の週予算の残りに、1回分の見込み額が収まらない")
+        return Admission(candidate, blocked, payment=payment)
+    return None
+
+
 @_config_resolution.budget_preview()
-def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[Admission]:
+def evaluate(
+    model_type: str, *, launch_kind: LaunchKind = "delegate", new_work: bool | None = None, now: float | None = None
+) -> list[Admission]:
+    """オーケストレーターの起動は仕上げとして扱われるため、指定がなければ新しい作業とみなさない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if new_work is None:
+        new_work = model_type != "orchestrate"
+    held = connection_stops(model_type, time.time() if now is None else now)
     candidates = atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)
     if limit := connection_limit.current():
         candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
@@ -361,9 +413,12 @@ def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[A
         for candidate in batch:
             if candidate in skipped or candidate in admitted:
                 continue
+            if (stopped := _connection_refusal(candidate, model_type, payment, held)) is not None:
+                refused.setdefault(candidate, stopped)
+                continue
             choice = None if connection_limit.current() is not None else (model_type, candidate)
             with _config_resolution.payg_mode_scope(mode, choice):
-                result = judge(candidate, model_type, launch_kind=launch_kind, new_work=True)
+                result = judge(candidate, model_type, launch_kind=launch_kind, new_work=new_work)
             result = dataclasses.replace(result, payment=payment)
             if result.blocked is None:
                 admitted[candidate] = result

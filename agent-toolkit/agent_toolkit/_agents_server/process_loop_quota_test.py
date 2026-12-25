@@ -20,6 +20,7 @@ from agent_toolkit._agents_server import (
     agents_wait,
     backends,
     commands,
+    launch_admission,
     mcp_tools,
     service_start_requests,
     shared_layout,
@@ -30,10 +31,11 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import claude_connection, config_resolution, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk.loop import children, orchestrator_status, runner, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import children, cli, orchestrator_status, runner, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._common import agents_db, quota_failure, state_paths, usage_settings
+from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._common import agents_db, display_time, quota_failure, state_paths, stop_reasons, usage_settings
 from agent_toolkit._testing import legacy_status_files, limit_policies, manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
@@ -212,6 +214,19 @@ class _ServedOps(FakeOps):
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return self.server.journal()
 
+    def admissions(self, now: float) -> list[Any]:
+        return self.real.admissions(now)
+
+    def connection_stops(self, now: float) -> list[stop_reasons.ConnectionStop]:
+        self.stops = self.real.connection_stops(now)
+        return self.stops
+
+    def record_connection(self, stop: stop_reasons.ConnectionStop) -> None:
+        self.real.record_connection(stop)
+
+    def clear_connections(self, engine: str | None, connections: Iterable[str], now: float) -> None:
+        self.real.clear_connections(engine, connections, now)
+
     def info(self, session_id: str) -> sv.SessionInfo:
         if session_id not in self.served.values():
             return super().info(session_id)
@@ -289,7 +304,7 @@ async def test_quota_failure_is_not_counted_whatever_the_collection_order(
         successor = supervisor.state.orchestrator
         assert successor not in (None, orchestrator) and server.manager.sessions[successor].engine == "codex"
         assert ops.stopped == [orchestrator]
-        assert supervisor.state.usage_limit_until is None and supervisor.state.launch_wait_until is None
+        assert not supervisor.waiting and ops.waits_until() is None
 
 
 @pytest.mark.parametrize(
@@ -339,7 +354,7 @@ async def test_waiting_limit_with_credit_shortage_waits_without_changing_candida
         supervisor, orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
         server.collect(orchestrator)
         assert await _step(supervisor, NOW + 10) == "continue"
-        assert supervisor.state.usage_limit_until == resets and not supervisor.state.failures
+        assert ops.waits_until() == resets and not supervisor.state.failures
         assert await _step(supervisor, resets - 1) == "continue"
         assert ops.launches == ["orchestrator:0"], "解除まで後任を起動しない"
         assert await _step(supervisor, resets) == "continue"
@@ -374,7 +389,7 @@ async def test_no_candidate_left_after_excluding_waits_and_resumes_the_handoff(
 
         assert await _step(supervisor, NOW + 10) == "continue"
         until = NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS
-        assert supervisor.state.launch_wait_until == until and not supervisor.state.failures
+        assert supervisor.waiting and ops.release() == until and not supervisor.state.failures
         assert supervisor.state.pending_handoff is not None, "交代の途中で待つ"
         assert len(claude.start_calls) == claude_starts, "拒否されたClaudeを試さない"
         launches = list(ops.launches)
@@ -403,8 +418,8 @@ async def test_remaining_candidate_also_quota_limited_waits_without_retrying_the
         assert await _step(supervisor, NOW + 10) == "continue"
         assert len(claude.start_calls) == claude_starts, "拒否されたClaudeを同じ起動の中で戻して試さない"
         assert not supervisor.state.failures
-        assert supervisor.state.launch_wait_until == NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS
-        assert set(supervisor.state.rejected_engines) == {"claude", "codex"}
+        assert supervisor.waiting and ops.release() == NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS
+        assert set(ops.rejected()) == {"claude", "codex"}
         launches = list(ops.launches)
         assert await _step(supervisor, NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS - 1) == "continue"
         assert ops.launches == launches
@@ -426,9 +441,8 @@ async def test_started_but_limited_conversation_is_treated_as_a_quota_failure(
 
         assert await _step(supervisor, NOW + 10) == "continue"
         assert not supervisor.state.failures
-        assert ops.arguments[-1]["excluded_engines"] == ["codex"]
         assert len(codex.start_calls) == 1, "拒否されたCodexを試さない"
-        assert supervisor.state.launch_wait_until == NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS
+        assert supervisor.waiting and ops.release() == NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS
         assert await _step(supervisor, NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS - 1) == "continue"
         assert len(codex.start_calls) == 1
 
@@ -464,17 +478,17 @@ async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
         assert await _step(supervisor, NOW) == "continue"
         assert not codex.start_calls, "上限到達の観測があるCodexを起動しない"
         assert not supervisor.state.failures and supervisor.state.orchestrator is None
-        assert supervisor.state.launch_wait_until == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
+        assert supervisor.waiting and not ops.stops, "観測から分かる停止は表へ書かない"
         first = capsys.readouterr().out
         assert first.count("使える候補が無い") == 1 and "Codexの利用枠が上限に達している" in first
 
         retry = NOW + sv.USAGE_LIMIT_WAIT_SECONDS
         assert await _step(supervisor, retry) == "continue"
-        assert not codex.start_calls and supervisor.state.launch_wait_until == retry + sv.USAGE_LIMIT_WAIT_SECONDS
+        assert not codex.start_calls and supervisor.waiting
         assert "使える候補が無い" not in capsys.readouterr().out, "同じ組の待機は書き直さない"
 
         _record_codex_weekly(0.0)
-        assert await _step(supervisor, retry + sv.USAGE_LIMIT_WAIT_SECONDS) == "continue"
+        assert await _step(supervisor, retry + 30) == "continue"
         assert len(codex.start_calls) == 1 and supervisor.state.orchestrator is not None
         assert "待機を終え" in capsys.readouterr().out
         assert supervisor.state.launch_wait_engines is None
@@ -570,7 +584,7 @@ async def test_waiting_supervisor_resumes_when_payg_becomes_usable(
         assert await _step(supervisor, NOW + 10) == "continue"
         assert await _step(supervisor, NOW + 20) == "continue"
         assert not claude.modes and supervisor.state.orchestrator in (None, orchestrator)
-        assert ops.arguments[-1]["excluded_engines"] == ["claude"] and not supervisor.state.failures
+        assert supervisor.waiting and not supervisor.state.failures
 
         _allow_payg(monkeypatch, "50")
         assert await _step(supervisor, NOW + 20 + supervisor_payg.CHECK_SECONDS) == "continue"
@@ -626,7 +640,7 @@ async def _payg_orchestrator(
     )
     assert await _step(supervisor, NOW + 10) == "continue"
     assert supervisor.state.orchestrator is not None and claude.modes[-1] == "only"
-    assert "claude" in supervisor.state.rejected_engines and "claude" not in supervisor.state.rejected_payg
+    assert "claude" in ops.rejected() and "claude" not in ops.rejected(stop_reasons.PAYG)
     claude.modes.clear()
     return supervisor, claude
 
@@ -752,12 +766,63 @@ async def test_audit_does_not_use_payg_once_the_weekly_budget_is_spent(
         assert supervisor.state.audit_session is None
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_pace_guard_neither_stops_the_orchestrator_nor_shows_a_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
+        _install_started(server)
+        _allow_payg(monkeypatch, "0")
+        usage_settings.record_metadata("claude", {"account": "limit-test", "contract": "max"})
+        rows = [{"kind": "weekly_all", "percent": 90.0, "resets_at": int(time.time() + 6 * 86400)}]
+        usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, contract="max")
+        block = launch_admission.claude_new_work_block()
+        assert block is not None and block.cause == "pace", "ペース保護が新しい作業を止めている"
+        waiting = {"supervisor_id": "s", "orchestrator": None}
+        assert not orchestrator_status.waits(waiting)
+        assert process_loop_status.orchestrator_display(waiting, True) == "待機中"
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        assert await _step(supervisor, NOW) == "continue"
+        assert supervisor.state.orchestrator is not None and not supervisor.waiting
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("reason", ["codex-limit", "claude-rejected", "waits"])
+async def test_the_launch_and_both_displays_share_the_reason_and_the_deadline(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], reason: str
+) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
+    engine = "codex" if reason == "codex-limit" else "claude"
+    async with _served(tmp_path, monkeypatch, f"{engine}:gpt-6-sol/medium") as (server, ops):
+        _install_started(server)
+        _allow_payg(monkeypatch, "0")
+        if engine == "codex":
+            _record_codex_weekly(100.0)
+            supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        else:
+            error = _subscription_weekly_error(int(NOW + 4 * 86400))
+            if reason == "waits":
+                error = samples.waiting_error(monkeypatch, tmp_path, resets_at=int(NOW + 3 * 3600))
+            supervisor, _orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
+        capsys.readouterr()
+        assert await _step(supervisor, NOW + 10) == "continue"
+        assert supervisor.waiting
+        (refused,) = launch_admission.evaluate("orchestrate")
+        assert refused.reason is not None and refused.retry_at is not None
+        shown = display_time.format_display_time(refused.retry_at.timestamp())
+        state = dataclasses.asdict(supervisor.state)
+        line = cli.orchestrator_line(state, None)
+        for text in (line, capsys.readouterr().out):
+            assert ("seven_day" if engine == "claude" else refused.reason.partition("\n")[0]) in text and shown in text, text
+        assert process_loop_status.orchestrator_display(state, True) == f"起動待ち {shown}"
+
+
 async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
         install_backend(server.manager, "claude", _BrokenBackend(server.manager.sessions, "claude"))
         supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
         assert await _step(supervisor, NOW) == "continue"
-        assert supervisor.state.failures == [NOW] and supervisor.state.launch_wait_until is None
+        assert supervisor.state.failures == [NOW] and not supervisor.waiting
         assert supervisor.state.orchestrator is None and supervisor.state.launch_attempt == 1
 
 

@@ -37,7 +37,7 @@ def test_running_orchestrator_past_the_reset_is_replaced(tmp_path: pathlib.Path,
     for at in (NOW + 10, resets - 1, resets + sv.USAGE_LIMIT_RESUME_GRACE_SECONDS - 1):
         assert supervisor.step(at, "gen-1") == "continue"
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped, "解除予定と猶予の前は待つ"
-    assert not supervisor.state.rejected_engines and not supervisor.state.failures
+    assert not ops.rejected() and not supervisor.state.failures
 
     assert supervisor.step(resets + sv.USAGE_LIMIT_RESUME_GRACE_SECONDS, "gen-1") == "continue"
     successor = supervisor.state.orchestrator
@@ -56,7 +56,7 @@ def test_long_usage_wait_hands_off_to_another_engine(tmp_path: pathlib.Path, ops
     assert supervisor.state.generation == 2
     assert supervisor.state.generation == 2 and not ops.stopped
     assert ops.arguments[-1]["excluded_engines"] == ["claude"]
-    assert supervisor.state.rejected_engines == {"claude": now + (remaining or sv.USAGE_LIMIT_WAIT_SECONDS)}
+    assert ops.rejected() == {"claude": now + (remaining or sv.USAGE_LIMIT_WAIT_SECONDS)}
     assert not supervisor.state.failures
 
 
@@ -68,7 +68,7 @@ def test_wait_without_an_engine_wide_limit_keeps_the_conversation(
     ops.quota[orchestrator] = dataclasses.replace(_waiting(NOW + 3600), engine=engine)
     assert supervisor.step(NOW + 10, "gen-1") == "continue"
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped
-    assert not supervisor.state.rejected_engines
+    assert not ops.rejected()
 
 
 def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -78,7 +78,7 @@ def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathl
     ops.server_start = lambda _key, _arguments: _no_candidates(("codex", "model-a", _LIMITED))
     assert supervisor.step(now, "gen-1") == "continue"
     retry = now + sv.USAGE_LIMIT_WAIT_SECONDS
-    assert supervisor.state.launch_wait_until == retry
+    assert ops.release() == retry
     starts = len(ops.arguments)
     assert supervisor.step(retry - 1, "gen-1") == "continue"
     assert len(ops.arguments) == starts
@@ -102,19 +102,19 @@ def test_early_recovery_returns_claude_before_the_reset(
     if successor == "none":
         ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
     supervisor.step(now, "gen-1")
-    assert supervisor.state.rejected_engines == {"claude": release}
+    assert ops.rejected() == {"claude": release}
     interval = sv.supervisor_payg.CHECK_SECONDS
     ops.server_start = None
     starts = len(ops.arguments)
     supervisor.step(now + interval, "gen-1")
     supervisor.step(now + interval + 30, "gen-1")
     assert ops.recovery_checks == [("five_hour", now)], "間隔を空けて、拒否より後の観測だけで確かめる"
-    assert supervisor.state.rejected_engines == {"claude": release} and len(ops.arguments) == starts
+    assert ops.rejected() == {"claude": release} and len(ops.arguments) == starts
 
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     ops.recovered = True
     supervisor.step(now + 2 * interval, "gen-1")
-    assert not supervisor.state.rejected_engines and supervisor.state.launch_wait_until is None
+    assert not ops.rejected() and not supervisor.waiting
     if successor == "none":
         assert (
             supervisor.state.generation == 2
@@ -128,9 +128,13 @@ def test_early_recovery_returns_claude_before_the_reset(
 def _restart_with_state_of_the_previous_version(tmp_path: pathlib.Path, ops: FakeOps) -> sv.Supervisor:
     path = tmp_path / "supervisor" / "state.json"
     raw = json.loads(path.read_text(encoding="utf-8"))
-    del raw["claude_rejection"]
-    path.write_text(json.dumps(raw), encoding="utf-8")
+    old = {"usage_limit_until": 2 * NOW, "launch_wait_until": 2 * NOW, "rejected_engines": {"codex": 2 * NOW}}
+    path.write_text(json.dumps(raw | old), encoding="utf-8")
     return sv.Supervisor(tmp_path / "supervisor", ops)
+
+
+def _use_candidates(monkeypatch: pytest.MonkeyPatch, candidates: str) -> None:
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *_args, **_options: (candidates, "user"))
 
 
 @pytest.mark.parametrize("wait", ["handoff", "stopped", "stopped-payg", "guarded", "limited"])
@@ -138,7 +142,7 @@ def _restart_with_state_of_the_previous_version(tmp_path: pathlib.Path, ops: Fak
 def test_every_claude_wait_ends_soon_after_an_early_recovery(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, wait: str, restarted: bool
 ) -> None:
-    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    _use_candidates(monkeypatch, "claude:opus/medium")
     release = NOW + 4 * 86400
     now = NOW + 10
     if wait in ("guarded", "limited"):
@@ -163,7 +167,7 @@ def test_every_claude_wait_ends_soon_after_an_early_recovery(
         supervisor = _restart_with_state_of_the_previous_version(tmp_path, ops)
     starts = len(ops.arguments)
     interval = sv.supervisor_payg.CHECK_SECONDS
-    quiet = min(now + 4 * interval, (supervisor.state.launch_wait_until or release) - 1)
+    quiet = min(now + 4 * interval, (ops.release() or release) - 1)
     while now + 30 < quiet:
         now += 30
         supervisor.step(now, "gen-1")
@@ -185,13 +189,8 @@ def test_every_claude_wait_ends_soon_after_an_early_recovery(
 def test_a_kept_conversation_ends_the_claude_wait_when_claude_is_the_only_candidate(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, limit_type: str, sent: bool
 ) -> None:
-    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    _use_candidates(monkeypatch, "claude:opus/medium")
     supervisor, _ = _started(tmp_path, ops)
-    monkeypatch.setattr(
-        supervisor,
-        "_stage_candidates",
-        lambda at, *_args: [] if supervisor.state.rejected_engines.get("claude", 0.0) > at else ["claude:opus/medium"],
-    )
     ops.quota["orch-1"] = dataclasses.replace(_waiting(NOW + 4 * 86400), limit_type=limit_type)
     info = ops.info
     monkeypatch.setattr(
@@ -205,7 +204,7 @@ def test_a_kept_conversation_ends_the_claude_wait_when_claude_is_the_only_candid
         supervisor.step(now, "gen-1")
         now += 30
     assert recovered < now <= recovered + (sv.supervisor_payg.CHECK_SECONDS if observable else sv.USAGE_LIMIT_WAIT_SECONDS) + 60
-    assert "excluded_engines" not in ops.arguments[-1] and "claude" not in supervisor.state.rejected_engines
+    assert "excluded_engines" not in ops.arguments[-1] and "claude" not in ops.rejected()
 
 
 @pytest.mark.parametrize("status", ["running", "failed"])
@@ -220,7 +219,7 @@ def test_claude_quota_without_observations_is_retried_before_its_reset(
     now = NOW + 10
     supervisor.step(now, "gen-1")
     starts = len(ops.arguments)
-    assert supervisor.state.rejected_engines["claude"] == now + sv.USAGE_LIMIT_WAIT_SECONDS
+    assert ops.rejected()["claude"] == now + sv.USAGE_LIMIT_WAIT_SECONDS
 
     ops.server_start = None
     while len(ops.arguments) == starts and now < NOW + 86400:
@@ -235,14 +234,15 @@ def test_a_new_claude_wait_ignores_observations_before_its_rejection(tmp_path: p
     ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", _GUARDED))
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(NOW, "gen-1")
-    again = supervisor.state.launch_wait_until
+    again = ops.release()
     assert again is not None
     supervisor.step(again, "gen-1")
     assert len(ops.arguments) == 2
     supervisor.step(again + 30, "gen-1")
-    assert not ops.recovery_checks
+    before = len(ops.recovery_checks)
     supervisor.step(again + sv.supervisor_payg.CHECK_SECONDS, "gen-1")
-    assert ops.recovery_checks == [(None, again)]
+    assert ops.recovery_checks[before:] == [(None, again)]
+    assert all(since >= again for _, since in ops.recovery_checks), "拒否より前の観測を回復の根拠にしない"
 
 
 def test_early_recovery_ends_the_wait_of_a_stopped_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -251,14 +251,10 @@ def test_early_recovery_ends_the_wait_of_a_stopped_orchestrator(tmp_path: pathli
     ops.status[predecessor] = "failed"
     ops.quota[predecessor] = _waiting(now + 4 * 86400)
     supervisor.step(now, "gen-1")
-    assert supervisor.state.usage_limit_until == now + 4 * 86400
+    assert ops.waits_until() == now + 4 * 86400
     ops.recovered = True
     supervisor.step(now + sv.supervisor_payg.CHECK_SECONDS, "gen-1")
-    assert (
-        supervisor.state.generation == 2
-        and supervisor.state.orchestrator == predecessor
-        and supervisor.state.usage_limit_until is None
-    )
+    assert supervisor.state.generation == 2 and supervisor.state.orchestrator == predecessor and ops.waits_until() is None
 
 
 def test_a_long_wait_replaces_the_conversation_after_its_message_is_accepted(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -310,14 +306,13 @@ def test_wait_retries_when_another_stage_candidate_returns(
         return current, "user"
 
     monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
-    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
     supervisor, predecessor = _started(tmp_path, ops)
     now = NOW + 10
     release = now + 3600
     ops.quota[predecessor] = _waiting(release)
     starts = len(ops.arguments)
     assert supervisor.step(now, "gen-1") == "continue"
-    assert supervisor.state.rejected_engines == {"claude": release}
+    assert ops.rejected() == {"claude": release}
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     assert supervisor.step(now + intervals, "gen-1") == "continue"
     assert len(ops.arguments) == starts and supervisor.state.pending_handoff is None, "会話を替えずに、前任の再開を待つ"
@@ -326,110 +321,62 @@ def test_wait_retries_when_another_stage_candidate_returns(
     assert supervisor.step(now + 2 * intervals, "gen-1") == "continue"
     assert len(ops.arguments) == starts + 1 and ops.arguments[-1]["excluded_engines"] == ["claude"]
     assert supervisor.state.orchestrator == predecessor and supervisor.state.generation == 2
-    assert supervisor.state.rejected_engines == {"claude": release}
-    assert supervisor.state.launch_wait_until is None and supervisor.state.launch_wait_candidates is None
+    assert ops.rejected() == {"claude": release}
+    assert not supervisor.waiting
 
 
-def test_stage_candidates_do_not_override_a_candidate_quota_wait(
+def test_a_refused_launch_is_not_repeated_until_the_candidate_changes(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    observed = False
-
-    def stage_candidates(*_args: object, **_kwargs: object) -> tuple[str, str]:
-        nonlocal observed
-        observed = True
-        return "agy:model-b", "user"
-
-    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
-    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
-    supervisor, predecessor = _started(tmp_path, ops)
-    now = NOW + 10
-    ops.quota[predecessor] = _waiting(now + 3600)
-    ops.server_start = lambda _key, _arguments: _no_candidates(
-        ("claude", "opus", "呼出元が外した"), ("codex", "model-a", _LIMITED)
-    )
-    assert supervisor.step(now, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_until is not None
-    assert supervisor.state.launch_wait_candidates is None
-    starts, observed = len(ops.arguments), False
-    assert supervisor.step(now + sv.supervisor_payg.CHECK_SECONDS, "gen-1") == "continue"
-    assert len(ops.arguments) == starts and not observed
-
-
-def test_unchanged_explicit_candidate_does_not_repeat_unsuccessful_launches(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    current = "codex:model-a"
     interval = sv.supervisor_payg.CHECK_SECONDS
-
-    def stage_candidates(_stage: str, *, filtered: list[str] | None = None) -> tuple[str, str]:
-        assert filtered is None or not filtered
-        return f"claude:opus,{current}", "explicit"
-
-    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
-    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    _use_candidates(monkeypatch, "claude:opus,codex:model-a")
     supervisor, predecessor = _started(tmp_path, ops)
     now = NOW + 10
     ops.quota[predecessor] = _waiting(now + 3600)
     ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
     assert supervisor.step(now, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_candidates == ["codex:model-a"]
-
+    assert supervisor.waiting
     starts = len(ops.arguments)
     assert supervisor.step(now + interval, "gen-1") == "continue"
     assert len(ops.arguments) == starts
 
-    current = "codex:model-b"
+    _use_candidates(monkeypatch, "claude:opus,codex:model-b")
     assert supervisor.step(now + 2 * interval, "gen-1") == "continue"
     assert len(ops.arguments) == starts + 1
-    assert supervisor.state.launch_wait_candidates == ["codex:model-b"]
-    assert supervisor.step(now + 3 * interval, "gen-1") == "continue"
-    assert len(ops.arguments) == starts + 1
-
-
-def test_candidate_absence_is_saved_but_failed_reads_keep_the_last_observation(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    interval = sv.supervisor_payg.CHECK_SECONDS
-    candidate = "codex:gpt-6.3-astra"
-    candidates = "claude:opus," + candidate
-    read_error = False
-
-    def stage_candidates(_stage: str, *, filtered: list[str] | None = None) -> tuple[str, str]:
-        assert filtered is None or not filtered
-        if read_error:
-            raise OSError("候補の照会不可")
-        return candidates, "user"
-
-    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
-    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
-    supervisor, predecessor = _started(tmp_path, ops)
-    now = NOW + 10
-    ops.quota[predecessor] = _waiting(now + 3600)
-    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
-    assert supervisor.step(now, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_candidates == [candidate]
-    starts = len(ops.arguments)
-
-    read_error = True
-    assert supervisor.step(now + interval, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_candidates == [candidate]
-    assert len(ops.arguments) == starts
-
-    read_error = False
-    candidates = "claude:opus"
-    assert supervisor.step(now + 2 * interval, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_candidates == []
-    assert len(ops.arguments) == starts
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
-    assert supervisor.state.launch_wait_candidates == []
-
-    candidates += "," + candidate
-    ops.server_start = None
     assert supervisor.step(now + 3 * interval, "gen-1") == "continue"
-    assert len(ops.arguments) == starts + 1
-    assert supervisor.state.orchestrator == predecessor and supervisor.state.generation == 2
-    assert supervisor.state.rejected_engines == {"claude": now + 3600}
+    assert len(ops.arguments) == starts + 1, "起動し直しても、断られた候補をすぐに試さない"
+    assert supervisor.step(now + 2 * interval + sv.USAGE_LIMIT_WAIT_SECONDS, "gen-1") == "continue"
+    assert len(ops.arguments) == starts + 2
+
+
+@pytest.mark.parametrize("broken", ["read", "write"])
+def test_a_broken_stop_table_neither_stops_nor_repeats_launches(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    def fail(*_arguments: object) -> list[object]:
+        raise OSError("利用枠のDBを読めない")
+
+    if broken == "read":
+        monkeypatch.setattr(ops, "admissions", fail)
+    else:
+        monkeypatch.setattr(ops, "record_connection", lambda _stop: None)
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", _GUARDED), ("codex", "astra", _LIMITED))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    for offset in (0, 30, sv.USAGE_LIMIT_WAIT_SECONDS - 1):
+        supervisor.step(NOW + offset, "gen-1")
+    assert len(ops.arguments) == 1
+    ops.server_start = None
+    supervisor.step(NOW + sv.USAGE_LIMIT_WAIT_SECONDS, "gen-1")
+    assert supervisor.state.orchestrator is not None
+
+
+def test_codex_usage_is_read_again_while_it_blocks_the_launch(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", _GUARDED), ("codex", "astra", _LIMITED))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    for offset in range(0, 1200, 30):
+        supervisor.step(NOW + offset, "gen-1")
+    assert ops.codex_refreshes == 1200 // sv.supervisor_payg.CHECK_SECONDS
 
 
 @pytest.mark.parametrize(
@@ -483,7 +430,7 @@ def test_quota_only_resolution_failure_neither_counts_nor_notifies(tmp_path: pat
         assert supervisor.step(at, "gen-1") == "continue"
         at += sv.USAGE_LIMIT_WAIT_SECONDS
     assert not supervisor.state.failures and not ops.notified
-    assert set(supervisor.state.rejected_engines) == {"claude", "codex"}
+    assert set(ops.rejected()) == {"claude", "codex"}
     history = supervisor_records.load(tmp_path / "supervisor").exhaustion
     assert len(history) == 1 and history[0]["at"] == NOW
     assert {cause.split(":")[0] for cause in history[0]["causes"]} == {"codex", "claude"}
@@ -572,7 +519,7 @@ def test_agy_quota_at_launch_keeps_other_agy_models(tmp_path: pathlib.Path, ops:
     ops.server_start = lambda _key, _arguments: launch
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     assert supervisor.step(NOW, "gen-1") == "continue"
-    assert set(supervisor.state.rejected_engines) == {"claude", "codex"}
+    assert set(ops.rejected()) == {"claude", "codex"}
     assert not supervisor.state.failures and not ops.notified
 
 
@@ -586,8 +533,8 @@ def test_agy_quota_after_start_hands_off_without_waiting_or_excluding_agy(tmp_pa
     ops.status[orchestrator] = "failed"
     ops.quota[orchestrator] = dataclasses.replace(quota, engine="agy")
     assert supervisor.step(NOW + 10, "gen-1") == "continue"
-    assert "agy" not in supervisor.state.rejected_engines
-    assert supervisor.state.usage_limit_until is None, "agyの他のモデルが使えるため、解除まで待たない"
+    assert "agy" not in ops.rejected()
+    assert ops.waits_until() is None, "agyの他のモデルが使えるため、解除まで待たない"
     assert supervisor.state.generation == 2, "後任を起動する"
     assert not supervisor.state.failures
 
@@ -604,8 +551,9 @@ def _with_resets(launch: supervisor_records.Launch, resets: dict[str, float]) ->
 
 
 def test_launch_waits_until_the_earliest_reset_when_every_limited_candidate_has_one(
-    tmp_path: pathlib.Path, ops: FakeOps
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _use_candidates(monkeypatch, "agy:model-c/medium,codex:model-a/medium")
     agy = antigravity_cli.describe_quota("観測残量0%", None)
     earliest = NOW + 7 * 3600
     launch = _with_resets(
@@ -615,7 +563,7 @@ def test_launch_waits_until_the_earliest_reset_when_every_limited_candidate_has_
     ops.server_start = lambda _key, _arguments: launch
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     assert supervisor.step(NOW, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_until == earliest
+    assert ops.release() == earliest
     starts = len(ops.arguments)
     assert supervisor.step(NOW + sv.USAGE_LIMIT_WAIT_SECONDS, "gen-1") == "continue"
     assert len(ops.arguments) == starts, "最も早い解除の前は起動を試さない"
@@ -628,7 +576,7 @@ def test_launch_keeps_the_regular_retry_when_a_limited_candidate_has_no_reset(tm
     ops.server_start = lambda _key, _arguments: launch
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     assert supervisor.step(NOW, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_until == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
+    assert ops.release() == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
 
 
 def test_launch_refused_by_a_model_quota_waits_for_that_quota(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -638,7 +586,7 @@ def test_launch_refused_by_a_model_quota_waits_for_that_quota(tmp_path: pathlib.
     for now in range(int(NOW), int(NOW) + 3 * 3600, 30):
         supervisor.step(now, "gen-1")
     assert len(ops.arguments) == 3 * 3600 // sv.USAGE_LIMIT_WAIT_SECONDS
-    assert {checked for checked, _ in ops.recovery_checks} == {kind}
+    assert {checked for checked, _ in ops.recovery_checks} == {kind, None}
 
 
 @pytest.mark.parametrize("resumed", [False, True])
@@ -656,4 +604,4 @@ def test_a_predecessor_that_resumes_before_the_handoff_starts_keeps_its_turn(
     ops.server_start = None
     supervisor.step(NOW + 40, "gen-1")
     assert supervisor.state.pending_handoff is None and supervisor.state.generation == (1 if resumed else 2)
-    assert bool(supervisor.state.rejected_engines) is not resumed
+    assert bool(ops.rejected()) is not resumed

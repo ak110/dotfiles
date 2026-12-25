@@ -43,12 +43,9 @@ def proposal() -> tuple[int, str] | None:
     return max(math.ceil(needed), math.floor(status.budget_usd) + 1), until.isoformat()
 
 
-def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool, interval: int) -> None:
+def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool) -> None:
     wait = state.budget_wait
     if waiting:
-        if now < state.budget_check_at:
-            return
-        state.budget_check_at = now + interval
         try:
             change = proposal()
         except (OSError, ValueError, sqlite3.Error) as error:
@@ -79,8 +76,6 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                     return
                 save()
             return
-    else:
-        state.budget_check_at = 0
     if wait is not None:
         state.recovered_failures[wait["proposal"]] = wait.get("uwi")
         state.budget_wait = None

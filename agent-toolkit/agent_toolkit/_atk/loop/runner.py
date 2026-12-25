@@ -60,6 +60,7 @@ from agent_toolkit._common import (
     plugin_environment,
     process_tree,
     session_registry,
+    stop_reasons,
 )
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.atomic_file import atomic_write
@@ -477,6 +478,24 @@ class AgentsOperations:
             _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
             return False
 
+    def refresh_codex(self) -> None:
+        try:
+            launch_admission_port.admissions().refresh_codex()
+        except (OSError, RuntimeError, ValueError) as error:
+            _report_failure(f"Codexの利用枠を取り直せない: {redact_secrets(str(error))}")
+
+    def admissions(self, now: float) -> list[launch_admission_port.Admission]:
+        return launch_admission_port.admissions().evaluate("orchestrate", now=now)
+
+    def connection_stops(self, now: float) -> list[stop_reasons.ConnectionStop]:
+        return launch_admission_port.admissions().connection_stops("orchestrate", now)
+
+    def record_connection(self, stop: stop_reasons.ConnectionStop) -> None:
+        stop_reasons.record_connection("orchestrate", stop)
+
+    def clear_connections(self, engine: str | None, connections: Iterable[str], now: float) -> None:
+        stop_reasons.clear_connections("orchestrate", engine, connections, now=now)
+
     def vacancy(self) -> AbstractContextManager[bool]:
         return runner_records_port.vacancy(self.supervisor_id)
 
@@ -678,9 +697,9 @@ class _Loop:
 
     def _requested(self) -> bool:
         st = self.supervisor.state
-        for until in (st.failure_pause_until, st.launch_wait_until):
-            if until is not None and time.time() < until:
-                return (self.directory / "stop.json").exists()
+        paused = st.failure_pause_until is not None and time.time() < st.failure_pause_until
+        if paused or self.supervisor.waiting:
+            return (self.directory / "stop.json").exists()
         starting = st.pending_handoff is not None or st.orchestrator is None
         if starting and not self.supervisor.retries_at_check_interval():
             return True

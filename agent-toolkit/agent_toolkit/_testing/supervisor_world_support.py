@@ -13,6 +13,8 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Delivery
 from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure
+from agent_toolkit._common.stop_reasons import SUBSCRIPTION
+from agent_toolkit._testing.launch_stops_support import LaunchStops
 
 NOW = 1_800_000_000.0
 _GUARD_RELEASE = 600.0
@@ -58,8 +60,10 @@ class Choices:
                 yield (*indexes[:position], other)
 
 
-class World:
+class World(LaunchStops):
     def __init__(self) -> None:
+        self.stops = []
+        self.waiting = False
         self.now = NOW
         self.sessions: dict[str, Session] = {}
         self.keys: dict[str, str] = {}
@@ -202,8 +206,7 @@ class World:
         return supervisor_records.Launch("started", known)
 
     def _check_audit_payg(self, payg: list[str]) -> None:
-        assert self.state is not None
-        expected = supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
+        expected = supervisor_payg.usable(self.connection_stops(self.now), supervisor_audit.AUDIT_MODEL_TYPE)
         self.wrong_audit_payg |= payg != expected
         AUDIT_PAYG_SUBMISSIONS["従量課金あり" if payg else "従量課金なし"] += 1
 
@@ -327,9 +330,11 @@ class World:
         return self.claude_back
 
     def claude_waits(self) -> dict[str, float]:
-        assert self.state is not None
-        until = {"除外": self.state.rejected_engines.get("claude"), "解除待ち": self.state.usage_limit_until}
-        return {name: value for name, value in until.items() if value is not None and value > self.now}
+        return {
+            "解除待ち" if stop.waits else "除外": stop.until
+            for stop in self.connection_stops(self.now)
+            if stop.engine == "claude" and stop.connection == SUBSCRIPTION
+        }
 
     def note_claude_wait(self, before: Mapping[str, float]) -> None:
         waits = self.claude_waits()
@@ -457,7 +462,7 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
     if world.claude_unchecked_since is not None and not world.claude_back:
         found["Claudeの枠が早く回復"] = restore_claude
 
-    if world.state is not None and world.state.launch_wait_candidates is not None and not world.other_candidate:
+    if world.waiting and not world.other_candidate:
         found["他エンジンの候補が復帰"] = restore_candidate
     if not any(entry["row"]["session_id"] == "worker" for entry in world.entries):
         found["担当の失敗"] = worker("failed")

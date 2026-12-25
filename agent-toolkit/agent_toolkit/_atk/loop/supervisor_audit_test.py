@@ -11,7 +11,7 @@ from agent_toolkit._atk import launch_admission_port, payg_launch
 from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._common import claude_quota_guard, usage_forecast
+from agent_toolkit._common import claude_quota_guard, stop_reasons, usage_forecast
 
 
 @pytest.fixture(name="ops")
@@ -300,8 +300,8 @@ def test_audit_is_skipped_when_periodic_jobs_are_recorded_and_nothing_was_woken(
     assert len(ops.sent) == sent and _audits(ops) == ["audit:0"], "定期が期限前で起こしも無ければ省く"
 
 
-def _claude_rejected(supervisor: sv.Supervisor, payg: bool, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    supervisor.state.rejected_engines["claude"] = NOW + 4 * 86400
+def _claude_rejected(ops: FakeOps, payg: bool, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    ops.reject("claude", NOW + 4 * 86400)
     calls: list[tuple[str, str]] = []
 
     def available(engine: str, model_type: str) -> bool:
@@ -326,9 +326,9 @@ def test_audit_tries_payg_only_where_the_orchestrator_would(
     expected: list[str] | None,
 ) -> None:
     supervisor, _orchestrator = _started(tmp_path, ops)
-    calls = _claude_rejected(supervisor, payg, monkeypatch)
+    calls = _claude_rejected(ops, payg, monkeypatch)
     if rejected_payg:
-        supervisor.state.rejected_payg["claude"] = NOW + 4 * 86400
+        ops.reject("claude", NOW + 4 * 86400, stop_reasons.PAYG)
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
     assert _audits(ops) == ["audit:0"] and supervisor.state.audit_session is not None
     arguments = ops.arguments[ops.launches.index("audit:0")]
