@@ -11,7 +11,7 @@ Claude CodeとCodexの両構成で採取する対象と、不成立に数えな�
 - `atk agents start`: 全役割の起動と`delegate`・`explore`・`write`（claude・codex）
 
 失敗した試験は、不成立の参照を`NOFILE`（ファイルがない）、`NOSECTION`（見出しがない）、`NOITEM`（「節」の「項目」の項目が節の見出しにも箇条にもない）、`NOPATH`（絶対パスがない）の一覧で示す。
-本文ごとの採取結果は`<B>/<名前>.txt`、検査結果は`<B>/<名前>.refcheck.txt`にある。
+本文ごとの採取結果は`<B>/<名前>.txt`、参照を調べた結果は`<B>/<名前>.refcheck.txt`にある。
 参照の実在は、検証対象のworktreeの`agent-toolkit/`・`agent-basics/`にあるファイルで判定する。
 絶対パスは、worktree、pytestの一時領域、ホームの配下だけを調べる。
 次は不成立に数えず、`.refcheck.txt`に`EXCLUDED`の行で示す。

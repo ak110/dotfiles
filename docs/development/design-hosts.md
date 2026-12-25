@@ -263,7 +263,7 @@ deprecated pluginの除去は実体を消さず、データ領域も`--keep-data
 
 Claude Codeは、`.claude/settings.json`で有効にしたpluginを、会話を始めた作業ツリーごとに`installed_plugins.json`へ登録し、作業ツリーを消しても登録を残す。
 登録にある版は回収しないため、`update-dotfiles`は、ディレクトリのなくなった`ak110-dotfiles`の登録を先に外す（2026-12-25のcirceでは、`agent-basics`の登録303件のうち299件が該当した）。
-作業ツリーを消す側で登録を外す案は、`git worktree remove`を直接使う経路から漏れるため採らない。
+作業ツリーを消す側で登録を外す案は、`git worktree remove`を直接使った時に登録が残るため採らない。
 
 旧版は、名前を変えてから消す（Claude CodeとCodexで同じ`plugin_cache_versions.remove_version`を使う）。
 その場で中身を1つずつ消していた時は、別のプロセスが同じ版へファイルを書き足すと`Directory not empty`で失敗し、更新の後処理を全部やり直した。

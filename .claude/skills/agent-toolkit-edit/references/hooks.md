@@ -27,7 +27,7 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 ## agents_serverのツール呼び出しを判定するhook
 
 `agents_server`は、ユーザーの承認、対話の入力、認証の更新を代行する操作を公開しない。
-過剰な事前検証で正当なツール入力を拒否する害を防ぐため、担当の起動・追送・中断の入力形式と役割の必須入力は`atk agents`の検査に任せ、hookで重複検証しない。
+過剰な事前検証で正当なツール入力を拒否する害を防ぐため、担当の起動・追送・中断の入力形式と役割の必須入力は`atk agents`自身のチェックに任せ、hookで重複検証しない。
 誤検出を防ぐため、文書読解・引用・比較でのパス参照や引用内の実行命令例など用途未確定の参照はそのまま通し、文脈推測による遮断・警告は行わない。
 
 ## 複数hook共存時の識別子
@@ -47,7 +47,7 @@ XMLタグの境界と属性の書き方は`agent-basics:agent-hook-design/SKILL.
 
 hookの通知は共有のformatterで作る。
 二重読込と文脈圧迫を防ぐため、hookは規範・資料の本文を配送せず起動スキル名と資料の所在だけを示す（Codexの出力省略対策でも本文は載せない）。
-本文の配送は会話の文脈を消費し、スキルと読込表による読込と二重の経路になるためである。
+本文の配送は会話の文脈を消費し、スキルと読込表による読込に加えて同じ本文が二重に届くためである。
 
 生成関数の呼び出しは本書「通知本文の整形例」を参照する。
 
@@ -87,8 +87,8 @@ hookの通知は共有のformatterで作る。
 
 - `SessionStart`は`agents_server`の委譲先でも発火し、`SubagentStart`は`Agent`ツールのサブエージェントの起動時だけ発火する。
 - `agent-toolkit/agent_toolkit/_hooks/rules_context.py`は、`SessionStart`で委譲先を判別してメイン向けの案内を除く。
-  `SubagentStart`では、委譲先の入口`agent-toolkit/skills/delegate/references/subagent.md`を読む指示と`atk`の所在を足す。
-  起動時の文脈肥大化を防ぐため、両通知の内容は上記の入口案内と必要な警告だけに限定する。
+  `SubagentStart`では、委譲先が最初に`agent-toolkit/skills/delegate/references/subagent.md`を読む指示と`atk`の所在を足す。
+  起動時の文脈肥大化を防ぐため、両通知の内容は上記の読む指示・所在と必要な警告だけに限定する。
   委譲先の判別には環境変数`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`を使う。
 - `Stop`と`SubagentStop`の判別は`agent-basics:agent-hook-design/references/hook-implementation.md`「委譲先での発火」に従う。
 
