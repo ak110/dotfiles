@@ -11,6 +11,26 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 - lingerが無効な場合はログアウトで停止する。
   常駐させるには`sudo loginctl enable-linger <user>`を手動実行する。
 
+### atk serveが動くコード
+
+`atk serve`は、始まってから止まるまで、起動した時に公開中だった配布物（`.local-plugin-marketplace/releases/<ID>/agent-toolkit`）のコードと画面のファイルだけで動く。
+作業ツリーは`update-dotfiles`とレーンの取り込みで稼働中に変わり、直接使うと新旧のコードが混ざる（[設計の記録](design-serve.md#動くコードと更新)）。
+
+- 起動は作業ツリーのランチャーから始まり、公開中の配布物へ移る。
+  移る処理は、process-loopのスーパーバイザーと同じ`agent-toolkit/agent_toolkit/_common/published_distribution.py`を使う。
+- 配布物がない時と、公開中の配布物が版の照合に対応する前の版の時は、起動した作業ツリーのコードで動く。
+- 作業ツリーのコードで試す時は、その作業ツリーのルートで`agent-toolkit/scripts/atk serve --launched-code`（Windowsでは`agent-toolkit\scripts\atk.cmd serve --launched-code`）を実行する。
+  `--launched-code`は、起動した`atk`のコードのまま動かす指定である。
+  エージェントの会話のPATHの`atk`は配布物のものになりうるため、付けても作業ツリーの変更は動かない。
+- 画面に出す別ホストの情報は、接続先の公開中の配布物のコードで動く補助が返す。
+  接続先に使える配布物がない時は、接続先の作業ツリーのコードで動く。
+  補助は配布物のディレクトリを作業ディレクトリにして動き、使用中の配布物はその間片付けられない。
+  接続先を更新しても、動いている補助は前の版のまま続き、次の接続から新しい版になる。
+- `update-dotfiles`は、公開中の配布物の中身（版番号と試験を除く）、ランチャー、unit、設定のどれかが変わった時と、作業ツリーや古い版で動いている時だけ再起動する。
+- 更新が再起動の前に失敗した時は、動いているサーバーが前の配布物のまま続く。
+  使用中の配布物は、プロセスの引数にそのパスがある間は片付けられない。
+  その間にサーバーが落ちるかホストを再起動すると、その時に公開中の配布物で始まる。
+
 ### 公開単位ごとの反映と稼働中のバージョンの確認
 
 利用環境が古いバージョンのままにならないよう、各ホストが追跡するブランチに公開した変更を反映する。
@@ -40,7 +60,8 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
    sthenoでのfetchもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
    process-loopは取り込みのたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
-   `atk serve versions`が、公開OIDを含む子孫で稼働していて起動時のコミットが作業ツリーのHEADと異なることだけを示した場合は、この差だけで公開OIDが未反映だと判断せず、更新・再起動を繰り返さない。
+   `atk serve`は公開中の配布物で動くため、稼働中の版は作業ツリーのHEADではなく、配布物の元commitで照合する。
+   元commitが公開OIDかその子孫なら反映済みであり、HEADとの差を理由に更新・再起動を繰り返さない。
    照会対象の全サービスの検収は別に行い、他サービスの不一致、稼働版を確認できない場合、更新自体の失敗には個別に対処する。
    pullはしない。
    コマンドがこの指定をまだ持たないホストでは、追跡先が公開OIDを含むこと、clean、fast-forward可能、他の更新が稼働していないことを確認してから、`git merge --ff-only <検収済み公開OID>` で更新コマンド自体を先に導入する。
@@ -62,6 +83,9 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
    `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装commitを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装commit> HEAD`が終了0）。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
+   `atk serve`の画面とAPIは、作業ツリーのHEADでなく配布物のコードで動く。
+   画面とAPIを観測する時は、先に次のコマンドが終了0になることも確かめ、終了0でなければ反映されるまで延ばす。
+   使うコマンドは`~/dotfiles/bin/atk serve versions --published <実装commitの完全OID> --published-branch <追跡系統> --skip-agents-server`である。
    公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    設定がないホストで手動で除外するには`--skip-serve`を使う。
@@ -79,7 +103,9 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 
 照合の結果は次の基準で読む。
 
-- `atk serve`のOIDが一致していても、稼働プロセスの配布系統はこの応答からは確認できない。
+- `atk serve`の稼働バージョンは、公開中の配布物の中身が稼働中と同じ間、その配布物の元commitと版番号を示す。
+  文書や試験だけの更新では、再起動せずに新しい公開OIDの反映済みになる。
+  作業ツリーのコードで動いている時は「配布バージョン不明」と出る。
 - 更新の前から残る古い管理サービスは、持っている担当が終わると自分で終了する。
   残っていても反映の未達とみなさない。
 - オーケストレーターのMCPが接続できているかは、バージョンの照会とは別に確かめる。

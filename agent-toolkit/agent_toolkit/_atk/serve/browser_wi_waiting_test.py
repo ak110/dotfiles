@@ -1,6 +1,7 @@
 import asyncio
 import json
 import pathlib
+import re
 
 import playwright.async_api
 import pytest
@@ -41,10 +42,10 @@ def _question(root: pathlib.Path, filename: str, *, repo: str = "a") -> pathlib.
     return path
 
 
-def _report(root: pathlib.Path, filename: str) -> pathlib.Path:
+def _report(root: pathlib.Path, filename: str, *, state: str = "inbox") -> pathlib.Path:
     path = wi_entry_files.entry_path(root, filename)
     path.write_text(
-        "---\ntype: uwi\nstate: inbox\ntarget_repo: github.com/example/a\nquestion_type: report\n---\n\n"
+        f"---\ntype: uwi\nstate: {state}\ntarget_repo: github.com/example/a\nquestion_type: report\n---\n\n"
         "# 報告: 表示名を短くしました\n\n一覧の表示名を短くした。\n",
         encoding="utf-8",
     )
@@ -55,7 +56,7 @@ def _report(root: pathlib.Path, filename: str) -> pathlib.Path:
 async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     wi_entry_files.entry_path(harness.root, "question.md").unlink()
-    waiting_report = _report(harness.root, "20200101-000000-001.md")
+    waiting_report = _report(harness.root, "20200101-000000-001.md", state="hold")
     question = _question(harness.root, "20200101-000000-002.md")
     normal_report = _report(harness.root, "20200101-000000-003.md")
     page = harness.page
@@ -66,6 +67,8 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(page.locator(".entry-select")).to_have_count(3)
     await page.locator(f'.entry-select[data-key="{waiting_report.name}"]').click()
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
+    await expect(detail.locator("#answer-panel")).to_have_attribute("aria-label", "報告の確認")
+    await expect(detail.locator("#adopt-button")).to_be_hidden()
     await expect(detail.locator("#answer-input")).to_be_hidden()
     await detail.get_by_role("button", name="確認した", exact=True).click()
     await expect(detail.locator("#detail-state")).to_have_attribute("data-state", "adopted")
@@ -157,6 +160,7 @@ async def test_closed_without_reply_shows_result_until_confirmed(browser_harness
     question = uwi_thread.QuestionInput("どちらにしますか？", (), "理由", None, "説明")
     thread = uwi_thread.new_question_thread(question)
     body = thread.with_posts([*thread.posts, uwi_thread.user_post("何が変わりますか？")]).render()
+    previous = _question(harness.root, "20200101-000000-000.md")
     closed = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
     data = {"state": "rejected", "type": "uwi", "target_repo": "github.com/example/a", "unconfirmed_reply": True}
     closed.write_text(
@@ -167,7 +171,14 @@ async def test_closed_without_reply_shows_result_until_confirmed(browser_harness
     detail = page.locator("#detail-dialog")
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    await page.locator(f'.entry-select[data-key="{closed.name}"]').click()
+    row = page.locator(f'.entry-select[data-key="{closed.name}"]')
+    entry = page.locator(".entry-row").filter(has=row)
+    await expect(row).to_have_accessible_name(re.compile("、rejected、未確認の返事、"))
+    await expect(row).to_have_attribute("data-unconfirmed-reply", "true")
+    await expect(entry).to_have_attribute("data-terminal", "false")
+    await page.locator(f'.entry-select[data-key="{previous.name}"]').click()
+    await detail.locator("#waiting-next-button").click()
+    await expect(detail.locator("#detail-filename")).to_have_text(closed.name)
     await expect(detail.get_by_role("heading", name="処理結果")).to_be_visible()
     await expect(detail.get_by_text("見送りの理由のメモ")).to_be_visible()
     await detail.get_by_role("button", name="確認した", exact=True).click()
@@ -175,6 +186,11 @@ async def test_closed_without_reply_shows_result_until_confirmed(browser_harness
     await expect(detail.locator("#waiting-next-button")).to_be_focused()
     assert "unconfirmed_reply" not in closed.read_text(encoding="utf-8")
     assert wi_entries.entry_state_of(closed) == "rejected"
+    await page.keyboard.press("Escape")
+    await _open_filters(page)
+    await expect(row).to_have_attribute("data-unconfirmed-reply", "false")
+    await expect(row).not_to_have_accessible_name(re.compile("未確認の返事"))
+    await expect(entry).to_have_attribute("data-terminal", "true")
 
 
 @pytest.mark.parametrize("named", [True, False])
@@ -660,3 +676,79 @@ async def test_waiting_save_response_lost_then_watch_shows_saved(browser_harness
     await expect(page.locator("#answer-input")).to_have_value("はい")
     assert codes == [200]
     assert path.read_text(encoding="utf-8").endswith("はい\n")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_question_changed_elsewhere_keeps_the_typed_answer_until_moving_on(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    answered, closed, deleted, last = [_question(harness.root, f"20200101-000000-00{index}.md") for index in range(1, 5)]
+    expect = playwright.async_api.expect
+    detail, answer = page.locator("#detail-dialog"), page.locator("#answer-input")
+    alert, following = page.locator("#detail-alert"), page.locator("#waiting-next-button")
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{answered.name}"]').click()
+    for path, typed in ((answered, "編集中"), (closed, "編集中"), (deleted, "")):
+        await expect(detail.locator("#detail-filename")).to_have_text(path.name)
+        await answer.fill(typed)
+        text = path.read_text(encoding="utf-8")
+        if path == answered:
+            path.write_text(text + "ほかの回答\n", encoding="utf-8")
+        elif path == closed:
+            path.write_text(text.replace("state: hold", "state: adopted"), encoding="utf-8")
+        else:
+            path.unlink()
+        harness.current_state.publish()
+        await expect(alert).to_contain_text("削除されました" if path == deleted else "外部で項目が更新されました")
+        await expect(detail.locator("#detail-filename")).to_have_text(path.name)
+        await expect(detail.locator("#detail-content")).to_contain_text("この方針で進めてよいか？")
+        await expect(answer).to_be_visible()
+        await expect(answer).to_have_value(typed)
+        await expect(page.locator("#save-answer-button")).to_be_disabled()
+        await expect(following).to_be_enabled()
+        await following.click()
+    await expect(detail.locator("#detail-filename")).to_have_text(last.name)
+    await expect(answer).to_have_value("")
+    assert harness.operations.answer_calls == 0
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_next_skips_a_missing_question_and_ignores_an_earlier_list(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
+    first, missing, following = [_question(harness.root, f"20200101-000000-00{index}.md") for index in range(1, 4)]
+    expect = playwright.async_api.expect
+    detail, rows = page.locator("#detail-dialog"), page.locator(".entry-select")
+    await _observe_screen_requests(page)
+    await page.goto(harness.base_url + "/")
+    await _wait_wi_initial_load(page)
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{first.name}"]').click()
+    await expect(detail.locator("#detail-filename")).to_have_text(first.name)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_first(route: playwright.async_api.Route) -> None:
+        if started.is_set():
+            await route.continue_()
+            return
+        started.set()
+        response = await route.fetch()
+        await release.wait()
+        await route.fulfill(response=response)
+
+    await page.route("**/api/entries?view=waiting*", hold_first)
+    await page.route(f"**/api/entries/{missing.name}", lambda route: route.fulfill(status=404, json={"error": "消失"}))
+    try:
+        harness.current_state.publish()
+        await started.wait()
+        added = _question(harness.root, "20200101-000000-004.md")
+        await page.locator("#waiting-next-button").click()
+        await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+    finally:
+        release.set()
+    await page.wait_for_function("() => window.__screenRequests.pending === 0")
+    await expect(rows).to_have_text([first.name, missing.name, following.name, added.name])
+    await expect(page.locator("#waiting-progress")).to_have_text("判断待ち 3 / 4件")
+    await expect(page.locator("#loading-indicator")).to_be_hidden()

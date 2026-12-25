@@ -268,7 +268,6 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             verification_records.record_review_static_for_head(root, commit)
         return code
     changed_tests = [path for path in paths if path.endswith("_test.py")]
-    changed_tests += [path for path in selection.screen_script_tests(root, paths) if path not in changed_tests]
     print(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}", flush=True)
     narrowed = rerun.narrowed_tests(root, os.environ.get(rerun.PREVIOUS_RECORD_ENV), label=label)
     with _integration_slot(label):

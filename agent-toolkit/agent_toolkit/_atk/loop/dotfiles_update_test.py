@@ -650,7 +650,7 @@ def test_selected_ancestor_uses_versions_comparison_json(
 ) -> None:
     repo, old, head, _divergent = checkout
     observed = {"old": old, "head": head, "missing": None}[running]
-    monkeypatch.setattr(versions, "serve_running", lambda *_args, **_kwargs: observed)
+    monkeypatch.setattr(versions, "serve_identity", lambda *_args, **_kwargs: observed and versions.ServeIdentity(observed))
     monkeypatch.setattr(versions, "published_plugin", lambda *_args: "2.381.0.15674")
 
     def child(argv: list[str], *, cwd: pathlib.Path, **_kwargs: object) -> subprocess.CompletedProcess[str]:

@@ -153,11 +153,13 @@ HELP: dict[str, dict[str, str]] = {
             "`logs`は直近100行を表示し、`--follow`では追従する。"
             "systemdのあるLinuxではuser serviceのjournalを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。\n"
             "前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。"
-            "参照元も`atk config`の`serve_*`キーで指定する。\n"
+            "参照元も`atk config`の`serve_*`キーで指定する。"
+            "dotfilesの作業ツリーから起動すると、`update-dotfiles`が公開した配布物へ移って動く。"
+            "作業ツリーのコードで動かす時は`--launched-code`を付ける。\n"
             "復元・後始末: 停止はそのプロセスの終了で行う。"
             "ブラウザーから行った変更はprivate-notesへcommitする。"
         ),
-        "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow",
+        "epilog": "実行例:\n\n  atk serve --port=28766\n  agent-toolkit/scripts/atk serve --launched-code  # 作業ツリーのコードでの試走\n  atk serve logs --follow",
     },
     "atk weekly": {
         "summary": "週次の作業を実行し、OSのスケジューラへ定期確認を登録する",
