@@ -434,10 +434,17 @@ def _read_text(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def _awi_plan_html(text: str, body_html: str) -> str:
-    metadata, _errors = parse_plan_metadata(text)
+def _awi_plan_html(text: str, renderer: markdown_it.MarkdownIt) -> str:
+    source = normalize_newlines(text.lstrip("\ufeff"))
+    parsed = parse_frontmatter(source)
+    assert parsed is not None
+    body = parsed[1]
+    metadata, _errors = parse_plan_metadata(text, any_os_repo=True)
     if metadata is None:
-        return body_html
+        header = html_lib.escape(source.removesuffix(body).rstrip())
+        return f"<pre>{header}</pre>\n{markdown_to_html(body, renderer)}"
+    title_only = is_wi_list_plan(text) and len(body.strip().splitlines()) <= 1
+    body_html = "" if title_only else markdown_to_html(body, renderer)
     related = (
         "、".join(
             f'<span data-wi-reference="{html_lib.escape(name)}">{html_lib.escape(name)}</span>'
@@ -463,12 +470,8 @@ async def render_file_html(context: PlansContext, host: str, source_id: str, rel
     if rendered is None:
         if is_review_table_path(rel):
             rendered = review_table_html(text)
-        elif is_wi_list_plan(text):
-            rendered = _awi_plan_html(text, "")
         elif is_awi_plan(text):
-            parsed = parse_frontmatter(normalize_newlines(text.lstrip("\ufeff")))
-            assert parsed is not None
-            rendered = _awi_plan_html(text, markdown_to_html(parsed[1], context.renderer))
+            rendered = _awi_plan_html(text, context.renderer)
         else:
             rendered = markdown_to_html(text, context.renderer)
         context.markdown_cache.put(cache_key, rendered)

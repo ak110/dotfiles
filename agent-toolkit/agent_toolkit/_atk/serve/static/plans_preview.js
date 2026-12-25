@@ -273,7 +273,7 @@ export function createPlanPreview({
     sidebarStatus.textContent = "";
     const candidates = getFiles().filter(f => f.host === host && f.path === path);
     if (!source && candidates.length > 1) {
-      showMissingSelection("同名の一覧があります。一覧から保存元を選んでください。", false);
+      showMissingSelection("同名の記録があります。一覧から保存元を選んでください。", false);
       renderFiles();
       return;
     }

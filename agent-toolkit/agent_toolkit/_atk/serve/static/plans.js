@@ -118,9 +118,11 @@ function createFileItem(file) {
   const item = document.createElement("a");
   const name = document.createElement("div");
   name.className = "name pane-item-title";
-  const prefix = document.createElement("span");
-  prefix.className = "file-name-prefix";
-  name.append(prefix, document.createElement("span"));
+  for (const part of ["prefix", "key", "kind"]) {
+    const span = document.createElement("span");
+    span.className = `file-name-${part}`;
+    name.append(span);
+  }
   const meta = document.createElement("div");
   meta.className = "meta pane-item-meta";
   const hostSpan = document.createElement("span");
@@ -141,6 +143,25 @@ function createFileItem(file) {
   return item;
 }
 
+// 幅が足りない時は、多くの記録で同じになる種類（`.exec-review.tsv`など）を先に、次に先頭を省き、記録を見分ける部分を残す。
+// pyfltr: allow-comment(判断の理由)
+function splitFilename(filename) {
+  const kind = filename.match(/\.[a-z-]+\.[a-z]+$/u)?.[0] ?? "";
+  const stem = filename.slice(0, filename.length - kind.length);
+  const wi = stem.match(/\d{8}-\d{6}-\d{3}(?:.{1,6}$)?/u);
+  if (wi) {
+    const end = wi.index + wi[0].length;
+    return [stem.slice(0, wi.index), wi[0], stem.slice(end) + kind];
+  }
+  const letters = Array.from(stem);
+  let keyLength = 0;
+  for (let width = 0; keyLength < letters.length; keyLength++) {
+    width += /[\u3000-\u9fff\uff00-\uffef]/u.test(letters.at(-1 - keyLength)) ? 2 : 1;
+    if (width > 14) break;
+  }
+  return [letters.slice(0, letters.length - keyLength).join(""), letters.slice(letters.length - keyLength).join(""), kind];
+}
+
 function updateFileItem(item, file, duplicate) {
   item.className = "file pane-item";
   item.toggleAttribute("data-duplicate", duplicate);
@@ -149,14 +170,7 @@ function updateFileItem(item, file, duplicate) {
   item.href = filePageUrl(file.host, file.path, fileSource(file));
   const name = item.querySelector(".name");
   const filename = displayFilename(file);
-  const letters = Array.from(filename);
-  let suffixLength = 0;
-  for (let width = 0; suffixLength < letters.length; suffixLength++) {
-    width += /[\u3000-\u9fff\uff00-\uffef]/u.test(letters.at(-1 - suffixLength)) ? 2 : 1;
-    if (width > 14) break;
-  }
-  name.firstElementChild.textContent = letters.slice(0, -suffixLength).join("");
-  name.lastElementChild.textContent = letters.slice(-suffixLength).join("");
+  splitFilename(filename).forEach((part, index) => { name.children[index].textContent = part; });
   const sourceLabels = {
     "private-notes-plans": "従来の保存先", "claude-plans": "従来の作業先",
     "private-notes-wi-processing-lists": "保存先", "claude-wi-processing-lists": "作業先",
