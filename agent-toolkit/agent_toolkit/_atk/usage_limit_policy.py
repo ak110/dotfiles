@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from agent_toolkit._atk import config_resolution
-from agent_toolkit._common import claude_usage_limit
+from agent_toolkit._common import claude_usage_limit, connection_limit
 
 type Route = Literal["connection", "candidate", "wait"]
 
@@ -13,6 +13,8 @@ def routes(engine: str, limit_type: str | None) -> tuple[Route, ...]:
         raise ValueError(f"利用上限の待機方針がないengine: {engine}")
     if engine == "claude" and limit_type not in claude_usage_limit.WAIT_LIMIT_TYPES:
         return ()
+    if connection_limit.current() == (engine, "subscription"):
+        return ("wait",)
     policy, origin = config_resolution.limit_policy_with_origin(engine)
     if policy.wait == "always" or (policy.wait == "five-hour" and limit_type == "five_hour"):
         return ("connection", "wait") if engine == "claude" and origin == "initial" else ("wait",)

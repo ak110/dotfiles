@@ -77,7 +77,7 @@ class ScopeEvidence:
     live_lanes: set[str]
     unattended: tuple[str, ...]
     overruns: tuple[tuple[Overrun, ...], tuple[str, ...]] | None
-    registered_wis: tuple[frozenset[str], ...] = ()
+    ordinary_lane_wis: tuple[frozenset[str], ...] = ()
     divisions: Divisions | None = None
     usage: Usage | None = None
 
@@ -125,14 +125,15 @@ def inspect_scope(
 ) -> ScopeEvidence:
     from agent_toolkit._atk import lane_create, lane_records
     from agent_toolkit._atk.loop import lane_presence, runner, selection
-    from agent_toolkit._atk.wi import constants, frontmatter, listing_candidates
+    from agent_toolkit._atk.wi import assignments, constants, frontmatter, listing_candidates
 
     key = scope.repository.key
     others = elsewhere(scope)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates) - others
-    registered = tuple(
-        frozenset(lane_records.allocation(record)["lane_wis"]) for _path, record in lane_create.slot_records(scope.repository)
-    )
+    registered = [
+        (assignments.is_surplus(record), frozenset(lane_records.allocation(record)["lane_wis"]))
+        for _path, record in lane_create.slot_records(scope.repository)
+    ]
     here = selection.observer(runner.root())
     divisions = here.divisions(scope)
     checks = {
@@ -140,11 +141,15 @@ def inspect_scope(
         for path, _, text, _, _ in scope.entries
         if frontmatter.is_observation((frontmatter.parse_frontmatter(text) or ({}, ""))[0])
     }
-    unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(checks, *registered)
+    unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(
+        checks, *(names for _surplus, names in registered)
+    )
     rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
     usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-    unattended = _unattended(ready, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
+    # 余る見込みを待つWIを、担当のいないWIとして知らせない。 pyfltr: allow-comment(判断の理由)
+    expected = ready - scope.surplus_wis.intersection(divisions.names(listing_candidates.UNASSIGNED))
+    unattended = _unattended(expected, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     overruns = ((), ())
     if any(state == constants.WI_STATE_PROCESSING and kind == constants.WI_TYPE_AWI for _, _, _, state, kind in scope.entries):
         overruns = time_overruns(
@@ -159,7 +164,7 @@ def inspect_scope(
         live_lanes,
         unattended,
         overruns,
-        registered,
+        tuple(names for surplus, names in registered if not surplus),
         divisions,
         usage,
     )

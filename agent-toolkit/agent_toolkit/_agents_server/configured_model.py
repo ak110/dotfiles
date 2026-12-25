@@ -18,7 +18,7 @@ from agent_toolkit._atk import (
     config_settings,
     payg_launch,
 )
-from agent_toolkit._common import claude_quota_guard, codex_models, usage_forecast
+from agent_toolkit._common import claude_quota_guard, codex_models, connection_limit, usage_forecast
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 
@@ -59,6 +59,8 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
         return None
     try:
         candidates = await run_file_operation(config.parse_unresolved_model_candidates, model_type)
+        if limit := connection_limit.current():
+            candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
         excluded: dict[tuple[str, str, str], str] = {}
         if codex_models.needs_catalog(candidates):
             catalog: list[dict[str, Any]] = []

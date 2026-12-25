@@ -72,7 +72,7 @@ def _repository(
     repo = scope.repository
     key = repo.key
     states = collections.Counter(entry[3] for entry in scope.entries if entry[4] == constants.WI_TYPE_AWI)
-    sizes = _regular_lane_sizes(scope, observed.registered_wis)
+    sizes = _regular_lane_sizes(scope, observed.ordinary_lane_wis)
     blocked = scope.readiness.blocked_reasons
     blockers = collections.Counter(blocked.values())
     report.repositories.append(
@@ -176,9 +176,9 @@ def _waiting_long(
                 report.issue("recheck_repeated", key, wi=path.name, rechecks=count)
 
 
-def _regular_lane_sizes(scope: listing.RepositorySnapshot, registered: tuple[frozenset[str], ...]) -> tuple[int, ...]:
+def _regular_lane_sizes(scope: listing.RepositorySnapshot, ordinary: tuple[frozenset[str], ...]) -> tuple[int, ...]:
     merges = {path.name for path, _, text, _, kind in scope.entries if filters.merge_branch_of_text(kind, text) is not None}
-    return tuple(len(names) for names in registered if not filters.is_integration_lane(names, merges))
+    return tuple(len(names) for names in ordinary if not filters.is_integration_lane(names, merges))
 
 
 def _sessions(

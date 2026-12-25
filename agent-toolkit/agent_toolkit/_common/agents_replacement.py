@@ -5,7 +5,7 @@ import sqlite3
 from collections.abc import Mapping
 from typing import Any, TypedDict
 
-from agent_toolkit._common import agents_db, agents_replies
+from agent_toolkit._common import agents_db, agents_replies, connection_limit
 
 
 def _accepts_replacement(connection: sqlite3.Connection, selected: sqlite3.Row, *, fresh: bool) -> bool:
@@ -46,6 +46,9 @@ def request_replacement(
         selected = agents_db.agent(connection, agent_id)
         if selected is None or not _accepts_replacement(connection, selected, fresh=fresh):
             return None
+        if caller is not None:
+            saved = json.loads(selected["caller"])["environment"]
+            caller = {**caller, "environment": connection_limit.preserve(saved, caller["environment"])}
         connection.execute(
             "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=?, caller=?, plugin_root=?, retry_at=?"
             " WHERE id=?",

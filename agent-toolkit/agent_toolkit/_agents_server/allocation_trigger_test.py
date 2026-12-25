@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._agents_server import allocation_trigger, caller_credentials, steward
 from agent_toolkit._atk import usage_control
-from agent_toolkit._common import agents_db, delegated_session, runtime_environment, storage_locations
+from agent_toolkit._common import agents_db, connection_limit, delegated_session, runtime_environment, storage_locations
 
 
 @pytest.fixture(name="spawned")
@@ -51,6 +51,11 @@ def test_the_review_is_not_work_of_the_agent_that_triggered_it(
 @pytest.mark.parametrize("role", allocation_trigger.ROLES)
 def test_the_review_does_not_start_another_review(spawned: list[Any], role: str) -> None:
     _start({}, f"{role}.subagent.md")
+    assert not spawned
+
+
+def test_a_conversation_fixed_to_one_connection_does_not_decide_the_allocation(spawned: list[Any]) -> None:
+    _start({connection_limit.ENV: "claude:subscription"})
     assert not spawned
 
 
