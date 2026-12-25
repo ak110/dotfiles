@@ -256,7 +256,7 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
     assert command.index('echo "junit=$junit"') < command.index("--junitxml=")
     assert '--junitxml="$junit"' in command
     assert '--test-shard="$TEST_SHARD"' in command
-    assert 'exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD"' in command
+    assert command.strip().endswith('uv run --frozen python scripts/golden_paths.py check-junit "$junit"')
     assert pytest_step["id"] == "pytest"
     annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
     assert "scripts/ci_annotations.py" in str(annotate["run"])
@@ -299,19 +299,6 @@ def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, objec
     assert result["needs"] == ["common-ci-owner", "pytest-root"]
     assert result["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
     assert workflow_steps(result)[-1]["run"] == "python3 scripts/ci_result.py"
-
-
-def test_pytest_impact_fetches_merged_artifacts_without_actions_cache(workflow_data: dict[str, object]) -> None:
-    jobs = workflow_jobs(workflow_data)
-    for job_name in ("pytest-root", "pytest-toolkit"):
-        job = workflow_mapping(jobs[job_name])
-        permissions = workflow_mapping(job["permissions"])
-        assert permissions.get("actions") == "read"
-        steps = workflow_steps(job)
-        fetch = next(step for step in steps if step.get("id") == "impact-history")
-        assert fetch.get("run") == f"python3 scripts/ci_pytest_fetch.py {job_name}"
-        assert "uses" not in fetch
-        assert not any(str(step.get("uses", "")).startswith("actions/cache/") for step in steps)
 
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
@@ -413,10 +400,10 @@ def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dic
     jobs = workflow_jobs(workflow_data)
     job = workflow_mapping(jobs["skip-check"])
     assert job["needs"] == ["common-ci-owner", "test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"]
-    # 影響する試験だけを選ぶrunでは飛ばすので、マージ用の候補の確認が試験の未実行とみなす名前にしない。
+    # 共通CIを所有しないrunでは飛ばすので、マージ用の候補の確認が試験の未実行とみなす名前にしない。
     # pyfltr: allow-comment(判断の理由)
     assert "test" not in str(job["name"])
-    assert job["if"] == f"{_OWNS} && needs.common-ci-owner.outputs.pytest_impact == 'false'"
+    assert job["if"] == _OWNS
     vm_steps = expanded_workflow_steps(workflow_mapping(jobs["test-linux"]))
     command = next(str(step["run"]) for step in vm_steps if step.get("id") == "vm-tests")
     assert "pytest -v -m linux_vm --maxfail=0" in command

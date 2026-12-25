@@ -115,11 +115,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     assert step["run"] == ":" and not action
                     expected = owns + " && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')"
                     comparison_evidence_steps += 1
-                elif job_name in {"pytest-root", "pytest-toolkit"}:
-                    if step.get("id") == "impact-history":
-                        expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
-                    elif step.get("name") == "pytestの依存の記録を成果物に保存":
-                        expected = _OWNS + " && steps.pytest.outputs.impact_record == 'true'"
                 assert step.get("if") == expected, step
 
     assert comparison_evidence_steps == 1
@@ -399,15 +394,12 @@ def test_ci_scope_runs_real_workflow_selection(
     )
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert set(values) == {"rust", "browser", "pytest_impact", "pytest_record", "scope_reason", "compare_base"}
+    assert set(values) == {"rust", "browser", "scope_reason", "compare_base"}
     uses_before = mode in {"branch-history", "diverged"} and not branch.startswith("ci-candidate/")
     expected_base = environment["PR_BASE_SHA"] if event == "pull_request" else before if uses_before else base
     assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected
-    integration = branch in {"develop", "master"} or branch.startswith(("release/", "ci-candidate/"))
-    assert values["pytest_impact"] == str(event == "push" and not integration).lower()
-    assert values["pytest_record"] == str(event == "push" and branch == "develop").lower()
     assert values["scope_reason"] and values["scope_reason"] in result.stdout
     print(
         json.dumps(

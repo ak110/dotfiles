@@ -9,7 +9,7 @@ on:
     branches:
       - master
 # リポジトリの既定は書き込みの権限のため、jobごとの指定が無いjobへ読み取りだけを与える。
-# actions: readは前回のCIの試験記録（artifact）の取得に使う。
+# actions: readは、過去のCIの結果の照会と、同じrunの試験の結果（artifact）の取得に使う。
 permissions:
   actions: read
   contents: read
@@ -41,8 +41,6 @@ jobs:
       compare_base: ${{ steps.scope.outputs.compare_base || steps.owner.outputs.lint_base }}
       statusline_release: ${{ steps.statusline-release.outputs.changed }}
       launcher_release: ${{ steps.launcher-release.outputs.needed }}
-      pytest_impact: ${{ steps.scope.outputs.pytest_impact }}
-      pytest_record: ${{ steps.scope.outputs.pytest_record }}
       interleavings: ${{ steps.interleavings.outputs.names }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -591,9 +589,6 @@ jobs:
       format('pytest (3.15, {0})', matrix.shard) }}
     runs-on: ubuntu-latest
     timeout-minutes: 9
-    permissions:
-      actions: read
-      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -621,12 +616,6 @@ jobs:
         run: echo "$OWNER_REASON"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          fetch-depth: 2
-      - name: pytestの全件履歴を取得
-        id: impact-history
-        if: needs.common-ci-owner.outputs.owns == 'true' && needs.common-ci-owner.outputs.pytest_impact == 'true'
-        run: python3 scripts/ci_pytest_fetch.py pytest-root
       - name: 直下の仮想環境をメモリーに置く
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: ln -s /opt/pytest-env .venv
@@ -639,8 +628,6 @@ jobs:
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
           TEST_SHARD: ${{ matrix.shard }}
-          PYTEST_IMPACT: ${{ needs.common-ci-owner.outputs.pytest_impact }}
-          PYTEST_RECORD: ${{ needs.common-ci-owner.outputs.pytest_record }}
         run: |
           set -euo pipefail
           git ls-files -z -- '*_test.py' 'test_*.py' \
@@ -656,17 +643,10 @@ jobs:
           {
             echo "junit=$junit"
             echo "artifact=pytest-root-junit-$shard"
-            echo "testscope_artifact=pytest-root-testscope-$shard"
           } >> "$GITHUB_OUTPUT"
-          # 作業ブランチへのpushは、testscopeの記録から影響する試験だけを実行する（scripts/ci_pytest_impact.sh）。
-          # developへのpushは全件を実行しながら記録し、候補のCIの選定へ成果物として渡す（scripts/ci_pytest_fetch.py）。
-          if [[ "$PYTEST_IMPACT" == true || "$PYTEST_RECORD" == true ]]; then
-            exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" "${targets[@]}"
-          fi
           uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}"
           uv run --frozen python scripts/golden_paths.py check-junit "$junit"
       - name: 失敗した試験を注釈に出す
-        # 全ての経路が書くJUnit XMLから注釈を作る。
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
         env:
           JUNIT: ${{ steps.pytest.outputs.junit }}
@@ -679,15 +659,6 @@ jobs:
           name: ${{ steps.pytest.outputs.artifact }}
           path: ${{ steps.pytest.outputs.junit }}
           if-no-files-found: error
-      - name: pytestの依存の記録を成果物に保存
-        if: needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.impact_record == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.pytest.outputs.testscope_artifact }}
-          path: .testscope
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
@@ -715,9 +686,6 @@ jobs:
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('pytest-toolkit (3.15, {0}) (non-owner)', matrix.shard) || format('pytest-toolkit (3.15, {0})', matrix.shard) }}
     runs-on: ubuntu-latest
     timeout-minutes: 23
-    permissions:
-      actions: read
-      contents: read
     container:
       image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
       options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init' || '' }}
@@ -739,10 +707,6 @@ jobs:
         run: echo "$OWNER_REASON"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.common-ci-owner.outputs.owns == 'true'
-      - name: pytestの全件履歴を取得
-        id: impact-history
-        if: needs.common-ci-owner.outputs.owns == 'true' && needs.common-ci-owner.outputs.pytest_impact == 'true'
-        run: python3 scripts/ci_pytest_fetch.py pytest-toolkit
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'true'
@@ -752,8 +716,6 @@ jobs:
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
           TEST_SHARD: ${{ matrix.shard }}
-          PYTEST_IMPACT: ${{ needs.common-ci-owner.outputs.pytest_impact }}
-          PYTEST_RECORD: ${{ needs.common-ci-owner.outputs.pytest_record }}
         run: |
           set -euo pipefail
           # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
@@ -764,18 +726,11 @@ jobs:
           {
             echo "junit=$junit"
             echo "artifact=pytest-toolkit-junit-$shard"
-            echo "testscope_artifact=pytest-toolkit-testscope-$shard"
           } >> "$GITHUB_OUTPUT"
           # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担う。
-          # 作業ブランチへのpushは、分割ごとのtestscopeの記録から影響する試験だけを実行する（scripts/ci_pytest_impact.sh）。
-          # developへのpushは全件を実行しながら記録し、候補のCIの選定へ成果物として渡す（scripts/ci_pytest_fetch.py）。
-          if [[ "$PYTEST_IMPACT" == true || "$PYTEST_RECORD" == true ]]; then
-            exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" agent-toolkit
-          fi
           uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit
           uv run --frozen python scripts/golden_paths.py check-junit "$junit"
       - name: 失敗した試験を注釈に出す
-        # 全ての経路が書くJUnit XMLから注釈を作る。
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
         env:
           JUNIT: ${{ steps.pytest.outputs.junit }}
@@ -788,15 +743,6 @@ jobs:
           name: ${{ steps.pytest.outputs.artifact }}
           path: ${{ steps.pytest.outputs.junit }}
           if-no-files-found: error
-      - name: pytestの依存の記録を成果物に保存
-        if: needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.impact_record == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.pytest.outputs.testscope_artifact }}
-          path: .testscope
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
@@ -856,7 +802,7 @@ jobs:
           read -r -a names <<< "$NAMES"
           uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
   skip-check:
-    # 全件を実行するrunで、どのjobでもskipだった試験を失敗にする。影響する試験だけを選ぶrunでは、skipの相手のjobがそろわないため動かさない。
+    # どのjobでもskipだった試験を失敗にする。共通CIを所有しないrunでは、試験を動かさないため飛ばす。
     # 名前に`test`を入れない。入れると、引き渡しとマージ用AWIの確認（`merge_verification.py`）が、飛ばしたrunを試験の未実行とみなす。
     # 待つ相手のjobはブラウザーE2Eより先に終わる。実行枠の順番待ちが長い時だけ、このjobがrunの最後になる。
     needs:
@@ -865,7 +811,7 @@ jobs:
       - test-windows-tests
       - pytest-root
       - pytest-toolkit
-    if: needs.common-ci-owner.outputs.owns == 'true' && needs.common-ci-owner.outputs.pytest_impact == 'false'
+    if: needs.common-ci-owner.outputs.owns == 'true'
     name: skip-check
     runs-on: ubuntu-latest
     timeout-minutes: 3
