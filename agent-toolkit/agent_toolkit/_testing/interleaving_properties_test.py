@@ -27,7 +27,7 @@ def test_properties_are_found_beside_the_checks_that_judge_them() -> None:
 
 def test_actor_that_never_stops_is_reported_as_the_broken_property() -> None:
     released = threading.Event()
-    explorer = modelcheck.ThreadExplorer({"A": lambda: released.wait(5)}, step_timeout=0.05)
+    explorer = modelcheck.ThreadExplorer({"A": released.wait}, step_timeout=0.05)
     try:
         with pytest.raises(AssertionError) as raised:
             list(interleaving_properties.completed(explorer, _STOPS))
