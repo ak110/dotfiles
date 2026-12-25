@@ -4,13 +4,14 @@ import contextlib
 import os
 import pathlib
 import re
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common.next_action import for_error, recover_from_failure
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_file
+from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT
 
 CI_REVIEW_DIRECTORY = pathlib.Path("ci")
 
@@ -19,7 +20,7 @@ CI_REVIEW_NAME_RE = re.compile(rf"^ci-[0-9a-f]{{7,64}}{re.escape(_bundle_kinds.E
 SAVED_BUNDLE_CONFLICT_MESSAGE = "保存先に同名で内容の異なるファイルがあります: {destination}"
 
 SAVED_BUNDLE_CONFLICT_NEXT_ACTION = (
-    "保存済みの一覧を正とする場合は作業側を退避し、作業側を残す場合は別名の一覧として保存してください"
+    "保存済みの記録を正とする場合は作業側を退避し、作業側を残す場合は別名の記録として保存してください"
 )
 
 PLAN_PATH_NEXT_ACTION = _plan_file.PLAN_INPUT_NEXT_ACTION
@@ -27,14 +28,14 @@ PLAN_PATH_NEXT_ACTION = _plan_file.PLAN_INPUT_NEXT_ACTION
 UNPUSHED_NEXT_ACTION = "commitはローカルに残っている。`atk wi commit`でpushしてから、同じコマンドを再実行して到達を確認する"
 
 REPORT_BUG_NEXT_ACTION = recover_from_failure(
-    component="計画バンドル",
-    evidence="診断と保存された計画のファイル",
+    component="レビューの記録",
+    evidence="診断と保存された記録のファイル",
     first_step="表示された保存元と保存先の状態を確認する",
     retry="先行操作の反映範囲を確認してから未処理分だけ再試行する",
 )
 
 READBACK_NEXT_ACTION = recover_from_failure(
-    component="計画バンドルの読戻し",
+    component="レビューの記録の読戻し",
     evidence="診断と保存先",
     first_step="保存先の空き容量と権限を確認する",
     retry="原因を除去し、保存状態を確認してから未処理分だけ再実行する",
@@ -47,14 +48,37 @@ CHANGED_DURING_SAVE_NEXT_ACTION = (
 
 LOCK_SUFFIX = ".lock"
 
-PLAN_CREATE_LOCK_NAME = f".agent-toolkit-plan-create{LOCK_SUFFIX}"
-
 WORKING_RESIDUE_SUFFIXES = (LOCK_SUFFIX, ".bak", ".tmp")
 
 
-def with_similar_review(table: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    record = table.with_name(_bundle_kinds.sibling_name(table.name, _bundle_kinds.SIMILAR_REVIEW))
-    return (table, record) if record.is_file() and not record.is_symlink() else (table,)
+def validate_record_path(value: str, *, saved_only: bool = False) -> pathlib.Path:
+    if not _bundle_kinds.EXEC_REVIEW.matches(value):
+        relative = _plan_file.validate_list_path(value)
+        if saved_only and relative.parent == pathlib.Path():
+            raise _wi_web_input.WebInputError(f"保存済みの記録のパスではありません: {value}", next_action=PLAN_PATH_NEXT_ACTION)
+        return relative
+    relative = pathlib.Path(value)
+    parents = (CI_REVIEW_DIRECTORY,) if saved_only else (pathlib.Path(), CI_REVIEW_DIRECTORY)
+    if relative.parent not in parents or CI_REVIEW_NAME_RE.fullmatch(relative.name) is None:
+        name_format = (parents[0] / CI_REVIEW_TABLE_NAME_FORMAT).as_posix()
+        raise _wi_web_input.WebInputError(
+            f"CI対応レビュー指摘管理表は{name_format}で指定してください",
+            next_action=f"{name_format}の形式で指定し直す",
+        )
+    return relative
+
+
+def member_names(main_name: str) -> tuple[str, ...]:
+    if _bundle_kinds.EXEC_REVIEW.matches(main_name):
+        return main_name, _bundle_kinds.sibling_name(main_name, _bundle_kinds.SIMILAR_REVIEW)
+    stem = pathlib.Path(main_name).stem
+    return main_name, *(kind.name_for(stem) for kind in _bundle_kinds.STORED_ATTACHMENTS)
+
+
+def member_files(main: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    paths = tuple(main.with_name(name) for name in member_names(main.name))
+    files = tuple(sorted(path for path in paths if path.is_file() and not path.is_symlink()))
+    return files if main in files else ()
 
 
 def excluded_path(path: pathlib.Path) -> bool:
@@ -85,157 +109,16 @@ def as_relative_notes_path(path: pathlib.Path, private_notes: pathlib.Path) -> s
     return relative.as_posix()
 
 
-def tracked_deleted_paths(private_notes: pathlib.Path) -> set[pathlib.Path]:
-    result = _git_command.run(
-        ["ls-files", "--deleted", "-z"],
-        cwd=private_notes,
-        check=True,
-        capture_output=True,
-        text=False,
-    )
-    if not isinstance(result.stdout, bytes):
-        raise _wi_web_input.WebInputError(
-            "git ls-files --deletedの出力をbytesとして取得できません", next_action=REPORT_BUG_NEXT_ACTION
-        )
-    return {private_notes / pathlib.Path(raw.decode("utf-8")) for raw in result.stdout.split(b"\0") if raw}
-
-
-def plan_bundle(
-    private_notes: pathlib.Path,
-    relative_main: pathlib.Path,
-    *,
-    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
-) -> tuple[pathlib.Path, ...]:
-    root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
-    main = _resolved_main(root, relative_main, outside="処理対象WI一覧と付属記録が保存先の外を指しています")
-    parent, stem = main.parent, main.stem
-    candidates: set[pathlib.Path] = set()
-    if main.is_file() and not main.is_symlink():
-        candidates.add(main)
-    if parent.is_dir():
-        for path in parent.iterdir():
-            if path.name.startswith(f"{stem}.") and path.is_file() and not path.is_symlink() and not excluded_path(path):
-                candidates.add(path)
-    for path in tracked_deleted_paths(private_notes):
-        if path.parent == parent and (path.name == main.name or path.name.startswith(f"{stem}.")) and not excluded_path(path):
-            candidates.add(path)
-    if not candidates:
-        raise _wi_web_input.WebInputError(
-            f"指定したメイン計画または計画バンドルが見つかりません: {relative_main}", next_action=PLAN_PATH_NEXT_ACTION
-        )
-    if main not in candidates:
-        raise _wi_web_input.WebInputError(
-            f"指定したメイン計画が見つかりません: {relative_main}", next_action=PLAN_PATH_NEXT_ACTION
-        )
-    return tuple(sorted(candidates))
-
-
-def _resolved_main(root: pathlib.Path, relative_main: pathlib.Path, *, outside: str) -> pathlib.Path:
-    parent = (root / relative_main.parent).resolve(strict=False)
-    if not parent.is_relative_to(root):
-        raise _wi_web_input.WebInputError(outside, next_action=PLAN_PATH_NEXT_ACTION)
-    return parent / relative_main.name
-
-
-def _bundle_files(main: pathlib.Path, belongs: Callable[[str], bool]) -> tuple[pathlib.Path, ...]:
-    if not main.is_file() or main.is_symlink():
-        return ()
-    return tuple(
-        sorted(
-            path
-            for path in main.parent.iterdir()
-            if (path == main or belongs(path.name)) and path.is_file() and not path.is_symlink() and not excluded_path(path)
-        )
-    )
-
-
-def working_plan_bundle(
-    home: pathlib.Path | str | None,
-    relative_main: pathlib.Path,
-    *,
-    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
-) -> tuple[pathlib.Path, ...]:
-    root = _plan_file.working_lists_root(home, directory).resolve(strict=False)
-    main = _resolved_main(root, relative_main, outside=f"一覧や付属記録が作業先（{root}）の外を指しています")
-    attachments = {kind.name_for(main.stem) for kind in _bundle_kinds.STORED_ATTACHMENTS}
-    return _bundle_files(main, attachments.__contains__)
-
-
-def current_bundle_contents(contents: dict[str, bytes], main_name: str) -> dict[str, bytes]:
-    stem = pathlib.Path(main_name).stem
-    names = {main_name, *(kind.name_for(stem) for kind in _bundle_kinds.STORED_ATTACHMENTS)}
-    return {name: content for name, content in contents.items() if name in names}
-
-
-def saved_plan_bundle(
-    private_notes: pathlib.Path,
-    relative_main: pathlib.Path,
-    *,
-    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
-) -> tuple[pathlib.Path, ...]:
-    root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
-    main = _resolved_main(root, relative_main, outside=f"一覧や付属記録が保存先（{root}）の外を指しています")
-    return _bundle_files(main, lambda name: name.startswith(f"{main.stem}."))
-
-
-def bundle_entries_at_ref(
-    private_notes: pathlib.Path,
-    relative_main: pathlib.Path,
-    ref: str,
-    *,
-    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
-) -> dict[pathlib.Path, str]:
-    relative_parent = pathlib.Path(directory) / relative_main.parent
-    result = _git_command.run(
-        ["ls-tree", "-rz", ref, "--", relative_parent.as_posix()],
-        cwd=private_notes,
-        check=True,
-        capture_output=True,
-        text=False,
-    )
-    if not isinstance(result.stdout, bytes):
-        raise _wi_web_input.WebInputError("git ls-treeの出力をbytesとして取得できません", next_action=REPORT_BUG_NEXT_ACTION)
-    main_path = relative_parent / relative_main.name
-    stem = relative_main.stem
-    bundle: dict[pathlib.Path, str] = {}
-    for raw in result.stdout.split(b"\0"):
-        if not raw:
-            continue
-        entry, name = raw.split(b"\t", 1)
-        _mode, kind, oid = entry.split()
-        path = pathlib.Path(name.decode("utf-8"))
-        if (
-            kind == b"blob"
-            and path.parent == relative_parent
-            and (path == main_path or path.name.startswith(f"{stem}."))
-            and not excluded_path(path)
-        ):
-            bundle[path] = oid.decode("ascii")
-    return bundle
-
-
-def bundle_contents_at_ref(
-    private_notes: pathlib.Path,
-    relative_main: pathlib.Path,
-    ref: str,
-    *,
-    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
+def member_contents_at_ref(
+    private_notes: pathlib.Path, relative_main: pathlib.Path, ref: str, *, directory: _plan_file.PlanDirectory
 ) -> dict[str, bytes]:
-    bundle = bundle_entries_at_ref(private_notes, relative_main, ref, directory=directory)
-    if pathlib.Path(directory) / relative_main not in bundle:
-        return {}
+    parent = pathlib.PurePosixPath(directory, relative_main.parent.as_posix())
+    paths = [str(parent / name) for name in member_names(relative_main.name)]
+    listed = _git_command.output(["--literal-pathspecs", "ls-tree", "-z", "--name-only", ref, "--", *paths], private_notes)
     contents: dict[str, bytes] = {}
-    for path in bundle:
-        content = _git_command.run(
-            ["show", f"{ref}:{path.as_posix()}"],
-            cwd=private_notes,
-            check=True,
-            capture_output=True,
-            text=False,
-        )
-        if not isinstance(content.stdout, bytes):
-            raise _wi_web_input.WebInputError("git showの出力をbytesとして取得できません", next_action=REPORT_BUG_NEXT_ACTION)
-        contents[path.name] = content.stdout
+    for path in filter(None, listed.split("\0")):
+        shown = _git_command.run(["show", f"{ref}:{path}"], cwd=private_notes, check=True, capture_output=True, text=False)
+        contents[pathlib.PurePosixPath(path).name] = shown.stdout
     return contents
 
 

@@ -1,3 +1,5 @@
+import pathlib
+
 import pytest
 
 from agent_toolkit._plan.structure import constants as plan_constants
@@ -70,6 +72,17 @@ def test_metadata_prefers_canonical_placement() -> None:
     assert metadata is not None
     assert metadata.parent == plan_constants.PLAN_H2_OVERVIEW
     assert metadata.values["ベースコミット"] == _plan_fixture.BASE_COMMIT
+
+
+@pytest.mark.parametrize("repo", ("C:/Users/me/repo", "C:\\Users\\me\\repo", "/home/me/repo"))
+def test_metadata_accepts_paths_of_every_os_only_when_asked(repo: str) -> None:
+    content = f"---\nlaunch_route: implement\ntarget_repo: {repo}\nrelated_wis:\n  - 20261216-162228-001.md\n---\n\n# 題\n"
+    metadata, errors = plan_parsing.parse_plan_metadata(content, any_os_repo=True)
+    assert not errors
+    assert metadata is not None
+    assert metadata.values["対象リポジトリ"] == repo
+    own_path = pathlib.Path(repo).is_absolute()
+    assert (plan_parsing.parse_plan_metadata(content)[0] is not None) == own_path
 
 
 def test_agent_document_target_paths() -> None:

@@ -115,11 +115,11 @@ def test_named_staleness_default_storage_lists_named_wis_or_reports_empty_queue(
     if queue_size:
         assert result.value.code == 0
         assert [json.loads(line)["filename"] for line in captured.out.splitlines()] == names
-        assert "WIと処理対象WI一覧は0件" not in captured.err
+        assert "WIとレビューの記録は0件" not in captured.err
     else:
         assert result.value.code == 1
         assert not captured.out
-        assert ("WIと処理対象WI一覧は0件" in captured.err) == (list_root is None)
+        assert ("WIとレビューの記録は0件" in captured.err) == (list_root is None)
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ import uuid
 from typing import Any
 
 import pytest
-from agent_toolkit._agents_server import claude, claude_settings, codex, manager, mcp_tools, plugin_root, state
+from agent_toolkit._agents_server import agent_operations, claude, claude_settings, codex, manager, plugin_root, state
 from agent_toolkit._common import task_documents
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
@@ -315,7 +315,7 @@ async def _start_and_record(tmp_path, monkeypatch, record_body, engine: str, nam
         manager_conversation.use(monkeypatch, current)
         if start_args.pop("whole_contract", True):
             start_args["whole_contract_path"] = str(whole)
-        response = await mcp_tools.start(cwd=str(project), **start_args)
+        response = await agent_operations.start(str(project), **start_args)
         assert response.get("status") == "running", response
         record_body(name, backend.delivered[-1])
 

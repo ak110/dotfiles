@@ -10,13 +10,8 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice_render import powershell_line_endings, trailing_tool_boundary
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
-lazy from agent_toolkit._plan.path_kinds import is_plan_adjunct_file, is_plan_main_file
 
 _REPLACEMENT_CHAR = "\ufffd"
-
-
-def _is_plan_file_or_adjunct(file_path: str) -> bool:
-    return is_plan_main_file(file_path) or is_plan_adjunct_file(file_path)
 
 
 def _materialize_cached(
@@ -32,11 +27,6 @@ def _materialize_cached(
 _TRAILING_TOOL_BOUNDARY_RE = re.compile(r"</content>\s*</invoke>\s*\Z")
 
 
-def _is_trailing_tool_boundary_target(file_path: str) -> bool:
-    suffix = pathlib.PurePath(file_path).suffix.lower()
-    return suffix == ".py" or (suffix == ".md" and _is_plan_file_or_adjunct(file_path))
-
-
 def _collect_edit_operation_warnings(
     tool_name: str,
     operation: _hook_tool_input.EditOperation,
@@ -46,7 +36,7 @@ def _collect_edit_operation_warnings(
     fields = [(fragment.label, fragment.after) for fragment in operation.fragments]
     display_path = operation.display_path
     boundary_warning = None
-    if _is_trailing_tool_boundary_target(operation.path):
+    if pathlib.PurePath(operation.path).suffix.lower() == ".py":
         image = _materialize_cached(operation, index, images)
         if image is not None and _TRAILING_TOOL_BOUNDARY_RE.search(image.after_image) is not None:
             boundary_warning = _llm_notice(

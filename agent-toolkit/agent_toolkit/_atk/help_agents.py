@@ -30,8 +30,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "notifyは自分を起動した委譲元へ送る。\n"
             "listは保持中の委譲先を表示し、showとlogsは指定した委譲先の詳細と記録を表示する。\n"
             "操作の分担: 開始はstart、追送はsend-message、実行中turnの中断はkill、終了済みsessionの破棄はstop、終了した前任の子や孫の引き取りはtransfer-ownershipで行う。"
-            "MCPサーバーagents_serverのツール（名前の`-`は`_`になる）でも、同じ引数で同じ操作を行える。"
-            "次の操作はMCPのツールだけで行う。"
+            "次の操作はMCPサーバーagents_serverのツールだけで行う。"
             "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、表示前の確認はsend_to_user_preflight、セッションの圧縮の予約はcompact_conversation、同一セッションへの変更反映予約はapply_runtime_changesを使う。"
             "これらはMCPにつながっているセッションそのものに作用するため、CLIから実行できない。"
             "waitで自分が起動した子と、引き継いだか引き取った子の待機・回収、notifyで委譲元への通知、listで一覧、showで詳細、logsで記録を表示する。"
@@ -111,7 +110,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "実行例:\n\n"
             "  atk agents start '<依頼本文>' --step chores\n"
             "  atk agents start --role explore '<質問と範囲>'\n"
-            "  atk agents start --role exec-review --param レビュー基準=WI --param WI記録=<WI> -C <作業ツリー>\n"
+            "  atk agents start --role exec-review --param レビュー基準=WI --param WI記録=<WI> --param 開始時のHEAD=<OID> -C <作業ツリー>\n"
             "  atk agents start --prompt-file <依頼のファイル> --lane lane-03"
         ),
     },
@@ -155,6 +154,10 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "対象と出力: 本文か定型の指示を届け、配送の結果（delivery）をJSONで書く。"
             "担当の応答は待たない。"
             "結果がエラーなら終了コード1を返す。\n"
+            "delivery: steeredは実行中のturnへ届いた（既読は示さず、長いコマンドの実行中はturnの区切りまで届かない）。"
+            "queuedは預かり、今のturnの後に次のturnとして渡す。"
+            "reply_startedは新しいturnを始めた。"
+            "reply_handoff_required・reply_failed・reply_ambiguousは応答のnext_actionに従う。\n"
             "前提: 定型の指示の入力の名前は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる。\n"
             "復元・後始末: 届いたか分からないときは、`atk agents show <session_id> --delivery-id <delivery_id>`で確かめ、未配送なら同じ宛先・本文に同じ`--delivery-id`を付けて出し直す。"
         ),
@@ -240,8 +243,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "エージェント向け一覧は識別子、状態、ラベル、直近操作、結果保留、初回とturnの開始時刻、活動の経過とAPI失敗の診断を返す。"
             "コンテキスト使用量は人の端末の表示だけに含め、エージェント環境の出力には含めない。"
             "実行条件と委譲プロンプトは`atk agents show`が返す。\n"
-            "前提: オプション省略時は未回収結果を持たない終了済みsessionを除く。"
-            "エージェント環境でルートsessionとの対応を確認できず一覧が空の場合は、MCPの`list`を1回呼び出してから再実行する。\n"
+            "前提: オプション省略時は未回収結果を持たない終了済みsessionを除く。\n"
             "復元・後始末: 読み取り専用のため不要。"
         ),
         "epilog": "実行例:\n\n  atk agents list\n  atk agents list --include-terminated\n  atk agents list --watch",
@@ -251,7 +253,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
         "description": (
             "指定した委譲sessionの詳しい状態を表示する。\n\n"
             "目的: 1件の委譲sessionの起動条件と現在状態を診断できる形で表示する。\n"
-            "利用場面: 起動の本文、作業場所、モデルまたは停滞状況を調査するとき、または未確定の`send_message`の配送結果を`--delivery-id`で確かめるとき。\n"
+            "利用場面: 起動の本文、作業場所、モデルまたは停滞状況を調査するとき、または未確定の`send-message`の配送結果を`--delivery-id`で確かめるとき。\n"
             "対象と出力: 共有状態ファイルから指定sessionを読み、単一のJSON文書として標準出力へ書く。"
             "`--delivery-id`を指定した場合は配送結果（`mark`・`next_action`など）を`delivery`へ含める。"
             "`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では空白を含めない1行で書き、それ以外の環境では字下げして書く。"

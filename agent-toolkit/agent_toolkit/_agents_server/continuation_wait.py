@@ -4,8 +4,8 @@ import pathlib
 from collections.abc import Mapping
 from typing import Literal, TypedDict
 
-from agent_toolkit._agents_server import delegation_ownership, result_contract, result_projection, shared_layout
-from agent_toolkit._common import agents_db, session_registry, session_state, task_documents
+from agent_toolkit._agents_server import delegation_ownership, result_contract, result_projection
+from agent_toolkit._common import session_registry, task_documents
 
 _REPLY_CLASSIFICATIONS = frozenset({"user_decision", "owner_input", "authorization"})
 
@@ -58,31 +58,18 @@ class ReplyNotice(TypedDict):
 
 
 def continuation_notices(
-    host_session_id: str | None, targets: set[str], state_root: pathlib.Path | None, runner_agents: Mapping[str, bool]
+    host_session_id: str | None, targets: set[str], state_root: pathlib.Path | None, agents: Mapping[str, bool]
 ) -> list[ReplyNotice]:
     if host_session_id is None:
         return []
-    tracked = session_state.read_state(host_session_id).get("agents_server_sessions")
-    if not isinstance(tracked, dict):
-        tracked = {}
-    notices = {
-        identifier: _reply_notice(identifier, seconds)
-        for identifier, record in tracked.items()
-        if isinstance(identifier, str)
-        and shared_layout.valid_session_id(identifier)
-        and identifier not in targets
-        and isinstance(record, dict)
-        and record.get("owner_agent_id") == "main"
-        and (
-            runner_agents.get(identifier) is False
-            if agents_db.is_agent_id(identifier)
-            else record.get("pending_observation") is False
-        )
-        and not record.get("kill_requested")
-        and _owned_by(identifier, host_session_id, state_root)
-        and (seconds := continuation_wait_seconds(identifier, state_root=state_root)) is not None
-    }
-    return list(notices.values())
+    return [
+        _reply_notice(agent_id, seconds)
+        for agent_id, waited in agents.items()
+        if not waited
+        and agent_id not in targets
+        and _owned_by(agent_id, host_session_id, state_root)
+        and (seconds := continuation_wait_seconds(agent_id, state_root=state_root)) is not None
+    ]
 
 
 def _owned_by(session_id: str, recipient: str | None, state_root: pathlib.Path | None) -> bool:
@@ -95,4 +82,4 @@ def _reply_notice(session_id: str, seconds: int) -> ReplyNotice:
 
 
 def continuation_action(seconds: int) -> str:
-    return f"応答待ち（返却から {seconds} 秒）。役割の条件に従い `send_message` で返答する"
+    return f"応答待ち（返却から {seconds} 秒）。役割の条件に従い `atk agents send-message` で返答する"

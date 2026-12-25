@@ -1,98 +1,19 @@
 import hashlib
 import json
 import os
-import pathlib
-from collections.abc import Iterator
 
-from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
-from agent_toolkit._common import agents_server_tools
-lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_body_observation, wait_targets
-lazy from agent_toolkit._common import (
-    agents_db,
-    send_delivery_ids,
-    session_launchers,
-    session_registry,
-    task_documents,
-)
-lazy from agent_toolkit._common import delegated_session as _delegated_session
+lazy from agent_toolkit._agents_server import shared_layout, shared_roots
+lazy from agent_toolkit._common import agents_db
 lazy from agent_toolkit._common.bash_invocations import bash_commands
 lazy from agent_toolkit._common.file_lock import acquire_lock, release_lock
-lazy from agent_toolkit._common.session_state import read_state, update_state
+lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._common.shell_tokens import is_agents_wait_command
-lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
-lazy from agent_toolkit._hooks.notice import NoticeText, resolve_notice_in_state
-lazy from agent_toolkit._hooks.notice_render import (
-    agents_server_missing_response,
-    agents_server_wait_registration_failed,
-    repeated_tool_outcome,
-)
+lazy from agent_toolkit._hooks.notice import NoticeText
+lazy from agent_toolkit._hooks.notice_render import repeated_tool_outcome
 
-_AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
-
-
-_AGENTS_SERVER_START_OPERATIONS = _agents_server_tool_names.RECORDED_START_OPERATIONS
-
-
-_AGENTS_SERVER_START_TOOLS = frozenset(
-    f"{namespace}{tool}" for namespace in _AGENTS_SERVER_NAMESPACES for tool in _AGENTS_SERVER_START_OPERATIONS
-)
-
-
-_AGENTS_SERVER_SEND_TOOLS = frozenset(f"{namespace}send_message" for namespace in _AGENTS_SERVER_NAMESPACES)
-
-
-_AGENTS_SERVER_KILL_TOOLS = frozenset(f"{namespace}kill" for namespace in _AGENTS_SERVER_NAMESPACES)
-
-
-_AGENTS_SERVER_STOP_TOOLS = frozenset(f"{namespace}stop" for namespace in _AGENTS_SERVER_NAMESPACES)
-
-
-_AGENTS_SERVER_LIST_TOOLS = frozenset(f"{namespace}list" for namespace in _AGENTS_SERVER_NAMESPACES)
-
-
-_AGENTS_SERVER_TOOL_NAMES = (
-    _AGENTS_SERVER_START_TOOLS | _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS | _AGENTS_SERVER_STOP_TOOLS
-)
-
-
-_AGENTS_SERVER_DIAGNOSTIC_TOOLS = _AGENTS_SERVER_TOOL_NAMES | _AGENTS_SERVER_LIST_TOOLS
-
-
-_AGENTS_SERVER_SHOW_TOOLS = frozenset(f"{namespace}show" for namespace in _AGENTS_SERVER_NAMESPACES)
-
-
-# `hooks.json`・`hooks.codex.json`のPostToolUse matcherが被覆すべき`agents_server`ツール名の全体。
-# pyfltr: allow-comment(連動先)
-_ASYNC_START_RESULT_TOOLS = {
-    namespace + operation
-    for namespace in _AGENTS_SERVER_NAMESPACES
-    for operation in agents_server_tools.ASYNC_START_RESULT_OPERATIONS
-}
-AGENTS_SERVER_HOOK_TOOL_NAMES = (
-    _AGENTS_SERVER_TOOL_NAMES | _AGENTS_SERVER_SHOW_TOOLS | _AGENTS_SERVER_LIST_TOOLS | _ASYNC_START_RESULT_TOOLS
-)
-
-
-_AGENTS_SERVER_SESSION_CWD_KEY = "agents_server_cwd_by_session"
-
-
-_AGENTS_SERVER_SESSION_STATE_KEY = "agents_server_sessions"
-
+REPEATED_OUTCOME_TOOL = "functions.exec"
 _OPERATION_OBSERVATIONS = "recent_tool_operation_observations"
 _OPERATION_WINDOW_SECONDS = 300
-
-
-def _extract_agents_server_structured_response(tool_response: object) -> dict:
-    if isinstance(tool_response, dict):
-        structured = tool_response.get("structuredContent")
-        return structured if isinstance(structured, dict) else tool_response
-    if isinstance(tool_response, str):
-        try:
-            parsed = json.loads(tool_response)
-        except json.JSONDecodeError, TypeError:
-            return {}
-        return _extract_agents_server_structured_response(parsed) if isinstance(parsed, dict) else {}
-    return {}
 
 
 def _exec_envelope_outcome(response: object) -> str | None:
@@ -114,13 +35,13 @@ def _exec_envelope_outcome(response: object) -> str | None:
     return "前進" if lines[0] == "Script completed" else None
 
 
-def _operation_outcome(payload: dict, tool_name: str) -> str | None:
+def _operation_outcome(payload: dict) -> str | None:
     if payload.get("hook_event_name") == "PostToolUseFailure":
         return "実行失敗"
     if payload.get("hook_event_name") != "PostToolUse":
         return None
     response = payload.get("tool_response")
-    if tool_name == "functions.exec" and (outcome := _exec_envelope_outcome(response)) is not None:
+    if (outcome := _exec_envelope_outcome(response)) is not None:
         return outcome
     if isinstance(response, str):
         try:
@@ -129,51 +50,26 @@ def _operation_outcome(payload: dict, tool_name: str) -> str | None:
             return None
     if not isinstance(response, dict):
         return None
-    value = _extract_agents_server_structured_response(response)
+    structured = response.get("structuredContent")
+    value = structured if isinstance(structured, dict) else response
     if any(part.get(key) is True for part in (response, value) for key in ("isError", "is_error", "timed_out")):
         return "実行失敗"
-    if tool_name == "functions.exec":
-        exit_code = value.get("exit_code")
-        return (
-            ("前進" if exit_code == 0 else "実行失敗")
-            if isinstance(exit_code, int) and not isinstance(exit_code, bool)
-            else None
-        )
-    if tool_name.endswith("__start_status"):
-        match value.get("request_status"):
-            case "unknown" | "not_found":
-                return "起動結果が未確定"
-            case "failed":
-                return "実行失敗"
-            case "started":
-                return "前進" if isinstance(value.get("session_id"), str) else None
-            case _:
-                return None
-    if tool_name.endswith("__start_submit"):
+    exit_code = value.get("exit_code")
+    if not isinstance(exit_code, int) or isinstance(exit_code, bool):
         return None
-    if isinstance(value.get("sessions"), list) or isinstance(value.get("session_id"), str):
-        return "前進"
-    if "error" in value and "status" not in value:
-        return "実行失敗"
-    return None
+    return "前進" if exit_code == 0 else "実行失敗"
 
 
 def operation_notice(payload: dict, *, now: float) -> NoticeText | None:
-    tool_name = payload.get("tool_name")
     session_id = payload.get("session_id")
-    if not isinstance(session_id, str) or not session_id or not isinstance(tool_name, str):
+    if not isinstance(session_id, str) or not session_id or payload.get("tool_name") != REPEATED_OUTCOME_TOOL:
         return None
-    if tool_name in AGENTS_SERVER_HOOK_TOOL_NAMES:
-        family, operation = "agents_server", tool_name.rsplit("__", 1)[-1]
-    elif tool_name == "functions.exec":
-        family = operation = tool_name
-    else:
+    if (outcome := _operation_outcome(payload)) is None:
         return None
-    if (outcome := _operation_outcome(payload, tool_name)) is None:
-        return None
+    family = operation = REPEATED_OUTCOME_TOOL
     args = payload.get("tool_input")
     if isinstance(args, dict):
-        target = tuple(args.get(key, "") for key in ("request_id", "session_id", "cwd", "input"))
+        target = tuple(args.get(key, "") for key in ("cwd", "input"))
         target = tuple(value[:1024] if isinstance(value, str) else "" for value in target)
     else:
         target = (args[:1024],) if isinstance(args, str) else ()
@@ -198,9 +94,7 @@ def operation_notice(payload: dict, *, now: float) -> NoticeText | None:
         else:
             same_status = previous.get("status") == outcome
             same_target = previous.get("signature") == signature
-            # 別々の依頼の起動が失敗しても、同じ操作の再試行ではない。 pyfltr: allow-comment(判断の理由)
-            contiguous = same_status and (same_target or outcome == "実行失敗" and operation != "start_status")
-            count = min(previous.get("count", 0) + 1, 3) if contiguous else 1
+            count = min(previous.get("count", 0) + 1, 3) if same_status else 1
             if count == 2:
                 notice = repeated_tool_outcome(
                     family=family,
@@ -222,481 +116,11 @@ def operation_notice(payload: dict, *, now: float) -> NoticeText | None:
     return notice if update_state(session_id, record) else None
 
 
-def _agents_server_response_failed(response: object, *, moved_to_background: bool) -> bool:
-    if isinstance(response, str):
-        if response.lstrip().startswith("ToolError:"):
-            return True
-        try:
-            response = json.loads(response)
-        except json.JSONDecodeError:
-            return not moved_to_background
-    if isinstance(response, dict):
-        if response.get("isError") is True or response.get("is_error") is True:
-            return True
-        structured = response.get("structuredContent")
-        if isinstance(structured, dict):
-            return _agents_server_response_failed(structured, moved_to_background=moved_to_background)
-        if "error" in response and "status" not in response:
-            return True
-        if "content" not in response:
-            return False
-        response = response["content"]
-    if isinstance(response, list):
-        texts = [entry.get("text") for entry in response if isinstance(entry, dict) and entry.get("type") == "text"]
-        return any(
-            _agents_server_response_failed(text, moved_to_background=moved_to_background)
-            for text in texts
-            if isinstance(text, str)
-        )
-    return False
-
-
-def _is_nonempty_absolute_cwd(value: object) -> bool:
-    return isinstance(value, str) and bool(value.strip()) and pathlib.PurePath(value).is_absolute()
-
-
-def _agents_server_remote_session_id(tool_input: object, structured: dict, tool_name: str) -> str | None:
-    source = structured if tool_name in _AGENTS_SERVER_START_TOOLS else tool_input
-    value = source.get("session_id") if isinstance(source, dict) else None
-    return value if isinstance(value, str) and value else None
-
-
-def _agents_server_recorded_cwd(session_id: str, payload: dict, structured: dict, tool_name: str) -> object:
-    tool_input = payload.get("tool_input")
-    if tool_name in _AGENTS_SERVER_START_TOOLS:
-        handoff_from = tool_input.get("handoff_from") if isinstance(tool_input, dict) else None
-        if isinstance(handoff_from, str) and handoff_from:
-            response_cwd = structured.get("cwd")
-            return response_cwd if _is_nonempty_absolute_cwd(response_cwd) else None
-        input_cwd = tool_input.get("cwd") if isinstance(tool_input, dict) else None
-        if _is_nonempty_absolute_cwd(input_cwd):
-            return input_cwd
-        defaults = structured.get("defaults")
-        decided = defaults.get("cwd") if isinstance(defaults, dict) else None
-        return decided if _is_nonempty_absolute_cwd(decided) else None
-    state = read_state(session_id)
-    remote_session_id = _agents_server_remote_session_id(tool_input, structured, tool_name)
-    cwd_map = state.get(_AGENTS_SERVER_SESSION_CWD_KEY)
-    return cwd_map.get(remote_session_id) if isinstance(cwd_map, dict) else None
-
-
-def _agents_server_model_type(tool_input: dict, operation: str) -> str | None:
-    tool_input = _agents_server_tool_names.canonical_arguments(tool_input)
-    model_type = tool_input.get("model_type")
-    if isinstance(model_type, str):
-        return model_type
-    mode = _agents_server_tool_names.start_mode(operation, tool_input)
-    if mode == "task":
-        task_path = tool_input.get("subagent_md_path")
-        if not isinstance(task_path, str):
-            return None
-        path = pathlib.Path(task_path)
-        if not path.is_absolute():
-            name = f"{task_path}{task_documents.TASK_DOCUMENT_SUFFIX}"
-
-            path = task_documents.role_document_directory(launch_prompts.PLUGIN_ROOT) / name
-        declaration = task_documents.read_declaration(path)
-        return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
-    if mode == "delegate" and operation in _agents_server_tool_names.START_OPERATIONS:
-        return _agents_server_tool_names.DELEGATE_STEP
-    return None if mode is None else _agents_server_tool_names.START_MODE_MODEL_TYPES.get(mode)
-
-
-def _agents_server_missing_response_fields(session_id: str, payload: dict, structured: dict, tool_name: str) -> list[str]:
-    operation = tool_name.rsplit("__", 1)[-1]
-    if operation == "stop":
-        return []
-    missing: list[str] = []
-    if not structured:
-        missing.append("response")
-    required_fields: tuple[str, ...]
-    if tool_name in _AGENTS_SERVER_START_TOOLS:
-        required_fields = ("session_id", "status", "root_session_id")
-    elif tool_name in _AGENTS_SERVER_LIST_TOOLS:
-        required_fields = ("root_session_id",)
-    elif operation in {"wait", "kill"}:
-        required_fields = ("status",)
-    elif operation == "send_message":
-        required_fields = ("delivery",)
-    else:
-        required_fields = ()
-    for field in required_fields:
-        value = structured.get(field)
-        if (
-            not isinstance(value, str)
-            or not value.strip()
-            or (field == "root_session_id" and not shared_layout.valid_session_id(value))
-        ):
-            missing.append(field)
-    if tool_name in _AGENTS_SERVER_START_TOOLS and not _is_nonempty_absolute_cwd(
-        _agents_server_recorded_cwd(session_id, payload, structured, tool_name)
-    ):
-        missing.append("cwd")
-    return missing
-
-
-def _live_child_session_cwds(structured: dict) -> list[tuple[str, str]]:
-    entries = structured.get("live_child_sessions")
-    if not isinstance(entries, list):
-        return []
-    pairs: list[tuple[str, str]] = []
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        child_session_id = entry.get("session_id")
-        child_cwd = entry.get("cwd")
-        if isinstance(child_session_id, str) and child_session_id and isinstance(child_cwd, str) and child_cwd:
-            pairs.append((child_session_id, child_cwd))
-    return pairs
-
-
-def _record_child_session_cwds(session_id: str, structured: dict, tool_input: dict, owner_agent_id: str) -> None:
-    """成功した`show`の応答から、対象と稼働中の子のcwdを回復する。
-
-    回復は、永続session登録簿の`launcher_session_id`が呼出会話と、記録の`launcher_agent_id`が呼出主体と一致する時だけ行う。
-    `root_session_id`や変更できる`owner_agent_id`だけでは所有の根拠にせず、所有不明・他者・応答ID不一致・空や相対のcwdでは
-    回復せずに遮断を保つ。 pyfltr: allow-comment(判断の理由)
-    """
-    remote_session_id = tool_input.get("session_id")
-    if not isinstance(remote_session_id, str) or structured.get("session_id") != remote_session_id:
-        return
-    pairs = [
-        (remote_session_id, structured.get("cwd")),
-        *(pair for pair in _live_child_session_cwds(structured) if pair[0] != remote_session_id),
-    ]
-    pairs = [
-        (remote_id, cwd)
-        for remote_id, cwd in pairs
-        if shared_layout.valid_session_id(remote_id)
-        and _is_nonempty_absolute_cwd(cwd)
-        and session_launchers.launcher_of(remote_id) == session_id
-    ]
-    if not pairs:
-        return
-
-    def _mutator(state: dict) -> dict | None:
-        cwd_map = state.setdefault(_AGENTS_SERVER_SESSION_CWD_KEY, {})
-        changed = False
-        for child_session_id, child_cwd in pairs:
-            record = session_record(state, child_session_id)
-            if record is None or record.get("launcher_agent_id") != owner_agent_id:
-                continue
-            if cwd_map.get(child_session_id) != child_cwd:
-                cwd_map[child_session_id] = child_cwd
-                changed = True
-        return state if changed else None
-
-    update_state(session_id, _mutator)
-
-
-def _record_agents_server_root_alias(session_id: str, structured: dict) -> None:
-    if _delegated_session.owner_session_id(os.environ) is not None:
-        return
-    root_session_id = structured.get("root_session_id")
-    if not shared_layout.valid_session_id(session_id):
-        return
-    if not isinstance(root_session_id, str) or not shared_layout.valid_session_id(root_session_id):
-        return
-    shared_roots.write_root_alias(session_id, root_session_id)
-
-
-def _record_agents_server_session_state(
-    session_id: str,
-    structured: dict,
-    *,
-    operation: str,
-    owner_agent_id: str,
-    cwd: str | None = None,
-    model_type: str | None = None,
-    remote_session_id: str | None = None,
-    fallback_status_host_session: str | None = None,
-) -> NoticeText | None:
-    if remote_session_id is None:
-        value = structured.get("session_id")
-        remote_session_id = value if isinstance(value, str) and value else None
-    if remote_session_id is None:
-        return None
-
-    def _mutator(state: dict) -> dict | None:
-        sessions = state.setdefault(_AGENTS_SERVER_SESSION_STATE_KEY, {})
-        previous = sessions.get(remote_session_id)
-        previous = previous if isinstance(previous, dict) else {}
-        status = structured.get("status")
-        if operation == "send_message":
-            delivery = structured.get("delivery")
-            status = "running" if delivery in {"reply_started", "reply_ambiguous"} else previous.get("status")
-        if not isinstance(status, str):
-            return None
-        record = dict(previous)
-        record.pop("cwd", None)
-        record.pop("_".join(("result", "retrieved")), None)
-        record.update({"session_id": remote_session_id, "status": status})
-        if model_type is not None:
-            record["model_type"] = model_type
-        if operation in _AGENTS_SERVER_START_OPERATIONS:
-            record["pending_observation"] = True
-            record["owner_agent_id"] = owner_agent_id
-            record.setdefault("launcher_agent_id", owner_agent_id)
-        elif operation == "send_message":
-            delivery = structured.get("delivery")
-
-            if delivery in {"reply_started", "reply_ambiguous"}:
-                record["pending_observation"] = True
-                record["owner_agent_id"] = owner_agent_id
-        elif operation == "kill":
-            record["pending_observation"] = False
-        kill_requested = structured.get("kill_requested")
-        if isinstance(kill_requested, bool):
-            record["kill_requested"] = kill_requested
-        turn_id = structured.get("turn_id")
-        if isinstance(turn_id, str) and turn_id:
-            record["turn_id"] = turn_id
-        if status == "running":
-            record.pop("error", None)
-        elif structured.get("error") is not None:
-            record["error"] = structured["error"]
-        if structured.get("agent_message") is not None:
-            record["agent_message"] = structured["agent_message"]
-        changed = sessions.get(remote_session_id) != record
-        if changed:
-            if (
-                previous.get("pending_observation") is False
-                and previous.get("owner_agent_id") == owner_agent_id
-                and record.get("pending_observation") is True
-                and record.get("owner_agent_id") == owner_agent_id
-            ):
-                resolve_notice_in_state(state, "agents_server_session_advisor", "evaluate", subject=owner_agent_id)
-            sessions[remote_session_id] = record
-        cwd_map = state.setdefault(_AGENTS_SERVER_SESSION_CWD_KEY, {})
-        if isinstance(cwd, str) and cwd and cwd_map.get(remote_session_id) != cwd:
-            cwd_map[remote_session_id] = cwd
-            changed = True
-
-        for child_session_id, child_cwd in _live_child_session_cwds(structured):
-            if cwd_map.get(child_session_id) != child_cwd:
-                cwd_map[child_session_id] = child_cwd
-                changed = True
-        return state if changed else None
-
-    update_state(session_id, _mutator)
-    starts_reply = operation == "send_message" and structured.get("delivery") in {"reply_started", "reply_ambiguous"}
-    if operation in _AGENTS_SERVER_START_OPERATIONS or starts_reply:
-        try:
-            identity = shared_roots.resolve_wait_identity(os.environ, None)
-            if (
-                identity is None
-                and _delegated_session.owner_session_id(os.environ) is not None
-                and fallback_status_host_session is not None
-                and shared_layout.valid_session_id(fallback_status_host_session)
-            ):
-                environment = dict(os.environ)
-                environment["AGENT_TOOLKIT_STATUS_HOST_SESSION"] = fallback_status_host_session
-                identity = shared_roots.resolve_wait_identity(environment, None)
-        except ValueError as error:
-            return agents_server_wait_registration_failed(error=str(error))
-        if identity is not None and shared_layout.valid_session_id(remote_session_id):
-            wait_targets.retain_wait_targets(
-                identity.root_session_id,
-                identity.file_name,
-                [remote_session_id],
-            )
-    return None
-
-
-def _remove_agents_server_session_record(session_id: str, remote_session_id: str | None) -> None:
-    if remote_session_id is None:
-        return
-
-    def _mutator(state: dict) -> dict | None:
-        sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
-        if not isinstance(sessions, dict) or remote_session_id not in sessions:
-            return None
-        del sessions[remote_session_id]
-        return state
-
-    update_state(session_id, _mutator)
-
-
-def _clear_agents_server_pending_observation(session_id: str, owner_agent_id: str) -> None:
-    def _mutator(state: dict) -> dict | None:
-        sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
-        if not isinstance(sessions, dict):
-            return None
-        changed = False
-        for record in sessions.values():
-            if (
-                isinstance(record, dict)
-                and record.get("owner_agent_id") == owner_agent_id
-                and record.get("pending_observation") is not False
-            ):
-                record["pending_observation"] = False
-                changed = True
-        return state if changed else None
-
-    update_state(session_id, _mutator)
-
-
-def _record_agents_server_observation_attempt(
-    session_id: str,
-    tool_input: dict,
-    *,
-    operation: str,
-) -> None:
-    """実行環境が呼び出しをバックグラウンドタスクへ移すと構造化応答が返らないため、応答の`session_id`と`status`を入力と
-    する`_record_agents_server_session_state`は何も更新せずに戻る。 pyfltr: allow-comment(外部制約)
-    """
-    if operation != "kill":
-        return
-    remote_session_id = tool_input.get("session_id")
-    if not isinstance(remote_session_id, str) or not remote_session_id:
-        return
-
-    def _mutator(state: dict) -> dict | None:
-        sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
-        if not isinstance(sessions, dict):
-            return None
-        record = sessions.get(remote_session_id)
-        if not isinstance(record, dict) or record.get("pending_observation") is False:
-            return None
-        record["pending_observation"] = False
-        return state
-
-    update_state(session_id, _mutator)
-
-
 def runs_agents_wait(command: object) -> bool:
     return isinstance(command, str) and any(map(is_agents_wait_command, bash_commands(command)))
 
 
-def record_wait_observation_attempt(session_id: str, command: str, owner_agent_id: str) -> None:
-    if runs_agents_wait(command):
-        _clear_agents_server_pending_observation(session_id, owner_agent_id)
-
-
-def observe_tool(
-    payload: dict, session_id: str, tool_name: str, tool_input: dict, *, moved_to_background: bool
-) -> list[NoticeText]:
-    if tool_name not in AGENTS_SERVER_HOOK_TOOL_NAMES:
-        return []
-    response = payload.get("tool_response", {})
-    if payload.get("hook_event_name") == "PostToolUseFailure" or _agents_server_response_failed(
-        response, moved_to_background=moved_to_background
-    ):
-        return []
-    structured = _extract_agents_server_structured_response(response)
-    if tool_name in _ASYNC_START_RESULT_TOOLS:
-        child = agents_server_tools.async_started_child_id(structured)
-        if child is None or session_record(read_state(session_id), child) is not None:
-            return []
-        tool_name = tool_name.rsplit("__", 1)[0] + "__start"
-        tool_input = {"cwd": structured.get("cwd"), "model_type": structured.get("model_type")}
-        payload = {**payload, "tool_input": tool_input}
-        structured = {**structured, "status": "running"}
-    _record_agents_server_root_alias(session_id, structured)
-
-    if tool_name in _AGENTS_SERVER_SHOW_TOOLS:
-        _record_child_session_cwds(session_id, structured, tool_input, resolve_hook_agent_id(payload))
-        return []
-
-    if tool_name in _AGENTS_SERVER_LIST_TOOLS:
-        missing = _agents_server_missing_response_fields(session_id, payload, structured, tool_name)
-        if not missing:
-            return []
-        return [agents_server_missing_response(operation="list", missing=missing)]
-
-    warnings: list[NoticeText] = []
-    operation = tool_name.rsplit("__", 1)[-1]
-    owner_agent_id = resolve_hook_agent_id(payload)
-    if tool_name in _AGENTS_SERVER_DIAGNOSTIC_TOOLS and not moved_to_background:
-        missing = _agents_server_missing_response_fields(session_id, payload, structured, tool_name)
-        if missing:
-            warnings.append(agents_server_missing_response(operation=operation, missing=missing))
-    remote_session_id = _agents_server_remote_session_id(tool_input, structured, tool_name)
-    if moved_to_background:
-        _record_agents_server_observation_attempt(session_id, tool_input, operation=operation)
-        return warnings
-    fallback_status_host_session = session_id if tool_name.startswith("mcp__agents_server__") else None
-    if tool_name in _AGENTS_SERVER_START_TOOLS:
-        cwd_value = _agents_server_recorded_cwd(session_id, payload, structured, tool_name)
-        if isinstance(tool_input.get("handoff_from"), str):
-            restored_type = structured.get("model_type")
-            model_type = restored_type if isinstance(restored_type, str) else None
-        else:
-            model_type = _agents_server_model_type(tool_input, operation)
-        failure = _record_agents_server_session_state(
-            session_id,
-            structured,
-            operation=operation,
-            owner_agent_id=owner_agent_id,
-            cwd=cwd_value if isinstance(cwd_value, str) else None,
-            model_type=model_type,
-            remote_session_id=remote_session_id,
-            fallback_status_host_session=fallback_status_host_session,
-        )
-    elif operation == "stop":
-        _remove_agents_server_session_record(session_id, remote_session_id)
-        failure = None
-    else:
-        if operation == "send_message":
-            send_delivery_ids.release(session_id, owner_agent_id, tool_input)
-        failure = _record_agents_server_session_state(
-            session_id,
-            structured,
-            operation=operation,
-            owner_agent_id=owner_agent_id,
-            remote_session_id=remote_session_id,
-            fallback_status_host_session=fallback_status_host_session,
-        )
-    if failure is not None:
-        warnings.append(failure)
-    return warnings
-
-
-def session_record(state: dict, remote_session_id: object) -> dict | None:
-    sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
-    if not isinstance(sessions, dict) or not isinstance(remote_session_id, str):
-        return None
-    record = sessions.get(remote_session_id)
-    return record if isinstance(record, dict) else None
-
-
-def has_pending_owned_observation(state: object, owner_agent_id: str, *, conversation_id: str | None = None) -> bool:
-    if not isinstance(state, dict):
-        return False
-    return next(_pending_owned_observations(state, owner_agent_id, conversation_id), None) is not None
-
-
-def pending_session_ids(state: dict, owner_agent_id: str, *, conversation_id: str | None = None) -> list[str]:
-    return sorted(_pending_owned_observations(state, owner_agent_id, conversation_id))
-
-
-def _pending_owned_observations(state: dict, owner_agent_id: str, conversation_id: str | None) -> Iterator[str]:
-    sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
-    if not isinstance(sessions, dict):
-        return
-    owned = {
-        session_id: record
-        for session_id, record in sessions.items()
-        if isinstance(session_id, str) and isinstance(record, dict) and record.get("owner_agent_id") == owner_agent_id
-    }
-    runner_agents = {session_id for session_id in owned if agents_db.is_agent_id(session_id)}
-    if runner_agents:
-        receivable = receivable_runner_agents(conversation_id)
-        yield from (session_id for session_id in runner_agents if receivable.get(session_id))
-    for session_id, record in owned.items():
-        if session_id in runner_agents or record.get("pending_observation") is not True:
-            continue
-        reference = record.get("wait_result_run")
-        if (
-            conversation_id
-            and isinstance(reference, dict)
-            and wait_body_observation.was_delivered(conversation_id, session_id, reference)
-        ):
-            continue
-        yield session_id
-
-
-def receivable_runner_agents(conversation_id: str | None) -> dict[str, bool]:
+def receivable_agents(conversation_id: str | None) -> dict[str, bool]:
     try:
         identity = shared_roots.resolve_wait_identity(os.environ, None)
     except ValueError:
@@ -709,44 +133,14 @@ def receivable_runner_agents(conversation_id: str | None) -> dict[str, bool]:
     return agents_db.receivable(root, writer, recipient, parent=os.environ.get(agents_db.AGENT_ENV))
 
 
-def retained_running_session_ids(state: dict, owner_agent_id: str, *, conversation_id: str | None = None) -> list[str]:
+def pending_agents(conversation_id: str | None) -> list[str]:
+    return sorted(agent_id for agent_id, waited in receivable_agents(conversation_id).items() if waited)
+
+
+def waits_for_agents() -> bool:
+    """`atk agents wait`は、受け取れる担当の全部を1つのロックの下で待つ。 pyfltr: allow-comment(外部制約)"""
     identity = shared_roots.resolve_wait_identity(os.environ, None)
-    if identity is None:
-        return []
-    registered = _registered_wait_targets(identity.root_session_id, identity.file_name)
-    if any(map(agents_db.is_agent_id, registered)):
-        receivable = receivable_runner_agents(conversation_id)
-        registered = {name for name in registered if not agents_db.is_agent_id(name) or name in receivable}
-    return sorted(
-        identifier
-        for identifier in registered
-        if (record := session_record(state, identifier)) is not None
-        and record.get("owner_agent_id") == owner_agent_id
-        and not record.get("kill_requested")
-        and session_registry.resolve(identifier).phase in session_registry.ACTIVE_PHASES
-    )
-
-
-def own_waited_session_ids(session_ids: list[str]) -> set[str]:
-    if not session_ids:
-        return set()
-    identity = shared_roots.resolve_wait_identity(os.environ, None)
-    if identity is None or identity.file_name not in _held_wait_lock_owners(identity.root_session_id):
-        return set()
-    return set(session_ids) & _registered_wait_targets(identity.root_session_id, identity.file_name)
-
-
-def actively_waited_session_ids(session_ids: list[str]) -> set[str]:
-    root_session_id = shared_roots.resolve_conversation_root_session_id(os.environ)
-    if root_session_id is None:
-        return set()
-    targets = set(session_ids)
-    if not targets:
-        return set()
-    active: set[str] = set()
-    for owner_status_file in _held_wait_lock_owners(root_session_id):
-        active |= targets & _registered_wait_targets(root_session_id, owner_status_file)
-    return active
+    return identity is not None and identity.file_name in _held_wait_lock_owners(identity.root_session_id)
 
 
 def _held_wait_lock_owners(root_session_id: str) -> list[str]:
@@ -768,11 +162,3 @@ def _held_wait_lock_owners(root_session_id: str) -> list[str]:
         except OSError:
             continue
     return owners
-
-
-def _registered_wait_targets(root_session_id: str, owner_status_file: str) -> set[str]:
-    directory = shared_layout.wait_targets_directory(root_session_id, owner_status_file)
-    try:
-        return {path.stem for path in directory.glob("*.json")}
-    except OSError:
-        return set()

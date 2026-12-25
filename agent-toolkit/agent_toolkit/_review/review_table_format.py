@@ -252,20 +252,6 @@ def issue_content(row: list[str]) -> str:
     return issue.removesuffix(_ISSUE_MARKER) if _uses_acceptance_contract(_normalize_track(row[1]), row[2]) else issue
 
 
-def issue_key(issue: str) -> str:
-    return issue.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
-
-
-ISSUE_DIGEST_LENGTH = 16
-
-
-def issue_digest(issue: str) -> str:
-    """本文そのものを出すと受領行が本文の量で伸び、指摘が会話へ再掲されるため、固定長の値にする。
-    pyfltr: allow-comment(判断の理由)
-    """
-    return hashlib.sha256(issue_key(issue).encode()).hexdigest()[:ISSUE_DIGEST_LENGTH]
-
-
 DISPOSITION_LABEL = "採否:"
 DISPOSITION_VALUES = ("採用", "不採用", "移管")
 

@@ -6,16 +6,17 @@ LANGUAGE_FINAL_REPLY = NoticeText(
     "次の回答は通常のテキストで日本語で書いてください。"
     "途中で送った内容は翻訳や要約で繰り返さず、引用・入力素材はそのまま残してください。",
 )
-PROGRESS_SELF_CHECK_MAIN = (
-    "通知時刻は点検結果ではない。完成条件の根拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
+REPEATED_TEST_FAILURES_FIX = (
+    "次に直す前に、`agent-basics:bugfix`に従って原因を確かめ、やり方を変えてください。"
+    "変えたやり方は、次の報告に1行で書いてください。"
 )
-
-PROGRESS_SELF_CHECK_DELEGATED = (
-    "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
+ANSWERED_UWIS_FIX = (
+    "`atk wi list --configured-repos --type=uwi --state=inbox --answered=yes`で全件を確かめ、"
+    "`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」と"
+    "`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従って扱ってください。"
 )
-PROGRESS_SELF_CHECK_REPEAT = "同じ手順で進捗を点検してください。"
-PROGRESS_SELF_CHECK_RECORDS = (
-    "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」の手順で、繰り返し読む作業記録の重複も確かめてください。"
+ORPHAN_WORKTREES_FIX = (
+    "`atk lane delete --list --repo <統合先worktree>`で残っている理由を確かめ、要らないものを片付けてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。二重作用を防ぐため状態を変えるコマンドは再実行せず、欠けた範囲だけを取り直して作業を続けてください"
@@ -67,7 +68,7 @@ REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
 )
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、同時に動かす人数の上限に数えられない。",
-    "同じ依頼を`agents_server`の`start`（または`atk agents start`）で出してください。"
+    "同じ依頼を`atk agents start`で出してください。"
     "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
     "`Agent`で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",
@@ -200,6 +201,7 @@ AFTER_CONTEXT_COMPACTION = NoticeText(
     "それに依拠する前と見当たらないと答える前に、"
     "`atk run-script session-review-evidence`の`--grep`でセッション記録を検索し、原文で確かめてください。",
 )
+_COMPACT_WAIT_UNREADABLE_BODY = "起動した担当の状態を読めない: {error}。`atk agents list`で残る担当を確認してください。"
 _STARTUP_REPOSITORY_FAILURE_BODY = (
     "リポジトリ設定を確認できない: {error}。`atk config repos list`で診断を確認してください。"
     "無認可の書込を防ぐため編集可否が確定するまで直接編集しないでください（読取と診断は可）。"
@@ -224,51 +226,37 @@ ASSEMBLY: dict[str, str] = {
     "LANGUAGE_COMPLETION_BODY": "今回の完了本文を日本語の説明として判定できない。判定対象の冒頭: {plain_text}\n",
     "LANGUAGE_COMPLETION_FIX": "検出された箇所が自身の説明なら、成果・判断・未達と指定の返却形式、引用・入力素材を保って次の"
     "説明は日本語で書いてください。日本語以外が引用・入力素材・技術的な識別子だけなら、完了本文の書き直しや再出力は不要です。",
-    "PROGRESS_SELF_CHECK_ELAPSED_TEXT": "この主体の初回観測から{elapsed}たった。",
-    "PROGRESS_SELF_CHECK_ELAPSED_TEXT_2": "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。",
-    "PROGRESS_SELF_CHECK_PREVIOUS_TEXT": "前回の通知から{previous}たった。",
+    "REPEATED_TEST_FAILURES": "前の点検の後に、同じ試験が繰り返し失敗し、成功を確かめていない: {tests}。",
+    "REPEATED_TEST_FAILURE": "`{test}`（{count}回）",
+    "ANSWERED_UWIS": "回答が届いたのに、まだ着手していないUWIがある: {names}。",
+    "ANSWERED_UWIS_UNKNOWN": "回答が届いて未着手のUWIがあるかを確かめられない（{error}）。",
+    "ORPHAN_WORKTREES_REMOVABLE": "使うレーンがなく、回収できる作業ツリーがある: {paths}。",
+    "ORPHAN_WORKTREES_RETAINED": "使うレーンがなく、24時間を過ぎても残っている作業ツリーがある: {paths}。",
+    "ORPHAN_WORKTREES_UNKNOWN": "使うレーンのない作業ツリーの一覧を取得できない（{error}）。",
+    "LISTED_REST": "、ほか{count}件",
     "AWAITING_RESULT_SUMMARY_BODY": "{identifier}（返却から {seconds} 秒）",
     "PENDING_DELEGATES": "未回収: {identifiers}",
     "COMPACT_OWN_WAIT": "自セッションが待機中: {identifiers}。",
     "COMPACT_NO_OWN_WAIT": "自セッションに有効な待機なし。別セッションの待機は自分の待機に数えない。",
     "COMPACT_RESTART_WAIT": "待機の再開が必要: {identifiers}。自セッションから `atk agents wait` で回収してください。",
     "COMPACT_KEEP_WAIT": "待機の再開は不要。",
-    "COMPACT_AWAITING_DELEGATES": "応答待ち: {summary}。役割が求める指示を `send_message` で返してください。",
-    "AGENTS_SERVER_PENDING_RESULTS_DESCRIPTION": "登録済みの未終了sessionについて、現在有効な待機・自動再開の保証を確認できな"
-    "い。",
-    "AGENTS_SERVER_PENDING_RESULTS_DESCRIPTION_2": "`agents_server`の`session`に、観測を試みていない作業が残っている。",
-    "AGENTS_SERVER_PENDING_RESULTS_PART": "{description}\n対象session: {pending}",
+    "COMPACT_AWAITING_DELEGATES": "応答待ち: {summary}。役割が求める指示を `atk agents send-message` で返してください。",
+    "AGENTS_SERVER_PENDING_RESULTS_PART": "起動した担当に、結果を受け取っていないものがある。\n担当: {pending}",
     "AGENTS_SERVER_PENDING_RESULTS_PART_2": "完了通知の保存出力と終了状態を回収し、その結果で残る対象を特定してください。失敗"
     "・通知不着や別の未回収対象がある場合だけ、次の待機を選んでください。",
     "AGENTS_SERVER_PENDING_RESULTS_PART_3": "バックグラウンド実行が使えるなら実行ホストで引数なしの `atk agents wait` を単独"
     "でバックグラウンド起動し、起動を確認してからターンを終えてください。バックグラウンド実行が使えないなら同じターンでフォア"
-    "グラウンド回収してください。結果が不要なら`kill(session_id)`で破棄してから終了してください。",
-    "AGENTS_SERVER_PENDING_RESULTS_PART_4": "実行ホストの`atk agents wait`で観測するか、結果が不要なら`kill(session_id)`で破"
-    "棄してから終了してください。",
+    "グラウンド回収してください。結果が不要なら`atk agents kill <session_id> --stop`で破棄してから終了してください。",
+    "AGENTS_SERVER_PENDING_RESULTS_PART_4": "実行ホストの`atk agents wait`で観測するか、結果が不要なら"
+    "`atk agents kill <session_id> --stop`で破棄してから終了してください。",
     "AGENTS_SERVER_PENDING_RESULTS_PART_5": "応答待ち: {awaiting_result_summary}",
-    "AGENTS_SERVER_PENDING_RESULTS_PART_6": "役割が求める指示を`send_message`で返してください。",
+    "AGENTS_SERVER_PENDING_RESULTS_PART_6": "役割が求める指示を`atk agents send-message`で返してください。",
     "REPEATED_TOOL_OUTCOME_SCOPE": "同じ操作で",
     "REPEATED_TOOL_OUTCOME_SCOPE_2": "{previous_operation}と{operation}で",
     "REPEATED_TOOL_OUTCOME_PROGRESS": "最後に応答を確認した操作: {last_progress}。",
     "REPEATED_TOOL_OUTCOME_PROGRESS_2": "直近の前進は未確認。",
     "REPEATED_TOOL_OUTCOME_BODY": "{family}: {scope}「{outcome}」が続いた。{progress}同じ前提の再試行で新しい証拠が得られるか"
     "を確かめ、個別の入力と共通の依存先を別々に調べてください。処理中や送達の不明は失敗と区別し、二重実行を防ぐため元の操作を重複して起動しないでください。",
-    "AGENTS_SERVER_MISSING_RESPONSE_BODY": "`list`の応答で{fields}が欠落しているか不正であり、待機対象を識別するための記録を"
-    "更新できなかった。",
-    "AGENTS_SERVER_MISSING_RESPONSE_COMPONENT": "待機対象の識別",
-    "AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE": "元の`list`応答",
-    "AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP": "対象の`session_id`が分かるなら`show`で照会する",
-    "AGENTS_SERVER_MISSING_RESPONSE_RETRY": "誤判定を防ぐため識別できるまで対象の状態を推定せず、修復後に読取だけを再試行する",
-    "AGENTS_SERVER_MISSING_RESPONSE_BODY_2": "{operation}の応答で{fields}が欠落しているか不正であり、終了観測の必要な対象を記"
-    "録できない。",
-    "AGENTS_SERVER_MISSING_RESPONSE_COMPONENT_2": "起動済みセッションの追跡",
-    "AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE_2": "元の応答と表示された識別子",
-    "AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP_2": "`atk agents wait` で識別済みの対象の終了を観測する。結果が不要なら認可の"
-    "範囲で `kill` する",
-    "AGENTS_SERVER_MISSING_RESPONSE_RETRY_2": "二重起動を防ぐため元の起動は再発行せず、追跡だけを回復する",
-    "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_BODY": "`agents_server`の待機対象を登録できない: {error}",
-    "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX": "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agen"
-    "ts_server`の`show`で確認してください。",
     "TRUNCATED_OUTPUT_BODY": "観測した元の出力量は{tokens}トークン。{truncated_output_guidance}",
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     "REVIEW_RECEIPT_MATERIALS_TOPIC": "レビュー返却を受領した。採否を判断する前に、返却が指定した資料を確認してください: ",

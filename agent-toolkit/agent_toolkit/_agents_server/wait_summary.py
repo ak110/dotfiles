@@ -8,7 +8,7 @@ from typing import Any, TypedDict
 
 from agent_toolkit._atk import output_file
 from agent_toolkit._common import session_registry
-lazy from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state
+lazy from agent_toolkit._agents_server import result_projection, state
 
 TERMINAL_LINE_PREFIX = "終了行: "
 WAIT_BODY_START_PREFIX = "本文開始: session_id="
@@ -91,7 +91,7 @@ def _terminal_overview(rows: list[Mapping[str, Any]]) -> str:
             continue
         if match := _SUCCESSOR_RE.search(action):
             started.append(f"{name}→{match.group(2)}")
-        elif "handoff_from" in action:
+        elif "--handoff-from" in action:
             required.append(name)
     lines = [f"{TERMINAL_OVERVIEW_PREFIX}{len(rows)}件 {'、'.join(entries)}\n"]
     if required:
@@ -172,9 +172,6 @@ def terminal_line(result: Mapping[str, Any]) -> str:
             if key not in _SUMMARY_LEADING_KEYS and key not in _SUMMARY_EXCLUDED_KEYS
         ),
     ]
-    unfinished_waits = _unfinished_wait_count(result.get("error"))
-    if unfinished_waits is not None:
-        fields.append(f"unfinished_waits={unfinished_waits}")
     return f"{TERMINAL_LINE_PREFIX}{' '.join(fields)}"
 
 
@@ -213,16 +210,6 @@ def _body_within(session_id: str, body: str, remaining: int) -> tuple[str, int]:
 
 def _utf8_size(text: str) -> int:
     return len(text.encode("utf-8"))
-
-
-def _unfinished_wait_count(error: object) -> int | None:
-    if not isinstance(error, dict) or error.get(turn_state.HELD_RESULT_FINALIZED_KEY) is not True:
-        return None
-    return sum(
-        len(identifiers)
-        for key in (resume_waits.UNFINISHED_BACKGROUND_TASKS_KEY, resume_waits.UNOBSERVED_SESSIONS_KEY)
-        if isinstance(identifiers := error.get(key), list)
-    )
 
 
 class InterruptedTarget(TypedDict):

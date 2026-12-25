@@ -227,7 +227,7 @@ def _main(argv: list[str] | None) -> int:
         "--forge",
         choices=("auto", "github", "gitlab"),
         default="auto",
-        help=("ホスティングの種類。省略時は--repoのホストから決める"),
+        help=("ホスティングの種類。省略時は--repoのホスト名と、gh・glabに登録したホストから決める"),
     )
     parser.add_argument(
         "--follow-cancelled",

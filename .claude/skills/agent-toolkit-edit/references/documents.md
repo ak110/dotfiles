@@ -24,8 +24,12 @@
   `__doc__`を`--help`に使うファイルでは、印が画面に出るため付けない（付けなくてもチェックを通る）。
   今の動作の説明は書かない。
 - WIの登録から公開までの段と担当は`docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」にある。
-  ユーザーの運用形態、WIの登録方法、回答の操作が変わるときは、`docs/guide/claude-code-workflows.md`「推奨ワークフロー」も同じ変更でそろえる。
-- `docs/guide/claude-code-models.md`「設定確認」は、ユーザーが実行する確認のコマンド、期待する結果、復旧の手順が変わるときに直す。
+- ユーザーの操作が変わるときは、利用ガイドの次の節も同じ変更でそろえる。
+  - 頼み方の種類と選び方: `docs/guide/requests.md`「頼み方を選ぶ」。
+  - WIの登録と登録後の変更: `docs/guide/requests.md`「AWIを登録する」。
+  - UWIの回答: `docs/guide/requests.md`「UWIに答える」。
+  - process-loopの起動・常駐・指示・停止: `docs/guide/process-loop.md`「始める」「常駐させる」「指示を伝える」「止める」。
+  - 確認のコマンド、期待する結果、復旧の手順: `docs/guide/index.md`の表から選んだ機能のページの該当する節と「困った時」。
 - `.chezmoi-source/dot_codex/AGENTS.md`は`.chezmoi-source/dot_claude/rules/myprojects-common.md`から生成する。
   Codexのメインへは最初に読むスキル`agent-toolkit:atk-mode`をSessionStartのhook案内で届ける。
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
@@ -59,7 +63,7 @@ basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で
 観測に基づく技術的条文の新設と改訂は、`agent-basics:evidence-standards/SKILL.md`「性能測定・仮説検証・経験保存・技術条文・コード不一致」に従い、このリポジトリでは次のとおり記録する。
 
 1. 観測の記録は`docs/development/audit-records.md`の索引から選ぶ記録ファイルへ置き、見出しを`<ファイルパス>：<節名>：<日付>`とする。
-   監査記録の冗長化を防ぐため、記録には観測日・観測時バージョン・再検証手段の3項目だけを書き、条文の言い換えは書かない。
+   監査記録の冗長化を防ぐため、記録には観測日・観測時バージョン・再検証手段の3項目（根拠が試行の結果なら、結論とWIの名前も）だけを書き、条文の言い換えは書かない。
    記録ファイルは、まず`git grep -n '<ファイルパス>' -- 'docs/development/audit-records*.md'`で同じ条文の既存記録を探し、なければ索引の主題から選ぶ。
 2. 環境更新ごとの本文陳腐化を防ぐため、条文の本文には観測環境とモデルのバージョンを書かず監査記録側へ置く（対象製品のバージョンは本文に書いてよい）。
 3. 記録の所在の示し方は、文書の配布の範囲で分ける。

@@ -6,11 +6,10 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     claude,
-    mcp_tools,
     record_paths,
     resume_waits,
     session_errors,
@@ -19,6 +18,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery
+from agent_toolkit._agents_server.operation_results import OperationResult
 from agent_toolkit._atk import config
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
@@ -30,10 +30,8 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 
-async def _call(name: str, arguments: dict[str, str]) -> CallToolResult:
-    result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name=name, arguments=arguments))
-    assert isinstance(result, CallToolResult)
-    return result
+async def _call(name: str, arguments: dict[str, str]) -> OperationResult:
+    return await agent_operations.perform(name, arguments)
 
 
 def _fake_transcript(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, predecessor: str) -> list[pathlib.Path]:
@@ -98,33 +96,27 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
 
         session.effort = "high"
         manager_conversation.use(monkeypatch, manager)
-        token = mcp_tools.CALLER.set(manager_conversation.caller_of(manager))
-        try:
-            with monkeypatch.context() as scoped:
-                scoped.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 0.1)
-                failed = await _call("send_message", {"session_id": predecessor, "prompt": "再開する"})
-            assert failed.is_error and "did not reach init" in str(failed.content)
-            assert "undetermined" in str(failed.content)
-            assert clients[1].disconnected
-            assert session.turn_seq == 2 and session.turn_completed and session.status == "failed"
-            assert (await manager_conversation.wait(manager))["status"] == "failed"
+        with monkeypatch.context() as scoped:
+            scoped.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 0.1)
+            failed = await _call("send_message", {"session_id": predecessor, "prompt": "再開する"})
+        assert failed.is_error and "did not reach init" in failed.text
+        assert "undetermined" in failed.text
+        assert clients[1].disconnected
+        assert session.turn_seq == 2 and session.turn_completed and session.status == "failed"
+        assert (await manager_conversation.wait(manager))["status"] == "failed"
 
-            arguments = (
-                {"handoff_from": predecessor} if action == "start" else {"session_id": predecessor, "prompt": "再開する"}
-            )
-            with monkeypatch.context() as scoped:
-                extracted = _fake_transcript(scoped, tmp_path, predecessor) if action == "start" else []
-                recovered = await _call(action, arguments)
-            assert not recovered.is_error, recovered.content
-            if action == "start":
-                assert recovered.structured_content is not None
-                assert recovered.structured_content["session_id"] == successor
-                assert len(extracted) == 1 and str(extracted[0]) in clients[2].queries[0]
-            else:
-                assert recovered.structured_content is not None
-                assert recovered.structured_content["delivery"] == "reply_started"
-        finally:
-            mcp_tools.CALLER.reset(token)
+        arguments = {"handoff_from": predecessor} if action == "start" else {"session_id": predecessor, "prompt": "再開する"}
+        with monkeypatch.context() as scoped:
+            extracted = _fake_transcript(scoped, tmp_path, predecessor) if action == "start" else []
+            recovered = await _call(action, arguments)
+        assert not recovered.is_error, recovered.text
+        if action == "start":
+            assert recovered.value is not None
+            assert recovered.value["session_id"] == successor
+            assert len(extracted) == 1 and str(extracted[0]) in clients[2].queries[0]
+        else:
+            assert recovered.value is not None
+            assert recovered.value["delivery"] == "reply_started"
 
 
 class _ConnectingClaudeClient(QueueClaudeClient):

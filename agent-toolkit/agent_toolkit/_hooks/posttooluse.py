@@ -2,9 +2,7 @@ import json
 import re
 import time
 
-from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._hooks.notice import (
-    _WARN_TAG,
     begin_delivery,
     emit_response,
     new_notices,
@@ -18,7 +16,7 @@ lazy from agent_toolkit._common import env_values, function_hook_requests, outpu
 lazy from agent_toolkit._common.bash_invocations import bash_commands
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import update_state
-lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_exit_session_command, is_atk_command
+lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_exit_session_command
 lazy from agent_toolkit._common.transcript import SEND_TO_USER_TOOL_SUFFIX
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks import background_tasks as _background_tasks
@@ -50,7 +48,6 @@ lazy from agent_toolkit._hooks.notice_render import (
 )
 lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER, SECRET_VALUES_REDACTED, SUBAGENT_MONITOR_LAUNCHED
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
-lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
 _HOOK_ID = "posttooluse"
 
@@ -156,42 +153,6 @@ def _record_bash_response_state(session_id: str, command: str, tool_response: ob
     exit_invoked = any(is_agents_exit_session_command(tokens) for tokens in commands)
     if exit_invoked and _response_has_exit_invocation(tool_response):
         update_state(session_id, _reset_process_wi_invoked)
-    _record_created_plan_file(session_id, commands, tool_response)
-
-
-_PLAN_CREATION_SCRIPT_NAME = "create_plan_files.py"
-_PLAN_CREATION_RUN_SCRIPT = "wi-processing-list-create"
-
-
-def _is_plan_creation_invocation(tokens: tuple[str, ...]) -> bool:
-    if "--help" in tokens or "-h" in tokens:
-        return False
-    if any(_PLAN_CREATION_SCRIPT_NAME in token for token in tokens):
-        return True
-    return is_atk_command(tokens) and len(tokens) >= 3 and tokens[1] == "run-script" and tokens[2] == _PLAN_CREATION_RUN_SCRIPT
-
-
-def _record_created_plan_file(session_id: str, commands: list[tuple[str, ...]], tool_response: object) -> None:
-    if not any(_is_plan_creation_invocation(tokens) for tokens in commands):
-        return
-    if isinstance(tool_response, dict):
-        if tool_response.get("exit_code", 0) != 0 or tool_response.get("interrupted"):
-            return
-        tool_response = tool_response.get("stdout")
-    for text in _response_texts(tool_response):
-        for line in text.splitlines():
-            candidate = line.strip()
-            if candidate and is_plan_main_file(candidate):
-                _record_plan_file(session_id, candidate)
-                update_state(session_id, _set_plan_mode_invoked)
-                return
-
-
-def _set_plan_mode_invoked(state: dict) -> dict | None:
-    if state.get("plan_mode_skill_invoked", False):
-        return None
-    state["plan_mode_skill_invoked"] = True
-    return state
 
 
 def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] | None:
@@ -300,29 +261,6 @@ def _free_text_answers(tool_response: object) -> list[str]:
     return texts
 
 
-def _record_plan_file(session_id: str, file_path: str) -> None:
-
-    def _set_current_plan_file_path(current_state: dict) -> dict | None:
-        if current_state.get("current_plan_file_path") == file_path:
-            return None
-        current_state["current_plan_file_path"] = file_path
-        return current_state
-
-    update_state(session_id, _set_current_plan_file_path)
-
-
-def _observe_edit_tool(session_id: str, tool_name: str, tool_input: dict, cwd: str) -> None:
-    operations = _hook_tool_input.parse_operations(tool_name, tool_input, cwd)
-    if operations is None:
-        return
-    for operation in operations:
-        if not operation.exists_after_apply:
-            continue
-        display_path = operation.display_path
-        if is_plan_main_file(display_path):
-            _record_plan_file(session_id, display_path)
-
-
 def _observe_bash_tool(payload: dict, session_id: str, tool_input: dict) -> None:
     command = tool_input.get("command")
     if not isinstance(command, str) or not command:
@@ -335,9 +273,6 @@ def _observe_bash_tool(payload: dict, session_id: str, tool_input: dict) -> None
         _remember_background_bash_launch(payload, session_id, task_id)
         if is_main_agent_context(payload):
             function_hook_requests.enqueue(session_id, "background_task", {"id": task_id, "command": command})
-    response = payload.get("tool_response")
-    if not isinstance(response, dict) or not (response.get("exit_code", 0) != 0 or response.get("interrupted")):
-        _agents_server_observations.record_wait_observation_attempt(session_id, command, resolve_hook_agent_id(payload))
     if task_id is None:
         _record_bash_response_state(session_id, command, payload.get("tool_response"))
 
@@ -440,11 +375,6 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         # メインはMonitorの通知で再開する常駐の監視に使うため、案内は委譲先に限る。 pyfltr: allow-comment(判断の理由)
         if resolve_hook_agent_id(payload) != MAIN_AGENT_ID:
             notices.append(_llm_notice(SUBAGENT_MONITOR_LAUNCHED, tag="notice"))
-    elif tool_name in _agents_server_observations.AGENTS_SERVER_HOOK_TOOL_NAMES:
-        warnings = _agents_server_observations.observe_tool(
-            payload, session_id, tool_name, tool_input, moved_to_background=notice_task_id is not None
-        )
-        notices.extend(_llm_notice(warning, tag=_WARN_TAG) for warning in warnings)
     elif tool_name == "TaskStop":
         response = payload.get("tool_response")
         if (
@@ -455,8 +385,6 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             and response["message"].startswith(_TASK_STOP_SUCCESS_PREFIX)
         ):
             function_hook_requests.enqueue(session_id, "background_complete", {"id": response["task_id"]})
-    elif tool_name in _hook_tool_input.EDIT_TOOLS:
-        _observe_edit_tool(session_id, tool_name, tool_input, cwd)
     elif tool_name in ATK_SHELL_TOOLS:
         _observe_bash_tool(payload, session_id, tool_input)
     return notices
@@ -500,8 +428,7 @@ def main(payload_text: str) -> int:
         payload = {}
     tool = payload.get("tool_name")
     if (
-        isinstance(tool, str)
-        and (tool == "functions.exec" or tool.startswith(MCP_NAMESPACES))
+        tool == "functions.exec"
         and (operation := _agents_server_observations.operation_notice(payload, now=time.time())) is not None
     ):
         notices.append(_llm_notice(operation))
@@ -530,8 +457,6 @@ def main(payload_text: str) -> int:
             )
             if review_reads and (payload.get("agent_id") or is_antigravity_payload(payload)):
                 notices.append(_llm_notice(review_receipt_materials(paths=review_reads)))
-        elif event_name == "PostToolUse" and review_receipt.is_mcp_delivery(tool_name):
-            review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
         if language_notice := deferred_language_notice(payload):
             notices.append(language_notice)
         self_check_notice = _progress_self_check.claim_notice(payload)

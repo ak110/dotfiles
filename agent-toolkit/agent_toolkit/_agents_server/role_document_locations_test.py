@@ -5,7 +5,13 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, launch_requests_inputs, mcp_tools, result_contract, state
+from agent_toolkit._agents_server import (
+    agent_operations,
+    launch_requests,
+    launch_requests_inputs,
+    result_contract,
+    state,
+)
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
@@ -65,7 +71,7 @@ async def test_start_launches_role_from_role_directory(
     document = _place(plugin)
     prompts = _manager(monkeypatch)
 
-    await mcp_tools.start(
+    await agent_operations.start(
         str(tmp_path),
         subagent_md_path=_ROLE if form == "role-name" else str(document),
         extra_params={"対象": "値", "目的": "値"},
@@ -87,7 +93,7 @@ async def test_start_rejects_role_left_in_share(
     prompts = _manager(monkeypatch)
 
     with pytest.raises(ValueError, match=expected):
-        await mcp_tools.start(
+        await agent_operations.start(
             str(tmp_path),
             subagent_md_path=_ROLE if form == "role-name" else str(document),
             extra_params={"対象": "値", "目的": "値"},
@@ -108,7 +114,7 @@ async def test_start_guides_old_plugin_cache_users_to_restart(
     prompts = _manager(monkeypatch)
 
     with pytest.raises(ActionableError) as rejected:
-        await mcp_tools.start(
+        await agent_operations.start(
             str(tmp_path),
             subagent_md_path=str(old),
             extra_params={"対象": "値", "目的": "値"},
@@ -138,7 +144,7 @@ async def test_declared_input_check_rejects_before_launch(
     prompts = _manager(monkeypatch)
 
     with pytest.raises(ValueError, match=expected):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=_ROLE, extra_params=params)
+        await agent_operations.start(str(tmp_path), subagent_md_path=_ROLE, extra_params=params)
 
     assert not prompts
 

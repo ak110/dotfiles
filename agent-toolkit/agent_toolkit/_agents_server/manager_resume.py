@@ -333,7 +333,7 @@ class ManagerResume(responses.ManagerResponses):
                     else "直前のturnの返却本文を確認してください。"
                 )
                 + (
-                    "\n`send_message`で自分宛てに送った本文は委譲元へ届いていない。"
+                    "\n`atk agents send-message`で自分宛てに送った本文は委譲元へ届いていない。"
                     "送ろうとした内容の全文を最終応答へ書いて返してください。"
                     if repair_message
                     else ""

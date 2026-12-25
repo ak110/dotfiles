@@ -15,7 +15,6 @@ from agent_toolkit._atk import (
     lane_records,
     lane_result,
     lane_treatments,
-    outcome,
 )
 from agent_toolkit._atk.lane_integration_steps import EMPTY_RANGE_KEY, verification_summary
 from agent_toolkit._common import state_paths
@@ -110,8 +109,6 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument("--reason", metavar="TEXT", default=None, help="--forceを使う理由。")
-    # `lane-run`は、取り込んだ候補を自分で検証するため、このコマンドでは統合先を取り込まない。 pyfltr: allow-comment(判断の理由)
-    parser.add_argument("--without-merge", action="store_true", help=argparse.SUPPRESS)
     parser.set_defaults(session_id=None)
 
 
@@ -216,7 +213,7 @@ def _pushes(args: argparse.Namespace, record: dict[str, typing.Any], tree: pathl
 def _integrate(request: lane_integration.Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
     for _ in range(_TARGET_ADVANCE_LIMIT):
         result = lane_integration.integrate(request, callers, head)
-        if "target_advanced" not in result or request.without_merge:
+        if "target_advanced" not in result:
             break
         # 進んだ統合先の取り込みは、担当が確かめた先端に含まれない。 pyfltr: allow-comment(判断の理由)
         request = dataclasses.replace(request, confirmed=False)
@@ -230,7 +227,8 @@ def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
         raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
     path = registration(args.lane, args.repo)
     # 仕上がりの記録を保存するまで、ほかの会話にレーンを回収させない。 pyfltr: allow-comment(判断の理由)
-    with lane_records.lane_locked(path):
+    operation = f"{lane_records.SUBMITTING}の事前の確認" if args.check_only else lane_records.SUBMITTING
+    with lane_records.lane_locked(path, operation=operation):
         return _submit(args, callers, path)
 
 
@@ -247,15 +245,9 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         check_only=args.check_only,
         writer_sessions=tuple(args.writer_session or ()),
         run_verification=args.run_verification,
-        without_merge=args.without_merge,
         force=args.force,
         reason=(args.reason or "").strip() or None,
     )
-    if not args.check_only and (unsaved := lane_integration_input.unsaved_plans(record)):
-        outcome.report_warning(
-            f"レーンの計画が保存されずに残っている: {'、'.join(map(str, unsaved))}",
-            next_action="処理は続くため、`atk wi-processing-lists commit <計画の絶対パス>`で計画を保存してください",
-        )
     target = f"refs/heads/{record['base_branch']}"
     if not args.check_only and lane_integration.in_progress(record, tree):
         result = lane_integration.integrate(request, callers, head)
@@ -283,7 +275,8 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
             )
         warnings.append(f"{review}（--forceにより続行した）")
     if pushes:
-        pushed = lane_push.push(lane_push.Request(path, base, chosen, answers, text, args.check_only), callers, head)
+        handoff = lane_push.Request(path, base, chosen, answers, text, args.check_only, args.force, warnings)
+        pushed = lane_push.push(handoff, callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
             return _checked(output, review)

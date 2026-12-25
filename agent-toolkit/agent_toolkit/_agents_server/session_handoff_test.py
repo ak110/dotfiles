@@ -10,13 +10,11 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     handoff_next_action,
     launch_requests,
-    mcp_tools,
     record_paths,
     resume_waits,
     session_handoff,
@@ -25,7 +23,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import candidate_exclusions, config
 from agent_toolkit._common import delegated_session, session_registry, stop_reasons, task_documents, usage_observation
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import legacy_registry, manager_conversation
+from agent_toolkit._testing import agent_calls, legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _codex_model_rejected_error,
@@ -277,7 +275,7 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
             codex = ("codex", "first", "medium")
             assert codex in stop_reasons.load(stage, launch_kind, now=now)
             stop_reasons.clear(stage, launch_kind, codex, now=now)
-        response = await mcp_tools.start(handoff_from=predecessor.session_id)
+        response = await agent_operations.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
         assert response["session_id"] != predecessor.session_id
         assert response["cwd"] == str(tmp_path)
@@ -298,8 +296,8 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
 @pytest.mark.parametrize("extra", [{"mode": "task"}, {"label": "別名"}, {"prompt": "変更", "command": "ls"}])
 @pytest.mark.asyncio
 async def test_public_start_rejects_mixed_handoff_inputs(extra: dict[str, str]) -> None:
-    with pytest.raises(ToolError, match="handoff_from"):
-        await mcp_tools.mcp.call_tool("start", {"handoff_from": "codex-session", **extra})
+    with pytest.raises(agent_calls.Refused, match="handoff_from"):
+        await agent_calls.call("start", {"handoff_from": "codex-session", **extra})
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "shell"])
@@ -322,10 +320,10 @@ async def test_handoff_instruction_reaches_successor_first_turn_after_restored_w
         instruction = "レビュー指摘2件を直す"
         if launch_kind == "shell":
             with pytest.raises(ActionableError, match="追加の指示を渡せません"):
-                await mcp_tools.start(handoff_from=predecessor.session_id, prompt=instruction)
+                await agent_operations.start(handoff_from=predecessor.session_id, prompt=instruction)
             assert len(backend.start_calls) == 1
             return
-        response = await mcp_tools.start(handoff_from=predecessor.session_id, prompt=instruction)
+        response = await agent_operations.start(handoff_from=predecessor.session_id, prompt=instruction)
         received = manager.sessions[response["session_id"]].prompt
     restored, heading, tail = received.partition(launch_requests.HANDOFF_INSTRUCTION_HEADING)
     assert heading
@@ -352,7 +350,7 @@ async def test_public_handoff_selects_explicit_model_and_keeps_full_input(
         _complete(previous, message="最初の応答全文")
         await manager.send_message(previous.session_id, "訂正の全要件")
         _complete(previous, message="確定済み成果と残工程")
-        response = await mcp_tools.start(
+        response = await agent_operations.start(
             handoff_from=previous.session_id,
             model_type=after,
             model_override="user_instruction",
@@ -382,9 +380,9 @@ async def test_handoff_direct_candidate_warning_and_return_to_settings(
         _complete(previous, message="残工程")
         if override is None:
             with pytest.raises(ActionableError, match="model_override"):
-                await mcp_tools.start(handoff_from=previous.session_id, model_type=override)
+                await agent_operations.start(handoff_from=previous.session_id, model_type=override)
             return
-        response = await mcp_tools.start(handoff_from=previous.session_id, model_type=override)
+        response = await agent_operations.start(handoff_from=previous.session_id, model_type=override)
         successor = manager.sessions[response["session_id"]]
         warnings = [item for item in response.get("warnings", []) if item["scope"] == "model-override"]
         assert not warnings
@@ -409,8 +407,8 @@ async def test_legacy_codex_disconnect_result_starts_handoff(
             error={"message": "Codex App Server stopped: connection lost"},
         )
         result = await manager_conversation.wait(manager)
-        assert "handoff_from" in result["next_action"]
-        response = await mcp_tools.start(handoff_from=predecessor.session_id)
+        assert "--handoff-from" in result["next_action"]
+        response = await agent_operations.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
         assert response["label"] == successor.label == predecessor.label
         assert "編集済みの進捗全文" in successor.prompt
@@ -444,7 +442,7 @@ async def test_task_handoff_keeps_delivered_role_prompt_and_continues_handoff_re
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
         params = _observed_input_params("exec.subagent.md", tmp_path)
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(tmp_path),
             subagent_md_path="exec",
             extra_params=params,
@@ -452,7 +450,7 @@ async def test_task_handoff_keeps_delivered_role_prompt_and_continues_handoff_re
         )
         predecessor = manager.sessions[started["session_id"]]
         _complete(predecessor, message="計画に基づく進捗全文")
-        response = await mcp_tools.start(handoff_from=predecessor.session_id)
+        response = await agent_operations.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
         document = launch_requests.resolve_task_document_path("exec")
         assert str(document) in successor.prompt
@@ -718,13 +716,13 @@ async def test_handoff_guidance_after_direct_model_availability_failure(
             {"session_id": predecessor.session_id, "engine": "codex", "status": "failed", "error": error}
         )
         assert action is not None
-        assert json.dumps({"handoff_from": predecessor.session_id}, ensure_ascii=False) in action
+        assert f"--handoff-from {predecessor.session_id}" in action
         assert all(key in action for key in ("工程名", "`step`", "model_override"))
         with pytest.raises(ActionableError, match="model_override"):
-            await mcp_tools.start(handoff_from=predecessor.session_id)
+            await agent_operations.start(handoff_from=predecessor.session_id)
         with pytest.raises(ActionableError, match="model_override"):
-            await mcp_tools.start(handoff_from=predecessor.session_id, model_override="user_instruction")
-        response = await mcp_tools.start(handoff_from=predecessor.session_id, model_type="chores")
+            await agent_operations.start(handoff_from=predecessor.session_id, model_override="user_instruction")
+        response = await agent_operations.start(handoff_from=predecessor.session_id, model_type="chores")
         assert manager.sessions[response["session_id"]].model == "after"
 
 
@@ -750,27 +748,25 @@ async def test_handoff_uses_current_write_without_model_override(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         original = (
-            await mcp_tools.start(str(tmp_path), mode="task", subagent_md_path=str(document))
+            await agent_operations.start(str(tmp_path), mode="task", subagent_md_path=str(document))
             if role
-            else await mcp_tools.start(str(tmp_path), mode="write", prompt="見出しの文案を作る")
+            else await agent_operations.start(str(tmp_path), mode="write", prompt="見出しの文案を作る")
         )
         session_id = original["session_id"]
         _complete(manager.sessions[session_id], message="文案の進捗")
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:revised-drafting/high")
         if role:
-            with pytest.raises(ToolError, match="追送は配送していない") as rejected:
-                await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": "残りを起草する"})
+            with pytest.raises(agent_calls.Refused, match="追送は配送していない") as rejected:
+                await agent_calls.call("send_message", {"session_id": session_id, "prompt": "残りを起草する"})
             diagnostic = str(rejected.value)
-            assert "handoff_from" in diagnostic and "ユーザー" in diagnostic
+            assert "--handoff-from" in diagnostic and "ユーザー" in diagnostic
             assert "配送区分: rejected" in diagnostic
             assert "根拠" not in diagnostic and "model_override" not in diagnostic
             assert backend.send_calls == 0
         inputs = {"handoff_from": session_id, **({"model_type": "write"} if explicit else {})}
-        response = await mcp_tools.mcp.call_tool("start", inputs)
-        assert isinstance(response, CallToolResult)
-        assert response.structured_content is not None
-        assert response.structured_content["model_type"] == "write"
-        assert "warnings" not in response.structured_content
+        response = await agent_calls.call("start", inputs)
+        assert response["model_type"] == "write"
+        assert "warnings" not in response
         assert backend.start_calls == [("drafting", "medium", "write"), ("revised-drafting", "high", "write")]
 
 
@@ -793,14 +789,14 @@ async def test_missing_session_cwd_is_reported_for_send_message_and_handoff_uses
         old.rmdir()
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as sent:
             await manager.send_message(previous.session_id, "再依頼")
-        assert "handoff_from" in sent.value.next_action and "cwd" in sent.value.next_action
+        assert "--handoff-from" in sent.value.next_action and "cwd" in sent.value.next_action
         assert backend.send_calls == sends
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as handoff:
-            await mcp_tools.start(handoff_from=previous.session_id)
+            await agent_operations.start(handoff_from=previous.session_id)
         assert "cwd" in handoff.value.next_action
         with pytest.raises(ActionableError, match="cwd is not an existing directory"):
-            await mcp_tools.start(handoff_from=previous.session_id, cwd=str(old))
-        response = await mcp_tools.start(handoff_from=previous.session_id, cwd=str(new))
+            await agent_operations.start(handoff_from=previous.session_id, cwd=str(old))
+        response = await agent_operations.start(handoff_from=previous.session_id, cwd=str(new))
         successor = manager.sessions[response["session_id"]]
         assert response["cwd"] == successor.cwd == str(new)
         assert "起動の全要件" in successor.prompt and "確定済み成果と残工程" in successor.prompt
@@ -876,7 +872,7 @@ async def test_start_handoff_recovers_agy_after_quota_reset_and_still_excludes_n
             assert agy not in stop_reasons.load("execute", "delegate", now=now)
         elif case == "non_quota":
             stop_reasons.clear("execute", "delegate", agy, now=now)
-        response = await mcp_tools.start(handoff_from=predecessor.session_id)
+        response = await agent_operations.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
         expected_engine = "agy" if case == "quota_expired" else "claude"
         assert successor.engine == expected_engine

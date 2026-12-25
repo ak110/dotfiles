@@ -4,7 +4,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import agent_operations, launch_requests
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_audit
@@ -44,7 +44,7 @@ async def test_audit_task_start_accepts_engine_restrictions(tmp_path: pathlib.Pa
         for engine in ("claude", "codex"):
             install_backend(manager, engine, StartedBackend(manager.sessions, engine))
         manager_conversation.use(monkeypatch, manager)
-        result = await mcp_tools.start(**arguments, excluded_engines=["codex"])
+        result = await agent_operations.start(**arguments, excluded_engines=["codex"])
         assert manager.sessions[result["session_id"]].engine == "claude", "外したcodexを試さない"
 
 
@@ -64,4 +64,4 @@ async def test_engine_restrictions_are_refused_outside_new_delegate_and_task(
     async with server_manager.AgentsServerManager() as manager:
         manager_conversation.use(monkeypatch, manager)
         with pytest.raises(ActionableError, match="軽い役割でない新規起動だけで指定できます"):
-            await mcp_tools.start(str(tmp_path), payg_only_engines=["claude"], **launch)  # type: ignore[arg-type]
+            await agent_operations.start(str(tmp_path), payg_only_engines=["claude"], **launch)  # type: ignore[arg-type]

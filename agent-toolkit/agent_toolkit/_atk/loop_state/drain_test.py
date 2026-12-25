@@ -12,11 +12,12 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_claims_test as claims
-from agent_toolkit._atk import lane_run, place, publisher
+from agent_toolkit._atk import place, publisher
 from agent_toolkit._atk.loop import cli, drain_remains, periodic_commands, runner, scheduled_release, snapshot, snapshot_format
 from agent_toolkit._atk.loop_state import drain, orchestrator_identity, publication_scope, service, state_file
-from agent_toolkit._common import session_launchers, session_registry
+from agent_toolkit._common import agents_db, session_launchers, session_registry
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.runner_support import add_child, add_failed_start
 from agent_toolkit._testing.wi_entry_files import write_awi
 
 _notes = claims._notes  # noqa: SLF001
@@ -207,25 +208,37 @@ def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(
         {"session_id": "orc", "status": "completed", "label": "オーケストレーター"},
         {"session_id": "w1", "status": "running", "label": "レーン担当"},
         {"session_id": "w2", "status": "completed", "label": "終えた担当", "result_available": True},
+        {"session_id": "a2-left", "status": "completed", "label": "残った担当", "result_available": True},
+        {"session_id": "a2-refused", "status": "starting", "label": "一覧の後に失敗した担当"},
     ]
+    add_child("a2-ended", None, status="completed", label="親", received=True)
+    add_child("a2-left", "a2-ended", status="completed", label="残った担当")
+    add_failed_start("a2-refused", "a2-ended", label="始まらなかった担当", owner_root="parent")
+    ended = agents_db.parents_ended()
+    del ended["a2-refused"]
+    monkeypatch.setattr(agents_db, "parents_ended", lambda: ended)
     answer = subprocess.CompletedProcess([], 0, json.dumps({"sessions": sessions}), "")
     monkeypatch.setattr(drain_remains.children, "atk", lambda *_args, **_kwargs: answer)
     monkeypatch.setattr(periodic_commands, "unpublished_refs", lambda: ([("repo develop", 2)], {"far": True, "none": False}))
     monkeypatch.setattr(scheduled_release, "active", lambda _directory: ["12:00便"])
-    monkeypatch.setattr(lane_run, "is_running", lambda _path, _record: True)
     residents = frozenset({"parent", "orc"})
 
     remains = drain_remains.collect(directory, notes, "parent", residents)
     assert remains.workers == 1
     assert remains.working == (
         "動いている担当: レーン担当",
-        next(line for line in remains.working if line.startswith("動いているlane-run")),
         "進行中の定時便: 12:00便",
         "未pushの変更を照会できない: far",
     )
-    assert remains.judgments == ("未回収の結果: 終えた担当（w2）", f"処理中のWI: {_FIRST}", "未pushの変更: repo develop"), (
-        "人の会話が持つWIは数えない"
-    )
+    assert remains.judgments == (
+        "未回収の結果: 終えた担当（w2）",
+        "未回収の結果: 残った担当（a2-left）。起動した担当が終了しているので、"
+        "`atk agents transfer-ownership --predecessor-session-id a2-ended --session-id a2-left`で引き取る",
+        "失敗した起動: 始まらなかった担当（a2-refused）。起動した担当が終了しているので、"
+        "`atk agents transfer-ownership --predecessor-session-id a2-ended --session-id a2-refused`で引き取る",
+        f"処理中のWI: {_FIRST}",
+        "未pushの変更: repo develop",
+    ), "人の会話が持つWIは数えない"
 
     monkeypatch.setattr(
         drain_remains.children, "atk", lambda *_args, **_kwargs: subprocess.CompletedProcess([], 1, "", "接続できない")

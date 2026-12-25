@@ -29,8 +29,8 @@ def test_handoff_required_publishes_the_undelivered_instruction_route() -> None:
     assert response["handoff_record_only"] is True
     assert response["handoff_reason"] == "preferred_recovered"
     assert "未配送" in response["next_action"]
-    assert "start_status" in response["next_action"]
-    assert "handoff_retry_failed" in response["next_action"]
+    assert "`atk agents start-status`" in response["next_action"]
+    assert "`--handoff-retry-failed`" in response["next_action"]
     assert "previous_result" not in response
 
 
@@ -71,7 +71,7 @@ def test_reply_guidance_distinguishes_writer_conflict(delivery: str, error_info:
     if delivery == "reply_failed" and error_info == "threadWriterConflict":
         assert "未配送" in response["next_action"]
         assert "解放を確認" in response["next_action"]
-        assert "同じ`session_id`へ`send_message`を再送" in response["next_action"]
+        assert "同じ`session_id`へ`atk agents send-message`を再送" in response["next_action"]
     elif delivery == "reply_started":
         assert "next_action" not in response
     else:

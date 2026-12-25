@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
+from concurrent import futures
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
@@ -499,6 +500,13 @@ def remove_link_like(path: Path) -> None:
         path.rmdir()
 
 
+def remove_tree(path: Path) -> None:
+    if is_link_like(path):
+        remove_link_like(path)
+    else:
+        shutil.rmtree(path)
+
+
 def windows_comparison_path(path: Path) -> PureWindowsPath:
     value = str(path)
     if value[:8].lower() == "\\\\?\\unc\\":
@@ -506,3 +514,38 @@ def windows_comparison_path(path: Path) -> PureWindowsPath:
     elif value.startswith("\\\\?\\"):
         value = value[4:]
     return PureWindowsPath(ntpath.normpath(value))
+
+
+FILE_WORKERS = 16
+"""Windowsでは、ファイルを開くたびにウイルス検査を待つ。書いた後の初回の読み取りは1件約5ミリ秒かかり、16本の並列で約10倍、
+複製は約2.5倍速い（2026年12月25日の測定）。 pyfltr: allow-comment(外部制約)
+"""
+_READ_AHEAD_EXCLUDED = frozenset({".venv", "node_modules", "__pycache__"})
+
+
+def read_ahead(root: Path) -> None:
+    """後の処理は1件ずつ読むため、Windowsの初回の読み取りを先に並列で済ませる。 pyfltr: allow-comment(外部制約)"""
+    if os.name != "nt":
+        return
+
+    def read(path: Path) -> None:
+        with contextlib.suppress(OSError):
+            path.read_bytes()
+
+    with futures.ThreadPoolExecutor(FILE_WORKERS) as pool:
+        for directory, names, filenames in os.walk(root):
+            names[:] = [name for name in names if name not in _READ_AHEAD_EXCLUDED]
+            for name in filenames:
+                pool.submit(read, Path(directory, name))
+
+
+def copy_tree(source: Path, target: Path) -> None:
+    copies: list[futures.Future[object]] = []
+    with futures.ThreadPoolExecutor(FILE_WORKERS) as pool:
+
+        def copy(src: str, dst: str) -> None:
+            copies.append(pool.submit(shutil.copy2, src, dst))
+
+        shutil.copytree(source, target, copy_function=copy)
+    for copied in copies:
+        copied.result()

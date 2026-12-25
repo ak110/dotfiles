@@ -6,30 +6,12 @@ import sys
 
 import pytest
 
-from agent_toolkit._agents_server import progress_findings
 from agent_toolkit._atk import place
 from agent_toolkit._atk.wi import lease
-from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
-
-
-def test_classify_new_wis_uses_merge_branch_regardless_of_source() -> None:
-    merge_other_source = NewWorkItem("20261206-000000-001.md", "add-awi-by-user", True)
-    merge_implement = NewWorkItem("20261206-000000-002.md", "implement", True)
-    regular_implement = NewWorkItem("20261206-000000-003.md", "implement", False)
-    regular_other = NewWorkItem("20261206-000000-004.md", "session-review", False)
-    tracked = NewWorkItem("20261206-000000-005.md", "process-loop", True, "processing")
-
-    pending, regular, tracked_rows = progress_findings.classify_new_wis(
-        [merge_other_source, merge_implement, regular_implement, regular_other, tracked]
-    )
-
-    assert pending == [merge_other_source, merge_implement]
-    assert regular == [regular_implement, regular_other]
-    assert tracked_rows == [tracked]
 
 
 @pytest.mark.usefixtures("own_process_tree")

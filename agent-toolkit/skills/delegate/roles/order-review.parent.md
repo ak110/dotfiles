@@ -14,7 +14,7 @@
 <!-- 生成元: skills/delegate/roles/order-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 - 必須入力名: `開始時のHEAD`、`対象HEAD`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:order-review:end -->

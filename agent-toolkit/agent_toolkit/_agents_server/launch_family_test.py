@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._common import agents_db, session_family
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -61,7 +61,7 @@ async def test_family_includes_agents_started_by_mcp_and_cli(
     records = tmp_path / "records"
     records.mkdir()
     async with conversation(tmp_path, monkeypatch):
-        by_mcp = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
+        by_mcp = await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
         await ended(by_mcp["session_id"])
     capsys.readouterr()
     arguments = {"cwd": str(caller), "prompt": _REQUEST, "mode": "explore", "model_type": HAIKU}

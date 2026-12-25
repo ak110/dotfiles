@@ -17,7 +17,7 @@ WRITER_CONFLICT = "threadWriterConflict"
 WRITER_CONFLICT_NEXT_ACTION = (
     "新しいturnは始まっておらず、要求は未配送である。"
     "別のCodex実行プロセスが同じthreadを使用している可能性がある。"
-    "所有側で対象threadの使用・購読を終え、解放を確認してから同じ`session_id`へ`send_message`を再送する。"
+    "所有側で対象threadの使用・購読を終え、解放を確認してから同じ`session_id`へ`atk agents send-message`を再送する。"
     "所有側の操作が分からない場合は、その操作を確認する必要がある"
 )
 

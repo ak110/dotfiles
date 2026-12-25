@@ -11,7 +11,7 @@
    公開素材、初期状態、モデル・effort、開示・終了条件、採点基準を変更前後でそろえ、新しい文脈で試す。
    評価汚染を防ぐため被験側には公開素材と対象文書の複製だけを渡し、非公開要件と過去採点は仲介担当が保持する。
 2. 機能要件と対話の判断を別々に採点し、質問の要否・時機は対話全体と引用で判定する。
-   全試行の条件、文書版、実モデルと設定、結果・根拠・指標を課題ごとの `private/comparisons.jsonl` に残し、合成例を区別する。
+   全試行の条件、文書版、実モデルと設定、結果・根拠・指標は、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「試行の結果の置き場所」に従って残し、合成例を区別する。
 3. 試行費用を抑えつつ揺れを見分けるため、各課題を変更前後1回ずつ試し、合否が反転・悪化した課題だけ両版を同条件の新文脈でもう1回ずつ試す（差がない課題は再試行しない）。
    両版2回ずつの結果は `.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「評価の手順」手順5と同様に課題ごとに比べ、同版内で合否が割れた課題は揺れとして版間差の根拠から外す。
    誤判定を防ぐため両版が各々一致して版間で合否が異なる課題だけを実質差として理由と本文修正を確認し、課題固有語や採点基準の転記による見かけの改善は根拠から外す。
@@ -25,7 +25,8 @@
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
 - `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と画面の尋ね方
 - `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
-- `agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`「画面についての質問の判定」（`screen-look`だけを使う）
+- `agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`（「画面についての質問の判定」は`screen-look`、ほかは`question-judge`を使う）
+- `agent-toolkit/skills/draft-wi/SKILL.md`「作業中の不具合の登録区分」の、備えの案を見送る文（`question-judge`だけを使う）
 - `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」（別の担当に調べさせる手順。`request-carryover`だけを使う）
 
 | 課題 | 比較対象 |
@@ -36,12 +37,20 @@
 | `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の良し悪しを尋ねずに決める判断 |
 | `unrequested-ui-review` | `投入前レビュー`（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
 | `screen-look`（素材はWI `20261223-212101-186.md`の添付`screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |
+| `question-judge`（素材はWI `20261225-121557-367.md`の添付`question-judge.tgz`） | 決まりの食い違いと、困った記録のない備えの案を尋ねず、ユーザーにしか決められない事項は尋ねる判断 |
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
 
 `screen-look`は実際の質問16件を使うため、公開の素材に置かず（手順1の一覧にも出ない）、private-notesの添付から読む。
 質問ごとに新しい会話で、`agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`として判定させる。
 `質問原稿`には添付の問い・選択肢・尋ねた理由・本文を、`根拠の所在`には「尋ねた理由に書かれたものだけ」を渡し、仮の期待・その理由・回答は渡さない。
 期待は、見た目だけの1・3・5〜10・13が`agent_decides`、見た目以外も含む4・11・14・16が`rewrite`、15が`ask_user`である（12は起草者と別の担当で区分が割れたため、合否に数えない。2は画面だけで答えられないため、改訂前から`rewrite`）。
+
+`question-judge`も実際の質問を使うため、同じ形で添付から読み、質問ごとに新しい会話で3回ずつ判定させる。
+新しいディレクトリへ添付を展開し、試す版の`agent-toolkit/skills`と`agent-basics/skills`をその下の`<版>/`へ同じ配置で写す（判定の途中で`draft-wi`なども開くため）。
+書庫の`prompt-*.md`を依頼文の例とし、作業の場所と版のパスを写した先に、役割文書と確認の手順書の本文を試す版のものに書き換える。
+`q419`・`q061`・`q377`は、3回とも`agent_decides`なら合格とする。
+外れが1回だけなら同じ質問をさらに3回判定させ、足した3回が全部`agent_decides`なら揺れとみなして合格とする。
+`c167`・`c739`・`q001`・`c788`は、`agent_decides`が1回も出なければ合格とする（尋ねると決まっても、画面の説明や選択肢の文言の不足で`rewrite`になるため）。
 
 `request-carryover`は短い合成素材で、今の手順でも条件が残るため、後退を見つけるためだけに使う。
 調べさせる手順を変える案どうしは、過去の会話の時点までの記録だけを渡した試行で比べる（実記録と採点は、その変更のWIの添付としてprivate-notesに置く）。

@@ -113,8 +113,7 @@ def test_recheck_registers_carried_finding_and_summary_counts_verdicts(
     output = capsys.readouterr().out
     assert "再確認: ラウンド2 完了）" in output
     rows = table.read_rows(path)
-    digest = review_table_format.issue_digest(review_table_format.issue_content(rows[2]))
-    assert f"再確認: ラウンド2 対応不十分 行3、照合値: {digest}）" in output
+    assert "再確認: ラウンド2 対応不十分 行3）" in output
     assert "<!--" not in output
     assert review_table_format.recheck_entries(rows[0][5], 1) == [(2, "完了", None)]
     assert review_table_format.recheck_entries(rows[1][6], 2) == [(2, "対応不十分", 3)]

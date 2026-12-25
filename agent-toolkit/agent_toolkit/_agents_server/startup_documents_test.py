@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._common import plugin_roots, startup_documents, task_documents
 from agent_toolkit._testing import manager_conversation
@@ -51,7 +51,7 @@ async def _delivered(
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        await mcp_tools.start(
+        await agent_operations.start(
             str(tmp_path),
             subagent_md_path=role,
             extra_params=params if params is not None else _observed_input_params(f"{role}.subagent.md", tmp_path),

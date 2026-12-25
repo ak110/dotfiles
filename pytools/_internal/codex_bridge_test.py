@@ -90,7 +90,7 @@ async def test_recovery_rechecks_user_revision_and_interruption(tmp_path: pathli
         codex_bridge.RecoveryPhase.INITIALIZING,
         codex_bridge.RecoveryPhase.RESUMING,
         codex_bridge.RecoveryPhase.RESUMING,
-        codex_bridge.RecoveryPhase.RESTORING_DELEGATIONS,
+        codex_bridge.RecoveryPhase.RECONNECTING_MCP,
         *([codex_bridge.RecoveryPhase.CHECKING_CONTINUATION] if continues else []),
     ]
     if event in {"turn/interrupt", "thread/unsubscribe"}:
@@ -201,7 +201,7 @@ async def test_accept_tui_timeout_identifies_tui_connection_stage() -> None:
         ("initialize", "daemon交代後の再接続と復元 / 初期化: initialize"),
         ("thread/resume", "daemon交代後の再接続と復元 / 会話の再開: thread/resume"),
         ("thread/turns/list", "daemon交代後の再接続と復元 / 会話の再開: thread/turns/list"),
-        ("mcpServerStatus/list", "daemon交代後の再接続と復元 / 子孫の復元: mcpServerStatus/list"),
+        ("mcpServerStatus/list", "daemon交代後の再接続と復元 / agents_serverの再接続: mcpServerStatus/list"),
         ("turn/start", "daemon交代後の再接続と復元 / 未完了turnの継続再開: turn/start"),
     ],
 )
@@ -278,9 +278,9 @@ def test_run_interactive_prints_timed_out_stage_to_stderr(
 ) -> None:
     async def fail_with_stage(_binary: pathlib.Path, _arguments: list[str], *, timeout: float, full: bool) -> int:
         assert timeout > 0 and not full
-        raise TimeoutError("会話開始 / 子孫の復元: mcpServerStatus/list")
+        raise TimeoutError("会話開始 / agents_serverの再接続: mcpServerStatus/list")
 
     monkeypatch.setattr(codex_launcher, "_run", fail_with_stage)
     assert codex_launcher.run_interactive(tmp_path / "codex", []) == 1
     captured = capsys.readouterr()
-    assert "復旧の応答待機が設定した期限に達した（会話開始 / 子孫の復元: mcpServerStatus/list）" in captured.err
+    assert "復旧の応答待機が設定した期限に達した（会話開始 / agents_serverの再接続: mcpServerStatus/list）" in captured.err

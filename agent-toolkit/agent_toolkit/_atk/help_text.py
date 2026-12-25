@@ -51,7 +51,7 @@ ROOT_EPILOG = (
     "  process-loopのサービス状態と直近ログを調べる: atk wi process-loop logs --help\n"
     "  結果・通知を待つ:\n"
     "    通常の委譲元は atk agents wait --help。"
-    "MCPのlist・showは状態照会であり、結果回収ではない。\n"
+    "atk agents list・showは状態の照会で、結果は受け取らない。\n"
     "    process-loopのオーケストレーターはスーパーバイザーの伝言を受け取る。"
     "atk agents waitは使わない。\n"
     "    レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。\n"
@@ -67,7 +67,6 @@ ROOT_EPILOG = (
     "オーケストレーター・通常の委譲元は担当に代わって実行しない。\n\n"
     "役割の定義: agent-toolkit:process-loop、agent-toolkit:delegate/roles/exec.subagent.md、\n"
     "通常の委譲は agent-toolkit:delegate。"
-    "MCPはホストに登録されたツールと入力スキーマを調べる。\n"
     "この一覧にない操作も各サブコマンドのヘルプで探せる。"
     "登録・認可・対象の状態は実行環境で確認する。\n"
 )
@@ -144,11 +143,11 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk setup-project\n  atk setup-project --clean",
     },
     "atk serve": {
-        "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する",
+        "summary": "WI・レビューの記録・セッションのWebサーバーを起動しログを表示する",
         "description": (
-            "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n"
-            "目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n"
-            "利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n"
+            "WI・レビューの記録・セッションのWebサーバーを起動しログを表示する。\n\n"
+            "目的: ワークアイテム、レビューの記録、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n"
+            "利用場面: ユーザーがAWIの投入、編集、採否、レビューの記録とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n"
             "対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。"
             "`logs`は直近100行を表示し、`--follow`では追従する。"
             "systemdのあるLinuxではuser serviceのjournalを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。\n"
@@ -192,7 +191,7 @@ HELP: dict[str, dict[str, str]] = {
             "--grepと--tool-callsは、長い出力を保存したときだけ一致一覧を表示する（--summary-onlyと--fixed-stringを除く）。\n"
             "一覧に載らない発話や一致は保存先から読む。"
         ),
-        "epilog": "実行例:\n\n  atk run-script wi-processing-list-create -- --help",
+        "epilog": "実行例:\n\n  atk run-script session-review-prepare -- --help",
     },
     "atk run-skill": {
         "summary": "定期実行から任意のスキルを自律モードで1回実行する",
@@ -384,7 +383,6 @@ _MCP_ONLY_AGENTS_OPERATIONS = (
     "send_to_user_preflight",
     "compact_conversation",
     "apply_runtime_changes",
-    "collect_handoff",
 )
 
 

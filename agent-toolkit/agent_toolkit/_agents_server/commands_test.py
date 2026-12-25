@@ -21,7 +21,6 @@ from agent_toolkit._testing import legacy_status_files
         "send_to_user_preflight",
         "compact_conversation",
         "apply_runtime_changes",
-        "collect_handoff",
     ],
 )
 def test_mcp_only_operations_are_actionable_errors(operation: str, capsys: pytest.CaptureFixture[str]) -> None:

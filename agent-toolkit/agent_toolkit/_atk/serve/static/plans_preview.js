@@ -14,12 +14,12 @@ export function createPlanPreview({
   // CDNが応答を返さないと読込は完了も失敗もせず、プレビューが描画中のまま戻らない。 pyfltr: allow-comment(外部制約)
   const MERMAID_LOAD_TIMEOUT_MS = 30000;
   const PREVIEW_LOADING_DELAY_MS = 500;
-  const MISSING_SELECTION_MESSAGE = "選択した処理対象WI一覧は見つかりません。";
+  const MISSING_SELECTION_MESSAGE = "選択したレビューの記録は見つかりません。";
   let previewLoading = false;
   let previewLoadingTimer = null;
   let previewObjectUrls = new Set();
   const previewRead = createCurrentRead({
-    screen: "plans", key: "preview", message: "処理対象WI一覧の本文を取得できません。",
+    screen: "plans", key: "preview", message: "レビューの記録の本文を取得できません。",
     read: readPreview, identity: html => html, show: showPreview, unchanged: hideSelectionStatus, refuse: refusePreview,
     scroller: () => document.getElementById("preview").closest("main"),
     onBusy: ({reading}) => setPreviewLoading(reading),
@@ -46,7 +46,7 @@ export function createPlanPreview({
 
   function planDiagnostic(reason, browser = false) {
     const target = browser ? `${selection.host} / ${planTarget()}` : planTarget();
-    return diagnostic("処理対象WI一覧", browser ? "ブラウザー" : selection.host, target, reason);
+    return diagnostic("レビューの記録", browser ? "ブラウザー" : selection.host, target, reason);
   }
 
   function updateCopyPathButton(host, source) {
@@ -62,7 +62,7 @@ export function createPlanPreview({
     const heading = document.getElementById("plan-title");
     heading.textContent = selection.host && selection.path
       ? selection.path.split(/[\\/]/u).at(-1) || selection.path
-      : "処理対象WI一覧を選ぶ";
+      : "レビューの記録を選ぶ";
     document.getElementById("plan-source-identity").textContent = selection.host && selection.path
       ? `${selection.host} · ${planTarget()}`
       : "";
@@ -217,7 +217,7 @@ export function createPlanPreview({
     }
     const status = document.getElementById("plans-selection-status");
     status.textContent = failure === "unknown" ? "本文を読む処理に不具合があり、表示できません。「atk serve」のログに原因が残っています。" :
-      error.status === 403 ? "処理対象WI一覧の本文を読む権限がありません。" : "処理対象WI一覧の本文を取得できません。";
+      error.status === 403 ? "レビューの記録の本文を読む権限がありません。" : "レビューの記録の本文を取得できません。";
     status.hidden = false;
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
@@ -273,7 +273,7 @@ export function createPlanPreview({
     sidebarStatus.textContent = "";
     const candidates = getFiles().filter(f => f.host === host && f.path === path);
     if (!source && candidates.length > 1) {
-      showMissingSelection("同名の一覧があります。一覧から保存元を選んでください。", false);
+      showMissingSelection("同名の記録があります。一覧から保存元を選んでください。", false);
       renderFiles();
       return;
     }

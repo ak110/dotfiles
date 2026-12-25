@@ -21,7 +21,7 @@
 | 振り返り・知見集約 | review-sessionは作業終了時の振り返り。候補の抽出、完了報告との関係、採用済み対策の効果確認、AWIなどから得た知見の集約、手動の費用指標を扱う | [design-session-review.md](design-session-review.md) |
 | 計画と実行レビューへの受け渡し | 処理対象WIの一覧の中身と保存、実行レビューへ渡す要求と認可、複数レーンの統合を扱う | [design-planning.md](design-planning.md) |
 | レビューと検収 | 実行レビューとUI/UXレビュー、レビュー指摘管理表、完成条件の判定、レビューイーの判断、原因分析の形、自動コードレビューの監査を扱う | [design-review.md](design-review.md) |
-| フックの責務・通知・セッション状態 | hookはエージェントの操作前後などに自動で起動する処理。責務境界、遮断・警告の存廃判定、Stopフック、通知の整形、複数ホスト向けの配布、イベントごとの個別設計、進捗のセルフチェック通知、セッション状態の共有を扱う | [design-hooks.md](design-hooks.md) |
+| フックの責務・通知・セッション状態 | hookはエージェントの操作前後などに自動で起動する処理。責務境界、遮断・警告の存廃判定、Stopフック、通知の整形、複数ホスト向けの配布、イベントごとの個別設計、進捗のセルフチェック通知、セッション状態の共有を扱う。フックごとのホストの対応は別の一覧に置く | [design-hooks.md](design-hooks.md)、[フックのホスト対応](design-hooks-hosts.md) |
 | 一時成果物とキューリポジトリの回復 | managed-tempは一時成果物の管理領域。MQはWIキューの管理層で、項目を保存するGitリポジトリの分岐回復、配布物の保持実体の共有、レーン資源と試行用worktreeの回収を扱う | [一時成果物・保持実体・レーン資源とキューリポジトリの回復](design-storage.md) |
 | Windowsの昇格と状態の権限 | 同じユーザーの昇格したプロセスと非昇格のプロセスが共有する状態ディレクトリの作成と従来の実装が設定したACLの修復、昇格した`update-dotfiles`での古い管理サービスの片付け、sshから非昇格で実行する`ssh-unelevated`を扱う | [design-windows-permissions.md](design-windows-permissions.md) |
 | branch・CI所有権・公開・終了 | developは開発用、masterはリリース用のGit branch。CIは変更の自動検証。CIの実処理所有権、rulesetとマージ後の同期、公開と検証、公開状態の観測を含む公開工程を扱う | [配布とリリース・CI・公開工程](design-release.md) |

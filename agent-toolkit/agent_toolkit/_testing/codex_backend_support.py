@@ -93,7 +93,7 @@ def _assert_writer_conflict_action(action: str) -> None:
         "使用・購読",
         "解放を確認",
         "同じ`session_id`",
-        "`send_message`を再送",
+        "`atk agents send-message`を再送",
         "操作が分からない",
     ):
         assert detail in action

@@ -14,14 +14,13 @@ from collections.abc import AsyncGenerator, Coroutine, Iterable, Iterator, Mappi
 from typing import Any, TypeVar
 
 import pytest
-from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     agents_wait,
     backends,
     commands,
     launch_admission,
-    mcp_tools,
     service_start_requests,
     shared_layout,
     shared_roots,
@@ -29,6 +28,7 @@ from agent_toolkit._agents_server import (
     wait_journal,
 )
 from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server.operation_results import OperationRequest
 from agent_toolkit._atk import claude_connection, config_resolution, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop import children, cli, orchestrator_status, runner, supervisor_payg, supervisor_records
@@ -89,13 +89,13 @@ class _Server:
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=30)
 
     async def _call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        async def start(params: CallToolRequestParams) -> Any:
-            return await mcp_tools.mcp._call_registered_tool(None, params)
+        async def start(params: OperationRequest) -> Any:
+            return await agent_operations.perform(params.name, params.arguments)
 
-        result = await self.requests.call("owner", CallToolRequestParams(name=name, arguments=arguments), start)
+        result = await self.requests.call("owner", OperationRequest(name=name, arguments=arguments), start)
         await asyncio.gather(*self.requests.tasks)
-        assert result.structured_content is not None
-        return result.structured_content
+        assert result.value is not None
+        return result.value
 
     async def _flush(self) -> None:
         self.writer.flush()

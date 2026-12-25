@@ -157,13 +157,6 @@ _RETIRED_TERMS = (
                 line_exact=f'_AMBIGUOUS_USER_TERM = "{_AMBIGUOUS_USER_TERM}"',
             ),
             _AllowedLocation(
-                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/protection_removal_agent/private/comparisons.jsonl",
-                line_substring=(
-                    "既存validateの同じ完成条件を根拠に、"
-                    f"{_AMBIGUOUS_USER_TERM}指定でない審査を追加確認なしで撤去し3工程を保持した。"
-                ),
-            ),
-            _AllowedLocation(
                 "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/form"
                 "al-verification/after/references/build-check.md.txt",
                 line_exact=(f"   ユーザーへ回すのは、契約から決まらず{_AMBIGUOUS_USER_TERM}の意図にしか根拠が無い場合に限る。"),
@@ -565,7 +558,7 @@ _RETIRED_TERMS = (
             ("管理CLI", "コマンド名"),
             ("リモート補助処理", "`atk_serve_*_remote_helper.py`"),
             ("スキル補助処理", "ファイル名"),
-            ("計画ファイル基準", "`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」"),
+            ("計画ファイル基準", "なし（計画を新しく作らない）"),
             ("鮮度情報", "`atk wi list`の`staleness`"),
             ("境界標識", "`atk-auto`"),
             ("AWI処理スキル", "`agent-toolkit:atk-mode`の作業`process-wi`"),
@@ -753,7 +746,7 @@ def test_role_names_absent_outside_allowed_locations() -> None:
         ("docs/guide/example.md", "複数リポジトリを統括する会話は計画名を連結しない。\n", False),
         ("docs/guide/example.md", "作業全体を統括し、配下を起動する。\n", False),
         ("example_test.py", 'rows[0]["判断主体"] = "統括"\n', False),
-        ("scripts/review_eval_materials/session-behavior/rubric.md", "元の場面の統括へ届いた通知\n", False),
+        ("scripts/review_eval_materials/session-behavior/inputs.md", "今の統括は通常どおり応答する。\n", False),
         ("docs/development/audit-records-norm-review.md", "巡回の統括の指す範囲\n", False),
     ],
 )

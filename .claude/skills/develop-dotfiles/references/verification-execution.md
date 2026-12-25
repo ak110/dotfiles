@@ -80,12 +80,14 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 `-interleavings`で終わる全スキルに共通の手順である。
 以下の「試験」は、`scripts/interleaving_checks.py`の`CHECKS`に載る、順序などを列挙する試験を指す。
 対象に固有の追従は各スキルに、変異の定義は試験のファイルの`MUTANTS`だけに置く。
+性質は、守ることと破れた時の害を、判定する処理のすぐ上に`Property`（`agent-toolkit/agent_toolkit/_testing/interleaving_properties.py`）で定義し、名前で呼ぶ。
+並行するレーンの間で番号や表の行を取り合わないよう、番号を付けず、スキルの文書にも写さない。
 試験の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
 
 - 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、試験が失敗することを確かめる。
   未検出と判定不能（時間切れなど）を分け、試験のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
 - 対象の順序・ロック・保存の仕方か、試験を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
-  変異の名前・ねらい・破れる性質は`--list`で出す。
+  性質と害、変異の名前・ねらい・破れる性質は`--list`で出す（`--file`で試験のファイルを絞る）。
 - 性質やシナリオを足したときは、それを破る変異を、同じ試験のファイルの`MUTANTS`へ足す（ほかのファイルは変えなくてよい）。
   差し替え先か試験を改名・削除して`MUTANTS`を直し忘れると、変異を当てない普通の実行でも`MissingTarget`で失敗する。
 - 各試験の「止まらない」「いつか届く」の性質は、宣言した範囲と手順数の内側での判定であり、その外は未確認として扱う。

@@ -11,6 +11,7 @@ import time
 from collections.abc import Sequence
 lazy import re
 lazy import shlex
+lazy import sqlite3
 lazy import urllib.parse
 lazy from typing import Any
 
@@ -52,6 +53,7 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.notice_text import (
     AFTER_CONTEXT_COMPACTION,
+    ANSWERED_UWIS_FIX,
     BACKGROUND_TASKS_DISABLED_NOTICE,
     CODEX_ENTRY_READ_NOTICE,
     ENTRY_COMPACT_NOTICE,
@@ -400,7 +402,10 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 if host == "claude" and subject == MAIN_AGENT_ID:
                     started = time.monotonic()
                     compact_text = _compaction_notice(session_id, payload.get("transcript_path"))
-                    wait_notice = agents_server_session_advisor.compact_wait_notice(session_id, subject)
+                    try:
+                        wait_notice = agents_server_session_advisor.compact_wait_notice(session_id)
+                    except (OSError, ValueError, sqlite3.Error) as error:
+                        wait_notice = notice_render.compact_wait_unreadable(error=str(error))
                     timing.record(payload, "rules_context", started, "ok", stage="compaction-recovery")
                     notices = "\n".join(part for part in (compact_text, wait_notice) if part)
                     if notices:
@@ -410,7 +415,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 if not delegated and subject == MAIN_AGENT_ID:
                     answered = progress_self_check.answered_wi_notice(session_id)
                     if answered:
-                        recovery = f"{recovery}\n{_llm_notice(answered)}"
+                        recovery = f"{recovery}\n{_llm_notice(answered, fix=ANSWERED_UWIS_FIX)}"
                 content = f"{content}\n\n{recovery}" if content else recovery
     elif event_name == "SubagentStart":
         content = compose_subagent_start()

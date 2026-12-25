@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit import hook
 from agent_toolkit._atk import run_skill_batch_hook
 from agent_toolkit._common import automated_prompt, session_state, skill_modes
-from agent_toolkit._hooks import progress_self_check
+from agent_toolkit._hooks import progress_self_check, repeated_test_failures
 from agent_toolkit._hooks.notice_text import VERIFICATION_NOTICE_BODY
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.helpers import _read_state as _read_full_state
@@ -639,30 +639,16 @@ def test_utterance_notice_returns_after_context_loss(tmp_path, source):
     assert utterance_count() == 0
 
 
-def test_plan_state_names_session_without_procedure_injection(tmp_path):
-    sid = "plan-title-no-procedure"
-    home = tmp_path / "home"
-    plan = home / ".claude" / "plans" / "current-plan.md"
-    plan.parent.mkdir(parents=True)
-    plan.write_text("# 計画\n", encoding="utf-8")
-    _write_state(sid, {"current_plan_file_path": str(plan)})
-    result = _run({"session_id": sid, "prompt": "通常の入力"}, state_dir=tmp_path, home_dir=home)
-    assert result.returncode == 0, result.stderr
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["sessionTitle"] == "current-plan"
-    bodies = _notice_bodies(output["additionalContext"])
-    assert len(bodies) == 1 and "発話の理解" in bodies[0]
-
-
 @pytest.mark.parametrize("codex", [False, True])
 @pytest.mark.parametrize("prompt", ["通常の入力", "/agent-toolkit:atk-mode process-wi", "/atk-mode process-wi"])
 def test_python_hook_names_only_claude_session(tmp_path: pathlib.Path, codex: bool, prompt: str) -> None:
     sid = "python-title"
+    # 以前の版が残した計画の記録は、名前に使わない。 pyfltr: allow-comment(判断の理由)
     _write_state(sid, {"current_plan_file_path": "/plans/18-1921_計画.md"})
     payload = {"session_id": sid, "prompt": prompt, **({"model": "gpt-5"} if codex else {})}
     result = _run(payload, state_dir=tmp_path)
     assert result.returncode == 0
-    expected = None if codex else "計画" if prompt == "通常の入力" else "process-wi 計画"
+    expected = None if codex or prompt == "通常の入力" else "process-wi"
     assert _session_title(result) == expected
     assert _read_state(tmp_path, sid).get("last_hook_session_title") == expected
     assert not (tmp_path / "claude-agent-toolkit-session-title").exists()
@@ -685,7 +671,8 @@ def test_task_completion_notice_has_japanese_automated_boundary(tmp_path: pathli
 
 def test_unchanged_progress_notice_reaches_posttooluse_every_cycle(monkeypatch, capsys):
     sid = "progress-posttooluse-cycles"
-    opening = '<atk-auto source="progress-self-check" kind="notice">'
+    opening = '<atk-auto source="progress-self-check" kind="warn">'
+    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *_args: {"a_test.py::test_a": 3})
     started_at = 2000000.0
     contexts = []
     for minute in (0, 30, 60, 90):
@@ -713,7 +700,8 @@ def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypa
 
     monkeypatch.setattr(run_skill_batch_hook, "hook_request", lambda *_args, **_kwargs: None)
     sid = "progress-prompt-cycles"
-    opening = '<atk-auto source="progress-self-check" kind="notice">'
+    opening = '<atk-auto source="progress-self-check" kind="warn">'
+    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *_args: {"a_test.py::test_a": 3})
     started_at = 1000000.0
     observations = []
     last_notified_minute = 0

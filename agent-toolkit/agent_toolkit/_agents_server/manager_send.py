@@ -109,7 +109,7 @@ class ManagerSend(manager_start.ManagerStart):
                             "scope": "post-delivery",
                             "message": (
                                 "配送結果は確定したが、後処理の状態は未確定です。"
-                                "追加の結果が必要なら`show`で対象を確認してください。"
+                                "追加の結果が必要なら`atk agents show`で対象を確認してください。"
                             ),
                         }
                     ],
@@ -125,7 +125,7 @@ class ManagerSend(manager_start.ManagerStart):
             raise delivery_class.mark(
                 ActionableError(
                     f"send_message cancelled: {session_id}; message was not delivered (stopped before resuming)",
-                    next_action="同じ内容で`send_message`を再送できる",
+                    next_action="同じ内容で`atk agents send-message`を再送できる",
                 ),
                 delivery_class.RESENDABLE,
             ) from exc

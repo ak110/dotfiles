@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_replies, codex_rpc, codex_turns, mcp_tools, state
+from agent_toolkit._agents_server import agent_operations, codex, codex_replies, codex_rpc, codex_turns, state
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agent_calls, manager_conversation
 from agent_toolkit._testing.codex_app_server_support import FakeAppServer
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
@@ -72,13 +72,13 @@ async def test_codex_reply_delivery(
             case.write_text(scenario, encoding="utf-8")
 
         body = {"prompt": "同じ指示は2回送らない。"}
-        response = await mcp_tools.send_message(session_id, **body)
+        response = await agent_operations.send_message(session_id, **body)
         assert response["delivery"] == delivery
         turns = fake.events("turn/start")
         if scenario == "direct_unsent":
             assert len(turns) == original_count
             assert session.status == "completed" and session.turn_id == original_turn
-            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_started"
+            assert (await agent_operations.send_message(session_id, **body))["delivery"] == "reply_started"
             assert len(fake.events("turn/start")) == original_count + 1
             await _wait_terminal(manager, session_id, fake)
         elif delivery == "reply_started":
@@ -88,9 +88,9 @@ async def test_codex_reply_delivery(
             assert session.status == "completed"
         else:
             assert len(turns) == original_count + 1
-            assert (await mcp_tools.show_session(session_id))["status"] == "running"
+            assert (await agent_calls.show(session_id))["status"] == "running"
             assert session.codex_turn_start_fields() == {"turn_start": "ambiguous", "turn_id_known": False}
-            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
+            assert (await agent_operations.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
             assert "書き込みの解放" in response["next_action"] and "本文が見つからないだけ" in response["next_action"]
         assert len(fake.events("turn/start")) == original_count + 1
 
@@ -125,7 +125,7 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
             monkeypatch.setattr(client, "request", hold_read)
 
         body = {"prompt": "完了前に応答を待つのをやめる指示"}
-        request = asyncio.create_task(mcp_tools.send_message(session_id, **body))
+        request = asyncio.create_task(agent_operations.send_message(session_id, **body))
 
         async def reached() -> None:
             if stage == "after_write":
@@ -141,7 +141,7 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
                 pytest.fail(f"{stage}: 取消前に送信が終了: {request.result()!r}")
             assert marker in done, f"{stage}: 境界に未到達、turn/start={len(fake.events('turn/start'))}"
             marker.result()
-            shown = await mcp_tools.show_session(session_id)
+            shown = await agent_calls.show(session_id)
             assert shown["status"] == ("running" if stage == "during_read" else "starting")
         finally:
             marker.cancel()
@@ -153,7 +153,7 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
             assert manager.sessions[session_id].status == "completed"
             assert len(fake.events("turn/start")) == 1
         else:
-            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
+            assert (await agent_operations.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
             assert len(fake.events("turn/start")) == 2
 
 
