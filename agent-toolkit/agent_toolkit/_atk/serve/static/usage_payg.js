@@ -78,7 +78,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
     forecast({used_percent: 100 * ratio, resets_at: timing.end, duration_seconds: 7 * DAY, observed_at: timing.observed}, now) :
     {kind: "missing"};
   const duration = Number.isFinite(end) ? 7 * DAY : undefined;
-  windowTrack(row, `${heading.textContent}の週予算`, limited ? Math.min(100, 100 * ratio) : null, duration, end, now, warned(prediction));
+  windowTrack(row, `${heading.textContent}の週予算`, limited ? Math.min(100, 100 * ratio) : null, {duration_seconds: duration, resets_at: end}, now, warned(prediction));
   if (Number.isFinite(end)) values(row, [["次回リセット", resetTime(end, now)]]);
   appendForecast(row, id, prediction, limited);
   const yen = budget.used_usd * currentRate()?.jpy_per_usd;

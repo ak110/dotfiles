@@ -11,7 +11,7 @@ import time
 
 from agent_toolkit._common import process_tree, short_pytest
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._testing import interleaving_mutants
+from agent_toolkit._testing import interleaving_mutants, interleaving_properties
 from pyfltr.command import execution_slot
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -23,6 +23,7 @@ class Case:
     path: str
     check: interleaving_mutants.Mutants
     mutant: interleaving_mutants.Mutant
+    properties: tuple[interleaving_properties.Property, ...]
 
     def argv(self) -> list[str]:
         targets = [f"{self.path}::{test}" for test in self.mutant.tests] or [self.path]
@@ -40,7 +41,8 @@ def collect() -> tuple[Case, ...]:
     cases = []
     for path in sorted((package / "agent_toolkit").rglob("*_interleaving_test.py")):
         module = importlib.import_module(".".join(path.relative_to(package).with_suffix("").parts))
-        cases += [Case(path.relative_to(ROOT).as_posix(), module.MUTANTS, mutant) for mutant in module.MUTANTS.mutants]
+        check, properties = module.MUTANTS, module.MUTANTS.properties(module)
+        cases += [Case(path.relative_to(ROOT).as_posix(), check, mutant, properties) for mutant in check.mutants]
     return tuple(cases)
 
 
@@ -87,18 +89,31 @@ def _run(case: Case) -> tuple[int | None, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="網羅検査へ既知の誤りを適用し、検出できるかを確かめる。")
     parser.add_argument("names", nargs="*", help="当てる変異の名前（省略時はすべて）")
-    parser.add_argument("--list", action="store_true", help="変異を当てずに、名前・ねらい・期待する違反を検査ごとに出す")
+    parser.add_argument(
+        "--list", action="store_true", help="変異を当てずに、検査ごとの性質と害、変異の名前・ねらい・期待する違反を出す"
+    )
+    parser.add_argument("--file", action="append", help="この名前で終わる検査のファイルだけを対象にする（複数指定できる）")
     args = parser.parse_args(argv)
     cases = collect()
     unknown = sorted(set(args.names) - {case.mutant.name for case in cases})
     if unknown:
         parser.error(Check.MISTAKE.explain(f"定義されていない変異: {', '.join(unknown)}"))
-    selected = [case for case in cases if not args.names or case.mutant.name in args.names]
+    selected = [
+        case
+        for case in cases
+        if (not args.names or case.mutant.name in args.names) and (not args.file or case.path.endswith(tuple(args.file)))
+    ]
+    if not selected:
+        files = " ".join(sorted({case.path for case in cases}))
+        parser.error(Check.MISTAKE.explain(f"指定に当たる変異がない。検査のファイル: {files}"))
     if args.list:
         for path, group in itertools.groupby(selected, key=lambda case: case.path):
+            chosen = list(group)
             print(path)
-            for case in group:
-                print(f"  {case.mutant.name}: {case.mutant.aim} → {case.mutant.violation}")
+            for item in chosen[0].properties:
+                print(f"  性質「{item.name}」: {item.keeps} → 害: {item.harm}")
+            for case in chosen:
+                print(f"  変異{case.mutant.name}: {case.mutant.aim} → {case.mutant.violation}")
         return 0
     if short_pytest.ancestor_slot_directory() is not None:
         return _check_mutants(selected)

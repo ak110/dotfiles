@@ -12,7 +12,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_claims_test as claims
-from agent_toolkit._atk import lane_run, place, publisher
+from agent_toolkit._atk import place, publisher
 from agent_toolkit._atk.loop import cli, drain_remains, periodic_commands, runner, scheduled_release, snapshot, snapshot_format
 from agent_toolkit._atk.loop_state import drain, orchestrator_identity, publication_scope, service, state_file
 from agent_toolkit._common import session_launchers, session_registry
@@ -212,14 +212,12 @@ def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(
     monkeypatch.setattr(drain_remains.children, "atk", lambda *_args, **_kwargs: answer)
     monkeypatch.setattr(periodic_commands, "unpublished_refs", lambda: ([("repo develop", 2)], {"far": True, "none": False}))
     monkeypatch.setattr(scheduled_release, "active", lambda _directory: ["12:00便"])
-    monkeypatch.setattr(lane_run, "is_running", lambda _path, _record: True)
     residents = frozenset({"parent", "orc"})
 
     remains = drain_remains.collect(directory, notes, "parent", residents)
     assert remains.workers == 1
     assert remains.working == (
         "動いている担当: レーン担当",
-        next(line for line in remains.working if line.startswith("動いているlane-run")),
         "進行中の定時便: 12:00便",
         "未pushの変更を照会できない: far",
     )

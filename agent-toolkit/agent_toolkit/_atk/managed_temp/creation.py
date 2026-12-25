@@ -7,10 +7,10 @@ import stat
 
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import delegated_session, json_file, private_directory
+from agent_toolkit._common import delegated_session, json_file, private_directory, storage_locations
 from agent_toolkit._common.rejection import Check
 
-SESSION_TEMP_PREFIX = "session"
+SESSION_TEMP_PREFIX = storage_locations.SESSION_TEMP_PREFIX
 
 READER_MATERIALS_PREFIX = "reader-materials"
 
@@ -25,8 +25,7 @@ def create_managed_temp(prefix: str) -> pathlib.Path:
 
 
 def session_temp_path(session_id: str) -> pathlib.Path:
-    digest = hashlib.sha256(session_id.encode()).hexdigest()[:16]
-    return paths.temp_root_path() / f"{SESSION_TEMP_PREFIX}-{digest}"
+    return paths.temp_root_path() / storage_locations.session_temp_name(session_id)
 
 
 def _usable_directory(path: pathlib.Path) -> bool:

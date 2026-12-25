@@ -5,6 +5,7 @@ import pathlib
 import re
 import unicodedata
 import urllib.parse
+from collections.abc import Sequence
 
 import pytest
 from agent_toolkit import atk
@@ -162,6 +163,25 @@ def test_markdown_link_anchors_resolve() -> None:
 
 _REPOSITORY_URL_PATTERN = re.compile(r"https://github\.com/ak110/dotfiles/blob/master/(?P<path>[^\s#]+)#(?P<fragment>\S+)")
 
+_DOCUMENT_URL_PATTERN = re.compile(
+    r"\]\(https://github\.com/ak110/dotfiles/blob/master/(?P<path>[^)\s#]+)(?:#(?P<fragment>[^)\s]+))?\)"
+)
+
+
+def _broken_repository_links(root: pathlib.Path, links: Sequence[tuple[str, str | None]]) -> list[str]:
+    broken = []
+    for path, fragment in links:
+        target = root / urllib.parse.unquote(path)
+        if not target.is_file():
+            broken.append(f"{path}: ファイルが無い")
+        elif (
+            fragment
+            and target.suffix == ".md"
+            and urllib.parse.unquote(fragment) not in _heading_ids(target.read_text(encoding="utf-8"))
+        ):
+            broken.append(f"{path}#{fragment}: 見出しが無い")
+    return broken
+
 
 @pytest.mark.parametrize("arguments", [["config", "--help"], ["config", "set", "--help"]])
 def test_cli_help_repository_urls_resolve_to_guide_headings(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> None:
@@ -169,13 +189,20 @@ def test_cli_help_repository_urls_resolve_to_guide_headings(arguments: list[str]
     with pytest.raises(SystemExit) as exited:
         atk.main(arguments)
     assert exited.value.code == 0
-    matches = list(_REPOSITORY_URL_PATTERN.finditer(capsys.readouterr().out))
-    assert matches, "接続の使い分けを案内するURLがヘルプに無い"
-    for match in matches:
-        target = root / match.group("path")
-        assert target.is_file(), match.group(0)
-        fragment = urllib.parse.unquote(match.group("fragment"))
-        assert fragment in _heading_ids(target.read_text(encoding="utf-8")), match.group(0)
+    links = [(match["path"], match["fragment"]) for match in _REPOSITORY_URL_PATTERN.finditer(capsys.readouterr().out)]
+    assert links, "接続の使い分けを案内するURLがヘルプに無い"
+    assert not _broken_repository_links(root, links)
+
+
+def test_published_documents_and_settings_screen_link_to_existing_headings() -> None:
+    root = pathlib.Path(__file__).resolve().parent
+    screen = (root / "agent-toolkit/agent_toolkit/_atk/serve/static/settings_view.js").read_text(encoding="utf-8")
+    links = [(f"docs/guide/{path}", fragment) for path, fragment in re.findall(r'"([a-z-]+\.md)#([^"]+)"', screen)]
+    assert links, "設定画面にガイドへのリンクが無い"
+    for source in _tracked_markdown_paths(root):
+        text = "\n".join(line for _, line in _lines_outside_fences((root / source).read_text(encoding="utf-8")))
+        links += [(match["path"], match["fragment"]) for match in _DOCUMENT_URL_PATTERN.finditer(text)]
+    assert not _broken_repository_links(root, links)
 
 
 _TARGET_DOCUMENT = """# 索引の対象
