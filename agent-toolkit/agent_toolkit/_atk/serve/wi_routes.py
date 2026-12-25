@@ -10,6 +10,7 @@ import typing
 import quart
 import werkzeug.exceptions
 
+from agent_toolkit._atk.loop import queue_progress
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import request_parts
 from agent_toolkit._atk.serve import runtime as _runtime
@@ -300,7 +301,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                     "page_count": page_count,
                     "total_count": total_count,
                 },
-                **({} if filters.get("view") == "waiting" else {"state_counts": _wi_operations.state_counts(result)}),
+                **({} if filters.get("view") == "waiting" else {"state_counts": queue_progress.state_counts(result)}),
             )
         return quart.jsonify(entries=result, warnings=warnings)
 

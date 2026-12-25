@@ -12,9 +12,8 @@ import pytest
 from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
-from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records
+from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records, throughput
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import assignments, entry_index, frontmatter
 from agent_toolkit._testing.process_loop_snapshot_support import (
     configure_repository,
@@ -185,7 +184,7 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
     status_text = capsys.readouterr().out
 
     long, short = data["windows"]["3h"], data["windows"]["30m"]
-    kinds = process_loop_status.kinds_text(long["adopted_kinds"])
+    kinds = throughput.kinds_text(long["adopted_kinds"])
     assert (
         f"採用: 直近3時間 {long['adopted_regular']}件、直近30分 {short['adopted_regular']}件"
         f"（直近3時間の内訳は{kinds}、束ねた代表と公開後の確認を含めると{long['adopted_total']}件）"

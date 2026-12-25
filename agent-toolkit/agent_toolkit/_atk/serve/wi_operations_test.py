@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
+from agent_toolkit._atk.loop import queue_progress
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, listing_candidates, readiness, sync, uwi_thread
 from agent_toolkit._testing import git_repository
@@ -396,7 +397,7 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, mon
             "merge.md",
             *([] if target else ["outside.md"]),
         }
-        assert wi_operations.state_counts(rows) == {
+        assert queue_progress.state_counts(rows) == {
             "unstarted": 4 if target else 5,
             "waiting": 3,
             "processing": 1,

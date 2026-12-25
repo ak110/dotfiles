@@ -4,8 +4,9 @@ import pathlib
 import pytest
 import quart
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state
+from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.serve_support import _write_detail_entry

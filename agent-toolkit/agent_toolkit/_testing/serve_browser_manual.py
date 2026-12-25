@@ -12,8 +12,9 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
-from agent_toolkit._atk.serve import config, settings_routes, timings
+from agent_toolkit._atk.serve import settings_routes, timings
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._common import host_homes, state_paths

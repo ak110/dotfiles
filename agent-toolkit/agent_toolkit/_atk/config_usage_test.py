@@ -19,8 +19,8 @@ from agent_toolkit._atk import (
     payg_launch,
     usage_refresh,
 )
+from agent_toolkit._atk.loop import claude_guard
 from agent_toolkit._atk.loop import cli as loop_cli
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
@@ -445,7 +445,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     assert guard == claude_quota_guard.status(enabled=True, blocked=True, now=now)
     assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
     assert len([call for call in calls if call[1] == now]) == shown
-    status_usage = process_loop_status.claude_guard_state(now)
+    status_usage = claude_guard.claude_guard_state(now)
     assert isinstance(status_usage, str)
     assert f"解除見込み {expected}" in status_usage and "使用率がこれ以上増えない場合" not in status_usage
 

@@ -16,8 +16,9 @@ from hypercorn.typing import ASGIFramework
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as toolkit_config
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import assets, config, runtime, state
+from agent_toolkit._atk.serve import assets, runtime, state
 from agent_toolkit._atk.serve import cli as serve
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import views as serve_plan_views

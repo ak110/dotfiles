@@ -10,8 +10,8 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import message_box
-from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, retained, wi_operations
+from agent_toolkit._atk.loop import host_status, message_box
+from agent_toolkit._atk.serve import process_loop_remote, retained, wi_operations
 from agent_toolkit._atk.serve.browser_process_loop_test import (
     _app,
     _assert_status_is_compact,
@@ -74,7 +74,7 @@ async def test_remote_supervisor_shows_status_without_host_name(
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         assert host == "scorpionfish04"
         if op == process_loop_remote.STATUS:
-            return {"status": process_loop_status.collect(operations, remote, args["at"], args["previous"])}
+            return {"status": host_status.collect(operations.private_notes, remote, args["at"])}
         return process_loop_remote.payload(op, args, directory=remote)
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
@@ -230,7 +230,7 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
-            row = process_loop_status.collect(operations, directory, args["at"], args["previous"])
+            row = host_status.collect(operations.private_notes, directory, args["at"])
             row["orchestrator_status"] = {"host-a": "動作中", "host-b": "停止", "host-c": None}[host]
             return {"status": row}
         return process_loop_remote.payload(op, args, directory=directory)
@@ -299,7 +299,7 @@ async def test_failed_older_page_is_not_retried_for_the_next_host(
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
-            return {"status": process_loop_status.collect(operations, directory, args["at"], args["previous"])}
+            return {"status": host_status.collect(operations.private_notes, directory, args["at"])}
         return process_loop_remote.payload(op, args, directory=directory)
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
@@ -353,7 +353,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
-            row = process_loop_status.collect(operations, directory, args["at"], args["previous"])
+            row = host_status.collect(operations.private_notes, directory, args["at"])
             row["orchestrator_status"] = {"host-a": "動作中", "host-b": "停止", "host-c": None}[host]
             return {"status": row}
         if host == "host-b" and op == process_loop_remote.TRANSCRIPT and hold_b.is_set():

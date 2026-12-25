@@ -3,8 +3,9 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state, wi_operations
+from agent_toolkit._atk.serve import state, wi_operations
 from agent_toolkit._testing.serve_app_support import _fixed_path
 from agent_toolkit._testing.serve_support import _three_screen_app, _write_detail_entry
 

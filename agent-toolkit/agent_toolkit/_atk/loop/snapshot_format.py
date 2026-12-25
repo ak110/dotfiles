@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import lane_timeline, neglect
+from agent_toolkit._atk.loop import lane_timeline, neglect, throughput
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import display_time
 
 if TYPE_CHECKING:
@@ -68,7 +67,7 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
 def _throughput_lines(data: Snapshot) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
-    kinds = process_loop_status.kinds_text(win3h["adopted_kinds"])
+    kinds = throughput.kinds_text(win3h["adopted_kinds"])
     w3_adopted = _fmt_count(win3h["adopted_regular"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")
     w3_add = _fmt_count(win3h["added"], "件")

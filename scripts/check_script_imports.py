@@ -58,6 +58,8 @@ class _ImportBoundary:
     internals: tuple[str, ...]
     public_entry: str
     allowed_edges: tuple[tuple[str, str], ...]
+    exempt: tuple[str, ...] = ()
+    outside: tuple[str, ...] = ()
 
 
 _IMPORT_BOUNDARIES: tuple[_ImportBoundary, ...] = (
@@ -71,6 +73,18 @@ _IMPORT_BOUNDARIES: tuple[_ImportBoundary, ...] = (
         ),
         public_entry="レビュー表の入力検査と書式を切り出す`agent_toolkit._review`",
         allowed_edges=(),
+    ),
+    _ImportBoundary(
+        name="atk serveの画面",
+        importers=("agent_toolkit",),
+        internals=("agent_toolkit._atk.serve",),
+        public_entry="画面に依らない集計を置く`agent_toolkit._atk.loop`か`agent_toolkit._atk`",
+        allowed_edges=(
+            ("agent-toolkit/agent_toolkit/atk.py", "agent_toolkit._atk.serve"),
+            ("agent-toolkit/scripts/atk_serve_sessions_remote_helper.py", "agent_toolkit._atk.serve"),
+        ),
+        exempt=("agent_toolkit._atk.serve", "agent_toolkit._testing"),
+        outside=("agent-toolkit/hooks", "agent-toolkit/scripts", "agent-toolkit/skills", "libexec", "pytools", "scripts"),
     ),
 )
 
@@ -816,10 +830,14 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
     problems: list[str] = []
     for boundary in _IMPORT_BOUNDARIES if boundaries is None else boundaries:
         observed: set[tuple[str, str]] = set()
-        for path in sorted(package_root.rglob("*.py")):
+        inside = [
+            path
+            for path in package_root.rglob("*.py")
+            if _within(module := _module_of(path, package_root), boundary.importers) is not None
+            and _within(module, boundary.exempt) is None
+        ]
+        for path in sorted([*inside, *(path for root in boundary.outside for path in (_REPO_ROOT / root).rglob("*.py"))]):
             if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
-                continue
-            if _within(_module_of(path, package_root), boundary.importers) is None:
                 continue
             tree = _parse(path, path.read_text(encoding="utf-8"))
             for name in _static_import_names(tree):

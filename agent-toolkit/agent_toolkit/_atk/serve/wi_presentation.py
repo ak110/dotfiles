@@ -222,7 +222,7 @@ def _entry(
         "answered": answered,
         "report": report,
         **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
-        "awaiting_observation": _awaiting_observation(kind, state, metadata),
+        "awaiting_observation": frontmatter.awaiting_observation(kind, state, metadata),
         "cooldown_until": _local_isoformat(cooldown) if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
         "target_repo": _json_compatible(metadata.get("target_repo")),
@@ -235,14 +235,6 @@ def _entry(
     }
 
 
-def _target_branch(metadata: dict[str, typing.Any], repo_id: object, registry: wi_branches.Registry) -> str | None:
-    stored = metadata.get(wi_branches.KEY)
-    if isinstance(stored, str) and stored:
-        return stored
-    settings = registry.get(repo_id) if isinstance(repo_id, str) else None
-    return settings.default_branch if settings is not None else None
-
-
 def _branch_field(branch: str | None) -> _Branch:
     return {} if branch is None else {wi_branches.KEY: branch}
 
@@ -250,12 +242,6 @@ def _branch_field(branch: str | None) -> _Branch:
 def _cooling_down(kind: str | None, state: str, metadata: dict[str, typing.Any], now: datetime.datetime) -> bool:
     until = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
     return state == wi_constants.WI_STATE_INBOX and until is not None and until > now
-
-
-def _awaiting_observation(kind: str, state: str, metadata: dict[str, typing.Any]) -> bool:
-    if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
-        return False
-    return frontmatter.is_observation(metadata)
 
 
 def _json_sort_key(value: typing.Any) -> str:
@@ -421,7 +407,7 @@ def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename
         question_type, choices = _question_metadata(metadata, kind or "unknown")
         detail_entry: _OwnedEntry = {
             **_entry(path, kind or "unknown", state, text, metadata, body, updated_at),
-            **_branch_field(_target_branch(metadata, metadata.get("target_repo"), wi_branches.registry())),
+            **_branch_field(wi_branches.target_branch(metadata, metadata.get("target_repo"), wi_branches.registry())),
             "owner": wi_listing.OwnerView().describe(path.name, metadata)
             if state == wi_constants.WI_STATE_PROCESSING
             else None,

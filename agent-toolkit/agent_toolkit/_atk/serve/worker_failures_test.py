@@ -8,7 +8,8 @@ import filelock
 import pytest
 
 from agent_toolkit._atk import git_sync
-from agent_toolkit._atk.serve import config, state, wi_operations
+from agent_toolkit._atk import serve_config as config
+from agent_toolkit._atk.serve import state, wi_operations
 from agent_toolkit._atk.serve.app import create_app
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing.git_repository import init_repository

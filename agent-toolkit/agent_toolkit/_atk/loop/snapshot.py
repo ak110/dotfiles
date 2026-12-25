@@ -9,7 +9,16 @@ from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
 from agent_toolkit._atk import config_usage_view, status_resources
-from agent_toolkit._atk.loop import neglect, periodic, release_items, runner, selection, supervisor_records
+from agent_toolkit._atk.loop import (
+    claude_guard,
+    neglect,
+    periodic,
+    release_items,
+    runner,
+    selection,
+    supervisor_records,
+    throughput,
+)
 from agent_toolkit._atk.loop.snapshot_format import _timeline_lines as _timeline_lines
 from agent_toolkit._atk.loop.snapshot_format import format_text as format_text
 from agent_toolkit._atk.loop.snapshot_format import summary_lines as summary_lines
@@ -19,7 +28,6 @@ from agent_toolkit._atk.loop.snapshot_lanes import _age_seconds as _age_seconds
 from agent_toolkit._atk.loop.snapshot_lanes import _collect_lanes as _collect_lanes
 from agent_toolkit._atk.loop.snapshot_lanes import _lane_row as _lane_row
 from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import entry_index, lease, lease_owner, listing_candidates
@@ -122,18 +130,16 @@ class Snapshot(TypedDict):
     resources: Resources
 
 
-def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> process_loop_status.History | None:
+def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> throughput.History | None:
     if not (notes / ".git").exists():
         return None
-    return process_loop_status._history(notes, now, revision=revision)  # noqa: SLF001
+    return throughput.read_history(notes, now, revision=revision)  # noqa: SLF001
 
 
-def _adoptions(
-    now: float, history: process_loop_status.History | None
-) -> dict[str, process_loop_status.ThroughputWindow] | None:
+def _adoptions(now: float, history: throughput.History | None) -> dict[str, throughput.ThroughputWindow] | None:
     if history is None:
         return None
-    counts = process_loop_status._throughput(history, now)  # noqa: SLF001
+    counts = throughput.measure(history, now)  # noqa: SLF001
     short, long = counts["windows"]
     return {"30m": short, "3h": long}
 
@@ -360,7 +366,7 @@ def _overdue_periodic(
         float(origin) if isinstance(origin, (int, float)) and not isinstance(origin, bool) else None,
         _periodic_flights(state),
         now,
-        pressed=lambda: process_loop_status.claude_quota_pressed(now),
+        pressed=lambda: claude_guard.claude_quota_pressed(now),
         publishing=publication_scope.publishing_place,
         draining=draining,
     )
@@ -454,7 +460,7 @@ def collect(
             "added": _count_window(added_times, resolved_now, duration),
             "rotations": _count_window(rotations, resolved_now, duration),
         }
-        for label, duration in (("30m", process_loop_status.INTERVAL), ("3h", process_loop_status.WINDOW))
+        for label, duration in (("30m", throughput.INTERVAL), ("3h", throughput.WINDOW))
     }
 
     lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now, resolved_dir)
@@ -510,9 +516,7 @@ def queue_lines(
     return lines if efficiency is None else [*lines, efficiency]
 
 
-def regular_adoptions(
-    notes: pathlib.Path, now: float, *, revision: str = "HEAD"
-) -> process_loop_status.ThroughputWindow | None:
+def regular_adoptions(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> throughput.ThroughputWindow | None:
     adoptions = _adoptions(now, history(notes, now, revision=revision))
     return None if adoptions is None else adoptions["3h"]
 

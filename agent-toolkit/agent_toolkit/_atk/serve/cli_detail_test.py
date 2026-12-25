@@ -6,8 +6,9 @@ import subprocess
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state, wi_operations
+from agent_toolkit._atk.serve import state, wi_operations
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_support import _write_detail_entry, _write_repo_entry
 

@@ -9,7 +9,7 @@ from agent_toolkit._atk import cli_support as _cli_support
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.serve.agent_routes import AgentListing
-    from agent_toolkit._atk.serve.versions import AgentsVersion, IsolatedAgentsVersion
+    from agent_toolkit._atk.service_versions import AgentsVersion, IsolatedAgentsVersion
 
 
 def _port_type(value: str) -> int:

@@ -7,7 +7,8 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.serve import agent_records, session_watch
+from agent_toolkit._atk import session_scan
+from agent_toolkit._atk.serve import agent_records
 
 
 def _roots(paths: list[str]) -> list[dict[str, typing.Any]]:
@@ -21,7 +22,7 @@ def test_concurrent_title_lookups_do_not_fail_and_retry_unread_titles(monkeypatc
         time.sleep(0)
         return f"題名 {path.name}" if readable.is_set() or path.name != "late" else None
 
-    monkeypatch.setattr(session_watch, "first_user_message", first_message)
+    monkeypatch.setattr(session_scan, "first_user_message", first_message)
     previous = sys.getswitchinterval()
     sys.setswitchinterval(1e-6)
     cache = agent_records.TitleCache()

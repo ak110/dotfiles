@@ -34,7 +34,6 @@ from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop import children, cli, orchestrator_status, runner, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import agents_db, display_time, quota_failure, state_paths, stop_reasons, usage_settings
 from agent_toolkit._testing import legacy_status_files, limit_policies, manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
@@ -780,7 +779,7 @@ async def test_pace_guard_neither_stops_the_orchestrator_nor_shows_a_wait(
         assert block is not None and block.cause == "pace", "ペース保護が新しい作業を止めている"
         waiting = {"supervisor_id": "s", "orchestrator": None}
         assert not orchestrator_status.waits(waiting)
-        assert process_loop_status.orchestrator_display(waiting, True) == "待機中"
+        assert orchestrator_status.orchestrator_display(waiting, True) == "待機中"
         supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
         assert await _step(supervisor, NOW) == "continue"
         assert supervisor.state.orchestrator is not None and not supervisor.waiting
@@ -814,7 +813,7 @@ async def test_the_launch_and_both_displays_share_the_reason_and_the_deadline(
         line = cli.orchestrator_line(state, None)
         for text in (line, capsys.readouterr().out):
             assert ("seven_day" if engine == "claude" else refused.reason.partition("\n")[0]) in text and shown in text, text
-        assert process_loop_status.orchestrator_display(state, True) == f"起動待ち {shown}"
+        assert orchestrator_status.orchestrator_display(state, True) == f"起動待ち {shown}"
 
 
 async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

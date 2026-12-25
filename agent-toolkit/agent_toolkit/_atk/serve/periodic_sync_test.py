@@ -14,8 +14,9 @@ from typing import Any
 import psutil
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, remote_reads, runtime, state, wi_operations
+from agent_toolkit._atk.serve import remote_reads, runtime, state, wi_operations
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_bare_repository, init_repository, run_git
 from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers

@@ -2,7 +2,7 @@ import argparse
 import pathlib
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Literal
+from typing import Any, Literal
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_repositories as _config_repositories
@@ -141,3 +141,11 @@ def requested_filter(args: argparse.Namespace, repo_ids: tuple[str, ...], branch
         toplevel = _git_command.run(["rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
         worktree = pathlib.Path(toplevel.stdout.strip()) if toplevel.returncode == 0 else None
     return resolve_filter(AUTO, repo_ids[0], worktree, branches)
+
+
+def target_branch(metadata: dict[str, Any], repo_id: object, registry: Registry) -> str | None:
+    stored = metadata.get(KEY)
+    if isinstance(stored, str) and stored:
+        return stored
+    settings = registry.get(repo_id) if isinstance(repo_id, str) else None
+    return settings.default_branch if settings is not None else None
