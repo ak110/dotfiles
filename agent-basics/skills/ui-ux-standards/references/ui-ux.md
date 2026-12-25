@@ -58,4 +58,3 @@ GOV.UKの[Check answers](https://design-system.service.gov.uk/patterns/check-ans
 どちらも判断の参考とし、許諾条件の混入や権利侵害を防ぐため配色・数値・図版・コード・原文は転載せず、考え方と構成原則だけを独自の記述と実装へ活かす。
 
 [unslop-ui 1.0.2](https://github.com/felipebasurto/unslop-ui/blob/78cf65d311da128c7f0a9ea25f62731056834251/skills/unslop-ui/SKILL.md)からは、見出し・自明な操作や状態の再掲を省く観点を取り入れた。
-英語表記・語数・装飾の一律の規則は取り入れておらず、外部スキルの導入や本文・コードの転載もない。
