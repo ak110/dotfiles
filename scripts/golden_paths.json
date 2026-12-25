@@ -1,5 +1,5 @@
 {
-  "description": "重要経路の一覧。手順はagent-basics:lock-golden-paths、実行の確認はscripts/golden_paths.py、記録はdocs/development/design-golden-paths.md。",
+  "description": "主要な流れの一覧。手順はagent-basics:lock-golden-paths、実行の確認はscripts/golden_paths.py、記録はdocs/development/design-golden-paths.md。",
   "shared": [
     "agent-toolkit/agent_toolkit/atk.py",
     "agent-toolkit/agent_toolkit/_atk/outcome.py",

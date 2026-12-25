@@ -43,4 +43,4 @@ H2見出しは`<索引元のパス>：<節名>：<日付>`の形で書き、索�
 - [規範の点検](audit-records-norm-review.md)
 - [規範の試行](audit-records-norm-trials.md)
 - [エージェントが作業しやすい状態の点検](audit-records-agent-readiness.md)
-- [網羅検査の追従履歴](audit-records-interleavings.md)
+- [総当たり試験の追従履歴](audit-records-interleavings.md)

@@ -25,7 +25,9 @@
 PyYAML 6.0.3のビルドは成功しており、ビルド発生だけを失敗と判定できない。
 同入力の更新commit `80d4be7`は2026年10月10日の以下の件名を持つ。
 
-> fix: 3.15用wheelのあるpydantic-coreへ依存を更新し、CIの3.15でソースビルドが走らないようにする
+```text
+fix: 3.15用wheelのあるpydantic-coreへ依存を更新し、CIの3.15でソースビルドが走らないようにする
+```
 
 同commitではpydantic-core 2.50.0にcp315 wheelがある。
 

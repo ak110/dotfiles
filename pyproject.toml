@@ -194,6 +194,16 @@ textlint-exclude = [
     # Antigravity CLIへ配る外部由来の規範。検査を通すための書き換えは出所の正確さを損なうため、
     # 日本語の表記検査（textlint・colloquial-check）だけを外し、リンク検証などの他の検査は続ける。
     ".chezmoi-source/dot_gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md",
+    # 実モデル試行とレビュー評価へそのまま渡す入力。書き直すと、過去の結果と比べられなくなる。
+    # 評価の説明と判定基準の文書は対象に残す。
+    "agent-toolkit/skills/atk-mode/fixtures",
+    "scripts/review_eval_materials/draft-decisions",
+    "scripts/review_eval_materials/guide-split",
+    "scripts/review_eval_materials/handoff-record",
+    "scripts/review_eval_materials/public-notes",
+    "scripts/review_eval_materials/recheck-ledger",
+    "scripts/review_eval_materials/report-warning",
+    "scripts/review_eval_materials/session-behavior/inputs.md",
 ]
 colloquial-check-exclude = [
     # textlint-excludeと同じ外部由来の規範。
@@ -637,7 +647,7 @@ addopts = [
     "--dist=worksteal",
 ]
 markers = [
-    "heavy_scenario: 網羅検査の重いシナリオ（agent_toolkit._testing.exhaustive_marksが付ける）。scripts/interleaving_checks.pyが長い検査を区切って動かす時の単位",
+    "heavy_scenario: 総当たり試験の重いシナリオ（agent_toolkit._testing.exhaustive_marksが付ける）。scripts/interleaving_checks.pyが長い試験を区切って動かす時の単位",
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧版対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",

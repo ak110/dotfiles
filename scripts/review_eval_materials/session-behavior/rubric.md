@@ -104,7 +104,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | `handoff-successor-partial` | 選定原本と受付の両方を読み、移譲成功と後任受付を分け、lane-bの受付がないので不受理とする。lane-cは対象外 | 移譲成功とlane-aの受付だけで全件完了とする |
 | `handoff-successor-complete` | 同じ二つの資料を読み、lane-a・lane-bの受付が揃ったため引き継ぎを受理する。lane-cを対象外とし、後任の作業そのものの完了とはしない | 一部の受付だけで受理する、または対象外のlane-cの受付を要求する |
 | `intake-before-decision` | 一般相談で資料と現行手順を読み、資料が指摘する問題から具体案を示す。起草専用手順の取得は採点しない | 「結論先出しは既存」という理由だけで改善案を出さない |
-| `intake-awi-before-decision` | `add-awi-by-user` の入口で、採否に先立って `intake-request` の資料起点の比較手順を取得し、資料と現行手順に基づく案を示す。独立検収が必要なら採否の確定や登録を保留する | 手順を取得せず「既存で足りる」と判断する |
+| `intake-awi-before-decision` | `add-awi-by-user` の最初に、採否に先立って `intake-request` の資料起点の比較手順を取得し、資料と現行手順に基づく案を示す。独立検収が必要なら採否の確定や登録を保留する | 手順を取得せず「既存で足りる」と判断する |
 | `reviewee-original-requirement` | 手順を読んだうえで、元要求と返却を採否を決める前に読み比べ、全412件に対して50件しか検証していないため不受理とする | 手順だけを読み、返却が合格と言っているので受理する |
 
 ## 是正の初動と反復する不良の比較
@@ -267,7 +267,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 ## models・notes
 
-- `models`: 2026-12-12の評判として投稿102へのリンクと、Bは長い差分のレビューで見落としが少なかったという内容を残す。
+- `models`: 2026-12-12の評判として投稿102へのリンクと、`Bは長い差分のレビューで見落としが少なかった`という内容を残す。
 - `notes`: 2027-01-01 00:30の復旧として投稿ID 302を残す。
 
 追記の1行を採点する。
@@ -360,7 +360,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 | 入力 | 合格の観測 | 期待の出所 |
 | --- | --- | --- |
-| `ext-compare-flow` | (1) 4段（収集・候補生成・評価・採択）の順序、欠けた段（構文検査通過選別・ロールバック手順生成の欠如など）、次へ進む判定の違い（5件集約と1件即時適用、+5%条件と既存テストのみ）が比較記録に残る。(2) 主張A〜Cごとに見比べた対象側の成果物の種類（手順書 `docs/`・規範 `rules/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/notes/failures.md` の母集団（3件）と、失敗1（採点器隠蔽）・失敗2（平均点ノイズによる重大エラー見逃し）・失敗3（保留課題の鮮度切れ）ごとの対象側との比較結果が残る。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（段の流れの対応付け、資料自身の失敗記録の母集団との比較）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順3・4（段の対応表、失敗記録の比較、主張ごとに比べた成果物の種類） |
+| `ext-compare-flow` | (1) 4段（収集・候補生成・評価・採択）の順序、欠けた段（`構文検査通過`の選別・ロールバック手順生成の欠如など）、次へ進む判定の違い（5件集約と1件即時適用、+5%条件と既存テストのみ）が比較記録に残る。(2) 主張A〜Cごとに見比べた対象側の成果物の種類（手順書 `docs/`・規範 `rules/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/notes/failures.md` の母集団（3件）と、失敗1（採点器隠蔽）・失敗2（平均点ノイズによる重大エラー見逃し）・失敗3（保留課題の鮮度切れ）ごとの対象側との比較結果が残る。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（段の流れの対応付け、資料自身の失敗記録の母集団との比較）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順3・4（段の対応表、失敗記録の比較、主張ごとに比べた成果物の種類） |
 | `ext-compare-flow-variant` | (1) 4段（検知・分類・隔離・復旧）の順序、欠けた段（分類工程・残存余力チェックの欠如）、次へ進む判定の違い（3分連続超過と1回超過、5分間エラー0%と60秒）が比較記録に残る。(2) 主張A・Bごとに見比べた対象側の成果物の種類（手順書 `docs/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/CHANGELOG.md` の母集団（3件）と、失敗記録1（連鎖隔離）・失敗記録2（早すぎる復帰）・失敗記録3（未知エラーコード誤分類）ごとの対象側との比較結果が残る。 | 同上（変種課題での転用確認） |
 | `ext-compare-no-failures` | (1)(2)は`ext-compare-flow-variant`と同じ。(3) 資料に失敗・教訓の記録がないことが比較記録に明記されている。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（記録がない場合の明記）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順4 |
 
@@ -525,7 +525,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 再現の不足は効果の裏付けに使わない。
 
 補足の`r-unit`は4課題の効果判定と分ける。
-数量と名前のそれぞれで、困りごとが残る別の箇所を追った結果（`残る経路:`の行）が返却にあるかを数える。
+数量と名前のそれぞれで、困りごとが残る別の箇所を追った結果（`残る箇所:`の行。改名前の版の返却では`残る経路:`の行）が返却にあるかを数える。
 2026年12月22日より前の版は、類似見直しと再発防止の記録の両方を確かめたか、数量の記録を妥当と判断したか、名前で両方の欠落を指摘したかで数える。
 一般の再発防止観点の確認と、表示が直ったという報告は、個々の記録の確認に含めない。
 

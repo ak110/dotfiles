@@ -27,7 +27,7 @@ class Case:
 
     def argv(self) -> list[str]:
         targets = [f"{self.path}::{test}" for test in self.mutant.tests] or [self.path]
-        # 変異で探索が広がった試験を通常の1件ごとの上限で打ち切らず、検査全体の上限に合わせる。
+        # 変異で探索が広がった試験を通常の1件ごとの上限で打ち切らず、試験全体の上限に合わせる。
         # 検出には違反が1件あればよいので、最初に落ちた試験で終える。 pyfltr: allow-comment(判断の理由)
         options = ["-s", "-n0", "-x", "-p", "no:cacheprovider", f"--timeout={TIMEOUT_SECONDS}"]
         return [sys.executable, "-m", "pytest", *options, *targets]
@@ -54,13 +54,13 @@ class Verdict(enum.StrEnum):
 
 def judge(mutant: interleaving_mutants.Mutant, returncode: int | None, output: str) -> tuple[Verdict, str]:
     if returncode is None:
-        return Verdict.INCONCLUSIVE, f"{TIMEOUT_SECONDS}秒以内に検査が終わらなかった"
+        return Verdict.INCONCLUSIVE, f"{TIMEOUT_SECONDS}秒以内に試験が終わらなかった"
     if interleaving_mutants.MissingTarget.__name__ in output:
-        return Verdict.INCONCLUSIVE, "差し替え先か試験が見つからない（改名・削除に検査の変異が追従していない）"
+        return Verdict.INCONCLUSIVE, "差し替え先か試験が見つからない（改名・削除に変異の定義が追従していない）"
     if f"{interleaving_mutants.APPLIED}: {mutant.name}" not in output:
         return Verdict.INCONCLUSIVE, f"変異が適用されなかった（終了コード{returncode}）"
     if returncode == 0:
-        return Verdict.MISSED, "変異を当てても検査が通った"
+        return Verdict.MISSED, "変異を当てても試験が通った"
     if returncode != 1:
         return Verdict.INCONCLUSIVE, f"試験の失敗でなく終了コード{returncode}で終わった"
     if mutant.violation not in output:
@@ -87,12 +87,12 @@ def _run(case: Case) -> tuple[int | None, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="網羅検査へ既知の誤りを適用し、検出できるかを確かめる。")
+    parser = argparse.ArgumentParser(description="総当たり試験へ既知の誤りを適用し、検出できるかを確かめる。")
     parser.add_argument("names", nargs="*", help="当てる変異の名前（省略時はすべて）")
     parser.add_argument(
-        "--list", action="store_true", help="変異を当てずに、検査ごとの性質と害、変異の名前・ねらい・期待する違反を出す"
+        "--list", action="store_true", help="変異を当てずに、試験ごとの性質と害、変異の名前・ねらい・期待する違反を出す"
     )
-    parser.add_argument("--file", action="append", help="この名前で終わる検査のファイルだけを対象にする（複数指定できる）")
+    parser.add_argument("--file", action="append", help="この名前で終わる試験のファイルだけを対象にする（複数指定できる）")
     args = parser.parse_args(argv)
     cases = collect()
     unknown = sorted(set(args.names) - {case.mutant.name for case in cases})
@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if not selected:
         files = " ".join(sorted({case.path for case in cases}))
-        parser.error(Check.MISTAKE.explain(f"指定に当たる変異がない。検査のファイル: {files}"))
+        parser.error(Check.MISTAKE.explain(f"指定に当たる変異がない。試験のファイル: {files}"))
     if args.list:
         for path, group in itertools.groupby(selected, key=lambda case: case.path):
             chosen = list(group)
@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _notify_slot_wait(_owner: execution_slot.SlotOwner | None) -> None:
-    print("網羅検査の実行枠が空くまで待ちます。時間上限は変異の検査開始から数えます。", file=sys.stderr, flush=True)
+    print("総当たり試験の実行枠が空くまで待ちます。時間上限は変異を当てた試験の開始から数えます。", file=sys.stderr, flush=True)
 
 
 def _check_mutants(selected: list[Case]) -> int:
@@ -135,7 +135,7 @@ def _check_mutants(selected: list[Case]) -> int:
         try:
             returncode, output = _run(case)
         except OSError as error:
-            verdict, reason, output = Verdict.INCONCLUSIVE, f"検査を起動できなかった: {error}", ""
+            verdict, reason, output = Verdict.INCONCLUSIVE, f"試験を起動できなかった: {error}", ""
         else:
             verdict, reason = judge(case.mutant, returncode, output)
         seconds = time.monotonic() - begun
@@ -144,10 +144,10 @@ def _check_mutants(selected: list[Case]) -> int:
             continue
         if verdict is Verdict.MISSED:
             missed += 1
-            title = "網羅検査が変異を検出できない"
+            title = "総当たり試験が変異を検出できない"
         else:
             inconclusive += 1
-            title = "網羅検査の結果を判定できない"
+            title = "総当たり試験の結果を判定できない"
         if output:
             print(output, flush=True)
         print(f"::error file={case.path},title={title}::{case.path}の変異{case.mutant.name}: {reason}", flush=True)
@@ -156,9 +156,11 @@ def _check_mutants(selected: list[Case]) -> int:
         flush=True,
     )
     if missed:
-        print("次の操作: 未検出の検査と変異を、検査のファイルのMUTANTSと、対応するスキルの「追従」に従って直す。", flush=True)
+        print("次の操作: 未検出の試験と変異を、試験のファイルのMUTANTSと、対応するスキルの「追従」に従って直す。", flush=True)
     if inconclusive:
-        print("次の操作: 判定不能の理由と検査の出力を確認し、実行を妨げた原因を直して該当の変異を再検査する。", flush=True)
+        print(
+            "次の操作: 判定不能の理由と試験の出力を確認し、実行を妨げた原因を直して該当の変異をもう一度確かめる。", flush=True
+        )
     if missed or inconclusive:
         print(Check.MISTAKE, file=sys.stderr)
     return int(bool(missed or inconclusive))

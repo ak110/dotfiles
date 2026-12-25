@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._testing.interleaving_properties import Property, defined_in
 
-APPLIED = "網羅検査の変異を適用"
+APPLIED = "総当たり試験の変異を適用"
 
 _announced: set[str] = set()
 

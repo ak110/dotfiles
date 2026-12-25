@@ -53,7 +53,7 @@ turnの終わりに読まれずに残った追送の記録の形は、実例が�
 Codexの委譲先（`codex:sol/medium`）とClaudeの委譲先（`claude:sonnet[1m]/medium`）のいずれも、待機表明の結果は呼び出し元へ配送されず、孫の終了後に同じsessionが手動の指示なしに再開した。
 再開したターンは`atk agents wait`で孫の結果を回収し、呼び出し元は`AUTO_RESUME_COMPLETED`と`turn_seq`2の完了結果を受け取った。
 2件とも成功し、所要時間は141秒だった。
-この試験は2026年12月24日に撤去した（理由は[重要経路の設計記録](design-golden-paths.md#載せた流れと外した流れ)）。
+この試験は2026年12月24日に撤去した（理由は[主要な流れの設計記録](design-golden-paths.md#載せた流れと外した流れ)）。
 再検証は、実際の委譲先へ同じ指示を渡し、待機表明が配送されずに同じsessionの`turn_seq`が2へ進むことを確かめる。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日

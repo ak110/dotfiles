@@ -95,11 +95,11 @@ def ci_only_reasons(paths: list[str]) -> list[str]:
             lambda path, name: path.startswith(".github/") or (path.startswith("scripts/ci_") and path.endswith(".py")),
         ),
         (
-            "性能検査の基盤",
+            "性能回帰のチェックの基盤",
             lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
         ),
         (
-            "更新経路（update-dotfilesと更新時に実行されるchezmoiの設定・スクリプト）",
+            "更新の処理（update-dotfilesと更新時に実行されるchezmoiの設定・スクリプト）",
             lambda path, name: (
                 "update_dotfiles" in name
                 or name.startswith("update-dotfiles")
@@ -109,7 +109,7 @@ def ci_only_reasons(paths: list[str]) -> list[str]:
             ),
         ),
         (
-            "Windowsだけで動く経路",
+            "Windowsだけで動く処理",
             lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
         ),
     )
@@ -296,8 +296,8 @@ def main(argv: list[str] | None = None) -> int:
         "--required-only",
         action="store_true",
         help=(
-            "実行レビューの前に使う。統合先からHEADまでの変更が、.github/かscripts/ci_*、性能検査の基盤、"
-            "Windowsだけで動く経路、更新経路（update-dotfilesとchezmoiの設定・適用時スクリプト）のいずれかに当たる時だけCI全体を待つ。統合先の指定が必要。"
+            "実行レビューの前に使う。統合先からHEADまでの変更が、.github/かscripts/ci_*、性能回帰のチェックの基盤、"
+            "Windowsだけで動く処理、更新の処理（update-dotfilesとchezmoiの設定・適用時スクリプト）のいずれかに当たる時だけCI全体を待つ。統合先の指定が必要。"
         ),
     )
     args = parser.parse_args(argv)

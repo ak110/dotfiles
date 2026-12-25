@@ -11,19 +11,19 @@ description: >
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
 ---
 
-# private-notesのGit同期の網羅検査
+# private-notesのGit同期の総当たり試験
 
-このスキルが扱う網羅検査は、private-notesの同期を並行して動かしても、どの実行順序でも更新が失われないことを確かめるためにある。
+このスキルが扱う総当たり試験は、private-notesの同期を並行して動かしても、どの実行順序でも更新が失われないことを確かめるためにある。
 
-`agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の網羅検査である。
+`agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の総当たり試験である。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担い、試験側はGit操作の分類と性質の判定を渡す。
 主体と操作の再現は`agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py`、性質と判定は同じ場所の`git_sync_judgment_support.py`にある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
-裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）と一括操作の候補照合は、停止位置を固定した補助試験も動かす。
-どちらも網羅検査を代用しない。
+裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）と一括操作で候補が変わっていないかの確認は、停止位置を固定した補助試験も動かす。
+どちらも総当たり試験を代用しない。
 
 ```bash
 uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,background_sync_refused_test,bulk_sync_test}.py
@@ -40,10 +40,10 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
-  変数がなければ、通常のテスト（`make test`、CIのpytest）はこの網羅検査を省いて進み、このファイルだけの起動は収集0件の終了5になる。
+  変数がなければ、通常のテスト（`make test`、CIのpytest）はこの総当たり試験を省いて進み、このファイルだけの起動は収集0件の終了5になる。
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 全シナリオで約50分かかるため、通常のテストから外している。
-  網羅検査はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
+  総当たり試験はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、終了状態の分布である。
   失敗した時は、破れた性質と害、最初の反例（主体ごとの手順の列）を示す。
   競合のシナリオで内容が衝突した順序が1つもなければ、同じ項目を変えた時の性質を確かめていないためテストは失敗する。
@@ -85,9 +85,9 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   後続の同期は他の主体が動かない状態で1回だけ行う。
   直前のpushの処理中にremoteが返す一時的な拒否はこの列挙に含めず、「pushの送り直しを範囲を限って確かめる試験」で確かめる。
 
-## 性質と害、検査が働く証拠
+## 性質と害、試験が働く証拠
 
-検査ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
+試験ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
 
 ```bash
 uv run --frozen python scripts/run_interleaving_mutants.py --list --file git_sync_interleaving_test.py --file message_box_interleaving_test.py
@@ -102,7 +102,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file git_syn
 
 次は列挙の範囲外で、対象の関数の試験が直接確かめる。
 
-- 通信失敗の後に、排他を解放して待ち、次の操作なしに回復する経路。
+- 通信失敗の後に、排他を解放して待ち、次の操作なしに回復する処理。
 - 合成する形としない形の一覧、両方の追記、経緯の合成。
 - 残す版の選び方（未読の返事、操作の承認、削除、同じ名前の添付、読めないファイル）と、成立しなかった操作の失敗。
 
@@ -116,7 +116,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## tellの共有の受付
 
-`agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py`は、`message_box.post`・`message_box.claim`の順序を本書の網羅検査と同じ枠組み（`scheduled_git`、`Run`）で列挙する。
+`agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py`は、`message_box.post`・`message_box.claim`の順序を本書の総当たり試験と同じ枠組み（`scheduled_git`、`Run`）で列挙する。
 2つの関数は、`atk wi process-loop tell`の伝言をprivate-notesの共有の受付で届ける。
 送り手Tと2つのスーパーバイザーS1・S2は別々の複製を使い、各主体は1回ずつ操作する（Tは伝言か取り消しを1件書いてpush、S1・S2は受付を1回取得して印をpush）。
 後続の取得は他の主体が動かない状態でS1・S2の順に2回ずつ行う。

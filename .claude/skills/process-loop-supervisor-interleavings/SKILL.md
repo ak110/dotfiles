@@ -9,16 +9,16 @@ description: >
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 ---
 
-# スーパーバイザーの点検の網羅検査
+# スーパーバイザーの点検の総当たり試験
 
-このスキルが扱う網羅検査は、agents_serverの操作がどこで失敗しても、process-loopが異常終了せず、止まり続けず、停止要求に従うことを確かめるためにある。
+このスキルが扱う総当たり試験は、agents_serverの操作がどこで失敗しても、process-loopが異常終了せず、止まり続けず、停止要求に従うことを確かめるためにある。
 
-`agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
+`agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の総当たり試験である。
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
 起動の判定（`launch_admission.evaluate`）と停止の表は、`agent-toolkit/agent_toolkit/_testing/launch_stops_support.py`の代用に置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と点検ごとの性質の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちなど、初期値を固定した試験の性質と判定は試験ファイルにある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -70,7 +70,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
     保存の前後で落ちたときの復帰は範囲の外である。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
-    伝言が渡ったかの判定はこの検査が扱う。
+    伝言が渡ったかの判定はこの総当たり試験が扱う。
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     代用の結果は理由と対象（`subject`）を持たないため、同じ内容を24時間渡さない判定（`_hands_over`）は範囲の外である。
@@ -87,9 +87,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   - 前の版が見限った起動の後始末（`Operations.retire`）は起こさない。
   - 従量課金の指定を受けたagents_serverが従量課金の巡だけで監査役を起動し、結果がオーケストレーターへ届くことは、モデルの外である。
 
-## 性質と害、検査が働く証拠
+## 性質と害、試験が働く証拠
 
-検査ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
+試験ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
 
 ```bash
 uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervisor_interleaving_test.py
@@ -142,8 +142,8 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 ## 追従
 
 - `periodic_notices.py`の題名・操作説明だけの変更は、配送と案内の試験で確かめる。
-  差分と試験から、仕事のキー・順序、期日、組み立て、配送の動作が変わらないと示せる場合だけ、手元の網羅検査は不要とする。
-  期日計算、状態遷移、網羅検査を移すときは移動先も`scripts/interleaving_checks.py`の`targets`に含める。
+  差分と試験から、仕事のキー・順序、期日、組み立て、配送の動作が変わらないと示せる場合だけ、手元の総当たり試験は不要とする。
+  期日計算、状態遷移、総当たり試験を移すときは移動先も`scripts/interleaving_checks.py`の`targets`に含める。
 - 起こらない手順がある時に見直す試験の枠組みは、`World`と`events`である。
 - 新しい外部の操作か待ちを足したときは、`World`の結果の選択肢か`events`へ加える。
   点検の間隔を空ける値を`State`の外に持たせたときは、別の枝へ残らないよう`Explorer.step`で初期値へ戻す。
