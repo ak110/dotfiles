@@ -25,6 +25,7 @@ from agent_toolkit._git import command as git
 _INITIAL_RETRY_SECONDS = 5.0
 _MAX_RETRY_SECONDS = 300.0
 _RETRY_WARNING_AFTER_SECONDS = 1800.0
+_UNSYNCED_NOTICE_SECONDS = 300.0
 DISABLE_BACKGROUND_SYNC_ENV = "AGENT_TOOLKIT_DISABLE_BACKGROUND_SYNC"
 _SKIPPED = 3
 _FETCHED_REF = "refs/agent-toolkit/wi-sync/fetched"
@@ -227,9 +228,10 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
         warn_if_unhealthy(notes)
         return
     warn_if_unhealthy(notes)
-    if skip:
-        return
     if not sync.has_remote(notes):
+        return
+    _tell_unsynced(notes)
+    if skip:
         return
     if not fetch_is_stale(notes):
         return
@@ -239,6 +241,17 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
         outcome.report_warning(
             f"private-notesの裏の取得を起動できなかった: {error}", next_action="最新の一覧が必要なら --pull を指定する"
         )
+
+
+def _tell_unsynced(notes: pathlib.Path) -> None:
+    fetched = last_fetch_time(notes)
+    if fetched is not None and time.time() - fetched < _UNSYNCED_NOTICE_SECONDS:
+        return
+    print(
+        f"{outcome.INFO_PREFIX}未同期の内容（最終取得: {display_time.format_display_time(fetched)}）。"
+        "その後の別の場所での追加と変更を含まない。含めるには--pullを付けて実行し直す",
+        file=sys.stderr,
+    )
 
 
 def fetch_is_stale(notes: pathlib.Path) -> bool:

@@ -84,7 +84,8 @@ def test_lane_with_saved_plan_integrates_twice(
         assert (code, result.get("phase")) == (0, "finalized"), stderr
         assert "計画" not in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-        assert wi_entry_files.entry_path(notes, wi, state="adopted").is_file()
+        adopted = wi_entry_files.entry_path(notes, wi, state="adopted").read_text(encoding="utf-8")
+        assert f"{record['base_branch']}へ取り込んだ（{head[:7]}。pushはまだ含まない）" in adopted
     assert not source.exists() and not review.exists()
     relative = saved.with_suffix(".exec-review.tsv").relative_to(notes).as_posix()
     expected = "second" if change == "updated" else "first"
