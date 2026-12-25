@@ -565,7 +565,7 @@ _RETIRED_TERMS = (
             ("管理CLI", "コマンド名"),
             ("リモート補助処理", "`atk_serve_*_remote_helper.py`"),
             ("スキル補助処理", "ファイル名"),
-            ("計画ファイル基準", "`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」"),
+            ("計画ファイル基準", "なし（計画を新しく作らない）"),
             ("鮮度情報", "`atk wi list`の`staleness`"),
             ("境界標識", "`atk-auto`"),
             ("AWI処理スキル", "`agent-toolkit:atk-mode`の作業`process-wi`"),

@@ -12,7 +12,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.plans-screen .file .name > :last-child { flex: none; }
+.plans-screen .file-name-key { flex: none; }
+/* 幅が足りない時は、文字の途中で切らずに種類の全体を2行目へ送って隠す。 pyfltr: allow-comment(判断の理由) */
+.plans-screen .file-name-kind {
+  display: flex;
+  flex: 0 1000000 auto;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  block-size: 1lh;
+  overflow: hidden;
+}
+.plans-screen .file-name-kind::before { content: "\200b"; }
 .files-sentinel { block-size: 1px; }
 .plans-screen .meta .host { overflow-wrap: anywhere; }
 .plans-screen .meta .ctime { white-space: nowrap; }

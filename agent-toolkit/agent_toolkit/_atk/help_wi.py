@@ -517,7 +517,7 @@ WI_HELP: dict[str, dict[str, str]] = {
         "description": (
             "外部編集後の未コミット変更を確定してpushする。\n\n"
             "目的: 外部のエディターなどで直接編集したprivate-notesの未コミット変更を確定し、pushする。\n"
-            "利用場面: `atk`以外の手段でキューのファイルや保存済みの処理対象WI一覧を編集した後。"
+            "利用場面: `atk`以外の手段でキューのファイルや保存済みのレビューの記録を編集した後。"
             "push待ちのローカルcommitを送信するとき。\n"
             "対象と出力: private-notesの作業ツリーの変更をcommitしてpushする。"
             "差分がない場合も滞留しているcommitをpushする。"

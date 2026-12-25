@@ -6,8 +6,7 @@ from pathlib import Path
 
 from agent_toolkit._agents_server import record_paths
 from agent_toolkit._atk import session_record_format, session_scan
-from agent_toolkit._common import host_homes, session_launchers, session_parents, state_paths
-from agent_toolkit._plan import owner_records
+from agent_toolkit._common import delegated_session, host_homes, session_launchers, session_parents, state_paths
 
 RESOLVE_NEXT_ACTION = (
     "委譲元から対象会話の識別子または記録の絶対パスを受け取り、"
@@ -44,7 +43,7 @@ def _verified_registry_chain(
     if (
         len(sources) < 2
         or not owner
-        or owner.startswith(owner_records.PROCESS_ROOT_SESSION_PREFIX)
+        or owner.startswith(delegated_session.PROCESS_ROOT_SESSION_PREFIX)
         or sources[-1].session_id != owner
     ):
         return None

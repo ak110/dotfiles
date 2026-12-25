@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import datetime
 import math
 import pathlib
@@ -10,20 +9,6 @@ import typing
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._common import display_time
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._plan import locations, path_kinds, related_wis
-
-
-def unsaved_plans(record: dict[str, typing.Any]) -> list[pathlib.Path]:
-    assigned = set(_lane_records.allocation(record)["lane_wis"])
-    found = []
-    for directory in locations.PLAN_DIRECTORIES:
-        for path in sorted(locations.working_lists_root(None, directory).rglob("*.md")):
-            with contextlib.suppress(OSError, ValueError):
-                if path_kinds.is_plan_main_file(str(path)) and assigned & related_wis.plan_related_wis(
-                    path.read_text(encoding="utf-8"), path
-                ):
-                    found.append(path)
-    return found
 
 
 def lane_started_at(value: object) -> datetime.datetime:

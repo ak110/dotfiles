@@ -170,7 +170,9 @@ async def test_plan_link_resolves_source_before_selecting_file(
     items = page.locator("#files .file")
     selected = page.locator('#files .file[aria-current="true"]')
     if path == "same.md" and not source:
-        await playwright.async_api.expect(page.locator("#preview")).to_contain_text("一覧から保存元を選んでください")
+        await playwright.async_api.expect(page.locator("#preview")).to_contain_text(
+            "同名の記録があります。一覧から保存元を選んでください"
+        )
         await playwright.async_api.expect(selected).to_have_count(0)
         for label in ("従来の保存先", "従来の作業先"):
             origin = items.get_by_text(label, exact=True)
@@ -235,6 +237,48 @@ async def test_history_restores_the_source_for_same_named_lists(multi_root_harne
     await playwright.async_api.expect(page).to_have_url(harness.base_url + new_href)
     await playwright.async_api.expect(heading).to_have_text("新root")
     await playwright.async_api.expect(selected).to_have_attribute("href", new_href)
+
+
+_FULLY_SHOWN_PART_BY_NAME = {
+    "wi-d9aa3d1bbe-20261209-163007-001.exec-review.tsv": "20261209-163007-001",
+    "wi-f9aa934-20261223-153739-342.exec-review.tsv": "20261223-153739-342",
+    "14-0353_process-wi_レーン20261213-102753-001.exec-review.tsv": "20261213-102753-001",
+    "16-0301_process-wi_レーン20261215-094312-001.md": "20261215-094312-001.md",
+    "15-0009_process-wi_レーン20261213-102753-001追加群2.exec-review.tsv": "20261213-102753-001追加群2",
+    "04-1023_process-wi_レーン04.exec-review.tsv": "wi_レーン04",
+    "02-1830_process-wi_レーン12.md": "レーン12.md",
+    "31-0035_process-wi-single-lane-glatasks.exec-review.tsv": "-lane-glatasks",
+    "ci-0123456.exec-review.tsv": "ci-0123456",
+}
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_list_keeps_the_part_that_tells_records_apart(screen_harness: _ScreenHarness) -> None:
+    harness, page = screen_harness, screen_harness.page
+    for name in _FULLY_SHOWN_PART_BY_NAME:
+        (harness.root / name).write_text("# 記録\n" if name.endswith(".md") else "", encoding="utf-8")
+    for width, height in ((1280, 800), (320, 640)):
+        async with _at_viewport(page, width, height):
+            await page.goto(harness.base_url + "/wi-processing-lists")
+            for name, kept in _FULLY_SHOWN_PART_BY_NAME.items():
+                shown = page.locator("#files .file").filter(has_text=name).locator(".name")
+                await playwright.async_api.expect(shown).to_have_text(name)
+                key = shown.locator(".file-name-key")
+                assert kept in await key.inner_text()
+                assert await key.evaluate(
+                    "key => { const box = key.getBoundingClientRect(), name = key.parentElement.getBoundingClientRect();"
+                    " return key.scrollWidth <= key.clientWidth + 1 && box.left >= name.left - 1"
+                    " && box.right <= name.right + 1; }"
+                ), (width, name)
+                if name == "04-1023_process-wi_レーン04.exec-review.tsv":
+                    assert await shown.locator(".file-name-prefix").evaluate(
+                        "prefix => prefix.scrollWidth <= prefix.clientWidth"
+                    )
+                assert await shown.locator(".file-name-kind").evaluate(
+                    "kind => { if (!kind.firstChild) return true; const box = kind.getBoundingClientRect(), text = new Range();"
+                    " text.selectNodeContents(kind); const shown = text.getBoundingClientRect();"
+                    " return shown.top >= box.bottom - 1 || shown.right <= box.right + 1; }"
+                ), (width, name)
 
 
 @routed_responses
@@ -338,7 +382,7 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
     await harness.page.evaluate(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
-    await harness.page.wait_for_function("document.title === '処理対象WI一覧 - atk serve'")
+    await harness.page.wait_for_function("document.title === 'レビューの記録 - atk serve'")
 
     assert await harness.page.get_by_role("heading", name="後の選択").is_visible()
     assert not await harness.page.get_by_role("heading", name="先の選択").is_visible()
@@ -397,7 +441,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
 
-    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
     assert not await harness.page.locator("#copy-btn").is_disabled()
     assert not await harness.page.locator("#copy-path-btn").is_disabled()
     assert await harness.page.locator("#plan-title").text_content() == "second.md"
@@ -548,7 +592,7 @@ async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: 
             await watch_retry_presses(page)
             await serve_plans.schedule_broadcast(screen_harness.plans_state)
             notice = page.locator("#update-status")
-            await expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
+            await expect(notice).to_contain_text("レビューの記録の本文を取得できません。")
             await notice.get_by_role("button", name="再取得").click()
             await expect(notice).to_be_hidden()
             await page.evaluate(_NEXT_FRAME)
