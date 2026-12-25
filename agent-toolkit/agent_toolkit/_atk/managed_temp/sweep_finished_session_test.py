@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     message_format,
     process_identity,
     registry_index,
+    session_activity,
     session_registry,
     session_review_storage,
     session_state,
@@ -39,6 +40,10 @@ def _dead_token(monkeypatch: pytest.MonkeyPatch) -> str:
 def _quiet_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=90))
     monkeypatch.setattr(resources, "process_references", lambda: [])
+    ended = process_identity.ProcessIdentity(999999, 1.0, "dead")
+    roots = {"conversation": ended, "ended-parent": ended, "living-parent": process_identity.ProcessIdentity.of(os.getpid())}
+    recorded = session_activity.recorded_root_process
+    monkeypatch.setattr(session_activity, "recorded_root_process", lambda session: roots.get(session) or recorded(session))
 
 
 def _session(session_id: str, *, owner: str | None) -> pathlib.Path:
@@ -51,7 +56,7 @@ def _session(session_id: str, *, owner: str | None) -> pathlib.Path:
     return area
 
 
-def _register(session_id: str, *, state: str, launcher: str | None = None) -> None:
+def _register(session_id: str, *, state: str, launcher: str | None = "conversation") -> None:
     payload: dict[str, object] = {"session_id": session_id, "updated_at": "2026-10-20T00:00:00+00:00"}
     if state == "released":
         payload.update(version=3, released_reason="retention_expired")
@@ -105,15 +110,15 @@ def _sweep() -> list[pathlib.Path]:
     return result.deleted
 
 
-@pytest.mark.parametrize("case", ["owner-exited", "terminal", "released", "terminal-live-owner", "unconfirmed-ancestor"])
+@pytest.mark.parametrize("case", ["owner-exited", "terminal", "released", "terminal-live-owner", "ended-ancestor"])
 def test_finished_session_is_reclaimed_after_one_day(case: str, dead_token: str) -> None:
     owner = {"owner-exited": dead_token, "terminal-live-owner": sweep.owner_token()}.get(case)
     area = _session("finished", owner=owner)
-    if case in {"terminal", "terminal-live-owner", "unconfirmed-ancestor"}:
-        _register("finished", state="terminal", launcher="parent" if case == "unconfirmed-ancestor" else None)
+    if case in {"terminal", "terminal-live-owner", "ended-ancestor"}:
+        _register("finished", state="terminal", launcher="parent" if case == "ended-ancestor" else "conversation")
     elif case == "released":
         _register("finished", state="released")
-    if case == "unconfirmed-ancestor":
+    if case == "ended-ancestor":
         _register("parent", state="released")
     _age(area, 2)
 
@@ -123,7 +128,17 @@ def test_finished_session_is_reclaimed_after_one_day(case: str, dead_token: str)
 
 @pytest.mark.parametrize(
     "case",
-    ["live-owner", "recent", "pending", "live-ancestor", "leased", "legacy-leased", "registry-running", "undetermined"],
+    [
+        "live-owner",
+        "recent",
+        "pending",
+        "live-ancestor",
+        "unconfirmed-ancestor",
+        "leased",
+        "legacy-leased",
+        "registry-running",
+        "undetermined",
+    ],
 )
 def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monkeypatch: pytest.MonkeyPatch) -> None:
     owner = {"live-owner": sweep.owner_token(), "undetermined": None}.get(case, dead_token)
@@ -132,15 +147,14 @@ def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monke
         monkeypatch.setattr(registry_index, "pending_session_ids", lambda *_: {"kept"})
     elif case == "live-ancestor":
         _register("kept", state="terminal", launcher="parent")
-        _register("parent", state="released")
-        _session("parent", owner=sweep.owner_token())
+        _register("parent", state="released", launcher="living-parent")
+    elif case == "unconfirmed-ancestor":
+        _register("kept", state="terminal", launcher="unrecorded")
     elif case in {"leased", "legacy-leased"}:
         _lease("kept", legacy=case == "legacy-leased")
     elif case == "registry-running":
         _register("kept", state="running")
     _age(area, 0.5 if case == "recent" else 2)
-    if case == "live-ancestor":
-        _age(managed_temp.resolve_session_temp("parent"), 0.5)
 
     assert area not in _sweep()
     assert (area / "work" / "copy.bin").is_file()

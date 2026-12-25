@@ -23,7 +23,6 @@ from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._atk import lane_workers, worktree_usage
 from agent_toolkit._atk.loop import lane_presence, runner
 from agent_toolkit._atk.managed_temp import finished_sessions
-from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import (
     payg_spending,
     registry_index,
@@ -33,6 +32,7 @@ from agent_toolkit._common import (
     session_release,
     session_state,
     status_reader,
+    work_holder,
 )
 from agent_toolkit._common.session_registry import Phase, Resolution
 from agent_toolkit._hooks import commit_delegate_guard, stop, work_contract
@@ -159,20 +159,9 @@ def _temp_sweep(scene: _Scene) -> object:
     return finished_sessions.session_finished(scene.root, dict, lambda: {scene.root: _ID})
 
 
-def _delegator(scene: _Scene) -> object:
-    launchers = {_ID: "parent"}
-    scene.set(session_launchers, "read_launcher", lambda path: launchers.get(path.stem))
-    scene.set(lease, "_supervisor_state", lambda: (None, False))
-    scene.set(session_activity, "recorded_root_process", lambda _id: None)
-    return lease._delegator_continues(_ID)
-
-
-def _delegator_through_parent(scene: _Scene) -> object:
-    launchers = {_ID: "parent", "parent": "supervisor"}
-    scene.set(session_launchers, "read_launcher", lambda path: launchers.get(path.stem))
-    scene.set(lease, "_supervisor_state", lambda: ("supervisor", True))
-    scene.set(session_activity, "recorded_root_process", lambda _id: exited_process_identity())
-    return lease._delegator_continues(_ID)
+def _work_of_loop(scene: _Scene) -> object:
+    scene.set(session_launchers, "read_launcher", lambda _path: "supervisor")
+    return work_holder.trace(_ID, ("supervisor", True)).state.value
 
 
 def _writerless(alive: bool) -> _Observe:
@@ -207,8 +196,13 @@ def _lane_worker(scene: _Scene) -> object:
     return lane_workers._running_worker(typing.cast(typing.Any, lane), ()) == _ID
 
 
-def _lane_state(_scene: _Scene) -> object:
-    return lane_presence.state({"worker_running": False, "delegate_sessions": [_ID]})
+def _lane_state(scene: _Scene) -> object:
+    lane = types.SimpleNamespace(record_path=scene.root / "lane.json", record={"worktree": str(scene.root)})
+    scene.set(lane_workers, "_owners", lambda _record: [_ID])
+    scene.set(lane_workers, "_running_worker", lambda *_a: None)
+    scene.set(lane_workers.lane_run, "is_running", lambda *_a: False)
+    scene.set(lane_workers.worktree_usage, "running_sessions", lambda _worktree: [])
+    return lane_presence.state({"worker_running": lane_workers.is_working(typing.cast(typing.Any, lane))})
 
 
 def _lane_collected(scene: _Scene) -> object:
@@ -301,12 +295,10 @@ _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
             (False, False),
         ),
     ),
-    "WI: 着手した担当の状態": (
-        lambda _s: lease._registry_state(_ID),
-        ("running", "running", "terminal", "terminal", "released", "stopped", "missing", "unreadable"),
+    "WI: スーパーバイザーが起動した担当の仕事": (
+        _work_of_loop,
+        ("continues", "continues", "continues", "continues", "continues", "ended", "ended", "unknown"),
     ),
-    "WI: 続けられる委譲元": (_delegator, (True, True, None, None, None, False, None, None)),
-    "WI: 終わった委譲元の先をたどる": (_delegator_through_parent, (True, True, True, True, True, True, False, None)),
     "process-loop: 前任の破棄": (
         _predecessor_release,
         (

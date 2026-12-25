@@ -39,6 +39,10 @@ def supervisor() -> str | None:
     return supervisor_of(state_file.read(supervisor_directory()))
 
 
+def supervisor_state() -> tuple[str | None, bool]:
+    return supervisor(), state_file.is_running(supervisor_directory())
+
+
 def known_sessions(state: dict[str, Any] | None, state_root: pathlib.Path | None = None) -> frozenset[str]:
     if state is None:
         return frozenset()

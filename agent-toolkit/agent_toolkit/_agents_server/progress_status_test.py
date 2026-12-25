@@ -25,7 +25,7 @@ from agent_toolkit._atk.wi import lease, listing, listing_candidates
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry, state_paths, work_holder
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository, legacy_registry, subprocess_diagnostics
@@ -476,7 +476,11 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
         for name, data in metadata.items()
     )
     scope = RepositorySnapshot(repo, entries, ReadinessResult(cooldown_pending=("recent-unknown.md",)), tmp_path)
-    observer = lease.Observer("here", frozenset({"live"}), lambda _session: "missing")
+    observer = lease.Observer(
+        "here",
+        frozenset({"live"}),
+        lambda _session: work_holder.Answer(work_holder.State.ENDED, None, session_registry.Phase.MISSING),
+    )
     monkeypatch.setattr(lease, "observer", lambda: observer)
     monkeypatch.setattr(listing, "_lane_wis", frozenset)
     observed = progress_findings.ScopeEvidence(set(), set(), set(), (), (), ((), ()))
@@ -730,7 +734,15 @@ def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_atte
     now = datetime.datetime(2026, 12, 21, 12, tzinfo=datetime.UTC)
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     monkeypatch.setattr(lease._place, "current", lambda: lease._place.Place("here"))
-    monkeypatch.setattr(lease, "observer", lambda: lease.Observer("here", frozenset(), lambda _session: "running"))
+    monkeypatch.setattr(
+        lease,
+        "observer",
+        lambda: lease.Observer(
+            "here",
+            frozenset(),
+            lambda _session: work_holder.Answer(work_holder.State.CONTINUES, None, session_registry.Phase.RUNNING),
+        ),
+    )
     monkeypatch.setattr(listing, "_lane_wis", frozenset)
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": [], "errors": []})
     completed = now - datetime.timedelta(days=1)

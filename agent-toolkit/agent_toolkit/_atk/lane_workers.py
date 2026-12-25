@@ -6,6 +6,7 @@ import hashlib
 import json
 import pathlib
 import re
+import subprocess
 import uuid
 from collections.abc import Collection, Generator, Mapping
 from typing import Any
@@ -23,7 +24,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.process_identity import recorded_processes
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import lane_run
+lazy from agent_toolkit._atk import lane_run, worktree_usage
 
 _OWNER_RECORD = re.compile(r"^所有登録[:：][ \t]*(?P<path>\S.*?)[ \t]*\r?$", re.MULTILINE)
 _LANE_ROLE = re.compile(r"^担当種別[:：][ \t]*レーン担当[ \t]*\r?$", re.MULTILINE)
@@ -123,12 +124,31 @@ def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
     return None
 
 
-def is_working(lane: Lane) -> bool:
-    return (
-        any(process.exists() for process in recorded_processes(_read(_reservation(lane))))
-        or _running_worker(lane, ()) is not None
-        or lane_run.is_running(lane.record_path, dict(lane.record))
-    )
+def is_working(lane: Lane) -> bool | None:
+    """判定できない時は`None`を返す。使う側は、担当がいないとは扱わない。 pyfltr: allow-comment(判断の理由)"""
+    record = dict(lane.record)
+    if any(process.exists() for process in recorded_processes(_read(_reservation(lane)))) or lane_run.is_running(
+        lane.record_path, record
+    ):
+        return True
+    phases = {session_registry.resolve_conversation(session).phase for session in _owners(record)}
+    if phases & session_registry.ACTIVE_PHASES:
+        return True
+    unknown = session_registry.Phase.UNREADABLE in phases
+    try:
+        if worktree_usage.running_sessions(pathlib.Path(record["worktree"])):
+            return True
+    except OSError, ValueError, subprocess.SubprocessError:
+        unknown = True
+    if _running_worker(lane, ()) is not None:
+        return True
+    return None if unknown else False
+
+
+def _owners(record: dict[str, Any]) -> list[str]:
+    if not isinstance(record.get("wis"), list):
+        return []
+    return lane_records.delegate_sessions(lane_records.allocation(record)["lane_wis"])
 
 
 def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:

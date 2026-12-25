@@ -7,7 +7,6 @@ import os
 import pathlib
 import subprocess
 from collections.abc import Callable, Collection, Iterable, Mapping
-from typing import Literal
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
@@ -22,7 +21,6 @@ from agent_toolkit._atk.wi.frontmatter import (
 )
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._atk.wi.layout import unique_dated_entry_path as unique_dated_entry_path
-from agent_toolkit._atk.wi.lease_owner import _DELEGATOR_DEPTH, _describe, _supervisor_id
 from agent_toolkit._atk.wi.lease_owner import KEY as KEY
 from agent_toolkit._atk.wi.lease_owner import LEGACY_KEY as LEGACY_KEY
 from agent_toolkit._atk.wi.lease_owner import LEGACY_TTL as LEGACY_TTL
@@ -32,6 +30,7 @@ from agent_toolkit._atk.wi.lease_owner import Kind as Kind
 from agent_toolkit._atk.wi.lease_owner import Lease as Lease
 from agent_toolkit._atk.wi.lease_owner import Owner as Owner
 from agent_toolkit._atk.wi.lease_owner import Status as Status
+from agent_toolkit._atk.wi.lease_owner import _describe
 from agent_toolkit._atk.wi.lease_owner import acquire as acquire
 from agent_toolkit._atk.wi.lease_owner import check_expired_owner as check_expired_owner
 from agent_toolkit._atk.wi.lease_owner import current_leases as current_leases
@@ -52,25 +51,22 @@ from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.history import RELEASE_HEADING
-lazy from agent_toolkit._common import agents_db, session_activity, session_launchers, session_registry
+lazy from agent_toolkit._common import agents_db, session_activity, session_registry, work_holder
 
 _LEGACY_LOG_LIMIT = 512
-
-type RegistryState = Literal["running", "terminal", "missing", "unreadable", "released", "stopped"]
 
 
 @dataclasses.dataclass(frozen=True)
 class Observer:
     host: str
     sessions: frozenset[str]
-    resolve: Callable[[str], RegistryState]
+    trace: Callable[[str], work_holder.Answer]
     supervisor: Callable[[], tuple[str | None, bool]] = lambda: (None, False)
     alive: Callable[[ProcessIdentity], bool | None] = lambda identity: None
     process: ProcessIdentity | None = None
-    delegator: Callable[[str], bool | None] = lambda session: None
     user: str | None = None
     system: str | None = None
 
@@ -79,79 +75,32 @@ class Observer:
         return _place.Place(self.host, self.user, self.system)
 
 
-_STOPPED = "stopped"
-
-_ENDED_DELEGATE = {
-    "missing": "着手した委譲先の会話がagents_serverの登録から消えた",
-    _STOPPED: "着手した委譲先の会話が停止され、登録が解放された",
-}
-_ENDED_DELEGATOR = "着手した委譲先の会話が保持期限の失効で登録から解放され、その会話を続けられる委譲元もこのホストで終わった"
-
-
-def _registry_state(session_id: str) -> RegistryState:
-    try:
-        resolution = session_registry.resolve_conversation(session_id)
-    except ValueError:
-        return "unreadable"
-    if resolution.phase is session_registry.Phase.STOPPED:
-        return _STOPPED
-    return resolution.state.value
-
-
-def _delegator_continues(session_id: str) -> bool | None:
-    return _successor(session_id)[0]
-
-
-def _successor(session_id: str) -> tuple[bool | None, str | None]:
-    supervisor, running = _supervisor_state()
-    seen = {session_id}
-    current = session_id
-    stopped_on_path = False
-    for _ in range(_DELEGATOR_DEPTH):
-        launcher = session_launchers.launcher_of(current)
-        if launcher is None or launcher in seen:
-            break
-        seen.add(launcher)
-        if launcher == supervisor:
-            return (True if running else None), launcher
-        try:
-            phase = session_registry.resolve_conversation(launcher).phase
-        except ValueError:
-            break
-        if phase in session_registry.ACTIVE_PHASES:
-            return not stopped_on_path, launcher
-        if phase is session_registry.Phase.STOPPED:
-            stopped_on_path = True
-            current = launcher
-            continue
-        if phase in {*session_registry.END_PHASES, session_registry.Phase.EXPIRED}:
-            current = launcher
-            continue
-        if phase is session_registry.Phase.MISSING and not stopped_on_path:
-            identity = session_activity.recorded_root_process(launcher)
-            return (None if identity is None else identity.exists()), launcher
-        break
-    return (False if stopped_on_path else None), None
+def _trace(session_id: str) -> work_holder.Answer:
+    return work_holder.trace(session_id, _supervisor_state())
 
 
 def inherited(holder: Holder, sessions: Collection[str]) -> bool:
     delegated = holder.kind is Kind.DELEGATE if isinstance(holder, Owner) else holder.delegated
     if not sessions or not delegated or holder.session is None or not holder.place.same(_place.current()):
         return False
-    if _registry_state(holder.session) not in {"terminal", "released"}:
-        return False
-    continues, successor = _successor(holder.session)
-    return continues is True and successor in sessions
+    answer = _trace(holder.session)
+    return (
+        answer.phase not in session_registry.ACTIVE_PHASES
+        and answer.state is work_holder.State.CONTINUES
+        and answer.holder in sessions
+    )
 
 
-def _released_delegate(session_id: str, observer: Observer) -> Verdict | None:
-    if observer.delegator(session_id) is False:
-        return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATOR)
-    return None
+def _ended_reason(answer: work_holder.Answer) -> str:
+    if answer.phase is session_registry.Phase.MISSING:
+        return "着手した委譲先の会話がagents_serverの登録から消えた"
+    if answer.phase is session_registry.Phase.STOPPED:
+        return "着手した委譲先の会話が停止され、登録が解放された"
+    return "着手した委譲先の会話が終わり、その仕事を続けられる委譲元もこのホストで終わった"
 
 
 def _supervisor_state() -> tuple[str | None, bool]:
-    return _supervisor_id(), state_file.is_running(orchestrator_identity.supervisor_directory())
+    return orchestrator_identity.supervisor_state()
 
 
 def _process_alive(identity: ProcessIdentity) -> bool | None:
@@ -169,11 +118,10 @@ def observer(environ: Mapping[str, str] | None = None) -> Observer:
     return Observer(
         here.host,
         agents_db.same_worker(own) if own else frozenset(),
-        _registry_state,
+        _trace,
         supervisor=_supervisor_state,
         alive=_process_alive,
         process=process,
-        delegator=_delegator_continues,
         user=here.user,
         system=here.system,
     )
@@ -199,12 +147,10 @@ def _owner_status(owner: Owner, observer: Observer) -> Verdict:
     if owner.kind is Kind.DELEGATE:
         if owner.session is None:
             return Verdict(Action.KEEP, Status.UNKNOWN)
-        state = observer.resolve(owner.session)
-        if state in _ENDED_DELEGATE:
-            return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
-        if state == "released" and (ended := _released_delegate(owner.session, observer)) is not None:
-            return ended
-        return Verdict(Action.KEEP, Status.ALIVE if state != "unreadable" else Status.UNKNOWN)
+        answer = observer.trace(owner.session)
+        if answer.state is work_holder.State.ENDED:
+            return Verdict(Action.RELEASE, Status.ENDED, reason=_ended_reason(answer))
+        return Verdict(Action.KEEP, Status.ALIVE if answer.state is work_holder.State.CONTINUES else Status.UNKNOWN)
     if owner.kind is Kind.PROCESS_LOOP:
         current, running = observer.supervisor()
         if current is not None and current != owner.session:
@@ -227,11 +173,9 @@ def _owner_status(owner: Owner, observer: Observer) -> Verdict:
 def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) -> Verdict:
     local = lease.place.same(observer.place)
     tracked = local and lease.delegated and lease.session is not None
-    state = observer.resolve(lease.session) if tracked and lease.session is not None else None
-    if state in _ENDED_DELEGATE:
-        return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
-    if state == "released" and lease.session is not None and (ended := _released_delegate(lease.session, observer)) is not None:
-        return ended
+    answer = observer.trace(lease.session) if tracked and lease.session is not None else None
+    if answer is not None and answer.state is work_holder.State.ENDED:
+        return Verdict(Action.RELEASE, Status.ENDED, reason=_ended_reason(answer))
     if now >= lease.expires:
         return Verdict(Action.RELEASE, Status.ENDED, reason="期限までに所有者の更新が無かった")
     if not local:
@@ -248,7 +192,9 @@ def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) 
             kind, process = Kind.DELEGATE, None
         converted = Owner(lease.id, lease.host, kind, lease.session, process, lease.acquired)
         return Verdict(Action.UPDATE, Status.ALIVE, owner=converted)
-    return Verdict(Action.KEEP, Status.ALIVE if state == "running" else Status.UNKNOWN)
+    return Verdict(
+        Action.KEEP, Status.ALIVE if answer is not None and answer.state is work_holder.State.CONTINUES else Status.UNKNOWN
+    )
 
 
 def processless_conversation(holder: Holder | None) -> bool:
@@ -445,7 +391,7 @@ def statuses(private_notes: pathlib.Path, *, now: datetime.datetime, observer: O
     return found
 
 
-def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -> str:
+def _release_record(change: Change, data: Mapping[str, object], now: datetime.datetime) -> str:
     holder = change.holder
     parts = [f"{format_display_time(now)}: {change.verdict.reason}ため、processingからinboxへ戻した。"]
     parts.append(f"着手: {_describe(holder)}。")
@@ -472,7 +418,7 @@ def _apply(private_notes: pathlib.Path, change: Change, now: datetime.datetime, 
     else:
         data["state"] = WI_STATE_INBOX
         waits.flag_missing_next_step(data, private_notes, now)
-        records[change.path.name] = [f"## {RELEASE_HEADING}\n\n{_trace(change, data, now)}\n"]
+        records[change.path.name] = [f"## {RELEASE_HEADING}\n\n{_release_record(change, data, now)}\n"]
     return normalize_newlines(serialize_frontmatter(data, body)).encode()
 
 

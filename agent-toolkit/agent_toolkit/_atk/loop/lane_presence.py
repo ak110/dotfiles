@@ -24,14 +24,10 @@ STATES = (RUNNING, STOPPED, RECOVERY)
 def state(row: dict[str, Any]) -> str:
     if row.get("delete_action") == "removable":
         return RECOVERY
-    if "worker_running" not in row:
+    working = row.get("worker_running")
+    if working is None:
         return UNKNOWN
-    sessions = [session_registry.resolve_conversation(key) for key in row.get("delegate_sessions", [])]
-    if row["worker_running"] or any(item.phase in session_registry.ACTIVE_PHASES for item in sessions):
-        return RUNNING
-    if any(item.phase is session_registry.Phase.UNREADABLE for item in sessions):
-        return UNKNOWN
-    return STOPPED
+    return RUNNING if working else STOPPED
 
 
 def classify(rows: list[dict[str, Any]], ready: set[str]) -> tuple[list[str], list[str]]:

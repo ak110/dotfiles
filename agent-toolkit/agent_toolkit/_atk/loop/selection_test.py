@@ -13,7 +13,7 @@ from agent_toolkit._atk.loop import cli, lane_presence, periodic, runner, select
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import assignments, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_launchers, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
@@ -137,7 +137,7 @@ def test_ended_delegates_under_the_supervisor_are_resumed(
     launchers = dict.fromkeys(states, "sup") | {"child-of-running": "running"}
     missing = session_registry.SessionResolution(resolution.MISSING)
     monkeypatch.setattr(session_registry, "resolve", lambda session, **_options: states.get(session, missing))
-    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
+    monkeypatch.setattr(session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
     monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
     here = place.current()
     names = {session: _name(number) for number, session in enumerate(states, 1)}

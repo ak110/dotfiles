@@ -11,7 +11,7 @@ from agent_toolkit._atk import config, config_repositories, lane, lane_claims, l
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.mutations import transitions
-from agent_toolkit._common import delegated_session, private_notes
+from agent_toolkit._common import delegated_session, private_notes, session_launchers, session_registry
 from agent_toolkit._testing import git_repository, lane_support
 from agent_toolkit._testing.lane_support import _invoke
 from agent_toolkit._testing.wi_entry_files import entry_path, write_awi, write_uwi
@@ -233,12 +233,13 @@ def test_wi_left_by_an_ended_delegate_is_assigned_and_operated(
     monkeypatch.delenv(delegated_session.DELEGATED_SESSION_ENV)
     _converse(monkeypatch, "sup")
     monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
-    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda _path: "sup")
-    monkeypatch.setattr(lease, "_registry_state", lambda _session: "running")
+    monkeypatch.setattr(session_launchers, "read_launcher", lambda _path: "sup")
+    phase = session_registry.Resolution.RUNNING
+    monkeypatch.setattr(session_registry, "resolve", lambda *_a, **_k: session_registry.SessionResolution(phase))
     code, _created, stderr = _create(capsys, repo, _FIRST)
     assert code == 2 and "別の会話か場所が処理中" in stderr
 
-    monkeypatch.setattr(lease, "_registry_state", lambda _session: "released")
+    phase = session_registry.Resolution.TERMINAL
     code, _created, stderr = _create(capsys, repo, _FIRST)
     assert code == 0, stderr
     assert _assigned(repo) == [_FIRST]
