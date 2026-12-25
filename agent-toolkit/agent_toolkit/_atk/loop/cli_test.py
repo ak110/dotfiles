@@ -236,7 +236,7 @@ def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.Mo
     value = {"status": "running", "api_error": error}
     snapshot = status_reader.SessionSnapshot()
     snapshot.sessions["orch-1"] = value
-    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _owner: snapshot)
+    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _owner, *, agents: snapshot)
     status, entry = orchestrator_status.session_state({**_ORCHESTRATOR, "supervisor_id": "supervisor-1"})
     assert entry is not None
     line = cli.orchestrator_line(_ORCHESTRATOR, status, orchestrator_status.usage_wait(entry))
