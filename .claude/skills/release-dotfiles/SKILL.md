@@ -65,10 +65,10 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 
 GitHubは`workflow_run`のワークフローを`master`の内容で動かすため、この便のrelease branchでは、前の2つのワークフローが動く。
 
-- atk-launcherは、前の`release-atk-launcher.yaml`が公開する。
+- atk-launcherは、前のワークフロー「Release atk-launcher」が公開する。
   工程4で`release-assets`がatk-launcherの未公開を示した時は、`release-rust-binaries.yaml`の代わりに、このワークフローのrunを確かめる（選び方と表題は同じ）。
 - statusLineは、公開するワークフローがないので、次の手順1で公開する。
-  前の`release-statusline.yaml`のrunは、消したスクリプトを呼んで失敗するが、処置は要らない。
+  前のワークフロー「Release statusLine」のrunは、消したスクリプトを呼んで失敗するが、処置は要らない。
 
 1. 工程4でrelease branchのCIが成功したら、ツールのcheckoutのルートで、statusLineのReleaseを公開し、`release-assets`へ進む。
    コマンドは`python3 scripts/rust_releases.py publish --crate claude-statusline --branch release/<名前> --head <head> --run-id <CIのrun ID>`である。
