@@ -7,6 +7,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -53,12 +54,13 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
             await expect(detail.get_by_role("heading", name=title, exact=True)).to_be_visible()
             await expect(detail.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
             await expect(detail.get_by_role("heading", name="本来の節", exact=True)).to_be_in_viewport()
-            edges = await detail.evaluate(
+            edges = await measure(
+                detail,
                 """dialog => ["#detail-content", "#detail-metadata"].map(selector => {
                   const node = dialog.querySelector(selector);
                   const box = node.getBoundingClientRect(), style = getComputedStyle(node);
                   return [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)];
-                })"""
+                })""",
             )
             assert edges[0] == pytest.approx(edges[1], abs=1)
             more = detail.locator("#detail-more")
@@ -70,8 +72,8 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
             await expect(heading.locator("#detail-filename")).to_be_in_viewport()
             await expect(comment).to_be_focused()
             await expect(save).to_be_in_viewport()
-            input_box = await comment.bounding_box()
-            save_box = await save.bounding_box()
+            input_box = await measured_box(comment)
+            save_box = await measured_box(save)
             assert input_box is not None and save_box is not None
             assert input_box["y"] + input_box["height"] <= save_box["y"]
             assert input_box["x"] + input_box["width"] == pytest.approx(save_box["x"] + save_box["width"], abs=1)
@@ -147,7 +149,7 @@ async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updat
     await playwright.async_api.expect(comment_input).to_be_focused()
     await playwright.async_api.expect(comment_input).to_have_value("")
     await page.set_viewport_size({"width": 390, "height": 700})
-    input_box = await comment_input.bounding_box()
+    input_box = await measured_box(comment_input)
     assert input_box is not None
     assert input_box["x"] >= 0
     assert input_box["x"] + input_box["width"] <= 390

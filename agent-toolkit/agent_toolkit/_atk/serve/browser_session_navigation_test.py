@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
@@ -71,7 +72,7 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
         following = navigation.get_by_role("button", name="次のユーザー発話")
         await playwright.async_api.expect(previous).to_be_visible()
         await playwright.async_api.expect(following).to_be_visible()
-        first, second = await previous.bounding_box(), await following.bounding_box()
+        first, second = await measured_box(previous), await measured_box(following)
         assert first is not None and second is not None
         assert first["y"] == pytest.approx(second["y"], abs=1)
         assert first["width"] >= 44 and second["width"] >= 44
@@ -83,21 +84,24 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
         next_match = toolbar.get_by_role("button", name="次の一致")
         await next_match.tap()
         for match in (previous_match, next_match):
-            box = await match.bounding_box()
+            box = await measured_box(match)
             assert box is not None
             assert box["width"] >= 44 and box["height"] >= 44
         await playwright.async_api.expect(search).to_have_value("Codex")
-        assert await search.evaluate("""input => {
+        assert await measure(
+            search,
+            """input => {
           const style = getComputedStyle(input);
           const canvas = document.createElement('canvas').getContext('2d');
           canvas.font = style.font;
           const textWidth = canvas.measureText(input.value).width;
           const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
           return input.clientWidth >= textWidth + padding + parseFloat(style.fontSize);
-        }""")
+        }""",
+        )
         await page.set_viewport_size({"width": 320, "height": 664})
-        assert await page.locator("#screen-sessions main").evaluate("main => main.scrollWidth === main.clientWidth")
-        prior, later = await previous_match.bounding_box(), await next_match.bounding_box()
+        assert await measure(page.locator("#screen-sessions main"), "main => main.scrollWidth === main.clientWidth")
+        prior, later = await measured_box(previous_match), await measured_box(next_match)
         assert prior is not None and later is not None
         assert prior["y"] == pytest.approx(later["y"], abs=1)
     finally:
@@ -129,10 +133,10 @@ async def test_touch_session_moves_to_next_user_after_moving_back(screen_harness
         await previous.tap()
         await previous.tap()
         user = page.locator("#detail > .kind-user").filter(has_text="追質問 3")
-        before = await user.bounding_box()
+        before = await measured_box(user)
         assert before is not None
         await next_user.tap()
-        after, toolbar_box = await user.bounding_box(), await toolbar.bounding_box()
+        after, toolbar_box = await measured_box(user), await measured_box(toolbar)
         assert after is not None and toolbar_box is not None
         assert after["y"] < before["y"]
         assert after["y"] >= toolbar_box["y"] + toolbar_box["height"]
@@ -162,13 +166,13 @@ async def test_session_detail_keeps_navigation_and_focus_in_view(screen_harness:
             end = reading_toolbar.get_by_role("button", name="末尾へ", exact=True)
             await playwright.async_api.expect(search).to_be_visible()
             await playwright.async_api.expect(end).to_be_visible()
-            before = await toolbar.bounding_box()
+            before = await measured_box(toolbar)
             assert before is not None
 
-            scroll_top = await page.locator("#screen-sessions main").evaluate(
-                "element => { element.scrollTop = 120; return element.scrollTop; }"
+            scroll_top = await measure(
+                page.locator("#screen-sessions main"), "element => { element.scrollTop = 120; return element.scrollTop; }"
             )
-            after = await toolbar.bounding_box()
+            after = await measured_box(toolbar)
 
             assert scroll_top > 0
             assert after is not None
@@ -180,7 +184,7 @@ async def test_session_detail_keeps_navigation_and_focus_in_view(screen_harness:
             await search.fill("Claude")
             await playwright.async_api.expect(page.locator("#session-search-count")).not_to_be_empty()
             await reading_toolbar.get_by_role("button", name="先頭へ", exact=True).click()
-            assert await page.locator("#screen-sessions main").evaluate("element => element.scrollTop") == 0
+            assert await measure(page.locator("#screen-sessions main"), "element => element.scrollTop") == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -208,7 +212,7 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     await page.get_by_role("button", name="次のユーザー発話").click()
     await expect(events.last).to_contain_text("目印の検索語")
     await page.get_by_role("button", name="先頭へ", exact=True).click()
-    assert await page.locator("#sessions-app main").evaluate("main => main.scrollTop") == 0
+    assert await measure(page.locator("#sessions-app main"), "main => main.scrollTop") == 0
     await page.get_by_role("button", name="末尾へ", exact=True).click()
     await expect(events.last).to_be_in_viewport()
     await page.get_by_label("記録内検索").fill("目印の検索語")
@@ -464,8 +468,8 @@ async def test_session_line_link_survives_record_notification_during_open(screen
         await expect(usage).to_contain_text("USD 0.22")
         await expect(markers).to_have_count(2)
         await expect(markers.first).to_be_in_viewport()
-        assert await main.evaluate(
-            "element => 0 < element.scrollTop && element.scrollTop + element.clientHeight < element.scrollHeight - 1"
+        assert await measure(
+            main, "element => 0 < element.scrollTop && element.scrollTop + element.clientHeight < element.scrollHeight - 1"
         )
 
         await main.evaluate("element => { element.scrollTop = 0; }")
@@ -473,7 +477,7 @@ async def test_session_line_link_survives_record_notification_during_open(screen
         await expect(title).to_contain_text("再取得済み")
         await expect(usage).to_contain_text("USD 0.33")
         await expect(markers).to_have_count(2)
-        assert await main.evaluate("element => element.scrollTop") == 0
+        assert await measure(main, "element => element.scrollTop") == 0
     finally:
         release_open.set()
         await page.unroute(detail_pattern, hold_detail)
@@ -521,7 +525,7 @@ async def test_session_line_link_tracks_record_position_after_repair(
     replace_record(message("修復した発話"), linked)
     await expect(page.locator("#detail [data-record-line='2']")).to_contain_text("修復した発話", timeout=10000)
     assert await markers.evaluate_all(positions) == expected
-    assert await main.evaluate("element => element.scrollTop") == 0
+    assert await measure(main, "element => element.scrollTop") == 0
 
     replace_record(message("修復した発話"), "not-json")
     await expect(page.locator("#detail [data-record-line='25']")).to_have_count(0, timeout=10000)
@@ -585,12 +589,13 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
     await expect(page.locator("#detail .kind-tool_call")).to_have_count(1)
     toggle = page.get_by_label("会話だけ")
     await toggle.focus()
-    gap = await toggle.evaluate(
+    gap = await measure(
+        toggle,
         """box => {
           const range = document.createRange();
           range.selectNodeContents(box.parentElement.lastChild);
           return range.getBoundingClientRect().left - box.getBoundingClientRect().right;
-        }"""
+        }""",
     )
     assert gap >= 6
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -667,6 +672,6 @@ async def test_reading_toolbar_separates_groups_with_wider_gaps(screen_harness: 
             await toolbar.wait_for(state="visible")
             for query in ("", "発話"):
                 await toolbar.get_by_label("記録内検索").fill(query)
-                gaps = await toolbar.evaluate(_READING_GAPS_SCRIPT)
+                gaps = await measure(toolbar, _READING_GAPS_SCRIPT)
                 assert gaps, query
                 assert set(gaps) == ({8, 24} if width == 1280 else {8}), (query, gaps)

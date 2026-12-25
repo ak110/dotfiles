@@ -1,4 +1,7 @@
+import logging
 from pathlib import Path
+
+import pytest
 
 from pytools._internal import log_format as _log_format
 
@@ -9,6 +12,15 @@ class TestFormatStatus:
 
     def test_empty_state(self):
         assert _log_format.format_status("x", "") == "    x: "
+
+
+def test_timed_records_the_duration_of_a_failed_operation_only_in_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    logger = logging.getLogger("timed-test")
+    with caplog.at_level("INFO"), pytest.raises(RuntimeError), _log_format.timed(logger, "取得"):
+        raise RuntimeError
+    (record,) = caplog.records
+    assert record.getMessage() == "    内訳: 取得（0.0秒）"
+    assert _log_format.is_log_only(record)
 
 
 class TestHomeShort:

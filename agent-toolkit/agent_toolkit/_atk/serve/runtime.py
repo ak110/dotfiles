@@ -340,13 +340,12 @@ def register_lifecycle(
     plans: serve_plans.PlansContext,
     sessions: serve_sessions.SessionsContext,
 ) -> None:
-    @app.before_serving
     async def start_background_tasks() -> None:
         try:
             ssh_transport.install(app)
             await serve_plans.start_local_watchers_async(plans)
-            serve_plans.start_remote_watchers(plans)
             await serve_sessions.start_local_watch_async(sessions)
+            serve_plans.start_remote_watchers(plans)
             serve_sessions.start_remote_clients(sessions)
             runtime.background_task = asyncio.create_task(runtime.background_sync_loop())
 
@@ -355,6 +354,10 @@ def register_lifecycle(
         except BaseException:
             await finish_task(asyncio.create_task(stop_background_tasks()))
             raise
+
+    # 待受は全ての準備の後に始まる。裏の集計（`retained.Observations`）が先に始まると、監視の準備と処理を取り合い、
+    # 待受が数秒から10秒ほど遅れる。 pyfltr: allow-comment(判断の理由)
+    app.before_serving_funcs.insert(0, start_background_tasks)
 
     async def stop_remote_connections_on_shutdown() -> None:
         # 停止要求から`after_serving`までの間に常駐SSHが終わると、常駐接続はバックオフの後に再接続する。

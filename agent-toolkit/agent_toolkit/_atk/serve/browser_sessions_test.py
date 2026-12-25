@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
@@ -113,8 +114,8 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
             await playwright.async_api.expect(labels).to_have_text(names)
             calls = page.locator("#detail > details.kind-tool_call")
             if width == 1280:
-                occupied = await calls.evaluate_all(
-                    "rows => rows.at(-1).getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top"
+                occupied = await measure_all(
+                    calls, "rows => rows.at(-1).getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top"
                 )
                 assert occupied < 207
                 summary = calls.first.locator("summary")
@@ -142,7 +143,8 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
                     await playwright.async_api.expect(summary).to_be_focused()
                     await summary.press("Enter")
             for label in await labels.all():
-                assert await label.evaluate(
+                assert await measure(
+                    label,
                     """(label, index) => {
                     const text = label.querySelector("bdi").firstChild;
                     const suffixStart = new Range();
@@ -171,7 +173,8 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
                 await opened.first.locator(":scope > summary").click()
                 await expect(opened).to_have_count(remaining - 1)
             rows = page.locator("#detail > details.event")
-            metrics = await rows.evaluate_all(
+            metrics = await measure_all(
+                rows,
                 """rows => rows.map(row => ({
                   kind: row.className.match(/kind-(\\S+)/)[1],
                   preview: row.querySelector(":scope > summary .event-input-summary") !== null,
@@ -179,7 +182,7 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
                   top: row.getBoundingClientRect().top,
                   labelFits: (label => label.scrollWidth <= label.clientWidth)(
                     row.querySelector(":scope > summary .event-kind")),
-                }))"""
+                }))""",
             )
             kinds = {metric["kind"] for metric in metrics}
             assert {"user", "developer", "assistant", "thinking", "tool_result", "tool_call", "compact_boundary"} <= kinds
@@ -203,7 +206,7 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
             await _show_all_events(page)
             rows = page.locator("#detail > details.event")
             await playwright.async_api.expect(page.locator("#detail > details.kind-tool_call").first).to_be_visible()
-            measure = """rows => rows.map(row => {
+            row_metrics = """rows => rows.map(row => {
               const summary = row.querySelector(":scope > summary");
               const after = getComputedStyle(summary, "::after");
               const texts = [...summary.children]
@@ -228,13 +231,13 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
             await linked.evaluate("node => { node.innerHTML = `<a href='#'>${'20261222-215459-201.md '.repeat(5)}</a>`; }")
             for name in ("Bash", "WebSearch", "mcp__plugin_agent-toolkit_agents_server__start"):
                 await names.evaluate_all("(nodes, name) => nodes.forEach(node => { node.textContent = name; })", name)
-                for metric in await rows.evaluate_all(measure):
+                for metric in await measure_all(rows, row_metrics):
                     assert (metric["before"], metric["after"]) == ("none", '""'), metric
                     assert metric["size"] > 0 and metric["room"] >= -1 and metric["linkOverflow"] <= 0, (name, metric)
                 if name == "Bash":
-                    assert await calls.first.locator(".event-input-summary").evaluate("node => node.clientWidth") >= 30
+                    assert await measure(calls.first.locator(".event-input-summary"), "node => node.clientWidth") >= 30
                     for row in await calls.all():
-                        assert await row.locator(".event-name").evaluate("node => node.scrollWidth <= node.clientWidth")
+                        assert await measure(row.locator(".event-name"), "node => node.scrollWidth <= node.clientWidth")
                 summary = calls.first.locator(":scope > summary")
                 await summary.press("Enter")
                 await playwright.async_api.expect(summary).to_be_focused()
@@ -406,7 +409,8 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
     await harness.page.locator("#detail .kind-thinking").wait_for(state="visible")
     tool_call = harness.page.locator("#detail .kind-tool_call").first
     assert "ツール呼び出し" in await tool_call.locator(".event-kind").inner_text()
-    header_metrics = await tool_call.locator("summary").evaluate(
+    header_metrics = await measure(
+        tool_call.locator("summary"),
         """element => {
           const lineCount = child => {
             const range = document.createRange();
@@ -427,7 +431,7 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
             inputTextOverflow: inputStyle.textOverflow,
             inputWhiteSpace: inputStyle.whiteSpace,
           };
-        }"""
+        }""",
     )
     assert header_metrics == {
         "kindLines": 1,
@@ -568,7 +572,7 @@ async def test_session_search_scope_follows_focus_and_metadata_is_shown(screen_h
     await expect(page.locator("#session-context")).to_be_visible()
     await expect(page.locator("#session-reading").get_by_label("記録内検索")).to_be_visible()
     await expect(page.locator("#session-origin")).to_be_hidden()
-    before = await page.locator("#session-context").evaluate("element => getComputedStyle(element, '::before').content")
+    before = await measure(page.locator("#session-context"), "element => getComputedStyle(element, '::before').content")
     assert before == "none"
 
 
@@ -787,7 +791,7 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
             notice = page.locator("#warnings")
             await expect(notice).to_contain_text(host)
             await expect(notice).to_contain_text("権限を確認" if failure == "permission" else "「atk serve」のログに原因")
-        assert await notice.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+        assert await measure(notice, "(el) => el.scrollWidth <= el.clientWidth")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
         await page.clock.run_for(3_500)

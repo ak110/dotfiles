@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -83,14 +84,15 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
             await expect(named.get_by_label("short_name", exact=True)).to_have_value("b-name")
             remove = named.get_by_role("button", name="登録を削除", exact=True)
             save = named.get_by_role("button", name="保存", exact=True)
-            boxes = await named.locator(".settings-item-form > .form-actions").evaluate(
+            boxes = await measure(
+                named.locator(".settings-item-form > .form-actions"),
                 """footer => {
                   const box = node => node.getBoundingClientRect();
                   const remove = [...footer.querySelectorAll("button")].find(node => node.textContent === "登録を削除");
                   const save = footer.querySelector('button[type="submit"]');
                   return {footer: box(footer).left, remove: box(remove).left, removeRight: box(remove).right,
                     removeBottom: box(remove).bottom, save: box(save).left, saveTop: box(save).top};
-                }"""
+                }""",
             )
             assert abs(boxes["remove"] - boxes["footer"]) <= 1, boxes
             assert boxes["save"] - boxes["removeRight"] >= width / 6 or boxes["removeBottom"] <= boxes["saveTop"], boxes
@@ -183,7 +185,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
         await expect(outcome).to_have_text("保存中")
         await expect(save).to_be_focused()
         for element in (outcome, save):
-            box = await element.evaluate("node => ({...node.getBoundingClientRect().toJSON(), viewport: innerHeight})")
+            box = await measure(element, "node => ({...node.getBoundingClientRect().toJSON(), viewport: innerHeight})")
             assert box["top"] >= -1 and box["bottom"] <= box["viewport"] + 1, box
         await _screenshot(page, f"{suffix}-pending")
     finally:
@@ -274,10 +276,13 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alpha process_loop").select_option("true")
     await _screenshot(page, "settings-repository")
     for host in await hosts.locator("fieldset[data-host]").all():
-        assert await host.evaluate("""e => {
+        assert await measure(
+            host,
+            """e => {
             const boxes = [...e.querySelectorAll("legend,input,select")].map(x=>x.getBoundingClientRect());
             return Math.max(...boxes.map(b=>b.top)) < Math.min(...boxes.map(b=>b.bottom));
-        }""")
+        }""",
+        )
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(item.get_by_role("alert")).to_have_count(0)
@@ -285,11 +290,12 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await page.set_viewport_size({"width": 375, "height": 900})
     alpha = hosts.locator('[data-host="alpha"]')
     await expect(alpha.locator(".settings-field > label")).to_have_text(["path", "process_loop"])
-    lefts = await alpha.locator(".settings-field > :is(label, input, select)").evaluate_all(
-        "nodes => nodes.map(node => node.getBoundingClientRect().left)"
+    lefts = await measure_all(
+        alpha.locator(".settings-field > :is(label, input, select)"),
+        "nodes => nodes.map(node => node.getBoundingClientRect().left)",
     )
     assert len(lefts) == 4 and max(lefts) - min(lefts) <= 1
-    assert await hosts.evaluate("node => node.getBoundingClientRect().right <= document.documentElement.clientWidth")
+    assert await measure(hosts, "node => node.getBoundingClientRect().right <= document.documentElement.clientWidth")
     assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     await hosts.scroll_into_view_if_needed()
     await _screenshot(page, "settings-repository-375")
@@ -357,7 +363,7 @@ async def test_long_repository_url_is_shown_only_when_opened(
             await summary.click()
             url = page.locator(f'[data-repository="{repo}"] .settings-repository-url')
             await playwright.async_api.expect(url).to_have_text(repo)
-            assert await url.evaluate("url => url.scrollWidth <= url.clientWidth")
+            assert await measure(url, "url => url.scrollWidth <= url.clientWidth")
             await _screenshot(page, f"settings-long-repository-{width}")
 
 
@@ -470,7 +476,7 @@ async def test_change_publisher(
         await expect(places).to_have_value(str(target))
         assert publisher.get_publisher(repo) == target
         assert config_settings.repository_settings(check_paths=False)[repo]["short_name"] == f"略称-{target.host}"
-        assert await places.evaluate("node => node.getBoundingClientRect().right <= window.innerWidth")
+        assert await measure(places, "node => node.getBoundingClientRect().right <= window.innerWidth")
     assert requested == ["dev@peer-a", "here"]
     await expect(places.locator("option")).to_have_text([str(here), str(peer)])
     await _screenshot(page, f"publisher-{width}")

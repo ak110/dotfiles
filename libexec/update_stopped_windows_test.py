@@ -25,7 +25,7 @@ _DESKTOP_COMMANDER_STUB = (
 def _libexec(tmp_path: pathlib.Path, *, role: bool = True) -> pathlib.Path:
     libexec = tmp_path / "libexec"
     libexec.mkdir()
-    for name in ("update_stopped.ps1", "update_resume_stopped.ps1"):
+    for name in ("atk_serve_service.ps1", "update_stopped.ps1", "update_resume_stopped.ps1"):
         shutil.copy2(_ROOT / "libexec" / name, libexec / name)
     with (libexec / "update_resume_stopped.ps1").open("r+", encoding="utf-8-sig") as stream:
         source = stream.read()

@@ -1,4 +1,5 @@
 import contextvars
+import itertools
 import json
 import logging
 import os
@@ -46,8 +47,13 @@ _UNUSED_PLUGINS: tuple[str, ...] = ("compact-plus@compact-plus",)
 _MANAGED_PLUGINS: tuple[str, ...] = ("agent-basics", "agent-toolkit")
 
 
+def _operation(args: list[str]) -> str:
+    return " ".join(["codex", *itertools.takewhile(lambda arg: not arg.startswith("-"), args[:3])])
+
+
 def _run(args: list[str]) -> subprocess.CompletedProcess[str] | None:
-    result = common.run_subprocess([str(_CODEX_EXECUTABLE.get()), *args], timeout=_TIMEOUT, tag="codex")
+    with log_format.timed(logger, _operation(args)):
+        result = common.run_subprocess([str(_CODEX_EXECUTABLE.get()), *args], timeout=_TIMEOUT, tag="codex")
     if result is not None and result.returncode != 0:
         output = "\n".join(text.strip() for text in (result.stdout, result.stderr) if text and text.strip())
         logger.info(
@@ -87,6 +93,7 @@ def _command(args: list[str]) -> bool:
     return result is not None and result.returncode == 0
 
 
+@log_format.timed(logger, "Codexのhookの確認")
 def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[str, Any] | None:
     known: list[psutil.Process] = []
     try:
@@ -313,12 +320,13 @@ def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plug
     plugin, _, marketplace = plugin_id.partition("@")
     with private_directory.temporary(destination.parent, ".codex-update-") as directory:
         for args in (["plugin", "marketplace", "add", str(root)], ["plugin", "add", plugin_id]):
-            result = common.run_subprocess(
-                [str(_CODEX_EXECUTABLE.get()), *args],
-                timeout=_TIMEOUT,
-                tag="codex",
-                env_overrides={"CODEX_HOME": str(directory)},
-            )
+            with log_format.timed(logger, f"{_operation(args)}（新しい版の準備）"):
+                result = common.run_subprocess(
+                    [str(_CODEX_EXECUTABLE.get()), *args],
+                    timeout=_TIMEOUT,
+                    tag="codex",
+                    env_overrides={"CODEX_HOME": str(directory)},
+                )
             if result is None or result.returncode != 0:
                 if result is not None:
                     output = (result.stderr or result.stdout or "出力なし")[-_FAILURE_OUTPUT_LIMIT:]
@@ -381,9 +389,10 @@ def _sync_local_plugin(
         )
         return disabled, False
 
-    pruned = codex_plugin_cache.prune_retired_versions(
-        cache_root, {version} if current is None else {version, current["version"]}
-    )
+    with log_format.timed(logger, f"{plugin_name}の旧版の片付け"):
+        pruned = codex_plugin_cache.prune_retired_versions(
+            cache_root, {version} if current is None else {version, current["version"]}
+        )
     plugin_id = f"{plugin_name}@{marketplace_name}"
     needs_plugin_add = current is None or current.get("version") != version
     toolkit_plugin = plugin_name == "agent-toolkit"
@@ -394,7 +403,8 @@ def _sync_local_plugin(
             _stage_update(root, destination, plugin_id, toolkit_plugin=toolkit_plugin)
         else:
             _install_directly(cache_root, saved_root, version, plugin_id, toolkit_plugin=toolkit_plugin)
-        codex_plugin_cache.stamp_installed(destination)
+        with log_format.timed(logger, f"{plugin_name}の新しい版の先読み"):
+            codex_plugin_cache.stamp_installed(destination)
         if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
             if toolkit_plugin:
@@ -505,7 +515,8 @@ def _append_notices_to_exception(error: Exception, notices: list[post_apply_outc
 def run() -> post_apply_outcome.PostApplyOutcome:
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
-    external_changed = external_web_guidance.run("codex")
+    with log_format.timed(logger, "Web品質ガイドの同期"):
+        external_changed = external_web_guidance.run("codex")
     codex = common.resolve_executable("codex")
     if codex is None:
         logger.info(

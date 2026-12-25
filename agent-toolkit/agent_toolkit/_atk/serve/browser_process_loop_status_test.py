@@ -13,6 +13,7 @@ from agent_toolkit._atk.loop import orchestrator_status, repository_counts
 from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_app,
@@ -136,9 +137,9 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(overview).to_have_attribute("aria-selected", "true")
         for theme in ("light", "dark"):
             await page.emulate_media(color_scheme=theme)
-            selected = await overview.evaluate("el => getComputedStyle(el).color")
-            assert selected != await log.evaluate("el => getComputedStyle(el).color")
-            assert await overview.evaluate("el => getComputedStyle(el).borderBottomColor") == selected
+            selected = await measure(overview, "el => getComputedStyle(el).color")
+            assert selected != await measure(log, "el => getComputedStyle(el).color")
+            assert await measure(overview, "el => getComputedStyle(el).borderBottomColor") == selected
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"tabs-{theme}.png")
         await overview.press("ArrowRight")
@@ -178,9 +179,9 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")
-            boxes = [await button.bounding_box() for button in (previous, newer, latest)]
+            boxes = [await measured_box(button) for button in (previous, newer, latest)]
             assert len({box and box["y"] for box in boxes}) == 1, f"{width}pxで点検報告の操作が分かれる: {boxes}"
-            row = await page.locator("#process-loop-history").bounding_box()
+            row = await measured_box(page.locator("#process-loop-history"))
             assert row and boxes[-1]
             assert abs(boxes[-1]["x"] + boxes[-1]["width"] - row["x"] - row["width"]) < 1, "操作が行末にない"
             status = page.locator("#process-loop-status")
@@ -277,7 +278,8 @@ async def test_empty_tabs_look_the_same(
                     await page.locator(f"#process-loop-{tab}-button").click()
                     empty = page.get_by_text(text, exact=True)
                     await playwright.async_api.expect(empty).to_be_visible()
-                    measured[tab] = await empty.evaluate(
+                    measured[tab] = await measure(
+                        empty,
                         """element => {
                           const style = getComputedStyle(element);
                           const box = element.getBoundingClientRect();
@@ -286,7 +288,7 @@ async def test_empty_tabs_look_the_same(
                             text: [style.color, style.fontSize, style.lineHeight, box.left],
                             place: [box.top - panel.top, panel.top, panel.height - box.height],
                           };
-                        }"""
+                        }""",
                     )
                 assert measured["overview"] == measured["log"], measured
                 # 指示の空の文は面の見出しの下に置くため、上端と面の高さはそろわない。 pyfltr: allow-comment(判断の理由)
@@ -343,11 +345,11 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
             "0 / 5余り枠 1 / 1動作中 1"
         )
         await expect(table.get_by_text("余り枠")).to_have_count(2)
-        tops = await first.locator(".process-loop-lane-states").evaluate_all("els => els.map(el => el.getBoundingClientRect())")
+        tops = await measure_all(first.locator(".process-loop-lane-states"), "els => els.map(el => el.getBoundingClientRect())")
         assert tops[1]["top"] >= tops[0]["bottom"]
-        assert await page.locator(".process-loop-body").evaluate("el => el.scrollWidth <= el.clientWidth")
-        name = await first.get_by_role("rowheader").bounding_box()
-        count = await first.get_by_role("cell").first.bounding_box()
+        assert await measure(page.locator(".process-loop-body"), "el => el.scrollWidth <= el.clientWidth")
+        name = await measured_box(first.get_by_role("rowheader"))
+        count = await measured_box(first.get_by_role("cell").first)
         assert name is not None and count is not None and abs(name["y"] - count["y"]) < 1
         header = table.get_by_role("columnheader", name="未着手")
         await table.get_by_role("row").last.scroll_into_view_if_needed()
@@ -404,7 +406,7 @@ async def test_every_tab_fits_the_width_of_the_body(
             await expect(listed).to_contain_text(name)
             for width in (320, 640, 673, 700, 768, 850, 900, 1280):
                 await page.set_viewport_size({"width": width, "height": 800})
-                over, document = await body.evaluate(fits)
+                over, document = await measure(body, fits)
                 assert over <= 0 and document <= 0, (width, name)
         spoken = page.locator("#process-loop-transcript .event-markdown").last
         for tab in ("概要", "指示", "ログ", "介入・停止"):
@@ -413,13 +415,14 @@ async def test_every_tab_fits_the_width_of_the_body(
                 await expect(spoken).to_contain_text(word)
             for width in (320, 640, 673, 700, 768, 850, 900, 1280):
                 await page.set_viewport_size({"width": width, "height": 800})
-                over, document = await body.evaluate(fits)
+                over, document = await measure(body, fits)
                 assert over <= 0 and document <= 0, (width, tab)
                 if tab == "ログ":
-                    cut = await spoken.evaluate(
+                    cut = await measure(
+                        spoken,
                         "el => [el, ...el.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1"
                         " && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).overflowX !== 'auto')"
-                        ".map(e => e.tagName)"
+                        ".map(e => e.tagName)",
                     )
                     assert not cut, (width, cut)
 
@@ -443,14 +446,14 @@ async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_b
                 await expect(_summary_value(status, "オーケストレーター")).not_to_have_text("取得中…")
                 summary_list = status.locator("#process-loop-status-summary")
                 await expect(summary_list.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
-                assert await summary_list.evaluate("el => el.scrollHeight <= el.clientHeight")
+                assert await measure(summary_list, "el => el.scrollHeight <= el.clientHeight")
                 if height > 200:
-                    box = await status.bounding_box()
+                    box = await measured_box(status)
                     assert box is not None and box["height"] <= 160
                 body = page.locator(".process-loop-body")
                 await body.scroll_into_view_if_needed()
                 await expect(body).to_be_in_viewport()
-                assert await body.evaluate("el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
+                assert await measure(body, "el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
                 await page.locator("#process-loop-intervene-button").click()
                 submit = page.locator("#process-loop-tell-submit")
                 await expect(submit).to_be_enabled()

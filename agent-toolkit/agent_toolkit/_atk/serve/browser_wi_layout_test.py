@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -42,7 +43,7 @@ async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness
                 for selector in (".filename-cell", ".target-repo-cell"):
                     cell = row.locator(selector)
                     await playwright.async_api.expect(cell).to_be_visible()
-                    assert await cell.evaluate("element => element.scrollWidth <= element.clientWidth")
+                    assert await measure(cell, "element => element.scrollWidth <= element.clientWidth")
                 await row.click()
                 await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(name)
                 await page.locator("#detail-close-button").click()
@@ -67,7 +68,9 @@ async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_ha
             await expect(row).not_to_contain_text("2099-01-02 09:00")
             assert await row.locator(".state-badge").get_attribute("title") is None
             assert "2099-01-02 09:00" not in (await row.locator(".entry-select").get_attribute("aria-label") or "")
-            geometry = await row.evaluate("""row => {
+            geometry = await measure(
+                row,
+                """row => {
                 const scroller = row.closest('.wi-table-scroll');
                 const clip = scroller.getBoundingClientRect();
                 const bounds = ['.entry-select', '.state-badge'].map(selector => {
@@ -76,7 +79,8 @@ async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_ha
                     return [...range.getClientRects()].map(rect => [rect.left, rect.right]);
                 });
                 return {left: clip.left, right: clip.right, scroll: scroller.scrollLeft, bounds};
-            }""")
+            }""",
+            )
             assert geometry["scroll"] == 0
             assert all(
                 fragments and all(geometry["left"] <= left < right <= geometry["right"] for left, right in fragments)
@@ -103,7 +107,7 @@ async def test_responsive_layout_dialog_scroll_and_markdown(browser_harness: _Br
     for width, height in [(390, 844), (768, 1024), (1280, 800), (1920, 800)]:
         await page.set_viewport_size({"width": width, "height": height})
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        assert await page.locator(".entry-copy").first.evaluate("element => element.scrollWidth <= element.clientWidth")
+        assert await measure(page.locator(".entry-copy").first, "element => element.scrollWidth <= element.clientWidth")
         row = await _open_question(page)
         dialog = page.locator("#detail-dialog")
         await playwright.async_api.expect(dialog.locator("#detail-metadata")).to_contain_text("priority")
@@ -113,37 +117,38 @@ async def test_responsive_layout_dialog_scroll_and_markdown(browser_harness: _Br
         assert metadata_labels.index("z_key") < metadata_labels.index("int: 1")
         assert metadata_labels.index("int: 1") < metadata_labels.index("1")
         assert metadata_labels.index("1") < metadata_labels.index("a_key")
-        metadata_columns = await dialog.locator("#detail-metadata").evaluate(
-            "element => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length"
+        metadata_columns = await measure(
+            dialog.locator("#detail-metadata"),
+            "element => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length",
         )
         assert metadata_columns == (1 if width <= 608 else 2)
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         close_button = dialog.get_by_role("button", name="閉じる")
-        close_box = await close_button.bounding_box()
+        close_box = await measured_box(close_button)
         assert close_box is not None
         assert close_box["width"] >= 44
         assert close_box["height"] >= 44
 
         body = dialog.locator(".dialog-body")
-        scroll_metrics = await body.evaluate("element => ({client: element.clientHeight, scroll: element.scrollHeight})")
+        scroll_metrics = await measure(body, "element => ({client: element.clientHeight, scroll: element.scrollHeight})")
         assert scroll_metrics["scroll"] > scroll_metrics["client"]
-        header_before = await dialog.locator(".dialog-header").bounding_box()
-        footer_before = await dialog.locator(".dialog-footer").bounding_box()
+        header_before = await measured_box(dialog.locator(".dialog-header"))
+        footer_before = await measured_box(dialog.locator(".dialog-footer"))
         await body.evaluate("element => { element.scrollTop = 300; }")
-        header_after = await dialog.locator(".dialog-header").bounding_box()
-        footer_after = await dialog.locator(".dialog-footer").bounding_box()
+        header_after = await measured_box(dialog.locator(".dialog-header"))
+        footer_after = await measured_box(dialog.locator(".dialog-footer"))
         assert header_before == header_after
         assert footer_before == footer_after
-        assert await dialog.locator("pre").evaluate("element => getComputedStyle(element).whiteSpace") == "pre-wrap"
-        inline_background = await dialog.locator("p code").first.evaluate(
-            "element => getComputedStyle(element).backgroundColor"
+        assert await measure(dialog.locator("pre"), "element => getComputedStyle(element).whiteSpace") == "pre-wrap"
+        inline_background = await measure(
+            dialog.locator("p code").first, "element => getComputedStyle(element).backgroundColor"
         )
         assert inline_background not in {"rgba(0, 0, 0, 0)", "transparent"}
         await page.keyboard.press("Escape")
         await playwright.async_api.expect(row).to_be_focused()
         await row.click()
         await playwright.async_api.expect(dialog).to_be_visible()
-        assert await body.evaluate("element => element.scrollTop") == 0
+        assert await measure(body, "element => element.scrollTop") == 0
         await page.keyboard.press("Escape")
         await playwright.async_api.expect(row).to_be_focused()
 
@@ -164,20 +169,20 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     await expect(table.get_by_role("columnheader")).to_have_text(["filename", "labels", "type", "target_repo", "title", "操作"])
     await expect(row.get_by_role("cell")).to_have_count(6)
     await expect(row.locator("time.row-update-time")).to_have_count(0)
-    assert await row.locator(".entry-select").evaluate(
-        "node => parseInt(getComputedStyle(node).fontWeight)"
-    ) == await row.locator(".summary-cell").evaluate("node => parseInt(getComputedStyle(node).fontWeight)")
-    summary_box = await row.locator(".summary-cell").bounding_box()
-    status_box = await row.locator(".status-cell").bounding_box()
-    filename_box = await row.locator(".filename-cell").bounding_box()
-    target_box = await row.locator(".target-repo-cell").bounding_box()
-    row_box = await row.bounding_box()
+    assert await measure(row.locator(".entry-select"), "node => parseInt(getComputedStyle(node).fontWeight)") == await measure(
+        row.locator(".summary-cell"), "node => parseInt(getComputedStyle(node).fontWeight)"
+    )
+    summary_box = await measured_box(row.locator(".summary-cell"))
+    status_box = await measured_box(row.locator(".status-cell"))
+    filename_box = await measured_box(row.locator(".filename-cell"))
+    target_box = await measured_box(row.locator(".target-repo-cell"))
+    row_box = await measured_box(row)
     assert summary_box is not None
     assert status_box is not None
     assert filename_box is not None
     assert target_box is not None
     assert row_box is not None
-    kind_box = await row.locator(".entry-kind").bounding_box()
+    kind_box = await measured_box(row.locator(".entry-kind"))
     assert kind_box is not None
     assert filename_box["y"] < status_box["y"] < summary_box["y"]
     assert abs(status_box["y"] - kind_box["y"]) < status_box["height"]
@@ -258,7 +263,8 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     await playwright.async_api.expect(error_message).to_contain_text(f"{sync_context}後続のエラー")
     await playwright.async_api.expect(error_region).to_be_visible()
 
-    metrics = await error_region.evaluate(
+    metrics = await measure(
+        error_region,
         """element => {
           const message = document.getElementById('operation-notice-message').getBoundingClientRect();
           const close = document.getElementById('operation-notice-close-button').getBoundingClientRect();
@@ -272,7 +278,7 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
             closeWidth: close.width,
             closeHeight: close.height
           };
-        }"""
+        }""",
     )
     assert metrics["scrollWidth"] <= metrics["viewportWidth"]
     assert metrics["regionRight"] <= metrics["viewportWidth"]
@@ -306,7 +312,7 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
     controls = ["#refresh-button", "#create-button", "#search-input"]
 
     async def control_positions() -> list[dict[str, float]]:
-        return [await page.locator(selector).evaluate("e => e.getBoundingClientRect().toJSON()") for selector in controls]
+        return [await measure(page.locator(selector), "e => e.getBoundingClientRect().toJSON()") for selector in controls]
 
     async def fail_sync(route: playwright.async_api.Route) -> None:
         await route.fulfill(status=500, json={"error": error})
@@ -334,12 +340,12 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
             assert await control_positions() == before
             await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
             copy_button = page.locator("#entry-list .entry-copy").first
-            assert await rows.first.evaluate(_NOTICE_REACH_SCRIPT), "先頭行が通知に覆われる"
-            assert await copy_button.evaluate(_NOTICE_REACH_SCRIPT), "コピーが通知に覆われる"
+            assert await measure(rows.first, _NOTICE_REACH_SCRIPT), "先頭行が通知に覆われる"
+            assert await measure(copy_button, _NOTICE_REACH_SCRIPT), "コピーが通知に覆われる"
             await browser_harness.context.grant_permissions(
                 ["clipboard-read", "clipboard-write"], origin=browser_harness.base_url
             )
-            box = await copy_button.bounding_box()
+            box = await measured_box(copy_button)
             assert box is not None
             await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
             await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
@@ -348,7 +354,7 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
             assert await copy_button.get_attribute("data-copy-key") == f"entry:{copied}"
             if long_error:
                 await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
-                assert await message.evaluate("e => e.scrollTop === 0")
+                assert await measure(message, "e => e.scrollTop === 0")
                 await message.hover()
                 await page.mouse.wheel(0, 5000)
                 await page.wait_for_function(
@@ -360,7 +366,7 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
                 error += "（再試行）"
                 await page.locator("#refresh-button").click()
                 await playwright.async_api.expect(message).to_contain_text(error)
-                assert await message.evaluate("e => e.scrollTop === 0")
+                assert await measure(message, "e => e.scrollTop === 0")
 
             await page.unroute("**/api/sync", fail_sync)
             await page.get_by_role("button", name="操作通知を閉じる").click()
@@ -377,7 +383,7 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
                 await playwright.async_api.expect(rows.nth(1)).to_be_visible()
                 for row in await rows.all():
                     await playwright.async_api.expect(notice).to_be_visible()
-                    assert await row.evaluate(_NOTICE_REACH_SCRIPT), f"{await row.inner_text()}が通知に覆われる"
+                    assert await measure(row, _NOTICE_REACH_SCRIPT), f"{await row.inner_text()}が通知に覆われる"
                     await row.click()
                     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(await row.inner_text())
                     await page.locator("#detail-close-button").click()
@@ -385,10 +391,10 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
             scroll_area = page.locator("#screen-wi .wi-screen-scroll")
             last_row = rows.last
             await scroll_area.evaluate("e => { e.scrollTop = e.scrollHeight; }")
-            scrolled = (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box())
+            scrolled = (await measure(scroll_area, "e => e.scrollTop"), await measured_box(last_row))
             await notice.evaluate("e => { e.hidden = true; }")
             await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-            assert (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box()) == scrolled
+            assert (await measure(scroll_area, "e => e.scrollTop"), await measured_box(last_row)) == scrolled
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -469,7 +475,8 @@ async def test_work_item_rows_keep_fixed_columns_and_equal_heights(screen_harnes
     await playwright.async_api.expect(rows).to_have_count(5)
     await playwright.async_api.expect(page.locator(".entry-columns")).to_be_visible()
 
-    metrics = await rows.evaluate_all(
+    metrics = await measure_all(
+        rows,
         """rows => rows.map(row => {
           const filename = row.querySelector('.filename-cell');
           const status = row.querySelector('.status-cell');
@@ -482,7 +489,7 @@ async def test_work_item_rows_keep_fixed_columns_and_equal_heights(screen_harnes
             statusHeight: status.getBoundingClientRect().height,
             tallestStatusChild: Math.max(...childHeights)
           };
-        })"""
+        })""",
     )
     assert len({round(metric["height"], 1) for metric in metrics}) == 1
     assert all(metric["filenameScrollWidth"] <= metric["filenameClientWidth"] for metric in metrics)
@@ -506,9 +513,10 @@ async def test_wi_rows_are_readable_and_keep_geometry_on_text_only_update(browse
     rows = page.locator("#entry-list .entry-row")
     await playwright.async_api.expect(rows.filter(has_text="確認する項目")).to_have_count(33)
     summary = rows.filter(has_text="確認する項目").first.locator(".summary-cell")
-    style = await summary.evaluate(
+    style = await measure(
+        summary,
         "element => ({size: parseFloat(getComputedStyle(element).fontSize), "
-        "line: parseFloat(getComputedStyle(element).lineHeight)})"
+        "line: parseFloat(getComputedStyle(element).lineHeight)})",
     )
     assert style["size"] >= 16
     assert style["line"] >= 1.5 * style["size"]
@@ -519,7 +527,7 @@ async def test_wi_rows_are_readable_and_keep_geometry_on_text_only_update(browse
     await playwright.async_api.expect(entry.locator(".target-repo-cell")).to_have_text("project")
     await playwright.async_api.expect(entry.locator(".target-repo-cell")).to_have_attribute("title", "github.com/owner/project")
     geometry = "rows => rows.map(row => [row.offsetTop, row.offsetHeight])"
-    before = await rows.evaluate_all(geometry)
+    before = await measure_all(rows, geometry)
     await _wait_connected(page)
     path = _entry_path(harness.root, f"{prefix}-120000-033.md")
     original = path.read_text(encoding="utf-8")
@@ -527,7 +535,7 @@ async def test_wi_rows_are_readable_and_keep_geometry_on_text_only_update(browse
         path.write_text(original.replace(heading, "# " + title), encoding="utf-8")
         harness.current_state.publish()
         await playwright.async_api.expect(entry.locator(".summary-cell")).to_contain_text(title[:30])
-        assert await rows.evaluate_all(geometry) == before
+        assert await measure_all(rows, geometry) == before
     additional = _entry_path(harness.root, f"{prefix}-120000-034.md")
     additional.write_text(original.replace(heading, "# 新規行"), encoding="utf-8")
     harness.current_state.publish()
@@ -535,7 +543,7 @@ async def test_wi_rows_are_readable_and_keep_geometry_on_text_only_update(browse
     additional.unlink()
     harness.current_state.publish()
     await playwright.async_api.expect(rows.filter(has_text="新規行")).to_have_count(0)
-    assert await rows.evaluate_all(geometry) == before
+    assert await measure_all(rows, geometry) == before
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -561,7 +569,8 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
                 badge = row.locator(".state-badge")
                 await playwright.async_api.expect(badge).to_have_text("processing")
                 assert await page.evaluate("matchMedia('(any-pointer: coarse)').matches")
-                limits = await row.evaluate(
+                limits = await measure(
+                    row,
                     """row => {
                       const badge = row.querySelector('.state-badge');
                       const filename = row.querySelector('.filename-cell');
@@ -572,14 +581,14 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
                         overflowBadge: badge.scrollWidth - badge.clientWidth,
                         overflowFilename: filename.scrollWidth - filename.clientWidth,
                       };
-                    }"""
+                    }""",
                 )
                 assert await page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 target = row.locator(".target-repo-cell")
                 await playwright.async_api.expect(target).to_have_text("a-very-long-repository-name")
                 await target.scroll_into_view_if_needed()
                 await playwright.async_api.expect(target).to_be_in_viewport()
-                assert await target.evaluate("node => node.scrollWidth <= node.clientWidth")
+                assert await measure(target, "node => node.scrollWidth <= node.clientWidth")
                 assert limits["afterBadge"] >= 0, limits
                 assert limits["overflowBadge"] <= 0 and limits["overflowFilename"] <= 0, limits
 
@@ -588,14 +597,15 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
                 )
                 unanswered = question.locator(".unanswered-badge")
                 await playwright.async_api.expect(unanswered).to_have_text("unanswered")
-                assert await unanswered.evaluate(
+                assert await measure(
+                    unanswered,
                     """badge => {
                       const box = badge.getBoundingClientRect();
                       const status = badge.parentElement.getBoundingClientRect();
                       const copy = badge.closest('.entry-row').querySelector('.entry-copy').getBoundingClientRect();
                       return badge.scrollWidth <= badge.clientWidth &&
                         box.right <= Math.min(status.right, copy.left);
-                    }"""
+                    }""",
                 )
     finally:
         await context.close()
@@ -616,8 +626,8 @@ async def test_detail_header_icons_show_no_labels_on_a_phone_as_the_user_asked(
         for name in ("ファイル名をコピー", "先頭へ", "末尾へ"):
             button = actions.get_by_role("button", name=name, exact=True)
             await playwright.async_api.expect(button).to_be_visible()
-            assert await button.evaluate("node => getComputedStyle(node, '::after').content") == "none"
-            assert await button.evaluate("node => node.getBoundingClientRect().width") <= 48
+            assert await measure(button, "node => getComputedStyle(node, '::after').content") == "none"
+            assert await measure(button, "node => node.getBoundingClientRect().width") <= 48
     finally:
         await context.close()
 
@@ -653,11 +663,11 @@ async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_har
         title = heading.get_by_text(filename, exact=True)
         body = dialog.get_by_text("題名の大きさと閉じる操作を確認する。", exact=True)
         await expect(body).to_be_visible()
-        assert await title.evaluate("node => parseFloat(getComputedStyle(node).fontSize)") >= await body.evaluate(
-            "node => parseFloat(getComputedStyle(node).fontSize)"
+        assert await measure(title, "node => parseFloat(getComputedStyle(node).fontSize)") >= await measure(
+            body, "node => parseFloat(getComputedStyle(node).fontSize)"
         )
-        assert await title.evaluate("node => parseInt(getComputedStyle(node).fontWeight)") == 400
-        assert await heading.evaluate("node => node.scrollWidth <= node.clientWidth")
+        assert await measure(title, "node => parseInt(getComputedStyle(node).fontWeight)") == 400
+        assert await measure(heading, "node => node.scrollWidth <= node.clientWidth")
         close = dialog.get_by_role("button", name="閉じる", exact=True)
         await expect(close).to_be_in_viewport(ratio=1)
         await expect(heading.get_by_text("inbox", exact=True)).to_be_visible()

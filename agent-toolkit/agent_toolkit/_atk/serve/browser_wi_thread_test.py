@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _at_viewport,
     _browser_fixture,
@@ -141,7 +142,7 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
             await expect(posts.nth(1)).to_be_in_viewport()
             await expect(posts.nth(1)).to_contain_text("名前順に戻せますか？")
             await expect(detail.locator(".uwi-post-kind")).to_have_count(0)
-            weight = await posts.first.evaluate("element => getComputedStyle(element).fontWeight")
+            weight = await measure(posts.first, "element => getComputedStyle(element).fontWeight")
             assert weight == "400"
 
             save = detail.locator("#save-answer-button")
@@ -166,9 +167,10 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
             await expect(detail.locator("#confirm-report-hint")).to_contain_text("返信への返事を待っている")
             await posts.nth(3).get_by_role("button", name="この返信を編集").click()
             await expect(answer).to_have_value("やはり日付順のままで。")
-            lines = await detail.locator("#confirm-report-hint").evaluate(
+            lines = await measure(
+                detail.locator("#confirm-report-hint"),
                 """element =>
-                  Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))"""
+                  Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))""",
             )
             assert lines == 1
             await expect(detail.locator("#answer-panel p:visible").filter(has_text="取り消")).to_have_count(1)
@@ -323,7 +325,7 @@ async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _Brow
             text = await alert.inner_text()
             assert re.search(r"(?<!エージェントは)`atk wi reply", text) is None, text
             assert "--question-file" not in text, text
-            alert_box, input_box = await alert.bounding_box(), await edit_input.bounding_box()
+            alert_box, input_box = await measured_box(alert), await measured_box(edit_input)
             assert alert_box is not None and input_box is not None
             uncovered = input_box["y"] + input_box["height"] - max(input_box["y"], alert_box["y"] + alert_box["height"])
             assert uncovered >= input_box["height"] / 2, f"拒否表示が本文欄を覆う: {alert_box} {input_box}"
