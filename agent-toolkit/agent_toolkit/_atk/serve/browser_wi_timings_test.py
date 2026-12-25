@@ -40,7 +40,11 @@ async def test_answer_save_records_whole_operation_linked_to_requests(browser_ha
     await page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
     records: list[dict] = []
     async with asyncio.timeout(15):
-        while not any(record.get("operation") == "mutation:answer" for record in records):
+        # 操作と要求の計測は別々に送られることがあり、届く順は決まらない。 pyfltr: allow-comment(判断の理由)
+        while not (
+            any(record["operation"] == "mutation:answer" for record in records)
+            and any(record.get("route") == "/api/entries/answer" for record in records)
+        ):
             await asyncio.sleep(0.05)
             records = browser_timing_records(harness.root / "state" / "serve" / "timings.jsonl")
     operation = next(record for record in records if record.get("operation") == "mutation:answer")
