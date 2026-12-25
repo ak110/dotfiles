@@ -12,15 +12,15 @@
 <!-- 生成元: skills/delegate/roles/bulk-replace-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 - 必須入力名: `差分ファイル`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:bulk-replace-review:end -->
 
 ## 起動
 
-`agents_server`の`start`で`role`に`bulk-replace-review`を指定して起動する。
+`atk agents start --role bulk-replace-review`で起動する。
 
 ## 起動と受領
 
-`agents_server.start`（`role: "bulk-replace-review"`）へ`差分ファイル`を渡して起動し、返却の`読んだ変更箇所数`が、差分中の`[-…-]`か`{+…+}`を含む行数と一致することを確かめて問題箇所を修正する。
+`atk agents start --role bulk-replace-review`へ`差分ファイル`を渡して起動し、返却の`読んだ変更箇所数`が、差分中の`[-…-]`か`{+…+}`を含む行数と一致することを確かめて問題箇所を修正する。

@@ -272,13 +272,15 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
     body_path = managed_temp.session_temp_path("root-session") / "agents-wait" / "session-1.md"
     line = _summary(capsys.readouterr().out)[1]
     if (error or {}).get("heldResultFinalized"):
-        expected = " next_action=これは再開したturnの結果ではなく待機表明。`show`で現在のturnと待機対象の状態を確かめる"
+        expected = (
+            ' next_action="これは再開したturnの結果ではなく待機表明。`atk agents show`で現在のturnと待機対象の状態を確かめる"'
+        )
         assert expected in line
         line = line.replace(expected, "")
     elif (error or {}).get("unobservedSessions"):
         expected = (
             ' next_action="未回収の子は`unobservedSessions`にある。agents_serverの子の結果が必要なら、'
-            '`send_message`で元の委譲先に`atk agents wait`での回収を依頼する"'
+            '`atk agents send-message`で元の委譲先に`atk agents wait`での回収を依頼する"'
         )
         assert expected in line
         line = line.replace(expected, "")
@@ -491,8 +493,8 @@ def test_wait_frontloads_recovery_without_changing_saved_and_terminal_results(
             "next_action": action,
         }
         for session_id, status, action in (
-            ("session-1", "interrupted", 'start(handoff_from="session-1")'),
-            ("session-2", "failed", 'start(handoff_from="session-2")'),
+            ("session-1", "interrupted", "`atk agents start --handoff-from session-1`で引き継ぐ。"),
+            ("session-2", "failed", "`atk agents start --handoff-from session-2`で引き継ぐ。"),
             ("session-3", "completed", "レビュー結果を受領しました"),
         )
     ]
@@ -610,7 +612,7 @@ def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
         }
         if index < 4:
             row["status"] = "failed"
-            row["next_action"] = f'`start`へ`{{"handoff_from": "{session_id}"}}`を渡して引き継ぐ。'
+            row["next_action"] = f"`atk agents start --handoff-from {session_id}`で引き継ぐ。"
         elif index < 6:
             row["next_action"] = f"前任 {session_id} は後任 succ-{index} へ引き継ぎ済み。同じ前任から後任を起動し直さず確かめる"
         rows.append(row)
@@ -627,7 +629,7 @@ def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
     assert overview.count("=failed") == 4 and overview.count("=completed") == 13
     assert required.startswith("後任起動が必要な担当: 4件 ")
     assert all(f"lane-{index:02d}-id(" in required for index in range(4))
-    assert "handoff_from" not in required
+    assert "--handoff-from" not in required
     assert started.startswith("後任起動済みの担当: 2件 ")
     assert "lane-04-id(" in started and "→succ-4" in started and "→succ-5" in started
     assert len("\n".join(lines[:7]).encode("utf-8")) < 8000

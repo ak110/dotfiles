@@ -14,7 +14,7 @@
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `レーン識別子`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 - `対象worktree`: レビュー対象worktreeの絶対パス（`cwd`と同一）。
@@ -32,7 +32,7 @@
 
 ## 起動
 
-`agents_server`の`start`で`role`に`ui-ux-review`を指定して起動する。
+`atk agents start --role ui-ux-review`で起動する。
 
 ## 画面・通知の変更と既存判定の照合
 

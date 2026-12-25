@@ -9,7 +9,7 @@ from agent_toolkit._common import completion_exit, registry_index, session_regis
 from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import notice, stop
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing import agent_rows, legacy_registry
 from agent_toolkit._testing.helpers import _write_transcript, repl_send_to_user_entries
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -100,16 +100,11 @@ def test_stop_bell_waits_for_background_tasks_and_observation_without_transcript
     assert not stop.evaluate(json.dumps(payload))
 
     payload["background_tasks"] = []
-    session_state.update_state(
-        session_id,
-        lambda state: {
-            **state,
-            "agents_server_sessions": {"child": {"status": "completed", "owner_agent_id": "main", "pending_observation": True}},
-        },
-    )
+    agent_rows.start("a2-child", session_id)
+    agent_rows.finish("a2-child")
     assert not stop.evaluate(json.dumps(payload))
 
-    session_state.update_state(session_id, lambda state: {**state, "agents_server_sessions": {}})
+    agent_rows.receive("a2-child")
     assert stop.evaluate(json.dumps(payload)) == {"terminalSequence": "\a"}
 
 

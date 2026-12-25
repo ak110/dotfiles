@@ -7,11 +7,11 @@ import pytest
 
 from agent_toolkit._agents_server import (
     agents_wait,
+    notice_inbox,
     notify,
     result_contract,
     shared_layout,
     shared_roots,
-    wait_body_observation,
     wait_journal,
     wait_output,
 )
@@ -52,9 +52,7 @@ def test_wait_resume_after_notice_output(
 
     with monkeypatch.context() as interrupted:
         if recorded:
-            interrupted.setattr(
-                wait_body_observation, "remember_delivery", Mock(side_effect=OSError("interrupted after stdout"))
-            )
+            interrupted.setattr(notice_inbox, "consume_notices", Mock(side_effect=OSError("interrupted after stdout")))
         else:
             interrupted.setattr(wait_journal.Writer, "flush", Mock(side_effect=OSError("interrupted before the record")))
         with pytest.raises(OSError, match="interrupted"):

@@ -1,10 +1,11 @@
+import argparse
 import re
 import tomllib
 from pathlib import Path
 
 import pytest
 import sync_generated_files as subject
-from agent_toolkit._agents_server import tool_arguments
+from agent_toolkit._agents_server import tool_arguments, tool_commands
 from agent_toolkit._agents_server.launch_requests import validate_start_inputs
 from agent_toolkit._common import agents_server_tools, context_policy, task_documents
 from agent_toolkit._testing.delegation_contract_support import _generated_input_errors
@@ -255,10 +256,14 @@ def test_documented_launch_arguments_match_start() -> None:
         if line.startswith("- 必須入力名: ")
         for name in re.findall(r"`([^`]+)`", line)
     }
-    keys = [name for name in dict.fromkeys(re.findall(r"`([a-z_]+)`", preparation)) if name != "start"]
-    assert keys == ["role", "params", "prompt", "whole_contract_path"]
-    arguments = {"role": role, "params": role_inputs, "whole_contract_path": str(roles / "whole-contract.md")}
-    assert set(keys) <= {item.name for item in tool_arguments.START if not item.hidden}
+    flags = list(dict.fromkeys(re.findall(r"--[a-z-]+", preparation)))
+    assert flags == ["--role", "--param", "--prompt-file", "--whole-contract-path"]
+    parser = argparse.ArgumentParser()
+    tool_commands.build_parsers(parser.add_subparsers(dest="agents_subcommand"))
+    command = ["start", "--role", role, "--whole-contract-path", str(roles / "whole-contract.md")]
+    command += [word for name, value in role_inputs.items() for word in ("--param", f"{name}={value}")]
+    arguments = tool_arguments.given(parser.parse_args(command), tool_arguments.START)
+    assert parser.parse_args(["start", "--prompt-file", str(roles / "request.md")]).prompt_file
     assert agents_server_tools.start_mode("start", arguments) == "task"
     validate_start_inputs("task", **agents_server_tools.canonical_arguments(arguments))
 

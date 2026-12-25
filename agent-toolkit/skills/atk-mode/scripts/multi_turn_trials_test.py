@@ -730,7 +730,7 @@ def test_codex_subject_command_disables_agents_server_operations_for_new_and_res
     for resume in (None, "thread-123"):
         args = type("Args", (), {"engine": "codex", "workspace": tmp_path, "model": None, "effort": None, "resume": resume})()
         cmd = module._subject_command(args, "確認")
-        assert expected in cmd
+        assert expected in cmd and '"atk_agents"' in expected
         assert ("resume" in cmd) is (resume is not None)
 
 
@@ -743,15 +743,7 @@ def test_codex_subject_command_disables_agents_server_operations_for_new_and_res
                 {
                     "name": "agents_server",
                     "enabled": True,
-                    "disabled_tools": [
-                        "start",
-                        "start_submit",
-                        "send_message",
-                        "kill",
-                        "stop",
-                        "transfer_ownership",
-                        "apply_runtime_changes",
-                    ],
+                    "disabled_tools": ["apply_runtime_changes", "atk_agents"],
                 }
             ),
             True,
@@ -760,7 +752,7 @@ def test_codex_subject_command_disables_agents_server_operations_for_new_and_res
         (json.dumps([{"name": "agents_server", "enabled": False}]), None, True),
         (
             json.dumps([{"name": "agents_server", "enabled": True}]),
-            json.dumps({"name": "agents_server", "enabled": True, "disabled_tools": ["start"]}),
+            json.dumps({"name": "agents_server", "enabled": True, "disabled_tools": ["start", "apply_runtime_changes"]}),
             False,
         ),
         (

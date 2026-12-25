@@ -10,7 +10,6 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
     direct,
@@ -20,6 +19,7 @@ from agent_toolkit._agents_server import (
     service_start_requests,
     steward,
 )
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._atk import usage_control
 from agent_toolkit._common import agents_db, runtime_environment, session_activity, state_paths
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
@@ -43,27 +43,32 @@ def _conversation_id(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) ->
 
 
 @contextlib.asynccontextmanager
-async def _tools(tmp_path: pathlib.Path, **environment: str) -> AsyncGenerator[direct.Tools]:
+async def _tools(tmp_path: pathlib.Path, **environment: str) -> AsyncGenerator[direct.Operations]:
     kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID")}
-    tools = direct.Tools(runtime_environment.CallerContext(kept | environment, tmp_path))
+    tools = direct.Operations(runtime_environment.CallerContext(kept | environment, tmp_path))
     try:
         yield tools
     finally:
         await tools.close()
 
 
-async def _call(tools: direct.Tools, name: str, **arguments: Any) -> dict[str, Any]:
-    result = await tools.call(None, CallToolRequestParams(name=name, arguments=arguments))
-    assert isinstance(result, CallToolResult)
-    assert not result.is_error, result.content
-    assert isinstance(result.structured_content, dict)
-    return result.structured_content
+async def _call(tools: direct.Operations, name: str, **arguments: Any) -> dict[str, Any]:
+    result = await tools.call(OperationRequest(name=name, arguments=arguments))
+    assert isinstance(result, OperationResult)
+    assert not result.is_error, result.text
+    assert isinstance(result.value, dict)
+    return result.value
 
 
-async def _refused(tools: direct.Tools, name: str, **arguments: Any) -> str:
-    result = await tools.call(None, CallToolRequestParams(name=name, arguments=arguments))
-    assert isinstance(result, CallToolResult) and result.is_error
-    return "\n".join(item.text for item in result.content if item.type == "text")
+async def _listed(tools: direct.Operations) -> dict[str, Any]:
+    async with tools._conversations.bound() as conversation:
+        return await conversation.listing(False)
+
+
+async def _refused(tools: direct.Operations, name: str, **arguments: Any) -> str:
+    result = await tools.call(OperationRequest(name=name, arguments=arguments))
+    assert isinstance(result, OperationResult) and result.is_error
+    return result.text
 
 
 def _launch(cwd: pathlib.Path) -> dict[str, Any]:
@@ -79,14 +84,14 @@ async def test_an_agent_outlives_the_connection_that_started_it(
         agent_id = started["session_id"]
         assert agents_db.is_agent_id(agent_id) and started["root_session_id"] == conversation_id
     async with _tools(tmp_path) as second:
-        [listed] = (await _call(second, "list"))["sessions"]
+        [listed] = (await _listed(second))["sessions"]
         assert (listed["session_id"], listed["status"]) == (agent_id, "running")
         assert (await _call(second, "send_message", session_id=agent_id, prompt="続けて"))["delivery"]
         place.release.set()
         await ended(agent_id)
-        assert (await _call(second, "show", session_id=agent_id))["status"] == "completed"
+        assert runner_client.shown(agent_id)["status"] == "completed"
         await _call(second, "stop", session_id=agent_id)
-        assert (await _call(second, "list"))["sessions"] == []
+        assert (await _listed(second))["sessions"] == []
 
 
 @pytest.mark.asyncio
@@ -96,7 +101,7 @@ async def test_an_accepted_start_is_listed_before_anyone_runs_it(place: Place, t
     async with _tools(tmp_path) as first, _tools(tmp_path) as second:
         start = asyncio.create_task(_call(first, "start", **_launch(tmp_path)))
         await until(agents_db.rows)
-        [listed] = (await _call(second, "list"))["sessions"]
+        [listed] = (await _listed(second))["sessions"]
         assert agents_db.is_agent_id(listed["session_id"]) and listed["status"] == "starting"
         start.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -114,20 +119,18 @@ async def test_a_submitted_start_is_answered_by_another_process(
     request_id = str(uuid.uuid4())
     async with _tools(tmp_path) as first:
         submit = {"request_id": request_id, "arguments": _launch(tmp_path)}
-        accepted = await first.call(None, CallToolRequestParams(name="start_submit", arguments=submit))
-        assert isinstance(accepted, CallToolResult) and not accepted.is_error, accepted
+        accepted = await first.call(OperationRequest(name="start_submit", arguments=submit))
+        assert isinstance(accepted, OperationResult) and not accepted.is_error, accepted
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: False)
     async with _tools(tmp_path) as second:
         while True:
-            answer = await second.call(None, CallToolRequestParams(name="start_status", arguments={"request_id": request_id}))
-            assert isinstance(answer, CallToolResult) and not answer.is_error, answer
-            [content] = answer.content
-            assert content.type == "text"
-            value = json.loads(content.text)
+            answer = await second.call(OperationRequest(name="start_status", arguments={"request_id": request_id}))
+            assert isinstance(answer, OperationResult) and not answer.is_error, answer
+            value = json.loads(answer.text)
             if value["request_status"] == "started":
                 break
             await asyncio.sleep(0.05)
-        [listed] = (await _call(second, "list"))["sessions"]
+        [listed] = (await _listed(second))["sessions"]
         assert listed["session_id"] == value["session_id"] == agents_db.submitted_agent_id(request_id)
     assert spawned == [("allocation_review", str(tmp_path))]
 
@@ -154,7 +157,7 @@ async def test_a_start_nobody_takes_is_refused(place: Place, tmp_path: pathlib.P
     async with _tools(tmp_path) as tools:
         text = await _refused(tools, "start", **_launch(tmp_path))
         assert "起動していません" in text and "次の操作: " in text
-        assert (await _call(tools, "list"))["sessions"] == []
+        assert (await _listed(tools))["sessions"] == []
     assert place.prompts == []
 
 
@@ -174,14 +177,12 @@ async def test_a_new_conversation_takes_over_the_agents_of_an_ended_one(
         await ended(agent_id)
     request = {"session_id": agent_id} if named else {"predecessor_session_id": conversation_id}
     async with _tools(tmp_path, CLAUDE_CODE_SESSION_ID=successor) as other:
-        assert (await _call(other, "list"))["sessions"] == []
+        assert (await _listed(other))["sessions"] == []
         assert "稼働中" in await _refused(other, "transfer_ownership", **request)
         activity["status"] = "終了"
-        inspected = await _call(other, "list", predecessor_session_id=conversation_id)
-        assert inspected["sessions"] == [{"session_id": agent_id, "owner": conversation_id}]
         taken = await _call(other, "transfer_ownership", **request)
         assert taken["sessions"] == [{"session_id": agent_id, "owner": successor}]
-        assert [row["session_id"] for row in (await _call(other, "list"))["sessions"]] == [agent_id]
+        assert [row["session_id"] for row in (await _listed(other))["sessions"]] == [agent_id]
     place.release.set()
     await ended(agent_id)
     assert runner_wait.targets(conversation_id, "root.json", None) == []
@@ -232,8 +233,6 @@ async def test_another_agent_takes_over_the_children_of_an_ended_agent(
         for agent_id in (child, former, successor):
             await ended(agent_id)
         assert runner_wait.targets("", "", None, parent=successor) == []
-        inspected = await _call(tools, "list", predecessor_session_id=predecessor)
-        assert inspected["sessions"] == [{"session_id": child, "owner": predecessor}]
         taken = await _call(tools, "transfer_ownership", predecessor_session_id=predecessor)
         assert [row["session_id"] for row in taken["sessions"]] == [child]
         again = await _call(tools, "transfer_ownership", predecessor_session_id=predecessor)
@@ -248,19 +247,54 @@ async def test_another_agent_takes_over_the_children_of_an_ended_agent(
 
 
 @pytest.mark.asyncio
-async def test_one_connection_keeps_the_conversations_of_codex_apart(
+async def test_the_conversations_of_codex_are_kept_apart(conversation_id: str, place: Place, tmp_path: pathlib.Path) -> None:
+    del conversation_id, place
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    async with (
+        _tools(tmp_path, CLAUDE_CODE_SESSION_ID="", CODEX_THREAD_ID=first) as own,
+        _tools(tmp_path, CLAUDE_CODE_SESSION_ID="", CODEX_THREAD_ID=second) as other,
+    ):
+        agent_id = (await _call(own, "start", **_launch(tmp_path)))["session_id"]
+        assert (await _listed(other))["sessions"] == []
+        assert [row["session_id"] for row in (await _listed(own))["sessions"]] == [agent_id]
+
+
+@pytest.mark.asyncio
+async def test_a_top_level_antigravity_shell_owns_the_agents_it_starts(
     conversation_id: str, place: Place, tmp_path: pathlib.Path
 ) -> None:
     del conversation_id, place
-    async with _tools(tmp_path, CLAUDE_CODE_SESSION_ID="") as tools:
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    async with (
+        _tools(tmp_path, CLAUDE_CODE_SESSION_ID="", ANTIGRAVITY_CONVERSATION_ID=first) as own,
+        _tools(tmp_path, CLAUDE_CODE_SESSION_ID="", ANTIGRAVITY_CONVERSATION_ID=second) as other,
+    ):
+        started = await _call(own, "start", **_launch(tmp_path))
+        assert started["root_session_id"] == first
+        assert (await _listed(other))["sessions"] == []
+        assert [row["session_id"] for row in (await _listed(own))["sessions"]] == [started["session_id"]]
 
-        async def call(thread: str, name: str, **arguments: Any) -> dict[str, Any]:
-            params = CallToolRequestParams.model_validate({"name": name, "arguments": arguments, "_meta": {"threadId": thread}})
-            result = await tools.call(None, params)
-            assert isinstance(result, CallToolResult) and isinstance(result.structured_content, dict), result
-            return result.structured_content
 
-        first, second = str(uuid.uuid4()), str(uuid.uuid4())
-        agent_id = (await call(first, "start", **_launch(tmp_path)))["session_id"]
-        assert (await call(second, "list"))["sessions"] == []
-        assert [row["session_id"] for row in (await call(first, "list"))["sessions"]] == [agent_id]
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("environment", "reason"),
+    [
+        ({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, "この会話は委譲先ですが"),
+        (
+            {"AGENT_TOOLKIT_DELEGATED_SESSION": "1", "AGENT_TOOLKIT_STATUS_HOST_SESSION": "writer-value"},
+            "この会話は委譲先ですが",
+        ),
+        ({"AGENT_TOOLKIT_STATUS_HOST_SESSION": "writer-value"}, "環境変数どうしが食い違う"),
+    ],
+)
+async def test_a_refused_antigravity_start_names_its_reason_without_values(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path, environment: dict[str, str], reason: str
+) -> None:
+    del conversation_id, place
+    async with _tools(
+        tmp_path, CLAUDE_CODE_SESSION_ID="", ANTIGRAVITY_CONVERSATION_ID="conversation-value", **environment
+    ) as tools:
+        refused = await _refused(tools, "start", **_launch(tmp_path))
+    assert reason in refused
+    assert not any(value in refused for value in ("conversation-value", "writer-value"))
+    assert not agents_db.exists() or not agents_db.rows()

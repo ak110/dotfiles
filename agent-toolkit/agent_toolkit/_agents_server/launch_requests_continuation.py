@@ -36,7 +36,7 @@ def named_followup_body(prompt: str) -> str:
 
 def _continuation_recovery(declaration: task_documents.TaskDocumentDeclaration | str | None) -> str:
     freeform = json.dumps({"prompt": "<今回の指示と新しい入力>"}, ensure_ascii=False)
-    guidance = "同じsession_idのsend_messageへ渡す自由文の再実行形: " + freeform
+    guidance = "同じsession_idの`atk agents send-message`へ渡す自由文の再実行形: " + freeform
     if isinstance(declaration, str):
         return guidance + "。役割宣言を取得できないため定型指示は確認できません: " + declaration
     if declaration is None:

@@ -47,7 +47,7 @@ class RecoveryPhase(enum.Enum):
     RECONNECTING = enum.auto()
     INITIALIZING = enum.auto()
     RESUMING = enum.auto()
-    RESTORING_DELEGATIONS = enum.auto()
+    RECONNECTING_MCP = enum.auto()
     CHECKING_CONTINUATION = enum.auto()
     FAILED = enum.auto()
 
@@ -56,7 +56,7 @@ _PHASE_LABELS: dict[RecoveryPhase, str] = {
     RecoveryPhase.RECONNECTING: "control proxyの再接続",
     RecoveryPhase.INITIALIZING: "初期化",
     RecoveryPhase.RESUMING: "会話の再開",
-    RecoveryPhase.RESTORING_DELEGATIONS: "子孫の復元",
+    RecoveryPhase.RECONNECTING_MCP: "agents_serverの再接続",
     RecoveryPhase.CHECKING_CONTINUATION: "未完了turnの継続再開",
 }
 
@@ -91,7 +91,6 @@ class RecoveryBridge:
         self._generation_error_since: float | None = None
         self._bootstrap_thread: str | None = None
         self._mcp_recovery = McpRecovery()
-        self._restore_pending: str | None = None
         self._pending_methods: dict[str | int, str] = {}
         self._pending_mcp: dict[str | int, McpTarget] = {}
         self._deferred_mcp: deque[DeferredMcpEvent] = deque()
@@ -102,7 +101,6 @@ class RecoveryBridge:
         self._resuming_tui = copy.deepcopy(self.state)
         self.state = ConversationRecovery()
         self._server_requests.clear()
-        self._restore_pending = None
         self._deferred_mcp.clear()
 
     def daemon_generation(self) -> tuple[int, str] | None:
@@ -328,7 +326,7 @@ class RecoveryBridge:
         turns = await self._request(front, back, "thread/turns/list", {"threadId": self.state.thread_id, "limit": 1})
         if not isinstance(turns, dict) or not isinstance(turns.get("data"), list):
             raise RuntimeError("Codexの再開前のturnを確認できない。同じ会話をresumeする")
-        await self._restore_delegations(front, back)
+        await self._reconnect_agents_server(front, back)
         self.phase = RecoveryPhase.CHECKING_CONTINUATION
         if original is not None and revision == self._user_turn_revision and self.state.restore_running_turn(original):
             continuation = self.state.continuation_parameters(resumed_thread, turns["data"])
@@ -336,8 +334,8 @@ class RecoveryBridge:
                 await self._request(front, back, "turn/start", continuation)
         self.recovery_count += 1
 
-    async def _restore_delegations(self, front: RpcChannel, back: RpcChannel) -> None:
-        self.phase = RecoveryPhase.RESTORING_DELEGATIONS
+    async def _reconnect_agents_server(self, front: RpcChannel, back: RpcChannel) -> None:
+        self.phase = RecoveryPhase.RECONNECTING_MCP
         thread = self.state.thread_id
         if thread is None:
             return
@@ -347,44 +345,13 @@ class RecoveryBridge:
 
         status = await server_status(request, thread, "agents_server")
         if status.get("runtimeStatus") == "failed":
-            self._restore_pending = thread
-            try:
-                status = await self._mcp_recovery.queue_reload(request, thread, "agents_server") or status
-            except RuntimeError, TimeoutError:
-                return
-        tools = status.get("tools")
-        if status.get("runtimeStatus") not in (None, "connected") or not isinstance(tools, dict) or "list" not in tools:
-            return
-        self._restore_pending = None
-        result = await request(
-            "mcpServer/tool/call", {"threadId": thread, "server": "agents_server", "tool": "list", "arguments": {}}
-        )
-        if not isinstance(result, dict) or result.get("isError"):
-            raise RuntimeError("agents_serverの子孫復旧に失敗した。MCPの状態を確認して同じ会話をresumeする")
+            with contextlib.suppress(RuntimeError, TimeoutError):
+                await self._mcp_recovery.queue_reload(request, thread, "agents_server")
 
     async def _recover_mcp(self, front: RpcChannel, back: RpcChannel, event: DeferredMcpEvent) -> None:
         message, rpc_target = event.message, event.rpc_target
         target = self._mcp_recovery.observe(message)
-        params = message.get("params")
         thread = self.state.thread_id
-        if (
-            self._restore_pending is not None
-            and self._restore_pending == thread
-            and message.get("method") == "mcpServer/startupStatus/updated"
-            and isinstance(params, dict)
-            and params.get("threadId") == thread
-            and params.get("name") == "agents_server"
-            and params.get("status") == "ready"
-        ):
-            try:
-                async with asyncio.timeout(5):
-                    await self._restore_delegations(front, back)
-            except (RuntimeError, TimeoutError) as error:
-                _LOG.warning("Codexの子孫を復元できない: %s", type(error).__name__)
-            finally:
-                self._active_rpc = None
-                self.phase = RecoveryPhase.RELAYING
-            return
         if rpc_target is not None:
             result = message.get("result")
             if "error" in message or isinstance(result, dict) and result.get("isError") is True:
@@ -475,7 +442,7 @@ class RecoveryBridge:
                                 self.phase = RecoveryPhase.RELAYING
                             elif self._bootstrap_thread is not None:
                                 async with asyncio.timeout(self.timeout):
-                                    await self._restore_delegations(front, back)
+                                    await self._reconnect_agents_server(front, back)
                                 self._bootstrap_thread = None
                                 self.phase = RecoveryPhase.RELAYING
                             while self._deferred_mcp:
@@ -510,7 +477,6 @@ class RecoveryBridge:
                     self._pending_methods.clear()
                     self._pending_mcp.clear()
                     self._mcp_recovery = McpRecovery()
-                    self._restore_pending = None
                     self._deferred_mcp.clear()
                     self.phase = RecoveryPhase.RECONNECTING
                     self._reconnect_failures = 0

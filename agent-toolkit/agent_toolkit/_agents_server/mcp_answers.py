@@ -22,7 +22,7 @@ class Answers:
         self._delegated = delegated_session.is_delegated(environment)
         self._path = state_paths.state_dir() / _NAME if path is None else path
 
-    def key(self, message: Mapping[str, Any]) -> str | None:
+    def key(self, message: Mapping[str, Any], client: str | None = None) -> str | None:
         if message.get("method") not in METHODS:
             return None
         try:
@@ -30,7 +30,7 @@ class Answers:
             lock = (self._root / "scripts" / "launch.py.lock").read_text(encoding="utf-8")
         except OSError:
             return None
-        parts = [str(self._root), sys.version, code, lock, self._delegated, message["method"], message.get("params")]
+        parts = [str(self._root), sys.version, code, lock, self._delegated, client, message["method"], message.get("params")]
         return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()
 
     def find(self, key: str) -> dict[str, Any] | None:

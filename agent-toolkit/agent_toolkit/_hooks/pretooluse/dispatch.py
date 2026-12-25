@@ -14,7 +14,6 @@ lazy from agent_toolkit._common import (
     delegated_session,
     message_format,
     operation_approvals,
-    send_delivery_ids,
 )
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
@@ -53,8 +52,6 @@ lazy from agent_toolkit._hooks.notice_text import (
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import gh_content, setting_changes, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
-    _AGENTS_SERVER_SEND_TOOLS,
-    _AGENTS_SERVER_TOOL_NAMES,
     AGENT_TOOL_NAMES,
     _check_generic_agent_launch,
     _check_subagent_kill,
@@ -191,8 +188,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         return Decision()
     if tool_name in AGENT_TOOL_NAMES:
         return Decision(block=_check_generic_agent_launch(payload, tool_input))
-    if tool_name in _AGENTS_SERVER_TOOL_NAMES:
-        return _decide_agents_server_tool(payload, tool_name, tool_input, session_id)
     if tool_name in ATK_SHELL_TOOLS:
         command = tool_input.get("command")
         if isinstance(command, str) and (block := _check_subagent_kill(payload, command)):
@@ -254,13 +249,6 @@ def _emit(
     if len(hook_output) > 1:
         emit_response({"hookSpecificOutput": hook_output})
     return 0
-
-
-def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> Decision:
-    if tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
-        updated = send_delivery_ids.reserve(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
-        return Decision(allow=True, updated_input=updated)
-    return Decision(allow=True)
 
 
 def _decide_model_settings(payload: dict, command: str, session_id: str, shell: Decision, *, is_codex: bool) -> Decision:

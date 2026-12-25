@@ -6,14 +6,12 @@ from typing import Any, Literal, TypedDict
 from unittest.mock import AsyncMock
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import agent_operations, direct_context, launch_requests
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import agents_server_tools, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agent_calls, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _REJECTED_START_CASES,
     _manager_with_fake,
@@ -38,9 +36,8 @@ async def test_start_accepts_arguments_added_by_an_older_hook(monkeypatch: pytes
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
         given = {"cwd": str(tmp_path), "role": "explore", "prompt": "調査", "step": "codex:model/high", **_OVERRIDE}
-        result = await mcp_tools.mcp.call_tool("start", {**given, "start_observation": "0123456789abcdef" * 2})
-        assert isinstance(result, CallToolResult) and result.structured_content is not None
-        assert result.structured_content["session_id"] in manager.sessions
+        result = await agent_calls.call("start", {**given, "start_observation": "0123456789abcdef" * 2})
+        assert result["session_id"] in manager.sessions
 
 
 @pytest.mark.asyncio
@@ -52,18 +49,20 @@ async def test_start_tools_accept_model_type_override(monkeypatch: pytest.Monkey
         task_document = launch_requests.resolve_task_document_path("exec")
 
         responses = {
-            "delegate": await mcp_tools.start(
+            "delegate": await agent_operations.start(
                 str(tmp_path),
                 subagent_md_path=str(task_document),
                 extra_params=_observed_input_params(task_document.name, tmp_path),
                 model_type=override,
                 **_OVERRIDE,
             ),
-            "explore": await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査", model_type=override, **_OVERRIDE),
-            "shell": await mcp_tools.start(
+            "explore": await agent_operations.start(
+                str(tmp_path), mode="explore", prompt="調査", model_type=override, **_OVERRIDE
+            ),
+            "shell": await agent_operations.start(
                 str(tmp_path), mode="shell", command="make test", summary_policy="終了状態", model_type=override, **_OVERRIDE
             ),
-            "write": await mcp_tools.start(str(tmp_path), mode="write", prompt="起草", model_type=override, **_OVERRIDE),
+            "write": await agent_operations.start(str(tmp_path), mode="write", prompt="起草", model_type=override, **_OVERRIDE),
         }
 
         assert requested == [override] * 4
@@ -81,17 +80,17 @@ async def test_start_tools_use_task_settings_without_override(monkeypatch: pytes
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
 
-        default = await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査")
-        named = await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査", model_type="review")
+        default = await agent_operations.start(str(tmp_path), mode="explore", prompt="調査")
+        named = await agent_operations.start(str(tmp_path), mode="explore", prompt="調査", model_type="review")
         assert not default.get("warnings")
         assert not named.get("warnings")
-        await mcp_tools.start(str(tmp_path), mode="shell", command="make test", summary_policy="終了状態")
-        await mcp_tools.start(str(tmp_path), mode="write", prompt="起草", **_OVERRIDE)
+        await agent_operations.start(str(tmp_path), mode="shell", command="make test", summary_policy="終了状態")
+        await agent_operations.start(str(tmp_path), mode="write", prompt="起草", **_OVERRIDE)
 
         assert requested == ["chores_fast", "review", "chores_fast", "write"]
 
         for selected in (None, ""):
-            task = await mcp_tools.start(
+            task = await agent_operations.start(
                 str(tmp_path),
                 subagent_md_path="exec",
                 extra_params=_observed_input_params("exec.subagent.md", tmp_path),
@@ -112,7 +111,7 @@ async def test_role_override_warning_keeps_requested_candidate(
     document = launch_requests.resolve_task_document_path(role)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
-        response = await mcp_tools.start(
+        response = await agent_operations.start(
             str(tmp_path),
             subagent_md_path=str(document),
             extra_params=_observed_input_params(document.name, tmp_path),
@@ -138,7 +137,7 @@ async def test_free_prompt_direct_candidates_warn_without_rejection(
     requested = _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
-        response = await mcp_tools.start(
+        response = await agent_operations.start(
             str(tmp_path), mode="delegate", prompt="確定済み作業", model_type="codex:model/high", **_OVERRIDE
         )
         assert requested == ["codex:model/high"]
@@ -156,22 +155,24 @@ async def test_start_label_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: p
         explain_params = _observed_input_params(explain_document.name, tmp_path)
 
         labels = {
-            "lane": await mcp_tools.start(str(tmp_path), subagent_md_path=str(exec_document), extra_params=exec_params),
-            "explain": await mcp_tools.start(
+            "lane": await agent_operations.start(str(tmp_path), subagent_md_path=str(exec_document), extra_params=exec_params),
+            "explain": await agent_operations.start(
                 str(tmp_path), subagent_md_path=str(explain_document), extra_params=explain_params
             ),
-            "named": await mcp_tools.start(
+            "named": await agent_operations.start(
                 str(tmp_path), subagent_md_path=str(explain_document), extra_params=explain_params, label="投稿前の確認"
             ),
-            "shell": await mcp_tools.start(str(tmp_path), mode="shell", command="make test", summary_policy="終了状態"),
-            "shell_path": await mcp_tools.start(
+            "shell": await agent_operations.start(str(tmp_path), mode="shell", command="make test", summary_policy="終了状態"),
+            "shell_path": await agent_operations.start(
                 str(tmp_path), mode="shell", command="/usr/bin/git status", summary_policy="終了状態"
             ),
-            "shell_fallback": await mcp_tools.start(
+            "shell_fallback": await agent_operations.start(
                 str(tmp_path), mode="shell", command="Get-Item file", summary_policy="終了状態"
             ),
-            "explore": await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査\n詳細"),
-            "write": await mcp_tools.start(str(tmp_path), mode="write", prompt="起草\n詳細", label="あ" * 32, **_OVERRIDE),
+            "explore": await agent_operations.start(str(tmp_path), mode="explore", prompt="調査\n詳細"),
+            "write": await agent_operations.start(
+                str(tmp_path), mode="write", prompt="起草\n詳細", label="あ" * 32, **_OVERRIDE
+            ),
         }
 
         shown = {
@@ -203,7 +204,7 @@ async def test_start_rejects_invalid_label_before_preparing_session(
     def unexpected_manager() -> None:
         pytest.fail("形式外の担当名で起動処理に到達してはいけない")
 
-    monkeypatch.setattr(mcp_tools, "_caller", unexpected_manager)
+    monkeypatch.setattr(direct_context, "caller", unexpected_manager)
     inputs = {
         "task": {"subagent_md_path": "exec"},
         "delegate": {"prompt": "監査", "model_type": "chores"},
@@ -211,8 +212,8 @@ async def test_start_rejects_invalid_label_before_preparing_session(
         "write": {"prompt": "起草"},
         "shell": {"command": "make test", "summary_policy": "終了状態"},
     }
-    with pytest.raises(ToolError, match="(?s)32文字.*省略"):
-        await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": mode, "label": label, **inputs[mode]})
+    with pytest.raises(agent_calls.Refused, match="(?s)32文字.*省略"):
+        await agent_calls.call("start", {"cwd": str(tmp_path), "mode": mode, "label": label, **inputs[mode]})
 
 
 @pytest.mark.parametrize(("inputs", "named"), _REJECTED_START_CASES)
@@ -226,8 +227,8 @@ async def test_start_without_a_request_is_rejected_before_creating_session(
     manager = TaskManager(start=AsyncMock())
     manager_conversation.use(monkeypatch, manager)
 
-    with pytest.raises(ToolError) as raised:
-        await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), **inputs})
+    with pytest.raises(agent_calls.Refused) as raised:
+        await agent_calls.call("start", {"cwd": str(tmp_path), **inputs})
 
     body = str(raised.value)
     assert named in body
@@ -252,8 +253,8 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
     manager_conversation.use(monkeypatch, manager)
     inputs = {"command": "git status", "summary_policy": "終了状態"} if mode == "shell" else {"prompt": "調査"}
 
-    with pytest.raises(ToolError) as raised:
-        await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": mode, **inputs, "model_type": model_type})
+    with pytest.raises(agent_calls.Refused) as raised:
+        await agent_calls.call("start", {"cwd": str(tmp_path), "mode": mode, **inputs, "model_type": model_type})
 
     body = str(raised.value)
     assert ("役割のない委譲" if mode == "delegate" else f"`role={mode}`") in body
@@ -282,7 +283,7 @@ async def test_start_freeform_modes_keep_lightweight_stages_and_explicit_candida
         manager_conversation.use(monkeypatch, manager)
         for model_type in models:
             if mode == "shell":
-                response = await mcp_tools.start(
+                response = await agent_operations.start(
                     str(tmp_path),
                     mode=mode,
                     model_type=model_type,
@@ -291,7 +292,9 @@ async def test_start_freeform_modes_keep_lightweight_stages_and_explicit_candida
                     summary_policy="終了状態",
                 )
             else:
-                response = await mcp_tools.start(str(tmp_path), mode=mode, model_type=model_type, **_OVERRIDE, prompt="調査")
+                response = await agent_operations.start(
+                    str(tmp_path), mode=mode, model_type=model_type, **_OVERRIDE, prompt="調査"
+                )
             assert (await manager_conversation.show(manager, response["session_id"]))["model_type"] == model_type
         assert requested == models
 
@@ -325,7 +328,7 @@ async def test_start_routes_each_mode_to_launch_kind_model_and_label(
 
         shown = {}
         for mode, arguments in calls.items():
-            response = await mcp_tools.start(str(tmp_path), **arguments)
+            response = await agent_operations.start(str(tmp_path), **arguments)
             shown[mode] = await manager_conversation.show(manager, response["session_id"])
 
         assert requested == [
@@ -364,7 +367,7 @@ async def test_direct_override_refused_before_backend_start(
     manager = SimpleNamespace(start=AsyncMock())
     manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError, match="model_override|haiku"):
-        await mcp_tools.start(
+        await agent_operations.start(
             str(tmp_path),
             mode="explore",
             prompt="観測",
@@ -402,11 +405,9 @@ async def test_start_uses_configured_write_without_model_override(
     }
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        result = await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": route, **inputs[route]})
-        assert isinstance(result, CallToolResult)
-        assert result.structured_content is not None
-        assert manager.sessions[result.structured_content["session_id"]].model_type == "write"
-        assert "warnings" not in result.structured_content
+        result = await agent_calls.call("start", {"cwd": str(tmp_path), "mode": route, **inputs[route]})
+        assert manager.sessions[result["session_id"]].model_type == "write"
+        assert "warnings" not in result
         assert backend.start_calls == [("drafting", "medium", "delegate" if route == "delegate" else "write")]
 
 
@@ -420,17 +421,17 @@ async def test_freeform_execute_and_exec_use_execute_model_not_write_model(
     contract.write_text("目的: 割り当て済みの範囲を実装する。", encoding="utf-8")
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        delegated = await mcp_tools.start(
+        delegated = await agent_operations.start(
             str(tmp_path),
             mode="delegate",
             prompt="割り当て済み範囲を実装する",
             model_type="execute",
             whole_contract_path=str(contract),
         )
-        role = await mcp_tools.start(
+        role = await agent_operations.start(
             str(tmp_path), subagent_md_path="exec", extra_params=_observed_input_params("exec.subagent.md", tmp_path)
         )
-        write = await mcp_tools.start(str(tmp_path), mode="write", prompt="見出しの文案を作る")
+        write = await agent_operations.start(str(tmp_path), mode="write", prompt="見出しの文案を作る")
         assert [manager.sessions[item["session_id"]].model_type for item in (delegated, role, write)] == [
             "execute",
             "execute",

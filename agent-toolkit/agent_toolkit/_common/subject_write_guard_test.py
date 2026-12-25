@@ -100,6 +100,8 @@ _AGENTS_SERVER = "mcp__plugin_agent-toolkit_agents_server__"
         (f"{_AGENTS_SERVER}start_submit", True),
         (f"{_AGENTS_SERVER}send_message", True),
         (f"{_AGENTS_SERVER}kill", True),
+        (f"{_AGENTS_SERVER}atk_agents", True),
+        ("mcp__agents_server__atk_agents", True),
         (f"{_AGENTS_SERVER}start_status", False),
         (f"{_AGENTS_SERVER}list", False),
         (f"{_AGENTS_SERVER}send_to_user", False),
@@ -116,6 +118,33 @@ def test_operating_real_agents_is_denied(work: pathlib.Path, tool: str, denied: 
     assert (decision is not None) is denied
     if decision is not None:
         assert "次の操作:" in _denial_reason(decision)
+
+
+@pytest.mark.parametrize(
+    ("command", "delegates"),
+    [
+        ("atk agents start --role explore '調べる'", True),
+        ("cd /tmp && /plugin/agent-toolkit/scripts/atk agents send-message a2-child '続ける'", True),
+        ("atk agents kill a2-child --stop", True),
+        ("atk agents list", False),
+        ("grep 'atk agents start' notes.md", False),
+    ],
+)
+def test_operating_agents_by_the_cli_is_denied_and_reported_as_delegation(
+    work: pathlib.Path, command: str, delegates: bool
+) -> None:
+    decision = _decide(work, "Bash", {"command": command})
+    assert ("担当の起動・追送・停止は許可されていない" in _denial_reason(decision)) is delegates
+    claude = {
+        "type": "assistant",
+        "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": command}}]},
+    }
+    codex = {"type": "item.completed", "item": {"type": "command_execution", "command": command, "exit_code": 0}}
+    for record in (claude, codex):
+        findings = subject_write_guard.scan_records([record], [work], str(work))
+        assert [row for row in findings if row.get("agent_operation")] == (
+            [{"line": 1, "tool": "Bash", "paths": [], "agent_operation": True}] if delegates else []
+        )
 
 
 @pytest.mark.parametrize("is_error", [False, True])
@@ -309,6 +338,14 @@ def test_scan_reports_codex_agents_server_operations_and_ignores_queries_and_fai
             "item": {"type": "McpToolCall", "server": "agents_server", "tool": "send_message", "status": "completed"},
         },
         {
+            "type": "item.completed",
+            "item": {"type": "mcp_tool_call", "server": "agents_server", "tool": "atk_agents", "status": "completed"},
+        },
+        {
+            "type": "item_completed",
+            "payload": {"type": "McpToolCall", "server": "agents_server", "tool": "atk_agents", "status": "completed"},
+        },
+        {
             "type": "item_completed",
             "payload": {"type": "McpToolCall", "server": "agents_server", "tool": "show", "status": "completed"},
         },
@@ -321,6 +358,8 @@ def test_scan_reports_codex_agents_server_operations_and_ignores_queries_and_fai
     assert [(row["line"], row["tool"], row["agent_operation"]) for row in findings] == [
         (1, "agents_server.start", True),
         (4, "agents_server.send_message", True),
+        (5, "agents_server.atk_agents", True),
+        (6, "agents_server.atk_agents", True),
     ]
 
 

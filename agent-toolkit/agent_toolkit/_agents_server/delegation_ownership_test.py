@@ -6,7 +6,6 @@ import threading
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import (
     agents_wait,
@@ -15,12 +14,14 @@ from agent_toolkit._agents_server import (
     notify,
     service_handoff,
     service_start_requests,
+    session_views,
     shared_layout,
     shared_roots,
     wait_output,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.caller_conversation import CallerConversation
+from agent_toolkit._agents_server.operation_results import OperationRequest
 from agent_toolkit._common import (
     registry_index,
     runtime_environment,
@@ -371,9 +372,11 @@ def test_transfer_serializes_with_an_inflight_child_operation(tmp_path):
 
 
 async def _call(caller, name, tmp_path, **arguments):
-    tools = direct.Tools(runtime_environment.CallerContext({"CLAUDE_CODE_SESSION_ID": caller, "HOME": str(tmp_path)}, tmp_path))
+    tools = direct.Operations(
+        runtime_environment.CallerContext({"CLAUDE_CODE_SESSION_ID": caller, "HOME": str(tmp_path)}, tmp_path)
+    )
     try:
-        return await tools.call(None, CallToolRequestParams(name=name, arguments=arguments))
+        return await tools.call(OperationRequest(name=name, arguments=arguments))
     finally:
         await tools.close()
 
@@ -403,19 +406,19 @@ async def test_public_transfer_of_a_grandchild(tmp_path, monkeypatch, capsys, ol
     old_agents("middle", "parent", "running")
     old_agents("grandchild", "middle", "running")
     denied = await _call("parent", "transfer_ownership", tmp_path, session_id="grandchild")
-    assert denied.is_error and "turnを実行中" in str(denied.content) and "次の操作:" in str(denied.content)
+    assert denied.is_error and "turnを実行中" in str(denied.text) and "次の操作:" in str(denied.text)
     old_agents("middle", "parent", "completed")
     with monkeypatch.context() as failing:
         failing.setattr(ownership, "atomic_write", Mock(side_effect=OSError("表示参照を書き込めない")))
         taken = await _call("parent", "transfer_ownership", tmp_path, session_id="grandchild")
-    assert not taken.is_error, taken.content
-    assert taken.structured_content["sessions"] == [{"session_id": "grandchild", "owner": "parent"}]
-    assert "session_id=grandchild" in taken.structured_content["warnings"][0]
+    assert not taken.is_error, taken.text
+    assert taken.value["sessions"] == [{"session_id": "grandchild", "owner": "parent"}]
+    assert "--session-id grandchild" in taken.value["warnings"][0]
     display = tmp_path / "agents-server" / "delegation-statusline.json"
     assert not display.exists()
     own = ownership.lookup("grandchild", tmp_path)
     repaired = await _call("parent", "transfer_ownership", tmp_path, session_id="grandchild")
-    assert not repaired.is_error and "warnings" not in repaired.structured_content
+    assert not repaired.is_error and "warnings" not in repaired.value
     assert ownership.lookup("grandchild", tmp_path) == own
     assert json.loads(display.read_text(encoding="utf-8"))["sessions"] == [
         {"session_id": "grandchild", "owner": "parent", "source_root": "middle", "source_writer": "root.json"}
@@ -424,10 +427,9 @@ async def test_public_transfer_of_a_grandchild(tmp_path, monkeypatch, capsys, ol
     _write_own_status(shared_layout.results_directory("parent", tmp_path), [])
     row = {"session_id": "grandchild", "status": "running", "owner_status_file": "root.json"}
     _write_own_status(shared_layout.results_directory("middle", tmp_path), [row])
-    listed = await _call("parent", "list", tmp_path)
-    assert [item["session_id"] for item in listed.structured_content["sessions"]] == ["grandchild"]
-    shown = await _call("parent", "show", tmp_path, session_id="grandchild")
-    assert not shown.is_error and shown.structured_content["session_id"] == "grandchild"
+    viewer = session_views.viewer({"CLAUDE_CODE_SESSION_ID": "parent"})
+    listed = session_views.listing(*session_views.groups(viewer, human=False, include_terminated=False))
+    assert [item["session_id"] for item in listed["sessions"]] == ["grandchild"]
     for root in ("parent", "middle"):
         (shared_layout.status_directory(root, tmp_path) / "root.json").unlink()
 
@@ -473,16 +475,10 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, publish, *, former_ki
     _former_arrivals(tmp_path)
     if former_waited:
         _former_waits(tmp_path, monkeypatch, capsys)
-    if former_kind == "ended-parent":
-        inspection = await _call("next", "list", tmp_path, **arguments)
-        assert not inspection.is_error, inspection.content
-        assert inspection.structured_content["root_session_id"] == "next"
-        assert inspection.structured_content["sessions"] == [{"session_id": "child", "owner": "former"}]
-        assert ownership.lookup("child", tmp_path) is None
     taken = await _call("next", "transfer_ownership", tmp_path, **arguments)
-    assert not taken.is_error, taken.content
-    assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
-    assert taken.structured_content["root_session_id"] == "next"
+    assert not taken.is_error, taken.text
+    assert taken.value["sessions"] == [{"session_id": "child", "owner": "next"}]
+    assert taken.value["root_session_id"] == "next"
     display = json.loads((tmp_path / "agents-server" / "delegation-statusline.json").read_text(encoding="utf-8"))
     assert display == {
         "version": 1,

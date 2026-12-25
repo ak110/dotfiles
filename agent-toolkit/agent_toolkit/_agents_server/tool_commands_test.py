@@ -163,16 +163,6 @@ def test_cli_rejects_arguments_that_are_not_json_objects(
     assert "次の操作:" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(("command", "tool"), list(tool_commands.TOOLS.items()))
-def test_schema_shows_mcp_tool_definition(command: str, tool: str, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["agents", command, "--schema"])
-
-    definition = json.loads(capsys.readouterr().out)
-    assert definition["name"] == tool
-    assert definition["inputSchema"]["type"] == "object"
-
-
 def _register(monkeypatch: pytest.MonkeyPatch, *, alive: set[str], current: Any) -> None:
     own_as(monkeypatch, "owner")
     legacy_registry.publish(

@@ -11,17 +11,17 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from mcp.types import CallToolRequestParams, CallToolResult, TextContent
-
 from agent_toolkit._agents_server import (
     allocation_trigger,
     caller_credentials,
     logging_config,
     retained_results,
+    runner_client,
     service_transport,
     session_errors,
     turn_state,
 )
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._common import (
     agents_db,
     atomic_file,
@@ -39,7 +39,7 @@ _CHECKED_NAME = "allocation-reset-check.json"
 _COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
 _REJECTION_LIMIT = 2000
-type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
+type Dispatch = Callable[[OperationRequest], Awaitable[OperationResult]]
 
 
 def _begin(process: str) -> usage_allocation.ReviewState | None:
@@ -185,8 +185,8 @@ class _Result:
 
 async def _discard(dispatch: Dispatch, session_id: str) -> None:
     try:
-        result = await dispatch(None, CallToolRequestParams(name="stop", arguments={"session_id": session_id}))
-        if not isinstance(result, CallToolResult) or result.is_error:
+        result = await dispatch(OperationRequest("stop", {"session_id": session_id}))
+        if result.is_error:
             _LOG.warning("期間配分の担当の破棄が拒否されました: %s", session_id)
     except Exception as error:  # noqa: BLE001 -- 破棄に失敗しても見直しの成否は変わらず、保持期間の後に消える
         _LOG.warning("期間配分の担当を破棄できません: %s (%s)", session_id, type(error).__name__)
@@ -241,34 +241,25 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         environment.pop(key, None)
     owner_root_id = str(uuid.uuid4())
     environment["CODEX_THREAD_ID"] = owner_root_id
-    request = CallToolRequestParams(
-        name="start",
-        arguments={
-            "cwd": str(caller.cwd),
-            "role": role,
-        },
-    )
     owner = dataclasses.replace(caller, environment=environment, connection_id=None, host_process=None)
     with runtime_environment.bind(owner):
-        while True:
-            result = await dispatch(None, request)
-            if not isinstance(result, CallToolResult) or result.is_error:
-                if isinstance(result, CallToolResult) and session_errors.refused_full(result.structured_content):
-                    raise _Full
-                return _Result(f"見直しの{request.name}要求が拒否された{_rejection(result)}")
-            details = result.structured_content or {}
-            if details.get("status") in turn_state.TERMINAL_STATUSES:
-                session_id = details.get("session_id")
-                detail = await asyncio.to_thread(_completion_detail, owner_root_id, session_id, details)
-                if session_id:
-                    await _discard(dispatch, session_id)
-                return _Result(f"判断を保存せずに終了（{details['status']}）", session_id, detail)
-            request = CallToolRequestParams(name="show", arguments={"session_id": details["session_id"]})
+        started = await dispatch(OperationRequest("start", {"cwd": str(caller.cwd), "role": role}))
+        if started.error is not None:
+            if session_errors.refused_full(started.value):
+                raise _Full
+            return _Result(f"見直しの起動が拒否された: {' '.join(started.error.split())[:_REJECTION_LIMIT]}")
+        details = started.value or {}
+        session_id = details["session_id"]
+        while details.get("status") not in turn_state.TERMINAL_STATUSES:
             await asyncio.sleep(5)
+            details = await asyncio.to_thread(runner_client.shown, session_id)
+        detail = await asyncio.to_thread(_completion_detail, owner_root_id, session_id, details)
+        await _discard(dispatch, session_id)
+        return _Result(f"判断を保存せずに終了（{details['status']}）", session_id, detail)
 
 
 async def _main(caller: runtime_environment.CallerContext) -> None:
-    tools = direct.Tools(caller)
+    tools = direct.Operations(caller)
     try:
         with runtime_environment.bind(caller):
             await _review(service_transport.process_identity(os.getpid()), tools.call)
@@ -282,13 +273,6 @@ def main() -> int:
     settings = os.environ.pop(allocation_trigger.PARENT_SETTINGS_ENV, None)
     asyncio.run(_main(runtime_environment.CallerContext(dict(os.environ), Path(sys.argv[1]), parent_settings=settings)))
     return 0
-
-
-def _rejection(result: Any) -> str:
-    if not isinstance(result, CallToolResult):
-        return ""
-    text = " ".join(" ".join(item.text.split()) for item in result.content if isinstance(item, TextContent)).strip()
-    return f": {text[:_REJECTION_LIMIT]}" if text else ""
 
 
 if __name__ == "__main__":

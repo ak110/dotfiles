@@ -59,7 +59,8 @@ def require_working_directory(cwd: str, session_id: str | None = None) -> None:
     )
     if session_id is not None:
         next_action = (
-            f"作業ディレクトリを同じパスへ復元してから再実行する。復元しない場合は`start`へ`handoff_from`に`{session_id}`、"
+            f"作業ディレクトリを同じパスへ復元してから再実行する。"
+            f"復元しない場合は`atk agents start --handoff-from`に`{session_id}`、"
             "`cwd`に存在する新しい作業ディレクトリの絶対パスを渡し、前任の記録と進捗を引き継いだ後任で続ける"
             "（前任の会話そのものは新しい場所では再開しない）"
         )

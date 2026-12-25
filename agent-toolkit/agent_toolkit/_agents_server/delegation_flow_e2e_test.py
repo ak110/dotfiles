@@ -7,9 +7,9 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import mcp_tools, shared_roots
+from agent_toolkit._agents_server import agent_operations, shared_roots
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import legacy_registry, manager_conversation
+from agent_toolkit._testing import agent_calls, legacy_registry, manager_conversation
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _conversation_records, _service, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended
@@ -29,20 +29,20 @@ async def test_start_followup_handoff_and_wait(
     place.release.set()
     _conversation_records(monkeypatch, tmp_path, "claude")
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
+        started = await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
         agent_id = started["session_id"]
         await ended(agent_id)
-        reply = await mcp_tools.send_message(agent_id, "追加要求: 環境変数の上書きも調べる")
+        reply = await agent_operations.send_message(agent_id, "追加要求: 環境変数の上書きも調べる")
         assert reply["delivery"] == "reply_started", reply
         assert "環境変数の上書き" in place.prompts[-1]
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and agent_id in out and "依頼2件" in out, out
-        predecessor = (await mcp_tools.show_session(agent_id, verbose=True))["conversation_id"]
+        predecessor = (await agent_calls.show(agent_id, verbose=True))["conversation_id"]
 
-        reply = await mcp_tools.send_message(agent_id, "次の仕事: 書き込み順も調べる", new_assignment=True)
+        reply = await agent_operations.send_message(agent_id, "次の仕事: 書き込み順も調べる", new_assignment=True)
         assert reply["delivery"] == "reply_handoff_required", reply
-        successor = await mcp_tools.start(
+        successor = await agent_operations.start(
             handoff_from=reply["handoff_from"],
             handoff_record_only=reply["handoff_record_only"],
             prompt="次の仕事: 書き込み順も調べる",
@@ -69,7 +69,7 @@ async def test_wait_reports_a_worker_left_by_a_crashed_service(
 ) -> None:
     async with _service(tmp_path) as (manager, writer, _backend):
         manager_conversation.use(monkeypatch, manager)
-        session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
+        session_id = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
         writer.flush()
         exited = {"pid": 2**22 - 1, "create_time": 1.0}
         if abandoned:
@@ -108,7 +108,7 @@ async def test_notice_sent_with_a_provisional_id_reaches_the_caller(
     provisional = "0" * 32
     async with _service(tmp_path) as (manager, writer, _backend):
         manager_conversation.use(monkeypatch, manager)
-        session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
+        session_id = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
         writer.flush()
         shared_roots.write_host_alias("root-session", provisional, session_id, tmp_path)
         with monkeypatch.context() as delegated:

@@ -61,6 +61,13 @@ process-loopが動いていれば、[止めて再開する](process-loop.md#止�
 会話の入力欄で`/hooks`を実行し、agent-toolkitのフックの中身を確かめて信頼した後に新しいセッションを開く。
 先にCodexを全部閉じてから`update-dotfiles`をやり直すと、自動で信頼されることがある。
 
+### サンドボックスの中で`atk`が動かない
+
+`workspace-write`では、Codexが求める承認に応じると、`atk`がサンドボックスの外で動く。
+承認を求めない設定（`approval_policy = "never"`）でも、担当への委譲だけは使える。
+ほかの`atk`も使うなら、承認を求める設定に変える。
+`danger-full-access`でも動くが、Codexの全部のコマンドが制限なしになる。
+
 ### 会話が途中で止まった
 
 `codex doctor`で状態を見て、`codex resume`で開く。

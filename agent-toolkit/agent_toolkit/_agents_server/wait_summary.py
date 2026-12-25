@@ -91,7 +91,7 @@ def _terminal_overview(rows: list[Mapping[str, Any]]) -> str:
             continue
         if match := _SUCCESSOR_RE.search(action):
             started.append(f"{name}→{match.group(2)}")
-        elif "handoff_from" in action:
+        elif "--handoff-from" in action:
             required.append(name)
     lines = [f"{TERMINAL_OVERVIEW_PREFIX}{len(rows)}件 {'、'.join(entries)}\n"]
     if required:

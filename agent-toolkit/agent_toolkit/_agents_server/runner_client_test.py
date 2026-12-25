@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import (
-    mcp_tools,
+    agent_operations,
     runner,
     runner_client,
     runner_manager,
@@ -29,6 +29,7 @@ from agent_toolkit._common import (
     task_documents,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import agent_calls
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, conversation, ended, start_explore, until
@@ -46,12 +47,12 @@ async def test_start_followup_wait_and_stop(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="調べ")
+        started = await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="調べ")
         agent_id = started["session_id"]
         assert agents_db.is_agent_id(agent_id) and started["root_session_id"] == "root-session"
         assert session_registry.resolve(agent_id).phase is session_registry.Phase.RUNNING
-        assert [row["session_id"] for row in (await mcp_tools.list_sessions())["sessions"]] == [agent_id]
-        assert (await mcp_tools.show_session(agent_id))["label"] == "調べ"
+        assert [row["session_id"] for row in (await agent_calls.listing())["sessions"]] == [agent_id]
+        assert (await agent_calls.show(agent_id))["label"] == "調べ"
 
         place.release.set()
         await ended(agent_id)
@@ -61,19 +62,19 @@ async def test_start_followup_wait_and_stop(
         assert request is not None and _REQUEST in request and "<!-- atk m" not in request, "起動の依頼として読めない"
         assert session_registry.resolve(agent_id).phase is session_registry.Phase.ENDED
 
-        reply = await mcp_tools.send_message(agent_id, "追加: 書き込み順も調べる", delivery_id="d1")
+        reply = await agent_operations.send_message(agent_id, "追加: 書き込み順も調べる", delivery_id="d1")
         assert reply["delivery"] == "reply_started", reply
         assert "previous_result" not in reply
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "依頼2件" in out and "依頼1件" not in out, out
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"]["mark"] == "accepted"
+        assert (await agent_calls.show(agent_id, delivery_id="d1"))["delivery"]["mark"] == "accepted"
 
         assert await runner_client.stop(agent_id) == {}
         with pytest.raises(ActionableError, match="stopped"):
-            await mcp_tools.send_message(agent_id, "まだ続ける")
+            await agent_operations.send_message(agent_id, "まだ続ける")
         assert len(place.prompts) == 2
-        assert (await mcp_tools.list_sessions(include_terminated=True))["sessions"] == []
+        assert (await agent_calls.listing(include_terminated=True))["sessions"] == []
 
 
 @pytest.mark.asyncio
@@ -92,7 +93,7 @@ async def test_send_reads_agents_saved_by_a_version_with_more_fields(
                 resume = json.loads(saved["resume"])
                 resume["fields"]["added_later"] = {"kind": "value", "value": 1}
                 agents_db.update(connection, agent_id, resume=resume)
-        assert (await mcp_tools.send_message(agents[0], "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agents[0], "続けて"))["delivery"] == "reply_started"
         await ended(agents[0])
     assert len(place.prompts) == 3
 
@@ -102,15 +103,15 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with conversation(tmp_path, monkeypatch):
-        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        agent_id = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
         with pytest.raises(ActionableError, match="running turn"):
             await runner_client.stop(agent_id)
-        assert (await mcp_tools.kill(agent_id))["status"] == "interrupted"
+        assert (await agent_operations.kill(agent_id))["status"] == "interrupted"
         await ended(agent_id)
         assert runner_wait.targets("root-session", "root.json", None) == [], "中断した側へ返した結果をもう一度届ける"
 
         place.release.set()
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
         assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
 
@@ -119,8 +120,8 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
 @pytest.mark.parametrize(
     ("message", "error", "guidance", "receipt"),
     [
-        ("待機中: child", {"heldResultFinalized": True}, "`show`", False),
-        ("最終結果", {"unobservedSessions": ["child-1"]}, "`send_message`で元の委譲先に`atk agents wait`", True),
+        ("待機中: child", {"heldResultFinalized": True}, "`atk agents show`", False),
+        ("最終結果", {"unobservedSessions": ["child-1"]}, "`atk agents send-message`で元の委譲先に`atk agents wait`", True),
     ],
 )
 async def test_kill_guides_what_to_do_with_the_returned_result(
@@ -142,8 +143,10 @@ async def test_kill_guides_what_to_do_with_the_returned_result(
 
     monkeypatch.setattr(runner_manager.RunnerManager, "kill", kill)
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="scope-review")
-        answer = await mcp_tools.kill(started["session_id"])
+        started = await agent_operations.start(
+            str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="scope-review"
+        )
+        answer = await agent_operations.kill(started["session_id"])
         assert answer["error"] == error and answer["agent_message"] == message
         assert guidance in answer["next_action"]
         assert ("レビュー結果を受領しました" in answer["next_action"]) is receipt
@@ -158,8 +161,8 @@ async def test_kill_without_waiting_leaves_the_result_to_the_wait(
 ) -> None:
     monkeypatch.setattr(Engine, "interrupt", AsyncMock())
     async with conversation(tmp_path, monkeypatch):
-        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
-        assert (await mcp_tools.kill(agent_id, timeout=0, stop=stop))["status"] == "running"
+        agent_id = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        assert (await agent_operations.kill(agent_id, timeout=0, stop=stop))["status"] == "running"
         place.release.set()
         await ended(agent_id)
     assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
@@ -172,8 +175,8 @@ async def test_kill_result_survives_a_runner_that_stops_before_the_end(
 ) -> None:
     monkeypatch.setattr(Engine, "interrupt", AsyncMock())
     async with conversation(tmp_path, monkeypatch):
-        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
-        killing = asyncio.create_task(mcp_tools.kill(agent_id, timeout=timeout))
+        agent_id = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        killing = asyncio.create_task(agent_operations.kill(agent_id, timeout=timeout))
         if timeout:
             with agents_db.connect() as connection:
                 await until(lambda: any(row["kind"] == "interrupt" for row in agents_db.open_requests(connection, agent_id)))
@@ -285,7 +288,7 @@ async def test_every_engine_runs_and_continues_on_the_new_side(
         agent_id = started["session_id"]
         assert agents_db.is_agent_id(agent_id) and started["engine"] == engine
         await ended(agent_id)
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "依頼1件" in out and "依頼2件" in out, out
@@ -346,12 +349,12 @@ async def test_send_to_a_busy_engine_is_answered_at_once_and_delivered_next(
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller, "agy:gemini-test/low"))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加", delivery_id="d"))["delivery"] == "queued"
+        assert (await agent_operations.send_message(agent_id, "追加", delivery_id="d"))["delivery"] == "queued"
         assert len(place.prompts) == 1
         place.release.set()
         await ended(agent_id)
         assert len(place.prompts) == 2 and "追加" in place.prompts[1]
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d"))["delivery"]["mark"] == "accepted"
+        assert (await agent_calls.show(agent_id, delivery_id="d"))["delivery"]["mark"] == "accepted"
 
 
 @pytest.mark.asyncio
@@ -360,7 +363,7 @@ async def test_runner_agent_starts_only_children_of_the_new_side(
 ) -> None:
     place.release.set()
     async with conversation(tmp_path, monkeypatch, **{agents_db.AGENT_ENV: "a2-parent"}) as asker:
-        writer = await mcp_tools.start(
+        writer = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="write", model_type=HAIKU, model_override="user_instruction"
         )
         child = await start_explore(asker, caller)
@@ -379,20 +382,20 @@ async def test_handoff_replaces_the_conversation_and_keeps_the_agent(
 ) -> None:
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id = started["session_id"]
         with pytest.raises(ActionableError, match="実行中"):
-            await mcp_tools.start(handoff_from=agent_id)
+            await agent_operations.start(handoff_from=agent_id)
         place.release.set()
         await ended(agent_id)
-        before = (await mcp_tools.show_session(agent_id, verbose=True))["conversation_id"]
+        before = (await agent_calls.show(agent_id, verbose=True))["conversation_id"]
         for _ in range(2):
-            successor = await mcp_tools.start(handoff_from=agent_id, prompt="残りの工程")
+            successor = await agent_operations.start(handoff_from=agent_id, prompt="残りの工程")
             assert successor["session_id"] == agent_id and successor["cwd"] == str(caller)
             await ended(agent_id)
-            await mcp_tools.send_message(agent_id, "追加の指示")
+            await agent_operations.send_message(agent_id, "追加の指示")
             await ended(agent_id)
         assert agents_db.seat(before) == agent_id and len(agents_db.same_worker(before)) >= 2
         code, out = await asyncio.to_thread(_wait, capsys)
@@ -420,7 +423,7 @@ async def test_agent_whose_process_stopped_can_be_handed_off(
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id = started["session_id"]
@@ -432,14 +435,14 @@ async def test_agent_whose_process_stopped_can_be_handed_off(
                 await ended(agent_id)
         place.crashes = False
         if ending == "killed":
-            assert (await mcp_tools.kill(agent_id))["status"] == "interrupted"
+            assert (await agent_operations.kill(agent_id))["status"] == "interrupted"
             await ended(agent_id)
         place.release.set()
         started_before = len(place.prompts)
-        successor = await mcp_tools.start(handoff_from=agent_id, prompt="残りの工程")
+        successor = await agent_operations.start(handoff_from=agent_id, prompt="残りの工程")
         assert successor["session_id"] == agent_id and "残りの工程" in place.prompts[started_before]
         await ended(agent_id)
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
     assert code == 0 and all(f"依頼{number}件" in out for number in (started_before + 1, started_before + 2)), out
@@ -463,7 +466,7 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
             await ended(agent_id)
         place.crashes = False
         place.release.set()
-        await mcp_tools.send_message(agent_id, "続けて")
+        await agent_operations.send_message(agent_id, "続けて")
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
     assert code == 0 and "続けて" in place.prompts[-1] and f"依頼{len(place.prompts)}件" in out, out
@@ -483,7 +486,7 @@ async def test_failed_handoff_returns_to_the_previous_conversation(
     )
     async with conversation(tmp_path, monkeypatch):
         agent_id = (
-            await mcp_tools.start(
+            await agent_operations.start(
                 str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
             )
         )["session_id"]
@@ -491,17 +494,17 @@ async def test_failed_handoff_returns_to_the_previous_conversation(
         before = _conversation_state(agent_id)
         place.missing = {"opencode"}
         with pytest.raises(ActionableError):
-            await mcp_tools.start(
+            await agent_operations.start(
                 handoff_from=agent_id, model_type=f"{HAIKU},opencode:test/model", model_override="user_instruction"
             )
         await ended(agent_id)
         assert _conversation_state(agent_id) == before and len(place.prompts) == 2
         with agents_db.connect() as connection:
             assert agents_db.runnable(connection, float("inf")) == []
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
         assert _conversation_state(agent_id)[1] == before[1]
-        assert (await mcp_tools.start(handoff_from=agent_id))["session_id"] == agent_id
+        assert (await agent_operations.start(handoff_from=agent_id))["session_id"] == agent_id
         await ended(agent_id)
 
 
@@ -512,13 +515,13 @@ async def test_handoff_starts_without_a_steward_that_knows_it(
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id = started["session_id"]
         await ended(agent_id)
         place.takes = False
-        assert (await mcp_tools.start(handoff_from=agent_id))["session_id"] == agent_id
+        assert (await agent_operations.start(handoff_from=agent_id))["session_id"] == agent_id
         await ended(agent_id)
 
 
@@ -528,9 +531,9 @@ async def test_new_assignment_asks_for_a_handoff_of_the_same_agent(
 ) -> None:
     place.release.set()
     async with conversation(tmp_path, monkeypatch):
-        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU))["session_id"]
+        agent_id = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU))["session_id"]
         await ended(agent_id)
-        reply = await mcp_tools.send_message(agent_id, "別の仕事", new_assignment=True)
+        reply = await agent_operations.send_message(agent_id, "別の仕事", new_assignment=True)
         await ended(agent_id)
     assert reply["delivery"] == "reply_handoff_required" and reply["handoff_from"] == agent_id
     assert len(place.prompts) == 1, "交代を求めた追送を、前の会話へ渡した"
@@ -564,7 +567,7 @@ async def test_lane_has_one_worker_until_it_ends_and_its_successor_may_take_over
         place.release.set()
         await ended(worker)
         assert not lane_workers.is_working(lane)
-        assert (await mcp_tools.start(handoff_from=worker))["session_id"] == worker
+        assert (await agent_operations.start(handoff_from=worker))["session_id"] == worker
         await ended(worker)
     assert len(place.prompts) == 2
 
@@ -576,13 +579,13 @@ async def test_contract_change_reaches_the_agent_and_its_record(
     place.release.set()
     request = "## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n- 担当A: 書式確認\n\n## 守る制約\n\n- 公開しない。"
     async with conversation(tmp_path, monkeypatch):
-        agent_id = (await mcp_tools.start(str(caller), prompt=request, mode="explore", model_type=HAIKU))["session_id"]
+        agent_id = (await agent_operations.start(str(caller), prompt=request, mode="explore", model_type=HAIKU))["session_id"]
         await ended(agent_id)
         contract = delegated_session.prompt_own_request_path(
             agents_db.launch_text("prompt", [agent_id])[agent_id], managed_temp.temp_root_path()
         )
         assert contract is not None
-        reply = await mcp_tools.send_message(agent_id, "担当Bへ訂正する。", contract_changes={"担当A": "担当B"})
+        reply = await agent_operations.send_message(agent_id, "担当Bへ訂正する。", contract_changes={"担当A": "担当B"})
         await ended(agent_id)
     assert not reply.get("warnings"), reply
     assert "work-contract-update" in place.prompts[-1] and "担当Bへ訂正する。" in place.prompts[-1]

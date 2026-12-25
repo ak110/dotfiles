@@ -17,27 +17,30 @@ from agent_toolkit._common import wait_schedule
 from agent_toolkit._testing import cli_examples
 
 
-def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixture[str]) -> None:
+def test_agent_operations_are_offered_only_by_the_cli(capsys: pytest.CaptureFixture[str]) -> None:
     directory = pathlib.Path(__file__).parent / "_agents_server"
     registered = {
         keyword.value.value
-        for source in ("mcp_tools.py", "mcp_session_tools.py")
-        for node in ast.walk(ast.parse((directory / source).read_text(encoding="utf-8")))
+        for node in ast.walk(ast.parse((directory / "mcp_tools.py").read_text(encoding="utf-8")))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "tool"
         for keyword in node.keywords
         if keyword.arg == "name" and isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)
     }
     cli = {name.removeprefix("atk agents ") for name, _, _ in _walk_commands() if name.startswith("atk agents ")}
-    assert {"start", "send_message", "kill", "stop"} <= registered
+    assert registered == {
+        "permissions",
+        "send_to_user",
+        "send_to_user_preflight",
+        "compact_conversation",
+        "apply_runtime_changes",
+    }
     assert cli == {"wait", "notify", "list", "show", "logs", "effort", *tool_commands.TOOLS}
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "--help"])
     output = capsys.readouterr()
     assert not output.err
-    assert "agents_server" in output.out
     assert "atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD" in output.out
-    commands = {tool: command for command, tool in tool_commands.TOOLS.items()}
-    assert all(commands.get(name, name) in output.out for name in registered - {"collect_handoff"} | cli)
+    assert all(name in output.out for name in cli)
 
 
 def test_info_reports_current_environment_without_creating_config(

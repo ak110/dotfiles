@@ -28,32 +28,6 @@ def _run_after_skill_acquisition(
     return _run(payload, env_overrides)
 
 
-@pytest.mark.parametrize(
-    ("operation", "tool_input"),
-    [
-        ("send_message", {"session_id": "owned"}),
-        ("send_message", {"prompt": "続行する"}),
-        ("send_message", {"session_id": "", "prompt": "続行する"}),
-        ("kill", {}),
-    ],
-)
-def test_agents_server_format_errors_pass_without_warning(operation: str, tool_input: dict, tmp_path: pathlib.Path) -> None:
-    _write_session_state(tmp_path, "format-error", {"agents_server_cwd_by_session": {"owned": str(tmp_path)}})
-    result = _run_after_skill_acquisition(
-        {
-            "tool_name": f"mcp__agents_server__{operation}",
-            "tool_input": tool_input,
-            "session_id": "format-error",
-            "cwd": str(tmp_path),
-        },
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    assert result.returncode == 0, result.stderr
-    messages = _agent_messages(result)
-    assert "空でない" not in messages
-    assert "warn:" not in messages
-
-
 def test_task_stop_without_identifiable_target_fails_open(tmp_path: pathlib.Path) -> None:
     result = _run_after_skill_acquisition(
         {
@@ -66,46 +40,6 @@ def test_task_stop_without_identifiable_target_fails_open(tmp_path: pathlib.Path
     )
     assert result.returncode == 0, result.stderr
     assert not result.stdout or json.loads(result.stdout).get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
-
-
-@pytest.mark.parametrize(
-    ("operation", "tool_input"),
-    [
-        ("send_message", {"session_id": "unsaved", "prompt": "続行する"}),
-        ("send_message", {"session_id": "unsaved", "instruction": "保存開始", "extra_params": {"要求識別子": "r-1"}}),
-        ("send_message", {"session_id": "unsaved", "instruction": "再レビューせよ", "extra_params": {"round": "2"}}),
-        ("send_message", {"session_id": "unsaved"}),
-        ("kill", {"session_id": "unsaved"}),
-    ],
-)
-def test_agents_server_continuation_without_saved_cwd_is_allowed(
-    operation: str, tool_input: dict, tmp_path: pathlib.Path
-) -> None:
-    _write_session_state(tmp_path, "unsaved-target", {"agents_server_cwd_by_session": {"other": str(tmp_path)}})
-    result = _run_after_skill_acquisition(
-        {
-            "tool_name": f"mcp__agents_server__{operation}",
-            "tool_input": tool_input,
-            "session_id": "unsaved-target",
-            "cwd": str(tmp_path),
-        },
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    assert result.returncode == 0
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["permissionDecision"] != "deny"
-
-
-@pytest.mark.parametrize("cwd", ["", "relative"])
-def test_agents_server_invalid_saved_cwd_is_allowed(tmp_path: pathlib.Path, cwd: str) -> None:
-    _write_session_state(tmp_path, "invalid-cwd", {"agents_server_cwd_by_session": {"child": cwd}})
-    result = _run(
-        {"session_id": "invalid-cwd", "tool_name": "mcp__agents_server__kill", "tool_input": {"session_id": "child"}},
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    assert result.returncode == 0
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["permissionDecision"] != "deny"
 
 
 def test_task_stop_without_a_launch_record_is_allowed(tmp_path: pathlib.Path) -> None:

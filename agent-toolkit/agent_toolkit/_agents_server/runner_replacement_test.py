@@ -5,9 +5,10 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, progress_agents, session_handoff
+from agent_toolkit._agents_server import agent_operations, progress_agents, session_handoff
 from agent_toolkit._common import agents_db, session_registry
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import agent_calls
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Hold, Place, conversation, ended, until
@@ -29,7 +30,7 @@ async def test_replacement_before_its_conversation_opens_is_shown_as_unfinished_
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id = started["session_id"]
@@ -37,24 +38,24 @@ async def test_replacement_before_its_conversation_opens_is_shown_as_unfinished_
         assert (await asyncio.to_thread(_wait, capsys))[0] == 0
         place.release.clear()
         hold.close()
-        replacing = asyncio.create_task(mcp_tools.start(handoff_from=agent_id))
+        replacing = asyncio.create_task(agent_operations.start(handoff_from=agent_id))
         await until(hold.entered.is_set)
 
         try:
-            listed = (await mcp_tools.list_sessions())["sessions"]
+            listed = (await agent_calls.listing())["sessions"]
             assert [(row["session_id"], row["status"]) for row in listed] == [(agent_id, "starting")]
             assert [(agent.active, agent.row["status"]) for agent in progress_agents.read()] == [(True, "starting")]
             assert session_registry.resolve(agent_id).phase is session_registry.Phase.RUNNING
             code, _out = await asyncio.to_thread(_wait, capsys)
             assert code != 10, "始まる前の交代を、待機の対象に数えていない"
             with pytest.raises(ActionableError, match="新しい会話が始まるのを待っています") as refused:
-                await mcp_tools.start(handoff_from=agent_id)
+                await agent_operations.start(handoff_from=agent_id)
             assert refused.value.next_action is not None and "`atk agents wait`" in refused.value.next_action
         finally:
             hold.opened.set()
         assert (await replacing)["session_id"] == agent_id
         with pytest.raises(ActionableError, match="新しい会話が動いています"):
-            await mcp_tools.start(handoff_from=agent_id)
+            await agent_operations.start(handoff_from=agent_id)
         place.release.set()
         await ended(agent_id)
         assert agents_db.rows()[0]["status"] == "completed"

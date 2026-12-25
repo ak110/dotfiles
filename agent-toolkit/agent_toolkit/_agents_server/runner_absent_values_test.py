@@ -6,9 +6,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     manager_send,
     manager_start_lifecycle,
-    mcp_tools,
     runner_client,
     runner_manager,
     steward,
@@ -43,7 +43,7 @@ async def test_stopping_an_ended_agent_does_not_report_absent_values(
         await ended(agent_id)
     place.skips_backoff = True
     async with conversation(tmp_path, monkeypatch):
-        assert (await mcp_tools.kill(agent_id))["status"] == "completed"
+        assert (await agent_operations.kill(agent_id))["status"] == "completed"
         await ended(agent_id)
         await runner_client.stop(agent_id)
         await ended(agent_id)
@@ -77,13 +77,13 @@ async def test_absent_values_are_named_to_the_agent_until_they_are_supplied(
     assert caplog.text.count(f"{_RECORD} agent={agent_id} names={_NAME}") == 1
 
     async with conversation(tmp_path, monkeypatch):
-        assert (await mcp_tools.send_message(agent_id, "値なしで続ける"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "値なしで続ける"))["delivery"] == "reply_started"
         await ended(agent_id)
     assert place.prompts[2].count(_NAME) == 1 and "値なしで続ける" in place.prompts[2]
 
     place.skips_backoff = False
     async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}):
-        assert (await mcp_tools.send_message(agent_id, "値を渡して続ける"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "値を渡して続ける"))["delivery"] == "reply_started"
         await ended(agent_id)
     assert "値を渡して続ける" in place.prompts[3] and _NAME not in place.prompts[3]
     assert caplog.text.count(_RECORD) == 2

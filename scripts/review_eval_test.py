@@ -10,7 +10,7 @@ import pytest
 import review_eval
 from _review_eval_test_helpers import _case_repository, _cleanup_argv, _git, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがfixtureとして収集する。
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._atk import review_table
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._common.next_action import ActionableError
@@ -227,7 +227,9 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: 評価用生成から公開startへの入力を検証する。\n", encoding="utf-8")
     params = {"レビュー基準": "計画", "計画": str(plan_dir / "01-0000_case.md"), "引き継ぎ記録先": "/x/handoff.md（新規）"}
-    without_originals = await mcp_tools.start(str(tmp_path), role="exec-review", params=params, whole_contract_path=str(whole))
+    without_originals = await agent_operations.start(
+        str(tmp_path), role="exec-review", params=params, whole_contract_path=str(whole)
+    )
     assert without_originals["session_id"] == "review"
     sender.assert_awaited_once()
     sender.reset_mock()
@@ -258,13 +260,13 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
     subprocess.run(_cleanup_argv(again), check=True)
     try:
-        response = await mcp_tools.start(**prepared["start"])
+        response = await agent_operations.start(**prepared["start"])
         assert response["session_id"] == "review"
         sender.assert_awaited_once()
         sender.reset_mock()
         pathlib.Path(originals["20261001-000000-001.md"]).unlink()
         with pytest.raises(ActionableError, match="評価用WIの一覧"):
-            await mcp_tools.start(**prepared["start"])
+            await agent_operations.start(**prepared["start"])
         sender.assert_not_awaited()
     finally:
         subprocess.run(_cleanup_argv(prepared), check=True)

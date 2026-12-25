@@ -26,11 +26,11 @@ const outputPolicy = {
       "short": "改善点は、委譲先は上流へ中継し、メインは自分で処置を決めてください。"
     },
     "finalized_wait": {
-      "full": "これは再開したturnの結果ではなく待機表明。`show`で現在のturnと待機対象の状態を確かめる",
+      "full": "これは再開したturnの結果ではなく待機表明。`atk agents show`で現在のturnと待機対象の状態を確かめる",
       "short": null
     },
     "unobserved_children": {
-      "full": "未回収の子は`unobservedSessions`にある。agents_serverの子の結果が必要なら、`send_message`で元の委譲先に`atk agents wait`での回収を依頼する",
+      "full": "未回収の子は`unobservedSessions`にある。agents_serverの子の結果が必要なら、`atk agents send-message`で元の委譲先に`atk agents wait`での回収を依頼する",
       "short": null
     },
     "search_options": {

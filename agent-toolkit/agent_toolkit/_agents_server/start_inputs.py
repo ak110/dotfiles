@@ -84,7 +84,7 @@ def role_inputs(role: str, params: Mapping[str, str], prompt: str | None, cwd: s
         if missing:
             notes.append(
                 f"役割の必須の入力がない: {'、'.join(missing)}。依頼本文だけを渡して起動した。"
-                "本文にも書いていなければ`send_message`で伝える"
+                "本文にも書いていなければ`atk agents send-message`で伝える"
             )
     if undeclared := [item for item in placed if item not in declaration.accepted and item != REQUEST_INPUT]:
         notes.append(

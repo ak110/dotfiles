@@ -16,7 +16,6 @@ from agent_toolkit._agents_server import (
     cli_turn,
     direct,
     direct_context,
-    mcp_tools,
     opening_guard,
     runner,
     runner_client,
@@ -186,7 +185,7 @@ async def conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **environment: str
 ) -> AsyncGenerator[CallerConversation]:
     asker = CallerConversation(shared_roots.StatusFileIdentity("root-session", "root.json", None), environment)
-    monkeypatch.setattr(mcp_tools, "_caller", lambda: asker)
+    monkeypatch.setattr(direct_context, "caller", lambda: asker)
     kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID") if name in os.environ}
     caller = runtime_environment.CallerContext(kept | environment, tmp_path)
     requests = service_start_requests.StartRequests(tmp_path / "start-requests", "runner-test")

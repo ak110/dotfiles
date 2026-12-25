@@ -70,7 +70,7 @@ GLATasksの取り込みで方針を確かめるUWIは、`agent-toolkit:confirm-w
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 - 必須入力名: `質問原稿`、`根拠の所在`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:uwi-question-review:end -->
@@ -89,7 +89,7 @@ GLATasksの取り込みで方針を確かめるUWIは、`agent-toolkit:confirm-w
   判定と理由は`atk`が担当のセッションの記録から取り込むため、自分では書かない。
 - `agent_decides`: 保存せず、理由に沿って自分で決める。
   確かめる事項が書かれていれば操作の前に確かめ、承認が要る操作に当たると分かれば、根拠を足して判定し直す。
-- `rewrite`: 理由が示す箇所を直し、同じ担当へ`send_message`で直した原稿の判定を頼む。
+- `rewrite`: 理由が示す箇所を直し、同じ担当へ`atk agents send-message`で直した原稿の判定を頼む。
 
 `question_review`は判定した原稿にだけ書く。
 判定の後に質問・対象・選択肢を変えた時は、変えた質問ごとに判定し直す（1件を分けた時は、分けた質問の全部）。

@@ -22,28 +22,12 @@ from agent_toolkit._testing.agents_wait_support import (
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 
 
-def test_agents_wait_reports_absent_targets_as_failure(
-    wait_environment: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize("recorded", [True, False])
+def test_agents_wait_reports_an_empty_root_as_absent_targets(
+    wait_environment: pathlib.Path, capsys: pytest.CaptureFixture[str], recorded: bool
 ) -> None:
-    assert not wait_environment.exists()
-
-    with pytest.raises(SystemExit, match="4"):
-        atk.main(["agents", "wait"])
-
-    captured = capsys.readouterr()
-    assert not captured.out
-    assert "CLIが解決したroot=root-session" in captured.err
-    assert "MCPの`list`を1回" in captured.err
-    assert "`atk agents wait`を再実行" in captured.err
-    assert "待機対象の登録が0件" not in captured.err
-
-
-def test_agents_wait_reports_confirmed_empty_root_as_absent_targets(
-    wait_environment: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _write_own_status(wait_environment, [])
+    if recorded:
+        _write_own_status(wait_environment, [])
 
     with pytest.raises(SystemExit, match="10"):
         atk.main(["agents", "wait"])
@@ -211,7 +195,7 @@ def test_agents_wait_rejects_invalid_session_in_status_file(
     assert not captured.out
     assert "session_idの形式が不正" in captured.err
     assert f"\n{NEXT_ACTION_PREFIX}" in captured.err
-    assert "`list`" in captured.err
+    assert "`atk agents list`" in captured.err
 
 
 def test_agents_wait_rejects_turn(capsys: pytest.CaptureFixture[str]) -> None:
@@ -242,7 +226,7 @@ def test_missing_state_dir_reports_alternative(
     assert not captured.out
     assert "状態ディレクトリを解決できません" in captured.err
     assert f"\n{NEXT_ACTION_PREFIX}" in captured.err
-    assert "`atk agents wait --root-session-id <値>`" in captured.err
+    assert "`--root-session-id <値>`" in captured.err
 
 
 def test_agents_wait_returns_notices_while_running(
@@ -439,7 +423,7 @@ def test_agents_wait_releases_corrupted_wait_target(
     assert not captured.out
     assert "待機対象登録簿を読めません" in captured.err
     assert f"\n{NEXT_ACTION_PREFIX}" in captured.err
-    assert "`list`" in captured.err
+    assert "`atk agents list`" in captured.err
     assert not marker.exists()
 
 

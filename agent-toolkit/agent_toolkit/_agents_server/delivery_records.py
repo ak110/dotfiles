@@ -11,8 +11,8 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 type Mark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
 
 _MARKS = frozenset({"reserved", "accepted", "unconfirmed", "not_delivered"})
-RESEND_ACTION = "同じ本文と配送IDで`send_message`を再実行する"
-_CHECK_ACTION = "同じ指示を再送せず、`show`と`atk agents wait`で受理の根拠を確認する"
+RESEND_ACTION = "同じ本文と配送IDで`atk agents send-message`を再実行する"
+_CHECK_ACTION = "同じ指示を再送せず、`atk agents show`と`atk agents wait`で受理の根拠を確認する"
 RECEIPT_ACTION: dict[Mark, str] = {
     "accepted": "同じ指示を再送せず、`atk agents wait`で結果を受け取る",
     "not_delivered": RESEND_ACTION,
