@@ -92,11 +92,12 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
         json={
             "content": content + "\n追記 attachment:new.txt\n",
             "expected_content": content,
-            "attachments": [_item("new.txt", b"BOUNDARY_TOKENS = 385_000\nGH_TOKEN: ${{ github.token }}\n")],
+            "attachments": [_item("new.txt", b"BOUNDARY_TOKENS = 385_000\nGH_TOKEN=k7Qzk7Qzk7Qzk7Qzk7Qz\n")],
             "removed_attachments": ["old.txt"],
         },
     )
-    assert edited.status_code == 200, await edited.get_json()
+    assert await edited.get_json() == {"changed": True, "masked_attachments": ["new.txt"]}
+    assert "GH_TOKEN=[伏せた秘匿値: " in attachments.read_attachment(notes, _NAME, "new.txt")[0].decode()
     assert git.git_output(notes, "rev-list", "--count", "HEAD") == "3"
     assert git.git_output(notes, "status", "--porcelain") == ""
     assert [path.name for path in attachments.paths(notes, _NAME)] == ["new.txt"]
@@ -115,7 +116,7 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
     ("items", "removed", "expected", "status", "reason"),
     [
         ([("ok.txt", b"ok"), ("big.bin", b"x" * (5 * _MIB + 1))], [], True, 400, "big.binを添付できない"),
-        ([("log.txt", b"password=k7Qzk7Qzk7Qzk7Qzk7Qz")], ["old.txt"], True, 400, "添付に秘匿値が含まれる: log.txt"),
+        ([("log.bin", b"\0password=k7Qzk7Qzk7Qzk7Qzk7Qz\0")], ["old.txt"], True, 400, "秘匿値が含まれ、伏せられない: log.bin"),
         ([("old.txt", b"same")], [], True, 400, "同名の添付がある: old.txt"),
         ([("../x", b"x")], [], True, 400, "添付名に使用できない名前"),
         ([("ok.txt", b"ok")], ["missing.txt"], True, 400, "添付が見つからない: missing.txt"),
@@ -167,7 +168,7 @@ async def test_failed_writes_leave_neither_body_nor_attachments(
     client = app.test_client()
     create = {"type": "awi", "messages": ["本文"], "target_repo": "github.com/example/repo"}
     rejected = await client.post(
-        "/api/entries", json={**create, "attachments": [_item("log.txt", b"password=k7Qzk7Qzk7Qzk7Qzk7Qz")]}
+        "/api/entries", json={**create, "attachments": [_item("log.bin", b"\0password=k7Qzk7Qzk7Qzk7Qzk7Qz\0")]}
     )
     assert rejected.status_code == 400
     assert _snapshot(notes) == before

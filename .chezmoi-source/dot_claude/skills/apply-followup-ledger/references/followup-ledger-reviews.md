@@ -235,7 +235,7 @@
 - 検索の目安: 製品コード、CLI、CI、手順書で `sha256`、`fingerprint`、`git rev-parse` を探し、その値が後続の何を守るかたどる
 - 当てはまる条件: コード・CLI・hook・CI・手順書・テンプレートが、ハッシュ値・指紋・OIDを生成して比較・保存・表示する。
   Gitの操作そのものに要る参照、外部契約が求める署名・検証、依存のロックファイルの値は対象外
-- 適用方法: 該当箇所ごとに具体的に防ぐ害と、値を比べずに現物を読む・既存の識別子やバージョンを使う案を比べ（`agent-basics:quality-principles/references/subtraction.md`の原則9）、害を示せない一致確認・記録・表示を撤去する
+- 適用方法: 該当箇所ごとに具体的に防ぐ害と、値を比べずに現物を読む・既存の識別子やバージョンを使う案を比べ（`agent-basics:quality-principles/references/subtraction.md`）、害を示せない一致確認・記録・表示を撤去する
 - 参照先: `github.com/ak110/dotfiles`の`agent-toolkit/agent_toolkit/_atk/wi/add_quoted_draft_test.py`（原要求の検収JSONと冒頭の再確認を撤去した後の保存処理）
 - 適用済みの見分け方: 残したハッシュ・指紋・OIDの一致確認ごとに、防ぐ害と値で比べない案で代えられない理由を説明できる
 
@@ -343,7 +343,7 @@
 - 当てはまる条件: 2人以上の担当かエージェントが変更する
 - 適用方法: 食い違った時の害がまとめる費用に見合う組だけをまとめる。
   見た目が似ていても、目的か変わる理由が違うもの、生成した写し、配布に必要な写しは残す
-- 参照先: `agent-basics/skills/quality-principles/SKILL.md`「9つの原則」の原則9
+- 参照先: `agent-basics/skills/quality-principles/SKILL.md`「原則を当てはめる時の注意」の「足す前に引く」
 - 適用済みの見分け方: 見つけた組ごとに、まとめたか、残す理由が記録されている
 
 ## ログインの失敗でアカウントをロックせず、上限付きの待ちにする

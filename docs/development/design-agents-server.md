@@ -463,13 +463,13 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 ### 規範配送
 
 - 起動の本文の切り出し: 委譲先の起動の本文はどの起動も`agent-toolkit/skills/delegate/references/subagent.md`から切り出す。
-  軽量起動（explore・shell・write）には通知・硬い制約・役割の節・返却の決まりと「委譲時の厳守事項」の「作業対象と認可」だけを渡す。
+  軽量起動（explore・shell・write）には通知・判断の原則・役割の節・返却の決まりと「委譲時の厳守事項」の「作業対象と認可」だけを渡す。
   全文を軽量起動へ戻す案は無関係な工程とスキル参照を増やし、短い節を別の文書へコピーする案は同じ契約の保守箇所を増やすため採らない。
   Antigravity ACPは`session/new`で渡した指示を`session/load`の後も使うため、継続時に再送しない。
 - 待機と再開の方針: 待機と再開の方針は、採用したbackendの能力に合わせてサーバーが`agent-toolkit:delegate/references/subagent.md`から切り出した起動の本文で伝えるため、委譲元が渡す共通入力にしない。
 - ベース指示: ClaudeとCodexのbackendは、委譲先の実行主体へ自身が委譲先であることを示すベース指示を起動時に渡す。
   ベース指示は委譲元への返却、担当範囲、実装と調査の品質を定め、人間との対話やworktree・PRの作成を既定動作にする組み込みのメイン用指示は委譲先の役割に合わないため置き換える。
-  ベース指示とは別に、`agent-toolkit:delegate/references/subagent.md`「硬い制約」を全起動区分へ届ける（Codexの公開schemaの確認は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：委譲先のベース指示：2026年10月23日」）。
+  ベース指示とは別に、`agent-toolkit:delegate/references/subagent.md`「判断の原則」を全起動区分へ届ける（Codexの公開schemaの確認は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：委譲先のベース指示：2026年10月23日」）。
   委譲プロンプトへ役割の明示を義務付ける規範だけを置く案は、委譲元が書き忘れると成り立たず、役割を明示しない単発の委譲で自己申告の誤りを観測したため採らない。
   委譲先セッションの環境変数の印を実行主体へ読ませる案は、環境変数を観測する工程が新たに要り、指示本文で同じ結果を得られるため採らない。
 - Codexの初読区間: Codexの通常の委譲では、最初の配布元案内に限り、`agent-toolkit`と`agent-basics`の長い`skills/*/SKILL.md`の名前と区間の末尾行を添える。

@@ -9,7 +9,7 @@
 
 | 層 | 所在 | 読む主体 | 読む契機 | 置く内容 | 置かない内容 |
 | --- | --- | --- | --- | --- | --- |
-| 最初に読むスキル | `agent-toolkit/skills/atk-mode/SKILL.md` | agent-toolkitを導入した環境の全メイン | 作業の前と会話の圧縮後（SessionStartの案内。OpenCodeは `instructions`） | 9つの原則の中身、ユーザーの方針、用語集、手段の選び方 | 1つの作業の手順、形式の定義 |
+| 最初に読むスキル | `agent-toolkit/skills/atk-mode/SKILL.md` | agent-toolkitを導入した環境の全メイン | 作業の前と会話の圧縮後（SessionStartの案内。OpenCodeは `instructions`） | 2つの原則（役割分担・QCD）、その注意、手順（発話への応え方、手段の選び方）、案内（用語など）。足す文が、役割分担の注意・QCDの注意・手順・案内のどれかを決めてから置く | 1つの作業の手順、形式の定義 |
 | 委譲先が最初に読む文書 | `agent-toolkit/skills/delegate/references/subagent.md` | すべての委譲先 | `agents_server`の起動の本文（全mode）。`Agent`ツールの委譲先はSubagentStartの通知の案内で読む | 委譲先に共通の制約、委譲元と双方が守る受け渡し（状態行、続行不能の区分、通知）、起動の種類ごとの権限 | 役割固有の手順（役割文書へ置く） |
 | 場面ごとのスキル | `agent-toolkit/skills/<スキル>/SKILL.md`（ホスト固有の操作は`host-claude-code`・`host-codex`） | 場面に当たったエージェント | 各スキルの`description`の条件が成立した時 | 1つの作業の流れ（メインの報告と点検、委譲の起動・待機・受領・復旧、commitなど） | すべての作業に当てはまる決まり（最初に読むスキルへ置く）、形式の定義 |
 | 条件付きの手順と細則 | `agent-toolkit/skills/<スキル>/references/` | スキルの本文が読む時機を示したエージェントと、起動の本文（`startup_documents`）で受け取る委譲先 | スキルの本文が書く読む時機に当たった時、役割の起動時 | 特定の役割か条件だけが使う手順、形式の定義、条件表、仕様、例、測定結果 | そのスキルを起動した担当が毎回使う行動と停止・再開の判断（`SKILL.md`へ置く） |

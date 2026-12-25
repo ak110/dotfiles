@@ -51,6 +51,17 @@ def test_migration_skips_reclaimed_or_changed_item(tmp_path: pathlib.Path) -> No
     assert not attachments.paths(notes, item.name)
 
 
+def test_history_secret_is_saved_hidden(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    value = "k7Qz" * 5
+    notes, item = _prepare(tmp_path, f"# 要求\n\n## 延期\nAPI_TOKEN={value}\n")
+    original = item.read_bytes()
+    start = section_ranges.sections(original.decode())[0].start
+    assert history.migrate(notes, item, original, frozenset({start}), storage=_STORAGE)
+    saved = attachments.read_attachment(notes, _NAME, "history.md")[0].decode()
+    assert value not in saved and "API_TOKEN=[伏せた秘匿値: " in saved
+    assert f"秘匿値を伏せて保存した: {_NAME}の経緯" in capsys.readouterr().err
+
+
 def test_history_rolls_back_when_body_write_fails(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes, item = _prepare(tmp_path, "# 要求\n\n## 延期\n記録\n")
     original = item.read_bytes()

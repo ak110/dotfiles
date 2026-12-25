@@ -172,7 +172,7 @@ def _playbook_fixture(markers: dict[str, str]) -> str:
 
 {markers["notice"]}
 
-## 硬い制約
+## 判断の原則
 
 {markers["constraints"]}
 
@@ -206,7 +206,7 @@ atk agents notify
 
 {markers["scope"]}
 
-### 作業ツリーと認証情報の扱い
+### 作業ツリーの扱い
 
 {markers["worktree"]}
 
@@ -328,7 +328,7 @@ def test_distributed_playbook_assembles_every_launch_kind(kind: LaunchKind) -> N
     launch_prompts._playbook_lines.cache_clear()
     body = launch_prompts.launch_prompt(kind)
     assert body.count(launch_prompts.base_instructions()) == 1
-    assert body.count("## " + launch_prompts.CONSTRAINTS_HEADING) == 1
+    assert body.count("## " + launch_prompts.PRINCIPLES_HEADING) == 1
     scope = launch_prompts._body(3, "作業対象と認可", within=launch_prompts._section(2, "委譲時の厳守事項"))
     assert body.count(scope) == 1
     assert body.count(launch_prompts.result_contract()) == 1

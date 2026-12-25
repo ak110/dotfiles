@@ -209,23 +209,27 @@ async def test_limits_and_rejected_saves_keep_the_input(browser_harness: _Browse
         await dialog.get_by_role("button", name=f"{n}.binを外す", exact=True).click()
     await _expect(error).to_be_hidden()
 
-    await picker.set_input_files({"name": "log.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"})
+    await picker.set_input_files({"name": "log.bin", "mimeType": "", "buffer": b"\0password=k7Qzk7Qzk7Qzk7Qzk7Qz\0"})
     await content.press("Control+End")
     await content.press_sequentially(" keep")
     value = await content.input_value()
     submit = dialog.get_by_role("button", name="追加" if screen == "create" else "保存", exact=True)
     await submit.click()
     alert = dialog.locator("#create-alert" if screen == "create" else "#detail-alert")
-    await _expect(alert).to_contain_text("添付に秘匿値が含まれる: log.txt。次の操作: log.txtを外すか、秘匿値を除いた")
+    await _expect(alert).to_contain_text(
+        "文字でない添付に秘匿値が含まれ、伏せられない: log.bin。次の操作: log.binを外すか、秘匿値を除いた"
+    )
+    assert (await alert.inner_text()).index("次の操作") < (await alert.inner_text()).index("［WI")
     await _expect(content).to_have_value(value)
-    await _expect(_rows(dialog)).to_have_text([*saved, "log.txt"])
+    await _expect(_rows(dialog)).to_have_text([*saved, "log.bin"])
     assert path.read_text(encoding="utf-8") == _BODY
     assert _names(harness.root) == ["history.md", "old.txt"]
 
-    await dialog.get_by_role("button", name="log.txtを外す", exact=True).click()
-    await picker.set_input_files({"name": "ok.txt", "mimeType": "", "buffer": b"ok"})
+    await dialog.get_by_role("button", name="log.binを外す", exact=True).click()
+    await picker.set_input_files({"name": "ok.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"})
     await submit.click()
     await _expect(dialog).to_be_hidden()
+    await _expect(page.get_by_text("秘匿値を伏せて保存した添付: ok.txt")).to_be_visible()
     assert len(list(harness.root.glob("attachments/*/ok.txt"))) == 1
 
 
@@ -310,7 +314,9 @@ async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harne
     harness, page = browser_harness, browser_harness.page
     _write_target(harness.root)
     dialog = await _open_edit(page, harness.base_url)
-    await dialog.locator("#edit-attachment-input").set_input_files({"name": "a.txt", "mimeType": "", "buffer": b"a"})
+    await dialog.locator("#edit-attachment-input").set_input_files(
+        {"name": "a.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
+    )
     await dialog.locator("#edit-content").fill(_BODY)
 
     async def lose(route: playwright.async_api.Route) -> None:
@@ -327,7 +333,9 @@ async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harne
     await page.unroute(f"**/api/entries/{_NAME}", lose)
     await save.click()
     await _expect(dialog).to_be_hidden()
-    await _expect(page.locator("#operation-notice-message")).to_contain_text("入力は保存済みです")
+    await _expect(page.locator("#operation-notice-message")).to_contain_text(
+        "入力は保存済みです。秘匿値を伏せて保存した添付: a.txt"
+    )
     assert _names(harness.root) == ["a.txt", "history.md", "old.txt"]
 
 
@@ -441,7 +449,7 @@ async def test_previous_attachment_errors_do_not_remain(browser_harness: _Browse
     picker = dialog.locator("#create-attachment-input")
     alert, error = dialog.locator("#create-alert"), dialog.locator("#create-attachment-error")
     submit = dialog.get_by_role("button", name="追加", exact=True)
-    await picker.set_input_files({"name": "log.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"})
+    await picker.set_input_files({"name": "log.bin", "mimeType": "", "buffer": b"\0password=k7Qzk7Qzk7Qzk7Qzk7Qz\0"})
     await submit.click()
     await _expect(alert).to_contain_text("秘匿値")
     await dialog.locator("#create-kind").select_option("batch")
@@ -498,7 +506,7 @@ async def test_rejected_creation_does_not_cover_the_body_on_a_narrow_screen(brow
     dialog = await _open_create(page, browser_harness.base_url)
     await page.set_viewport_size({"width": 390, "height": 844})
     secrets: list[playwright.async_api.FilePayload] = [
-        {"name": f"{n}.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"} for n in range(8)
+        {"name": f"{n}.bin", "mimeType": "", "buffer": b"\0password=k7Qzk7Qzk7Qzk7Qzk7Qz\0"} for n in range(8)
     ]
     await dialog.locator("#create-attachment-input").set_input_files(secrets)
     await dialog.locator(".dialog-body").evaluate("element => { element.scrollTop = element.scrollHeight; }")

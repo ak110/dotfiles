@@ -341,7 +341,7 @@ export function deliverOperationFailure(error, {
     return;
   }
   if (error.outcomeUnknown) prefix = '';
-  const text = added => topmostDialog()?.id === 'detail-dialog'
+  const text = added => ['detail-dialog', 'create-dialog'].includes(topmostDialog()?.id)
     ? detailFailureMessage(error, prefix, added)
     : `${prefix}${error.message}${added}`;
   deliverOperationMessage(text(recovery), true, [], {staleMessage: text(staleRecovery), ...failure});
