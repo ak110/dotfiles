@@ -436,6 +436,26 @@ def launch_places(state_root: pathlib.Path | None = None) -> list[LaunchPlace] |
     ]
 
 
+def launch_marks(state_root: pathlib.Path | None = None) -> tuple[object, ...] | None:
+    """`launch_places`の答えが変わると変わる値を、索引だけから読む。
+
+    起動元の一部（`caller`）は索引にない。書き換わるのは交代の受付と取り消しだけで、未処理の交代の有無も同時に変わる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not exists(state_root):
+        return None
+    with connect(state_root) as connection, snapshot(connection):
+        connection.row_factory = None
+        return tuple(
+            connection.execute(query).fetchall()
+            for query in (
+                f"SELECT id, launcher, parent_id, conv_id FROM {_LISTED} ORDER BY created_at, id",  # noqa: S608
+                "SELECT max(rowid), count(*) FROM conversations",
+                "SELECT agent_id, kind FROM messages WHERE consumed_at IS NULL AND kind IN ('start','replace')",
+            )
+        )
+
+
 class Launched(NamedTuple):
     agent_id: str
     conversation_id: str | None

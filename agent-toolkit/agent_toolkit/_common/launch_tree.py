@@ -117,67 +117,33 @@ def _launching_conversation(
 
 class _Cached(NamedTuple):
     path: pathlib.Path
-    file: tuple[int, int]
-    connection: sqlite3.Connection
-    version: int
+    marks: tuple[object, ...]
     tree: LaunchTree
 
 
 _cached: _Cached | None = None
-"""変化は`PRAGMA data_version`で見分ける。
+"""変化は、親子を決める列の中身で見分ける。
 
 更新時刻はext3などで1秒刻みになり、読んだ直後の引き取りを見逃して、古い親子を返し続けた。
-この番号は、同じ接続で読んだ時だけ、ほかの接続のcommitで変わるため、接続を1つだけ開いたままにする。
-2026年12月25日のeuryaleの1,480件のDBでは、毎回の読み直しは約38ミリ秒、索引だけの照合でも約5ミリ秒かかった。
+接続を開いたまま`PRAGMA data_version`で見分ければ約0.02ミリ秒で済むが、WindowsではDBを消せなくなる。
+2026年12月25日のeuryaleの1,705件のDBでは、中身の照合は約5ミリ秒、毎回の読み直しは約50ミリ秒かかった。
 pyfltr: allow-comment(判断の理由)
 """
 _lock = threading.Lock()
 
 
-def _data_version(connection: sqlite3.Connection) -> int:
-    return connection.execute("PRAGMA data_version").fetchone()[0]
-
-
-def _file(path: pathlib.Path) -> tuple[int, int]:
-    stat = path.stat()
-    return stat.st_dev, stat.st_ino
-
-
 def _read(path: pathlib.Path, state_root: pathlib.Path | None) -> LaunchTree | None:
     global _cached
-    try:
-        file = _file(path)
-    except FileNotFoundError:
-        _forget()
+    # 読む間のcommitを次の呼び出しで見つけるため、照合する値を先に読む。 pyfltr: allow-comment(判断の理由)
+    marks = agents_db_reads.launch_marks(state_root)
+    if marks is not None and _cached is not None and (_cached.path, _cached.marks) == (path, marks):
+        return _cached.tree
+    places = None if marks is None else agents_db_reads.launch_places(state_root)
+    if marks is None or places is None:
+        _cached = None
         return None
-    if _cached is None or _cached.path != path or _cached.file != file:
-        _forget()
-        connection = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
-    else:
-        connection = _cached.connection
-    try:
-        # 読む間のcommitを次の呼び出しで見つけるため、番号を先に取る。 pyfltr: allow-comment(判断の理由)
-        version = _data_version(connection)
-        if _cached is not None and _cached.version == version:
-            return _cached.tree
-        places = agents_db_reads.launch_places(state_root)
-        if places is not None:
-            _cached = _Cached(path, file, connection, version, LaunchTree(places))
-            return _cached.tree
-    except BaseException:
-        _cached = None
-        connection.close()
-        raise
-    _cached = None
-    connection.close()
-    return None
-
-
-def _forget() -> None:
-    global _cached
-    if _cached is not None:
-        _cached.connection.close()
-        _cached = None
+    _cached = _Cached(path, marks, LaunchTree(places))
+    return _cached.tree
 
 
 def current(state_root: pathlib.Path | None = None) -> LaunchTree | None:

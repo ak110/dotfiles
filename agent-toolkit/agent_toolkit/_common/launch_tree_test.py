@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import sqlite3
 from typing import Any
 
 import pytest
@@ -110,4 +111,23 @@ def test_each_database_keeps_its_own_tree(state: pathlib.Path, tmp_path: pathlib
     other = tmp_path / "other"
     add_agent(other, "a2-child", _day(3), "child", launcher="person-2")
     assert _tree(other).parent("child") == "person-2"
+    assert _tree(state).parent("child") == "person-1"
+
+
+def test_a_withdrawn_replacement_returns_the_child_to_its_first_launcher(state: pathlib.Path) -> None:
+    add_agent(state, "a2-child", _day(3), "child", launcher="supervisor", rerun_caller="person-1")
+
+    def replace_caller(connection: sqlite3.Connection, name: str) -> None:
+        connection.execute(
+            "UPDATE agents SET caller=replace(caller, ?, ?) WHERE id='a2-child'", (_tree(state).parent("child"), name)
+        )
+
+    with agents_db.connect(state) as connection:
+        with agents_db.transaction(connection):
+            replace_caller(connection, "person-2")
+            request = agents_db.insert_message(connection, "a2-child", "replace", {})
+        assert _tree(state).parent("child") == "person-2"
+        with agents_db.transaction(connection):
+            replace_caller(connection, "person-1")
+            connection.execute("UPDATE messages SET consumed_at='t' WHERE id=?", (request,))
     assert _tree(state).parent("child") == "person-1"
