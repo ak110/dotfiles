@@ -36,6 +36,11 @@ def _shown_list(request: playwright.async_api.Request) -> bool:
     return urlsplit(request.url).path == "/api/entries" and "view" not in _query(request.url)
 
 
+def _shown_list_with(expected: dict[str, str]) -> typing.Callable[[playwright.async_api.Request], bool]:
+    """購読のつなぎ直しと前の条件の取得も同じ経路を使うため、条件で操作の要求を見分ける。 pyfltr: allow-comment(判断の理由)"""
+    return lambda request: _shown_list(request) and _query(request.url) == expected
+
+
 async def _options(page: playwright.async_api.Page) -> list[str]:
     return await page.locator("#target-filter option").evaluate_all("options => options.map(option => option.value)")
 
@@ -111,9 +116,10 @@ async def test_failed_repository_candidates_keep_the_choice_and_load_the_list(br
     before = await _options(page)
     failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "候補の失敗"}))
     await page.route("**/api/repos?*", failing)
-    async with page.expect_response(lambda response: _shown_list(response.request)) as listed:
+    async with page.expect_response(
+        lambda response: _shown_list(response.request) and _query(response.url)["status"] == "adopted"
+    ):
         await page.locator("#state-filter").select_option("adopted")
-    assert _query((await listed.value).url)["status"] == "adopted"
     await _wait_read_retry(lambda: failing.count)
     await _expect(page.locator("#update-status").get_by_role("status")).to_have_text("リポジトリ候補を取得できません。")
     await _expect(page.locator("#entry-list .entry-select")).to_have_text(["adopted.md"])
@@ -131,9 +137,8 @@ async def test_every_condition_is_sent_and_a_change_returns_to_the_first_page(
     await _expect(page.locator("#pagination-status")).to_contain_text("ページ 1 / 2")
     await _expect(page.locator('#target-filter option[value="example/repo"]')).to_have_count(1)
     expected = {"type": "all", "status": "active", "answered": "all", "period": "all"}
-    async with page.expect_request(_shown_list) as moved:
+    async with page.expect_request(_shown_list_with({**expected, "page": "2"})):
         await page.locator("#next-page-button").click()
-    assert _query((await moved.value).url) == {**expected, "page": "2"}
     await _expect(page.locator("#pagination-status")).to_contain_text("ページ 2 / 2")
     for field, name, value in (
         ("kind", "type", "awi"),
@@ -147,24 +152,17 @@ async def test_every_condition_is_sent_and_a_change_returns_to_the_first_page(
         ("priority", "priority", "high"),
     ):
         expected[name] = value
-        async with page.expect_request(_shown_list) as changed:
+        async with page.expect_request(_shown_list_with({**expected, "page": "1"})):
             await page.locator(f"#{field}-filter").select_option(value)
-        assert _query((await changed.value).url) == {**expected, "page": "1"}
     await _expect(page.locator("#wi-mode-search")).to_be_checked()
     await _expect(page.locator("#answer-filter")).to_be_enabled()
     await _expect(page.locator("#wi-effective-conditions")).to_have_text(
         "state: adopted、直近4週間、type: awi、answered: yes、target_repo: example/repo、source: human、merge_branch: yes、"
         "cooldown: yes、priority: high"
     )
-    async with page.expect_request(_shown_list) as cleared:
+    cleared = {"type": "all", "status": "all", "answered": "all", "period": "all", "page": "1"}
+    async with page.expect_request(_shown_list_with(cleared)):
         await page.locator("#clear-filters-button").click()
-    assert _query((await cleared.value).url) == {
-        "type": "all",
-        "status": "all",
-        "answered": "all",
-        "period": "all",
-        "page": "1",
-    }
     for field in ("merge-pending", "cooldown", "priority"):
         await _expect(page.locator(f"#{field}-filter")).to_have_value("all")
 
@@ -232,6 +230,7 @@ async def test_open_page_notifies_each_new_agent_post_once(
         async with page.expect_response("**/api/uwi-notices") as read:
             harness.current_state.publish()
         assert json.loads(await (await read.value).text())["entries"] == list(rows)
+        await _wait_screen_requests_consumed(page, ("/api/events",))
         await page.wait_for_function("shown => window.notices.length >= shown", arg=shown)
 
     def hidden_month(current: str) -> dict[str, typing.Any]:
@@ -241,8 +240,9 @@ async def test_open_page_notifies_each_new_agent_post_once(
         [thread("base.md", ["q1"], "q1"), thread("answered.md", ["q1"], None)],
         [{"filename": "uncertain.md"}, {"filename": "12", "unreadable_directory": "2026/12"}],
     ]
+    await _observe_screen_requests(page, "/api/uwi-notices")
     await page.goto(harness.base_url + "/")
-    await _wait_connected(page)
+    await _wait_wi_initial_load(page)
     await scan(thread("answered.md", ["q1"], "q1"), shown=0)
     await scan(thread("base.md", ["q1"], None), thread("closed.md", ["q1"], "q1", "adopted"), shown=0)
     await scan(thread("fresh.md", ["q1"], "q1"), shown=1)

@@ -660,7 +660,7 @@ async def test_late_reload_of_a_closed_entry_does_not_replace_the_next(browser_h
     harness, page = browser_harness, browser_harness.page
     _write(harness, "target.md", _AGENT_AWI)
     _write(harness, "next.md", _AGENT_AWI)
-    await _observe_screen_requests(page)
+    await _observe_screen_requests(page, "/api/entries/target.md")
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")

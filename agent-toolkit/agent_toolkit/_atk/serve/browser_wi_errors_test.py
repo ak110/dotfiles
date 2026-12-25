@@ -27,6 +27,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _serve,
     _step_read_retry,
     _wait_read_retry,
+    _wait_screen_requests_consumed,
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -443,6 +444,7 @@ async def test_refused_notice_lookup_is_reported_only_while_opening(browser_harn
     expect = playwright.async_api.expect
     refused = _CountedRoute(lambda route: route.fulfill(status=403, json={"error": "通知の対象を読めません"}))
     await page.route("**/api/uwi-notices", refused)
+    await _observe_screen_requests(page, "/api/uwi-notices")
     await page.goto(harness.base_url + "/")
     notice = page.locator("#operation-notice")
     await expect(notice).to_contain_text("通知の対象を読めません")
@@ -455,4 +457,5 @@ async def test_refused_notice_lookup_is_reported_only_while_opening(browser_harn
     harness.current_state.publish()
     await page.locator('.entry-select[data-key="added.md"]').wait_for(state="visible")
     await _wait_read_retry(lambda: refused.count, count=before + 1)
+    await _wait_screen_requests_consumed(page, ("/api/events",))
     await expect(notice).to_be_hidden()
