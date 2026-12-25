@@ -20,6 +20,9 @@
 | ユーザー原文のWI（`source`がないか、`human`か`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「WI外の条項を基準にする時」 |
 | スキル・規則・役割文書などの条文を足す・移す・消すか、担当の起動の本文に入る資料を変える | `agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」 |
+| 画面・通知を書く・直す前 | `agent-basics:ui-ux-standards/SKILL.md` |
+| テストコードを書く・直す前か、検証方法を選ぶ前 | `agent-basics:testing-standards/SKILL.md` |
+| コード・スクリプト・CI設定を書く・直す前 | `agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は、同スキル「適用する基準の選び方」の表に当たる時だけ） |
 | 画面・通知を変えた（取り込みの前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた（条件は`agent-toolkit:implement/references/pre-check.md`「順序を変える時」） | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
