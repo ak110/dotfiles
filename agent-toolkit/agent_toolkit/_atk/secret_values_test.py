@@ -375,3 +375,77 @@ def test_mod_replaces_the_same_text_as_python(tmp_path, monkeypatch):
     expected = [secret_values.redact(text, catalog) for text in texts]
     assert json.loads(result.stdout) == expected
     assert sum(before != after for before, after in zip(texts, expected, strict=True)) == 16 + 2 * len(_WEBHOOKS)
+
+
+_IRREGULAR = "s3cr3t-Value_0123456789abcdefXYZ"
+
+
+def _contains(text: str) -> bool:
+    return secret_values.contains(text, secret_values.collect())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "    short_write_tokens=s",
+        '{"input_tokens": 1234, "cache_read_tokens": 99}',
+        '{"cost_per_token": 0.15, "input_tokens": "42"}',
+        "BOUNDARY_TOKENS = 385_000",
+        "GH_TOKEN: ${{ github.token }}",
+        "redact_secrets.ts:load（",
+        "if token == value:",
+        'token=foo("x")',
+        '    "mean_read_tokens": round(sum(reads)/len(reads)) if reads else 0,',
+        "token = secrets.token_urlsafe(32)",
+        "token = hashlib.sha256(data).hexdigest()",
+        'TOKEN = re.compile(r"^[A-Za-z0-9_-]{8,}")',
+        "FAILED auth_token_test.py::test_style_v2_keeps_saved_values[case-2]",
+        '"input_tokens=12\\noutput_path=result-2026-12"',
+        "api_key=~/keys/service-2026-12-25.json",
+        "token:自動圧縮（model_auto_compact_token_limit=500k）まで続けた",
+        "_common/bash_tokens.py:12:@dataclasses.dataclass(frozen=True)",
+        "shell_tokens.py:20:ATK_LAUNCHER_NAMES=load_names_v2_2026",
+        "password=hunter-two",
+    ],
+)
+def test_ordinary_text_with_secret_like_names_is_not_a_secret(text):
+    assert not _contains(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"Authorization: Bearer {_IRREGULAR}",
+        f'{{"Authorization": "Digest {_IRREGULAR}"}}',
+        f"OPENAI_API_KEY={_IRREGULAR}",
+        f'{{"refresh_token": "{_IRREGULAR}"}}',
+        json.dumps(json.dumps({"refresh_token": _IRREGULAR})),
+        json.dumps(f"API_TOKEN={_IRREGULAR}\nnext"),
+        f"password: '{_IRREGULAR}'",
+        "password=aB3$xK9!mQ7#pL2(wZ5)",
+        f'token=foo("{_IRREGULAR}")',
+        f"API_TOKEN={_BODY}(old)",
+        f"> Authorization: token {_IRREGULAR}",
+        f"curl -H 'Authorization: ApiKey {_IRREGULAR}' https://example.com",
+        f"Authorization: AWS4-HMAC-SHA256 Credential=example, Signature={'c6e6' * 16}",
+        f"API_TOKEN={_IRREGULAR}。",
+        f"API_TOKEN={_IRREGULAR}（旧）",
+        f"password: {_IRREGULAR}、次",
+        f"password=「{_IRREGULAR}」",
+        f"API_TOKEN={_IRREGULAR}\x1b[0m",
+        f"secret_values.py:12:API_TOKEN={_IRREGULAR}",
+        f"https://user:{_IRREGULAR}@example.com/repo.git",
+        f"https://{_IRREGULAR}@example.com/repo",
+        f"https://api.example.com/v1/items?access_token={_IRREGULAR}",
+        _private_key("RSA PRIVATE KEY", _BODY),
+        *_FORMATS.values(),
+    ],
+)
+def test_irregular_values_and_known_formats_are_secrets(text):
+    assert _contains(text)
+
+
+def test_registered_value_is_a_secret_wherever_it_is_written(monkeypatch):
+    assert not _contains("接続先: fx-corp-31")
+    monkeypatch.setenv("MYCORP_TOKEN", "fx-corp-31")
+    assert _contains("接続先: fx-corp-31")

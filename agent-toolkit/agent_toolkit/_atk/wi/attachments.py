@@ -9,12 +9,11 @@ import stat
 import zlib
 from collections.abc import Generator, Iterable, Iterator
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import outcome, secret_values
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.diagnostic_redaction import contains_secret
 from agent_toolkit._common.rejection import Check
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -183,7 +182,7 @@ def previewable(private_notes: pathlib.Path, filename: str, name: str) -> bool:
         return False
 
 
-def _contains_secret(data: bytes) -> bool:
+def _contains_secret(data: bytes, catalog: secret_values.Catalog) -> bool:
     # 秘匿値の名前はASCIIなので、NULのないデータはUTF-16・32の秘匿値を含まない。
     # 大きな添付では検査の間に画面の応答も止まるため、結果の変わらない文字コードを省く。
     # pyfltr: allow-comment(判断の理由)
@@ -197,7 +196,7 @@ def _contains_secret(data: bytes) -> bool:
             text = data.decode(encoding)
         except UnicodeError:
             continue
-        if contains_secret(text):
+        if secret_values.contains(text, catalog):
             return True
     return False
 
@@ -268,6 +267,7 @@ def _checked_additions(
     names = {item.name.casefold() for item in existing}
     pending: dict[pathlib.Path, bytes] = {}
     rename = "別の名前にして添付し直す"
+    catalog: secret_values.Catalog | None = None
     for name, data in added:
         validate_name(name)
         if name.casefold() == HISTORY_NAME:
@@ -283,7 +283,8 @@ def _checked_additions(
                     f"{name}を添付できない。現在の全WIの合計: {stored}バイト。{_limit_reason(kind, size, _limit(kind))}",
                     next_action=_LIMIT_ACTIONS[kind].format(name=name),
                 )
-        if _contains_secret(data):
+        catalog = catalog or secret_values.collect()
+        if _contains_secret(data, catalog):
             raise _rejected(
                 f"添付に秘匿値が含まれる: {name}",
                 next_action=f"{name}を外すか、秘匿値を除いたファイルを添付し直す",
@@ -352,6 +353,7 @@ def write_histories(
     dry_run: bool = False,
 ) -> list[str]:
     pending: dict[pathlib.Path, bytes] = {}
+    catalog: secret_values.Catalog | None = None
     growth = 0
     stamp = now.astimezone(datetime.UTC).isoformat(timespec="seconds")
     for filename, sections in records.items():
@@ -367,7 +369,8 @@ def write_histories(
         if any(HISTORY_MARKER.search(section) for section in sections):
             raise ValueError(Check.MISTAKE.explain("経緯の区切り行が本文にあるため、行頭に空白を入れて再実行する"))
         growth += len(added)
-        if _contains_secret(added):
+        catalog = catalog or secret_values.collect()
+        if _contains_secret(added, catalog):
             raise ValueError(Check.SECRET.explain(f"添付に秘匿値が含まれる: {path.name}"))
         pending[path] = previous + added
         for kind, size in (("file", len(pending[path])), ("item", sum(p.stat().st_size for p in existing) + len(added))):
