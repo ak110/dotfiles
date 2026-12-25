@@ -43,6 +43,16 @@ def test_empty_review_table_strictly_validates_after_exclusive_initialization(tm
     assert table.lock_path(path).is_file()
 
 
+def test_a_wi_review_name_that_would_not_be_saved_is_refused(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "wi-339de525ea-obs.exec-review.tsv"
+    with pytest.raises(next_action.ActionableError, match="名前が決まりと違う"):
+        table.init(path)
+    assert not path.exists()
+    assert table.init(tmp_path / "wi-339de525ea-20261223-000000-001.exec-review.tsv") == 0
+    path.write_text("", encoding="utf-8")
+    assert table.add(path, "1", _TRACK, "module.py:10", "修正が必要") == 0
+
+
 def test_same_composite_key_can_be_represented_again_in_a_later_round(tmp_path: pathlib.Path) -> None:
     key = ("module.py:10", "同じ契約違反")
     path = tmp_path / "review.tsv"

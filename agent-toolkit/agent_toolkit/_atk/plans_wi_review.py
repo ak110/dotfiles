@@ -8,41 +8,27 @@ from agent_toolkit._common import private_notes
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 from agent_toolkit._plan import locations
-
-_NAME = re.compile(r"wi-([0-9a-f]{7,64})-([0-9]{8}-[0-9]{6}-[0-9]{3})\.exec-review\.tsv")
+from agent_toolkit._review.table_inputs import WI_REVIEW_TABLE_NAME, is_wi_review_name
 
 
 def saved_wi_review(path: pathlib.Path) -> bool:
     return re.fullmatch(r"\d{4}/(?:0[1-9]|1[0-2])", path.parent.as_posix()) is not None and is_wi_review_name(path.name)
 
 
-def is_wi_review_name(name: str) -> bool:
-    return _NAME.fullmatch(name) is not None
-
-
-def archive_lane_review(initial_head: str, wis: list[str]) -> None:
-    if not wis:
-        return
-    first = pathlib.Path(min(wis)).stem
-    tables: list[tuple[locations.PlanDirectory, pathlib.Path]] = [
-        (directory, path)
-        for directory in locations.PLAN_DIRECTORIES
-        for path in locations.working_lists_root(None, directory).glob("wi-*.exec-review.tsv")
-        if (match := _NAME.fullmatch(path.name)) and match[2] == first and initial_head.startswith(match[1])
-    ]
-    if not tables:
-        return
-    if len(tables) != 1:
-        raise ValueError(Check.DATA.explain(f"保存対象のレビュー表が一意ではありません: {tables}"))
-    directory, table = tables[0]
-    archive_review(private_notes.default_private_notes(), directory, table)
+def archive_lane_review(wis: list[str]) -> None:
+    """レーンの途中で始めたWIの表も残すため、名前のOIDでは絞らない。 pyfltr: allow-comment(判断の理由)"""
+    stems = {pathlib.Path(wi).stem for wi in wis}
+    for directory in locations.PLAN_DIRECTORIES:
+        for table in sorted(locations.working_lists_root(None, directory).glob("wi-*.exec-review.tsv")):
+            if (match := WI_REVIEW_TABLE_NAME.fullmatch(table.name)) and match[2] in stems:
+                archive_review(private_notes.default_private_notes(), directory, table)
 
 
 def working_review(
     notes: pathlib.Path, value: str, home: pathlib.Path | str | None
 ) -> tuple[locations.PlanDirectory, pathlib.Path] | None:
     directory, relative, saved = locations.locate_plan_input(value, private_notes=notes, home=home)
-    if not _NAME.fullmatch(relative.name):
+    if not WI_REVIEW_TABLE_NAME.fullmatch(relative.name):
         return None
     if directory is None or saved or len(relative.parts) != 1:
         raise WebInputError(
@@ -67,7 +53,7 @@ def archive_review(
     skip_push: bool = False,
     lock_timeout: float | None = None,
 ) -> ArchivedReview:
-    match = _NAME.fullmatch(table.name)
+    match = WI_REVIEW_TABLE_NAME.fullmatch(table.name)
     if not match or table.is_symlink() or not table.is_file():
         raise ValueError(Check.DATA.explain(f"レビュー表は通常ファイルにしてください: {table}"))
     sources = plans_bundle.member_files(table)

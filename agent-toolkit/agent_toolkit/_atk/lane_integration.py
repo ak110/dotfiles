@@ -468,8 +468,9 @@ def _finalize(
             _lane_integration_steps.integration_command(
                 record, state, f"wis:{name}:{index}", argv, target, timeout=record["procedure_timeout"]
             )
-    if lane_treatments.of(rows, _lane_records.SETTLED_TREATMENTS) and "wi-review-archive" not in state["completed"]:
-        plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in rows])
+    settled = lane_treatments.of(rows, _lane_records.SETTLED_TREATMENTS)
+    if settled and "wi-review-archive" not in state["completed"]:
+        plans_wi_review.archive_lane_review(settled)
         state["completed"].append("wi-review-archive")
         _lane_records.save(path, record)
     record["treatments"] = record.get("treatments", {}) | {

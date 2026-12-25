@@ -539,6 +539,14 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
     head = _implement(flow, record, wis[0])
     args = _submit(flow, head, "--adopt", wis[1], "--reject", f"{wis[2]}=要らない")
     args.remove("--push")
+    # レーンの途中で始めたWIの表は、開始時と違うOIDの名前を持つ。 pyfltr: allow-comment(判断の理由)
+    tables = [
+        locations.working_plans_root() / f"wi-{oid[:10]}-{pathlib.Path(wi).stem}.exec-review.tsv"
+        for oid, wi in zip((record["initial_head"], head, head, head), wis, strict=True)
+    ]
+    tables[0].parent.mkdir(parents=True, exist_ok=True)
+    for table in tables:
+        table.write_bytes(b"review\n")
     code, _, err = flow.atk(*args)
     assert code == 2 and f"`--continue {wis[3]}`" in err and f"`--leave {wis[3]}`" in err, err
     assert _states(flow, wis) == ["processing"] * 4
@@ -559,6 +567,8 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
         "手を付けていない",
     ]
     assert _states(flow, wis) == ["inbox", "adopted", "rejected", "inbox"] and _finished(record) == [wis[0]]
+    assert [table.exists() for table in tables] == [False, False, False, True]
+    assert [len(list(flow.notes.glob(f"plans/*/*/{table.name}"))) for table in tables] == [1, 1, 1, 0]
     here = place.current()
     data, _ = frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wis[0]).read_text(encoding="utf-8")) or ({}, "")
     assert data["rework"] == {"host": here.host, "user": here.user, "system": here.system}
