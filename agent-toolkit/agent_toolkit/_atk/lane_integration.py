@@ -450,7 +450,7 @@ def _finalize(
     note = (
         f"統合先を変えずに完了した（レーンの先端 {head[:7]}）"
         if no_merge
-        else f"実行レビューを通した取り込み（{state['integrated_head'][:7]}）で完了した"
+        else f"実行レビューを通し、{record['base_branch']}へ取り込んだ（{state['integrated_head'][:7]}。pushはまだ含まない）"
     )
     operations = {
         row["name"]: (

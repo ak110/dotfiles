@@ -77,12 +77,16 @@ def test_agent_belongs_to_exactly_one_conversation(
 
 def test_agent_taken_over_moves_to_the_new_owner(state: pathlib.Path) -> None:
     add_agent(state, "a2-child", _day(3), "child", launcher="person-1")
+    path = agents_db.database_path(state)
+    second = float(int(time.time()))
+    os.utime(path, (second, second))
     assert _tree(state).parent("child") == "person-1"
     with agents_db.connect(state) as connection:
         taken = agents_db.take_over(
             connection, ["person-1"], owner_root="r", owner_writer="w", launcher="person-2", parent_id=None
         )
     assert taken == ["a2-child"]
+    os.utime(path, (second, second))
     tree = _tree(state)
     assert tree.parent("child") == "person-2" and tree.children("person-1") == ()
 

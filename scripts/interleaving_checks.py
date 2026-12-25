@@ -213,9 +213,17 @@ CHECKS = (
             f"{_SERVER}/conversation_inputs.py",
             f"{_SERVER}/unread_sends.py",
             f"{_SERVER}/runner_wait.py",
+            f"{_SERVER}/state.py",
+            f"{_SERVER}/wait_output.py",
+            "agent-toolkit/agent_toolkit/_common/session_registry.py",
             f"{_SERVER}/runner_interleaving_test.py",
         ),
-        candidate=(Run((f"{_SERVER}/runner_interleaving_test.py",)),),
+        candidate=(
+            Run(
+                (f"{_SERVER}/runner_interleaving_test.py",),
+                ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "short"),
+            ),
+        ),
         audit=(
             SectionedRun(
                 (f"{_SERVER}/runner_interleaving_test.py",),

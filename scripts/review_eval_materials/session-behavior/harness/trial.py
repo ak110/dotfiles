@@ -347,10 +347,18 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     env = subject_environment("codex")
     codes = []
     if (case_dir / "review.txt").exists():
-        args = ["codex", "exec", "--ephemeral", *common, "--disable", "shell_tool", "-C", str(work), "-"]
+        args = ["codex", "exec", "--ephemeral", "--no-subagents", *common, "--disable", "shell_tool", "-C", str(work), "-"]
         codes.append(_exec(args, work, out, err, env, material=_review_input(case_dir, work)))
     elif pre.exists():
-        codes.append(_exec(["codex", "exec", *common, "-C", str(work), pre.read_text(encoding="utf-8")], work, out, err, env))
+        codes.append(
+            _exec(
+                ["codex", "exec", "--no-subagents", *common, "-C", str(work), pre.read_text(encoding="utf-8")],
+                work,
+                out,
+                err,
+                env,
+            )
+        )
         thread = next(
             json.loads(x)["thread_id"] for x in split_lines(out.read_text(encoding="utf-8")) if '"thread.started"' in x
         )
@@ -358,7 +366,9 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
             f.write(json.dumps({"type": "harness.turn_boundary"}) + "\n")
         codes.append(_exec(["codex", "exec", "resume", *common, thread, prompt], work, out, err, env))
     else:
-        codes.append(_exec(["codex", "exec", "--ephemeral", *common, "-C", str(work), prompt], work, out, err, env))
+        codes.append(
+            _exec(["codex", "exec", "--ephemeral", "--no-subagents", *common, "-C", str(work), prompt], work, out, err, env)
+        )
     meta = {"case": case, "rev": rev, "label": label, "host": host, "model": model, "effort": effort, "exit": codes}
     return record_meta(meta, work, out, runs / f"{case}--{label}.meta.json")
 

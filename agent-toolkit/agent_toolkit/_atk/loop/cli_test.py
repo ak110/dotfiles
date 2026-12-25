@@ -210,7 +210,7 @@ def _limit_claude(monkeypatch: pytest.MonkeyPatch, *, waits: bool) -> None:
         (_ORCHESTRATOR, "failed", ["動いていない（セッションの状態: failed。後任の起動の見込みは記録から示せない）"]),
         (_ORCHESTRATOR, "running", ["orch-1（第344世代）、動作中"]),
         (_ORCHESTRATOR, "completed", ["orch-1（第344世代）、turnの区切りで待機中"]),
-        (_ORCHESTRATOR, None, ["動いていない", "登録に無い", "直前のセッション: orch-1"]),
+        (_ORCHESTRATOR, None, ["orch-1（第344世代）、待機中", "登録に無い"]),
         (_ORCHESTRATOR, "照会できない", ["セッションの状態を照会できない"]),
     ],
     ids=["ended-with-usage-wait", "handoff", "ended-without-wait", "running", "idle", "released", "unreachable"],

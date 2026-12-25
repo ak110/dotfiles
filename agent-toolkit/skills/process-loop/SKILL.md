@@ -63,6 +63,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   原因分析と起票は、どの場所も自分のレーンについてだけ行い、起票の前に既存のWIと重ならないか確かめる。
   対処しても止まるなら`agent-basics:bugfix`で分析し直す。
 - 通常のAWIは、複数をまとめてレーン担当（`exec`）へ渡す。
+  モデルは`agent-toolkit:process-wi/references/selection.md`「担当を起動するモデル」で決める。
 - 定期追従のAWI（`source: periodic-followup`）は、完成条件が求める確認記録の保存先が作業ツリーの外（private-notes）にある。
   起動の`固有指示`に、`followup-procedure.md`に従い、作業の前に確認記録を読み、全項目の判定を`atk run-script followup-record`で保存して同期するまでが担当の範囲だと書く。
   担当が`followup-record`の読み取りか保存の失敗を報告した時は、オーケストレーターが記録を読んで渡し、返った判定を自分で保存・同期してから取り込みへ進ませる。
