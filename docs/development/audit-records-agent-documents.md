@@ -20,7 +20,7 @@
 
 コーパスは`agent-toolkit/rules/`・`agent-toolkit/skills/`・`agent-toolkit/share/`、`.chezmoi-source/dot_claude/`、`.claude/skills/`のMarkdownと`AGENTS.md`である。
 現行本文137ファイル・9850文で、否定形で終わる文は1481文（15.0%）、`scripts/check_agent_doc_tone.py`の`_SUBJECT_WORD`の指示語は1000文あたり141回だった。
-全3578commitをトレーラーで区分した（`Codex`を含むものをCodex由来、`Claude`を含むものをClaude由来とし、Codex由来は下限）。
+全3578コミットをトレーラーで区分した（`Codex`を含むものをCodex由来、`Claude`を含むものをClaude由来とし、Codex由来は下限）。
 Markdownの追加文1000文あたりを、Codex利用前のClaude由来→2026年8月のCodex由来→2026年9月のClaude由来で比べた。
 結果は次のとおりだった。
 
@@ -38,7 +38,7 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 完了報告では条件間の差は現れなかった。
 反復は3回である。
 
-閾値の基準期間は、最初のCodex由来commit `4cef410f8`（2026年8月2日）より前のClaude由来787commitのMarkdown追加行をhunkごとに数え、2026年10月14日に再測定した。
+閾値の基準期間は、最初のCodex由来コミット `4cef410f8`（2026年8月2日）より前のClaude由来787コミットのMarkdown追加行をhunkごとに数え、2026年10月14日に再測定した。
 句点だけの数え方は1400/16182文（8.65%）、本文ブロックの末尾も文境界とする方法は1879/22925文（8.20%）だった。
 9月16日の記録とは集計単位が異なるため、数え方による差だけを閾値維持の根拠とする。
 
@@ -97,5 +97,5 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 
 2026年12月7日、[Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)をHTTP 200で取得し、全文を読んだ（同日取得した[Haiku 5.5のガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)には該当の記述がない）。
 「User-facing progress updates」と「Mid-turn user messages」は、Sonnet 5.5がツール結果直後の毎ステップ通知やターン中のユーザー発話を注入された指示とみなして無視するか確認を求めることがあり、その反応が見えたら通知の頻度を下げるよう案内する。
-これをhook作成者の行動として共通規範へ採ることは技術判断である。
+これをフック作成者の行動として共通規範へ採ることは技術判断である。
 再検証は同ガイドの上記2節を取得し、高頻度通知による注入誤認と頻度引き下げの記述を確認する。

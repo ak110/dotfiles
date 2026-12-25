@@ -25,7 +25,7 @@ from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._git import command as _git_command
 
 LOCK_HOLD_TIMEOUT_SECONDS = 120.0
-"""1つの保持区間ではfetch・merge・commit・pushと、push拒否時の再試行まで続くため、操作ごとの上限だけでは保持が数
+"""1つの保持区間ではフェッチ・マージ・コミット・プッシュと、プッシュ拒否時の再試行まで続くため、操作ごとの上限だけでは保持が数
 分に及ぶ。
 区間全体を有限にすると、待つ側の上限を「正常な保持者が解放するまで」の値に決められる。
 pyfltr: allow-comment(判断の理由)

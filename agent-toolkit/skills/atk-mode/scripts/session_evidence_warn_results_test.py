@@ -386,7 +386,7 @@ def test_warning_count_pairs_emitter_with_result_and_keeps_repeated_markers(
     after_preview = notice.replace("対象を確認する", "冒頭表示後の警告")
     block = notice.replace('kind="warn"', 'kind="block"')
     quoted = notice.replace("対象を確認", "原稿を引用")
-    reprint = "失敗: remote同期に失敗した。確定済みの本文を以下に再表示する"
+    reprint = "失敗: リモート同期に失敗した。確定済みの本文を以下に再表示する"
     print_draft_openings(
         [f"# 原稿\n\n冒頭本文終了\n{reprint}\n{quoted}\n".replace("\n", draft_eol)],
         ["draft.md"],

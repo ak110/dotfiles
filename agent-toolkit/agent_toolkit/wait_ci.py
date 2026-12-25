@@ -133,13 +133,13 @@ def _non_negative_float(value: str) -> float:
 
 def _full_sha(value: str) -> str:
     if re.fullmatch(r"[0-9a-fA-F]{40}", value) is None:
-        raise argparse.ArgumentTypeError("40桁の完全長commit SHAを指定してください")
+        raise argparse.ArgumentTypeError("40桁の完全長コミットSHAを指定してください")
     return value.lower()
 
 
 _NEXT_ACTION_BASELINE_MISMATCH = (
-    "push前に同じ`--repo`・`--ref`・`--source-ref`で`--write-baseline`を取り直してから待機するか、"
-    "baselineを使わない`--wait-sha`で対象commitの全runを待つ"
+    "プッシュ前に同じ`--repo`・`--ref`・`--source-ref`で`--write-baseline`を取り直してから待機するか、"
+    "baselineを使わない`--wait-sha`で対象コミットの全runを待つ"
 )
 
 
@@ -148,7 +148,7 @@ _NEXT_ACTION_USAGE = "`atk run-script wait-ci -- --help`で受理形式を確か
 
 class _UsageErrorParser(argparse.ArgumentParser):
     """argparseは引数の誤りを終了コード2で返し、本スクリプトの`EXIT_TIMEOUT`と重なる。
-    手順書は終了コード2をtimeoutとして再呼び出しへ振り分けるため、引数の誤りは`EXIT_USAGE`で終える。
+    手順書は終了コード2をタイムアウトとして再呼び出しへ振り分けるため、引数の誤りは`EXIT_USAGE`で終える。
     pyfltr: allow-comment(外部制約)
     """
 
@@ -168,22 +168,22 @@ def main(argv: list[str] | None = None) -> int:
 def _main(argv: list[str] | None) -> int:
     parser = _UsageErrorParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="指定したcommitのCI（GitHub ActionsかGitLab CI）が終わるまで待つ。\n"
+        description="指定したコミットのCI（GitHub ActionsかGitLab CI）が終わるまで待つ。\n"
         "終了0は成功、1は失敗、6は失敗を見つけたがまだ動いている検査がある（同じ引数で再実行すると残りを待つ）、8はCIの対象外。",
         epilog="実行例:\n"
         "  atk run-script wait-ci -- --wait-sha <完全OID> --failure-record <新しいJSONの絶対パス> "
         "--repo <所有者/名前> --forge github --ref refs/heads/<branch> --source-ref HEAD\n"
-        "push前の実行と区別する時は、push前に--write-baseline、push後に--baselineへ同じファイルを渡す。",
+        "プッシュ前の実行と区別する時は、プッシュ前に--write-baseline、プッシュ後に--baselineへ同じファイルを渡す。",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--write-baseline", type=pathlib.Path, metavar="PATH", help="push前の実行IDを保存する新しいJSON")
+    mode.add_argument("--write-baseline", type=pathlib.Path, metavar="PATH", help="プッシュ前の実行IDを保存する新しいJSON")
     mode.add_argument(
         "--baseline", type=pathlib.Path, metavar="PATH", help="--write-baselineで保存したJSON。これにない実行だけを待つ"
     )
     mode.add_argument(
         "--wait-sha",
         type=_full_sha,
-        help="baselineを使わずに待つcommitの完全OID",
+        help="baselineを使わずに待つコミットの完全OID",
     )
     parser.add_argument(
         "--pipeline-id",
@@ -202,15 +202,15 @@ def _main(argv: list[str] | None) -> int:
     )
     parser.add_argument(
         "--ref",
-        help=("push先のref（例: refs/heads/main。--baselineでは省略できる）"),
+        help=("プッシュ先のref（例: refs/heads/main。--baselineでは省略できる）"),
     )
     parser.add_argument(
         "--source-ref",
-        help=("push元のローカルのref（例: HEAD。--baselineでは省略できる）"),
+        help=("プッシュ元のローカルのref（例: HEAD。--baselineでは省略できる）"),
     )
     parser.add_argument(
         "--sha",
-        help="対象のcommit。省略すると--source-refかbaselineの値",
+        help="対象のコミット。省略すると--source-refかbaselineの値",
     )
     parser.add_argument("--timeout", type=_positive_float, default=270.0, help="待つ上限の秒数（省略時は270）")
     parser.add_argument("--poll-interval", type=_positive_float, default=20.0, help="確かめる間隔の秒数（省略時は20）")
@@ -232,7 +232,7 @@ def _main(argv: list[str] | None) -> int:
     parser.add_argument(
         "--follow-cancelled",
         action="store_true",
-        help="全ての実行が取り消された時に、後のcommitの成功を代わりに確かめる",
+        help="全ての実行が取り消された時に、後のコミットの成功を代わりに確かめる",
     )
     args = parser.parse_args(argv)
     if args.pipeline_id is not None and (args.pipeline_id <= 0 or args.write_baseline is not None):
@@ -306,15 +306,16 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
     explicit_sha = args.sha.lower() if args.sha is not None and re.fullmatch(r"[0-9a-fA-F]{40}", args.sha) else None
     if args.write_baseline is not None:
         if explicit_sha is None and not matches_local_push_target(forge, args.repo, args.subprocess_timeout):
-            print("[wait_ci] 現在の作業ツリーのpush先と --repo の接続先の一致を確認できません", file=sys.stderr)
+            print("[wait_ci] 現在の作業ツリーのプッシュ先と --repo の接続先の一致を確認できません", file=sys.stderr)
             return finish(
                 EXIT_USAGE,
-                "pushする作業ツリーでホスト付きの `--repo` を指定するか、そのツリーで解決した完全長SHAを `--sha` で指定する",
+                "プッシュする作業ツリーでホスト付きの `--repo` を指定するか、"
+                "そのツリーで解決した完全長SHAを `--sha` で指定する",
             )
         revision = args.sha if args.sha is not None else args.source_ref
         sha = explicit_sha or resolve_sha(revision, args.subprocess_timeout)
         if sha is None:
-            print(f"[wait_ci] {revision}のcommit解決に失敗（git rev-parse）", file=sys.stderr)
+            print(f"[wait_ci] {revision}のコミット解決に失敗（git rev-parse）", file=sys.stderr)
             return finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
         try:
             discover_runs = commit_ci.run_list_fn(forge, args.repo, args.ref, args.subprocess_timeout, allow_unpublished=True)
@@ -372,7 +373,7 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
         else:
             sha = explicit_sha or resolve_sha(args.sha, args.subprocess_timeout)
             if sha is None:
-                print(f"[wait_ci] {args.sha}のcommit解決に失敗（git rev-parse）", file=sys.stderr)
+                print(f"[wait_ci] {args.sha}のコミット解決に失敗（git rev-parse）", file=sys.stderr)
                 return finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
         validate_baseline_context(baseline, forge, args.repo, args.ref, args.source_ref, sha)
     except RunListError as exc:

@@ -22,10 +22,13 @@ from agent_toolkit._common import delegated_session, display_time, private_direc
 
 _NOTICE_NEXT_ACTION = "`notices`の通知を読んで対処し、終了を待つ場合は`atk agents wait`を再実行する"
 _FAILED_RESULT_NEXT_ACTION = (
-    "`agent_message`と`error`で失敗の種類を確かめる。作業を続けられる失敗なら同じsessionへ`atk agents send-message`で継続し、"
+    "`agent_message`と`error`で失敗の種類を確かめる。"
+    "作業を続けられる失敗なら同じセッションへ`atk agents send-message`で継続し、"
     "継続できなければ作業を巻き取る"
 )
-_INTERRUPTED_RESULT_NEXT_ACTION = "中断を要求していない場合は同じsessionへ`atk agents send-message`で継続するか、作業を巻き取る"
+_INTERRUPTED_RESULT_NEXT_ACTION = (
+    "中断を要求していない場合は同じセッションへ`atk agents send-message`で継続するか、作業を巻き取る"
+)
 
 
 def api_retry_next_action(seconds: int) -> str:

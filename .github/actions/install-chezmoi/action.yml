@@ -8,7 +8,7 @@ inputs:
   ssl-revoke-best-effort:
     description: >-
       curlへ--ssl-revoke-best-effortを付けるか（"true"か"false"）。
-      Windowsのrunnerでは証明書の失効確認先へ到達できず取得が失敗することがあるため"true"を渡す
+      Windowsのランナーでは証明書の失効確認先へ到達できず取得が失敗することがあるため"true"を渡す
     required: false
     default: "false"
 runs:
@@ -43,7 +43,7 @@ runs:
             sha256=a1d50490f2ca0106679c4bb2edc38eaec14295f87fd9a8b8c8fe930530f35675
             ;;
           *)
-            echo "::error::chezmoiの導入に対応していないrunnerです: ${RUNNER_OS}-${RUNNER_ARCH}。workflowのruns-onと公式Releaseの対応資材を照合してください。" >&2
+            echo "::error::chezmoiの導入に対応していないランナーです: ${RUNNER_OS}-${RUNNER_ARCH}。ワークフローのruns-onと公式Releaseの対応資材を照合してください。" >&2
             exit 1
             ;;
         esac
@@ -83,7 +83,7 @@ runs:
               sleep 2 || return 1
             fi
           done
-          echo "::error::chezmoiの公式配布物を取得できません（HTTP ${http_status:-不明}、curl $curl_status）。公式Releaseの配信状態とこのstepのcurl出力を照合してください: $url" >&2
+          echo "::error::chezmoiの公式配布物を取得できません（HTTP ${http_status:-不明}、curl $curl_status）。公式Releaseの配信状態とこのステップのcurl出力を照合してください: $url" >&2
           return 1
         }
         if ! download_release; then
@@ -105,11 +105,11 @@ runs:
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [System.IO.Compression.ZipFile]::ExtractToDirectory(\$env:CHEZMOI_ARCHIVE, \$env:CHEZMOI_STAGING)
           "; then
-            echo "::error::chezmoiの公式配布物を展開できません: $archive。このstepの.NETのエラーと作業領域の空き容量を確認してください。" >&2
+            echo "::error::chezmoiの公式配布物を展開できません: $archive。このステップの.NETのエラーと作業領域の空き容量を確認してください。" >&2
             exit 1
           fi
         elif ! tar -xzf "$staging/$archive" -C "$staging" -- "$binary"; then
-          echo "::error::chezmoiの公式配布物を展開できません: $archive。このstepのtarのエラーと作業領域の空き容量を確認してください。" >&2
+          echo "::error::chezmoiの公式配布物を展開できません: $archive。このステップのtarのエラーと作業領域の空き容量を確認してください。" >&2
           exit 1
         fi
         if ! mkdir -p -- "$bin_dir" || ! install -m 0755 -- "$staging/$binary" "$bin_dir/$binary"; then

@@ -29,7 +29,7 @@ from agent_toolkit._git.environment import repository_environment
 lazy import agent_toolkit._git.ssh as ssh
 lazy from agent_toolkit._common import network_failures, network_retry, process_tree
 
-# stale_lockはcommandを使うため、遅延importで実行時の循環を避ける。 pyfltr: allow-comment(判断の理由)
+# stale_lockはコマンドを使うため、遅延インポートで実行時の循環を避ける。 pyfltr: allow-comment(判断の理由)
 lazy from agent_toolkit._git import stale_lock
 
 type _Cwd = str | pathlib.Path | None
@@ -340,7 +340,7 @@ def _network_operation(
 def _lost_ref_race(stderr: bytes | None, cwd: _Cwd) -> bool:
     """refごとの結果の行（`! `で始まる）で見分ける。その行を出さない
     `--quiet`と`--atomic`は、訳されない`cannot lock ref`で見分ける。
-    `! [rejected]`（早送りできない更新とタグの上書き）は、取り直しても変わらない。 pyfltr: allow-comment(外部制約)
+    `! [rejected]`（fast-forwardできない更新とタグの上書き）は、取り直しても変わらない。 pyfltr: allow-comment(外部制約)
     """
     if not isinstance(stderr, bytes):
         return False

@@ -97,7 +97,7 @@ def repeated_failures(payload: dict, since: float) -> dict[str, int]:
         if not lines:
             continue
         # 速い試験や、全部が失敗したPlaywrightは、別の実行でも集計行が同じになる。
-        # 同じ集計行を別の実行と数えるのは、同じコマンドの再実行と、別の実行が書いたと分かるログの表示に限る。
+        # 同じ集計行を別の実行とみなすのは、同じコマンドの再実行と、別の実行が書いたと分かるログの表示に限る。
         # pyfltr: allow-comment(外部制約)
         logged = _logged(command, logs) if display else _Logged(order, command or "")
         commands = shown_by.setdefault(lines[-1], set())

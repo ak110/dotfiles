@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+from collections.abc import Callable
 
 import pytest
 
@@ -20,7 +21,7 @@ from agent_toolkit._atk import (
     publisher,
 )
 from agent_toolkit._atk.wi import background_sync, sync
-from agent_toolkit._common import agents_generation_index, next_action, state_paths
+from agent_toolkit._common import agents_generation_index, next_action, state_paths, usage_settings
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 from agent_toolkit._testing.user_directories import replace_user_directories
@@ -99,7 +100,7 @@ def test_every_mutable_key_has_one_storage() -> None:
     assert {
         "claude_credits_env",
         "claude_payg_env",
-        "weekly_research_x_env",
+        "x_api_env",
         "codex_payg_provider",
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
@@ -123,14 +124,18 @@ def test_settings_reach_other_clone_but_host_values_stay(hosts, capsys):
     assert _main(hosts.tmp_path, "config", "set", "codex_payg_provider", "my-payg") == 0
     assert _main(hosts.tmp_path, "config", "set", "serve_port", "30001") == 0
     assert _main(hosts.tmp_path, "config", "set", "weekly_research_auto_start", "true") == 0
+    assert _main(hosts.tmp_path, "config", "set", "x_api_env", "X_BEARER_TOKEN=fixture-x") == 0
     assert _main(hosts.tmp_path, "config", "set", "agents_concurrency", "3") == 0
     hosts.use("b")
     capsys.readouterr()
-    assert _main(hosts.tmp_path, "config", "get", "codex_payg_provider", "serve_port", "weekly_research_auto_start") == 0
+    assert (
+        _main(hosts.tmp_path, "config", "get", "codex_payg_provider", "serve_port", "weekly_research_auto_start", "x_api_env")
+        == 0
+    )
     shown = capsys.readouterr().out.splitlines()
     assert shown[0] == ""
     assert shown[1] == str(config_settings.serve_default_port())
-    assert shown[2] == config_settings.MUTABLE_KEY_DEFAULTS["weekly_research_auto_start"]
+    assert shown[2:] == ["true", ""]
     assert hosts.local("b") == {}
 
 
@@ -493,7 +498,7 @@ def test_writing_preference_reaches_other_clone(hosts, capsys):
     assert _main(hosts.tmp_path, "config", "get", "write_models") == 0
     assert capsys.readouterr().out.strip() == candidates
     assert {key for key in config_settings.SHARED_SETTING_KEYS if key.endswith("_models")} == set(
-        config_settings.usage_settings.STAGE_MODEL_KEYS
+        usage_settings.STAGE_MODEL_KEYS
     )
 
 
@@ -519,14 +524,14 @@ def test_pending_rebase_defers_stage_model_migration(hosts, capsys, monkeypatch)
     hosts.write_local("a", stored)
 
     def refuse(*_args, **_kwargs):
-        raise config_shared_migration.git_sync.RebaseInProgressError("rebase中", hosts.tmp_path)
+        raise config_shared_migration.git_sync.RebaseInProgressError("リベース中", hosts.tmp_path)
 
     monkeypatch.setattr(config_shared_migration.git_sync, "has_remote", lambda _: False)
     monkeypatch.setattr(sync, "ensure_mutation_allowed", refuse)
     assert _main(hosts.tmp_path, "config", "get", "execute_models") == 0
     out, err = capsys.readouterr()
     assert stored["execute_models"] in out
-    assert "共有設定へ移せなかった: rebase中" in err
+    assert "共有設定へ移せなかった: リベース中" in err
     assert hosts.local("a") == stored
 
 
@@ -583,3 +588,187 @@ def test_publisher_remote_identity(monkeypatch):
     states[:] = [place_status.RemoteState("user@pc", "user@pc", "unanswered")]
     with pytest.raises(ValueError, match="--publisher here"):
         publisher._destination("user@pc")
+
+
+_META = "weekly_meta_auto_start"
+_RESEARCH = "weekly_research_auto_start"
+_ARCHITECTURE = "weekly_architecture_auto_start"
+
+
+def _places(hosts: _Hosts, publishing: str | None) -> Callable[[str], None]:
+    if publishing is not None:
+        notes = hosts.notes["a"]
+        path = notes / "atk-repository-publishers" / "00.json"
+        git.run_git(notes, "pull", "--ff-only")
+        path.parent.mkdir()
+        path.write_text(json.dumps({"host": publishing, "user": "test", "system": "Linux"}), encoding="utf-8")
+        git.commit_all(notes, "publisher")
+        git.run_git(notes, "push")
+
+    def use(name: str) -> None:
+        hosts.use(name)
+        hosts.monkeypatch.setattr(publisher, "here", lambda: publisher.Publisher(name, "test", "Linux"))
+
+    return use
+
+
+def _get(hosts: _Hosts, capsys: pytest.CaptureFixture[str], *keys: str) -> tuple[list[str], str]:
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", *keys) == 0
+    out, err = capsys.readouterr()
+    return out.splitlines(), err
+
+
+def _old_version_saves(hosts: _Hosts, name: str) -> None:
+    notes = hosts.notes[name]
+    git.run_git(notes, "pull", "--ff-only")
+    path = notes / config_settings.SHARED_SETTINGS_FILENAME
+    values = json.loads(path.read_text(encoding="utf-8"))
+    kept = {key: value for key, value in values.items() if not key.startswith("weekly_")}
+    path.write_text(json.dumps(kept | {"claude_code_mode": "false"}), encoding="utf-8")
+    git.commit_all(notes, "old version")
+    git.run_git(notes, "push")
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")], ids=["publishing-first", "other-first"])
+def test_weekly_settings_take_the_publishing_places_values_in_any_update_order(hosts, capsys, order):
+    use = _places(hosts, "a")
+    hosts.write_local("a", {_RESEARCH: "true", "weekly_research_x_env": "X_BEARER_TOKEN=fixture-x"})
+    hosts.write_local("b", {_RESEARCH: "false", _ARCHITECTURE: "true"})
+    for name in order:
+        use(name)
+        _get(hosts, capsys, _RESEARCH)
+    use("a")
+    assert _get(hosts, capsys, _RESEARCH, _ARCHITECTURE, "x_api_env")[0] == ["true", "false", "X_BEARER_TOKEN=[REDACTED]"]
+    use("b")
+    assert _get(hosts, capsys, _RESEARCH, _ARCHITECTURE, "x_api_env")[0] == ["true", "false", ""]
+    assert hosts.local("b") == {}
+
+
+def test_a_dropped_weekly_value_of_another_place_is_reported(hosts, capsys):
+    use = _places(hosts, "a")
+    hosts.write_local("b", {_ARCHITECTURE: "true"})
+    use("b")
+    _, err = _get(hosts, capsys, _ARCHITECTURE)
+    assert f"{_ARCHITECTURE}: この端末の値 true を使わず、全端末で false を使う" in err
+
+
+def test_weekly_settings_dropped_by_an_old_version_come_back(hosts, capsys):
+    use = _places(hosts, "a")
+    hosts.write_local("a", {_RESEARCH: "true", _ARCHITECTURE: "true"})
+    use("a")
+    _get(hosts, capsys, _RESEARCH)
+    use("b")
+    assert _main(hosts.tmp_path, "config", "set", _ARCHITECTURE, "false") == 0
+    use("a")
+    _get(hosts, capsys, _ARCHITECTURE)
+    _old_version_saves(hosts, "b")
+    use("a")
+    assert config_resolution.resolve_mutable_setting(_RESEARCH) == "true"
+    assert _get(hosts, capsys, _RESEARCH, _ARCHITECTURE, "claude_code_mode")[0] == ["true", "false", "false"]
+    use("b")
+    assert _get(hosts, capsys, _RESEARCH, _ARCHITECTURE, "claude_code_mode")[0] == ["true", "false", "false"]
+
+
+def test_turning_a_weekly_setting_off_elsewhere_is_not_undone_by_the_publishing_place(hosts, capsys):
+    use = _places(hosts, "a")
+    use("b")
+    assert _main(hosts.tmp_path, "config", "set", _RESEARCH, "false") == 0
+    hosts.write_local("a", {_RESEARCH: "true"})
+    use("a")
+    shown, err = _get(hosts, capsys, _RESEARCH)
+    assert shown == ["false"] and "共有の値 false を残した" in err
+    for value in ("true", "false"):
+        use("b")
+        assert _main(hosts.tmp_path, "config", "set", _RESEARCH, value) == 0
+        use("a")
+        assert _get(hosts, capsys, _RESEARCH)[0] == [value]
+        assert hosts.local("a") == {_RESEARCH: value}
+
+
+@pytest.mark.parametrize("weekly_first", ["a", "b"])
+def test_unregistered_places_keep_their_own_values_until_one_is_registered(hosts, capsys, weekly_first):
+    use = _places(hosts, None)
+    hosts.write_local("b", {_META: "false"})
+    for name in (weekly_first, "a", "b", "a"):
+        use(name)
+        assert _get(hosts, capsys, _META)[0] == [{"a": "true", "b": "false"}[name]]
+    assert hosts.local("b") == {_META: "false"}
+    use = _places(hosts, "a")
+    use("b")
+    shown, err = _get(hosts, capsys, _META)
+    assert shown == ["true"] and "この端末の値 false を使わず" in err
+
+
+def test_a_single_unregistered_place_keeps_a_weekly_work_off(hosts, capsys):
+    use = _places(hosts, None)
+    hosts.write_local("a", {_META: "false"})
+    use("a")
+    assert _get(hosts, capsys, _META)[0] == ["false"]
+    use = _places(hosts, "a")
+    use("a")
+    assert _get(hosts, capsys, _META)[0] == ["false"]
+    use("b")
+    assert _get(hosts, capsys, _META)[0] == ["false"]
+
+
+def test_a_value_saved_on_the_publishing_place_survives_an_immediate_old_version_save(hosts, capsys):
+    use = _places(hosts, "a")
+    hosts.write_local("a", {_RESEARCH: "true"})
+    use("a")
+    _get(hosts, capsys, _RESEARCH)
+    assert _main(hosts.tmp_path, "config", "set", _RESEARCH, "false") == 0
+    _old_version_saves(hosts, "b")
+    use("a")
+    assert _get(hosts, capsys, _RESEARCH)[0] == ["false"]
+    use("b")
+    assert _get(hosts, capsys, _RESEARCH)[0] == ["false"]
+
+
+def test_a_waiting_copy_does_not_bring_back_the_value_it_read_before_the_save(hosts, capsys):
+    use = _places(hosts, "a")
+    hosts.write_local("a", {_RESEARCH: "true"})
+    use("a")
+    _get(hosts, capsys, _RESEARCH)
+    assert _main(hosts.tmp_path, "config", "set", _ARCHITECTURE, "true") == 0
+    hosts.write_local("a", {_RESEARCH: "true"})
+    lock = config_settings.local_config_lock
+    saved = []
+
+    def save_while_waiting(path):
+        hosts.monkeypatch.setattr(config_settings, "local_config_lock", lock)
+        saved.append(_main(hosts.tmp_path, "config", "set", _RESEARCH, "false"))
+        return lock(path)
+
+    hosts.monkeypatch.setattr(config_settings, "local_config_lock", save_while_waiting)
+    config_local_migration.migrate()
+    assert saved == [0]
+    assert hosts.local("a") == {_RESEARCH: "false", _ARCHITECTURE: "true"}
+
+
+def test_an_unreadable_publisher_moves_no_weekly_value(hosts, capsys):
+    use = _places(hosts, "a")
+    hosts.write_local("b", {_RESEARCH: "true"})
+    use("b")
+    (hosts.notes["b"] / "atk-repository-publishers" / "00.json").write_text("{", encoding="utf-8")
+    assert _get(hosts, capsys, _RESEARCH)[0] == ["true"]
+    assert hosts.local("b") == {_RESEARCH: "true"}
+    path = config_settings.shared_storage_path()
+    assert path is not None and _RESEARCH not in config_settings.load_shared_settings(path)
+
+
+@pytest.mark.parametrize("arguments", [("get",), ("set", "X_BEARER_TOKEN=fixture-x")])
+def test_the_old_name_of_the_x_credentials_guides_to_the_new_one(tmp_path, capsys, arguments):
+    action, *value = arguments
+    assert _main(tmp_path, "config", action, "weekly_research_x_env", *value) == 2
+    assert "x_api_envへ改名した" in capsys.readouterr().err
+
+
+def test_the_x_credentials_accept_only_the_name_that_is_read(tmp_path, capsys):
+    assert _main(tmp_path, "config", "set", "x_api_env", "BEARER_TOKEN=fixture-wrong") == 2
+    error = capsys.readouterr().err
+    assert "使える名前はX_BEARER_TOKENだけ" in error and "fixture-wrong" not in error
+    with pytest.raises(ValueError, match="X_BEARER_TOKEN"):
+        config_screen.update_settings({"action": "set", "key": "x_api_env", "value": "BEARER_TOKEN=fixture-wrong"})
+    assert _main(tmp_path, "config", "set", "claude_payg_env", "CUSTOM_NAME=kept") == 0
+    assert _main(tmp_path, "config", "set", "x_api_env", "X_BEARER_TOKEN=fixture-x") == 0

@@ -153,7 +153,7 @@ async def check_model_override(
         and await run_file_operation(_selects_configured_candidates, model_type, default_type, launch_kind)
     ):
         return []
-    next_action = "該当する工程名で起動し直す。taskではmodel_typeを省略できる。"
+    next_action = "該当する工程名で起動し直す。タスクではmodel_typeを省略できる。"
     if reason == "user_instruction":
         if len(model_type.splitlines()) != 1 or "\r" in model_type or "\n" in model_type:
             raise ActionableError(
@@ -488,7 +488,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         all_uncreated = True
         for attempt in range(1, state.SESSION_INITIALIZATION_ATTEMPTS + 1):
             _LOG.info(
-                "session初期化を開始します: engine=%s attempt=%d/%d model_type=%s launch_kind=%s",
+                "セッション初期化を開始します: engine=%s attempt=%d/%d model_type=%s launch_kind=%s",
                 engine,
                 attempt,
                 state.SESSION_INITIALIZATION_ATTEMPTS,
@@ -507,7 +507,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                     request_prompt=request_prompt,
                 )
                 _LOG.info(
-                    "session初期化が完了しました: engine=%s attempt=%d/%d session_id=%s",
+                    "セッション初期化が完了しました: engine=%s attempt=%d/%d session_id=%s",
                     engine,
                     attempt,
                     state.SESSION_INITIALIZATION_ATTEMPTS,
@@ -528,7 +528,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 all_uncreated = all_uncreated and exc.uncreated
                 timeout_diagnostics.append(f"attempt={attempt}: {exc}")
                 _LOG.warning(
-                    "session初期化timeout: engine=%s attempt=%d/%d exception_type=%s exception=%s",
+                    "セッション初期化タイムアウト: engine=%s attempt=%d/%d exception_type=%s exception=%s",
                     engine,
                     attempt,
                     state.SESSION_INITIALIZATION_ATTEMPTS,
@@ -536,7 +536,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                     exc,
                 )
                 if attempt < state.SESSION_INITIALIZATION_ATTEMPTS:
-                    _LOG.warning("session初期化の失敗を同じ候補で再試行します: engine=%s, 試行=%d", engine, attempt)
+                    _LOG.warning("セッション初期化の失敗を同じ候補で再試行します: engine=%s, 試行=%d", engine, attempt)
                     if isinstance(exc, OrganizationSettingsUnavailable):
                         await asyncio.sleep(state.SESSION_INITIALIZATION_RETRY_INTERVAL)
         assert last_timeout is not None
@@ -558,7 +558,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         self.sessions.pop(session.session_id, None)
 
     async def _await_start_outcome(self, session: SessionState, timeout: float = state.START_AVAILABILITY_TIMEOUT) -> None:
-        """engineの可用性失敗は最初のモデル出力より前に生じるため、モデル出力を観測した時点で待機を打ち切る。
+        """エンジンの可用性失敗は最初のモデル出力より前に生じるため、モデル出力を観測した時点で待機を打ち切る。
         pyfltr: allow-comment(外部制約)
         """
         if self._start_outcome_observed(session):

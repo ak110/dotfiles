@@ -37,7 +37,7 @@ class Inbox(Audits):
         return request if isinstance(request, dict) else {}
 
     def _keeps_judgment(self, session: object) -> bool:
-        """runnerの担当は交代の後もIDが同じで、控えると前の会話の判定を後任に使ってしまう。
+        """ランナーの担当は交代の後もIDが同じで、控えると前の会話の判定を後任に使ってしまう。
         pyfltr: allow-comment(判断の理由)
         """
         return isinstance(session, str) and session in self.orchestrator_sessions() and not agents_db.is_agent_id(session)

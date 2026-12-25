@@ -154,10 +154,10 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
             next_action="サービスを設定したホストを確かめ、systemdのユーザーバスに接続できる状態で再実行する",
         )
     if journal.returncode != 0:
-        why = journal.stderr.strip() or "journalを取得できなかった"
+        why = journal.stderr.strip() or "ジャーナルを取得できなかった"
         outcome.report_failure(
             f"直近ログを取得できない（終了{journal.returncode}）: {why}",
-            next_action="サービスを設定したホストで、journalの読み取り権限を確かめる",
+            next_action="サービスを設定したホストで、ジャーナルの読み取り権限を確かめる",
         )
     return 0 if status_ok and journal.returncode == 0 else 1
 
@@ -220,7 +220,9 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         ready: set[str] = set()
         rows, incomplete = lane_presence.resources()
         queue = snapshot.scan_queue(private_notes, now, entries, actionable=ready, lane_rows=rows)
-        print("リポジトリ・系統:" if queue is not None else "リポジトリ・系統: WIのキューを読めず、区分とレーン数は未取得")
+        print(
+            "リポジトリ・ブランチ:" if queue is not None else "リポジトリ・ブランチ: WIのキューを読めず、区分とレーン数は未取得"
+        )
         for row in [] if queue is None else queue["repositories"] or []:
             print(f"- {row['line']}")
         if waiting is None:
@@ -239,7 +241,7 @@ def stop_request_line(directory: pathlib.Path) -> str | None:
     except OSError, ValueError, KeyError, TypeError:
         return None
     return (
-        f"停止の求め: {at}に受け付け、まだ止まっていない（オーケストレーターのturnの区切りで止まる。"
+        f"停止の求め: {at}に受け付け、まだ止まっていない（オーケストレーターのターンの区切りで止まる。"
         "宛先のない新しい伝言は受け取らず、止まる前に受け取った伝言は次の起動で届ける）"
     )
 
@@ -254,7 +256,7 @@ def handoff_request_line(directory: pathlib.Path, state: dict[str, Any], *, supe
         return None
     if not supervised:
         return f"交代の求め: {at}に受け付け、未成立（スーパーバイザーが停止中のため、次の起動まで進まない）"
-    return f"交代の求め: {at}に受け付け、未成立（今のセッションのturnとバックグラウンドの処理が終わると後任を起動する）"
+    return f"交代の求め: {at}に受け付け、未成立（今のセッションのターンとバックグラウンドの処理が終わると後任を起動する）"
 
 
 def claude_guard_line(now: float) -> str:
@@ -298,13 +300,13 @@ def orchestrator_line(
     if phase == "解除待ち" and usage_wait is not None:
         return f"オーケストレーター: {name}、{usage_wait}"
     if phase == "動作中":
-        return f"オーケストレーター: {name}、動作中（turnを実行中）"
+        return f"オーケストレーター: {name}、動作中（ターンを実行中）"
     if not supervised and phase is not None:
         return f"オーケストレーター: 動いていない（スーパーバイザーが停止中）。直前のセッション: {name}"
     if phase == "起動待ち":
         return f"オーケストレーター: 動いていない（{'。'.join(waits)}）。直前のセッション: {name}"
     if phase == "待機中" and status is not None:
-        return f"オーケストレーター: {name}、turnの区切りで待機中（届いた伝言で再開する）"
+        return f"オーケストレーター: {name}、ターンの区切りで待機中（届いた伝言で再開する）"
     if phase is None:
         return f"オーケストレーター: {name}、セッションの状態を照会できない"
     if status is None:
@@ -355,7 +357,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         ),
     )
     outcome.report_success(
-        "交代の求めを受け付けた。残るバックグラウンドの処理を止めてturnを終えると、スーパーバイザーが後任を起動する。"
+        "交代の求めを受け付けた。残るバックグラウンドの処理を止めてターンを終えると、スーパーバイザーが後任を起動する。"
         f"処理が残る間は交代が始まらない（引き継ぎ: {target}）"
     )
     return 0
@@ -430,7 +432,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
     message = (
-        "停止を求めた。新しいレーンを始めず、オーケストレーターのturnの区切りで止まる。"
+        "停止を求めた。新しいレーンを始めず、オーケストレーターのターンの区切りで止まる。"
         "担当と、WIの所有（`processing`のまま）は残り、次のrunで続く"
     )
     if service.supported() and service.unit_path().exists():
@@ -616,7 +618,7 @@ def cmd_dotfiles_candidate(args: argparse.Namespace) -> int:
     else:
         print(f"状態: {result.status}")
         if result.branch:
-            print(f"系統: {result.branch}")
+            print(f"ブランチ: {result.branch}")
         if result.candidate:
             print(f"候補: {result.candidate}")
         if result.reason:

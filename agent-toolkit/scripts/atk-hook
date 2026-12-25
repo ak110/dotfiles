@@ -9,7 +9,7 @@ uv run --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/atk-hook-uv-ca
 exit 0
 ":"""
 # uvのshimが呼出元や配布元のプロジェクト設定を読む前にcwdを外す。相対起動のパスも保持する。
-# ホストは終了コード2を遮断として扱うため、uvの起動失敗などの非0は非遮断のhookエラー（終了コード1）へ変える。
+# ホストは終了コード2を遮断として扱うため、uvの起動失敗などの非0は非遮断のフックエラー（終了コード1）へ変える。
 # 編集途中のdotfiles作業ツリーは自動fallbackに使わない。現行版の導入と有効状態はCodex公式CLIへ委ね、
 # 古いバージョンの保存管理表は設けない。
 
@@ -39,10 +39,10 @@ _COPY_IGNORE = shutil.ignore_patterns(
 
 
 def _installed_root() -> Path:
-    """既存の名前だけのhook定義に対し、導入済みのCodex pluginを解決する。"""
+    """既存の名前だけのフック定義に対し、導入済みのCodexプラグインを解決する。"""
     try:
         result = subprocess.run(
-            # marketplaceを指定しない一覧はリモートカタログへ接続し、接続先が応答しないと時間上限まで待つ。
+            # マーケットプレイスを指定しない一覧はリモートカタログへ接続し、接続先が応答しないと時間上限まで待つ。
             [shutil.which("codex") or "codex", "plugin", "list", "--json", "--marketplace", _MARKETPLACE],
             capture_output=True,
             text=True,
@@ -54,7 +54,7 @@ def _installed_root() -> Path:
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(f"Codex導入情報の取得失敗: {error}。codex plugin list --jsonを確認する") from error
     if result.returncode != 0:
-        raise ValueError(f"Codex plugin一覧を取得できません: {result.stderr}。codex plugin list --jsonを確認する")
+        raise ValueError(f"Codexプラグイン一覧を取得できません: {result.stderr}。codex plugin list --jsonを確認する")
     try:
         matches = [item for item in json.loads(result.stdout)["installed"] if item.get("pluginId") == _PLUGIN_ID]
     except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as error:
@@ -80,12 +80,12 @@ def _installed_root() -> Path:
         / item["version"]
     )
     if not (root / "agent_toolkit/hook.py").is_file():
-        raise ValueError(f"Codexのhook実体が無い: {root}。codex plugin list --jsonで導入状態を確認し再導入する")
+        raise ValueError(f"Codexのフック実体が無い: {root}。codex plugin list --jsonで導入状態を確認し再導入する")
     return root
 
 
 def _plugin_version(root: Path) -> str | None:
-    """配布物のmanifestからversionを返す。"""
+    """配布物のマニフェストからversionを返す。"""
     for relative in (Path(".codex-plugin/plugin.json"), Path(".claude-plugin/plugin.json")):
         try:
             value = json.loads((root / relative).read_text(encoding="utf-8"))
@@ -98,7 +98,7 @@ def _plugin_version(root: Path) -> str | None:
 
 
 def _usable_root(root: Path, *, version: str | None = None) -> bool:
-    """hookを起動でき、必要ならversionが一致する配布物かを返す。"""
+    """フックを起動でき、必要ならversionが一致する配布物かを返す。"""
     if not (root / "agent_toolkit/hook.py").is_file():
         return False
     if not ((root / "scripts/launch.py").is_file() or (root / "pyproject.toml").is_file()):
@@ -111,10 +111,10 @@ def _claude_cache_root(version: str) -> Path:
 
 
 def select_claude_plugin(installed: object, plugin_id: str, project: Path) -> Path:
-    """公開plugin listの候補から、実効projectとscopeが一致する有効rootを返す。
+    """公開のプラグイン一覧の候補から、実効projectとスコープが一致する有効ルートを返す。
 
     単独複製されるshimでも使えるよう、選別は標準ライブラリだけで完結させる。
-    package側もこの関数を使い、互換hookと資料配送の選別条件を共有する。
+    パッケージ側もこの関数を使い、互換フックと資料配送の選別条件を共有する。
     """
     if not isinstance(installed, list) or any(not isinstance(item, dict) for item in installed):
         raise ValueError("Claude Codeの導入情報の形式が不正: claude plugin list --jsonを確認する")
@@ -137,20 +137,20 @@ def select_claude_plugin(installed: object, plugin_id: str, project: Path) -> Pa
     if not candidates:
         raise ValueError(
             f"Claude Codeの{plugin_id}に適用される導入情報が無い: project={project}。"
-            "claude plugin list --jsonで導入scopeを確認する"
+            "claude plugin list --jsonで導入スコープを確認する"
         )
     priority = max(priorities[item["scope"]] for item in candidates)
     selected = [item for item in candidates if priorities[item["scope"]] == priority]
     if len(selected) != 1:
         raise ValueError(
             f"Claude Codeの{plugin_id}の実効候補が一意でない: {len(selected)}件 project={project}。"
-            "claude plugin list --jsonで同じscopeの重複を確認する"
+            "claude plugin list --jsonで同じスコープの重複を確認する"
         )
     item = selected[0]
     if item.get("enabled") is not True:
         raise ValueError(f"Claude Codeの{plugin_id}は無効: claude plugin list --jsonで有効設定を確認する")
-    # sourceがdirectoryのmarketplaceでは、Claude CodeはinstallPathのcacheではなく配布元のフォルダーを読み込み、
-    # 公開一覧がその所在を`readFromFolder`で示す。scopeの登録が古い版のcacheを指したまま残っても
+    # sourceがdirectoryのマーケットプレイスでは、Claude CodeはinstallPathのキャッシュではなく配布元のフォルダーを読み込み、
+    # 公開一覧がその所在を`readFromFolder`で示す。スコープの登録が古い版のキャッシュを指したまま残っても
     # 実際の読込元を選ぶため、この値を優先する（ユーザーの導入登録は変更しない）。
     folder = item.get("readFromFolder")
     path = folder if isinstance(folder, str) and folder else item.get("installPath")
@@ -160,13 +160,13 @@ def select_claude_plugin(installed: object, plugin_id: str, project: Path) -> Pa
     if not root.is_dir() or not (root / "skills").is_dir():
         raise ValueError(
             f"Claude Codeの{plugin_id}の実体またはskillsが無い: {root}。"
-            "claude plugin list --jsonで導入scopeを確認し、同じscopeへ再導入する"
+            "claude plugin list --jsonで導入スコープを確認し、同じスコープへ再導入する"
         )
     return root
 
 
 def _current_claude_root() -> Path | None:
-    """実行projectの公開導入情報から互換hook用の配布物を返す。"""
+    """実行projectの公開導入情報から互換フック用の配布物を返す。"""
     try:
         result = subprocess.run(
             [shutil.which("claude") or "claude", "plugin", "list", "--json"],
@@ -195,27 +195,27 @@ def _current_claude_root() -> Path | None:
     root = select_claude_plugin(installed, _PLUGIN_ID, Path.cwd())
     if not _usable_root(root):
         raise ValueError(
-            f"Claude Codeのhook実体が無い: {root}。"
-            "claude plugin list --jsonで導入scopeを確認し、同じscopeへ再導入する"
+            f"Claude Codeのフック実体が無い: {root}。"
+            "claude plugin list --jsonで導入スコープを確認し、同じスコープへ再導入する"
         )
     return root
 
 
 def _expected_codex_root(root: Path) -> bool:
-    """復旧先がagent-toolkitのCodex cache直下かを返す。"""
+    """復旧先がagent-toolkitのCodexキャッシュ直下かを返す。"""
     expected_parent = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / _CACHE_RELATIVE
     return root.parent.resolve(strict=False) == expected_parent.resolve(strict=False) and root.name not in {"", ".", ".."}
 
 
 def _restore_from_claude_cache(root: Path) -> Path | None:
-    """同版のClaude Code cacheを欠落したCodex cacheへ原子的に復旧する。"""
+    """同版のClaude Codeキャッシュを欠落したCodexキャッシュへ原子的に復旧する。"""
     if not _expected_codex_root(root):
         return None
     source = _claude_cache_root(root.name)
     if not _usable_root(source, version=root.name):
         return None
     root.parent.mkdir(parents=True, exist_ok=True)
-    # 単独配布のshimは旧版のcacheも復旧するため、パッケージをimportせずにprivate_directory.MODEと同じ権限で作る。
+    # 単独配布のshimは旧版のキャッシュも復旧するため、パッケージをインポートせずにprivate_directory.MODEと同じ権限で作る。
     mode = 0o777 if os.name == "nt" else 0o700
     for _ in range(tempfile.TMP_MAX):
         temporary = root.parent / f".{root.name}-restore-{secrets.token_hex(16)}"
@@ -242,7 +242,7 @@ def _restore_from_claude_cache(root: Path) -> Path | None:
 
 
 def _external_root() -> Path:
-    """個人binから、保持版または独立した配布cacheを解決する。"""
+    """個人binから、保持版または独立した配布キャッシュを解決する。"""
     pinned_value = os.environ.get("PLUGIN_ROOT")
     if pinned_value:
         pinned = Path(pinned_value)
@@ -255,7 +255,7 @@ def _external_root() -> Path:
 
 @contextlib.contextmanager
 def _restored_hook_input(*, antigravity: bool) -> Generator[None]:
-    """project外でのuv起動後、保持版の選別より前に元cwdとstdinを復元する。"""
+    """project外でのuv起動後、保持版の選別より前に元cwdと標準入力を復元する。"""
     raw = sys.stdin.buffer.read()
     payload = json.loads(raw)
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
@@ -263,7 +263,7 @@ def _restored_hook_input(*, antigravity: bool) -> Generator[None]:
         workspace = payload.get("workspacePaths")
         cwd = next((value for value in workspace if isinstance(value, str)), None) if isinstance(workspace, list) else None
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
-        raise ValueError("hook入力のcwdには絶対パスが必要です")
+        raise ValueError("フック入力のcwdには絶対パスが必要です")
     os.chdir(cwd)
     with tempfile.TemporaryFile() as stream:
         stream.write(raw)
@@ -277,7 +277,7 @@ def main(*, restore_cwd: bool = False) -> int:
     antigravity = len(sys.argv) == 3 and sys.argv[1] == "antigravity"
     if len(sys.argv) != 2 and not antigravity:
         print("usage: atk-hook EVENT | atk-hook antigravity EVENT", file=sys.stderr)
-        print("次の操作: hook定義の起動コマンドへホスト形式とイベント名を渡す", file=sys.stderr)
+        print("次の操作: フック定義の起動コマンドへホスト形式とイベント名を渡す", file=sys.stderr)
         return 2
     source = Path(__file__).resolve()
     if restore_cwd:
@@ -285,7 +285,7 @@ def main(*, restore_cwd: bool = False) -> int:
             with _restored_hook_input(antigravity=antigravity):
                 return main()
         except (OSError, ValueError) as error:
-            print(f"hook入力を復元できません: {error}", file=sys.stderr)
+            print(f"フック入力を復元できません: {error}", file=sys.stderr)
             print("次の操作: ホスト入力のJSONと、cwdまたはworkspacePathsの実在する絶対パスを確認する", file=sys.stderr)
             return 1
     try:
@@ -308,12 +308,12 @@ def main(*, restore_cwd: bool = False) -> int:
                 ]
             )
         if not launcher.is_file():
-            raise ValueError(f"hookの起動スクリプトがありません: {launcher}")
+            raise ValueError(f"フックの起動スクリプトがありません: {launcher}")
         os.execv(sys.executable, [sys.executable, str(launcher), "agent_toolkit/hook.py", *sys.argv[1:]])
     except (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.TimeoutExpired) as error:
-        print(f"hookを起動できません: {error}", file=sys.stderr)
+        print(f"フックを起動できません: {error}", file=sys.stderr)
         print(
-            "次の操作: 上記の原因側の導入情報または配布物の起動スクリプトを復旧し、同じhookを再実行する",
+            "次の操作: 上記の原因側の導入情報または配布物の起動スクリプトを復旧し、同じフックを再実行する",
             file=sys.stderr,
         )
         return 1

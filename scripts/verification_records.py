@@ -63,7 +63,7 @@ def _write_records(path: pathlib.Path, records: list[dict[str, Any]], *, now: fl
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps({"records": kept}, ensure_ascii=False, indent=2) + "\n"
     # atomic_writeは使わない。CIが素のpython3で起動する
-    # check_plugin_version.pyも本モジュールをimportするため。 pyfltr: allow-comment(判断の理由)
+    # check_plugin_version.pyも本モジュールをインポートするため。 pyfltr: allow-comment(判断の理由)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -219,7 +219,7 @@ def ci_passed(repo_root: pathlib.Path, base_commit: str) -> bool:
 
 
 def exact_ci_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
-    """HEADそのものの成功記録があり、統合先を含み、未commitの変更（未追跡を含む）が無い時に限る。
+    """HEADそのものの成功記録があり、統合先を含み、未コミットの変更（未追跡を含む）が無い時に限る。
     取り込み前の成功を引き継いだHEADは、統合先と合わせた形をCIが確かめていないため当てはまらない。
     pyfltr: allow-comment(判断の理由)
     """

@@ -80,12 +80,13 @@ def default_target_worktree(repo: pathlib.Path, branch: str) -> pathlib.Path:
     if targets:
         raise ValueError(
             Check.DATA.explain(
-                f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。取り込みに使う1つだけを残す"
+                f"統合先ブランチ {branch} をチェックアウトするworktreeが複数ある: {targets}。取り込みに使う1つだけを残す"
             )
         )
     raise ValueError(
         Check.DATA.explain(
-            f"統合先branch {branch} をcheckoutするworktreeがない。リポジトリ（{repo}）で{branch}をcheckoutしてから再実行する"
+            f"統合先ブランチ {branch} をチェックアウトするworktreeがない。"
+            f"リポジトリ（{repo}）で{branch}をチェックアウトしてから再実行する"
         )
     )
 
@@ -127,12 +128,12 @@ def assert_integration_tree(
             candidates = sorted(path for path, checked_out in registered.items() if checked_out == expected)
             raise ValueError(
                 Check.DATA.explain(
-                    f"worktreeとbranchの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
+                    f"worktreeとブランチの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
                     f"候補: {candidates}）"
                 )
             )
         if actual != expected or _lane_records.common(tree) != record["common_dir"]:
-            raise ValueError(Check.DATA.explain(f"worktreeとbranchの登録が所有記録と異なる: {tree}"))
+            raise ValueError(Check.DATA.explain(f"worktreeとブランチの登録が所有記録と異なる: {tree}"))
         if tree == target and not target_state:
             continue
         assert_quiescent_tree(tree, expected, untracked=tree != target)
@@ -144,7 +145,7 @@ def assert_integration_tree(
 def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = True) -> None:
     tracked, untracked_paths = _worktree_status(tree)
     if tracked or (untracked and untracked_paths):
-        raise ValueError(Check.DATA.explain(f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {tree}"))
+        raise ValueError(Check.DATA.explain(f"取り込み作業ツリーに未コミットまたは未追跡の変更がある: {tree}"))
     for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {name}"))

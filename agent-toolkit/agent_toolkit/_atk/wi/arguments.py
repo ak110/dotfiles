@@ -177,7 +177,7 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
         "--skip-pull",
         action="store_true",
         help=(
-            f"{action_label}対象の選定・確認をremote同期せずローカル状態で行う"
+            f"{action_label}対象の選定・確認をリモート同期せずローカル状態で行う"
             f"（{action_label}の直前は毎回同期する）。--all指定時のみ有効。"
         ),
     )
@@ -221,18 +221,19 @@ def add_adopt_parser(sub: Any) -> None:
         action="append",
         default=None,
         help=(
-            '省略すると、対象リポジトリのgit log --grep "WI: <ファイル名>"で見つかったcommitを記録する（無ければ記録しない）。'
-            "指定時はローカルworktreeとrevisionを検証し、一意な長さの短縮OIDと件名を記録する。短縮OIDと完全OIDのどちらも受理する。"
-            "指定した時も、同じgit log --grepで見つかったcommitを重複なく合わせて記録する。"
-            "worktreeまたはrevisionを解決できない場合は終了コード2で状態変更前に停止する。"
+            '省略すると、対象リポジトリのgit log --grep "WI: <ファイル名>"で見つかったコミットを記録する'
+            "（無ければ記録しない）。"
+            "指定時はローカルworktreeとリビジョンを検証し、一意な長さの短縮OIDと件名を記録する。短縮OIDと完全OIDのどちらも受理する。"
+            "指定した時も、同じgit log --grepで見つかったコミットを重複なく合わせて記録する。"
+            "worktreeまたはリビジョンを解決できない場合は終了コード2で状態変更前に停止する。"
             "対象worktreeの絶対パスを--target-repoへ指定して再実行する。"
-            "複数commitは--commitを反復指定する。--commit=VALUE形式で渡すことを推奨。"
+            "複数コミットは--commitを反復指定する。--commit=VALUE形式で渡すことを推奨。"
         ),
     )
     adopt.add_argument(
         "--skip-push",
         action="store_true",
-        help="管理リポジトリへのpushを省略する。",
+        help="管理リポジトリへのプッシュを省略する。",
     )
     add_force_lease_arg(adopt)
     adopt.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)

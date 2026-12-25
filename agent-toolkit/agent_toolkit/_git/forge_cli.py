@@ -224,14 +224,14 @@ def failure_next_action(
     )
     rendered = [f"`{shlex.join(command)}`" for command in commands]
     if forge == "github":
-        save = "全jobログをmanaged-tempの中のファイルへ保存し、失敗箇所を読んで原因を調べる"
+        save = "全ジョブログをmanaged-tempの中のファイルへ保存し、失敗箇所を読んで原因を調べる"
         if job:
             return f"{rendered[0]}で{save}"
-        return f"{rendered[0]}で失敗jobのIDを取得し、{rendered[1]}の`<job ID>`を置換して失敗jobごとに{save}"
+        return f"{rendered[0]}で失敗ジョブのIDを取得し、{rendered[1]}の`<job ID>`を置換して失敗ジョブごとに{save}"
     prepare = ""
     if inferred_host and platform.system() == "Windows":
         prepare = "待機を実行したシェルで、"
         rendered = _powershell_glab_commands(commands)
     if len(rendered) == 2:
-        return f"{prepare}{rendered[0]}で失敗jobのIDを取得し、{rendered[1]}の`<job ID>`を置換してログを取得し原因を調べる"
+        return f"{prepare}{rendered[0]}で失敗ジョブのIDを取得し、{rendered[1]}の`<job ID>`を置換してログを取得し原因を調べる"
     return f"{prepare}{rendered[0]}で失敗ログを取得して原因を調べる"

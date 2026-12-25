@@ -45,8 +45,8 @@ def test_custom_commands_declare_fast() -> None:
     undecided = sorted(name for name, definition in commands.items() if not isinstance(definition.get("fast"), bool))
     assert not undecided, (
         f"pyproject.tomlのカスタムコマンド{undecided}が`fast`を真偽値で明示していない。"
-        "変更したファイルだけで判定でき数秒以内で終わるチェックは`fast = true`とし、commit時のpre-commitで実行する。"
-        "全体を走査するチェックや、途中のcommitを止めてはならない事情があるチェックは`fast = false`とし、"
+        "変更したファイルだけで判定でき数秒以内で終わるチェックは`fast = true`とし、コミット時のpre-commitで実行する。"
+        "全体を走査するチェックや、途中のコミットを止めてはならない事情があるチェックは`fast = false`とし、"
         "その理由をコメントに書く。"
     )
 
@@ -70,7 +70,7 @@ def test_custom_command_error_patterns_capture_severity() -> None:
 
 
 # pyfltrはtargetsとパスの一致をpathlib.Path.matchで判定して`**`を任意階層として扱わず、サブプロジェクト配下を別設定で実
-# 行し、symlink越しに同一実体へ到達する2つのパスのうち片方だけを残す。 pyfltr: allow-comment(外部制約)
+# 行し、シンボリックリンク越しに同一実体へ到達する2つのパスのうち片方だけを残す。 pyfltr: allow-comment(外部制約)
 AGENT_DOC_TONE_SHAPES = (
     "AGENTS.md",
     "agent-toolkit/skills/*/roles/*.parent.md",
@@ -101,7 +101,7 @@ def _agent_doc_tone_representatives() -> list[str]:
 
 
 @pytest.mark.cpu_limit(
-    5.75, reason="実効pyfltr設定から全追跡ファイルの対象展開とsymlink解決を確認する境界が必要（Linux CI CPU2.642秒）"
+    5.75, reason="実効pyfltr設定から全追跡ファイルの対象展開とシンボリックリンク解決を確認する境界が必要（Linux CI CPU2.642秒）"
 )
 def test_agent_doc_tone_covers_every_population_root() -> None:
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))

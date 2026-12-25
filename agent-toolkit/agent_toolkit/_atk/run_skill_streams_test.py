@@ -26,7 +26,7 @@ from agent_toolkit._testing.run_skill_support import (
 __all__ = ["_engine_env"]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIXのPTYでstderrだけを端末にする結合テスト")
+@pytest.mark.skipif(os.name == "nt", reason="POSIXのPTYで標準エラー出力だけを端末にする結合テスト")
 @pytest.mark.parametrize(
     ("engine", "skill", "mode"),
     [
@@ -99,7 +99,7 @@ def test_tty_progress_arrives_before_child_exits(
                     received = _read_terminal_until(master, "Claudeのセッション識別子:", received)
                 else:
                     (progress_dir / "0").touch()
-                    received = _read_terminal_until(master, "Codexのthread識別子: test-thread", received)
+                    received = _read_terminal_until(master, "Codexのスレッド識別子: test-thread", received)
                 assert process.poll() is None
                 first_message = 0 if engine == "claude" else 1
                 (progress_dir / str(first_message)).touch()

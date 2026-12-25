@@ -10,7 +10,7 @@ from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import add, layout, sync, uwi, uwi_scan
 from agent_toolkit._testing import git_repository
 
-_REPORT = "# 報告: 処理結果\n\n2026-12-06のpackageの作業結果について、この対応で問題ありませんか？\n\n確認した。"
+_REPORT = "# 報告: 処理結果\n\n2026-12-06のパッケージの作業結果について、この対応で問題ありませんか？\n\n確認した。"
 
 
 @pytest.mark.asyncio

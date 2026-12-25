@@ -9,7 +9,7 @@
 判断か操作を名指しできない要素は置かない。
 
 画面の配置は次に従い、実装前と`UI/UXレビュー`で通常幅・狭幅を同種画面と比べる。
-画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを、画面の方針を書いた資料として渡す。
+画面と通知（`atk serve`の画面とWeb Push、フックが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを、画面の方針を書いた資料として渡す。
 
 - 端末間の設定差を見逃さないよう、端末ごとの比較・編集は切替ドロップダウンで隠さず1端末1行で並べる（一覧フィルター・狭幅移動・単一作成先選択は除く）。
   同じアカウントの複数の端末の値は1つにまとめ、合算できないときは理由を添える。
@@ -57,20 +57,20 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 
 - Linuxの実ブラウザー試験はCIと同じ固定のフォント（`agent_toolkit/_testing/browser_fonts.py`）だけで描き、取得できないときに試験が示す取得のコマンドを実行してから再実行する。
 - ホスト環境の無断変更を防ぐため、`make setup-browser`と`make setup-pwsh`は端末所有者の初期セットアップに任せ、エージェントは認可なしにシステム設定を変えない。
-  前提がなければ認可済みの使い捨て環境か、pushしたbranchのCI（`browser-e2e`）で確かめ、どちらもできないときだけ不足と未実施の検証を報告して導入を依頼する。
-- 手動描画は空の一時領域と空きポートで起動し、importの前にホームと状態を隔離する。
+  前提がなければ認可済みの使い捨て環境か、プッシュしたブランチのCI（`browser-e2e`）で確かめ、どちらもできないときだけ不足と未実施の検証を報告して導入を依頼する。
+- 手動描画は空の一時領域と空きポートで起動し、インポートの前にホームと状態を隔離する。
   WI・計画・セッション記録・キャッシュの実体が一時領域にあることを確かめ、領域外のパスや実リモートを拒否し（CLIの現行・旧形式の設定も同じ）、Web Pushとホストを操作する週次処理を起動しない。
   時刻表示を変えたら前日・日付またぎ・冷却を含むデータで確かめる。
   描画はブラウザーツールか既存のPlaywrightで観測し、止め方は本書「手動検証の公開操作」に従う。
-- 失敗時はpytest末尾かCI job要約の「ブラウザー試験の失敗」から証拠の所在を読み、`failure.txt`と`*-trace.zip`で操作を調べる。
+- 失敗時はpytest末尾かCIジョブ要約の「ブラウザー試験の失敗」から証拠の所在を読み、`failure.txt`と`*-trace.zip`で操作を調べる。
   要求の応答や画像の表示が遅れた時は、`*-requests.json`で、サーバーが本文を送り終えた時刻、要求の開始時に応答中だった要求、画像の状態と受信の時刻を比べる。
 
 ### レーンのブラウザー受入
 
 手元では、直している操作の試験だけを、pytestのnode ID（5件まで）か`-k`で指定して動かす。
-ファイル全体は、commitして`uv run --frozen python scripts/ci_candidate.py`を実行し、CIの`browser-e2e`で確かめる。
+ファイル全体は、コミットして`uv run --frozen python scripts/ci_candidate.py`を実行し、CIの`browser-e2e`で確かめる。
 並んだ担当がファイルごと動かすとホストのCPUを使い切るため、レーンでファイルかディレクトリだけを指定すると、共通プラグインが断る。
-確かめたcommitのまま`atk lane submit`へ渡すと、CIは同じ結果を使う。
+確かめたコミットのまま`atk lane submit`へ渡すと、CIは同じ結果を使う。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
 操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
@@ -79,9 +79,9 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 
 | 目的 | データ・代表操作・結果 | 既存テスト（`agent-toolkit/agent_toolkit/_atk/serve/`配下） |
 | --- | --- | --- |
-| WIの登録・回答・編集・状態変更と外部更新時の入力保持 | 隔離WIを開き本文を編集・保存し、表示と保存本文・状態を確かめる。画面制御だけの代用と製品更新・実保存の保証を区別する | 登録は`browser_wi_creation_test.py`、編集・状態変更は`browser_wi_mutation_test.py`。共有fixtureは`agent-toolkit/agent_toolkit/_testing/`の`serve_browser_support.py`（ブラウザーと試験用アプリの起動）、`serve_browser_harness_support.py`（画面の試験の補助）、`serve_browser_wi_support.py`（WIの合成データ） |
+| WIの登録・回答・編集・状態変更と外部更新時の入力保持 | 隔離WIを開き本文を編集・保存し、表示と保存本文・状態を確かめる。画面制御だけの代用と製品更新・実保存の保証を区別する | 登録は`browser_wi_creation_test.py`、編集・状態変更は`browser_wi_mutation_test.py`。共有フィクスチャは`agent-toolkit/agent_toolkit/_testing/`の`serve_browser_support.py`（ブラウザーと試験用アプリの起動）、`serve_browser_harness_support.py`（画面の試験の補助）、`serve_browser_wi_support.py`（WIの合成データ） |
 | 計画の選択・本文・図・変更反映 | 一時計画を一覧から選択し、本文更新後の描画を確認する | `browser_plans_test.py` |
-| 保存済み会話の一覧・検索・選択・発話とツール入力 | 両engineのfixtureを使い、会話を検索・選択して内容を確認する | `browser_sessions_test.py` |
+| 保存済み会話の一覧・検索・選択・発話とツール入力 | 両エンジンのフィクスチャを使い、会話を検索・選択して内容を確認する | `browser_sessions_test.py` |
 
 ## 手動検証の公開操作
 
@@ -136,7 +136,7 @@ pytest末尾の「ブラウザー試験の失敗」で保存先を確認する�
 CIではブラウザー失敗証拠のartifactにある。
 
 CIの画面試験（`browser-e2e`）の失敗を同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の形で起動する。
-起動には`--init`と、CIのjob（`.github/workflows/common-checks.yaml`の`browser-e2e-shards`）の環境変数を加える。
+起動には`--init`と、CIのジョブ（`.github/workflows/common-checks.yaml`の`browser-e2e-shards`）の環境変数を加える。
 `--env PYTHONDONTWRITEBYTECODE=`（空の値）も加え、イメージが止めているバイトコードの保存をCIと同じく有効にする（省くと手元だけが遅くなり、所要を比べられない）。
 準備と実行の条件は`.github/actions/ci-browser-e2e/action.yml`に合わせる。
 `uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`の順に準備する。
@@ -144,5 +144,5 @@ CIの画面試験（`browser-e2e`）の失敗を同じコンテナーで再現�
 - 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
   `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。
 - 試験単位の時間切れや分割に関わる失敗は、`PYTEST_TIMEOUT=90`と`PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加えて再現する。
-  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`と、CIと同じ並列数の`-n 4 --dist=worksteal`を付ける。
-  CIのjobのログの、準備の各段と試験の所要、最後に動いていた試験を、手元の同じ分割と比べる。
+  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したジョブの`--test-shard=<番号>/3`と、CIと同じ並列数の`-n 4 --dist=worksteal`を付ける。
+  CIのジョブのログの、準備の各段と試験の所要、最後に動いていた試験を、手元の同じ分割と比べる。

@@ -152,8 +152,8 @@ def test_claude_root_uses_same_marketplace(tmp_path, monkeypatch):
 
 
 def test_claude_directory_marketplace_uses_folder_actually_read(tmp_path, monkeypatch):
-    # sourceがdirectoryのmarketplaceでは、Claude Code 2.1.326のplugin list --jsonが
-    # 実際の読込元を`readFromFolder`で示し、project scopeの古い登録のinstallPathは読まれない（2026-11-17の観測）。
+    # sourceがdirectoryのマーケットプレイスでは、Claude Code 2.1.326のplugin list --jsonが
+    # 実際の読込元を`readFromFolder`で示し、プロジェクトスコープの古い登録のinstallPathは読まれない（2026-11-17の観測）。
     # pyfltr: allow-comment(外部制約)
     project = tmp_path / "project"
     project.mkdir()

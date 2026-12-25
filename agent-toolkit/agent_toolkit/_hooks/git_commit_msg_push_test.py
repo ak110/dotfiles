@@ -67,7 +67,7 @@ def test_rejects_agent_commit_with_format_error_until_amended(repo: pathlib.Path
 
     rejected = _git(repo, "push", "origin", "main")
     assert rejected.returncode != 0
-    assert "pushを拒否した" in rejected.stderr
+    assert "プッシュを拒否した" in rejected.stderr
     assert "git commit --amend" in rejected.stderr
     assert _remote_head(repo) == published
     new_branch = _git(repo, "push", "origin", "main:refs/heads/topic")
@@ -144,7 +144,7 @@ def test_existing_hook_reading_stdin_does_not_hide_the_violation(repo: pathlib.P
     rejected = _git(repo, "push", "origin", "main")
 
     assert rejected.returncode != 0
-    assert "pushを拒否した" in rejected.stderr
+    assert "プッシュを拒否した" in rejected.stderr
     assert "refs/heads/main" in (repo / "consumed").read_text(encoding="utf-8")
 
 
@@ -158,7 +158,7 @@ def test_existing_hook_failure_is_returned_without_check(repo: pathlib.Path) -> 
     rejected = _git(repo, "push", "origin", "main")
 
     assert rejected.returncode != 0
-    assert "pushを拒否した" not in rejected.stderr
+    assert "プッシュを拒否した" not in rejected.stderr
 
 
 def test_unreadable_range_passes_with_warning(
@@ -181,8 +181,8 @@ def test_unreadable_range_passes_with_warning(
 
     assert git_commit_msg.run_hook("pre-push", ["origin", "unused"], hooks) == 0
     warning = capsys.readouterr().err
-    assert "pushするcommitの書式を検査できなかった" in warning
-    assert "`git push`の結果を確認" in warning and "再度push" not in warning
+    assert "プッシュするコミットの書式を検査できなかった" in warning
+    assert "`git push`の結果を確認" in warning and "再度プッシュ" not in warning
 
 
 def test_rejects_agent_commit_with_wi_line_outside_trailers(repo: pathlib.Path) -> None:
@@ -193,5 +193,5 @@ def test_rejects_agent_commit_with_wi_line_outside_trailers(repo: pathlib.Path) 
     rejected = _git(repo, "push", "origin", "main")
 
     assert rejected.returncode != 0
-    assert "`trailer`として読まれない" in rejected.stderr
+    assert "トレーラーとして読まれない" in rejected.stderr
     assert _remote_head(repo) == published

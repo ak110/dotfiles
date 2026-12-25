@@ -272,7 +272,7 @@ async def test_work_item_warnings_identify_storage_state_and_file(screen_harness
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
-        "API取得失敗の理由を保ち、通知自身が保存先と一覧操作を示す。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.553秒）。"
+        "API取得失敗の理由を保ち、通知自身が保存先と一覧操作を示す。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.553秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

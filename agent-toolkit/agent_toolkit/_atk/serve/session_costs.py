@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -92,7 +93,15 @@ class FamilyCostCache:
                 if isinstance(value, dict) and isinstance(value.get("stamps"), list) and isinstance(value.get("cost"), dict):
                     self._families[key] = value
 
-    def get(self, root: pathlib.Path) -> dict[str, typing.Any] | None:
+    def launches(self) -> launch_tree.LaunchTree | None:
+        return launch_tree.current(self._state_root)
+
+    def get(
+        self, root: pathlib.Path, *, launches: typing.Callable[[], launch_tree.LaunchTree | None] | None = None
+    ) -> dict[str, typing.Any] | None:
+        """`launches`は、多くの家族を続けて確かめる側が、起動の関係の照合をまとめるために渡す。
+        pyfltr: allow-comment(判断の理由)
+        """
         key = str(root)
         with self._lock:
             entry = self._families.get(key)
@@ -103,7 +112,7 @@ class FamilyCostCache:
         # 起動した担当は、家族の記録が変わらないまま増えることも、別の会話へ移ることもある。
         # pyfltr: allow-comment(判断の理由)
         if (conversations := entry["conversations"]) and entry["launched"] != _listed(
-            launch_tree.launched_conversations(launch_tree.current(self._state_root), conversations)
+            launch_tree.launched_conversations((launches or self.launches)(), conversations)
         ):
             return None
         self.request_prices(entry["cost"])
@@ -229,6 +238,7 @@ class FamilyCostWarmer:
 
     def _run(self) -> None:
         flushed_at = time.monotonic()
+        launches = functools.cache(self._cache.launches)
         while True:
             with self._condition:
                 idle = not self._pending and not self._stopping
@@ -237,12 +247,15 @@ class FamilyCostWarmer:
                 flushed_at = time.monotonic()
             with self._condition:
                 while not self._pending and not self._stopping:
+                    launches.cache_clear()
                     self._condition.wait()
                 if self._stopping:
                     return
                 engine, raw_path = self._pending.pop(0)
-            if self._cache.get(pathlib.Path(raw_path)) is not None:
+            if self._cache.get(pathlib.Path(raw_path), launches=launches) is not None:
                 continue
+            # 算出の間に起動の関係が変わり得るため、次の家族から読み直す。 pyfltr: allow-comment(判断の理由)
+            launches.cache_clear()
             result = self._compute(engine, raw_path)
             if result is None:
                 continue
@@ -267,7 +280,7 @@ class FamilyCostWarmer:
                 if self._worker_failure.retry():
                     self._pending = []
                     logger.warning(
-                        "背景計算workerの回収が未確認のため再生成しません: %s。"
+                        "背景計算ワーカーの回収が未確認のため再生成しません: %s。"
                         "一覧のPIDと起動コマンドで対象を確かめ、不要なら終了させてください",
                         self._worker_failure.residual,
                     )

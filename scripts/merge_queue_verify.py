@@ -35,7 +35,7 @@ _CROSS_FILE_TESTS = (
 
 def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
     """共有の実行枠は優先しても実行中の検証の終わりを待つため、短い検査はpyfltrとxdistを使わずに枠の外で動かす。
-    枠を待った検査で、列の全員が最長20分止まった（2026年12月25日）。 pyfltr: allow-comment(判断の理由)
+    枠を待った検査で、マージキューの全員が最長20分止まった（2026年12月25日）。 pyfltr: allow-comment(判断の理由)
     """
     python = [sys.executable, "-E"]
     manifests = git.output(["ls-files", "*.claude-plugin/plugin.json", "*.claude-plugin/marketplace.json"], root).splitlines()
@@ -54,7 +54,7 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
     """型はClaude Codeの更新のたびに用意し直すため、Function hooksを変えた候補だけで求め、なければ変更のせいにしない。
     pyfltr: allow-comment(判断の理由)
     """
-    # hooksは`_common`の.tsも読み込むため、hooks/の外の変更も対象にする。 pyfltr: allow-comment(判断の理由)
+    # フックは`_common`の.tsも読み込むため、hooks/の外の変更も対象にする。 pyfltr: allow-comment(判断の理由)
     checked = [path for path in changed if path.startswith("agent-toolkit/") and path.endswith((".ts", ".tsx"))]
     if not checked and "scripts/check_function_hooks_types.py" not in changed:
         return PASSED
@@ -89,7 +89,7 @@ def _lacks_release(candidate: str) -> bool:
 
 def verify(root: pathlib.Path, candidate: str) -> int:
     if git.output(["rev-parse", "HEAD"], root) != candidate:
-        print(f"merge-queue: HEADが候補{candidate}でない。候補をcheckoutした作業ツリーで実行する。")
+        print(f"merge-queue: HEADが候補{candidate}でない。候補をチェックアウトした作業ツリーで実行する。")
         return UNKNOWN
     git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
     base = git.output(["merge-base", candidate, "origin/develop"], root)
@@ -101,7 +101,7 @@ def verify(root: pathlib.Path, candidate: str) -> int:
     if result := _function_hooks_result(root, changed):
         return result
     if ci_candidate.required_reasons(changed):
-        # 枝をまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、列の全員が遅れる。
+        # ブランチをまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、マージキューの全員が遅れる。
         # pyfltr: allow-comment(判断の理由)
         code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS, local_check=False)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:

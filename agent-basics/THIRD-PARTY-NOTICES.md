@@ -6,7 +6,7 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 
 ## Impeccable
 
-- 原典: [pbakaus/impeccable](https://github.com/pbakaus/impeccable/tree/5e745ace7e151feb2a93d360d0281fe39448b857)（確認commit `5e745ace7e151feb2a93d360d0281fe39448b857`）。
+- 原典: [pbakaus/impeccable](https://github.com/pbakaus/impeccable/tree/5e745ace7e151feb2a93d360d0281fe39448b857)（確認コミット `5e745ace7e151feb2a93d360d0281fe39448b857`）。
 - 取り込んだ資料: `skill/reference/critique.md`、`skill/reference/craft-floor.md`、`skill/reference/operate.md`。
 - 取り込み先:
   - `skills/review-standards/references/execution-review.md`と同じスキルの`SKILL.md`。
@@ -211,7 +211,7 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 
 ## pstack
 
-- 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
+- 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認コミット `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
 - 取り込んだ資料と取り込み先:
   - `skills/technical-writing/SKILL.md`「Pick the mode first」「One document, one mode.」。
     取り込み先は`skills/writing-standards/references/tone-examples.md`と同じスキルの`SKILL.md`。
@@ -266,7 +266,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、バージョン0.9.139）。
+- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認コミット `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、バージョン0.9.139）。
   pstackをClaude Code向けに移植したものである。
 - 取り込んだ資料と取り込み先:
   - `skills/interrogate/SKILL.md`。
@@ -308,7 +308,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/c2463a4db9f83c3f19660ad0c946f5a73ec50fbc/plugins/pstack)の`plugins/pstack/`（確認commit `c2463a4db9f83c3f19660ad0c946f5a73ec50fbc`、バージョン0.9.179）。
+- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/c2463a4db9f83c3f19660ad0c946f5a73ec50fbc/plugins/pstack)の`plugins/pstack/`（確認コミット `c2463a4db9f83c3f19660ad0c946f5a73ec50fbc`、バージョン0.9.179）。
 - 取り込んだ資料と取り込み先:
   - `skills/correct/SKILL.md`「Keep the rule table」と「If the pattern is already common, fail only when a change adds more.」。
     取り込み先は`skills/improve-agent-readiness/SKILL.md`「目標の状態」の層2と層7。
@@ -318,7 +318,7 @@ SOFTWARE.
 
 ## ux-designer-skill
 
-- 原典: [szilu/ux-designer-skill](https://github.com/szilu/ux-designer-skill/tree/c869d32fd8df7bd7fcd1db68e93bd3e89eed5161)（確認commit `c869d32fd8df7bd7fcd1db68e93bd3e89eed5161`）。
+- 原典: [szilu/ux-designer-skill](https://github.com/szilu/ux-designer-skill/tree/c869d32fd8df7bd7fcd1db68e93bd3e89eed5161)（確認コミット `c869d32fd8df7bd7fcd1db68e93bd3e89eed5161`）。
 - 取り込んだ資料: `SKILL.md`。
 - 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
@@ -350,7 +350,7 @@ SOFTWARE.
 
 ## frontend-ui-ux-skill
 
-- 原典: [overseek944/frontend-ui-ux-skill](https://github.com/overseek944/frontend-ui-ux-skill/tree/fa25478d1f50f5dbd4f8119a03524fb14bb4277e)（確認commit `fa25478d1f50f5dbd4f8119a03524fb14bb4277e`）。
+- 原典: [overseek944/frontend-ui-ux-skill](https://github.com/overseek944/frontend-ui-ux-skill/tree/fa25478d1f50f5dbd4f8119a03524fb14bb4277e)（確認コミット `fa25478d1f50f5dbd4f8119a03524fb14bb4277e`）。
 - 取り込んだ資料: `SKILL.md`。
 - 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
@@ -384,12 +384,12 @@ SOFTWARE.
 
 - 参考資料: [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance)。
 - 参照先: `skills/ui-ux-standards/references/web-ui.md`と同じスキルの`SKILL.md`の技術選択基準。
-- 詳細ガイド、コード、文章の転載・翻訳は含めず、必要時に外部skillから取得する。
-  外部skill自体の利用には、配布元のライセンスと第三者表示を適用する。
+- 詳細ガイド、コード、文章の転載・翻訳は含めず、必要時に外部スキルから取得する。
+  外部スキル自体の利用には、配布元のライセンスと第三者表示を適用する。
 
 ## gemini-frontend-design
 
-- 原典: [google-gemini/demolab](https://github.com/google-gemini/demolab/tree/6a5e364114af46a31afd64f833a41e3d83271da6/skills/gemini-frontend-design)の`skills/gemini-frontend-design/`（確認commit `6a5e364114af46a31afd64f833a41e3d83271da6`、著作者はSKILL.mdのmetadataでGoogle Gemini）。
+- 原典: [google-gemini/demolab](https://github.com/google-gemini/demolab/tree/6a5e364114af46a31afd64f833a41e3d83271da6/skills/gemini-frontend-design)の`skills/gemini-frontend-design/`（確認コミット `6a5e364114af46a31afd64f833a41e3d83271da6`、著作者はSKILL.mdのメタデータでGoogle Gemini）。
 - 取り込んだ資料: `SKILL.md`。
 - 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
 - 改変: 生成モデルが指定なしで選びがちな配色、飾りのラベル・チップ・連番・LIVE表示、見出し領域の下の数値帯、宣伝文の水増しを避ける観点を日本語へ再構成し、既存の一覧と箇条へ加えた。
@@ -399,7 +399,7 @@ SOFTWARE.
 
 ## Vercel Web Interface Guidelines
 
-- 原典: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines/tree/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1)（確認commit `e3d624baaf29dc1fc645aff3e38f03e564d2d6b1`）。
+- 原典: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines/tree/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1)（確認コミット `e3d624baaf29dc1fc645aff3e38f03e564d2d6b1`）。
 - 取り込んだ資料: `command.md`。
 - 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
 - Web実装の取り込み先: `skills/ui-ux-standards/references/web-ui.md`と同じスキルの`SKILL.md`。
@@ -432,7 +432,7 @@ SOFTWARE.
 
 ## Move 37
 
-- 原典: [DannyMac180/skills](https://github.com/DannyMac180/skills/tree/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/move-37)（確認commit `6e6ffc686d7e9d5a181fba61ef7c13af294627ca`）。
+- 原典: [DannyMac180/skills](https://github.com/DannyMac180/skills/tree/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/move-37)（確認コミット `6e6ffc686d7e9d5a181fba61ef7c13af294627ca`）。
 - 取り込んだ資料: `move-37/SKILL.md`。
 - 取り込み先: `skills/design-standards/SKILL.md`。
 - 改変: 日本語へ翻訳し、既存の設計判断の基準へ要約・再構成した。
@@ -465,7 +465,7 @@ SOFTWARE.
 
 ## Make Interfaces Feel Better
 
-- 原典: [jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better/tree/7e2fab591128e6d41fa03e04f4a4926136c0b3cf)（確認commit `7e2fab591128e6d41fa03e04f4a4926136c0b3cf`）。
+- 原典: [jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better/tree/7e2fab591128e6d41fa03e04f4a4926136c0b3cf)（確認コミット `7e2fab591128e6d41fa03e04f4a4926136c0b3cf`）。
 - 取り込んだ資料: 原典の `skills/make-interfaces-feel-better/` 配下の `SKILL.md`、`typography.md`、`surfaces.md`、`animations.md`、`icons.md`、`performance.md`。
 - 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/web-ui.md`と同じスキルの`SKILL.md`。
 - 改変: コード例と固定値を除き、判断基準を選んで日本語へ再構成した。

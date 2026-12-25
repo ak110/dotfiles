@@ -189,7 +189,7 @@ def _run(model: _Model, budget: float, *, guarded: bool, monkeypatch: pytest.Mon
         except WebInputError:
             return "guard-rejected", stderr.getvalue()
         except subprocess.CalledProcessError as error:
-            assert error is model.failures[0], "最初のpushとは別の失敗を送出した"
+            assert error is model.failures[0], "最初のプッシュとは別の失敗を送出した"
             return "failed", stderr.getvalue()
     return "succeeded", stderr.getvalue()
 
@@ -199,20 +199,20 @@ def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guar
     if model.accepted and model.wi_edited:
         found.append("上流を照合せずに他の主体のWIの更新を上書きした")
     if model.pushes_after_delivery > 1:
-        found.append("remoteが手元のHEADを既に持つのに追加のpushをした")
+        found.append("リモートが手元のHEADを既に持つのに追加のプッシュをした")
     if model.pushes > 1 + _RETRY_LIMIT:
-        found.append(f"追加のpushが上限{_RETRY_LIMIT}回を超えた")
+        found.append(f"追加のプッシュが上限{_RETRY_LIMIT}回を超えた")
     if model.clock > budget:
         found.append("排他ロックの保持期限を超えた")
     if outcome == "succeeded" and not (model.accepted or model.remote_has_head):
-        found.append("remoteが手元のHEADを持たないのに成功を報告した")
+        found.append("リモートが手元のHEADを持たないのに成功を報告した")
     if outcome != "succeeded" and model.accepted:
-        found.append("remoteが自分のpushを受理したのに失敗を報告した")
+        found.append("リモートが自分のプッシュを受理したのに失敗を報告した")
     refused = bool(model.failures) and model.failures[-1].stderr != _AUTH
     if outcome != "succeeded" and model.remote_has_head and refused and budget == _BUDGETS[0]:
-        found.append("期限に余裕があり、拒否の後にremoteが手元のHEADを既に持つのに失敗した")
+        found.append("期限に余裕があり、拒否の後にリモートが手元のHEADを既に持つのに失敗した")
     if outcome == "failed" and stderr.count(model.failures[0].stderr) != 1:
-        found.append("最初のpushの診断を1回だけ出していない")
+        found.append("最初のプッシュの診断を1回だけ出していない")
     if outcome != "succeeded" and guarded and not model.rolled_back:
         found.append("失敗した照合付きの操作が手元の更新を戻していない")
     if outcome == "guard-rejected" and not model.wi_edited:
@@ -224,7 +224,7 @@ def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guar
 
 
 def _cases(guarded: bool) -> Iterator[tuple[tuple[str, ...], dict[int, str], float]]:
-    """2回目の他の主体のpushは、1回目が対象のWIの外へcommitを足し、残り時間が120秒の時だけ置く。
+    """2回目の他の主体のプッシュは、1回目が対象のWIの外へコミットを足し、残り時間が120秒の時だけ置く。
     上流の前進のたびに取り込む性質は期限に余裕がある時に問われ、件数を試験の所要に収めるためである。
     pyfltr: allow-comment(判断の理由)
     """
@@ -268,7 +268,7 @@ def test_push_retry_keeps_revision_cap_and_deadline_in_all_bounded_schedules(
 
     assert not counterexamples, counterexamples
     assert total == (13 * (31 * 4 + 90) if guarded else 13 * (21 * 4 + 45))
-    assert delivered, "remoteが手元のHEADを既に持つ状態で拒否された順序が無い"
+    assert delivered, "リモートが手元のHEADを既に持つ状態で拒否された順序が無い"
     assert integrated_twice, "上流の前進を2回取り込んで成功した順序が無い"
     assert all(outcomes.get(name) for name in ("succeeded", "failed")), outcomes
     assert not guarded or outcomes.get("guard-rejected"), outcomes

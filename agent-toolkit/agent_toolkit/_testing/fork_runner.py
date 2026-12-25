@@ -108,7 +108,7 @@ def _run_via_server(
                 "stdout_path": str(stdout_path),
                 "stderr_path": str(stderr_path),
                 # env・cwd未指定時も現在の環境・作業ディレクトリを必ず格納する
-                # （fork子がサーバー起動時の環境を継承するとsubprocess.runと同じ環境ではなくなるため）
+                # （フォーク子がサーバー起動時の環境を継承するとsubprocess.runと同じ環境ではなくなるため）
                 # pyfltr: allow-comment(判断の理由)
                 "env": env if env is not None else os.environ.copy(),
                 "cwd": str(cwd) if cwd is not None else os.getcwd(),
@@ -128,16 +128,16 @@ def _run_via_server(
                 finally:
                     _terminate_server()
                 if isinstance(exc, OSError):
-                    raise ForkServerCommunicationError(f"fork-serverとの通信に失敗した: {exc}") from exc
+                    raise ForkServerCommunicationError(f"フォークサーバーとの通信に失敗した: {exc}") from exc
                 raise
             if not response_line:
                 _terminate_server()
-                raise ForkServerCommunicationError("fork-serverが応答を返さなかった")
+                raise ForkServerCommunicationError("フォークサーバーが応答を返さなかった")
             try:
                 response = json.loads(response_line)
             except json.JSONDecodeError as exc:
                 _terminate_server()
-                raise ForkServerCommunicationError(f"fork-serverの応答が不正だった: {exc}") from exc
+                raise ForkServerCommunicationError(f"フォークサーバーの応答が不正だった: {exc}") from exc
             stdout_text = stdout_path.read_text(encoding="utf-8", errors="replace") if stdout_path.exists() else ""
             stderr_text = stderr_path.read_text(encoding="utf-8", errors="replace") if stderr_path.exists() else ""
     if response.get("timeout"):
@@ -167,7 +167,7 @@ def _ensure_server() -> subprocess.Popen[bytes]:
             stdout=subprocess.PIPE,
         )
     except OSError as exc:
-        raise _ServerStartFailed(f"fork-server起動に失敗した: {exc}") from exc
+        raise _ServerStartFailed(f"フォークサーバー起動に失敗した: {exc}") from exc
     _SERVER = server
     return server
 
@@ -204,7 +204,7 @@ atexit.register(_terminate_server)
 
 def _serve() -> None:
 
-    import pyfltr.colloquial  # noqa: F401,PLC0415 -- 事前importが目的でありモジュール自体は未使用
+    import pyfltr.colloquial  # noqa: F401,PLC0415 -- 事前インポートが目的でありモジュール自体は未使用
     import yaml  # noqa: F401,PLC0415 -- 同上
 
     from agent_toolkit._agents_server import (

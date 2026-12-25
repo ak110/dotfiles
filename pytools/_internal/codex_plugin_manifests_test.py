@@ -724,8 +724,8 @@ def test_install_holds_release_while_head_is_ahead_of_upstream(manifest_root: Pa
     catalog_bytes = catalog.read_bytes()
     releases = _published_releases(manifest_root)
 
-    _commit_marker(manifest_root, "push前の統合1")
-    _commit_marker(manifest_root, "push前の統合2")
+    _commit_marker(manifest_root, "プッシュ前の統合1")
+    _commit_marker(manifest_root, "プッシュ前の統合2")
     held = subject.sync_install(manifest_root)
 
     assert held.held_commits == 2
@@ -742,7 +742,7 @@ def test_install_holds_release_while_head_is_ahead_of_upstream(manifest_root: Pa
     release = subject.local_release(manifest_root)
     assert release is not None
     assert release != published
-    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "push前の統合2"
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "プッシュ前の統合2"
 
 
 def _rev(root: Path, revision: str) -> str:
@@ -776,8 +776,8 @@ def test_install_publishes_published_head_while_head_is_ahead(manifest_root: Pat
     module = manifest_root / "agent-toolkit/agent_toolkit/unpushed.py"
     module.parent.mkdir(parents=True, exist_ok=True)
     module.write_text("VALUE = 1\n", encoding="utf-8")
-    _commit_marker(manifest_root, "push前の統合1")
-    _commit_marker(manifest_root, "push前の統合2")
+    _commit_marker(manifest_root, "プッシュ前の統合1")
+    _commit_marker(manifest_root, "プッシュ前の統合2")
     head = _rev(manifest_root, "HEAD")
     status = subprocess.run(
         ["git", "status", "--porcelain", "--", ".", f":!{subject.LOCAL_MARKETPLACE}"],
@@ -807,7 +807,7 @@ def test_install_publishes_published_head_while_head_is_ahead(manifest_root: Pat
     catalog = json.loads((manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE).read_text(encoding="utf-8"))
     assert {item["version"] for item in catalog["plugins"]} == {version, f"1.0.0.{_commit_count(manifest_root, published)}"}
     assert _rev(manifest_root, "HEAD") == head
-    assert (manifest_root / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "push前の統合2"
+    assert (manifest_root / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "プッシュ前の統合2"
     assert module.is_file()
     assert (
         subprocess.run(
@@ -864,7 +864,7 @@ def test_install_publishes_published_head_newer_than_release(manifest_root: Path
     published = _rev(manifest_root, "HEAD")
     _commit_marker(manifest_root, "CI未完了の後続")
     _git(manifest_root, "branch", "-f", "upstream", "HEAD")
-    _commit_marker(manifest_root, "push前の統合")
+    _commit_marker(manifest_root, "プッシュ前の統合")
     head = _rev(manifest_root, "HEAD")
 
     result = subject.sync_install(manifest_root, published_head=published)
@@ -914,9 +914,9 @@ def test_install_publishes_one_commit_while_another_process_merges(
 @pytest.mark.windows
 def test_install_leaves_out_uncommitted_changes_and_counts_them(manifest_root: Path) -> None:
     marker = manifest_root / "agent-toolkit/marker.txt"
-    marker.write_text("commit済み", encoding="utf-8")
+    marker.write_text("コミット済み", encoding="utf-8")
     _install(manifest_root)
-    marker.write_text("未commit", encoding="utf-8")
+    marker.write_text("未コミット", encoding="utf-8")
     (manifest_root / "agent-basics/untracked.txt").write_text("未追跡", encoding="utf-8")
     (manifest_root / "outside.txt").write_text("範囲外", encoding="utf-8")
 
@@ -924,9 +924,9 @@ def test_install_leaves_out_uncommitted_changes_and_counts_them(manifest_root: P
 
     assert result == subject.InstallSync(changed=False, held_commits=0, uncommitted_files=2)
     release = _release(manifest_root)
-    assert (release / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "commit済み"
+    assert (release / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "コミット済み"
     assert not (release / "agent-basics/untracked.txt").exists()
-    assert marker.read_text(encoding="utf-8") == "未commit"
+    assert marker.read_text(encoding="utf-8") == "未コミット"
 
 
 def test_install_leaves_out_test_only_files(manifest_root: Path) -> None:

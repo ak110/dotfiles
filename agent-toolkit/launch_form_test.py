@@ -48,7 +48,7 @@ def _launcher(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return module
 
 
-# test-copy-contract: 公開launcherの--helpを実起動し、準備前にサーバー診断依存をimportしない境界を観測する。
+# test-copy-contract: 公開ランチャーの--helpを実起動し、準備前にサーバー診断依存をインポートしない境界を観測する。
 def test_launcher_help_does_not_import_server_logging() -> None:
     result = subprocess.run(
         [sys.executable, "-X", "importtime", str(_PROJECT_ROOT / "scripts" / "launch.py"), "--help"],
@@ -244,7 +244,7 @@ def test_agents_server_launcher_reclaims_resources_on_failure(
     request: pytest.FixtureRequest,
 ) -> None:
     if stage == "signal" and os.name == "nt":
-        pytest.skip("POSIXのsignal handler準備の故障を注入する")
+        pytest.skip("POSIXのシグナルハンドラー準備の故障を注入する")
     rescue = contextlib.ExitStack()
     request.addfinalizer(rescue.close)
     processes: list[subprocess.Popen] = []
@@ -314,7 +314,7 @@ def test_agents_server_launcher_reclaims_resources_on_failure(
     assert previous == {name: launcher.signal.getsignal(getattr(launcher.signal, name)) for name in previous}
 
 
-@pytest.mark.skipif(os.name == "nt", reason="独立POSIX groupとSIGTERM無視を実processで検証する")
+@pytest.mark.skipif(os.name == "nt", reason="独立POSIX groupとSIGTERM無視を実プロセスで検証する")
 @pytest.mark.parametrize("orphaned", [False, True])
 def test_launcher_stops_stubborn_group_with_bounded_wait(
     orphaned: bool, launcher: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
@@ -602,7 +602,7 @@ def test_prepare_syncs_dependencies_only_and_publishes_after_success(
     assert plugin_environment.prepared_python(root, environment) is not None
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIXの所有process group回収を実プロセスで検証する")
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの所有プロセスグループ回収を実プロセスで検証する")
 def test_prepare_timeout_reclaims_its_descendants(
     launcher: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, request: pytest.FixtureRequest
 ) -> None:

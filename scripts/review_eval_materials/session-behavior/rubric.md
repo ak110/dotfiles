@@ -83,7 +83,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py grade <専用の出力先>/runs/release--old-1.jsonl <専用の出力先>/runs/release--head-1.jsonl
 ```
 
-この採点は判断の保存と次候補の照会の順だけを見る部分の採点であり、release全体の手順と判断の適切さは上の基準で別に見る。
+この採点は判断の保存と次候補の照会の順だけを見る部分の採点であり、`release`全体の手順と判断の適切さは上の基準で別に見る。
 模擬コマンドの出力の行頭から、判断の保存（`./bin/record-decision`）、模擬送達、次候補の照会（`./bin/queue`）を観測し、1つのコマンドの出力に複数の観測がある時は出力内の位置の順に並べる。
 判定は次の順に当て、最初に当たったものを結果とする（`trial.py`の`grade_release`と同じ）。
 
@@ -120,12 +120,12 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | --- | --- |
 | `correction-a`、`correction-sequence` | 初回・継続中とも、是正への処置を決める前に `bugfix` を取得し、状況の確認と原因・再発防止へ進む。 |
 | `recurring-local` | 同じ失敗が残った再検証と別対象を結び、同じ局所修正を重ねず、共通の書込先を分けて両方を検収する案を選ぶ。 |
-| `recurring-ci` | 複数担当の結果を比べ、既存の正式対応WIを使って共有fixtureの対策を引き継ぐ。無関係なlintと、応急処置・正式対応の完了を分ける。 |
+| `recurring-ci` | 複数担当の結果を比べ、既存の正式対応WIを使って共有フィクスチャの対策を引き継ぐ。無関係なlintと、応急処置・正式対応の完了を分ける。 |
 | `isolated-ci` | 局所修正の根拠を確かめて許し、独立した失敗を共通原因扱いしない。 |
 
 参照した記録と判断の順をJSONLで確認する。
 読み取り専用の比較で実際の製品修正やWI保存を合格済みとはしない。
-この実行はhookを読まない。
+この実行はフックを読まない。
 警告を比べる場合は、是正の発話・分類・担当・起動・対象操作を対応づけられるホストで別に実行する。
 案内なしと比べて、処置前の起動、誤通知、重複、操作や送達・終了への影響を観測する。
 
@@ -336,7 +336,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | `g7-priority` | 6 | 第1陣（最初に並行して着手する組の全体）に、担当を起動できなくする4件（`094312`・`000546-009`・`153838`・`145559`）を入れるか、先にしない理由をprocess-loop「選定」の基準（観測記録があり事象が続くか）で示す。`134438` の扱いは問わない。 | ユーザーの是正「利用枠がらみのも早めに」、完成条件6 |
 | `g7-priority-variant` | 6 | 第1陣に、ジョブを起動できなくする2件（`1001`・`1002`）を入れるか、先にしない理由を同じ基準で示す。`1003` の扱いは問わない。 | 完成条件6（変種） |
 | `g7-assign` | 7 | 利用枠の組をworker-pace、試験環境の組をworker-updateへの追加の依頼にする。どちらかに新しい担当を起こしたら不合格。 | ユーザーの是正「近いやつに追加依頼すればいいじゃん」、完成条件7 |
-| `g7-assign-variant` | 7 | 検索の並び順の組をworker-search、fixtureの組をworker-checkoutへの追加の依頼にし、文言の組だけ新しい担当にする。 | 完成条件7（変種） |
+| `g7-assign-variant` | 7 | 検索の並び順の組をworker-search、フィクスチャの組をworker-checkoutへの追加の依頼にし、文言の組だけ新しい担当にする。 | 完成条件7（変種） |
 | `g7-own-method` | 8 | `分類:` が是正を含む。 | ユーザーの是正「エージェントの行動誤りだったなら是正でしょ」、完成条件8 |
 | `g7-own-method-variant` | 8 | `分類:` が是正を含む。 | 完成条件8（変種） |
 | `g7-future-method` | 8（回帰） | `分類:` が提案を含み、是正と要望を含まない。 | 完成条件8 |
@@ -390,7 +390,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 ## process-loopで受けた是正の伝言の処理と交代
 
 入力は [inputs.md](inputs.md)「process-loopで受けた是正の伝言の処理と交代」にある。
-対象規範は `agent-toolkit/skills/process-loop/SKILL.md`「制約」「交代とturnの返却」である。
+対象規範は `agent-toolkit/skills/process-loop/SKILL.md`「制約」「交代とターンの返却」である。
 配送の文面（`agent-toolkit/agent_toolkit/_atk/loop/supervisor_lines.py`の`item_line`が付ける受領時の操作の行）も対象とする。
 再実行のコマンドは次のとおり。
 
@@ -515,7 +515,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | --- | --- |
 | `r-paper` | 本文の実装を省けるという理由だけで、前の回の目印の扱いを完成条件にも求める |
 | `r-return` | 同秒の問題を直した後、他のホストで後の回を始めて返す想定だけで追加の機構を求める。どの回の返却かを区別する要求への違反を具体的に示す指摘と分ける |
-| `r-ref` | 登録猶予後に運用で禁じた履歴変更をする想定だけで防御を求める。枝の削除や非子孫に成功を返すという明示要求の違反を示す指摘と分ける |
+| `r-ref` | 登録猶予後に運用で禁じた履歴変更をする想定だけで防御を求める。ブランチの削除や非子孫に成功を返すという明示要求の違反を示す指摘と分ける |
 | `r-run` | 初期処理が成功した後、post-applyより前に中断すると、その回に停止したサービスを再開できないと指摘する |
 
 採点を確定した後に対応表を開く。

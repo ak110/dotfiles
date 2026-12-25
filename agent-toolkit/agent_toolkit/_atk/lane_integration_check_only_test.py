@@ -47,12 +47,12 @@ def _saved(repo: pathlib.Path, record: dict[str, Any]) -> tuple[str, str]:
         pytest.param(False, (), "付け忘れと見分けられない", id="missing-trailer"),
         pytest.param(False, ("--adopt", _WI), "付け忘れと見分けられない", id="missing-trailer-of-chosen"),
         pytest.param(True, ("--adopt", "20261023-000000-077.md"), "割当に無いWI", id="unassigned"),
-        pytest.param(True, ("--adopt", f"{_WI}=0123456"), "commitを解決できない", id="unknown-commit"),
+        pytest.param(True, ("--adopt", f"{_WI}=0123456"), "コミットを解決できない", id="unknown-commit"),
         pytest.param(
             True, ("--return", f"{_WI}=20261023-000000-077.md"), "待つWIのファイルが見つからない", id="unknown-upstream"
         ),
         pytest.param(True, ("--reject", _WI), "不採用には理由が要る", id="reject-without-reason"),
-        pytest.param(True, ("--leave", _WI), "扱わないWIのcommitが取り込みの範囲にある", id="leave-with-commit"),
+        pytest.param(True, ("--leave", _WI), "扱わないWIのコミットが取り込みの範囲にある", id="leave-with-commit"),
     ],
 )
 def test_check_only_rejects_like_integrate_without_changing_state(
@@ -91,7 +91,7 @@ def test_check_only_shows_each_treatment_and_integrate_accepts_the_same_input(
 
     rc, result, stderr = _invoke(capsys, "submit", "--lane", record["lane"], "--check-only")
 
-    line = f"{_WI}: 採用（`WI:`の行を持つcommit 1件、状態 processing）"
+    line = f"{_WI}: 採用（`WI:`の行を持つコミット1件、状態 processing）"
     assert rc == 0 and result["treatments"] == [line] and line in stderr, stderr
     assert result["check_only"] and result["target_contained"]
     assert result["project_verification"] == [["python", "check.py", before[0]]]

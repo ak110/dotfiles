@@ -288,7 +288,7 @@ async def check_reply(*, subscription: bool) -> None:
     )
     if admission.blocked is not None:
         raise ActionableError(
-            Check.AUTHORITY.explain(admission.blocked.reason + "。新しいturnを開始していない（実行中のturnは止めない）"),
+            Check.AUTHORITY.explain(admission.blocked.reason + "。新しいターンを開始していない（実行中のターンは止めない）"),
             next_action=codex_weekly_reserve.NEXT_ACTION,
         )
 

@@ -191,4 +191,4 @@ def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_pa
     assert progress_evidence_lifecycle.publication_problems(snapshot, assigned) == ((a.key, issue),)
     assigned.publication_results[tmp_path] = (10.0, issue, None)
     findings = progress_evidence_lifecycle.publication_problems(snapshot, assigned)
-    assert findings == ((f"{a.key}、{b.key}", f"公開結果の系統を未確認（{issue}）"),)
+    assert findings == ((f"{a.key}、{b.key}", f"公開結果のブランチを未確認（{issue}）"),)

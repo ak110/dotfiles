@@ -53,7 +53,9 @@ def test_session_start_delivers_current_conversation_identity(
             assert "このセッションの原文が必要な場合" not in output
         other = "conversation-b" if session == "conversation-a" else "conversation-a"
         assert str(tmp_path / (other + ".jsonl")) not in output
-        assert not any(line.startswith(("この会話のセッションID:", "この会話のtranscript:")) for line in output.splitlines())
+        assert not any(
+            line.startswith(("この会話のセッションID:", "この会話のトランスクリプト:")) for line in output.splitlines()
+        )
 
 
 @pytest.mark.parametrize("host,delegated", (("claude", True), ("codex", False), ("codex", True)))
@@ -83,7 +85,7 @@ def test_conversation_identity_notice_is_limited_to_claude_main(
     raw = capsys.readouterr().out
     output = json.loads(raw)["hookSpecificOutput"]["additionalContext"] if raw else ""
     assert "この会話のセッションID:" not in output
-    assert "この会話のtranscript:" not in output
+    assert "この会話のトランスクリプト:" not in output
 
 
 def _document_references(output: str) -> set[str]:

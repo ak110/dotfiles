@@ -43,7 +43,7 @@ def fixtures(value: str) -> pathlib.Path:
         raise ValueError("--basetempは現セッションに新設したpytest-verification-*直下のfixturesを指定する")
     try:
         if paths.is_link(paths.temp_root_path().lstat()):
-            raise ValueError("--basetempの一時rootがリンクを経由する")
+            raise ValueError("--basetempの一時ルートがリンクを経由する")
         path = paths.contained_target(path)
         metadata = parent.lstat()
     except (OSError, managed_temp.ManagedTempError) as error:

@@ -126,7 +126,7 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
     for path in found:
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
-            candidates.append(f"{path}（repo {value.get('repo')}、統合先 {value.get('base_branch')}）")
+            candidates.append(f"{path}（リポジトリ {value.get('repo')}、統合先 {value.get('base_branch')}）")
         except OSError, UnicodeError, ValueError, AttributeError:
             candidates.append(f"{path}（読めない）")
     raise ValueError(
@@ -283,7 +283,7 @@ class ResourceState:
 
 def validate_repository(record: dict[str, typing.Any], repo: pathlib.Path) -> None:
     if common(repo) != record["common_dir"]:
-        raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
+        raise ValueError(Check.DATA.explain("リポジトリのGit共通ディレクトリが所有記録と異なる"))
 
 
 def path_absent(path: pathlib.Path) -> bool:
@@ -299,7 +299,7 @@ def require_worktree(record: dict[str, typing.Any]) -> pathlib.Path:
     if path_absent(worktree):
         raise ActionableError(
             f"レーンの作業ツリーが無い: {worktree}",
-            next_action="レーンを作った時と同じ引数で`atk lane create`を実行し、commit済みの成果から作業ツリーを作り直す。"
+            next_action="レーンを作った時と同じ引数で`atk lane create`を実行し、コミット済みの成果から作業ツリーを作り直す。"
             f"その後に同じ引数で再実行する（割当識別子は{record['lane']}）",
         )
     return worktree
@@ -373,7 +373,7 @@ def is_ancestor(tree: pathlib.Path, ancestor: str, descendant: str) -> bool:
 def main_worktree(repo: pathlib.Path) -> pathlib.Path:
     main = git_worktrees.list_worktrees(repo, timeout=TIMEOUT)[0]
     if main.bare:
-        raise ValueError(Check.MISTAKE.explain("repoが主作業ツリーを持たない。--worktreeで作成先を指定する"))
+        raise ValueError(Check.MISTAKE.explain("リポジトリが主作業ツリーを持たない。--worktreeで作成先を指定する"))
     return main.path.resolve()
 
 

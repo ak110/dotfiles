@@ -29,10 +29,10 @@ for (const kind of ["restart", "runtime change"] as const) {
       on("prompt.submit", (_$, e) => {
         if (e.text.includes(`source="${source}"`)) {
           attempts++;
-          if (attempts === 1 && receipt === "dropped") return { drop: "試験用: promptを受理しなかった" };
-          if (attempts === 1 && receipt === "rejected") throw new Error("試験用: promptを受理しない");
+          if (attempts === 1 && receipt === "dropped") return { drop: "試験用: プロンプトを受理しなかった" };
+          if (attempts === 1 && receipt === "rejected") throw new Error("試験用: プロンプトを受理しない");
           notices.push(e.text);
-          if (attempts === 1 && receipt === "response-lost") throw new Error("試験用: prompt受理後の応答欠落");
+          if (attempts === 1 && receipt === "response-lost") throw new Error("試験用: プロンプト受理後の応答欠落");
         }
         return { text: "" };
       });

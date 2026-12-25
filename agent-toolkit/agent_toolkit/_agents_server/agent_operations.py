@@ -66,7 +66,7 @@ def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict
     unknown = sorted(wanted - SUPPORTED_ENGINES)
     if unknown:
         raise ActionableError(
-            Check.MISTAKE.explain(f"excluded_enginesに未知のengineがあります: {', '.join(unknown)}"),
+            Check.MISTAKE.explain(f"excluded_enginesに未知のエンジンがあります: {', '.join(unknown)}"),
             next_action=f"excluded_enginesには{', '.join(sorted(SUPPORTED_ENGINES))}のいずれかを渡す",
         )
     try:
@@ -487,7 +487,7 @@ def _unexpected_error_next_action(error: Exception) -> str:
             "ホストのCLI（`claude`・`codex`・`agy`・`opencode`）の認証を確かめ、原因を解消して同じ工程で起動し直す。"
             "原因はエラー本文のdiagnosticと、session_idが分かる場合は`atk agents logs <session_id>`で調べる"
         )
-    # Claude Agent SDKの例外（CLIの未導入、接続失敗、プロセス異常）はbackendが包まずに届くため、型の所属で同じ分類にする。
+    # Claude Agent SDKの例外（CLIの未導入、接続失敗、プロセス異常）はバックエンドが包まずに届くため、型の所属で同じ分類にする。
     # pyfltr: allow-comment(外部制約)
     if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
         specific = getattr(error, "next_action", None)

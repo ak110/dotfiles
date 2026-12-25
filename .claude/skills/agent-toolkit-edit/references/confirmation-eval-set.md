@@ -7,9 +7,10 @@
 評価コストの浪費を防ぐため、対象条文を変えたときだけ手動で固定課題を変更前後に実行し、対象外の改訂では省く。
 対象条文と課題は次節で選ぶ。
 
-1. 対象worktreeの `atk info` でplugin rootを確かめ、 `atk run-script multi-turn-trials -- --list` で課題を取得する。
+1. 対象worktreeの `atk info` でプラグインルートを確かめ、 `atk run-script multi-turn-trials -- --list` で課題を取得する。
    公開素材、初期状態、モデル・effort、開示・終了条件、採点基準を変更前後でそろえ、新しい文脈で試す。
    評価汚染を防ぐため被験側には公開素材と対象文書の複製だけを渡し、非公開要件と過去採点は仲介担当が保持する。
+   担当を`atk agents start`で起動する課題では、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「比べる担当へ先行適用を届けない」にも従う。
 2. 機能要件と対話の判断を別々に採点し、質問の要否・時機は対話全体と引用で判定する。
    全試行の条件、文書版、実モデルと設定、結果・根拠・指標は、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「試行の結果の置き場所」に従って残し、合成例を区別する。
 3. 試行費用を抑えつつ揺れを見分けるため、各課題を変更前後1回ずつ試し、合否が反転・悪化した課題だけ両版を同条件の新文脈でもう1回ずつ試す。
@@ -45,7 +46,7 @@
 `screen-look`は実際の質問16件を使うため、公開の素材に置かず（手順1の一覧にも出ない）、private-notesの添付から読む。
 質問ごとに新しい会話で、`agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`として判定させる。
 `質問原稿`には添付の問い・選択肢・尋ねた理由・本文を、`根拠の所在`には「尋ねた理由に書かれたものだけ」を渡し、仮の期待・その理由・回答は渡さない。
-期待は、見た目だけの1・3・5〜10・13が`agent_decides`、見た目以外も含む4・11・14・16が`rewrite`、15が`ask_user`である（12は起草者と別の担当で区分が割れたため、合否に数えない。2は画面だけで答えられないため、改訂前から`rewrite`）。
+期待は、見た目だけの1・3・5〜10・13が`agent_decides`、見た目以外も含む4・11・14・16が`rewrite`、15が`ask_user`である（12は起草者と別の担当で区分が割れたため、合否の判定に含めない。2は画面だけで答えられないため、改訂前から`rewrite`）。
 
 `question-judge`も実際の質問を使うため、同じ形で添付から読み、質問ごとに新しい会話で3回ずつ判定させる。
 新しいディレクトリへ添付を展開し、試す版の`agent-toolkit/skills`と`agent-basics/skills`をその下の`<版>/`へ同じ配置で写す（判定の途中で`draft-wi`なども開くため）。

@@ -44,7 +44,7 @@ timed_stage() {
         ((matched)) || return 1
         limit=$((deadline - SECONDS))
         ((limit > 0)) || return 124
-        capture_uv_command printf '%s\n' 'uvの導入先の記録を現在の実体へそろえるため、公式installerで再導入する。'
+        capture_uv_command printf '%s\n' 'uvの導入先の記録を現在の実体へそろえるため、公式インストーラーで再導入する。'
         capture_uv_command stage_command bash "$root/update_uv.sh" "$uv_path"
     }
     if [[ "${uv_defer_summary:-0}" == 1 ]]; then

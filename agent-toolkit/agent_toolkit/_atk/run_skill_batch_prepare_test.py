@@ -197,7 +197,7 @@ def test_prepare_success_keeps_json_and_forwards_stderr(tmp_path, monkeypatch, c
     assert "警告: 補足" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("detail", ["記録が存在しない", "作業領域を準備できない", "bundleが不正", "表示予算を超えた"])
+@pytest.mark.parametrize("detail", ["記録が存在しない", "作業領域を準備できない", "バンドルが不正", "表示予算を超えた"])
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_prepare_exit_two_preserves_both_diagnostic_streams(tmp_path, monkeypatch, detail) -> None:
     notes = run_skill_batch_test._notes()
@@ -333,7 +333,7 @@ def test_codex_target_without_rollout_waits_until_record_exists(tmp_path, monkey
         hook.setattr(session_activity, "host_process", object)
         hook.setattr(run_skill_weekly, "weekly_auto_start_due", lambda *_args, **_kwargs: False)
         hook.setattr(
-            run_skill_batch_hook.windows_job, "start_independent_process", lambda *_args, **_kw: pytest.fail("batchを起動した")
+            run_skill_batch_hook.windows_job, "start_independent_process", lambda *_args, **_kw: pytest.fail("バッチを起動した")
         )
         run_skill_batch_hook.hook_request({"hook_event_name": "SessionEnd", "session_id": thread_id}, host="codex")
     run_skill_batch_test._target(tmp_path, "one")

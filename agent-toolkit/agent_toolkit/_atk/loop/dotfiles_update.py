@@ -163,7 +163,7 @@ def _select_develop_candidate(repo: pathlib.Path, slug: str, upstream: str, run:
     except ValueError as error:
         return None, f"CI run一覧を解釈できない: {error}"
     if not isinstance(runs, list) or not runs:
-        return None, "developのpushのCI runが見つからない"
+        return None, "developのプッシュのCI runが見つからない"
 
     by_commit: dict[str, list[object]] = {}
     for item in runs:
@@ -308,7 +308,7 @@ def select_candidate(
     elif branch == "master":
         candidate, reason = _select_master_candidate(repo, upstream, run)
     else:
-        return CandidateResult("no_candidate", branch=branch, reason=f"自動更新の対象外の系統: {branch}")
+        return CandidateResult("no_candidate", branch=branch, reason=f"自動更新の対象外のブランチ: {branch}")
 
     if candidate is None:
         return CandidateResult("no_candidate", branch=branch, reason=reason)

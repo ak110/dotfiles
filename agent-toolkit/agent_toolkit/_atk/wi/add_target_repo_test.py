@@ -47,7 +47,7 @@ def test_run_skill_invalid_report_checks_queue_before_any_save(
         try:
             notes.symlink_to(normal, target_is_directory=True)
         except OSError:
-            pytest.skip("ディレクトリのsymlinkを作成できない")
+            pytest.skip("ディレクトリのシンボリックリンクを作成できない")
     elif destination == "worktree":
         notes = cases / "worktree"
         git_repository.run_git(normal, "worktree", "add", "-b", "other", str(notes))
@@ -540,7 +540,7 @@ def test_validate_rejects_unresolvable_frontmatter_target_repo_in_one_failure(tm
             target_commit=None,
         )
 
-    assert "`--target-repo`へローカルworktreeのパスかremote URLを指定" in error_info.value.next_action
+    assert "`--target-repo`へローカルworktreeのパスかリモートURLを指定" in error_info.value.next_action
 
 
 @pytest.mark.parametrize(
@@ -649,18 +649,18 @@ def test_add_preserves_remote_entry_and_draft(
         atk.main(["wi", "add", "--target-repo", str(target), *extra], home=tmp_path, now=_FIXED_DT)
     assert result.value.code == 0
     assert published
-    assert len(sync_workers) == 1, f"今回起動した同期worker: {len(sync_workers)}件"
+    assert len(sync_workers) == 1, f"今回起動した同期ワーカー: {len(sync_workers)}件"
     returncode = sync_workers[0].wait()
-    assert returncode == 0, f"同期workerが異常終了した: 終了コード {returncode}"
+    assert returncode == 0, f"同期ワーカーが異常終了した: 終了コード {returncode}"
     sync_workers.clear()
     status = background_sync.read_status(notes)
-    assert status.get("state") == "synced", f"同期worker終了後の状態が不正: {status}"
+    assert status.get("state") == "synced", f"同期ワーカー終了後の状態が不正: {status}"
     saved = notes / "2024/01" / f"{_FIXED_DT:%Y%m%d-%H%M%S}-001.md"
     assert draft in saved.read_text(encoding="utf-8")
     assert (notes / "2026/10/remote.md").read_bytes() == (peer / "2026/10/remote.md").read_bytes()
     head = git_repository.git_output(notes, "rev-parse", "HEAD")
     assert head == git_repository.git_output(notes, "rev-parse", "@{u}"), "同期完了後も追跡refがHEADと不一致"
-    assert head == git_repository.git_output(origin, "rev-parse", "refs/heads/main"), "同期完了後もbareのrefがHEADと不一致"
+    assert head == git_repository.git_output(origin, "rev-parse", "refs/heads/main"), "同期完了後もベアのrefがHEADと不一致"
     assert draft in git_repository.git_output(origin, "show", f"main:{saved.relative_to(notes).as_posix()}")
     assert git_repository.git_output(notes, "status", "--porcelain") == ""
 

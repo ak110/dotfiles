@@ -95,7 +95,7 @@ def _link_or_copy(source: str, destination: str) -> None:
 
 def _tree_fingerprint(source: Path) -> str:
     """監視は導入先の木と設定の親ディレクトリを広く見るため、内容の変わらないイベントでも再読み込みを要求する。
-    1回の全量複製はCPUを約0.85秒使い、全sessionが同じイベントで別々に複製するため、複製の前に指紋を比べ、変化がなけれ
+    1回の全量複製はCPUを約0.85秒使い、全セッションが同じイベントで別々に複製するため、複製の前に指紋を比べ、変化がなけれ
     ば複製を省く。 pyfltr: allow-comment(判断の理由)
     """
     digest = hashlib.blake2b(digest_size=16)
@@ -270,7 +270,7 @@ class _Changes(FileSystemEventHandler):
 
 class _SharedWatch:
     """agents_serverのプロセス内の接続が共有する、プラグイン入力の変更監視。
-    watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、その上限は
+    ウォッチドッグが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、その上限は
     OSアカウント全体で共有される。
     接続ごとにObserverを持つと、同じ監視先も接続の数だけ確保し、数件の並行委譲で上限に届く。
     pyfltr: allow-comment(外部制約)
@@ -649,7 +649,7 @@ class ClaudePluginReloader:
             return None
         scope, enabled = entry.get("scope"), entry.get("enabled")
         if not isinstance(scope, str) or scope not in _LOADABLE_SCOPES or sources is not None and scope not in sources:
-            _LOG.debug("プラグイン監視の対象外: scopeが利用対象でない")
+            _LOG.debug("プラグイン監視の対象外: スコープが利用対象でない")
             return None
         if enabled is not True:
             _LOG.debug("プラグイン監視の対象外: enabledがtrueでない")
@@ -813,12 +813,12 @@ class ClaudePluginReloader:
             try:
                 manifest = plugin_manifest.read(root)
             except FileNotFoundError as error:
-                raise PluginReloadError(f"明示プラグインのmanifestがない: {root}。SDK options.pluginsを確認する") from error
+                raise PluginReloadError(f"明示プラグインのマニフェストがない: {root}。SDK options.pluginsを確認する") from error
             except plugin_manifest.PluginManifestError as error:
-                raise PluginReloadError(f"プラグインのmanifestが不正: {root}。nameとversionを確認する") from error
+                raise PluginReloadError(f"プラグインのマニフェストが不正: {root}。nameとversionを確認する") from error
             name, version = manifest.get("name"), manifest.get("version")
             if not isinstance(name, str) or not name or version is not None and not isinstance(version, str):
-                raise PluginReloadError(f"プラグインのmanifestが不正: {root}。nameとversionを確認する")
+                raise PluginReloadError(f"プラグインのマニフェストが不正: {root}。nameとversionを確認する")
             expected[root] = name, version
         return expected
 

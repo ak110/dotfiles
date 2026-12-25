@@ -12,6 +12,6 @@ foreach ($task in $tasks) {
   $disabled = Disable-ScheduledTask -TaskPath $task.TaskPath -TaskName $task.TaskName
   Write-Output "TaskPath=$($disabled.TaskPath) TaskName=$($disabled.TaskName) State=$($disabled.State)"
   if ("$($disabled.State)" -ne 'Disabled') {
-    throw "予約タスクを無効化できなかった: $($task.TaskPath)$($task.TaskName)。Get-ScheduledTaskの状態と権限を確認し、runnerの問題としてGitHub Actionsの管理者へ報告してください。"
+    throw "予約タスクを無効化できなかった: $($task.TaskPath)$($task.TaskName)。Get-ScheduledTaskの状態と権限を確認し、ランナーの問題としてGitHub Actionsの管理者へ報告してください。"
   }
 }

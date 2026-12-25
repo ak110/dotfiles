@@ -376,7 +376,7 @@ def test_dispatch_reports_saved_relative_path_for_direct_working_plan(
 
     assert result == 0
     assert capsys.readouterr().out == (
-        f"成功: 処理対象WI一覧と付属記録を`private-notes/plans/`へ移動してローカルにcommitした: "
+        f"成功: 処理対象WI一覧と付属記録を`private-notes/plans/`へ移動してローカルにコミットした: "
         f"{year}/{month}/{relative.name}\n"
     )
 

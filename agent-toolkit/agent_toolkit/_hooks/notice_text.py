@@ -91,7 +91,7 @@ SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
 )
 _UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
 _UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
-HOOK_OUTPUT_OVER_LIMIT_BODY = "hookの出力上限を超過。"
+HOOK_OUTPUT_OVER_LIMIT_BODY = "フックの出力上限を超過。"
 HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "セッションIDが無いため詳細を保存できなかった。"
 HOOK_OUTPUT_PATH_TOO_LONG_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細の保存先パスが長すぎるため参照を返せなかった。"
 _HOOK_OUTPUT_SAVE_FAILED_BODY = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細を保存できなかった（{error_type}）。"
@@ -122,7 +122,7 @@ BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
     "一時領域（managed-temp）の外へ退避の複製（名前に`.bak`・`.orig`・`backup`を含む書込先）を作ろうとしている。"
     "`ssh`で別ホストへ渡すスクリプトの中の書込も含む。",
     "作業ツリーへの残存物混入を防ぐため、変更前の内容を`Git`などの履歴から取り戻せる、値が分かっていて書き直せる、生成し直せる、のいずれかなら退避を作らないでください。"
-    "取り戻せない時だけ、その作業の一時領域（managed-temp、別ホストではそのホストの一時`root`）へ置き、"
+    "取り戻せない時だけ、その作業の一時領域（managed-temp、別ホストではそのホストの一時ルート）へ置き、"
     "変更を確かめた後に同じ作業の中で消してください"
     "（`agent-toolkit:run-commands/SKILL.md`「設定領域を変更する前の退避」）。",
 )
@@ -244,7 +244,7 @@ ASSEMBLY: dict[str, str] = {
     "AWAITING_RESULT_SUMMARY_BODY": "{identifier}（返却から {seconds} 秒）",
     "PENDING_DELEGATES": "未回収: {identifiers}",
     "COMPACT_OWN_WAIT": "自セッションが待機中: {identifiers}。",
-    "COMPACT_NO_OWN_WAIT": "自セッションに有効な待機なし。別セッションの待機は自分の待機に数えない。",
+    "COMPACT_NO_OWN_WAIT": "自セッションに有効な待機なし。別セッションの待機は自分の待機に含めない。",
     "COMPACT_RESTART_WAIT": "待機の再開が必要: {identifiers}。自セッションから `atk agents wait` で回収してください。",
     "COMPACT_KEEP_WAIT": "待機の再開は不要。",
     "COMPACT_AWAITING_DELEGATES": "応答待ち: {summary}。役割が求める指示を `atk agents send-message` で返してください。",
@@ -324,7 +324,7 @@ ASSEMBLY: dict[str, str] = {
     "ATK_OUTPUT_LOSS_TIMEOUT": "`Claude Code`の`Bash`では`timeout=600000`を指定してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"
-    "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（`clone`は不要）。",
+    "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（クローンは不要）。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_2": "編集せず、必要な変更をユーザーへ報告してください。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_3": "未登録のため、`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」"
     "に従って登録を確認してください。承認後に`atk config repos add {repo_id} --edit allow`を実行してください。",
@@ -339,10 +339,10 @@ ASSEMBLY: dict[str, str] = {
     "CLAUDE_CONVERSATION_SOURCE_BODY": "セッションの原文の所在を入力から取得できない。`CLAUDE_CODE_SESSION_ID`を確認し、"
     "`atk run-script session-review-evidence -- --claude-session-id <確認したID> --user-events`で取得してください。",
     "CLAUDE_CONVERSATION_SOURCE_BODY_2": "このセッションの原文が必要な場合は`{command}`で取得してください。",
-    "BATCH_ANALYSIS_RECORD_BODY": "`batch`の分析記録: `{path}`。記録が無ければ "
+    "BATCH_ANALYSIS_RECORD_BODY": "バッチの分析記録: `{path}`。記録が無ければ "
     "`atk run-script session-review-state -- prepare-analysis` を実行してください。",
     "NO_MISSING_BATCH_ANALYSIS_ITEMS": "なし",
-    "BATCH_ANALYSIS_RECORD_BODY_2": "`batch`の分析記録: `{path}`。未完了の対象: {missing}。",
+    "BATCH_ANALYSIS_RECORD_BODY_2": "バッチの分析記録: `{path}`。未完了の対象: {missing}。",
     "SESSION_TEMP_BODY": "このセッションのmanaged-temp: {path}\n一時ファイルは直下へ置いてください。`/tmp`は使わないでくださ"
     "い。テスト・ツールは`TMPDIR`などの一時領域の環境変数を変えずに実行してください。委譲先のmanaged-temp・専用一時領域の通知"
     "を優先してください。未通知ならこの領域を指定してください。指定の入出力ファイルは読み書きしてよい。",
@@ -353,7 +353,7 @@ ASSEMBLY: dict[str, str] = {
     "。素の`claude`では次の起動から反映される。",
     "CODEX_NOTICE_REFERENCE_FIX": "保存した通知を取得し、必要な対処を行ってください。",
     "CODEX_NOTICE_UNAVAILABLE_REASONS": "セッションIDが無いため保存できなかった。",
-    "CODEX_NOTICE_UNAVAILABLE_REASONS_2": "hook入力のセッションID",
+    "CODEX_NOTICE_UNAVAILABLE_REASONS_2": "フック入力のセッションID",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_3": "保存先のパスが通知枠を超えた。",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_4": "短いパスに収まる配置",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_5": "通知の一時保存に失敗した（{error_type}）。",

@@ -48,13 +48,13 @@ main() {
     if [ -d "$SRC_DIR/.git" ]; then
         echo "更新: $SRC_DIR"
         git -C "$SRC_DIR" fetch --quiet --depth 1 origin "$BRANCH" ||
-            _fail "$REPO_URL のbranch $BRANCH を取得できませんでした。ネットワーク設定（GitHubへの接続）を確認してください。"
+            _fail "$REPO_URL のブランチ $BRANCH を取得できませんでした。ネットワーク設定（GitHubへの接続）を確認してください。"
         git -C "$SRC_DIR" reset --quiet --hard FETCH_HEAD ||
             _fail "$SRC_DIR を取得したコミットへ更新できませんでした。$SRC_DIR を削除してから再実行してください。"
     else
         echo "取得: $REPO_URL ($BRANCH) -> $SRC_DIR"
         git clone --quiet --depth 1 --branch "$BRANCH" "$REPO_URL" "$SRC_DIR" ||
-            _fail "$REPO_URL のbranch $BRANCH をcloneできませんでした。ネットワーク設定（GitHubへの接続）と取得先の書込権限を確認してください。"
+            _fail "$REPO_URL のブランチ $BRANCH をクローンできませんでした。ネットワーク設定（GitHubへの接続）と取得先の書込権限を確認してください。"
     fi
 
     echo "依存の準備: $RUNTIME_DATA"

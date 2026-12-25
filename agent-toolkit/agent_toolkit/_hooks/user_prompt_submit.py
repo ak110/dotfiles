@@ -62,7 +62,7 @@ def _is_machine_injected(payload: dict, prompt: str) -> bool:
 
     判定入力は次の4系統とし、いずれかが成立したターンを機械注入とする。
 
-    1. payloadの`source`が存在し、値が`user`以外であること
+    1. ペイロードの`source`が存在し、値が`user`以外であること
     2. 委譲先として起動されていること
     3. `prompt`がハーネスの挿入する包みで始まること
     4. `prompt`の1行目が機械生成の本文を示す`atk-auto`（旧形式を含む）の開始タグを含むこと

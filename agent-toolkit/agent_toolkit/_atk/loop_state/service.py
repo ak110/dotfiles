@@ -3,13 +3,13 @@
 設定`process_loop_service`の保存で`config.save_mutable_settings`が`saving`を呼び、設定を書き込む前にサービスの状態を設定値へそろえる。
 `atk serve`と違い`update-dotfiles`ではなく設定の保存を契機にするのは、設定画面で有効にした時点で起動するためである。
 設定は環境変数で上書きしない（`SAVED_ONLY_KEYS`）。保存と連動しない値のために、サービスの状態と画面の表示がずれるのを防ぐ。
-有効にするとunitを配置して起動し、スーパーバイザーがサービスの中で稼働したことを確かめてから戻る。
-unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
+有効にするとユニットを配置して起動し、スーパーバイザーがサービスの中で稼働したことを確かめてから戻る。
+ユニットは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
 異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。スーパーバイザーの状態はファイルにあるので、起動し直したスーパーバイザーが続きから動く。
 `atk wi process-loop stop`による終了は終了コード0なので、systemdは起動し直さない。
 オーケストレーターが続けて止まったときはスーパーバイザーが終わらずに休止して再び試すので（`supervisor.py`の`FAILURE_PAUSE_SECONDS`）、systemdの起動し直しに頼らない。
 
-unitの`ExecStart`はログインシェルの`atk`を使う。配布物のパス（`releases/<ハッシュ>/`）は更新で退役するため書かない。
+ユニットの`ExecStart`はログインシェルの`atk`を使う。配布物のパス（`releases/<ハッシュ>/`）は更新で退役するため書かない。
 サービスを止めても共有のagents_serverと担当のCLIが続くように、全世代が別のcgroupへ移ってから停止対象を広げる。
 pyfltr: allow-comment(判断の理由)
 """
@@ -299,7 +299,7 @@ def enable() -> Restore:
 
 
 def disable_autostart() -> None:
-    """終了待ちで止まるスーパーバイザーが自分のサービスの中から呼ぶため、`disable --now`もunitの削除も使わない。
+    """終了待ちで止まるスーパーバイザーが自分のサービスの中から呼ぶため、`disable --now`もユニットの削除も使わない。
     pyfltr: allow-comment(判断の理由)
     """
     if os.environ.get(storage_locations.STORAGE_ROOT_ENV) or not supported() or not unit_path().exists():

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import pathlib
+import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -45,7 +47,7 @@ def _runner_entry(agent: agents_db.Launched) -> Entry:
         cwd=agent.cwd,
         server_instances=(),
         readable=True,
-        # 会話が始まる前の起動はまだ作業を始めていないため、保留に数えない。 pyfltr: allow-comment(判断の理由)
+        # 会話が始まる前の起動はまだ作業を始めていないため、保留に含めない。 pyfltr: allow-comment(判断の理由)
         pending=agent.working and agent.state != "starting",
         claimed=False,
         released=agent.state == "closed",
@@ -118,23 +120,46 @@ def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
     return pending
 
 
-def result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path | None = None) -> bool:
-    state_root = _state_paths.state_dir() if state_root is None else state_root
-    return session_id not in pending_session_ids(state_root) and _result_consumed(session_id, turn_seq, state_root)
+class CollectedResults:
+    """登録簿と結果の置き場所を1回だけ読み、多くの担当の回収済みを続けて判定する。
 
+    担当ごとに読み直すと、費用が、判定する担当の数と残っている会話の数の積になる。
+    読んだ後に出て受け取られた結果は、受け取る側が結果を消す前に付ける印の時刻で見分け、読み直してから判定する。
+    pyfltr: allow-comment(判断の理由)
+    """
 
-def _result_consumed(session_id: str, turn_seq: int, state_root: pathlib.Path) -> bool:
-    prefix = f"{turn_seq}-"
-    published = False
-    for root in session_layout.list_root_session_ids(state_root, strict=True):
-        results = session_layout.results_directory(root, state_root)
-        with contextlib.suppress(FileNotFoundError), os.scandir(results) as listed:
-            if any(session_layout.result_session_id(pathlib.Path(item.name)) == session_id for item in listed):
-                return False
-        markers = session_layout.published_markers_directory(results, session_id)
-        with contextlib.suppress(FileNotFoundError), os.scandir(markers) as listed:
-            published = published or any(item.name.startswith(prefix) for item in listed)
-    return published
+    def __init__(self, state_root: pathlib.Path | None = None) -> None:
+        self._state_root = _state_paths.state_dir() if state_root is None else state_root
+        self._read_ns = 0
+
+    @functools.cached_property
+    def _pending(self) -> set[str]:
+        self._read_ns = time.time_ns()
+        return pending_session_ids(self._state_root)
+
+    @functools.cached_property
+    def _markers(self) -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        for root in session_layout.list_root_session_ids(self._state_root, strict=True):
+            results = session_layout.results_directory(root, self._state_root)
+            with contextlib.suppress(FileNotFoundError), os.scandir(results / session_layout.PUBLISHED_DIRECTORY) as listed:
+                for item in listed:
+                    found.setdefault(item.name, []).append(item.path)
+        return found
+
+    def collected(self, session_id: str, turn_seq: int) -> bool:
+        if session_id in self._pending:
+            return False
+        prefix = f"{turn_seq}-"
+        for directory in self._markers.get(session_id, ()):
+            marks: list[int] = []
+            with contextlib.suppress(FileNotFoundError), os.scandir(directory) as listed:
+                marks = [item.stat().st_mtime_ns for item in listed if item.name.startswith(prefix)]
+            if marks:
+                if max(marks) >= self._read_ns - derived_index.RECENT_NS:
+                    del self._pending
+                return session_id not in self._pending
+        return False
 
 
 def recorded_server_instances(state_root: pathlib.Path | None = None) -> set[str]:

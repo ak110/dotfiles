@@ -96,7 +96,7 @@ def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
         if args[0] == "commit" and not injected:
             injected = True
             (peer / "plans").mkdir()
-            (peer / "plans" / "memo.md").write_text("他のcloneの変更\n", encoding="utf-8")
+            (peer / "plans" / "memo.md").write_text("他のクローンの変更\n", encoding="utf-8")
             git_repository.run_git(peer, "add", "plans/memo.md")
             git_repository.run_git(peer, "commit", "-m", "peer update")
             git_repository.run_git(peer, "push")
@@ -117,7 +117,7 @@ def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
     with pytest.raises(SystemExit, match="1"):
         atk.main(["wi", "commit"], home=tmp_path)
     assert "plans/memo.md" in capsys.readouterr().err
-    assert dirty.read_text(encoding="utf-8") == "他のcloneの変更\n"
+    assert dirty.read_text(encoding="utf-8") == "他のクローンの変更\n"
     (copy,) = (local / "conflicts").glob("*/plans/memo.md")
     assert copy.read_text(encoding="utf-8") == "書きかけ\n"
     assert git_repository.git_output(local, "status", "--porcelain") == "?? __pycache__/"
@@ -180,7 +180,7 @@ def test_push_reports_output_of_unresolved_first_push(
     assert exc_info.value is original_error
     stderr = capsys.readouterr().err
     assert "rejected stdout\nrejected stderr\n" in stderr
-    assert "private-notesのpushに失敗した" in stderr
+    assert "private-notesのプッシュに失敗した" in stderr
 
 
 @pytest.mark.usefixtures("remote_sync")
@@ -345,7 +345,7 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     assert [argv[-1] for argv in commands] == ["status"]
     assert "remote.txt" in git_repository.git_output(peer, *commands[0][1:])
     assert stderr.count("失敗: ") == 1
-    assert "private-notesのpullに失敗した" not in stderr
+    assert "private-notesのプルに失敗した" not in stderr
     lines = stderr.splitlines()
     failure_end = next(index for index, line in enumerate(lines) if line.startswith("次の操作: "))
     assert "`atk wi commit`" in lines[failure_end] and "rebase" not in lines[failure_end]

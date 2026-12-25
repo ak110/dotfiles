@@ -1,8 +1,8 @@
-"""`atk serve`の計画ファイル画面が読む計画rootの定義と、root配下の対象判定、走査、全文検索。
+"""`atk serve`の計画ファイル画面が読む計画ルートの定義と、ルート配下の対象判定、走査、全文検索。
 ローカルの計画を読む`_atk/serve/plans/`と、SSH先で動くリモートヘルパー（`atk_serve_plans_remote_helper.py`）が本モジ
 ュールを共有し、同じ判定で一覧・本文・検索・変更通知の対象を決める。
 リモートヘルパーは`uv run --no-project --with watchdog --with platformdirs`で起動するため、本モジュールと
-importするすべてのモジュールは標準ライブラリ、`platformdirs`、`watchdog`と、それらだけに依存する
+インポートするすべてのモジュールは標準ライブラリ、`platformdirs`、`watchdog`と、それらだけに依存する
 `agent_toolkit`のモジュールに限る。 pyfltr: allow-comment(判断の理由)
 """
 
@@ -88,7 +88,7 @@ def _private_notes_result() -> tuple[pathlib.Path | None, str | None]:
         value = _private_notes.default_private_notes()
     except Exception as error:  # noqa: BLE001  # 取得失敗を警告として呼び出し元へ返す
         warning = f"private_notesの取得に失敗しました: {error}"
-        logger.warning("%s。旧rootを継続します", warning)
+        logger.warning("%s。旧ルートを継続します", warning)
         return None, warning
     return _canonical(pathlib.Path(value)), None
 
@@ -188,7 +188,7 @@ def root_info(spec: RootSpec) -> dict[str, typing.Any]:
 
 def root_warning(root: pathlib.Path) -> str | None:
     if root.exists() and not root.is_dir():
-        return "rootがディレクトリではありません"
+        return "ルートがディレクトリではありません"
     return None
 
 
@@ -230,13 +230,13 @@ def scan_root(
                     continue
                 st = path.stat()
             except OSError as error:
-                warning = f"rootの走査に失敗しました: {error}"
+                warning = f"ルートの走査に失敗しました: {error}"
                 continue
             rel = path.relative_to(root).as_posix()
             observed[rel] = _creation_times.observed_creation_epoch(st)
             scanned.append({"path": rel, "name": path.name, "mtime_epoch": st.st_mtime})
     except OSError as error:
-        warning = f"rootの走査に失敗しました: {error}"
+        warning = f"ルートの走査に失敗しました: {error}"
 
     resolved = _creation_times.update_creation_time_index(
         host,

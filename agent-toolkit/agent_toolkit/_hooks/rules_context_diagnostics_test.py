@@ -38,7 +38,7 @@ def test_compaction_preserves_repository_failure(monkeypatch, capsys):
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
 
     def repository_failure(*_args, **_kwargs):
-        raise OSError("repository設定を読めない")
+        raise OSError("リポジトリ設定を読めない")
 
     monkeypatch.setattr(rules_context.repository_protection, "start_notice", repository_failure)
     assert (
@@ -48,7 +48,7 @@ def test_compaction_preserves_repository_failure(monkeypatch, capsys):
         == 0
     )
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert "repository設定を読めない" in context and "直接編集しないでください" in context
+    assert "リポジトリ設定を読めない" in context and "直接編集しないでください" in context
 
 
 def test_public_start_explains_disabled_background_tasks(monkeypatch, capsys):

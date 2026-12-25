@@ -105,7 +105,7 @@ def test_collect_returns_only_the_items_the_remote_screen_reads(
     monkeypatch.setattr(children, "atk", unexpected)
     observations = host_status.collect(tmp_path, tmp_path, 18000)
     assert set(observations) == {"at", "windows", "orchestrator_status", "actions", "drain", "publishes"}
-    assert observations["windows"] == [{"adopted_regular": None}], "未commitのWIは採用の履歴を読めない"
+    assert observations["windows"] == [{"adopted_regular": None}], "未コミットのWIは採用の履歴を読めない"
     assert set(observations["actions"]) == {"スーパーバイザーの停止"}
 
 
@@ -213,7 +213,7 @@ def test_quota_is_pressed_when_starts_stop_or_it_will_run_out(
 @pytest.mark.parametrize(
     ("turn", "api_error", "expected", "line"),
     [
-        ("running", None, "動作中", "turnを実行中"),
+        ("running", None, "動作中", "ターンを実行中"),
         (
             "running",
             {"type": "usage_limit", "limit_type": "5h", "resets_at": "2026-12-21T12:00:00+00:00"},
@@ -221,10 +221,10 @@ def test_quota_is_pressed_when_starts_stop_or_it_will_run_out(
             "利用上限の解除待ち",
         ),
         ("running", {"type": "usage_limit", "limit_type": "5h"}, "解除待ち", "解除予定は不明"),
-        ("pending", {"type": "usage_limit", "resets_at": "2026-12-21T12:00:00+00:00"}, "動作中", "turnを実行中"),
-        ("pending", None, "動作中", "turnを実行中"),
-        ("starting", None, "動作中", "turnを実行中"),
-        ("completed", None, "待機中", "turnの区切り"),
+        ("pending", {"type": "usage_limit", "resets_at": "2026-12-21T12:00:00+00:00"}, "動作中", "ターンを実行中"),
+        ("pending", None, "動作中", "ターンを実行中"),
+        ("starting", None, "動作中", "ターンを実行中"),
+        ("completed", None, "待機中", "ターンの区切り"),
         (None, None, "待機中", "登録に無い"),
         ("failed", None, "停止", "セッションの状態: failed"),
         ("interrupted", None, "停止", "セッションの状態: interrupted"),
@@ -241,7 +241,7 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
     state = {"supervisor_id": "owner", "orchestrator": "current"}
     entry = {"status": turn, **({"api_error": api_error} if api_error is not None else {})}
     snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": entry})
-    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _: snapshot)
+    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _owner, *, agents: snapshot)
     cli_status, cli_entry = orchestrator_status.session_state(state)
     cli_wait = None if cli_entry is None else orchestrator_status.usage_wait(cli_entry)
     cli_line = loop_cli.orchestrator_line(state, cli_status, cli_wait)

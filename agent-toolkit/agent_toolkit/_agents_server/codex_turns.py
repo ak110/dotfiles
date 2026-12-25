@@ -89,7 +89,7 @@ class CodexTurnsMixin:
                 else redact_diagnostic(f"{type(error).__name__}: {error}")
             )
             _LOG.info(
-                "Codex turn開始の拒否を汎用文言へ置き換えました: session_id=%s provider=%s %s",
+                "Codexターン開始の拒否を汎用文言へ置き換えました: session_id=%s provider=%s %s",
                 session.session_id,
                 session.codex_model_provider,
                 logged,
@@ -141,7 +141,7 @@ class CodexTurnsMixin:
     async def _fail_stopped_start(
         self: CodexManager, session: SessionState, client: Any, late_reply: codex_types.LateReply | None = None
     ) -> None:
-        """App Serverが終わるか答えないままのturnには、終了の通知が届かないため、
+        """App Serverが終わるか答えないままのターンには、終了の通知が届かないため、
         実行中のまま残すと担当も待つ側も止まり続ける。
         pyfltr: allow-comment(判断の理由)
         """
@@ -188,7 +188,7 @@ class CodexTurnsMixin:
             if silent() and (failure := client.reader_failure) is not None:
                 await self._handle_client_failure(failure, client)
         if silent():
-            client.stop_unresponsive(f"turn/startの後の{SILENT_START_LIMIT:.0f}秒、turnの開始を確かめられない")
+            client.stop_unresponsive(f"turn/startの後の{SILENT_START_LIMIT:.0f}秒、ターンの開始を確かめられない")
 
     async def _start_turn(
         self: CodexManager,

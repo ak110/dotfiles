@@ -58,7 +58,7 @@ def _control(action: str) -> None:
             if _MODE == "corrupt":
                 _PID_FILE.write_text("{invalid-json", encoding="utf-8")
                 return
-        # Windowsのnativeは任意項目のprocessIdentityを書かず、processStartTimeだけを持つ。
+        # Windowsのネイティブは任意項目のprocessIdentityを書かず、processStartTimeだけを持つ。
         # pyfltr: allow-comment(外部制約)
         if os.environ.get("CODEX_PEER_PID_FORMAT") == "windows":
             _write(_PID_FILE, {"pid": os.getpid(), "processStartTime": str(uuid.uuid4())})

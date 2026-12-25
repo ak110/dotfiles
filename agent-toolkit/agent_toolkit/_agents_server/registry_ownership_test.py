@@ -268,12 +268,12 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
         assert sum(method == "turn/start" for method, _params in client.requests) == 2
 
 
-@pytest.mark.parametrize("kind", ["root状態", "共有状態ファイル", "コンパクション記録と対応するlock"])
+@pytest.mark.parametrize("kind", ["ルート状態", "共有状態ファイル", "コンパクション記録と対応するロック"])
 def test_shared_sweep_failure_preserves_original_and_guides_operator(
     kind: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     (tmp_path / "agents-server").mkdir()
-    if kind == "root状態":
+    if kind == "ルート状態":
         path = tmp_path / "agents-server" / "old-root" / "original"
     elif kind == "共有状態ファイル":
         path = session_registry.registry_directory(tmp_path) / "original.txt"
@@ -286,7 +286,7 @@ def test_shared_sweep_failure_preserves_original_and_guides_operator(
     def denied(*_args: Any, **_kwargs: Any) -> Any:
         raise PermissionError("回収権限不足")
 
-    if kind == "root状態":
+    if kind == "ルート状態":
         monkeypatch.setattr(shared_sweep.shutil, "rmtree", denied)
         target = path.parent
     else:

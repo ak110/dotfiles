@@ -171,7 +171,7 @@ def move(
 ) -> Transfer | None:
     source_root, source_writer = source
     if not all(session_layout.valid_session_id(value) for value in (session_id, previous, successor, source_root)):
-        raise ValueError(Check.MISTAKE.explain("所有を移す会話・sessionまたは配信ルートの識別子が不正"))
+        raise ValueError(Check.MISTAKE.explain("所有を移す会話・セッションまたは配信ルートの識別子が不正"))
     if not source_writer.endswith(".json") or not session_layout.valid_session_id(source_writer[:-5]):
         raise ValueError(Check.MISTAKE.explain("配信元の書込主体の識別子が不正"))
     existing = lookup(session_id, root)

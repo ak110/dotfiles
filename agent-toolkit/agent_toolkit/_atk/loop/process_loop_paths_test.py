@@ -4,7 +4,7 @@ import contextlib
 import json
 import os
 import pathlib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -167,12 +167,13 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     code, out = _atk(["wi", "process-loop", "tell", "lane-01を先に取り込む"], capsys)
-    assert code == 0 and "このホストのスーパーバイザーは止まっている" in out and "private-notesへpushした" in out
+    assert code == 0 and "このホストのスーパーバイザーは止まっている" in out and "private-notesへプッシュした" in out
     seen: dict[str, tuple[int, str]] = {}
 
     def first_turn(orchestrator_id: str) -> None:
-        def load_root(owner: str) -> status_reader.SessionSnapshot:
+        def load_root(owner: str, *, agents: Sequence[str]) -> status_reader.SessionSnapshot:
             assert owner
+            assert agents == (orchestrator_id,)
             snapshot = status_reader.SessionSnapshot()
             snapshot.sessions[orchestrator_id] = {"status": "running"}
             return snapshot
@@ -193,11 +194,11 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert [session for session, _ in agents.sent] == ["orch-1"]
     text = agents.sent[0][1]
     assert "ユーザーの指示（/intervene経由）: lane-01を先に取り込む" in text
-    assert "担当 worker-1 のturnが終わった。状態 completed" in text
+    assert "担当 worker-1 のターンが終わった。状態 completed" in text
     assert (
         seen["status"][0] == 0
         and "スーパーバイザー: 稼働中" in seen["status"][1]
-        and "オーケストレーター: orch-1（第1世代）、動作中（turnを実行中）" in seen["status"][1]
+        and "オーケストレーター: orch-1（第1世代）、動作中（ターンを実行中）" in seen["status"][1]
     )
     assert seen["second_run"][0] == 0 and "この起動は何もしない" in seen["second_run"][1]
     assert seen["stop"][0] == 0 and "停止を求めた" in seen["stop"][1]

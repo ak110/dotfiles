@@ -106,7 +106,7 @@ async def test_mutations_reject_rebase_in_progress_with_409(
     assert response.status_code == 409
     body = await response.get_json()
     assert body["code"] == "rebase_in_progress"
-    assert "rebase中" in body["error"]
+    assert "リベース中" in body["error"]
     notes_path = str(notes)
     quoted_notes = f"'{notes_path.replace("'", "''")}'" if sys.platform == "win32" else shlex.quote(notes_path)
     assert f"`git -C {quoted_notes} -c submodule.recurse=false rebase --abort`" in body["error"]

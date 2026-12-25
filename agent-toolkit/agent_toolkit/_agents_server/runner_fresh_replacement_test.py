@@ -277,7 +277,7 @@ def test_only_sends_of_the_current_conversation_are_carried(ended: bool) -> None
             return body["carried"]
 
         opened("c1", 1)
-        received("前のturn", {"delivery": "reply_started"})
+        received("前のターン", {"delivery": "reply_started"})
         first = received("X", {"delivery": "reply_started"})
         second = received("Y", runner_answers.DELIVERED)
         assert replace("c2") == {"received": [first, second], "inherited": []}
@@ -287,7 +287,7 @@ def test_only_sends_of_the_current_conversation_are_carried(ended: bool) -> None
         carried = replace("c3")
         assert carried == {"received": [third], "inherited": [] if ended else [first, second]}
         section = agents_replacement.carried_section(connection, carried)
-        assert ("さらに前の会話から引き継いだ伝言" in section) is not ended and "前のturn" not in section
+        assert ("さらに前の会話から引き継いだ伝言" in section) is not ended and "前のターン" not in section
 
 
 @pytest.mark.parametrize("replacing", [False, True])

@@ -182,7 +182,7 @@ def list_resources() -> dict[str, typing.Any]:
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(value, dict):
-                    raise ValueError(Check.MISTAKE.explain("登録はJSON objectである必要がある"))
+                    raise ValueError(Check.MISTAKE.explain("登録はJSONオブジェクトである必要がある"))
                 prepare_outputs.compact(value)
                 records.append({"record_path": str(path), "record": value})
             except FileNotFoundError:

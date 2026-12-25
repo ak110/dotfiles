@@ -301,7 +301,7 @@ def test_update_dotfiles_public_entry_restores_all_previous_plugin_caches(
             results, _ = post_apply.run(
                 [
                     (
-                        "Codex plugin のインストール",
+                        "Codexプラグインのインストール",
                         install_codex_plugins.run,
                     )
                 ]

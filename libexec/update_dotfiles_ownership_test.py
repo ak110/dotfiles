@@ -49,7 +49,7 @@ def test_update_skips_when_git_process_scan_is_denied(monkeypatch: pytest.Monkey
     _git(seed, "push")
     head = _git(local, "rev-parse", "HEAD")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("pull開始"))
+    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("プル開始"))
     monkeypatch.setattr(
         stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([_UnreadableGitProcess(pid=os.getpid())])
     )
@@ -191,7 +191,7 @@ def test_update_skips_when_lockless_git_outlives_wait(
     head = _git(local, "rev-parse", "HEAD")
     _push_upstream_change(local, seed)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("pull開始"))
+    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("プル開始"))
     process = _start_lockless_git(tmp_path, local, linger=60)
     paced = _PacedTime()
     monkeypatch.setattr(update_dotfiles_git, "time", paced)
@@ -372,7 +372,7 @@ def test_update_recovers_index_after_interrupted_git_change(
         if outcome == "publish-failure":
 
             def fail_publish(*_args: object, **_kwargs: object) -> None:
-                raise OSError("index公開失敗")
+                raise OSError("インデックス公開失敗")
 
             monkeypatch.setattr(update_dotfiles.os, "replace", fail_publish)
         if outcome == "stat-failure":

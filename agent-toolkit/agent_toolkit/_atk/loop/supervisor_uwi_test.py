@@ -46,7 +46,7 @@ def test_an_answer_reaches_the_orchestrator_once_at_its_next_turn_boundary(tmp_p
     assert uwi_watch.add(sid, [answered, unanswered, closed])
 
     supervisor.step(NOW + 5, "gen-1")
-    assert not ops.sent, "追送の期限前はturnの区切りを待つ"
+    assert not ops.sent, "追送の期限前はターンの区切りを待つ"
     assert [item["id"] for item in supervisor.state.pending] == [f"uwi-{answered}"]
     state = session_state.read_state(sid)
     assert uwi_watch.awaiting(state) == [unanswered], "届ける項目と終了したUWIを記録から外す"

@@ -69,11 +69,11 @@ def separation_options(platform: str = sys.platform) -> SeparationOptions:
 
 def _job_path(identifier: str) -> pathlib.Path:
     if str(uuid.UUID(identifier)) != identifier:
-        raise ValueError("job IDは正規のUUIDで指定してください")
+        raise ValueError("ジョブIDは正規のUUIDで指定してください")
     root = state_root().resolve()
     path = root / identifier
     if path.resolve().parent != root or path.is_symlink():
-        raise ValueError("jobの保存先が所有する状態領域の外を参照しています")
+        raise ValueError("ジョブの保存先が所有する状態領域の外を参照しています")
     return path
 
 
@@ -97,7 +97,7 @@ def _read_published_json(path: pathlib.Path) -> JobResult:
         exit_code = loaded.get("exit_code") if isinstance(loaded, dict) else None
         finished_at = loaded.get("finished_at") if isinstance(loaded, dict) else None
         if isinstance(exit_code, bool) or not isinstance(exit_code, int) or not isinstance(finished_at, str):
-            raise ValueError(f"jobの結果に終了コードか終了時刻がありません: {path}")
+            raise ValueError(f"ジョブの結果に終了コードか終了時刻がありません: {path}")
         return {"exit_code": exit_code, "finished_at": finished_at}
 
 
@@ -155,7 +155,7 @@ def _procfs_parents() -> list[tuple[int, int]]:
 
 
 def _request_stop(process: subprocess.Popen[Any]) -> None:
-    """Windowsのworkerは子と別のコンソールで動き、中断を伝える手段がない。 pyfltr: allow-comment(外部制約)"""
+    """Windowsのワーカーは子と別のコンソールで動き、中断を伝える手段がない。 pyfltr: allow-comment(外部制約)"""
     if sys.platform != "linux" or process.poll() is not None:
         return
     with contextlib.suppress(ProcessLookupError):
@@ -189,7 +189,7 @@ def _stop_tree(process: subprocess.Popen[Any], windows_job: WindowsJob | None = 
             if process.poll() is not None:
                 raise RuntimeError(
                     f"更新group {process.pid}の起点が終了し、子孫の所有を確認できません。"
-                    "同じjobの保存出力とgroupを確認するまで次の更新を開始しないでください。"
+                    "同じジョブの保存出力とgroupを確認するまで次の更新を開始しないでください。"
                 )
             if os.getpgid(process.pid) != process.pid:
                 raise RuntimeError(f"生成時に分離した更新group {process.pid}を確認できません")
@@ -239,7 +239,7 @@ def _forward_output(
                     return
                 destination.write(data)
                 destination.flush()
-    except Exception as error:  # noqa: BLE001  # threadの失敗をworkerの結果へ伝える境界。
+    except Exception as error:  # noqa: BLE001  # スレッドの失敗をワーカーの結果へ伝える境界。
         errors.put(error)
 
 
@@ -308,7 +308,7 @@ def _run_command(command: list[str], job: pathlib.Path, deadline: float, env: di
                     for reader in readers:
                         reader.join(timeout=max(0, output_deadline - time.monotonic()))
                     if any(reader.is_alive() for reader in readers):
-                        raise RuntimeError("更新出力の読取threadの終了確認が未完了です")
+                        raise RuntimeError("更新出力の読取スレッドの終了確認が未完了です")
                 finally:
                     with output_lock:
                         forwarding.clear()
@@ -334,7 +334,7 @@ def _worker(job: pathlib.Path) -> int:
 
             libc = ctypes.CDLL(None, use_errno=True)
             if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER pyfltr: allow-comment(外部制約)
-                raise OSError(ctypes.get_errno(), "更新workerの子孫所有を設定できません")
+                raise OSError(ctypes.get_errno(), "更新ワーカーの子孫所有を設定できません")
         ready = job / "prune-ready"
         env["DOTFILES_PRUNE_READY_FILE"] = str(ready)
         print("更新本体の起動: uvキャッシュの整理中は待つ場合があります。Ctrl+Cで中断できます。", file=sys.stderr, flush=True)
@@ -354,7 +354,7 @@ def _worker(job: pathlib.Path) -> int:
                 code = prune_code
         return code
     except (OSError, subprocess.SubprocessError, RuntimeError) as error:
-        print(f"更新jobを完了できませんでした: {error}。保存出力を確認して再実行してください。", file=sys.stderr, flush=True)
+        print(f"更新ジョブを完了できませんでした: {error}。保存出力を確認して再実行してください。", file=sys.stderr, flush=True)
         code = 1
         return code
     finally:
@@ -387,7 +387,7 @@ def _retrieve(job: pathlib.Path, *, wait: bool, worker: subprocess.Popen[Any] | 
                 print(f"job {job.name}: 未完了。update-dotfiles job {job.name} で再取得してください。", flush=True)
                 return 1
             if worker is not None and worker.poll() is not None and not result_path.exists():
-                print(f"job {job.name}: workerが結果を保存せず終了しました。保存出力を確認してください。", file=sys.stderr)
+                print(f"job {job.name}: ワーカーが結果を保存せず終了しました。保存出力を確認してください。", file=sys.stderr)
                 return 1
             time.sleep(0.1)
         except KeyboardInterrupt:
@@ -401,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if arguments[:1] == ["--worker"]:
             if len(arguments) != 2:
-                raise ValueError("workerにはjob IDを1件指定してください")
+                raise ValueError("ワーカーにはジョブIDを1件指定してください")
             return _worker(_job_path(arguments[1]))
         if arguments[:1] == ["job"]:
             if len(arguments) > 2:
@@ -411,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 thread = os.environ.get("CODEX_THREAD_ID")
                 if not thread:
-                    raise ValueError("自己jobの取得にはCODEX_THREAD_IDが必要です。job IDを指定してください")
+                    raise ValueError("自己ジョブの取得にはCODEX_THREAD_IDが必要です。ジョブIDを指定してください")
                 matches = []
                 for path in state_root().glob("*/input.json"):
                     try:
@@ -421,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
                     if metadata.get("thread_id") == thread:
                         matches.append((metadata["started_at"], _job_path(path.parent.name)))
                 if not matches:
-                    raise ValueError("同じthreadの更新jobがありません")
+                    raise ValueError("同じスレッドの更新ジョブがありません")
                 job = max(matches)[1]
             return _retrieve(job, wait=False)
         _cleanup()
@@ -431,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
         _write_json(
             job / "input.json", {"arguments": arguments, "thread_id": os.environ.get("CODEX_THREAD_ID"), "started_at": _now()}
         )
-        print(f"更新job: {identifier}\n保存先: {job}\n再取得: update-dotfiles job {identifier}", flush=True)
+        print(f"更新ジョブ: {identifier}\n保存先: {job}\n再取得: update-dotfiles job {identifier}", flush=True)
         with (job / "stdout.log").open("wb") as stdout, (job / "stderr.log").open("wb") as stderr:
             try:
                 worker = subprocess.Popen(  # noqa: S603
@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             except OSError as error:
                 stderr.write(
-                    f"更新workerの分離起動に失敗しました: {error}。保存先の出力と起動環境を確認してください。\n".encode()
+                    f"更新ワーカーの分離起動に失敗しました: {error}。保存先の出力と起動環境を確認してください。\n".encode()
                 )
                 stderr.flush()
                 _write_json(job / "result.json", {"exit_code": 1, "finished_at": _now()})
@@ -454,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
         worker.wait(timeout=30)
         return code
     except (OSError, ValueError, KeyError) as error:
-        print(f"更新jobを取得・開始できません: {error}。表示された保存先とjob IDを確認してください。", file=sys.stderr)
+        print(f"更新ジョブを取得・開始できません: {error}。表示された保存先とジョブIDを確認してください。", file=sys.stderr)
         return 1
 
 

@@ -57,7 +57,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
     monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
-        assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のpush CI成功")
+        assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のプッシュ時のCI成功")
     else:
         with pytest.raises(ActionableError) as failure:
             merge_verification.check(_body(), head=_COMMIT)
@@ -134,7 +134,7 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
     monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
-        assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のpush CI成功")
+        assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のプッシュ時のCI成功")
     else:
         with pytest.raises(ActionableError):
             merge_verification.check(_body(), head=_COMMIT)
@@ -220,8 +220,8 @@ def test_gitlab_merge_gate_preserves_observed_pipeline_source(monkeypatch, sourc
     monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", forge_json)
     monkeypatch.setattr(wait_ci_forge, "gitlab_ci_exclusion", lambda *_args, **_kwargs: None)
     if allowed:
-        kind = "push" if source == "push" else "手動起動"
-        assert merge_verification.check(body, head=_COMMIT).message.endswith(f"{kind} CI成功: 7")
+        kind = "プッシュ時" if source == "push" else "手動起動"
+        assert merge_verification.check(body, head=_COMMIT).message.endswith(f"{kind}のCI成功: 7")
     else:
         with pytest.raises(ActionableError, match="CIが未確認"):
             merge_verification.check(body, head=_COMMIT)
@@ -286,7 +286,7 @@ def test_github_dispatch_cannot_fall_back_to_publication_ci(monkeypatch, status,
 
     monkeypatch.setattr(merge_verification, "_github_workflows", unexpected)
     if conclusion == "success":
-        assert "手動起動 CI成功: 4" in merge_verification.check(_body(), head=_COMMIT).message
+        assert "手動起動のCI成功: 4" in merge_verification.check(_body(), head=_COMMIT).message
     else:
         pending = status != "completed"
         with pytest.raises(ActionableError, match="CIが終わっていない" if pending else "CIが成功していない") as caught:
@@ -401,7 +401,7 @@ def test_gitlab_bridge_only_parent_uses_its_candidate_child_jobs(monkeypatch, st
 
     monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", response)
     if error is None:
-        assert "手動起動 CI成功: 7" in merge_verification.check(body, head=_COMMIT).message
+        assert "手動起動のCI成功: 7" in merge_verification.check(body, head=_COMMIT).message
     else:
         with pytest.raises(ActionableError, match=error):
             merge_verification.check(body, head=_COMMIT)

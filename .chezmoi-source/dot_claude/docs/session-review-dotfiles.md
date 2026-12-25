@@ -21,9 +21,9 @@
 
 ## 再発の集計
 
-batch分析の対象にdotfiles作業が含まれる場面で、機能していない対策を見直すため再発記録を原因単位で数える。
+バッチ分析の対象にdotfiles作業が含まれる場面で、機能していない対策を見直すため再発記録を原因単位で数える。
 
-- 2026年11月22日以降は`git -C <dotfilesの作業ツリー> log -E --grep='^再発: ' --format='%h%n%b'`で列挙し、元の対策commitを原因単位とする。
+- 2026年11月22日以降は`git -C <dotfilesの作業ツリー> log -E --grep='^再発: ' --format='%h%n%b'`で列挙し、元の対策コミットを原因単位とする。
   それ以前の再発は、削除した`docs/development/incidents.md`の履歴にある。
 - 二重計上を防ぐため削除前記録済みの再発は新形式へ書き直さず、効果確認が`insufficient`の採用済みAWIも件数には加えず是正AWIと元AWIの対応確認だけに使う。
 - 偶然の単発事象への過剰投資を防ぐため2回以上の再発（または単発でも損害大・同条件継続見込み高の事例）を候補とし、`agent-basics:bugfix/SKILL.md`「対策を選び直す」で維持・修正・撤去を比べる。
@@ -36,7 +36,7 @@ pyfltrを使った場面では、検索・置換・自動チェックの出力�
 
 ## dotfiles配布物
 
-配布元（`.chezmoi-source/`・`share/`・`agent-toolkit/`など）と配布先、Claude CodeとCodex、POSIXとWindowsの同期、およびplugin・rules・skills・agents・hooks・settings・生成物の責務と読込時機を点検する。
+配布元（`.chezmoi-source/`・`share/`・`agent-toolkit/`など）と配布先、Claude CodeとCodex、POSIXとWindowsの同期、およびプラグイン・ルール・スキル・サブエージェント・フック・設定・生成物の責務と読込時機を点検する。
 
 - 規範や通知の分量を不遵守の原因候補にするときは、根拠のない削除を防ぐため`docs/development/audit-records-agent-documents.md`を開く。
   「.chezmoi-source/dot_claude/docs/session-review-dotfiles.md：dotfiles配布物：2026年11月18日」で測定範囲と未測定範囲を分け、記録がない範囲は仮説とする。

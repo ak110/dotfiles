@@ -101,7 +101,7 @@ def _finish_first(process: subprocess.Popen[bytes], tmp_path: pathlib.Path) -> t
     2.0,
     reason=(
         "一方の検証の実行中に他方が取り込みを終え、先行側は統合先の前進を検出して更"
-        + "新しない。 実Gitの2レーンと有限barrierで短い更新の排他と前"
+        + "新しない。 実Gitの2レーンと有限バリアで短い更新の排他と前"
         + "進拒否を確認する。Linux同群CPU最大0.593秒。"
     ),
 )
@@ -135,7 +135,7 @@ def test_second_lane_integrates_while_first_lane_verifies(
     2.0,
     reason=(
         "一方の記録の確定（WI終了argv）の実行中に、他方が統合先を更新して"
-        + "最終化まで終える。 実Gitの2レーンと有限barrierで短い更新の"
+        + "最終化まで終える。 実Gitの2レーンと有限バリアで短い更新の"
         + "排他と前進拒否を確認する。Linux同群CPU最大0.593秒。"
     ),
 )
@@ -197,7 +197,7 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
     reason=(
         "準備の後に統合先が進んだら古い前提で更新せず、取り込み直して検証から"
         + "やり直す。 実Gitの2レーンと有限"
-        + "barrierで短い更新の排他と前進拒否を確認する。Linux同群"
+        + "バリアで短い更新の排他と前進拒否を確認する。Linux同群"
         + "CPU最大0.593秒。"
     ),
 )
@@ -236,7 +236,7 @@ def test_target_advance_before_short_update_keeps_target(
     reason=(
         "他レーンの短い更新が統合先のロックファイルを作っている間に始めた取り込みが"
         + "、中断状態と誤判定せずに更新を待つ。 実Gitの2レーンと有限"
-        + "barrierで短い更新の排他と前進拒否を確認する。Linux同群"
+        + "バリアで短い更新の排他と前進拒否を確認する。Linux同群"
         + "CPU最大0.593秒。"
     ),
 )
@@ -286,9 +286,9 @@ def test_lane_starts_while_other_lane_updates_target(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "排他を保持する取り込みが無いのに残る統合先の中断状態と未commitの変更"
+        "排他を保持する取り込みが無いのに残る統合先の中断状態と未コミットの変更"
         + "は、短い更新で拒否して統合先を変えない。 実Gitの2レーンと有限"
-        + "barrierで短い更新の排他と前進拒否を確認する。Linux同群"
+        + "バリアで短い更新の排他と前進拒否を確認する。Linux同群"
         + "CPU最大0.593秒。"
     ),
 )
@@ -303,9 +303,9 @@ def test_residual_target_state_is_still_rejected(
         pathlib.Path(git_path).write_text("", encoding="utf-8")
         expected = "Gitの中断状態がある"
     else:
-        (repo / "dirty.txt").write_text("未commit", encoding="utf-8")
+        (repo / "dirty.txt").write_text("未コミット", encoding="utf-8")
         git_repository.run_git(repo, "add", "dirty.txt")
-        expected = "未commitまたは未追跡の変更がある"
+        expected = "未コミットまたは未追跡の変更がある"
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, record["reviewed_head"]))
     assert code == 2 and expected in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == record["initial_head"]
@@ -316,7 +316,7 @@ def test_residual_target_state_is_still_rejected(
     2.0,
     reason=(
         "取り込み中のレーンは待たずに保持し、資源と所有登録を残す。 実Gitの2レ"
-        + "ーンと有限barrierで短い更新の排他と前進拒否を確認する。"
+        + "ーンと有限バリアで短い更新の排他と前進拒否を確認する。"
         + "Linux同群CPU最大0.593秒。"
     ),
 )

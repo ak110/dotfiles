@@ -133,7 +133,7 @@ def test_recorded_target_with_reused_pid_is_not_signalled(tmp_path: pathlib.Path
         assert not record_path.exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="親が回収しないzombieはPOSIXの状態")
+@pytest.mark.skipif(sys.platform == "win32", reason="親が回収しないゾンビはPOSIXの状態")
 @pytest.mark.timeout(20)
 def test_unreaped_direct_child_blocks_stop_until_reaped(tmp_path: pathlib.Path) -> None:
     # 親の終了による孤児の回収はPID 1に依存し、--init無しのコンテナー（PID 1がtail）では回収されない。

@@ -63,14 +63,14 @@ _START_FAILED_NEXT_ACTION = "`atk agents wait`で終了時の結果の`error`を
 REPLY_NEXT_ACTIONS = {
     "reply_handoff_required": (
         "前任には未配送。`atk agents start --handoff-from <前任のID> --handoff-record-only`に"
-        "元の入力を本文として添えて後任を起動し、後任の最初のturnへ届ける。"
+        "元の入力を本文として添えて後任を起動し、後任の最初のターンへ届ける。"
         "起動応答を失ったら、前任の`atk agents show`が返すhandoff_request_idを`atk agents start-status`で照会する。"
         "起動の処理が打ち切られた要求は、照会の時に後任の候補の状態からstartedかfailedへ確定する。"
         "pending・unknown（成否不明）の間は後任起動も配送も繰り返さない。"
         "交代のfailedを確認して再起動するときは、そのIDを`--handoff-retry-failed`で指定する"
     ),
-    "reply_failed": "新しいturnを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
-    "reply_ambiguous": f"turnの開始を確定できなかった。{delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION}",
+    "reply_failed": "新しいターンを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
+    "reply_ambiguous": f"ターンの開始を確定できなかった。{delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION}",
 }
 
 
@@ -134,7 +134,7 @@ def public_start_response(response: Mapping[str, Any]) -> StartResponse:
     if response.get("persistence_warnings"):
         public["persistence_warnings"] = response["persistence_warnings"]
         public["next_action"] = (
-            "sessionは開始済みです。同じ`session_id`の`atk agents show`・`atk agents send-message`で状態確認と追送を行い、"
+            "セッションは開始済みです。同じ`session_id`の`atk agents show`・`atk agents send-message`で状態確認と追送を行い、"
             "保存の失敗原因を解消してから`atk agents wait`で終了時の結果を受け取る。"
             "保存失敗だけを理由に新しい委譲先を起動しない"
         )

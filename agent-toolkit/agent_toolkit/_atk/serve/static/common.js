@@ -549,7 +549,7 @@ function stallMs() {
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_STALL_MS;
 }
 
-// コメント行のheartbeatは`EventSource`がスクリプトへ渡さないため、接続が途中で止まっても検知できない。
+// コメント行のハートビートは`EventSource`がスクリプトへ渡さないため、接続が途中で止まっても検知できない。
 // `beforeunload`はbfcacheを無効にするため使わない。 pyfltr: allow-comment(外部制約)
 export function connectEvents(path, handlers) {
   const url = BASE_PATH + path;

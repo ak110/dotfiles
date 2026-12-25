@@ -338,7 +338,7 @@ async def test_claude_resume_replaces_retained_terminal_state_while_new_turn_run
     async with claude_backend.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         monkeypatch.setattr(claude_backend, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
         retained = state.SessionState(session_id, str(tmp_path), engine="claude")
-        _complete(retained, message="前turnの結果")
+        _complete(retained, message="前ターンの結果")
         manager.sessions[session_id] = retained
         prompt = state.ResumePrompt("続行")
         resumed = await manager.resume(session_id, prompt, str(tmp_path))

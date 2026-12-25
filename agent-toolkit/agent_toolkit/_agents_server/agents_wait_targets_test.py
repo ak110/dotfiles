@@ -35,7 +35,7 @@ def test_agents_wait_reports_an_empty_root_as_absent_targets(
     captured = capsys.readouterr()
     assert not captured.out
     assert "待機対象の登録が0件" in captured.err
-    assert "保持中のsessionも0件" in captured.err
+    assert "保持中のセッションも0件" in captured.err
 
 
 def test_agents_wait_keeps_waiting_once_a_target_is_registered(
@@ -142,7 +142,7 @@ def test_agents_wait_reports_absence_without_own_status_file(
 
     captured = capsys.readouterr()
     assert not captured.out
-    assert "保持中のsessionも0件" in captured.err
+    assert "保持中のセッションも0件" in captured.err
 
 
 @pytest.mark.parametrize("root_body", ["{", "[]"])

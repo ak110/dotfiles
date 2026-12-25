@@ -32,7 +32,7 @@ _HOOK_ID = "agents_server_session_advisor"
 _REPLY_NOTICES = "agents_server_reply_notified"
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 
-# 前方一致による判定は別のsessionを指す待機表明でそのsessionの警告まで抑止するため用いない。
+# 前方一致による判定は別のセッションを指す待機表明でそのセッションの警告まで抑止するため用いない。
 # pyfltr: allow-comment(判断の理由)
 _TARGET_SEPARATOR_PATTERN = re.compile(r"[^0-9A-Za-z_-]+")
 

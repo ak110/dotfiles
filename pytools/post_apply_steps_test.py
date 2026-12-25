@@ -16,36 +16,36 @@ class TestDefaultSteps:
     _EXPECTED_PREDECESSORS: dict[str, set[str]] = {
         "mise セットアップ": {"npm/pnpm サプライチェーン対策", "bin PATH 登録 (Windows)"},
         "mise 管理ツールと重複する導入物の削除": {"mise セットアップ", "bin PATH 登録 (Windows)"},
-        "dotfiles の commit・push 検査 hook": {"mise 管理ツールの更新"},
+        "dotfiles のコミット・プッシュ検査フック": {"mise 管理ツールの更新"},
         "pnpm サプライチェーン対策": {"mise セットアップ", "mise 管理ツールと重複する導入物の削除"},
         "Codex CLI の導入": {"mise セットアップ"},
-        "Codex plugin snapshot の生成": {"Codex CLI の導入"},
-        "Codex の共有daemonの再起動": {"Codex CLI の更新", "Codex plugin のインストール"},
-        "Codex 古いセッションの削除": {"Codex の共有daemonの再起動"},
+        "Codexプラグインスナップショットの生成": {"Codex CLI の導入"},
+        "Codex の共有デーモンの再起動": {"Codex CLI の更新", "Codexプラグインのインストール"},
+        "Codex 古いセッションの削除": {"Codex の共有デーモンの再起動"},
         "Claude Code CLI の導入": {"mise セットアップ"},
         "OpenCode CLI の導入": {"mise セットアップ", "Codex CLI の導入", "Claude Code CLI の導入"},
         "OpenCode toolkit の同期": {"OpenCode CLI の導入"},
-        "Antigravity plugin の生成と登録": {"Antigravity CLI の導入", "Codex plugin snapshot の生成", "Gemini 設定"},
+        "Antigravityプラグインの生成と登録": {"Antigravity CLI の導入", "Codexプラグインスナップショットの生成", "Gemini 設定"},
         "Antigravity Web品質ガイド": {"Antigravity CLI の導入"},
-        "Codex plugin のインストール": {
-            "Codex plugin snapshot の生成",
+        "Codexプラグインのインストール": {
+            "Codexプラグインスナップショットの生成",
             "Codex リンクの同期",
             "旧配布物の削除",
         },
-        "Claude Code plugin のインストール": {"Claude Code CLI の導入", "Codex plugin snapshot の生成"},
-        "Claude Code plugin cache の旧版削除": {"Claude Code plugin のインストール"},
+        "Claude Codeプラグインのインストール": {"Claude Code CLI の導入", "Codexプラグインスナップショットの生成"},
+        "Claude Codeプラグインキャッシュの旧版削除": {"Claude Codeプラグインのインストール"},
         "agents_serverのuv環境ウォームアップ": {
-            "Antigravity plugin の生成と登録",
-            "Claude Code plugin のインストール",
-            "Codex plugin のインストール",
+            "Antigravityプラグインの生成と登録",
+            "Claude Codeプラグインのインストール",
+            "Codexプラグインのインストール",
             "agent-toolkit 状態ディレクトリのACL修復 (Windows)",
         },
-        "Claude 設定": {"Claude Code plugin のインストール"},
+        "Claude 設定": {"Claude Codeプラグインのインストール"},
         "claude-statusline バイナリの取得": {"Codex CLI の導入"},
         "libarchive (Windows)": {"mise セットアップ"},
         "agents_server 旧世代の片付け": {"agents_serverのuv環境ウォームアップ"},
         "atk config の資格情報の難読化": {"agents_server 旧世代の片付け"},
-        "atk serve の導入設定": {"Claude Code plugin のインストール", "agents_serverのuv環境ウォームアップ"},
+        "atk serve の導入設定": {"Claude Codeプラグインのインストール", "agents_serverのuv環境ウォームアップ"},
         "一時ファイルの経過削除タイマー セットアップ (Linux)": {"atk serve の導入設定"},
         "Codex CLI の更新": {"dotfilesプラグインの反映"},
         "Claude Code CLI の更新": {"dotfilesプラグインの反映"},
@@ -142,12 +142,12 @@ class TestDefaultSteps:
 
         assert all(result.ok for result in results)
         assert calls.count(plugin.name) == 1
-        restart, prune = "Codex の共有daemonの再起動", "Codex 古いセッションの削除"
+        restart, prune = "Codex の共有デーモンの再起動", "Codex 古いセッションの削除"
         after = calls[calls.index(plugin.name) + 1 :]
         assert after.index("Codex CLI の更新") < after.index(restart) < after.index(prune)
         after.remove(restart)
         after.remove(prune)
-        after.remove("dotfiles の commit・push 検査 hook")
+        after.remove("dotfiles のコミット・プッシュ検査フック")
         windows_only = [
             "Git の更新 (Windows)",
             "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
@@ -297,8 +297,8 @@ def test_held_codex_snapshot_reports_unpushed_commits(monkeypatch: pytest.Monkey
     assert outcome.failure is None
     assert len(outcome.notices) == 1
     assert outcome.notices[0].warning
-    assert "未pushのcommitが3件" in outcome.notices[0].message
-    assert "pushするか上流へ合わせて" in outcome.notices[0].message
+    assert "未プッシュのコミットが3件" in outcome.notices[0].message
+    assert "プッシュするか上流へ合わせて" in outcome.notices[0].message
 
 
 def test_codex_snapshot_reports_uncommitted_changes_left_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -315,7 +315,7 @@ def test_codex_snapshot_reports_uncommitted_changes_left_out(monkeypatch: pytest
     outcome = post_apply._sync_codex_plugin_manifests()
 
     assert outcome.failure is None
-    assert [notice.message for notice in outcome.notices if notice.warning and "未commitの変更2件" in notice.message]
+    assert [notice.message for notice in outcome.notices if notice.warning and "未コミットの変更2件" in notice.message]
 
 
 def test_kept_codex_snapshot_reports_reason(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -325,7 +325,7 @@ def test_kept_codex_snapshot_reports_reason(monkeypatch: pytest.MonkeyPatch, tmp
         post_apply.codex_plugin_manifests,
         "sync_install",
         lambda _root, **_kwargs: post_apply.codex_plugin_manifests.InstallSync(
-            changed=False, held_commits=0, kept_reason="公開中の配布物の元commit（b）が公開OID（a）より新しい"
+            changed=False, held_commits=0, kept_reason="公開中の配布物の元コミット（b）が公開OID（a）より新しい"
         ),
     )
 

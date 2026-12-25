@@ -217,9 +217,9 @@ def test_lock_distributions_follow_project_extras_without_dev_dependencies(tmp_p
 @pytest.mark.parametrize(
     ("source", "probes", "expected"),
     [
-        ("import broken\n", {"broken": "import broken\nbroken.Client()"}, "broken: 全importの遅延の下で失敗する"),
+        ("import broken\n", {"broken": "import broken\nbroken.Client()"}, "broken: 全インポートの遅延の下で失敗する"),
         ("import broken\n", {}, "`_DEFERRED_PROBES`へ加える"),
-        ("lazy import httpx\n", {}, "httpxは全importの遅延の下で壊れる"),
+        ("lazy import httpx\n", {}, "httpxは全インポートの遅延の下で壊れる"),
         ("import json\n", {}, None),
     ],
 )

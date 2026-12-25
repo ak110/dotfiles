@@ -61,13 +61,13 @@ class Verdict:
 
 
 LOCKED = Property(
-    "共有cloneの操作はロックの内側",
-    "複数の主体が使うcloneへの操作は、配置などの照会を除き、そのcloneのロックを持つ主体だけが行う",
-    "他の主体の操作の途中の状態を読むか書き換え、変更が消えるか別のcommitへ混ざる",
+    "共有クローンの操作はロックの内側",
+    "複数の主体が使うクローンへの操作は、配置などの照会を除き、そのクローンのロックを持つ主体だけが行う",
+    "他の主体の操作の途中の状態を読むか書き換え、変更が消えるか別のコミットへ混ざる",
 )
 _CLEAN_END = Property(
     "途中の状態を残さない",
-    "操作の終了時に、どのcloneもrebaseの途中でなく、未保存の変更もない",
+    "操作の終了時に、どのクローンもリベースの途中でなく、未保存の変更もない",
     "そのホストの全てのWIの保存と送信が、人が直すまで止まる",
 )
 
@@ -78,27 +78,27 @@ def _judge_ends(repositories: Repositories, run: Run, verdict: Verdict) -> None:
     for clone in repositories.clones:
         path = repositories.path(clone)
         if git_sync.is_rebase_in_progress(path) or git_repository.git_output(path, "status", "--porcelain"):
-            verdict.violate(_CLEAN_END, f"{clone}がrebaseの途中か、未保存の変更を残した")
+            verdict.violate(_CLEAN_END, f"{clone}がリベースの途中か、未保存の変更を残した")
 
 
 _SUCCESS_ACCEPTED = Property(
     "成功は受理を伴う",
-    "成功で終わった操作は、更新をcommitしている",
+    "成功で終わった操作は、更新をコミットしている",
     "保存していない変更を、保存したと誤る",
 )
 _REFUSED_CLEAN = Property(
     "受理前の失敗は変更を残さない",
     "受理の前に失敗した操作は、作業ツリーに変更を残さない",
-    "失敗した操作の書きかけが作業ツリーに残り、後の操作のcommitへ混ざる",
+    "失敗した操作の書きかけが作業ツリーに残り、後の操作のコミットへ混ざる",
 )
 _NOT_LOST = Property(
     "受理した更新を失わない",
-    "commitした更新は、後続の同期の後もremoteか自分のcloneのmainにある",
+    "コミットした更新は、後続の同期の後もリモートか自分のクローンのmainにある",
     "WIの状態遷移や結果がエラーも出ずに消える",
 )
 _SUCCESS_REMOTE = Property(
-    "成功した更新はremoteにある",
-    "同期した操作が成功した更新はremoteにある。非同期操作の成功はローカルのcommitの受理を表す",
+    "成功した更新はリモートにある",
+    "同期した操作が成功した更新はリモートにある。非同期操作の成功はローカルのコミットの受理を表す",
     "同期成功の報告を誤るか、ローカル保存が完了していない",
 )
 
@@ -120,20 +120,20 @@ def _judge_updates(
             continue
         elif update.actor not in accepted:
             if outcome in ("ok", "deferred", "local"):
-                verdict.violate(_SUCCESS_ACCEPTED, f"{update.actor}は{outcome}で終わったがcommitしていない")
+                verdict.violate(_SUCCESS_ACCEPTED, f"{update.actor}は{outcome}で終わったがコミットしていない")
             written = repositories.path(update.clone) / run.added.get(update.actor, update.path)
             if written.is_file() and written.read_text(encoding="utf-8") == update.content:
                 verdict.violate(_REFUSED_CLEAN, f"{update.actor}は{outcome}で終わったが本文が書き換わったまま残る")
         else:
             if not _kept(update, scenario, remote_blobs | local_blobs[update.clone]):
-                verdict.violate(_NOT_LOST, f"{update.actor}の更新がremoteにも{update.clone}のmainにも無い")
+                verdict.violate(_NOT_LOST, f"{update.actor}の更新がリモートにも{update.clone}のmainにも無い")
             if outcome == "ok" and not _kept(update, scenario, remote_blobs):
-                verdict.violate(_SUCCESS_REMOTE, f"{update.actor}は成功で終わったが更新がremoteに無い")
+                verdict.violate(_SUCCESS_REMOTE, f"{update.actor}は成功で終わったが更新がリモートに無い")
 
 
 _UNCONTENDED = Property(
     "競合がない操作は成功する",
-    "競合がない操作は成功する。失敗は、他の主体が操作の間にremoteを変えた場合に限る",
+    "競合がない操作は成功する。失敗は、他の主体が操作の間にリモートを変えた場合に限る",
     "競合のないWIの操作が失敗し、処理が止まるかやり直しになる（常に失敗する変更は、更新を失わない性質だけでは検出されない）",
 )
 
@@ -149,22 +149,22 @@ def _judge_failures(scenario: Scenario, run: Run, verdict: Verdict) -> None:
             if own[0] <= index <= own[-1]
         )
         if not contended:
-            verdict.violate(_UNCONTENDED, f"{update.actor}は他の主体がremoteを変えていない間に失敗した")
+            verdict.violate(_UNCONTENDED, f"{update.actor}は他の主体がリモートを変えていない間に失敗した")
 
 
 AT_END = Property(
     "操作の終了時に全て届く",
-    "2つの更新と別ホストのcommitが、両方の操作の終了時にすべてremoteにある。非同期の更新は終了時のremote到達を求めない",
+    "2つの更新と別ホストのコミットが、両方の操作の終了時にすべてリモートにある。非同期の更新は終了時のリモート到達を求めない",
     "更新が他のホストへ届くのが次の操作まで遅れるか、操作をやり直す必要がある",
 )
 _AT_NEXT_SYNC = Property(
     "次の同期で全て届く",
-    "別々の項目の更新は、受理したものが次の同期ですべてremoteに届く",
-    "未pushのcommitが残り続ける",
+    "別々の項目の更新は、受理したものが次の同期ですべてリモートに届く",
+    "未プッシュのコミットが残り続ける",
 )
 NAMED = Property(
     "追加したWIは示した名前で残る",
-    "後続の同期の後、remoteの、追加の時に示した名前に、追加した本文がある（`same-second-add`）",
+    "後続の同期の後、リモートの、追加の時に示した名前に、追加した本文がある（`same-second-add`）",
     "2つのホストが同じ秒に追加したWIが同名になり、片方のWIの本文が写しへ移って一覧から見えなくなる",
 )
 NO_EXTRA_COPY = Property(
@@ -195,7 +195,7 @@ def judge(repositories: Repositories, scenario: Scenario, run: Run) -> Verdict:
         if update.actor in accepted and not update.local_only and not _kept(update, scenario, remote_blobs)
     )
     if refused or unpushed:
-        verdict.violate(AT_END, f"受理前に失敗: {refused}、受理したがremoteに無い: {unpushed}")
+        verdict.violate(AT_END, f"受理前に失敗: {refused}、受理したがリモートに無い: {unpushed}")
     unsynced = {clone for clone in repositories.clones if local_blobs[clone] - remote_blobs}
     _follow_up(repositories, scenario, unsynced, verdict)
     remote_blobs = _reachable_blobs(repositories.remote, "main")
@@ -205,11 +205,11 @@ def judge(repositories: Repositories, scenario: Scenario, run: Run) -> Verdict:
         if not _kept(update, scenario, remote_blobs | _reachable_blobs(repositories.path(update.clone), "refs/heads/main")):
             verdict.violate(_NOT_LOST, f"後続の同期の後に、{update.actor}の更新が失われた")
         elif not _kept(update, scenario, remote_blobs):
-            verdict.violate(_AT_NEXT_SYNC, f"受理した{update.actor}の更新がremoteに無い")
+            verdict.violate(_AT_NEXT_SYNC, f"受理した{update.actor}の更新がリモートに無い")
     for actor in sorted(run.added.keys() & accepted):
         entry = git_repository.git_output(repositories.remote, "ls-tree", "main", "--", run.added[actor])
         if _blob_id(next(update.content for update in scenario.updates if update.actor == actor)) not in entry:
-            verdict.violate(NAMED, f"{actor}が追加した{run.added[actor]}がremoteに無い")
+            verdict.violate(NAMED, f"{actor}が追加した{run.added[actor]}がリモートに無い")
     _judge_content_conflict(repositories, scenario, run, verdict)
     if not (scenario.conflict and verdict.content_conflict):
         files = git_repository.git_output(repositories.remote, "ls-tree", "-r", "--name-only", "main").splitlines()
@@ -227,7 +227,7 @@ _ATTACHMENT_KEPT = Property(
 )
 REOPENED_ONCE = Property(
     "再開した項目は元のパスだけにある",
-    "後続の同期の後、remoteの先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにある（`archive-reopen`・`reopen-two-archived`・`attach-reopen`）",
+    "後続の同期の後、リモートの先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにある（`archive-reopen`・`reopen-two-archived`・`attach-reopen`）",
     "再開か返信が退避に戻される、WIが消える、または二重に見えて一覧がエラーになる",
 )
 
@@ -254,12 +254,12 @@ def _unseen(repositories: Repositories, run: Run, update: Update, other: Update)
 
 MERGED_BOTH = Property(
     "合成した時は両方の更新が残る",
-    "状態の変更と、期限の設定と追記を、2つの主体が同じ項目へ互いの更新を見ずに行った順序では、止まらずに、remoteの先端の項目が両方の更新を持つ",
+    "状態の変更と、期限の設定と追記を、2つの主体が同じ項目へ互いの更新を見ずに行った順序では、止まらずに、リモートの先端の項目が両方の更新を持つ",
     "片方のホストの着手か追記が、エラーも出ずに消える。無関係なWIの操作まで止まる",
 )
 BOTH_COPIES = Property(
     "重なった時は両方の版が残る",
-    "2つの主体が同じ項目を互いの更新を見ずに、合成できない形で変えた順序（それぞれのcommitの親に相手の更新がない）では、後続の同期の後、共有先の先端に両方の版がある",
+    "2つの主体が同じ項目を互いの更新を見ずに、合成できない形で変えた順序（それぞれのコミットの親に相手の更新がない）では、後続の同期の後、共有先の先端に両方の版がある",
     "先の更新か後の更新が、通知なく消える。更新は履歴に残るため、受理した更新を失わない性質では検出されない",
 )
 UNSEEN_NOT_ADOPTED = Property(
@@ -270,7 +270,7 @@ UNSEEN_NOT_ADOPTED = Property(
 _NO_FALSE_SUCCESS = Property(
     "成立しなかった変更を成功と返さない",
     "自分の版が写しだけにある時、その操作は成功で終わらない",
-    "採用や引き渡しが済んだと誤り、次の操作（公開、枝の削除）へ進む",
+    "採用や引き渡しが済んだと誤り、次の操作（公開、ブランチの削除）へ進む",
 )
 
 

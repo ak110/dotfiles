@@ -1,4 +1,4 @@
-"""fixtureの列とJSON構造はOpenCode v1.19.3の
+"""フィクスチャの列とJSON構造はOpenCode v1.19.3の
 https://github.com/anomalyco/opencode/blob/v1.19.3/packages/core/src/session/sql.ts と
 packages/schema/src/v1/session.tsのUser/Assistant/ToolPart/TextPart/StepFinishPartから写す。
 pyfltr: allow-comment(外部制約)

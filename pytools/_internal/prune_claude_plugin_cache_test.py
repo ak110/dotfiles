@@ -201,7 +201,7 @@ def test_orders_versions_by_install_time_not_by_name(plugins_root: Path) -> None
     assert current.is_dir()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
+@pytest.mark.skipif(sys.platform != "linux", reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する")
 @pytest.mark.parametrize("reference", ["cwd", "plugin-root-env"])
 def test_keeps_old_version_while_a_process_refers_to_it(
     plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reference: str
@@ -224,7 +224,7 @@ def test_keeps_old_version_while_a_process_refers_to_it(
     assert current.is_dir()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
+@pytest.mark.skipif(sys.platform != "linux", reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する")
 def test_keeps_old_versions_while_claude_runs_despite_clock_correction(
     plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

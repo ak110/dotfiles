@@ -1,6 +1,6 @@
-"""1つのrunの全てのJUnit XMLを突き合わせ、どのjobでも動かなかった試験を失敗にする。
+"""1つのrunの全てのJUnit XMLを突き合わせ、どのジョブでも動かなかった試験を失敗にする。
 
-`skip`は成功に数えられるため、必要な道具や権限がCIのどこにも無い試験は、壊れても公開の前に分からない。
+`skip`は成功として扱われるため、必要なコマンドや権限がCIのどこにも無い試験は、壊れても公開の前に分からない。
 コンテナーで動かせない試験は`linux_vm`の印で`test-linux`が、`windows`の印で`test-windows`が動かす。
 どちらでも動かせない試験だけを、理由を付けて`_EXCLUDED`へ書く。
 """
@@ -22,7 +22,7 @@ _EXCLUDED = {
     f"{_TOOLKIT}_agents_server.codex_sandbox_integration_test::test_explore_start_reaches_normal_commands": _CODEX,
     f"{_TOOLKIT}_agents_server.codex_usage_limit_integration_test::"
     "test_usage_limit_hands_off_when_codex_refuses_another_provider": (
-        "Codex CLIとPOSIXのシェルが要るが、CIでCodexを導入するのはWindowsのjobだけである。"
+        "Codex CLIとPOSIXのシェルが要るが、CIでCodexを導入するのはWindowsのジョブだけである。"
         "Codexの接続と利用上限の処理を変えた担当が、手元のLinuxで確かめる"
     ),
     f"{_TOOLKIT}_common.batch_arguments_test::test_executable_receives_every_value_given_by_powershell": _LAUNCHER,
@@ -39,7 +39,7 @@ _EXCLUDED = {
     "test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust": _CODEX,
     "pytools._internal.codex_plugin_manifests_proxy_test::test_codex_stdio_inherits_proxy_variables": _CODEX,
     f"{_TOOLKIT}_testing.network_isolation_test::test_browser_run_sees_only_the_loopback": (
-        "一般ユーザーのネットワーク名前空間が要るが、CIのコンテナーとUbuntuのrunnerは既定で作成を拒む。手元のLinuxで確かめる"
+        "一般ユーザーのネットワーク名前空間が要るが、CIのコンテナーとUbuntuのランナーは既定で作成を拒む。手元のLinuxで確かめる"
     ),
 }
 # 重いシナリオは、対象を変えた候補のCIのinterleavingと、毎日のAuditが環境変数を付けて動かす。
@@ -62,7 +62,7 @@ def never_run(paths: list[pathlib.Path]) -> dict[str, str]:
             if skip is None or skip.get("type") == "pytest.xfail":
                 ran.add(key)
             else:
-                # 収集時のskipの要素は、本文が`(ファイル, 行, 理由)`になる。 pyfltr: allow-comment(外部制約)
+                # 収集時のスキップの要素は、本文が`(ファイル, 行, 理由)`になる。 pyfltr: allow-comment(外部制約)
                 skipped.setdefault(key, (skip.get("message") if key[0] else skip.text) or "")
     modules = {module for module, _ in ran}
     found = {}
@@ -80,20 +80,22 @@ def main(argv: list[str] | None = None) -> int:
     paths = sorted(parser.parse_args(argv).directory.rglob("*.xml"))
     missing = [source for source in _SOURCES if not any(path.name.startswith(source) for path in paths)]
     if missing:
-        print(f"::error::照合するJUnit XMLが無い: {', '.join(missing)}。各jobの保存の手順とこのjobの取得の手順を確認する。")
+        print(
+            f"::error::照合するJUnit XMLが無い: {', '.join(missing)}。各ジョブの保存の手順とこのジョブの取得の手順を確認する。"
+        )
         print(Check.MISTAKE)
         return 1
     found = never_run(paths)
     if not found:
-        print(f"{len(paths)}件のJUnit XMLを照合し、除外を除く全ての試験がどれかのjobで動いた。")
+        print(f"{len(paths)}件のJUnit XMLを照合し、除外を除く全ての試験がどれかのジョブで動いた。")
         return 0
     lines = [f"{name}: {reason}" for name, reason in found.items()]
     guide = (
-        "道具か一般ユーザーの権限が要る試験には`@pytest.mark.linux_vm`、Windowsが要る試験には`@pytest.mark.windows`を付ける。"
+        "コマンドか一般ユーザーの権限が要る試験には`@pytest.mark.linux_vm`、Windowsが要る試験には`@pytest.mark.windows`を付ける。"
         "CIで動かせない試験だけ、scripts/ci_skipped_tests.pyの`_EXCLUDED`へ理由を付けて加える。"
     )
-    text = "\n".join([f"どのjobでも動かなかった試験が{len(lines)}件ある。{guide}", *lines])
-    print("::error title=どのjobでも動かない試験::" + text.replace("%", "%25").replace("\n", "%0A"))
+    text = "\n".join([f"どのジョブでも動かなかった試験が{len(lines)}件ある。{guide}", *lines])
+    print("::error title=どのジョブでも動かない試験::" + text.replace("%", "%25").replace("\n", "%0A"))
     print("\n".join(lines))
     print(Check.MISTAKE)
     return 1

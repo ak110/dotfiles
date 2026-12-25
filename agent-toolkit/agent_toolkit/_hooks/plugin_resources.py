@@ -1,5 +1,5 @@
 """通知本文が読込を求める配布物の絶対パスを解決する。
-通知の受領側はplugin rootの実値を保持しないため、スキル名と相対パスだけを示すと組み立てたパスへの読取が失敗し、そのあ
+通知の受領側はプラグインルートの実値を保持しないため、スキル名と相対パスだけを示すと組み立てたパスへの読取が失敗し、そのあ
 とで所在を探索する往復が生じる。 pyfltr: allow-comment(判断の理由)
 """
 
@@ -23,11 +23,11 @@ def plugin_root() -> pathlib.Path:
         if not value or not root.is_absolute() or not (root / "skills").is_dir():
             raise ValueError("絶対パスまたはskillsが不正")
         if plugin_manifest.text(plugin_manifest.read(root), "name") != "agent-toolkit":
-            raise ValueError("pluginの識別が不正")
+            raise ValueError("プラグインの識別が不正")
     except (OSError, UnicodeError, ValueError) as error:
         raise PluginRootError(
-            f"{delegated_session.PLUGIN_ROOT_ENV}の資料rootが不正: {value}: {error}。"
-            "委譲元へ起動時のroot指定の修正を求めてください"
+            f"{delegated_session.PLUGIN_ROOT_ENV}の資料ルートが不正: {value}: {error}。"
+            "委譲元へ起動時のルート指定の修正を求めてください"
         ) from error
     return root.resolve()
 

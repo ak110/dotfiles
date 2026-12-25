@@ -135,7 +135,7 @@ def require_new_lane() -> None:
         raise ValueError(
             Check.AUTHORITY.explain(
                 "この場所のprocess-loopは停止を求められているため、新しいレーンを作らない。"
-                "オーケストレーターは新しい仕事を始めずにturnを終える。既存のレーンと担当はそのまま続けられる"
+                "オーケストレーターは新しい仕事を始めずにターンを終える。既存のレーンと担当はそのまま続けられる"
             )
         )
 
@@ -174,7 +174,7 @@ def view(directory: pathlib.Path, state: Mapping[str, Any] | None) -> dict[str, 
     if not isinstance(observed, dict) or observed.get("at") != record.at or observed.get("checked_at") is None:
         return {"at": record.at, "workers": None, "waiting": ["残る仕事の確認中"]}
     waiting = [str(line) for key in ("working", "judgments", "own") for line in observed.get(key) or ()]
-    return {"at": record.at, "workers": observed.get("workers"), "waiting": waiting or ["オーケストレーターのturnの区切り"]}
+    return {"at": record.at, "workers": observed.get("workers"), "waiting": waiting or ["オーケストレーターのターンの区切り"]}
 
 
 def line(view: Mapping[str, Any]) -> str:

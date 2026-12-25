@@ -5,8 +5,8 @@
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
-スーパーバイザーは公開中の配布物（update-dotfilesが作るローカル導入用marketplaceのagent-toolkitの`source`が指す`releases/<ID>/agent-toolkit`）で動く。
-作業ツリーにはpush・CIの前のレーンの取り込みが入るため、作業ツリーから起動したら公開中の配布物へ移り、
+スーパーバイザーは公開中の配布物（update-dotfilesが作るローカル導入用マーケットプレイスのagent-toolkitの`source`が指す`releases/<ID>/agent-toolkit`）で動く。
+作業ツリーにはプッシュ・CIの前のレーンの取り込みが入るため、作業ツリーから起動したら公開中の配布物へ移り、
 `source`が別の配布物へ変わったときだけ`os.execv`で自分を起動し直す。作業ツリーの変化では起動し直さない。
 公開中の配布物を求められない時と、`--launched-code`で起動した時（隔離した試走）は、起動したコードのまま動き、その世代が変わったら起動し直す。
 スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
@@ -532,7 +532,7 @@ class _Loop:
                         try:
                             migrated = service.migrate(owned)
                         except OSError, ValueError, RuntimeError:
-                            _report_failure("process-loopのunitを更新できないため、次の点検で再試行する")
+                            _report_failure("process-loopのユニットを更新できないため、次の点検で再試行する")
                     try:
                         scheduled_release.advance(
                             self.directory,

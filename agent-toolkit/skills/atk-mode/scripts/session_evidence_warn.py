@@ -432,7 +432,7 @@ def _warning_issuer(command: str) -> str | None:
 _DRAFT_OUTPUT_BOUNDARY = re.compile(
     r"(?m)^(?:原稿: [^\r\n]*\r?\n冒頭保存先: [^\r\n]*\r?\n"
     r"冒頭文字数: (?P<size>[0-9]{1,10})\r?\n冒頭本文:(?P<transport_eol>\r?\n)"
-    r"|失敗: (?:HEADコミットの取得|remote同期)に失敗した。確定済みの本文を以下に再表示する\r?$)"
+    r"|失敗: (?:HEADコミットの取得|(?:リモート|remote)同期)に失敗した。確定済みの本文を以下に再表示する\r?$)"
 )
 _DRAFT_PREVIEW_END = re.compile(r"\r?\n冒頭本文終了(?=\r?\n|$)")
 _DRAFT_CANDIDATE_LINE = re.compile(r"(?m)^情報: 先送りの候補 [0-9]+行目(?:（一致: [^）\r\n]*）)?: [^\r\n]*")

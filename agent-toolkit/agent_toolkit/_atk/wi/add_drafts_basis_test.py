@@ -198,7 +198,7 @@ def test_dry_run_extracts_opening_and_warns_on_basis_mismatch(tmp_path, capsys, 
     assert "冒頭本文:" in output.out
     assert "# 参照した文書を直す" in output.out
     assert "警告: 保存時は拒否される: 起草の基点から取得済みの宛先refの先端までの1件のコミットが" in output.err
-    assert "警告: dry-runで警告が1件出たため、投入前の検証は成立していない（--dry-runのため保存していない）" in output.err
+    assert "警告: ドライランで警告が1件出たため、投入前の検証は成立していない（--dry-runのため保存していない）" in output.err
     assert "投入前の検証が成立した" not in output.out
     assert not _saved(tmp_path)
 
@@ -448,7 +448,7 @@ def test_fetched_destination_tip_is_accepted_while_local_branch_lags(tmp_path, c
 def test_fetched_destination_ref_rejects_oid_outside_its_history(tmp_path, capsys, destination):
     destination.advance(_write("docs/guide.md"))
     git_repository.run_git(destination.repo, "switch", "-c", "side")
-    _write("src/app.py", "別系統")(destination.repo)
+    _write("src/app.py", "別ブランチ")(destination.repo)
     side = git_repository.commit_all(destination.repo, "side")
     git_repository.run_git(destination.repo, "switch", "main")
     assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--draft-base", "origin/main", side)) == 1

@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import layout
 from agent_toolkit._common import (
     agents_db,
     agy_records,
+    delegated_session,
     private_notes,
     runtime_inserted,
     session_launchers,
@@ -62,7 +63,7 @@ def _legacy_sessions() -> Iterator[tuple[str, str | None, bool]]:
 
 def _is_trial(caller: str) -> bool:
     environment = json.loads(caller).get("environment") or {}
-    return environment.get(session_review.EVALUATION_SUBJECT_ENV) == "1"
+    return delegated_session.is_evaluation_subject(environment)
 
 
 def _process_loop_sessions(ledger: session_review_lines.Ledger) -> tuple[list[str], list[session_review_lines.Found]]:
@@ -170,7 +171,7 @@ def _recent(entry: dict[str, Any]) -> bool:
 
 
 def _reviewed_runs() -> Iterator[session_review_lines.Found]:
-    """台帳より前に振り返り済みの会話は次のbatchに入らないため、残っている準備結果から行を取り出す。
+    """台帳より前に振り返り済みの会話は次のバッチに入らないため、残っている準備結果から行を取り出す。
     pyfltr: allow-comment(判断の理由)
     """
     for path in sorted((session_review.directory() / "runs").glob("*.json")):
@@ -220,7 +221,7 @@ def prepared_lines(prepared: Iterable[dict[str, Any]]) -> list[session_review_li
 
 
 def select(prepared: Iterable[dict[str, Any]], *, backlog: bool, now: float) -> list[str]:
-    """対象の会話の行を全部と、集めた行のうち未評価の古い順の分を選ぶ。残りは次のbatchが受け持つ。
+    """対象の会話の行を全部と、集めた行のうち未評価の古い順の分を選ぶ。残りは次のバッチが受け持つ。
     pyfltr: allow-comment(判断の理由)
     """
     with session_review_lines.edit() as ledger:

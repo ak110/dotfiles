@@ -360,7 +360,7 @@ def _result_problems(current: Storm) -> list[str]:
             worker == row["worker"] and -90 < at - end["at"] < 30 for worker, at in current.disturbed
         )
         if calm and end["status"] == "completed" and not (count or answered or mark in cut_short):
-            problems.append(f"終わったturnの結果{mark}が届かない（{row['worker']}）")
+            problems.append(f"終わったターンの結果{mark}が届かない（{row['worker']}）")
     return problems
 
 
@@ -388,7 +388,7 @@ def _loop_problems(current: Storm, item: str, owner: str) -> list[str]:
         return [number for number, sent in current.tells if sent and not any(f"伝言{number}。" in text for text in texts)]
 
     def end_missing() -> bool:
-        return not any(f"担当 {owner} のturnが終わった" in text for text in _loop_texts(current))
+        return not any(f"担当 {owner} のターンが終わった" in text for text in _loop_texts(current))
 
     try:
         until(lambda: not missing() and not end_missing(), 660, "伝言と担当の終わり")

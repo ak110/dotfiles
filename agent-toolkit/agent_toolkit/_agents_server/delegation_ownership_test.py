@@ -406,7 +406,7 @@ async def test_public_transfer_of_a_grandchild(tmp_path, monkeypatch, capsys, ol
     old_agents("middle", "parent", "running")
     old_agents("grandchild", "middle", "running")
     denied = await _call("parent", "transfer_ownership", tmp_path, session_id="grandchild")
-    assert denied.is_error and "turnを実行中" in str(denied.text) and "次の操作:" in str(denied.text)
+    assert denied.is_error and "ターンを実行中" in str(denied.text) and "次の操作:" in str(denied.text)
     old_agents("middle", "parent", "completed")
     with monkeypatch.context() as failing:
         failing.setattr(ownership, "atomic_write", Mock(side_effect=OSError("表示参照を書き込めない")))

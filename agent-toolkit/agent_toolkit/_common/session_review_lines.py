@@ -18,7 +18,7 @@ HEADING = "## 改善点と振り返り候補の行"
 STATUSES = {
     "採用": "登録したWI名を理由に書く",
     "見送り": "登録の基準に当たらない理由を書く",
-    "処置済み": "直したcommitか、扱うWI・受付の名前を理由に書く",
+    "処置済み": "直したコミットか、扱うWI・受付の名前を理由に書く",
 }
 _MARKERS = (runtime_inserted.IMPROVEMENT_MARKER, runtime_inserted.REFLECTION_CANDIDATE_MARKER)
 _SHOWN_LIMIT = 10

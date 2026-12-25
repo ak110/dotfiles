@@ -301,7 +301,7 @@ def test_other_publishers_repository_is_submitted_by_push(flow: _Flow, monkeypat
     monkeypatch.setattr(publisher_gate, "can_publish", lambda _repo: False)
     monkeypatch.chdir(lane["worktree"])
     code, _, err = flow.atk("lane", "submit")
-    assert code == 2 and "git fetch" in err, "枝で渡すため、公開済みの統合先を取得しに行く"
+    assert code == 2 and "git fetch" in err, "ブランチで渡すため、公開済みの統合先を取得しに行く"
 
 
 def test_an_answered_uwi_stops_before_the_target_changes_until_it_is_read(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

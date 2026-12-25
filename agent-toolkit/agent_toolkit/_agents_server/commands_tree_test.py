@@ -144,7 +144,7 @@ def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
 def test_human_tree_reports_empty_list() -> None:
     now = datetime.datetime(2026, 9, 13, tzinfo=datetime.UTC)
 
-    assert commands._human_tree([], columns=80, now=now) == "sessionはありません"
+    assert commands._human_tree([], columns=80, now=now) == "セッションはありません"
 
 
 @pytest.mark.parametrize("include_terminated", [False, True])

@@ -14,7 +14,7 @@
 {{- if not (has $mode (list "full" "minimal")) -}}
 {{- fail "dotfiles_modeはfullまたはminimalで指定してください" -}}
 {{- end -}}
-{{- /* 役割とホスト名の対応は.chezmoidata.tomlの[host_roles]が定める。lockの更新（scripts/update_global_mise.py）は全役割のツールを出力させる。 */ -}}
+{{- /* 役割とホスト名の対応は.chezmoidata.tomlの[host_roles]が定める。ロックの更新（scripts/update_global_mise.py）は全役割のツールを出力させる。 */ -}}
 {{- $roles := get . "host_roles" | default dict -}}
 {{- $desktopCommanderMcp := or (has (lower .chezmoi.hostname) (get $roles "desktop_commander_mcp" | default list)) (env "DOTFILES_MISE_ALL_HOST_ROLES" | eq "1") -}}
 [tools]
@@ -23,7 +23,7 @@
 {{ end }}
 {{ if and (eq $mode "full") $desktopCommanderMcp }}
 # 外部のAIクライアントからPCを操作するMCPサーバー（pytools/desktop_commander_mcp）が起動する。
-# PCの操作権限を外部へ公開するため、起動のたびに最新版を取らず、lockの版と公開待ちを適用する。
+# PCの操作権限を外部へ公開するため、起動のたびに最新版を取らず、ロックの版と公開待ちを適用する。
 "npm:supergateway" = "latest"
 # puppeteer-core 26.1.0が固定するchromium-bidi 157.0.8090-0は、以前の版にあった発行元の証明（provenance）を持たず、
 # aubeの信頼ポリシー（no-downgrade）が導入を止める。npmの発行者がChromeの開発チーム（chrome-devtools-npm）であることを確かめ、この版だけを除外する。
@@ -37,7 +37,7 @@
 "npm:typescript" = ["latest", "6"]
 {{ end }}
 chezmoi = "latest"
-# dotnetは共有ランタイムのルートへのsymlinkとして導入される。symlinkで導入済みのバージョンは
+# dotnetは共有ランタイムのルートへのシンボリックリンクとして導入される。シンボリックリンクで導入済みのバージョンは
 # `latest`のような曖昧なバージョン指定の解決でmise.lockの確定バージョンより優先されるため、
 # バージョンを明示してこの解決経路を通さない。バージョンの更新は`make update`が`mise upgrade --bump`で行う。
 {{ if eq $mode "full" }}
@@ -53,7 +53,7 @@ glow = "latest"
 jq = "latest"
 {{ if eq $mode "full" }}
 node = "lts"
-# Node.js 25以降はCorepackを同梱しないため、pnpmはmiseでstandaloneの実行ファイルを導入する。
+# Node.js 25以降はCorepackを同梱しないため、pnpmはmiseでスタンドアロンの実行ファイルを導入する。
 # gv・lcがnpm:pnpmを使う理由だったaqua-registryのWindowsアセット名の不一致は、pnpm 12.19.0で解消を確認した。
 pnpm = "latest"
 {{ end }}

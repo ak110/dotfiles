@@ -33,21 +33,21 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 - リモートで動く`atk_serve_plans_remote_helper.py`と`atk_serve_sessions_remote_helper.py`は、`agent-toolkit/scripts/`直下の公開スクリプトとして置く。
   両ヘルパーは同じチェックアウトの`agent_toolkit`を`sys.path`経由で読み、SSH接続先には標準ライブラリと`platformdirs`、`watchdog`だけがあるため、両ヘルパーが読むモジュールもこれらだけに依存させる。
 - 実装モジュールは`_common`、`_git`、`_plan`、`_review`、`_atk`、`_agents_server`、`_hooks`のサブパッケージに置く。
-  循環依存を防ぐためこの順を依存階層とし、importは後の層から前の層または同一層内に限定する（逆方向が必要な共通処理は前の層へ切り出す）。
-  新しいモジュールはそれを読む主体のサブパッケージに置き、hook以外からも使うモジュールは`_hooks`以外の層に置く。
+  循環依存を防ぐためこの順を依存階層とし、インポートは後の層から前の層または同一層内に限定する（逆方向が必要な共通処理は前の層へ切り出す）。
+  新しいモジュールはそれを読む主体のサブパッケージに置き、フック以外からも使うモジュールは`_hooks`以外の層に置く。
   例外は、起動の判定と担当の記録を`_atk`が`_agents_server`から受け取る口（`_atk/launch_admission_port.py`・`_atk/runner_records_port.py`）だけで、使う時に`importlib`で読み込む。
   起動スクリプトに取得元を登録させると、`atk.py`を通らずに始まるプロセス（定時の仕事など）で登録が漏れて失敗するためである。
   サブパッケージの順のチェックは文字列の読み込みを検出しないので、ほかの箇所では同じ書き方をしない。
 - `_atk`の中は2層にする。
   上層は、レーン（`lane*.py`）、process-loopの常駐（`loop/`）、画面（`serve/`）で、残りの全部（`wi/`、`managed_temp/`、`loop_state/`、`ssh/`、直下のほかのモジュール）を下層とする。
-  下層から上層は呼ばない（試験を除き、関数の中のimport・遅延読み込み・型の注釈だけのimportも同じ）。
+  下層から上層は呼ばない（試験を除き、関数の中のインポート・遅延読み込み・型の注釈だけのインポートも同じ）。
   - 下層と上層の両方が使う処理は下層へ置く。
     常駐の記録・設定・稼働の照会は`loop_state/`、SSHの接続とSSH先のatkの操作は`ssh/`、レーンへの割当の登録の読み書きは`wi/assignments.py`にある。
   - 下層のコマンドが上層の処理を要する時は、起動する`atk.py`が関数を引数で渡す（`atk agents-exit-session`のレーンの回収、`atk wi process-loop`の引数の登録）。
-- 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`は全層をimportできるが、hook層の肥大化を防ぐため`_hooks`のimportは`hook.py`だけに限定する（共用モジュールは前の層へ置く）。
-- 配布先での開発依存欠落エラーを防ぐため、テスト専用ヘルパーは`_testing`に置き、importは`*_test.py`・`conftest.py`・`_testing`内だけに限定する。
-- サブパッケージの中では絶対importを使う。
-  階層をチェックする`scripts/check_script_imports.py`は相対importを解析しないため、相対importはチェックから外れる。
+- 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`は全層をインポートできるが、フック層の肥大化を防ぐため`_hooks`のインポートは`hook.py`だけに限定する（共用モジュールは前の層へ置く）。
+- 配布先での開発依存欠落エラーを防ぐため、テスト専用ヘルパーは`_testing`に置き、インポートは`*_test.py`・`conftest.py`・`_testing`内だけに限定する。
+- サブパッケージの中では絶対インポートを使う。
+  階層をチェックする`scripts/check_script_imports.py`は相対インポートを解析しないため、相対インポートはチェックから外れる。
 - 標準ライブラリの遮蔽バグを防ぐため、モジュール名は接頭辞を除いて組み込み名や標準ライブラリ名に重ねず役割が分かる名前を付ける。
 - テストの配置は`.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」に従う。
 - agent-toolkitの中でGitを起動するときは`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
@@ -74,14 +74,14 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 
 ## 起動と依存の準備
 
-- agent-toolkitのCLI、hook、MCPサーバーは次の形で起動する。
+- agent-toolkitのCLI、フック、MCPサーバーは次の形で起動する。
 
   ```sh
   uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py <対象>
   ```
 
-  外側のuvは配布rootの専用キャッシュを使い、更新後のuvキャッシュの全消去を待たず、起動ごとの一時キャッシュも作らない（理由は`docs/development/operations-update.md`）。
-  `launch.py`は標準ライブラリだけでプラグインのrootとデータ領域を解決し、準備済みの共有環境のPythonで対象を起動する。
+  外側のuvは配布ルートの専用キャッシュを使い、更新後のuvキャッシュの全消去を待たず、起動ごとの一時キャッシュも作らない（理由は`docs/development/operations-update.md`）。
+  `launch.py`は標準ライブラリだけでプラグインのルートとデータ領域を解決し、準備済みの共有環境のPythonで対象を起動する。
 - 依存の準備は次のコマンドで行う。
 
   ```sh
@@ -89,17 +89,17 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
   ```
 
   依存の宣言と固定内容、Python、OSとアーキテクチャの組み合わせが未準備のときに実行する。
-  別のworktreeを指すときの`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
+  別のworktreeを指すときの`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（ルートは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
 - 登録済みの`skills/*/scripts/`のスクリプトは、`atk run-script`で同じ環境から実行する。
   SSH接続先で動く`atk_serve_*_remote_helper.py`だけはプロジェクト環境なしで単独起動するためPEP 723宣言を保つ。
 - 仮想環境の二重生成を防ぐため、`agent-toolkit/`の実行依存は`scripts/launch.py`冒頭のPEP 723メタデータへ一元化し、`agent-toolkit/`直下には`pyproject.toml`と`uv.lock`を作らない。
   変えたら`uv lock --script agent-toolkit/scripts/launch.py`で`launch.py.lock`を更新し、リポジトリ直下の`pyproject.toml`の`[project] dependencies`へ同じ表記で含める。
   整合は`agent_toolkit_dependencies_invariant_test.py`が確かめる。
-  配布先でのModuleNotFoundErrorを防ぐため、開発用依存は直下の`[dependency-groups] dev`だけに持たせてagent_toolkitの本番コードからはimportしない（`scripts/check_script_imports.py`が検出する）。
+  配布先でのModuleNotFoundErrorを防ぐため、開発用依存は直下の`[dependency-groups] dev`だけに持たせてagent_toolkitの本番コードからはインポートしない（`scripts/check_script_imports.py`が検出する）。
 
 ## 常駐CLIと自動起動の判定入力
 
-常駐のCLI（`atk wi process-loop`など）の待機と期限、hookからの自動起動、外部の返却の受理を実装・変更するときは、局所の処理の成立と、呼び出し元の目的の成立を分けて判定する。
+常駐のCLI（`atk wi process-loop`など）の待機と期限、フックからの自動起動、外部の返却の受理を実装・変更するときは、局所の処理の成立と、呼び出し元の目的の成立を分けて判定する。
 既存の待機・起動・受理の処理で欠陥を検出して復旧できるかを次の観点で調べる。
 足りない場合だけ、監視や履歴の追加による効果と運用費を比べる。
 
@@ -114,15 +114,15 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 
 - ホスト間のツール名修飾の不整合を防ぐため、MCPサーバー識別子はハイフンを使わずアンダースコアで構成する。
 - MCPのツール名は、Claude Codeでは`mcp__plugin_<plugin-name>_<server-key>__<tool>`、Codexでは`mcp__<server-key>__<tool>`と修飾される。
-  hookの正規表現のmatcher、権限設定、文書のツール名の一覧は、実行するホストの表記で別々に書く。
+  フックの正規表現のmatcher、権限設定、文書のツール名の一覧は、実行するホストの表記で別々に書く。
 
 ## プラグイン内リソースの参照書式
 
 - エンドユーザーの環境で実行するパス（`hooks.json`の`command`、エージェントやスキルの本文の実行コマンドの例など）は`${CLAUDE_PLUGIN_ROOT}/<相対パス>`で書く。
-  rootは導入先で決まるため、リポジトリ相対のパスはエンドユーザーの環境で解決に失敗する。
+  ルートは導入先で決まるため、リポジトリ相対のパスはエンドユーザーの環境で解決に失敗する。
   各ファイルの役割を説明するだけの参照は、リポジトリ相対のパスでよい。
 - 別のプラグイン（agent-toolkitからagent-basicsなど）の資料は、配布時にバージョンごとの別のディレクトリへ置かれて相対パスでは届かないため、読込表でも本文でも`agent-basics:`か`agent-toolkit:`で始まる論理名で指す。
-  `agent_toolkit_reference_delivery_invariant_test.py`が、所有プラグインのrootの外を指す相対パスを拒否する。
+  `agent_toolkit_reference_delivery_invariant_test.py`が、所有プラグインのルートの外を指す相対パスを拒否する。
 - Agent PluginsのMCP定義をCodex向けに変換するときは、`args`、`cwd`、`env`の`${CLAUDE_PLUGIN_ROOT}`を`${PLUGIN_ROOT}`へ置き換える。
 
 ## 権限設定の配置

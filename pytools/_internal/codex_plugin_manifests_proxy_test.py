@@ -39,7 +39,7 @@ def _copy_distribution_sources(root: Path) -> None:
         destination = root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, destination)
-    # 複製先はWindowsでtmp_pathの深さとfixtureの相対パスを合わせて260文字を超えるため、長いパスを許す。
+    # 複製先はWindowsでtmp_pathの深さとフィクスチャの相対パスを合わせて260文字を超えるため、長いパスを許す。
     # pyfltr: allow-comment(外部制約)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)  # noqa: S603
     subprocess.run(["git", "config", "core.longpaths", "true"], cwd=root, check=True)  # noqa: S603
@@ -49,7 +49,7 @@ def _copy_distribution_sources(root: Path) -> None:
 @pytest.mark.skipif(shutil.which("codex") is None, reason="Codex CLIが存在しない")
 @pytest.mark.cpu_limit(
     3.0,
-    reason="原本の複製から配布物を生成し、実Codexへ導入して2つの設定でhookの登録を照会する最小の状態列。"
+    reason="原本の複製から配布物を生成し、実Codexへ導入して2つの設定でフックの登録を照会する最小の状態列。"
     "Linuxのcodex-cli 0.174.0で、load約18の下のnet CPU時間1.77秒を観測した。",
 )
 async def test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust(
@@ -122,7 +122,7 @@ async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, 
 @pytest.mark.parametrize("index", [0, 1], ids=["plugin-agents-server", "backend-agents-server"])
 @pytest.mark.cpu_limit(
     1.5,
-    reason="実Codexから起動・再開したMCP子からproxyへのHTTPリクエストと環境の配送を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.576秒。",
+    reason="実Codexから起動・再開したMCP子からプロキシへのHTTPリクエストと環境の配送を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.576秒。",
 )
 async def test_codex_stdio_inherits_proxy_variables(
     manifest_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxy_endpoint: tuple[str, list[str]], index: int

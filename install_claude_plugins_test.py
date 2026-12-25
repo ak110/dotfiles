@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit._common import process_tree
 
 from _test_helpers import installer_runners, make_command_stubs, read_log_lines, run_installer
-from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa: F401  # pytestがfixtureとして収集する。
+from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa: F401  # pytestがフィクスチャとして収集する。
 
 
 @pytest.mark.parametrize("kind", installer_runners())
@@ -87,7 +87,9 @@ def test_plugin_update_preserves_all_previous_cache_versions(
     assert not (codex_home / ".dotfiles-plugin-cache-saved").exists()
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する"
+)
 @pytest.mark.parametrize("kind", installer_runners())
 def test_running_codex_updates_and_preserves_previous_cache(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
     home = tmp_path / "home"

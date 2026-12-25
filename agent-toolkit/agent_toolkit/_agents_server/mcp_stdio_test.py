@@ -117,7 +117,7 @@ async def test_initialization_streams_persist_initialize_diagnostics(
     assert "MCP initializeを断りました" in content
     failed = [line for line in content.splitlines() if " ERROR " in line and "応答が失敗" in line]
     assert [("request_id=2 " in line, "request_id=6 " in line) for line in failed] == [(True, False), (False, True)]
-    assert "MCP initializeが未完了のままtransportが終了しました: request_id=4" in content
+    assert "MCP initializeが未完了のままトランスポートが終了しました: request_id=4" in content
 
 
 @pytest.mark.asyncio
@@ -155,7 +155,7 @@ async def test_operation_error_body_carries_next_action(
 
 
 def test_candidate_unavailable_next_action_follows_its_cause() -> None:
-    waiting = "解除予定まで待つか、`model_type`へ別のengineの候補を指定して起動し直す"
+    waiting = "解除予定まで待つか、`model_type`へ別のエンジンの候補を指定して起動し直す"
     limited = codex_backend.StartCandidateUnavailable("利用上限で通常利用できない", next_action=waiting)
     assert agent_operations._unexpected_error_next_action(limited) == waiting
     plain = codex_backend.StartCandidateUnavailable("candidateDependencyUnavailable")

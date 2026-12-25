@@ -54,7 +54,7 @@ def test_add_dry_run_validates_without_side_effects(
     monkeypatch.setattr(add_module, "resolve_add_target", lambda _value: ("github.com/example/repo", None))
 
     def reject_side_effect(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("dry-runでremote同期またはcommitを実行しました")
+        raise AssertionError("ドライランでリモート同期またはコミットを実行しました")
 
     monkeypatch.setattr(_wi_sync, "pull", reject_side_effect)
     monkeypatch.setattr(_wi_sync, "commit_and_push", reject_side_effect)

@@ -56,7 +56,7 @@ def test_optional_helpers_return_none_on_failure(tmp_path: pathlib.Path, monkeyp
     2.5,
     reason=(
         "`text=True`の文字列の入力は、改行を変えずにUTF-8のバイ"
-        + "ト列として子プロセスへ届く。 実Gitの入力または標準indexロック"
+        + "ト列として子プロセスへ届く。 実Gitの入力または標準インデックスロック"
         + "を検証する最小構成。Windows同群CPU最大1.141秒。"
     ),
 )
@@ -185,7 +185,7 @@ sys.exit(255)
 @pytest.mark.cpu_limit(
     9.5 if os.name == "nt" else 3.5,
     reason=(
-        "応答しないリモートへのfetchはデフォルトの時間上限で打ち切られ、gitが起動"
+        "応答しないリモートへのフェッチはデフォルトの時間上限で打ち切られ、gitが起動"
         + "した子孫のプロセスも残らない。 実境界の最小入力を保持。既存入力のWindows"
         + " CPU観測最大3.90625秒。目的外の仕事を境界で除き、有限の予算は増やさず"
         + "に検証する。"
@@ -202,7 +202,7 @@ def test_fetch_from_unresponsive_remote_stops_at_default_timeout(
     pid_file = tmp_path / "grandchild.pid"
     remote_command = f'"{pathlib.Path(sys.executable).as_posix()}" "{script.as_posix()}" "{pid_file.as_posix()}"'
 
-    # 負荷の高いWindowsのrunnerでは代役の起動が3秒の上限に間に合わないことがあるため、孫の起動を確かめられなかった場合
+    # 負荷の高いWindowsのランナーでは代役の起動が3秒の上限に間に合わないことがあるため、孫の起動を確かめられなかった場合
     # だけ、長い上限で取り直す。 pyfltr: allow-comment(外部制約)
     for timeout in (3.0, 10.0):
         monkeypatch.setattr(subject, "TRANSFER_TIMEOUT_SECONDS", timeout)
@@ -256,7 +256,7 @@ def _hold_with_live_owner(repo: pathlib.Path) -> pathlib.Path:
 @pytest.mark.cpu_limit(
     6.0 if os.name == "nt" else 2.5,
     reason=(
-        "標準indexのロック回収と実Git再実行の最小代表。準備はDUT起動を避け、検収の追加Gitを除く。"
+        "標準インデックスのロック回収と実Git再実行の最小代表。準備はDUT起動を避け、検収の追加Gitを除く。"
         "Windows実測3.734秒に対し6秒、Linuxは従来2.5秒。"
     ),
 )
@@ -301,7 +301,7 @@ def test_run_keeps_lock_of_live_owner_and_reports_decision(stale_lock_repo: path
     2.5,
     reason=(
         "記録の無いロックでも、対象を操作中のgitが居れば回収せず候補を示す。"
-        + " 実Gitの入力または標準indexロックを検証する最小構成。"
+        + " 実Gitの入力または標準インデックスロックを検証する最小構成。"
         + "Windows同群CPU最大1.141秒。"
     ),
 )
@@ -359,7 +359,7 @@ def test_run_wait_is_bounded_by_timeout_scope(tmp_path: pathlib.Path, monkeypatc
     2.5,
     reason=(
         "`recover_stale_lock=False`では回収も再実行も"
-        + "しない。 実Gitの入力または標準indexロックを検証する最小構成。"
+        + "しない。 実Gitの入力または標準インデックスロックを検証する最小構成。"
         + "Windows同群CPU最大1.141秒。"
     ),
 )
@@ -377,7 +377,7 @@ def test_run_can_disable_stale_lock_recovery(stale_lock_repo: pathlib.Path) -> N
     2.5,
     reason=(
         "ロックと無関係の失敗には判定結果を添えない。 実Gitの入力または標準"
-        + "indexロックを検証する最小構成。Windows同群CPU最大1."
+        + "インデックスロックを検証する最小構成。Windows同群CPU最大1."
         + "141秒。"
     ),
 )
@@ -393,7 +393,7 @@ def test_run_leaves_unrelated_failure_unchanged(stale_lock_repo: pathlib.Path) -
     reason=(
         "Gitのエラーに引用された、管理ディレクトリの外の`foo.lock`"
         + "（ユーザーが作ったファイル）は回収せず、排他ファイルも作らない。 実"
-        + "Gitの入力または標準indexロックを検証する最小構成。"
+        + "Gitの入力または標準インデックスロックを検証する最小構成。"
         + "Windows同群CPU最大1.141秒。"
     ),
 )

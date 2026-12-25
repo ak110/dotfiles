@@ -61,7 +61,7 @@ def test_cli_rejects_runtime_outside_shims_before_pytest(
     assert os.environ["PATH"] == old_path
     diagnostic = capsys.readouterr().err
     assert "shimへ解決されない" in diagnostic
-    assert "runtime設定とshimを確認" in diagnostic
+    assert "ランタイム設定とshimを確認" in diagnostic
 
 
 @pytest.mark.parametrize(

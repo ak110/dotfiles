@@ -1,12 +1,12 @@
 # ruff: noqa: E501
 
-REVIEWED_HEAD_RULE = "実行レビューの後の差が、統合先の変更への追随だけの競合の解消か、レビュー担当が`再レビュー: 不要`とした指摘の直しだけなら、レビューを取り直さず、検証した今の先端を渡す（統合先やレビューを受けた変更どうしの自動のmergeと、commitメッセージだけの訂正はコマンドが見分ける）。"
+REVIEWED_HEAD_RULE = "実行レビューの後の差が、統合先の変更への追随だけの競合の解消か、レビュー担当が`再レビュー: 不要`とした指摘の直しだけなら、レビューを取り直さず、検証した今の先端を渡す（統合先やレビューを受けた変更どうしの自動のマージと、コミットメッセージだけの訂正はコマンドが見分ける）。"
 
 WORKTREES_HELP: dict[str, dict[str, str]] = {
     "atk lane list": {
-        "summary": "全sessionのレーン登録と前回の回収結果を一覧表示する",
+        "summary": "全セッションのレーン登録と前回の回収結果を一覧表示する",
         "description": (
-            "全sessionのレーン登録と前回の回収結果を一覧表示する（`atk lane delete --list`と同じ読み取り専用操作）。\n\n"
+            "全セッションのレーン登録と前回の回収結果を一覧表示する（`atk lane delete --list`と同じ読み取り専用操作）。\n\n"
             "目的: 稼働中・残存中のレーン登録を安全に確認する。\n"
             "利用場面: レーンの割り当て状況や残存資源を確認するとき、上限が埋まった時に各割当の保持理由を確認するとき。\n"
             "対象と出力: 登録一覧をJSONで標準出力へ返す。"
@@ -24,7 +24,7 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
         "summary": "レーン資源の作成と回収を管理する",
         "description": (
             "レーン資源の作成と回収を管理する。\n\n"
-            "目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n"
+            "目的: 専用worktree・ブランチを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n"
             "利用場面: process-wiとprocess-loopのレーンを準備し、仕上がりを渡し、回収するとき、残存資源を再回収するとき。\n"
             "対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。"
             "登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。"
@@ -53,7 +53,7 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "レーン本体（atk lane create）、レーン外の隔離実装、ユーザーが任意に作るworktreeには使わない。\n"
             "対象と出力: createはmanaged-temp内に作成し、id・path・refをJSONで返す。"
             "finishは処分の可否を照合してGitで除去し、path・removed・reasonをJSONで返す。"
-            "登録は状態rootの.sweep/trial-worktrees/へ置く。\n"
+            "登録は状態ルートの.sweep/trial-worktrees/へ置く。\n"
             "前提: 所有者は祖先の対話CLI本体（取得できなければ--owner-pid）。"
             "無視対象のファイルは試行の生成物として捨て、追跡ファイルの変更・未追跡ファイル・合成コミットは--discardを指定したときだけ捨てる。\n"
             "復元・後始末: 所有者の終了や中断で残った試行は、managed-tempの日次掃引とatk lane deleteが同じ判定で再試行する。"
@@ -101,12 +101,12 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n"
             "利用場面: 試行の消費工程（検証、結果の受領、採点など）がすべて終わったとき。\n"
             "対象と出力: 位置引数にcreateが返した32桁の16進IDまたは登録済みの作成先パスを受け取り、回収結果をJSONで返す。"
-            "--discardで変更・未追跡ファイル・未取り込みのcommitのある試行を回収した時は、30日間の控えのref・期限・復元のコマンドをarchiveで返す（無視対象のファイルとサブモジュール内の変更は控えに含めない）。\n"
+            "--discardで変更・未追跡ファイル・未取り込みのコミットのある試行を回収した時は、30日間の控えのref・期限・復元のコマンドをarchiveで返す（無視対象のファイルとサブモジュール内の変更は控えに含めない）。\n"
             "前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未取り込みの合成コミットが要らないときだけ指定する。"
             "--discardで記録した状態から後で変わった内容は保持する。"
             "--holdで作った試行は--consumedが必要。\n"
             "復元・後始末: 誤って回収した内容は、archiveのrestoreのコマンドで取り出す。"
-            "未commitだった内容は控えのcommitの中身にあり、ステージ済みの内容が作業中と違えばその第2親にある。"
+            "未コミットだった内容は控えのコミットの中身にあり、ステージ済みの内容が作業中と違えばその第2親にある。"
             "保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。"
         ),
         "epilog": (
@@ -128,7 +128,7 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "復元・後始末: 復元は`git stash apply --index refs/worktree/<ラベル>`で行い、不要になったrefは`atk worktree-stash drop`で削除する。\n"
             "GC保護と回収: saveは退避を共有refでも保護する。"
             "復元後のdropは固有refと対応する共有保護を回収する。"
-            "update-dotfilesはpull前に旧update-dotfiles退避を保護し、今回の退避だけ復元成功後に回収する。"
+            "update-dotfilesはプル前に旧update-dotfiles退避を保護し、今回の退避だけ復元成功後に回収する。"
         ),
         "epilog": (
             "実行例:\n\n"
@@ -183,19 +183,19 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk worktree-stash drop refs/worktree/before-rebase",
     },
     "atk lane submit": {
-        "summary": "レーンの仕上がりを渡す（取り込むか、枝をpushして渡す）",
+        "summary": "レーンの仕上がりを渡す（取り込むか、ブランチをプッシュして渡す）",
         "description": (
             "レーンの仕上がりを渡す。"
             "レーンの作業ツリーの中で、引数なしで実行する。\n\n"
             "目的: レビューを終えた変更を統合先へ取り込み、割り当てたWIの採否まで終える。\n"
-            "すること: 割当のWIごとの扱いをcommitのWI:の行とWIの状態から決める。"
-            "マージキューを使うリポジトリと、取り込みを別の場所が担当するリポジトリでは、枝をpushして検証の合格を待ち（CIなら最長30分）、マージ用AWIにして返す。"
+            "すること: 割当のWIごとの扱いをコミットのWI:の行とWIの状態から決める。"
+            "マージキューを使うリポジトリと、取り込みを別の場所が担当するリポジトリでは、ブランチをプッシュして検証の合格を待ち（CIなら最長30分）、マージ用AWIにして返す。"
             "ほかでは統合先を取り込み、レーンの準備コマンドがあれば実行し直してから検証し、統合先へ取り込んでWIの採否を記録する。\n"
             "扱いが実際と違うWIだけを--adopt・--reject・--return・--continue・--leaveで指定する。"
             "--check-onlyは、何も変えずに扱いを示す。\n"
             "止まる時: 実行レビューの後に変更が変わった、WI:の行の付け忘れが疑われる、統合先と競合した、検証が要る時は、理由と次の操作を示して終える。"
             "直して同じコマンドを再実行すれば、終えた操作を繰り返さずに続く。\n"
-            "出力: WIごとの扱い（treatments）、先端、枝、結果のファイル（report）、次の操作のJSON。"
+            "出力: WIごとの扱い（treatments）、先端、ブランチ、結果のファイル（report）、次の操作のJSON。"
         ),
         "epilog": (
             "実行例:\n\n"
@@ -216,7 +216,7 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "entriesのlandedは、統合先に入ったがWIの採用が残る変更を示し、landで終える。\n"
             "前提: originから取得できる。"
             "何も変えない。\n"
-            "取り消しの渡し方: 公開済みの変更を取り消すcommitを専用のAWIで渡す時は、atk lane submitの--resultのファイルに`取り消すcommit: <完全OID>`を行頭から1行で書く。"
+            "取り消しの渡し方: 公開済みの変更を取り消すコミットを専用のAWIで渡す時は、atk lane submitの--resultのファイルに`取り消すcommit: <完全OID>`を行頭から1行で書く。"
             "列の先頭に並び、revertがtrueになる。"
             "レビュー済みの先端（`先端: <完全OID>`の行）はsubmitが書く。"
         ),
@@ -227,37 +227,37 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
         "description": (
             "検証に合格した候補だけを、統合先へ入れてWIを採用にする。\n\n"
             "目的: 確かめていない変更が統合先へ入ることを防ぐ。\n"
-            "利用場面: 作業ツリーのHEADに、最新の統合先へ列の枝をmergeした候補がある時。\n"
-            "対象と出力: 枝とWIの状態、mergeが自動の結果と同じか、含まれるWIを確かめ、[tool.agent-toolkit.merge-queue]の検証コマンドを候補に対して実行する。"
-            "合格すればoriginの統合先へpushし、入れたWIを採用にする。"
+            "利用場面: 作業ツリーのHEADに、最新の統合先へマージキューのブランチをマージした候補がある時。\n"
+            "対象と出力: ブランチとWIの状態、マージが自動の結果と同じか、含まれるWIを確かめ、[tool.agent-toolkit.merge-queue]の検証コマンドを候補に対して実行する。"
+            "合格すればoriginの統合先へプッシュし、入れたWIを採用にする。"
             "結果をJSONで返す。\n"
-            "前提: 公開担当の場所で、未commitの変更がない作業ツリーから実行する。"
+            "前提: 公開担当の場所で実行し、未コミットの変更がない候補の作業ツリーを--worktreeに指定する。"
             "条件を外す指定はない。\n"
             "復元・後始末: 途中で止まったら同じ引数で再実行する。"
-            "pushまで済んでいれば、採用だけを続ける。"
+            "プッシュまで済んでいれば、採用だけを続ける。"
         ),
-        "epilog": "実行例:\n\n  atk lane land --target-branch develop --base <base> --branch <枝1> --branch <枝2>",
+        "epilog": "実行例:\n\n  atk lane land --worktree <候補の作業ツリー> --target-branch develop --base <base> --branch <ブランチ1> --branch <ブランチ2>",
     },
     "atk lane unqueue": {
         "summary": "取り込めない変更をマージキューから外し、理由を付けて担当へ戻す",
         "description": (
             "取り込めない変更をマージキューから外し、理由を付けて担当へ戻す。\n\n"
             "目的: 壊れた変更だけを外し、残りを進める。\n"
-            "利用場面: 競合した枝、1本で検証に落ちた枝、列のunfitの枝。\n"
-            "対象と出力: 枝のWI全件からmerge_branchを外し、枝の名前と理由を本文に書いて優先度をhighにする。"
+            "利用場面: 競合したブランチ、1本で検証に落ちたブランチ、マージキューがunfitとしたブランチ。\n"
+            "対象と出力: ブランチのWI全件からmerge_branchを外し、ブランチの名前と理由を本文に書いて優先度をhighにする。"
             "戻した回数（returns）をJSONで返す。\n"
             "前提: 公開担当の場所で実行する。"
-            "枝は消さないので、次のレーンが続きから直せる。"
+            "ブランチは消さないので、次のレーンが続きから直せる。"
         ),
-        "epilog": "実行例:\n\n  atk lane unqueue --target-branch develop --branch <枝> --reason-file <理由のファイル>",
+        "epilog": "実行例:\n\n  atk lane unqueue --target-branch develop --branch <ブランチ> --reason-file <理由のファイル>",
     },
     "atk lane create": {
         "summary": "レーン専用資源を準備して割当を登録する",
         "description": (
             "レーン専用資源を準備して割当を登録する。\n\n"
-            "目的: レーン専用の作業ツリーとbranchを作り、割り当てるWIを着手（processing）にして登録する。\n"
+            "目的: レーン専用の作業ツリーとブランチを作り、割り当てるWIを着手（processing）にして登録する。\n"
             "利用場面: レーン担当を起動する前と、止まったレーンを同じ資源で再開するとき。\n"
-            "対象と出力: 作業ツリー・branch・表示番号・所有登録（record_path）をJSONで返す。"
+            "対象と出力: 作業ツリー・ブランチ・表示番号・所有登録（record_path）をJSONで返す。"
             "同じ割当識別子の登録があれば再利用する。"
             "待ちがあって着手しなかったWIはnot_started_wis、別の担当が処理中で外したWIはdropped_wisに示す。\n"
             "前提: レーン数は上限（候補10件につき1本、最大は4か論理CPU数の半分の大きい方）までで、空きがなければ終了2で使用中の割当を示す。"
@@ -268,25 +268,25 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
         "epilog": (
             "実行例:\n\n"
             "  atk lane create --integration-worktree <統合先の作業ツリー> --lane lane-<先頭のWIのID> --wi <WI1> --wi <WI2>\n"
-            "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-01 --wi <WI1> --wi <WI2>"
+            "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先ブランチ> --lane lane-01 --wi <WI1> --wi <WI2>"
         ),
     },
     "atk lane delete": {
         "summary": "使い終えたレーン資源を割当ごとに判定して回収する",
         "description": (
             "使い終えたレーン資源を割当ごとに判定して回収する。\n\n"
-            "使い終えたレーンの作業ツリー・branch・登録を片付ける。"
+            "使い終えたレーンの作業ツリー・ブランチ・登録を片付ける。"
             "利用中の資源、処理中のWIがある割当、統合先から辿れない成果は残し、理由を`retained`に示す。\n"
             "使う形: `--list --summary`で確かめ（削除しない）、`--lane <割当>`で1件を回収する。"
             "同じ名前が複数あれば`--repo`か`--record`で1件に限る。"
             "未回収があると終了1、入力不正は2。\n"
             "中断: `--suspend --lane <割当>`は、一部のWIを取り込んだ割当の作業ツリーだけを外して番号を空ける。"
-            "branchと登録は残る。"
-            "担当を止めて変更をcommitした後に使い、残りは同じ引数の`atk lane create`で再開する。\n"
+            "ブランチと登録は残る。"
+            "担当を止めて変更をコミットした後に使い、残りは同じ引数の`atk lane create`で再開する。\n"
             "失うもの: 通常の回収は、成果が統合先にあると確かめた後、作業ツリーに残る変更・生成物・中断したGit操作も消す。"
             "`--discard`は不要と確定した割当の指定で、未取り込みの成果も捨て、未処置のWIをinboxへ戻す。"
             "戻せないので、先に成果が要らないことを確かめる。\n"
-            "残るもの: 稼働中の担当、主・統合先の作業ツリー、upstreamのあるbranchはどの指定でも消さない。"
+            "残るもの: 稼働中の担当、主・統合先の作業ツリー、upstreamのあるブランチはどの指定でも消さない。"
             "途中で失敗しても同じ操作で続けられる。"
         ),
         "epilog": (

@@ -22,7 +22,7 @@ def _configure_standard_output() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """符号化を指定せずPythonが環境から選ぶ文字コードに委ねると、UTF-8で送られたpayload内の非ASCII文字が別の符号化でデコ
+    """符号化を指定せずPythonが環境から選ぶ文字コードに委ねると、UTF-8で送られたペイロード内の非ASCII文字が別の符号化でデコ
     ードされ、判定対象の文字列が一致しなくなる。 pyfltr: allow-comment(判断の理由)
     """
     arguments = sys.argv[1:] if argv is None else argv
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     except UnicodeDecodeError as exc:
         print(
             (
-                f"[claude_hook] stdinのUTF-8デコードに失敗し、フック処理を通過させた: "
+                f"[claude_hook] 標準入力のUTF-8デコードに失敗し、フック処理を通過させた: "
                 f"{exc}。"
                 f"再発する場合はフックへの入力をUTF-8へそろえてください。"
             ),
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "[claude_hook] モジュールを読み込めず、フック処理を通過させた。"
             "`update-dotfiles`を再実行してください。開発環境ではdotfilesルートで`make sync`を実行してください。"
-            "再発する場合は以下のtracebackを委譲元（委譲元が無ければユーザー）へ報告してください。",
+            "再発する場合は以下のトレースバックを委譲元（委譲元が無ければユーザー）へ報告してください。",
             file=sys.stderr,
         )
         traceback.print_exc()
@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"[{label}] 想定外エラー: {type(exc).__name__}: {exc}{location}。"
             "フック処理を通過させた。"
-            "再発する場合は以下のtracebackを委譲元（委譲元が無ければユーザー）へ報告してください。",
+            "再発する場合は以下のトレースバックを委譲元（委譲元が無ければユーザー）へ報告してください。",
             file=sys.stderr,
         )
         traceback.print_exc()

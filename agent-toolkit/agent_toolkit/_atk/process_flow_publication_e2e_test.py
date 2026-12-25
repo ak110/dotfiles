@@ -70,7 +70,7 @@ def test_publication_lists_settled_wis_and_rejects_stale_refs(flow: _Flow, monke
     git_repository.run_git(flow.repo, "config", "--unset-all", "remote.origin.fetch")
     git_repository.run_git(flow.repo, "config", "--add", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/main")
     code, _, err = _check_publication(flow, head, candidate)
-    assert code == 1 and "同名branch" in err
+    assert code == 1 and "同名ブランチ" in err
 
 
 @pytest.mark.cpu_limit(4.0, reason="同じレーンを送信前に2回統合し、間に他レーンの統合を挟んだ候補を照合する。")
@@ -108,7 +108,7 @@ def test_publication_rejects_integration_stopped_before_settlement(flow: _Flow, 
 
 
 @pytest.mark.parametrize("state", ["inbox", "hold"])
-@pytest.mark.cpu_limit(5.0, reason="処置を終えていないWIのcommitを持つ統合と、--forceで進めた候補の照合の拒否を確かめる。")
+@pytest.mark.cpu_limit(5.0, reason="処置を終えていないWIのコミットを持つ統合と、--forceで進めた候補の照合の拒否を確かめる。")
 def test_idle_wi_commit_is_rejected_before_integration_and_publication(flow: _Flow, state: str) -> None:
     wi, stray = (_add_awi(flow, title) for title in ("今回", "割当外"))
     base = _track(flow)
@@ -131,7 +131,7 @@ def test_idle_wi_commit_is_rejected_before_integration_and_publication(flow: _Fl
 
 @pytest.mark.parametrize("ahead", [False, True], ids=["integrated", "commit-after-finalization"])
 @pytest.mark.usefixtures("own_process_tree")
-@pytest.mark.cpu_limit(4.0, reason="未送信のレーンの強制回収の後の照合と、統合していないcommitを持つレーンの保持を対照する。")
+@pytest.mark.cpu_limit(4.0, reason="未送信のレーンの強制回収の後の照合と、統合していないコミットを持つレーンの保持を対照する。")
 def test_forced_deletion_keeps_unsent_commits(flow: _Flow, ahead: bool) -> None:
     wi = _add_awi(flow, "未送信")
     base = _track(flow)

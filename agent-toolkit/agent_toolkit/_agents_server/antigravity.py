@@ -199,7 +199,7 @@ class AntigravityManager(CliTurnManager):
                 except ConnectionError as error:
                     raise ActionableError(
                         "Antigravity ACPとの通信が終了し、中断要求の到達を確認できない。",
-                        next_action="先行turnの終了を`atk agents wait`で確認する",
+                        next_action="先行ターンの終了を`atk agents wait`で確認する",
                     ) from error
         finally:
             session.interrupt_requested = False

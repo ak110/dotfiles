@@ -22,7 +22,9 @@
   最終の返答の後に背景の処理（サーバーなど）だけが残れば、2分待ってから止めて終え、
   `meta.json`の`background_stopped`を真にする。
   担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）も同じhookで拒否する。
-- 評価対象の環境へ評価対象の印（`session_review.EVALUATION_SUBJECT_ENV`）を付け、振り返りの待ちへ登録させない。
+- 評価対象の環境へ評価対象の印（`delegated_session.EVALUATION_SUBJECT_ENV`）を付け、
+  振り返りの待ちへの登録と先行適用の配送をさせない。
+  印を見ない古い版のhookも先行適用を配れないよう、private-notesには実在しない場所を渡す。
 - 起動の前にagents_serverと同じ利用枠の判定（Codexの週次枠の取り置き、Claudeの週次枠）を通し、止める状態なら起動しない。
 - 試行の終わりに記録を走査し、作業領域の外を指す編集か担当の操作の実行があれば
   `meta.json`の`outside_writes`へ残し、`status`を`不成立`にする。
@@ -53,7 +55,7 @@ import tarfile
 import tempfile
 
 from agent_toolkit._agents_server import direct_launch_quota
-from agent_toolkit._common import session_review, subject_run, subject_sandbox, subject_write_guard
+from agent_toolkit._common import private_notes, session_review, subject_run, subject_sandbox, subject_write_guard
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.rejection import Check
 
@@ -147,7 +149,11 @@ def _install_send_to_user(work: pathlib.Path, plugin_root: pathlib.Path) -> None
 
 def subject_environment(host: str) -> dict[str, str]:
     base = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ} if host == "claude" else os.environ
-    return session_review.evaluation_subject_environment(base)
+    # 印を見ないhookを持つ古い版も先行適用を配らないよう、実在しない場所をprivate-notesとして渡す。
+    # 一時領域を渡すと、保存先の一部だけの付け替えとして、hookが状態の保存を拒む。
+    # pyfltr: allow-comment(判断の理由)
+    notes = private_notes.default_private_notes() / "evaluation-subject"
+    return {**session_review.evaluation_subject_environment(base), private_notes.PRIVATE_NOTES_ENV: str(notes)}
 
 
 def _exec(

@@ -811,8 +811,8 @@ async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
         await finish(auditor, "状態: completed\nオーケストレーターへの伝言:\n- 【重要】監査の指摘\n")
         await asyncio.to_thread(server.collect, auditor)
         assert await _step(supervisor, due + 30) == "continue"
-        assert supervisor.state.audit_session is None and auditor in ops.stopped, "turnを終えた監査役は破棄する"
-        assert any("監査の指摘" in item.get("audit", "") for item in supervisor.state.pending), "turn中は配送を待つ"
+        assert supervisor.state.audit_session is None and auditor in ops.stopped, "ターンを終えた監査役は破棄する"
+        assert any("監査の指摘" in item.get("audit", "") for item in supervisor.state.pending), "ターン中は配送を待つ"
 
         await finish(orchestrator, "報告")
         await asyncio.to_thread(server.collect, orchestrator)

@@ -88,7 +88,7 @@ def _real_mcp_environment(
         environment[name] = str(tmp_path / name.lower())
     state_base = tmp_path / "runtime-state"
     environment.update(XDG_STATE_HOME=str(state_base), LOCALAPPDATA=str(state_base))
-    # hash配下の拡張DLLをWindowsのパス長制限内で読み込めるよう、短いworker直下へ置く。 pyfltr: allow-comment(外部制約)
+    # hash配下の拡張DLLをWindowsのパス長制限内で読み込めるよう、短いワーカー直下へ置く。 pyfltr: allow-comment(外部制約)
     environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path_factory.mktemp("mcp"))
     environment["PATH"] = os.pathsep.join(
         directory for directory in os.get_exec_path(environment) if pathlib.Path(directory).name != "shims"
@@ -121,7 +121,7 @@ def _wait_mcp_processes(owned: dict[int, psutil.Process]) -> None:
             raise
         print(f"MCP終了の再確認: wait_error={error}; 全所有identityの生存なし")
     # is_runningはPIDと生成時刻の組で比べるため、再利用されたPIDを同じプロセスとみなさない。
-    # zombieはis_runningが真を返すため、ここでは残存として失敗を保つ。 pyfltr: allow-comment(外部制約)
+    # ゾンビはis_runningが真を返すため、ここでは残存として失敗を保つ。 pyfltr: allow-comment(外部制約)
     remaining = []
     for process in alive:
         try:
@@ -189,7 +189,7 @@ def _stop_mcp_service_generation(state_base: pathlib.Path, path: pathlib.Path) -
                 continue
 
 
-_LEGACY_PLUGIN_ROOT_SOURCE = '''"""旧形式の正常系保持生成を実MCPへ提供する試験fixture。"""
+_LEGACY_PLUGIN_ROOT_SOURCE = '''"""旧形式の正常系保持生成を実MCPへ提供する試験フィクスチャ。"""
 from pathlib import Path
 import shutil
 from agent_toolkit._atk import managed_temp

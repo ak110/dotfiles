@@ -186,7 +186,7 @@ def test_array_update_and_list_matches_show(tmp_path: pathlib.Path, capsys: pyte
 
 
 @pytest.mark.cpu_limit(
-    1.5, reason="bare originへ2ブランチをpushし、登録時のorigin照会を実Gitで確かめる（Linux CPU合計約0.6秒）。"
+    1.5, reason="ベアoriginへ2ブランチをプッシュし、登録時のorigin照会を実Gitで確かめる（Linux CPU合計約0.6秒）。"
 )
 def test_branch_registration_round_trip(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -205,7 +205,7 @@ def test_branch_registration_round_trip(
     assert _main(tmp_path, *base, "--branches", "release,missing", "--default-branch", "release") == 2
     assert "originに無いブランチ" in capsys.readouterr().err
     assert _main(tmp_path, *base, "--branches", "release,main", "--default-branch", "other") == 2
-    assert "登録した系統: release, main" in capsys.readouterr().err
+    assert "登録したブランチ: release, main" in capsys.readouterr().err
     assert not config_settings.config_file_path().exists() or repo_id not in _saved(tmp_path).get("repositories", "{}")
     assert _main(tmp_path, *base, "--branches", "release,main", "--default-branch", "main", "--merge-from", "main=release") == 0
     capsys.readouterr()
@@ -262,7 +262,7 @@ def test_registration_can_be_changed_after_its_clone_is_gone(
     clone.rename(moved)
     capsys.readouterr()
     assert _main(tmp_path, "config", "repos", "set", repo_id, "--process-loop") == 2
-    assert "cloneではない" in capsys.readouterr().err
+    assert "クローンではない" in capsys.readouterr().err
     assert _main(tmp_path, "config", "repos", "set", repo_id, "--edit", "awi", "--no-process-loop") == 0
     entry = config_settings.repository_settings()[repo_id]
     assert (entry["edit"], entry["process_loop"]) == ("awi", False)

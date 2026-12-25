@@ -263,9 +263,9 @@ def _time_left(deadline: float, command: list[str]) -> float:
 
 
 async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline: float) -> typing.AsyncGenerator[str]:
-    """uvは`3.15`の指定を、管理Pythonのマイナーバージョンを指すjunction（`cpython-3.15-windows-x86_64-none`）を
+    """uvは`3.15`の指定を、管理Pythonのマイナーバージョンを指すジャンクション（`cpython-3.15-windows-x86_64-none`）を
     経由して解決する。
-    junctionは非昇格のuvが作り、WindowsのSSHのセッションは昇格したtokenで動くため、RedirectionGuardがjunctionをたどら
+    ジャンクションは非昇格のuvが作り、WindowsのSSHのセッションは昇格したトークンで動くため、RedirectionGuardがジャンクションをたどら
     せず、`os error 448`で起動できない。 pyfltr: allow-comment(外部制約)
     """
     command = ["ssh", *ssh_options, host, "uv", "python", "list", "--only-installed", "--cache-dir", _HELPER_UV_CACHE]
@@ -300,7 +300,7 @@ def _uv_run_python(python: str, *, offline: bool) -> list[str]:
     め、リモートヘルパーだけが使う専用キャッシュで起動する。
     uvは`--with`の依存を起動のたびに解決し、索引の応答のキャッシュの期限（PyPIは600秒）を過ぎると索引へ問い合わせ、索
     引へ到達できなければ依存が専用キャッシュにあっても起動に失敗する。
-    WindowsのSSHのセッションは昇格したtokenで動くため、`-B`でcheckoutへ`.pyc`を書かない。
+    WindowsのSSHのセッションは昇格したトークンで動くため、`-B`でチェックアウトへ`.pyc`を書かない。
     pyfltr: allow-comment(外部制約)
     """
     return [
@@ -593,8 +593,8 @@ async def _drain_stderr(stream: asyncio.StreamReader, *, logger: logging.Logger,
             text = line.decode("utf-8", errors="replace").rstrip()
             if text:
                 logger.warning("%s stderr host=%s: %s", label, host, text)
-    except Exception as error:  # noqa: BLE001  # stderr読取の失敗は警告に残す
-        logger.warning("%sのstderr読取に失敗 host=%s: %s", label, host, error)
+    except Exception as error:  # noqa: BLE001  # 標準エラー出力の読取の失敗は警告に残す
+        logger.warning("%sの標準エラー出力読取に失敗 host=%s: %s", label, host, error)
 
 
 async def stop_resident_helper(

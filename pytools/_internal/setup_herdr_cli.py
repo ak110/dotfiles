@@ -98,7 +98,7 @@ def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome
 @contextlib.contextmanager
 def _curl_env_overrides() -> collections.abc.Generator[dict[str, str] | None]:
     """curlは`-q`がないと最初に`CURL_HOME`配下の`.curlrc`を読む。
-    公式インストーラーに加えて`herdr update`自身もmanifestと配布物の取得で`-q`を付けずに`curl`を起動するため、分岐ご
+    公式インストーラーに加えて`herdr update`自身もマニフェストと配布物の取得で`-q`を付けずに`curl`を起動するため、分岐ご
     とに用意せずステップ全体の子プロセスへ同じ設定を渡す。 pyfltr: allow-comment(外部制約)
     """
     if sys.platform != "win32":

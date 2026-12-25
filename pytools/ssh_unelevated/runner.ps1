@@ -9,7 +9,7 @@ $output = Join-Path $PSScriptRoot 'output.txt'
 if ($LeaveTaskJob) {
     # タスクスケジューラーは、ユーザーのセッションで動く予定タスクのプロセスを共通の1つのジョブへ入れる。
     # そのジョブは子の切り離し（CREATE_BREAKAWAY_FROM_JOB）を許さないため、切り離して常駐させるプロセスの起動
-    # （Codexのapp-server daemonなど）がアクセス拒否で失敗する。WMIで切り離しを指定して起動したプロセスは
+    # （Codexのapp-serverデーモンなど）がアクセス拒否で失敗する。WMIで切り離しを指定して起動したプロセスは
     # どのジョブにも属さず、ユーザーが端末から実行した場合と同じくジョブに縛られずにスクリプトを実行できる（2026年11月19日、sthenoで観測）。
     # pyfltr: allow-comment(外部制約)
     try {
@@ -27,8 +27,8 @@ if ($LeaveTaskJob) {
         exit 1
     }
     Wait-Process -Id $created.ProcessId -ErrorAction SilentlyContinue
-    # 起動したconhost.exeだけが先に終わってもrunner本体（その子）は動き続けるため、ここで終わるとタスクが終了コードの記録より先に終わる。
-    # 呼出側が結果を回収できなくなるので（2026年12月11日、sthenoで再現）、runner本体がexit.txtを書くか終了するまで待つ。
+    # 起動したconhost.exeだけが先に終わってもランナー本体（その子）は動き続けるため、ここで終わるとタスクが終了コードの記録より先に終わる。
+    # 呼出側が結果を回収できなくなるので（2026年12月11日、sthenoで再現）、ランナー本体がexit.txtを書くか終了するまで待つ。
     # pyfltr: allow-comment(判断の理由)
     $exitFile = Join-Path $PSScriptRoot 'exit.txt'
     while (-not (Test-Path -LiteralPath $exitFile)) {

@@ -25,7 +25,7 @@ _MEANINGS: dict[WaitExit, str] = {
     WaitExit.UNEXPECTED: "想定外の例外で終わった。標準エラーの診断を確かめる。",
     WaitExit.USAGE: "引数が不正。",
     WaitExit.TIMEOUT: "待機上限までに終了も空きもなかった。同じコマンドを再発行する。",
-    WaitExit.ROOT_UNRESOLVED: "待機ルートか書込主体を解決できないか、ルートsessionとの対応を確認できない。",
+    WaitExit.ROOT_UNRESOLVED: "待機ルートか書込主体を解決できないか、ルートセッションとの対応を確認できない。",
     WaitExit.INVALID_SESSION_ID: "保持状態に形式が不正なsession_idがある。",
     WaitExit.RESULT_UNREADABLE: "結果ファイルを読めない。結果は待ち行列に残る。",
     WaitExit.PRECEDING_WAIT: "同じ書込主体の先行する待機が待機上限までロックを持ち続けた。",

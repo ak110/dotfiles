@@ -247,7 +247,7 @@ def test_minimal_removes_node_only_when_old_npm_cli_is_absent(tmp_path, monkeypa
         try:
             (node / "bin" / "tsc").symlink_to(package / "bin" / "tsc")
         except OSError:
-            pytest.skip("symlinkを作成できない環境")
+            pytest.skip("シンボリックリンクを作成できない環境")
     elif layout not in ("absent",):
         raise AssertionError(layout)
 

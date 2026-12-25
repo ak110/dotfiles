@@ -3,7 +3,7 @@ def is_antigravity_payload(payload: object) -> bool:
 
 
 def is_codex_payload(payload: object) -> bool:
-    """Codexはターン単位のhook入力へ非空文字列の`turn_id`を付加する。
+    """Codexはターン単位のフック入力へ非空文字列の`turn_id`を付加する。
     CodexのUserPromptSubmitは発話（`prompt`）とともにモデル名（`model`）も渡し、Claude CodeのUserPromptSubmitは
     `model`を渡さない。 pyfltr: allow-comment(外部制約)
     """

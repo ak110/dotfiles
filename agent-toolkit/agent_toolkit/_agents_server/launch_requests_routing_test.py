@@ -270,10 +270,10 @@ async def test_lane_start_checks_worktree_before_launch(
         encoding="utf-8",
     )
     new_before = new_record.read_bytes()
-    with pytest.raises(ActionableError, match="専用branch"):
+    with pytest.raises(ActionableError, match="専用ブランチ"):
         await agent_operations.start(str(second), subagent_md_path="exec", extra_params=params)
     manager.start.assert_not_awaited()
-    with pytest.raises(ActionableError, match="専用branch"):
+    with pytest.raises(ActionableError, match="専用ブランチ"):
         launch_requests.builtin_task_prompt("exec", params, cwd=str(second))
     assert record.read_bytes() == before and new_record.read_bytes() == new_before
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head

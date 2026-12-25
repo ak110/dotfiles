@@ -128,7 +128,7 @@ def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
 
 
 def _agent_messages(result: subprocess.CompletedProcess[str]) -> str:
-    """Claude Codeの公式仕様では、exit 0で終了したフックのstderrはデバッグログだけに送られコーディングエージェン
+    """Claude Codeの公式仕様では、exit 0で終了したフックの標準エラー出力はデバッグログだけに送られコーディングエージェン
     トへ渡らない。 pyfltr: allow-comment(外部制約)
     """
     stderr = result.stderr if result.returncode == 2 else ""

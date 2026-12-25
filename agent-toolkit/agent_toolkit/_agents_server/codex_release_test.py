@@ -30,7 +30,7 @@ pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(
     4.0,
-    reason=("実App Server/MCPの停止とregistryの整合を実プロセスで確認する。所有thread合計CPUのLinux観測最大1.960秒。"),
+    reason=("実App Server/MCPの停止とレジストリの整合を実プロセスで確認する。所有スレッド合計CPUのLinux観測最大1.960秒。"),
 )
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_stop_terminates_owned_app_server_and_mcp(
@@ -60,7 +60,7 @@ async def test_stop_terminates_owned_app_server_and_mcp(
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(
     1.5,
-    reason=("実App Server/MCPの停止とregistryの整合を実プロセスで確認する。所有thread合計CPUのLinux観測最大0.832秒。"),
+    reason=("実App Server/MCPの停止とレジストリの整合を実プロセスで確認する。所有スレッド合計CPUのLinux観測最大0.832秒。"),
 )
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_release_keeps_other_session_and_resumes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,8 +135,8 @@ async def test_other_release_paths_terminate_owned_resources(
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
-        "実App Serverの生成停止を拒否し、同じPIDの再回収とregistry解放を確認する。"
-        "単一sessionの実停止境界を残す（所有thread合計CPUはLinuxで1.399秒、CI旧原計測0.585秒）。"
+        "実App Serverの生成停止を拒否し、同じPIDの再回収とレジストリ解放を確認する。"
+        "単一セッションの実停止境界を残す（所有スレッド合計CPUはLinuxで1.399秒、CI旧原計測0.585秒）。"
     ),
 )
 @pytest.mark.usefixtures("subscription_only_backend")
@@ -232,7 +232,7 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(
     4.0,
-    reason=("実App Server/MCPの停止とregistryの整合を実プロセスで確認する。所有thread合計CPUのLinux観測最大2.006秒。"),
+    reason=("実App Server/MCPの停止とレジストリの整合を実プロセスで確認する。所有スレッド合計CPUのLinux観測最大2.006秒。"),
 )
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_release_failure_is_retryable(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

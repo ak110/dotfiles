@@ -240,9 +240,9 @@ async def test_close_preserves_backend_failure_when_cleanup_also_fails(monkeypat
         backend = FakeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", backend)
         with monkeypatch.context() as failure_patch:
-            failure_patch.setattr(backend, "close", AsyncMock(side_effect=OSError("backend停止失敗")))
+            failure_patch.setattr(backend, "close", AsyncMock(side_effect=OSError("バックエンド停止失敗")))
             failure_patch.setattr(manager, "_drain_candidate_records", AsyncMock(side_effect=OSError("記録の保存失敗")))
-            with pytest.raises(OSError, match="backend停止失敗") as caught:
+            with pytest.raises(OSError, match="バックエンド停止失敗") as caught:
                 await manager.close()
         assert any("記録の保存失敗" in note for note in caught.value.__notes__)
 

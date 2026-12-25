@@ -478,7 +478,7 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
         {"pending": [{"id": f"periodic-{key}-1", "periodic": key, "queued_at": now} for key in pending]},
     ):
         assert snapshot._supervisor_summary(tmp_path, {**state, **advancing}, now)["overdue_periodic"] == [], (  # noqa: SLF001
-            "動いているコマンドと、渡す項目になった結果は遅れに数えない"
+            "動いているコマンドと、渡す項目になった結果は遅れとして扱わない"
         )
     in_flight = {**state, "wake_attempts": {"w-1": {"periodic": pending}}}
     assert snapshot._supervisor_summary(tmp_path, in_flight, now)["overdue_periodic"] == [], (  # noqa: SLF001
@@ -492,7 +492,7 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
 
     stale = {**state, "wake_attempts": {"w-0": {"periodic": {"alerts": None}}}}
     stale_summary = snapshot._supervisor_summary(tmp_path, stale, now)  # noqa: SLF001
-    assert stale_summary["periodic_in_flight"] == [], "前回の実施より前の回を運ぶ照会は今回の期日の照会中に数えない"
+    assert stale_summary["periodic_in_flight"] == [], "前回の実施より前の回を運ぶ照会は今回の期日の照会中に含めない"
     (tmp_path / periodic.FILE).write_text("{", encoding="utf-8")
     broken = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001
     assert broken["overdue_periodic"] is None, "実施の記録が壊れている時は、初回の記録なしと区別して未確認にする"

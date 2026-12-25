@@ -106,8 +106,8 @@ class ControlledClaudeClient:
         self._skip_next_running = False
 
     async def interrupt(self) -> None:
-        """Claude Code CLIはturnを終えた後に受けた中断要求へ`ResultMessage`もtaskの終了通知も返さない（claude_agent_sdk
-        0.2.161で背景Bashを残してturnを終えた後の`interrupt()`で68秒間観測した）。 pyfltr: allow-comment(外部制約)
+        """Claude Code CLIはターンを終えた後に受けた中断要求へ`ResultMessage`もタスクの終了通知も返さない（claude_agent_sdk
+        0.2.161で背景Bashを残してターンを終えた後の`interrupt()`で68秒間観測した）。 pyfltr: allow-comment(外部制約)
         """
         self.interrupts += 1
         if self.turn_active:
@@ -137,7 +137,7 @@ class ControlledClaudeClient:
     def finish_turn(self, result: ResultMessage, *, next_turn_queued: bool = False) -> None:
         """Claude Code 2.1.289とClaude Agent SDK 0.2.163の観測では、キューに完了通知が残らない場合は`ResultMessage`の直
         後に`idle`が届く。
-        turnの終了前に完了通知がキューへ入った場合は`idle`を間に送らず次のturnを開始し、そのturnの`ResultMessage`の後
+        ターンの終了前に完了通知がキューへ入った場合は`idle`を間に送らず次のターンを開始し、そのターンの`ResultMessage`の後
         に`idle`が届く。 pyfltr: allow-comment(外部制約)
         """
         self.emit(result)
@@ -218,7 +218,7 @@ async def _auto_resume_after_child_termination(
     assert wait_task.done() is False
     legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
     await _await_state(lambda: len(client.queries) == 2)
-    client.emit(ResultMessage("状態: completed\n結果: 孫session確認後の結果"))
+    client.emit(ResultMessage("状態: completed\n結果: 孫セッション確認後の結果"))
     return await wait_task
 
 

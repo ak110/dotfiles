@@ -234,7 +234,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
         encoding="utf-8",
     )
     (repo / ".gitignore").write_text("/data/\n", encoding="utf-8")
-    git_repository.commit_all(repo, "撤去hookと無視対象を保存")
+    git_repository.commit_all(repo, "撤去フックと無視対象を保存")
     code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo)
     assert code == 0, stderr
     foreign = destination / "data" / "mysql"

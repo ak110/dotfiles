@@ -106,7 +106,7 @@ exec "$@"
 
 @dataclasses.dataclass(frozen=True)
 class Defect:
-    """後で分かった不具合。`text`は壊れる条件と結果、`source`は直したcommitか観測したWI。
+    """後で分かった不具合。`text`は壊れる条件と結果、`source`は直したコミットか観測したWI。
     pyfltr: allow-comment(判断の理由)
     """
 
@@ -150,9 +150,9 @@ def load_changes(path: pathlib.Path) -> list[Change]:
         if change.role not in ROLES or bool(change.wis) != (change.role == EXEC_REVIEW):
             raise ValueError(f"{change.id}: roleは{'か'.join(ROLES)}で、wisは{EXEC_REVIEW}だけに要る")
         if not all(_OID.fullmatch(oid) for oid in (change.base, change.head, *change.wis.values())):
-            raise ValueError(f"{change.id}: base・head・wisは完全なcommit OIDで書く")
+            raise ValueError(f"{change.id}: base・head・wisは完全なコミットのOIDで書く")
         if not all(item.text and (_OID.fullmatch(item.source) or _WI.fullmatch(item.source)) for item in change.defects):
-            raise ValueError(f"{change.id}: defectsのtextは空にせず、sourceは完全なcommit OIDかWIのファイル名で書く")
+            raise ValueError(f"{change.id}: defectsのtextは空にせず、sourceは完全なコミットのOIDかWIのファイル名で書く")
     if len({change.id for change in changes}) != len(changes):
         raise ValueError(f"{path}: changesのidが重複している")
     return changes
@@ -297,7 +297,7 @@ def _agy(directory: pathlib.Path, prompt: str, reviewer: Reviewer) -> dict[str, 
     output = final.get("structured_output")
     if final.get("status") != "SUCCESS" or not isinstance(output, dict):
         reason = error or final.get("status") or "結果のイベントがない"
-        raise RuntimeError(f"{directory.name}のreviewが結果を返さなかった: {reason}")
+        raise RuntimeError(f"{directory.name}のレビューが結果を返さなかった: {reason}")
     return {"structured_output": output, "total_cost_usd": agy_usd(model, final["usage"])}
 
 

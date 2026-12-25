@@ -5,7 +5,7 @@ description: >
   dotfilesの環境・専用worktree・一時複製・mise状態の準備、変更したatkの起動、依存更新、検証の選定・実行・判定、
   テストの配置・新設・編集・レビュー、テストとCIの所要、取り込み・公開・公開前チェック、画面の実描画と実ブラウザー検証に使う。
   makeのupdate・test・format・setup-browser・setup-pwsh・test-browser、pyfltr・pytestの直接起動も含む。
-  commit type・メッセージ方針・.gitmessageの編集、Claude Code・Codex・Antigravity本体のバイナリ調査、review-sessionの固有資料の特定、
+  コミットの種別・メッセージ方針・.gitmessageの編集、Claude Code・Codex・Antigravity本体のバイナリ調査、review-sessionの固有資料の特定、
   dotfilesを含むprocess-wi（all-reposのオーケストレーターを含む）の所要目標と完成条件の適用時にも使う。
 ---
 
@@ -28,7 +28,7 @@ description: >
 | 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「公開前チェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
-| 依存更新、ホストの調査、commit、文書の語調 | 本書の該当節 |
+| 依存更新、ホストの調査、コミット、文書の語調 | 本書の該当節 |
 | チェックや試験の仕組みの不足を探す点検 | `docs/development/audit-records-agent-readiness.md`「8層の判定と観測した根拠：2026年12月24日」（前回の判定と再点検の手順） |
 
 ## 検証で守ること
@@ -37,9 +37,9 @@ description: >
 チェックと検証は、行う時で次の名前に分ける。
 
 - **レビュー前チェック**: 初回の`実行レビュー`の前に通す`--review-static`。
-- **候補のCI**: 取り込みの前の枝か候補に対して動くCI。
+- **候補のCI**: 取り込みの前のブランチか候補に対して動くCI。
 - **統合時の検証**: 取り込みの時に、統合先と合わせた先端で行う検証。
-- **公開前チェック**: 公開担当がpushの前に実行する`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つ。
+- **公開前チェック**: 公開担当がプッシュの前に実行する`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つ。
 
 守ることは次のとおり。
 
@@ -47,19 +47,19 @@ description: >
   広い範囲の試験（`make test`など）と画面の試験のファイル全体は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
-- 初回の`実行レビュー`の前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
+- 初回の`実行レビュー`の前に、未コミットの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
   このチェックは、別のチェックや別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
-  レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（pushの前に、`scripts/merge_queue_verify.py`が候補を確かめる）。
+  レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（プッシュの前に、`scripts/merge_queue_verify.py`が候補を確かめる）。
   Pythonか役割文書などを変えた候補は、CI全体の成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`にある）。
-  pushの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで実行し直す。
-- 公開担当は、pushの前に`公開前チェック`を実行する。
+  プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで実行し直す。
+- 公開担当は、プッシュの前に`公開前チェック`を実行する。
   CIのpyfltrがこのチェックを無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
-  同じtreeでそのチェック自身が成功した記録があれば省ける。
+  同じツリーでそのチェック自身が成功した記録があれば省ける。
   `function-hooks-types`は、記録にある版が今の`claude --version`とも同じ時に限る。
 
 ## 読込表
 
-- `atk` のCLIを変更したら、commit前に実プロセスで確かめるため `.claude/skills/verify/SKILL.md` を使う。
+- `atk` のCLIを変更したら、コミット前に実プロセスで確かめるため `.claude/skills/verify/SKILL.md` を使う。
 - `/atk-mode review-session` で本リポジトリを振り返るときは、ホストに合う資料を読む。
   Claude Codeでは `~/.claude/docs/session-review-dotfiles.md`、Codexでは `~/.codex/docs/session-review-dotfiles.md` を使う。
   直す時は、どちらも直接編集せず `.chezmoi-source/dot_claude/docs/session-review-dotfiles.md` を編集する。
@@ -111,12 +111,12 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 ## コミットメッセージ方針
 
-commitのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
+コミットのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
 共通のメッセージ方針を変えるときは、`<plugin root>/skills/commit-changes/SKILL.md`、`<plugin root>/skills/process-wi/references/lane.md`「実装」、`.gitmessage`（Gitで入力する人が読む）へ反映する。
 
 ## 文書の語調の診断
 
-`agent-doc-tone`（`make test`とcommit時に動き、単独では`uv run --frozen pyfltr run --commands=agent-doc-tone`）は、エージェントが実行時に読むMarkdownを判定する。
+`agent-doc-tone`（`make test`とコミット時に動き、単独では`uv run --frozen pyfltr run --commands=agent-doc-tone`）は、エージェントが実行時に読むMarkdownを判定する。
 `_DENIED_PATTERNS`に一致した説明文だけが失敗になり、`_CAUTION_PATTERNS`と密度の超過は終了0の警告で、書き直すかは文脈で決める（指標と閾値は`scripts/check_agent_doc_tone.py`の定数）。
 警告では、曖昧な指示語を具体名へ変えて害のない否定を肯定形へ直す。
 実害を防ぐ禁止、専門用語、正式名称、引用、検出データと保存形式名は用途を区別して保つ。
@@ -125,7 +125,7 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 
 dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop`の先端から始める。
 `atk lane create`は手元の`develop`を使うので、遅れていれば`git merge --ff-only origin/develop`で進めてから作る。
-手元が先行している時は、未pushの取り込みを失わないよう戻さず、その先端から作る。
+手元が先行している時は、未プッシュの取り込みを失わないよう戻さず、その先端から作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
 不具合のある変更の取り消しと復旧は、CIの失敗でも、反映したホストが止まった時でも、同じ節に従う（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。

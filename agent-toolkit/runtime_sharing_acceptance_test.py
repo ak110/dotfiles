@@ -51,7 +51,7 @@ def _run(arguments: list[str] | str, environment: dict[str, str], cwd: Path, *, 
 @pytest.mark.cpu_limit(
     12.0 if os.name == "nt" else 5.75,
     reason=(
-        "2rootの共有依存・コード版・生存保護と回収を実hook/MCP/代表CLIで確認し、重複6起動を除く。"
+        "2ルートの共有依存・コード版・生存保護と回収を実hook/MCP/代表CLIで確認し、重複6起動を除く。"
         "Linux実測2.724秒/上限5.75秒、Windows実測6.328秒/上限12秒。"
     ),
 )
@@ -161,7 +161,7 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
     console = selected / ("Scripts/pygmentize.exe" if os.name == "nt" else "bin/pygmentize")
     assert console.is_file()
     _run([str(console), "-V"], environment, tmp_path)
-    # 依存宣言を変えてlockfileを解決し直すと、オフラインでは取得物の保存先に索引の情報が無い環境（CIなど）で失敗する。
+    # 依存宣言を変えてロックファイルを解決し直すと、オフラインでは取得物の保存先に索引の情報が無い環境（CIなど）で失敗する。
     # pyfltr: allow-comment(外部制約)
     lock = plugin_environment.dependency_lock(second)
     lock.write_text(lock.read_text(encoding="utf-8") + "\n# 依存の固定内容が進んだ版\n", encoding="utf-8")

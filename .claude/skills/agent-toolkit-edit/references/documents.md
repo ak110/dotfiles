@@ -18,7 +18,7 @@
 
 ## 同期先ドキュメント
 
-- engineを足すときは、委譲先と対話のホストのそれぞれへの導入の要否を判断し、導入を見送った理由を設計の記録に残す。
+- エンジンを足すときは、委譲先と対話のホストのそれぞれへの導入の要否を判断し、導入を見送った理由を設計の記録に残す。
 - `docs/development/`に書くのは、ユーザーの決定、複数のモジュールにまたがる判断の理由と採らなかった案（1件2〜3文）、外部の仕様を確かめた記録、人かエージェントが実際に行う手順だけにする。
   1つのモジュールに収まる理由は、そのdocstringに1〜2文で書き、末尾に`pyfltr: allow-comment(判断の理由)`を付ける。
   `__doc__`を`--help`に使うファイルでは、印が画面に出るため付けない（付けなくてもチェックを通る）。
@@ -31,7 +31,7 @@
   - process-loopの起動・常駐・指示・停止: `docs/guide/process-loop.md`「始める」「常駐させる」「指示を伝える」「止める」。
   - 確認のコマンド、期待する結果、復旧の手順: `docs/guide/index.md`の表から選んだ機能のページの該当する節と「困った時」。
 - `.chezmoi-source/dot_codex/AGENTS.md`は`.chezmoi-source/dot_claude/rules/myprojects-common.md`から生成する。
-  Codexのメインへは最初に読むスキル`agent-toolkit:atk-mode`をSessionStartのhook案内で届ける。
+  Codexのメインへは最初に読むスキル`agent-toolkit:atk-mode`をSessionStartのフック案内で届ける。
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
 - 最初に読むスキル`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
   各起動の区分へ届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」で確かめる。
@@ -42,8 +42,8 @@
 ## agent-basicsとの責務境界
 
 成果物の品質基準は`agent-basics/skills/`へ置き、toolkitの側からは品質のスキルと自身の運用の契約を参照する。
-常駐のhook、MCP、ホームディレクトリ向けの運用の規範は、toolkitの側に置く。
-basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で、marketplaceに載せる内容は、`.claude-plugin/marketplace.json`のagent-basicsのエントリを編集する。
+常駐のフック、MCP、ホームディレクトリ向けの運用の規範は、toolkitの側に置く。
+basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で、マーケットプレイスに載せる内容は、`.claude-plugin/marketplace.json`のagent-basicsのエントリを編集する。
 `version`と`description`の同期は`.claude/skills/agent-toolkit-edit/references/distribution.md`「生成物の同期」に従う。
 未対応フィールドによる導入失敗を防ぐため、toolkitのClaudeの依存配列は`.claude-plugin/plugin.json`だけに保ち、Agent Pluginsのルートマニフェストへは複製しない。
 

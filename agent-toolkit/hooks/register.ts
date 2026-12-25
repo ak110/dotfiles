@@ -13,7 +13,7 @@ import { register as registerRuntimeChanges, registerRecoveryTool, restoreRuntim
 const SEND_TO_USER = "mcp__plugin_agent-toolkit_agents_server__send_to_user";
 const GOAL_PROMPT = /^\s*<atk-auto\s(?:[^>]*\s)?kind="goal"/;
 
-// hooks.jsonの`modules`は1つのプラグインにつき1つのhooks moduleだけを受け付け、照合条件の無い同じイベントのhookは
+// hooks.jsonの`modules`は1つのプラグインにつき1つのフックモジュールだけを受け付け、照合条件の無い同じイベントのフックは
 // 1回しか登録できないため、各機能の`session.start`の処理をここへまとめる。 pyfltr: allow-comment(外部制約)
 
 export async function isDelegated($: EngineInterface): Promise<boolean> {

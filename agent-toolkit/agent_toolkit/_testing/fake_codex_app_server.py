@@ -1,5 +1,5 @@
 """実Codex（CLI 0.163.0）で観測した次の挙動を再現する。
-- `thread/start`と未ロードのthreadの`thread/resume`は、thread用のstdio MCPサーバー役の子プロセスを`cwd`で起動する
+- `thread/start`と未ロードのスレッドの`thread/resume`は、スレッド用のstdio MCPサーバー役の子プロセスを`cwd`で起動する
 - `thread/unsubscribe`は購読解除の応答と`thread/closed`の通知を返すが、MCPサーバー役の子プロセスを終了させない
 - MCPサーバー役の子プロセスは標準入力を読まず、親のApp Serverが終了しても自ら終了しない
 pyfltr: allow-comment(外部制約)
@@ -90,7 +90,7 @@ class _Server:
             return []
         if method == "thread/start":
             self.thread_count += 1
-            # 実CodexはthreadにUUIDを割り当て、agents_serverは未保持のUUID以外の識別子を体系相違として拒否する。
+            # 実CodexはスレッドにUUIDを割り当て、agents_serverは未保持のUUID以外の識別子を体系相違として拒否する。
             # pyfltr: allow-comment(外部制約)
             thread_id = str(uuid.uuid4())
             self.models[thread_id] = _text(params.get("model"))
@@ -118,7 +118,7 @@ class _Server:
         if method == "turn/start":
             return self.start_turn(request_id, params)
         if method == "turn/interrupt":
-            # 実Codexと同じく応答の後に中断したturnの終了を通知する。 pyfltr: allow-comment(外部制約)
+            # 実Codexと同じく応答の後に中断したターンの終了を通知する。 pyfltr: allow-comment(外部制約)
             thread_id = str(params["threadId"])
             turn_id = str(params.get("turnId"))
             self.record({"event": "turn/interrupt", "thread": thread_id, "turn": turn_id})
@@ -240,7 +240,7 @@ class _Server:
             if self._stopped.wait(0.01):
                 return
             assert time.monotonic() < deadline, (
-                f"turnの解放通知が届かない: thread={thread_id}, turn={turn['id']}, release={release}。"
+                f"ターンの解放通知が届かない: thread={thread_id}, turn={turn['id']}, release={release}。"
                 f"試験側でFakeAppServer.complete_turn({thread_id!r}, {turn['id']!r})を呼び出し、"
                 "turn/ready記録のreleaseと解放ファイルの作成先が一致するか確認する。"
             )

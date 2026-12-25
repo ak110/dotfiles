@@ -16,7 +16,7 @@ class Settings(typing.NamedTuple):
 
 
 def settings(tree: pathlib.Path, commit: str) -> Settings | None:
-    """候補でなく統合先のcommitから読み、候補が自分の検証を差し替えられないようにする。
+    """候補でなく統合先のコミットから読み、候補が自分の検証を差し替えられないようにする。
     pyfltr: allow-comment(判断の理由)
     """
     if not _git(tree, "ls-tree", commit, "--", "pyproject.toml"):

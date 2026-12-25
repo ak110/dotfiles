@@ -123,7 +123,7 @@ def launched_by_agent_tool(chain: Iterable[Ancestor], launcher_pid: str | None) 
 
     `chain`は自プロセスから祖先への並び。
     直に連なる同じエンジンは同じ会話のプロセス（Codexの対話の`app-server`など）として1つに数える。
-    Codexの対話の会話は子の`codex app-server`の下でhookを動かし、`codex exec`は単一のプロセスで動かす
+    Codexの対話の会話は子の`codex app-server`の下でフックを動かし、`codex exec`は単一のプロセスで動かす
     （2026-12-10、Codex 0.175.0で観測）。
     共有の`app-server`の下では祖先が会話の起動元を表さないため外さない。
     `tmux`を経た会話は祖先の並びがサーバーで終わり、ユーザーが同じサーバーで開いた会話と区別できないため対象外になる。
@@ -304,7 +304,7 @@ def record_activity(
             if host is not None:
                 record.update(engine=host.engine, process=dataclasses.asdict(host.identity))
             if record.get("engine") == "agy":
-                # agyのPLANNER_RESPONSE/DONEはtoolの前にも現れるため、終了判定に使わない。
+                # agyのPLANNER_RESPONSE/DONEはツールの前にも現れるため、終了判定に使わない。
                 # pyfltr: allow-comment(外部制約)
                 record["agy_turn_state"] = actors.get("main", "active")
             transcript = payload.get("transcript_path")

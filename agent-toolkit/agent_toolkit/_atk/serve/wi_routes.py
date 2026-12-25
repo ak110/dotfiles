@@ -58,7 +58,7 @@ def _json_object(
     required: set[str] | None = None,
 ) -> _wi_operations.JsonObject:
     if not isinstance(value, dict):
-        raise _wi_operations.WebApiInputError("JSON objectを指定してください")
+        raise _wi_operations.WebApiInputError("JSONオブジェクトを指定してください")
     unknown = set(value) - allowed
     if unknown:
         raise _wi_operations.WebApiInputError(f"未知のキーです: {', '.join(sorted(unknown))}")

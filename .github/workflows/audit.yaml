@@ -23,7 +23,7 @@ concurrency:
 env:
   # 開発モード: DeprecationWarningなどの隠れた問題を早期検出する
   PYTHONDEVMODE: "1"
-  # サプライチェーン攻撃対策: uvがlockfileを尊重する
+  # サプライチェーン攻撃対策: uvがロックファイルを尊重する
   UV_FROZEN: "1"
 
 jobs:
@@ -75,7 +75,7 @@ jobs:
               # 脆弱性検出: SARIFをアップロードしCode Scanningに委ねる（次ステップ）。
               # ワークフローは成功扱いとする（Code Scanning側でアラートを管理するため）。
               echo "脆弱性が検出されました。Code Scanningへアップロードします。"
-              echo "次の操作: repositoryのSecurity > Code scanningで依存のアラートを確認し、修正を含むバージョンへの更新を検討してください。"
+              echo "次の操作: リポジトリのSecurity > Code scanningで依存のアラートを確認し、修正を含むバージョンへの更新を検討してください。"
             else
               # ツール異常: 空のSARIFをアップロードすると既存アラートが誤クローズされるため、
               # アップロードせずワークフローを失敗させる。
@@ -92,7 +92,7 @@ jobs:
           category: uv-audit
 
   removal-registry:
-    # 撤去表の期限は日付で結果が変わるため、push・PR毎のCIとcommit hookでは判定せず、この定期ジョブで判定する。
+    # 撤去表の期限は日付で結果が変わるため、プッシュ・PR毎のCIとコミットフックでは判定せず、この定期ジョブで判定する。
     # 期限の14日前から失敗させ、通知を受けた開発者が期限前に表から外せるようにする（規則はpytools/_internal/removal_registry.py）。
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -117,7 +117,7 @@ jobs:
 
   interleaving-mutants:
     # 総当たり試験（*_interleaving_test.py）へ既知の誤り（変異）を1つずつ適用し、
-    # 各検査が今も誤りを検出できるかを確かめる。変異ごとに探索を回すためpush毎のCIには載せない。
+    # 各検査が今も誤りを検出できるかを確かめる。変異ごとに探索を回すためプッシュ毎のCIには載せない。
     # 上限は、変異34件の手元の実測（約6分30秒、2026年12月24日）に準備と負荷の余裕を見込んだ値である。
     # 変異を足した時は合計の所要を測り、develop-dotfiles「テストとCIの所要基準」の算出で見直す。
     runs-on: ubuntu-latest
@@ -141,11 +141,11 @@ jobs:
           native: 'false'
 
       - name: 総当たり試験の変異の検出
-        # 検出できなかった変異は、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+        # 検出できなかった変異は、検査のファイル名と変異の名前をエラーの注釈とログに出してジョブを失敗させる。
         run: uv run --frozen python scripts/run_interleaving_mutants.py
 
   interleaving-names:
-    # 定期実行はmasterのworkflowで動くため、検査の一覧とコードはdevelopから読む。手動実行では指定したブランチを読む。
+    # 定期実行はmasterのワークフローで動くため、検査の一覧とコードはdevelopから読む。手動実行では指定したブランチを読む。
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -205,7 +205,7 @@ jobs:
 
   rust-audit:
     # cargo-auditの導入はソースからのビルドでCリンカーを要し、pyfltrイメージには含まれない。
-    # ci-rust-lintと同じく、コンテナーを使わずホストのrunnerでmiseのRustを使う。
+    # ci-rust-lintと同じく、コンテナーを使わずホストのランナーでmiseのRustを使う。
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Rustの検出はCode Scanningへ送らず、ジョブの失敗とログに残すため書き込み権限は要らない。
@@ -230,7 +230,7 @@ jobs:
           set -euo pipefail
           mapfile -t locks < <(git ls-files -- '*Cargo.lock')
           if [ "${#locks[@]}" -eq 0 ]; then
-            echo "::error::監査するCargo.lockが見つかりません。checkoutとリポジトリの構成を確認してください。"
+            echo "::error::監査するCargo.lockが見つかりません。チェックアウトとリポジトリの構成を確認してください。"
             exit 1
           fi
           failed=0

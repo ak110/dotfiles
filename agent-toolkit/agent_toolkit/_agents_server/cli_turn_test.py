@@ -104,7 +104,7 @@ async def test_large_jsonl_event_is_preserved_through_backend(
     assert observed == events
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIXのTERM無視と別process groupの実子孫を観測する")
+@pytest.mark.skipif(os.name == "nt", reason="POSIXのTERM無視と別プロセスグループの実子孫を観測する")
 @pytest.mark.parametrize("manager_type", [antigravity.AntigravityManager, opencode.OpenCodeManager], ids=["agy", "opencode"])
 @pytest.mark.asyncio
 async def test_close_reclaims_descendants_when_kill_wait_stalls(

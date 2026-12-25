@@ -71,7 +71,7 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
         pytest.skip("uvが無い環境では実際のキャッシュロックを再現できない")
     which = shutil.which
     prepare(tmp_path, monkeypatch, "full")
-    # Windowsは終了後のPIDの世代を後から確かめられないため、起動直後から回収まで同じ世代のhandleを保持し、終了の前後ど
+    # Windowsは終了後のPIDの世代を後から確かめられないため、起動直後から回収まで同じ世代のハンドルを保持し、終了の前後ど
     # ちらでも同じ所有として回収する。 pyfltr: allow-comment(外部制約)
     pins = process_tree.ProcessIdentityPins()
     request.addfinalizer(pins.close)

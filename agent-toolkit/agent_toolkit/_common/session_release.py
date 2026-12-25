@@ -27,7 +27,7 @@ def _record(session_id: str, state_root: pathlib.Path | None) -> tuple[str, tupl
     raw = (session_registry.registry_directory(state_root) / f"{session_id}.json").read_bytes()
     payload = json.loads(raw)
     if not isinstance(payload, dict):
-        raise ValueError(f"session登録簿の形式を確認できない: {session_id}")
+        raise ValueError(f"セッション登録簿の形式を確認できない: {session_id}")
     processes = tuple(
         session_registry.ProcessIdentity(entry["pid"], entry["create_time"], entry.get("start_id"))
         for entry in payload.get("processes", [])

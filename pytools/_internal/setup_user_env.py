@@ -10,7 +10,7 @@ USER_ENV_RELATIVE = Path("share") / "user.env"
 
 
 _LINE_PATTERN = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>[^\s'\"`$\\#;&|<>()]*)$")
-# `PYTHONDONTWRITEBYTECODE`は、hookとCLIが起動のたびに全モジュールをコンパイルし直す原因になったため配布をやめた。
+# `PYTHONDONTWRITEBYTECODE`は、フックとCLIが起動のたびに全モジュールをコンパイルし直す原因になったため配布をやめた。
 # pyfltr: allow-comment(判断の理由)
 _FORMER_VALUES: dict[str, str] = {"DISABLE_TELEMETRY": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 

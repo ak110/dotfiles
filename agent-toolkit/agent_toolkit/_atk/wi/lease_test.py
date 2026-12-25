@@ -546,15 +546,17 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
     assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
     assert target.read_text(encoding="utf-8") == edited_target
     if staged == "edit":
-        assert git_repository.git_output(host_a, "show", f":{relative}") + "\n" == staged_target, "indexの内容も着手前へ戻す"
+        assert git_repository.git_output(host_a, "show", f":{relative}") + "\n" == staged_target, (
+            "インデックスの内容も着手前へ戻す"
+        )
     else:
-        assert git_repository.git_output(host_a, "ls-files", "--", relative) == "", "indexに無い状態も着手前へ戻す"
-    assert git_repository.git_output(host_a, "show", ":notes.txt") == "対象外のステージ済み", "対象外のindexに触れない"
+        assert git_repository.git_output(host_a, "ls-files", "--", relative) == "", "インデックスに無い状態も着手前へ戻す"
+    assert git_repository.git_output(host_a, "show", ":notes.txt") == "対象外のステージ済み", "対象外のインデックスに触れない"
     assert other.read_text(encoding="utf-8") == "対象外の書きかけ\n"
     assert lease.held("session-a", host_a) == {}
     assert _remote_state(remote)[0]["state"] == "inbox"
     git_repository.run_git(host_a, "push", "--quiet")
-    assert git_repository.git_output(remote, "rev-parse", "main") == before, "拒否された着手は後のpushでも公開されない"
+    assert git_repository.git_output(remote, "rev-parse", "main") == before, "拒否された着手は後のプッシュでも公開されない"
     assert claim() == 0
     data, body = _remote_state(remote)
     assert data["state"] == "processing" and "着手前の書きかけ" in body

@@ -104,7 +104,7 @@ async def test_messages_are_read_while_reload_waits(monkeypatch: pytest.MonkeyPa
         async def reload(self, client: Any) -> dict[str, Any]:
             client.messages.put_nowait(claude_agent_sdk.SystemMessage("session_state_changed", {"state": "running"}))
             for index in range(20):
-                client.messages.put_nowait(AssistantMessage(f"再開turnの出力{index}"))
+                client.messages.put_nowait(AssistantMessage(f"再開ターンの出力{index}"))
             while not client.messages.empty():
                 await asyncio.sleep(0.01)
             drained.set()

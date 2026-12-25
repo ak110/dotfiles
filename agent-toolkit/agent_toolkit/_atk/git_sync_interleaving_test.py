@@ -52,13 +52,13 @@ from agent_toolkit._testing.interleaving_properties import Property
 STEP_TIMEOUT_SECONDS = 60.0
 _SEPARATE_CLONES = Scenario(
     "separate-clones",
-    "別々のclone",
+    "別々のクローン",
     (Update("A", "x", 1), Update("B", "y", 2), Update("C", "z", 3, via_atk=False)),
     conflict=False,
 )
 _SHARED_CLONE = Scenario(
     "shared-clone",
-    "同じclone",
+    "同じクローン",
     (Update("A", "x", 1), Update("B", "x", 2), Update("C", "z", 3, via_atk=False)),
     conflict=False,
 )
@@ -70,13 +70,13 @@ _CONFLICT = Scenario(
 )
 _CONFLICT_WITH_SHARED_CLONE = Scenario(
     "conflict-shared-clone",
-    "同じ項目の競合と同じcloneの別の更新",
+    "同じ項目の競合と同じクローンの別の更新",
     (Update("A", "x", 1), Update("B", "y", 1), Update("D", "x", 4)),
     conflict=True,
 )
 _ATTACH = Scenario(
     "attach-separate-clones",
-    "別々のcloneが別々のWIへ添付",
+    "別々のクローンが別々のWIへ添付",
     (Update("A", "x", 1, kind="attach"), Update("B", "y", 2, kind="attach")),
     conflict=False,
 )
@@ -95,21 +95,21 @@ _WORKER_MERGE = Scenario(
 )
 _WORKER_EXTERNAL = Scenario(
     "worker-external",
-    "同じcloneのCLIと裏の同期、別cloneの外部更新",
+    "同じクローンのCLIと裏の同期、別クローンの外部更新",
     (Update("A", "x", 1, local_only=True), Update("C", "z", 2, via_atk=False)),
     conflict=False,
     worker_clone="x",
 )
 _WORKER_CONFLICT = Scenario(
     "worker-conflict",
-    "同じ項目を別のcloneで更新し、片方は裏の同期で送信する",
+    "同じ項目を別のクローンで更新し、片方は裏の同期で送信する",
     (Update("A", "x", 1, local_only=True), Update("B", "y", 1)),
     conflict=True,
     worker_clone="x",
 )
 _SAME_SECOND_ADD = Scenario(
     "same-second-add",
-    "別々のcloneで同じ秒に新しいWIを追加し、片方は裏の同期で送信する",
+    "別々のクローンで同じ秒に新しいWIを追加し、片方は裏の同期で送信する",
     (Update("A", "x", 1, local_only=True, first_seq=137), Update("B", "y", 2, first_seq=642)),
     conflict=False,
     worker_clone="x",
@@ -123,7 +123,7 @@ _ARCHIVE_REOPEN = Scenario(
 )
 _REOPEN_TWO = Scenario(
     "reopen-two-archived",
-    "同じ月の退避済みの別々の項目を、別々のcloneで再開し、片方は裏の同期で送信する",
+    "同じ月の退避済みの別々の項目を、別々のクローンで再開し、片方は裏の同期で送信する",
     (Update("A", "x", 1, local_only=True, kind="reopen"), Update("B", "y", 2, kind="reopen")),
     conflict=False,
     worker_clone="x",
@@ -309,7 +309,7 @@ pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。
+    # 試験ごとのスキップにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。
     # 読み込みの時に飛ばすと、変異の定義を集められない。 pyfltr: allow-comment(判断の理由)
     del metafunc
     if _MODE not in ("all", "first"):

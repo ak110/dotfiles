@@ -96,7 +96,7 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     upstream = git_repository.commit_all(repo, "先行取り込み")
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 1 and result.get("merge_verification_required"), stderr
-    assert stderr.startswith("警告: 統合先をレーンへmergeした") and "\n次の操作: " in stderr
+    assert stderr.startswith("警告: 統合先をレーンへマージした") and "\n次の操作: " in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
 
     code_retry, retry_result, retry_stderr = _invoke(capsys, *_integration_args(record, repo, head))
@@ -148,12 +148,12 @@ def test_integrate_force_bypasses_trailer_and_reviewed_head_but_keeps_dirty_tree
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     worktree = pathlib.Path(record["worktree"])
     (worktree / "a.txt").write_text("1", encoding="utf-8")
-    first = git_repository.commit_all(worktree, "trailerなしのcommit")
+    first = git_repository.commit_all(worktree, "トレーラーなしのコミット")
     (worktree / "b.txt").write_text("2", encoding="utf-8")
-    second = git_repository.commit_all(worktree, "追加commit")
+    second = git_repository.commit_all(worktree, "追加コミット")
     (worktree / "dirty.txt").write_text("未保存", encoding="utf-8")
     code, _, stderr = _invoke(capsys, *_integration_args(record, repo, first), "--force")
-    assert code == 2 and "未commitまたは未追跡の変更" in stderr
+    assert code == 2 and "未コミットまたは未追跡の変更" in stderr
     (worktree / "dirty.txt").unlink()
 
     code, _, stderr = _invoke(capsys, *_integration_args(record, repo, first), "--reason", "理由だけ")
@@ -245,7 +245,7 @@ def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_gua
     dirty_file.write_text("未保存の作業", encoding="utf-8")
     monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_kw: None)
     code, held_dirty, stderr = _invoke(
-        capsys, "delete", "--record", str(record_path), "--force", "--reason", "未commit保護テスト"
+        capsys, "delete", "--record", str(record_path), "--force", "--reason", "未コミット保護テスト"
     )
     assert code == 1 and held_dirty["retained"], stderr
     assert dirty_file.exists()

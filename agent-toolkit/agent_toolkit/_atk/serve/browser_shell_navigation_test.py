@@ -141,7 +141,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
 
 @pytest.mark.cpu_limit(
     1.75,
-    reason=("ブラウザーの戻る操作で直前の画面が再び描画される。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.703秒）。"),
+    reason=("ブラウザーの戻る操作で直前の画面が再び描画される。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.703秒）。"),
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_back_navigation_restores_previous_screen(screen_harness: _ScreenHarness) -> None:
@@ -160,7 +160,9 @@ async def test_back_navigation_restores_previous_screen(screen_harness: _ScreenH
 
 @pytest.mark.cpu_limit(
     1.5,
-    reason=("各画面のURLへ直接アクセスしても各画面が描画される。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.591秒）。"),
+    reason=(
+        "各画面のURLへ直接アクセスしても各画面が描画される。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.591秒）。"
+    ),
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_direct_load_of_each_screen(screen_harness: _ScreenHarness) -> None:
@@ -237,7 +239,7 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
 
 @routed_responses
 @pytest.mark.cpu_limit(
-    1.5, reason=("WI一覧と計画プレビューの処理中表示を確認する。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.514秒）。")
+    1.5, reason=("WI一覧と計画プレビューの処理中表示を確認する。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.514秒）。")
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_slow_work_item_filter_and_plan_preview_show_loading(
@@ -313,7 +315,7 @@ async def test_plan_and_session_sidebars_match_and_session_opens_first_detail(
     2.0,
     reason=(
         "全画面でナビゲーションの各リンクの位置、大きさおよび算出スタイルが"
-        "一致する。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.801秒）。"
+        "一致する。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.801秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -462,7 +464,7 @@ async def test_narrow_navigation_picker_matches_restored_document(
     1.5,
     reason=(
         "左一覧に付属ファイルを表示せず、右ペインから同じstemの5ファイルを相互に開ける。実ブラウザー"
-        "の観測とtrace回収が必要（CPU最大実測0.534秒）。"
+        "の観測とトレース回収が必要（CPU最大実測0.534秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -512,7 +514,7 @@ async def test_attached_plan_navigation_is_symmetric(screen_harness: _ScreenHarn
     2.75,
     reason=(
         "50件は全件表示し、100件を超えた一覧だけスクロールに応じて追加描画する。実ブラウザーの観測と"
-        "trace回収が必要（CPU最大実測1.194秒）。"
+        "トレース回収が必要（CPU最大実測1.194秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

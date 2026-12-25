@@ -148,5 +148,5 @@ def test_codex_direct_launch_blocks_when_login_status_fails_or_times_out(
 
 
 def test_unknown_engine_is_rejected() -> None:
-    with pytest.raises(ValueError, match="未対応のengine"):
+    with pytest.raises(ValueError, match="未対応のエンジン"):
         direct_launch_quota.blocked_reason("other")

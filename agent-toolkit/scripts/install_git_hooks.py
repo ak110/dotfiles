@@ -1,4 +1,4 @@
-"""公式Codexの実行環境へ固定パスのcommit検査を導入する。"""
+"""公式Codexの実行環境へ固定パスのコミット検査を導入する。"""
 
 import argparse
 import os

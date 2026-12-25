@@ -1,4 +1,4 @@
-"""wi-stage-costsの、レーンの1回分を工程・役割・round別に分ける集計と、レビューのやり直しの突き合わせ。
+"""wi-stage-costsの、レーンの1回分を工程・役割・ラウンド別に分ける集計と、レビューのやり直しの突き合わせ。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -37,9 +37,9 @@ _LANE_OTHER = "その他の委譲"
 _GAP_LIMIT_SECONDS = 600.0
 _RE_REVIEW = re.compile(
     r"再レビュー|レビューを(?:依頼|お願い)|レビュー\s*第\s*[0-9]+\s*(?:回|ラウンド)|第\s*[0-9]+\s*(?:回|ラウンド)の(?:再|実行|ユーザビリティ|UI/UX)?レビュー"
-    r"|実行レビュー(?:の依頼|して(?:ください|ほしい))|\bround\s*[0-9]+\s*(?:として|の依頼)|^\s*round\s*[0-9]+\s*[（(:：]"
+    r"|実行レビュー(?:の依頼|して(?:ください|ほしい))|(?:\bround|ラウンド)\s*[0-9]+\s*(?:として|の依頼)|^\s*(?:round|ラウンド)\s*[0-9]+\s*[（(:：]"
 )
-_ROUND_NUMBER = re.compile(r"第\s*([0-9]+)\s*(?:回|ラウンド)|\bround\s*([0-9]+)")
+_ROUND_NUMBER = re.compile(r"第\s*([0-9]+)\s*(?:回|ラウンド)|(?:\bround|ラウンド)\s*([0-9]+)")
 _CORRECTION = re.compile(r"訂正|誤り|追記")
 _ROUND_HEAD = re.compile(r"第\s*[0-9]+\s*(?:回|ラウンド)の(?:固定|対象)HEAD")
 _MATCH_CHARS = 120
@@ -88,11 +88,11 @@ def _role_key(item: _Session) -> str:
 
 
 def _match_turns(prompts: list[str], turns: list[_Turn]) -> tuple[dict[int, int], list[int], list[int]]:
-    """指示を、その本文を`user`の発言に含むturnへ順に対応付ける。
+    """指示を、その本文を`user`の発言に含むターンへ順に対応付ける。
 
-    turnで最初に見つかった指示はそのturnを始めた指示、同じturnで後に見つかった指示は実行中のturnへの追送とする。
-    最初の指示が見つからなければ、消費のある最初のturnを始めた指示とする。
-    返り値は、turnの番号から始めた指示の番号への対応、追送の指示の番号、見つからない指示の番号。
+    ターンで最初に見つかった指示はそのターンを始めた指示、同じターンで後に見つかった指示は実行中のターンへの追送とする。
+    最初の指示が見つからなければ、消費のある最初のターンを始めた指示とする。
+    返り値は、ターンの番号から始めた指示の番号への対応、追送の指示の番号、見つからない指示の番号。
     pyfltr: allow-comment(判断の理由)
     """
     started: dict[int, int] = {}
@@ -132,9 +132,9 @@ _ReviewSpan = tuple[datetime.datetime, datetime.datetime] | None
 
 
 def _requested_round(prompt: str, inputs: dict[str, str], previous: dict[str, str]) -> int | None:
-    """`round:`の行を持たずturnを始めた継続の指示が再レビューの依頼なら、本文の回数（読めなければ0）を返す。
+    """`round:`の行を持たずターンを始めた継続の指示が再レビューの依頼なら、本文の回数（読めなければ0）を返す。
 
-    依頼の語（再レビュー、レビューの依頼、レビュー第N回、round Nとして・round Nの依頼など）を持つ指示を依頼とする。
+    依頼の語（再レビュー、レビューの依頼、レビュー第N回、ラウンドNとして・ラウンドNの依頼など）を持つ指示を依頼とする。
     訂正・追記の語を持たずに新しい`対象HEAD`（`対象HEAD:`の行、または「第N回の固定HEAD」）を渡した指示も依頼とする。
     どちらでもない指示（訂正・回答・追記）はNoneを返す。 pyfltr: allow-comment(判断の理由)
     """
@@ -324,12 +324,12 @@ def _with_total(bucket: dict[str, Any]) -> dict[str, Any]:
 
 
 def review_reruns(reviews: list[dict[str, Any]]) -> dict[str, Any]:
-    """レビューの起動（最初の指示と再レビューの指示が始めたturn）を評価対象と評価前提で突き合わせ、やり直しを数える。
+    """レビューの起動（最初の指示と再レビューの指示が始めたターン）を評価対象と評価前提で突き合わせ、やり直しを数える。
 
     同じレーン・役割・種類と系統・`対象HEAD`・評価前提の2回目以降を、やり直しとする。
     同じ会話の継続は`repeated_same_owner`、別の会話からの起動は`repeated_after_rotation`に分ける。
     `対象HEAD`がないか継続で省かれた起動は対応付けられないため、未測定として別に数える。
-    各起動の消費は、その起動から次の起動までの同じ担当のturnの合計である。 pyfltr: allow-comment(判断の理由)
+    各起動の消費は、その起動から次の起動までの同じ担当のターンの合計である。 pyfltr: allow-comment(判断の理由)
     """
     seen: dict[tuple[Any, ...], dict[str, Any]] = {}
     heads: set[tuple[str, str, str]] = set()

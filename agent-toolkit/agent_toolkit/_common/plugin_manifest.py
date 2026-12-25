@@ -30,9 +30,9 @@ def read(root: pathlib.Path, *, relative: pathlib.PurePath | None = None) -> dic
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as error:
-        raise PluginManifestError(f"plugin manifestを解析できません: {path}: {error}") from error
+        raise PluginManifestError(f"プラグインマニフェストを解析できません: {path}: {error}") from error
     if not isinstance(data, dict):
-        raise PluginManifestError(f"plugin manifestがobjectではありません: {path}")
+        raise PluginManifestError(f"プラグインマニフェストがオブジェクトではありません: {path}")
     return data
 
 
@@ -58,5 +58,5 @@ def text(manifest: dict[str, Any] | None, key: str) -> str | None:
 def required_text(root: pathlib.Path, key: str) -> str:
     value = text(read(root), key)
     if value is None:
-        raise PluginManifestError(f"plugin manifestの{key}がありません: {manifest_path(root)}")
+        raise PluginManifestError(f"プラグインマニフェストの{key}がありません: {manifest_path(root)}")
     return value

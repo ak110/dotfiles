@@ -15,7 +15,7 @@ from _test_helpers import (
     workflow_steps,
 )
 from _test_helpers import (
-    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
+    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがフィクスチャとして収集する。
 )
 
 
@@ -36,7 +36,7 @@ def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
     ((_, value),) = workflow_jobs(load_workflow_file("required-result.yaml")).items()
     result = workflow_mapping(value)
     assert result["name"] == "result"
-    # 飛ばしたcheckは合格に数えられるため、依存jobの失敗でも取り消しでも動かす。 pyfltr: allow-comment(判断の理由)
+    # 飛ばしたチェックは合格として扱われるため、依存ジョブの失敗でも取り消しでも動かす。 pyfltr: allow-comment(判断の理由)
     assert result["if"] == "${{ always() }}"
     _, check = workflow_steps(result)
     assert "if" not in check
@@ -59,7 +59,7 @@ def test_required_result_runs_only_where_the_ruleset_needs_it() -> None:
 
 
 def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> None:
-    # 条件つきのjobを足した時は、`scripts/ci_result.py`が`skipped`を許すjobと、`ci.yaml`のstep
+    # 条件つきのジョブを足した時は、`scripts/ci_result.py`が`skipped`を許すジョブと、`ci.yaml`のステップ
     # 「全部の検査を実行する。飛ばすjob:」に書く名前も直す。 pyfltr: allow-comment(連動先)
     jobs = _common_jobs()
     assert {name: job["if"] for name, job in jobs.items() if "if" in job} == {
@@ -98,7 +98,7 @@ def test_every_job_fails_on_unintended_slowdown(name: str) -> None:
     text = (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
     jobs = workflow_jobs(workflow_mapping(yaml.load(text, Loader=yaml.BaseLoader)))
     for job_name, job in jobs.items():
-        # 再利用workflowを呼ぶjobは上限を指定できず、呼ばれる側のjobが持つ。 pyfltr: allow-comment(外部制約)
+        # 再利用ワークフローを呼ぶジョブは上限を指定できず、呼ばれる側のジョブが持つ。 pyfltr: allow-comment(外部制約)
         if "uses" in workflow_mapping(job):
             continue
         minutes = str(workflow_mapping(job).get("timeout-minutes", ""))
@@ -346,7 +346,7 @@ def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dic
     jobs = workflow_jobs(workflow_data)
     job = workflow_mapping(jobs["skip-check"])
     assert job["needs"] == ["test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"] and "if" not in job
-    # 枝のCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす名前にしない。
+    # ブランチのCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす名前にしない。
     # pyfltr: allow-comment(連動先)
     assert "test" not in str(job["name"])
     steps = {step.get("name"): step for step in workflow_steps(job)}
@@ -400,8 +400,8 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # interleavingはcommon-ci-ownerの、skip-checkとresultは他の各jobの終了後に、入れ替わりで動く。
-        # 再利用workflowを呼ぶjobは、実行枠を使わない。 pyfltr: allow-comment(判断の理由)
+        # interleavingはcommon-ci-ownerの、skip-checkとresultは他の各ジョブの終了後に、入れ替わりで動く。
+        # 再利用ワークフローを呼ぶジョブは、実行枠を使わない。 pyfltr: allow-comment(判断の理由)
         if name in {"interleaving", "skip-check", "result"} or "uses" in job or name.endswith(("-build", "-version")):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
@@ -430,7 +430,7 @@ def test_interleaving_mutants_run_only_in_scheduled_audit() -> None:
     assert "_INTERLEAVINGS_MUTANT" not in ci_text
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Linux Audit jobのbashで検証する")
+@pytest.mark.skipif(os.name == "nt", reason="Linux Auditジョブのbashで検証する")
 @pytest.mark.parametrize(
     ("report", "audit_rc", "expected_rc", "message"),
     [

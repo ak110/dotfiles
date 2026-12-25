@@ -25,7 +25,7 @@ def test_resolve_repo_id_or_raise_guides_target_repo_option() -> None:
     with pytest.raises(WebInputError, match="パスが存在せずリモートURLとしても解析できない") as error_info:
         repo_module.resolve_repo_id_or_raise("not-a-repository")
 
-    assert "`--target-repo`へローカルworktreeのパスかremote URLを指定" in error_info.value.next_action
+    assert "`--target-repo`へローカルworktreeのパスかリモートURLを指定" in error_info.value.next_action
 
 
 def test_resolve_repo_id_reports_one_failure_line(capsys: pytest.CaptureFixture[str]) -> None:

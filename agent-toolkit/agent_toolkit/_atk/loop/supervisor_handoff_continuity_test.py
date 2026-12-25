@@ -39,7 +39,7 @@ def test_a_handoff_blocked_by_background_work_resumes_wakes(tmp_path: pathlib.Pa
 
     supervisor.step(NOW + 10 + supervisor_records.HANDOFF_STALL_SECONDS, "gen-1")
     if not held:
-        assert not ops.sent, "モデルのturnが進む間は、区切りを待つ"
+        assert not ops.sent, "モデルのターンが進む間は、区切りを待つ"
         return
     ((session, text),) = ops.sent
     assert session == orchestrator and _ids(text) == ["end-1"]
@@ -65,7 +65,7 @@ def test_items_after_a_handoff_request_go_to_the_successor(tmp_path: pathlib.Pat
     _request_handoff(tmp_path, orchestrator)
     ops.end("worker-b")
     supervisor.step(NOW + sv.DELIVERY_DEADLINE_SECONDS + 100, "gen-1")
-    assert len(ops.sent) == 1, "交代を求めた後は、turnの途中の前任へ届けない"
+    assert len(ops.sent) == 1, "交代を求めた後は、ターンの途中の前任へ届けない"
 
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + sv.DELIVERY_DEADLINE_SECONDS + 130, "gen-1")

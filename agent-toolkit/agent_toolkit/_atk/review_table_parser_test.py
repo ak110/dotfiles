@@ -102,7 +102,7 @@ def test_dispatch_rejects_writing_table_with_legacy_track(tmp_path: pathlib.Path
     original = path.read_bytes()
     args = argparse.Namespace(review_table_subcommand="respond", path=str(path))
 
-    with pytest.raises(ValueError, match="旧review typeは読み取り専用"):
+    with pytest.raises(ValueError, match="旧いレビューの種類は読み取り専用"):
         review_table_cli.dispatch(args)
 
     assert path.read_bytes() == original

@@ -16,7 +16,9 @@ from agent_toolkit._common import message_format, runtime_inserted, state_paths
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing.message_box_support import boxed, clone
 
-pytestmark = pytest.mark.cpu_limit(1.5, reason="伝言ごとに実Gitのprivate-notesの複製とbareのremoteで取得・commit・pushする")
+pytestmark = pytest.mark.cpu_limit(
+    1.5, reason="伝言ごとに実Gitのprivate-notesの複製とベアのリモートで取得・コミット・プッシュする"
+)
 
 
 @pytest.fixture(name="tell")
@@ -511,7 +513,7 @@ def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_pat
         text = _deliver(supervisor, ops, NOW + 10)
     else:
         supervisor.step(NOW + 10, "gen-1")
-        assert not ops.sent, "期限前はturnの途中へ割り込まない"
+        assert not ops.sent, "期限前はターンの途中へ割り込まない"
         supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
         assert len(ops.sent) == 1
         text = ops.sent[-1][1]

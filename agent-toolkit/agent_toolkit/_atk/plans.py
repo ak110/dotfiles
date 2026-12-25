@@ -45,7 +45,7 @@ def build_parser(parser) -> None:
     commit_parser.add_argument(
         "--skip-push",
         action="store_true",
-        help="対象限定commitを作成し、pushは行わない",
+        help="対象限定コミットを作成し、プッシュは行わない",
     )
     _atk_help.add_command(sub, "list", **_atk_help.HELP["atk wi-processing-lists list"])
 
@@ -82,7 +82,7 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
         return 0
     if args.plans_subcommand == "commit":
         result = _plans_commit.commit_plan(private_notes, args.plan_file, home=home, skip_push=args.skip_push)
-        action = "同期を確認した" if result.get("synced") else "ローカルにcommitした"
+        action = "同期を確認した" if result.get("synced") else "ローカルにコミットした"
         subject = {"ci-review": "CI対応レビュー指摘管理表", "wi-review": "WI単独のレビュー指摘管理表"}.get(
             result["kind"], "処理対象WI一覧と付属記録"
         )

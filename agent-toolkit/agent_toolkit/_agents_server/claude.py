@@ -297,7 +297,7 @@ class ClaudeServerManager(ClaudeStream):
             # pyfltr: allow-comment(判断の理由)
             existing_session.live_tasks.clear()
             existing_session.agents_wait_tool_uses.clear()
-            # SDKは作業ディレクトリがないと接続で失敗し、その時点で会話は次のturnへ進んでいるため、先に拒否する。
+            # SDKは作業ディレクトリがないと接続で失敗し、その時点で会話は次のターンへ進んでいるため、先に拒否する。
             # pyfltr: allow-comment(外部制約)
             launch_requests_preflight.require_working_directory(cwd)
             begin_reply(existing_session, preserve_waits=True)
@@ -581,7 +581,7 @@ class ClaudeServerManager(ClaudeStream):
             await finish_failed_initialization(exc)
             diagnostic.record_exception(exc)
             details = await diagnostic.public_async()
-            _LOG.error("Claude session初期化timeout: diagnostic=%s", details)
+            _LOG.error("Claudeセッション初期化タイムアウト: diagnostic=%s", details)
             timeout = SessionInitializationTimeoutError(
                 f"Claude session did not reach init within {shared_state.SESSION_INITIALIZATION_TIMEOUT:.0f}s: "
                 f"cwd={cwd}, launch_kind={launch_kind}, model={model}; diagnostic={details}"
@@ -594,7 +594,7 @@ class ClaudeServerManager(ClaudeStream):
             )
             await finish_failed_initialization(blocked or exc)
             diagnostic.record_exception(exc)
-            _LOG.error("Claude session初期化失敗: diagnostic=%s", await diagnostic.public_async())
+            _LOG.error("Claudeセッション初期化失敗: diagnostic=%s", await diagnostic.public_async())
             if blocked is None:
                 raise
             blocked.uncreated = session_id is None

@@ -57,7 +57,7 @@ def request_path(session_id: str, kind: RequestKind, identifier: str) -> pathlib
 
 
 def _discard(path: pathlib.Path) -> bool:
-    """Windowsでは、並列のhookやmodが開いているファイルを消せない。
+    """Windowsでは、並列のフックやmodが開いているファイルを消せない。
     後始末の失敗で呼び出し元の記録や受け取った応答を失わないよう、残して次へ進む。 pyfltr: allow-comment(外部制約)
     """
     try:

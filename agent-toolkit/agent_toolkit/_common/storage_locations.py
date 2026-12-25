@@ -221,7 +221,7 @@ _XDG_DIRECTORIES = {
 
 
 def _platform_directory(kind: Literal["state", "config", "data", "cache"], app_name: str) -> pathlib.Path:
-    """hookはツール呼び出しのたびに保存先を求めるため、Linuxの通常の形では`platformdirs`を読み込まずに同じ規則で求める。
+    """フックはツール呼び出しのたびに保存先を求めるため、Linuxの通常の形では`platformdirs`を読み込まずに同じ規則で求める。
     pyfltr: allow-comment(判断の理由)
     """
     home_directory = os.environ.get("HOME", "")

@@ -44,7 +44,7 @@ _RETRY_WAIT = 5.0
 STAGES: tuple[Stage, ...] = (
     Stage("永続ログの開始", where="main"),
     Stage(
-        "git timeout設定の検証",
+        "gitのタイムアウト設定の検証",
         where="main",
         abort=True,
         reason="不正な待機上限のままGit更新へ進むと、更新が無期限に待つかすぐ打ち切られて内容が不確定になる",
@@ -53,7 +53,7 @@ STAGES: tuple[Stage, ...] = (
         "更新ロックの取得",
         where="main",
         abort=True,
-        reason="他のupdate-dotfilesと同時にpullとファイル操作を行うと競合して内容が不確定になる",
+        reason="他のupdate-dotfilesと同時にプルとファイル操作を行うと競合して内容が不確定になる",
     ),
     Stage(
         "dotfiles自身のGit更新",

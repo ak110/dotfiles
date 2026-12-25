@@ -2,7 +2,7 @@
 対象のファイルを足す・改名する・消す変更では、同じ変更でこの一覧を直す。
 そこで`run --full`は、全範囲の重いシナリオを何件かずつ区切って別のpytestで動かし、合間に、待っている別の試験を通す。
 シナリオを足すうちに長くなっても枠を持ち続けないよう、全範囲には区切らない指定を設けない。
-`select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。 pyfltr: allow-comment(連動先)
+`select`と`audit-names`は依存を入れる前のジョブで動くため、標準ライブラリだけを使う。 pyfltr: allow-comment(連動先)
 """
 
 import argparse
@@ -318,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="変更に当たる総当たり試験を選んで動かす。")
     commands = parser.add_subparsers(dest="command", required=True)
     selecting = commands.add_parser("select", help="比較元からHEADまでの変更に当たる試験の名前を、空白で区切って出す。")
-    selecting.add_argument("base", help="比較元のcommit。HEADとの分岐点から後の変更だけを見る。")
+    selecting.add_argument("base", help="比較元のコミット。HEADとの分岐点から後の変更だけを見る。")
     commands.add_parser("audit-names", help="毎日のAuditで全範囲を動かす試験の名前を、JSONの配列で出す。")
     running = commands.add_parser("run", help="試験を動かす。")
     running.add_argument("names", nargs="+", choices=[check.name for check in CHECKS])

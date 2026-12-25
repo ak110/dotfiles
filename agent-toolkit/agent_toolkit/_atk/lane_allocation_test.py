@@ -411,7 +411,7 @@ def test_delete_keeps_switched_worktree_with_unintegrated_head(
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
     assert code != 0 and worktree.exists(), stderr
-    assert "作業ツリーのbranchが登録と異なり（switched）" in json.dumps(result["retained"], ensure_ascii=False)
+    assert "作業ツリーのブランチが登録と異なり（switched）" in json.dumps(result["retained"], ensure_ascii=False)
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -486,7 +486,7 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
     assert worktree.exists() is not removed
     assert result["removed"] == ([_LANE] if removed else [])
     if case == "unready-dirty":
-        assert "未commitまたは未追跡の変更がある: work.py" in result["retained"][0]["reason"]
+        assert "未コミットまたは未追跡の変更がある: work.py" in result["retained"][0]["reason"]
     elif not removed:
         assert "割当のWIに未処置が残る" in result["retained"][0]["reason"]
     if case != "unready-clean" and not removed:
@@ -512,16 +512,16 @@ def test_record_sharing_a_worktree_is_detached_without_touching_the_current_allo
     current = json.loads(pathlib.Path(old["record_path"]).read_text(encoding="utf-8"))
     current.update(lane=_OTHER_LANE, wis=[_OTHER_WI], branch="current-branch")
     lane_records.save(current_path, current)
-    (worktree / "work.py").write_text("現行の担当の未commit\n", encoding="utf-8")
+    (worktree / "work.py").write_text("現行の担当の未コミット\n", encoding="utf-8")
 
     def assert_current_kept() -> None:
-        assert (worktree / "work.py").read_text(encoding="utf-8") == "現行の担当の未commit\n"
+        assert (worktree / "work.py").read_text(encoding="utf-8") == "現行の担当の未コミット\n"
         assert git_repository.git_output(worktree, "branch", "--show-current").strip() == "current-branch"
         assert current_path.is_file()
 
     code, result, _stderr = _invoke(capsys, "delete")
     assert code == 1 and not result["removed"]
-    assert "同じworktreeかbranchを別の登録が指す" in json.dumps(result["retained"], ensure_ascii=False)
+    assert "同じworktreeかブランチを別の登録が指す" in json.dumps(result["retained"], ensure_ascii=False)
     assert_current_kept()
     code, result, _stderr = _invoke(capsys, "delete", "--lane", _LANE)
     assert code == 1 and not result["removed"]

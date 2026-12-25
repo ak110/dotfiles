@@ -160,7 +160,7 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
             if _wi_entries.entry_state_of(path) == WI_STATE_ADOPTED:
-                # 入った枝の指定を残すと、取り込む担当が、直していないWIをまた採用する。
+                # 入ったブランチの指定を残すと、取り込む担当が、直していないWIをまた採用する。
                 # pyfltr: allow-comment(判断の理由)
                 for key in WI_MERGE_KEYS:
                     data.pop(key, None)

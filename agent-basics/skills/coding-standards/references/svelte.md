@@ -12,6 +12,6 @@ Svelte 5系・SvelteKit 2〜3系（[公式資料](https://svelte.dev/docs)）で
 
 - DBやファイル読込はserver load（`+page.server.ts`等、同一ルートuniversal loadへ`data`で渡る）、公開情報のみのクライアント併用読込はuniversal load（`+page.ts`等）に置く。
   送信・更新はform actions、秘匿値はサーバー専用モジュール（`$lib/server`等）だけに置く。
-- SSRでも実行される箇所での`window`・`document`参照は`$app/environment`の`browser`で判定し、SSRのcontext共有はhydrationちらつきを防ぐため親から子への一方向にする。
+- SSRでも実行される箇所での`window`・`document`参照は`$app/environment`の`browser`で判定し、SSRのコンテキスト共有はhydrationちらつきを防ぐため親から子への一方向にする。
 - CSRF保護を保つため`kit.csrf.trustedOrigins`への`"*"`設定（2系の`checkOrigin: false`）で無効化する場合は代替防御を置き、プロキシ下のOrigin不一致はアダプターの`ORIGIN`設定か`Sec-Fetch-Site`判定で解決する。
 - XSSを防ぐため`{@html}`へ渡す値はシステム生成の静的文字列かサニタイズ済み文字列に限定し、複数ユーザー間の情報漏洩を防ぐためサーバーのモジュールスコープ・グローバル変数へのユーザーデータ保持やload関数でのグローバルストア更新は行わない。

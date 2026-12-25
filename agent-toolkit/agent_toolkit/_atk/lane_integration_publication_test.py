@@ -61,7 +61,7 @@ def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path,
     code, _, stderr = _invoke(capsys, *args, "--check-only")
     assert code != 0
     assert first[:12] in stderr and second[:12] in stderr
-    assert "書式に誤り" in stderr and "trailer`として読まれない" in stderr
+    assert "書式に誤り" in stderr and "トレーラーとして読まれない" in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
 
     plugin = pathlib.Path(__file__).resolve().parents[2]

@@ -17,15 +17,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="ディレクトリサイズを集計する",
         epilog=(
-            "レポートは本文を開かず、リンク・junction・reparse point・別ファイルシステムを追跡しません。"
+            "レポートは本文を開かず、リンク・ジャンクション・リパースポイント・別ファイルシステムを追跡しません。"
             "ホーム直下のPictures・Photos・OneDrive・Dropbox・iCloudDrive、OneDrive系環境変数の対象と出力先を除外します。"
             "任意配置の写真・同期領域は--excludeで指定してください。未指定の通常ディレクトリは走査されます。"
             "除外・取得不能・消失はHTMLへ表示し、部分取得は終了1で前回比を計算しません。"
-            "レポートを使わない集計も、リンクとjunctionを数えず、読めないディレクトリをstderrへ表示して終了1にします。"
+            "レポートを使わない集計も、リンクとジャンクションを数えず、読めないディレクトリを標準エラー出力へ表示して終了1にします。"
         ),
     )
     parser.add_argument("-r", "--recursive", nargs="?", const=1, type=int, default=0, help="再帰深度 (省略時 0: 直下のみ)")
-    parser.add_argument("-e", "--progress", action="store_true", help="進捗を stderr に表示する")
+    parser.add_argument("-e", "--progress", action="store_true", help="進捗を標準エラー出力に表示する")
     parser.add_argument("-a", "--all", action="store_true", help="1 MiB 未満も表示する")
     parser.add_argument("--report-dir", type=pathlib.Path, help="メタデータだけでローカルHTML・CSV履歴を保存する出力先")
     parser.add_argument(

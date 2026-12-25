@@ -216,10 +216,10 @@ def _schema_for(event_name: str, host: str) -> dict[str, Any] | None:
 
 def validate_hook_input(event_name: str, payload: object, *, host: str = "claude-code") -> list[str]:
     if host not in _SUPPORTED_HOSTS:
-        return [f"未定義のhookホスト: {host}"]
+        return [f"未定義のフックホスト: {host}"]
     schema = _schema_for(event_name, host)
     if schema is None:
-        return [f"未定義のhookイベント: {event_name} (host={host})"]
+        return [f"未定義のフックイベント: {event_name} (host={host})"]
     validator = Draft202012Validator(schema)
     errors = sorted(validator.iter_errors(cast(Any, payload)), key=lambda error: list(error.absolute_path))
     return [f"{'.'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}" for error in errors]
@@ -245,17 +245,17 @@ _DEFAULT_FIELDS: dict[str, dict[str, Any]] = {
 
 def build_hook_input(event_name: str, *, host: str = "claude-code", **overrides: Any) -> dict[str, Any]:
     if host not in _SUPPORTED_HOSTS:
-        raise ValueError(f"未定義のhookホスト: {host}")
+        raise ValueError(f"未定義のフックホスト: {host}")
     if host == "antigravity":
         if event_name not in ANTIGRAVITY_RAW_INPUT_SCHEMAS:
-            raise ValueError(f"未定義のhookイベント: {event_name} (host={host})")
+            raise ValueError(f"未定義のフックイベント: {event_name} (host={host})")
         payload: dict[str, Any] = {"conversationId": "conv-fixture"}
         if event_name in {"PreToolUse", "PostToolUse"}:
             payload["toolCall"] = {"name": "run_command", "args": {}}
         payload.update(overrides)
     else:
         if event_name not in _DEFAULT_FIELDS:
-            raise ValueError(f"未定義のhookイベント: {event_name} (host={host})")
+            raise ValueError(f"未定義のフックイベント: {event_name} (host={host})")
         payload = {"hook_event_name": event_name, **_DEFAULT_FIELDS[event_name]}
         if host == "codex":
             if event_name in _CODEX_TURN_EVENTS or event_name == "UserPromptSubmit":
@@ -265,5 +265,5 @@ def build_hook_input(event_name: str, *, host: str = "claude-code", **overrides:
         payload.update(overrides)
     errors = validate_hook_input(event_name, payload, host=host)
     if errors:
-        raise ValueError(f"hook入力契約違反 ({host}/{event_name}): {'; '.join(errors)}")
+        raise ValueError(f"フック入力契約違反 ({host}/{event_name}): {'; '.join(errors)}")
     return payload

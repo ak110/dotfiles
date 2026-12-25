@@ -16,7 +16,7 @@ from typing import Any
 from agent_toolkit._common.atomic_file import atomic_write
 
 _INDEX_VERSION = 2
-_RECENT_NS = 2_000_000_000
+RECENT_NS = 2_000_000_000
 _PROGRESS_SECONDS = 10
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _IMPORT_PREFIXES = tuple(f"{lazy}{keyword} agent_toolkit" for lazy in ("", "lazy ") for keyword in ("from", "import"))
@@ -169,7 +169,7 @@ def refreshed[T](
     existing = checkpoint is not None and index_path.is_file()
     if checkpoint is not None and existing:
         checkpoint.bytes_saved = index_path.stat().st_size
-    recent = time.time_ns() - _RECENT_NS
+    recent = time.time_ns() - RECENT_NS
     values: dict[str, T] = {}
     kept: dict[str, list[Any]] = {}
     changed = existing and loaded is None

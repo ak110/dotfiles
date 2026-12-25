@@ -85,7 +85,7 @@ def _validate_entry(name: str, raw_text: str) -> BatchEntry:
     if not isinstance(target_repo, str) or not target_repo.strip():
         raise WebInputError(
             Check.MISTAKE.explain(f"frontmatterのtarget_repoが空または文字列ではない: {name}"),
-            next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを書いて再投入する",
+            next_action="frontmatterのtarget_repoへローカルworktreeのパスかリモートURLを書いて再投入する",
         )
     try:
         _git_remote.normalize_remote_url(target_repo)
@@ -604,7 +604,7 @@ def cmd_add_batch(
         sys.exit(1)
     except subprocess.CalledProcessError:
         _outcome.report_failure(
-            "remote同期に失敗した。確定済みの本文を以下に再表示する",
+            "リモート同期に失敗した。確定済みの本文を以下に再表示する",
             next_action=_wi_cli_input.unsynced_next_action(private_notes),
         )
         for text in texts:

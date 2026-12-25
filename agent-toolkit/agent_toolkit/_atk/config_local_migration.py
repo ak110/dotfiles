@@ -11,10 +11,12 @@ from agent_toolkit._common import env_values, state_paths
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import for_error
-lazy from agent_toolkit._atk import config_repository_readers, config_shared_migration
+lazy from agent_toolkit._atk import config_repository_readers, config_shared_migration, publisher
+lazy from agent_toolkit._atk.loop_state import publication_scope
 
 _RETRY_SECONDS = 600
 _NOTICE_SECONDS = 14 * 24 * 3600
+_COPIED = "weekly_copied"
 
 
 @dataclasses.dataclass
@@ -56,7 +58,40 @@ def notices() -> list[dict[str, str]]:
     ]
 
 
-def _plan(local: dict[str, Any], shared: dict[str, str]) -> _Plan:
+def _weekly_place() -> bool | None:
+    """公開担当の端末か。未登録か記録を読めない間は`None`を返し、端末の値を動かさない。
+    未登録の間に先着の値を共有すると、1台だけで動かすためにほかの端末へ保存した`false`が、全部の端末を止める。
+    pyfltr: allow-comment(判断の理由)
+    """
+    try:
+        owner = publication_scope.publishing_owner()
+        return None if owner is None else owner == publisher.here()
+    except OSError, ValueError:
+        return None
+
+
+def _weekly_values(shared: dict[str, str]) -> dict[str, str]:
+    return {key: value for key, value in shared.items() if key in config_settings.SHARED_COPY.keys}
+
+
+def _copy_weekly(shared_path: pathlib.Path) -> dict[str, Any]:
+    local = config_settings.load_config_strict()
+    if _weekly_values(config_settings.load_shared_settings(shared_path)).items() <= local.items():
+        return local
+    path = config_settings.config_file_path()
+    with config_settings.local_config_lock(path):
+        # ロックを待つ間に保存された値を、待つ前に読んだ値で戻さない。 pyfltr: allow-comment(判断の理由)
+        local = config_settings.load_config_strict() | _weekly_values(config_settings.load_shared_settings(shared_path))
+        config_settings.write_config_locked(path, local)
+    return local
+
+
+def copy_saved_weekly(shared_path: pathlib.Path) -> None:
+    if _weekly_place() is not False:
+        _copy_weekly(shared_path)
+
+
+def _plan(local: dict[str, Any], shared: dict[str, str], *, weekly_place: bool | None) -> _Plan:
     plan = _Plan()
     shared_repositories = config_repositories.parse_shared(shared.get("repositories", "{}"))
     raw = local.get("repositories", "{}")
@@ -76,8 +111,11 @@ def _plan(local: dict[str, Any], shared: dict[str, str]) -> _Plan:
         elif item.get("overrides"):
             plan.overrides[key] = item
     for key in config_settings.SHARED_SETTING_KEYS:
-        if isinstance(value := local.get(key), str):
-            plan.keys[key] = value
+        if not isinstance(value := local.get(key), str):
+            continue
+        if key in config_settings.SHARED_COPY.keys and (weekly_place is None or (weekly_place and shared.get(key) == value)):
+            continue
+        plan.keys[key] = value
     return plan
 
 
@@ -107,8 +145,15 @@ def _merge_into_shared(plan: _Plan, shared: dict[str, str], discarded: list[dict
             }
         )
     values = dict(shared)
+    weekly_place = _weekly_place()
     for key, value in plan.keys.items():
-        if key not in values:
+        if key in config_settings.SHARED_COPY.keys and not weekly_place:
+            used = values.get(key, config_settings.MUTABLE_KEY_DEFAULTS[key])
+            if weekly_place is False and used != value:
+                discarded.append(
+                    {"kind": "key", "target": key, "detail": f"この端末の値 {value} を使わず、全端末で {used} を使う"}
+                )
+        elif key not in values:
             values[key] = value
         elif values[key] != value:
             discarded.append(
@@ -144,7 +189,10 @@ def _clean_local(plan: _Plan, snapshot: dict[str, Any]) -> None:
     with config_settings.local_config_lock(path):
         latest = config_settings.load_config_strict()
         changed = dict(latest)
+        weekly_place = _weekly_place()
         for key, value in plan.keys.items():
+            if key in config_settings.SHARED_COPY.keys and weekly_place is not False:
+                continue
             if latest.get(key) == value:
                 changed.pop(key)
         raw = latest.get("repositories", "{}")
@@ -189,10 +237,18 @@ def migrate(*, suppress_repeats: bool = False) -> None:
         shared_path = config_settings.shared_storage_path()
         if shared_path is None:
             return
-        plan = _plan(local, config_settings.load_shared_settings(shared_path))
+        shared = config_settings.load_shared_settings(shared_path)
+        state: dict[str, Any] = _read_state()
+        weekly_place = _weekly_place() if config_settings.SHARED_COPY.keys & (local.keys() | shared.keys()) else None
+        if weekly_place and state.get(_COPIED):
+            local = _copy_weekly(shared_path)
+        plan = _plan(local, shared, weekly_place=weekly_place)
+        if weekly_place and not state.get(_COPIED) and not config_settings.SHARED_COPY.keys & plan.keys.keys():
+            _copy_weekly(shared_path)
+            state = {**state, _COPIED: True}
+            _write_state(state)
     except OSError, ValueError:
         return
-    state: dict[str, Any] = _read_state()
     reported = state.get("unmovable", {})
     for key, reason in plan.unmovable.items():
         if reported.get(key) != reason:
@@ -213,6 +269,9 @@ def migrate(*, suppress_repeats: bool = False) -> None:
             config_repository_readers.require_compatible_readers("移行")
         config_shared_migration.update_shared_settings(shared_path, lambda shared: _merge_into_shared(plan, shared, discarded))
         _clean_local(plan, local)
+        if config_settings.SHARED_COPY.keys & plan.keys.keys() and _weekly_place():
+            _copy_weekly(shared_path)
+            state[_COPIED] = True
     except (_next_action.ActionableError, ValueError, OSError) as error:
         reason = str(error)
         if not (suppress_repeats and state.get("failure") == reason):
@@ -225,7 +284,7 @@ def migrate(*, suppress_repeats: bool = False) -> None:
         return
     now = time.time()
     recorded = [*notices(), *({**notice, "at": now} for notice in discarded)]
-    _write_state({"notices": recorded, "unmovable": plan.unmovable})
+    _write_state({"notices": recorded, "unmovable": plan.unmovable, _COPIED: bool(state.get(_COPIED))})
     for notice in discarded:
         outcome.report_warning(
             f"端末の設定を共有設定へ移した。{notice['target']}: {notice['detail']}",

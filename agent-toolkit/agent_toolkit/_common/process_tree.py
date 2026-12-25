@@ -83,7 +83,7 @@ class ReclaimError(RuntimeError):
         self.unresolved.extend(reason for reason in result.unresolved if reason not in self.unresolved)
         self.processes = list(result.targets if self.unresolved else result.residual)
         residual = [result.describe_residual(process) for process in result.residual if process.pid != self._child_pid()]
-        # zombie表示の直接の子は`stop_tree`の生存判定から外れるため、回収の完了を直接の待機で確かめる。
+        # ゾンビ表示の直接の子は`stop_tree`の生存判定から外れるため、回収の完了を直接の待機で確かめる。
         # pyfltr: allow-comment(判断の理由)
         if self.child is not None:
             if _reap_owned_child(self.child):
@@ -517,7 +517,7 @@ def _signal_group(pgid: int, signum: int) -> None:
 
 
 def _live_members(pgid: int) -> list[psutil.Process]:
-    """zombieを回収しないinit（コンテナーの`tail -f /dev/null`など）の下でも空と判定できるよう、終了済みのzombieは除く。
+    """ゾンビを回収しないinit（コンテナーの`tail -f /dev/null`など）の下でも空と判定できるよう、終了済みのゾンビは除く。
     pyfltr: allow-comment(判断の理由)
     """
     with contextlib.suppress(ChildProcessError):
@@ -543,7 +543,7 @@ def _live_members(pgid: int) -> list[psutil.Process]:
 
 
 def _exited(process: psutil.Process) -> bool:
-    """Linuxではリーダースレッドだけが終了し他のスレッドが動くプロセスもzombieと表示されるため、スレッド数で区別する。
+    """Linuxではリーダースレッドだけが終了し他のスレッドが動くプロセスもゾンビと表示されるため、スレッド数で区別する。
     pyfltr: allow-comment(外部制約)
     """
     try:
@@ -683,8 +683,8 @@ def reclaim_processes(targets: list[psutil.Process], *, timeout: float = RECLAIM
 
 
 def reclaim_unreaped(targets: list[psutil.Process], *, timeout: float = RECLAIM_TIMEOUT_SECONDS) -> list[psutil.Process]:
-    """スレッドグループのリーダーだけが終了した多スレッドの子はzombieと表示されたまま他のスレッドが動くため、
-    `reclaim_processes`の資源保持判定（zombie除外）を使わない。 pyfltr: allow-comment(判断の理由)
+    """スレッドグループのリーダーだけが終了した多スレッドの子はゾンビと表示されたまま他のスレッドが動くため、
+    `reclaim_processes`の資源保持判定（ゾンビ除外）を使わない。 pyfltr: allow-comment(判断の理由)
     """
     for process in targets:
         with contextlib.suppress(psutil.Error, OSError):
@@ -752,7 +752,7 @@ def residual_message(residual: list[str], *, context: str, retryable: bool = Tru
 async def close_pipes(process: asyncio.subprocess.Process) -> None:
     """`wait`は子の終了で戻り、パイプの切断を待たない。
     孫が標準出力を引き継いで持つ間に呼び出し側の`asyncio.run`がイベントループを閉じると、閉じていない
-    transportが残る。 pyfltr: allow-comment(外部制約)
+    トランスポートが残る。 pyfltr: allow-comment(外部制約)
     """
     transport = getattr(process, "_transport", None)
     if transport is None:

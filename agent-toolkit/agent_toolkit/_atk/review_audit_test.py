@@ -526,7 +526,7 @@ def test_pending_failure_names_default_branch_when_repository_lookup_is_rejected
 
     assert _dispatch("pending", "owner/repo") != 0
 
-    assert "GitHub APIの`default_branch`で指定されたbranchの取得が拒否された" in capsys.readouterr().err
+    assert "GitHub APIの`default_branch`で指定されたブランチの取得が拒否された" in capsys.readouterr().err
 
 
 def test_record_lock_is_created_under_state_lock_dir(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path) -> None:

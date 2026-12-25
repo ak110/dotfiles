@@ -28,7 +28,7 @@
 # exclude-newer-package = { pyfltr2 = false, pytilpack2 = false }
 # ///
 """処理の本体は`agent_toolkit/_agents_server/launch_runtime.py`に置く。
-Pythonは起動対象のファイルを毎回コンパイルし、importしたモジュールだけコンパイル結果を再利用するためである。
+Pythonは起動対象のファイルを毎回コンパイルし、インポートしたモジュールだけコンパイル結果を再利用するためである。
 pyfltr: allow-comment(外部制約)
 """
 

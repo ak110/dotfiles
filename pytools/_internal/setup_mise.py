@@ -127,7 +127,7 @@ def _maintain(mise_bin: Path) -> bool:
     installed = False
     if unchanged:
         setup_mise_common.logger.info(
-            log_format.format_status("mise", "設定・lock・導入状態が同じためinstall・prune・reshimを省略")
+            log_format.format_status("mise", "設定・ロック・導入状態が同じためinstall・prune・reshimを省略")
         )
     else:
         installed = setup_mise_tools.ensure_tools_installed(mise_bin, enabled_tools=skipped.enabled_tools if skipped else None)

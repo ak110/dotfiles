@@ -1,4 +1,4 @@
-"""commitの軽量な静的検査と、レビュー前チェックを扱う。"""
+"""コミットの軽量な静的検査と、レビュー前チェックを扱う。"""
 
 import argparse
 import contextlib
@@ -25,15 +25,16 @@ lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
-# pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。
+# pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、コミット時は使わない。
 # pyfltr: allow-comment(外部制約)
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
 _MARKED_EXPRESSION = "browser or perf_controls"
-# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。手元の検査は、どのjobも実行しないほかの場所の試験だけを動かす。
+# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。
+# 手元の検査は、どのジョブも実行しないほかの場所の試験だけを動かす。
 # pyfltr: allow-comment(判断の理由)
 _CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 _WHOLE_TREE_LINTERS = ("arid", "ty")
-# ステージした差分だけを読むため、commit済みの変更を調べる段では何も調べずに成功する検査。
+# ステージした差分だけを読むため、コミット済みの変更を調べる段では何も調べずに成功する検査。
 # pyfltr: allow-comment(判断の理由)
 _STAGED_LINTERS = ("gitleaks",)
 WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"
@@ -65,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             "変わった試験（browser・perf_controlsの印を含む）と常時対象の試験を実行する。"
             f"環境変数{rerun.PREVIOUS_RECORD_ENV}で前回の失敗した実行記録を受けた時は、条件を満たせば試験を"
             "前回の失敗とその後に変わった試験と常時対象に絞る。"
-            "HEADそのものが候補のCI全体に成功し、統合先を含み、未commitの変更が無い時は、"
+            "HEADそのものが候補のCI全体に成功し、統合先を含み、未コミットの変更が無い時は、"
             "CIが実行しない印付きの試験の変更だけを確かめる。"
         ),
     )
@@ -173,7 +174,7 @@ def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
     if code:
         return code
     if before is None or before != static_record.static_inputs(pyfltr, files):
-        print("静的検証は成功したが再利用条件を確かめられない。commitでは通常どおり検証する。", file=sys.stderr)
+        print("静的検証は成功したが再利用条件を確かめられない。コミットでは通常どおり検証する。", file=sys.stderr)
         return 0
     try:
         with path.open("x", encoding="utf-8") as stream:
@@ -189,7 +190,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         result = git_command.run(["diff", "--quiet", *comparison, "--"], root, timeout=_QUERY_TIMEOUT_SECONDS)
         if result.returncode == 1:
             raise ValueError(
-                Check.MISTAKE.explain("追跡ファイルに未commitの差分がある。検証する対象コミットを確定してから再実行する")
+                Check.MISTAKE.explain("追跡ファイルに未コミットの差分がある。検証する対象コミットを確定してから再実行する")
             )
         result.check_returncode()
     commit = (
@@ -306,7 +307,7 @@ def _run_review_static(
     root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str
 ) -> int:
     """変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更
-    名から選ばれないため、push後のCIで初めて落ちていた。 pyfltr: allow-comment(判断の理由)
+    名から選ばれないため、プッシュ後のCIで初めて落ちていた。 pyfltr: allow-comment(判断の理由)
     """
     with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
         if paths and (lint := _run_pyfltr(root, executable, [*excluded, *_WHOLE_TREE_LINTERS], paths)):
@@ -326,7 +327,7 @@ def _run_review_static(
 
 def _run_whole_tree_linters(root: pathlib.Path, executable: str, config: Config) -> int:
     """aridは渡されたファイルの間でしか重複を比べず、tyは渡されたファイルだけを検査する。
-    変更ファイルに絞ると、変更していないファイルとの重複や呼び出し元の型の不整合をpush後のCIで初めて見つけるため、全
+    変更ファイルに絞ると、変更していないファイルとの重複や呼び出し元の型の不整合をプッシュ後のCIで初めて見つけるため、全
     体へかける。 pyfltr: allow-comment(判断の理由)
     """
     excluded = [name for name in config.commands if name not in _WHOLE_TREE_LINTERS]

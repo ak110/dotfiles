@@ -38,7 +38,7 @@ const done = error => { if (error) { console.error(error); process.exit(1) } }
 if (cmdShim.length >= 3) cmdShim(from, to, done)
 else cmdShim(from, to).then(() => done(), done)
 """
-"""cmd-shimを1回呼ぶnodeのスクリプト。3.x以前はcallback、4.0.0以降はPromiseを返す。 pyfltr: allow-comment(外部制約)"""
+"""cmd-shimを1回呼ぶnodeのスクリプト。3.x以前はコールバック、4.0.0以降はPromiseを返す。 pyfltr: allow-comment(外部制約)"""
 
 
 def _version_key(version: str) -> tuple[int, ...]:

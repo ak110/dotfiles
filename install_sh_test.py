@@ -143,11 +143,11 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
 
     plugins_dir = fake_home / ".tmux" / "plugins"
     assert (plugins_dir / "tpm").is_dir(), "tpmが導入されていない"
-    assert _rev_parse_head(plugins_dir / "tpm") == tpm_sha, "tpmのclone内容がミラーと一致しない"
+    assert _rev_parse_head(plugins_dir / "tpm") == tpm_sha, "tpmのクローン内容がミラーと一致しない"
     assert (plugins_dir / "tmux").is_dir(), "catppuccin/tmuxが導入されていない"
-    assert _rev_parse_head(plugins_dir / "tmux") == catppuccin_sha, "catppuccin/tmuxのタグ指定clone内容がミラーと一致しない"
+    assert _rev_parse_head(plugins_dir / "tmux") == catppuccin_sha, "catppuccin/tmuxのタグ指定クローン内容がミラーと一致しない"
     assert (plugins_dir / "tmux-cpu").is_dir(), "tmux-cpuが導入されていない"
-    assert _rev_parse_head(plugins_dir / "tmux-cpu") == tmux_cpu_sha, "tmux-cpuのclone内容がミラーと一致しない"
+    assert _rev_parse_head(plugins_dir / "tmux-cpu") == tmux_cpu_sha, "tmux-cpuのクローン内容がミラーと一致しない"
     assert (fake_home / ".local" / "bin" / "claude-statusline").read_bytes() == _FAKE_BINARY, (
         "claude-statuslineバイナリが配置されていない"
     )
@@ -170,7 +170,7 @@ def _tool_versions(home: pathlib.Path) -> dict[str, str]:
 
 def _copy_repo(src: pathlib.Path, dst: pathlib.Path) -> None:
     """無視対象（仮想環境、検査のキャッシュ、`.claude/worktrees`配下の作業ツリーなど）まで複製すると、開発中の作業ツリー
-    では数GBのコピーで所要とCPU上限を超え、CIの新しいcheckoutとも条件が変わる。 pyfltr: allow-comment(判断の理由)
+    では数GBのコピーで所要とCPU上限を超え、CIの新しいチェックアウトとも条件が変わる。 pyfltr: allow-comment(判断の理由)
     """
     listed = subprocess.run(
         ["git", "-C", str(src), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],

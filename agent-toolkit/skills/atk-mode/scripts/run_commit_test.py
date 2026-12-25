@@ -17,7 +17,7 @@ from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._testing import git_repository
 
 
-@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="コミット入口はPOSIX専用")
 def test_public_commit_forwards_git_exit_code(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", files={"tracked": "base"}, commit_message="基点")
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
@@ -50,7 +50,7 @@ def _holds_resources(process: psutil.Process) -> bool:
         return False
 
 
-@pytest.mark.skipif(os.name != "posix", reason="Git hookとSIGINTの公開操作はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="GitフックとSIGINTの公開操作はPOSIX専用")
 def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathlib.Path) -> None:
     environment = dict(os.environ)
     environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PYFLTR_CACHE_DIR=str(tmp_path / "cache"))
@@ -119,7 +119,7 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathl
     assert complete.exists() and acquired.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="コミット入口はPOSIX専用")
 @pytest.mark.parametrize("hook_kind", ["file", "forwarded", "configured"])
 def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(tmp_path: pathlib.Path, hook_kind: str) -> None:
     environment = dict(os.environ)
@@ -160,8 +160,8 @@ def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(tmp
     assert code == 124, stderr.read_text(encoding="utf-8")
     assert elapsed < 20
     message = stderr.read_text(encoding="utf-8")
-    assert "commitは開始していない" in message
-    assert message.count("その解放を待ってからcommitを開始する") == 1, message
+    assert "コミットは開始していない" in message
+    assert message.count("その解放を待ってからコミットを開始する") == 1, message
     assert "label=holder" in message
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     assert git_repository.git_output(repo, "diff", "--cached", "--name-only") == "tracked"
@@ -185,7 +185,7 @@ def _install_test_forwarders(tmp_path: pathlib.Path, environment: dict[str, str]
     environment["GIT_CONFIG_PARAMETERS"] = commit_hook_environment.config_parameter(forwarders)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="コミット入口はPOSIX専用")
 @pytest.mark.parametrize("forwarding", [False, True])
 def test_public_commit_without_executable_checks_finishes_before_slot_is_released(
     tmp_path: pathlib.Path, forwarding: bool
@@ -390,7 +390,7 @@ def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == initial
 
 
-@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="コミット入口はPOSIX専用")
 @pytest.mark.parametrize("inherited", [False, True])
 def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], inherited: bool
@@ -405,20 +405,20 @@ def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
     result = run_script.dispatch(
         argparse.Namespace(
             script_name="commit-with-timeout",
-            script_args=["-C", str(target), "--timeout", "30", "--", "--allow-empty", "-m", "指定先へのcommit"],
+            script_args=["-C", str(target), "--timeout", "30", "--", "--allow-empty", "-m", "指定先へのコミット"],
         )
     )
     assert result == 0
     monkeypatch.delenv("GIT_DIR", raising=False)
     assert git_repository.git_output(current, "rev-parse", "HEAD") == current_head, "作業ディレクトリのリポジトリは変えない"
-    assert git_repository.git_output(target, "log", "-1", "--format=%P %s") == f"{target_head} 指定先へのcommit"
+    assert git_repository.git_output(target, "log", "-1", "--format=%P %s") == f"{target_head} 指定先へのコミット"
     shown = capsys.readouterr().err
     branch = git_repository.git_output(target, "symbolic-ref", "--short", "HEAD")
-    assert f"commit先: {target.resolve()}（branch: {branch}、HEAD: {target_head[:7]}" in shown
+    assert f"コミット先: {target.resolve()}（ブランチ: {branch}、HEAD: {target_head[:7]}" in shown
     assert "指定した側" in shown
 
 
-@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="コミット入口はPOSIX専用")
 @pytest.mark.parametrize("kind", ["missing", "relative", "not-worktree"])
 def test_commit_without_an_absolute_worktree_fails_before_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str
@@ -433,16 +433,16 @@ def test_commit_without_an_absolute_worktree_fails_before_commit(
     result = run_script.dispatch(
         argparse.Namespace(
             script_name="commit-with-timeout",
-            script_args=[*option, "--timeout", "30", "--", "--allow-empty", "-m", "起動しないcommit"],
+            script_args=[*option, "--timeout", "30", "--", "--allow-empty", "-m", "起動しないコミット"],
         )
     )
     assert result == 2
     assert {path: git_repository.git_output(path, "rev-parse", "HEAD") for path in heads} == heads
     error = capsys.readouterr().err
-    assert "commitは開始していない" in error and "-C <commit先の作業ツリーの絶対パス>" in error
+    assert "コミットは開始していない" in error and "-C <コミット先の作業ツリーの絶対パス>" in error
 
 
-@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="コミット入口はPOSIX専用")
 def test_slow_target_query_counts_in_timeout_and_does_not_start_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -463,17 +463,17 @@ def test_slow_target_query_counts_in_timeout_and_does_not_start_commit(
     result = run_script.dispatch(
         argparse.Namespace(
             script_name="commit-with-timeout",
-            script_args=["-C", str(target), "--timeout", "0.5", "--", "--allow-empty", "-m", "起動しないcommit"],
+            script_args=["-C", str(target), "--timeout", "0.5", "--", "--allow-empty", "-m", "起動しないコミット"],
         )
     )
     assert result == 124
-    assert time.monotonic() - started < 20, "commit先の確認を上限で打ち切る"
+    assert time.monotonic() - started < 20, "コミット先の確認を上限で打ち切る"
     assert git_repository.git_output(target, "rev-parse", "HEAD") == head
     error = capsys.readouterr().err
-    assert "確認中に時間上限" in error and "commitは開始していない" in error
+    assert "確認中に時間上限" in error and "コミットは開始していない" in error
 
 
-@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.skipif(os.name != "posix", reason="コミット入口はPOSIX専用")
 @pytest.mark.parametrize(
     "options",
     [

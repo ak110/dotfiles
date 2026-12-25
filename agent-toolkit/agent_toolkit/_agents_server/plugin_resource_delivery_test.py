@@ -179,7 +179,7 @@ class ResourceBackend(FakeBackend):
     async def start(self, prompt: str, cwd: str, *args: Any, **kwargs: Any) -> state.SessionState:
         self.capture(prompt, cwd, kwargs["launch_kind"])
         if self.reject_start:
-            raise backends.StartCandidateUnavailable("試験用のengine起動拒否", scope="launch_engine")
+            raise backends.StartCandidateUnavailable("試験用のエンジン起動拒否", scope="launch_engine")
         session = await super().start(prompt, cwd, *args, **kwargs)
         self.sessions.pop(session.session_id)
         session.session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.engine}:{cwd}:{len(self.start_calls)}"))

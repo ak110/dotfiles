@@ -37,7 +37,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     recovery = record.get("recovery", {})
     resuming = recovery.get("phase") == "resuming"
     if resuming and _lane_records.git(repo, "rev-parse", f"refs/heads/{branch}") != recovery["head"]:
-        raise ValueError(Check.DATA.explain("中断した専用branchのHEADが変わっている。保存した成果を確認する"))
+        raise ValueError(Check.DATA.explain("中断した専用ブランチのHEADが変わっている。保存した成果を確認する"))
     existing_worktrees = _lane_records.worktrees(repo)
     if str(worktree) not in existing_worktrees:
         if worktree.exists():
@@ -52,7 +52,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
                 diagnostics_directory=directory,
             )
             if str(created) in existing_worktrees:
-                raise ValueError(Check.DATA.explain("WorktreeCreate hookが既存の作業ツリーを返した。別所有の資源を保持した"))
+                raise ValueError(Check.DATA.explain("WorktreeCreateフックが既存の作業ツリーを返した。別所有の資源を保持した"))
             record["worktree"] = str(created)
             _lane_records.save(path, record)
             worktree = created
@@ -60,7 +60,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
             _lane_records.procedure(record, "create")
         elif branch in refs:
             if not resuming and _lane_records.git(repo, "rev-parse", f"refs/heads/{branch}") != record["initial_head"]:
-                raise ValueError(Check.DATA.explain("作成途中のbranchが開始HEADから変わっている。成果を確認して回復する"))
+                raise ValueError(Check.DATA.explain("作成途中のブランチが開始HEADから変わっている。成果を確認して回復する"))
             _lane_records.git(repo, "worktree", "add", str(worktree), branch)
         else:
             _lane_records.git(repo, "worktree", "add", "-b", branch, str(worktree), record["initial_head"])
@@ -121,7 +121,7 @@ def _holds_slot(record: dict[str, typing.Any], common: str) -> bool:
 
 
 def slot_records(repository: config_settings.ConfiguredRepository) -> list[tuple[pathlib.Path, dict[str, typing.Any]]]:
-    """対象（リポジトリと系統）のレーンの番号を使っている割当の登録。読めない登録は数えない。
+    """対象（リポジトリとブランチ）のレーンの番号を使っている割当の登録。読めない登録は数えない。
     pyfltr: allow-comment(判断の理由)
     """
     common = str(repository.common_dir)
@@ -217,7 +217,7 @@ def _resume_suspended(
     with _lane_records.placement_locked(record["common_dir"], scope):
         branch_head = _lane_records.git(repo, "rev-parse", f"refs/heads/{record['branch']}")
         if branch_head != record["recovery"]["head"]:
-            raise ValueError(Check.DATA.explain("中断した専用branchのHEADが変わっている。保存した成果を確認する"))
+            raise ValueError(Check.DATA.explain("中断した専用ブランチのHEADが変わっている。保存した成果を確認する"))
         slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), numbers)
         _lane_records.exclude_placement(_lane_records.main_worktree(repo))
         worktree.parent.mkdir(parents=True, exist_ok=True)
@@ -249,7 +249,8 @@ def _integration_input(args: argparse.Namespace) -> tuple[pathlib.Path, str] | N
     except (OSError, ValueError) as exc:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"統合先worktreeのbranchを確定できない: {worktree}。branchをcheckoutした登録済みの作業ツリーを指定する"
+                f"統合先worktreeのブランチを確定できない: {worktree}。"
+                "ブランチをチェックアウトした登録済みの作業ツリーを指定する"
             )
         ) from exc
     return worktree, branch
@@ -325,7 +326,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         )
     for path in (args.repo, args.worktree, args.commands_file):
         if path is not None and not path.is_absolute():
-            raise ValueError(Check.MISTAKE.explain("repo・作成先・手順は絶対パスで指定する"))
+            raise ValueError(Check.MISTAKE.explain("リポジトリ・作成先・手順は絶対パスで指定する"))
     subscription_only = getattr(args, "subscription_only", None)
     repo = args.repo.resolve()
     _require_toplevel(repo)
@@ -335,7 +336,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
     commands = _lane_records.commands(args.commands_file)
     project_hook = worktree_hooks.configured(repo)
     if project_hook and commands.get("create"):
-        raise ValueError(Check.MISTAKE.explain("WorktreeCreate hookとcreate手順は同時に指定できない"))
+        raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
     scope = _lane_records.branch_scope(repo, args.base_branch)
     limit_branch = getattr(args, "limit_branch", None) or args.base_branch
     fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
@@ -346,7 +347,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         if path.exists():
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):
-                raise ValueError(Check.DATA.explain("既存レーンのrepoまたは統合先が入力と異なる。登録の入力で再実行する"))
+                raise ValueError(Check.DATA.explain("既存レーンのリポジトリまたは統合先が入力と異なる。登録の入力で再実行する"))
             _require_same_subscription(existing, subscription_only)
             _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))
@@ -411,7 +412,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 notes = [_restore_wis(common, scope, path, previous_wis, existing["wis"])]
                 if not set(previous_wis) <= set(args.wi):
                     notes.append(
-                        f"既存の割当（{len(previous_wis)}件）を全て--wiへ含めて足すと、branchを動かさずに割当だけを増やせる"
+                        f"既存の割当（{len(previous_wis)}件）を全て--wiへ含めて足すと、ブランチを動かさずに割当だけを増やせる"
                     )
                 if isinstance(error, ValueError):
                     reason = "。".join([str(error).rstrip("。"), *filter(None, notes)])
@@ -438,7 +439,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
         if branch in _lane_records.branches(repo):
             raise ValueError(
-                Check.DATA.explain(f"専用branchが既にある: {branch}。登録のあるレーンを再利用するか別名を指定する")
+                Check.DATA.explain(f"専用ブランチが既にある: {branch}。登録のあるレーンを再利用するか別名を指定する")
             )
         with _lane_records.placement_locked(common, scope):
             display = args.lane
@@ -552,9 +553,9 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
 
 
 def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
-    """消えた作業ツリーの登録だけが指すcommitがあれば、残し方を示して止める。
+    """消えた作業ツリーの登録だけが指すコミットがあれば、残し方を示して止める。
 
-    登録を外すと、どの枝にも含まれないcommitへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
+    登録を外すと、どのブランチにも含まれないコミットへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
     """
     rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
     fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
@@ -567,9 +568,9 @@ def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) 
         return
     kept = shlex.join(["git", "-C", str(repo), "branch", f"{existing['branch']}-detached", head])
     raise ActionableError(
-        f"作業ツリーが消えたレーンのHEADが、どの枝にも含まれないcommitを指している: {head}",
-        next_action=f"`{kept}`でcommitを残してから、同じ引数で再実行する。"
-        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残した枝から取り込む",
+        f"作業ツリーが消えたレーンのHEADが、どのブランチにも含まれないコミットを指している: {head}",
+        next_action=f"`{kept}`でコミットを残してから、同じ引数で再実行する。"
+        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残したブランチから取り込む",
     )
 
 
@@ -651,9 +652,9 @@ def _validate_wi_shrink(
     reason: str | None,
     warnings: list[str],
 ) -> bool:
-    """WI縮小の可否を検証し、branchを動かさずにwisだけを更新してよいかを返す。
+    """WI縮小の可否を検証し、ブランチを動かさずにwisだけを更新してよいかを返す。
 
-    外すWIのすべてが他会話の所有中の場合だけbranch非移動の縮小（True）とし、
+    外すWIのすべてが他会話の所有中の場合だけブランチ非移動の縮小（True）とし、
     通常WIを含む縮小は既存の再利用経路（False）へ渡す。 pyfltr: allow-comment(判断の理由)
     """
     if remaining_foreign := _lane_records.foreign_leases_for_wis(args.wi, callers, local_only=False):
@@ -699,7 +700,7 @@ def _validate_wi_shrink(
 def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
     """既存の割当をすべて含めてWIを足すだけの指定かを返す。
 
-    取り込み準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
+    取り込み準備中のレーンへ、ブランチを統合先へ進めずに割当だけを足すためにある（再開の経路はfast-forwardを試みる）。
     `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、取り込みの集合が変わるため足さずに止める。
     pyfltr: allow-comment(判断の理由)
     """
@@ -709,7 +710,7 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
 
 
 def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
-    """WIを足す時に、branchを統合先へ進めずに済むか。取り込みの途中なら断る。 pyfltr: allow-comment(判断の理由)"""
+    """WIを足す時に、ブランチを統合先へ進めずに済むか。取り込みの途中なら断る。 pyfltr: allow-comment(判断の理由)"""
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
@@ -754,7 +755,7 @@ def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typ
 
 
 def _forward_base(record: dict[str, typing.Any], current: dict[str, typing.Any], callers: frozenset[str]) -> str | None:
-    """最終化したレーンを早送りする先の統合先のcommit。早送りが要らなければNoneを返す。
+    """最終化したレーンをfast-forwardする先の統合先のコミット。fast-forwardが要らなければNoneを返す。
     pyfltr: allow-comment(判断の理由)
     """
     integration = record.get("integration", {})

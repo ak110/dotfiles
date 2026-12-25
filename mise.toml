@@ -1,8 +1,8 @@
 min_version = "2026.9.16"
 
 [tools]
-# editorconfig-checker v4以降の配布名に追随するためGitHub Release backendを使う。
-# aqua backendの旧アセット名ではv4以降を取得できない。
+# editorconfig-checker v4以降の配布名に追随するためGitHub Releaseバックエンドを使う。
+# aquaのバックエンドの旧アセット名ではv4以降を取得できない。
 "github:editorconfig-checker/editorconfig-checker" = "latest"
 git-cliff = "latest"
 gitleaks = "latest"
@@ -12,7 +12,7 @@ pinact = "latest"
 prek = "latest"
 typos = "latest"
 
-# actionlintの配布物はインストールrootへ実行ファイルと並んで`man`・`docs`のディレクトリを展開する。
+# actionlintの配布物はインストールルートへ実行ファイルと並んで`man`・`docs`のディレクトリを展開する。
 # `symlink_bins`は導入時にだけ実行ファイルの配置を生成するため、この設定を変更する場合は、
 # 同じ変更でCIのactionlintを強制再インストールする。導入済みのローカル環境は、chezmoi applyの後処理が
 # 実行ファイルの配置先の欠落を検出して強制再インストールする。
@@ -26,9 +26,9 @@ version = "latest"
 [tools."github:lycheeverse/lychee".platforms]
 linux-x64 = { asset_pattern = "lychee-x86_64-unknown-linux-musl.tar.gz" }
 
-# rustはrustupのツールチェーンへのsymlinkとして導入される。symlinkで導入済みのバージョンは
+# rustはrustupのツールチェーンへのシンボリックリンクとして導入される。シンボリックリンクで導入済みのバージョンは
 # `latest`のような曖昧なバージョン指定の解決でmise.lockの確定バージョンより優先されるため、
-# lockのバージョンが導入されず、lock自体も導入済みのバージョンへ書き換えられる。バージョンを明示してこの解決経路を
+# ロックのバージョンが導入されず、ロック自体も導入済みのバージョンへ書き換えられる。バージョンを明示してこの解決経路を
 # 通さない。バージョンの更新は`make update`が`mise upgrade --bump`で行う。
 # componentsを保つため別テーブルで書く
 # （`mise upgrade --bump`はinline tableを単一の文字列へ平坦化してoptionsを失う）。

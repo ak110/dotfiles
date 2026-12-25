@@ -33,7 +33,7 @@ def test_skip_push_keeps_commit_without_known_notice(
 
 def test_push_failure_keeps_reason_and_recovery(capsys: pytest.CaptureFixture[str]) -> None:
     failure = subprocess.CalledProcessError(128, ["git", "push"], stderr="Authentication failed")
-    git_sync_diagnostics.report_sync_failure(pathlib.Path("notes"), "push", failure)
+    git_sync_diagnostics.report_sync_failure(pathlib.Path("notes"), "プッシュ", failure)
 
     output = capsys.readouterr().err
     assert "失敗:" in output

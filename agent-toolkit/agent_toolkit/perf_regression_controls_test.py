@@ -111,7 +111,7 @@ def test_candidate_does_not_worsen_unit_cost_against_base(
     try:
         base, candidate = work_entries.compare_series(entry, trees(revision), _CANDIDATE, tmp_path)
     except work_entries.EntryUnavailable as error:
-        pytest.skip(f"基点{revision}と比べられない（退行に数えない）: {error}")
+        pytest.skip(f"基点{revision}と比べられない（退行として扱わない）: {error}")
     work_entries.record(entry.name, revision, base)
     work_entries.record(entry.name, "candidate", candidate)
     verdict = work_probe.judge_against_base(work_entries.counts_only(base), work_entries.counts_only(candidate))
@@ -136,7 +136,7 @@ def test_candidate_time_against_base(
     try:
         work_entries.require_comparable(entry, base_tree, _CANDIDATE)
     except work_entries.EntryUnavailable as error:
-        pytest.skip(f"基点と比べられない（退行に数えない）: {error}")
+        pytest.skip(f"基点と比べられない（退行として扱わない）: {error}")
     base: list[float] = []
     candidate: list[float] = []
     for index in range(5):
@@ -145,7 +145,7 @@ def test_candidate_time_against_base(
         try:
             base.append(entry.measure(base_tree, tmp_path / f"base-{index}", size)[metric])
         except work_entries.EntryUnavailable:
-            pytest.skip("基点にこの入口が無い（旧版の起動不能は退行に数えない）")
+            pytest.skip("基点にこの入口が無い（旧版の起動不能は退行として扱わない）")
         candidate.append(entry.measure(_CANDIDATE, tmp_path / f"candidate-{index}", size)[metric])
     work_entries.record(f"{name}:{metric}", "base-vs-candidate", {"base": base, "candidate": candidate})
     verdict = work_probe.judge_time(base, candidate, slack=_TIME_SLACK[metric])

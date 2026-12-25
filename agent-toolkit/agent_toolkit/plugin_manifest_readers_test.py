@@ -51,7 +51,7 @@ def test_native_root_reports_unreadable_manifest_as_plugin_root_error(tmp_path: 
     _write(root, state)
     (root / "skills").mkdir()
 
-    with pytest.raises(plugin_roots.PluginRootError, match="資料rootの実体が不正"):
+    with pytest.raises(plugin_roots.PluginRootError, match="資料ルートの実体が不正"):
         plugin_roots._native_plugin_root("agent-toolkit", "opencode", [("agent-toolkit", str(root))])
 
 
@@ -64,7 +64,7 @@ def test_delegated_root_reports_unreadable_manifest_as_plugin_root_error(
     (root / "skills").mkdir()
     monkeypatch.setenv(delegated_session.PLUGIN_ROOT_ENV, str(root))
 
-    with pytest.raises(plugin_roots.PluginRootError, match="資料rootが不正"):
+    with pytest.raises(plugin_roots.PluginRootError, match="資料ルートが不正"):
         plugin_resources.plugin_root()
 
 
@@ -161,10 +161,10 @@ def test_independent_stable_root_fails_without_manifest_version(
 @pytest.mark.parametrize(
     ("state", "message"),
     [
-        ("missing", "manifestがない"),
-        ("broken", "manifestが不正"),
-        ("non-object", "manifestが不正"),
-        ("no-key", "manifestが不正"),
+        ("missing", "マニフェストがない"),
+        ("broken", "マニフェストが不正"),
+        ("non-object", "マニフェストが不正"),
+        ("no-key", "マニフェストが不正"),
     ],
 )
 async def test_reload_expected_plugins_reports_unreadable_manifest(tmp_path: pathlib.Path, state: str, message: str) -> None:

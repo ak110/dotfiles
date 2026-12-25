@@ -29,7 +29,7 @@ _AGENT_VARIABLES = (
     "AGENT_TOOLKIT_PRIVATE_NOTES",
     "PYTHONPATH",
 )
-# asyncioのdebugはタスクの生成ごとに呼び出し元のソースを読み、ソースの大きさを仕事量へ混ぜる。
+# asyncioのデバッグはタスクの生成ごとに呼び出し元のソースを読み、ソースの大きさを仕事量へ混ぜる。
 # pyfltr: allow-comment(外部制約)
 _DEBUG_VARIABLES = ("PYTHONDEVMODE", "PYTHONASYNCIODEBUG")
 _DELEGATED = {"AGENT_TOOLKIT_DELEGATED_SESSION": "1", "AGENT_TOOLKIT_OWNER_SESSION": "00000000-0000-4000-8000-000000000002"}
@@ -351,7 +351,7 @@ def extract_tree(repository: pathlib.Path, revision: str, destination: pathlib.P
         )
         if archive.returncode != 0:
             raise work_probe.MissingMeasurement(
-                f"{revision}を取り出せない（全履歴のcheckoutが要る）: {archive.stderr.decode(errors='replace')[-500:]}"
+                f"{revision}を取り出せない（全履歴のチェックアウトが要る）: {archive.stderr.decode(errors='replace')[-500:]}"
             )
         subprocess.run(["tar", "-x", "-C", str(target)], input=archive.stdout, check=True)  # noqa: S607
     return target / "agent-toolkit"

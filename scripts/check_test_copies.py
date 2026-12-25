@@ -6,11 +6,11 @@ PythonはASTで固定値、ソース読取、help/説明/通知、定数属性�
 コメント・文字列を分離した括弧構造からtest/it、#[test]とassertを抽出する。
 TS/Rustの解析は全言語文法の検証ではなく、対応する宣言・比較式の部分解析である。
 括弧や文字列の不整合、Python構文エラー、読取失敗は終了2とする。
-公開hook通知フィールドadditionalContextの本文も既知のテキストとして扱い、
+公開フック通知フィールドadditionalContextの本文も既知のテキストとして扱い、
 検査全体が固定断片の包含・先頭/末尾・回数・regexだけの形を候補にする。
 一般のHTML変換・状態ログなど、出自不明の文字列比較は候補にしない。
 未知の比較や検査式内の呼び出し、入力変換・保存・拒否等を検査する関数は候補に断定しない。
-動的生成、解決不能なimport、複雑な別名・分岐・マクロには見逃しがある。
+動的生成、解決不能なインポート、複雑な別名・分岐・マクロには見逃しがある。
 候補は独立契約の不存在を証明せず、自動削除もしない。終了1は人による
 削除・結果検査への置換・理由付き例外の判断を要求するためのエラーである。
 
@@ -151,7 +151,7 @@ def _inspect(root: pathlib.Path, path: pathlib.Path) -> tuple[dict[str, object],
 def main(argv: list[str] | None = None) -> int:
     outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="*", type=pathlib.Path, help="root相対または絶対パス。未追跡ファイルも可")
+    parser.add_argument("paths", nargs="*", type=pathlib.Path, help="ルート相対または絶対パス。未追跡ファイルも可")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.cwd(), help="既定の追跡母集団を得るGit作業ツリー")
     parser.add_argument("--json", action="store_true", help="対象全パス・関数・例外・診断をJSONで出力")
     args = parser.parse_args(argv)
@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     diagnostics: list[dict[str, object]] = []
     try:
         if not root.is_dir():
-            raise ValueError(Check.MISTAKE.explain(f"rootがディレクトリではない: {root}"))
+            raise ValueError(Check.MISTAKE.explain(f"ルートがディレクトリではない: {root}"))
         paths = args.paths
         if not paths:
             root = pathlib.Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel").rstrip(b"\n")))

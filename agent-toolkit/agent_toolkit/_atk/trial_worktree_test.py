@@ -556,9 +556,9 @@ _PREPARE = "import pathlib,sys; (pathlib.Path(sys.argv[1])/'made.ignored').write
 def test_explicit_discard_keeps_a_restorable_archive(repo, capsys):
     trial = trial_worktree.create(repo, _target(), branch=True)
     tracked = trial.path / "tracked.txt"
-    tracked.write_text("commit済み", encoding="utf-8")
-    head = git_repository.commit_all(trial.path, "未統合のcommit")
-    tracked.write_text("未commit", encoding="utf-8")
+    tracked.write_text("コミット済み", encoding="utf-8")
+    head = git_repository.commit_all(trial.path, "未統合のコミット")
+    tracked.write_text("未コミット", encoding="utf-8")
     (trial.path / "new.txt").write_text("未追跡", encoding="utf-8")
     assert _run_cli("finish", trial.id, "--discard") == 0
     _assert_removed(repo, trial)
@@ -569,7 +569,7 @@ def test_explicit_discard_keeps_a_restorable_archive(repo, capsys):
     command = shlex.split(archive["restore"].replace("<managed-temp内の未作成のパス>", shlex.quote(str(restored))))
     assert command[:2] == ["atk", "trial-worktree"]
     assert _run_cli(*command[2:], "--owner-pid", str(os.getpid())) == 0
-    assert (restored / "tracked.txt").read_text(encoding="utf-8") == "未commit"
+    assert (restored / "tracked.txt").read_text(encoding="utf-8") == "未コミット"
     assert (restored / "new.txt").read_text(encoding="utf-8") == "未追跡"
     assert git_repository.git_output(restored, "rev-parse", "HEAD^") == head
 
@@ -644,7 +644,7 @@ def test_failed_prepare_keeps_the_trial_for_discard(repo, tmp_path, capsys):
         (
             ".claude/settings.json",
             json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [{"type": "command", "command": "true"}]}]}}),
-            "WorktreeCreate hook",
+            "WorktreeCreateフック",
         ),
         ("scripts/lane-commands.json", "{}", "scripts/lane-commands.json"),
     ],

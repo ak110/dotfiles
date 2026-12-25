@@ -34,7 +34,7 @@ def is_distributed(path: pathlib.PurePath) -> bool:
 
 
 def generation(plugin_root: pathlib.Path) -> str:
-    """hook・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのフ
+    """フック・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのフ
     ァイルを比べる。
     版番号は含めない。
     公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。

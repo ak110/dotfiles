@@ -52,7 +52,7 @@ def _linux_names(pid: int, name: str) -> set[str]:
 
 
 def nearest_linux_ancestor(engine: Callable[[set[str]], str | None]) -> tuple[str, ProcessIdentity] | None:
-    """hookはツール呼び出しのたびに会話のホストを探すため、`psutil`の読み込みと、祖先1つごとの多数の読み取りを省く。
+    """フックはツール呼び出しのたびに会話のホストを探すため、`psutil`の読み込みと、祖先1つごとの多数の読み取りを省く。
     pyfltr: allow-comment(判断の理由)
     """
     pid = os.getpid()
@@ -194,7 +194,7 @@ class ProcessIdentity:
     def from_payload(cls, value: dict[str, Any], *, stable: dict[str, Any] | None = None) -> ProcessIdentity:
         identity = cls(**value)
         if stable is not None and not isinstance(stable, dict):
-            raise ValueError("追加のプロセス識別がobjectではない")
+            raise ValueError("追加のプロセス識別がオブジェクトではない")
         if stable is not None and (stable.get("pid"), stable.get("create_time")) == (identity.pid, identity.create_time):
             return cls(**stable)
         return identity

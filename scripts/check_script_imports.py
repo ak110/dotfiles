@@ -3,7 +3,7 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-r"""スクリプトをimportまたは実行する方式は採らない。
+r"""スクリプトをインポートまたは実行する方式は採らない。
 生成処理・ファイル書き込みなどの副作用を 実行し得るうえ、`--help`への対応も保証されていないため。
 pyfltr: allow-comment(判断の理由)
 """
@@ -47,7 +47,7 @@ _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
 
 @dataclasses.dataclass(frozen=True)
 class _ImportBoundary:
-    """`importers`から`internals`への静的importを、`allowed_edges`の既存の辺を除いて失敗にする境界。
+    """`importers`から`internals`への静的インポートを、`allowed_edges`の既存の辺を除いて失敗にする境界。
 
     境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存のチェックと段階計画」が示す。
     pyfltr: allow-comment(判断の理由)
@@ -392,8 +392,8 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
         _problem(
             entry_path,
             source_path,
-            f"解決不能なimport `{top_level}`。外部依存なら起点のPEP 723 dependenciesへ追加し、"
-            "内部モジュールならimport先か探索パスを修正して"
+            f"解決不能なインポート `{top_level}`。外部依存なら起点のPEP 723 dependenciesへ追加し、"
+            "内部モジュールならインポート先か探索パスを修正して"
             "uv run --frozen python scripts/check_script_imports.pyを再実行する。",
         )
         for source_path, top_level in sorted(unresolved, key=lambda item: (str(item[0]), item[1]))
@@ -420,7 +420,7 @@ _RELATIVE_IMPORT_RE = re.compile(r"\bfrom[\s\\]*\.")
 
 def _may_break_layers(text: str, higher_layers: tuple[str, ...]) -> bool:
     """試験の構文解析は対象の行数の半分を超えるため、違反しえないファイルを本文の照合だけで除く。
-    importする層の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
+    インポートする層の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
     """
     return _RELATIVE_IMPORT_RE.search(text) is not None or any(layer in text for layer in higher_layers)
 
@@ -444,21 +444,21 @@ def _check_agent_toolkit_layers() -> list[str]:
             for node in _statements(tree):
                 if isinstance(node, ast.ImportFrom) and node.level:
                     problems.append(
-                        f"{_display_path(source_path)}:{node.lineno}: 相対importを使っている。"
-                        "次の操作: agent_toolkitから始まる絶対importに置き換える。",
+                        f"{_display_path(source_path)}:{node.lineno}: 相対インポートを使っている。"
+                        "次の操作: agent_toolkitから始まる絶対インポートに置き換える。",
                     )
             for reference in _extract_imports(tree, include_optional=True):
                 components = reference.name.split(".")
                 imported_layer = components[1] if components[0] == "agent_toolkit" and len(components) > 1 else components[0]
                 if imported_layer == "_testing" and not _is_test_support_module(source_path, scripts_root):
                     problems.append(
-                        f"{_display_path(source_path)}: 非テストモジュールから`_testing`をimportしている。"
-                        "本番でも使う部品を責務に合う本番のサブパッケージへ移し、その移動先からimportする。",
+                        f"{_display_path(source_path)}: 非テストモジュールから`_testing`をインポートしている。"
+                        "本番でも使う部品を責務に合う本番のサブパッケージへ移し、その移動先からインポートする。",
                     )
                 elif imported_layer in order and layer in order and order[imported_layer] > order[layer]:
                     problems.append(
-                        f"{_display_path(source_path)}: 層の順序に反して`{imported_layer}`をimportしている。"
-                        "双方が使う部品を前の層へ移し、呼出側のimportを移動先へそろえる。",
+                        f"{_display_path(source_path)}: 層の順序に反して`{imported_layer}`をインポートしている。"
+                        "双方が使う部品を前の層へ移し、呼出側のインポートを移動先へそろえる。",
                     )
     return problems
 
@@ -486,7 +486,7 @@ def _check_atk_foundation() -> list[str]:
         problems.extend(
             f"{_display_path(path)}:{lineno}: `_atk`の下層から、上層の`{upper}`を呼んでいる。"
             "次の操作: 両方が使う処理を下層へ移すか、呼ぶ側の処理を上層へ移す"
-            "（関数の中のimportや遅延読み込みに変えても向きは残る）"
+            "（関数の中のインポートや遅延読み込みに変えても向きは残る）"
             for lineno, upper in sorted(found)
         )
     return problems
@@ -545,7 +545,7 @@ def _file_level_f821_noqa_problems(source: _AgentToolkitSource) -> list[str]:
         if codes is None or "F821" in {code.strip() for code in codes.split(",")}:
             problems.append(
                 f"{_display_path(source.path)}:{lineno}: ファイル単位の`# ruff: noqa`が`F821`（未定義名）の検出を抑止している。"
-                "次の操作: 使う名前を定義元から明示的にimportし、ファイル単位の抑止から`F821`を除く"
+                "次の操作: 使う名前を定義元から明示的にインポートし、ファイル単位の抑止から`F821`を除く"
             )
     return problems
 
@@ -607,7 +607,7 @@ def _namespace_write_problems(source: _AgentToolkitSource) -> list[str]:
             problems.append(
                 f"{_display_path(source.path)}:{statement.lineno}: "
                 f"モジュールのトップレベルで名前空間へ書き込んでいる（{description}）。"
-                "次の操作: 名前を注入せず、名前を使うモジュールが定義元から明示的にimportする"
+                "次の操作: 名前を注入せず、名前を使うモジュールが定義元から明示的にインポートする"
             )
     return problems
 
@@ -629,13 +629,13 @@ def _entry_layer_problems(source: _AgentToolkitSource) -> list[str]:
         if components[1] == "_hooks" and source.path.name != "hook.py":
             problems.append(
                 f"{_display_path(source.path)}: "
-                "`_hooks`をimportしている（`_hooks`をimportできる起動スクリプトは`hook.py`だけ）。"
-                "次の操作: hook以外からも使う部品を前の層（`_common`など）へ移し、移動先からimportする"
+                "`_hooks`をインポートしている（`_hooks`をインポートできる起動スクリプトは`hook.py`だけ）。"
+                "次の操作: フック以外からも使う部品を前の層（`_common`など）へ移し、移動先からインポートする"
             )
         elif components[1] == "_testing":
             problems.append(
-                f"{_display_path(source.path)}: 非テストモジュールから`_testing`をimportしている。"
-                "本番でも使う部品を責務に合う本番のサブパッケージへ移し、その移動先からimportする。"
+                f"{_display_path(source.path)}: 非テストモジュールから`_testing`をインポートしている。"
+                "本番でも使う部品を責務に合う本番のサブパッケージへ移し、その移動先からインポートする。"
             )
     return sorted(set(problems))
 
@@ -698,10 +698,10 @@ def _dev_dependency_import_problems(source: _AgentToolkitSource, unavailable: fr
         if top_level in unavailable and reference.fallback is None:
             problems.append(
                 f"{_display_path(source.path)}:{reference.lineno}: "
-                f"agent-toolkitの実行依存に無い`{top_level}`をimportしている（配布先の環境には導入されない）。"
+                f"agent-toolkitの実行依存に無い`{top_level}`をインポートしている（配布先の環境には導入されない）。"
                 "次の操作: テストだけが使うコードなら`agent-toolkit/agent_toolkit/_testing/`へ移す。"
                 "本番のコードが使う場合は`agent-toolkit/scripts/launch.py`のインラインメタデータの`dependencies`と"
-                "直下の`pyproject.toml`の`[project] dependencies`へ同じ表記で加え、両方のlockfileを更新する"
+                "直下の`pyproject.toml`の`[project] dependencies`へ同じ表記で加え、両方のロックファイルを更新する"
             )
     return problems
 
@@ -786,7 +786,7 @@ def _check_project_scripts() -> list[str]:
         if module_file is None:
             problems.append(
                 f"[project.scripts] {name}: モジュールファイルが実在しない: {module}。"
-                "pyproject.tomlの[project.scripts]で参照するmoduleを実在するモジュールへ修正して再検査する。"
+                "pyproject.tomlの[project.scripts]で参照するモジュールを実在するモジュールへ修正して再検査する。"
             )
             continue
         try:
@@ -831,7 +831,7 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
     for boundary in _IMPORT_BOUNDARIES if boundaries is None else boundaries:
         observed: set[tuple[str, str]] = set()
         # 全ファイルの構文解析はCPUを約7秒使う。
-        # importする対象の末尾の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
+        # インポートする対象の末尾の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
         named = re.compile(rf"\b(?:{'|'.join(re.escape(name.rpartition('.')[2]) for name in boundary.internals)})\b")
         inside = [
             path
@@ -851,7 +851,7 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
                     observed.add((_display_path(path).as_posix(), internal))
         allowed = set(boundary.allowed_edges)
         problems.extend(
-            f"{importer}: 境界「{boundary.name}」の内部`{internal}`を新たにimportしている。"
+            f"{importer}: 境界「{boundary.name}」の内部`{internal}`を新たにインポートしている。"
             f"次の操作: 正式な呼び出し先（{boundary.public_entry}）を使う。"
             "公開入口に無い処理が要るなら公開入口へ移してから使う"
             for importer, internal in sorted(observed - allowed)

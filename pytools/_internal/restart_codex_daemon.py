@@ -11,7 +11,7 @@ from pytools._internal import codex_daemon_clients, codex_plugin_cache, codex_ru
 
 logger = logging.getLogger(__name__)
 
-# nativeのoperation lock最大375秒、停止猶予最大300秒、強制終了確認10秒、起動30秒と応答の余裕。
+# ネイティブのoperation lock最大375秒、停止猶予最大300秒、強制終了確認10秒、起動30秒と応答の余裕。
 # pyfltr: allow-comment(判断の理由)
 _COMMAND_TIMEOUT = 720.0
 # 更新の段の上限（830秒）の中に収める。作業がない時だけ始めるため、停止の既定の猶予60秒と起動30秒を見込む。
@@ -62,7 +62,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     try:
         started_at = codex_daemon_clients.daemon_started_at()
     except psutil.Error as error:
-        return _postponed(f"共有daemonの起動時刻を確かめられない（{error}）")
+        return _postponed(f"共有デーモンの起動時刻を確かめられない（{error}）")
     if started_at is None or started_at >= installed_at:
         return post_apply_outcome.PostApplyOutcome()
     if _out_of_time():
@@ -78,9 +78,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         return _postponed("更新の残り時間が足りない")
     if (failure := restart(_UPDATE_TIMEOUT)) is not None:
         return post_apply_outcome.PostApplyOutcome(
-            notices=(post_apply_outcome.PostApplyNotice(f"Codexの共有daemonを更新後のプラグインへ替えられない。{failure}"),)
+            notices=(post_apply_outcome.PostApplyNotice(f"Codexの共有デーモンを更新後のプラグインへ替えられない。{failure}"),)
         )
-    logger.info("    Codexの共有daemonを再起動した")
+    logger.info("    Codexの共有デーモンを再起動した")
     return post_apply_outcome.PostApplyOutcome(changed=True)
 
 
@@ -109,7 +109,7 @@ def _postponed(reason: str) -> post_apply_outcome.PostApplyOutcome:
     return post_apply_outcome.PostApplyOutcome(
         notices=(
             post_apply_outcome.PostApplyNotice(
-                f"Codexの共有daemonは、更新前のプラグインのまま残した。理由: {reason}。"
+                f"Codexの共有デーモンは、更新前のプラグインのまま残した。理由: {reason}。"
                 "次の`update-dotfiles`がもう一度再起動を試すため、対応は要らない。"
                 "すぐに替えたい時は、Codexの会話を終えてから`codex-daemon-restart`を実行する。",
                 warning=False,

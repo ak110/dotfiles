@@ -297,7 +297,7 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await expect(wake).not_to_have_class(re.compile(r"\bevent-audit\b"))
         append(
             auto_message(
-                "[スーパーバイザーから 01:05]\n- [end-9] 担当 worker-a のturnが終わった。\n- 定期: キューの再判定の期日。\n"
+                "[スーパーバイザーから 01:05]\n- [end-9] 担当 worker-a のターンが終わった。\n- 定期: キューの再判定の期日。\n"
                 f"- [audit-7] {supervisor_records.AUDIT_LINE_QUIET}\n状態: completed\n- 監査の返却の箇条書き",
                 source="agents-server",
                 kind="delivery",
@@ -393,7 +393,7 @@ async def test_continuing_failures_do_not_create_another_request(
             "logged": True,
             "label": "オーケストレーターの起動",
             "last": now - 60,
-            "hint": "理由のengineを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
+            "hint": "理由のエンジンを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
         },
         "stops": {
             "reason": "起動しても止まる",

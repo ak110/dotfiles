@@ -1,5 +1,5 @@
 """同時数を役割や担当ごとに分けて定めると合計を止める主体がなく、CPUが飽和して全操作の応答が遅れた（2026年11月15日のprocess-loop
-で作業中のCodexセッションが39まで増え、hookの所要が6倍を超えた）。
+で作業中のCodexセッションが39まで増え、フックの所要が6倍を超えた）。
 起動を列に並べて待たせていた時は、列の先頭が全員を止める不具合が続き、仕上げの仕事が新しい調査の後ろに並んだ。
 `atk agents wait`で子か空きを待つ親が枠を持つと、子や孫を起動できずに全体が止まるため、その親は数えない。
 オーケストレーターが枠の空きを待つと、担当の終了を取り込んで枠を空ける者がいなくなる（2026年12月7日に約80分）。
@@ -39,11 +39,11 @@ LOAD_TIMED_STARTS_CORE_SHARE = 0.5
 pyfltr: allow-comment(判断の理由)
 """
 CLAIM_SECONDS = 60.0
-"""一度に全員を起こすと、起きた親どうしが互いを作業中と数え、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
+"""一度に全員を起こすと、起きた親どうしが互いを作業中とみなし、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
 _WORKING_STATUSES = frozenset({"starting", "running"})
 EXEMPT_MODEL_TYPE = "orchestrate"
 _WAIT_NEXT_ACTION = (
-    "担当は作られていない。`atk agents wait`で空きを待ち（process-loopのオーケストレーターは待たずにturnを終えれば、"
+    "担当は作られていない。`atk agents wait`で空きを待ち（process-loopのオーケストレーターは待たずにターンを終えれば、"
     "空いた時に起こされる）、空いたら、その時に始めたい順に、断られるまで続けて頼む"
 )
 _LOAD_NEXT_ACTION = (
@@ -194,7 +194,7 @@ def _observe(
             if _wait_running(refusal["root"], refusal["writer"], state_root):
                 only_waiting.add(key)
         elif now - refusal["claimed_at"] < CLAIM_SECONDS:
-            # 空きを知らせた会話は、待機の排他を放す前から作業中に戻ったと数える。 pyfltr: allow-comment(判断の理由)
+            # 空きを知らせた会話は、待機の排他を放す前から作業中に戻ったとみなす。 pyfltr: allow-comment(判断の理由)
             only_waiting.discard(key)
     if excluding is not None:
         only_waiting.add(excluding)

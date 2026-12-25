@@ -65,7 +65,7 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     assert _messages(supervisor, ops) == ["process-loopの監査役の起動照会が30分失敗し続けている"], (
         "例外の型名などの内部の識別子を題名に出さない"
     )
-    assert "失敗し続けている" in capsys.readouterr().out, "journalにも残す"
+    assert "失敗し続けている" in capsys.readouterr().out, "ジャーナルにも残す"
     for offset in (30, 600, 3 * LIMIT):
         supervisor.step(first + LIMIT + offset, "gen-1")
     assert len(_messages(supervisor, ops)) == 1, "続く間は1回だけ"
@@ -141,14 +141,14 @@ def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
         for key, label in operations:
             supervisor._failure_continues(at, key, label, "FileNotFoundError")
     assert len(_messages(supervisor, ops)) == 1 and "監査役の起動照会" in _messages(supervisor, ops)[0]
-    assert capsys.readouterr().out.count("失敗し続けている") == 2, "journalには両方を1回ずつ書く"
+    assert capsys.readouterr().out.count("失敗し続けている") == 2, "ジャーナルには両方を1回ずつ書く"
 
     supervisor._failure_ended("audit_query")
     supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")
     assert len(_messages(supervisor, ops)) == 2 and "オーケストレーターへの送信" in _messages(supervisor, ops)[1], (
         "通知済みの失敗が止んでも続けば通知する"
     )
-    assert "失敗し続けている" not in capsys.readouterr().out, "journalには書き直さない"
+    assert "失敗し続けている" not in capsys.readouterr().out, "ジャーナルには書き直さない"
 
 
 def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_lingers(tmp_path: pathlib.Path) -> None:

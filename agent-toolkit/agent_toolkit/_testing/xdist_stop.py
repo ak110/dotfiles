@@ -1,4 +1,4 @@
-"""xdist 3.8の停止理由と収集時の使用法エラーを、workerとcontrollerの間で補う。
+"""xdist 3.8の停止理由と収集時の使用法エラーを、ワーカーとコントローラーの間で補う。
 
 上流PR https://github.com/pytest-dev/pytest-xdist/pull/1395 の局所適応。
 停止理由の修正を含むpytest-xdistの正式リリースへ更新したら早期停止の適応を撤去する。

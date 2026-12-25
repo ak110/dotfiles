@@ -55,7 +55,7 @@ from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import listing as wi_listing
 
 _WEB_LOCK_TIMEOUT = 30.0
-"""定期同期のfetch・pushや他の`atk`プロセスが保持する区間は、低速な環境では数秒から十数秒に及ぶ。
+"""定期同期のフェッチ・プッシュや他の`atk`プロセスが保持する区間は、低速な環境では数秒から十数秒に及ぶ。
 待機を短くすると、競合しただけの保存が「別の操作が進行中です」で失敗するため長めに取る。
 pyfltr: allow-comment(判断の理由)
 """
@@ -102,9 +102,9 @@ def saved_commit_failure_message(root: pathlib.Path, operation: str) -> str:
     else:
         saved = "変更はこのホストのファイルへ保存済み"
     return (
-        f"{saved}。commitに失敗したため他ホストへは反映していない。"
+        f"{saved}。コミットに失敗したため他ホストへは反映していない。"
         f"`{_git_status_command(root.resolve())}`で差分を確認し、"
-        "失敗原因を解消してから`atk wi commit`でcommitとpushを完了してください。"
+        "失敗原因を解消してから`atk wi commit`でコミットとプッシュを完了してください。"
     )
 
 

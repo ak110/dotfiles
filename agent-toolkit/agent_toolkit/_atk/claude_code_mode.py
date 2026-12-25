@@ -2,7 +2,7 @@
 
 Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロセスの環境変数より優先する（2026年12月1日、2.1.333で観測）。
 このため起動ごとの切り替えは、ユーザー設定より優先される`--settings`の`env`で渡す（`settings_env`）。
-起動ごとの層を持たない素の`claude`のために、設定の変更時と起動時のhookでユーザー設定の同じ1キーを書き換える
+起動ごとの層を持たない素の`claude`のために、設定の変更時と起動時のフックでユーザー設定の同じ1キーを書き換える
 （`sync_user_settings`）。 pyfltr: allow-comment(判断の理由)
 """
 

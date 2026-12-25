@@ -141,7 +141,7 @@ def test_child_signal_death_returns_negative_returncode(tmp_path: pathlib.Path) 
 
 
 @pytest.mark.parametrize(
-    "use_fork", [False, pytest.param(True, marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="fork未対応"))]
+    "use_fork", [False, pytest.param(True, marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="フォーク未対応"))]
 )
 def test_timeout_raises_and_server_survives(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, use_fork: bool) -> None:
 
@@ -208,7 +208,7 @@ def test_server_death_recovers_on_next_call(tmp_path: pathlib.Path) -> None:
     assert _fork_runner._SERVER is not server  # noqa: SLF001
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="fork-serverとsignal.SIGKILLを利用できないため")
+@pytest.mark.skipif(sys.platform == "win32", reason="フォークサーバーとsignal.SIGKILLを利用できないため")
 def test_server_response_loss_does_not_execute_script_twice(tmp_path: pathlib.Path) -> None:
     count_path = tmp_path / "count.txt"
     script = _write_script(
@@ -246,7 +246,7 @@ def test_terminate_server_waits_and_closes_pipes(tmp_path: pathlib.Path) -> None
 
 
 @pytest.mark.parametrize("interruption", [KeyboardInterrupt, pytest.fail.Exception])
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="fork-server未対応")
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="フォークサーバー未対応")
 def test_interrupted_response_discards_server_before_the_next_request(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, interruption: type[BaseException]
 ) -> None:

@@ -108,7 +108,7 @@ async def test_explore_common_result_contract_is_published_without_recovery(tmp_
         ("状態: completed  \n結果: 調査済み", True),
         ("状態: complete  \n結果: 調査済み", False),
         (" 状態: completed  \n結果: 調査済み", True),
-        ("このturnの結果をまとめます。\n\n状態: completed\n\n結果:\n- 処置済み", True),
+        ("このターンの結果をまとめます。\n\n状態: completed\n\n結果:\n- 処置済み", True),
         ("結果: 調査済み\n状態: completed  \n根拠: 観測済み", True),
         ("調査は終わった。状態: completed\n結果: 調査済み", True),
         ("- **状態: completed**\n- 結果: 調査済み", True),
@@ -202,7 +202,7 @@ def test_reported_shortage_is_rechecked_once_in_any_layout(tmp_path: pathlib.Pat
         ("待機中: child", True),
         ("残りは子の完了で再開する。\n\n待機中: child\n", True),
         ("残りは子の完了で再開する。\n待機中: child\nほかの結果もある。", True),
-        ("このturnは待つ。\n```text\n待機中: child\n```", True),
+        ("このターンは待つ。\n```text\n待機中: child\n```", True),
         ("```\n状態: completed\n```", True),
         ("いまは待機に入る。\n\n状態: completed\n\n結果: 処置済み", True),
         ("返す形の例: 続行できない区分: <区分>", False),
@@ -230,7 +230,7 @@ def test_task_result_without_any_result_line_is_asked_to_continue_once(tmp_path:
 
 def test_resident_orchestrator_turn_is_not_a_completion_report(tmp_path: pathlib.Path) -> None:
     session = state.SessionState("resident", str(tmp_path), prompt="巡回せよ", launch_kind="delegate", model_type="orchestrate")
-    result = {"status": "completed", "agent_message": "2レーンとも作業中なので、このturnを終えます。", "error": None}
+    result = {"status": "completed", "agent_message": "2レーンとも作業中なので、このターンを終えます。", "error": None}
     assert not result_contract.hold_invalid_result(session, result)
     assert result["error"] is None
 

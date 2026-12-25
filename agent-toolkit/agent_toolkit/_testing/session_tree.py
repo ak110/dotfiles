@@ -74,7 +74,7 @@ def _codex(
         {"type": "session_meta", "payload": {"id": session_id, "timestamp": timestamp, "cwd": "/work", "source": source}},
     ]
     if parent_thread_id is not None:
-        # Codex自身のサブエージェントの記録は、2行目に親thread側の`session_meta`のコピーを持つことがある。
+        # Codex自身のサブエージェントの記録は、2行目に親スレッド側の`session_meta`のコピーを持つことがある。
         # pyfltr: allow-comment(外部制約)
         records.append(
             {
@@ -122,7 +122,7 @@ def write_session_tree(claude_home: pathlib.Path, codex_home: pathlib.Path, stat
     paths[PRECEDENCE_CHILD_ID] = _claude(project, PRECEDENCE_CHILD_ID, "2026-09-10T00:00:03Z", "起動結果と登録簿の両方")
     paths[CODEX_PARENT_ID] = _codex(sessions, CODEX_PARENT_ID, "2026-09-11T00:00:00Z", "Codexの親", started=[CLAUDE_CHILD_ID])
     paths[CLAUDE_CHILD_ID] = _claude(project, CLAUDE_CHILD_ID, "2026-09-11T00:00:01Z", "Claude Codeの委譲先")
-    paths[CODEX_THREAD_PARENT_ID] = _codex(sessions, CODEX_THREAD_PARENT_ID, "2026-09-12T00:00:00Z", "Codexの親thread")
+    paths[CODEX_THREAD_PARENT_ID] = _codex(sessions, CODEX_THREAD_PARENT_ID, "2026-09-12T00:00:00Z", "Codexの親スレッド")
     paths[CODEX_THREAD_CHILD_ID] = _codex(
         sessions,
         CODEX_THREAD_CHILD_ID,

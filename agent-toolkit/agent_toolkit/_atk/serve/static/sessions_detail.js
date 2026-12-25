@@ -469,7 +469,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailEl.append(alert);
   }
 
-  // Codexはthreadのアーカイブと解除で記録を別の保存先へ移す。 pyfltr: allow-comment(外部制約)
+  // Codexはスレッドのアーカイブと解除で記録を別の保存先へ移す。 pyfltr: allow-comment(外部制約)
   function followPath(path) {
     if (!selected || selected.path === path) return;
     selected = {...selected, path};

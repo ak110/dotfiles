@@ -4,6 +4,7 @@
 
 対象は、エージェントが起動する委譲先・process-loop・`atk run-skill`である。
 自分で開いたClaude CodeとCodexは、ログインした接続のまま動く。
+Xの認証（`x_api_env`）は、[外部情報の調査でXを読む](settings.md#外部情報の調査でxを読む)手順で登録する。
 
 ```mermaid
 flowchart TD
@@ -125,7 +126,7 @@ Google Developer Programの特典を使う手順は次のとおりである。
 
 サブスクリプションの枠が尽きた時に、この特典が使われる。
 従量課金は、別のキーを`gemini_payg_api_key`に登録し、`gemini_payg_weekly_budget_usd`で週予算を決める。
-特典と前払いの分は週予算に数えない。
+特典と前払いの分は週予算に含めない。
 やめる時は、キーの欄を空にして保存する。
 
 ## 困った時

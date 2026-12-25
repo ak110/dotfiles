@@ -19,16 +19,17 @@ _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
 _DESCRIPTION = (
-    "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
+    "HEADのコミットをoriginの一時ブランチへプッシュし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
-    "候補がorigin/masterを含まない時は、pushせずに終了2を返す。"
-    "手元の検査（pyfltr_precommit.py --review-static）の成功記録がない候補は、pushの前に検査し、落ちたらpushせずに終了1を返す。"
+    "候補がorigin/masterを含まない時は、プッシュせずに終了2を返す。"
+    "手元の検査（pyfltr_precommit.py --review-static）の成功記録がない候補は、プッシュの前に検査し、"
+    "落ちたらプッシュせずに終了1を返す。"
     "--required-onlyは実行レビューの前に使い、手元で確かめられない変更がある時だけ候補のCIを待つ。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
     "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
     "終了したrunは成否にかかわらず、候補を指したままの一時ブランチだけを消す。"
-    "成功済みの同じcommitは再実行せず成功を返す。"
+    "成功済みの同じコミットは再実行せず成功を返す。"
 )
 
 
@@ -143,9 +144,9 @@ def queue_release_action(released: str) -> str:
     if lane_records.is_ancestor(pathlib.Path.cwd(), released, "refs/remotes/origin/develop"):
         return (
             "次の操作: `origin/develop`の先端を取り込んで渡し直す"
-            "（レーンの枝は`git merge origin/develop`、列の候補はその先端から作り直す）。"
+            "（レーンのブランチは`git merge origin/develop`、マージキューの候補はその先端から作り直す）。"
         )
-    return "次の操作: リリースの戻しのmergeが`develop`へ入るのを待つ（`origin/develop`もまだ含まない）。"
+    return "次の操作: リリースの戻しのマージが`develop`へ入るのを待つ（`origin/develop`もまだ含まない）。"
 
 
 def _check_locally(candidate: str) -> int:
@@ -155,12 +156,14 @@ def _check_locally(candidate: str) -> int:
     if not (refs := verification_records.integration_refs(root)):
         raise ValueError("統合先のdevelopが見つからない")
     base = _run("git", "merge-base", candidate, *refs)
-    print(f"ci-candidate: 候補 {candidate} は手元の検査の成功記録がない。{base} からの変更をpushの前に検査する。", flush=True)
+    print(
+        f"ci-candidate: 候補 {candidate} は手元の検査の成功記録がない。{base} からの変更をプッシュの前に検査する。", flush=True
+    )
     if pyfltr_precommit.main(["--review-static", base]) == 0:
         return 0
     print(
-        f"ci-candidate: 候補 {candidate} は手元の検査を通らなかったため、pushしなかった。"
-        "次の操作: 上に出た失敗を直してcommitし、同じ引数で再実行する。",
+        f"ci-candidate: 候補 {candidate} は手元の検査を通らなかったため、プッシュしなかった。"
+        "次の操作: 上に出た失敗を直してコミットし、同じ引数で再実行する。",
         flush=True,
     )
     return wait_ci.EXIT_CI_FAILED
@@ -179,7 +182,7 @@ def _delete(branch: str, candidate: str) -> None:
         else:
             return
     if remote:
-        print(f"ci-candidate: 一時ブランチ {branch} は別のcommit {remote} を指すため削除しなかった。")
+        print(f"ci-candidate: 一時ブランチ {branch} は別のコミット {remote} を指すため削除しなかった。")
 
 
 def verify(
@@ -198,11 +201,11 @@ def verify(
             ["git", "merge-base", "--is-ancestor", base, candidate], check=False, timeout=_COMMAND_TIMEOUT
         ).returncode
     ):
-        print(f"ci-candidate: 統合先 {base} が候補 {candidate} の祖先でない。統合先を候補へmergeしてから再実行する。")
+        print(f"ci-candidate: 統合先 {base} が候補 {candidate} の祖先でない。統合先を候補へマージしてから再実行する。")
         return wait_ci.EXIT_USAGE
     if required_only:
         if base is None:
-            print("ci-candidate: --required-onlyには統合先のcommitを指定する。")
+            print("ci-candidate: --required-onlyには統合先のコミットを指定する。")
             return wait_ci.EXIT_USAGE
         changed = _run("git", "diff", "--name-only", "--no-renames", base, candidate).splitlines()
         reasons = ci_only_reasons(changed)
@@ -234,7 +237,9 @@ def verify(
                 if local_check
                 else queue_release_action(released)
             )
-            print(f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、pushしなかった。{action}")
+            print(
+                f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、プッシュしなかった。{action}"
+            )
             return wait_ci.EXIT_TIMEOUT
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)
@@ -245,11 +250,11 @@ def verify(
         ref = f"refs/heads/{branch}"
         _run("git", "push", f"--force-with-lease={ref}:{previous}", "origin", f"{candidate}:{ref}")
         replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
-        print(f"ci-candidate: 候補 {candidate} を {branch} へpushした。{replaced}CI全体を待つ。", flush=True)
+        print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}CI全体を待つ。", flush=True)
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
     common = ["--timeout", str(timeout), "--poll-interval", "30", "--registration-grace", "180"]
     with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(
-        f"残りのjobは同じ候補を再pushせず、`gh run list --commit {candidate}`で既存のrunを特定し、"
+        f"残りのジョブは同じ候補を再プッシュせず、`gh run list --commit {candidate}`で既存のrunを特定し、"
         "`gh run view <run-id>`で確認する"
     ):
         code = wait_ci.main([*wait, *common])
@@ -273,7 +278,7 @@ def verify(
         return code
     baseline.unlink(missing_ok=True)
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
-        print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へpushして確かめる。", flush=True)
+        print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へプッシュして確かめる。", flush=True)
         return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
     if branch == own:
         _delete(branch, candidate)
@@ -281,15 +286,15 @@ def verify(
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
     elif code == wait_ci.EXIT_NO_RUNS:
-        print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、pushし直す。")
+        print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、プッシュし直す。")
     else:
-        print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したcommitで再実行する。")
+        print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したコミットで再実行する。")
     return code
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=_DESCRIPTION)
-    parser.add_argument("base", nargs="?", help="統合先のcommit。指定するとHEADがこれを含むことを確かめる。")
+    parser.add_argument("base", nargs="?", help="統合先のコミット。指定するとHEADがこれを含むことを確かめる。")
     parser.add_argument("--branch-prefix", default=_PREFIX, help=f"一時ブランチ名の接頭辞。既定は{_PREFIX}。")
     parser.add_argument("--timeout", type=float, default=1800.0, help="1回の起動でCIを待つ秒数。既定は1800秒。")
     parser.add_argument(
@@ -306,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else error
         print(f"ci-candidate: 候補のCIを確かめられない: {detail}", file=sys.stderr)
-        print("次の操作: originへのpush権限とghの認証を確かめて、同じ引数で再実行する。", file=sys.stderr)
+        print("次の操作: originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。", file=sys.stderr)
         return 3
 
 

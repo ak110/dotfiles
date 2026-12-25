@@ -1,4 +1,4 @@
-"""prekは導入時の実行ファイルの絶対パスをhookへ書き、miseが新しい版を入れて古い版を消すとそのパスが無くなる。
+"""prekは導入時の実行ファイルの絶対パスをフックへ書き、miseが新しい版を入れて古い版を消すとそのパスが無くなる。
 pyfltr: allow-comment(外部制約)
 """
 
@@ -30,7 +30,7 @@ def run(root: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome()
     prek = _prek(root)
     if prek is None:
-        logger.debug("prekが無いため、開発環境の無い環境としてhookを入れない: %s", root)
+        logger.debug("prekが無いため、開発環境の無い環境としてフックを入れない: %s", root)
         return post_apply_outcome.PostApplyOutcome()
     results = [_install_pre_commit(root, prek), _install_pre_push(root)]
     checker = root / "scripts/check_push_terms.py"
@@ -101,7 +101,7 @@ def _install_pre_push(root: Path, body: str = PRE_PUSH) -> tuple[bool, post_appl
 
 def _notice(root: Path, hook: Path, detail: str, command: str) -> post_apply_outcome.PostApplyNotice:
     return post_apply_outcome.PostApplyNotice(
-        f"dotfilesに検査のhook（{hook}）が無く、導入できなかった（{detail}）。"
+        f"dotfilesに検査のフック（{hook}）が無く、導入できなかった（{detail}）。"
         f"検査が動かないため、{root}で`{command}`を実行する。",
         command=command,
     )

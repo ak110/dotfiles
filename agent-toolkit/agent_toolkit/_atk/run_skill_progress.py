@@ -32,7 +32,7 @@ class Progress:
             events = claude_events([record])[0]
         else:
             if record.get("type") == "thread.started" and isinstance(record.get("thread_id"), str):
-                self.message(f"Codexのthread識別子: {record['thread_id']}")
+                self.message(f"Codexのスレッド識別子: {record['thread_id']}")
             events = _codex_events(record)
         for text in _projected_messages(events, self._seen_tools):
             self.log.write("".join(f"[progress] {line}\n" for line in _projected_lines(text)))

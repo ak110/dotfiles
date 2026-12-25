@@ -23,7 +23,7 @@ NOTICES = {
     "queue": (
         "キューの再判定",
         "atk wi process-loop candidates --pullで全候補を取り直し、"
-        "同じturnで、「次の割り当て」のコマンドをprocess-wi/references/selection.md「選定」に従って実行する。"
+        "同じターンで、「次の割り当て」のコマンドをprocess-wi/references/selection.md「選定」に従って実行する。"
         "要対応と冷却期限はprocess-loop/references/upkeep.md「キューの再判定（`queue`）」に従い項目ごとに処置する",
     ),
 }

@@ -40,6 +40,15 @@ def test_project_checks_include_extensionless_shell_targets(tmp_path: pathlib.Pa
         assert set(selected) == {*bash_paths, pathlib.Path("bin/new-cli")}
 
 
+def test_tone_check_selects_antigravity_documents() -> None:
+    repository = pathlib.Path(__file__).resolve().parents[1]
+    config = tomllib.loads((repository / "pyproject.toml").read_text(encoding="utf-8"))
+    targets = config["tool"]["pyfltr"]["custom-commands"]["agent-doc-tone"]["targets"]
+    paths = [path.relative_to(repository) for path in (repository / ".chezmoi-source/dot_gemini").rglob("*.md")]
+    assert paths
+    assert pyfltr.command.targets.filter_by_globs(paths, targets) == paths
+
+
 def test_version_lint_selects_nested_scripts_and_installers() -> None:
     repository = pathlib.Path(__file__).resolve().parents[1]
     with (repository / "pyproject.toml").open("rb") as stream:
@@ -61,7 +70,13 @@ def test_version_lint_selects_nested_scripts_and_installers() -> None:
 
 @pytest.mark.parametrize(
     ("directory", "warned"),
-    [("docs", True), (".claude/skills/a", True), (".chezmoi-source/dot_claude/rules", True), ("pytools", False)],
+    [
+        ("docs", True),
+        (".claude/skills/a", True),
+        (".chezmoi-source/dot_claude/rules", True),
+        (".chezmoi-source/dot_gemini", True),
+        ("pytools", False),
+    ],
 )
 def test_original_words_are_warned_only_in_documents_of_this_repository(
     tmp_path: pathlib.Path,
@@ -76,12 +91,13 @@ def test_original_words_are_warned_only_in_documents_of_this_repository(
     monkeypatch.chdir(tmp_path)
     path = pathlib.Path(directory)
     path.mkdir(parents=True)
-    document = _write(path, "原本を読む。\n正本を直す。\n受け口を使う。\n")
+    document = _write(path, "原本を読む。\n正本を直す。\n受け口を使う。\n再試行は失敗に数えない。\n")
 
     assert check_agent_doc_tone.main([*args[args.index("scripts/check_agent_doc_tone.py") + 1 :], str(document)]) == 0
 
     warnings = [line for line in capsys.readouterr().err.splitlines() if ": warning: " in line]
     assert ["「原本」" in "".join(warnings), "「正本」" in "".join(warnings)] == [warned, warned]
+    assert ("「に数える」" in "".join(warnings)) is warned
     assert not any("受け口" in line for line in warnings)
     assert all(
         "物の名前" in line and "食い違った時の扱い" in line for line in warnings if "「原本」" in line or "「正本」" in line

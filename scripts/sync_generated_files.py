@@ -194,7 +194,7 @@ def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
         _diagnostic(
             path,
             "同期で生成物を更新。次の操作: uv run --frozen python scripts/sync_generated_files.pyで同期し、"
-            "更新された生成物をcommitしてください。",
+            "更新された生成物をコミットしてください。",
         )
     print(Check.MISTAKE, file=sys.stderr)
     return 1

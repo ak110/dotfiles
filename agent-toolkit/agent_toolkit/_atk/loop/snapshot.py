@@ -93,7 +93,7 @@ class QueueSummary(TypedDict):
     repositories: list[RepositoryRow] | None
     unassigned: dict[str, Unassigned] | None
     merge_elsewhere: Unassigned
-    """公開担当の場所かマージキュー担当が取り込むため、未割当と滞留に数えない。 pyfltr: allow-comment(判断の理由)"""
+    """公開担当の場所かマージキュー担当が取り込むため、未割当と滞留に含めない。 pyfltr: allow-comment(判断の理由)"""
     merge: dict[str, int]
     hold: int
     cooldown: int

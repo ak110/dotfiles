@@ -54,8 +54,8 @@ def _publication_names(traced: dict[str, set[str]]) -> dict[str, set[str]]:
         result.setdefault(name, set()).update(commits)
     for name in sorted(annotated):
         report_warning(
-            f"WI: trailerの全角括弧の注記は規範外です。注記を除いた {name} で公開前の照合を行います。",
-            next_action="次のcommitではWI: にファイル名だけを書き、注記は本文に書いてください。",
+            f"WI: トレーラーの全角括弧の注記は規範外です。注記を除いた {name} で公開前の照合を行います。",
+            next_action="次のコミットではWI: にファイル名だけを書き、注記は本文に書いてください。",
         )
     return result
 
@@ -113,7 +113,7 @@ def _check_origin(work: pathlib.Path, repository: str, branch: str) -> str:
                 match = tracking[len(prefix) : len(tracking) - len(suffix)]
                 source_refs.add(source.replace("*", match))
     if excluded or source_refs != {ref}:
-        raise ValueError(Check.AUTHORITY.explain("originの同名branchを取得する追跡refとして確認できない"))
+        raise ValueError(Check.AUTHORITY.explain("originの同名ブランチを取得する追跡refとして確認できない"))
     return tracking
 
 
@@ -126,8 +126,8 @@ def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, trackin
     if destination == ref:
         raise ValueError(
             Check.MISTAKE.explain(
-                "--destinationは統合先と異なるbranchを指定する。"
-                "同じbranchへ送る時は--destination・--destination-head・--destination-absentを省き、--baseだけを渡す"
+                "--destinationは統合先と異なるブランチを指定する。"
+                "同じブランチへ送る時は--destination・--destination-head・--destination-absentを省き、--baseだけを渡す"
             )
         )
     expected = None if args.destination_absent else args.destination_head
@@ -215,10 +215,10 @@ def check(args: argparse.Namespace) -> Publication:
         raise ValueError(Check.MISTAKE.explain("候補は完全OIDで指定する"))
     observed_tips = tips()
     if observed_tips[0] != ref:
-        raise ValueError(Check.AUTHORITY.explain(f"公開先branchの作業ツリーを指定する: {ref}"))
+        raise ValueError(Check.AUTHORITY.explain(f"公開先ブランチの作業ツリーを指定する: {ref}"))
     if not lane_records.is_ancestor(work, args.candidate, observed_tips[1]):
         raise ValueError(
-            Check.AUTHORITY.explain(f"公開先branchの先端（{observed_tips[1]}）が検収候補（{args.candidate}）を含まない")
+            Check.AUTHORITY.explain(f"公開先ブランチの先端（{observed_tips[1]}）が検収候補（{args.candidate}）を含まない")
         )
     sent_ref, observed = ref, None
     if args.destination is not None:
@@ -235,13 +235,13 @@ def check(args: argparse.Namespace) -> Publication:
     if unsettled := [wi for wi in wis if wi.settlement is None]:
         raise ActionableError(
             Check.MISTAKE.explain(
-                "処置を終えていないWIのcommitが公開範囲にある:\n" + "\n".join(f"- {wi.describe()}" for wi in unsettled)
+                "処置を終えていないWIのコミットが公開範囲にある:\n" + "\n".join(f"- {wi.describe()}" for wi in unsettled)
             ),
             next_action=(
                 "終えるWIは、そのレーンを`atk lane submit`で終えるか、`atk wi adopt`などで処置する。"
                 "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
                 "ファイルなしのWIは、`atk wi pull`で取得する。"
-                "それでも見つからなければ、trailerのファイル名の誤記を直して取り込みからやり直す。"
+                "それでも見つからなければ、トレーラーのファイル名の誤記を直して取り込みからやり直す。"
                 f"全て済んだら同じコマンドを再実行する\n\n{partial_record.body(args.candidate)}"
             ),
         )
@@ -254,7 +254,7 @@ def check(args: argparse.Namespace) -> Publication:
         or not lane_records.is_ancestor(work, args.candidate, tip)
         or (args.destination is not None and _observe(work, sent_ref) != observed)
     ):
-        raise ValueError(Check.AUTHORITY.explain("照合中に公開先か追跡refが変わったか、公開先branchが候補を含まなくなった"))
+        raise ValueError(Check.AUTHORITY.explain("照合中に公開先か追跡refが変わったか、公開先ブランチが候補を含まなくなった"))
     return {
         "repository": args.repository,
         "ref": sent_ref,
@@ -286,7 +286,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         metavar="DIR",
         required=True,
-        help="公開先branchの作業ツリー",
+        help="公開先ブランチの作業ツリー",
     )
     parser.add_argument(
         "--repository",
@@ -298,7 +298,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--destination",
         type=_branch_name,
-        help="統合先と違うbranchへ送る時だけ、送信先を渡す。--destination-headか--destination-absentも要る",
+        help="統合先と違うブランチへ送る時だけ、送信先を渡す。--destination-headか--destination-absentも要る",
     )
     observed = parser.add_mutually_exclusive_group()
     observed.add_argument(
@@ -318,7 +318,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--candidate",
         required=True,
-        help="公開する完全OID（公開先branchの先端かその祖先）",
+        help="公開する完全OID（公開先ブランチの先端かその祖先）",
     )
 
 
@@ -329,8 +329,8 @@ def parse_arguments(parser: argparse.ArgumentParser, argv: Sequence[str] | None)
     if args.destination is None and (args.destination_head is not None or args.destination_absent):
         parser.error(
             Check.MISTAKE.explain(
-                "--destination-head・--destination-absentは統合先と異なるbranchを--destinationで指定する時だけ渡す。"
-                "統合先と同じbranchへ送る時は--destination・--destination-head・--destination-absentを3つとも省き、"
+                "--destination-head・--destination-absentは統合先と異なるブランチを--destinationで指定する時だけ渡す。"
+                "統合先と同じブランチへ送る時は--destination・--destination-head・--destination-absentを3つとも省き、"
                 "観測の代わりに--baseへ統合先の取得済み追跡refの先端の完全OIDを渡す"
             )
         )
@@ -350,11 +350,11 @@ def report_check_failure(error: Exception) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="atk run-script check-lane-publication",
-        description="公開範囲（基点から候補まで）のcommitの`WI:` trailerが示すWIが全て処置を終えているかと、"
-        "基点が公開先の先端かを照合し、公開に渡す固定候補をJSONで返す。push・同期は行わない。"
+        description="公開範囲（基点から候補まで）のコミットの`WI:` トレーラーが示すWIが全て処置を終えているかと、"
+        "基点が公開先の先端かを照合し、公開に渡す固定候補をJSONで返す。プッシュ・同期は行わない。"
         "処置済みは、採用（adopted）、不採用（rejected）、"
-        "範囲のcommitを全て含む途中成果の統合記録（partial）のどれかで、`wis`の`settlement`に示す。"
-        "`commits_without_wi`はtrailerのないcommit（mergeを除く）の件数である。",
+        "範囲のコミットを全て含む途中成果の統合記録（partial）のどれかで、`wis`の`settlement`に示す。"
+        "`commits_without_wi`はトレーラーのないコミット（マージを除く）の件数である。",
     )
     add_arguments(parser)
     args = parse_arguments(parser, argv)

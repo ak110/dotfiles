@@ -24,7 +24,7 @@ from agent_toolkit._testing.isolation import CONFIG_DIRECTORY_ENVIRONMENT_NAMES,
 
 pytestmark = [
     pytest.mark.windows,
-    pytest.mark.cpu_limit(1.0, reason="独立した配布物と2つの仮想環境を作り、実Git hookを通して結果を比較する"),
+    pytest.mark.cpu_limit(1.0, reason="独立した配布物と2つの仮想環境を作り、実Gitフックを通して結果を比較する"),
 ]
 
 _SEARCH_KEYS = ("PYTHONPATH", "UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "PATH")

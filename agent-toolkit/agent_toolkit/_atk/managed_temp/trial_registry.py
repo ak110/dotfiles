@@ -101,7 +101,7 @@ def load(file: pathlib.Path) -> Record:
         raise ValueError("試行登録が通常ファイルではない")
     value = json.loads(file.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
-        raise ValueError("試行登録がJSON objectではない")
+        raise ValueError("試行登録がJSONオブジェクトではない")
     version = value.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version != 1:
         raise ValueError("未知の試行登録形式")

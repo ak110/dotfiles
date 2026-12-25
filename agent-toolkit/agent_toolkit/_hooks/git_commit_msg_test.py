@@ -47,7 +47,7 @@ def _register(monkeypatch: pytest.MonkeyPatch, repository: pathlib.Path, edit: s
 
 
 def _assert_no_notice(result: subprocess.CompletedProcess[str]) -> None:
-    # Windowsでは、hookを始めるGit付属のbashが、無関係な警告をまれに標準エラーへ書く。 pyfltr: allow-comment(外部制約)
+    # Windowsでは、フックを始めるGit付属のbashが、無関係な警告をまれに標準エラーへ書く。 pyfltr: allow-comment(外部制約)
     assert next_action.WARNING_PREFIX not in result.stderr, result.stderr
     assert next_action.NEXT_ACTION_PREFIX not in result.stderr, result.stderr
 
@@ -302,9 +302,9 @@ def test_reference_transaction_initialization_keeps_existing_hook(
     head = project / ".git" / "HEAD"
     if notifies and configured == "unresolved":
         assert process.returncode != 0
-        assert "既存hookの配置先を確定できない" in process.stderr
+        assert "既存フックの配置先を確定できない" in process.stderr
         assert "includeIf" in process.stderr
-        assert "commitだけを再実行" not in process.stderr
+        assert "コミットだけを再実行" not in process.stderr
         assert not head.exists()
         return
     if notifies and configured == "reject":
@@ -333,7 +333,7 @@ def test_commit_msg_launch_error_keeps_commit_specific_guidance(
     monkeypatch.setattr(sys, "argv", ["git_commit_msg", str(tmp_path), "commit-msg", str(tmp_path / "missing")])
 
     assert git_commit_msg.main() == 1
-    assert "commitだけを再実行してください" in capsys.readouterr().err
+    assert "コミットだけを再実行してください" in capsys.readouterr().err
 
 
 def test_default_comment_cleanup_and_verbatim_limitation(repo: pathlib.Path) -> None:
@@ -465,9 +465,9 @@ def test_commit_msg_warns_about_wi_line_outside_trailers(repo: pathlib.Path) -> 
     separated = f"試験\n\n本文\n\nWI: 20261207-014301-001.md\n\n{_TRAILER}"
     warned = _git(repo, "commit", "--allow-empty", "-F", "-", stdin=separated)
     assert warned.returncode == 0, warned.stderr
-    assert "`trailer`として読まれない" in warned.stderr and "git commit --amend" in warned.stderr
+    assert "トレーラーとして読まれない" in warned.stderr and "git commit --amend" in warned.stderr
 
     joined = f"試験\n\n本文\n\nWI: 20261207-014301-001.md\n{_TRAILER}"
     accepted = _git(repo, "commit", "--allow-empty", "-F", "-", stdin=joined)
     assert accepted.returncode == 0, accepted.stderr
-    assert "`trailer`として読まれない" not in accepted.stderr
+    assert "トレーラーとして読まれない" not in accepted.stderr

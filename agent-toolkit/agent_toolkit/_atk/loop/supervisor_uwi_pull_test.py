@@ -11,7 +11,7 @@ from agent_toolkit._testing import git_repository
 
 pytestmark = [
     pytest.mark.usefixtures("agents_server_isolation"),
-    pytest.mark.cpu_limit(2.0, reason="実Gitの複製2つとbareのremoteで、回答の公開と受付の取得を順に確かめる"),
+    pytest.mark.cpu_limit(2.0, reason="実Gitの複製2つとベアのリモートで、回答の公開と受付の取得を順に確かめる"),
 ]
 
 

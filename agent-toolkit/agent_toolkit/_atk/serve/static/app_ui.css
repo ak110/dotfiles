@@ -323,6 +323,7 @@
     background: var(--color-surface);
     overflow-wrap: anywhere;
   }
+  .ui-notice.ui-stack:not(:empty) { display: flex; }
   /* 文の無い通知は枠も出さない。 pyfltr: allow-comment(判断の理由) */
   .ui-notice:empty { display: none; }
   /* 画面の見出しの下に全幅で出す通知の帯。 pyfltr: allow-comment(判断の理由) */

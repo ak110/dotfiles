@@ -329,7 +329,7 @@ class TestRunFlow:
             outcome = _install_claude_plugins.run()
         assert outcome == post_apply_outcome.PostApplyOutcome()
         assert "未インストール: agent-toolkit" in caplog.text
-        assert any(record.levelname == "WARNING" and "install に失敗" in record.message for record in caplog.records)
+        assert any(record.levelname == "WARNING" and "インストールに失敗" in record.message for record in caplog.records)
 
     def test_claude_timeout_is_swallowed(self, monkeypatch: pytest.MonkeyPatch):
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
@@ -366,7 +366,7 @@ class TestRunFlow:
         assert any("agent-toolkit@ak110-dotfiles" in c for c in install_calls)
 
         uninstall_calls = [cmd for cmd, _cwd in calls if command_matches(cmd, ["claude", "plugin", "uninstall"])]
-        assert not uninstall_calls, f"project scope を除去している: {uninstall_calls}"
+        assert not uninstall_calls, f"プロジェクトスコープを除去している: {uninstall_calls}"
 
     def test_deprecated_plugin_uninstalled(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(
@@ -513,7 +513,7 @@ class TestManagedPluginFailures:
         assert outcome.failure is None
         assert "agent-toolkit (update)" in caplog.text
         assert "失敗 1 件" in caplog.text
-        assert any(record.levelname == "WARNING" and "update に失敗" in record.message for record in caplog.records)
+        assert any(record.levelname == "WARNING" and "更新に失敗" in record.message for record in caplog.records)
 
     def test_install_failure_of_installed_plugin_is_skipped(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

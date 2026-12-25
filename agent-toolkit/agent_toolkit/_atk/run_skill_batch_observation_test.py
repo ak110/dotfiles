@@ -271,7 +271,7 @@ def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, e
     log = tmp_path / _LOG
     batch_path = tmp_path / "skills" / rules.BATCH_PLAYBOOK
     batch_path.parent.mkdir(parents=True, exist_ok=True)
-    batch_path.write_text("batch手順書\n", encoding="utf-8")
+    batch_path.write_text("バッチ手順書\n", encoding="utf-8")
     _append(
         log,
         {
@@ -292,7 +292,7 @@ def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, e
                         "type": "tool_result",
                         "tool_use_id": "b",
                         "is_error": False,
-                        "content": {"file": {"content": "batch手順書\n"}},
+                        "content": {"file": {"content": "バッチ手順書\n"}},
                     },
                 ]
             },

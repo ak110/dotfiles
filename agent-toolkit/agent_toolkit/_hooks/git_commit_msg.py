@@ -1,4 +1,4 @@
-"""既存のGit hookを先に実行し、新規commitの本文の書式を検査する。"""
+"""既存のGitフックを先に実行し、新規コミットの本文の書式を検査する。"""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def _initial_hook_path(git_dir: pathlib.Path, name: str, original: dict[str, str
         or _path_exists(git_dir / "commondir")
         or (_path_exists(git_dir / "HEAD") and _path_exists(git_dir / "objects"))
     ):
-        raise OSError("初期化中の既存Git hookの配置先を確定できない")
+        raise OSError("初期化中の既存Gitフックの配置先を確定できない")
     options = ["--includes", "--null"]
     value_args = ["--type=path", "--get", "core.hooksPath"]
     scoped = git_command.run(["config", *options, "--show-scope", *value_args], env=original, capture_output=True, check=False)
@@ -83,7 +83,7 @@ def _initial_hook_path(git_dir: pathlib.Path, name: str, original: dict[str, str
             ["config", *options, *source, "--name-only", "--list"], env=original, capture_output=True, check=True
         )
         if any(record.startswith(b"includeif.") for record in listing.stdout.split(b"\0")):
-            raise OSError("初期化中は条件付きGit設定から既存hookの配置先を確定できない")
+            raise OSError("初期化中は条件付きGit設定から既存フックの配置先を確定できない")
 
     if local_args:
         configured = git_command.run(
@@ -143,7 +143,7 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
         if missing:
             outcome.report_warning(
                 f"`撤去:`の行に{'・'.join(missing)}が無い。",
-                next_action="撤去前の判断根拠を確かめ、commit本文に不足する欄を記録してください。"
+                next_action="撤去前の判断根拠を確かめ、コミット本文に不足する欄を記録してください。"
                 "dotfilesの手順は`edit-dotfiles-norms`「撤去した仕組みとの比較」にあります。",
                 source="removal_record",
             )
@@ -167,7 +167,7 @@ def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple
 def _check_push(refs: bytes, original: dict[str, str]) -> int:
     if commit_format.check_disabled(original):
         next_action.report(
-            "情報: `agent-toolkit.pushFormatCheck`がfalseのため、pushするcommitの書式を検査しない。",
+            "情報: `agent-toolkit.pushFormatCheck`がfalseのため、プッシュするコミットの書式を検査しない。",
             next_action="検査を戻す時は`git config --unset agent-toolkit.pushFormatCheck`を実行してください。",
         )
         return 0
@@ -176,21 +176,23 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
         head = _git_text(original, "rev-parse", "HEAD").strip() if found else ""
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         next_action.report(
-            f"警告: pushするcommitの書式を検査できなかった（{error}）。pushは止めない",
-            next_action=for_error(error, known="`git push`の結果を確認し、対象のcommitの本文を`git log`で確かめてください。"),
+            f"警告: プッシュするコミットの書式を検査できなかった（{error}）。プッシュは止めない",
+            next_action=for_error(error, known="`git push`の結果を確認し、対象のコミットの本文を`git log`で確かめてください。"),
         )
         return 0
     if not found:
         return 0
-    lines = ["pushを拒否した: commitメッセージの書式に誤りのある未公開のcommitがある。"]
+    lines = ["プッシュを拒否した: コミットメッセージの書式に誤りのある未公開のコミットがある。"]
     lines.extend(commit_format.diagnostic_lines(found))
     oldest = found[0][0]
     fix = (
         "HEADだけなら`git commit --amend`で本文を直してください。"
         if [oid for oid, _, _ in found] == [head]
-        else f"`git rebase -i {oldest[:12]}^`の`reword`で該当のcommitの本文を直してください。"
+        else f"`git rebase -i {oldest[:12]}^`の`reword`で該当のコミットの本文を直してください。"
     )
-    next_action.report(Check.MISTAKE.explain("\n".join(lines)), next_action=f"{fix}直した後に同じpushを再実行してください。")
+    next_action.report(
+        Check.MISTAKE.explain("\n".join(lines)), next_action=f"{fix}直した後に同じプッシュを再実行してください。"
+    )
     return 1
 
 
@@ -199,8 +201,8 @@ def _delegates_active(original: dict[str, str]) -> bool:
         worktree = pathlib.Path(_git_text(original, "rev-parse", "--show-toplevel").strip())
     except (OSError, subprocess.SubprocessError) as error:
         outcome.report_warning(
-            f"commitの作業ツリーを特定できず、稼働中の委譲先を確かめていません: {error}",
-            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからcommitしてください。",
+            f"コミットの作業ツリーを特定できず、稼働中の委譲先を確かめていません: {error}",
+            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからコミットしてください。",
             source="commit_delegate_guard",
         )
         return False
@@ -210,7 +212,7 @@ def _delegates_active(original: dict[str, str]) -> bool:
     if finding.warning is not None:
         outcome.report_warning(
             finding.warning,
-            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからcommitしてください。",
+            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからコミットしてください。",
             source="commit_delegate_guard",
         )
     if not finding.blocking:
@@ -218,11 +220,11 @@ def _delegates_active(original: dict[str, str]) -> bool:
     sessions = ", ".join(f"{session}（{label}）" if label else session for session, label in finding.blocking)
     next_action.report(
         Check.OWNER.explain(
-            f"同じ作業ツリー（{worktree}）で自分の委譲先が稼働中のため、commitを止めました: {sessions}。"
-            "commitのhookは未stageの変更を一時的に退避し、その間に委譲先の試験やアプリが古い内容を読みます"
+            f"同じ作業ツリー（{worktree}）で自分の委譲先が稼働中のため、コミットを止めました: {sessions}。"
+            "コミットのフックは未ステージの変更を一時的に退避し、その間に委譲先の試験やアプリが古い内容を読みます"
         ),
         next_action=(
-            "`atk agents wait`で委譲先の終了を待ってからcommitするか、委譲先自身にcommitさせる"
+            "`atk agents wait`で委譲先の終了を待ってからコミットするか、委譲先自身にコミットさせる"
             "（`agent-toolkit:delegate/SKILL.md`「作業ツリーの保護」）"
         ),
     )
@@ -264,7 +266,7 @@ def _powershell_script(name: str, arguments: list[str]) -> str:
 
 def _shell_script(name: str, arguments: list[str]) -> str:
     """本文の後ろの引数は含めない。
-    プログラムが`sh -c 'exec git "$@"' sh commit`の形で作るcommitと区別するためである。
+    プログラムが`sh -c 'exec git "$@"' sh commit`の形で作るコミットと区別するためである。
     pyfltr: allow-comment(判断の理由)
     """
     if name in {"powershell", "pwsh"}:
@@ -278,7 +280,7 @@ def _shell_script(name: str, arguments: list[str]) -> str:
 
 
 def _commit_written_in_shell_command() -> bool:
-    """試験やプログラムが一時リポジトリへ作るcommitを、未登録のリポジトリとして止めないために区別する。
+    """試験やプログラムが一時リポジトリへ作るコミットを、未登録のリポジトリとして止めないために区別する。
     シェルは最後のコマンドへ自分を置き換えることがあり、その時はGitの親がホストのCLIになる。
     pyfltr: allow-comment(外部制約)
     """
@@ -308,7 +310,7 @@ def _repository_restricted(original: dict[str, str]) -> bool:
         )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         outcome.report_warning(
-            f"commitするリポジトリの編集の可否を確かめていません: {error}",
+            f"コミットするリポジトリの編集の可否を確かめていません: {error}",
             next_action=for_error(error, hint="登録は`atk config repos list`で確かめる"),
             source="repository-protection",
         )
@@ -356,16 +358,16 @@ def main() -> int:
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if not _HOOK_NAME.fullmatch(args.hook) or not args.directory.is_absolute() or not args.cwd.is_absolute():
-        parser.error(Check.MISTAKE.explain("Git hookの絶対配置先と名前を指定する"))
+        parser.error(Check.MISTAKE.explain("Gitフックの絶対配置先と名前を指定する"))
     try:
         os.chdir(args.cwd)
         return run_hook(args.hook, args.arguments, args.directory)
     except (OSError, subprocess.SubprocessError) as error:
         if args.hook == "commit-msg":
-            recovery = "既存Git hookと検査の起動先を確認し、commitだけを再実行してください。"
+            recovery = "既存Gitフックと検査の起動先を確認し、コミットだけを再実行してください。"
         else:
             recovery = (
-                "Git設定のincludeIfとcore.hooksPath、既存hookの配置先を確認してください。"
+                "Git設定のincludeIfとcore.hooksPath、既存フックの配置先を確認してください。"
                 "同じ失敗の反復を防ぐため、原因を確認するまでは同じGit操作を再実行しないでください。"
             )
         next_action.report(str(error), next_action=recovery)

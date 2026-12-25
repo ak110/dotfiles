@@ -154,7 +154,7 @@ def connection_for_turn(session: SessionState, selected: claude_connection.Conne
     raise delivery_class.mark(
         ActionableError(
             Check.AUTHORITY.explain(
-                f"使えるClaudeの接続がないため、turnを始めない。試した接続: {claude_connection_plan.describe(known, now)}"
+                f"使えるClaudeの接続がないため、ターンを始めない。試した接続: {claude_connection_plan.describe(known, now)}"
             ),
             next_action="`claude auth login`か従量課金の週予算で使える接続を増やすか、次に試す時刻の後に送り直す",
         ),

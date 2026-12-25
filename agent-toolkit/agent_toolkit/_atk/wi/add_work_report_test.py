@@ -11,7 +11,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import question_message
 
 _REPO = "github.com/test/package"
-_REPORT = "# 報告: 処理結果\n\n2026-12-06のpackageの作業結果について、この対応で問題ありませんか？\n\n確認した。"
+_REPORT = "# 報告: 処理結果\n\n2026-12-06のパッケージの作業結果について、この対応で問題ありませんか？\n\n確認した。"
 
 
 @pytest.fixture(name="notes")

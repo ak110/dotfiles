@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit import perf_regression_test
 
 from _test_helpers import (
-    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
+    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがフィクスチャとして収集する。
 )
 from _test_helpers import (
     expanded_workflow_steps,

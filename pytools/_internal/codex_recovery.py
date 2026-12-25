@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 _CONTINUATION = (
     '<atk-auto source="dotfiles" kind="daemon-recovery">'
-    "ローカルdaemonの再起動後に同じ会話を自動再開した。"
+    "ローカルデーモンの再起動後に同じ会話を自動再開した。"
     "保存された元の要求・作業記録と未回収の子孫の結果を確認し、未完了の仕事を続行してください。"
     "実行済み操作は結果を確認してから扱い、応答喪失だけを理由に再実行しないでください。"
     "</atk-auto>"
@@ -203,7 +203,7 @@ class ConversationRecovery:
         if method == "initialize":
             self.initialize = copy.deepcopy(params)
         identifier = message.get("id")
-        # Codexは会話とは別にタイトル生成などの一時的なthreadを作るため、それらと同じcwdの別会話を
+        # Codexは会話とは別にタイトル生成などの一時的なスレッドを作るため、それらと同じcwdの別会話を
         # 再開の対象と取り違えないよう、実際の開始・再開の応答のIDで会話を選ぶ。 pyfltr: allow-comment(判断の理由)
         if (
             method in {"thread/start", "thread/resume"}

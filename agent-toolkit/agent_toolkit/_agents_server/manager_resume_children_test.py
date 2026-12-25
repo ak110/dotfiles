@@ -160,7 +160,7 @@ async def test_wait_delivers_child_session_result_without_kill(
             {"status": "completed", "agent_message": "待機中: grandchild", "error": None},
         )
 
-        _complete(child, message="子sessionの結果")
+        _complete(child, message="子セッションの結果")
         child_writer.flush()
 
         pending = await manager_conversation.wait(manager, once=True)
@@ -171,11 +171,11 @@ async def test_wait_delivers_child_session_result_without_kill(
         assert backend.prompts[-1].count(FINAL_RESPONSE_NOTICE) == 1
         assert (shared_layout.results_directory("root-session", tmp_path) / f"{child.session_id}.json").is_file()
 
-        _complete(delegate, message="子sessionを確認した最終結果")
+        _complete(delegate, message="子セッションを確認した最終結果")
         response = await manager_conversation.wait(manager)
 
         assert response["status"] == "completed"
-        assert response["agent_message"] == "子sessionを確認した最終結果"
+        assert response["agent_message"] == "子セッションを確認した最終結果"
         assert "error" not in response
         await manager.close()
 
@@ -284,7 +284,7 @@ async def test_wait_and_monitor_send_child_completion_once(
         assert isinstance(result, dict)
         assert result["status"] == "completed"
         assert result["agent_message"] == "再開後の結果"
-        assert "終了したsession/thread: child-terminal" in backend.prompts[-1]
+        assert "終了したセッション・スレッド: child-terminal" in backend.prompts[-1]
 
 
 _CHILD_DELIVERY_ORDERS = [
@@ -453,7 +453,7 @@ async def test_claude_child_completion_orders(
                         assert parent.terminal_child_session_ids == {"child-terminal", "child-new"}
                 else:
                     assert len(writes) == 1
-                    assert "終了したsession/thread: child-terminal" in writes[0]
+                    assert "終了したセッション・スレッド: child-terminal" in writes[0]
                     assert parent.terminal_child_session_ids == (
                         {"child-terminal", "child-new"} if replace_during_write else set()
                     )
@@ -478,7 +478,7 @@ async def test_claude_child_completion_orders(
                         )
                         await monitor()
                         assert len(writes) == 2
-                        assert "終了したsession/thread: child-next, child-terminal" in writes[-1]
+                        assert "終了したセッション・スレッド: child-next, child-terminal" in writes[-1]
                         _complete(parent, message="次の結果")
                         assert (await manager_conversation.wait(manager))["agent_message"] == "次の結果"
                         assert (await backend.send_message(parent, "通常の追送"))["delivery"] == "reply_started"
@@ -490,7 +490,7 @@ async def test_claude_child_completion_orders(
                         parent, {"status": "completed", "agent_message": "待機中: child-new", "error": None}
                     )
                     await monitor()
-                    assert len(writes) == 2 and "終了したsession/thread: child-new, child-terminal" in writes[-1]
+                    assert len(writes) == 2 and "終了したセッション・スレッド: child-new, child-terminal" in writes[-1]
                     assert not parent.terminal_child_session_ids
                     _complete(parent, message="後続の結果")
                     assert (await manager_conversation.wait(manager))["agent_message"] == "後続の結果"
@@ -595,7 +595,7 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
         else:
             assert result["status"] == "completed" and result["agent_message"] == final_result
         await manager._process_auto_resume()
-        assert len(writes) == 1 and "終了したsession/thread: child-terminal" in writes[0]
+        assert len(writes) == 1 and "終了したセッション・スレッド: child-terminal" in writes[0]
         assert not parent.terminal_child_session_ids
 
 
@@ -699,7 +699,7 @@ async def test_send_message_resumes_stopped_session(
 async def test_resume_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("saved-session", str(tmp_path), engine="codex", turn_seq=1)
-        _complete(session, message="前のturn")
+        _complete(session, message="前のターン")
         session.retention_deadline = asyncio.get_running_loop().time() - 1
         manager.sessions[session.session_id] = session
         _use_real_plugin_preflight(monkeypatch)
@@ -721,7 +721,7 @@ async def test_resume_reports_removed_cwd_instead_of_missing_executable(
     worktree.mkdir()
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("saved-session", str(worktree), engine="codex", turn_seq=1)
-        _complete(session, message="前のturn")
+        _complete(session, message="前のターン")
         session.retention_deadline = asyncio.get_running_loop().time() - 1
         manager.sessions[session.session_id] = session
         worktree.rmdir()

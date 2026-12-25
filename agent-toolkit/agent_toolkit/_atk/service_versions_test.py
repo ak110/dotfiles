@@ -175,7 +175,7 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert "atk serve: 公開OIDを含むか確認できません" in unavailable[0]
         assert "公開バージョン: 配布バージョン不明" in unavailable[0]
         assert published not in unavailable[0]
-        assert unavailable[1].startswith("agents_server: 公開commitが未取得（")
+        assert unavailable[1].startswith("agents_server: 公開コミットが未取得（")
         assert f"公開: {published[:12]}）" in unavailable[1]
         git(checkout, "pull", "--ff-only")
 
@@ -419,8 +419,8 @@ def test_unfetched_publication_guides_fetch_instead_of_unavailable(publication, 
     assert versions.show_versions(checkout, published=None, serve_address=None, agents=(True, identity)) == 1
 
     lines = capsys.readouterr().out.splitlines()
-    assert f"agents_server: 公開commitが未取得（稼働バージョン: 1.0.0.1、公開: {published[:12]}）" in lines
-    assert lines[-1] == f"`git -C {checkout} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。"
+    assert f"agents_server: 公開コミットが未取得（稼働バージョン: 1.0.0.1、公開: {published[:12]}）" in lines
+    assert lines[-1] == f"`git -C {checkout} fetch origin`で公開コミットを取り込んだ後に、同じコマンドで再確認してください。"
     assert not any("バージョンを取得できません" in line for line in lines)
 
 
@@ -459,9 +459,9 @@ def test_explicit_route_uses_same_oid_labels_independently_of_checkout(
     assert "Git OIDが一致" in lines[1]
     assert "配布バージョン不明" in lines[1]
     assert all(line.endswith(f"公開バージョン: {label}）") for line in lines[1:3])
-    assert (f"照合系統: {target_branch}、追跡系統: {checkout_branch}" in lines) is (target_branch != checkout_branch)
+    assert (f"照合ブランチ: {target_branch}、追跡ブランチ: {checkout_branch}" in lines) is (target_branch != checkout_branch)
     assert result == (1 if target_branch == "master" else 0)
-    assert ("同じOIDのdevelop系統と一致" in lines[2]) is (target_branch == "master")
+    assert ("同じOIDのdevelopブランチと一致" in lines[2]) is (target_branch == "master")
     assert "未反映" not in lines[2]
 
 
@@ -481,7 +481,7 @@ def test_explicit_route_does_not_treat_an_unmatched_fingerprint_as_other_route(p
     assert result == 1
     output = capsys.readouterr().out
     assert "未反映" in output
-    assert "同じOIDのdevelop系統と一致" not in output
+    assert "同じOIDのdevelopブランチと一致" not in output
 
 
 @pytest.mark.parametrize(("has_upstream", "same_oid"), ((True, True), (False, True), (True, False)))
@@ -507,7 +507,7 @@ def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distrib
     assert result == (0 if same_oid else 1)
     assert ("Git OIDが一致" if same_oid else "公開OIDを含むか確認できません") in output
     assert "稼働バージョン: 配布バージョン不明" in output
-    assert f"追跡系統: {'develop' if has_upstream else '確認不能'}" in output
+    assert f"追跡ブランチ: {'develop' if has_upstream else '確認不能'}" in output
 
 
 @pytest.mark.parametrize("serving", ("head", "behind_head", "older", "diverged", "missing", "shallow"))
@@ -744,5 +744,5 @@ def test_a_host_without_services_is_checked_by_its_checkout(
     )
     assert result == (0 if contained else 1)
     output = capsys.readouterr().out
-    assert ("公開commitを含む\n" in output) is contained
+    assert ("公開コミットを含む\n" in output) is contained
     assert ("再確認してください" in output) is not contained

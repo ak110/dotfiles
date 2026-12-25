@@ -79,7 +79,7 @@ async def test_payg_orchestrator_start_shares_running_turn(
             install_backend(server, "claude", backend)
             identifier = await _start(handoff_from=predecessor, handoff_record_only=True)
             assert predecessor != identifier
-            assert f"前任session: {predecessor}" in client.queries[0]
+            assert f"前任セッション: {predecessor}" in client.queries[0]
             assert f"引き継ぎ記録: {record}" in client.queries[0]
         else:
             install_backend(server, "claude", backend)

@@ -43,14 +43,14 @@ def _due(raw: str) -> str:
 
 
 def _check_branch(target_repo: str, branch: str) -> None:
-    """誤った系統の名前では公開を待たずに候補へ出るため、手元のリポジトリで確かめられる時は断る。
+    """誤ったブランチの名前では公開を待たずに候補へ出るため、手元のリポジトリで確かめられる時は断る。
     pyfltr: allow-comment(判断の理由)
     """
     path = config_settings.repository_settings(check_paths=False, read_only=True).get(target_repo, {}).get("path")
     if path and pathlib.Path(path).is_dir() and not release_wait.base_known(pathlib.Path(path), branch):
         raise _rejected(
-            f"--branchの系統が{path}の取得済みのリモート追跡refにない: {branch}",
-            "`git fetch`してから、`git branch -r`にある系統の名前を指定する",
+            f"--branchのブランチが{path}の取得済みのリモート追跡refにない: {branch}",
+            "`git fetch`してから、`git branch -r`にあるブランチの名前を指定する",
         )
 
 
@@ -109,7 +109,9 @@ def split(
         existing = data.get(WI_OBSERVED_BY_KEY)
         if isinstance(existing, str) and entries.is_active(private_notes, existing):
             save = (
-                "未commitの変更があるので、先に`atk wi commit`で保存する。" if git_sync.is_worktree_dirty(private_notes) else ""
+                "未コミットの変更があるので、先に`atk wi commit`で保存する。"
+                if git_sync.is_worktree_dirty(private_notes)
+                else ""
             )
             raise _rejected(
                 f"公開後の確認は`{existing}`へ分けてある: {path.name}",

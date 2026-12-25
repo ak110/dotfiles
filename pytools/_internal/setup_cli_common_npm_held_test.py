@@ -121,7 +121,7 @@ def test_migrate_reports_why_package_ownership_is_unconfirmed(
     messages = [message for message in caplog.messages if str(launcher) in message]
     assert len(messages) == 1
     expected = (
-        f"packageのディレクトリが不在: {package_dir}"
+        f"パッケージのディレクトリが不在: {package_dir}"
         if scenario == "package-missing"
         else f"{package_dir}のbinの実体ではない: 通常ファイル"
     )

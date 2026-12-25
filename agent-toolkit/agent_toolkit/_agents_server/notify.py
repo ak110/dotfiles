@@ -1,7 +1,7 @@
 """自分を起動した委譲元へ通知を送る。待機結果で受け取るのは委譲先を起動した主体である。
 
-宛先は`AGENT_TOOLKIT_OWNER_SESSION`の所有者sessionから解決し、会話IDの索引は読まない。
-現在のsession識別子から解決すると、委譲先が自分自身を宛先と誤認するためである。 pyfltr: allow-comment(判断の理由)
+宛先は`AGENT_TOOLKIT_OWNER_SESSION`の所有者セッションから解決し、会話IDの索引は読まない。
+現在のセッション識別子から解決すると、委譲先が自分自身を宛先と誤認するためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -52,10 +52,10 @@ def send_notification(
     identity = shared_roots.resolve_status_file_identity(os.environ if environment is None else environment)
     if identity is None or identity.host_session_id is None:
         report_failure(
-            "委譲先のsession識別子またはルートsessionを解決できません",
+            "委譲先のセッション識別子またはルートセッションを解決できません",
             next_action=(
                 "`atk agents notify`はagents_serverが起動した委譲先の中でだけ使える。"
-                "ルートのsessionでは通知は不要なため、結果は通常の応答で返す"
+                "ルートのセッションでは通知は不要なため、結果は通常の応答で返す"
             ),
         )
         return 4

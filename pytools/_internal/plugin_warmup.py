@@ -62,7 +62,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
         logger.warning(
             log_format.format_status(
                 tag,
-                "Codex plugin一覧を取得できないためCodex分を除外。`update-dotfiles`を再実行する",
+                "Codexプラグイン一覧を取得できないためCodex分を除外。`update-dotfiles`を再実行する",
             ),
         )
         return None
@@ -72,8 +72,8 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
         logger.warning(
             log_format.format_status(
                 tag,
-                f"Codex plugin一覧のJSON解析に失敗したためCodex分を除外: {error}。"
-                f"実行CLI: {codex}、marketplace: {plugin_id.rpartition('@')[2]}、終了状態: {result.returncode}。"
+                f"Codexプラグイン一覧のJSON解析に失敗したためCodex分を除外: {error}。"
+                f"実行CLI: {codex}、マーケットプレイス: {plugin_id.rpartition('@')[2]}、終了状態: {result.returncode}。"
                 f"{shlex.join(['codex', *install_codex_plugins.plugin_list_args(plugin_id.rpartition('@')[2])])} "
                 "で一覧の応答と導入状態を確認し、不整合を修復してから`update-dotfiles`を再実行する",
             ),
@@ -84,7 +84,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
         logger.warning(
             log_format.format_status(
                 tag,
-                f"Codex plugin一覧のinstalledが配列ではないためCodex分を除外。実行CLI: {codex}、"
+                f"Codexプラグイン一覧のinstalledが配列ではないためCodex分を除外。実行CLI: {codex}、"
                 f"marketplace: {plugin_id.rpartition('@')[2]}、終了状態: {result.returncode}。"
                 f"{shlex.join(['codex', *install_codex_plugins.plugin_list_args(plugin_id.rpartition('@')[2])])} "
                 "で応答形式と導入状態を確認し、不整合を修復してから`update-dotfiles`を再実行する",
@@ -94,7 +94,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
     version = enabled_version(installed, plugin_id)
     if version is None:
         logger.info(
-            log_format.format_status(tag, "有効なCodex pluginが無いためCodex分を除外。未導入のため対応不要"),
+            log_format.format_status(tag, "有効なCodexプラグインが無いためCodex分を除外。未導入のため対応不要"),
         )
         return None
     codex_home = Path(os.environ.get("CODEX_HOME", install_codex_plugins.CODEX_HOME))
@@ -102,8 +102,8 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
         logger.warning(
             log_format.format_status(
                 tag,
-                f"Codex pluginのバージョンがキャッシュの単一ディレクトリ名ではありません: plugin={plugin_id}。"
-                "plugin一覧のバージョンと導入状態を修復してから`update-dotfiles`を再実行する",
+                f"Codexプラグインのバージョンがキャッシュの単一ディレクトリ名ではありません: plugin={plugin_id}。"
+                "プラグイン一覧のバージョンと導入状態を修復してから`update-dotfiles`を再実行する",
             )
         )
         return None
@@ -114,7 +114,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
             log_format.format_status(
                 tag,
                 f"Codex配布物が欠損: plugin={plugin_id}、有効なバージョン={version}、期待相対パス={relative_path}、"
-                f"解決先={candidate}。既存のplugin導入・更新経路で配布物を回復してから`update-dotfiles`を再実行する",
+                f"解決先={candidate}。既存のプラグイン導入・更新経路で配布物を回復してから`update-dotfiles`を再実行する",
             )
         )
     return candidate
@@ -340,21 +340,21 @@ def claude_plugin_scripts(
         data = json.loads(installed_plugins_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         logger.info(
-            log_format.format_status(tag, "Claude Code plugin一覧が存在しないため除外。未導入のため対応不要"),
+            log_format.format_status(tag, "Claude Codeプラグイン一覧が存在しないため除外。未導入のため対応不要"),
         )
         return []
     except (OSError, json.JSONDecodeError) as exc:
         logger.warning(
             log_format.format_status(
                 tag,
-                f"Claude Code plugin一覧を取得できないため除外: {exc}。`update-dotfiles`を再実行する",
+                f"Claude Codeプラグイン一覧を取得できないため除外: {exc}。`update-dotfiles`を再実行する",
             ),
         )
         return []
     plugins = data.get("plugins") if isinstance(data, dict) else None
     entries = plugins.get(plugin_id) if isinstance(plugins, dict) else None
     if not isinstance(entries, list):
-        logger.info(log_format.format_status(tag, "Claude Code plugin が未導入のため除外。未導入のため対応不要"))
+        logger.info(log_format.format_status(tag, "Claude Codeプラグインが未導入のため除外。未導入のため対応不要"))
         return []
     candidates: list[Path] = []
     for entry in entries:
@@ -367,7 +367,7 @@ def claude_plugin_scripts(
                     tag,
                     f"Claude Code配布物が欠損: plugin={plugin_id}、バージョン={entry.get('version', '不明')}、"
                     f"期待相対パス={relative_path}、解決先={candidate}。"
-                    "既存のplugin導入・更新経路で配布物を回復してから`update-dotfiles`を再実行する",
+                    "既存のプラグイン導入・更新経路で配布物を回復してから`update-dotfiles`を再実行する",
                 ),
             )
         candidates.append(candidate)
@@ -413,7 +413,7 @@ def _environment_key(root: Path, python: Path, *, target: Path, tag: str) -> Pat
         logger.warning(
             log_format.format_status(
                 tag,
-                f"依存の固定内容（{plugin_environment.dependency_lock(root)}）が無い旧形式の配布rootのため準備を省略: "
+                f"依存の固定内容（{plugin_environment.dependency_lock(root)}）が無い旧形式の配布ルートのため準備を省略: "
                 f"{log_format.home_short(target)}。`update-dotfiles`を再実行してプラグインを更新する",
             )
         )

@@ -50,7 +50,7 @@ def read_checkout_record(
         raise _wi_web_input.WebInputError(f"取得記録とstemが一致しません: {root}", next_action=next_action)
     files_root = root / "files"
     if files_root.is_symlink() or not files_root.is_dir():
-        raise _wi_web_input.WebInputError(f"取得記録にファイルsnapshotがありません: {root}", next_action=next_action)
+        raise _wi_web_input.WebInputError(f"取得記録にファイルスナップショットがありません: {root}", next_action=next_action)
     snapshots: dict[str, bytes] = {}
     for path in files_root.iterdir():
         if path.is_symlink() or not path.is_file() or _plans_bundle.excluded_path(path):

@@ -25,7 +25,7 @@ def test_prepare_skips_mise_uv_after_path_isolation(tmp_path, monkeypatch, maske
     try:
         (shims / ("uv" + suffix)).symlink_to(mise)
     except OSError:
-        pytest.skip("PATH隔離で使うsymlinkを作成できない環境")
+        pytest.skip("PATH隔離で使うシンボリックリンクを作成できない環境")
     tools = tmp_path / "tools"
     tools.mkdir()
     direct_uv = tools / ("uv" + suffix)

@@ -39,7 +39,7 @@ def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
     if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete", "prepare_outputs"}:
         raise ValueError(
             Check.MISTAKE.explain(
-                "手順ファイルはcreate・prepare・deleteのargvと任意のprepare_outputsを持つJSON objectで指定する"
+                "手順ファイルはcreate・prepare・deleteのargvと任意のprepare_outputsを持つJSONオブジェクトで指定する"
             )
         )
     for key, argv in value.items():

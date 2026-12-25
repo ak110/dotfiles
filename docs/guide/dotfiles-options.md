@@ -50,7 +50,7 @@ dirsize --report-dir ./capacity-report --exclude ./private-data .
 
 ### 委譲先として使う
 
-`opencode.json`に接続先を書く（[OpenCodeのprovider設定](https://opencode.ai/docs/providers/#custom-provider)）。
+`opencode.json`に接続先を書く（[OpenCodeのプロバイダー設定](https://opencode.ai/docs/providers/#custom-provider)）。
 
 ```json
 {
@@ -79,7 +79,7 @@ dotfilesの`plugins/<名前>/`に置く（Gitの管理から外れている）�
 どちらも任意で、dotfiles本体と同じファイルはこちらの内容が使われる。
 
 `.git/`があれば上流も取り込む。
-取り込みに失敗したら、手元の変更をcommitしてpushし、`update-dotfiles`をやり直す。
+取り込みに失敗したら、手元の変更をコミットしてプッシュし、`update-dotfiles`をやり直す。
 
 ## 端末ごとの切り替え
 

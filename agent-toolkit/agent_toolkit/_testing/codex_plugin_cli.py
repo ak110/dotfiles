@@ -14,7 +14,7 @@ def codex_plugin_cli(
     calls: list[list[str]] | None = None,
     other: Runner | None = None,
 ) -> Runner:
-    """marketplaceを指定しない`codex plugin list`はリモートカタログへ接続するため、呼ばれたら失敗させる。
+    """マーケットプレイスを指定しない`codex plugin list`はリモートカタログへ接続するため、呼ばれたら失敗させる。
     pyfltr: allow-comment(外部制約)
     """
     items = list(installed)
@@ -32,7 +32,7 @@ def codex_plugin_cli(
         elif args[1:5] == ["plugin", "list", "--json", "--marketplace"] and len(args) == 6:
             body = {"installed": [item for item in items if _belongs(item, args[5], names)]}
         else:
-            raise AssertionError(f"marketplaceを指定しないCodexの照会: {args}")
+            raise AssertionError(f"マーケットプレイスを指定しないCodexの照会: {args}")
         return subprocess.CompletedProcess(args, 0, json.dumps(body), "")
 
     return run

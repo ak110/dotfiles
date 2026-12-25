@@ -110,7 +110,7 @@ def _codex_normalized_tokens(tokens: dict[str, int]) -> dict[str, int]:
 
 
 def _latest_claude_usages(records: list[_Record]) -> list[tuple[_Record, dict[str, int]]]:
-    """Claude Code transcriptでは同一`message.id`のエントリが複数現れ、各エントリのusageを合算するとトークン消費
+    """Claude Codeトランスクリプトでは同一`message.id`のエントリが複数現れ、各エントリのusageを合算するとトークン消費
     量が数倍になる。 pyfltr: allow-comment(外部制約)
     """
     latest: dict[str, tuple[_Record, dict[str, int]]] = {}
@@ -171,7 +171,7 @@ def _turn_completion_data(
     first_timestamp: datetime.datetime,
     last_timestamp: datetime.datetime,
 ) -> dict[str, Any]:
-    """記録の最初と最後の差（`elapsed_seconds`）は、turnの完了後に残るプロセスや待機の記録を含み、委譲先が結果を返すまで
+    """記録の最初と最後の差（`elapsed_seconds`）は、ターンの完了後に残るプロセスや待機の記録を含み、委譲先が結果を返すまで
     の時間より長くなる（記録の確認結果: CodexのUI/UXレビュー担当で、最初の`task_started`から最後の`task_complete`まで
     は約17分、記録の終端までは8408秒）。 pyfltr: allow-comment(判断の理由)
     """

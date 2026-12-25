@@ -138,11 +138,11 @@ async def native_proxy(binary: str, environment: Mapping[str, str], *, timeout: 
             async with asyncio.timeout(timeout):
                 await channel.handshake()
         except TimeoutError as error:
-            raise TimeoutError("control proxyの接続") from error
+            raise TimeoutError("制御用プロキシの接続") from error
         except EOFError as error:
             await process.wait()
             diagnostic = (await stderr).decode("utf-8", errors="replace").strip()
-            raise ConnectionError(f"Codexのcontrol proxyへ接続できない: {diagnostic or process.returncode}") from error
+            raise ConnectionError(f"Codexの制御用プロキシへ接続できない: {diagnostic or process.returncode}") from error
         yield channel
     finally:
         await async_operations.finish_task(asyncio.create_task(_reclaim_proxy(process, identity, stderr)))
@@ -163,8 +163,8 @@ async def _reclaim_proxy(
                 try:
                     await asyncio.wait_for(process.wait(), process_tree.RECLAIM_TIMEOUT_SECONDS)
                 except TimeoutError as error:
-                    raise TimeoutError("control proxyの終了待機") from error
-        # wait()は子の終了で戻り、pipeのtransportはEOFを処理してから閉じる。
+                    raise TimeoutError("制御用プロキシの終了待機") from error
+        # wait()は子の終了で戻り、パイプのトランスポートはEOFを処理してから閉じる。
         # 閉じる前にイベントループが終わると、破棄時にWindowsのProactorがValueErrorを出す。
         # pyfltr: allow-comment(外部制約)
         readers: list[Awaitable[bytes]] = [process.stdout.read()] if process.stdout is not None else []

@@ -19,11 +19,11 @@ def handed_off(record: dict[str, typing.Any], head: str) -> bool:
 
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     if _lane_records.common(repo) != record["common_dir"]:
-        raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
+        raise ValueError(Check.DATA.explain("リポジトリのGit共通ディレクトリが所有記録と異なる"))
     branch = f"refs/heads/{record['branch']}"
     base = f"refs/heads/{record['base_branch']}"
     if branch == base:
-        raise ValueError(Check.DATA.explain("統合先branchは回収しない"))
+        raise ValueError(Check.DATA.explain("統合先ブランチは回収しない"))
     head = _lane_records.git(repo, "rev-parse", "--verify", branch)
     base_head = _lane_records.git(repo, "rev-parse", "--verify", base)
     integration = record.get("integration")
@@ -92,7 +92,7 @@ def orphan_candidates(
     owned_branches = {item["branch"] for item in records}
     entries = git_worktrees.list_worktrees(repo, timeout=_lane_records.TIMEOUT)
     if entries[0].bare:
-        raise ValueError("repoが主作業ツリーを持たない")
+        raise ValueError("リポジトリが主作業ツリーを持たない")
     trees = {str(entry.path.resolve()): entry.branch or "" for entry in entries}
     branches = set(_lane_records.branches(repo))
     for file in trial_registry.files(temp_paths.state_root_path()):
@@ -124,7 +124,7 @@ def orphan_candidates(
         origin = "agent" if named(branch) or placed else "unknown"
         reason = None
         if path in protected or branch == "worktree-process-loop":
-            reason = "主・呼出元・統合先のworktreeまたはbranchを回収しない"
+            reason = "主・呼出元・統合先のworktreeまたはブランチを回収しない"
         elif path in locked:
             reason = "Gitでロックされたworktreeは回収しない"
         elif path is not None and pathlib.Path(path) in nested_paths:
@@ -132,7 +132,7 @@ def orphan_candidates(
         elif f"refs/heads/{branch}" in symbolic:
             reason = "シンボリックrefを回収しない"
         elif branch in upstream:
-            reason = "upstreamを設定したbranchを回収しない"
+            reason = "upstreamを設定したブランチを回収しない"
         elif origin == "unknown":
             reason = "作成者を確認できない。ユーザー確認なしに削除しない"
         return {"worktree": path, "branch": branch, "origin": origin, "reason": reason}

@@ -154,7 +154,7 @@ def test_retired_lane_only_removes_covered_changes(
     assert git_repository.git_output(repo, "branch", "--list", "user-owned").strip() == "user-owned"
 
 
-@pytest.mark.cpu_limit(2.0, reason="実Gitのworktreeと未登録branchを、削除を伴わずに検出する。")
+@pytest.mark.cpu_limit(2.0, reason="実Gitのworktreeと未登録ブランチを、削除を伴わずに検出する。")
 def test_list_candidates_distinguishes_unregistered_resources(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -291,7 +291,7 @@ def test_delete_sweeps_orphans(
     assert "内包" in retained["orch/nested"]
     assert "update-ref" in retained["orch/race"]
     for branch in protected_branches:
-        assert "branch固有の設定" in retained[branch]
+        assert "ブランチ固有の設定" in retained[branch]
         assert "--show-origin" in retained[branch]
         assert git_repository.git_output(repo, "rev-parse", f"refs/heads/{branch}").strip() == covered
     assert git_repository.git_output(repo, "config", "--local", "branch.worktree-foo.pushRemote").strip() == "legacy-remote"
@@ -435,7 +435,7 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
     ignored_config = worktree / "agent-toolkit" / "tsconfig.json"
     hand_written = '{"compilerOptions":{"strict":true}}\n'
     if condition == "dirty":
-        (worktree / "unfinished.txt").write_text("未commitの成果", encoding="utf-8")
+        (worktree / "unfinished.txt").write_text("未コミットの成果", encoding="utf-8")
     elif condition == "ignored-config":
         (worktree / ".gitignore").write_text("/agent-toolkit/tsconfig.json\n", encoding="utf-8")
         git_repository.commit_all(worktree, "型補完設定の無視規則")

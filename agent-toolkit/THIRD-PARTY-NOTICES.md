@@ -7,8 +7,8 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
 
 ## pstack
 
-- 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
-  `skills/reframe/SKILL.md`は同commitにないため、確認commit `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の内容を使った。
+- 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認コミット `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
+  `skills/reframe/SKILL.md`は同コミットにないため、確認コミット `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の内容を使った。
 - 取り込んだ資料:
   - `skills/principle-never-block-on-the-human/SKILL.md`、`skills/bro/SKILL.md`、`skills/sharpen/SKILL.md`、`skills/reframe/SKILL.md`。
   - `skills/poteto-mode/playbooks/investigation.md`。
@@ -26,7 +26,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/report-to-user/`（`SKILL.md`・`references/progress.md`）（進捗・判断・報告を1つの作業記録にまとめる）。
   - `skills/report-to-user/`（`SKILL.md`・`references/evidence-and-uwi.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/exec-review/SKILL.md`「証拠を残す」（検証結果の3値）。
-  - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする、既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
+  - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする、既知の修正を1回のプッシュへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/`（`SKILL.md`・`references/trials.md`・`references/refine-prompt-trials.md`）。
     評価の入力に評価と分かる語や他の候補の存在を含めない。
     成果物から採点する。
@@ -67,7 +67,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、バージョン0.9.139）。
+- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認コミット `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、バージョン0.9.139）。
   pstackをClaude Code向けに移植したものである。
 - 取り込んだ資料と取り込み先:
   - `skills/arena/SKILL.md`、`skills/swarm/SKILL.md`、`skills/architect/SKILL.md`。
@@ -112,7 +112,7 @@ SOFTWARE.
 
 ## Tabler Icons
 
-- 原典: [tabler/tabler-icons](https://github.com/tabler/tabler-icons/blob/a1422751964ae9c7d9acb5c8d9a7a9c1ff0f8192/LICENSE)（確認commit `a1422751964ae9c7d9acb5c8d9a7a9c1ff0f8192`）。
+- 原典: [tabler/tabler-icons](https://github.com/tabler/tabler-icons/blob/a1422751964ae9c7d9acb5c8d9a7a9c1ff0f8192/LICENSE)（確認コミット `a1422751964ae9c7d9acb5c8d9a7a9c1ff0f8192`）。
 - 取り込んだ素材（`icons/outline/`）:
   - `activity`、`alert-triangle`、`check`、`chevron-down`、`chevron-left`、`chevron-right`、`chevrons-down`、`chevrons-up`。
   - `clipboard-list`、`copy`、`folder-open`、`link`、`plus`、`search`、`settings`、`trash`、`x`。

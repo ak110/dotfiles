@@ -4,9 +4,9 @@ user-invocable: false
 description: >
   dotfilesの`atk`のCLI（WIキュー、レビューの記録の保存と取得、設定）を、実ユーザーのデータから隔離した環境で実プロセスとして起動・操作し、
   証拠を取って後始末する手順と機能一覧。
-  `atk`のCLIの挙動（`agent-toolkit/agent_toolkit/_atk/`など）を変えた後、commit前に変えた機能を実際に動かして確かめる時に使う。
-  CLIを使わないhook・MCP・画面の確認は、既存の隔離手順へ案内する。
-  スキルや役割文書を移動・改名した後に、委譲先の起動の本文とhookの案内が指す参照の実在を確かめる時にも使う。
+  `atk`のCLIの挙動（`agent-toolkit/agent_toolkit/_atk/`など）を変えた後、コミット前に変えた機能を実際に動かして確かめる時に使う。
+  CLIを使わないフック・MCP・画面の確認は、既存の隔離手順へ案内する。
+  スキルや役割文書を移動・改名した後に、委譲先の起動の本文とフックの案内が指す参照の実在を確かめる時にも使う。
   発話分類など規範の効果を、実認証のClaude Codeを直接起動（`claude -p`）して観測する前にも使う。
 ---
 
@@ -16,7 +16,7 @@ description: >
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
 本書の操作と証拠の保存はLinuxとWindowsのCLIを対象とする。
 CLIを確かめるときは「起動」から「後始末」までと、対象の「機能一覧」を使う。
-画面・hook・MCPは「機能一覧」から該当する隔離手順を選ぶ。
+画面・フック・MCPは「機能一覧」から該当する隔離手順を選ぶ。
 テストの選び方は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は検証対象のworktreeのルートで実行する`uv run --frozen python scripts/atk_sandbox.py`、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
@@ -27,7 +27,7 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
    `<S>`は、セッションのmanaged-tempの中に`mktemp -d '<managed-temp>/verify-atk-XXXXXXXX'`で作る。
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
-   `<S>`に、隔離したホーム（`<S>/home`）、private-notesとその送り先の裸のリポジトリ、git設定を作り、`<E>`とuv・miseの位置を`<S>/sandbox.json`へ記録する。
+   `<S>`に、隔離したホーム（`<S>/home`）、private-notesとその送り先のベアリポジトリ、git設定を作り、`<E>`とuv・miseの位置を`<S>/sandbox.json`へ記録する。
    uvとmiseは、取得し直しとmiseの信頼登録の不足を避けるため、実環境の取得物と状態を使う。
    最後に`atk info`で依存環境を`<S>/home/agent_toolkit_runtime_data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
 3. 次の「状態確認」が成功したら使える状態とする。
@@ -43,10 +43,10 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 
 ## 状態確認
 
-実ユーザーの記録へのcommitやpushを防ぐため、最初の操作の前と想定外の結果の後に`<sandbox> doctor <S>`を実行する。
+実ユーザーの記録へのコミットやプッシュを防ぐため、最初の操作の前と想定外の結果の後に`<sandbox> doctor <S>`を実行する。
 次の3つがすべて一致するときだけ操作に進む。
 
-- `atk info`のplugin root: 検証対象の`agent-toolkit`
+- `atk info`のプラグインルート: 検証対象の`agent-toolkit`
 - `atk config get private_notes`: `<S>/private-notes`
 - そのorigin: `<S>/notes-remote.git`
 
@@ -60,22 +60,22 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 作業ツリーのHEADを`target_commit`へ入れる試行では、Gitの設定と履歴が`<S>`の中に閉じる使い捨てのリポジトリを作り、そのパスを`--target-repo`へ渡す。
 試行元リポジトリのGit設定汚染を防ぐため、設定を共有する`git worktree add`や`atk trial-worktree create`は使わず`git init <S>/target`で独立リポジトリを作る。
 
-1. `git init <S>/target`でリポジトリを作り、ファイルを1つ加えて初回のcommitを作る。
+1. `git init <S>/target`でリポジトリを作り、ファイルを1つ加えて初回のコミットを作る。
 2. originは対象の識別だけに使う実在しないURLで加える（`git -C <S>/target remote add origin https://github.com/example/verify`）。
 3. 外部のGit通信を`git -C <S>/target config protocol.allow never`と`git -C <S>/target config protocol.file.allow always`で止める。
-4. HEADを読む試行では`--target-branch`を渡さず、系統も登録しない。
-   系統があると`atk wi add`はHEADではなく`refs/remotes/origin/<系統>`を読む。
+4. HEADを読む試行では`--target-branch`を渡さず、ブランチも登録しない。
+   ブランチがあると`atk wi add`はHEADではなく`refs/remotes/origin/<ブランチ>`を読む。
 5. 外部通信とリポジトリ識別子のずれを防ぐため、対象のGit通信は`git init --bare <S>/target.git`で作った専用裸リポジトリとだけ行い、識別用のoriginのURLは変えない。
-   送信は`git -C <S>/target config remote.origin.pushurl <S>/target.git`でその裸のリポジトリへ向ける。
+   送信は`git -C <S>/target config remote.origin.pushurl <S>/target.git`でそのベアリポジトリへ向ける。
    取得は`git -C <S>/target fetch <S>/target.git '+refs/heads/*:refs/remotes/origin/*'`のようにパスを直接指定する。
    `git fetch origin`や`ls-remote origin`のようにoriginを名指しする取得は、識別用のURLへ向かって失敗する。
    `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変える害があるため使わない。
-   系統の登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、系統なしの投入で検証する。
+   ブランチの登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、ブランチなしの投入で検証する。
 6. `atk wi add`の成功は`<S>/private-notes`への保存だけを示し、裏の同期の完了を待たない。
    到達が完成条件なら、`<sandbox> run <S> notes-sync atk wi commit`で同期し、`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
    ローカル保存、照会時点の未到達、到達または失敗（終了コードと診断、待機上限と最後の照会結果）を分けて記録する。
    保存で改行などが正規化されるため、送り先の本文は原稿でなく、`<S>/private-notes`の保存結果と比べる。
-   `--target-repo`へ作業ツリーのパスを渡した試行ではfrontmatterの`target_commit`が試行のrevisionと一致し、URLを渡した試行では`target_commit`がない。
+   `--target-repo`へ作業ツリーのパスを渡した試行ではfrontmatterの`target_commit`が試行のリビジョンと一致し、URLを渡した試行では`target_commit`がない。
 
 実キューへの誤送信を防ぐためprivate-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にせず隔離内で完結させる。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
@@ -86,8 +86,8 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 `.cmd`に記録するのは実行ファイル名だけで、引数は保存しない。
 `.out`は標準出力、`.err`は標準エラー、`.rc`は終了コードである。
 
-- 公開CLI導線の欠陥見逃しを防ぐため、CLIの検証操作は公開サブコマンドだけで行い、内部関数やテスト補助で得た出力はCLIの動作の証拠に数えない。
-- 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先の裸のリポジトリの履歴で確かめる。
+- 公開CLI導線の欠陥見逃しを防ぐため、CLIの検証操作は公開サブコマンドだけで行い、内部関数やテスト補助で得た出力はCLIの動作の証拠として扱わない。
+- 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先のベアリポジトリの履歴で確かめる。
   WIの投入では「操作」の手順6に従い、ローカル保存、照会時点の未到達、到達を完成条件とする試行の最終結果（送り先の本文、同期の失敗または待機上限）を分けて記録する。
 - `--dry-run`では送り先の履歴が変わらないことを確かめる。
 
@@ -115,7 +115,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
 主要な流れの一覧（`scripts/golden_paths.json`）に載る流れは、一覧の対応する試験も実行する。
-対応する項目は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、hookが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
+対応する項目は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、フックが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する手段で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
 `<名前>`は前の段の出力から取る値である。
@@ -123,12 +123,12 @@ CLI以外を確かめる場合は、次の表のうち該当する手段で、�
 | 機能 | 隔離した代表操作と期待結果 |
 | --- | --- |
 | CLI | 以下のWI・レビューの記録・設定を操作し、結果と保存先を比べる |
-| `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` と、runnerの担当の判定を確かめる `progress_agents_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、既定のローカル読取と対象絞り込みを確かめる |
+| `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` と、ランナーの担当の判定を確かめる `progress_agents_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、既定のローカル読取と対象絞り込みを確かめる |
 | `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | process-loopと担当を同時に動かした時の障害 | 下記「障害を重ねた確認」で、守る条件が全部守られることを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と、終わった後にプロセスが残らないことを確かめる |
-| 委譲先の起動の本文とhookの案内の参照 | 下記「委譲先の起動の本文とhookの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
+| 委譲先の起動の本文とフックの案内の参照 | 下記「委譲先の起動の本文とフックの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
 
 MCPの代表操作は、リポジトリルートで次を実行する。
 
@@ -138,7 +138,7 @@ uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_
 
 公開ランチャーの`initialize`と`tools/list`、管理サービスを起動しないこと、標準入力を閉じた後の終了を確かめるテストである。
 
-hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。
+フック入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。
 
 ### 障害を重ねた確認
 
@@ -153,11 +153,11 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 操作の時刻がずれるため、同じ種で必ず再現するとは限らない。
 `--keep`で残した保存先は、読み終えたら消す。
 
-### 委譲先の起動の本文とhookの案内の参照の確認
+### 委譲先の起動の本文とフックの案内の参照の確認
 
 スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えたときに行う。
 起動の本文と案内は実装が組み立てるため、組み立て後に残る古い参照は、スキルや役割文書のファイルの検索では見つからない。
-隔離はpytestのfixtureが行うため、`<sandbox>`の準備は要らない。
+隔離はpytestのフィクスチャが行うため、`<sandbox>`の準備は要らない。
 
 1. 結果の置き場所`<B>`を、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. 検証対象のworktreeのルートで`VERIFY_OUT=<B> uv run --frozen pytest -p no:cacheprovider .claude/skills/verify/scripts/capture_startup_bodies.py`を実行する。
@@ -165,7 +165,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
    不成立があれば、参照を書いた文書か組み立ての実装を直し、同じコマンドで0件になるまで繰り返す。
 4. 確認を終えたら`rm -r -- <B>`で`<B>`を消す。
 
-採取する対象、結果の読み方、不成立に数えない参照は`.claude/skills/verify/references/startup-body-references.md`にある。
+採取する対象、結果の読み方、不成立として扱わない参照は`.claude/skills/verify/references/startup-body-references.md`にある。
 
 ### WIの投入から採用まで
 
@@ -174,17 +174,17 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 
 | 操作 | 期待する結果 |
 | --- | --- |
-| `atk wi add --dry-run --body-file <原稿>` | `成功:`の行と原稿の冒頭が出る。送り先のcommitは増えない |
+| `atk wi add --dry-run --body-file <原稿>` | `成功:`の行と原稿の冒頭が出る。送り先のコミットは増えない |
 | `atk wi add --body-file <原稿>` | 保存先`<S>/private-notes/<年>/<月>/<WI名>`が出る |
 | `atk wi list`、`atk wi show <WI名>` | 状態が`inbox`で、原稿の本文が出る |
 | `atk wi start-processing <WI名>` | `processing`へ移る |
 | `atk wi adopt <WI名> --note=検証で採用` | `adopted`へ移り、`atk wi list --state adopted`に並ぶ |
 
 最後に送り先の履歴を読む。
-初期化の後に投入、処理開始、採用の3件のcommitがあり、どれも`<WI名>`の1ファイルだけを変えている。
+初期化の後に投入、処理開始、採用の3件のコミットがあり、どれも`<WI名>`の1ファイルだけを変えている。
 本文は`state: adopted`で、`## 処理結果`の下に`メモ: 検証で採用`がある。
 
-処理候補の選定を確かめる時は、「操作」の手順1〜3の使い捨てのリポジトリ`<S>/target`を`--target-repo`へ渡して投入する（系統の指定は付けない）。
+処理候補の選定を確かめる時は、「操作」の手順1〜3の使い捨てのリポジトリ`<S>/target`を`--target-repo`へ渡して投入する（ブランチの指定は付けない）。
 `atk wi list --state=processable --selection-candidates --target-repo <S>/target --skip-pull --jsonl`に、投入したWIが`"ready":true`の1行で出る。
 この一覧はローカルの作業ツリーを使うため、URLを渡すと終了コード2になる。
 
@@ -236,7 +236,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 ### 誤りやすい点と対象外
 
 - ホストのディスクの空きが容量の10%を割ると、`atk`が標準エラーへ空きの警告を書く。
-  隔離した一時rootの使用量とは無関係のため、機能の失敗と区別する。
+  隔離した一時ルートの使用量とは無関係のため、機能の失敗と区別する。
 - ホームを隔離する。
   取得・保存はホーム配下の新旧の作業先を読み書きする。
 - この隔離環境には資格情報を入れず、実認証での委譲起動は合成CLIの試験と分ける。
@@ -252,7 +252,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 実環境の履歴と振り返り待ちを汚さないため、通常側の対照も別の評価領域から起動口で起動し、起動口が拒否した時や認証できない時も、`claude`の直接起動や通常の環境へ切り替えない。
 
 1. 評価領域は、ログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと、検証するプラグインの複製をその中に置く。
-   両側で、配布版のClaude Code・プラグイン・規範・hookと認証方法をそろえる。
+   両側で、配布版のClaude Code・プラグイン・規範・フックと認証方法をそろえる。
 2. `atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work -- claude -p ...`で起動する。
    起動口は、起動ごとに新しい専用ホームを作り、保存先が評価領域の外を指すか確かめられなければ、起動せず終了コード3で終わる。
    この確認の結果は`<評価領域>/launch-evidence.jsonl`に残る。
@@ -285,7 +285,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 
 #### 登録の判定
 
-待ちは並行するbatchが消化するため、件数の増減でなく会話IDで判定する。
+待ちは並行するバッチが消化するため、件数の増減でなく会話IDで判定する。
 
 1. 子が終了0で終わり、出力から会話ID（Claude Codeは`--output-format json`の`session_id`、Codexは`--json`の`thread.started`の`thread_id`）を得たことを確かめる。
    得られなければ起動の失敗とする。

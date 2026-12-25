@@ -97,7 +97,7 @@ def test_all_candidates_unresolvable_fails_preflight_with_each_reason(
     assert _NO_SOL_REASON in log and "reasoning effort max" in log
 
 
-@pytest.mark.cpu_limit(1.0, reason="実prepare・偽ホストの子プロセス・実Gitの報告同期を通してbatchの完了を検収する。")
+@pytest.mark.cpu_limit(1.0, reason="実prepare・偽ホストの子プロセス・実Gitの報告同期を通してバッチの完了を検収する。")
 def test_review_session_batch_runs_when_sol_family_is_missing(
     engine_env: _Env,
     tmp_path: pathlib.Path,

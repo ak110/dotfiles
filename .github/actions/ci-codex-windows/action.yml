@@ -1,12 +1,12 @@
 name: ci-codex-windows
 description: ci-codex-windowsの実処理
-# Windows境界テストと同じjobで続けて動かすと、そのjobがRunnerの速度の揺れで600秒の目標を超えたため、別のjobへ分けて並行させる。
+# Windows境界テストと同じジョブで続けて動かすと、そのジョブがRunnerの速度の揺れで600秒の目標を超えたため、別のジョブへ分けて並行させる。
 runs:
   using: composite
   steps:
     - uses: ./dotfiles/.github/actions/prepare-install-test
       with:
-        # ci-test-windowsと同じ理由で、作業ディスクのcheckoutをそのまま使う。
+        # ci-test-windowsと同じ理由で、作業ディスクのチェックアウトをそのまま使う。
         place: 'false'
     - name: Codex CLI 0.163.0の導入
       shell: pwsh
@@ -20,6 +20,6 @@ runs:
       working-directory: ${{ env.DOTFILES_DIR }}
       run: uv run --frozen --python 3.15 pytest -v -p no:cacheprovider bin/atk_launcher_test.py bin/update_dotfiles_launcher_test.py
     - name: 失敗時の診断ログを保存
-      # 時間上限で止まったjobはcancelledで終わるため、その場合も原因調査用のログを残す。
+      # 時間上限で止まったジョブはcancelledで終わるため、その場合も原因調査用のログを残す。
       if: ${{ failure() || cancelled() }}
       uses: ./dotfiles/.github/actions/upload-diagnostic-logs

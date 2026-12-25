@@ -62,10 +62,10 @@ class VersionCheck:
             elif self.status == "mismatch":
                 status = "Git OIDが不一致（未反映）"
         if other_publication is not None:
-            status = f"公開バージョンと不一致（同じOIDの{other_publication}系統と一致）"
+            status = f"公開バージョンと不一致（同じOIDの{other_publication}ブランチと一致）"
         running = self.running_label or _label(self.running)
         if self.unfetched is not None:
-            return f"{self.service}: 公開commitが未取得（稼働バージョン: {running}、公開: {self.unfetched[:12]}）"
+            return f"{self.service}: 公開コミットが未取得（稼働バージョン: {running}、公開: {self.unfetched[:12]}）"
         published = self.published_label or _label(self.published)
         return f"{self.service}: {status}（稼働バージョン: {running}、公開バージョン: {published}）"
 
@@ -144,7 +144,7 @@ _published_generation = functools.lru_cache(maxsize=4)(published_distribution.se
 class RunningCode:
     """起動した`atk serve`のコードの版を答える。
 
-    中身が同じ配布物が公開し直されても再起動しないため、元のcommitと版番号は、公開中の配布物の世代が稼働中と同じ間、
+    中身が同じ配布物が公開し直されても再起動しないため、元のコミットと版番号は、公開中の配布物の世代が稼働中と同じ間、
     照会のたびに読み直す。
     作業ツリーから動く時は、起動した時のHEADを答える。
     pyfltr: allow-comment(判断の理由)
@@ -159,7 +159,7 @@ class RunningCode:
         if revision is not None and revision != startup_revision(self._dotfiles):
             revision = None
         self._identity = ServeIdentity(revision, generation, _manifest_version(root) if self._released else None)
-        # 照会の前に中身の違う配布物が公開されると、元のcommitを知る手段がなくなる。 pyfltr: allow-comment(判断の理由)
+        # 照会の前に中身の違う配布物が公開されると、元のコミットを知る手段がなくなる。 pyfltr: allow-comment(判断の理由)
         self._read_published_source()
 
     def identity(self) -> ServeIdentity:
@@ -171,8 +171,8 @@ class RunningCode:
 
     def _read_published_source(self) -> None:
         if self._released:
-            # `pytools/_internal/local_plugin_release.py`の公開は一覧、元のcommitの順に書く。
-            # 逆の順に読めば、次の配布物のcommitを今の版と取り違えない。
+            # `pytools/_internal/local_plugin_release.py`の公開は一覧、元のコミットの順に書く。
+            # 逆の順に読めば、次の配布物のコミットを今の版と取り違えない。
             # pyfltr: allow-comment(連動先)
             source = full_oid(published_distribution.published_source(self._dotfiles))
             published = published_distribution.published_root(self._root)
@@ -477,15 +477,15 @@ def show_versions(
         unresolved |= check.status != "match" and other is None
     if not checks:
         status = _checkout_status(repo, target)
-        labels = {"match": "公開commitを含む", "mismatch": "公開commitを含まない", None: "確認不能"}
+        labels = {"match": "公開コミットを含む", "mismatch": "公開コミットを含まない", None: "確認不能"}
         print(f"作業ツリー（{repo}）: {labels[status]}")
         if status != "match":
-            print("`update-dotfiles`で公開commitを反映した後に、同じコマンドで再確認してください。")
+            print("`update-dotfiles`で公開コミットを反映した後に、同じコマンドで再確認してください。")
             unresolved = True
     if published is not None and branch is not None:
         tracking = _publication_branch(_origin_tracking_ref(repo))
         if tracking != branch:
-            print(f"照合系統: {branch}、追跡系統: {tracking or '確認不能'}")
+            print(f"照合ブランチ: {branch}、追跡ブランチ: {tracking or '確認不能'}")
     if isolated_agents is not None:
         directory, identity = isolated_agents
         print(f"CLIが選ぶ隔離領域: {directory}（agents_serverの稼働バージョン: {_label(identity)}）")
@@ -495,9 +495,9 @@ def show_versions(
     mismatches = [check for check in checks if check.status != "match"]
     if mismatches:
         if not unresolved:
-            print("検収対象の配布系統を確認してください。")
+            print("検収対象の配布ブランチを確認してください。")
         elif any(check.unfetched is not None for check in checks):
-            print(f"`git -C {repo} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。")
+            print(f"`git -C {repo} fetch origin`で公開コミットを取り込んだ後に、同じコマンドで再確認してください。")
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1

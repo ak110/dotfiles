@@ -54,7 +54,7 @@ def test_progress_reads_allocation_from_the_lane_registration(
 
 
 @pytest.mark.cpu_limit(
-    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.137秒。"
+    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.137秒。"
 )
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -98,7 +98,7 @@ async def test_adding_wi_after_finalization_refreshes_same_lane_and_finalizes_ag
         foreign = git_repository.init_repository(tmp_path / "foreign", initial_branch="main", commit_message="別リポジトリ")
         record_path = pathlib.Path(record["record_path"])
         before_reject = record_path.read_bytes()
-        with pytest.raises(ActionableError, match="Git共通ディレクトリ・統合先branchと一致しない"):
+        with pytest.raises(ActionableError, match="Git共通ディレクトリ・統合先ブランチと一致しない"):
             prepare_lane_owner_inputs(role, {**launch_input, "統合先worktree": str(foreign)})
         assert record_path.read_bytes() == before_reject
         monkeypatch.setattr(lane_create, "_initial_launch_time", lambda: next_time)

@@ -7,7 +7,7 @@ import pathlib
 import sys
 from collections.abc import Sequence
 
-# 非対話の公開コマンドはhookから繰り返し起動される。対話端末の復旧だけが使う依存は、
+# 非対話の公開コマンドはフックから繰り返し起動される。対話端末の復旧だけが使う依存は、
 # 実行体へ引き渡すまで読み込まない。 pyfltr: allow-comment(判断の理由)
 lazy import asyncio
 
@@ -124,7 +124,7 @@ def uses_startup_features(arguments: Sequence[str]) -> bool:
 def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
     """`-C`・`--cd`のない対話起動へ起動したディレクトリを補う。
 
-    `--remote`で接続したTUIは自身のcwdを送らず、管理daemonのcwdで会話を始めるため、通常起動と同じ作業ルートを保つ。
+    `--remote`で接続したTUIは自身のcwdを送らず、管理デーモンのcwdで会話を始めるため、通常起動と同じcwdを保つ。
     pyfltr: allow-comment(判断の理由)
     """
 
@@ -169,7 +169,7 @@ async def _run(binary: pathlib.Path, arguments: list[str], *, timeout: float, fu
         env=codex_runtime.shared_daemon_environment(environment),
     )
     if started is None or started.returncode != 0:
-        print(f"Codexの管理daemonを起動できない: {common.format_cli_error(started)}。codex doctorで確認する", file=sys.stderr)
+        print(f"Codexの管理デーモンを起動できない: {common.format_cli_error(started)}。codex doctorで確認する", file=sys.stderr)
         return 1
     async with RecoveryBridge(str(binary), environment, codex_runtime.codex_home(), timeout=timeout, full=full) as bridge:
         environment[_TOKEN_ENV] = bridge.token

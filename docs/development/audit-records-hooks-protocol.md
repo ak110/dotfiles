@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/agent-hook-design/references/hook-implementation.md：hookスクリプトの基本プロトコル：2026年11月29日
+## agent-basics/skills/agent-hook-design/references/hook-implementation.md：フックスクリプトの基本プロトコル：2026年11月29日
 
 Linux上でClaude Code 2.1.332を起動し、専用設定だけを読み込ませた。
 
@@ -36,17 +36,17 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 
 再検証では上の2回を実行し、`hooks.jsonl`と`jobs.jsonl`の時刻をケースごとに比べ、応答の`backgroundTaskId`と通知のタスクID、通知の`tool_use_id`・`status`・`output_file`が一致するかを確かめる。
 別ターンの配送は、明示指定のJSONで引数を`timeout-case`に置き換えてBashを追加で起動せずにターンを終え、通知の`prompt_id`と`transcript_path`の記録のユーザー行の`promptId`が一致することを確かめる。
-実行中の配送と失敗記録は、`AGENT_TOOLKIT_STORAGE_ROOT`に空の専用ディレクトリを指定して観測する（`XDG_STATE_HOME`だけを付け替えるとhookが隔離の混在として拒否する）。
+実行中の配送と失敗記録は、`AGENT_TOOLKIT_STORAGE_ROOT`に空の専用ディレクトリを指定して観測する（`XDG_STATE_HOME`だけを付け替えるとフックが隔離の混在として拒否する）。
 その際、候補の`agent-toolkit/hooks/hooks.json`の`PreToolUse`・`PostToolUse`・`PostToolUseFailure`・`UserPromptSubmit`・`Stop`の登録を専用設定へ足す。
 足した登録の`${CLAUDE_PLUGIN_ROOT}`は、候補の`agent-toolkit`の絶対パスに置き換える。
-観測用のコマンドは、各イベントで候補hookとは別の登録として残し、候補版の5イベントと同時に動かす。
+観測用のコマンドは、各イベントで候補フックとは別の登録として残し、候補版の5イベントと同時に動かす。
 5秒後に終了1の`<D>/pytest sample_test.py`を背景で、12秒後に終了0の`<D>/hold`を前景で順に起動させてターンを終え、`queued_command`の`origin.kind`と、`Stop`後のセッション状態で`verification_bugfix`が親の記録に残ることを確かめる。
 
 ## agent-basics/skills/agent-hook-design/references/hook-implementation.md：組織向け設定：2026年11月15日
 
 - 観測日: 2026年11月12日までの調査（Claude Code 2.1.322）と、2026年11月15日の公式資料の確認。
   doorをdelivery/queueへ限定した後もsession.appendの省略通知が続いた。
-  公式資料の確認は2.1.324以降のremote marketplaceの組織mod認識条件を含む。
+  公式資料の確認は2.1.324以降のリモートマーケットプレイスの組織mod認識条件を含む。
 - 2.1.325の実機比較: 同じ一時modへ無条件の`session.receive`と`session.append`（`queue|delivery`）を登録した。
   背景Bashの2秒待機の完了通知は、appendで同じtask-idとcompleted状態を取得でき、receiveには入力がなかった。
   このため完了検知はappendに登録する。
@@ -61,7 +61,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
   10,000文字の制限は各JSON文字列と通常の標準出力へ個別に適用され、超過時はセッション内の保存ファイルと最大2,000文字のプレビューへ置き換わる。
   標準エラー44,224文字が接頭辞込み44,346文字で全文届いた結果は、2026-10-19の既存調査記録に由来する。
 - 観測したバージョン: 標準エラー配送の観測はClaude Code 2.1.303。
-- 再検証手段: 固定したBash操作のPreToolUseへ、連番本文と末尾の`END-MARK-QZX`を標準エラーへ出力して終了2を返すhookを装着する。
+- 再検証手段: 固定したBash操作のPreToolUseへ、連番本文と末尾の`END-MARK-QZX`を標準エラーへ出力して終了2を返すフックを装着する。
   stream-jsonのツール結果との全文一致とモデルが回答した末尾を比べる。
   JSON各値と通常の標準出力は10,000文字の前後で保存先とプレビューを確認する。
 
@@ -80,7 +80,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 `run_in_background`で起動したBashジョブが、`type`を`shell`、`status`を`running`とする要素として`background_tasks`へ現れた。
 再検証は同3節を読み、Stopフックへ渡る入力を捕捉して`background_tasks`の有無と要素の構造を確認する。
 
-## agent-basics/skills/agent-hook-design/references/hook-implementation.md：hookスクリプトの基本プロトコル：2026年9月2日
+## agent-basics/skills/agent-hook-design/references/hook-implementation.md：フックスクリプトの基本プロトコル：2026年9月2日
 
 2026年9月2日、Claude Code公式ドキュメント<https://code.claude.com/docs/en/hooks.md>の`Common input fields`節と`SubagentStop`節で確認した。
 再検証は同2節を読む。
@@ -92,7 +92,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 同ドキュメントにも同じ3分類が記載されていた。
 再検証は同ドキュメントの`Matcher patterns`節を取得し、`strings`で抽出した関数が空値と`"*"`を短絡することを確認する。
 
-## agent-basics/skills/agent-hook-design/references/hook-implementation.md：hookスクリプトの基本プロトコル：2026年9月6日
+## agent-basics/skills/agent-hook-design/references/hook-implementation.md：フックスクリプトの基本プロトコル：2026年9月6日
 
 2026年9月6日、Claude Code 2.1.263で次を確認した。
 地の文を1文書いた直後に同じ応答で`Bash`を1回呼ぶ指示を与え、その呼び出しの`PreToolUse`が受領した`transcript_path`の内容を捕捉した。
@@ -100,7 +100,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 実行後の同じJSONLには、同一の`message.id`を持つ思考ブロック、テキストブロックおよびツール呼び出しの3エントリが並んでいた。
 再検証は同じ指示を与えて発火時点のJSONLの内容と実行後の内容を比較する。
 
-## agent-basics/skills/agent-hook-design/references/hook-implementation.md：hookスクリプトの基本プロトコル：2026年10月7日
+## agent-basics/skills/agent-hook-design/references/hook-implementation.md：フックスクリプトの基本プロトコル：2026年10月7日
 
 2026年10月7日、Claude Code 2.1.292の環境で公式ドキュメント<https://code.claude.com/docs/en/hooks.md>を取得し、`PostToolUseFailure`節と`PermissionDenied`節を確認した。
 前者は実行を始めたツールの失敗で発火し、`additionalContext`を受理する。
@@ -116,14 +116,14 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
   2026年11月10日には、組み込みのweb-fetchとExploreの起動に対するPreToolUseの警告が起動を止めず、起動の結果と同時に表示された。
 - 再検証: 公式Hooksリファレンスの「PreToolUse decision control」と「Add context for Claude」を再取得する。
   `additionalContext`が「alongside the tool result」としてエージェントへ届き、「on the next model request」で読まれる記述が残るかを確かめる。
-  実機では、PreToolUseで`additionalContext`だけを返すhookを置いて`Agent`ツールを呼び、呼び出しが実行されたうえで通知がツール結果と同時に表示されることを確かめる。
+  実機では、PreToolUseで`additionalContext`だけを返すフックを置いて`Agent`ツールを呼び、呼び出しが実行されたうえで通知がツール結果と同時に表示されることを確かめる。
 
 ## agent-toolkit/skills/host-claude-code/SKILL.md：Code Modeでのツールの探索と実行結果の回収：2026年11月25日
 
-2026年11月25日、Claude Code 2.1.332でCode Modeを有効にしたセッションの観測（20261125-112019-003.md）では、REPL内の読み取りとBashの呼び出し・結果は、REPL終了時の同じ時刻印でセッション記録に追加された。
+2026年11月25日、Claude Code 2.1.332でCode Modeを有効にしたセッションの観測（20261125-112019-003.md）では、REPL内の読み取りとBashの呼び出し・結果は、REPL終了時の同じタイムスタンプでセッション記録に追加された。
 同じREPL内の待機後にはまだ現れなかった。
 同セッションでは`send_to_user`と`AskUserQuestion`もREPL終了時に記録され、送信成功の戻り値はJSON文字列だった。
 
 再検証ではCode Modeを有効にした新規セッションで、REPL内で無害な読み取りを行い、待機後に同セッションの記録の行数とツール名を取得する。
-REPL終了後に同じ記録を取り直し、呼び出しと結果の有無・時刻印を比べる。
+REPL終了後に同じ記録を取り直し、呼び出しと結果の有無・タイムスタンプを比べる。
 Claude CodeのバージョンとREPL内外の取得時点を記録する。

@@ -16,7 +16,7 @@
 
   処理中から戻ったまま次の一手がないAWIは、標準エラーの警告に名前と操作が出る。
 
-  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（系統の登録があれば`target_branch`も）で分ける。
+  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（ブランチの登録があれば`target_branch`も）で分ける。
 - 語句での検索は`atk wi grep --state=processable <語>`を使う。
 - 候補の出力順（`high`・`normal`・`low`、同じ段では登録の古い順）に上から割り当てる。
   順番を選び直さないのは、着手できるのに後から来たWIに追い越され、48時間以上始まらないWIが出ていたためである。
@@ -47,7 +47,7 @@
 - 〔変〕は本文だけでなく先行の状態による区別の変化も示すので、前の判断を見直す。
 - 別の場所のprocess-loopが処理中のWIと同じ機能・画面・ファイルを変える通常のAWIは、自分の場所に重なるレーンがなければ、1回だけその場所に任せてよい。
   処理中のWIと`owner`は、割り当てる前に`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で見る。
-  重なりに数えるのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、`公開後の確認`のWIは数えない。
+  重なりとみなすのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、`公開後の確認`のWIは含めない。
   任せる時は、`judgment selection`の判断を`別の場所に任せる: <場所>`で始めて記録する。
   そのWIは割り当ての列から外れ、次のキューの再判定で列に戻る（重なりを理由に待たせ続けると、多くと重なるWIほど順番が来ない）。
   相手の場所の稼働を`atk wi process-loop status`で確かめられない時と、処理中の一覧を読めない時は、任せずに割り当てる（待たせるより、後で競合を直す方が損失が小さい）。
@@ -124,7 +124,7 @@ WIへの保存、`方針確認`の合意、`投入前レビュー`は、レー�
 - 対象は、`source`が`surplus-improvement`のWIと、常駐で改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIである。
 - `surplus-improvement`のWIを選ぶのは、リセットまでに通常のWIが使う分を引いても、サブスクの枠が余る見込みの製品（ClaudeかCodex）がある時だけとする。
   見込みは`atk config usage`で確かめる。
-  当たらない時は未着手のまま残し、単回実行ではその回の対象に数えない。
+  当たらない時は未着手のまま残し、単回実行ではその回の対象に含めない。
 - 通常のWIと別の新しい`--lane`を、`atk lane create`に`--subscription-only <claude|codex>`を付けて作る。
   このレーンを`cwd`にして起動した担当は、子と孫も含めてその製品のサブスクの枠だけで動き、枠が尽きたらリセットまで待つ。
   候補の表は、このレーンを通常のWIの追加先から外す。
@@ -137,12 +137,12 @@ WIへの保存、`方針確認`の合意、`投入前レビュー`は、レー�
   別のレーンへ移すのは、担当が実装を始めていないWIだけとし、元のレーンから外してから移す先へ足す。
   元のレーンに残すWIがない時は、`atk lane delete --lane <元のレーン> --discard`で回収してから足す。
   `--discard`は残った成果を退避せずに捨てる。
-  先に元のレーンの作業ツリーで、`git log <統合先branch>..HEAD`と`git status --short`の両方が空であることを確かめ、どちらかに出力があれば移さずに元のレーンで続ける。
+  先に元のレーンの作業ツリーで、`git log <統合先ブランチ>..HEAD`と`git status --short`の両方が空であることを確かめ、どちらかに出力があれば移さずに元のレーンで続ける。
 - `atk lane create`は割り当てと同時に着手する。
   オーケストレーターは作成前に、作業場所が別でも対象リポジトリの開発手順で開始時の基点と公開CIの条件を確かめる。
   `not_started_wis`は割り当てに残すが、示された理由が解けるまで着手させない。
   `dropped_wis`は別の会話か場所で処理中なので担当に渡さない。
   既に処理中の項目は状態を戻さず再開する。
-- レーンごとに独立した作業用worktreeとbranchを用意し、`所有登録`（`atk lane create`の出力の`record_path`）をレーン担当へ渡す。
+- レーンごとに独立した作業用worktreeとブランチを用意し、`所有登録`（`atk lane create`の出力の`record_path`）をレーン担当へ渡す。
   専用worktreeでは共有Git設定やフックを書き換える初期化を避け、検証に要る依存と設定だけをそろえる。
 - `方針確認`の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは実装へ直行させず、通常の`exec`へ渡して方針を確かめる。

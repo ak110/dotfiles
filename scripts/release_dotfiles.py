@@ -1,12 +1,12 @@
 #!/usr/bin/env -S uv run --frozen python
-"""dotfilesのリリースbranchを、CIが成功したdevelopの候補から作る。
+"""dotfilesのリリースブランチを、CIが成功したdevelopの候補から作る。
 
-`candidate`は便の締切までにpush CIが成功したdevelopの最新のcommitを選び、採番が要るプラグインを示す。
-`prepare`は候補をcheckoutした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・commitを行い、
-originにないrelease branchを作ってpushする。名前にかかわらずrelease branchがoriginにあればpushせずに失敗する。
-`release-assets`はrelease branchの先端に対応するatk-launcherとstatusLineのGitHub Releaseが公開済みかを確かめる。
+`candidate`は便の締切までにプッシュ時のCIが成功したdevelopの最新のコミットを選び、採番が要るプラグインを示す。
+`prepare`は候補をチェックアウトした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・コミットを行い、
+originにないリリースブランチを作ってプッシュする。名前にかかわらずリリースブランチがoriginにあればプッシュせずに失敗する。
+`release-assets`はリリースブランチの先端に対応するatk-launcherとstatusLineのGitHub Releaseが公開済みかを確かめる。
 masterを追跡するホストは取り込んだソースのReleaseを名指しで取得するため、マージ前にこの確認を通す。
-採番と生成物の同期には候補自身のscriptsを使うため、本スクリプトを持たない世代の候補も扱える。
+採番と生成物の同期には候補自身のスクリプトを使うため、本スクリプトを持たない世代の候補も扱える。
 手順は`.claude/skills/release-dotfiles/SKILL.md`にある。
 """
 
@@ -94,7 +94,7 @@ def _wi_commits(repo: pathlib.Path, master: str, develop: str, names: tuple[str,
     for name in names:
         found = [fields[0] for fields in records if len(fields) == 2 and name in _WI_LINE.findall(fields[1])]
         if not found:
-            raise ValueError(Check.MISTAKE.explain(f"WI {name} を記すcommitがmasterへ未反映のdevelopに無い"))
+            raise ValueError(Check.MISTAKE.explain(f"WI {name} を記すコミットがmasterへ未反映のdevelopに無い"))
         commits += found
     return commits
 
@@ -117,9 +117,9 @@ def select_candidate(
     result: dict[str, object] = {"develop": develop, "master": master, "cutoff": cutoff.isoformat()}
     if best is None:
         if required:
-            reason = f"締切までに{'、'.join(required_wis)}の修正を含むdevelopのcommitのCIが成功していない"
+            reason = f"締切までに{'、'.join(required_wis)}の修正を含むdevelopのコミットのCIが成功していない"
             return {**result, "candidate": None, "reason": reason}
-        return {**result, "candidate": None, "reason": "締切までにCIが成功したdevelopのcommitが無い"}
+        return {**result, "candidate": None, "reason": "締切までにCIが成功したdevelopのコミットが無い"}
     candidate = best["headSha"]
     unreleased = release_content.unreleased(repo, master, candidate)
     if unreleased is None:
@@ -145,11 +145,11 @@ def _run_candidate_script(repo: pathlib.Path, script: str, *args: str) -> None:
 
 def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -> dict[str, object]:
     if not branch.startswith("release/"):
-        raise ValueError(Check.MISTAKE.explain("release branchの名前はrelease/で始める"))
+        raise ValueError(Check.MISTAKE.explain("リリースブランチの名前はrelease/で始める"))
     if _oid(repo, "HEAD") != candidate:
         raise ValueError(Check.AUTHORITY.explain(f"作業ツリーのHEADが候補{candidate}と異なる"))
     if _git(repo, "status", "--porcelain").stdout.strip():
-        raise ValueError(Check.DATA.explain("作業ツリーに未commitの変更がある"))
+        raise ValueError(Check.DATA.explain("作業ツリーに未コミットの変更がある"))
     ref = f"refs/heads/{branch}"
     _require_free_release(repo)
     master = _oid(repo, "origin/master")
@@ -173,7 +173,7 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     release_verification.verify(repo, head)
     _require_free_release(repo)
     pushed = _git(repo, "push", "--porcelain", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}", check=False)
-    # 同じOIDのbranchが先に作られるとpushは「up to date」で成功するため、新規作成だけを成功とする。
+    # 同じOIDのブランチが先に作られるとプッシュは「up to date」で成功するため、新規作成だけを成功とする。
     # pyfltr: allow-comment(外部制約)
     if not any(line.split("\t")[:2] == ["*", f"{head}:{ref}"] for line in pushed.stdout.splitlines()):
         raise ValueError(f"{branch}を新しく作れなかった: {(pushed.stdout + pushed.stderr).strip()}")
@@ -192,7 +192,7 @@ def release_assets(repo: pathlib.Path, head: str) -> dict[str, object]:
     if not problems:
         return {**result, "published": True}
     next_step = (
-        "マージせずに止める。release branchのCIと、それに続くRelease Rust binariesのworkflowの結果を"
+        "マージせずに止める。リリースブランチのCIと、それに続くRelease Rust binariesのワークフローの結果を"
         "gh run listで確かめ、失敗を直して公開を終えてから同じコマンドで再確認する。"
     )
     return {**result, "published": False, "problems": problems, "next": next_step}
@@ -201,34 +201,34 @@ def release_assets(repo: pathlib.Path, head: str) -> dict[str, object]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    select_help = "締切までにCIが成功したdevelopの最新のcommitを選ぶ。originにrelease/*があれば停止する。"
+    select_help = "締切までにCIが成功したdevelopの最新のコミットを選ぶ。originにrelease/*があれば停止する。"
     select = commands.add_parser("candidate", help=select_help, description=select_help)
     select.add_argument("--receipt", type=pathlib.Path, help="定時便の判定結果を保存する新規ファイル。")
     select.add_argument("--cutoff", type=datetime.datetime.fromisoformat, required=True, help="締切（時差付きISO 8601）。")
     select.add_argument(
-        "--require-wi", action="append", default=[], help="緊急便で候補に含める修正のWI名（commitのWI:行）。複数指定可能。"
+        "--require-wi", action="append", default=[], help="緊急便で候補に含める修正のWI名（コミットのWI:行）。複数指定可能。"
     )
-    prepare_help = "候補の作業ツリーで採番・検証し、originに無いrelease branchを作ってpushする。"
+    prepare_help = "候補の作業ツリーで採番・検証し、originに無いリリースブランチを作ってプッシュする。"
     build = commands.add_parser(
         "prepare",
         help=prepare_help,
         description=prepare_help
-        + "originにrelease/*が1本でもあれば、pushせずに失敗する。"
-        + "pushは作ったcommitの完全OIDからrefs/heads/<--branch>への新規作成に限る。",
+        + "originにrelease/*が1本でもあれば、プッシュせずに失敗する。"
+        + "プッシュは作ったコミットの完全OIDからrefs/heads/<--branch>への新規作成に限る。",
     )
-    build.add_argument("--worktree", type=pathlib.Path, required=True, help="候補のOIDをcheckoutしたworktreeの絶対パス。")
+    build.add_argument("--worktree", type=pathlib.Path, required=True, help="候補のOIDをチェックアウトしたworktreeの絶対パス。")
     build.add_argument("--candidate", required=True, help="candidateが選んだ完全OID。")
     build.add_argument(
         "--branch", required=True, help="release/<YYYY-MM-DD>-<HH>（緊急便はrelease/<YYYY-MM-DD>-urgent-<HHMM>）。"
     )
     build.add_argument("--bump", action="append", default=[], help="<プラグイン名>=<patch|minor|major>。複数指定可能。")
-    assets_help = "release branchの先端に対応するatk-launcherとstatusLineのReleaseが公開済みかを確かめる。"
+    assets_help = "リリースブランチの先端に対応するatk-launcherとstatusLineのReleaseが公開済みかを確かめる。"
     published = commands.add_parser(
         "release-assets",
         help=assets_help,
         description=assets_help + "公開済みなら終了0で確かめたタグを、未公開なら終了1で欠けている内容と次の操作をJSONで出す。",
     )
-    published.add_argument("--head", required=True, help="release branchの先端のOID（PRのheadRefOid）。")
+    published.add_argument("--head", required=True, help="リリースブランチの先端のOID（PRのheadRefOid）。")
     args = parser.parse_args(argv)
     try:
         repo = args.worktree if args.command == "prepare" else pathlib.Path.cwd()

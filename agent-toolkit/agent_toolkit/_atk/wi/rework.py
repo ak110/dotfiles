@@ -1,4 +1,4 @@
-"""列から戻った枝は、中身と経緯を知る場所が直す。
+"""マージキューから戻ったブランチは、中身と経緯を知る場所が直す。
 戻す操作と着手し直す操作の間に、ほかの場所が同じWIへ着手するのを防ぐ。
 渡した場所の常駐が止まっていれば誰も直さないため、期限を付ける。 pyfltr: allow-comment(判断の理由)
 """
@@ -13,7 +13,7 @@ from agent_toolkit._atk.wi.constants import WI_REWORK_KEY
 from agent_toolkit._common import display_time
 
 LIMIT = datetime.timedelta(hours=1)
-"""戻した枝は`high`で、`high`の担当は1時間以内に動き始める決まりに合わせる。 pyfltr: allow-comment(判断の理由)"""
+"""戻したブランチは`high`で、`high`の担当は1時間以内に動き始める決まりに合わせる。 pyfltr: allow-comment(判断の理由)"""
 
 
 def handed_off() -> dict[str, str]:

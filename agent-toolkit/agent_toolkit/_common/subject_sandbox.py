@@ -35,7 +35,7 @@ _SIOCSIFFLAGS = 0x8914
 _IFF_UP_RUNNING = 0x41
 _PRIVATE_TEMPORARY = ("/tmp", "/var/tmp", "/dev/shm")  # noqa: S108 -- 名前空間の中だけの空の領域を重ねる先
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
-# `-I`は`PYTHONPATH`も読まないため、配布rootを引数で渡して`sys.path`の先頭へ入れてから起動する。
+# `-I`は`PYTHONPATH`も読まないため、配布ルートを引数で渡して`sys.path`の先頭へ入れてから起動する。
 # pyfltr: allow-comment(外部制約)
 _BOOTSTRAP = (
     "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
@@ -94,7 +94,7 @@ def _make_writable(directory: str) -> None:
 
 def module_command(module: str, *arguments: str) -> list[str]:
     """作業領域の模造モジュールを読まないよう`-I`で起動する。
-    共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布rootを明示して読み込む。
+    共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布ルートを明示して読み込む。
     pyfltr: allow-comment(判断の理由)
     """
     return [sys.executable, "-I", "-c", _BOOTSTRAP, str(_PACKAGE_ROOT), module, *arguments]

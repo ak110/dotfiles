@@ -37,7 +37,7 @@ def _process_references() -> tuple[list[str], list[str]]:
                 and (active := process.environ().get("VIRTUAL_ENV"))
             ):
                 references.append(active)
-            # 公開launcherは環境内Pythonの絶対パスをargv[0]へ渡す。 pyfltr: allow-comment(判断の理由)
+            # 公開ランチャーは環境内Pythonの絶対パスをargv[0]へ渡す。 pyfltr: allow-comment(判断の理由)
             try:
                 references.append(process.exe())
             except psutil.AccessDenied as error:

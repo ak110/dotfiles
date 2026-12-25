@@ -6,7 +6,7 @@ import subprocess
 import pytest
 import review_eval
 from _review_eval_test_helpers import _cleanup_argv, _results
-from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがfixtureとして収集する。
+from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがフィクスチャとして収集する。
 from agent_toolkit._atk import trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._common import commit_hook_environment

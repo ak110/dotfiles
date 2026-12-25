@@ -57,7 +57,7 @@ def settle(notes: pathlib.Path) -> None:
             try:
                 _commit(notes, tracked, message)
             except subprocess.CalledProcessError:
-                # commitできない保存を残すと、以後の同期が全て止まる。 pyfltr: allow-comment(判断の理由)
+                # コミットできない保存を残すと、以後の同期が全て止まる。 pyfltr: allow-comment(判断の理由)
                 _undo(notes, tracked)
     record.unlink()
 

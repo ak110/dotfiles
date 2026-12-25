@@ -171,7 +171,7 @@ export function register(on: On): void {
           } else {
             ok = true;
             reason = "変更反映を予約した。まだ反映完了ではない。現在のターンを終えて反映結果を待て。" +
-              (request.input.targets.includes("agents_server") ? "agents_serverの再接続は実行中の子turnを中断し、既存の復旧で同じセッションを再開する。" : "");
+              (request.input.targets.includes("agents_server") ? "agents_serverの再接続は実行中の子ターンを中断し、既存の復旧で同じセッションを再開する。" : "");
           }
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {

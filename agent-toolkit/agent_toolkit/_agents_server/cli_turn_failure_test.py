@@ -65,7 +65,7 @@ def test_antigravity_quota_and_model_rejection_exclude_even_after_the_turn_start
 async def test_failure_log_carries_the_message_when_stderr_is_empty(caplog: pytest.LogCaptureFixture) -> None:
     session = state.SessionState(session_id="s", cwd="/", engine="agy", model="gemini")
     with caplog.at_level(logging.ERROR, logger=cli_turn._LOG.name):  # noqa: SLF001  # 失敗ログの出力先を直接観測する
-        cli_turn._record_failure(session, TimeoutError(), "")  # noqa: SLF001  # turn境界の失敗の記録を直接起こす
+        cli_turn._record_failure(session, TimeoutError(), "")  # noqa: SLF001  # ターン境界の失敗の記録を直接起こす
     record = next(record.getMessage() for record in caplog.records if "cli_session_failure" in record.getMessage())
     assert "message=TimeoutError" in record
     assert session.status == "failed"

@@ -342,7 +342,7 @@ class Spending:
         if recorded or states:
             with self._write() as db:
                 assert db is not None
-                # 記録を読む間に会話の次の仕事が始まると、その応答を前の仕事に数えてしまうため、次の照会に任せる。
+                # 記録を読む間に会話の次の仕事が始まると、その応答を前の仕事に含めてしまうため、次の照会に任せる。
                 # pyfltr: allow-comment(判断の理由)
                 current = _boundaries(db, sessions_read)
                 moved = {
@@ -377,7 +377,7 @@ class Spending:
             row.ended_at = row.closed_at
 
     def _completion(self, session_id: str, engine: str, started_at: float) -> float | None:
-        """異常終了と追送の仕事は、担当のDBに残るturnの名前が起動時と違う。会話は1つずつ仕事をするため、時刻だけで決める。
+        """異常終了と追送の仕事は、担当のDBに残るターンの名前が起動時と違う。会話は1つずつ仕事をするため、時刻だけで決める。
         pyfltr: allow-comment(判断の理由)
         """
         try:

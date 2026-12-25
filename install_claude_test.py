@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from _test_helpers import assert_no_installer_writes, installer_runners, make_command_stubs, read_log_lines, run_installer
-from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa: F401  # pytestがfixtureとして収集する。
+from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa: F401  # pytestがフィクスチャとして収集する。
 
 
 @pytest.mark.parametrize("kind", installer_runners())

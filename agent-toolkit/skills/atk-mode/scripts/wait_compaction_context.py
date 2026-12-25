@@ -58,8 +58,8 @@ def wait_context(session_id: str, command: str, environment: Mapping[str, str] |
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--session-id", required=True, help="Claudeメインのsession ID")
-    parser.add_argument("--command", required=True, help="背景起動したBashのcommand原文")
+    parser.add_argument("--session-id", required=True, help="ClaudeメインのセッションID")
+    parser.add_argument("--command", required=True, help="背景起動したBashのコマンド原文")
     args = parser.parse_args()
     try:
         result = wait_context(args.session_id, args.command)

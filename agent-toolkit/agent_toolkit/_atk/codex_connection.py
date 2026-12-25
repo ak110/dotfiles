@@ -48,8 +48,8 @@ def _api_providers() -> dict[ConnectionKind, str]:
     if providers["credits"] and providers["credits"] == providers["payg"]:
         raise ValueError(
             Check.AUTHORITY.explain(
-                f"codex_credits_providerとcodex_payg_providerに同じprovider ID（{providers['credits']}）を設定している。"
-                "接続先とキーが別のproviderを`config.toml`へ定義し、それぞれへ設定する"
+                f"codex_credits_providerとcodex_payg_providerに同じプロバイダーID（{providers['credits']}）を設定している。"
+                "接続先とキーが別のプロバイダーを`config.toml`へ定義し、それぞれへ設定する"
             )
         )
     return {kind: provider for kind, provider in providers.items() if provider}
@@ -87,9 +87,11 @@ def _configured_provider(kind: ConnectionKind) -> str:
     else:
         key = "codex_credits_provider"
     if not (provider := config.resolve_mutable_setting(key)):
-        raise ValueError(Check.AUTHORITY.explain(f"atk config set {key}で専用providerを指定してください。"))
+        raise ValueError(Check.AUTHORITY.explain(f"atk config set {key}で専用プロバイダーを指定してください。"))
     if kind == "credits" and provider in {SUBSCRIPTION_PROVIDER, config.resolve_mutable_setting("codex_payg_provider")}:
-        raise ValueError(Check.AUTHORITY.explain("--creditsにはサブスクリプション・従量課金とは別の専用providerが必要です。"))
+        raise ValueError(
+            Check.AUTHORITY.explain("--creditsにはサブスクリプション・従量課金とは別の専用プロバイダーが必要です。")
+        )
     return provider
 
 
@@ -225,4 +227,4 @@ def _toml_value(value: Any) -> str:
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
     if isinstance(value, dict):
         return "{" + ", ".join(f"{_toml_key(str(key))} = {_toml_value(item)}" for key, item in value.items()) + "}"
-    raise ValueError(Check.MISTAKE.explain(f"config.tomlのprovider定義に-cで渡せない値がある: {type(value).__name__}"))
+    raise ValueError(Check.MISTAKE.explain(f"config.tomlのプロバイダー定義に-cで渡せない値がある: {type(value).__name__}"))

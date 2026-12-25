@@ -1,4 +1,4 @@
-"""Function hooks moduleはPythonの関数を呼べないため、`agent-toolkit/hooks/register.ts`の`isDelegated`が同じ条件を持つ。
+"""Function hooksのモジュールはPythonの関数を呼べないため、`agent-toolkit/hooks/register.ts`の`isDelegated`が同じ条件を持つ。
 条件を変える場合は両方を変える。 pyfltr: allow-comment(連動先)
 """
 
@@ -30,19 +30,19 @@ FINAL_RESPONSE_NOTICE = (
     "agents_serverの委譲元が受け取るのは最後の応答の本文だけである。"
     "完了報告を書いた後に作業を続けた場合は、最後の応答へ完了報告の全文を書き直せ（前の応答を参照して省かない）。"
 )
-"""agents_serverは最後のturnの最終応答だけを委譲元へ返すため、続けた後の追記だけでは先の完了報告が失われる。
+"""agents_serverは最後のターンの最終応答だけを委譲元へ返すため、続けた後の追記だけでは先の完了報告が失われる。
 pyfltr: allow-comment(判断の理由)
 """
 
 LIGHTWEIGHT_LAUNCH_KINDS = frozenset({"explore", "shell", "write"})
 """定義元は`_agents_server/launch_prompts.py`の`LIGHTWEIGHT_LAUNCH_KINDS`である。
-層の順序で`_common`からimportできないためコピーを置き、一致は`_agents_server/launch_prompts_test.py`が確かめる。
+層の順序で`_common`からインポートできないためコピーを置き、一致は`_agents_server/launch_prompts_test.py`が確かめる。
 pyfltr: allow-comment(連動先)
 """
 
 
 def is_delegated(environ: Mapping[str, str]) -> bool:
-    """Codex backendの委譲先は`AGENT_TOOLKIT_DELEGATED_SESSION`を持たないため、`AGENT_TOOLKIT_OWNER_SESSION`も入
+    """Codexバックエンドの委譲先は`AGENT_TOOLKIT_DELEGATED_SESSION`を持たないため、`AGENT_TOOLKIT_OWNER_SESSION`も入
     力とする。 pyfltr: allow-comment(判断の理由)
     """
     return environ.get(DELEGATED_SESSION_ENV) == "1" or bool(environ.get(OWNER_SESSION_ENV))
@@ -127,6 +127,14 @@ def launch_environment(prompt: str) -> dict[str, str]:
         environment[SLOT_PRIORITY_ENV] = "1"
     environment.update(provisional_exclusion_environment(prompt))
     return environment
+
+
+EVALUATION_SUBJECT_ENV = "AGENT_TOOLKIT_EVALUATION_SUBJECT"
+"""委譲先の印は委譲先向けの通知を変えるため流用しない。 pyfltr: allow-comment(判断の理由)"""
+
+
+def is_evaluation_subject(environ: Mapping[str, str]) -> bool:
+    return environ.get(EVALUATION_SUBJECT_ENV) == "1"
 
 
 PROVISIONAL_EXCLUDE_ENV = "AGENT_TOOLKIT_PROVISIONAL_EXCLUDE"

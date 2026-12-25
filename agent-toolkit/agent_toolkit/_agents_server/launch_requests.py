@@ -238,7 +238,7 @@ def append_handoff_instruction(prompt: str, instruction: str) -> str:
     return (
         f"{prompt.rstrip()}\n\n{HANDOFF_INSTRUCTION_HEADING}\n\n"
         "次の指示は前任の終了後に委譲元が渡したもので、上の前任の作業の復元には含まれない。"
-        "最初のturnで前任の作業と合わせて処理し、この指示を処理せずに完了を返さない。\n\n"
+        "最初のターンで前任の作業と合わせて処理し、この指示を処理せずに完了を返さない。\n\n"
         f"{instruction.strip()}\n"
     )
 
@@ -747,7 +747,7 @@ def handoff_notice(path: pathlib.Path | None) -> str:
         record_line + "継続なら既存の引き継ぎ記録を読む。セッション記録・"
         "WI・計画・Git履歴から戻せない再開情報がなければファイルを作らない。"
         "書く時は、OSで観測した現在時刻と、(1)開くファイルや記録の所在、"
-        "(2)そこから戻せない値（未回収のID、未commitの差分、棄却した案と理由）、(3)次に行う操作だけを短く書く。",
+        "(2)そこから戻せない値（未回収のID、未コミットの差分、棄却した案と理由）、(3)次に行う操作だけを短く書く。",
         source="agents-server",
         kind="work-contract",
     )

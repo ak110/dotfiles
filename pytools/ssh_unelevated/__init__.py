@@ -1,5 +1,5 @@
 # PYTHON_ARGCOMPLETE_OK
-"""管理者グループのユーザーでWindowsのOpenSSHへ入ると、セッションはUACで昇格したtokenで動き、そこで書いたファイルを同じ
+"""管理者グループのユーザーでWindowsのOpenSSHへ入ると、セッションはUACで昇格したトークンで動き、そこで書いたファイルを同じ
 ユーザーの普段のプロセスが読めなくなりうる。 pyfltr: allow-comment(外部制約)
 """
 

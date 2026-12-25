@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import config_env, config_resolution, config_settings
+from agent_toolkit._atk.config_keys import CONNECTION_KINDS
 from agent_toolkit._atk.config_resolution import connection_order, payg_budget_status
-from agent_toolkit._atk.config_settings import CONNECTION_KINDS
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import next_action
 from agent_toolkit._common.rejection import Check

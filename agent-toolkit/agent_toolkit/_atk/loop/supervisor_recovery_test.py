@@ -99,7 +99,7 @@ def _just_failed(supervisor: sv.Supervisor, ops: _Ops, orchestrator: str) -> Non
 def _unreachable(supervisor: sv.Supervisor, ops: _Ops, orchestrator: str) -> None:
     ops.status[orchestrator] = sv.UNREACHABLE
     (supervisor.directory / "stop.json").write_text("{}", encoding="utf-8")
-    assert supervisor.step(NOW + 5, "gen-1") == "continue", "1回の照会の失敗ではturnの途中かもしれない"
+    assert supervisor.step(NOW + 5, "gen-1") == "continue", "1回の照会の失敗ではターンの途中かもしれない"
 
 
 @pytest.mark.parametrize("arrange", [_usage_wait, _launch_refused, _just_failed, _unreachable])

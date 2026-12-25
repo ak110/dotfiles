@@ -24,6 +24,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.config_keys import CONNECTION_KINDS
 from agent_toolkit._atk.config_resolution import (
     claude_weekly_guard_enabled,
     codex_auto_reset_enabled,
@@ -39,7 +40,6 @@ from agent_toolkit._atk.config_resolution import (
     resolve_mutable_setting,
 )
 from agent_toolkit._atk.config_settings import (
-    CONNECTION_KINDS,
     MODEL_TYPES,
     ConfiguredRepository,
     atomic_write,
@@ -69,7 +69,7 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import auth_store, config_accounts, git_sync
+lazy from agent_toolkit._atk import auth_store, config_accounts, config_local_migration, git_sync
 lazy from agent_toolkit._atk.loop_state import service as _loop_service
 lazy from agent_toolkit._atk.wi import background_sync
 
@@ -194,7 +194,10 @@ def account_setting_guidance(key: str) -> str:
 
 
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
-    return config_shared_migration.update_shared_settings(path, lambda current: current | updates)
+    changed = config_shared_migration.update_shared_settings(path, lambda current: current | updates)
+    if _config_settings.SHARED_COPY.keys & updates.keys():
+        config_local_migration.copy_saved_weekly(path)
+    return changed
 
 
 def _public_setting(key: str) -> str:
@@ -204,7 +207,13 @@ def _public_setting(key: str) -> str:
     )
 
 
-def _warn_private_notes_typo() -> None:
+def _warn_unused_environment() -> None:
+    for old, renamed in _config_settings.RENAMED_KEYS.items():
+        if (name := _config_settings.config_env_name(old)) in runtime_environment.environment():
+            _outcome.report_warning(
+                f"環境変数{name}は改名したため使われません",
+                next_action=f"{_config_settings.config_env_name(renamed.name)}で指定してください",
+            )
     wrong_private_notes = _config_settings.config_env_name("private_notes")
     if wrong_private_notes in runtime_environment.environment():
         _outcome.report_warning(
@@ -214,7 +223,7 @@ def _warn_private_notes_typo() -> None:
 
 
 def setting_paths(home: pathlib.Path) -> dict[str, str]:
-    _warn_private_notes_typo()
+    _warn_unused_environment()
     return {
         "config_dir": str(_config_settings.config_dir()),
         "state_dir": str(_state_paths.state_dir()),
@@ -251,7 +260,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
             key
             for key in settings
             if key in shared
-            and key not in local
+            and (key in _config_settings.SHARED_SETTING_KEYS or key not in local)
             and key not in _config_settings.ACCOUNT_SETTING_ENGINE
             and key not in temporary
             and not runtime_environment.environment().get(_config_env_name(key))
@@ -279,7 +288,7 @@ def _cmd_config_clear(args: argparse.Namespace) -> None:
     default = config_defaults.default_value(args.key)
     config_verify.verify_saved_setting(args.key, default)
     shown = env_values.public(args.key, default) or "空文字列"
-    result = "保存値を外した" if changed else "保存値は無い"
+    result = "既定値へ戻した" if changed else "既定値のまま"
     _outcome.report_success(f"{result}: {args.key}（既定値: {shown}）{config_verify.override_note(args.key)}")
 
 
@@ -311,6 +320,8 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
     settings = setting_paths(home)
     if "gemini_api_key" in requested_keys:
         raise ValueError(Check.MISTAKE.explain(env_values.GEMINI_MIGRATION))
+    for key in requested_keys:
+        _config_settings.check_renamed(key)
     available = [*settings, *_config_settings.MUTABLE_KEY_DEFAULTS, *_config_settings.MODEL_DEFAULTS]
     unknown_keys = [key for key in requested_keys if key not in available]
     if unknown_keys:
@@ -349,6 +360,7 @@ def validate_set(key: str, value: str | None, *, account: str | None = None, cle
         raise ValueError(Check.MISTAKE.explain(_config_settings.PERMISSION_GUIDANCE))
     if key == "gemini_api_key":
         raise ValueError(Check.MISTAKE.explain(env_values.GEMINI_MIGRATION))
+    _config_settings.check_renamed(key)
     if key in _config_settings.MODEL_DEFAULTS:
         raise _next_action.ActionableError(
             Check.MISTAKE.explain(f"{key}の代わりに{key}sを指定してください。{_config_settings.STAGE_MODEL_GUIDANCE}"),
@@ -415,7 +427,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     save_mutable_settings({args.key: value})
     config_verify.verify_saved_setting(args.key, value)
     following = ""
-    if config_defaults.is_default_value(args.key, value):
+    if config_defaults.unsaved_default(args.key, value):
         following = f"（既定値と同じため保存値を外した）{config_verify.override_note(args.key)}"
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}{following}")
     if args.key == auth_store.SETTING and value == "true":
@@ -481,7 +493,7 @@ def resolve_available_catalog(
 
 
 _ACCOUNT_HELP = (
-    "アカウントごとの値を読み書きする。`codex:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
+    "アカウントごとの値を読み書きする。`codex:<識別子>`か、そのキーのエンジンで直近に観測したアカウントを指す`current`。"
     "対象キー: " + "、".join(_config_settings.ACCOUNT_SETTING_ENGINE)
 )
 

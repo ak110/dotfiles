@@ -239,7 +239,7 @@ async def test_start_nobody_takes_is_withdrawn_and_runs_on_the_current_side(
         (row,) = connection.execute("SELECT id, state FROM agents").fetchall()
     assert row["state"] == "closed"
     assert runner.run(row["id"]) == 0
-    assert place.prompts == [], "取り下げた起動をrunnerも実行した"
+    assert place.prompts == [], "取り下げた起動をランナーも実行した"
 
 
 @pytest.mark.asyncio

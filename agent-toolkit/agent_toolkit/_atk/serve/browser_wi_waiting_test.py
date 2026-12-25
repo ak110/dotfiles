@@ -226,7 +226,7 @@ async def test_waiting_view_has_no_repository_select_and_shows_short_names(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "保存と、ページをまたぐ前後の移動を標準キーで操作できる。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.797秒）。"
+        "保存と、ページをまたぐ前後の移動を標準キーで操作できる。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.797秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

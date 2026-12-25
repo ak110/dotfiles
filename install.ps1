@@ -20,7 +20,7 @@ if (-not (Get-Command chezmoi -ErrorAction SilentlyContinue)) {
 
 $dotfilesDir = Join-Path $env:USERPROFILE 'dotfiles'
 if (-not (Test-Path $dotfilesDir)) {
-    Write-Host "$dotfilesDir にリポジトリを clone します..."
+    Write-Host "$dotfilesDir にリポジトリをクローンします..."
     git clone https://github.com/ak110/dotfiles.git $dotfilesDir
     if ($LASTEXITCODE -ne 0) { throw "git clone が失敗しました (exit=$LASTEXITCODE)" }
 }

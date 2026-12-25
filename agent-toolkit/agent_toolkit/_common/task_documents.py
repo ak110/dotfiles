@@ -262,7 +262,7 @@ def parse_startup_documents(values: object, accepted: frozenset[str]) -> tuple[S
             raise ValueError(f"startup_documentsの要素は参照の文字列か{{document, when}}で指定する: {value!r}")
         reference = entry.get("document")
         if not isinstance(reference, str) or not STARTUP_DOCUMENT_REFERENCE.fullmatch(reference):
-            raise ValueError(f"startup_documentsの参照は`<plugin名>:<スキル名>/<相対パス>.md`で指定する: {reference!r}")
+            raise ValueError(f"startup_documentsの参照は`<プラグイン名>:<スキル名>/<相対パス>.md`で指定する: {reference!r}")
         try:
             when = parse_when(entry["when"], accepted) if "when" in entry else ()
         except ValueError as error:

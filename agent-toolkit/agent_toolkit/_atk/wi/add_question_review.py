@@ -83,7 +83,7 @@ def _recorded_verdict(session_id: str) -> tuple[str, str]:
     launches = [event for conversation in previous for event in _recorded_events(conversation)] + events
     if not any(event.kind in ("user", "developer", "injected") and _is_review_launch(event.text or "") for event in launches):
         raise WebInputError(
-            Check.MISTAKE.explain(f"question_reviewのsessionは、{_REVIEW_ROLE}の担当の記録ではありません: {session_id}"),
+            Check.MISTAKE.explain(f"question_reviewのセッションは、{_REVIEW_ROLE}の担当の記録ではありません: {session_id}"),
             next_action=_REVIEW_NEXT_ACTION,
         )
     replies = [event.text for event in events if event.kind == "assistant" and event.text]

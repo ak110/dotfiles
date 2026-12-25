@@ -40,7 +40,7 @@ def has_user_text(session_id: str, needle: str, environment: Mapping[str, str]) 
 def _object(value: str, source: str) -> dict[str, Any]:
     parsed = json.loads(value)
     if not isinstance(parsed, dict):
-        raise ValueError(f"OpenCode記録がJSON objectでない: {source}")
+        raise ValueError(f"OpenCode記録がJSONオブジェクトでない: {source}")
     return parsed
 
 

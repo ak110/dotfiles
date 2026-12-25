@@ -109,7 +109,7 @@ public class Program {
 @pytest.fixture(name="native_program", scope="module")
 def _native_program(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
     if os.name != "nt" or _PS is None:
-        pytest.skip("Win32 native実行体とWindows PowerShellが必要")
+        pytest.skip("Win32ネイティブ実行体とWindows PowerShellが必要")
     root = tmp_path_factory.mktemp("bootstrap-native")
     output = root / "stub.exe"
     build = root / "build.ps1"
@@ -166,7 +166,7 @@ def _run_stage(
             [str(_PS), "-NoProfile", "-File", str(script)],
             capture_output=True,
             # Windows PowerShell 5.1は標準エラーをコンソールのコードページ（日本語環境ではcp932）で書く。
-            # 厳密なUTF-8復号ではreader threadが例外で止まり、stderrがNoneになって失敗の診断を失う。
+            # 厳密なUTF-8復号では読み取りスレッドが例外で止まり、stderrがNoneになって失敗の診断を失う。
             # pyfltr: allow-comment(外部制約)
             encoding=encoding or ("oem" if os.name == "nt" else "utf-8"),
             errors="replace",

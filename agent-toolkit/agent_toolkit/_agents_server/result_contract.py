@@ -105,7 +105,7 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
     reported = reported_classifications(message)
     if freeform and "runtime_unavailable" in reported and not has_runtime_evidence(session, message):
         return (
-            "runtime_unavailableに対応する、このturnの失敗した呼び出しを確認できません。"
+            "runtime_unavailableに対応する、このターンの失敗した呼び出しを確認できません。"
             "続けられる作業を続けるか、失敗した呼び出しの結果の文を24文字以上そのまま引用してください。"
             "予算・時間枠・ツール回数枠の自己推定は実行不能の証拠になりません"
         )

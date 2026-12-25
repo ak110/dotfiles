@@ -74,7 +74,7 @@ def _validate_identifiers(identifiers: list[str]) -> None:
     if any(_IDENTIFIER_RE.fullmatch(identifier) is None for identifier in identifiers):
         raise _next_action.ActionableError(
             Check.MISTAKE.explain("10進数の正の整数でも`dependabot:<番号>`でもない識別子がある"),
-            next_action="reviewは10進数の正の整数、Dependabotアラートは`dependabot:<番号>`で指定する",
+            next_action="レビューは10進数の正の整数、Dependabotアラートは`dependabot:<番号>`で指定する",
         )
 
 
@@ -86,7 +86,7 @@ def _read_records(path: Path) -> dict[str, dict[str, Any]]:
     except (OSError, ValueError) as error:
         raise _unreadable_records(path, str(error)) from error
     if not isinstance(records, dict):
-        raise _unreadable_records(path, "JSONのobjectではない")
+        raise _unreadable_records(path, "JSONのオブジェクトではない")
     return records
 
 
@@ -127,8 +127,8 @@ def _record_lock() -> Generator[None]:
 def _validate_revision(revision: str | None) -> str | None:
     if revision is not None and _REVISION_RE.fullmatch(revision) is None:
         raise _next_action.ActionableError(
-            "default_branchのrevisionが完全なcommit SHAではない",
-            next_action="--revisionへ監査で確認した40桁の16進commit SHAを指定する",
+            "default_branchのリビジョンが完全なコミットSHAではない",
+            next_action="--revisionへ監査で確認した40桁の16進コミットSHAを指定する",
         )
     return revision.lower() if revision is not None else None
 
@@ -169,7 +169,7 @@ def _query_graphql(owner: str, name: str, query: str, *, number: int | None = No
 def _connection(data: dict, field: str, number: int | None) -> dict:
     repository = data.get("repository")
     if not isinstance(repository, dict):
-        raise _graphql_error("Copilot監査対象のrepositoryを取得できない")
+        raise _graphql_error("Copilot監査対象のリポジトリを取得できない")
     parent = repository if number is None else repository.get("pullRequest")
     connection = parent.get(field) if isinstance(parent, dict) else None
     page = connection.get("pageInfo") if isinstance(connection, dict) else None
@@ -326,26 +326,26 @@ def dependabot_pending(repository: str) -> DependabotPending:
 def _default_revision(repository: str, branch: str) -> str:
     try:
         response = _gh_rest(
-            f"repos/{repository}/commits/{urllib.parse.quote(branch, safe='')}", operation="default_branchのrevision取得"
+            f"repos/{repository}/commits/{urllib.parse.quote(branch, safe='')}", operation="default_branchのリビジョン取得"
         )
     except _Forbidden as forbidden:
-        raise _dependabot_error(f"default_branchのrevision取得が拒否された: {forbidden.message}") from forbidden
+        raise _dependabot_error(f"default_branchのリビジョン取得が拒否された: {forbidden.message}") from forbidden
     revision = response.get("sha") if isinstance(response, dict) else None
     if not isinstance(revision, str) or _REVISION_RE.fullmatch(revision) is None:
-        raise _dependabot_error("default_branchのrevisionを応答から取得できない")
+        raise _dependabot_error("default_branchのリビジョンを応答から取得できない")
     return revision.lower()
 
 
 def _default_branch(repository: str) -> str:
     try:
-        response = _gh_rest(f"repos/{repository}", operation="GitHub APIの`default_branch`で指定されたbranchの取得")
+        response = _gh_rest(f"repos/{repository}", operation="GitHub APIの`default_branch`で指定されたブランチの取得")
     except _Forbidden as forbidden:
         raise _dependabot_error(
-            f"GitHub APIの`default_branch`で指定されたbranchの取得が拒否された: {forbidden.message}"
+            f"GitHub APIの`default_branch`で指定されたブランチの取得が拒否された: {forbidden.message}"
         ) from forbidden
     branch = response.get("default_branch") if isinstance(response, dict) else None
     if not isinstance(branch, str) or not branch:
-        raise _dependabot_error("GitHub APIの`default_branch`で指定されたbranchを応答から取得できない")
+        raise _dependabot_error("GitHub APIの`default_branch`で指定されたブランチを応答から取得できない")
     return branch
 
 
@@ -385,16 +385,16 @@ def _pending(repository: str) -> int:
         )
         for review in review_nodes:
             if not isinstance(review, dict):
-                raise _graphql_error("Copilot reviewのノードが不正である")
+                raise _graphql_error("Copilotレビューのノードが不正である")
             identifier = review.get("databaseId")
             if _copilot_author(review.get("author")):
                 if not isinstance(identifier, int) or isinstance(identifier, bool) or identifier <= 0:
-                    raise _graphql_error("Copilot reviewのdatabaseIdが不正である")
+                    raise _graphql_error("CopilotレビューのdatabaseIdが不正である")
                 if str(identifier) not in recorded:
                     reviews.add((number, identifier))
         for thread in thread_nodes:
             if not isinstance(thread, dict):
-                raise _graphql_error("Copilot review threadのノードが不正である")
+                raise _graphql_error("Copilotレビュースレッドのノードが不正である")
             comments = thread.get("comments")
             first = comments.get("nodes") if isinstance(comments, dict) else None
             if (
@@ -402,7 +402,7 @@ def _pending(repository: str) -> int:
                 or not isinstance(first, list)
                 or any(not isinstance(comment, dict) for comment in first)
             ):
-                raise _graphql_error("Copilot review threadの状態または先頭commentが不正である")
+                raise _graphql_error("Copilotレビュースレッドの状態または先頭コメントが不正である")
             if not thread["isResolved"] and first and _copilot_author(first[0].get("author")):
                 threads.add(number)
     dependabot = dependabot_pending(repository)
@@ -475,16 +475,16 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     )
     list_parser = _atk_help.add_command(subcommands, "list", **_atk_help.HELP["atk review-audit list"])
     list_parser.add_argument("--repo", help=_REPO_HELP)
-    list_parser.add_argument("--revision", help="このcommit SHAで有効なDependabot判定だけを列挙する。")
+    list_parser.add_argument("--revision", help="このコミットSHAで有効なDependabot判定だけを列挙する。")
     pending_parser = _atk_help.add_command(subcommands, "pending", **_atk_help.HELP["atk review-audit pending"])
     pending_parser.add_argument("--repo", help=_REPO_HELP)
     mark_parser = _atk_help.add_command(subcommands, "mark", **_atk_help.HELP["atk review-audit mark"])
     mark_parser.add_argument("--repo", help=_REPO_HELP)
-    mark_parser.add_argument("--revision", help="Dependabotの監査で確認したdefault_branchのcommit SHA。")
+    mark_parser.add_argument("--revision", help="Dependabotの監査で確認したdefault_branchのコミットSHA。")
     mark_parser.add_argument(
         "identifiers",
         nargs="+",
-        help="記録する識別子。reviewはdatabaseIdの正の整数、Dependabotアラートは`dependabot:<番号>`で指定する。",
+        help="記録する識別子。レビューはdatabaseIdの正の整数、Dependabotアラートは`dependabot:<番号>`で指定する。",
     )
 
 

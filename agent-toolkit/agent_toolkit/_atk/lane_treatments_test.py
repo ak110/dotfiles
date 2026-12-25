@@ -19,18 +19,18 @@ _PARTIAL = _PLAIN + "\n" + partial_record.body(_OID)
 @pytest.mark.parametrize(
     ("facts", "expected", "stops"),
     [
-        pytest.param(Facts(text=_PLAIN, commits=1), "adopt", False, id="commitあり"),
-        pytest.param(Facts(text=_PLAIN), "untouched", False, id="commitなし"),
-        pytest.param(Facts(text=_PARTIAL, commits=1), None, True, id="途中成果の後の新しいcommit"),
+        pytest.param(Facts(text=_PLAIN, commits=1), "adopt", False, id="コミットあり"),
+        pytest.param(Facts(text=_PLAIN), "untouched", False, id="コミットなし"),
+        pytest.param(Facts(text=_PARTIAL, commits=1), None, True, id="途中成果の後の新しいコミット"),
         pytest.param(Facts(text=_PARTIAL), "untouched", False, id="途中成果の2回目の取り込みで変更なし"),
         pytest.param(Facts("adopted", _PLAIN, 1), "done", False, id="採用で終了済み"),
         pytest.param(Facts("rejected", _PLAIN), "done", False, id="不採用で終了済み"),
         pytest.param(Facts("adopted", _PARTIAL, 2), "done", False, id="終了が記録に優先"),
         pytest.param(Facts("inbox", _PLAIN, 1), "untouched", False, id="戻したWIは採用しない"),
         pytest.param(Facts("hold", _PLAIN, 1), "untouched", False, id="保留のWIは採用しない"),
-        pytest.param(Facts(None, "", 1), None, True, id="原本なしのcommit"),
-        pytest.param(Facts(None), "untouched", False, id="原本もcommitもない"),
-        pytest.param(Facts(text=_PLAIN, landed=True), None, True, id="ほかのレーンが取り込んだcommitだけがある"),
+        pytest.param(Facts(None, "", 1), None, True, id="原本なしのコミット"),
+        pytest.param(Facts(None), "untouched", False, id="原本もコミットもない"),
+        pytest.param(Facts(text=_PLAIN, landed=True), None, True, id="ほかのレーンが取り込んだコミットだけがある"),
         pytest.param(
             Facts(text=_PARTIAL, landed=True), "untouched", False, id="取り込み済みの途中成果に今回は手を付けていない"
         ),
@@ -60,7 +60,7 @@ def test_treatment_without_choice(facts: Facts, expected: str | None, stops: boo
         ("untouched", Facts(), "untouched", None),
         ("untouched", Facts(landed=True), "untouched", None),
         ("done", Facts(), "untouched", None),
-        ("untouched", Facts(commits=1), "untouched", "扱わないWIのcommitが取り込みの範囲にある"),
+        ("untouched", Facts(commits=1), "untouched", "扱わないWIのコミットが取り込みの範囲にある"),
         ("untouched", Facts("adopted", commits=1), "done", None),
     ],
 )

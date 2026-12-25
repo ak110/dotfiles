@@ -327,7 +327,7 @@ def test_summary_follows_the_exact_report_and_is_pruned_at_24_hours(
     retired_lane_metrics.complete(registration, evidence)
     stored = retired_lane_metrics.read([owned], now)
     assert stored == (summary, report.parent), "同じ取り込み報告での再試行は初回の証拠を保持する"
-    assert retired_lane_metrics.read([owned, other], now) is None, "別repoの新しい同名レーンへ転用しない"
+    assert retired_lane_metrics.read([owned, other], now) is None, "別リポジトリの新しい同名レーンへ転用しない"
     assert retired_lane_metrics.read([owned, (integrated, "integrated", unrelated)], now) is None, "曖昧な報告は保留する"
 
     os.utime(key, (now, now))

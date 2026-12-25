@@ -371,7 +371,7 @@ try {
     [IO.File]::WriteAllBytes($runner, [Convert]::FromBase64String($RunnerBase64))
     $action = New-ScheduledTaskAction -Execute 'conhost.exe' -WorkingDirectory $env:USERPROFILE `
         -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`" -LeaveTaskJob -RunId $RunId"
-    # sshのセッションでは$env:USERDOMAINと$env:USERNAMEの組をSIDへ解決できないため、tokenの名前を使う。
+    # sshのセッションでは$env:USERDOMAINと$env:USERNAMEの組をSIDへ解決できないため、トークンの名前を使う。
     # pyfltr: allow-comment(外部制約)
     $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds ($TimeoutSeconds + 60)) `

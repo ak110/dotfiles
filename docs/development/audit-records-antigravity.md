@@ -55,15 +55,15 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 `session/new`は`model`・`thought_level`・`mode`の設定を返した。
 `gemini-4-hydrogen`・`low`で短い異なる返却を2回要求し、`session/load`で同じ会話IDに続く結果を受けた。
 2回とも`end_turn`と使用量を観測した。
-先行turnが`sleep 12`のツール呼び出しに達してから追送し、先行結果は`interrupted`、同じIDの新turnの結果は`completed`となった。
-別の実行中turnを明示中断し、同じIDで次の指示へ続いた。
+先行ターンが`sleep 12`のツール呼び出しに達してから追送し、先行結果は`interrupted`、同じIDの新ターンの結果は`completed`となった。
+別の実行中ターンを明示中断し、同じIDで次の指示へ続いた。
 ACPへ切り替える前の起動で作成した会話を`session/load`で開き、同じIDで新たな回答を受け取った。
 
-読み取り専用の子に定型句を返させる試行では、`invoke_subagent`の`tool_call`と、同じ`toolCallId`の完了更新が届き、親は同じturnで子の返却を受け取った。
+読み取り専用の子に定型句を返させる試行では、`invoke_subagent`の`tool_call`と、同じ`toolCallId`の完了更新が届き、親は同じターンで子の返却を受け取った。
 ACP通知のどちらにも子の会話IDや結果原本がなく、親の生成した文章にだけ会話IDが現れた。
-この文を機械の追跡根拠にはせず、別turnへの自動再開は保証しない。
+この文を機械の追跡根拠にはせず、別ターンへの自動再開は保証しない。
 再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
-子の試行では子の開始と完了が別turnにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
+子の試行では子の開始と完了が別ターンにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
 
 ### サブスクリプション接続の認証
 
@@ -106,7 +106,7 @@ agy 1.5.30の同梱の変更履歴によると、`auto`と`accept-edits`の会�
 ### 裏で動かした処理の完了による再開
 
 2026年12月17日、euryaleの委譲先（Gemini、`agy acp`、agy 1.5.32）のイベント記録を読んだ。
-担当1a3fdef0は、裏で動かした試験の実行中にツールを呼ばず「Waiting for the full test run.」とだけ応答し、25分後に処理の完了の知らせで同じturnが再開した（日本時間4時33分〜4時58分）。
+担当1a3fdef0は、裏で動かした試験の実行中にツールを呼ばず「Waiting for the full test run.」とだけ応答し、25分後に処理の完了の知らせで同じターンが再開した（日本時間4時33分〜4時58分）。
 同じ記録に、ほかの処理でも同じ形の待ちと再開があり、待つ前に`schedule`で期限を置いた例もある。
 再検証では、Geminiの担当に数分かかる処理を裏で動かさせ、`manage_task`を呼ばずに応答を終えさせる。
-`atk agents logs <session_id>`の記録で、完了の後に同じturnの応答が続くことを確かめる。
+`atk agents logs <session_id>`の記録で、完了の後に同じターンの応答が続くことを確かめる。

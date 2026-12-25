@@ -45,7 +45,7 @@ def stamp_installed(version_dir: Path) -> None:
 
 
 def last_installed_at(marketplace_cache: Path) -> float | None:
-    """版のディレクトリの更新時刻は使い始めた後のファイルの追加でも進むため、manifestの時刻で見る。
+    """版のディレクトリの更新時刻は使い始めた後のファイルの追加でも進むため、マニフェストの時刻で見る。
     pyfltr: allow-comment(判断の理由)
     """
     return max((path.stat().st_mtime for path in marketplace_cache.glob(str(_manifest(Path("*/*"))))), default=None)
@@ -93,7 +93,7 @@ def detach_version(version_dir: Path) -> bool:
 
 
 def retire_shadowing_versions(cache_root: Path, version: str) -> tuple[str, ...]:
-    """Codex 0.172.0はディレクトリ名を文字列の順で比べて最大のものを使い、バージョンの数値の大小、manifest、更新
+    """Codex 0.172.0はディレクトリ名を文字列の順で比べて最大のものを使い、バージョンの数値の大小、マニフェスト、更新
     時刻を見ない。
     例えば`2.326.0.9995`から`2.326.0.10035`に更新しても、両方が残ると`2.326.0.9995`を選び続ける。
     pyfltr: allow-comment(外部制約)

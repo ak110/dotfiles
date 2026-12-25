@@ -57,7 +57,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
         async with _at_viewport(page, width, height):
             await page.goto(screen_harness.base_url + "/settings")
             expect = playwright.async_api.expect
-            await expect(page.locator('[data-setting="weekly_research_x_env"]')).to_have_count(1)
+            await expect(page.locator('[data-setting="x_api_env"]')).to_have_count(1)
             for title, group, keys in (
                 (
                     "週次・自動実行",
@@ -65,7 +65,6 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
                     [
                         "weekly_research_auto_start",
                         "weekly_research_x_api",
-                        "weekly_research_x_env",
                         "weekly_meta_auto_start",
                         "session_review_auto_start",
                     ],
@@ -73,7 +72,17 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
                 (
                     "接続・資格情報",
                     "connections",
-                    ["claude_credits_env", "codex_payg_provider", "gemini_credits_api_key", "gemini_payg_api_key"],
+                    [
+                        "claude_credits_env",
+                        "claude_payg_env",
+                        "codex_credits_provider",
+                        "codex_payg_provider",
+                        "gemini_credits_api_key",
+                        "gemini_payg_api_key",
+                        "x_api_env",
+                        "protected_env_names",
+                        "protected_values",
+                    ],
                 ),
                 ("利用枠", "usage", ["gemini_payg_account", "gemini_payg_weekly_budget_usd"]),
                 ("環境", "other", ["agents_concurrency"]),
@@ -86,14 +95,17 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
                     )
                 for key in keys:
                     await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
+                if group == "connections":
+                    shown = page.locator("#settings-group-connections [data-setting]")
+                    assert await shown.evaluate_all("rows => rows.map(row => row.dataset.setting)") == keys
             await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(3)
             await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
-            await page.locator("#settings-search").fill("weekly_research_x")
+            await page.locator("#settings-search").fill("weekly_research")
             rows = page.locator("[data-setting]:visible")
             await expect(rows).to_have_count(2)
             assert set(await rows.evaluate_all("rows => rows.map(row => row.dataset.setting)")) == {
+                "weekly_research_auto_start",
                 "weekly_research_x_api",
-                "weekly_research_x_env",
             }
 
 

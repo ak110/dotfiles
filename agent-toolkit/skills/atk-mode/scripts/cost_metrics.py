@@ -711,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
         help="前期間の開始日時。--only ci専用。前期間の終了は--sinceの1マイクロ秒前。",
     )
     parser.add_argument(
-        "--batch-observation", action="store_true", help="振り返りbatchの起動区間ごとの工程観測だけを集計する。"
+        "--batch-observation", action="store_true", help="振り返りバッチの起動区間ごとの工程観測だけを集計する。"
     )
     parser.add_argument(
         "--ci-failure-evidence",

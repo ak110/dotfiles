@@ -28,13 +28,13 @@ def _skill_body(path: Path, plugin: str) -> str:
     text = path.read_text(encoding="utf-8")
     matched = re.fullmatch(r"---\n(.*?)\n---(?:\n(.*))?", text, re.DOTALL)
     if matched is None:
-        raise ValueError(f"skillのfrontmatterを取得できない: {path}")
+        raise ValueError(f"スキルのfrontmatterを取得できない: {path}")
     frontmatter = yaml.safe_load(matched[1])
     if not isinstance(frontmatter, dict) or frontmatter.get("name") != path.parent.name:
-        raise ValueError(f"skill名がディレクトリ名と一致しない: {path}")
+        raise ValueError(f"スキル名がディレクトリ名と一致しない: {path}")
     name = f"{plugin}-{path.parent.name}"
     if len(name) > 64 or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) is None:
-        raise ValueError(f"OpenCodeのskill名として受理できない: {name}")
+        raise ValueError(f"OpenCodeのスキル名として受理できない: {name}")
     frontmatter["name"] = name
     metadata = dict(frontmatter.get("metadata") or {})
     if frontmatter.get("disable-model-invocation") is True:
@@ -56,14 +56,14 @@ def _rules_body(root: Path) -> str:
         "作業の前と会話の圧縮の後に、`agent-toolkit-atk-mode`のスキルを読む。",
         "",
         f"agent-toolkit plugin root: `{toolkit.as_posix()}`。agent-basics plugin root: `{basics.as_posix()}`。",
-        "スキル本文の`${CLAUDE_PLUGIN_ROOT}`は、そのスキルを提供するpluginの上記rootへ読み替える。",
-        "`${CLAUDE_SKILL_DIR}`は、そのplugin rootの`skills/<元のスキル名>`へ読み替える。",
-        "スキル本文の相対参照も、対応するplugin rootの`skills/<元のスキル名>`を起点に解決する。",
+        "スキル本文の`${CLAUDE_PLUGIN_ROOT}`は、そのスキルを提供するプラグインの上記ルートへ読み替える。",
+        "`${CLAUDE_SKILL_DIR}`は、そのプラグインルートの`skills/<元のスキル名>`へ読み替える。",
+        "スキル本文の相対参照も、対応するプラグインルートの`skills/<元のスキル名>`を起点に解決する。",
         "`agent-toolkit:<名前>`はOpenCodeの`agent-toolkit-<名前>`、"
         "`agent-basics:<名前>`は`agent-basics-<名前>`に対応し、`skill`ツールのnameへ渡す。",
-        "参照資料と実行資源は対応するplugin rootから解決する。",
+        "参照資料と実行資源は対応するプラグインルートから解決する。",
         "モデルの自動選択を無効にしたスキルは、ユーザーが明示した時にだけ同じ名前で読み込む。",
-        "この導入はスキルを提供する。MCPサーバーとClaude Code用hookの登録は含まない。",
+        "この導入はスキルを提供する。MCPサーバーとClaude Code用フックの登録は含まない。",
         "OpenCodeからagents_serverを呼ばない。ホストに無い操作が必要なら、"
         "必要な操作と未完了の成果をユーザーまたは委譲元へ返す。",
         _END,
@@ -88,7 +88,7 @@ def sync(root: Path, destination: Path) -> bool:
     for plugin in _PLUGINS:
         skills = root / plugin / "skills"
         if not skills.is_dir():
-            raise ValueError(f"配布元のskillsが見つからない: {skills}")
+            raise ValueError(f"配布元のスキルが見つからない: {skills}")
         for skill in sorted(skills.iterdir()):
             if not (skill / "SKILL.md").is_file():
                 continue
@@ -96,9 +96,9 @@ def sync(root: Path, destination: Path) -> bool:
             target = destination / "skills" / name
             marker = target / _OWNER
             if target.is_symlink():
-                raise ValueError(f"配置先skillがシンボリックリンクであるため同期できない: {target}")
+                raise ValueError(f"配置先スキルがシンボリックリンクであるため同期できない: {target}")
             if target.exists() and (not marker.is_file() or marker.read_text(encoding="utf-8") != plugin):
-                raise ValueError(f"ユーザー所有のskillと配置先が重なる: {target}")
+                raise ValueError(f"ユーザー所有のスキルと配置先が重なる: {target}")
             skill_names.add(name)
             expected[marker] = plugin.encode("utf-8")
             for source in sorted(skill.rglob("*")):

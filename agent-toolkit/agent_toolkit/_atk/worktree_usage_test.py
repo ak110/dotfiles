@@ -69,7 +69,7 @@ def test_agent_lane_create_returns_handoff_without_copying_large_history(
 
 @pytest.mark.parametrize("condition", ["leased", "unmerged", "active-session", "identity-less-session"])
 @pytest.mark.cpu_limit(
-    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.114秒。"
+    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.114秒。"
 )
 def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolved(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], condition: str
@@ -109,7 +109,7 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
 
 
 @pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.764秒。"
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.764秒。"
 )
 def test_delete_treats_session_whose_recorded_processes_exited_as_finished(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -131,7 +131,7 @@ def test_delete_treats_session_whose_recorded_processes_exited_as_finished(
 
 
 @pytest.mark.cpu_limit(
-    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.011秒。"
+    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.011秒。"
 )
 def test_cleanup_uses_branch_refs_when_tags_have_the_same_names(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -154,7 +154,7 @@ def test_cleanup_uses_branch_refs_when_tags_have_the_same_names(
 
 
 @pytest.mark.cpu_limit(
-    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.978秒。"
+    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.978秒。"
 )
 def test_live_external_process_holds_worktree_until_it_ends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -272,7 +272,7 @@ def test_lane_skips_owner_release_only_for_exited_and_collected_session(
 
 
 @pytest.mark.cpu_limit(
-    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.640秒。"
+    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.640秒。"
 )
 def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
     tmp_path: pathlib.Path,
@@ -325,7 +325,7 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
 
 
 @pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.685秒。"
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.685秒。"
 )
 def test_exit_entrypoint_cleans_resources_even_when_interactive_host_is_unidentified(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -364,7 +364,7 @@ def test_integrate_ignores_session_outside_the_lane_worktree(
 
 
 @pytest.mark.cpu_limit(
-    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.739秒。"
+    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.739秒。"
 )
 def test_worktree_activity_ignores_nested_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -521,7 +521,7 @@ def test_release_deadline_keeps_delegated_cap(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.cpu_limit(
-    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.191秒。"
+    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.191秒。"
 )
 @pytest.mark.timeout(20)
 async def test_lane_releases_retained_executor_through_owner_monitor(
@@ -596,7 +596,7 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.cpu_limit(
-    4.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.419秒。"
+    4.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.419秒。"
 )
 async def test_lane_returns_independent_activity_after_owner_release_without_repeating(
     tmp_path: pathlib.Path,
@@ -661,7 +661,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
 
 
 @pytest.mark.cpu_limit(
-    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.734秒。"
+    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.734秒。"
 )
 def test_unreadable_registration_stops_destructive_operations_with_recovery(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -693,7 +693,7 @@ def test_unreadable_registration_stops_destructive_operations_with_recovery(
 
 
 @pytest.mark.cpu_limit(
-    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.205秒。"
+    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大2.205秒。"
 )
 def test_readable_registration_of_another_worktree_is_excluded_from_decision(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

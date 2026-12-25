@@ -27,8 +27,8 @@ class TestRun:
             ("旧配布物の削除", _make_step("cleanup", calls)),
             ("npm/pnpm サプライチェーン対策", _make_step("npmrc", calls, changed=True)),
             ("mise セットアップ", _make_step("mise", calls)),
-            ("Claude Code plugin のインストール", _make_step("plugins", calls)),
-            ("Codex plugin のインストール", _make_step("codex-plugins", calls)),
+            ("Claude Codeプラグインのインストール", _make_step("plugins", calls)),
+            ("Codexプラグインのインストール", _make_step("codex-plugins", calls)),
             ("libarchive (Windows)", _make_step("libarchive", calls)),
             ("atk serve 再起動 (Linux)", _make_step("atk-serve-restart-linux", calls)),
         ]
@@ -310,7 +310,7 @@ class TestRun:
         assert "完了:" not in captured.err
 
     def test_structured_outcome_preserves_changed_and_notices(self) -> None:
-        notice = post_apply_outcome.PostApplyNotice("Codex pluginを更新しました。")
+        notice = post_apply_outcome.PostApplyNotice("Codexプラグインを更新しました。")
         steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
             ("Codex plugin", _make_outcome_step(changed=True, notices=(notice,))),
         ]
@@ -322,7 +322,7 @@ class TestRun:
         assert results[0].notices == (notice,)
 
     def test_main_prints_deduplicated_notice_without_command(self, capsys: pytest.CaptureFixture[str]) -> None:
-        notice = post_apply_outcome.PostApplyNotice("Codex pluginを更新しました。")
+        notice = post_apply_outcome.PostApplyNotice("Codexプラグインを更新しました。")
         steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
             ("first", _make_outcome_step(changed=True, notices=(notice,))),
             ("second", _make_outcome_step(changed=True, notices=(notice,))),
@@ -334,12 +334,12 @@ class TestRun:
         assert exc_info.value.code == 0
         captured = capsys.readouterr()
         assert "codex app-server daemon restart" not in captured.out
-        assert captured.err.count("Codex pluginを更新しました。") == 1
-        assert captured.err.splitlines()[-1].endswith("Codex pluginを更新しました。")
+        assert captured.err.count("Codexプラグインを更新しました。") == 1
+        assert captured.err.splitlines()[-1].endswith("Codexプラグインを更新しました。")
 
     def test_main_keeps_notice_on_later_failure(self, capsys: pytest.CaptureFixture[str]) -> None:
         calls: list[str] = []
-        notice = post_apply_outcome.PostApplyNotice("Codex pluginを更新しました。")
+        notice = post_apply_outcome.PostApplyNotice("Codexプラグインを更新しました。")
         steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
             ("Codex plugin", _make_outcome_step(changed=True, notices=(notice,))),
             ("broken", _make_broken_step("broken", calls)),
@@ -351,12 +351,12 @@ class TestRun:
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert "失敗したステップ: broken" in captured.err
-        assert captured.err.splitlines()[-1].endswith("Codex pluginを更新しました。")
+        assert captured.err.splitlines()[-1].endswith("Codexプラグインを更新しました。")
 
     def test_main_keeps_notice_from_failed_codex_step(self, capsys: pytest.CaptureFixture[str]) -> None:
         calls: list[str] = []
         notice = post_apply_outcome.PostApplyNotice(
-            "外部pluginを更新しました。",
+            "外部プラグインを更新しました。",
             "codex app-server daemon restart",
         )
         assert notice.command is not None

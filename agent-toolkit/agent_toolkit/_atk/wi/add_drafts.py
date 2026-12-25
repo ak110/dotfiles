@@ -475,7 +475,7 @@ class DraftBasis:
 
     @staticmethod
     def _invalid_branch(candidate: str | None = None) -> WebInputError:
-        forms = "refs/heads/<ブランチ>、宛先に実在する / を含まないブランチ名、または取得済みの宛先ref（origin/<系統>）"
+        forms = "refs/heads/<ブランチ>、宛先に実在する / を含まないブランチ名、または取得済みの宛先ref（origin/<ブランチ>）"
         action = (
             f"--draft-baseのブランチには {candidate} を指定する"
             if candidate
@@ -528,7 +528,7 @@ def reject_unspecified_branch(
     if name in settings.branches and name != settings.default_branch:
         raise WebInputError(
             Check.MISTAKE.explain(
-                f"起草の基点は系統{name}を指すが、宛先の指定が無い原稿は既定の系統{settings.default_branch}へ保存される"
+                f"起草の基点はブランチ{name}を指すが、宛先の指定が無い原稿は既定のブランチ{settings.default_branch}へ保存される"
             ),
             next_action=(
                 f"{name}宛てなら`--target-branch {name}`か原稿のfrontmatterの`target_branch: {name}`を、"
@@ -547,5 +547,5 @@ def ensure_destinations(
         raw = metadata.get("target_repo", basis.repo)
         if not isinstance(raw, str) or resolve_repo_id_or_raise(raw) != basis.repo or branch != commit_branch:
             raise WebInputError(
-                Check.MISTAKE.explain("起草の基点を使う原稿の宛先が別repoまたは別系統"), next_action=DRAFT_BASIS_NEXT
+                Check.MISTAKE.explain("起草の基点を使う原稿の宛先が別リポジトリまたは別ブランチ"), next_action=DRAFT_BASIS_NEXT
             )

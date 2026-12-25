@@ -48,7 +48,7 @@ def conversations_of(session_id: str) -> list[Conversation]:
         else:
             found.append(Conversation(conversation, record))
     if not found:
-        report_failure(f"sessionの記録が見つかりません: {session_id}", next_action=MISSING_RECORD_NEXT_ACTION)
+        report_failure(f"セッションの記録が見つかりません: {session_id}", next_action=MISSING_RECORD_NEXT_ACTION)
     elif missing:
         report(
             f"{session_id}の会話{len(known)}件のうち{len(missing)}件は記録が見つからず、出力に含まれません: "
@@ -84,7 +84,7 @@ def export_logs(
             targets = targets[:latest]
     if not targets:
         report_failure(
-            "対象のsession記録が見つかりません",
+            "対象のセッション記録が見つかりません",
             next_action="`--project-dir`の作業ディレクトリを確かめるか、`--all`で全プロジェクトの記録を対象にする",
         )
         return 2
@@ -103,7 +103,7 @@ def export_logs(
             records, broken = session_record_format.parse_records(target.path.read_bytes())
         except OSError as error:
             report_failure(
-                f"sessionの記録を読めません: {target.session_id}: {error}", next_action=UNREADABLE_RECORD_NEXT_ACTION
+                f"セッションの記録を読めません: {target.session_id}: {error}", next_action=UNREADABLE_RECORD_NEXT_ACTION
             )
             return 2
         if broken:

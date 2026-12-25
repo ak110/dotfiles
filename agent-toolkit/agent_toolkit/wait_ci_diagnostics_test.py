@@ -113,7 +113,7 @@ class TestNextActionOnNonZeroExit:
                     "follow_target_fn": lambda _a: wait_ci.FollowTarget("diverged"),
                 },
                 wait_ci.EXIT_GH_ERROR,
-                ["push先のブランチが対象SHAを含まなくなった", "置き換えた主体と理由"],
+                ["プッシュ先のブランチが対象SHAを含まなくなった", "置き換えた主体と理由"],
             ),
         ],
     )
@@ -198,7 +198,7 @@ class TestNextActionOnNonZeroExit:
             _run_wait(
                 lambda _sha: [
                     _run(db_id=301, conclusion="failure"),
-                    _run(db_id=302, name="別workflow", conclusion="cancelled"),
+                    _run(db_id=302, name="別ワークフロー", conclusion="cancelled"),
                     _run(db_id=303),
                 ],
                 job_list_fn=lambda run: results[run["databaseId"]],
@@ -482,13 +482,13 @@ def test_completion_does_not_accept_completed_runs_when_other_registration_is_pe
         calls += 1
         return RunDiscovery(
             [_run()],
-            pending_registration=("別suiteの登録反映待ち",) if calls > 1 else (),
+            pending_registration=("別スイートの登録反映待ち",) if calls > 1 else (),
         )
 
     code = _run_wait(discover, registration_grace=0)
     assert code == wait_ci.EXIT_GH_ERROR and calls == 4
     output = capsys.readouterr()
-    assert "別suiteの登録反映待ち" in output.out + output.err
+    assert "別スイートの登録反映待ち" in output.out + output.err
     assert "run未登録" not in output.out + output.err
 
 
@@ -497,7 +497,7 @@ def test_baseline_does_not_save_while_a_suite_has_pending_registration(tmp_path,
     from agent_toolkit._atk.wait_ci_records import RunDiscovery
 
     baseline = tmp_path / "baseline.json"
-    discover = RunDiscovery([_run()] if partial else [], pending_registration=("suiteの登録反映待ち",))
+    discover = RunDiscovery([_run()] if partial else [], pending_registration=("スイートの登録反映待ち",))
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: lambda _sha: discover)
     assert (
         wait_ci.main(

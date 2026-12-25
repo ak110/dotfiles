@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
     2.0,
     reason=(
         "書き込まない担当と呼出元の委譲元の連鎖は、--writer-"
-        + "sessionなしでも取り込みを止めない。 実Gitの所有worktree"
+        + "セッションなしでも取り込みを止めない。 実Gitの所有worktree"
         + "と保存状態でwriterの拒否/合意後再開を確認する。Linux同群"
         + "CPU最大0.581秒。"
     ),
@@ -67,7 +67,7 @@ def test_integrate_does_not_count_non_writers_or_caller_chain(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "所有者・レーン担当・メインが別sessionでも、初回の全要素指定で"
+        "所有者・レーン担当・メインが別セッションでも、初回の全要素指定で"
         + "Git取り込みと最終化を完了する。 実Gitの所有worktreeと保存状"
         + "態でwriterの拒否/合意後再開を確認する。Linux同群CPU最大"
         + "0.581秒。"

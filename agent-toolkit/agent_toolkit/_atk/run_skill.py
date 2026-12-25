@@ -1,5 +1,5 @@
 """子セッションには`atk wi process-loop`用の環境印を渡さない。
-その印は対話型のCLI本体を停止させる終了工程をStopの条件にするhookを有効にし、自ら最終応答で終わる非対話セッションを時
+その印は対話型のCLI本体を停止させる終了工程をStopの条件にするフックを有効にし、自ら最終応答で終わる非対話セッションを時
 間上限まで終われなくするためである。 pyfltr: allow-comment(判断の理由)
 """
 
@@ -69,9 +69,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--target-repo",
         metavar="REPO",
         default=None,
-        help="対象リポジトリの作業ツリーのパス。省略時は現在の作業リポジトリとする。セッションはその作業ツリーのrootで起動する。",
+        help="対象リポジトリの作業ツリーのパス。省略時は現在の作業リポジトリとする。セッションはその作業ツリーのルートで起動する。",
     )
-    parser.add_argument("--work-dir", metavar="PATH", help="実行cwd。指定時は--target-repoに報告先repo URLも受理する。")
+    parser.add_argument("--work-dir", metavar="PATH", help="実行cwd。指定時は--target-repoに報告先リポジトリURLも受理する。")
     parser.add_argument(
         "--timeout",
         metavar="SECONDS",
@@ -166,8 +166,8 @@ def dispatch(args: argparse.Namespace) -> int:
     if skill_modes.invocation_scope(args.skill, args.args) in {session_review.BATCH_SCOPE, *session_review.WEEKLY_SCOPES}:
         if getattr(args, "isolated_private_notes", None) is not None:
             _outcome.report_failure(
-                "振り返りbatch・週次実行は明示隔離に対応していない",
-                next_action="観測にはbatch・週次モードを使わないスキルを指定する",
+                "振り返りバッチ・週次実行は明示隔離に対応していない",
+                next_action="観測にはバッチ・週次モードを使わないスキルを指定する",
                 check=Check.MISTAKE,
             )
             return 2
@@ -296,7 +296,7 @@ def _dispatch_with_log(
                 log,
                 "work-dir",
                 "--work-dirは既存の絶対ディレクトリを--target-repoと併せて指定する",
-                next_action="報告先repoと実行cwdを確認して再実行する",
+                next_action="報告先リポジトリと実行cwdを確認して再実行する",
             )
         repo_root = repo_root.resolve()
         args.target_repo = resolve_repo_id_or_raise(args.target_repo)
@@ -559,7 +559,7 @@ def _wait_session(
                         "ログの実行識別子に対応する報告用UWIを確認する。"
                         "未保存なら同じ会話を再開し、完了報告の手順書"
                         "`agent-toolkit:report-to-user/SKILL.md`に従って保存する。"
-                        "保存済みの場合はWI保存先でcommitを確認して次回の実行を待つ"
+                        "保存済みの場合はWI保存先でコミットを確認して次回の実行を待つ"
                     ),
                     check=Check.MISTAKE,
                 )

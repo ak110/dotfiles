@@ -14,7 +14,7 @@ CHECK_SECONDS = 300
 
 def failed_connections(quota: quota_failure.Failure) -> tuple[str, ...]:
     """Claudeは全接続の不成立に接続ごとの内訳を付けるため、内訳に従量課金がなければ従量課金は拒否されていない。
-    他のengineの失敗は内訳を持たない。 pyfltr: allow-comment(判断の理由)
+    他のエンジンの失敗は内訳を持たない。 pyfltr: allow-comment(判断の理由)
     """
     if quota.engine is None or quota.engine == "claude" and PAYG not in quota.connections:
         return (SUBSCRIPTION,)
@@ -36,7 +36,7 @@ def record_stop(state: State, now: float, info: SessionInfo | None) -> None:
 
 
 def drop_failing_engine(state: State, ops: Operations, now: float) -> bool:
-    """数えた停止がすべて同じengineの従量課金によるなら、その従量課金を外して停止を数え直す。
+    """数えた停止がすべて同じエンジンの従量課金によるなら、その従量課金を外して停止を数え直す。
 
     従量課金の経路の不具合では、休止しても次の起動で同じ接続を選んで止まる（2026-12-14に約1時間のprocess-loopの停止を観測）。
     サブスクリプションの停止が既に終わっていれば外さず休止させる。従量課金を外しておく期限がないためである。

@@ -53,9 +53,9 @@ def test_create_user_only_file_protects_empty_file(tmp_path: pathlib.Path, permi
 @pytest.fixture(name="profile")
 def _profile(tmp_path: pathlib.Path) -> pathlib.Path:
     if sys.platform != "win32":
-        pytest.skip("Windowsのtokenと継承ACLを実APIで確かめる")
+        pytest.skip("Windowsのトークンと継承ACLを実APIで確かめる")
     if not windows_security.is_elevated():
-        pytest.skip("昇格したtokenで実行した場合だけ、所有者がAdministratorsのファイルを作成できる")
+        pytest.skip("昇格したトークンで実行した場合だけ、所有者がAdministratorsのファイルを作成できる")
     from agent_toolkit._testing import windows_tokens  # noqa: PLC0415
 
     base = tmp_path / "local-app-data"
@@ -112,8 +112,8 @@ def test_restore_inheritance_reopens_owned_items_closed_to_the_user_without_admi
 def test_restore_inheritance_ignores_owner_rights_inherited_from_outside_root(
     profile: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # 通常のプロセスも昇格したtokenで動く環境（WindowsのCI）として判定する。
-    # UACの承認モードでは所有者がAdministratorsのrootを通常のプロセスが読めず、この試験の前提にならない。
+    # 通常のプロセスも昇格したトークンで動く環境（WindowsのCI）として判定する。
+    # UACの承認モードでは所有者がAdministratorsのルートを通常のプロセスが読めず、この試験の前提にならない。
     # pyfltr: allow-comment(外部制約)
     monkeypatch.setattr(windows_security, "is_elevated_above_user_processes", lambda: False)
     outside = profile / "outside"

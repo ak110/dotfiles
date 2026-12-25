@@ -2,7 +2,7 @@ name: ci-atk-launcher
 description: atk-launcherを検査し、配布と同じ形でビルドする
 inputs:
   source:
-    description: リポジトリのcheckout先（作業ディレクトリからの相対パス）
+    description: リポジトリのチェックアウト先（作業ディレクトリからの相対パス）
     default: '.'
   target:
     description: Rustのターゲット

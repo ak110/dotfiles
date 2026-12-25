@@ -290,7 +290,7 @@ def test_claude_queued_commands_keep_only_human_prompts(tmp_path: pathlib.Path) 
                     "type": "queued_command",
                     "origin": {"kind": "human"},
                     "commandMode": "task-notification",
-                    "prompt": "task通知",
+                    "prompt": "タスク通知",
                 },
             },
             {"type": "queue-operation", "prompt": "重複記録"},
@@ -408,7 +408,7 @@ def test_final_result_skips_commentary_phase(tmp_path: pathlib.Path) -> None:
     ]
 
 
-# test-copy-contract: session-review-evidenceの解析登録を起動側の全engineと比べ、記録の未対応を検出する。
+# test-copy-contract: session-review-evidenceの解析登録を起動側の全エンジンと比べ、記録の未対応を検出する。
 def test_extractor_runtimes_match_supported_engines() -> None:
     assert set(evidence_extract.RUNTIME_EXTRACTORS) == backends.SUPPORTED_ENGINES
 

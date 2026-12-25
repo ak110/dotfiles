@@ -208,7 +208,7 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
     await notice.wait_for(state="visible")
 
     await playwright.async_api.expect(page.locator("#operation-notice-message")).to_have_text(
-        re.compile(r"1件を取り込みました。.*使わなかった入力欄: target-repo、回答形式$")
+        re.compile(r"1件を取り込みました。.*使わなかった入力欄: 対象リポジトリ、回答形式$")
     )
     await page.locator('.entry-select[data-key="auto-imported.md"]').wait_for(state="visible")
     assert harness.operations.batch_calls[-1] == show_text
@@ -322,7 +322,7 @@ async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_
     1.75,
     reason=(
         "不正な入力欄へフォーカスが戻った直後に対応するエラーの全文が見え、本文をスクロールしてもヘッダー"
-        "とフッターの位置は変わらない。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.748"
+        "とフッターの位置は変わらない。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.748"
         "秒）。"
     ),
 )

@@ -202,9 +202,9 @@ def _collected_session_ids(text: str) -> set[str]:
 
 
 def consume_agents_wait_output(session: SessionState, text: str) -> None:
-    """委譲先が`atk agents wait`で終了時の結果を回収した孫sessionを自動再開の追跡から外す。
-    回収済みの結果は再配送されないため、そのsessionの終了を理由に委譲先を再開させると、委譲先は受け取り済みの結果につ
-    いて同じ報告を返し直すだけのturnを費やす。
+    """委譲先が`atk agents wait`で終了時の結果を回収した孫セッションを自動再開の追跡から外す。
+    回収済みの結果は再配送されないため、そのセッションの終了を理由に委譲先を再開させると、委譲先は受け取り済みの結果につ
+    いて同じ報告を返し直すだけのターンを費やす。
     要約が長く保存された場合は標準出力が示す保存先を読む。
     結果ファイルの不在は公開前の状態と区別できないため、回収の根拠に用いない。 pyfltr: allow-comment(判断の理由)
     """

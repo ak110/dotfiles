@@ -24,7 +24,7 @@ from _test_helpers import (
     workflow_steps,
 )
 from _test_helpers import (
-    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
+    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがフィクスチャとして収集する。
 )
 
 _RELEASE_PULL_REQUEST_CONDITIONS = (
@@ -44,7 +44,7 @@ def test_only_the_calls_depend_on_the_ownership(workflow_data: dict[str, object]
     }
     for name in conditions:
         job = workflow_mapping(entry[name])
-        # 飛ばした時にこの名前だけが出るよう、式を含めない。必須checkの`common-checks / result`とも一致しない。
+        # 飛ばした時にこの名前だけが出るよう、式を含めない。必須チェックの`common-checks / result`とも一致しない。
         # pyfltr: allow-comment(判断の理由)
         assert job["name"] == name and job["needs"] == "common-ci-owner"
     assert set(entry) == {"common-ci-owner", *conditions, "statusline-build", "atk-launcher-build", "plugin-version"}
@@ -106,7 +106,7 @@ def _run_owner_judgment(
     return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
 
 
-@pytest.mark.skipif(os.name == "nt", reason="LinuxのCI jobのbashで検証する")
+@pytest.mark.skipif(os.name == "nt", reason="LinuxのCIジョブのbashで検証する")
 def test_owner_checkout_does_not_fetch_the_commit_removed_by_a_force_push(
     workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,7 +171,7 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
 ) -> None:
     def urlopen(request: urllib.request.Request, **_kwargs: object) -> io.BytesIO:
         if (event, branch) != ("push", "develop"):
-            raise AssertionError(f"master・develop以外のpushとPRはAPIを照会しない: {request.full_url}")
+            raise AssertionError(f"master・develop以外のプッシュとPRはAPIを照会しない: {request.full_url}")
         assert "head_sha=" + "a" * 40 in request.full_url
         return _EmptyRunsResponse(b'{"total_count": 0, "workflow_runs": []}')
 
@@ -190,7 +190,7 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
     assert values["owns"] == str(expected_owns).lower()
     assert values["lint_base"] == ""
     if not expected_owns:
-        assert "release branch" in capsys.readouterr().out
+        assert "リリースブランチ" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

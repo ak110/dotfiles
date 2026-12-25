@@ -59,7 +59,7 @@ ModはOSの自分の権限で動くため、信頼できるものだけを入れ
 
 組織のOwnerが、claude.aiの「Organization settings」→「Claude Code」→「Managed settings」で設定する（[公式の手順](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods-and-set-the-order)）。
 
-1. `extraKnownMarketplaces`でmarketplaceを宣言する
+1. `extraKnownMarketplaces`でマーケットプレイスを宣言する
 2. `enabledPlugins`で`agent-toolkit@ak110-dotfiles`を`true`にする
 3. `prependPlugins`に`agent-toolkit@ak110-dotfiles`と`sec-default@builtin`を並べる。
    `sec-default@builtin`は、組み込みの保護を残すために要る
@@ -84,6 +84,6 @@ ModはOSの自分の権限で動くため、信頼できるものだけを入れ
 止める時は`atk agents kill <session-id>`を実行する。
 「管理サービスが動いていない」と断られたら、もう動いていないので、`atk agents show`の内容を渡して頼み直す。
 
-### User scopeに古いMCP定義`codex`が残っている
+### Userスコープに古いMCP定義`codex`が残っている
 
 `claude mcp get codex`で確かめ、`claude mcp remove --scope user codex`で消す。

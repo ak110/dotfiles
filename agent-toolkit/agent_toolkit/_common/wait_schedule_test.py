@@ -209,7 +209,7 @@ def test_rejects_unknown_request_bucket() -> None:
         _wait_schedule.get_wait_timeout("worker")
 
 
-# test-copy-contract: 待機値が独立したホスト上限1800秒とTTL3600秒を下回り、ホスト先行打切りとcache満了を防ぐ制約を検査する。
+# test-copy-contract: 待機値が独立したホスト上限1800秒とTTL3600秒を下回り、ホスト先行打切りとキャッシュ満了を防ぐ制約を見る。
 def test_1h_wait_timeout_below_host_limits() -> None:
     limit = _wait_schedule._WAIT_TIMEOUT_FOR_1H_TTL
     assert limit < 1800.0

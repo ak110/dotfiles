@@ -83,7 +83,7 @@ class TestUwiCompletionNotice:
         assert uwi_watch.awaiting(session_state.read_state(sid)) == [unanswered]
         assert not run(payload)
 
-    @pytest.mark.cpu_limit(2.5, reason="同じUWIへの回答4件を、実際の保存形式とhookの本体で順に届ける。")
+    @pytest.mark.cpu_limit(2.5, reason="同じUWIへの回答4件を、実際の保存形式とフックの本体で順に届ける。")
     def test_every_answer_to_the_same_uwi_is_delivered_once(self, tmp_path, monkeypatch, capsys):
         root = tmp_path / "private-notes"
         monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(root))

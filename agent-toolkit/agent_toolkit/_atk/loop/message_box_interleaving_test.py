@@ -112,7 +112,7 @@ _HERE = threading.local()
 
 _NOT_LOST = Property(
     "伝言を失わない",
-    "送った伝言は、後続の取得の後にremoteにある",
+    "送った伝言は、後続の取得の後にリモートにある",
     "`/intervene`の依頼がどのオーケストレーターにも届かない",
 )
 _SAME_ORDER = Property(
@@ -131,7 +131,7 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: frame.Run, rec
     violations = []
     expected = 1 if scenario.target is None else 2
     if len(posted) != expected:
-        violations.append(_NOT_LOST.violated(f"remoteの伝言が{len(posted)}件（期待{expected}件）"))
+        violations.append(_NOT_LOST.violated(f"リモートの伝言が{len(posted)}件（期待{expected}件）"))
     marks = [message_box.read_marks(repositories.path(owner.lower())) for owner in _SUPERVISORS]
     if marks[0] != marks[1]:
         violations.append(_SAME_ORDER.violated(f"2つの複製で印の順序が一致しない: {marks}"))

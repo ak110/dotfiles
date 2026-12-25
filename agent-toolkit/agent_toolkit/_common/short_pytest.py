@@ -2,7 +2,7 @@
 
 共有実行枠（pyfltrの`execution_slot`、ホスト全体で2つ）は統合時の検証などの長い検証も持つ。
 試験を数件だけ指定した実行が長い検証の終わりを待たないよう、専用の枠（上限`CONCURRENCY`）で動かし、
-xdistのworkerを使わせずに最大CPUを`MAX_CPUS`へ固定する。判定と理由はdocs/development/design-packages.md「テストの実行環境の隔離」にある。
+xdistのワーカーを使わせずに最大CPUを`MAX_CPUS`へ固定する。判定と理由はdocs/development/design-packages.md「テストの実行環境の隔離」にある。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -32,16 +32,16 @@ pyfltr: allow-comment(判断の理由)
 LAUNCH_ENV = "AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH"
 
 _DURATIONS = pathlib.Path(__file__).parents[1] / "_testing" / "test_durations.json"
-# プラグインを外すだけの`-p no:<plugin>`は対象に数える。
+# プラグインを外すだけの`-p no:<plugin>`は対象に含める。
 # ただし少数の試験の上限を担うプラグイン（専用の枠と判定を持つ共通pytestプラグインと、それが登録する`dotfiles-`
-# の補助、workerを扱うxdist、1つしかない専用の枠を止まった試験が持ち続けないよう打ち切るpytest-timeout）を外す
+# の補助、ワーカーを扱うxdist、1つしかない専用の枠を止まった試験が持ち続けないよう打ち切るpytest-timeout）を外す
 # 指定は対象から外す。 pyfltr: allow-comment(判断の理由)
 _EXCLUDED_OPTIONS = ("-m", "--test-shard", "-p", "-c", "--config-file", "-o", "--override-ini", "--rootdir", "--pyargs")
 _LIMIT_PLUGINS = frozenset({"xdist", "xdist.plugin", "xdist.looponfail", "timeout", "pytest_timeout"})
 _LIMIT_PLUGIN_PREFIXES = ("agent_toolkit.", "dotfiles-")
 _LAUNCHER_VALUE_OPTIONS = frozenset({"--with", "--with-editable", "--from", "--package"})
 _INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT)?")
-"""総当たり試験は変数が無いとskipするため、所要の記録は短い。
+"""総当たり試験は変数が無いとスキップするため、所要の記録は短い。
 変数を付けた実行は記録で測れず、専用の枠を長く占有するため少数と判定しない。 pyfltr: allow-comment(判断の理由)
 """
 _EXHAUSTIVE_COMMAND = re.compile(

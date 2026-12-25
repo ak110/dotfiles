@@ -33,7 +33,7 @@ if typing.TYPE_CHECKING:
 MAX_LIST_ENTRIES = 2000
 
 
-# watchdogは監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。
+# ウォッチドッグは監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。
 # pyfltr: allow-comment(外部制約)
 LOCAL_LIST_REUSE_SEC = 60.0
 

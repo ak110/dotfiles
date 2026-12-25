@@ -93,7 +93,9 @@ class TestBashUnquotedHeredocSubstitution:
     @pytest.mark.parametrize(("body", "substitution"), _HEREDOC_BODIES)
     @pytest.mark.cpu_limit(
         1.75,
-        reason=("heredoc展開の拒否と非展開側の通過を、同じ公開Pre入口で検証する（Linux限定再確認のCPU合計最大0.707秒）。"),
+        reason=(
+            "ヒアドキュメント展開の拒否と非展開側の通過を、同じ公開Pre入口で検証する（Linux限定再確認のCPU合計最大0.707秒）。"
+        ),
     )
     def test_unquoted_heredoc_substitution(
         self,

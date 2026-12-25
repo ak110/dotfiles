@@ -26,7 +26,7 @@ _MODULE_EXPORT_RE = re.compile(r"^export (?=(?:async )?function |const |let |cla
 
 def _module_body(source: str) -> str:
     body = _MODULE_IMPORT_RE.sub("", source)
-    assert not re.search(r"^import ", body, re.MULTILINE), "解釈できないimport文が残っている"
+    assert not re.search(r"^import ", body, re.MULTILINE), "解釈できないインポート文が残っている"
     return _MODULE_EXPORT_RE.sub("", body)
 
 

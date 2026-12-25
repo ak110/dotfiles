@@ -192,8 +192,8 @@ def test_dry_run_saves_warning_at_its_position_without_moving_terminal_output(
     check = "投入前の検証" if operation == "add" else "編集前の検証"
     suffix = "" if operation == "add" else ": draft.md"
     result = (
-        f"警告: dry-runで警告が1件出たため、{check}は成立していない（--dry-runのため保存していない）{suffix}\n"
-        "次の操作: 上の警告の原因を除いてdry-runをやり直す\n"
+        f"警告: ドライランで警告が1件出たため、{check}は成立していない（--dry-runのため保存していない）{suffix}\n"
+        "次の操作: 上の警告の原因を除いてドライランをやり直す\n"
     )
     assert err.count(result) == 1
     assert "成功:" not in out
@@ -224,8 +224,8 @@ def test_append_dry_run_with_warning_reports_warning_instead_of_success(
     assert code == 0, err
     _, saved = _split_saved(out)
     result = (
-        "警告: dry-runで警告が1件出たため、追記前の検証は成立していない（--dry-runのため保存していない）: draft.md\n"
-        "次の操作: 上の警告の原因を除いてdry-runをやり直す\n"
+        "警告: ドライランで警告が1件出たため、追記前の検証は成立していない（--dry-runのため保存していない）: draft.md\n"
+        "次の操作: 上の警告の原因を除いてドライランをやり直す\n"
     )
     assert err.count(result) == 1
     assert "成功:" not in out
@@ -256,5 +256,5 @@ def test_save_failure_exits_nonzero_without_result(
     assert (tmp_path / "opening.md").is_file()
     assert _SAVED_PREFIX not in out
     assert "成功:" not in out
-    assert "dry-runの出力の一時保存に失敗" in err
+    assert "ドライランの出力の一時保存に失敗" in err
     assert "次の操作:" in err

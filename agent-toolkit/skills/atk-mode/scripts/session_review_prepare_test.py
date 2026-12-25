@@ -26,7 +26,7 @@ from agent_toolkit._testing.session_review_prepare_support import _isolate_failu
 @pytest.mark.cpu_limit(
     2.5,
     reason=(
-        "3engineの登録IDから4000反復本文の実記録を解決し、公開prepareのwindow文書を確認する（Linux CI CPU合計最大1.047秒）。"
+        "3エンジンの登録IDから4000反復本文の実記録を解決し、公開prepareのwindow文書を確認する（Linux CI CPU合計最大1.047秒）。"
     ),
 )
 def test_agents_session_id_resolves_conversation(tmp_path, monkeypatch, capsys, engine):
@@ -360,7 +360,7 @@ def test_prepare_comparison_materials(tmp_path: pathlib.Path, capsys: pytest.Cap
 @pytest.mark.parametrize(("count", "known_zero"), [(0, False), (1, False), (300, False), (300, True)])
 @pytest.mark.cpu_limit(
     1.5,
-    reason="容量境界を超える記録の代表選択・省略・全量照会を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.783秒。",
+    reason="容量境界を超える記録の代表選択・省略・全量照会を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.783秒。",
 )
 def test_comparison_index_capacity_and_counts(
     count: int, known_zero: bool, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]

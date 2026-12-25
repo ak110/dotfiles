@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import (
+    config_settings,
+    publisher,
     research_sources,
     run_skill,
     run_skill_batch,
@@ -19,6 +21,7 @@ from agent_toolkit._atk import (
     weekly_command,
     weekly_schedule,
 )
+from agent_toolkit._atk.config_sharing_test import _Hosts
 from agent_toolkit._common import (
     private_notes,
     session_activity,
@@ -27,6 +30,7 @@ from agent_toolkit._common import (
     usage_settings,
     weekly_work,
 )
+from agent_toolkit._testing import git_repository
 
 _JST = zoneinfo.ZoneInfo("Asia/Tokyo")
 _DAY = 24 * 60 * 60
@@ -351,6 +355,59 @@ def test_disabled_work_does_not_start(weekly, monkeypatch, setting, value, expec
     assert _due(now) == expected
 
 
+@pytest.mark.parametrize("publishing", [True, False])
+def test_only_the_publishing_place_starts_the_enabled_works(weekly, monkeypatch, capsys, publishing):
+    here = publisher.Publisher("here", "test", "Linux")
+    owner = here if publishing else publisher.Publisher("elsewhere", "test", "Linux")
+    monkeypatch.setattr(publisher, "here", lambda: here)
+    monkeypatch.setattr(publisher, "registered", lambda: [owner])
+    _clock(monkeypatch, _at(2026, 11, 22, 15))
+    assert weekly_command.run_due() == 0
+    assert weekly["calls"] == (["meta@2026-11-22", "research@2026-11-22"] if publishing else [])
+    assert ("公開担当の端末（test@elsewhere (Linux)）だけ" in capsys.readouterr().out) is not publishing
+
+
+@pytest.mark.parametrize("change", ["disabled", "publisher", "completed", "nothing", "offline"])
+def test_a_due_work_is_judged_again_with_the_changes_of_other_places(weekly, monkeypatch, tmp_path, change):
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_AUTO_START")
+    hosts = _Hosts(tmp_path, monkeypatch)
+    here = publisher.Publisher("a", "test", "Linux")
+    monkeypatch.setattr(publisher, "here", lambda: here)
+    hosts.use("a")
+    moment = _at(2026, 11, 22, 15)
+    _clock(monkeypatch, moment)
+    other = hosts.notes["b"]
+    if change in ("disabled", "offline"):
+        (other / config_settings.SHARED_SETTINGS_FILENAME).write_text('{"weekly_meta_auto_start": "false"}', encoding="utf-8")
+    elif change == "publisher":
+        (other / "atk-repository-publishers").mkdir()
+        (other / "atk-repository-publishers" / "00.json").write_text(
+            '{"host": "b", "user": "test", "system": "Linux"}', encoding="utf-8"
+        )
+    elif change == "completed":
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+        _save_result("meta@2026-11-22")
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(hosts.notes["a"]))
+    if change != "nothing":
+        git_repository.commit_all(other, "change elsewhere")
+        git_repository.run_git(other, "push")
+    if change == "offline":
+        (tmp_path / "notes.git").rename(tmp_path / "unreachable.git")
+    assert _due(moment) == ["meta"], "取り込む前の内容では期日に当たる"
+    assert weekly_command.run_due() == 0
+    assert weekly["calls"] == (["meta@2026-11-22"] if change in ("nothing", "offline") else [])
+
+
+def test_a_judgment_without_a_due_work_does_not_contact_the_remote(weekly, monkeypatch):
+    pulls = []
+    monkeypatch.setattr(run_skill_weekly, "_receive_latest", lambda: pulls.append(True) or True)
+    _clock(monkeypatch, _at(2026, 11, 22, 15))
+    weekly_command.run_due()
+    assert weekly["calls"] == ["meta@2026-11-22", "research@2026-11-22"] and len(pulls) == 2
+    weekly_command.run_due()
+    assert len(pulls) == 2
+
+
 def test_research_is_disabled_by_default(tokyo, monkeypatch):
     del tokyo
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
@@ -636,7 +693,7 @@ def test_continued_skips_are_reported_once_until_they_end(weekly, monkeypatch, f
         judge(1800, False)
         judge(_DAY + 900, True)
         judge(_DAY + 1800, True)
-        assert not reports, "復旧した後の見送りを、前の見送りから続いたものと数えない"
+        assert not reports, "復旧した後の見送りを、前の見送りから続いたものとみなさない"
         base = _DAY + 900
     else:
         base = 0

@@ -47,7 +47,7 @@ def _extract_queue_operation_notification_ids(
     session_id: str | None = None,
     monitor_task_ids: set[str] | None = None,
 ) -> set[str]:
-    """Claude Codeの多段委譲では、子エージェントの完了通知が最上位transcriptの`queue-operation`へ記録される。
+    """Claude Codeの多段委譲では、子エージェントの完了通知が最上位トランスクリプトの`queue-operation`へ記録される。
     pyfltr: allow-comment(外部制約)
     """
     if entry.get("type") != "queue-operation" or entry.get("operation") not in {"enqueue", "remove"}:

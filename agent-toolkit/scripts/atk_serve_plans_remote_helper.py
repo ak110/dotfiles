@@ -30,13 +30,13 @@ def _root_specs() -> tuple[viewer_files.RootSpec, ...]:
 
 _PING_INTERVAL_SEC = 30.0
 
-# stdoutへの書き込みは観測スレッドとRPC応答スレッドの双方から発生し得る。
+# 標準出力への書き込みは観測スレッドとRPC応答スレッドの双方から発生し得る。
 # print内のwrite/flushが分割されると行JSONが破損するため、emit側で排他する。 pyfltr: allow-comment(判断の理由)
 _STDOUT_LOCK = threading.Lock()
 
 
 def _host_info() -> dict[str, str]:
-    """`root`は作業中の計画root（`~/.claude/plans`）とし、正規化は`viewer_files.host_info`が定める（クライアント側
+    """`root`は作業中の計画ルート（`~/.claude/plans`）とし、正規化は`viewer_files.host_info`が定める（クライアント側
     `copySelectedPath`が`root`・`home`を`/`区切り前提で解析するため）。 pyfltr: allow-comment(連動先)
     """
     return viewer_files.host_info(locations.working_plans_root().resolve())
@@ -223,14 +223,14 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
             observer.schedule(Handler(spec), str(spec.path), recursive=True)
             scheduled = True
         except OSError as error:
-            root_status[spec.source_id] = viewer_files.root_status(f"rootの監視に失敗しました: {error}")
+            root_status[spec.source_id] = viewer_files.root_status(f"ルートの監視に失敗しました: {error}")
     if scheduled:
         try:
             observer.start()
         except OSError as error:
             for spec in specs:
                 if spec.path.is_dir():
-                    root_status[spec.source_id] = viewer_files.root_status(f"rootの監視に失敗しました: {error}")
+                    root_status[spec.source_id] = viewer_files.root_status(f"ルートの監視に失敗しました: {error}")
 
     entries, root_info, scanned_status = _scan_snapshot()
     scanned_status.update(root_status)
@@ -300,7 +300,7 @@ def _handle_request(req: dict[str, typing.Any]) -> dict[str, typing.Any]:
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
     except (FileNotFoundError, PermissionError, TimeoutError) as error:
         return {"type": "response", "id": req_id, "ok": False, **_read_failure(error)}
-    except Exception as e:  # noqa: BLE001  # RPC境界。失敗を応答のerrorへ変換する
+    except Exception as e:  # noqa: BLE001  # RPC境界。失敗を応答の`error`へ変換する
         return {"type": "response", "id": req_id, "ok": False, "error": f"{type(e).__name__}: {e}"}
 
 

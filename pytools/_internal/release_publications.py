@@ -133,7 +133,7 @@ class PublicationReader:
         if response is None:
             return False
         if not _IMAGE_DIGEST.fullmatch(response.headers.get("Docker-Content-Digest", "")):
-            raise PublicationLookupError("バージョンの入ったマニフェストのdigestを確認できません")
+            raise PublicationLookupError("バージョンの入ったマニフェストのダイジェストを確認できません")
         return True
 
     def _get_release(self, tag: str) -> dict[str, Any] | None:
@@ -183,7 +183,7 @@ class PublicationReader:
             if requirements.deployment:
                 notes = release.get("body") if release is not None else None
                 deployed = isinstance(notes, str) and any(source == commit for _, source in _DEPLOYMENT.findall(notes))
-                checks.append(Publication("配備イメージのdigest", deployed))
+                checks.append(Publication("配備イメージのダイジェスト", deployed))
         if requirements.pypi_names:
             label = "PyPI"
             try:

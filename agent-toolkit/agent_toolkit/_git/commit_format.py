@@ -15,14 +15,14 @@ class Diagnostic(NamedTuple):
 
 
 GIT_COMMIT_SEPARATOR_MISSING = Diagnostic(
-    "`commit`の件名と本文の間の空行が欠けている。",
+    "コミットの件名と本文の間の空行が欠けている。",
     "件名の次に空行を1行入れてください。",
 )
 GIT_COMMIT_WI_NOT_TRAILER = Diagnostic(
-    "`WI:`行がGitの`trailer`として読まれない（末尾の段落の外にあるか、`trailer`でない行と同じ段落にある）。"
-    "統合の事前検査は`trailer`でWIと`commit`の対応を読むため、統合の時点で止まる。",
+    "`WI:`行がGitのトレーラーとして読まれない（末尾の段落の外にあるか、トレーラーでない行と同じ段落にある）。"
+    "統合の事前検査はトレーラーでWIとコミットの対応を読むため、統合の時点で止まる。",
     "`WI:`行を末尾の`Co-Authored-By:`行と同じ段落へ、空行を入れずに置いてください。"
-    "`commit`済みなら`git commit --amend`で本文を直してください。",
+    "コミット済みなら`git commit --amend`で本文を直してください。",
 )
 _ZERO_OID = re.compile(r"0+")
 _AGENT_TRAILER = re.compile(r"^Co-Authored-By:.*<noreply@[^>]*>\s*$", re.IGNORECASE | re.MULTILINE)
@@ -122,10 +122,10 @@ def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destina
         base = git("rev-parse", "--verify", f"{tracking}^{{commit}}").strip()
         found = publication_violations([(candidate, base)], git, cwd=worktree, env=env)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        raise ValueError(f"公開候補のcommit書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
+        raise ValueError(f"公開候補のコミット書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
     if found:
         raise ValueError(
-            f"公開候補の未公開commitの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(diagnostic_lines(found))
+            f"公開候補の未公開コミットの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(diagnostic_lines(found))
         )
     return {"status": "passed", "tracking_ref": tracking, "base": base, "candidate": candidate}
 
@@ -136,7 +136,7 @@ def diagnostic_lines(found: Iterable[tuple[str, str, list[str]]]) -> list[str]:
 
 # 未公開の判定は押し先の追跡参照からの到達で行うため、
 # 他リポジトリの公開済み履歴を取り込んだリポジトリでは誤って対象に入る。
-# 取り込み元はhookから判定できず、committerの日時で推定すると古い日時のcommitを漏らすため、
+# 取り込み元はフックから判定できず、committerの日時で推定すると古い日時のコミットを漏らすため、
 # 取り込み側がこの設定で検査を外す。 pyfltr: allow-comment(判断の理由)
 _PUSH_CHECK_KEY = "agent-toolkit.pushFormatCheck"
 

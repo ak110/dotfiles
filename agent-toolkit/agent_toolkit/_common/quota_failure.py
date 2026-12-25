@@ -192,7 +192,7 @@ def is_authentication(value: object) -> bool:
 
 
 def status_field(status: str | None, error: object, engine: str | None) -> StatusField:
-    """失敗で終わったsessionの判定を、結果の回収の後も`atk agents show`で照会できるよう状態の行へ載せる欄。
+    """失敗で終わったセッションの判定を、結果の回収の後も`atk agents show`で照会できるよう状態の行へ載せる欄。
 
     process-loopのスーパーバイザーが本文を読まずに判定できるよう、本文を含まない判定だけを残す（`status_rows.py`が使う）。
     pyfltr: allow-comment(判断の理由)
