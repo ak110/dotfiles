@@ -151,6 +151,8 @@ def test_dotfiles_update_output_includes_the_step_times(
     assert calls == [["fixture-update", "logs", "--request", "own-request"]]
     (path,) = (context.directory / "commands").glob("dotfiles-output-*.txt")
     text = path.read_text(encoding="utf-8")
+    (digest,) = (context.directory / "commands").glob("dotfiles-digest-*.txt")
+    assert "- 環境の準備: 68.6" in digest.read_text(encoding="utf-8")
     assert "完了: 更新 1 件" in text and "環境の準備 (68.6秒)" in text and "fake-log-credential" not in text
 
 
@@ -187,10 +189,13 @@ def test_dotfiles_update_output_is_kept_for_comparison_with_earlier_runs(
     files = sorted((context.directory / "commands").glob("dotfiles-output-*.txt"))
     assert len(files) == 10
     assert "警告: 11回目\n" in files[-1].read_text(encoding="utf-8")
-    assert "- なし" in texts[0]
-    assert str(files[-1]) in texts[-1] and "所要111秒" in texts[-1]
-    assert [f"所要{100 + turn}秒" in texts[-1] for turn in range(12)] == [False] * 2 + [True] * 10
-    assert all(str(path) in texts[-1] for path in files)
+    digests = sorted((context.directory / "commands").glob("dotfiles-digest-*.txt"))
+    assert len(digests) == 10
+    assert str(digests[-1]) in texts[-1] and str(files[-1]) in texts[-1] and "所要111秒" in texts[-1]
+    assert not any(str(path) in texts[-1] for path in files[:-1]), "前の回の全文は担当に渡さない"
+    shown = digests[-1].read_text(encoding="utf-8")
+    assert str(files[-1]) in shown and "前の回（9回）になかった行\n\nなし" in shown
+    assert "- 全体: 111 | 110 109 108 107 106 105 104 103 102" in shown
 
 
 @pytest.mark.parametrize(
