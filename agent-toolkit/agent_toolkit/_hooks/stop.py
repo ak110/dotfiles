@@ -13,10 +13,11 @@ from typing import Any, Literal, TypedDict
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._hooks import timing
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
-lazy from agent_toolkit._common import completion_exit, session_registry
+lazy from agent_toolkit._common import completion_exit
+lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
-lazy from agent_toolkit._common.session_state import read_state  # noqa: E402
-lazy from agent_toolkit._hooks import delivered_repost_gate, work_contract
+lazy from agent_toolkit._common.session_state import ends_with_report, read_state  # noqa: E402
+lazy from agent_toolkit._hooks import completion_waits, delivered_repost_gate, run_skill_report_gate
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks import pending_async_status
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -32,12 +33,15 @@ CHECK_MODULE_NAMES = (
     "agents_server_session_advisor",
     "permission_denial_notice",
     "queued_notification_advisor",
+    "completion_reminder",
 )
 
 CODEX_CHECK_MODULE_NAMES = (
     "response_language_advisor",
     "run_skill_report_gate",
+    "completion_reminder",
 )
+_CODEX_BLOCKING_CHECKS = frozenset({"run_skill_report_gate", "completion_reminder"})
 
 
 def _sync_background_snapshot(session_id: str, payload: dict, stages: timing.Stages) -> None:
@@ -86,6 +90,12 @@ def _hold_exit_request_for_crons(session_id: str, payload: dict) -> str | None:
     return SESSION_CRONS_NOTICE
 
 
+COMPLETION_CRONS_NOTICE = (
+    "完了報告は届いたが、セッション限りの予約タスク（`CronCreate`・`/loop`）が残り、`/exit`が確認画面で止まるため自動の終了を保留した。"
+    "`CronList`で残る理由を確かめ、不要なら`CronDelete`で消してターンを終えると、そのまま終了する。完了報告は送り直さない。"
+)
+
+
 class StopHookSpecificOutput(TypedDict):
     hookEventName: Literal["Stop"]
     additionalContext: str
@@ -114,31 +124,36 @@ def _completion_verdict(session_id: str, payload: dict) -> str | None:
     if path is None or not session_id or payload.get("agent_id") or is_codex_payload(payload):
         return None
     state = completion_exit.read_state(path)
-    if state.get("session") != session_id or state.get("status") not in ("requested", "approved"):
+    status = state.get("status")
+    if state.get("session") != session_id or status not in ("requested", "held", "approved"):
         return None
-    if _has_session_crons(payload):
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as error:
-            append_stop_log(session_id, "completion_exit_error", {"error": str(error)})
-        return SESSION_CRONS_NOTICE
     try:
-        source = payload.get("transcript_path")
-        if (
-            state.get("status") == "requested"
-            and isinstance(source, str)
-            and state.get("call") in completion_exit.current_reports(read_stop_entries(source), session=session_id)
-            and pending_async_status(
-                source, session_id, background_tasks=payload.get("background_tasks"), session_state=read_state(session_id)
-            )
-            == "complete"
-        ):
-            completion_exit.write_state(path, {**state, "status": "approved"})
+        call = _finished_report(session_id, payload)
+        if call is not None and not _has_session_crons(payload):
+            completion_exit.write_state(path, {**state, "status": "approved", "call": call})
+        elif call is not None and status != "held":
+            completion_exit.write_state(path, {**state, "status": "held"})
+            return COMPLETION_CRONS_NOTICE
         else:
             path.unlink(missing_ok=True)
     except (OSError, ValueError, sqlite3.Error) as error:
         append_stop_log(session_id, "completion_exit_error", {"error": str(error)})
     return None
+
+
+def _finished_report(session_id: str, payload: dict) -> str | None:
+    source = payload.get("transcript_path")
+    state = read_state(session_id)
+    if (
+        not isinstance(source, str)
+        or completion_exit.DISABLE_ENV in os.environ
+        or run_skill_report_gate.RUN_ID_ENV in os.environ
+        or is_delegated(os.environ)
+        or not ends_with_report(state)
+        or completion_waits.waiting(payload, session_id, state)
+    ):
+        return None
+    return next(reversed(completion_exit.current_reports(read_stop_entries(source), session=session_id)), None)
 
 
 def evaluate(payload_text: str) -> StopHookResult:
@@ -187,7 +202,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     blocks: list[str] = []
     pending_completion = False
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
-        if module_name in {"run_skill_report_gate", "agents_server_session_advisor"} and pending_completion:
+        if module_name in {"agents_server_session_advisor", "completion_reminder"} and pending_completion:
             continue
         try:
             with stages.measure(module_name):
@@ -202,7 +217,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             notifications.append(body)
         elif decision == "notify_user" and body:
             user_messages.append(body)
-        elif decision == "block" and body and (not codex or module_name == "run_skill_report_gate"):
+        elif decision == "block" and body and (not codex or module_name in _CODEX_BLOCKING_CHECKS):
             blocks.append(body)
 
     with stages.measure("aggregate_result"):
@@ -230,7 +245,8 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             result["systemMessage"] = "\n\n".join(user_messages)
     if not codex and not pending_completion:
         with stages.measure("completion_verdict"):
-            for notice in (_completion_verdict(session_id, payload), _hold_exit_request_for_crons(session_id, payload)):
+            verdict = None if blocks or notifications else _completion_verdict(session_id, payload)
+            for notice in (verdict, _hold_exit_request_for_crons(session_id, payload)):
                 if notice is not None:
                     _append_exit_notice(result, notice)
                     break
@@ -248,20 +264,10 @@ def _waits_for_input(session_id: str, payload: dict) -> bool:
             session_id,
             background_tasks=payload.get("background_tasks"),
             session_state=read_state(session_id),
-        ) == "complete" and not _has_running_delegations(session_id)
+        ) == "complete" and not completion_waits.has_running_delegations(session_id)
     except (OSError, ValueError, sqlite3.Error) as error:
         append_stop_log(session_id, "stop_bell_error", {"error": str(error)})
         return False
-
-
-def _has_running_delegations(session_id: str) -> bool:
-    for child in sorted(work_contract.owned_delegations(session_id)):
-        phase = session_registry.resolve(child).phase
-        if phase in session_registry.ACTIVE_PHASES:
-            return True
-        if phase is session_registry.Phase.UNREADABLE:
-            raise ValueError(f"委譲先{child}の登録を読めない")
-    return False
 
 
 def main(payload_text: str) -> int:

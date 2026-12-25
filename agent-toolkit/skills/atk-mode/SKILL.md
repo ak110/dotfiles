@@ -294,6 +294,7 @@ Claude Codeの委譲先は`agent-toolkit:delegate/references/subagent.md`「返�
 - `process-wi`と`process-loop`は、配分・検収・公開の時機を受け持ち、実装とレビューは別のコンテキストの担当へ分ける。
 
 対話メインは登録・伝言・実装・公開を自律的に組み合わせて要望を完遂する。
+頼まれた全部が終わったら、質問に答えただけの会話でも、`agent-toolkit:report-to-user/SKILL.md`「工程」の4に従って完了報告を送って終える。
 `atk config repos`未登録リポジトリの編集は`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」で登録承認を得てから行い、登録済み先は`edit`設定（`allow`・`awi`・`deny`）に従う。
 `/atk-mode <作業> [入力]`指定時は`agent-toolkit:<作業>`を起動する。
 

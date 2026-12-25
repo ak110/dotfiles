@@ -46,6 +46,15 @@ export async function cancelCompletion($: EngineInterface, path: string | undefi
   if (path && await $.fs.exists(path)) await $.fs.write(path, "{}");
 }
 
+// 表示は済んでいるので、終了の要求を書けなくても送達は成功のまま返す。 pyfltr: allow-comment(判断の理由)
+export async function requestCompletionExit($: EngineInterface, sessionId: string): Promise<void> {
+  try {
+    const path = await completionPath($);
+    if (path) await $.fs.write(path, JSON.stringify({ status: "requested", session: sessionId }));
+  } catch {
+  }
+}
+
 async function completeAndExit(
   $: EngineInterface, sessionId: string, aborted: boolean, unchanged: () => boolean,
 ): Promise<void> {

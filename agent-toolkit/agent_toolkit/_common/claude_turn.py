@@ -40,6 +40,13 @@ def _is_human_input(entry: dict) -> bool:
     return isinstance(origin, dict) and origin.get("kind") == "human"
 
 
+def is_human_turn(entry: dict) -> bool:
+    """`/compact`などの組み込みのコマンドは`origin`がなく、含まない。 pyfltr: allow-comment(外部制約)"""
+    if is_sidechain(entry) or entry.get("isMeta") or not _is_human_input(entry):
+        return False
+    return (text := input_text(entry)) is not None and not starts_with_auto_element(text)
+
+
 def human_prompt(entry: dict, text: str) -> str | None:
     if entry.get("isMeta") or starts_with_auto_element(text):
         return None

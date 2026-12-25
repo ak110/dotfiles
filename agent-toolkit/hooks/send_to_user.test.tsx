@@ -15,7 +15,7 @@ for (const [surface, delegated, tool, shouldDeliver] of [
     const shown = await $.tool.describe({ tool, ...original, provider: { plugin: "mcp:agents_server", tier: "user" } });
     if (shouldDeliver) {
       expect(shown.isDeferred).toBe(false);
-      for (const purpose of ["作業の途中", "そのまま読んでもらう", "最後の回答には使わない", "最後の回答は通常のテキスト", "自動終了", "kind: completion"]) {
+      for (const purpose of ["作業の途中", "そのまま読んでもらう", "最後の回答は通常のテキスト", "作業が全部終わった時の完了報告", "自動で終了", "kind: completion"]) {
         expect(shown.description).toContain(purpose);
       }
       expect(shown.description).toMatch(/質問[^。]*承認[^。]*ツール一覧[^。]*AskUserQuestion/);
@@ -67,8 +67,8 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
         const notice = context.at(-1) ?? "";
         expect(notice).toMatch(/ツール呼び出しが続く本文.*send_to_user/);
         expect(notice).toContain("最後の回答は通常のテキスト");
-        expect(notice).toContain("送達後は新しい結果とユーザーに頼む操作");
-        expect(notice).toMatch(/質問と承認は本文で聞かず `AskUserQuestion`/);
+        expect(notice).toContain("完了報告は `kind: completion`");
+        expect(notice).toMatch(/質問と承認は `AskUserQuestion`/);
         expect(notice).toContain(tool);
         if (registered) expect(notice).toContain(`await tools['${tool}']({message})\`（文字列を返す）`);
         expect(notice).toContain(registered ? 'source="send-to-user-contract"' : 'source="send-to-user-search"');

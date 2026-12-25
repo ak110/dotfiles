@@ -91,7 +91,6 @@ class TestExitSessionResetsProcessAwisFlag:
             ("atk agents-exit-session --repo '/known worktree' 2>&1", True),
             ("atk agents-exit-session --repo=/known-worktree", True),
             ("atk agents-exit-session --repo", False),
-            ("atk agents-exit-session --repo=/known-worktree --after-completion", False),
             ("atk agents-exit-session --x", False),
         ],
     )

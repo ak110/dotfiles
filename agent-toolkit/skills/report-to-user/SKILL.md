@@ -22,7 +22,8 @@ process-loopの`judgment lane-reason`とAWIの先行適用は、後任への引�
 
 ### 工程
 
-成果物を確定して作業を終えるメインは、該当する手順を順に確認する（単発の質問回答や途中報告では不要）。
+作業を終えるメインは、該当する手順を順に確認する（途中の報告では不要）。
+質問に答えるだけで終える会話では、4だけを行う。
 
 1. **常時稼働サーバーへの反映と資源回収**: 常駐サーバーがある対象は`agent-toolkit:report-to-user/references/evidence-and-uwi.md`「常時稼働サーバーへの反映」を確認する。
    `agent-toolkit:run-commands/SKILL.md`「プロセス終了の安全規定」で残存資源も判定し、使用中の資源を保護して不要な一時領域・worktree・プロセスを回収する。
@@ -31,10 +32,19 @@ process-loopの`judgment lane-reason`とAWIの先行適用は、後任への引�
    `process-wi`・`process-loop`中の発見は`atk run-script improvement-intake`で受付IDと処置結果を対応付け、途中報告で残した改善点は、直した・WIにした・見送ったのどれかに確定させる。
 4. **報告の作成と送達**:
    - 協調モード: 「作業完了報告のフォーマット」で本文を組む。
-     Claude Codeで`add-awi-by-user`・`implement`・`process-user-comments`を終えてユーザー待ちがなければ、`send_to_user`（`kind: "completion"`）で送る。
-     `ok: true`を確認し、同じターンの最後に別のツール呼び出しで`atk agents-exit-session --after-completion`を実行する。
-     未処理の是正で止まったら対処後に終了だけやり直し、送達済みの本文は再掲しない。
-     最終テキスト応答で終える場合だけ末尾に`以上で、このセッションの作業は全て終わった。`を添える。
+     Claude Codeで次の会話を終える時は、`send_to_user`の`kind: "completion"`で送る。
+     - ユーザーが`/atk-mode`（作業名なしを含み、`process-wi`・`process-loop`を除く）か`/intervene`を入力した会話
+     - `add-awi-by-user`・`implement`・`process-user-comments`を行った会話（ユーザーが入力したか、発話から進んだかを問わない）
+
+     送り方は次のとおりとする。
+     - 送るのは、頼まれた全部が終わり、質問への回答待ち、裏の作業、動いている委譲先、圧縮の予約のどれもない時にする。
+       待つものがあれば送らずに待ち、ユーザーの返事が要るなら質問かUWIにする。
+     - 途中で答えを送っていても、冒頭の1〜2文に依頼への答えの結論を書く（端末に残るのがこの報告だけになるため。`implement --uwi`で始めた会話を除く）。
+     - `ok: true`を確かめたら、本文を繰り返さずにターンを終える。
+       `opus`・`sonnet`・`fable`で起動した会話は、そこで自動で終了する。
+     - 未処理の是正で送信が止まったら、対処してから送り直す。
+
+     ほかの会話、Codex、`send_to_user`で表示できない時は、最後の本文で報告し、末尾に`以上で、このセッションの作業は全て終わった。`を添える。
    - 自律モード: `agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い1実行1件の報告用UWIを保存してファイル名を返す。
 
 ### 作業完了報告のフォーマット

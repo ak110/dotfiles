@@ -5,7 +5,6 @@ import os
 import pathlib
 import re
 from collections.abc import Iterator, Mapping
-from typing import Literal
 
 from agent_toolkit._common import host_homes, session_record_paths, transcript
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
@@ -17,8 +16,6 @@ LAUNCH_ENV = "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID"
 DISABLE_ENV = "AGENT_TOOLKIT_KEEP_SESSION"
 _COMPACTION_TOOL = "mcp__plugin_agent-toolkit_agents_server__compact_conversation"
 _REPL_COMPACTION_CALL = re.compile(re.escape(_COMPACTION_TOOL) + r"""\\?["']\]\s*\(""")
-
-MissingDelivery = Literal["failed", "previous-turn", "missing-copy", "unconfirmed"]
 
 
 def reserves_compaction_block(block: dict, text: str | None = None) -> bool:
@@ -247,31 +244,6 @@ def has_delivered_result(entries: list[dict]) -> bool:
         ):
             return True
     return False
-
-
-def missing_delivery(entries: list[dict]) -> MissingDelivery:
-    start = current_turn_start(entries)
-    calls: dict[str, str | None] = {}
-    failed = False
-    for entry, block in conversation_tool_blocks(entries[start:]):
-        if (call := completion_call(block)) is not None:
-            calls[call[0]] = call[1]
-        if (
-            block.get("type") != "tool_result"
-            or not isinstance(identifier := block.get("tool_use_id"), str)
-            or identifier not in calls
-        ):
-            continue
-        if ui_receipt(entry, block) is not None:
-            if calls[identifier] is None:
-                return "missing-copy"
-        elif block.get("is_error") is True or any(value.get("ok") is False for value in _result_objects(entry, block)):
-            failed = True
-    if failed:
-        return "failed"
-    if not calls and start and has_delivered_result(entries[:start]):
-        return "previous-turn"
-    return "unconfirmed"
 
 
 def report_text(state: dict, *, root: pathlib.Path | None = None) -> str | None:

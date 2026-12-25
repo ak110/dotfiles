@@ -321,10 +321,6 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "復元・後始末: 識別できない環境では停止しない。"
             "対話CLIでの終了操作だけを条件付きで案内する。"
         ),
-        "epilog": (
-            "実行例:\n\n"
-            "  atk agents-exit-session\n"
-            "  atk agents-exit-session --after-completion  # 対象の対話起動で送達済みの完了報告がある場合だけ /exit を要求する"
-        ),
+        "epilog": ("実行例:\n\n  atk agents-exit-session"),
     },
 }

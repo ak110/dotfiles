@@ -78,6 +78,43 @@ for (const placed of [true, false]) {
   });
 }
 
+for (const [label, input, placed, launched, writable, expected] of [
+  ["完了報告を表示した", { message: "結論", kind: "completion" }, true, true, true, true],
+  ["終了の要求を書けない", { message: "結論", kind: "completion" }, true, true, false, false],
+  ["完了報告を表示できない", { message: "結論", kind: "completion" }, false, true, true, false],
+  ["途中の報告を表示した", { message: "途中" }, true, true, true, false],
+  ["モデル別の起動コマンドで始めていない", { message: "結論", kind: "completion" }, true, false, true, false],
+] as const) {
+  test(`終了の要求は完了報告の表示に成功した時だけ書き、書けなくても送達は成功と返す: ${label}`, async ($, on) => {
+    const launch = "b".repeat(32);
+    mock.env(on, { HOME: "/home/tester", ...(launched ? { AGENT_TOOLKIT_COMPLETION_LAUNCH_ID: launch } : {}) });
+    const clock = mock.clock(on);
+    const id = "a".repeat(32);
+    queue(on, "ui-session", id);
+    on("session.id", () => ({ value: "ui-session" }));
+    on("turn.start", (_$, e) => ({ turnId: e.turnId }));
+    on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input, expires: 99999999999 }) }));
+    const writes = new Map<string, string>();
+    on("fs.write", (_$, e) => {
+      if (!writable && e.path.includes("completion-exit-") && e.text !== "{}") throw new Error("書き込めない");
+      writes.set(e.path, e.text);
+      return { value: undefined };
+    });
+    on("ui.place", () => ({ value: placed ? { isPlaced: true, requestId: "placed-row" } : { isPlaced: false, reason: "対応画面なし" } }));
+    await $.turn.start({ text: "操作", turnId: "ui-turn" });
+    writes.clear();
+    await clock.advance(100);
+    const directory = "/home/tester/.claude/agent-toolkit-function-hooks";
+    const requested = writes.get(`${directory}/completion-exit-${launch}.txt`);
+    expect(requested === undefined ? undefined : JSON.parse(requested)).toEqual(
+      expected ? { status: "requested", session: "ui-session" } : undefined,
+    );
+    const response = [...writes].find(([path]) => path.includes("ui-response-"))?.[1] ?? "{}";
+    expect(JSON.parse(response).ok).toBe(placed);
+    if (placed) assertOutputPolicy("kind" in input ? "send_repeat" : "send_first", JSON.parse(response).reason);
+  });
+}
+
 for (const invalid of [false, true]) {
   test(`配置結果が不明な報告を再配置せず、同じ回の次の報告には応答する: ${invalid ? "不正な結果" : "例外"}`, async ($, on) => {
     mock.env(on, { HOME: "/home/tester" });

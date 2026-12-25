@@ -34,7 +34,7 @@ from agent_toolkit._common import (
     work_holder,
 )
 from agent_toolkit._common.session_registry import Phase, Resolution
-from agent_toolkit._hooks import commit_delegate_guard, stop, work_contract
+from agent_toolkit._hooks import commit_delegate_guard, completion_waits, work_contract
 from agent_toolkit._testing.agents_server_support import exited_process_identity
 
 _ID = "child-session"
@@ -226,7 +226,7 @@ def _release_request(scene: _Scene) -> object:
 def _stop_bell(scene: _Scene) -> object:
     scene.set(work_contract, "owned_delegations", lambda _id: {_ID})
     try:
-        return stop._has_running_delegations("own")
+        return completion_waits.has_running_delegations("own")
     except ValueError:
         return "不明"
 
