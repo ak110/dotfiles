@@ -694,7 +694,7 @@ def test_run_counts_denial_once_and_only_successful_skill(tmp_path: pathlib.Path
         "type": "tool_result",
         "tool_use_id": "b",
         "is_error": True,
-        "content": "書込先を静的に確かめられないBashの命令は許可されていない",
+        "content": "名前空間を作れないため、被験のBashは許可されていない: 合成の理由",
     }
     for calls, results, expected in [
         ([skill, bash], [{"type": "tool_result", "tool_use_id": "s1", "is_error": True}, denial], False),

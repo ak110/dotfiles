@@ -199,7 +199,6 @@ def _lane_state(scene: _Scene) -> object:
     lane = types.SimpleNamespace(record_path=scene.root / "lane.json", record={"wis": ["wi.md"], "worktree": str(scene.root)})
     scene.set(lane_workers.lane_records, "delegate_sessions", lambda _wis: [_ID])
     scene.set(lane_workers, "_running_worker", lambda *_a: None)
-    scene.set(lane_workers.lane_run, "is_running", lambda *_a: False)
     scene.set(lane_workers.worktree_usage, "running_sessions", lambda _worktree: [])
     return lane_presence.state({"worker_running": lane_workers.is_working(typing.cast(typing.Any, lane))})
 

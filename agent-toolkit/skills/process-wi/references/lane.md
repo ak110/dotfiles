@@ -33,7 +33,7 @@
    `inbox`のままなら`atk wi list`で待ち（冷却期限、未回答のUWI、別リポジトリの先行）を確かめる。
    待ちがあれば着手せず、割り当てに残して理由を委譲元へ伝える。
 2. `方針確認`の対象は、方針の合意まで詳細化・分割・実装に進まない。
-   `confirm_plan: true`のWIは内容によらず対象で、印がなくても、エンドユーザーの観測する挙動の変更の範囲をエージェントが具体化したWIは対象になる（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
+   `confirm_plan: true`のWIは対象で、印がなくても、エンドユーザーの観測する挙動の変更の範囲をエージェントが具体化したWIは対象になる（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
    未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
    保存前の`投入前レビュー`（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と投入前レビューの選択」に当たる時に通す。
 3. 委譲元の返事を待たずに実装へ進む（実装のないWIは「取り込み」へ進む）。

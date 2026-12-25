@@ -146,10 +146,6 @@ def captured_in(scopes: Iterable[SubstitutionScope], invocations: Sequence[BashI
     return [item for item in invocations if not wanted.isdisjoint(item.cwd_scope)] if wanted else []
 
 
-def is_unknown_output(target: object) -> bool:
-    return target is _BashOutput.UNKNOWN
-
-
 def is_read_predicate(args: Sequence[str]) -> bool:
     if not args:
         return False

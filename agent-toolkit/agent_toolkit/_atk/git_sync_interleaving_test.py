@@ -1,690 +1,209 @@
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import functools
-import hashlib
-import itertools
-import json
 import os
 import pathlib
-import shutil
-import subprocess
 import sys
-import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import pytest
 from pytilpack import modelcheck
 
-from agent_toolkit._atk import git_sync, git_sync_lock, notes_merge
-from agent_toolkit._atk.wi import archive_merge, archive_writer, attachments, background_sync, entry_merge, filenames, restore
-from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._atk import notes_merge
+from agent_toolkit._atk.wi import archive_merge, attachments, background_sync, entry_merge, filenames
 from agent_toolkit._git import command as git_command
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_sync_judgment_support
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.git_sync_judgment_support import (
+    AT_END,
+    BOTH_COPIES,
+    LOCKED,
+    MERGED_BOTH,
+    NAMED,
+    NO_EXTRA_COPY,
+    REOPENED_ONCE,
+    STOPS,
+    UNSEEN_NOT_ADOPTED,
+    Verdict,
+    judge,
+)
+from agent_toolkit._testing.git_sync_world_support import (
+    ACTING,
+    CURRENT,
+    LAUNCHES,
+    REMOTE,
+    Op,
+    Repositories,
+    Run,
+    Scenario,
+    Update,
+    atk_update,
+    merged_contents,
+    remote_commit,
+    scheduled_git,  # noqa: F401
+    shared_resources,
+)
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
+from agent_toolkit._testing.interleaving_properties import Property
 
-_REMOTE = ("remote", "")
-_REMOTE_READS = frozenset({"fetch", "ls-remote"})
-_REMOTE_WRITES = frozenset({"push", "pull", "clone"})
-_STEP_TIMEOUT_SECONDS = 60.0
-_ENTRY_DIRECTORY = "2026/11"
-_ARCHIVED_AT = datetime.datetime(2027, 1, 3, tzinfo=datetime.UTC)
-_ADDED_SECOND = "20261119-000001"
-
-
-def _entry(number: int) -> str:
-    return f"{_ENTRY_DIRECTORY}/20261119-000000-{number:03d}.md"
-
-
-def _base_content(number: int) -> str:
-    return f"---\nstate: inbox\n---\n# 項目{number}\n"
-
-
-def _closed_content(number: int) -> str:
-    return (
-        "---\ntype: awi\ntarget_repo: github.com/owner/repo\nadopted_at: '2026-11-01T00:00:00Z'\nstate: adopted\n---\n"
-        f"# 項目{number}\n"
-    )
-
-
-def _merged_contents(updates: tuple[_Update, ...]) -> set[str]:
-    return {
-        f"---\nstate: processing\n{first}\n{second}\n---\n{_appended_body(update.entry, update.actor)}"
-        for update in updates
-        for other in updates
-        if update.kind == "append" and other.kind == "state" and update.path == other.path
-        for first, second in itertools.permutations((f"updated_by: {other.actor}", f"cooldown_until: {update.actor}"))
-    }
-
-
-def _appended_body(number: int, actor: str) -> str:
-    return f"# 項目{number}\n\n{actor}の追記\n"
-
-
-def _updated_content(number: int, actor: str) -> str:
-    return f"---\nstate: processing\nupdated_by: {actor}\n---\n# 項目{number}\n"
-
-
-@dataclasses.dataclass(frozen=True)
-class _Update:
-    actor: str
-    clone: str
-    entry: int
-    local_only: bool = False
-    via_atk: bool = True
-    kind: Literal["state", "append", "attach", "archive", "reopen", "adopt"] = "state"
-    first_seq: int | None = None
-
-    @property
-    def path(self) -> str:
-        if self.kind == "attach":
-            return f"attachments/{pathlib.PurePosixPath(_entry(self.entry)).stem}/{self.actor}.txt"
-        return _entry(self.entry)
-
-    @property
-    def content(self) -> str:
-        if self.kind == "attach":
-            return f"{self.actor}の添付\n"
-        if self.kind == "adopt":
-            return _updated_content(self.entry, self.actor).replace("state: processing", "state: adopted")
-        if self.kind == "reopen":
-            return _closed_content(self.entry).replace("state: adopted", f"state: inbox\nupdated_by: {self.actor}")
-        if self.kind == "append":
-            return f"---\nstate: inbox\ncooldown_until: {self.actor}\n---\n{_appended_body(self.entry, self.actor)}"
-        return _updated_content(self.entry, self.actor)
-
-
-@dataclasses.dataclass(frozen=True)
-class _Scenario:
-    key: str
-    name: str
-    updates: tuple[_Update, ...]
-    conflict: bool
-    worker_clone: str | None = None
-    archived: bool = False
-
-    @property
-    def base_files(self) -> dict[str, str]:
-        content = _closed_content if any(update.kind == "reopen" for update in self.updates) else _base_content
-        return {_entry(update.entry): content(update.entry) for update in self.updates if update.first_seq is None}
-
-
-_SEPARATE_CLONES = _Scenario(
+STEP_TIMEOUT_SECONDS = 60.0
+_SEPARATE_CLONES = Scenario(
     "separate-clones",
     "別々のclone",
-    (_Update("A", "x", 1), _Update("B", "y", 2), _Update("C", "z", 3, via_atk=False)),
+    (Update("A", "x", 1), Update("B", "y", 2), Update("C", "z", 3, via_atk=False)),
     conflict=False,
 )
-_SHARED_CLONE = _Scenario(
+_SHARED_CLONE = Scenario(
     "shared-clone",
     "同じclone",
-    (_Update("A", "x", 1), _Update("B", "x", 2), _Update("C", "z", 3, via_atk=False)),
+    (Update("A", "x", 1), Update("B", "x", 2), Update("C", "z", 3, via_atk=False)),
     conflict=False,
 )
-_CONFLICT = _Scenario(
+_CONFLICT = Scenario(
     "conflict",
     "同じ項目の競合",
-    (_Update("A", "x", 1), _Update("B", "y", 1), _Update("C", "z", 3, via_atk=False)),
+    (Update("A", "x", 1), Update("B", "y", 1), Update("C", "z", 3, via_atk=False)),
     conflict=True,
 )
-_CONFLICT_WITH_SHARED_CLONE = _Scenario(
+_CONFLICT_WITH_SHARED_CLONE = Scenario(
     "conflict-shared-clone",
     "同じ項目の競合と同じcloneの別の更新",
-    (_Update("A", "x", 1), _Update("B", "y", 1), _Update("D", "x", 4)),
+    (Update("A", "x", 1), Update("B", "y", 1), Update("D", "x", 4)),
     conflict=True,
 )
-
-
-_ATTACH = _Scenario(
+_ATTACH = Scenario(
     "attach-separate-clones",
     "別々のcloneが別々のWIへ添付",
-    (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 2, kind="attach")),
+    (Update("A", "x", 1, kind="attach"), Update("B", "y", 2, kind="attach")),
     conflict=False,
 )
-_MERGE = _Scenario(
+_MERGE = Scenario(
     "merge",
     "同じ項目の状態の変更と、期限の設定と追記",
-    (_Update("A", "x", 1), _Update("B", "y", 1, kind="append")),
+    (Update("A", "x", 1), Update("B", "y", 1, kind="append")),
     conflict=False,
 )
-_WORKER_MERGE = _Scenario(
+_WORKER_MERGE = Scenario(
     "worker-merge",
     "同じ項目の状態の変更と、裏の同期で送る期限の設定と追記",
-    (_Update("A", "x", 1, local_only=True, kind="append"), _Update("B", "y", 1)),
+    (Update("A", "x", 1, local_only=True, kind="append"), Update("B", "y", 1)),
     conflict=False,
     worker_clone="x",
 )
-_WORKER_EXTERNAL = _Scenario(
+_WORKER_EXTERNAL = Scenario(
     "worker-external",
     "同じcloneのCLIと裏の同期、別cloneの外部更新",
-    (_Update("A", "x", 1, local_only=True), _Update("C", "z", 2, via_atk=False)),
+    (Update("A", "x", 1, local_only=True), Update("C", "z", 2, via_atk=False)),
     conflict=False,
     worker_clone="x",
 )
-_WORKER_CONFLICT = _Scenario(
+_WORKER_CONFLICT = Scenario(
     "worker-conflict",
     "同じ項目を別のcloneで更新し、片方は裏の同期で送信する",
-    (_Update("A", "x", 1, local_only=True), _Update("B", "y", 1)),
+    (Update("A", "x", 1, local_only=True), Update("B", "y", 1)),
     conflict=True,
     worker_clone="x",
 )
-_SAME_SECOND_ADD = _Scenario(
+_SAME_SECOND_ADD = Scenario(
     "same-second-add",
     "別々のcloneで同じ秒に新しいWIを追加し、片方は裏の同期で送信する",
-    (_Update("A", "x", 1, local_only=True, first_seq=137), _Update("B", "y", 2, first_seq=642)),
+    (Update("A", "x", 1, local_only=True, first_seq=137), Update("B", "y", 2, first_seq=642)),
     conflict=False,
     worker_clone="x",
 )
-_ARCHIVE_REOPEN = _Scenario(
+_ARCHIVE_REOPEN = Scenario(
     "archive-reopen",
     "退避と、同じ項目を再開して裏の同期で送る操作",
-    (_Update("A", "x", 1, local_only=True, kind="reopen"), _Update("B", "y", 2, kind="archive")),
+    (Update("A", "x", 1, local_only=True, kind="reopen"), Update("B", "y", 2, kind="archive")),
     conflict=False,
     worker_clone="x",
 )
-_REOPEN_TWO = _Scenario(
+_REOPEN_TWO = Scenario(
     "reopen-two-archived",
     "同じ月の退避済みの別々の項目を、別々のcloneで再開し、片方は裏の同期で送信する",
-    (_Update("A", "x", 1, local_only=True, kind="reopen"), _Update("B", "y", 2, kind="reopen")),
+    (Update("A", "x", 1, local_only=True, kind="reopen"), Update("B", "y", 2, kind="reopen")),
     conflict=False,
     worker_clone="x",
     archived=True,
 )
-
-
-_ADOPT_APPEND = _Scenario(
+_ADOPT_APPEND = Scenario(
     "adopt-append",
     "同じ項目の採用と、裏の同期で送る追記",
-    (_Update("A", "x", 1, local_only=True, kind="append"), _Update("B", "y", 1, kind="adopt")),
+    (Update("A", "x", 1, local_only=True, kind="append"), Update("B", "y", 1, kind="adopt")),
     conflict=True,
     worker_clone="x",
 )
-_ADOPT_ATTACH = _Scenario(
+_ADOPT_ATTACH = Scenario(
     "adopt-attach",
     "同じ項目の採用と添付",
-    (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 1, kind="adopt")),
+    (Update("A", "x", 1, kind="attach"), Update("B", "y", 1, kind="adopt")),
     conflict=True,
 )
-_ATTACH_REOPEN = _Scenario(
+_ATTACH_REOPEN = Scenario(
     "attach-reopen",
     "退避済みの同じ項目の添付と再開",
-    (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 1, kind="reopen")),
+    (Update("A", "x", 1, kind="attach"), Update("B", "y", 1, kind="reopen")),
     conflict=False,
     archived=True,
 )
 
 
-@dataclasses.dataclass(frozen=True)
-class _Op:
-    resource: tuple[str, str]
-    writes: bool
-    label: str
-    lock_file: str | None = None
-
-
-def _independent(first: _Op, second: _Op) -> bool:
+def _independent(first: Op, second: Op) -> bool:
     return first.resource != second.resource or not (first.writes or second.writes)
-
-
-def _subcommand(args: list[str]) -> str:
-    words = iter(args)
-    for word in words:
-        if word in ("-c", "-C"):
-            next(words, None)
-        elif not word.startswith("-"):
-            return word
-    return ""
-
-
-def _git_op(args: list[str], cwd: object) -> _Op | None:
-    if args == ["config", "--get", "core.sshCommand"]:
-        return None
-    if args[:1] == ["rev-parse"] and (
-        any(word in ("--git-common-dir", "--git-path") for word in args)
-        or args == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]
-    ):
-        return None
-    subcommand = _subcommand(args)
-    label = "git " + " ".join(args)
-    if subcommand in _REMOTE_READS:
-        return _Op(_REMOTE, False, label)
-    if subcommand in _REMOTE_WRITES:
-        return _Op(_REMOTE, True, label)
-    return _Op(("clone", str(pathlib.Path(str(cwd)).resolve())), True, label)
-
-
-class _Run:
-    def __init__(self, shared: frozenset[tuple[str, str]], remote: pathlib.Path) -> None:
-        self._shared = shared
-        self.remote = remote
-        self._held: dict[str, set[tuple[str, str]]] = {}
-        self.trace: list[str] = []
-        self.remote_writes: list[bool] = []
-        self.unlocked: list[str] = []
-        self.commits: dict[str, str] = {}
-        self.outcomes: dict[str, object] = {}
-        self.added: dict[str, str] = {}
-
-    def actor_name(self) -> str | None:
-        return getattr(_ACTOR, "name", None)
-
-    def before(self, op: _Op) -> None:
-        name = self.actor_name()
-        if name is None or op.resource not in self._shared:
-            return
-        if op.lock_file is not None:
-            modelcheck.acquire((op.resource, op.lock_file), label=op.label)
-            return
-        if op.resource != _REMOTE:
-            if op.resource in self._held.get(name, set()):
-                return
-            self.unlocked.append(f"{name}: {op.label}")
-        modelcheck.step(op.resource, write=op.writes, label=op.label)
-
-    def note_lock(self, lock_file: str, resource: tuple[str, str], *, held: bool) -> None:
-        name = self.actor_name()
-        if name is None or resource not in self._shared:
-            return
-        if held:
-            self._held.setdefault(name, set()).add(resource)
-        else:
-            self._held.get(name, set()).discard(resource)
-            modelcheck.release((resource, lock_file))
-
-
-_ACTOR = threading.local()
-_CURRENT: list[_Run | None] = [None]
-_LAUNCHES: list[float] = [0, 0.0]
-
-
-def _worker_files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    return notes.parent / f"{notes.name}.worker.lock", notes.parent / f"{notes.name}.worker.json"
-
-
-@pytest.fixture
-def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    def timed(command: list[str], kwargs: dict[str, Any]) -> subprocess.CompletedProcess[bytes]:
-        started = time.monotonic()
-        result = subprocess.run(command, **kwargs)  # noqa: PLW1510
-        _LAUNCHES[0] += 1
-        _LAUNCHES[1] += time.monotonic() - started
-        return result
-
-    def launch(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        run = _CURRENT[0]
-        name = None if run is None else run.actor_name()
-        if run is None or name is None:
-            return timed(command, kwargs)
-        op = _git_op(command[1:], kwargs.get("cwd"))
-        if op is not None:
-            run.before(op)
-        if op is None or op.resource != _REMOTE:
-            result = timed(command, kwargs)
-        else:
-            before = _ref(run.remote, "refs/heads/main")
-            result = timed(command, kwargs)
-            changed = _ref(run.remote, "refs/heads/main") != before
-            modelcheck.report_write(changed)
-        if result.returncode == 0 and _subcommand(command[1:]) == "commit":
-            run.commits[name] = _ref(pathlib.Path(str(kwargs["cwd"])), "refs/heads/main") or ""
-        return result
-
-    real_acquire = git_sync_lock._RepoLock.acquire
-    real_release = git_sync_lock._RepoLock.release
-
-    def acquire(self: git_sync_lock._RepoLock, *args: Any, **kwargs: Any) -> Any:
-        run = _CURRENT[0]
-        first = not self.is_locked
-        resource = ("clone", str(pathlib.Path(self._repo_path).resolve()))
-        if run is not None and first:
-            run.before(_Op(resource, True, "repo_lockの取得", lock_file=self.lock_file))
-        result = real_acquire(self, *args, **kwargs)
-        if run is not None and first:
-            run.note_lock(self.lock_file, resource, held=True)
-        return result
-
-    def release(self: git_sync_lock._RepoLock, force: bool = False) -> None:
-        was_locked = self.is_locked
-        real_release(self, force)
-        run = _CURRENT[0]
-        if run is not None and was_locked and not self.is_locked:
-            resource = ("clone", str(pathlib.Path(self._repo_path).resolve()))
-            run.note_lock(self.lock_file, resource, held=False)
-
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-11-19T00:00:00+00:00")
-    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-11-19T00:00:00+00:00")
-    monkeypatch.setattr(filenames, "_first_seq", lambda: getattr(_ACTOR, "first_seq", 1))
-    monkeypatch.setattr(background_sync, "_files", _worker_files)
-    monkeypatch.setattr(git_command, "_launch", launch)
-    monkeypatch.setattr(git_sync_lock._RepoLock, "acquire", acquire)
-    monkeypatch.setattr(git_sync_lock._RepoLock, "release", release)
-
-
-class _Repositories:
-    def __init__(self, root: pathlib.Path, scenario: _Scenario, *, initial_files: dict[str, str] | None = None) -> None:
-        self.work = root / "work"
-        self._pristine = root / "pristine"
-        self.remote = git_repository.init_bare_repository(self.work / "origin.git")
-        seed = git_repository.init_repository(
-            self.work / "seed",
-            initial_branch="main",
-            origin=str(self.remote),
-            files=initial_files or scenario.base_files or {_entry(0): _base_content(0)},
-            commit_message="base",
-        )
-        git_repository.run_git(seed, "push", "-u", "origin", "main")
-        if scenario.archived:
-            assert archive_writer.run(seed, _ARCHIVED_AT)
-        self.clones = sorted({update.clone for update in scenario.updates})
-        for clone in self.clones:
-            git_repository.run_git(self.work, "clone", "--quiet", "--branch", "main", str(self.remote), clone)
-        shutil.rmtree(seed)
-        shutil.copytree(self.work, self._pristine, symlinks=True)
-
-    def path(self, clone: str) -> pathlib.Path:
-        return self.work / clone
-
-    def reset(self) -> None:
-        shutil.rmtree(self.work)
-        shutil.copytree(self._pristine, self.work, symlinks=True)
-
-
-def _remote_commit(repositories: _Repositories, run: _Run, update: _Update) -> str:
-    run.before(_Op(_REMOTE, True, "別ホストのcommitとpush"))
-    clone = repositories.path(update.clone)
-    git_repository.run_git(clone, "pull", "--quiet", "--ff-only")
-    (clone / update.path).write_text(update.content, encoding="utf-8")
-    git_repository.run_git(clone, "commit", "--quiet", "-am", f"update by {update.actor}")
-    git_repository.run_git(clone, "push", "--quiet", "origin", "main")
-    return "ok"
-
-
-def _atk_update(repositories: _Repositories, run: _Run, update: _Update) -> str:
-    clone = repositories.path(update.clone)
-    if update.kind == "archive":
-        return "archived" if archive_writer.run(clone, _ARCHIVED_AT) else "not-archived"
-    with wi_sync.local_save(update.local_only), wi_sync.DEFAULT_STORAGE.mutation(clone, push_pending=True) as mutation:
-        path = update.path
-        if update.first_seq is not None:
-            _ACTOR.first_seq = update.first_seq
-            path = f"{_ENTRY_DIRECTORY}/{_ADDED_SECOND}-{filenames.next_seq(clone, _ADDED_SECOND):03d}.md"
-            run.added[update.actor] = path
-        run.before(_Op(("clone", str(clone.resolve())), True, f"{path}の書き換え"))
-        paths = [path]
-        if update.kind == "attach":
-            changes = attachments.Changes(added=[(f"{update.actor}.txt", update.content.encode())])
-            with changes.applied(clone, pathlib.PurePosixPath(_entry(update.entry)).name):
-                paths = changes.relative_paths(clone)
-        elif update.kind == "reopen":
-            with restore.restored(clone, [pathlib.PurePosixPath(path).name]) as restoration:
-                (clone / path).write_text(update.content, encoding="utf-8")
-                paths = restoration.changes([clone / path])
-        else:
-            (clone / path).write_text(update.content, encoding="utf-8")
-        mutation.commit(f"chore: update by {update.actor}", paths)
-    if update.local_only:
-        return "local"
-    return "deferred" if git_sync.push_was_deferred(clone) else "ok"
-
-
-def _shared_resources(repositories: _Repositories, scenario: _Scenario) -> frozenset[tuple[str, str]]:
-    users: dict[str, int] = {}
-    for update in scenario.updates:
-        users[update.clone] = users.get(update.clone, 0) + 1
-    if scenario.worker_clone is not None:
-        users[scenario.worker_clone] += 1
-    clones = {("clone", str(repositories.path(clone).resolve())) for clone, count in users.items() if count > 1}
-    return frozenset({_REMOTE, *clones})
-
-
-def _ref(repository: pathlib.Path, name: str) -> str | None:
-    git_dir = repository / ".git" if (repository / ".git").is_dir() else repository
-    loose = git_dir / name
-    if loose.is_file():
-        return loose.read_text(encoding="utf-8").strip()
-    packed = git_dir / "packed-refs"
-    if packed.is_file():
-        for line in packed.read_text(encoding="utf-8").splitlines():
-            if line.endswith(" " + name):
-                return line.split()[0]
-    return None
-
-
-def _blob_id(content: str) -> str:
-    data = content.encode("utf-8")
-    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
-
-
-def _kept(update: _Update, scenario: _Scenario, blobs: set[str]) -> bool:
-    merged = _merged_contents(tuple(other for other in scenario.updates if other.path == update.path))
-    return any(_blob_id(content) in blobs for content in (update.content, *merged))
-
-
-def _reachable_blobs(repository: pathlib.Path, ref: str) -> set[str]:
-    output = git_repository.git_output(repository, "rev-list", "--objects", ref)
-    return {line.split()[0] for line in output.splitlines()}
-
-
-def _outcome_name(outcome: object) -> str:
-    return type(outcome).__name__ if isinstance(outcome, BaseException) else str(outcome)
-
-
-@dataclasses.dataclass
-class _Verdict:
-    trace: list[str]
-    outcomes: dict[str, str]
-    end_state: str = ""
-    content_conflict: bool = False
-    violations: dict[str, list[str]] = dataclasses.field(default_factory=dict)
-
-    def violate(self, prop: str, message: str) -> None:
-        self.violations.setdefault(prop, []).append(message)
-
-
-def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verdict:
-    verdict = _Verdict(list(run.trace), {name: _outcome_name(value) for name, value in run.outcomes.items()})
-    writes = [update for update in scenario.updates if update.kind != "archive"]
-    for step in run.unlocked:
-        verdict.violate("共有cloneの操作はロックの内側", step)
-    accepted = {
-        update.actor
-        for update in writes
-        if update.actor in run.commits or (not update.via_atk and verdict.outcomes.get(update.actor) == "ok")
-    }
-    remote_blobs = _reachable_blobs(repositories.remote, "main")
-    local_blobs = {clone: _reachable_blobs(repositories.path(clone), "refs/heads/main") for clone in repositories.clones}
-    verdict.end_state = ", ".join(f"{name}={value}" for name, value in sorted(verdict.outcomes.items()))
-    for clone in repositories.clones:
-        path = repositories.path(clone)
-        if git_sync.is_rebase_in_progress(path) or git_repository.git_output(path, "status", "--porcelain"):
-            verdict.violate("途中の状態を残さない", f"{clone}がrebaseの途中か、未保存の変更を残した")
-    for update in scenario.updates:
-        outcome = verdict.outcomes.get(update.actor)
-        if outcome is None:
-            verdict.violate("終了", f"{update.actor}が終わらなかった")
-        elif update not in writes:
-            continue
-        elif update.actor not in accepted:
-            if outcome in ("ok", "deferred", "local"):
-                verdict.violate("成功は受理を伴う", f"{update.actor}は{outcome}で終わったがcommitしていない")
-            written = repositories.path(update.clone) / run.added.get(update.actor, update.path)
-            if written.is_file() and written.read_text(encoding="utf-8") == update.content:
-                verdict.violate(
-                    "受理前の失敗は変更を残さない", f"{update.actor}は{outcome}で終わったが本文が書き換わったまま残る"
-                )
-        else:
-            if not _kept(update, scenario, remote_blobs | local_blobs[update.clone]):
-                verdict.violate("受理した更新を失わない", f"{update.actor}の更新がremoteにも{update.clone}のmainにも無い")
-            if outcome == "ok" and not _kept(update, scenario, remote_blobs):
-                verdict.violate("成功した更新はremoteにある", f"{update.actor}は成功で終わったが更新がremoteに無い")
-    for update in scenario.updates:
-        outcome_value = run.outcomes.get(update.actor)
-        if not update.via_atk or isinstance(outcome_value, str):
-            continue
-        own = [index for index, step in enumerate(run.trace) if step.startswith(f"{update.actor}: ")]
-        contended = bool(own) and any(
-            written and not run.trace[index].startswith(f"{update.actor}: ")
-            for index, written in enumerate(run.remote_writes)
-            if own[0] <= index <= own[-1]
-        )
-        if not contended:
-            verdict.violate("競合が無い操作は成功する", f"{update.actor}は他の主体がremoteを変えていない間に失敗した")
-    refused = sorted(update.actor for update in writes if update.actor not in accepted)
-    unpushed = sorted(
-        update.actor
-        for update in scenario.updates
-        if update.actor in accepted and not update.local_only and not _kept(update, scenario, remote_blobs)
-    )
-    if refused or unpushed:
-        verdict.violate("性質1（操作の終了時）", f"受理前に失敗: {refused}、受理したがremoteに無い: {unpushed}")
-    unsynced = {clone for clone in repositories.clones if local_blobs[clone] - remote_blobs}
-    _follow_up(repositories, scenario, unsynced, verdict)
-    remote_blobs = _reachable_blobs(repositories.remote, "main")
-    for update in scenario.updates:
-        if update.actor not in accepted:
-            continue
-        if not _kept(update, scenario, remote_blobs | _reachable_blobs(repositories.path(update.clone), "refs/heads/main")):
-            verdict.violate("受理した更新を失わない（後続の同期の後）", f"{update.actor}の更新が失われた")
-        elif not _kept(update, scenario, remote_blobs):
-            verdict.violate("性質1（後続の同期の後）", f"受理した{update.actor}の更新がremoteに無い")
-    for actor in sorted(run.added.keys() & accepted):
-        entry = git_repository.git_output(repositories.remote, "ls-tree", "main", "--", run.added[actor])
-        if _blob_id(next(update.content for update in scenario.updates if update.actor == actor)) not in entry:
-            verdict.violate("追加したWIは示した名前で残る", f"{actor}が追加した{run.added[actor]}がremoteに無い")
-    _judge_content_conflict(repositories, scenario, run, verdict)
-    if not (scenario.conflict and verdict.content_conflict):
-        files = git_repository.git_output(repositories.remote, "ls-tree", "-r", "--name-only", "main").splitlines()
-        if copies := [name for name in files if name.startswith("conflicts/") or "/conflict-" in name]:
-            verdict.violate("重なっていない変更の写しを作らない", f"共有先に写しがある: {copies}")
-    if any(update.kind == "reopen" for update in scenario.updates):
-        _judge_archive(repositories, scenario, accepted, verdict)
-    return verdict
-
-
-def _judge_archive(repositories: _Repositories, scenario: _Scenario, accepted: set[str], verdict: _Verdict) -> None:
-    remote = repositories.remote
-    files = set(git_repository.git_output(remote, "ls-tree", "-r", "--name-only", "main", "--", _ENTRY_DIRECTORY).splitlines())
-    ledger = git_repository.run_git(remote, "show", "main:wi-archive/202611.json", check=False).stdout
-    archived = {record["path"] for record in json.loads(ledger or "{}").values()}
-    reopened = {update.path for update in scenario.updates if update.kind == "reopen" and update.actor in accepted}
-    tree = git_repository.git_output(remote, "ls-tree", "-r", "main")
-    for update in scenario.updates:
-        if update.kind == "attach" and update.actor in accepted and _blob_id(update.content) not in tree:
-            verdict.violate("添付は共有先の先端に残る", f"{update.actor}の添付が共有先の先端に無い")
-    if files & archived or files | archived != scenario.base_files.keys() or not reopened <= files:
-        verdict.violate(
-            "再開した項目は元のパスだけにある", f"元のパス: {sorted(files)}、台帳: {sorted(archived)}、再開: {sorted(reopened)}"
-        )
-
-
-def _unseen(repositories: _Repositories, run: _Run, update: _Update, other: _Update) -> bool:
-    revision = f"{run.commits[update.actor]}^:{other.path}"
-    seen = git_repository.run_git(repositories.path(update.clone), "show", revision, check=False)
-    return seen.returncode != 0 or seen.stdout != other.content
-
-
-def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, run: _Run, verdict: _Verdict) -> None:
-    changed = [
-        update
-        for update in scenario.updates
-        if update.actor in run.commits and update.kind not in ("archive", "reopen") and update.first_seq is None
-    ]
-    tree = git_repository.git_output(repositories.remote, "ls-tree", "-r", "main")
-    for first, second in itertools.combinations(changed, 2):
-        if first.entry != second.entry or not (
-            _unseen(repositories, run, first, second) and _unseen(repositories, run, second, first)
-        ):
-            continue
-        verdict.content_conflict = True
-        tip = git_repository.run_git(repositories.remote, "show", f"main:{_entry(first.entry)}").stdout
-        pair = f"{first.actor}と{second.actor}が項目{first.entry}を互いの更新を見ずに変えた"
-        if merged := _merged_contents((first, second)):
-            if tip not in merged:
-                verdict.violate("性質2（合成した時は両方の更新が残る）", f"{pair}が、共有先の項目が両方を持たない: {tip!r}")
-            continue
-        for update in (first, second):
-            if _blob_id(update.content) not in tree:
-                verdict.violate("性質2（重なった時は両方の版が残る）", f"{pair}が、{update.actor}の版が共有先の先端に無い")
-            replayed = git_repository.run_git(
-                repositories.remote, "merge-base", "--is-ancestor", run.commits[update.actor], "main", check=False
-            ).returncode
-            lost = update.kind != "attach" and tip != update.content
-            if replayed and lost and verdict.outcomes.get(update.actor) == "ok":
-                verdict.violate(
-                    "成立しなかった変更を成功と返さない", f"{pair}。{update.actor}の版は写しだけにあるが、成功で終わった"
-                )
-        if "adopt" in (first.kind, second.kind) and "state: adopted" in tip:
-            verdict.violate("性質2（見ていない変更を採用済みにしない）", f"{pair}が、共有先の項目が採用済みになった")
-
-
-def _follow_up(repositories: _Repositories, scenario: _Scenario, unsynced: set[str], verdict: _Verdict) -> None:
-    for clone in sorted(unsynced):
-        path = repositories.path(clone)
-        if clone == scenario.worker_clone:
-            if not background_sync.run(path):
-                verdict.violate("後続の同期", f"{clone}の裏の同期が共有先へ到達しなかった")
-            continue
-        with wi_sync.repo_lock(path):
-            try:
-                wi_sync.push_pending_commits(path)
-                wi_sync.pull(path)
-            except Exception as error:  # noqa: BLE001  # 試験の判定。予期しない失敗も性質違反として記録する
-                verdict.violate("後続の同期", f"{clone}の同期が{error!r}")
 
 
 @dataclasses.dataclass
 class _Exploration:
-    scenario: _Scenario
+    scenario: Scenario
     schedules: int = 0
     seconds: float = 0.0
     truncated: bool = False
-    verdicts: list[_Verdict] = dataclasses.field(default_factory=list)
+    verdicts: list[Verdict] = dataclasses.field(default_factory=list)
 
-    def counterexamples(self, prop: str) -> list[_Verdict]:
+    def counterexamples(self, prop: Property) -> list[Verdict]:
         return [verdict for verdict in self.verdicts if prop in verdict.violations]
 
-    def violated(self) -> set[str]:
+    def violated(self) -> set[Property]:
         return {prop for verdict in self.verdicts for prop in verdict.violations}
 
 
 def _schedules(
-    repositories: _Repositories,
-    scenario: _Scenario,
+    repositories: Repositories,
+    scenario: Scenario,
     *,
-    update_fn: Callable[[_Repositories, _Run, _Update], str] | None = None,
-) -> Iterator[_Run]:
-    shared = _shared_resources(repositories, scenario)
-    run = _Run(shared, repositories.remote)
+    update_fn: Callable[[Repositories, Run, Update], str] | None = None,
+) -> Iterator[Run]:
+    shared = shared_resources(repositories, scenario)
+    run = Run(shared, repositories.remote)
 
     def setup() -> None:
         nonlocal run
         repositories.reset()
-        run = _Run(shared, repositories.remote)
-        _CURRENT[0] = run
+        run = Run(shared, repositories.remote)
+        CURRENT[0] = run
 
-    def actor(update: _Update) -> str:
-        _ACTOR.name = update.actor
-        perform = update_fn or (_atk_update if update.via_atk else _remote_commit)
+    def actor(update: Update) -> str:
+        ACTING.name = update.actor
+        perform = update_fn or (atk_update if update.via_atk else remote_commit)
         return perform(repositories, run, update)
 
     def worker() -> str:
-        _ACTOR.name = "W"
+        ACTING.name = "W"
         assert scenario.worker_clone is not None
         notes = repositories.path(scenario.worker_clone)
         if background_sync.run(notes):
             return "synced"
         return str(background_sync.read_status(notes).get("state") or "unknown")
 
-    def as_op(step: modelcheck.Step) -> _Op:
+    def as_op(step: modelcheck.Step) -> Op:
         if step.kind == "acquire":
             resource, _ = cast("tuple[tuple[str, str], str]", step.resource)
         else:
             resource = cast("tuple[str, str]", step.resource)
-        return _Op(resource, step.effective_write, step.label or "")
+        return Op(resource, step.effective_write, step.label or "")
 
     actors: dict[str, Callable[[], str]] = {update.actor: functools.partial(actor, update) for update in scenario.updates}
     if scenario.worker_clone is not None:
@@ -692,7 +211,7 @@ def _schedules(
     explorer = modelcheck.ThreadExplorer(
         actors,
         setup,
-        step_timeout=_STEP_TIMEOUT_SECONDS,
+        step_timeout=STEP_TIMEOUT_SECONDS,
         count_equivalent=True,
         backtrack_by="planned",
         independent=lambda a, b: (
@@ -700,7 +219,7 @@ def _schedules(
             and not (
                 scenario.worker_clone is not None
                 and a.actor != b.actor
-                and ((as_op(a).resource == _REMOTE) != (as_op(b).resource == _REMOTE))
+                and ((as_op(a).resource == REMOTE) != (as_op(b).resource == REMOTE))
             )
         ),
     )
@@ -712,25 +231,25 @@ def _schedules(
             return
         except modelcheck.StepTimeoutError as error:
             if error.unfinished_actors:
-                pytest.exit(str(error), returncode=1)
-            raise
+                pytest.exit(STOPS.violated(str(error)), returncode=1)
+            raise AssertionError(STOPS.violated(str(error))) from error
         finally:
-            _CURRENT[0] = None
-        assert not result.deadlock, f"全ての主体がロック待ちで止まった: {result.blocked}"
+            CURRENT[0] = None
+        assert not result.deadlock, STOPS.violated(f"全ての主体がロック待ちで止まった: {result.blocked}")
         run.trace = [f"{step.actor}: {step.label}" for step in result.steps]
-        run.remote_writes = [step.resource == _REMOTE and step.effective_write for step in result.steps]
+        run.remote_writes = [step.resource == REMOTE and step.effective_write for step in result.steps]
         run.outcomes = {**result.returns, **result.exceptions}
         yield run
 
 
-def _explore(root: pathlib.Path, scenario: _Scenario, *, stop_on_violation: bool = False) -> _Exploration:
+def _explore(root: pathlib.Path, scenario: Scenario, *, stop_on_violation: bool = False) -> _Exploration:
     started = time.monotonic()
-    _LAUNCHES[:] = [0, 0.0]
-    repositories = _Repositories(root, scenario)
+    LAUNCHES[:] = [0, 0.0]
+    repositories = Repositories(root, scenario)
     exploration = _Exploration(scenario)
     for run in _schedules(repositories, scenario):
         exploration.schedules += 1
-        verdict = _judge(repositories, scenario, run)
+        verdict = judge(repositories, scenario, run)
         exploration.verdicts.append(verdict)
         if exploration.schedules % 20 == 0:
             print(
@@ -747,20 +266,20 @@ def _summary(exploration: _Exploration) -> str:
     lines = [
         f"{exploration.scenario.name}: 順序{exploration.schedules}通り"
         f"{'（違反で打ち切り）' if exploration.truncated else ''}、{exploration.seconds:.1f}秒"
-        f"（製品コードのGit起動{_LAUNCHES[0]:.0f}回・{_LAUNCHES[1]:.1f}秒）、"
+        f"（製品コードのGit起動{LAUNCHES[0]:.0f}回・{LAUNCHES[1]:.1f}秒）、"
         f"内容が衝突した順序{sum(verdict.content_conflict for verdict in exploration.verdicts)}通り、"
-        f"違反した性質: {sorted(exploration.violated()) or 'なし'}"
+        f"違反した性質{len(exploration.violated())}件"
     ]
     states: dict[str, int] = {}
     for verdict in exploration.verdicts:
         states[verdict.end_state] = states.get(verdict.end_state, 0) + 1
     lines.extend(f"  終了状態 {count}通り: {state}" for state, count in sorted(states.items(), key=lambda item: -item[1]))
-    for prop in sorted(exploration.violated()):
-        groups: dict[str, list[_Verdict]] = {}
+    for prop in sorted(exploration.violated(), key=lambda item: item.name):
+        groups: dict[str, list[Verdict]] = {}
         for verdict in exploration.counterexamples(prop):
             groups.setdefault("; ".join(verdict.violations[prop]), []).append(verdict)
         for message, verdicts in groups.items():
-            lines.append(f"- {prop}（{len(verdicts)}通り）: {message}")
+            lines.append(f"- {prop.violated(message)}（{len(verdicts)}通り）")
             lines.append(f"  結果: {verdicts[0].outcomes}")
             lines.extend(f"  {step}" for step in verdicts[0].trace)
     return "\n".join(lines)
@@ -783,8 +302,7 @@ _SCENARIOS = (
     _ADOPT_ATTACH,
     _ATTACH_REOPEN,
 )
-_KNOWN_FINDINGS: dict[str, set[str]] = {}
-
+_KNOWN_FINDINGS: dict[str, set[Property]] = {}
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
 _EXPLORATIONS: dict[str, _Exploration] = {}
 pytestmark = list(HEAVY_SCENARIO_MARKS)
@@ -813,7 +331,7 @@ def _shared_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..
     def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> dict[pathlib.Path, bytes]:
         return {
             **real(folder, *args, **kwargs),
-            folder.parent / "cumulative-bytes": f"{getattr(_ACTOR, 'name', '')}\n".encode(),
+            folder.parent / "cumulative-bytes": f"{getattr(ACTING, 'name', '')}\n".encode(),
         }
 
     return checked
@@ -825,61 +343,62 @@ MUTANTS = Mutants(
         Mutant(
             "overlap-drops-copy",
             "重なったWIの写しを残さない。",
-            "性質2（重なった時は両方の版が残る）",
+            BOTH_COPIES,
             (Swap(notes_merge._Merge, "_keep_copy", lambda _real: lambda *_args: None),),
             ("test_every_interleaving_keeps_sync_contract[adopt-append]",),
         ),
         Mutant(
             "settle-ignores-attachment",
             "採用と添付の重なりを見ない。",
-            "性質2（見ていない変更を採用済みにしない）",
+            UNSEEN_NOT_ADOPTED,
             (Swap(notes_merge._Merge, "_settles", lambda _real: lambda *_args: False),),
             ("test_every_interleaving_keeps_sync_contract[adopt-attach]",),
         ),
         Mutant(
             "unlocked-worker-tracking",
             "裏の同期の受信の時に、排他の外で追跡refを読む。",
-            "共有cloneの操作はロックの内側",
+            LOCKED,
             (Swap(background_sync._Transfer, "fetch", _unlocked_tracking),),
             ("test_every_interleaving_keeps_sync_contract[worker-external]",),
         ),
         Mutant(
             "merge-takes-local",
             "競合したWIの合成で、手元の内容をそのまま返す。",
-            "性質2（合成した時は両方の更新が残る）",
+            MERGED_BOTH,
             (Swap(entry_merge, "merge", lambda _real: lambda _path, _base, _upstream, local: local),),
             ("test_every_interleaving_keeps_sync_contract[merge]",),
         ),
         Mutant(
             "shared-attachment-total",
             "添付の保存のたびに、全WIで1つのファイルも書き換える。",
-            "重なっていない変更の写しを作らない",
+            NO_EXTRA_COPY,
             (Swap(attachments, "_checked_additions", _shared_total),),
             ("test_every_interleaving_keeps_sync_contract[attach-separate-clones]",),
         ),
         Mutant(
             "first-seq-always-one",
             "新しいWIの最初の連番を、常に1にする。",
-            "追加したWIは示した名前で残る",
+            NAMED,
             (Swap(filenames, "_first_seq", lambda _real: lambda: 1),),
             ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
         ),
         Mutant(
             "archive-ignored",
             "台帳の変更を見ずに合成する。",
-            "再開した項目は元のパスだけにある",
+            REOPENED_ONCE,
             (Swap(notes_merge._Merge, "_archived_months", lambda _real: lambda _merge: set()),),
             ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
         ),
         Mutant(
             "reopened-stays-archived",
             "再開と退避を合成した後も、共有先の台帳をそのまま残す。",
-            "再開した項目は元のパスだけにある",
+            REOPENED_ONCE,
             (Swap(archive_merge, "merge_month", lambda real: lambda *args: (real(*args)[0], None)),),
             ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
         ),
     ),
     {"AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS": "first"},
+    judged_in=(git_sync_judgment_support,),
 )
 
 
@@ -888,7 +407,7 @@ def _mutant(request: pytest.FixtureRequest) -> None:
     MUTANTS.apply(request)
 
 
-def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:
+def _explored(tmp_path: pathlib.Path, scenario: Scenario) -> _Exploration:
     if scenario.key not in _EXPLORATIONS:
         exploration = _explore(tmp_path, scenario, stop_on_violation=_MODE == "first")
         print(_summary(exploration))
@@ -898,17 +417,17 @@ def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:
 
 @pytest.mark.usefixtures("scheduled_git", "mutant")
 @pytest.mark.parametrize("scenario", _SCENARIOS, ids=lambda s: s.key)
-def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario: _Scenario) -> None:
+def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario: Scenario) -> None:
     exploration = _explored(tmp_path, scenario)
     unexpected = exploration.violated() - _KNOWN_FINDINGS.get(scenario.key, set())
     assert not unexpected, _summary(exploration)
-    if scenario.conflict or _merged_contents(scenario.updates):
+    if scenario.conflict or merged_contents(scenario.updates):
         assert any(verdict.content_conflict for verdict in exploration.verdicts), (
-            "内容が衝突する順序を1つも実行しなかったため、性質2を確かめていない\n" + _summary(exploration)
+            "内容が衝突する順序を1つも実行しなかったため、同じ項目を変えた時の性質を確かめていない\n" + _summary(exploration)
         )
 
 
 @pytest.mark.usefixtures("scheduled_git", "mutant")
 def test_separate_clones_publish_every_update_by_operation_end(tmp_path: pathlib.Path) -> None:
     exploration = _explored(tmp_path, _SEPARATE_CLONES)
-    assert "性質1（操作の終了時）" not in exploration.violated(), _summary(exploration)
+    assert AT_END not in exploration.violated(), _summary(exploration)

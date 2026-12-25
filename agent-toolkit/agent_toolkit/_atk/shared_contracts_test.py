@@ -53,9 +53,8 @@ def test_stored_window_matches_observation_fields() -> None:
 
     from agent_toolkit._common import usage_observation
 
-    assert set(usage_observation.StoredWindow.__annotations__) == {
-        field.name for field in dataclasses.fields(usage_observation.QuotaWindow)
-    }
+    window = usage_observation.QuotaWindow("claude", "account", "five_hour", 10.0, 2.0, 1.0)
+    assert usage_observation.stored_window(window) == dataclasses.asdict(window)
 
 
 if TYPE_CHECKING:

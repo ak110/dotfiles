@@ -29,7 +29,6 @@ SCRIPT_PATHS = {
     "claude-eval-launch": pathlib.Path("skills/atk-mode/scripts/claude_eval_launch.py"),
     "agent-doc-changes": pathlib.Path("skills/atk-mode/scripts/list_agent_doc_changes.py"),
     "wi-processing-list-create": pathlib.Path("skills/atk-mode/scripts/create_plan_files.py"),
-    "lane-run": pathlib.Path("skills/atk-mode/scripts/lane_run_entry.py"),
     "check-lane-publication": pathlib.Path("agent_toolkit/_atk/lane_publication.py"),
     "publish-candidate": pathlib.Path("agent_toolkit/_atk/lane_publish.py"),
     "merge-release": pathlib.Path("agent_toolkit/_atk/lane_release.py"),

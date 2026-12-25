@@ -14,18 +14,16 @@ logger = logging.getLogger(__name__)
 # 各項目の登録日と期限の規則は`removal_registry`が定め、期限を過ぎた項目は不変条件のテストが検出する。
 # 以前配布した`~/.config/agent-toolkit/serve.toml`は、ユーザーが書き足した値を失わないよう対象にしない。
 # pyfltr: allow-comment(判断の理由)
-_STOP_RECORDS = [
-    cleanup_paths.RemovedPath(Path(name), datetime.date(2026, 12, 24))
-    for name in (
-        "agents-server/unavailable-candidates.json",
-        "agents-server/.unavailable-candidates.lock",
-        "claude-quota-blocks.json",
-        "claude-quota-blocks.lock",
-    )
+_STATE_RECORDS = [
+    cleanup_paths.RemovedPath(Path("agents-server/unavailable-candidates.json"), datetime.date(2026, 12, 24)),
+    cleanup_paths.RemovedPath(Path("agents-server/.unavailable-candidates.lock"), datetime.date(2026, 12, 24)),
+    cleanup_paths.RemovedPath(Path("claude-quota-blocks.json"), datetime.date(2026, 12, 24)),
+    cleanup_paths.RemovedPath(Path("claude-quota-blocks.lock"), datetime.date(2026, 12, 24)),
+    cleanup_paths.RemovedPath(Path("lane-runs"), datetime.date(2026, 12, 25)),
 ]
 _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
-    Path.home() / ".local" / "state" / "agent-toolkit": _STOP_RECORDS,
-    Path.home() / "AppData" / "Local" / "agent-toolkit": _STOP_RECORDS,
+    Path.home() / ".local" / "state" / "agent-toolkit": _STATE_RECORDS,
+    Path.home() / "AppData" / "Local" / "agent-toolkit": _STATE_RECORDS,
     Path.home() / ".claude": [
         cleanup_paths.RemovedPath(Path("references"), datetime.date(2026, 9, 18)),
         cleanup_paths.RemovedPath(Path("skills/refine-prompt"), datetime.date(2026, 9, 29)),

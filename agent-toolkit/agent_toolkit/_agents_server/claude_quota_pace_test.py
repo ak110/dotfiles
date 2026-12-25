@@ -348,7 +348,6 @@ def test_cli_rerun_keeps_owner_but_paces_the_orchestrator(monkeypatch) -> None:
     with runtime_environment.bind(tool_commands._caller(orchestrator_identity.environment(owner))):
         assert not manager_start.quota_new_work(owner)
         assert direct_launch_quota.blocked_reason("claude", "execute", env=env)
-        assert not direct_launch_quota.blocked_reason("claude", "execute", env=env, finishing=True)
 
 
 def test_rerun_caller_does_not_follow_delegates_or_change_verification() -> None:

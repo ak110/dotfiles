@@ -11,7 +11,6 @@ type Entry = dict[str, typing.Any]
 _JSON_CALL = "function_call"
 _CALLS = frozenset({_JSON_CALL, "custom_tool_call"})
 _OUTPUTS = frozenset({"function_call_output", "custom_tool_call_output"})
-_HOSTED_CALLS = frozenset({"local_shell_call", "web_search_call"})
 _COMPLETED = "item_completed"
 _USAGE = "token_count"
 
@@ -66,10 +65,6 @@ def codex_call(payload: object) -> ToolCall | None:
     )
 
 
-def uses_codex_tool(payload: object) -> bool:
-    return codex_call(payload) is not None or (isinstance(payload, dict) and payload.get("type") in _HOSTED_CALLS)
-
-
 def codex_result(payload: object) -> ToolResult | None:
     if not isinstance(payload, dict) or payload.get("type") not in _OUTPUTS:
         return None
@@ -104,10 +99,6 @@ def completed_item(event: object) -> Entry | None:
         return None
     item = event.get("item")
     return item if isinstance(item, dict) else None
-
-
-def may_be_completed_item(line: str) -> bool:
-    return f'"{_COMPLETED}"' in line
 
 
 def token_count(event: object) -> TokenCount | None:
