@@ -85,7 +85,7 @@ def turn_prompt(entry: dict) -> str | None:
     ):
         prompt = attachment.get("prompt")
         return prompt if isinstance(prompt, str) else None
-    return input_text(entry) or _delivered_user_body(entry)
+    return text if (text := input_text(entry)) is not None else _delivered_user_body(entry)
 
 
 def turn_boundary(entry: dict) -> bool:

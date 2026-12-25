@@ -23,7 +23,7 @@ Codexでの登録は`agent-toolkit/hooks/hooks.codex.json`、Claude Codeでの�
 | plugin `SubagentStop/subagent_stop_advisor` | 空の完了報告での終了をブロックする | 対応 | 対応。空の完了報告をブロックし、内部返却の言語は判定しない |
 | plugin `SessionEnd/session_end_cleanup` | 期限を過ぎたセッション状態を回収する。会話を破棄するときだけ、そのセッションの状態を削除する | 対応 | 対応。終了理由が`other`固定のため、期限切れ状態の回収だけを実行する |
 | plugin `Interrupt/session_activity` | ターンの中断を受け取り、会話の活動記録でその担当を入力待ちにする | 該当なし（Codexだけのイベント） | 対応 |
-| plugin `Stop/stop` | 最終応答の言語、`atk run-skill`の報告の未保存、観測していない`agents_server`の作業、人間の発話への可視の応答の欠落、権限拒否、未配送のタスク完了通知を、終了を止めずに知らせる（手元への保存を確認できない時は、`atk run-skill`も終了コード1で失敗にする）。対話の`atk-mode`が完了報告も質問もせずに終わろうとした時は、同じ発話で1回だけ続行させる。完了報告が届いていれば、モデル別の起動コマンドで始めた会話の自動の終了を許可する | 対応 | 部分対応。最終応答の言語、`atk run-skill`の報告、対話の`atk-mode`の完了報告を判定し、警告は`systemMessage`へ返す。会話の自動の終了は行わない |
+| plugin `Stop/stop` | 最終応答の言語、`atk run-skill`の報告の未保存、観測していない`agents_server`の作業、人間の発話への可視の応答の欠落、権限拒否、未配送のタスク完了通知を、終了を止めずに知らせる（手元への保存を確認できない時は、`atk run-skill`も終了コード1で失敗にする）。対話の`atk-mode`が完了報告も質問もせず、待つもの（裏の作業、委譲先、回答待ちのUWI、圧縮の予約など）もないまま終わろうとした時は、同じ発話で1回だけ続行させる。完了報告が届いていれば、モデル別の起動コマンドで始めた会話の自動の終了を許可する | 対応 | 部分対応。最終応答の言語、`atk run-skill`の報告、対話の`atk-mode`の完了報告を判定する。`atk run-skill`の報告の未保存と、完了報告の忘れは続行させ、ほかの警告は`systemMessage`へ返す。会話の自動の終了は行わない |
 | plugin `UserPromptSubmit/user_prompt_submit` | 実入力・手動スキル起動を記録し、例示・調査語の注記の反復を抑える | 対応 | 対応。sessionTitleは付けない |
 | plugin `PermissionRequest/permissionrequest` | 接続・課金の設定と、その一時指定の変更を除く確認ダイアログを自動許可し、許可した要求をJSON Lines形式のログへ記録する | 対応 | 非対応。`approvalPolicy: "never"`では危険と判定するコマンドを承認なしに拒否し、PermissionRequest hookを呼ばない。Codex委譲先の標準手順は承認を要しないコマンドで組む |
 | plugin `PostToolUseFailure/posttooluse` | Bashのバックグラウンド実行が失敗した応答にもタスク識別子が含まれる場合は、バックグラウンドタスクの所有記録へ保存する。失敗を成功済み検証として記録しない | 対応 | 非対応。対応するイベントが存在しない |

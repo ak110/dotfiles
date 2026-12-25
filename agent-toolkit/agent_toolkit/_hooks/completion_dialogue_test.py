@@ -117,6 +117,24 @@ def test_a_dialogue_continues_once_and_exits_after_the_report(conversation: _Con
     assert completion_exit.reports(conversation.rows)[approved["call"]] == f"結論。\n\n{COMPLETION_ENDING}"
 
 
+@pytest.mark.parametrize("text", ["これも [Image #1]", ""])
+@pytest.mark.parametrize("interrupting", [False, True])
+def test_an_input_with_an_image_needs_its_own_report(conversation: _Conversation, text: str, interrupting: bool) -> None:
+    conversation.submit("/atk-mode 質問")
+    conversation.rows += _report()
+    content = [*([{"type": "text", "text": text}] if text else []), {"type": "image", "source": {}}]
+    entry = {**_human(""), "message": {"role": "user", "content": content}}
+    if interrupting:
+        queued = {"type": "queued_command", "prompt": content, "origin": {"kind": "human"}}
+        entry = {"type": "attachment", "uuid": str(uuid.uuid4()), "attachment": queued}
+    conversation.rows.append(entry)
+    skill = [{"type": "text", "text": "スキルの本文"}]
+    conversation.rows.append({**_human(""), "isMeta": True, "message": {"role": "user", "content": skill}})
+    conversation.rows += _call("Bash", {"command": "true"})
+    assert conversation.stop()["decision"] == "block"
+    assert "decision" not in conversation.stop()
+
+
 @pytest.mark.parametrize("command", ["/atk-mode process-wi", "/process-loop", "/export-session", "ふつうの依頼"])
 def test_other_conversations_are_not_urged(conversation: _Conversation, command: str) -> None:
     conversation.submit(command)

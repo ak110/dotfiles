@@ -18,14 +18,17 @@ def human_prompt_text(entry: dict) -> str | None:
 
 
 def input_text(entry: dict) -> str | None:
+    """画像だけの人の発話は、発話がないことを表すNoneと分けて空文字列を返す。 pyfltr: allow-comment(判断の理由)"""
     if entry.get("type") == "user":
         message = entry.get("message")
         content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list) and _is_human_input(entry):
+            return transcript.queued_prompt_text(content) or ""
         return content if isinstance(content, str) else None
     if entry.get("type") == "attachment":
         attachment = entry.get("attachment")
         if isinstance(attachment, dict) and attachment.get("type") == "queued_command":
-            return transcript.queued_prompt_text(attachment.get("prompt"))
+            return transcript.queued_prompt_text(attachment.get("prompt")) or ("" if _is_human_input(entry) else None)
     return None
 
 

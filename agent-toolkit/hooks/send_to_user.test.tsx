@@ -68,14 +68,14 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
         expect(notice).toMatch(/ツール呼び出しが続く本文.*send_to_user/);
         expect(notice).toContain("最後の回答は通常のテキスト");
         expect(notice).toContain("完了報告は `kind: completion`");
-        expect(notice).toMatch(/質問と承認は `AskUserQuestion`/);
+        expect(notice).toMatch(/質問と承認は本文で聞かず `AskUserQuestion`/);
         expect(notice).toContain(tool);
         if (registered) expect(notice).toContain(`await tools['${tool}']({message})\`（文字列を返す）`);
         expect(notice).toContain(registered ? 'source="send-to-user-contract"' : 'source="send-to-user-search"');
         expect(notice).toContain("searchTools");
         expect(notice).not.toContain("ツールが無い時");
         expect(notice).not.toContain("送信済み");
-        expect(notice.length).toBeLessThanOrEqual(310);
+        expect(notice.length).toBeLessThanOrEqual(320);
       } else {
         expect(context).toEqual(previous ?? []);
       }

@@ -9,7 +9,7 @@ UNKNOWN_DELIVERY_ACTION = "配置結果を確認できないため再送せず�
 COMPLETION_NEXT_ACTION = "完了報告を表示済み。本文を繰り返さず、ほかの操作をせずにターンを終える"
 DELIVERED_NEXT_ACTION = (
     "表示済み。後の送達と最後の回答では、この本文を繰り返さず言い換えもしない。"
-    "全部が終わった時の完了報告（kind: completion）だけは、冒頭の1〜2文にこの本文の結論も書く。"
+    "全部が終わった時の完了報告（kind: completion）だけは、冒頭の1〜2文にこの本文の結論も書く（implement --uwiの会話を除く）。"
     "この後に決まった結果、変わった点、ユーザーにしてもらう操作を書き、この本文の結論が要る時は「先に送ったとおり」と指す"
     "（agent-toolkit:confirm-with-user/references/presentation.md「手段の選択」）"
 )
