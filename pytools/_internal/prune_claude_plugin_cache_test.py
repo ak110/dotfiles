@@ -490,6 +490,7 @@ def test_keeps_registration_when_project_cannot_be_examined(
     assert _registered(plugins_root) == entries
 
 
+@pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="ドライブ名はWindowsだけにある")
 def test_keeps_registration_on_a_disconnected_drive(plugins_root: Path) -> None:
     drive = next(f"{letter}:\\" for letter in "QRSTUVWXYZ" if not Path(f"{letter}:\\").exists())
