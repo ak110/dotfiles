@@ -212,6 +212,7 @@ def test_cli_expands_only_version_warnings(
         ("受け口", "APIの受け口を説明する。\n", "比喩や擬人化", "実体、状態または動作を直接書く"),
         ("帰結", "帰結を説明する。\n", "実際の操作、判定対象、条件または結果が変わり得る", "結果を書き分ける"),
         ("に数える", "スキップは成功にも数えない。\n", "件数の話でなければ", "として扱う"),
+        ("に数える", "未実行を合格と数えない。\n", "件数の話でなければ", "とみなす"),
         ("単なる", "単なる保存先の変更ではない。\n", "対比", "伝える内容を直接書"),
     ],
 )
@@ -240,7 +241,10 @@ def test_cli_ignores_common_technical_terms(tmp_path: pathlib.Path, capsys: pyte
 
 
 def test_cli_ignores_sentences_that_count(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    body = "失敗を種類ごとに数える。\n\n同じ行を二重に数えない。\n\n取消は件数に数えず、実際に数えた値を書く。\n"
+    body = (
+        "失敗を種類ごとに数える。\n\n同じ行を二重に数えない。\n\n"
+        "取消は件数に数えず、実際に数えた値と数え方を書く。\n\n束ねた分も除かずに数えて1件と数える。\n"
+    )
     assert check_agent_doc_tone.main([str(_write(tmp_path, body))]) == 0
     assert capsys.readouterr().err == ""
 

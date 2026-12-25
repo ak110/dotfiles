@@ -92,12 +92,12 @@ _PREVIOUS_SOFTWARE_FALLBACK = re.compile(
 _COUNTED_QUANTITY = "".join(
     f"(?<!{word})"
     for word in (
-        *("ごと", "別", "別々", "二重", "数", "上限", "件", "つ", "倍", "先", "後", "週", "日"),
+        *("ごと", "別", "別々", "二重", "ず", "数", "上限", "件", "つ", "倍", "先", "後", "週", "日"),
         *("実際", "正確", "単純", "一度", "同時", "新た", "よう", "ため"),
     )
 )
 _CAUTION_PATTERNS = {
-    "に数える": (rf"{_COUNTED_QUANTITY}に(?:は|も)?数え", _COUNTING),
+    "に数える": (rf"{_COUNTED_QUANTITY}(?:に|と(?:して)?)(?:は|も)?数え(?!方)", _COUNTING),
     "原本": (r"原本(?!文)", _ORIGINAL),
     "道具": (r"道具", _NAMING),
     "置き場": (r"置き場(?!所)", _NAMING),

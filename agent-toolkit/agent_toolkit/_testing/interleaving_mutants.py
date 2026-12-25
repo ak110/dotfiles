@@ -47,7 +47,7 @@ class Mutant:
 
     @property
     def violation(self) -> str:
-        """例外で落ちた失敗を検出と数えないために照合する。 pyfltr: allow-comment(判断の理由)"""
+        """例外で落ちた失敗を検出とみなさないために照合する。 pyfltr: allow-comment(判断の理由)"""
         return self.breaks.broken(self.detail)
 
     def covers(self, item: pytest.Function) -> bool:

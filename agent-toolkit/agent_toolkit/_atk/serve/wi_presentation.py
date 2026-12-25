@@ -179,7 +179,7 @@ class BatchResult(typing.TypedDict):
 
 def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | None, *, report: bool) -> _Notifications:
     if thread is None:
-        # Gitの受信などが書いている途中の内容を、問いのない項目として通知済みとして扱わない。 pyfltr: allow-comment(判断の理由)
+        # Gitの受信などが書いている途中の内容を、問いのない項目とみなして通知済みにしない。 pyfltr: allow-comment(判断の理由)
         legacy = kind == wi_constants.WI_TYPE_UWI and not wi_uwi_thread.is_thread(body)
         complete = kind == wi_constants.WI_TYPE_AWI or legacy and (report or wi_uwi_body.ANSWER_HEADING in body)
         return {} if complete else {"notify_posts": [], "notice_unreadable": True}

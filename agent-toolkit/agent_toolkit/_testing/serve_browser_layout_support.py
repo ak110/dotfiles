@@ -62,7 +62,7 @@ def assert_aligned(
     assert not misaligned, f"{context}: 左端か幅がそろわない: " + "; ".join(misaligned)
 
 
-# 行は文字の矩形だけで数える（要素の枠の矩形は文字と上端が違い、同じ行を別の行と数えるため）。
+# 行は文字の矩形だけで数える（要素の枠の矩形は文字と上端が違い、同じ行を別の行とみなすため）。
 # pyfltr: allow-comment(外部制約)
 _IDENTIFIER_LINES_SCRIPT = """elements => elements.filter(element => element.checkVisibility()).map(element => {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);

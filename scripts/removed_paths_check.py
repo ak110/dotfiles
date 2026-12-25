@@ -42,7 +42,7 @@ def references(root: pathlib.Path, base: str) -> dict[str, list[str]]:
     for path in removed:
         name = pathlib.PurePosixPath(path).name
         needles = [path] if name in remaining else [path, name]
-        # 改名で前に語を足したファイル（`queue.py`から`lane_queue.py`）を、旧い名前の参照と数えない。
+        # 改名で前に語を足したファイル（`queue.py`から`lane_queue.py`）を、旧い名前の参照とみなさない。
         # pyfltr: allow-comment(判断の理由)
         pattern = re.compile(rf"(?<![\w.-])(?:{'|'.join(map(re.escape, needles))})", re.ASCII)
         hits = []

@@ -39,7 +39,7 @@ LOAD_TIMED_STARTS_CORE_SHARE = 0.5
 pyfltr: allow-comment(判断の理由)
 """
 CLAIM_SECONDS = 60.0
-"""一度に全員を起こすと、起きた親どうしが互いを作業中と数え、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
+"""一度に全員を起こすと、起きた親どうしが互いを作業中とみなし、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
 _WORKING_STATUSES = frozenset({"starting", "running"})
 EXEMPT_MODEL_TYPE = "orchestrate"
 _WAIT_NEXT_ACTION = (
@@ -194,7 +194,7 @@ def _observe(
             if _wait_running(refusal["root"], refusal["writer"], state_root):
                 only_waiting.add(key)
         elif now - refusal["claimed_at"] < CLAIM_SECONDS:
-            # 空きを知らせた会話は、待機の排他を放す前から作業中に戻ったと数える。 pyfltr: allow-comment(判断の理由)
+            # 空きを知らせた会話は、待機の排他を放す前から作業中に戻ったとみなす。 pyfltr: allow-comment(判断の理由)
             only_waiting.discard(key)
     if excluding is not None:
         only_waiting.add(excluding)

@@ -433,7 +433,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
         host_resources=True,
         full_only=True,
     ),
-    # 独立プロセスで動く`codex delete`が共有デーモンへの接続と数えられないよう、再起動の後に始める。
+    # 独立プロセスで動く`codex delete`が共有デーモンへの接続とみなされないよう、再起動の後に始める。
     # pyfltr: allow-comment(判断の理由)
     _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_DAEMON,), full_only=True),
     # Gitを使う他の工程が全て終わってから更新する。

@@ -521,7 +521,7 @@ _RESULT_ONCE = Property(
 )
 _WAIT = Property(
     "待機が結果と担当を見失わない",
-    "待機は結果を失わず、2回出すのは出力の直後に止まった時だけとする。終わった担当は待機の対象に残らず、始まる前の交代を持つ担当は、実行中と数えられて一覧に残る",
+    "待機は結果を失わず、2回出すのは出力の直後に止まった時だけとする。終わった担当は待機の対象に残らず、始まる前の交代を持つ担当は、実行中とみなされて一覧に残る",
     "結果が届かないか、`atk agents wait`が終わらない。受け付けた交代を失敗と読んで取り消す",
 )
 
@@ -701,7 +701,7 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "drop-late-send",
-            "終わった担当に残る依頼を、仕事と数えない。",
+            "終わった担当に残る依頼を、仕事とみなさない。",
             _FINISHES,
             (Swap(agents_db, "has_work", _only_open_states),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send]",),
@@ -752,7 +752,7 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "hide-waiting-replacement",
-            "始まる前の交代を持つ担当を、実行中と数えない。",
+            "始まる前の交代を持つ担当を、実行中とみなさない。",
             _WAIT,
             (Swap(agents_db_reads, "_phase", _phase_by_state_only),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),

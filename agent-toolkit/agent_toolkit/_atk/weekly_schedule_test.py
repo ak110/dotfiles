@@ -636,7 +636,7 @@ def test_continued_skips_are_reported_once_until_they_end(weekly, monkeypatch, f
         judge(1800, False)
         judge(_DAY + 900, True)
         judge(_DAY + 1800, True)
-        assert not reports, "復旧した後の見送りを、前の見送りから続いたものと数えない"
+        assert not reports, "復旧した後の見送りを、前の見送りから続いたものとみなさない"
         base = _DAY + 900
     else:
         base = 0
