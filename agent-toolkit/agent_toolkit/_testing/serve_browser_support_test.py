@@ -5,8 +5,8 @@ from typing import Any, cast
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk import status_resources
-from agent_toolkit._atk.serve import config
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._testing import browser_evidence, serve_browser_manual, serve_browser_support
 from agent_toolkit._testing.serve_browser_support import _browser_app, _isolate_screen_server, _serve

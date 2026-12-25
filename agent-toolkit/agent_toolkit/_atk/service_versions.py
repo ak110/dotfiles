@@ -84,7 +84,7 @@ def _label(identity: str | None) -> str:
 
 
 def package_checkout() -> pathlib.Path | None:
-    candidate = pathlib.Path(__file__).resolve().parents[4]
+    candidate = pathlib.Path(__file__).resolve().parents[3]
     return candidate if (candidate / _DOTFILES_MARKER).is_file() else None
 
 

@@ -16,7 +16,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
 from agent_toolkit._atk import antigravity_usage, claude_connection, config_resolution
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk.loop import cli
+from agent_toolkit._atk.loop import claude_guard, cli
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import claude_quota_guard
 from agent_toolkit._testing import legacy_registry, limit_policies
@@ -285,7 +285,6 @@ def test_agy_counts_as_another_candidate_only_with_quota_left(monkeypatch, exhau
 def test_status_lines_follow_the_same_judgement(
     tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], percent, stopped
 ) -> None:
-    from agent_toolkit._atk.serve import process_loop_status
     from agent_toolkit._testing.config_support import _main
 
     now = _observe(monkeypatch, 0.3 * 168, percent)
@@ -293,7 +292,7 @@ def test_status_lines_follow_the_same_judgement(
     assert blocked is stopped
     line = cli.claude_guard_line(now)
     assert ("新規起動を停止中" in line) is stopped
-    assert isinstance(process_loop_status.claude_guard_state(now), str) is stopped
+    assert isinstance(claude_guard.claude_guard_state(now), str) is stopped
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護:"))
     assert ("現在停止中" in guard_line) is stopped

@@ -6,8 +6,8 @@ import typing
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import cli as serve
-from agent_toolkit._atk.serve import config
 from agent_toolkit._testing.serve_cli_support import _unused_local_port
 
 

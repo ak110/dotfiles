@@ -17,7 +17,7 @@ import quart
 from agent_toolkit._agents_server import antigravity, gemini, launch_admission
 from agent_toolkit._atk import config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._atk.serve import settings_routes, shell_routes
-from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, storage_locations
 from agent_toolkit._testing import legacy_registry, limit_policies

@@ -13,7 +13,7 @@ from agent_toolkit._agents_server.manager_exclusions_test import _exhaust_codex_
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import candidate_exclusions, config_usage_view, usage_refresh
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._atk.loop import supervisor_audit
+from agent_toolkit._atk.loop import host_status, supervisor_audit
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
@@ -152,7 +152,6 @@ async def test_process_loop_status_shows_the_same_stage_rows_as_config_usage(mon
     from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
     from agent_toolkit._atk.loop import cli, runner
     from agent_toolkit._atk.loop_state import service
-    from agent_toolkit._atk.serve import process_loop_status
 
     _atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
     if scenario == "claude-reached":
@@ -165,7 +164,7 @@ async def test_process_loop_status_shows_the_same_stage_rows_as_config_usage(mon
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(service, "status_line", lambda: None)
-    monkeypatch.setattr(process_loop_status, "collect", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(host_status, "collect", lambda *_args, **_kwargs: {})
 
     usage_rows = config_usage_view.stage_model_lines()
     cli.print_status(local=True)

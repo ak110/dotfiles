@@ -43,6 +43,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.loop import (
     children,
+    claude_guard,
     launches,
     leases,
     merge_queue_worker,
@@ -466,9 +467,7 @@ class AgentsOperations:
         return place_status.remote_states()
 
     def quota_pressed(self, now: float) -> bool:
-        from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
-
-        return process_loop_status.claude_quota_pressed(now)
+        return claude_guard.claude_quota_pressed(now)
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool:
         try:

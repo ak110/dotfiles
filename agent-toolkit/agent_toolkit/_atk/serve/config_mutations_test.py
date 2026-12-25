@@ -5,8 +5,9 @@ import typing
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state, wi_operations
+from agent_toolkit._atk.serve import state, wi_operations
 from agent_toolkit._atk.wi import user_comment
 from agent_toolkit._testing.serve_support import (
     _BATCH_TEXT,

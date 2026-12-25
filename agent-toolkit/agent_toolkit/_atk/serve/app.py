@@ -7,6 +7,8 @@ import pytilpack.sse
 import quart
 import quart.json.provider
 
+from agent_toolkit._atk import serve_config
+from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import (
     agent_routes,
     auth,
@@ -20,10 +22,8 @@ from agent_toolkit._atk.serve import (
     request_parts,
     settings_routes,
     usage_routes,
-    versions,
     web_push,
 )
-from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions

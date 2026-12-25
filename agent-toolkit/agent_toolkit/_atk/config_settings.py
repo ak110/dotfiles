@@ -937,3 +937,15 @@ def normalize_setting(key: str, value: str) -> str:
     if key == "account_settings":
         return json.dumps(parse_account_settings(value, keep_unknown=True), ensure_ascii=False, sort_keys=True)
     return value
+
+
+def repository_choices() -> tuple[list[str], dict[str, str]]:
+    try:
+        repositories = repository_settings(check_paths=False, read_only=True)
+    except OSError, UnicodeError, ValueError, _next_action.ActionableError:
+        return [], {}
+    return sorted(repositories), {
+        repo_id: short_name
+        for repo_id, item in repositories.items()
+        if isinstance(short_name := item.get("short_name"), str) and short_name
+    }

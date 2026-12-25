@@ -4,8 +4,9 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state
+from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import entries, frontmatter, uwi, uwi_reply, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._testing import wi_entry_files

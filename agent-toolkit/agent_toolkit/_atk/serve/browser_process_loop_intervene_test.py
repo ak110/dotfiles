@@ -4,6 +4,7 @@ import pathlib
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.loop import throughput
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_process_loop_test import (
     _app,
@@ -23,7 +24,7 @@ pytestmark = [pytest.mark.browser]
 def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_lanes({"lane-1": frozenset({"20261207-010000-000.md", "20261207-010000-001.md"}), "lane-2": frozenset()})
     monkeypatch.setattr(process_loop_status, "clock", lambda: 1_796_562_000)
-    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: process_loop_status.History({}, {}))
+    monkeypatch.setattr(throughput, "read_history", lambda *_args, **_kwargs: throughput.History({}, {}))
 
 
 @pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、介入の欄を開く")

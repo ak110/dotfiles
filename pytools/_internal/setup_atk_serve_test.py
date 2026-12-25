@@ -23,7 +23,7 @@ def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) 
     plugin_manifest.write_text('{"version": "2.1.0"}', encoding="utf-8")
     monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: uv)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
-    monkeypatch.setattr(setup_atk_serve.serve_versions, "startup_revision", lambda _repo: None)
+    monkeypatch.setattr(setup_atk_serve.service_versions, "startup_revision", lambda _repo: None)
 
 
 class TestRunPlatformGuard:
@@ -464,7 +464,7 @@ class TestRunCodeRevision:
         )
         launcher.chmod(0o755)
         toolkit_config.save_mutable_settings(setup_atk_serve._SERVE_SETTINGS)
-        monkeypatch.setattr(setup_atk_serve.serve_versions, "startup_revision", lambda _repo: self._HEAD)
+        monkeypatch.setattr(setup_atk_serve.service_versions, "startup_revision", lambda _repo: self._HEAD)
         monkeypatch.setattr(setup_atk_serve, "_IDENTITY_POLL_SECONDS", 0.0)
         return tmp_path
 
@@ -475,8 +475,8 @@ class TestRunCodeRevision:
             queried.append((host, port))
             return answers.pop(0) if len(answers) > 1 else answers[0]
 
-        monkeypatch.setattr(setup_atk_serve.serve_versions, "serve_running", serve_running)
-        monkeypatch.setattr(setup_atk_serve.serve_versions, "serves_without_revision", lambda _host, _port: False)
+        monkeypatch.setattr(setup_atk_serve.service_versions, "serve_running", serve_running)
+        monkeypatch.setattr(setup_atk_serve.service_versions, "serves_without_revision", lambda _host, _port: False)
         return queried
 
     def test_restarts_when_running_code_differs_from_checkout(
@@ -526,7 +526,7 @@ class TestRunCodeRevision:
     ) -> None:
         del prepared
         self._serve(monkeypatch, [None, self._HEAD])
-        monkeypatch.setattr(setup_atk_serve.serve_versions, "serves_without_revision", lambda _host, _port: True)
+        monkeypatch.setattr(setup_atk_serve.service_versions, "serves_without_revision", lambda _host, _port: True)
         calls: list[dict[str, typing.Any]] = []
         monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
 
@@ -549,8 +549,8 @@ class TestRunCodeRevision:
 
     def test_unknown_checkout_revision_skips_query(self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         del prepared
-        monkeypatch.setattr(setup_atk_serve.serve_versions, "startup_revision", lambda _repo: None)
-        monkeypatch.setattr(setup_atk_serve.serve_versions, "serve_running", lambda *args: pytest.fail(f"照会した: {args}"))
+        monkeypatch.setattr(setup_atk_serve.service_versions, "startup_revision", lambda _repo: None)
+        monkeypatch.setattr(setup_atk_serve.service_versions, "serve_running", lambda *args: pytest.fail(f"照会した: {args}"))
         monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: True)
 
         assert setup_atk_serve.run().failure is None

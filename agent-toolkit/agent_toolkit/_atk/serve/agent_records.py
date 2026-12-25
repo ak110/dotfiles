@@ -2,7 +2,7 @@ import pathlib
 import threading
 from collections.abc import Iterable
 
-from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk import session_record_format, session_scan
 from agent_toolkit._atk.serve import session_watch
 
 
@@ -100,7 +100,7 @@ class TitleCache:
             path = record["path"]
             title = known.get(path)
             if title is None:
-                title = session_watch.first_user_message(pathlib.Path(path), record["engine"])
+                title = session_scan.first_user_message(pathlib.Path(path), record["engine"])
                 if title:
                     with self._lock:
                         self._titles[path] = title

@@ -16,8 +16,8 @@ from agent_toolkit._atk import (
     outcome,
 )
 from agent_toolkit._atk.serve import read_thread, remote_reads, retained, sessions_models
-from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
 from agent_toolkit._common import env_values, storage_locations, usage_settings

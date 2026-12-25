@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import subprocess
 import sys
@@ -637,6 +638,22 @@ def test_import_boundary_accepts_public_entry_and_unlisted_layers(
     _write_toolkit_module(_isolate_repo_root, "_agents_server/new_test.py", "from agent_toolkit._atk import table\n")
 
     assert check_script_imports.main() == 0
+
+
+@pytest.mark.parametrize("location", ["agent-toolkit/skills/example/scripts/tool.py", "pytools/_internal/tool.py"])
+def test_import_boundary_covers_the_listed_places_outside_the_package(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, location: str
+) -> None:
+    _use_boundary(monkeypatch, _isolate_repo_root)
+    path = _isolate_repo_root / location
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("from agent_toolkit._atk import table\n", encoding="utf-8")
+    assert check_script_imports._check_import_boundaries() == []  # noqa: SLF001
+
+    covering = dataclasses.replace(_BOUNDARY, outside=("agent-toolkit/skills", "pytools"))
+    monkeypatch.setattr(check_script_imports, "_IMPORT_BOUNDARIES", (covering,))
+    problems = check_script_imports._check_import_boundaries()  # noqa: SLF001
+    assert len(problems) == 1 and problems[0].startswith(f"{location}: 境界「表CLIの内部」")
 
 
 def test_import_boundary_reports_resolved_allowed_edge(

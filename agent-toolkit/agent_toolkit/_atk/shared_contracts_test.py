@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from agent_toolkit._atk.loop import throughput
 from agent_toolkit._common import session_review, usage_forecast
 from agent_toolkit._git import stale_lock
 
@@ -100,10 +101,10 @@ def test_review_snapshot_keeps_all_saved_fields(monkeypatch: pytest.MonkeyPatch)
 
     from agent_toolkit._atk import wait_ci_forge
     from agent_toolkit._atk.loop.snapshot import Snapshot
-    from agent_toolkit._atk.serve import process_loop_status, usage_routes
+    from agent_toolkit._atk.serve import usage_routes
     from agent_toolkit._atk.wi.operation_permissions import permission_status
 
-    def _internal_records(snapshot: Snapshot, history: process_loop_status.History) -> None:
+    def _internal_records(snapshot: Snapshot, history: throughput.History) -> None:
         snapshot["neglect"] = {"neglected": []}  # ty: ignore[missing-typed-dict-key]
         _kind = history.kind  # ty: ignore[missing-attribute]
         snapshot["next_release"] = {"repo": [{"title": "test"}]}  # ty: ignore[invalid-assignment, missing-typed-dict-key]

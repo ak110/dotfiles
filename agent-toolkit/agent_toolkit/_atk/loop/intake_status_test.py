@@ -6,9 +6,9 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import place
-from agent_toolkit._atk.loop import cli, commands, intake_status, runner
+from agent_toolkit._atk.loop import cli, commands, host_status, intake_status, runner
 from agent_toolkit._atk.loop_state import service, state_file
-from agent_toolkit._atk.serve import process_loop_status, wi_operations
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._common import state_paths
 
 _PREFIX = "改善点の受付: "
@@ -213,7 +213,7 @@ def test_process_loop_status_json_does_not_read_the_intake(
     monkeypatch.setattr(place, "current", lambda: place.Place("circe", "eco", "Linux"))
     monkeypatch.setattr(state_paths, "state_dir", unexpected_state_path)
     monkeypatch.setattr(wi_operations, "Operations", lambda _notes: object())
-    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: {"ready": 7})
+    monkeypatch.setattr(host_status, "collect", lambda *_args: {"ready": 7})
     args = argparse.Namespace(json=True, at=1796562000, previous=None, local=True)
     assert commands._status(args, intake_directory.parent) == 0
     assert json.loads(capsys.readouterr().out) == {

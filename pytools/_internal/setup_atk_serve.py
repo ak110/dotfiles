@@ -5,8 +5,7 @@ import stat
 import time
 
 from agent_toolkit._atk import config as toolkit_config
-from agent_toolkit._atk.serve import config as serve_config
-from agent_toolkit._atk.serve import versions as serve_versions
+from agent_toolkit._atk import serve_config, service_versions
 from agent_toolkit._common import plugin_environment, plugin_manifest
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome, systemd_user_unit
@@ -129,13 +128,13 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     # unitやランチャーに出ない差分があるため、稼働中のコミットOIDとHEADを比べる。
     # 未commitの変更がある間に始めたサービスは版を返さず、放置すると古いコードで動き続ける。
     # pyfltr: allow-comment(判断の理由)
-    checkout_revision = serve_versions.startup_revision(dotfiles)
+    checkout_revision = service_versions.startup_revision(dotfiles)
     address = _serve_address() if checkout_revision is not None else None
-    running_revision = serve_versions.serve_running(*address) if address is not None else None
+    running_revision = service_versions.serve_running(*address) if address is not None else None
     code_changed = (
         running_revision != checkout_revision
         if running_revision is not None
-        else address is not None and serve_versions.serves_without_revision(*address)
+        else address is not None and service_versions.serves_without_revision(*address)
     )
     reasons = [
         reason
@@ -186,10 +185,10 @@ def _serve_address() -> tuple[str, int] | None:
 
 def _wait_for_revision(address: tuple[str, int], revision: str) -> str | None:
     deadline = time.monotonic() + _IDENTITY_WAIT_SECONDS
-    running = serve_versions.serve_running(*address)
+    running = service_versions.serve_running(*address)
     while running != revision and time.monotonic() < deadline:
         time.sleep(_IDENTITY_POLL_SECONDS)
-        running = serve_versions.serve_running(*address)
+        running = service_versions.serve_running(*address)
     if running == revision:
         return None
     return (

@@ -6,8 +6,9 @@ import pytest
 import quart
 
 from agent_toolkit._atk import glatasks
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, glatasks_routes, state
+from agent_toolkit._atk.serve import glatasks_routes, state
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,7 @@ import typing
 import pytest
 import quart
 
+from agent_toolkit._atk.loop import repository_counts
 from agent_toolkit._atk.serve import (
     agent_routes,
     plans,
@@ -19,8 +20,8 @@ from agent_toolkit._atk.serve import (
     settings_routes,
     usage_routes,
 )
-from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing.serve_sessions_support import _context
 
@@ -55,7 +56,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
     context = _context(tmp_path, remote_hosts=["zeta", "alpha"], ssh_runner=ssh)
     monkeypatch.setattr(process_loop_remote, "running_places", locate)
     monkeypatch.setattr(process_loop_remote, "read", read)
-    monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [])
+    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: [])
     monkeypatch.setattr(config_access, "remote_hosts", lambda: context.remote_hosts)
     monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: context.remote_hosts)

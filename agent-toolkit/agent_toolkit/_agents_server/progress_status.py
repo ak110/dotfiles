@@ -23,13 +23,12 @@ from agent_toolkit._agents_server import (
     progress_history,
     shared_roots,
 )
-from agent_toolkit._atk import git_sync_lock, lane_records, status_resources
+from agent_toolkit._atk import git_sync_lock, lane_records, serve_config, status_resources
+from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
 from agent_toolkit._atk.loop import lane_presence, selection
-from agent_toolkit._atk.serve import config as serve_config
-from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import (

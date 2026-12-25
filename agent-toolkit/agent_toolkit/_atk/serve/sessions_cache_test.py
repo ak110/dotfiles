@@ -8,6 +8,7 @@ import typing
 
 import pytest
 
+from agent_toolkit._atk import session_scan
 from agent_toolkit._atk.serve import sessions, sessions_local
 from agent_toolkit._testing.serve_sessions_support import (
     _age,
@@ -353,13 +354,13 @@ def test_first_list_after_restart_reuses_saved_display_messages(
     first = _context(tmp_path, state_dir=tmp_path / "state")
     assert [entry.first_user_message for entry in sessions.list_local_sessions(first)] == ["やあ"]
     read: list[pathlib.Path] = []
-    original = sessions.session_watch.first_user_message
+    original = session_scan.first_user_message
 
     def recording(path: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> str | None:
         read.append(path)
         return original(path, *args, **kwargs)
 
-    monkeypatch.setattr(sessions.session_watch, "first_user_message", recording)
+    monkeypatch.setattr(session_scan, "first_user_message", recording)
     restarted = _context(tmp_path, state_dir=tmp_path / "state")
     assert [entry.first_user_message for entry in sessions.list_local_sessions(restarted)] == ["やあ"]
     assert not read

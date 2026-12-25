@@ -2,8 +2,10 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
+from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state, versions
+from agent_toolkit._atk.serve import state
 from agent_toolkit._common import state_paths
 
 
