@@ -2,6 +2,7 @@ import {markUnedited} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
 import {EDIT_CONFLICT_RECOVERY, detailRead, failureKey, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
+import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, commentDraft, decisionDraft, editDraftSaved,
@@ -37,6 +38,7 @@ export const answerDraft = bindFieldDraft({
   restore: draft => {
     const entry = wiState.currentEntry;
     answerDraft.fill(draft, entry, answerDraftDetail(entry, draft, answerDraftTarget(entry).post));
+    syncDetailMutationAvailability();
   }
 });
 

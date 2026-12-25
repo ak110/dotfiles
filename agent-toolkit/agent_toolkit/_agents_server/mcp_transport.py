@@ -31,6 +31,7 @@ from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import ValidationError
 
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
+from agent_toolkit._agents_server.operation_results import failure_result
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure, with_next_action
@@ -45,15 +46,11 @@ def _exception_result(error: BaseException) -> tool_call_metrics.Result:
         if error.__cause__ is None:
             return "unexpected_error" if sdk_unexpected else "invalid_input"
         error = error.__cause__
-    if isinstance(error, PermissionError) or (
-        isinstance(error, ActionableError) and isinstance(error.__cause__, PermissionError)
-    ):
-        return "authorization_denied"
     if isinstance(error, ValidationError) and not sdk_unexpected:
         return "invalid_input"
     if isinstance(error, anyio.get_cancelled_exc_class()):
         return "cancelled"
-    return "unexpected_error"
+    return failure_result(error)
 
 
 def _unexpected_error_type(error: BaseException) -> str:
@@ -297,12 +294,11 @@ class AgentsServerMCP(MCPServer[None]):
     ) -> ListToolsResult:
         return ListToolsResult(tools=await self.list_tools())
 
-    def _start_metrics(self, params: CallToolRequestParams) -> tool_call_metrics.Call | None:
+    def _start_metrics(self, params: CallToolRequestParams, tool: str) -> tool_call_metrics.Call | None:
         instance = logging_config.current_server_instance()
         if instance is None:
             return None
         registered = self._tool_manager.get_tool(params.name)
-        tool = params.name if registered is not None else "未登録"
         accepted = registered.fn_metadata.arg_model.model_fields if registered is not None else {}
         ignored = sum(1 for key in params.arguments or {} if key not in accepted) if registered is not None else 0
         return tool_call_metrics.Call.start(instance, tool, ignored)
@@ -310,9 +306,10 @@ class AgentsServerMCP(MCPServer[None]):
     async def _call_registered_tool(
         self, _context: ServerRequestContext[None] | None, params: CallToolRequestParams
     ) -> CallToolResult | InputRequiredResult:
+        tool = "未登録" if self._tool_manager.get_tool(params.name) is None else params.name
         call = None
         with contextlib.suppress(Exception):
-            call = self._start_metrics(params)
+            call = self._start_metrics(params, tool)
         result: tool_call_metrics.Result = "unexpected_error"
         input_error: tool_call_metrics.InputError | None = None
         exception_type: str | None = None
@@ -320,17 +317,15 @@ class AgentsServerMCP(MCPServer[None]):
             try:
                 async with self._request_scope(params) if self._request_scope is not None else contextlib.nullcontext():
                     response = await self.call_tool(params.name, params.arguments or {})
-                    if call is not None:
-                        with contextlib.suppress(Exception):
-                            result = _response_result(response)
+                    with contextlib.suppress(Exception):
+                        result = _response_result(response)
                     return response
             except BaseException as error:
                 result = "unexpected_error"
-                if call is not None:
-                    with contextlib.suppress(Exception):
-                        result = _exception_result(error)
-                        if result == "invalid_input":
-                            input_error = _input_error(call.tool, error)
+                with contextlib.suppress(Exception):
+                    result = _exception_result(error)
+                    if result == "invalid_input":
+                        input_error = _input_error(tool, error)
                 if result == "unexpected_error" and isinstance(error, Exception):
                     exception_type = _unexpected_error_type(error)
                     _LOG.warning(
