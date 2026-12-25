@@ -28,7 +28,7 @@ from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
-from agent_toolkit._atk.loop import lane_presence, selection
+from agent_toolkit._atk.loop import lane_presence, runner, selection
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import (
@@ -96,23 +96,8 @@ def _repository(
             [] if observed.divisions is None else observed.divisions.names(listing_candidates.UNASSIGNED)
         )
         return
-    if (
-        sizes
-        and observed.unassigned
-        and observed.usage is not None
-        and len(observed.usage.states) >= observed.usage.limit
-        and sum(sizes) < _UNDERFILLED_MEAN * len(sizes)
-    ):
-        report.issue("lane_underfilled", key, lane_wis=list(sizes), waiting=len(observed.unassigned))
     if observed.unattended:
         report.issue("repository_unassigned", key, count=len(observed.unattended))
-    if observed.available_wis:
-        report.issue(
-            "lane_capacity_idle",
-            key,
-            available=0 if observed.usage is None else observed.usage.limit - len(observed.usage.states),
-            wis=observed.available_wis,
-        )
     if observed.overruns is None:
         report.unknown("duration", "採用実績が不足し、見込み超過を判定できない", key)
     else:
@@ -140,6 +125,16 @@ def _repository(
         owners,
         waiting=frozenset(wi for wi, reason in blocked.items() if reason == "cooldown-until"),
     )
+
+
+def _next_assignment(
+    report: Report,
+    scopes: tuple[listing.RepositorySnapshot, ...],
+    divisions: Mapping[str, listing_candidates.Divisions],
+) -> None:
+    readable = tuple(scope for scope in scopes if scope.repository.key in divisions)
+    if (found := selection.next_assignment(runner.root(), readable, divisions)) is not None:
+        report.issue("next_assignment", found.target, wis=list(found.wis), place=found.place)
 
 
 LONG_PROCESSING_SECONDS = 24 * 3600
@@ -179,9 +174,6 @@ def _waiting_long(
             count = waits.recheck_count(dict(metadata))
             if count >= REPEATED_RECHECK:
                 report.issue("recheck_repeated", key, wi=path.name, rechecks=count)
-
-
-_UNDERFILLED_MEAN = 5
 
 
 def _regular_lane_sizes(scope: listing.RepositorySnapshot, registered: tuple[frozenset[str], ...]) -> tuple[int, ...]:
@@ -606,12 +598,17 @@ def collect(
     if lanes_unknown:
         for text in lane_presence.unreadable(lane_rows):
             report.unknown("lanes", text)
+    divisions = {}
     for scope in progress.repositories:
         if scope.problem:
             report.unknown("wi_queue", f"候補を取得できない: {scope.problem}", scope.repository.key)
             continue
         observed = progress_findings.inspect_scope(scope, assigned, now, processing_times, lane_rows)
         _repository(report, scope, observed, assigned, now, owners)
+        if observed.divisions is not None:
+            divisions[scope.repository.key] = observed.divisions
+    if progress.deferred_lock is None:
+        _next_assignment(report, progress.repositories, divisions)
     _registered_overrun_lanes(report, progress.registered, assigned)
     active_commands = progress_evidence_lifecycle.worktree_activity(assigned)
     _sessions(
@@ -638,8 +635,7 @@ def collect(
 _LABELS = {
     "scope_failed": "agents_serverをprocess-loopのサービスから分離できません。",
     "repository_unassigned": "対象の担当なし",
-    "lane_capacity_idle": "追加で配分できるレーンあり",
-    "lane_underfilled": "レーンのWIが少なく着手可能なWIが待っている",
+    "next_assignment": "次の割り当て:",
     "time_overrun": "見込み超過",
     "review_unresolved": "実行レビュー未収束",
     "handoff_pending": "完了返却・引き継ぎ待ち",
@@ -667,12 +663,8 @@ def format_text(report: Report) -> str:
             if not lanes:
                 lanes = "レーンなし" if item.get("lane_assignment") == "unassigned" else "レーン未確認"
             detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
-        elif item["kind"] == "lane_capacity_idle":
-            count = len(item["wis"])
-            detail += f"（空き{item['available']}レーンへ割り当てられるWI {count}件。1レーン8〜12件を目安にまとめて始める）"
-        elif item["kind"] == "lane_underfilled":
-            sizes = "・".join(map(str, item["lane_wis"]))
-            detail += f"（通常のレーンのWI {sizes}件、待ち{item['waiting']}件。既存レーンへの合流かまとめ直しを判断する）"
+        elif item["kind"] == "next_assignment":
+            detail += f"の{len(item['wis'])}件、{item['place']}（コマンドは`atk wi process-loop candidates`の「次の割り当て」）"
         elif item["kind"] in {"processing_long", "processing_unknown"}:
             elapsed = listing.format_elapsed(int(item["elapsed_seconds"]))
             detail += f"（所有者 {item['owner_kind']}@{item['place']}、判定{item['owner_status']}、経過{elapsed}）"

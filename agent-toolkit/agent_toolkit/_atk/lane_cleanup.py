@@ -15,7 +15,14 @@ import typing
 
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_result, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp, outcome
+from agent_toolkit._atk import (
+    lane_result,
+    lane_retirement,
+    lane_workers,
+    lane_worktree_cleanup,
+    managed_temp,
+    outcome,
+)
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
 from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _hashed_output_blocker
@@ -716,11 +723,7 @@ def summarize_resources(
                 read_only=True,
             )
             worker_running = (
-                data.reason is not None
-                and state.worktree_path
-                and (
-                    lane_run.is_running(path, record) or bool(_lane_activity.running_sessions(pathlib.Path(record["worktree"])))
-                )
+                lane_workers.is_working(lane_workers.Lane(path, record)) if data.reason and state.worktree_path else False
             )
         except _lane_records.record_errors() as error:
             if not path.exists():

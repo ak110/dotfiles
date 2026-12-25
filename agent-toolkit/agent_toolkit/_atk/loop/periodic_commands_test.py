@@ -277,7 +277,7 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
 
 
 _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
-    "要対応": lambda queue: queue.status["attention"].append({"kind": "lane_underfilled"}),
+    "要対応": lambda queue: queue.status["attention"].append({"kind": "next_assignment"}),
     "未確認": lambda queue: queue.status["unconfirmed"].append({"source": "lanes"}),
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
     "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),

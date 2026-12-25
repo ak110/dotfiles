@@ -34,9 +34,10 @@ const DISPLAY_REASONS = {
   'dependency-unmet-internal': 'blocked',
   'dependency-unmet-external': 'blocked',
   'release-pending': 'blocked',
+  'rework-elsewhere': 'blocked',
 };
 
-// UWIの回答待ちと、公開後の確認の公開待ちも、依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。
+// UWIの回答待ち、公開後の確認の公開待ち、枝を渡した場所の直し待ちも、依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。
 // pyfltr: allow-comment(判断の理由)
 function blockedLabel(entry) {
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';

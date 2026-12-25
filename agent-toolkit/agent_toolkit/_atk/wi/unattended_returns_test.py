@@ -10,7 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import lane_claims, lane_records
 from agent_toolkit._atk.loop import cli, runner
 from agent_toolkit._atk.wi import assignments, frontmatter, lease
-from agent_toolkit._common import delegated_session, private_notes
+from agent_toolkit._common import delegated_session, private_notes, session_registry, work_holder
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository, wi_entry_files
 
@@ -180,7 +180,12 @@ def test_release_of_an_ended_owner_is_flagged_unless_it_waits(notes: pathlib.Pat
     records: dict[str, dict[str, object]] = {_URGENT: {}, _NORMAL: {"depends_on": [_ASSIGNED]}}
     for name, metadata in records.items():
         _rewrite(notes, name, state="processing", owner=owner.to_frontmatter(), **metadata)
-    observer = lease.Observer(lease.host_name(), frozenset(), lambda _session: "missing", alive=lambda _process: False)
+    observer = lease.Observer(
+        lease.host_name(),
+        frozenset(),
+        lambda _session: work_holder.Answer(work_holder.State.ENDED, None, session_registry.Phase.MISSING),
+        alive=lambda _process: False,
+    )
     result = lease.reconcile(notes, now=now, observer=observer)
     assert result is not None and len(result.released) == 2
     assert flagged() == {_URGENT}

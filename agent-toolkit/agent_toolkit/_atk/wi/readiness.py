@@ -9,7 +9,7 @@ from typing import Literal
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi import release_wait
+from agent_toolkit._atk.wi import release_wait, rework
 from agent_toolkit._atk.wi import sections as _wi_sections
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
@@ -39,6 +39,7 @@ RELEASE_WAIT_LIMIT = datetime.timedelta(days=7)
 pyfltr: allow-comment(判断の理由)
 """
 RELEASE_WAIT = "release-pending"
+REWORK_WAIT = "rework-elsewhere"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -75,6 +76,7 @@ class ReadinessResult:
     unconfirmed_dependency_waits: tuple[tuple[str, str], ...] = ()
     unanswered_uwi_waits: frozenset[str] = frozenset()
     release_waits: frozenset[str] = frozenset()
+    rework_waits: frozenset[str] = frozenset()
     internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
     startable_together: frozenset[str] = frozenset()
 
@@ -88,6 +90,7 @@ class ReadinessResult:
         }
         reasons.update(self.unconfirmed_dependency_waits)
         reasons.update(dict.fromkeys(self.release_waits, RELEASE_WAIT))
+        reasons.update(dict.fromkeys(self.rework_waits, REWORK_WAIT))
         for reason, filenames in (
             ("cooldown-until", self.cooldown_pending),
             ("cyclic-dependency", self.cyclic_dependencies),
@@ -641,12 +644,17 @@ def calculate_readiness(
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
     release_waits: set[str] = set()
+    rework_waits: set[str] = set()
     published = _ReleaseWaits(branch_settings, resolver_cache)
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     for entry in active:
         if entry.filename in deferred:
             blocked.append(entry.filename)
+            continue
+        if rework.kept_for_another_place((parse_frontmatter(entry.text) or ({}, ""))[0], now_utc):
+            blocked.append(entry.filename)
+            rework_waits.add(entry.filename)
             continue
         if entry.filename in permanently_blocked or (entry.kind == WI_TYPE_UWI and entry.uwi_answered is False):
             blocked.append(entry.filename)
@@ -733,6 +741,7 @@ def calculate_readiness(
         ),
         unanswered_uwi_waits=frozenset(unanswered_uwi_waits),
         release_waits=frozenset(release_waits),
+        rework_waits=frozenset(rework_waits),
         internal_prerequisites=tuple(
             sorted(
                 (name, tuple(dict.fromkeys(target.filename for target in targets)))

@@ -56,6 +56,8 @@ WI_STATE_PROCESSING = "processing"
 
 WI_MERGE_KEYS = frozenset({"merge_branch", "merge_local_verification", "merge_ci_workflow"})
 
+WI_REWORK_KEY = "rework"
+
 WI_OBSERVES_KEY = "observes"
 
 WI_OBSERVES_BRANCH_KEY = "observes_branch"
