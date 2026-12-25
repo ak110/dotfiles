@@ -24,6 +24,8 @@
 <!-- input-contract:exec:end -->
 
 `書込担当一覧`は起動時に必ず渡す。
+`固有指示`には、その仕事だけの事情（目的、確かめ済みの事実、並行する担当との境目、WIと違えて扱う点）だけを書く。
+pushやレビューをしないこと、試験の絞り方、commitの作り方は、担当が読む`agent-toolkit:delegate/references/exec-worker.md`にあるので書かない。
 WIごとの扱いなど取り込みの指定はレーン担当が自分で決めるため、委譲元は取り込みの前に追送しない。
 
 `atk lane create`で用意した専用worktreeを`cwd`とし、`role: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane submit`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。

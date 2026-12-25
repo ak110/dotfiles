@@ -71,9 +71,12 @@ atk run-script wi-stage-costs -- period --since <開始> --until <終了>
    次の回も使えるよう、判断に使えた課題は、採用する変更で書庫へ足し、読ませる資料を`inputs.md`、必須の項目を`rubric.md`の同じ節へ書く。
    採点の基準と、1つでも満たさなければ不合格になる必須の項目を、試行の前に書く。
 3. 2つの版を同じモデル・設定で、課題ごとに3回ずつ動かす。
+   モデルとeffortは、そのファイルを読む役割が実際に使う値とする（役割文書の`model_type`の工程を、`atk config usage`の`新しい作業の起動:`で引く）。
+   複数の工程の役割が読むファイルは、読む回数の多い工程と、最も軽いモデルの工程の両方で試す。
+   短い指示で足りるかはモデルで変わり、上位のモデルで合格しても、軽いモデルでの合格は分からないためである。
 
    ```sh
-   uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <出力先> --host claude --model <実装担当のモデル> --effort medium --max-turns 60 <課題> <版のcommit> <ラベル>
+   uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <出力先> --host claude --model <読む役割のモデル> --effort <読む役割のeffort> --max-turns 60 <課題> <版のcommit> <ラベル>
    ```
 
    同じ課題とラベルの記録は次の実行で消えるため、ラベルは版と回ごとに変える。
