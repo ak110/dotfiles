@@ -166,7 +166,7 @@ def test_removed_branch_is_unobservable_and_cannot_be_acknowledged_as_no_new_wis
     _register_circuit(tmp_path, monkeypatch, session)
     configured = (config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", branch="maintenance"),)
     assert listing.progress_new_wis(session) is None
-    progress = listing.progress_wi_snapshot(session, track_merges=True, include_current=True)
+    progress = listing.progress_wi_snapshot(session, include_current=True)
     assert progress is not None and progress.new_wis is None
     assert all(value in (progress.baseline_error or "") for value in (repo, "develop", "maintenance", "手動照合"))
 
@@ -232,10 +232,7 @@ def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch, source):
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "start-processing", item.name, f"--target-repo={repo}"], home=tmp_path)
     assert listing.progress_new_wis(session) == ()
-    tracked = listing.progress_new_wis(session, track_merges=True)
-    assert tracked is not None and [row.filename for row in tracked] == [item.name] and tracked[0].merge_pending == "processing"
-
     adopted = item.read_text(encoding="utf-8").replace("state: processing", "state: adopted")
     item.write_text(adopted, encoding="utf-8")
     git_repository.commit_all(notes, "採用を確定")
-    assert listing.progress_new_wis(session, track_merges=True) == ()
+    assert listing.progress_new_wis(session) == ()

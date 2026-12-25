@@ -60,6 +60,10 @@ def test_update_runs_only_when_marketplace_advertises_other_version(
     assert (["plugin", "update", "pstack@pstack-claude", "--scope=user"] in calls) is updated
     assert ["plugin", "marketplace", "update", "pstack-claude"] in calls
 
+    completed = list(calls)
+    assert not external_pstack.run(listing)
+    assert calls == completed
+
 
 def test_install_failure_does_not_disable(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _fake_claude(monkeypatch)

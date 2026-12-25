@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import hook
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks import posttooluse, process_wi_notifications, progress_self_check
+from agent_toolkit._hooks import posttooluse, process_wi_notifications, progress_self_check, repeated_test_failures
 from agent_toolkit._hooks.process_wi_notifications_test import _commit, _direct_notes, _record_start, _save
 
 
@@ -60,6 +60,7 @@ def test_progress_retries_after_failed_flush(
     session = "progress-retry"
     now = 1000.0
     monkeypatch.setattr(progress_self_check, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *_args: {"a_test.py::test_a": 3})
     payload = _payload(session)
     assert _run(payload, entry, monkeypatch) == 0
     assert not capsys.readouterr().out

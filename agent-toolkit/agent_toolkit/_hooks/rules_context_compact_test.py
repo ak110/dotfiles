@@ -42,8 +42,9 @@ def test_compact_restores_answered_uwi_notice(tmp_path, monkeypatch, capsys, res
     monkeypatch.setattr(listing, "progress_new_wis", load)
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "compact", "session_id": sid})) == 0
     output = _output(capsys)
-    assert ("20261123-145959-001.md" in output and "--category answered_uwi" in output) == (result == "answer")
-    assert ("--answered=yes" in output and "未確認（ValueError）" in output) == (result == "failed")
+    assert ("20261123-145959-001.md" in output) == (result == "answer")
+    assert ("確かめられない（ValueError）" in output) == (result == "failed")
+    assert ("--answered=yes" in output) == (result in {"answer", "failed"})
 
 
 @pytest.mark.parametrize("host", ["claude", "codex", "agy"])

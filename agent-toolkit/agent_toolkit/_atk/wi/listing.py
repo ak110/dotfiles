@@ -521,11 +521,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         candidate_list=candidate_list,
         output=output,
         configured_output=configured,
-        ready_by_target=(
-            {json.dumps([row.repository.repo_id, row.repository.branch]): sorted(row.readiness.ready) for row in snapshots}
-            if configured and candidate_list
-            else None
-        ),
     )
     if configured:
         configured_branches = _wi_branches.registry()
@@ -634,9 +629,9 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
 
 
 def progress_new_wis(
-    session_id: str, *, targets: frozenset[tuple[str, str | None]] | None = None, track_merges: bool = False
+    session_id: str, *, targets: frozenset[tuple[str, str | None]] | None = None
 ) -> tuple[NewWorkItem, ...] | None:
-    result = progress_wi_snapshot(session_id, targets=targets, track_merges=track_merges)
+    result = progress_wi_snapshot(session_id, targets=targets)
     return None if result is None else result.new_wis
 
 
@@ -646,16 +641,9 @@ class ProgressWiSnapshot:
     repositories: tuple[RepositorySnapshot, ...]
     registered: tuple[_config.ConfiguredRepository, ...]
     baseline_error: str | None = None
-    initial_readiness: dict[str, tuple[float, frozenset[str]]] = dataclasses.field(default_factory=dict)
     revision: str | None = None
     unconfirmed: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
     deferred_lock: git_sync_lock.RepoLockTimeoutError | None = None
-
-    @property
-    def freshness(self) -> str:
-        if self.revision is None:
-            return "WIのコミット済み記録を取得できないため、鮮度は未確認。"
-        return f"WIの基点: ローカルのコミット {self.revision}。同期先の先端と一致するかは未確認。"
 
 
 def _sync_progress_notes(private_notes: pathlib.Path) -> None:
@@ -701,7 +689,7 @@ def status_snapshot(private_notes: pathlib.Path, target: str | None, *, pull: bo
     return _current_progress(private_notes, registered, branch_settings=registries, sync=pull)
 
 
-_PROGRESS_CATEGORIES = ("pending_merge", "new_wi", "tracked_merge")
+_PROGRESS_CATEGORIES = ("pending_merge", "new_wi")
 
 
 def _read_progress_scopes(
@@ -726,9 +714,8 @@ def _read_progress_baseline(row: dict) -> frozenset[_wi_snapshot.Identifier]:
 
 def _progress_rows(
     scope: RepositorySnapshot,
-    baseline: frozenset[_wi_snapshot.Identifier] | None,
+    baseline: frozenset[_wi_snapshot.Identifier],
     session_id: str,
-    track_merges: bool,  # noqa: FBT001
     uncertain: dict[str, list[str]],
 ) -> dict[str, NewWorkItem]:
     rows = {}
@@ -741,35 +728,25 @@ def _progress_rows(
         and (entry[3] == WI_STATE_PROCESSING or entry[0].name in ready or entry[0].name in waiting)
         and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.has_pending_user_post(entry[2]))
     ]
-    new = {entry[0] for entry in _wi_snapshot.new_entries(candidates, baseline)} if baseline is not None else set()
+    new = _wi_snapshot.new_entries(candidates, baseline)
     started = _lease.held(session_id, scope.private_notes) if new else {}
     with _git_command.timeout_scope(3.0):
-        for path, _repo, body, state, kind in candidates:
+        for path, _repo, body, state, kind in new:
             source = parse_source(body) or "未指定"
             if source != "未指定" and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", source):
                 source = "その他"
             has_branch = kind == WI_TYPE_AWI and has_merge_branch((parse_frontmatter(body) or ({}, ""))[0])
-            merge = track_merges and has_branch and path.name in ready
             if state == WI_STATE_PROCESSING:
-                if path not in new:
-                    continue
                 lease_id = started.get(path.name)
                 if not lease_id or _lease.lease_id(body) != lease_id:
                     category = "pending_merge" if has_branch else "new_wi"
                     why = f"{scope.repository.key} / {path.name}: 着手記録を照合できない（コミット済みWIとの比較）"
                     uncertain[category].append(why)
-                    if merge:
-                        uncertain["tracked_merge"].append(why)
-                    continue
-                if not merge:
-                    continue
-            elif path not in new and not merge:
                 continue
             rows[path.name] = NewWorkItem(
                 path.name,
                 source,
                 has_branch,
-                state if merge else None,
                 answered_inbox=kind == WI_TYPE_UWI and state == WI_STATE_INBOX,
             )
     return rows
@@ -779,7 +756,6 @@ def progress_wi_snapshot(
     session_id: str,
     *,
     targets: frozenset[tuple[str, str | None]] | None = None,
-    track_merges: bool = False,
     include_current: bool = False,
     registered: tuple[_config.ConfiguredRepository, ...] | None = None,
     branch_settings: _wi_branches.Registry | None = None,
@@ -853,7 +829,7 @@ def progress_wi_snapshot(
         )
         for category in _PROGRESS_CATEGORIES:
             unknown[category].append(baseline_error)
-    complete_baselines: set[tuple[str, str | None]] = set()
+    compared_any = False
     for scope in scopes:
         repo = scope.repository
         row = compared.get((repo.repo_id, repo.branch))
@@ -869,10 +845,8 @@ def progress_wi_snapshot(
                 except ActionableError, TypeError, ValueError:
                     reason = "開始時集合を読めない"
                 else:
-                    complete_baselines.add((repo.repo_id, repo.branch))
-                    rows.update(_progress_rows(scope, baseline, session_id, track_merges, unknown))
-            if reason and track_merges:
-                rows.update(_progress_rows(scope, None, session_id, track_merges, unknown))
+                    compared_any = True
+                    rows.update(_progress_rows(scope, baseline, session_id, unknown))
         if reason:
             baseline_error = baseline_error or reason
             for category in _PROGRESS_CATEGORIES:
@@ -881,21 +855,11 @@ def progress_wi_snapshot(
         for category in _PROGRESS_CATEGORIES:
             unknown[category].append(baseline_error or "開始時集合なし")
 
-    initial_readiness = {
-        by_key[key].key: (stamp, frozenset(names))
-        for key, source in compared.items()
-        if key in complete_baselines
-        and isinstance(stamp := source.get("ready_checked_at"), float)
-        and key[1] == source.get("branch")
-        and isinstance(names := source.get("ready"), list)
-        and all(isinstance(name, str) for name in names)
-    }
     return ProgressWiSnapshot(
-        tuple(rows[name] for name in sorted(rows)) if complete_baselines or rows else None,
+        tuple(rows[name] for name in sorted(rows)) if compared_any else None,
         scopes,
         tuple(selected),
         baseline_error=baseline_error,
-        initial_readiness=initial_readiness,
         revision=revision,
         unconfirmed={category: tuple(reasons) for category, reasons in unknown.items() if reasons},
     )

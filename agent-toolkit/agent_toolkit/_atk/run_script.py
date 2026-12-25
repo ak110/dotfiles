@@ -46,7 +46,6 @@ SCRIPT_PATHS = {
     "process-loop-quality": pathlib.Path("skills/atk-mode/scripts/process_loop_quality.py"),
     "research-sources": pathlib.Path("skills/atk-mode/scripts/research_sources.py"),
     "writing-check-dash": pathlib.Path("agent_toolkit/_atk/check_dash.py"),
-    "progress-check-detail": pathlib.Path("skills/atk-mode/scripts/progress_check_detail.py"),
 }
 
 BACKGROUND_SCRIPTS = frozenset(

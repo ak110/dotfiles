@@ -21,6 +21,16 @@ PUBLISHED_SOURCE = "published-source.json"
 _MARKETPLACE_CATALOG = pathlib.Path(".claude-plugin") / "marketplace.json"
 _RELEASES = "releases"
 _TEST_SUFFIXES = ("_test.py", "_test.ts", ".test.ts", ".test.tsx")
+_DISTRIBUTED_TEST_RECORD = "test_durations.json"
+
+
+def is_test_only(path: pathlib.PurePath) -> bool:
+    return path.name.endswith(_TEST_SUFFIXES) or path.name == "conftest.py" or "_testing" in path.parts
+
+
+def is_distributed(path: pathlib.PurePath) -> bool:
+    """所要の記録は、配布先の`atk verify-command`が少数の試験を見分けるために読む。 pyfltr: allow-comment(判断の理由)"""
+    return not is_test_only(path) or path.name == _DISTRIBUTED_TEST_RECORD
 
 
 def generation(plugin_root: pathlib.Path) -> str:
@@ -33,11 +43,7 @@ def generation(plugin_root: pathlib.Path) -> str:
     files = sorted(
         path
         for path in plugin_root.rglob("*")
-        if path.is_file()
-        and not path.name.endswith(_TEST_SUFFIXES)
-        and path.name != "conftest.py"
-        and "__pycache__" not in path.parts
-        and "_testing" not in path.parts
+        if path.is_file() and "__pycache__" not in path.parts and not is_test_only(path.relative_to(plugin_root))
     )
     code = code_digest("", ((path.relative_to(plugin_root), _without_version(path)) for path in files))
     lock = plugin_root / "scripts" / "launch.py.lock"
