@@ -19,13 +19,13 @@ agent-toolkitはローカルではdotfilesと一緒に使う。
 | Codex | dotfilesの導入でプラグインと共有MCP・CLIを設定する。フックはユーザーによる信頼確認が必要 |
 | claude.aiのChat・Claude DesktopのChat | マーケットプレイスまたはZIPからスキルを利用する。CLI・hook・local MCPは使えない |
 | Claude DesktopのCowork | プラグインを追加する。hook・local MCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
-| Claude Codeクラウド | 専用セットアップと環境変数を設定する。[クラウドの手順](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照 |
+| Claude Codeクラウド | 専用セットアップと環境変数を設定する。[クラウドの手順](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md#claude-codeのクラウドで使う)を参照 |
 | Agent Plugins対応ホスト | `plugin.json`を含むパッケージルートを指定し、ホストが対応するスキル・MCPを利用する |
 | Antigravity CLI | dotfilesの更新処理が自動で登録する |
 
 ホストごとの配布方法を選んだ理由は[配布の構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-distribution.md)を参照。
 プラグインの追加だけでdotfilesの全設定が有効になるわけではない。
-ClaudeのZIP作成・アップロードと各環境の設定は[詳細ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照。
+ClaudeのZIP作成・アップロードと各環境の設定は[導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md#claudeaiとcoworkに追加する)を参照。
 
 ## 前提条件
 
@@ -34,7 +34,7 @@ dotfilesがClaude CodeとCodexを導入し、両方へプラグインを設定�
 
 プラグインとPython依存パッケージの取得にはネットワーク接続が必要である。
 委譲先を利用する場合は、使用するClaude・Codexのログインも済ませる。
-追加料金の発生するAPI接続を使う場合は、[接続の使い分け](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)で認証と使用順を設定する。
+追加料金の発生するAPI接続を使う場合は、[接続を登録する](https://github.com/ak110/dotfiles/blob/master/docs/guide/connections.md#接続を登録する)の手順でキーを登録する。
 
 ## 導入
 
@@ -42,11 +42,11 @@ dotfilesがClaude CodeとCodexを導入し、両方へプラグインを設定�
 `update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
 最初に起動するスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
 Codexの既存`~/.codex/AGENTS.md`は保持する。
-配置とホスト固有の注意は[Codex利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md)を参照。
+Codexの起動・API接続・更新の反映は[Codexの利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md)を参照。
 
 Claude Codeでは初回に`/plugin`の`Marketplaces`タブで`ak110-dotfiles`を選び、`Enable auto-update`を有効にする。
 `~/.local/bin`がPATHに含まれないという警告が出た場合は、そのディレクトリをPATHへ追加して新しいターミナルを開く。
-Claude Codeクラウド、claude.ai、Coworkへの導入は[環境別導入](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-installation.md)を参照。
+Claude Codeクラウド、claude.ai、Coworkへの導入は[導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md)を参照。
 
 ## 導入確認
 
@@ -62,7 +62,7 @@ atk --help
 新しい会話のスキル一覧で`agent-toolkit:atk-mode`の作業`process-wi`などを確認し、MCPの接続状態も確認する。
 PCの再起動直後などにClaude CodeでMCPサーバーが接続時間切れ（`CONNECT_TIMEOUT`）になった場合は、`/mcp`で再接続できる。
 時間切れを繰り返す場合は、`~/.claude/settings.json`の`env`へ`MCP_TIMEOUT`（ミリ秒。例: `"120000"`）を設定すると、接続を待つ上限を延ばせる。
-Codexのフックが未信頼・変更済みの場合は、[フックの信頼確認](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md#フックの信頼確認)を済ませて新しいセッションを開始する。
+Codexのフックが未信頼・変更済みの場合は、[信頼の操作](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#フックが未信頼と出る)を済ませて新しいセッションを開始する。
 
 ## 最初の操作
 
@@ -86,8 +86,8 @@ Codexのフックが未信頼・変更済みの場合は、[フックの信頼�
 atk serve
 ```
 
-常駐実行、複数リポジトリ、定期実行、CLIからの登録・回答は[推奨ワークフロー](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照。
-工程ごとのモデルは[工程別モデル設定](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)で変更できる。
+常駐実行、複数リポジトリ、定期実行、CLIからの登録・回答は[作業の頼み方と回答](https://github.com/ak110/dotfiles/blob/master/docs/guide/requests.md)を参照。
+工程ごとのモデルは[工程別モデル](https://github.com/ak110/dotfiles/blob/master/docs/guide/usage-models.md#工程別モデル)で変更できる。
 
 ## 構成と機能
 
@@ -102,7 +102,7 @@ atk serve
 検証や横断検索にはプロジェクトが定めるpyfltrの起動方法（例: `uv run pyfltr`）を使う。
 起動方法の指定がなければ`uvx --from pyfltr2 pyfltr`を使う。
 
-ホストごとのフックの対応範囲は[フックのホスト対応](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md#フックのホスト対応)の対応表を参照。
+ホストごとのフックの対応範囲は[フックのホスト対応](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hooks-hosts.md#フックのホスト対応)の対応表を参照。
 
 Claude Codeで応答が終わって入力待ちになったときは、すべてのOSで端末ベルを鳴らす（設定はない）。
 
@@ -110,13 +110,13 @@ Claude Codeで応答が終わって入力待ちになったときは、すべて
 
 `update-dotfiles`を実行すると最新のバージョンへ更新される。
 実行中のセッションは更新前のプラグインを使い続けるため、更新後は新しいセッションを開始する。
-Codexのdaemon再起動を案内された場合は、[プラグイン更新の反映](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md#プラグイン更新の反映)に従う。
+Codexのdaemon再起動を案内された場合は、[更新を反映する](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#更新を反映する)に従う。
 
 削除する場合はClaude CodeとCodexのプラグイン管理からagent-toolkitを除去する。
 agent-basicsは単独利用できるため、引き続き使うかに応じて保持または除去する。
 共有MCPの設定を確認し、今回の導入で追加した`agents_server`を除去する。
 独自に追加した設定と作業記録は保持する。
-dotfiles管理下の環境の更新・移行補足は[詳細ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#更新と削除)を参照。
+更新の失敗の調べ方とCodexから更新する時の動きは[導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md#更新する)を参照。
 
 ## ライセンス
 

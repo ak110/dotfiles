@@ -496,7 +496,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 
 ### 同時に動かす委譲先の上限
 
-ユーザー向けの設定（既定値と`agents_concurrency`）は[接続設定のガイド](../guide/claude-code-connections.md#同時に動かす委譲先の上限)にある。
+ユーザー向けの設定（既定値と`agents_concurrency`）は[利用ガイド](../guide/usage-models.md#同時に動かす数)にある。
 
 - 断り方: 上限に達していれば、担当を作らずに「満員」と理由をすぐ返す（`_agents_server/admission.py`）。
   数えることと担当の行を書くことを1つのロックの中で続けるので、同時に頼んでも上限を超えて始まらない。

@@ -9,6 +9,7 @@
 - [補完キャッシュとstatusline](operations-shell-statusline.md)
 - [Codexの古いバージョン・文脈](operations-codex.md)
 - [常駐サービス](operations-services.md)
+- [Desktop Commander](operations-desktop-commander.md)
 - [agents_serverの委譲先が動かない事象の調査](operations-agents-server.md)
 - [process-loopの検証](operations-process-loop.md)
 - [週次の費用指標](operations-cost-metrics.md)

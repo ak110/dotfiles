@@ -109,7 +109,6 @@
   - 入力途中のデータ喪失を防ぐため編集中の入力は自動更新で上書きせず保持する。
     一時的な取得失敗は同じ対象の直前の成功値と入力を保ち、回復中の表示と再取得は参照先の回復処理に従う
 - 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と、次の回復処理。
-  ユーザーから見た回復と「再取得」は`docs/guide/claude-code-serve.md`「補足・トラブルシュート」の「自動再取得とキャッシュ」にある。
   実装は`agent-toolkit/agent_toolkit/_atk/serve/static/common.js`の`retryDisplayedRead`（間隔を延ばす自動再取得）と`setUpdateError`・`renderUpdateStatus`（失敗の表示と「再取得」の操作）にある
 - 適用済みの見分け方: 画面の外でデータを変えると、操作なしで表示が更新され、編集中の入力が残る。
   同じ対象の一時的な取得失敗では直前の成功値と入力が残る。
