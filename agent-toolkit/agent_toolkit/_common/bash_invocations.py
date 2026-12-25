@@ -199,10 +199,6 @@ def extract_bash_effects(command: str) -> list[BashInvocation]:
     return list(_parsed(command) or ())
 
 
-def is_readable(command: str) -> bool:
-    return _parsed(command) is not None
-
-
 def unread_sources(command: str) -> tuple[str, ...]:
     return _cached_bash_invocations(command)[1]
 

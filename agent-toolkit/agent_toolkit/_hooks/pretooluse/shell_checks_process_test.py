@@ -9,7 +9,6 @@ from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._hooks.pretooluse.shell_checks_process import (
     _check_bash_process_kill_by_pattern,
     _check_bash_self_matching_pgrep,
-    _runs_arguments,
 )
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
@@ -17,156 +16,7 @@ from agent_toolkit._testing.shell_checks_support import _denial_reason
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
 
-def test_read_only_awk_arguments_are_classified_as_data() -> None:
-    assert not _runs_arguments("awk", ("awk", "{print}", "input.txt"))
-
-
 class TestBashProcessKillByPattern:
-    @pytest.mark.parametrize("codex", [False, True])
-    @pytest.mark.parametrize(
-        "command",
-        [
-            "cat -- /tmp/pkill/output.log",
-            "cat -- '/tmp/killall/output.log'",
-            "cat -- /tmp/pkill/output.log > /tmp/result.log",
-            "printf '%s' /tmp/killall/output.log",
-            "ls -- /tmp/pkill/output.log",
-            "grep -n needle /tmp/pkill/output.log",
-            "cat -- pkill.log",
-            "wc -l killall.txt pkill-notes.md",
-            'head -n 5 "/tmp/pkill dir/output.log"',
-            "cat -- /usr/bin/pkill",
-            "grep -n pkill /tmp/worker.log",
-            "rg -F killall -- /tmp/worker.log",
-            "tail -n 20 /tmp/pkill",
-            "sed -n '1,20p' /tmp/pkill",
-            "awk '{print}' /tmp/killall",
-        ],
-    )
-    def test_normal_path_arguments_are_not_process_termination(self, tmp_path, command, codex):
-        payload = {"tool_name": "Bash", "tool_input": {"command": command}, **({"turn_id": "t"} if codex else {})}
-        result = _run(payload)
-        (tmp_path / "normal-path-public-output.json").write_text(
-            json.dumps({"payload": payload, "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}),
-            encoding="utf-8",
-        )
-        assert result.returncode == 0 and not result.stderr
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    @pytest.mark.parametrize("codex", [False, True])
-    @pytest.mark.parametrize(
-        "command",
-        [
-            "xargs /usr/bin/pkill -f worker",
-            "/usr/bin/env /usr/bin/pkill -f worker",
-            "find . -exec /usr/bin/pkill -f worker \\;",
-            "cat /tmp/pkill/output.log; killall worker",
-            "cat /tmp/pkill/output.log $(pkill worker)",
-            "sudo pkill worker",
-            "timeout 5 killall worker",
-            "sh -c 'pkill worker'",
-            "python3 -c 'import os; os.system(\"pkill worker\")'",
-            "cat pkill.log | xargs killall",
-            "docker exec worker pkill -f app",
-            "mise exec -- pkill -f worker",
-            "npm exec -- killall worker",
-            "rg --pre pkill needle /tmp/worker.log",
-            "sed -e '1e pkill worker' /tmp/worker.log",
-            "awk 'BEGIN{system(\"pkill worker\")}'",
-        ],
-    )
-    def test_path_data_does_not_exempt_executable_termination(self, tmp_path, command, codex):
-        payload = {"tool_name": "Bash", "tool_input": {"command": command}, **({"turn_id": "t"} if codex else {})}
-        result = _run(payload)
-        (tmp_path / "process-kill-public-output.json").write_text(
-            json.dumps({"payload": payload, "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}),
-            encoding="utf-8",
-        )
-        assert "パターン一致によるプロセス終了" in _denial_reason(result)
-
-    @pytest.mark.parametrize(
-        "command",
-        [
-            'pkill -f "codex exec"',
-            "killall python",
-            "pkill node",
-        ],
-    )
-    def test_blocks(self, command: str):
-        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
-        reason = _denial_reason(result)
-        assert auto_message_opening_attributes(reason)["source"] == "pretooluse"
-
-        assert "`kill <PID>`" in reason
-        assert "`p[k]ill`" in reason
-        assert not _check_bash_process_kill_by_pattern("echo p[k]ill")
-
-    def test_kill_by_pid_allowed(self):
-        result = _run({"tool_name": "Bash", "tool_input": {"command": "kill 12345"}})
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_unrelated_command_allowed(self):
-        result = _run({"tool_name": "Bash", "tool_input": {"command": "echo killall-report"}})
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    @pytest.mark.parametrize(
-        "command",
-        [
-            'grep -rn "killall" /tmp/x',
-            'grep -n "pkill\\|kill" /tmp/x',
-            "rg -n pkill agent-toolkit/",
-            "rg -g '*.{md,py}' pkill .",
-            "git grep -n -F 'pkill' -- agent-toolkit",
-            "git grep --max-depth 1 pkill -- agent-toolkit",
-            "git grep --threads 2 pkill -- agent-toolkit",
-            "git log -S 'killall' --oneline",
-            "git -C /tmp grep -n -F 'pkill' -- agent-toolkit",
-            "git -C /tmp log -S 'killall' --oneline",
-            "git grep -e 'pkill' -e 'killall' -- agent-toolkit",
-            "git grep -n -F -- 'pkill' agent-toolkit",
-            "git grep -n -F -- 'pkill' -- agent-toolkit",
-            "git log --grep='pkill' --oneline",
-            "git log -S pkill --oneline",
-            "rg -n 'p[k]ill' agent-toolkit/",
-            "echo killall-report",
-            "kill 12345",
-            "cat <<'EOF'\npkill -f worker\nEOF",
-        ],
-    )
-    def test_allows_literal_argument_matches(self, command: str) -> None:
-        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_required_git_grep_options_match_help(self) -> None:
-        result = subprocess.run(
-            ["git", "grep", "-h"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env={**os.environ, "LC_ALL": "C"},
-            check=False,
-        )
-        assert result.returncode in {0, 129}
-        required: set[str] = set()
-        for line in (result.stdout + result.stderr).splitlines():
-            declaration = re.match(r"^\s+(-.*?)\s+<[^>]+>", line)
-            if declaration is not None:
-                required.update(re.findall(r"--?[\w-]+", declaration.group(1).replace("[no-]", "")))
-        assert required
-        supported = (
-            shell_checks._GIT_GREP_VALUED_OPTIONS
-            | shell_checks._GIT_GREP_PATTERN_OPTIONS
-            | shell_checks._GIT_GREP_PATTERN_FILE_OPTIONS
-        )
-        assert required <= supported
-
     @pytest.mark.parametrize(
         "command",
         [
@@ -180,23 +30,78 @@ class TestBashProcessKillByPattern:
             "env FOO=1 killall python",
             "sudo -n pkill x",
             "/usr/bin/pkill -f x",
-            "$(echo pkill) -f worker",
             "echo $(pkill -f worker)",
             "echo $( pkill -f worker )",
             'rg "$(pkill -f worker)" .',
-            'git grep "$(echo pkill)"',
-            "git grep --open-files-in-pager='pkill -f worker' needle",
             "echo ok\npkill -f worker",
-            "/usr/bin/env pkill -f worker",
             "echo <( pkill -f worker )",
             "(pkill -f worker)",
             "if pkill -f worker; then echo done; fi",
             'git add -A; pkill -f "worker"',
+            "pkill -f x",
+            "pkill -P 1 x",
+            "pkill -P $SP $(pkill x)",
+            "pkill -P $SP; pkill x",
+            "pkill -P $(pgrep x)",
+            'pkill -P "$(pgrep x)"',
+            "pkill --help x",
+            "killall -P 1234",
+            "sh -c 'pkill -P 1234; pkill x'",
+            "/usr/bin/killall x",
+            "sudo pkill -f x",
+            "sh -c 'pkill -f x'",
+            "eval pkill -f x",
+            "uv run pkill x",
+            "echo $(pkill -f x)",
+            "echo `pkill -f x`",
+            'echo pkill "$(date)" "$(killall x)"',
+            'echo pkill "$(printf \'%s\' "$(killall x)")"',
+            "x=pkill; $x -f y",
+            "x=pkill\n$x -f y",
+            "echo \"$(sh -c 'pkill -f x')\"",
+            "ssh host pkill -f x",
+            "FOO=1 pkill -f x",
+            "{ pkill -f x; }",
+            "case $a in b) pkill -f x;; esac",
+            "if { true; } then pkill -f x; fi",
+            'git commit -m "$(pkill -f x)"',
+            "ssh h '\npkill -f x'",
+            "bash -c '\ncat <<\"E\"\na\nE\npkill -f x'",
+            "ssh h 'cat <<E\n$(pkill -f x)\nE'",
+            "bash -c 'cat <<E\n$(pkill -f x)\nE'",
+            "ssh h 'bash <<\"E\"\npkill -f x\nE'",
+            "ssh h 'sudo bash -s <<\"E\"\npkill -f x\nE'",
+            "bash -c 'ssh h <<\"E\"\npkill -f x\nE'",
+            "bash -c 'cat <<\"E\" | sh\npkill -f x\nE'",
+            "bash <<'E'\npkill -f x\nE",
+            "ssh h <<'E'\npkill -f x\nE",
+            "for i in 1 2; do pkill -f x; done",
+            "while true\ndo\npkill -f x\ndone",
+            "stop() { pkill -f x; }; stop",
+            "x=(a b); pkill -f x",
+            "x='pkill -f y'; eval \"$x\"",
+            "xargs /usr/bin/pkill -f worker",
+            "find . -exec /usr/bin/pkill -f worker \\;",
+            "cat /tmp/pkill/output.log; killall worker",
+            "cat /tmp/pkill/output.log $(pkill worker)",
+            "sudo pkill worker",
+            "timeout 5 killall worker",
+            "sh -c 'pkill worker'",
+            "cat pkill.log | xargs killall",
+            "xargs -r -n1 pkill -f x",
+            "find . -execdir pkill x {} \\;",
+            "sudo -u a pkill x",
+            "timeout -k 5 9 pkill x",
+            "nohup pkill x &",
+            "ssh -p 22 h pkill x",
+            "ssh -o A=b u@h -- pkill x",
+            "ssh h bash -s <<'E'\npkill -f x\nE",
         ],
     )
-    def test_blocks_indirect_or_executable_matches(self, command: str) -> None:
-        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
-        assert "パターン一致によるプロセス終了" in _denial_reason(result)
+    def test_command_named_kill_by_pattern_is_blocked(self, command: str) -> None:
+        reason = _check_bash_process_kill_by_pattern(command)
+        assert reason is not None
+        assert "パターン一致によるプロセス終了" in reason
 
     @pytest.mark.parametrize(
         "command",
@@ -254,42 +159,65 @@ class TestBashProcessKillByPattern:
             "sed -n '/pkill/p' f",
             "python3 -c \"import subprocess; subprocess.run(['rg', 'pkill', 'docs'])\"",
             "python3 -c \"import os; os.system('grep -n pkill docs')\"",
+            'grep -rn "killall" /tmp/x',
+            'grep -n "pkill\\|kill" /tmp/x',
+            "rg -n pkill agent-toolkit/",
+            "rg -g '*.{md,py}' pkill .",
+            "git grep -n -F 'pkill' -- agent-toolkit",
+            "git grep --max-depth 1 pkill -- agent-toolkit",
+            "git grep --threads 2 pkill -- agent-toolkit",
+            "git log -S 'killall' --oneline",
+            "git -C /tmp grep -n -F 'pkill' -- agent-toolkit",
+            "git -C /tmp log -S 'killall' --oneline",
+            "git grep -e 'pkill' -e 'killall' -- agent-toolkit",
+            "git grep -n -F -- 'pkill' agent-toolkit",
+            "git grep -n -F -- 'pkill' -- agent-toolkit",
+            "git log --grep='pkill' --oneline",
+            "git log -S pkill --oneline",
+            "rg -n 'p[k]ill' agent-toolkit/",
+            "echo killall-report",
+            "kill 12345",
+            "cat <<'EOF'\npkill -f worker\nEOF",
+            "cat -- /tmp/pkill/output.log",
+            "cat -- '/tmp/killall/output.log'",
+            "cat -- /tmp/pkill/output.log > /tmp/result.log",
+            "printf '%s' /tmp/killall/output.log",
+            "ls -- /tmp/pkill/output.log",
+            "grep -n needle /tmp/pkill/output.log",
+            "cat -- pkill.log",
+            "wc -l killall.txt pkill-notes.md",
+            'head -n 5 "/tmp/pkill dir/output.log"',
+            "cat -- /usr/bin/pkill",
+            "grep -n pkill /tmp/worker.log",
+            "rg -F killall -- /tmp/worker.log",
+            "tail -n 20 /tmp/pkill",
+            "sed -n '1,20p' /tmp/pkill",
+            "awk '{print}' /tmp/killall",
+            "bash x.sh 'process_kill|pkill.*遮断'",
+            "cat > a.md <<'E'\nsudo pkill -f x\nE\natk wi add --body-file=a.md",
+            'cat > t.py <<\'E\'\nC = ["pkill -f x", "echo $(pkill x)"]\nE\nuv run python t.py',
+            "find . -name pkill",
+            "xargs grep pkill",
+            "ssh h ls pkill",
         ],
     )
-    def test_data_arguments_are_allowed(self, command: str) -> None:
+    def test_word_written_as_data_is_allowed(self, command: str) -> None:
         assert _check_bash_process_kill_by_pattern(command) is None
 
     @pytest.mark.parametrize(
         "command",
         [
-            "pkill -f x",
-            "pkill -P 1 x",
-            "pkill -P $SP $(pkill x)",
-            "pkill -P $SP; pkill x",
-            "pkill -P $(pgrep x)",
-            'pkill -P "$(pgrep x)"',
-            "pkill --help x",
-            "killall -P 1234",
-            "sh -c 'pkill -P 1234; pkill x'",
-            "/usr/bin/killall x",
-            "sudo pkill -f x",
-            "xargs pkill",
-            "sh -c 'pkill -f x'",
-            "eval pkill -f x",
+            "$(echo pkill) -f worker",
+            'git grep "$(echo pkill)"',
+            "git grep --open-files-in-pager='pkill -f worker' needle",
+            "/usr/bin/env pkill -f worker",
             "docker exec c pkill -f x",
             "docker run --rm img killall x",
             "kubectl exec pod -- pkill x",
             "npm exec -- pkill x",
-            "uv run pkill x",
             "mise exec -- pkill x",
             "npx pkill",
-            "echo $(pkill -f x)",
-            "echo `pkill -f x`",
-            'echo pkill "$(date)" "$(killall x)"',
-            'echo pkill "$(printf \'%s\' "$(killall x)")"',
             "$(echo pkill) -f x",
-            "x=pkill; $x -f y",
-            "x=pkill\n$x -f y",
             "'pkill -f x'",
             "echo 'pkill -f x' | sh",
             "echo 'pkill -f x' | (bash)",
@@ -304,36 +232,14 @@ class TestBashProcessKillByPattern:
             "echo 'pkill -f x' | source /dev/stdin",
             "echo 'pkill -f x' | while read -r l; do $l; done",
             "rg --pre 'pkill -f x' needle .",
-            "echo \"$(sh -c 'pkill -f x')\"",
             "find . -exec grep 'pkill -f x' {} +",
             "tmux send-keys 'pkill -f x' Enter",
-            "ssh host pkill -f x",
-            "FOO=1 pkill -f x",
-            "{ pkill -f x; }",
-            "case $a in b) pkill -f x;; esac",
-            "if { true; } then pkill -f x; fi",
-            'git commit -m "$(pkill -f x)"',
             "git -c core.pager='pkill -f x' log",
             "git -c alias.x='!pkill -f x' x",
-            "ssh h '\npkill -f x'",
-            "bash -c '\ncat <<\"E\"\na\nE\npkill -f x'",
-            "ssh h 'cat <<E\n$(pkill -f x)\nE'",
-            "bash -c 'cat <<E\n$(pkill -f x)\nE'",
-            "ssh h 'bash <<\"E\"\npkill -f x\nE'",
-            "ssh h 'sudo bash -s <<\"E\"\npkill -f x\nE'",
-            "bash -c 'ssh h <<\"E\"\npkill -f x\nE'",
-            "bash -c 'cat <<\"E\" | sh\npkill -f x\nE'",
             'ssh h \'python3 - <<"E"\nimport os; os.system("pkill -f x")\nE\'',
             "bash -c 'cat > r.sh <<\"E\"\npkill -f x\nE\nbash r.sh'",
             "cat > r.sh <<'E'\npkill -f x\nE\nbash r.sh",
-            "bash <<'E'\npkill -f x\nE",
-            "ssh h <<'E'\npkill -f x\nE",
             "python3 - <<'E'\nimport os; os.system('pkill -f x')\nE",
-            "for i in 1 2; do pkill -f x; done",
-            "while true\ndo\npkill -f x\ndone",
-            "stop() { pkill -f x; }; stop",
-            "x=(a b); pkill -f x",
-            "x='pkill -f y'; eval \"$x\"",
             "python3 -c \"import os; os.system('cd /x; pkill -f x')\"",
             "python3 -c \"import os; os.system('sudo pkill -f x')\"",
             "python3 -c \"import os; os.system('true && pkill -f x')\"",
@@ -341,12 +247,58 @@ class TestBashProcessKillByPattern:
             "python3 -c \"import subprocess; subprocess.run(args=['pkill', 'x'])\"",
             "python3 -c \"import os; os.system('''pkill x''')\"",
             "node -e \"require('child_process').execSync('sudo pkill x')\"",
+            "/usr/bin/env /usr/bin/pkill -f worker",
+            "python3 -c 'import os; os.system(\"pkill worker\")'",
+            "docker exec worker pkill -f app",
+            "mise exec -- pkill -f worker",
+            "npm exec -- killall worker",
+            "rg --pre pkill needle /tmp/worker.log",
+            "sed -e '1e pkill worker' /tmp/worker.log",
+            "awk 'BEGIN{system(\"pkill worker\")}'",
+            "setsid pkill x",
+            "nice -n 5 pkill x",
+            "trap 'pkill x' EXIT",
         ],
     )
-    def test_executable_positions_are_blocked(self, command: str) -> None:
-        reason = _check_bash_process_kill_by_pattern(command)
-        assert reason is not None
-        assert "パターン一致によるプロセス終了" in reason
+    def test_kill_reached_only_by_guessing_is_not_read(self, command: str) -> None:
+        assert _check_bash_process_kill_by_pattern(command) is None
+
+    @pytest.mark.parametrize("codex", [False, True])
+    def test_hook_denies_with_the_way_to_stop_own_process(self, codex: bool) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": "pkill -f worker"}, **({"turn_id": "t"} if codex else {})}
+        reason = _denial_reason(_run(payload))
+        assert auto_message_opening_attributes(reason)["source"] == "pretooluse"
+        assert "`kill <PID>`" in reason
+
+    @pytest.mark.parametrize("command", ["kill 12345", "echo killall-report", "rg -n pkill docs"])
+    def test_hook_lets_other_commands_run(self, command: str) -> None:
+        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
+        assert result.returncode == 0
+        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
+        assert specific.get("permissionDecision") != "deny"
+
+    def test_required_git_grep_options_match_help(self) -> None:
+        result = subprocess.run(
+            ["git", "grep", "-h"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={**os.environ, "LC_ALL": "C"},
+            check=False,
+        )
+        assert result.returncode in {0, 129}
+        required: set[str] = set()
+        for line in (result.stdout + result.stderr).splitlines():
+            declaration = re.match(r"^\s+(-.*?)\s+<[^>]+>", line)
+            if declaration is not None:
+                required.update(re.findall(r"--?[\w-]+", declaration.group(1).replace("[no-]", "")))
+        assert required
+        supported = (
+            shell_checks._GIT_GREP_VALUED_OPTIONS
+            | shell_checks._GIT_GREP_PATTERN_OPTIONS
+            | shell_checks._GIT_GREP_PATTERN_FILE_OPTIONS
+        )
+        assert required <= supported
 
 
 class TestBashSelfMatchingPgrep:

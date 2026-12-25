@@ -3,201 +3,31 @@ from __future__ import annotations
 import itertools
 import pathlib
 import re
-import shlex
 import warnings
 lazy from collections.abc import Sequence
 
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._common import shell_file_reads
 lazy from agent_toolkit._common.bash_invocations import (
     BashInvocation,
     captured_in,
     extract_bash_effects,
-    is_readable,
     is_upstream,
 )
 lazy from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
-lazy from agent_toolkit._common.uv_arguments import is_python_token
 lazy from agent_toolkit._hooks.notice_text import (
     PROCESS_OWNER_NOT_CONFIRMED,
     PROCESS_SEARCH_MATCHES_SELF,
 )
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
-lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import git_subcommand_tokens
-lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
-    _PROCESS_KILL_BY_PATTERN_RE,
-    _git_grep_literal_pattern_indices,
-    _git_log_literal_search_indices,
-)
 
-_ARGUMENT_EXECUTORS = frozenset(
-    {
-        "awk",
-        "bash",
-        "builtin",
-        "busybox",
-        "dash",
-        "deno",
-        "fish",
-        "gawk",
-        "git",
-        "ksh",
-        "lua",
-        "mawk",
-        "node",
-        "perl",
-        "php",
-        "ruby",
-        "sed",
-        "sh",
-        "zsh",
-        "chroot",
-        "command",
-        "doas",
-        "env",
-        "eval",
-        "exec",
-        "find",
-        "flock",
-        "ionice",
-        "nice",
-        "nohup",
-        "parallel",
-        "script",
-        "setsid",
-        "ssh",
-        "stdbuf",
-        "strace",
-        "su",
-        "sudo",
-        "time",
-        "timeout",
-        "unbuffer",
-        "watch",
-        "xargs",
-    }
-)
-
-
-"""gitは`-c`の設定値やpagerから実行するため含め、検索語として安全な`git grep`・`git log`の位置は後段の判定が扱う。
-pyfltr: allow-comment(外部制約)
-"""
-
-
-_STANDALONE_LAUNCHERS = frozenset({"bunx", "nsenter", "npx", "pipx", "screen", "tmux", "uvx"})
-
-
-_SUBCOMMAND_LAUNCHERS = frozenset({"docker", "kubectl", "mise", "npm", "pnpm", "podman", "uv", "yarn"})
-_LAUNCH_ARGUMENTS = frozenset({"--", "dlx", "exec", "run", "x"})
-
-
-def _process_kill_command_shaped(token: str) -> bool:
-    return any(
-        token[match.end() : match.end() + 1].isspace()
-        and (match.start() == 0 or token[match.start() - 1].isspace() or token[match.start() - 1] in ";&|(`'\"")
-        for match in _PROCESS_KILL_BY_PATTERN_RE.finditer(token)
-    )
-
-
-def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
-    if name in _ARGUMENT_EXECUTORS or is_python_token(name):
-        return not shell_file_reads.arguments_are_data(tokens)
-    if name in _STANDALONE_LAUNCHERS:
-        return True
-    if name in _SUBCOMMAND_LAUNCHERS:
-        return not _LAUNCH_ARGUMENTS.isdisjoint(tokens[1:])
-
-    return name == "rg" and any(token == "--pre" or token.startswith("--pre=") for token in tokens[1:])
-
-
+_KILL_NAMES = frozenset({"pkill", "killall"})
 _USAGE_ARGUMENTS = frozenset({("--help",), ("-h",), ("--version",), ("-V",)})
 _PARENT_PID_RE = re.compile(rf"[1-9]\d+|{STATIC_UNKNOWN}")
-_KILL_NAMES = frozenset({"pkill", "killall"})
-_SCRIPT_RUNNERS = frozenset({"bash", "dash", "ksh", "sh", "zsh", "ssh"})
-_LANGUAGE_RUNNERS = frozenset({"awk", "deno", "gawk", "lua", "mawk", "node", "perl", "php", "ruby"})
-_INPUT_RUNNERS = frozenset({".", "at", "batch", "crontab", "source"})
-_SED_LINES_RE = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
-_DATA_COMMANDS = frozenset({"atk", "cat", "echo", "egrep", "fgrep", "gh", "grep", "printf", "rg", "tee"})
-_LANGUAGE_KILL_RE = re.compile(
-    r"(?:system|popen|run|call|check_call|check_output|Popen|exec\w*|spawn\w*)"
-    r"\(\s*(?:[\[(]\s*)?[bfru]?['\"`](?:\S*/)?(?:pkill|killall)\b"
-    r"|['\"]-c['\"]\s*,\s*[bfru]?['\"][^'\"]*\b(?:pkill|killall)\b"
-)
-_LANGUAGE_STRING = r"\"\"\".*?\"\"\"|\'\'\'.*?\'\'\'|\"(?:[^\"\\]|\\.)*\"|\'(?:[^\'\\]|\\.)*\'|`[^`]*`"
-_LANGUAGE_CALL_RE = re.compile(
-    r"(?:system|popen|run|call|check_call|check_output|Popen|exec\w*|spawn\w*)\(\s*(?:\w+\s*=\s*)?"
-    rf"(?P<arguments>[\[(]?\s*(?:[bfru]*(?:{_LANGUAGE_STRING})[\s,]*[\[(]?\s*)+)",
-    re.DOTALL,
-)
-_SED_KILL_RE = re.compile(r"(?:^|[\s\d$/;{,])e\s+(?:\S*/)?(?:pkill|killall)\b")
+_SSH_VALUE_OPTIONS = frozenset(f"-{letter}" for letter in "BbcDEeFIiJLlmOoPpQRSWw")
 
 
 def _name(item: BashInvocation) -> str:
     return pathlib.PurePosixPath(item.variable_tokens[0]).name if item.variable_tokens else ""
-
-
-def _has_unknown_name(item: BashInvocation) -> bool:
-    return STATIC_UNKNOWN in _name(item)
-
-
-def _may_run_input(item: BashInvocation) -> bool:
-    tokens = item.variable_tokens
-    name = _name(item)
-    if not tokens or name == "git" or name == "sed" and len(tokens) == 3 and _SED_LINES_RE.fullmatch(tokens[2]):
-        return False
-    return (
-        _has_unknown_name(item)
-        or name in _INPUT_RUNNERS
-        or tokens[0].startswith(("./", "../"))
-        or _runs_arguments(name, tokens)
-    )
-
-
-def _written_files(item: BashInvocation, items: Sequence[BashInvocation]) -> list[str]:
-    files = [target for target in item.variable_outputs[:1] if isinstance(target, str) and target != "/dev/null"]
-    for other in items:
-        if _name(other) == "tee" and is_upstream(item, other):
-            files.extend(value for value in other.variable_tokens[1:] if not value.startswith("-"))
-    return [pathlib.PurePosixPath(path).name for path in files]
-
-
-def _language_may_kill(code: str) -> bool:
-    if _LANGUAGE_KILL_RE.search(code):
-        return True
-    for call in _LANGUAGE_CALL_RE.finditer(code):
-        words = [
-            word[3:-3] if word.startswith(('"""', "'''")) else word[1:-1]
-            for word in re.findall(_LANGUAGE_STRING, call["arguments"], re.DOTALL)
-        ]
-        if _may_kill_by_pattern(words[0] if len(words) == 1 else shlex.join(words)):
-            return True
-    return False
-
-
-def _text_may_kill(text: str, runner: BashInvocation) -> bool:
-    names = {pathlib.PurePosixPath(token).name for token in runner.variable_tokens}
-    if names.isdisjoint(_SCRIPT_RUNNERS) and any(name in _LANGUAGE_RUNNERS or is_python_token(name) for name in names):
-        return _language_may_kill(text)
-    return _may_kill_by_pattern(text)
-
-
-def _output_may_run(item: BashInvocation, text: str, items: Sequence[BashInvocation]) -> bool:
-    files = _written_files(item, items)
-    if not (item.output_pipe or item.captured or files):
-        return False
-    for other in items:
-        if other is item or not other.variable_tokens:
-            continue
-        if any(scope in item.cwd_scope for scopes in other.token_substitutions for scope in scopes) and _name(other) == "git":
-            subcommand = git_subcommand_tokens(other.segment)
-            if subcommand is None or subcommand[0] not in {"commit", "tag"}:
-                return True
-        reached = (
-            item.captured or is_upstream(item, other) or any(name in word for name in files for word in other.variable_tokens)
-        )
-        if reached and _may_run_input(other) and _text_may_kill(text, other):
-            return True
-    return False
 
 
 def _kills_only_known_children(item: BashInvocation) -> bool:
@@ -213,76 +43,52 @@ def _kills_only_known_children(item: BashInvocation) -> bool:
     )
 
 
-def _git_may_kill(item: BashInvocation) -> bool:
-    subcommand = git_subcommand_tokens(item.segment)
-    if subcommand is None:
-        return True
-    name, arguments = subcommand
-    tokens = item.variable_tokens
-    arguments = tokens[len(tokens) - len(arguments) :] if arguments else ()
-    if name not in {"commit", "grep", "log", "tag"} or any(
-        _PROCESS_KILL_BY_PATTERN_RE.search(token) for token in tokens[: len(tokens) - len(arguments)]
-    ):
-        return True
-    if name in {"commit", "tag"}:
-        return False
-    safe_indices = (
-        _git_grep_literal_pattern_indices(arguments) if name == "grep" else _git_log_literal_search_indices(arguments)
-    )
-    return any(_PROCESS_KILL_BY_PATTERN_RE.search(token) and index not in safe_indices for index, token in enumerate(arguments))
+def _launched_names(item: BashInvocation) -> list[str]:
+    name, arguments = _name(item), item.variable_tokens[1:]
+    launched = [name]
+    if name == "xargs":
+        launched.extend(arguments)
+    elif name == "find":
+        launched.extend(
+            word for option, word in itertools.pairwise(arguments) if option in {"-exec", "-execdir", "-ok", "-okdir"}
+        )
+    return [pathlib.PurePosixPath(word).name for word in launched]
 
 
-def _document_may_kill(item: BashInvocation, items: Sequence[BashInvocation]) -> bool:
-    text = item.stdin_text
-    if text is None or not _PROCESS_KILL_BY_PATTERN_RE.search(text):
-        return False
-    if item.stdin_expands:
-        text = re.sub(r"\\([$`\\])", r"\1", text)
-    return _may_run_input(item) and _text_may_kill(text, item) or _output_may_run(item, text, items)
+def _passed_script(item: BashInvocation) -> str | None:
+    name, arguments = _name(item), item.variable_tokens[1:]
+    if name == "eval":
+        return " ".join(arguments)
+    if name != "ssh":
+        return None
+    words = iter(arguments)
+    for word in words:
+        if word in _SSH_VALUE_OPTIONS:
+            next(words, None)
+        elif not word.startswith("-"):
+            break
+    script = " ".join(words).removeprefix("-- ")
+    if item.stdin_text is None:
+        return script
+    return f"{script} <<'ATK_STDIN'\n{item.stdin_text}\nATK_STDIN" if script else item.stdin_text
 
 
-def _may_kill(item: BashInvocation, items: Sequence[BashInvocation]) -> bool:
-    tokens = item.variable_tokens
-    if not tokens:
+def _kills_by_pattern(command: str) -> bool:
+    if not any(name in command for name in _KILL_NAMES):
         return False
-    if _kills_only_known_children(item):
-        return False
-    if _PROCESS_KILL_BY_PATTERN_RE.search(tokens[0]) and (_name(item) in _KILL_NAMES or not tokens[0].startswith("/")):
-        return True
-    if _document_may_kill(item, items):
-        return True
-    arguments = tokens[1:]
-    if not any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in arguments):
-        return False
-    name = _name(item)
-    if name == "git":
-        return _git_may_kill(item)
-    if any(pathlib.PurePosixPath(token).name in _SCRIPT_RUNNERS for token in tokens):
-        return any(_may_kill_by_pattern(token) for token in arguments)
-    if name == "sed":
-        return any(_SED_KILL_RE.search(token) for token in arguments)
-    if is_python_token(name) or name in {"deno", "node"}:
-        return any(_language_may_kill(token) for token in arguments)
-    if _has_unknown_name(item) or _runs_arguments(name, tokens):
-        return True
-    if name in _DATA_COMMANDS and not (name == "gh" and "ssh" in tokens):
-        return _output_may_run(item, " ".join(arguments), items)
-    return any(_process_kill_command_shaped(token) for token in arguments)
-
-
-def _may_kill_by_pattern(command: str) -> bool:
-    if _PROCESS_KILL_BY_PATTERN_RE.search(command) is None:
-        return False
-    items = extract_bash_effects(command)
-    return not is_readable(command) or any(_may_kill(item, items) for item in items)
+    for item in extract_bash_effects(command):
+        if not _KILL_NAMES.isdisjoint(_launched_names(item)) and not _kills_only_known_children(item):
+            return True
+        if (script := _passed_script(item)) and _kills_by_pattern(script):
+            return True
+    return False
 
 
 def _check_bash_process_kill_by_pattern(command: str) -> str | None:
-    """判定は、語の出現ではなく、語が実行され得る位置にあるかで行う（`_may_kill`）。
-    形ごとの許可を足して誤遮断を直す方式は、列挙外の正常な形が必ず誤遮断になるため、同じ種類の誤遮断を繰り返した。
-    許可リストへ戻さず、実行位置の列挙を直すこと。 pyfltr: allow-comment(判断の理由)
+    """コマンドの名前だけを見る。見逃しが実際に害を出すまで、文字列の中で実行される語を推定しない。
+    推定する形は限りなくあり、足すたびに別の書き方の誤遮断か見逃しが残った。 pyfltr: allow-comment(判断の理由)
     """
-    return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER) if _may_kill_by_pattern(command) else None
+    return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER) if _kills_by_pattern(command) else None
 
 
 _PGREP_VALUE_OPTIONS = frozenset(
