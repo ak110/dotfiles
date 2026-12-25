@@ -86,7 +86,7 @@ OpenCodeのモデルを使わせるときは、委譲の依頼で`opencode:<prov
 
 ### 対話ホストとしてOpenCodeを使う場合
 
-`update-dotfiles`の後処理が、agent-toolkit・agent-basicsのスキルと入口起動案内を導入する（配置先は`OPENCODE_CONFIG_DIR`＞`$XDG_CONFIG_HOME/opencode/`＞`~/.config/opencode/`）。
+`update-dotfiles`の後処理が、agent-toolkit・agent-basicsのスキルと、最初に読むスキルの起動を求める案内を導入する（配置先は`OPENCODE_CONFIG_DIR`＞`$XDG_CONFIG_HOME/opencode/`＞`~/.config/opencode/`）。
 既存の接続設定・権限・規範は保持し、MCPサーバーとClaude Code用hookは登録しない。
 反映は`update-dotfiles`後の新しいOpenCodeセッションで確認する（導入範囲の理由は[OpenCodeの対話ホストへの導入](../development/architecture-distribution.md#opencodeの対話ホストへの導入)、検出仕様は[OpenCodeのskills仕様](https://opencode.ai/docs/skills/)）。
 

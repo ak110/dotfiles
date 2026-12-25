@@ -107,7 +107,7 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 - 日本語の文章: `write_models`の候補を、規範・開発文書・作業依頼（AWI）・質問や報告（UWI）・PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドの日本語の節の起草・改稿に使う（タイトルのみ・誤字や数語の訂正・表やコード例のみ・コメントは自動利用の対象外）。
   メールなど対象外の文章では、`write_models`の候補を使うようユーザーが指定したときだけ使う。
   執筆候補がすべて使えないときは委譲元が仕上げる。
-  委譲元が意図や根拠と照合してから必要な文章チェックとレビューへ進む
+  委譲元が意図や根拠と合っているか確かめてから必要な文章チェックとレビューへ進む
 - `agy`（Antigravity CLI）を使う前提: `agy`を導入して認証（GoogleアカウントまたはGemini APIキー）を済ませ、PATHから呼べるようにする。
   見つからなければ次の候補へ進む（改変しない`agy`のsubagent・headless利用は[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めていることを2026年12月1日に確認）
 - OpenCodeを使う前提: 導入とprovider定義は[OpenCodeの委譲先](dotfiles-settings.md#opencodeの委譲先)を参照
@@ -156,7 +156,7 @@ atk agents effort down <子のsession_id>
 成果を確かめる手段を先に用意し、推論不足なら同じセッションで1段上げる。
 `high` を超える前にモデルを上げ、低いeffortから試す（[判断の背景](https://claude.dev/blog/which-claude-model-should-you-build-with)）。
 入力不足・早期返却・停滞では先に原因を直す。
-別モデルへの[助言の経路](../development/design-delegation.md)はClaude CodeのadvisorやUltracodeとは別である。
+別モデルへ[助言を求める仕組み](../development/design-delegation.md)はClaude CodeのadvisorやUltracodeとは別である。
 
 ### 利用枠とリセット設定
 
