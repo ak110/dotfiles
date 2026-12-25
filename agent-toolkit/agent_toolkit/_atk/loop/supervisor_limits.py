@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+
+from agent_toolkit._atk import launch_admission_port
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import FAILURE_WINDOW_SECONDS, SessionInfo, State
 from agent_toolkit._common import claude_quota_guard, codex_reserve
@@ -13,6 +16,14 @@ def observed_reset(engine: str, now: float) -> float | None:
         limit = codex_reserve.limit_reached(now=now)
         return None if limit is None else limit.resets_at
     return None
+
+
+def refusals(admissions: Iterable[launch_admission_port.Admission]) -> list[str]:
+    return sorted({f"{item.candidate[0]}: {(item.reason or '').partition('\n')[0]}" for item in admissions if item.reason})
+
+
+def release(admissions: Iterable[launch_admission_port.Admission]) -> float | None:
+    return min((item.retry_at.timestamp() for item in admissions if item.reason and item.retry_at), default=None)
 
 
 def record_stop(state: State, now: float, info: SessionInfo | None) -> None:

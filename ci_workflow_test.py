@@ -1,7 +1,6 @@
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -12,8 +11,6 @@ from _test_helpers import (
     _OWNS,
     _RESULT_RUNS,
     REPO_ROOT,
-    _run_git,
-    _statusline_job,
     expanded_workflow_steps,
     owner_container_value,
     workflow_jobs,
@@ -23,83 +20,6 @@ from _test_helpers import (
 from _test_helpers import (
     _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
 )
-
-
-def _create_statusline_repository(tmp_path: Path, *, statusline_changed: bool) -> tuple[Path, str]:
-    origin = tmp_path / "origin"
-    origin.mkdir()
-    _run_git(origin, "init", "--initial-branch=master")
-    _run_git(origin, "config", "user.email", "ci@example.com")
-    _run_git(origin, "config", "user.name", "CI")
-
-    manifest = origin / "rust" / "claude-statusline" / "Cargo.toml"
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text('[package]\nname = "claude-statusline"\nversion = "1.0.0"\n', encoding="utf-8")
-    (origin / "unrelated.txt").write_text("master\n", encoding="utf-8")
-    _run_git(origin, "add", ".")
-    _run_git(origin, "commit", "-m", "initial")
-    _run_git(origin, "switch", "-c", "develop")
-
-    target = manifest if statusline_changed else origin / "unrelated.txt"
-    addition = "# develop\n" if statusline_changed else "develop\n"
-    target.write_text(target.read_text(encoding="utf-8") + addition, encoding="utf-8")
-    _run_git(origin, "add", ".")
-    _run_git(origin, "commit", "-m", "develop change")
-
-    checkout = tmp_path / "checkout"
-    _run_git(tmp_path, "clone", "--branch", "develop", origin.as_uri(), str(checkout))
-    return checkout, _run_git(checkout, "rev-parse", "HEAD")
-
-
-@pytest.mark.parametrize(
-    ("statusline_changed", "expected_returncode", "expected_output"),
-    [
-        (False, 0, "statuslineの変更がないため、バージョン検査を省略する。"),
-        (True, 1, "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"),
-    ],
-)
-def test_statusline_version_develop_push_reaches_version_check(
-    workflow_data: dict[str, object],
-    tmp_path: Path,
-    *,
-    statusline_changed: bool,
-    expected_returncode: int,
-    expected_output: str,
-) -> None:
-    checkout, current_sha = _create_statusline_repository(tmp_path, statusline_changed=statusline_changed)
-
-    for source in (
-        "scripts/check_statusline_version.py",
-        "scripts/check_rejection.py",
-        "agent-toolkit/agent_toolkit/_common/rejection.py",
-    ):
-        target = checkout / source
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((REPO_ROOT / source).read_bytes())
-    step = next(
-        step
-        for step in expanded_workflow_steps(_statusline_job(workflow_data))
-        if step.get("name") == "statuslineのバージョンとタグを検査"
-    )
-    script = step["run"]
-    assert isinstance(script, str)
-
-    result = subprocess.run(
-        ["bash"],
-        cwd=checkout,
-        env={
-            "PATH": os.pathsep.join((str(Path(sys.executable).parent), "/usr/bin", "/bin")),
-            "BASE_SHA": "",
-            "CURRENT_SHA": current_sha,
-        },
-        input=script,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == expected_returncode
-    assert expected_output in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(
@@ -123,7 +43,7 @@ def test_required_results_use_needs(workflow_data: dict[str, object], job_name: 
     assert step["run"] == "python3 scripts/ci_result.py"
 
 
-@pytest.mark.parametrize("name", ["ci.yaml", "audit.yaml", "release-statusline.yaml"])
+@pytest.mark.parametrize("name", ["ci.yaml", "audit.yaml", "release-rust-binaries.yaml"])
 def test_every_job_fails_on_unintended_slowdown(name: str) -> None:
     text = (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
     jobs = workflow_jobs(workflow_mapping(yaml.load(text, Loader=yaml.BaseLoader)))
@@ -193,7 +113,7 @@ def test_required_check_display_names(workflow_data: dict[str, object]) -> None:
         assert workflow_mapping(jobs[key])["name"] == (
             f"${{{{ needs.common-ci-owner.outputs.owns == 'false' && '{display} (non-owner)' || '{display}'" + " }}"
         )
-    assert workflow_mapping(jobs["statusline-version"])["name"] == "statusline-version"
+    assert workflow_mapping(jobs["plugin-version"])["name"] == "plugin-version"
 
 
 def _makefile_variable(name: str) -> str:
@@ -256,7 +176,7 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
     assert command.index('echo "junit=$junit"') < command.index("--junitxml=")
     assert '--junitxml="$junit"' in command
     assert '--test-shard="$TEST_SHARD"' in command
-    assert 'exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD"' in command
+    assert command.strip().endswith('uv run --frozen python scripts/golden_paths.py check-junit "$junit"')
     assert pytest_step["id"] == "pytest"
     annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
     assert "scripts/ci_annotations.py" in str(annotate["run"])
@@ -299,19 +219,6 @@ def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, objec
     assert result["needs"] == ["common-ci-owner", "pytest-root"]
     assert result["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
     assert workflow_steps(result)[-1]["run"] == "python3 scripts/ci_result.py"
-
-
-def test_pytest_impact_fetches_merged_artifacts_without_actions_cache(workflow_data: dict[str, object]) -> None:
-    jobs = workflow_jobs(workflow_data)
-    for job_name in ("pytest-root", "pytest-toolkit"):
-        job = workflow_mapping(jobs[job_name])
-        permissions = workflow_mapping(job["permissions"])
-        assert permissions.get("actions") == "read"
-        steps = workflow_steps(job)
-        fetch = next(step for step in steps if step.get("id") == "impact-history")
-        assert fetch.get("run") == f"python3 scripts/ci_pytest_fetch.py {job_name}"
-        assert "uses" not in fetch
-        assert not any(str(step.get("uses", "")).startswith("actions/cache/") for step in steps)
 
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
@@ -413,10 +320,10 @@ def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dic
     jobs = workflow_jobs(workflow_data)
     job = workflow_mapping(jobs["skip-check"])
     assert job["needs"] == ["common-ci-owner", "test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"]
-    # 影響する試験だけを選ぶrunでは飛ばすので、マージ用の候補の確認が試験の未実行とみなす名前にしない。
+    # 共通CIを所有しないrunでは飛ばすので、マージ用の候補の確認が試験の未実行とみなす名前にしない。
     # pyfltr: allow-comment(判断の理由)
     assert "test" not in str(job["name"])
-    assert job["if"] == f"{_OWNS} && needs.common-ci-owner.outputs.pytest_impact == 'false'"
+    assert job["if"] == _OWNS
     vm_steps = expanded_workflow_steps(workflow_mapping(jobs["test-linux"]))
     command = next(str(step["run"]) for step in vm_steps if step.get("id") == "vm-tests")
     assert "pytest -v -m linux_vm --maxfail=0" in command

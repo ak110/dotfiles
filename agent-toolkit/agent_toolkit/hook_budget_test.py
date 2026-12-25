@@ -25,9 +25,7 @@ _UNUSED_ON_PLAIN_USER_PROMPT = (
 def _loaded_modules(
     tmp_path: pathlib.Path, arguments: list[str], payload: dict, variables: dict[str, str] | None = None
 ) -> list[str]:
-    environment = {
-        name: value for name, value in os.environ.items() if name != "PYTHONPATH" and not name.startswith("TESTSCOPE_")
-    }
+    environment = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
     environment.update(XDG_STATE_HOME=str(tmp_path / "state"), XDG_CACHE_HOME=str(tmp_path / "cache"), **(variables or {}))
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-X", "importtime", str(_HOOK), *arguments],

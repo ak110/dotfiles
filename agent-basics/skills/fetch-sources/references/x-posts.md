@@ -8,7 +8,7 @@ X投稿を`pytilpack fetch`で取得した出力では不足する場面（`agen
 | 記事 | `status.article.title`（表題）、`created_at`（作成日時）、`content.blocks[].text`（配列順の本文）、`preview_text`（概要） |
 | 記事内の埋め込みとリンク | `status.article.content.entityMap[].value` |
 | 記事内の画像 | `status.article.media_entities[].media_info.original_img_url` など |
-| 記事内の画像の位置 | `content.blocks[].entityRanges[].key`で引いた`entityMap`の値の`data.mediaItems[].mediaId`を`media_entities[].media_id`と照合する |
+| 記事内の画像の位置 | `content.blocks[].entityRanges[].key`で引いた`entityMap`の値の`data.mediaItems[].mediaId`と一致する`media_entities[].media_id`を探す |
 | 投稿の写真 | `status.media.photos[].url` |
 | 投稿本文のリンクの展開先 | `status.raw_text.facets[]`のうち`type`が`url`の要素の`replacement` |
 | 返信先 | `status.replying_to.status`、`status.replying_to.screen_name`。明示的な `null` は返信先なし |

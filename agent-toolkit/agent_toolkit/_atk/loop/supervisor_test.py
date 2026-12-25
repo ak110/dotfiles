@@ -13,6 +13,7 @@ from agent_toolkit._atk.loop import periodic, supervisor_lines, supervisor_recor
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import context_policy, quota_failure
+from agent_toolkit._testing.launch_stops_support import LaunchStops
 from agent_toolkit._testing.message_box_support import boxed, put
 
 NOW = 1_800_000_000.0
@@ -23,8 +24,9 @@ class Crash(BaseException):
     pass
 
 
-class FakeOps:
+class FakeOps(LaunchStops):
     def __init__(self, tmp_path: pathlib.Path) -> None:
+        self.stops = []
         self.tmp_path = tmp_path
         self.vacant = False
         self.vacancies_told = 0

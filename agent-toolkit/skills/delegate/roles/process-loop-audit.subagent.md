@@ -29,7 +29,7 @@ writes_worktree: false
    合わせて`atk run-script improvement-intake -- list --undecided`、`atk lane delete --list --summary`と、あれば`スーパーバイザーの記録`の`audit/releases.txt`（未処理の定時便と見送りの根拠）を確かめる。
    採用の件数は`atk wi process-loop status --local`の値を使い（参考値で、少なさを指摘の理由にしない）、効率点検の後や週の利用枠の保護中は用途別・役割別のコストも見る。
    大きな出力になる照会は、件数・節・要約のオプションで絞る。
-2. 放置されたWI（`snapshot`の`neglect.neglected`）、止まっているレーン、起こしの途絶、前回の指摘と伝言の処置、古いworktreeや記録の蓄積を、配布済みの規範と照合する。
+2. 放置されたWI（`snapshot`の`neglect.neglected`）、止まっているレーン、起こしの途絶、前回の指摘と伝言の処置、古いworktreeや記録の蓄積を、配布済みの規範に照らして確かめる。
    停滞があれば原因を突き止め、オーケストレーターの主な判断と待ちを、外す・迂回する・まとめて1回にする案と比べる。
 3. オーケストレーターの裁量で解ける遅れは伝言、別の場所が処置するものは`別の場所への依頼`、繰り返す構造の欠陥は重複を確かめて`--source process-loop-audit`のAWI、ユーザーだけが決められる事項はUWIにする。
    処置中でない停滞の原因には、このどれかを必ず出す。

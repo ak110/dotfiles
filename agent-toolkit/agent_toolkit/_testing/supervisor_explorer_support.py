@@ -42,11 +42,16 @@ class Explorer:
         node.world.supervisor_id = node.state.supervisor_id
         node.world.state = node.state
         node.world.draining = drain.read(self.directory) is not None
-        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._recovery_checked_at = float("-inf")  # noqa: SLF001
+        self.supervisor._codex_checked_at = float("-inf")  # noqa: SLF001
+        self.supervisor._budget_checked_at = float("-inf")  # noqa: SLF001
+        self.supervisor._hold_until = 0.0  # noqa: SLF001
+        self.supervisor._refused_engines = set(node.world.refused)  # noqa: SLF001
         waits = node.world.claude_waits()
         outcome = self.supervisor.step(node.world.now, "gen")
         node.state = node.world.state = self.supervisor.state
+        node.world.waiting = self.supervisor.waiting
+        node.world.refused = set(self.supervisor._refused_engines)  # noqa: SLF001
         node.world.note_claude_wait(waits)
         return outcome
 
@@ -103,11 +108,11 @@ class Explorer:
         ):
             self.violate("性質5: 担当の終了が失われた", node)
 
-        if st.launch_wait_until is not None and st.launch_wait_until > world.now and supervisor_payg.usable(st, world.now):
+        if world.waiting and any(item.reason is None and item.payment == "only" for item in world.admissions(world.now)):
             self.violate("性質8: 従量課金で起動できるのに、使える候補が無いとして待った", node)
 
-        if st.launch_wait_until is not None and st.launch_wait_candidates == [] and world.other_candidate:
-            self.violate("性質12: 他エンジンの候補が復帰しても起動を試さなかった", node)
+        if world.waiting and any(item.reason is None and item.payment != "only" for item in world.admissions(world.now)):
+            self.violate("性質12: 使える候補が戻っても起動を試さなかった", node)
 
         since = world.claude_unchecked_since
         unchecked = since is not None and world.now - since >= supervisor_payg.CHECK_SECONDS
@@ -312,6 +317,9 @@ def fingerprint(node: Node) -> str:
             world.replaced_resumed,
             world.wrong_audit_payg,
             world.other_candidate,
+            world.waiting,
+            sorted(world.refused),
+            relative([list(stop) for stop in world.stops if stop.until > world.now]),
             world.claude_back,
             relative(world.claude_unchecked_since),
             world.kept_recovered_wait,

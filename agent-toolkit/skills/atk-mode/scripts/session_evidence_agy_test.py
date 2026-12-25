@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import session_review_evidence as evidence
 from agent_toolkit._testing.session_evidence_support import events_by_kind, read_jsonl, write_jsonl
-from cost_metrics import _scan_sessions
+from cost_metrics import _root_sessions, _scan_sessions
 
 
 def test_native_user_answers_tools_and_stats(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -121,7 +121,7 @@ def test_native_delegates_cost_discovery_and_quote_import(
     assert total["agent_thread_counts"] == {"agy": 1}
     assert total["tokens"]["input_tokens"] == 7
     roots, _paths, _coverage = _scan_sessions({"agy": brain}, datetime.datetime(2026, 10, 21, tzinfo=datetime.UTC))
-    assert [row.item.record_id for row in roots] == ["agy:parent"]
+    assert [row.item.record_id for row in _root_sessions(roots)] == ["agy:parent"]
 
     assert evidence.main([str(parent), "--user-events"]) == 0
     extracted = capsys.readouterr().out

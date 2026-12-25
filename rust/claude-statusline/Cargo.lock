@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "claude-statusline"
-version = "0.12.16"
+version = "0.1.0"
 dependencies = [
  "chrono",
  "rusqlite",

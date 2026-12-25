@@ -451,6 +451,13 @@ async def _at_viewport(page: playwright.async_api.Page, width: int, height: int)
         raise
 
 
+def browser_timing_records(log: Path) -> list[dict[str, Any]]:
+    if not log.exists():
+        return []
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return [record for record in records if record["source"] == "browser"]
+
+
 async def press_usage_refresh(page: playwright.async_api.Page) -> None:
     button = page.locator("#usage-refresh")
     while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):

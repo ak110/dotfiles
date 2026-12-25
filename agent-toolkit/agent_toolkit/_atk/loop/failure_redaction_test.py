@@ -211,7 +211,7 @@ def test_inbox_and_budget_errors_are_redacted_in_the_journal(
 
     supervisor = _supervisor(tmp_path, ops)
     monkeypatch.setattr(supervisor_budget, "proposal", broken)
-    supervisor_budget.reconcile(supervisor.state, ops, lambda: None, NOW, waiting=True, interval=60)
+    supervisor_budget.reconcile(supervisor.state, ops, lambda: None, NOW, waiting=True)
 
     monkeypatch.setattr(supervisor_inbox.message_box, "available", lambda _box: True)
     monkeypatch.setattr(supervisor_inbox.message_box, "claim", broken)

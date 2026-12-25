@@ -800,6 +800,14 @@ function flushTimings({beacon = false} = {}) {
   if (pendingTimings.length === 0) return;
   const body = JSON.stringify({records: pendingTimings.splice(0, pendingTimings.length)});
   const url = BASE_PATH + "/api/timings";
+  // Chromiumは、Service Workerが通信を中継する画面が閉じると、送り始めた要求を中継の前に捨てることがある。
+  // `sendBeacon`がtrueを返した後でも捨てる。
+  // pyfltr: allow-comment(外部制約)
+  const worker = globalThis.navigator?.serviceWorker?.controller;
+  if (isTransportWorker(worker)) {
+    worker.postMessage({type: "atk-send-timings", url, body});
+    return;
+  }
   if ((beacon || typeof fetch !== "function") && navigator.sendBeacon?.(url, new Blob([body], {type: "application/json"}))) return;
   if (typeof fetch === "function") {
     void fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body, keepalive: true}).catch(() => {});

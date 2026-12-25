@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit._common import native_launch
 from agent_toolkit._testing import git_repository
 
-from pytools._internal import http_retry
+from pytools._internal import http_retry, release_binary
 from pytools._internal import setup_atk_launcher as mod
 
 pytestmark = [
@@ -25,7 +25,7 @@ _NAME = "atk-launcher.exe" if sys.platform == "win32" else "atk-launcher"
 
 @pytest.fixture
 def launcher_tree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    monkeypatch.setattr(mod.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(release_binary.platform, "machine", lambda: "AMD64")
     monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
     return git_repository.init_repository(
         tmp_path / "repo", files={_MANIFEST: '[package]\nname = "atk-launcher"\n'}, commit_message="initial"
@@ -75,7 +75,7 @@ def test_unavailable_release_never_runs_cargo(
             destination.chmod(0o755)
     if failure == "dirty":
         (launcher_tree / _MANIFEST).write_text('[package]\nname = "changed"\n', encoding="utf-8")
-    original = mod.common.run_subprocess
+    original = release_binary.common.run_subprocess
     requests: list[str] = []
 
     def run(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str] | None:
@@ -88,7 +88,7 @@ def test_unavailable_release_never_runs_cargo(
             raise httpx.ConnectError("certificate verification failed", request=request)
         return httpx.Response(404)
 
-    monkeypatch.setattr(mod.common, "run_subprocess", run)
+    monkeypatch.setattr(release_binary.common, "run_subprocess", run)
     with httpx.Client(transport=httpx.MockTransport(unavailable)) as client:
         outcome = mod.setup_atk_launcher(launcher_tree, client=client)
     assert not outcome.changed and outcome.failure is None

@@ -24,12 +24,12 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    1. `git fetch origin <baseのbranch> <headのbranch>`の後、`origin/<headのbranch>`とPRの`headRefOid`が同じcommitを指すことを確かめ、この`headRefOid`を確認対象として保持する。
    2. PRがopenでdraftでなく、mergeableであることと、baseとheadが対象としたPRのとおりであることを確かめる。
       前提はリモートの状態だけとする。
-   3. 対象PRに`event=pull_request`、`workflow=CI`、`name=statusline-version`のチェックが登録されるまで、`gh pr checks`のJSONを上限回数付きで繰り返し確かめる。
+   3. 対象PRに`event=pull_request`、`workflow=CI`、`name=plugin-version`のチェックが登録されるまで、`gh pr checks`のJSONを上限回数付きで繰り返し確かめる。
       数えるのは`pull_request`起点のチェックだけである（`push`起点の同名チェックの成功の後に、`pull_request`起点のチェックが遅れて登録される場合があるため）。
       観測結果と再検証手順は`docs/development/audit-records-project-environment.md`「.claude/skills/merge-pr/SKILL.md：マージ前の確認事項：2026年10月5日」にある。
    4. `gh pr checks --required --watch`で必須チェックの完了を待つ。
       成功の後、`headRefOid`が保持した値と一致したまま`mergeStateStatus=CLEAN`になるまで上限回数付きで待つ。
-   5. 保持した`headRefOid`に対応するatk-launcherと（statuslineに差分があれば）statusLineのリリースが公開済みであることを確かめる。
+   5. 保持した`headRefOid`に対応するatk-launcherとstatusLineのリリースが公開済みであることを確かめる。
       `uv run --frozen python scripts/release_dotfiles.py release-assets --head <保持したheadRefOid>`が終了0であれば公開済みである。
       理由は`release-dotfiles`の工程4にある。
       非0ならマージせずに停止し、`release-dotfiles`の工程4の対処に従う。
@@ -48,6 +48,9 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    この評価はCIや承認の代わりにせず、headが変わったら新しいheadで評価し直す。
    直前に`headRefOid`と`mergeStateStatus`を取り直し、確認対象のcommitと一致して`CLEAN`であることを確かめる（一致しなければ停止して報告する）。
    リリースPRでは、同じ時点で`release-dotfiles`「手順」の工程1の既知の退行の確認を候補の完全OIDでやり直し、該当すればマージを止める指摘と同じに扱う。
+   候補のOIDは`release-dotfiles`の工程6が渡す。
+   渡されない直接の依頼では、確認対象の`headRefOid`から第一親をたどり、`release_dotfiles.py prepare`が作ったcommitを除いた最初のcommitと推定し、推定したことを報告に書く。
+   除くcommitの件名は、`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`である。
    操作直前のhead OIDをアトミックな一致条件として渡し、明示的なマージコミットを1回だけ作る（一致条件を`gh`で保証できない場合は見送り、自動マージとbranch削除は指定しない）。
    コマンドの受付とマージの成立は別で、PRの`state`が`MERGED`で`mergeCommit.oid`が取れることを照会して確かめる。
    失敗や結果の不明では、先にPRと宛先の状態を照会する。
@@ -61,15 +64,6 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       統合先は`git worktree list --porcelain`の`branch refs/heads/develop`のworktree、上流は`git fetch origin develop`の直後の`origin/develop`とし、完全OIDを記録する。
       - 許可の範囲: 起動時に取り込みの許可の条件（上流のOIDと、含めてよい取り込みを載せた統合先HEADのOID）を受けたら、今の値と一致することを確かめる。
         常駐が起動した定時便では、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の照合を通ったOIDを、受けた条件として扱う。
-      - statuslineの版: 次の終了0を確かめる（`release-dotfiles`の工程2の照合の2回目）。
-
-        ```sh
-        BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<取り込む側の完全OID> uv run --frozen python scripts/check_statusline_version.py
-        ```
-
-        取り込む側は上流とし、含めてよい統合先HEADがあればそのOIDとする。
-        候補のOIDは`release-dotfiles`の工程6が渡す。
-        渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitと推定し、推定したことを報告に書く。
       - 取り込み: `atk run-script merge-release`へ、上流を`--upstream-head`、確認した`origin/master`を`--release-head`で渡し、含めてよい統合先HEADがあれば`--accepted-head`も渡す。
         返った`merged_head`を記録して候補に固定し、`develop`がさらに進んでも差し替えない。
         `agent-toolkit:publish-changes`の認可・差分・検証の条件はこのOIDで満たす。
@@ -78,22 +72,20 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
         取り込み済みで候補と上流が同じならpushせず、そのOIDのCIを照会する。
         CIの結果は`master`の結果と分けて返す。
 
-      統合先の不在・許可・版の照合・競合・未commitか未公開の変更・中断状態・上流の前進・公開の条件のどれかで進めない時は、`develop`への取り込みと公開だけを止め、`master`側の検収（手順5の3・4と手順6）は続ける。
+      統合先の不在・許可・競合・未commitか未公開の変更・中断状態・上流の前進・公開の条件のどれかで進めない時は、`develop`への取り込みと公開だけを止め、`master`側の検収（手順5の3・4と手順6）は続ける。
       巻き戻しと強制pushはしない。
-      `master`と`origin/develop`と`merged_head`のOID、止まった理由、照合の出力、再開条件を依頼者（委譲されたときは委譲元）へ返す。
-      版上げや再開・CI修正の手配は、委譲元がオーケストレーターならそこへ任せ、直接の依頼では自分で行う（照合の終了1の原因の分け方は`release-dotfiles`の工程2と同じ。終了2は標準エラーが示す失敗した操作を直す）。
-      再開では、上流を取り直して照合し直し、記録した候補で未完了の工程から進める（上流が進んだ時は、通常のレーンで最新の上流を取り込み、再検証したOIDで公開する）。
+      `master`と`origin/develop`と`merged_head`のOID、止まった理由、再開条件を依頼者（委譲されたときは委譲元）へ返す。
+      再開・CI修正の手配は、委譲元がオーケストレーターならそこへ任せ、直接の依頼では自分で行う。
+      再開では、上流を取り直し、記録した候補で未完了の工程から進める（上流が進んだ時は、通常のレーンで最新の上流を取り込み、再検証したOIDで公開する）。
    3. `origin/master`がrelease branchの先端を含むことを確かめてから、`git push origin --delete <headのbranch>`でrelease branchを削除する。
    4. マージコミットの完全OIDと一致する`master` pushのCIの結果を確かめる。
       release branchのCIの再利用（`common-ci-owner`の判定。`docs/development/design-release.md`「必須checkとCIの実処理所有権」）を含む成功を受理し、対象外でスキップしたジョブを失敗に数えない。
       `master`で必要なプラグインのバージョン検査は別に確かめる。
-      この成功を受けて起動した`release-atk-launcher.yaml`のrunが失敗したら、ログを読み、タグの公開状態と添付を一度確かめる。
-      実物の不足を確かめないまま再公開しない（二重公開は配布物を壊す）。
-6. マージコミットの第一親との差分に`rust/claude-statusline/`の変更があれば、リリースを検収する（なければ省く）。
+6. 配布物のリリースを検収する。
    リリースはrelease branchのCIの成功を受けてマージ前に公開されており（手順2の5）、`master`へのpushでは作り直されない。
-   1. `Cargo.toml`のバージョンに対応する`statusline-v<version>`タグが、release branchの先端（マージコミットの第二親）を指し、`origin/master`がそれを含むことを確かめる。
-   2. GitHub Releaseが下書きでもプレリリースでもなく、`pytools/_internal/setup_statusline_binary.py`の`ASSET_NAME_POSIX`と`ASSET_NAME_WINDOWS`の名前の添付物があることを確かめる。
-      同じマージコミットに対応する結果だけを検収の対象とする。
+   `uv run --frozen python scripts/release_dotfiles.py release-assets --head <マージコミットの完全OID>`が終了0なら、マージしたソースに対応する2つのリリースが公開済みである。
+   非0なら、出力が示すタグの公開状態と添付を一度確かめる。
+   実物の不足を確かめないまま再公開しない（二重公開は配布物を壊す）。
 7. マージの後に同じセッションで加えた変更は、変更範囲のローカル検証をすべて通してからpushする。
    同じ担当がそのpushのCIの完了まで待って検収し、runのURLと結果を完了報告に書く。
    process-loopのオーケストレーターが起動した担当では、この変更を通常の公開単位として扱う。

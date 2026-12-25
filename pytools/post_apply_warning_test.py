@@ -14,6 +14,7 @@ from pytools._internal import (
     claude_marketplace,
     common,
     install_claude_plugins,
+    release_binary,
     setup_atk_serve,
     setup_claude_cli,
     setup_cli_common,
@@ -71,42 +72,27 @@ def test_no_summary_for_quiet_steps(sync_report_path: Path, capsys: pytest.Captu
     assert json.loads(sync_report_path.read_text(encoding="utf-8"))["post_apply"]["notices"] == []
 
 
-@pytest.mark.parametrize("failure", ["build", "release", "download", "write"])
+@pytest.mark.parametrize("failure", ["release", "download"])
 def test_statusline_preserves_specific_notice(
     failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sync_report_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     mod = setup_statusline_binary
-    monkeypatch.delenv("DOTFILES_STATUSLINE_DOWNLOAD_URL", raising=False)
-    monkeypatch.setattr(mod, "_INSTALL_DIR", tmp_path)
-    monkeypatch.setattr(mod, "_INSTALL_PATH", tmp_path / "binary")
-    monkeypatch.setattr(mod, "_MARKER_PATH", tmp_path / "marker")
-    monkeypatch.setattr(mod, "_find_development_tree", lambda: (tmp_path, tmp_path / "mise") if failure == "build" else None)
-
-    def build(*_args: object) -> bool:
-        raise RuntimeError("ビルド失敗")
-
-    def release(*, from_master: bool):
-        assert not from_master
-        if failure == "release":
-            raise ValueError("版不明")
-        return mod._Release("1.0", "https://example.invalid/release", follows_master=True)  # noqa: SLF001
-
-    monkeypatch.setattr(mod, "_install_development_binary", build)
-    monkeypatch.setattr(mod, "_find_release", release)
-    monkeypatch.setattr(common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
-    code = 400 if failure == "download" else 200
+    monkeypatch.setattr(release_binary.platform, "machine", lambda: "AMD64")
+    monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
+    if failure == "download":
+        monkeypatch.setenv("DOTFILES_STATUSLINE_DOWNLOAD_URL", "https://example.invalid/release")
+    else:
+        monkeypatch.delenv("DOTFILES_STATUSLINE_DOWNLOAD_URL", raising=False)
     with (
-        httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(code))) as client,
+        httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(400))) as client,
         pytest.raises(SystemExit) as exit_info,
     ):
         post_apply.main(runner=lambda: post_apply.run(steps=[("バイナリ取得", lambda: mod.run(client=client))]))
     assert exit_info.value.code == 0
     err = capsys.readouterr().err
-    expected = _summary("バイナリ取得")
-    specific, summary = json.loads(sync_report_path.read_text(encoding="utf-8"))["post_apply"]["notices"]
-    assert "既存のバイナリを使っている" in specific
-    assert summary == expected
-    assert err.count(specific) == err.count(expected) == 1
+    [specific] = json.loads(sync_report_path.read_text(encoding="utf-8"))["post_apply"]["notices"]
+    assert ("CI成果物を取得できない" if failure == "download" else "配布タグを特定できない") in specific
+    assert err.count(specific) == 1
 
 
 @pytest.mark.parametrize(

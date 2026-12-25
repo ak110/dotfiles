@@ -1,13 +1,11 @@
 {
-  "description": "重要経路の一覧。手順はagent-basics:lock-golden-paths、選定と実行の確認はscripts/golden_paths.py、記録はdocs/development/design-golden-paths.md。",
+  "description": "重要経路の一覧。手順はagent-basics:lock-golden-paths、実行の確認はscripts/golden_paths.py、記録はdocs/development/design-golden-paths.md。",
   "shared": [
     "agent-toolkit/agent_toolkit/atk.py",
     "agent-toolkit/agent_toolkit/_atk/outcome.py",
     "agent-toolkit/agent_toolkit/_common/atomic_file.py",
     "agent-toolkit/agent_toolkit/_common/state_paths.py",
     "scripts/golden_paths.py",
-    "scripts/ci_pytest_select.py",
-    "scripts/ci_pytest_impact.sh",
     "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py"
   ],
   "paths": {

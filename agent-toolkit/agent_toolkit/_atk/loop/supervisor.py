@@ -65,6 +65,7 @@ from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import claude_usage_limit, context_policy, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.stop_reasons import PAYG, SUBSCRIPTION, ConnectionStop
 
 __all__ = [
     "BOOT_PROMPT",
@@ -123,6 +124,14 @@ def _retry_at(now: float, quota: quota_failure.Failure) -> float:
     return min(until, now + USAGE_LIMIT_WAIT_SECONDS) if unobservable else until
 
 
+def _recorded(stop: ConnectionStop) -> float:
+    return stop.recorded_at
+
+
+def _reason(quota: quota_failure.Failure) -> str:
+    return quota.kind if quota.limit_type is None else f"{quota.kind}:{quota.limit_type}"
+
+
 class Supervisor(Commands, Drains):
     def __init__(
         self,
@@ -135,8 +144,12 @@ class Supervisor(Commands, Drains):
         self.ops = ops
         self.box = box
         self._box_polled_at = None
-        self._payg_checked_at = float("-inf")
+        self.waiting = self._unknown = False
+        self._hold_until = 0.0
+        self._refused_engines = set()
+        self._budget_checked_at = float("-inf")
         self._recovery_checked_at = float("-inf")
+        self._codex_checked_at = float("-inf")
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = load(directory)
@@ -162,7 +175,6 @@ class Supervisor(Commands, Drains):
             return "stop" if self._take_stop() else "continue"
         try:
             outcome = self._step(now, distribution)
-            self._track_claude_wait(now)
             self._failure_ended(STEP)
             if outcome != "stop":
                 self._check_budget_wait(now)
@@ -202,12 +214,13 @@ class Supervisor(Commands, Drains):
         seen = self._orchestrator_seen
         info = seen[1] if seen and seen[0] == st.orchestrator else None
         quota = info.quota if info is not None else None
-        if st.launch_wait_until is not None:
-            waiting = (
-                st.handoff_suspended is None and "claude" in st.rejected_engines and st.rejected_payg.get("claude", 0) <= now
-            )
-        elif st.usage_limit_until is not None:
-            waiting = st.usage_wait_claude
+        if self._unknown:
+            return
+        if self.waiting:
+            stops = self.ops.connection_stops(now)
+            other = any(stop.waits and (stop.engine, stop.connection) != ("claude", SUBSCRIPTION) for stop in stops)
+            rejected = other or "claude" in supervisor_payg.engine_stops(stops, PAYG)
+            waiting = "claude" in self._refused_engines and not rejected
         elif info is not None and info.status == UNREACHABLE:
             return
         else:
@@ -220,7 +233,13 @@ class Supervisor(Commands, Drains):
                 and "payg" not in quota.connections
                 and quota.kind == quota_failure.USAGE_LIMIT
             )
-        supervisor_budget.reconcile(st, self.ops, self._save, now, waiting=waiting, interval=supervisor_payg.CHECK_SECONDS)
+        if waiting:
+            if now - self._budget_checked_at < supervisor_payg.CHECK_SECONDS:
+                return
+            self._budget_checked_at = now
+        else:
+            self._budget_checked_at = float("-inf")
+        supervisor_budget.reconcile(st, self.ops, self._save, now, waiting=waiting)
 
     def retries_at_check_interval(self) -> bool:
         return any(key in self.state.failure_streaks for key in (LAUNCH_QUERY, STEP))
@@ -243,12 +262,12 @@ class Supervisor(Commands, Drains):
 
     def _without_turn(self) -> bool:
         st = self.state
-        waits = (st.failure_pause_until, st.launch_wait_until, st.usage_limit_until, st.pending_handoff)
-        return st.orchestrator is None or any(value is not None for value in waits)
+        return st.orchestrator is None or st.failure_pause_until is not None or st.pending_handoff is not None
 
     def _step(self, now: float, distribution: str) -> Outcome:
         st = self.state
         self._orchestrator_seen = None
+        self.waiting = self._unknown = False
         self._observe_drain(now)
         self._settle_wakes(now)
         self._ingest(now)
@@ -261,7 +280,8 @@ class Supervisor(Commands, Drains):
         self._stamp_pending(now)
         if self._without_turn() and (self._take_stop() or self._drained(now, reachable=False)):
             return "stop"
-        self._release_recovered_claude(now)
+        self._release_recovered_claude(now, "claude" in self._refused_engines)
+        self._refresh_codex(now, "codex" in self._refused_engines)
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
         if (
@@ -270,18 +290,10 @@ class Supervisor(Commands, Drains):
             and (resumed := self._cancel_usage_handoff(now)) is not None
         ):
             return resumed
-        if (
-            st.launch_wait_until is not None
-            and (st.pending_handoff is not None or st.orchestrator is None)
-            and (waited := self._await_launch_wait(now)) is not None
-        ):
-            return waited
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
             return self._start(now, distribution)
-        if st.usage_limit_until is not None:
-            return self._await_usage_limit(now, distribution)
         info = self._orchestrator_info()
         if info.status == UNREACHABLE:
             repeated = INFO in st.failure_streaks
@@ -361,25 +373,19 @@ class Supervisor(Commands, Drains):
         return dataclasses.replace(info, quota=quota, authentication_failed=authentication_failed)
 
     def _quota_failed(self, now: float, distribution: str, quota: quota_failure.Failure) -> Outcome:
-        st = self.state
         until = _retry_at(now, quota)
         label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
         if quota.engine in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
             print(f"オーケストレーターが{label}で止まった（{quota.engine}の一部のモデル）。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
-            supervisor_records.record_exhaustion(st, now, [f"{quota.engine}: {label}"])
-            self._note_claude_rejection(now, quota)
-            st.usage_wait_claude = quota.engine == "claude" and "payg" not in quota.connections
-            st.usage_limit_until = until
-            self._save()
+            connection = supervisor_payg.failed_connections(quota)[-1]
+            self._record_stop(now, ConnectionStop(quota.engine or "", connection, _reason(quota), until, now, waits=True))
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
-            return "continue"
-        st.rejected_engines[quota.engine] = max(until, st.rejected_engines.get(quota.engine, 0.0))
-        self._note_claude_rejection(now, quota)
-        supervisor_payg.record_failure(st, quota, until)
-        self._save()
-        kept = "従量課金の接続だけを残して" if quota.engine in supervisor_payg.usable(st, now) else "外して"
+            return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
+        self._reject(now, quota.engine, quota, until)
+        usable = supervisor_payg.usable(self.ops.connection_stops(now))
+        kept = "従量課金の接続だけを残して" if quota.engine in usable else "外して"
         print(
             f"オーケストレーターが{label}で止まった（{quota.engine}）。{clock(until)}まで{quota.engine}を{kept}後任を起動する",
             flush=True,
@@ -391,6 +397,8 @@ class Supervisor(Commands, Drains):
         quota = info.quota
         if quota is None or quota.kind != quota_failure.USAGE_LIMIT:
             self.state.usage_wait_seen = None
+            if self.state.handoff_suspended is None:
+                self._refused_engines = set()
             return None
         resets = quota.resets()
         engine = quota.engine
@@ -423,11 +431,12 @@ class Supervisor(Commands, Drains):
         seen = [st.generation, engine, quota.limit_type, quota.resets_at]
         if seen == st.usage_wait_seen:
             return
-        until = _retry_at(now, quota)
         st.usage_wait_seen = seen
-        st.rejected_engines[engine] = max(until, st.rejected_engines.get(engine, 0.0))
-        self._note_claude_rejection(now, quota)
-        supervisor_payg.record_failure(st, quota, until)
+        self._reject(now, engine, quota, _retry_at(now, quota))
+
+    def _reject(self, now: float, engine: str, quota: quota_failure.Failure, until: float) -> None:
+        for connection in supervisor_payg.failed_connections(quota):
+            self._record_stop(now, ConnectionStop(engine, connection, _reason(quota), until, now))
 
     def _cancel_usage_handoff(self, now: float) -> Outcome | None:
         st = self.state
@@ -442,55 +451,36 @@ class Supervisor(Commands, Drains):
         st.launch_attempt += 1
         st.launch_since = st.launch_payg = None
         if info.engine is not None:
-            st.rejected_engines.pop(info.engine, None)
-        st.pending_handoff = None
-        st.launch_wait_until = st.launch_wait_candidates = None
+            self.ops.clear_connections(info.engine, (SUBSCRIPTION,), now)
+        st.pending_handoff = st.launch_wait_engines = None
+        self._refused_engines = set()
         self._save()
         print(f"前任 {pending['predecessor']} が利用上限の解除で再開した。交代を取り消し、前任へ配送を戻す", flush=True)
         return "continue"
 
-    def _note_claude_rejection(self, now: float, quota: quota_failure.Failure) -> None:
-        if quota.engine == "claude" and quota.kind == quota_failure.USAGE_LIMIT:
-            self.state.claude_rejection = {"at": now, "limit_type": quota.limit_type}
-
-    def _track_claude_wait(self, now: float) -> None:
-        """Claudeを待つ間は、回復を確かめる起点を必ず持たせる。
-
-        待つかは期限だけから決める。待ちを作る箇所の書き忘れと、起点を書かない版が保存した状態でも、確認を始めるためである。
-        pyfltr: allow-comment(判断の理由)
-        """
-        st = self.state
-        waiting = supervisor_records.claude_wait_until(st) > now
-        if waiting != (st.claude_rejection is not None):
-            st.claude_rejection = {"at": now, "limit_type": None} if waiting else None
-            self._save()
-
-    def _release_recovered_claude(self, now: float) -> None:
+    def _release_recovered_claude(self, now: float, refused: bool) -> None:
         """ユーザーがリセット権を使うと、解除予定の時刻は変わらずに枠だけが戻る。
         期限だけを見ると、枠が残るのに週の解除までprocess-loopが止まる。 pyfltr: allow-comment(判断の理由)
         """
-        st = self.state
-        rejection = st.claude_rejection
-        if rejection is None:
+        stops = [stop for stop in self.ops.connection_stops(now) if stop.engine == "claude"]
+        rejection = max((stop for stop in stops if stop.waits or stop.connection == SUBSCRIPTION), default=None, key=_recorded)
+        if rejection is None and not refused:
             return
-        if supervisor_records.claude_wait_until(st) <= now:
-            # この点検でまた断られた時に、前の拒否からの観測を回復の根拠にしない。 pyfltr: allow-comment(判断の理由)
-            st.claude_rejection = None
-            self._save()
-            return
-        if now - max(rejection["at"], self._recovery_checked_at) < supervisor_payg.CHECK_SECONDS:
+        since = now if rejection is None else rejection.recorded_at
+        checked = self._recovery_checked_at if rejection is None else max(since, self._recovery_checked_at)
+        if now - checked < supervisor_payg.CHECK_SECONDS:
             return
         self._recovery_checked_at = now
-        if not self.ops.claude_recovered(rejection["limit_type"], rejection["at"]):
+        limit_type = None if rejection is None else rejection.limit_type
+        if not self.ops.claude_recovered(limit_type, since) or rejection is None:
             return
-        st.claude_rejection = None
-        st.rejected_engines.pop("claude", None)
-        st.rejected_payg.pop("claude", None)
-        st.launch_wait_until = st.launch_wait_candidates = None
-        if st.usage_limit_until is not None:
-            st.usage_limit_until = now
-        self._save()
+        self.ops.clear_connections("claude", (SUBSCRIPTION, PAYG), now)
         print("Claudeの利用枠が解除予定より前に回復した。除外と起動の待ちを終える", flush=True)
+
+    def _refresh_codex(self, now: float, refused: bool) -> None:
+        if refused and now - self._codex_checked_at >= supervisor_payg.CHECK_SECONDS:
+            self._codex_checked_at = now
+            self.ops.refresh_codex()
 
     def _handoff_requested(self) -> bool:
         request = self._read_request("handoff.json")
@@ -507,60 +497,10 @@ class Supervisor(Commands, Drains):
         st = self.state
         if st.handoff_retry_at is not None and now < st.handoff_retry_at:
             return False
-        return st.launch_wait_until is None or self._await_launch_wait(now) is None
+        return self._can_launch(now)
 
     def _can_launch(self, now: float) -> bool:
-        if supervisor_payg.usable(self.state, now):
-            return True
-        try:
-            return bool(self._stage_candidates(now))
-        except OSError, ValueError:
-            return True
-
-    def _await_launch_wait(self, now: float) -> Outcome | None:
-        st = self.state
-        assert st.launch_wait_until is not None
-        if now < st.launch_wait_until:
-            if now - self._payg_checked_at < supervisor_payg.CHECK_SECONDS:
-                return "continue"
-            self._payg_checked_at = now
-            if not supervisor_payg.usable(st, now):
-                previous = st.launch_wait_candidates
-                if previous is None:
-                    return "continue"
-                try:
-                    current = self._stage_candidates(now)
-                except OSError, ValueError:
-                    return "continue"
-                if not set(current).difference(previous):
-                    if current != previous:
-                        st.launch_wait_candidates = current
-                        self._save()
-                    return "continue"
-        st.launch_wait_until = None
-        st.launch_wait_candidates = None
-        self._save()
-        return None
-
-    def _excluded_engines(self, now: float) -> list[str]:
-        st = self.state
-        active = {engine: until for engine, until in st.rejected_engines.items() if until > now}
-        if active != st.rejected_engines:
-            st.rejected_engines = active
-            self._save()
-        return sorted(active)
-
-    def _await_usage_limit(self, now: float, distribution: str) -> Outcome:
-        st = self.state
-        assert st.usage_limit_until is not None
-        if now < st.usage_limit_until:
-            if st.budget_wait is None or now < st.budget_check_at or not supervisor_payg.available("claude", "orchestrate"):
-                return "continue"
-            st.rejected_engines["claude"] = st.usage_limit_until
-        reason = "週予算の回復による再開" if now < st.usage_limit_until else "利用上限の解除を待った後の再開"
-        st.usage_limit_until = None
-        st.usage_wait_claude = False
-        return self._begin_handoff(now, distribution, reason)
+        return self._allowed(now, self._admissions(now))
 
     def _await_failure_pause(self, now: float) -> Outcome | None:
         st = self.state

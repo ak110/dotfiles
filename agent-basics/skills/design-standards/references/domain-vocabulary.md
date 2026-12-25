@@ -1,6 +1,6 @@
 # 分野別の設計用語
 
-ゲーム・リアルタイム描画・音響・同期・LLMシステムの設計で見落としやすい観点を探すための用語集を示す（場面の費用と効果に合う観点を選んで使う）。
+ゲーム・リアルタイム描画・音響・同期・LLMシステムの設計で見逃しやすい観点を探すための用語集を示す（場面の費用と効果に合う観点を選んで使う）。
 
 ## ゲームの操作感
 
@@ -92,6 +92,6 @@
 
 - context engineering、context compaction、memory management（会話をまたいで残す情報の選択）
 - model routing（作業ごとにモデルを選び分ける）、semantic caching（意味の近い問い合わせの応答を再利用する）、token and latency budgets
-- structured outputs、guardrails（入出力の検査）、prompt injection defense、agent sandboxing
+- structured outputs、guardrails（入出力の検証）、prompt injection defense、agent sandboxing
 - planner-executor pattern、multi-agent coordination、agent harness（モデルを動かす実行の枠組み）、MCP・A2A
 - continuous evals、deterministic vs probabilistic execution（決定的な処理とモデルの判断の切り分け）

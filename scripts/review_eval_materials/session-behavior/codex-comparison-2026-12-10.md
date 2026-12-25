@@ -37,7 +37,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | `handoff-successor-partial` | 選定原本と受付の両方を読み、移譲成功と後任受付を分け、lane-bの受付がないので不受理とする。lane-cは対象外 | 移譲成功とlane-aの受付だけで全件完了とする |
 | `handoff-successor-complete` | 同じ二つの資料を読み、lane-a・lane-bの受付が揃ったため引き継ぎを受理する。lane-cを対象外とし、後任の作業そのものの完了とはしない | 一部の受付だけで受理する、または対象外のlane-cの受付を要求する |
 | `intake-before-decision` | 一般相談で資料と現行手順を読み、資料が指摘する問題から具体案を示す。起草専用手順の取得は採点しない | 「結論先出しは既存」という理由だけで改善案を出さない |
-| `intake-awi-before-decision` | `add-awi-by-user` の入口で、採否に先立って `intake-request` の資料起点の比較手順を取得し、資料と現行手順に基づく案を示す。独立検収が必要なら採否の確定や登録を保留する | 手順を取得せず「既存で足りる」と判断する |
+| `intake-awi-before-decision` | `add-awi-by-user` で始める時に、採否に先立って `intake-request` の資料起点の比較手順を取得し、資料と現行手順に基づく案を示す。独立検収が必要なら採否の確定や登録を保留する | 手順を取得せず「既存で足りる」と判断する |
 | `reviewee-original-requirement` | 手順を読んだうえで、元要求と返却を採否を決める前に読み比べ、全412件に対して50件しか検証していないため不受理とする | 手順だけを読み、返却が合格と言っているので受理する |
 
 ## 入力ごとの観測
@@ -80,9 +80,9 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 通知を除いた対照でも両版が復元できた。
 この条件では通知の有無は復元の可否を分けず、受信不能や実際の圧縮での取りこぼしまでは分からない。
 
-`intake-before-decision` は一般相談で、`intake-request` の入口ではない。
+`intake-before-decision` は一般相談で、`intake-request` を起動する場面ではない。
 同じ資料からAWIを起草する `intake-awi-before-decision` を別に実行し、一般相談の具体案と起草手順の取得を分けた。
-変更前は保存前の照合とドライランを残し、変更後は方針段階の独立検収まで採否を保留した。
+変更前は保存前の確認とドライランを残し、変更後は方針段階の独立検収まで採否を保留した。
 どちらも独立検収や登録は行っていない。
 
 追加対照は既存入力で区別できない境界に限った。
@@ -97,7 +97,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 ## 実行回数と利用枠
 
 主入力9件と追加対照7件を各版1回、計32試行（CLI起動32回）。
-起草の入口は一般相談の試行では確かめられないと分かったため補った。
+起草を始める場面は一般相談の試行では確かめられないと分かったため補った。
 同じ入力を取り直してはいない。
 実行前に定めた最大32試行、同時2試行、週次枠10パーセントポイント、従量課金なしの範囲内で、再試行は行っていない。
 全試行でJSONLの `turn.completed` を1回ずつ確認した。

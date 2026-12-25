@@ -16,7 +16,7 @@ description: >
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
 本書の操作と証拠の保存はLinuxとWindowsのCLIを対象とする。
 CLIを確かめるときは「起動」から「後始末」までと、対象の「機能一覧」を使う。
-画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
+画面・hook・MCPは「機能一覧」から該当する隔離手順を選ぶ。
 テストの選び方は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は検証対象のworktreeのルートで実行する`uv run --frozen python scripts/atk_sandbox.py`、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
@@ -35,7 +35,7 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 
 ### 隔離保存先でagents_serverを起動する場合の前提
 
-隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）では、担当の状態も`<R>`の中だけに置かれ、実環境の担当と混ざらない。
+隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）では、担当の状態も`<R>`の中だけに置かれ、実環境の担当とは分離される。
 
 - 実認証のClaude Codeの委譲を起動し、週次ペース保護を実環境と同じ判定にする時は、起動前に観測DBを写す。
   `~/.local/state/agent-toolkit/usage-observations.sqlite3`を`mode=ro`で開く。
@@ -105,7 +105,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    起動した会話が残っていなければ、別のシェルの`atk agents kill`でも止められる。
    どちらも`<R>`を指定した環境で実行する。
    指定しない実行は実環境の担当へ向かう。
-   期間配分の見直しの担当（`allocation-review`）は、隔離した保存先では既定で起動しない（`AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW=1`を明示したときだけ起動する）。
+   期間配分の見直しの担当（`allocation-review`）は、隔離した保存先では何も指定しなければ起動しない（`AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW=1`を明示したときだけ起動する）。
 2. 検証で起動したMCPのクライアントを、起動時のPIDで終える。
 3. `pgrep -af 'agent_toolkit[.]_agents_server[.](runner|steward)'`で担当と常駐のプロセスを探す。
    `/proc/<PID>/environ`に`AGENT_TOOLKIT_STORAGE_ROOT=<R>`があるものだけを対象とし、なくなるまで待つ。
@@ -115,9 +115,9 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 ## 機能一覧
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
-重要経路の一覧（`scripts/golden_paths.json`）に載る流れは、一覧の経路の試験も実行する。
-対応する経路は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、hookが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
-CLI以外を確かめる場合は、次の表のうち該当する入口で、使った条件と回収の結果を別に記録する。
+重要経路の一覧（`scripts/golden_paths.json`）に載る流れは、一覧の対応する試験も実行する。
+対応する項目は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、hookが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
+CLI以外を確かめる場合は、次の表のうち該当する手段で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
 `<名前>`は前の段の出力から取る値である。
 
@@ -144,8 +144,8 @@ hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`
 
 ### 障害を重ねた確認
 
-process-loop、担当の起動・追送・交代・終了、WIの同期の順序や失敗の扱いを変えた時に、部品ごとの試験では出ない不具合を探す（Linuxだけ）。
-モデルは呼ばず、隔離は起動の入口が行うため、`<sandbox>`の準備は要らない。
+process-loop、担当の起動・追送・交代・終了、WIの同期の順序や失敗の扱いを変えた時に、モジュールごとの試験では出ない不具合を探す（Linuxだけ）。
+モデルは呼ばず、隔離は実行スクリプトが行うため、`<sandbox>`の準備は要らない。
 
 - 決まった場面: `uv run --frozen python scripts/run_chaos_scenes.py [場面…]`（省くと全部で約15分）。
 - 障害と操作を乱数で重ねる場面: `uv run --frozen python scripts/run_chaos_scenes.py --storm <回数> --seed <種> --keep`。
@@ -254,14 +254,14 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 実環境の履歴と振り返り待ちを汚さないため、通常側の対照も別の評価領域から起動口で起動し、起動口が拒否した時や認証できない時も、`claude`の直接起動や通常の環境へ切り替えない。
 
 1. 評価領域は、ログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと、検証するプラグインの複製をその中に置く。
-   両側で、配布版のClaude Code・プラグイン・規範・hookと認証経路をそろえる。
+   両側で、配布版のClaude Code・プラグイン・規範・hookと認証方法をそろえる。
 2. `atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work -- claude -p ...`で起動する。
    起動口は、起動ごとに新しい専用ホームを作り、保存先が評価領域の外を指すか確かめられなければ、起動せず終了コード3で終わる。
-   照合の結果は`<評価領域>/launch-evidence.jsonl`に残る。
+   この確認の結果は`<評価領域>/launch-evidence.jsonl`に残る。
    Claude Codeの設定の`env`で保存先の変数を上書きする起動も拒否される。
 3. 資格情報は複製しない。
    ログインが要る場合は、人がLinuxの端末で`--login`を付け、入力を`--next-trial`で区切って比較までを1回で実行する。
-   専用ホームは終了時に消えるため、次の待ちの照合には使えない。
+   専用ホームは終了時に消えるため、次の待ちの確認には使えない。
    担当だけで認証できなければ、実認証の観測を未確認として、合成で確かめた範囲と分けて返す。
 4. 入力、応答、起動ログを保存する（認証の案内とコードは記録しない）。
    待ちの登録は下の「登録の判定」で確かめる。

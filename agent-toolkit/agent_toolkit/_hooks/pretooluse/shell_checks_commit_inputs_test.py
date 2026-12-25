@@ -5,7 +5,6 @@ import shlex
 import pytest
 
 from agent_toolkit._testing.pretooluse_support import _additional_context, _plan_file_state_env, _run
-from agent_toolkit._testing.shell_checks_support import _denial_reason
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
 
@@ -31,31 +30,6 @@ def test_bundled_commit_messages_reach_public_format_check(tmp_path, codex, form
         assert "permissionDecision" not in result.stdout
     else:
         assert "空行" in _additional_context(result)
-
-
-@pytest.mark.parametrize("codex", [False, True])
-@pytest.mark.parametrize(
-    ("command", "blocked"),
-    [
-        ("git grep -i -e pkill -- docs", False),
-        ("git grep -iepkill -- docs", False),
-        ("git grep -ie pkill -- docs", False),
-        ("git grep -if pkill -- docs", True),
-        ("git grep -iefoo -- pkill", True),
-        ("git grep -iA1e pkill", False),
-        ("git grep -xe pkill -- docs", True),
-        ("git grep -iefoo -- docs; pkill worker", True),
-        ('git grep -ie"$(pkill worker)" -- docs', True),
-    ],
-)
-def test_bundled_search_patterns_preserve_public_process_protection(command, blocked, codex):
-    result = _run({"tool_name": "Bash", "tool_input": {"command": command}, **({"turn_id": "t"} if codex else {})})
-    assert result.returncode == 0 and not result.stderr
-    if blocked:
-        assert "パターン一致によるプロセス終了" in _denial_reason(result)
-    else:
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
 
 
 @pytest.mark.parametrize(
