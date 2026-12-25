@@ -298,7 +298,11 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
                 failed.append(check.name)
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))
-        print(f"失敗した網羅検査がある。次の操作: 上の反例を、{skills}の「欠陥と検証の誤りの区別」に従って調べる。")
+        print(
+            f"失敗した網羅検査がある。次の操作: 上の反例を、{skills}と、"
+            ".claude/skills/develop-dotfiles/references/verification-execution.mdの"
+            "「網羅検査の変異と記録」に従って調べる。"
+        )
     return int(bool(failed))
 
 
