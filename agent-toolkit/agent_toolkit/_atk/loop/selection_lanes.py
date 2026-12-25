@@ -6,7 +6,7 @@ import shlex
 from typing import Any
 
 from agent_toolkit._atk.loop import assignment
-from agent_toolkit._atk.wi import filters
+from agent_toolkit._atk.wi import assignments, filters
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common import private_notes
 from agent_toolkit._common.wi_layout import entry_path
@@ -25,6 +25,10 @@ class OwnLane:
     @property
     def title(self) -> str:
         return str(self.record.get("display_lane") or self.record["lane"])
+
+    @property
+    def subscription_only(self) -> bool:
+        return assignments.is_surplus(self.record)
 
 
 def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> dict[assignment.Lane, OwnLane]:
@@ -65,7 +69,8 @@ def _only_merges(names: frozenset[str]) -> bool:
 def full(snapshot: RepositorySnapshot) -> bool:
     from agent_toolkit._atk import lane_create  # noqa: PLC0415
 
-    return len(lane_create.slot_records(snapshot.repository)) >= snapshot.lane_limit
+    ordinary = [path for path, record in lane_create.slot_records(snapshot.repository) if not assignments.is_surplus(record)]
+    return len(ordinary) >= snapshot.lane_limit
 
 
 def _procedure(worktree: pathlib.Path, branch: str) -> list[str]:

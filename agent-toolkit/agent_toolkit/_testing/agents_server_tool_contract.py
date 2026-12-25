@@ -168,6 +168,10 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                 },
                 "model_override_evidence": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "whole_contract_path": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "subscription_only": {
+                    "anyOf": [{"enum": ["claude", "codex"], "type": "string"}, {"type": "null"}],
+                    "default": None,
+                },
             },
             "type": "object",
         },

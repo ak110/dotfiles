@@ -180,6 +180,9 @@ def _capacity(item: PendingItem) -> str:
         for label in ("使用中", "上限", "未割当"):
             value = counts.get(label + suffix)
             values.append(f"{label}{value if value is not None else '不明'}")
+        for label in ("余り枠のレーンの使用中", "余り枠のレーンの上限"):
+            if (value := counts.get(label + suffix)) is not None:
+                values.append(f"{label}{value}")
         lines.append(target + "、".join(values))
     return "。".join(lines) + "。"
 

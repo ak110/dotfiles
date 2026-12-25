@@ -86,6 +86,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="--forceを使う理由。",
     )
+    create_parser.add_argument(
+        "--subscription-only",
+        choices=("claude", "codex"),
+        help=(
+            "余った利用枠だけで進めるレーンにする。担当は指定した製品のサブスクリプションの枠だけで動き、"
+            "割り当ての表は通常のWIをこのレーンへ足さない。上限は通常のレーンと別に数え、番号はlane-51から付ける。新しい割当だけで指定でき、WIを足す時は省略できる。"
+        ),
+    )
     create_parser.add_argument("--branch", help="専用branch名。省略すると統合先branchと割当識別子から決める。")
     create_parser.add_argument(
         "--worktree", type=pathlib.Path, help="作成先の絶対パス。省略すると主作業ツリーの固定作成先を使う。"
@@ -312,7 +320,7 @@ def dispatch(args: argparse.Namespace) -> int:
             keys = ("lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
             claim_keys = ("started_wis", "not_started_wis", "dropped_wis", "returned_wis")
-            shown |= {key: result[key] for key in claim_keys if result.get(key)}
+            shown |= {key: result[key] for key in (*claim_keys, "subscription_only") if result.get(key)}
             if "integration_worktree" in result:
                 shown["integration_worktree"] = result["integration_worktree"]
             shown["display_lane"] = _lane_records.display_lane(result)
