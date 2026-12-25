@@ -233,7 +233,6 @@ Codex 0.163.0では、App Serverの`plugin/list` RPCもlocal marketplaceの新�
 この上流のcache寿命の不整合は[openai/codex#31383](https://github.com/openai/codex/issues/31383)で0.142.5から0.162.0までの複数のバージョンとOSから報告され、live hookの再読み込みも[openai/codex#36605](https://github.com/openai/codex/issues/36605)などで未解決である。
 そのためdotfiles向けの生成済みhook定義は、バージョン別のキャッシュの外へ先に置く`atk-hook`を使う。
 共有配布物のhook定義は、dotfilesとClaude Codeのcacheを前提にできないため`${PLUGIN_ROOT}`から起動する。
-cache versionの管理表、キャッシュを配布元のファイルへリンクでつなぐ処理（POSIXとWindowsの両方）、ファイル同期は設けない。
 
 ### 通常整理
 
