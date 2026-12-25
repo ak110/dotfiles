@@ -4,21 +4,21 @@
 
 - 項目ID: uv-sync-before-verification
 - 実施日: 2026年10月
-- 内容: 検証前に仮想環境をロックと基準のPythonバージョンへ厳密同期し、後続の検査でもその環境を使う
-- 理由: 余分なパッケージや親の`UV_PYTHON`によるバージョンの再選択で、検査結果が変わることを防ぐ
+- 内容: 検証前に仮想環境をロックと基準のPythonバージョンへ厳密同期し、後続の検証でもその環境を使う
+- 理由: 余分なパッケージや親の`UV_PYTHON`によるバージョンの再選択で、検証結果が変わることを防ぐ
 - 当てはまる条件: `uv.lock`と基準のPythonバージョンを持ち、仮想環境を検証へ再利用する
 - 適用方法: 推奨ガイドの同期付きMakefile例を使い、検証の前提に厳密同期を置き、後続起動への`UV_PYTHON`の継承を外す
 - 参照先: `github.com/ak110/pyfltr`の`docs/guide/recommended.md`「Makefile」と、`github.com/ak110/pytilpack`の`Makefile`
-- 適用済みの見分け方: `format`・`test`の前に全groups・extrasと基準のバージョンへ同期し、異なる`UV_PYTHON`を渡しても検査後のPythonのバージョンと依存集合が一致する
+- 適用済みの見分け方: `format`・`test`の前に全groups・extrasと基準のバージョンへ同期し、異なる`UV_PYTHON`を渡しても検証後のPythonのバージョンと依存集合が一致する
 
 ## actionlintが使うShellCheckを宣言する
 
 - 項目ID: mise-shellcheck-for-actionlint
 - 実施日: 2026年11月
-- 内容: ワークフロー内のシェル検査に使うShellCheckをプロジェクトのmise設定へ加える
-- 理由: グローバル設定やCIイメージの同梱ツールへ依存せず、ローカルでも検査できるようにする
+- 内容: ワークフロー内のシェルスクリプトを調べるShellCheckをプロジェクトのmise設定へ加える
+- 理由: グローバル設定やCIイメージの同梱ツールへ依存せず、ローカルでもチェックできるようにする
 - 当てはまる条件: actionlintを使い、ShellCheckをプロジェクトのツール設定へ宣言していない
-- 適用方法: 推奨ガイドのmise設定例に従いShellCheckを宣言し、通常のactionlintからワークフローのシェル検査を実行する
+- 適用方法: 推奨ガイドのmise設定例に従いShellCheckを宣言し、通常のactionlintからワークフローのシェル部分をチェックする
 - 参照先: `github.com/ak110/pyfltr`の`docs/guide/recommended.md`「mise.toml」と`docs/guide/recommended-nonpython.md`「miseで配置を変えるツール設定」
 - 適用済みの見分け方: `mise.toml`の`[tools]`に`shellcheck`があり、actionlintから起動できる
 
@@ -29,7 +29,7 @@
 - 内容: 更新処理が使うpinactをプロジェクトのmise設定で解決する
 - 理由: ホストの共有設定を変えても、プロジェクトの更新コマンドを実行できるようにする
 - 当てはまる条件: Makefileやmiseの更新タスクがpinactを起動する
-- 適用方法: `mise.toml`へpinactを宣言し、追跡するmiseロックがあれば更新し、通常のActions更新経路で解決を確かめる
+- 適用方法: `mise.toml`へpinactを宣言し、追跡するmiseロックがあれば更新し、通常のActions更新コマンドで解決を確かめる
 - 参照先: `github.com/ak110/pyfltr`と`github.com/ak110/glatasks`の`mise.toml`および`Makefile`
 - 適用済みの見分け方: 更新コマンドの呼び出し先pinactがプロジェクトのmise宣言から解決され、個人のグローバル宣言なしで動く
 
@@ -73,31 +73,31 @@
 - 内容: 開発用JavaScript依存の脆弱性を、更新・対象を絞った上書き・追跡パッチで解消する
 - 理由: 開発用途の依存でも脆弱な実装を保持せず、監査と実際の修正を対応付ける
 - 当てはまる条件: 文書lintなどのJavaScript依存をプロジェクトのpnpmで管理する
-- 適用方法: 解決経路を調べ、修正済みのバージョンへ更新し、通常更新で到達しない場合は互換性を確認して上書きやパッチを適用し、再導入後の実体と文書lintを確かめる
+- 適用方法: 依存の解決元を調べ、修正済みのバージョンへ更新し、通常更新で到達しない場合は互換性を確認して上書きやパッチを適用し、再導入後の実体と文書lintを確かめる
 - 参照先: `github.com/ak110/gv`の`pnpm-workspace.yaml`、`pnpm-lock.yaml`、`patches/braces@3.0.3.patch`
 - 適用済みの見分け方: 該当勧告の修正が全解決先へ適用され、上書き・パッチに理由と撤去条件があり、脆弱性の放置を防ぐため監査除外だけを修正済みの根拠にしていない
 
-## 遅延importの方針をRuffで検査する
+## 遅延importの方針をRuffで確かめる
 
 - 項目ID: ruff-lazy-import-policy
 - 実施日: 2026年10月
 - 内容: Ruff 0.17以降のTID254・TID255を、プロジェクトの遅延import方針へ対応付ける
-- 理由: 遅延指定の列挙漏れと即時解決を、方針に応じて検出する
+- 理由: 遅延指定の列挙し忘れと即時解決を、方針に応じて検出する
 - 当てはまる条件: Pythonコードで遅延importや`__lazy_modules__`の使い方を定めている
-- 適用方法: TID254と`require-lazy`で列挙方針を検査し、即時解決も禁止する場合はTID255が抑制されない別設定で検査し、必要な通常importだけに理由付きの例外を置く
+- 適用方法: TID254と`require-lazy`で列挙方針をチェックし、即時解決も禁止する場合はTID255が抑制されない別設定で調べ、必要な通常importだけに理由付きの例外を置く
 - 参照先: `github.com/ak110/pytilpack`の`pyproject.toml`と、`docs/development/architecture.md`の依存の向きとimportを説明する節
-- 適用済みの見分け方: 実際に使うRuffのバージョンと設定が方針に合い、列挙漏れの入力を拒否し、即時解決を禁じる方針ならその入力も拒否する
+- 適用済みの見分け方: 実際に使うRuffのバージョンと設定が方針に合い、列挙の抜けがある入力を拒否し、即時解決を禁じる方針ならその入力も拒否する
 
 ## Python 3.15に対応する
 
 - 項目ID: python-three-fifteen-support
 - 実施日: 2026年10月
-- 内容: 対応バージョン、CI、基準の静的検査環境とローカル環境をPython 3.15へ対応させる
+- 内容: 対応バージョン、CI、基準の静的解析環境とローカル環境をPython 3.15へ対応させる
 - 理由: 新しいPythonのバージョンの実行時互換性と、基準のバージョンでの検証を確認する
 - 当てはまる条件: Pythonプロジェクトで、対応バージョンにPython 3.15が含まれない
-- 適用方法: 依存の対応を調べ、対応バージョンの宣言とCI行列へ加え、基準のバージョンを変更する場合は`.python-version`・全検査・文書や公開の実行時のバージョンもそろえる
+- 適用方法: 依存の対応を調べ、対応バージョンの宣言とCI行列へ加え、基準のバージョンを変更する場合は`.python-version`・すべての検証・文書や公開の実行時のバージョンもそろえる
 - 参照先: `github.com/ak110/pyfltr`の`pyproject.toml`、`.python-version`、`.github/workflows/ci.yaml`と`docs/guide/recommended.md`「CI」
-- 適用済みの見分け方: 対応バージョンの宣言とCIに3.15があり、依存を導入してテストを実行でき、全検査を担うバージョンと開発環境が一致する
+- 適用済みの見分け方: 対応バージョンの宣言とCIに3.15があり、依存を導入してテストを実行でき、すべての検証を担うバージョンと開発環境が一致する
 
 ## 危険なPython構文をRuffで検出する
 
