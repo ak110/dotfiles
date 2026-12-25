@@ -9,7 +9,7 @@ from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.atk_support import _make_subprocess_fake
+from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
 from agent_toolkit._testing.wi_listing_support import _AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_file, _write_uwi_file
@@ -239,6 +239,7 @@ def test_list_summary_only_outputs_filename_and_summary(
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "z-awi.md", body="AWIの要約")
     _write_uwi_file(notes, "a-uwi.md", question="UWIの質問", answer="")
+    _mark_fetched(notes)
 
     captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--summary-only", "--skip-pull"])
     assert [json.loads(line) for line in captured.out.splitlines()] == [

@@ -1,3 +1,4 @@
+import importlib
 import io
 import json
 import os
@@ -103,6 +104,44 @@ def _run_owner_judgment(
     monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
     runpy.run_path(str(script_path), run_name="__main__")
     return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="LinuxのCI jobのbashで検証する")
+def test_owner_checkout_does_not_fetch_the_commit_removed_by_a_force_push(
+    workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    for arguments in (
+        ("init", "-q", "-b", "develop"),
+        ("config", "user.name", "test"),
+        ("config", "user.email", "test@example.invalid"),
+        ("config", "uploadpack.allowFilter", "true"),
+        ("config", "uploadpack.allowAnySHA1InWant", "true"),
+        ("commit", "-q", "--allow-empty", "-m", "base"),
+        ("commit", "-q", "--allow-empty", "-m", "removed"),
+    ):
+        _run_git(origin, *arguments)
+    removed = _run_git(origin, "rev-parse", "HEAD")
+    _run_git(origin, "reset", "-q", "--hard", "HEAD^")
+    base = _run_git(origin, "rev-parse", "HEAD")
+
+    steps = workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"]))
+    owner = next(index for index, step in enumerate(steps) if step.get("id") == "owner")
+    checkout = workflow_mapping(steps[0]["with"])
+    clone = tmp_path / "clone"
+    _run_git(tmp_path, "clone", "-q", f"--filter={checkout['filter']}", origin.as_uri(), str(clone))
+    variables = tmp_path / "variables"
+    monkeypatch.setenv("GITHUB_ENV", str(variables))
+    for step in steps[1:owner]:
+        subprocess.run(["bash", "-c", str(step["run"])], cwd=clone, check=True)
+    for line in variables.read_text(encoding="utf-8").splitlines():
+        monkeypatch.setenv(*line.split("=", 1))
+
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
+    monkeypatch.chdir(clone)
+    monkeypatch.setenv("BEFORE_SHA", removed)
+    assert importlib.import_module("ci_scope").compare_base("push", base) == base
 
 
 class _EmptyRunsResponse(io.BytesIO):

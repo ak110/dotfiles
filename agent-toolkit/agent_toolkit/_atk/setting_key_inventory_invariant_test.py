@@ -86,7 +86,7 @@ _SETTING_USES = {
     ),
     "serve_service": ("serve_serviceとdotfilesのsetup_atk_serve", "この端末でatk serveを常駐させ、再起動後も自動で起動する"),
     "serve_port": ("serve.configとserve.commandの待受設定", "同じホストの起動済みサービスとポートを分ける"),
-    "remote_hosts": ("serveのリモート計画・セッション・設定", "この端末から扱うSSH接続先を指定する"),
+    "remote_hosts": ("serveのリモートのレビューの記録・セッション・設定", "この端末から扱うSSH接続先を指定する"),
 }
 
 

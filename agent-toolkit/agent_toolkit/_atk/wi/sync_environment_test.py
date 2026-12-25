@@ -7,7 +7,6 @@ import pytest
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.user_directories import replace_user_directories
@@ -39,8 +38,6 @@ class TestPrivateNotesAutoCreate:
         assert not (root / ".agent-toolkit-local-only").exists()
         for name in ("inbox", "processing", "adopted", "rejected"):
             assert not (root / name).exists()
-        exclude = (root / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-        assert exclude.splitlines().count(_file_lock.PLAN_LOCK_IGNORE_PATTERN) == 1
         assert not (root / ".gitignore").exists()
         assert not git_repository.git_output(root, "status", "--porcelain")
 
@@ -81,42 +78,6 @@ class TestPrivateNotesAutoCreate:
         second = _wi_sync.ensure_environment(home)  # noqa: SLF001
         assert second == first
         assert marker.read_text(encoding="utf-8") == "kept"
-
-    def test_ensure_environment_excludes_plan_lock_without_commit(self, tmp_path: pathlib.Path) -> None:
-        home = tmp_path / "home"
-        root = home / "private-notes"
-        git_repository.init_repository(root)
-        (root / "README.md").write_text("base\n", encoding="utf-8")
-        git_repository.commit_all(root, "base")
-        original_head = git_repository.git_output(root, "rev-parse", "HEAD")
-        lock = root / "plans" / ".agent-toolkit-plan-create.lock"
-        lock.parent.mkdir(parents=True)
-        lock.touch()
-
-        assert _wi_sync.ensure_environment(home) == root  # noqa: SLF001
-        exclude = (root / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-        assert exclude.splitlines().count(_file_lock.PLAN_LOCK_IGNORE_PATTERN) == 1
-        assert not (root / ".gitignore").exists()
-        assert git_repository.git_output(root, "rev-parse", "HEAD") == original_head
-        assert not git_repository.git_output(root, "status", "--porcelain")
-
-    def test_ensure_environment_keeps_recorded_gitignore_pattern(self, tmp_path: pathlib.Path) -> None:
-        home = tmp_path / "home"
-        root = home / "private-notes"
-        git_repository.init_repository(root)
-        (root / ".gitignore").write_text(f"tracked\n{_file_lock.PLAN_LOCK_IGNORE_PATTERN}\n", encoding="utf-8")
-        git_repository.commit_all(root, "base")
-        original_head = git_repository.git_output(root, "rev-parse", "HEAD")
-        (root / ".gitignore").write_text(
-            f"tracked\nuser-change\n{_file_lock.PLAN_LOCK_IGNORE_PATTERN}\n",
-            encoding="utf-8",
-        )
-
-        assert _wi_sync.ensure_environment(home) == root  # noqa: SLF001
-        assert git_repository.git_output(root, "rev-parse", "HEAD") == original_head
-        assert (root / ".gitignore").read_text(encoding="utf-8") == (
-            f"tracked\nuser-change\n{_file_lock.PLAN_LOCK_IGNORE_PATTERN}\n"
-        )
 
 
 class TestMigrateLegacyLayout:

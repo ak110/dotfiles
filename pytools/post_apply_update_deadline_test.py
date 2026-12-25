@@ -60,6 +60,7 @@ def test_endless_update_is_postponed_after_every_required_step(
     postponed = [target for target in updates if target not in failed]
     assert f"更新を見送ったツール: {'、'.join(postponed)}。" in shown
     assert "次回の`update-dotfiles`で更新する" in shown
+    assert shown.count("上の秒数は打ち切るまでの時間") == len(postponed)
     if not usable:
         assert "Codex CLI" in failed
         assert not {"miseとmiseが管理するツール", "Git for Windows"} & set(failed)

@@ -488,11 +488,14 @@ class TestSweepStaleStates:
 
 
 def test_mod_title_state_shares_locked_state(capsys: pytest.CaptureFixture[str]) -> None:
-    update_state("sid", lambda state: {**state, "current_plan_file_path": "/plans/18-1921_計画.md", "other": True})
+    update_state("sid", lambda state: {**state, "other": True})
     assert session_state.main(["--session-id", "sid", "--kind=single-lane"]) == 0
     assert json.loads(capsys.readouterr().out)["session_title_kind"] == "single-lane"
     assert session_state.main(["--session-id", "sid", "--title=single-lane 計画"]) == 0
     assert json.loads(capsys.readouterr().out)["last_hook_session_title"] == "single-lane 計画"
     assert session_state.main(["--session-id", "sid"]) == 0
-    assert json.loads(capsys.readouterr().out)["current_plan_file_path"] == "/plans/18-1921_計画.md"
+    assert json.loads(capsys.readouterr().out) == {
+        "session_title_kind": "single-lane",
+        "last_hook_session_title": "single-lane 計画",
+    }
     assert read_state("sid")["other"] is True

@@ -33,7 +33,9 @@ MODEL_TYPES = usage_settings.MODEL_TYPES
 
 MODEL_DEFAULTS = {
     "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
-    "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
+    "execute_model": (
+        "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/medium,agy:claude-opus-5-5/medium"
+    ),
     "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low",
     "chores_model": (
@@ -504,7 +506,7 @@ _SETTING_DESCRIPTIONS = {
         "変更は次のupdate-dotfilesで反映する。autoは、dotfilesがサーバーと定めたLinuxの端末だけで常駐させる"
     ),
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
-    "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
+    "remote_hosts": "設定・レビューの記録・エージェント・セッションのSSH接続先",
 }
 
 

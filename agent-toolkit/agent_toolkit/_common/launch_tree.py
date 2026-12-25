@@ -120,8 +120,8 @@ type _Stamp = tuple[tuple[int, int] | None, ...]
 _trees: dict[pathlib.Path, tuple[_Stamp, LaunchTree]] = {}
 _lock = threading.Lock()
 
-_SETTLED_NS = 50_000_000
-"""更新時刻は時計の刻み（数ミリ秒）でしか進まず、読んだ直後の書き込みが同じ時刻と大きさになることがある。
+_SETTLED_NS = 2_000_000_000
+"""更新時刻は、ファイルシステムによって1〜2秒の刻みでしか進まず（ext3は1秒）、読んだ直後の書き込みが同じ時刻と大きさになることがある。
 pyfltr: allow-comment(外部制約)
 """
 

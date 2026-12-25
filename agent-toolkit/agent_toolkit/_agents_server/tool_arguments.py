@@ -81,8 +81,9 @@ _START_VISIBLE = (
         "モデルを選ぶ工程（`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`write`）。"
         "省くと役割の工程を使い、役割のない委譲は`execute`になる。画像や画面のレビューも`review`か`review_fast`を選ぶ。"
         "候補はその工程の`atk config`の設定を先頭から試す。"
-        "ユーザーがモデルを指定した時だけ、`<claude|codex|agy>:<model>[/<effort>]`か"
-        "`opencode:<provider>/<model>[@<effort>]`の候補をカンマで並べ、`model_override`を添える。" + WRITE_USE_POLICY,
+        "ユーザーか手順書がモデルを指定した時は、`<claude|codex|agy>:<model>[/<effort>]`か"
+        "`opencode:<provider>/<model>[@<effort>]`の候補をカンマで並べる。"
+        "その工程の設定にない候補には`model_override`を添える。" + WRITE_USE_POLICY,
         flags=("--step",),
         metavar="STEP",
     ),

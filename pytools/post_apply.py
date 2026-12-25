@@ -298,7 +298,9 @@ def _run_update(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
                 failure=f"時間内に終わらず更新を止めた後、{spec.target}を使えることを確かめられない",
                 next_action="通信が安定してから`update-dotfiles`を再実行する",
             )
-    logger.info("    時間内に終わらないため、%sの更新を次回へ見送った", spec.target)
+    logger.info(
+        "    期限で打ち切り、%sの更新を次回へ見送った（上の秒数は打ち切るまでの時間で、更新にかかる時間ではない）", spec.target
+    )
     return post_apply_outcome.PostApplyOutcome(postponed=spec.target, notices=spec.postponed_notices())
 
 

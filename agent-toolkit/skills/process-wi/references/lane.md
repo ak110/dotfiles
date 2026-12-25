@@ -2,23 +2,24 @@
 
 割り当てられたWIを、詳細化から実装・検証・`実行レビュー`・取り込みまで1つの会話で終える。
 通常の作業はこの手順書だけで進め、ほかの資料は次の条件に当たった時だけ読む。
-判断は次の9つの原則に従う（ここに書いた分で足りるので、`agent-basics:quality-principles`は当てはめに迷った時だけ読む）。
+判断は品質原則に従う。
+外れると手戻りになる決まりは次のとおりで、`agent-basics:quality-principles/SKILL.md`の全文は当てはめに迷った時だけ読む。
 
-1. 目的・要件・選好・認可は顧客が決め、顧客が指定していない手段はエージェントが決める。
-2. 品質が先、費用と時間はその内側。
-3. 観測したことだけを事実として言う。
-4. 回復できない実害を防ぐ。
-5. 逸脱は情報である。
-6. 作る者と確かめる者を分ける。
-7. 始めたものは自分で終わらせる。
-8. 読み手が知っていることと次の判断に合わせて書く。
-9. 足す前に引く。
+- 原則1: 目的・要件・選好・認可と、依頼で指定された手段は、ユーザーが決めたとおりに守る。
+  ほかの手段はエージェントが決める。
+- 原則2: 費用と効果は、記録を読めない仕事環境なども含めて、変更が届く全部の環境の分を数える。
+- 原則5: 失敗した試験やチェックは、それが守る品質を満たす変更で直す。
+- 原則8: 利用ガイドに書くのは、画面・`--help`・設定ファイルのコメントを見ても分からず、知らないと目的を果たせないか損をすることとする。
+  READMEに書くのは、できること・導入の前提・主要な操作・資料への案内とする。
+  動作を変えて食い違った説明は、消す案から考える。
+- 原則9: 条件・例外・仕組みを足すのは、ユーザーの要求か実際に起きた問題を示せる時とし、なくす案と今あるものを使う案を先に比べる。
 
 | 条件 | 読む資料 |
 | --- | --- |
 | WIを詳細化するか、`方針確認`の対象かを確かめる | `agent-toolkit:draft-wi/SKILL.md`（「詳細化と方針確認」「方針確認の印」） |
 | ユーザー原文のWI（`source`がないか、`human`か`user`） | `agent-toolkit:intake-request/SKILL.md` |
-| 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
+| WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「WI外の条項を基準にする時」 |
+| スキル・規則・役割文書などの条文を足す・移す・消すか、担当の起動の本文に入る資料を変える | `agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」 |
 | 画面・通知を変えた（取り込みの前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた（条件は`agent-toolkit:implement/references/pre-check.md`「順序を変える時」） | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
@@ -29,7 +30,7 @@
 
 ## 着手と詳細化
 
-1. 計画の前（計画を省く時は実装の前）に、未処置のWIを`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
+1. 実装の前に、未処置のWIを`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
    `inbox`のままなら`atk wi list`で待ち（冷却期限、未回答のUWI、別リポジトリの先行）を確かめる。
    待ちがあれば着手せず、割り当てに残して理由を委譲元へ伝える。
 2. `方針確認`の対象は、方針の合意まで詳細化・分割・実装に進まない。
@@ -37,25 +38,6 @@
    未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
    保存前の`投入前レビュー`（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と投入前レビューの選択」に当たる時に通す。
 3. 委譲元の返事を待たずに実装へ進む（実装のないWIは「取り込み」へ進む）。
-
-### 複数のWIの一覧を作る時
-
-複数のWIをまとめて追跡するか設計の整理が要る時だけ、処理対象WI一覧（計画）を作る（1件ならWIの本文を基準にし、作らない）。
-WIの本文と二重に管理しないよう、中身は次のfrontmatterとH1だけにする。
-
-```md
----
-launch_route: <skillまたは起動経路>
-target_repo: /absolute/repository/path
-related_wis:
-  - 20260831-000000-001.md
----
-
-# <計画の主題>
-```
-
-`atk run-script wi-processing-list-create -- --main-source <原稿> --name <名称> --work-dir <対象リポジトリ>`で作る。
-`実行レビュー`の収束後に`atk wi-processing-lists commit <一覧の絶対パス>`で保存する。
 
 ## 実装
 
@@ -115,7 +97,7 @@ atk agents wait
    直した不具合と同じ困りごとが別の手順や処理に残る指摘は、`agent-toolkit:exec-review/references/fix.md`「残る経路の指摘への対応」に従う。
 3. 応答を記録する。
    返却の`再レビュー:`が「要」なら、示された範囲の`再レビュー`を同じ担当に頼む。
-   「不要」なら頼まず、直して検証した時点でその指摘を解消とし、直した後の先端を`atk lane submit`の`--reviewed-head`へ渡す。
+   「不要」なら、直して検証した時点でその指摘を解消とし、直した後の先端を`atk lane submit`の`--reviewed-head`へ渡す。
    直しが返却の示した前提を変えた時は、変えた前提を同じ担当に伝えて要否を尋ねる。
 
 ```sh
@@ -141,9 +123,7 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 
 ## 取り込み
 
-計画を作ったレーンは、先に`atk wi-processing-lists commit <計画の絶対パス>`で計画とレビュー指摘管理表を保存する（`atk lane submit`は計画を保存しない）。
-保存した後に計画か表を変える時は、`atk wi-processing-lists checkout <private-notesに保存された計画の絶対パス>`で取り直して直し、もう一度`commit`する。
-計画を作ったディレクトリ（`~/.claude/plans`など）に変更済みの計画か表が残っていれば、取り直す前にそのディレクトリの外へ移し、要る差分だけを写す。
+以前の版で処理対象WI一覧（計画）を作ったレーンだけは、先に`atk wi-processing-lists commit <計画の絶対パス>`で計画と表を保存する（`atk lane submit`が保存するのは、WI単独のレビュー指摘管理表だけである）。
 
 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
 
@@ -196,7 +176,7 @@ atk lane submit
 
 ## 終わり方
 
-`--continue`を付けたWIがあれば、終えずに同じレーンで残りを実装し、レビューの後にもう一度`atk lane submit`を実行する。
+`--continue`を付けたWIがあれば、同じレーンで残りを実装し、レビューの後にもう一度`atk lane submit`を実行する。
 残りの実装の区切りごとと、次を渡す前に、渡したWIを`atk wi show <WI>`で読んで前の枝の結果を確かめ、続きを次のように渡す。
 
 - 統合先に入った（`adopted`）: 統合先を取り込んでから渡す（入るまでは断られる）。

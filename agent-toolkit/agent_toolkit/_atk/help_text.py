@@ -144,11 +144,11 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk setup-project\n  atk setup-project --clean",
     },
     "atk serve": {
-        "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動・停止しログを表示する",
+        "summary": "WI・レビューの記録・セッションのWebサーバーを起動・停止しログを表示する",
         "description": (
-            "WI・処理対象WI一覧・セッションのWebサーバーを起動・停止しログを表示する。\n\n"
-            "目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n"
-            "利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n"
+            "WI・レビューの記録・セッションのWebサーバーを起動・停止しログを表示する。\n\n"
+            "目的: ワークアイテム、レビューの記録、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n"
+            "利用場面: ユーザーがAWIの投入、編集、採否、レビューの記録とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n"
             "対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。"
             "`start`と`stop`は、画面を出さないサービスを起動・停止する（LinuxのsystemdとWindows。先に`atk config set serve_service true`を実行し、Linuxでは続けて`update-dotfiles`を実行する）。"
             "`stop`は、次の`start`かPCの起動（Windowsではログオン）まで続き、`update-dotfiles`も起動し直さない。\n"
@@ -194,7 +194,7 @@ HELP: dict[str, dict[str, str]] = {
             "--grepと--tool-callsは、長い出力を保存したときだけ一致一覧を表示する（--summary-onlyと--fixed-stringを除く）。\n"
             "一覧に載らない発話や一致は保存先から読む。"
         ),
-        "epilog": "実行例:\n\n  atk run-script wi-processing-list-create -- --help",
+        "epilog": "実行例:\n\n  atk run-script session-review-prepare -- --help",
     },
     "atk run-skill": {
         "summary": "定期実行から任意のスキルを自律モードで1回実行する",
