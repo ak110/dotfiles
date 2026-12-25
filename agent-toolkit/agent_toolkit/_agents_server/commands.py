@@ -16,7 +16,6 @@ from typing import Any
 from agent_toolkit._agents_server import (
     logs_export,
     logs_since,
-    record_paths,
     session_listing,
     shared_roots,
     tool_commands,
@@ -85,7 +84,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     tool_commands.build_parsers(sub)
     logs = _help.add_command(sub, "logs", **_help.HELP["atk agents logs"])
     logs.set_defaults(error_parser=logs)
-    logs.add_argument("session_id", nargs="?", help="単一の記録を表示するsession識別子。")
+    logs.add_argument(
+        "session_id", nargs="?", help="記録を表示するsession識別子。担当のID（a2-で始まる）では、交代の前の会話も古い順に出す。"
+    )
     scope = logs.add_mutually_exclusive_group()
     scope.add_argument("--all", dest="all_sessions", action="store_true", help="全プロジェクトの記録を選ぶ。")
     scope.add_argument("--project-dir", type=pathlib.Path, help="指定した作業ディレクトリの記録を選ぶ。")
@@ -103,7 +104,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     logs.add_argument("--include-thinking", action="store_true", help="markdownへ思考ブロックを含める。")
     logs.add_argument("--include-subagents", action="store_true", help="markdownのメイン記録へサブエージェントを含める。")
     logs.add_argument("--no-tool-details", action="store_true", help="markdownのツール呼び出しを1行へ簡略化する。")
-    logs.add_argument("--follow", action="store_true", help="新着の記録を表示し続ける。Ctrl-Cで終了する。")
+    logs.add_argument(
+        "--follow", action="store_true", help="最新の会話だけを対象に、新着の記録を表示し続ける。Ctrl-Cで終了する。"
+    )
     logs.add_argument(
         "--verbose",
         action="store_true",
@@ -200,8 +203,6 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             print(_dump(session_views.listing(groups, omitted), env))
         return 0
     if args.agents_subcommand == "logs":
-        if args.session_id is not None:
-            args.session_id = agents_db.current_conversation(args.session_id)
         selected = sum((args.session_id is not None, args.all_sessions, args.project_dir is not None))
         if selected != 1:
             args.error_parser.error(
@@ -345,12 +346,29 @@ def _truncate(text: str, budget: int) -> str:
 
 
 def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_since.Instant | None) -> int:
-    selected = record_paths.find_session_record(session_id)
-    if selected is None:
-        report_failure(f"sessionの記録が見つかりません: {session_id}", next_action=logs_export.MISSING_RECORD_NEXT_ACTION)
+    conversations = logs_export.conversations_of(agents_db.current_conversation(session_id) if follow else session_id)
+    if not conversations:
         return 2
+    shown: str | None = None
+    for conversation in conversations:
+        printed = _show_conversation(conversation, shown, follow=follow, verbose=verbose, since=since)
+        if printed is None:
+            return 2
+        if printed:
+            shown = conversation.session_id
+    return 0
 
-    engine, path = selected.engine, selected.paths[0]
+
+def _show_conversation(
+    conversation: logs_export.Conversation,
+    shown: str | None,
+    *,
+    follow: bool,
+    verbose: bool,
+    since: logs_since.Instant | None,
+) -> bool | None:
+    session_id, engine, path = conversation.session_id, conversation.record.engine, conversation.record.paths[0]
+    printed = False
     try:
         with path.open("rb") as stream:
             pending = b""
@@ -363,7 +381,10 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
                     if separator:
                         records, broken = session_record_format.parse_records(complete, history=history)
                         for item in logs_export.text_items(engine, records, path, verbose=verbose, since=since):
+                            if shown is not None and not printed:
+                                print(f"{logs_export.replaced_line(shown, session_id)}\n")
                             print(f"{item}\n", flush=True)
+                            printed = True
                         if broken:
                             report(f"解析できない行: {broken}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)
                         pending = remainder
@@ -374,7 +395,7 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
         report_failure(
             f"sessionの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
         )
-        return 2
+        return None
     except KeyboardInterrupt:
         pass
-    return 0
+    return printed

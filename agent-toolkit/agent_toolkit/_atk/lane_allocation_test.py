@@ -122,7 +122,7 @@ def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
     assert code == 0, stderr
     worktree = pathlib.Path(created["worktree"])
     (worktree / "result.txt").write_text("成果\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "未統合の成果")
+    head = git_repository.commit_all(worktree, "未取り込みの成果")
 
     code, _denied, stderr = _create(capsys, monkeypatch, "second", repo, "--lane", _LANE, "--wi", _WI)
     assert code == 2 and "別の会話が所有して処理中" in stderr
@@ -310,8 +310,8 @@ def test_delete_retires_unfinished_lanes_only_when_integrated(
     repo, record = lane_support._create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     if unintegrated:
-        (worktree / "feature").write_text("未統合\n", encoding="utf-8")
-        git_repository.commit_all(worktree, "未統合の成果")
+        (worktree / "feature").write_text("未取り込み\n", encoding="utf-8")
+        git_repository.commit_all(worktree, "未取り込みの成果")
     _edit_record(record, **values)
 
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
@@ -360,8 +360,8 @@ def test_delete_keeps_switched_worktree_with_unintegrated_head(
     _repo_path, record = lane_support._create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     git_repository.run_git(worktree, "switch", "-c", "switched")
-    (worktree / "feature").write_text("未統合\n", encoding="utf-8")
-    git_repository.commit_all(worktree, "未統合の成果")
+    (worktree / "feature").write_text("未取り込み\n", encoding="utf-8")
+    git_repository.commit_all(worktree, "未取り込みの成果")
 
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
@@ -378,8 +378,8 @@ def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
     lane_support.settle(record)
     worktree = pathlib.Path(record["worktree"])
     if discard:
-        (worktree / "feature").write_text("未統合\n", encoding="utf-8")
-        git_repository.commit_all(worktree, "未統合の成果")
+        (worktree / "feature").write_text("未取り込み\n", encoding="utf-8")
+        git_repository.commit_all(worktree, "未取り込みの成果")
     (worktree / ".gitignore").write_text(".venv/\n", encoding="utf-8")
     (worktree / ".venv").mkdir()
     (worktree / ".venv" / "pyvenv.cfg").write_text("home = /usr\n", encoding="utf-8")
@@ -420,8 +420,8 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
     assert code == 0, stderr
     worktree = pathlib.Path(created["worktree"])
     if case in {"partial-dirty", "switched-dirty", "integrated-dirty"}:
-        (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
-        head = git_repository.commit_all(worktree, "統合した成果")
+        (worktree / "result.txt").write_text("取り込んだ成果\n", encoding="utf-8")
+        head = git_repository.commit_all(worktree, "取り込んだ成果")
         git_repository.run_git(repo, "merge", "--ff-only", head)
         processed = [_WI, _OTHER_WI] if case == "integrated-dirty" else [_WI]
         _edit_record(created, processed_wis=processed, integration={"phase": "finalized", "new_head": head})
@@ -503,8 +503,8 @@ def test_lane_name_shared_by_two_repositories_needs_the_target_worktree(
             capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", wi
         )
         assert code == 0, stderr
-        (pathlib.Path(created["worktree"]) / "f").write_text("未統合\n", encoding="utf-8")
-        git_repository.commit_all(pathlib.Path(created["worktree"]), "未統合")
+        (pathlib.Path(created["worktree"]) / "f").write_text("未取り込み\n", encoding="utf-8")
+        git_repository.commit_all(pathlib.Path(created["worktree"]), "未取り込み")
         made[name] = (repo, created)
     extra = ("--discard",) if command == "delete" else ("--suspend",)
 

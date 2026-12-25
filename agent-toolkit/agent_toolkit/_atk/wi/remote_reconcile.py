@@ -84,7 +84,8 @@ def cmd_reconcile_remote(
                 failed.append(f"{where}で照合を実行できない（{type(error).__name__}: {error}）")
                 continue
             if result.returncode != 0:
-                failed.append(f"{where}の`{REMOTE_OPERATION}`が終了コード{result.returncode}で失敗した")
+                reason = config_access.failure_reason(result)
+                failed.append(f"{where}の`{REMOTE_OPERATION}`が終了コード{result.returncode}で失敗した（{reason}）")
             elif state.state == _place_status.UNANSWERED:
                 failed.append(f"{where}で照合したが、稼働の照会に応答せず、所有者の場所かは確かめていない")
             else:

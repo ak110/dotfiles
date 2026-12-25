@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import message_box, periodic, supervisor_drain
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_records import Remains
+from agent_toolkit._atk.loop.supervisor_records import Launch, Remains
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._common import quota_failure
@@ -54,7 +54,7 @@ def test_drain_finishes_the_running_work_and_then_stops(tmp_path: pathlib.Path, 
 
     resumed = sv.Supervisor(supervisor.directory, ops)
     resumed.step(NOW + 400, "gen-1")
-    assert resumed.state.orchestrator not in (None, orchestrator), "次の起動は通常の巡回を始める"
+    assert resumed.state.orchestrator not in (None, orchestrator), "次の起動は通常の処理を始める"
     assert "## 終了待ち" not in ops.contracts[-1]
 
 
@@ -115,6 +115,48 @@ def test_unconfirmed_audit_is_settled_without_a_new_launch(tmp_path: pathlib.Pat
     ops.status[orchestrator] = "completed"
     assert supervisor.step(NOW + 10, "gen-1") == "stop", "受付に記録のない起動は、待たずに失敗とする"
     assert ops.launches == before
+
+
+def test_audit_refused_as_full_is_not_a_failure_of_the_drain(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.state.audit_launching = True
+    supervisor.state.audit_started_at = NOW
+    supervisor._save()
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "start", lambda _key, _arguments: Launch("full"))
+        supervisor.step(NOW + 10, "gen-1")
+    assert supervisor.state.audit_launching, "満員の間は、次の点検で頼み直す"
+    supervisor = sv.Supervisor(supervisor.directory, ops)
+    ops.remains = _IDLE
+    assert drain.request(supervisor.directory, NOW + 11, set())
+    ops.status[orchestrator] = "completed"
+    capsys.readouterr()
+    assert supervisor.step(NOW + 20, "gen-1") == "stop"
+    assert supervisor.state.audit_failure_count == 0 and "WARNING" not in capsys.readouterr().out
+
+
+def test_audit_accepted_after_a_full_refusal_is_not_forgotten_by_the_drain(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    supervisor.state.audit_launching = True
+    supervisor.state.audit_started_at = NOW
+
+    def lost(_key: str, _arguments: object) -> Launch:
+        raise ValueError("起動の記録を照会できない")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "start", lambda _key, _arguments: Launch("full"))
+        supervisor.step(NOW + 10, "gen-1")
+        patch.setattr(ops, "start", lost)
+        supervisor.step(NOW + 20, "gen-1")
+    supervisor = sv.Supervisor(supervisor.directory, ops)
+    monkeypatch.setattr(ops, "launch_status", lambda _key: Launch("started", "audit-accepted"))
+    assert drain.request(supervisor.directory, NOW + 21, set())
+    supervisor.step(NOW + 30, "gen-1")
+    assert supervisor.state.audit_session == "audit-accepted"
 
 
 def test_items_left_without_a_worker_wake_the_orchestrator_hourly(tmp_path: pathlib.Path, ops: FakeOps) -> None:

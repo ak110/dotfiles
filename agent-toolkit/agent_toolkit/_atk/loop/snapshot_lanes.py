@@ -10,8 +10,8 @@ from agent_toolkit._atk.loop import (
     lane_review_rounds,
     lane_timeline,
     retired_lane_metrics,
+    throughput,
 )
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 
 
@@ -62,7 +62,7 @@ def _active_wis(record: dict[str, Any], callers: frozenset[str], worker_lanes: s
 def _fully_processed(record: dict[str, Any]) -> bool:
     try:
         return bool(lane_records.allocation(dict(record))["integrated"])
-    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、統合段階で振り分ける
+    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、取り込み段階で振り分ける
         return (record.get("integration") or {}).get("phase") == "finalized"
 
 
@@ -180,7 +180,7 @@ def _collect_lanes(
         record_path = pathlib.Path(record_path_raw)
         if _fully_processed(record):
             finished = _integrated_at(record, record_path, now)
-            if finished is not None and now - process_loop_status.WINDOW < finished <= now:
+            if finished is not None and now - throughput.WINDOW < finished <= now:
                 integrated.append((record, record_path, _allocated_wis(record), finished))
             continue
         if not callers:
@@ -192,7 +192,7 @@ def _collect_lanes(
         lane: entries
         for lane, entries in (_event_report_entries(directory, now) if directory is not None else {}).items()
         if lane not in registered
-        and any(phase == "integrated" and now - process_loop_status.WINDOW < stamp <= now for stamp, phase, _path in entries)
+        and any(phase == "integrated" and now - throughput.WINDOW < stamp <= now for stamp, phase, _path in entries)
     }
     reviews = sessions.reviews
     lanes = [_lane_row(record, path, wis, now, reviews) for record, path, wis in active]
@@ -200,7 +200,7 @@ def _collect_lanes(
     recent = [
         row
         for row in lanes
-        if (finished := row["timeline"]["integrated_at"]) is not None and now - process_loop_status.WINDOW < finished <= now
+        if (finished := row["timeline"]["integrated_at"]) is not None and now - throughput.WINDOW < finished <= now
     ]
     for record, path, wis, finished in integrated:
         row = _lane_row(record, path, wis, now, reviews)

@@ -5,9 +5,8 @@ import re
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import child_environment, configured_model, engine_types, resume_waits, wait_output_tracking
+from agent_toolkit._agents_server import configured_model, connection_plan, resume_waits, wait_output_tracking
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk import claude_connection
 
 
 def _assistant_text(message: Any) -> str:
@@ -85,6 +84,7 @@ def consume_assistant_message(session: SessionState, message: Any) -> None:
         return
     session.api_error = None
     session.usage_retry_since = None
+    connection_plan.answered(session)
     session.record_turn_started()
     if session.usage_limit_resume_at is not None:
         resume_waits.clear_usage_limit_wait(session)
@@ -109,23 +109,3 @@ def is_model_less_task_notification(message: Any) -> bool:
         and getattr(message, "num_turns", None) == 0
         and not getattr(message, "result", None)
     )
-
-
-def _returns_to_subscription(session: SessionState) -> bool:
-    retry_at = session.claude_subscription_retry_at
-    role = engine_types.claude_connection_role(session.model_type)
-    return subscription_connection(session.claude_connection, retry_at, role) is not None
-
-
-def subscription_connection(current: str | None, retry_at: float | None, role: str) -> claude_connection.Connection | None:
-    if retry_at is None or time.time() < retry_at or current not in claude_connection.API_KINDS:
-        return None
-    connections = claude_connection.candidates(role, env=child_environment.inherited()).connections
-    kinds = [item.kind for item in connections]
-    if "subscription" not in kinds or current in kinds and kinds.index(current) < kinds.index("subscription"):
-        return None
-    return connections[kinds.index("subscription")]
-
-
-def _connection_kind(connection: claude_connection.Connection) -> str:
-    return connection.kind

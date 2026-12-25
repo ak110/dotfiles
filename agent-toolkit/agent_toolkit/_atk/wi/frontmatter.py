@@ -13,12 +13,16 @@ from agent_toolkit._atk.wi.constants import (
     WI_OWNER_KEY,
     WI_PRIORITY_KEY,
     WI_PROCESSABLE_STATES,
+    WI_REWORK_KEY,
+    WI_STATE_INBOX,
     WI_STATE_PROCESSING,
+    WI_TYPE_AWI,
 )
 from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
 
 __all__ = [
+    "awaiting_observation",
     "counted_adoptions",
     "decode_entry_text",
     "has_merge_branch",
@@ -82,6 +86,8 @@ def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> s
         stale.add(WI_COOLDOWN_REASON_KEY)
         if data.get("state") != WI_STATE_PROCESSING:
             stale.add(WI_COOLDOWN_RECHECK_KEY)
+    if data.get("state") != WI_STATE_INBOX:
+        stale.add(WI_REWORK_KEY)
     if data.get("state") not in WI_PROCESSABLE_STATES:
         stale.add(WI_NEXT_STEP_MISSING_KEY)
     if data.get("state") not in WI_ACTIVE_STATES:
@@ -103,3 +109,9 @@ def write_entry_text(path: pathlib.Path, content: str) -> None:
     み直す処理がfrontmatterを解析できなくなる。 pyfltr: allow-comment(外部制約)
     """
     path.write_bytes(normalize_newlines(content).encode("utf-8"))
+
+
+def awaiting_observation(kind: str | None, state: str, metadata: dict[str, typing.Any]) -> bool:
+    if kind != WI_TYPE_AWI or state not in WI_PROCESSABLE_STATES:
+        return False
+    return is_observation(metadata)

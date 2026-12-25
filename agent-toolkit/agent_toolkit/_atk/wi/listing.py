@@ -17,7 +17,7 @@ from agent_toolkit._atk import git_sync_lock
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
-from agent_toolkit._atk.wi import archive, assignments, background_sync
+from agent_toolkit._atk.wi import archive, assignments, background_sync, conflict_copy
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
@@ -29,6 +29,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
+    WI_ACTIVE_STATES,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_PROCESSABLE_STATES,
@@ -86,6 +87,7 @@ _DISPLAY_REASONS = {
     "dependency-unmet-internal": "blocked",
     "dependency-unmet-external": "blocked",
     _wi_readiness.RELEASE_WAIT: "blocked",
+    _wi_readiness.REWORK_WAIT: "blocked",
 }
 
 
@@ -171,6 +173,10 @@ def _cooldown_basis(metadata: Mapping[str, object]) -> str:
     return f"cooldown_reason={metadata.get(WI_COOLDOWN_REASON_KEY) or '未記録'}"
 
 
+def _conflict_copies(path: pathlib.Path, state: str) -> list[str]:
+    return conflict_copy.pending(path.parents[2], path.name) if state in WI_ACTIVE_STATES else []
+
+
 def print_entries(
     selected: list[_wi_entries.EntryRecord],
     readiness: ReadinessResult,
@@ -224,6 +230,8 @@ def print_entries(
                 reason_suffix += f" cooldown_until={cooldown_until} {_cooldown_basis(parsed[0] if parsed is not None else {})}"
             if parsed is not None:
                 reason_suffix += "".join(f" {key}={value}" for key, value in priority_field(parsed[0], entry_type).items())
+            if copies := _conflict_copies(path, state):
+                reason_suffix += f" conflict_copies={len(copies)}"
             if state == WI_STATE_PROCESSING and parsed is not None:
                 reason_suffix += _owner_suffix(view, path.name, parsed[0])
             prefix = f"{path.name}: {display_repo} [{label}]{reason_suffix} "
@@ -282,6 +290,8 @@ def _print_json_entries(
             "owner": view.describe(path.name, metadata) if state == WI_STATE_PROCESSING else None,
             "summary": summary,
         }
+        if copies := _conflict_copies(path, state):
+            record["conflict_copies"] = copies
         if include_staleness:
             record["staleness"] = _staleness(
                 text,

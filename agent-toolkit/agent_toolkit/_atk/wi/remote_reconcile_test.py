@@ -12,6 +12,7 @@ from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._atk.place import Place
 from agent_toolkit._atk.wi import lease, remote_reconcile
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._common import session_registry, work_holder
 
 _NOW = datetime.datetime(2026, 12, 10, 12, 0, tzinfo=datetime.UTC)
 _NAME = "20261208-164106-001.md"
@@ -69,7 +70,11 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
 
 
 def _observer() -> lease.Observer:
-    return lease.Observer("euryale", frozenset(), lambda _session: "missing")
+    return lease.Observer(
+        "euryale",
+        frozenset(),
+        lambda _session: work_holder.Answer(work_holder.State.ENDED, None, session_registry.Phase.MISSING),
+    )
 
 
 def _run(notes: pathlib.Path, runner: _Runner) -> int:

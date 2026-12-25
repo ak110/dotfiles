@@ -83,11 +83,6 @@ def codex_processes() -> tuple[CodexProcess, ...]:
     )
 
 
-def running_codex_processes() -> tuple[str, ...]:
-    """更新ループは管理daemonの停止後も残るが、plugin実体と診断ログDBを参照しない。 pyfltr: allow-comment(外部制約)"""
-    return tuple(process.label for process in codex_processes() if process.role != "update-loop")
-
-
 def _process_role(arguments: list[str]) -> CodexRole:
     if tuple(arguments[: len(_UPDATE_LOOP_ARGUMENTS)]) == _UPDATE_LOOP_ARGUMENTS:
         return "update-loop"

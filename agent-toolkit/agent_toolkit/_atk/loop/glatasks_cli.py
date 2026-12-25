@@ -71,20 +71,19 @@ def _start(directory: pathlib.Path) -> int:
             next_action="glatasks_url・glatasks_list_nameの設定とGLATasksへの接続を確かめてから、やり直す",
         )
         return 1
-    reason, unstarted = glatasks_request.report(payload), glatasks_request.unstarted(payload)
-    if reason is not None and unstarted:
+    unstarted, running, waiting = glatasks_request.count(payload)
+    others = "、".join(f"{name}が{number}件" for name, number in (("取り込み中", running), ("資料待ち", waiting)) if number)
+    if unstarted:
+        reason = glatasks_request.report(payload)
         text = f"- {reason}\n\n{json.dumps(payload, ensure_ascii=False)}"
         glatasks_request.write(directory, glatasks_request.Request(now, redact_secrets(text)))
-        running = len(payload["tasks"]) - unstarted
-        also = f"（ほかに取り込み中が{running}件）" if running else ""
+        also = f"（ほかに{others}）" if others else ""
         outcome.report_success(
             f"未着手のタスク{unstarted}件{also}をオーケストレーターへ渡した。turnの区切りなどで受け取ると、取り込みが始まる"
         )
         return 0
     periodic.record_command(directory, glatasks_request.JOB, now)
-    outcome.report_success(
-        "GLATasksに未完了のタスクはない" if reason is None else f"未着手のタスクはない（取り込み中が{len(payload['tasks'])}件）"
-    )
+    outcome.report_success(f"未着手のタスクはない（{others}）" if others else "GLATasksに未完了のタスクはない")
     return 0
 
 

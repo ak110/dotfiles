@@ -4,12 +4,21 @@ import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._common import json_file
+from agent_toolkit._common import json_file, state_paths
 from agent_toolkit._common.process_identity import ProcessIdentity
 lazy from agent_toolkit._common import agents_db
 
 NAME = "state.json"
 HEARTBEAT = "runner.json"
+
+
+def supervisor_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return (state_root or state_paths.state_dir()) / "process-loop" / "supervisor"
+
+
+def supervisor_of(state: dict[str, Any] | None) -> str | None:
+    supervisor = None if state is None else state.get("supervisor_id")
+    return supervisor if isinstance(supervisor, str) and supervisor else None
 
 
 def read(directory: pathlib.Path) -> dict[str, Any] | None:
@@ -50,3 +59,8 @@ def is_running(directory: pathlib.Path) -> bool:
         return ProcessIdentity.parse(process).exists()
     except ValueError:
         return False
+
+
+def supervisor_state() -> tuple[str | None, bool]:
+    directory = supervisor_directory()
+    return supervisor_of(read(directory)), is_running(directory)

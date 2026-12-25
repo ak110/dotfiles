@@ -8,7 +8,7 @@ import typing
 import pytest
 import session_evidence_ancestors as ancestors
 import session_review_evidence as evidence
-from agent_toolkit._atk.serve import session_watch
+from agent_toolkit._atk import session_scan
 from agent_toolkit._common import session_launchers, state_paths
 from agent_toolkit._testing.session_evidence_support import read_jsonl, write_jsonl
 
@@ -176,15 +176,15 @@ def test_delegation_record_retains_no_display_text(
             (directory / f"{identity}.json").write_text(json.dumps({"launcher_session_id": launcher}), encoding="utf-8")
     else:
         monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    scans: list[session_watch.RecordScan] = []
-    original = session_watch.scan_record
+    scans: list[session_scan.RecordScan] = []
+    original = session_scan.scan_record
 
-    def observe_scan(*args: typing.Any, **kwargs: typing.Any) -> session_watch.RecordScan:
+    def observe_scan(*args: typing.Any, **kwargs: typing.Any) -> session_scan.RecordScan:
         scan = original(*args, **kwargs)
         scans.append(scan)
         return scan
 
-    monkeypatch.setattr(session_watch, "scan_record", observe_scan)
+    monkeypatch.setattr(session_scan, "scan_record", observe_scan)
     retained: list[int] = []
     for length in (65536, 262144):
         for path in paths:

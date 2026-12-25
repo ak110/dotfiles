@@ -8,9 +8,10 @@ import typing
 import pytest
 import quart
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, remote_reads, retained, settings_routes, state, usage_routes
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import remote_reads, retained, settings_routes, state, usage_routes
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import codex_models, process_tree

@@ -11,7 +11,7 @@ agent-toolkitでは、作業の頻度や進め方に合わせて5つのワーク
 | --- | --- | --- |
 | 対話型 | 要件をその場で確定しながら進めたい | 会話で直接依頼 |
 | 自律型 | AWIが継続して発生し、常駐実行で順に処理させたい | `atk wi process-loop run` |
-| 一時巡回型 | 常駐させずに、今あるAWIと途中で届いたAWIを片付くまで処理させたい | `/agent-toolkit:process-loop` |
+| 単回実行型 | 常駐させずに、今あるAWIと途中で届いたAWIを片付くまで処理させたい | `/agent-toolkit:process-loop` |
 | まとめ処理型 | 数日に数件たまったAWIをまとめて処理したい | `/agent-toolkit:atk-mode process-wi` |
 | 定期実行型 | 決まったスキルを一定間隔で自動実行したい | `atk run-skill`（cronなど） |
 
@@ -24,8 +24,8 @@ agent-toolkitでは、作業の頻度や進め方に合わせて5つのワーク
 | --- | --- |
 | 一覧を日付順に並べたい | 通常の改善要望はAWIとして登録する |
 | 一覧を開けず、今の集計を続けられない | このセッションで必要な修正を認可の範囲で実装し、検証する |
-| 処理中の分も含め、今から公開を見合わせたい | 手元の対応と通常の登録だけでは間に合わなければ、巡回担当に伝えて到達を確かめる |
-| 巡回の進み具合を知りたい | 伝言を送らずに状況を調べる |
+| 処理中の分も含め、今から公開を見合わせたい | 手元の対応と通常の登録だけでは間に合わなければ、process-loopに伝えて到達を確かめる |
+| process-loopの進み具合を知りたい | 伝言を送らずに状況を調べる |
 
 使う環境・場所・ツールなどの手段を指定すると、そのとおりに使われる。
 指定では目的に届かないと分かった時は、替える前に確認が届く。
@@ -36,7 +36,7 @@ agent-toolkitでは、作業の頻度や進め方に合わせて5つのワーク
 今すぐ結果が必要な場合は、対象リポジトリも伝える。
 公開を除外した場合は検証・レビュー後の成果を手元に残し、報告された場所と扱いの確認事項を確かめる。
 公開の認可があれば、対話の担当が一時ブランチのpushまで確認なしに進めてマージ用AWIを登録する。
-主ブランチへの取り込みと公開は巡回の担当が行うため、巡回が動いていなければ対象リポジトリで`process-wi`を依頼する。
+主ブランチへの取り込みと公開はprocess-loopが行うため、process-loopが動いていなければ対象リポジトリで`process-wi`を依頼する。
 
 ### 自律型
 
@@ -57,7 +57,7 @@ atk wi process-loop run
 #### 2. リポジトリの主な設定オプション
 
 - 編集許可（`--edit`）: 直接編集可は`allow`、AWI投入のみは`awi`、編集不可は`deny`（未登録は編集不可扱いで編集ツールと`git commit`を拒否。登録していないリポジトリへもAWI登録自体は可能）
-- 別端末での共有とcloneなし登録: 同じprivate-notesを使う端末では属性を共有し、cloneの場所と巡回有無だけ端末ごとに保存する（[設定の共有](claude-code-settings.md#設定の共有)）。
+- 別端末での共有とcloneなし登録: 同じprivate-notesを使う端末では属性を共有し、cloneの場所と、process-loopの対象にするかどうかは端末ごとに保存する（[設定の共有](claude-code-settings.md#設定の共有)）。
   登録済みなら`atk config repos set github.com/example/project --path ~/project`で関連付けられる。
   cloneなし対象も`atk config repos add github.com/example/project --edit awi`で登録できる
 - 検証OSとブランチ系統: 検証OSの限定は`--platforms windows`（未指定はLinuxとWindows）。
@@ -74,7 +74,7 @@ atk wi process-loop status
 atk wi process-loop stop
 ```
 
-- 介入と追加依頼: 巡回への指示は会話で依頼できる。
+- 介入と追加依頼: process-loopへの指示は会話で依頼できる。
   作業名を指定する場合は`/agent-toolkit:atk-mode intervene`を使う（[process-loopへの介入と停止](claude-code-wi.md#process-loopへの介入と停止)）。
   新しい依頼はAWIとして登録すれば次の観測で選定に入り、結果は進捗報告で確認できる
 - 1回だけの全体処理とアラート確認: 登録全体を1回だけ処理するには`/agent-toolkit:atk-mode process-wi all-repos`を実行する。
@@ -82,11 +82,11 @@ atk wi process-loop stop
   手動`process-wi`の対象に含めるかは`atk wi add --process-wi-timing`で指定でき、常駐実行では無視される。
   CI失敗（および有効化済みのGitHub Issue・PR）を1回確認してAWI化する場合は`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を使う（取得失敗時は終了コード1）
 
-### 一時巡回型
+### 単回実行型
 
 サービスや`atk`のコマンドを起動せず、対象リポジトリのセッションで`/agent-toolkit:process-loop`を実行する（Codexでは`$agent-toolkit:process-loop`）。
 そのセッションが、選定・実装・レビュー・公開・リリースまで自律型に近い形で進める。
-[公開担当](claude-code-wi.md#複数の場所で同時に動かす)が設定済みで、その常駐の停止を確認できない時は、公開担当の場所で動かしていても統合せず、変更を渡して終える。
+[公開担当](claude-code-wi.md#複数の場所で同時に動かす)が設定済みで、その常駐の停止を確認できない時は、公開担当の場所で動かしていても取り込まず、変更を渡して終える。
 
 - 対象: セッションを開いたリポジトリ。
   系統を登録していれば、作業ツリーが追跡する系統だけを選ぶ。
@@ -100,7 +100,7 @@ atk wi process-loop stop
 ### まとめ処理型
 
 常駐実行を起動せず、数件のAWIがたまった時点で対象リポジトリのセッションから実行する。
-公開担当が稼働中か稼働を確かめられない時は、一時巡回型と同じくマージ用AWIの取り込みと公開を担当に任せる。
+公開担当が稼働中か稼働を確かめられない時は、単回実行型と同じくマージ用AWIの取り込みと公開を担当に任せる。
 
 - 1セッションで順に処理: `/agent-toolkit:atk-mode process-wi single-lane`
 - 並列レーンで処理: `/agent-toolkit:atk-mode process-wi`

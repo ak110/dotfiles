@@ -10,8 +10,9 @@ from agent_toolkit import atk
 from agent_toolkit._atk import place
 from agent_toolkit._atk.wi import lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
-from agent_toolkit._common import session_activity, session_registry
+from agent_toolkit._common import session_activity, work_holder
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._common.session_registry import Phase
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
@@ -35,9 +36,20 @@ def _legacy(**changes: object) -> lease.Lease:
     return dataclasses.replace(base, **changes)
 
 
+_ANSWERS = {
+    "running": work_holder.Answer(work_holder.State.CONTINUES, "session-a", Phase.RUNNING),
+    "handed-on": work_holder.Answer(work_holder.State.CONTINUES, "delegator", Phase.ENDED),
+    "stopped": work_holder.Answer(work_holder.State.ENDED, None, Phase.STOPPED),
+    "missing": work_holder.Answer(work_holder.State.ENDED, None, Phase.MISSING),
+    "ended": work_holder.Answer(work_holder.State.ENDED, None, Phase.EXPIRED),
+    "unknown": work_holder.Answer(work_holder.State.UNKNOWN, None, Phase.EXPIRED),
+    "unreadable": work_holder.Answer(work_holder.State.UNKNOWN, None, Phase.UNREADABLE),
+}
+
+
 def _observer(
     *sessions: str,
-    registry: lease.RegistryState = "missing",
+    registry: str = "missing",
     supervisor: tuple[str | None, bool] = (None, False),
     alive: bool | None = None,
     process: ProcessIdentity | None = None,
@@ -45,7 +57,7 @@ def _observer(
     return lease.Observer(
         "here",
         frozenset(sessions),
-        lambda _session: registry,
+        lambda _session: _ANSWERS[registry],
         supervisor=lambda: supervisor,
         alive=lambda _identity: alive,
         process=process,
@@ -65,7 +77,7 @@ _ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, 
         ),
         pytest.param(
             _owner(kind=lease.Kind.DELEGATE, process=None),
-            _observer(registry="terminal"),
+            _observer(registry="handed-on"),
             _KEEP,
             _ALIVE,
             id="delegate-finished-but-registered",
@@ -79,9 +91,9 @@ _ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, 
         ),
         pytest.param(
             _owner(kind=lease.Kind.DELEGATE, process=None),
-            _observer(registry="released"),
+            _observer(registry="unknown"),
             _KEEP,
-            _ALIVE,
+            _UNKNOWN,
             id="delegate-retention-expired-is-resumable",
         ),
         pytest.param(
@@ -142,36 +154,13 @@ _ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, 
         pytest.param(_legacy(delegated=True), _observer(registry="running"), _KEEP, _ALIVE, id="legacy-running-delegate"),
         pytest.param(_legacy(delegated=True), _observer(registry="stopped"), _RELEASE, _ENDED, id="legacy-stopped-delegate"),
         pytest.param(
-            _legacy(delegated=True), _observer(registry="released"), _KEEP, _UNKNOWN, id="legacy-retention-expired-delegate"
+            _legacy(delegated=True), _observer(registry="unknown"), _KEEP, _UNKNOWN, id="legacy-retention-expired-delegate"
         ),
     ],
 )
 def test_judge(held: lease.Holder, observer: lease.Observer, action: lease.Action, status: lease.Status) -> None:
     verdict = lease.judge(held, now=_NOW, observer=observer, updated=_NOW - datetime.timedelta(hours=23))
     assert (verdict.action, verdict.status) == (action, status)
-
-
-@pytest.mark.parametrize(
-    ("resolution", "expected"),
-    [
-        pytest.param(
-            session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="stopped"),
-            "stopped",
-            id="stopped",
-        ),
-        pytest.param(
-            session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="retention_expired"),
-            "released",
-            id="retention-expired",
-        ),
-        pytest.param(session_registry.SessionResolution(session_registry.Resolution.TERMINAL), "terminal", id="terminal"),
-    ],
-)
-def test_registry_state_separates_stopped_from_resumable_release(
-    monkeypatch: pytest.MonkeyPatch, resolution: session_registry.SessionResolution, expected: str
-) -> None:
-    monkeypatch.setattr(session_registry, "resolve", lambda _session_id, **_options: resolution)
-    assert lease._registry_state("session-a") == expected
 
 
 @pytest.mark.parametrize("held", [_owner(), _owner(kind=lease.Kind.DELEGATE, process=None)], ids=["conversation", "delegate"])
@@ -280,115 +269,32 @@ def test_release_trace_keeps_the_user_comment(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("delegator", "action", "status"),
-    [
-        pytest.param(False, _RELEASE, _ENDED, id="delegator-ended"),
-        pytest.param(True, _KEEP, _ALIVE, id="delegator-continues"),
-        pytest.param(None, _KEEP, _ALIVE, id="delegator-unknown"),
-    ],
+    ("registry", "action", "status"),
+    [("ended", _RELEASE, _ENDED), ("handed-on", _KEEP, _ALIVE), ("unknown", _KEEP, _UNKNOWN)],
 )
 @pytest.mark.parametrize(
     "held",
     [_owner(kind=lease.Kind.DELEGATE, process=None), _legacy(delegated=True, session="session-a")],
     ids=["owner", "legacy"],
 )
-def test_retention_expired_delegate_returns_only_when_its_delegator_ended(
-    held: lease.Holder, delegator: bool | None, action: lease.Action, status: lease.Status
+def test_ended_delegate_returns_only_when_nobody_can_continue(
+    held: lease.Holder, registry: str, action: lease.Action, status: lease.Status
 ) -> None:
-    asked: list[str] = []
-
-    def continues(session: str) -> bool | None:
-        asked.append(session)
-        return delegator
-
-    observer = dataclasses.replace(_observer(registry="released"), delegator=continues)
+    observer = _observer(registry=registry)
     verdict = lease.judge(held, now=_NOW, observer=observer, updated=_NOW - datetime.timedelta(hours=23))
-    expected_status = _UNKNOWN if isinstance(held, lease.Lease) and action is _KEEP else status
-    assert (verdict.action, verdict.status) == (action, expected_status)
-    assert asked == ["session-a"]
+    assert (verdict.action, verdict.status) == (action, status)
 
 
 def test_retention_expired_delegate_is_released_with_trace(tmp_path: pathlib.Path) -> None:
     remote, host_a, _ = _clones(tmp_path, _owner(host=lease.host_name(), kind=lease.Kind.DELEGATE, process=None))
-    observer = dataclasses.replace(_local_observer(), resolve=lambda _session: "released", delegator=lambda _session: False)
+    observer = dataclasses.replace(_local_observer(), trace=lambda _session: _ANSWERS["ended"])
     result = lease.reconcile(host_a, now=_NOW, observer=observer)
     assert result is not None and [name for name, _ in result.released] == [_NAME]
     data, body = _remote_state(remote)
     assert data["state"] == "inbox" and lease.KEY not in data
     assert lease.RELEASE_HEADING not in body
     trace = _remote_history(remote)
-    assert "保持期限の失効" in trace and "委譲元もこのホストで終わった" in trace
-
-
-def _registry(
-    monkeypatch: pytest.MonkeyPatch,
-    launchers: dict[str, str],
-    states: dict[str, session_registry.SessionResolution],
-    *,
-    supervisor: tuple[str | None, bool] = (None, False),
-    roots: dict[str, bool] | None = None,
-) -> None:
-    monkeypatch.setattr(lease.session_launchers, "launcher_of", launchers.get)
-    monkeypatch.setattr(
-        session_registry,
-        "resolve",
-        lambda session, **_options: states.get(
-            session, session_registry.SessionResolution(session_registry.Resolution.MISSING)
-        ),
-    )
-    monkeypatch.setattr(lease, "_supervisor_state", lambda: supervisor)
-
-    class _Root:
-        def __init__(self, alive: bool) -> None:
-            self.alive = alive
-
-        def exists(self) -> bool:
-            return self.alive
-
-    known = roots or {}
-    monkeypatch.setattr(
-        session_activity,
-        "recorded_root_process",
-        lambda session: _Root(known[session]) if session in known else None,
-    )
-
-
-_RUNNING = session_registry.SessionResolution(session_registry.Resolution.RUNNING)
-_TERMINAL = session_registry.SessionResolution(session_registry.Resolution.TERMINAL)
-_EXPIRED = session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="retention_expired")
-_STOPPED_RELEASE = session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="stopped")
-
-
-@pytest.mark.parametrize(
-    ("launchers", "states", "supervisor", "roots", "expected"),
-    [
-        pytest.param({"child": "root"}, {}, (None, False), {"root": False}, False, id="root-conversation-ended"),
-        pytest.param({"child": "root"}, {}, (None, False), {"root": True}, True, id="root-conversation-alive"),
-        pytest.param({"child": "root"}, {}, (None, False), {}, None, id="root-conversation-unrecorded"),
-        pytest.param({"child": "lane"}, {"lane": _RUNNING}, (None, False), {}, True, id="running-delegator"),
-        pytest.param({"child": "lane"}, {"lane": _STOPPED_RELEASE}, (None, False), {}, False, id="stopped-delegator"),
-        pytest.param(
-            {"child": "lane", "lane": "root"}, {"lane": _TERMINAL}, (None, False), {"root": False}, False, id="via-terminal"
-        ),
-        pytest.param(
-            {"child": "lane", "lane": "root"}, {"lane": _EXPIRED}, (None, False), {"root": True}, True, id="via-expired"
-        ),
-        pytest.param({"child": "loop"}, {}, ("loop", True), {}, True, id="supervisor-running"),
-        pytest.param({"child": "loop"}, {}, ("loop", False), {"loop": False}, None, id="supervisor-restarting"),
-        pytest.param({}, {}, (None, False), {}, None, id="launcher-unrecorded"),
-        pytest.param({"child": "a", "a": "child"}, {"a": _TERMINAL}, (None, False), {}, None, id="cycle"),
-    ],
-)
-def test_delegator_continues_follows_the_launcher_chain(  # noqa: PLR0913
-    monkeypatch: pytest.MonkeyPatch,
-    launchers: dict[str, str],
-    states: dict[str, session_registry.SessionResolution],
-    supervisor: tuple[str | None, bool],
-    roots: dict[str, bool],
-    expected: bool | None,
-) -> None:
-    _registry(monkeypatch, launchers, states, supervisor=supervisor, roots=roots)
-    assert lease._delegator_continues("child") is expected
+    assert "着手した委譲先の会話が終わり" in trace and "委譲元もこのホストで終わった" in trace
 
 
 def test_other_host_item_is_neither_released_nor_rewritten(tmp_path: pathlib.Path) -> None:
@@ -676,43 +582,6 @@ def test_delegate_that_is_not_the_supervisor_is_still_a_delegate_owner() -> None
     environ = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "lane", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
     held = lease.acquire(_NOW, environ, lease.Context(supervisor_id=lambda: "supervisor", conversation_process=lambda _s: None))
     assert (held.kind, held.session) == (lease.Kind.DELEGATE, "lane")
-
-
-def test_delegator_continues_across_rotated_orchestrator_under_running_supervisor(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    reg_dir = tmp_path / "registry"
-    reg_dir.mkdir()
-    monkeypatch.setattr(lease.session_launchers, "registry_directory", lambda _root: reg_dir)
-    (reg_dir / "lane-a.json").write_text(
-        '{"launcher_session_id": "orch-old", "released_reason": "retention_expired"}\n', encoding="utf-8"
-    )
-    (reg_dir / "orch-old.json").write_text('{"launcher_session_id": "sup-1", "released_reason": "stopped"}\n', encoding="utf-8")
-    (reg_dir / "sub-b.json").write_text(
-        '{"launcher_session_id": "mid-stopped", "released_reason": "retention_expired"}\n', encoding="utf-8"
-    )
-    (reg_dir / "mid-stopped.json").write_text(
-        '{"launcher_session_id": "parent-conv", "released_reason": "stopped"}\n', encoding="utf-8"
-    )
-
-    def _resolve(session_id: str, **_options: object) -> typing.Any:
-        if session_id == "orch-old":
-            return _STOPPED_RELEASE
-        if session_id == "mid-stopped":
-            return _STOPPED_RELEASE
-        if session_id == "parent-conv":
-            return _RUNNING
-        return session_registry.SessionResolution(session_registry.Resolution.MISSING)
-
-    monkeypatch.setattr(session_registry, "resolve", _resolve)
-
-    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-1", True))
-    assert lease._delegator_continues("lane-a") is True  # noqa: SLF001
-    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-1", False))
-    assert lease._delegator_continues("lane-a") is None  # noqa: SLF001
-    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-2", True))
-    assert lease._delegator_continues("lane-a") is False  # noqa: SLF001
-    assert lease._delegator_continues("sub-b") is False  # noqa: SLF001
 
 
 @pytest.mark.parametrize("attachment", [True, False])

@@ -10,7 +10,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.loop import orchestrator_status, supervisor_records, throughput
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.message_format import auto_message
@@ -419,8 +419,8 @@ async def test_continuing_failures_do_not_create_another_request(
     }
     state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: process_loop_status.History({}, {}))
-    monkeypatch.setattr(process_loop_status, "orchestrator_display", lambda *_args: "停止")
+    monkeypatch.setattr(throughput, "read_history", lambda *_args, **_kwargs: throughput.History({}, {}))
+    monkeypatch.setattr(orchestrator_status, "orchestrator_display", lambda *_args: "停止")
     (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):

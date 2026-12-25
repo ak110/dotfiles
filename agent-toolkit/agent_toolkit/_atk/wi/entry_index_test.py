@@ -7,9 +7,10 @@ import typing
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, wi_operations, wi_presentation
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.serve import wi_operations, wi_presentation
 from agent_toolkit._atk.wi import entry_index
 
 

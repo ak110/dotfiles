@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     claude_retry_record,
     claude_settings,
     configured_model,
+    connection_plan,
     engine_types,
     resume_waits,
     session_errors,
@@ -36,6 +37,7 @@ from agent_toolkit._agents_server.file_operations import finish_task, run_file_o
 from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
+from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import claude_usage_limit, process_tree
 from agent_toolkit._common.claude_connection import ConnectionKind
 
@@ -64,7 +66,7 @@ async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_
     if (
         data.get("error_status") == 429
         and session.claude_connection == "subscription"
-        and "credits" in session.claude_connection_failures
+        and "credits" in session.claude_blocks
         and (session.api_error is None or session.api_error.get("attempt") != data.get("attempt"))
     ):
         attempt, max_retries, delay = (
@@ -230,11 +232,11 @@ class ClaudeStream(ClaudeTurns):
                 claude_role=engine_types.claude_session_role(model_type),
                 context_deliveries=deliveries,
             )
-            session.claude_connection = connection_kind
-            if existing_session is None and (failed := resume_waits.FAILED_CONNECTIONS.get()) is not None:
-                failed.apply_to(session)
+            connection_plan.use(session, claude_connection.Connection(connection_kind, api_env_file))
+            if existing_session is None and (blocks := connection_plan.STARTING_BLOCKS.get()) is not None:
+                session.claude_blocks = dict(blocks)
+            connection_plan.answered(session)
             session.confirmed_connection = confirmed_connection
-            session.claude_api_env_file = api_env_file
             session.claude_credit_source = credit_source
             if payg is not None and payg.session is None:
                 payg.bind(session)
@@ -559,6 +561,7 @@ class ClaudeStream(ClaudeTurns):
                 session.api_error = None
                 session.usage_retry_since = None
                 session.usage_limit = None
+                connection_plan.answered(session)
                 if session.usage_limit_resume_at is not None:
                     resume_waits.clear_usage_limit_wait(session)
                 session.observe_model_output()

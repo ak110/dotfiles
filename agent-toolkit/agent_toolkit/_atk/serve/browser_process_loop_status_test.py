@@ -9,6 +9,7 @@ import typing
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.loop import orchestrator_status, repository_counts
 from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._testing import wi_entry_files
@@ -32,7 +33,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
     now = start
     display: str | None = "動作中"
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(process_loop_status, "orchestrator_display", lambda *_args: display)
+    monkeypatch.setattr(orchestrator_status, "orchestrator_display", lambda *_args: display)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -320,7 +321,7 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         _repository("warehouse-inventory-synchronizer", (128, 0, 1024)),
         *(_repository(f"repo-{number}", (0, 0, 0)) for number in range(18)),
     ]
-    monkeypatch.setattr(process_loop_status, "repositories", lambda _operations, _now: rows)
+    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -376,7 +377,7 @@ async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_b
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     summary = "未割当2件、レーンに割り当て済み3件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
     rows = [{"name": f"github.com/example/project-{i}", "summary": summary} for i in range(8)]
-    monkeypatch.setattr(process_loop_status, "repositories", lambda _operations, _now: rows)
+    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": width, "height": height})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")

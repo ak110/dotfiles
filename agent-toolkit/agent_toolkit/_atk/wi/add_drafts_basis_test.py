@@ -126,7 +126,7 @@ def test_pending_integration_as_basis(tmp_path, capsys, destination, changed, wr
         assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 1
         assert not _saved(tmp_path)
     else:
-        assert "未統合" in preview.out and not preview.err
+        assert "未取り込み" in preview.out and not preview.err
         assert "共通祖先から" in preview.out
         assert _NOTE not in preview.out
         assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 0

@@ -232,7 +232,8 @@ if os.environ.get("FAKE_SESSION_LIMIT_COUNT"):
         assert args[args.index("--output-format") + 1] == "stream-json" and "--verbose" in args
         if rejected:
             print(json.dumps({{"type": "rate_limit_event", "rate_limit_info": {{
-                "status": "rejected", "rateLimitType": os.environ["FAKE_LIMIT_TYPE"], "resetsAt": 1010
+                "status": "rejected", "rateLimitType": os.environ["FAKE_LIMIT_TYPE"],
+                "resetsAt": int(os.environ.get("FAKE_LIMIT_RESETS_AT", "1010"))
             }}}}), flush=True)
             if os.environ.get("FAKE_USAGE_LIMIT_RETRY"):
                 print(json.dumps({{"type": "api_retry", "error_status": 429}}), flush=True)

@@ -11,11 +11,12 @@ from agent_toolkit._agents_server import (
     managed_interrupt,
     manager_start,
     manager_start_lifecycle,
+    tool_arguments,
 )
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
 from agent_toolkit._atk import antigravity_usage, claude_connection, config_resolution
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk.loop import cli
+from agent_toolkit._atk.loop import claude_guard, cli
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import claude_quota_guard
 from agent_toolkit._testing import legacy_registry, limit_policies
@@ -170,6 +171,8 @@ def test_start_refusal_tells_new_work_to_wait_and_finishing_work_to_pass_the_rea
         launch_admission.check_claude_quota("execute", new_work=True)
     next_action = caught.value.next_action or ""
     assert "claude_quota_override" in next_action and "新しい作業" in next_action
+    named = [item for item in tool_arguments.START if item.flags and f"`{item.name}" in next_action]
+    assert named and all(item.flags[0] in next_action for item in named)
     launch_admission.check_claude_quota("execute", new_work=False)
 
 
@@ -282,7 +285,6 @@ def test_agy_counts_as_another_candidate_only_with_quota_left(monkeypatch, exhau
 def test_status_lines_follow_the_same_judgement(
     tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], percent, stopped
 ) -> None:
-    from agent_toolkit._atk.serve import process_loop_status
     from agent_toolkit._testing.config_support import _main
 
     now = _observe(monkeypatch, 0.3 * 168, percent)
@@ -290,13 +292,14 @@ def test_status_lines_follow_the_same_judgement(
     assert blocked is stopped
     line = cli.claude_guard_line(now)
     assert ("新規起動を停止中" in line) is stopped
-    assert isinstance(process_loop_status.claude_guard_state(now), str) is stopped
+    assert isinstance(claude_guard.claude_guard_state(now), str) is stopped
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護:"))
     assert ("現在停止中" in guard_line) is stopped
     if stopped and percent < 100:
         assert "理由 使用率が前回のリセットからの経過の割合を超えている" in line and "解除見込み" in line
-        assert "着手済みの作業を仕上げる起動は`claude_quota_override`を付けて起動できる" in line
+        assert "着手済みの作業を仕上げる起動は`claude_quota_override`" in line
+        assert "`--claude-quota-override <理由>`）を付けて起動できる" in line
     assert "不明" in cli.claude_guard_line(now + 3600)
 
 

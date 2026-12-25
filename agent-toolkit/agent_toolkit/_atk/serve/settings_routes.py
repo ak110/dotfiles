@@ -16,8 +16,8 @@ from agent_toolkit._atk import (
     outcome,
 )
 from agent_toolkit._atk.serve import read_thread, remote_reads, retained, sessions_models
-from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
 from agent_toolkit._common import env_values, storage_locations, usage_settings
@@ -81,23 +81,17 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unsent_remote_save() from error
     except subprocess.TimeoutExpired as error:
         raise _unconfirmed_remote_save() from error
-    if result.returncode == 255 or (runner is config_access.run_unelevated and result.returncode in {124, 125}):
+    if result.returncode == 255:
         raise _unconfirmed_remote_save()
+    if runner is config_access.run_unelevated and result.returncode in {124, 125}:
+        reason = config_access.known_failure_reason(result)
+        raise _unconfirmed_remote_save(f"（{reason}）" if reason else "")
     if result.returncode != 0:
-        if (failure := _remote_failure(result.stderr)) is not None:
+        if (failure := config_access.remote_failure(result.stderr)) is not None:
             raise WebInputError(failure[0], next_action=failure[1])
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
 
     return (result.stderr or b"").decode("utf-8", errors="replace")
-
-
-def _remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
-    lines = iter((stderr or b"").decode("utf-8", errors="replace").splitlines())
-    reason = next((line.removeprefix("失敗: ") for line in lines if line.startswith("失敗: ")), None)
-    action = next((line.removeprefix("次の操作: ") for line in lines if line.startswith("次の操作: ")), None)
-    if not reason or not action:
-        return None
-    return reason, action
 
 
 def _unsent_remote_save() -> WebInputError:
@@ -107,9 +101,9 @@ def _unsent_remote_save() -> WebInputError:
     )
 
 
-def _unconfirmed_remote_save() -> WebInputError:
+def _unconfirmed_remote_save(detail: str = "") -> WebInputError:
     return WebInputError(
-        "保存処理の結果を確認できません",
+        f"保存処理の結果を確認できません{detail}",
         next_action="設定画面を再読み込みし、SSH先の現在の値を確認する",
     )
 

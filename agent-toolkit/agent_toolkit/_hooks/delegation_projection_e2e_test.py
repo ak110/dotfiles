@@ -11,8 +11,8 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._atk import serve_config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state

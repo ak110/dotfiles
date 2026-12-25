@@ -39,7 +39,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.next_action import recover_from_failure, report
 from agent_toolkit._git import command as _git_command
 from session_conversation_arrivals import ARRIVAL_KIND
 from session_review_prepare_candidates import (
@@ -107,7 +107,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-only",
         action="store_true",
-        help="引き継ぎ用の会話の流れと、会話の記録のうち対象にした範囲を保存する。"
+        help="引き継ぎ用の会話の流れと、セッション記録のうち対象にした範囲を保存する。"
         "全量分析・候補文書・統計・failure ledgerは生成・更新しない。",
     )
     extent = parser.add_mutually_exclusive_group()
@@ -271,7 +271,7 @@ def _unconfirmed_lines(events: list[dict[str, Any]], recovered: list[dict[str, A
                 "NULで始まる断片の行は、前後の完全な行のordinalが連続する場合だけ解析対象から除いた（除外と表示する）。"
                 "途切れた断片と完全な記録が連結された行は、断片だけを除いて後半の記録を同じ行番号で読んだ"
                 "（断片に対応する完全な本文が同じ記録にあればその行番号、無ければ「同じ記録に完全な本文なし」と表示する）。"
-                "会話の記録は変更していない。全件はbundle/recovered.jsonlへ保持する。",
+                "セッション記録は変更していない。全件はbundle/recovered.jsonlへ保持する。",
                 *(_recovered_line(event) for event in recovered[:10]),
             ]
         )
@@ -288,7 +288,14 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
     if args.agents_session_id is not None:
         try:
             if agents_db.is_agent_id(args.agents_session_id):
-                args.agents_session_id = (agents_db.read(args.agents_session_id) or {}).get("conversation_id") or ""
+                agent_id = args.agents_session_id
+                args.agents_session_id = (agents_db.read(agent_id) or {}).get("conversation_id") or ""
+                if previous := [name for name in agents_db.conversation_history(agent_id) if name != args.agents_session_id]:
+                    report(
+                        f"{agent_id}は途中で会話が替わっており、読んだのは最新の会話だけです。"
+                        f"前の会話（古い順）: {', '.join(previous)}",
+                        next_action="前の会話も要るなら、そのIDを`--agents-session-id`へ1つずつ渡して実行してください",
+                    )
             resolution = session_registry.resolve_conversation(args.agents_session_id)
             info = resolution.resume_info or resolution.handoff_info
             if info is None:

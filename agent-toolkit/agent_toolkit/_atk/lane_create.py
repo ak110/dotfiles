@@ -350,7 +350,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 _reopen(saved, reopened)
                 _lane_records.save(path, saved)
             try:
-                claims = _claim(callers, current, requested=set(current["lane_wis"]) - set(previous_wis))
+                claims = _claim(callers, existing, requested=set(current["lane_wis"]) - set(previous_wis))
             except BaseException as error:
                 if note := _restore_wis(common, scope, path, previous_wis, existing["wis"]):
                     raise ValueError(f"{str(error).rstrip('。')}。{note}") from error
@@ -472,7 +472,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _require_unshared_wis(common, args.base_branch, path, allocated)
             _lane_records.save(path, record)
         try:
-            claims = _claim(callers, _lane_records.allocation(record), requested=set(allocated))
+            claims = _claim(callers, record, requested=set(allocated))
         except BaseException:
             _lane_records.retire_record(path, lock)
             raise
@@ -486,10 +486,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         return dict(record, record_path=str(path), reused=False, **claims.result())
 
 
-def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
+def _claim(callers: frozenset[str], record: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
     """割り当ての未処置のWIに着手する。 pyfltr: allow-comment(判断の理由)"""
-    pending = set(current["remaining_wis"])
-    return _lane_claims.claim(pending, callers, requested=requested & pending)
+    pending = set(_lane_records.allocation(record)["remaining_wis"])
+    return _lane_claims.claim(pending, callers, requested=requested & pending, handed=_lane_claims.handed_off(record))
 
 
 def _restarted(record: dict[str, typing.Any], callers: frozenset[str]) -> set[str]:
@@ -622,7 +622,7 @@ def _validate_wi_shrink(
 ) -> bool:
     """WI縮小の可否を検証し、branchを動かさずにwisだけを更新してよいかを返す。
 
-    外すWIのすべてが他会話リース中の場合だけbranch非移動の縮小（True）とし、
+    外すWIのすべてが他会話の所有中の場合だけbranch非移動の縮小（True）とし、
     通常WIを含む縮小は既存の再利用経路（False）へ渡す。 pyfltr: allow-comment(判断の理由)
     """
     if remaining_foreign := _lane_records.foreign_leases_for_wis(args.wi, callers, local_only=False):
@@ -642,7 +642,7 @@ def _validate_wi_shrink(
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
-            Check.OWNER.explain(f"統合の途中（{phase}）のレーンからはWIを外せない。統合の完了後に同じ指定で再実行する")
+            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンからはWIを外せない。取り込みの完了後に同じ指定で再実行する")
         )
     if local_foreign := _lane_records.foreign_leases_for_wis(removed, callers, local_only=True):
         if not force:
@@ -668,8 +668,8 @@ def _validate_wi_shrink(
 def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
     """既存の割当をすべて含めてWIを足すだけの指定かを返す。
 
-    統合準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
-    `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、統合の集合が変わるため足さずに止める。
+    取り込み準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
+    `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、取り込みの集合が変わるため足さずに止める。
     pyfltr: allow-comment(判断の理由)
     """
     if args.commands_file is not None:
@@ -678,11 +678,11 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
 
 
 def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
-    """WIを足す時に、branchを統合先へ進めずに済むか。統合の途中なら断る。 pyfltr: allow-comment(判断の理由)"""
+    """WIを足す時に、branchを統合先へ進めずに済むか。取り込みの途中なら断る。 pyfltr: allow-comment(判断の理由)"""
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
-            Check.OWNER.explain(f"統合の途中（{phase}）のレーンへはWIを足せない。統合の完了後に同じ指定で再実行する")
+            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンへはWIを足せない。取り込みの完了後に同じ指定で再実行する")
         )
     worktree = pathlib.Path(existing["worktree"])
     if not existing.get("ready") or existing.get("recovery") or not worktree.is_dir():

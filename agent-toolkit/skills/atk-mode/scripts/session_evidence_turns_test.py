@@ -68,9 +68,9 @@ def test_public_bundle_preserves_each_completed_turn(
 ) -> None:
     parent = tmp_path / "parent.jsonl"
     support.write_jsonl(parent, [{"type": "user", "message": {"role": "user", "content": "最初の依頼"}}])
-    first_body = "実装完了\n検証結果: 成功\n画面差分: なし\n" + "長文" * 1500 + "\n気付いた改善点: 回収をまとめる。"
+    first_body = "実装完了\n検証結果: 成功\n画面・通知の変更: なし\n" + "長文" * 1500 + "\n気付いた改善点: 回収をまとめる。"
     first = _turn(runtime, first_body)
-    bodies = [first_body, "続行できない理由: 必要な入力が無い。", "実装完了\n検証結果: 成功\n画面差分: なし"]
+    bodies = [first_body, "続行できない理由: 必要な入力が無い。", "実装完了\n検証結果: 成功\n画面・通知の変更: なし"]
     all_entries = [entry for body in bodies for entry in _turn(runtime, body)]
     results: list[list[dict]] = []
     for name, entries in (("before", first), ("after", all_entries)):

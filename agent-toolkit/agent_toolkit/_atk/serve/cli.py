@@ -13,7 +13,8 @@ import traceback
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
 
-from agent_toolkit._atk.serve import log_file, stop_report, versions
+from agent_toolkit._atk import service_versions as versions
+from agent_toolkit._atk.serve import log_file, stop_report
 from agent_toolkit._common import (
     agents_generation_index,
     log_files,
@@ -24,9 +25,9 @@ from agent_toolkit._common import (
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import for_error
+lazy from agent_toolkit._atk import serve_config as _atk_serve_config
 lazy from agent_toolkit._atk import weekly_command as _weekly_command
 lazy from agent_toolkit._atk.serve import app as _atk_serve_app
-lazy from agent_toolkit._atk.serve import config as _atk_serve_config
 lazy from agent_toolkit._atk.serve import state as _atk_serve_state
 lazy from agent_toolkit._atk.serve.agent_routes import AgentListing
 lazy from agent_toolkit._atk.wi import sync as _wi_sync

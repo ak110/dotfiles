@@ -1,5 +1,5 @@
-import {BASE_PATH, formatDisplayTime, requireAnswer, setBusy, textWithIdentifiers, unansweredText, loadingState} from "./common.js";
-import {writeRequest} from "./write_request.js";
+import {BASE_PATH, formatDisplayTime, setBusy, textWithIdentifiers, loadingState} from "./common.js";
+import {settleAnswer, writeRequest} from "./write_request.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
 
@@ -34,34 +34,30 @@ function setDirectivesResult(text, kind) {
   else delete directivesResult.dataset.tone;
   directivesResult.setAttribute("role", kind === "error" ? "alert" : "status");
   directivesResult.textContent = text;
+  if (text && directivesBody.contains(document.activeElement)) directivesResult.scrollIntoView({block: "nearest"});
 }
 
 async function releaseKeptDirective(id, button) {
   if (button.getAttribute("aria-disabled") === "true") return;
   setBusy(button, true);
   setDirectivesResult("", "");
-  try {
-    const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
+  const {state, payload, message} = await settleAnswer(
+    writeRequest(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-    }));
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      setDirectivesResult(data.error ?? `解除の伝言を送れません（HTTP ${response.status}）。`, "error");
-      setBusy(button, false);
-      button.focus();
-      return;
-    }
-    setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${data.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
-    setBusy(button, false);
-    button.setAttribute("aria-disabled", "true");
-    directivesResult.focus();
-    void refreshDirectives(view.wanted);
-  } catch {
-    setDirectivesResult(unansweredText("解除の伝言を送れた", "一覧を見て、指示が残り続けるならもう一度押してください。"), "error");
-    setBusy(button, false);
+    }),
+    {action: `指示 ${id} の解除を送れ`, check: "一覧を見て、指示が残り続けるならもう一度押してください。"},
+  );
+  setBusy(button, false);
+  if (state !== "done") {
     button.focus();
+    setDirectivesResult(message, "error");
+    return;
   }
+  setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${payload.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
+  button.setAttribute("aria-disabled", "true");
+  directivesResult.focus();
+  void refreshDirectives(view.wanted);
 }
 
 function renderDirectiveRow(row, {releasable}) {

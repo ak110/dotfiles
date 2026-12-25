@@ -92,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
             saved = True
             shared = sync.has_remote(notes)
             if shared:
-                sync.push_pending_commits(notes)
+                with git_sync.undisplaced([path.relative_to(notes).as_posix()]):
+                    sync.push_pending_commits(notes)
                 if not git_sync.remote_contains_head(notes, run_git=sync.run_git):
                     raise ValueError("共有先への到達を確認できない")
             outcome.report_success(f"確認記録を{'共有先へ同期した' if shared else 'ローカルだけに保存した'}: {path}")

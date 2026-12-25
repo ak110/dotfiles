@@ -33,8 +33,6 @@ logger = logging.getLogger(__name__)
 CODEX_HOME = Path.home() / ".codex"
 _TIMEOUT = 60.0
 _FAILURE_OUTPUT_LIMIT = 2000
-# nativeのoperation lock最大375秒、停止猶予最大300秒、強制終了確認10秒、起動30秒と応答の余裕。
-# pyfltr: allow-comment(判断の理由)
 _SAVED_CACHE_RETRY = (
     "次回のupdate-dotfilesが退避先から戻します。解消しない場合は退避先を変更せず、"
     "表示された内容とパスをdotfilesの作者へ報告してください。"
@@ -42,21 +40,6 @@ _SAVED_CACHE_RETRY = (
 
 _PLUGIN_ADD_DIAGNOSTIC = "原因はupdate-dotfiles logsで、`plugin add`を含む`codex`の行を確認してください。"
 
-_CODEX_PLUGIN_RESTART_NOTICE = post_apply_outcome.PostApplyNotice(
-    message=(
-        "Codex pluginを変更した。app-server daemonは自動再起動しない。"
-        "更新を担当するエージェント: "
-        "対象daemonの全クライアントを管理できる保守時間に、新規接続を止め、すべての進行中の作業が終わるまで待つ。"
-        "その後に次のコマンドを実行する。daemonへの接続を判定し、接続が無ければ再起動して"
-        "終了コード0を返す（daemonが停止中なら再起動せず0）。"
-        "接続があるか無接続を確定できなければ、接続元か理由と次の操作を示して再起動せず終了コード2を返すため、延期して示された時機に再実行する。"
-        "Codexの会話から実行した場合は実行元の接続を分けて示し、実行元だけなら再起動しない。"
-        "判定だけを行うには`--check`を付ける。手段と制約はdocs/guide/codex-guide.mdの「プラグイン更新の反映」にある。"
-        "ユーザーに再起動を依頼しない。"
-    ),
-    command="codex-daemon-restart",
-    warning=False,
-)
 _CODEX_EXECUTABLE: contextvars.ContextVar[Path] = contextvars.ContextVar("codex_executable", default=Path("codex"))
 
 _UNUSED_PLUGINS: tuple[str, ...] = ("compact-plus@compact-plus",)
@@ -270,11 +253,6 @@ def _outcome(
     return post_apply_outcome.PostApplyOutcome(changed=changed, notices=tuple(dict.fromkeys(notices)), deferred=deferred)
 
 
-def _append_restart_notice_if_daemon_running(notices: list[post_apply_outcome.PostApplyNotice]) -> None:
-    if _command(["app-server", "daemon", "version"]):
-        notices.append(_CODEX_PLUGIN_RESTART_NOTICE)
-
-
 def _codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME", CODEX_HOME))
 
@@ -416,6 +394,7 @@ def _sync_local_plugin(
             _stage_update(root, destination, plugin_id, toolkit_plugin=toolkit_plugin)
         else:
             _install_directly(cache_root, saved_root, version, plugin_id, toolkit_plugin=toolkit_plugin)
+        codex_plugin_cache.stamp_installed(destination)
         if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
             if toolkit_plugin:
@@ -494,7 +473,6 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
             )
             continue
         changed = True
-        _append_restart_notice_if_daemon_running(notices)
     return _outcome(changed, notices, deferred=deferred)
 
 
@@ -622,16 +600,12 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             )
             return _outcome(changed, notices, deferred=unused_deferred)
         local_changed = False
-        plugin_updated = False
         deferred = False
         for _name, plugin_name, version in resolved_targets:
             _known, current = _installed(before, f"{plugin_name}@{marketplace_name}")
             plugin_changed, plugin_deferred = _sync_local_plugin(root, marketplace_name, plugin_name, version, current, notices)
-            plugin_updated = plugin_updated or (plugin_changed and (current is None or current.get("version") != version))
             local_changed = local_changed or plugin_changed
             deferred = deferred or plugin_deferred
-        if plugin_updated:
-            _append_restart_notice_if_daemon_running(notices)
         return _outcome(changed or local_changed, notices, deferred=deferred or unused_deferred)
     except RuntimeError as error:
         logger.warning(

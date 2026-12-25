@@ -14,7 +14,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import restore
+from agent_toolkit._atk.wi import restore, rework
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
@@ -24,6 +24,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
     WI_OBSERVED_BY_KEY,
+    WI_REWORK_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -165,6 +166,7 @@ def _apply_transition(
                     data.pop(key, None)
         if handoff and path.name in handoff:
             data["merge_branch"], result = handoff[path.name]
+            data[WI_REWORK_KEY] = rework.handed_off()
             body = body.rstrip() + "\n\n" + result
         if action == "return-to-inbox":
             if next_step is not None:
@@ -331,7 +333,7 @@ def transition_entries(
         )
         if actor_is_agent and normalized_force_lease is not None:
             _outcome.report_warning(
-                "自分が所有しないWIを拒否する検査（リース不一致）を--force-leaseにより飛ばした"
+                "自分が所有しないWIを拒否する検査（所有の不一致）を--force-leaseにより飛ばした"
                 f"（理由: {normalized_force_lease}）",
                 next_action="飛ばした理由と、コマンド・所有の記録の不具合を報告に残し、必要なら再発防止のAWIを起票してください",
             )

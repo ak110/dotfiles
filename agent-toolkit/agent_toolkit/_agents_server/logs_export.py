@@ -9,7 +9,7 @@ import typing
 
 from agent_toolkit._agents_server import logs_markdown, logs_since, record_paths
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._common import display_time, host_homes
+from agent_toolkit._common import agents_db, display_time, host_homes
 from agent_toolkit._common.next_action import recover_from_failure, report, report_failure
 
 MISSING_RECORD_NEXT_ACTION = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
@@ -31,6 +31,37 @@ class RecordTarget:
     started_at: str | None
 
 
+@dataclasses.dataclass(frozen=True)
+class Conversation:
+    session_id: str
+    record: record_paths.SessionRecord
+
+
+def conversations_of(session_id: str) -> list[Conversation]:
+    known = agents_db.conversation_history(session_id) if agents_db.is_agent_id(session_id) else []
+    found: list[Conversation] = []
+    missing: list[str] = []
+    for conversation in known or [session_id]:
+        record = record_paths.find_session_record(conversation)
+        if record is None:
+            missing.append(conversation)
+        else:
+            found.append(Conversation(conversation, record))
+    if not found:
+        report_failure(f"sessionの記録が見つかりません: {session_id}", next_action=MISSING_RECORD_NEXT_ACTION)
+    elif missing:
+        report(
+            f"{session_id}の会話{len(known)}件のうち{len(missing)}件は記録が見つからず、出力に含まれません: "
+            f"{', '.join(missing)}",
+            next_action="出力に無い会話の分は未確認として扱ってください",
+        )
+    return found
+
+
+def replaced_line(previous: str, following: str) -> str:
+    return f"--- 会話が替わった: {previous} → {following} ---"
+
+
 def export_logs(
     *,
     session_id: str | None,
@@ -44,11 +75,9 @@ def export_logs(
     verbose: bool = False,
 ) -> int:
     if session_id is not None:
-        selected = record_paths.find_session_record(session_id)
-        if selected is None:
-            report_failure(f"sessionの記録が見つかりません: {session_id}", next_action=MISSING_RECORD_NEXT_ACTION)
+        targets = [_target(item.record.engine, item.record.paths[0], item.session_id) for item in conversations_of(session_id)]
+        if not targets:
             return 2
-        targets = [_target(selected.engine, selected.paths[0], session_id)]
     else:
         targets = _bulk_targets(project_dir)
         if latest is not None:
@@ -95,6 +124,8 @@ def export_logs(
             sys.stdout.write(rendered)
             if index + 1 < len(targets):
                 sys.stdout.write("\n")
+                if session_id is not None:
+                    sys.stdout.write(f"{replaced_line(target.session_id, targets[index + 1].session_id)}\n\n")
         else:
             destination = destinations[index]
             try:

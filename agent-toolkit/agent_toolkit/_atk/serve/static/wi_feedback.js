@@ -1,15 +1,11 @@
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, interruptedByShutdown, requireAnswer, setBusy, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, setBusy, timedFetch
 } from "./common.js";
 import {
   byId, entryKey, wiState
 } from "./wi_state.js";
 import {linkWiReferences} from "./wi_reference.js";
-
-export function withNextAction(reason, nextAction) {
-  if (typeof nextAction !== 'string' || !nextAction.trim()) return reason;
-  return `${reason.replace(/[。.]$/, '')}。次の操作: ${nextAction}`;
-}
+import {settleAnswer} from "./write_request.js";
 
 export async function api(path, {timing = {}, ...options} = {}) {
   const route = path.split('?')[0];
@@ -37,16 +33,10 @@ export async function api(path, {timing = {}, ...options} = {}) {
     headers: {'Content-Type': 'application/json', ...(options.headers || {})}
   };
   try {
-    const response = requireAnswer(await timedFetch('wi', BASE_PATH + path, request, timing));
-    const payload = await (response.ok ? response.json() : response.json().catch(() => ({})));
-    if (!response.ok) {
-      const error = new Error(
-        withNextAction(payload.error || `サーバーが処理できませんでした（HTTP ${response.status}）。`, payload.next_action)
-      );
-      error.status = response.status;
-      error.payload = payload;
-      error.outcomeUnknown = Boolean(options.method) && interruptedByShutdown(payload);
-      throw error;
+    const {state, status, payload, reason, error} = await settleAnswer(timedFetch('wi', BASE_PATH + path, request, timing));
+    if (error) throw error;
+    if (state !== 'done') {
+      throw Object.assign(new Error(reason), {status, payload, outcomeUnknown: Boolean(options.method) && state === 'unknown'});
     }
     if (options.method) wiState.keptLists = new Map();
     return payload;

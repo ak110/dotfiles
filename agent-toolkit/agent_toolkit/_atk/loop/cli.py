@@ -11,6 +11,7 @@ from typing import Any
 
 from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.loop import (
+    claude_guard,
     intake_status,
     judgment,
     neglect,
@@ -21,6 +22,7 @@ from agent_toolkit._atk.loop import (
     selection,
     snapshot,
     supervisor_records,
+    throughput,
 )
 from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_status, service, state_file
 from agent_toolkit._atk.wi import assignments, formatters, listing_candidates, unattended_returns
@@ -52,14 +54,12 @@ def _count_text(value: int | None) -> str:
 
 
 def print_throughput(private_notes: pathlib.Path, now: float) -> None:
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
-
-    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
+    counts = throughput.throughput(private_notes, now)
     short, long = counts["windows"]
     print(
         f"採用: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
-        f"（直近3時間の内訳は{process_loop_status.kinds_text(long['kinds'])}、"
+        f"（直近3時間の内訳は{throughput.kinds_text(long['kinds'])}、"
         f"束ねた代表と公開後の確認を含めると{_count_text(long['adopted'])}）"
     )
 
@@ -87,11 +87,11 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
-    from agent_toolkit._atk.wi import entry_index  # noqa: PLC0415
+    from agent_toolkit._atk.loop import host_status, repository_counts  # noqa: PLC0415
+    from agent_toolkit._atk.wi import constants, entry_index  # noqa: PLC0415
 
     now = time.time() if args.at is None else args.at
-    data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
+    data = host_status.collect(private_notes, runner.root(), now)
     running = state_file.is_running(runner.root())
     places = [
         {"place": str(place.current()), "local": True, "state": place_status.RUNNING if running else place_status.STOPPED}
@@ -108,8 +108,8 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
     result: dict[str, Any] = {**data, "places": places}
     if args.at is None:
-        operations = wi_operations.Operations(private_notes, index_cache_path=entry_index.default_cache_path())
-        result["repositories"] = process_loop_status.repositories(operations, now)
+        index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path())
+        result["repositories"] = repository_counts.repositories(private_notes, lambda: index.scan(constants.WI_STATES), now)
         result["stages"] = config_usage_view.stage_models_view()
     if not args.local:
         from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
@@ -258,9 +258,7 @@ def handoff_request_line(directory: pathlib.Path, state: dict[str, Any], *, supe
 
 
 def claude_guard_line(now: float) -> str:
-    from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
-
-    guard = process_loop_status.claude_guard_state(now, explain_release=True)
+    guard = claude_guard.claude_guard_state(now, explain_release=True)
     if isinstance(guard, str):
         text = f"新規起動を停止中。{guard}"
     elif guard is None:
@@ -370,7 +368,7 @@ def build_stop_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="終了待ちにする。新しい仕事を受け付けず、着手済みの仕事が終わったら止まり、PCの再起動後も起動しない",
     )
-    mode.add_argument("--resume", action="store_true", help="終了待ちを解除し、通常の巡回に戻す")
+    mode.add_argument("--resume", action="store_true", help="終了待ちを解除し、通常の動作に戻す")
 
 
 def _cmd_drain(directory: pathlib.Path) -> int:
@@ -409,7 +407,7 @@ def _cmd_resume(directory: pathlib.Path) -> int:
     if result is drain.Resumed.ABSENT:
         outcome.report_success("終了待ちではないため、何も変えなかった")
     else:
-        outcome.report_success("終了待ちを解除した。動いているスーパーバイザーは通常の巡回に戻る")
+        outcome.report_success("終了待ちを解除した。動いているスーパーバイザーは通常の動作に戻る")
     return 0
 
 
@@ -446,7 +444,7 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "field",
         choices=("lane-reason", "report", "selection"),
-        help="その場所の段取り（lane-reason）、画面への点検報告（report）、割り当てなかったWIごとの判断（selection）",
+        help="その場所の段取り（lane-reason）、点検報告（report）、割り当てなかったWIごとの判断（selection）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
     value.add_argument("--text", help="本文。lane-reasonでは記録を置き換える")
@@ -560,7 +558,9 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
     listing.refresh(notes, skip_pull=False, force_pull=args.pull)
     snapshots = listing_candidates.configured_repo_snapshot(notes)
     if not snapshots:
-        outcome.report_warning("巡回の対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる")
+        outcome.report_warning(
+            "process-loopの対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる"
+        )
     lanes = assignments.lane_wis()
     if lanes is None:
         outcome.report_warning(

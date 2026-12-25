@@ -192,7 +192,7 @@ def main() -> None:
         try:
             repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
             if os.environ["GITHUB_REF"].startswith("refs/heads/handoff/"):
-                # 渡した変更は、列の担当がまとめた候補でもう一度確かめる。比較元の違いは見ない。
+                # 渡した変更は、マージキュー担当がまとめた候補でもう一度確かめる。比較元の違いは見ない。
                 # pyfltr: allow-comment(判断の理由)
                 if (found := _reusable_candidate_run(repository, sha, "")) is not None:
                     owns = False

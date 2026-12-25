@@ -18,7 +18,7 @@ def _add_mq_process_loop_parser(
     check_alerts.add_argument(
         "--configured-repos",
         action="store_true",
-        help="巡回が有効で手元に作業ツリーがある全登録を確認する。--target-repoとは併用できない。",
+        help="process-loopの対象で手元に作業ツリーがある全登録を確認する。--target-repoとは併用できない。",
     )
     check_alerts.set_defaults(_target_repo_resolved_by_consumer=True)
     check_alerts.add_argument(

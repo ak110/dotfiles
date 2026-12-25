@@ -2,7 +2,6 @@
 
 import dataclasses
 import enum
-import time
 from collections import deque
 from typing import Any
 
@@ -70,7 +69,7 @@ class OverloadWait:
 class UsageLimitWait:
     result: dict[str, Any]
     resume_at: float
-    since: float = dataclasses.field(default_factory=time.time)
+    check_at: float | None = None
 
 
 @dataclasses.dataclass(frozen=True)

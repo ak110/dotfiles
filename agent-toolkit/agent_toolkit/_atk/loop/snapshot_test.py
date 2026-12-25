@@ -12,9 +12,8 @@ import pytest
 from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
-from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records
+from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records, throughput
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import assignments, entry_index, frontmatter
 from agent_toolkit._testing.process_loop_snapshot_support import (
     configure_repository,
@@ -185,7 +184,7 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
     status_text = capsys.readouterr().out
 
     long, short = data["windows"]["3h"], data["windows"]["30m"]
-    kinds = process_loop_status.kinds_text(long["adopted_kinds"])
+    kinds = throughput.kinds_text(long["adopted_kinds"])
     assert (
         f"採用: 直近3時間 {long['adopted_regular']}件、直近30分 {short['adopted_regular']}件"
         f"（直近3時間の内訳は{kinds}、束ねた代表と公開後の確認を含めると{long['adopted_total']}件）"
@@ -209,12 +208,12 @@ def test_recently_integrated_lanes_are_listed_with_timeline(tmp_path: pathlib.Pa
 
     assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
     assert [lane["lane"] for lane in data["lanes"]] == ["lane-01"]
-    assert [lane["lane"] for lane in data["recent_integrated_lanes"]] == ["lane-02"], "3時間より前の統合は出さない"
+    assert [lane["lane"] for lane in data["recent_integrated_lanes"]] == ["lane-02"], "3時間より前の取り込みは出さない"
     recent = data["recent_integrated_lanes"][0]
     assert recent["timeline"]["integrated_at"] == now - 600
     text = snapshot.format_text(data)
-    assert "直近3時間に統合したレーン(1本):" in text
-    assert "起動から統合まで 1時間20分" in text
+    assert "直近3時間に取り込んだレーン(1本):" in text
+    assert "起動から取り込みまで 1時間20分" in text
     assert "  段階: 起動 " in text
 
 
@@ -334,14 +333,14 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
         os.utime(path, (now - offset, now - offset))
 
     event("2.md", "plan_ready", 7200, "計画の報告")
-    event("3.md", "integration_ready", 3600, "統合前の報告")
-    event("4.md", "integrated", 600, "統合完了")
+    event("3.md", "integration_ready", 3600, "取り込み前の報告")
+    event("4.md", "integrated", 600, "取り込み完了")
     old = sup_dir / "events" / "5.md"
-    old.write_text(f"統合完了\n報告: {gone}/lane-08-{(now - 20000) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
+    old.write_text(f"取り込み完了\n報告: {gone}/lane-08-{(now - 20000) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
     os.utime(old, (now - 20000, now - 20000))
     registered = sup_dir / "events" / "6.md"
     registered.write_text(
-        f"統合前の報告\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
+        f"取り込み前の報告\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
     )
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
@@ -359,7 +358,7 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
     ]
     text = snapshot.format_text(data)
     assert "- lane-09 [登録回収済み] WI ?件 / " in text
-    assert "起動から統合まで 未記録" in text
+    assert "起動から取り込みまで 未記録" in text
 
 
 def test_retired_lane_without_metrics_shows_unrecorded_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -369,7 +368,7 @@ def test_retired_lane_without_metrics_shows_unrecorded_counts(tmp_path: pathlib.
     monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
     gone = tmp_path / "state" / "lanes" / "x" / "reports"
     path = sup_dir / "events" / "2.md"
-    path.write_text(f"統合完了\n報告: {gone}/lane-09-{(now - 600) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
+    path.write_text(f"取り込み完了\n報告: {gone}/lane-09-{(now - 600) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
     os.utime(path, (now - 600, now - 600))
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
@@ -446,8 +445,8 @@ def test_integrating_lane_after_releasing_leases_is_counted_as_active(
 
     assert data["lanes"] is not None
     lane = next((lane for lane in data["lanes"] if lane["lane"] == "lane-06"), None)
-    assert lane is not None and lane["wi_count"] == 1, "統合を終えるまで処理中に数える"
-    assert "lane-02" not in [lane["lane"] for lane in data["lanes"]], "全て処置して統合したレーンは数えない"
+    assert lane is not None and lane["wi_count"] == 1, "取り込みを終えるまで処理中に数える"
+    assert "lane-02" not in [lane["lane"] for lane in data["lanes"]], "全て処置して取り込んだレーンは数えない"
 
 
 def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathlib.Path) -> None:

@@ -18,6 +18,10 @@ def _posix_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(codex_processes, "os", SimpleNamespace(name="posix", getuid=lambda: 1000))
 
 
+def _labels() -> tuple[str, ...]:
+    return tuple(process.label for process in codex_processes.codex_processes())
+
+
 def _patch_enumeration(monkeypatch: pytest.MonkeyPatch, processes: list[typing.Any], own: object = None) -> None:
     current: list[typing.Any] = []
 
@@ -60,7 +64,7 @@ def test_daemon_detection_excludes_other_users_and_prompt_arguments(monkeypatch:
         ),
     ]
     _patch_enumeration(monkeypatch, processes)
-    labels = codex_processes.running_codex_processes()
+    labels = _labels()
     assert labels == ("codex app-server",)
     assert codex_processes.format_running_processes(labels) == "codex app-server (1件)"
 
@@ -86,9 +90,9 @@ def test_daemon_detection_excludes_zombie_of_same_user(monkeypatch: pytest.Monke
     )
     processes = list(zombies)
     _patch_enumeration(monkeypatch, processes)
-    assert not codex_processes.running_codex_processes()
+    assert not _labels()
     processes.append(running)
-    assert codex_processes.running_codex_processes() == ("codex app-server",)
+    assert _labels() == ("codex app-server",)
 
 
 _DAEMON_EXE = "/home/user/.codex/packages/app-server-daemon/current/bin/codex"
@@ -138,13 +142,7 @@ def test_managed_daemon_and_update_loop_are_classified_by_launch_form(monkeypatc
         _DAEMON_EXE,
         _DAEMON_EXE.replace("/codex", "/codex-code-mode-host"),
     ]
-    assert codex_processes.running_codex_processes() == ("codex app-server --managed-daemon", "codex-code-mode-host")
-
-
-def test_update_loop_alone_is_not_running(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_processes(monkeypatch, [_process(10, [_DAEMON_EXE, "app-server", "daemon", "pid-update-loop"])])
-    assert not codex_processes.running_codex_processes()
-    assert [process.role for process in codex_processes.codex_processes()] == ["update-loop"]
+    assert _labels()[1:] == ("codex app-server --managed-daemon", "codex-code-mode-host")
 
 
 @pytest.mark.parametrize(
@@ -159,7 +157,41 @@ def test_update_loop_alone_is_not_running(monkeypatch: pytest.MonkeyPatch) -> No
 def test_use_sessions_are_not_mistaken_for_daemon_processes(monkeypatch: pytest.MonkeyPatch, cmdline: list[str]) -> None:
     _patch_processes(monkeypatch, [_process(20, cmdline, exe="/bin/codex")])
     assert [process.role for process in codex_processes.codex_processes()] == ["session"]
-    assert codex_processes.running_codex_processes()
+
+
+_DENIED = object()
+
+
+@pytest.mark.parametrize(
+    ("info", "labels"),
+    [
+        pytest.param({"exe": None, "cmdline": []}, ("codex",), id="launcher"),
+        pytest.param({"cmdline": ["codex", "診断ログの状態を調べて"]}, ("codex",), id="prompt"),
+        pytest.param({"cmdline": ["codex", "mcp-server", "--config", "model=x"]}, ("codex mcp-server",), id="option-value"),
+        pytest.param({"name": _DENIED, "cmdline": _DENIED}, ("codex",), id="executable-path-only"),
+        pytest.param(
+            {"name": _DENIED, "exe": _DENIED, "cmdline": ["/opt/codex/bin/codex", "exec"]},
+            ("codex exec",),
+            id="command-line-only",
+        ),
+        pytest.param({"name": _DENIED, "exe": _DENIED, "cmdline": _DENIED}, ("pid 40",), id="all-attributes-unavailable"),
+        pytest.param(
+            {"name": _DENIED, "exe": _DENIED, "cmdline": _DENIED, "uids": SimpleNamespace(real=1001)}, (), id="other-user"
+        ),
+        pytest.param({"name": _DENIED, "exe": _DENIED, "cmdline": _DENIED, "uids": _DENIED}, (), id="owner-unavailable"),
+        pytest.param({"name": "sshd", "exe": _DENIED, "cmdline": ["sshd: user@pts/0"]}, (), id="unrelated-without-path"),
+        pytest.param(
+            {"name": "textlint", "exe": "/usr/bin/node", "cmdline": ["node", "scripts/notes.codex.md"]}, (), id="argument-name"
+        ),
+    ],
+)
+def test_process_is_identified_and_labeled_from_readable_attributes(
+    monkeypatch: pytest.MonkeyPatch, info: dict[str, object], labels: tuple[str, ...]
+) -> None:
+    process = _process(40, ["codex"])
+    process.info.update(info)
+    _patch_processes(monkeypatch, [process])
+    assert _labels() == labels
 
 
 def test_child_of_session_is_not_daemon_helper(monkeypatch: pytest.MonkeyPatch) -> None:

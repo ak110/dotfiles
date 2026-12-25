@@ -11,6 +11,7 @@ from agent_toolkit._common import agents_server_tools as _agents_server_tool_nam
 from agent_toolkit._common import json_file, record_rows
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
+from agent_toolkit._common.record_operations import codex_result, completed_item, tool_calls, tool_results
 from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.session_record_data import (
     _analysis_entry,
@@ -243,38 +244,20 @@ def _thread_id_from_mapping(value: Any) -> str | None:
 
 
 def _agents_server_call_ids(records: list[_Record]) -> set[str]:
-    call_ids: set[str] = set()
-    for record in records:
-        message = record.entry.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        if isinstance(content, list):
-            for block in content:
-                if not isinstance(block, dict) or block.get("type") != "tool_use":
-                    continue
-                call_id = block.get("id")
-                if isinstance(call_id, str) and block.get("name") in {*_AGENTS_SERVER_TOOL_NAMES, "invoke_subagent"}:
-                    call_ids.add(call_id)
-
-        payload = record.entry.get("payload")
-        if not isinstance(payload, dict) or payload.get("type") not in ("custom_tool_call", "function_call"):
-            continue
-        call_id = payload.get("call_id")
-        if not isinstance(call_id, str):
-            continue
-        name = payload.get("name")
-        if name in _AGENTS_SERVER_TOOL_NAMES:
-            call_ids.add(call_id)
-    return call_ids
+    names = {*_AGENTS_SERVER_TOOL_NAMES, "invoke_subagent"}
+    return {
+        call.identifier
+        for record in records
+        for call in tool_calls(record.entry)
+        if call.identifier is not None and call.name in names
+    }
 
 
 def _codex_mcp_start_item(entry: dict[str, Any]) -> dict[str, Any] | None:
-    payload = entry.get("payload")
-    item = payload.get("item") if isinstance(payload, dict) else None
+    item = completed_item(entry.get("payload"))
     if (
         is_codex_event(entry)
-        and isinstance(payload, dict)
-        and payload.get("type") == "item_completed"
-        and isinstance(item, dict)
+        and item is not None
         and item.get("type") == "McpToolCall"
         and item.get("server") == "agents_server"
         and isinstance(item.get("tool"), str)
@@ -306,17 +289,7 @@ def _thread_ids_from_record(
 
     message = entry.get("message")
     content = message.get("content") if isinstance(message, dict) else None
-    result_call_ids = (
-        {
-            block.get("tool_use_id")
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "tool_result" and isinstance(block.get("tool_use_id"), str)
-        }
-        if isinstance(content, list)
-        else set()
-    )
-
-    if result_call_ids & agents_server_call_ids:
+    if {result.identifier for result in tool_results(entry)} & agents_server_call_ids:
         mcp_meta = entry.get("mcpMeta")
         if isinstance(mcp_meta, dict):
             add_mapping(mcp_meta.get("structuredContent"))
@@ -325,15 +298,10 @@ def _thread_ids_from_record(
 
     payload = entry.get("payload")
     if isinstance(payload, dict):
-        if payload.get("type") == "custom_tool_call_output" and payload.get("call_id") in agents_server_call_ids:
-            output = payload.get("output")
-            add_mapping(output)
-            for text in _codex_text_blocks(output):
-                add_mapping(text)
-        if payload.get("type") == "function_call_output" and payload.get("call_id") in agents_server_call_ids:
-            output = payload.get("output")
-            add_mapping(output)
-            for text in _codex_text_blocks(output):
+        result = codex_result(payload)
+        if result is not None and result.call_id in agents_server_call_ids:
+            add_mapping(result.output)
+            for text in _codex_text_blocks(result.output):
                 add_mapping(text)
         if item := _codex_mcp_start_item(entry):
             add_mapping(item.get("result"))
@@ -349,11 +317,8 @@ def _thread_ids_from_record(
 
 
 def _delegation_output_call_id(record: _Record, agents_server_call_ids: set[str]) -> str | None:
-    payload = record.entry.get("payload")
-    if not isinstance(payload, dict) or payload.get("type") not in ("custom_tool_call_output", "function_call_output"):
-        return None
-    call_id = payload.get("call_id")
-    return call_id if isinstance(call_id, str) and call_id in agents_server_call_ids else None
+    result = codex_result(record.entry.get("payload"))
+    return result.identifier if result is not None and result.identifier in agents_server_call_ids else None
 
 
 def _native_agent_thread_ids(value: Any) -> list[str]:

@@ -4,6 +4,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.loop import followup_records, periodic_commands
+from agent_toolkit._atk.wi import sync
 from agent_toolkit._testing import git_repository
 
 
@@ -40,3 +41,38 @@ def test_save_and_recheck(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     source.write_text(json.dumps({"project": "../other", "items": {"one": item}}), encoding="utf-8")
     assert followup_records.main(save) == 1
     assert followup_records.read_record(followup_records.record_path(notes, project), project) == saved
+
+
+def test_save_overtaken_by_another_host_is_not_reported_as_shared(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    upstream = git_repository.init_bare_repository(tmp_path / "shared.git")
+    notes = git_repository.init_repository(
+        tmp_path / "notes", initial_branch="main", origin=str(upstream), commit_message="initial"
+    )
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    other = tmp_path / "other"
+    git_repository.run_git(tmp_path, "clone", str(upstream), str(other))
+    project = "github.com/example/app"
+    root = git_repository.init_repository(tmp_path / "app", origin=f"https://{project}.git")
+
+    def save(repository: pathlib.Path, result: str) -> int:
+        source = tmp_path / f"{repository.name}.json"
+        item = {"result": result, "checked_on": "2026-12-20", "note": "確認"}
+        source.write_text(json.dumps({"project": project, "items": {"one": item}}), encoding="utf-8")
+        with monkeypatch.context() as patch:
+            patch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(repository))
+            return followup_records.main(["--project-dir", str(root), "--save", str(source)])
+
+    original = sync.push_pending_commits
+
+    def overtaken(repository: pathlib.Path) -> int | None:
+        monkeypatch.setattr(sync, "push_pending_commits", original)
+        assert save(other, "適用済み") == 0
+        return original(repository)
+
+    monkeypatch.setattr(sync, "push_pending_commits", overtaken)
+    assert save(notes, "不採用") == 1
+    assert "共有先で成立していない" in capsys.readouterr().err
+    saved = followup_records.read_record(followup_records.record_path(notes, project), project)
+    assert saved["items"]["one"]["result"] == "適用済み"

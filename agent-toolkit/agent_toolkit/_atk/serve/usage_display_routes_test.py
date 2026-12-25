@@ -14,7 +14,7 @@ import quart
 
 from agent_toolkit._atk import antigravity_usage, config, config_settings, usage_refresh
 from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, usage_exchange, usage_routes
-from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import (
     network_retry,

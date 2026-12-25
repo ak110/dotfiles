@@ -83,7 +83,7 @@ def check_repository(
             lines = content.count(b"\n")
             if lines > OTHER_LIMIT:
                 if changed is not None and relative not in changed:
-                    print(f"{relative}: 統合前から変わらない行数上限超過（{lines}行、上限{OTHER_LIMIT}行）")
+                    print(f"{relative}: 取り込み前から変わらない行数上限超過（{lines}行、上限{OTHER_LIMIT}行）")
                     continue
                 diagnostics.append(
                     f"{relative}:1: error: {lines}行が上限{OTHER_LIMIT}行を超えている。次の操作: "

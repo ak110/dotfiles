@@ -40,7 +40,7 @@ def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data
     uv = shutil.which("uv", path=search_path)
     assert uv is not None
     repo, owner_record, worktree, head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="ready.txt", feature_text="統合済み"
+        tmp_path, monkeypatch, capsys, feature_name="ready.txt", feature_text="取り込み済み"
     )
     relative = lane_launch_cache.RELATIVE_PATH
     with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as exclusions:

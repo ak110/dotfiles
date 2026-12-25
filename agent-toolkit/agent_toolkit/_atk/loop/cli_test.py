@@ -10,9 +10,8 @@ from unittest import mock
 import pytest
 
 from agent_toolkit._atk import config, help_text, place
-from agent_toolkit._atk.loop import cli, orchestrator_status, runner
+from agent_toolkit._atk.loop import cli, host_status, orchestrator_status, repository_counts, runner
 from agent_toolkit._atk.loop_state import place_status, service, state_file
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import entry_index, frontmatter
 from agent_toolkit._common import display_time, status_reader
 from agent_toolkit._testing.wi_entry_files import write_awi
@@ -100,13 +99,13 @@ def test_json_status_lists_every_place(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     asked = _status(tmp_path, monkeypatch, running=True, answers={"euryale": True, "stheno": None, "helios": False})
-    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: {"lanes": 1})
+    monkeypatch.setattr(host_status, "collect", lambda *_args: {"lanes": 1})
     local = {"place": "eco@circe", "local": True, "state": "running"}
     arguments = argparse.Namespace(at=0.0, previous=None, local=True)
     cli.print_status_json(tmp_path, arguments)
     assert json.loads(capsys.readouterr().out) == {"lanes": 1, "places": [local]} and not asked
 
-    monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [{"name": "repo", "summary": "未割当0件"}])
+    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: [{"name": "repo", "summary": "未割当0件"}])
     monkeypatch.setattr(cli.config_usage_view, "stage_models_view", list)
     cli.print_status_json(tmp_path, argparse.Namespace(at=None, previous=None, local=True))
     assert json.loads(capsys.readouterr().out)["repositories"] == [{"name": "repo", "summary": "未割当0件"}]
@@ -155,7 +154,7 @@ def test_a_place_behind_an_ssh_alias_is_named_as_an_address(
     _status(tmp_path, monkeypatch, running=True, answers={"ms@circe-wsl": True, "aki@euryale": True}, names=names)
     cli.print_status()
     assert "ms@circe（接続先 ms@circe-wsl） 稼働中、aki@euryale 稼働中" in capsys.readouterr().out
-    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: {})
+    monkeypatch.setattr(host_status, "collect", lambda *_args: {})
     cli.print_status_json(tmp_path, argparse.Namespace(at=0.0, previous=None, local=False))
     shown = json.loads(capsys.readouterr().out)["places"][1]
     assert shown == {"place": "ms@circe", "local": False, "state": "running", "remote_host": "ms@circe-wsl"}

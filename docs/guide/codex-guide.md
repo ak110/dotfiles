@@ -49,8 +49,9 @@ Codex向けプラグインは`update-dotfiles`または`chezmoi apply`で更新�
 
 ### daemonの再起動
 
-agent-toolkit更新後も共有daemonは自動再起動しない。
-全クライアントの進行中作業が終わった保守時間に、次のコマンドで無接続を確認して再起動する（Linux・Windows PowerShell 5.1共通。確認のみは`codex-daemon-restart --check`）。
+共有daemonが今のプラグインの導入より前に起動していれば、`update-dotfiles`が最後に再起動する。
+つながっているCodexか実行中の作業がある時は見送って理由を知らせ、次の`update-dotfiles`がもう一度試すため、通常は手動の操作は要らない。
+すぐに替えたい時は、Codexの会話を終えてから次のコマンドを実行する（Linux・Windows PowerShell 5.1共通。確認のみは`codex-daemon-restart --check`）。
 
 ```bash
 codex-daemon-restart
@@ -58,11 +59,12 @@ codex-daemon-restart
 
 | 判定 | 動作 | 終了コード | 次の操作 |
 | --- | --- | --- | --- |
-| 接続なし | 再起動し、終了コード0と`status: restarted`を確認 | 0 | 不要 |
+| 接続も実行中の作業もない | 再起動し、終了コード0と`status: restarted`を確認 | 0 | 不要 |
 | daemonが停止中 | 再起動しない | 0 | 不要（次回起動時に更新版を読む） |
 | 実行元以外の接続あり | 接続元プロセスを示して再起動しない | 2 | 接続元のセッションの終了後に再実行 |
 | 接続は実行元だけ | 再起動しない | 2 | Codex以外の端末（Claude Code・SSHなど）かセッションの終了後に再実行 |
-| 無接続を確定できない | 理由を示して再起動しない | 2 | 理由を解消して再実行 |
+| 接続はないが、端末を閉じた後も作業が続く会話がある（状態がエラーの会話も含む） | 会話のIDを示して再起動しない | 2 | 作業が終わった後に再実行 |
+| 接続か実行中の作業を確かめられない | 理由を示して再起動しない | 2 | 理由を解消して再実行 |
 | 再起動の失敗 | 診断を表示 | 1 | 下の手動復旧手順を実行 |
 
 - OSごとの接続判定の差:
@@ -71,10 +73,11 @@ codex-daemon-restart
     このため、実際には接続していないCodexがあるだけでも延期する場合がある
 - 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
   `daemon version`や`thread/loaded/list`は疎通とロード済みスレッドを示すだけで、無接続確認に使えない
+- 実行中の作業の判定: 接続を数えた後にdaemonへ問い合わせ、読み込まれた会話ごとの状態を確かめる
 
 #### 手動で再起動・起動し直す場合
 
-無接続と`codex app-server daemon version`での稼働を確かめてから実行する。
+`codex-daemon-restart --check`で接続も実行中の作業もないことを、`codex app-server daemon version`で稼働を確かめてから実行する。
 Bashでは`codex app-server daemon restart`、Windows PowerShell 5.1（`ssh-unelevated`経由を含む）では次を実行する。
 PowerShell 5.1は正常な進行通知も標準エラーへ出すため、`$ErrorActionPreference = 'Stop'`のまま呼ぶと停止通知を例外として扱い、起動を待たずに終わることがある。
 
@@ -90,7 +93,7 @@ try {
 ```
 
 `$restartExit`が0でJSON応答の`status`が`restarted`なら成功である。
-失敗して停止したまま同じ保守条件が続く場合は、`codex app-server daemon start`（PowerShell 5.1では上の`restart`を`start`へ置換）で起動し、`status: started`と`codex app-server daemon version`の疎通を確認する。
+失敗して停止したままの場合は、`codex app-server daemon start`（PowerShell 5.1では上の`restart`を`start`へ置換）で起動し、`status: started`と`codex app-server daemon version`の疎通を確認する。
 
 ## フックの信頼確認
 
@@ -116,7 +119,7 @@ Codexでの登録は`agent-toolkit/hooks/hooks.codex.json`、Claude Codeでの�
 | --- | --- | --- | --- |
 | plugin `PreToolUse/pretooluse` | 所有を確認できない終了・追送、heredocの検査で直接検出したバッククォート置換、pattern killを遮断する。`$(...)` としてだけ検出した置換はheredocの検査では警告し、他の保護は別に評価する。秘匿値を伏せた印をファイルへ書き戻す操作を遮断する。commitの書式、定型委譲の入力不足は警告する。起動ツール自体の入力検査は別に行う。資料不足は初回だけ案内し、再書込を許可する | 対応 | 部分対応。共通の保護と資料選択を使う。PowerShell改行・AskUserQuestionなどホスト固有入力の判定は除く |
 | plugin `PostToolUse/posttooluse` | 成功したツール実行の観測結果を記録し、投入したUWIへの回答の通知、退避したBash・PowerShell結果の抜粋の置き換え、Codexのツール結果に含まれる秘匿値の置き換えを行う | 対応（秘匿値はmodの`session.append`が置き換える） | 部分対応。計画の作成の記録、`agents_server` sessionの状態記録、Bashで実行した振り返りの準備結果の記録、PostToolUseに届くツールの結果に含まれる秘匿値の置き換えに対応する（失敗したMCPの結果、実行中のコマンドの途中の出力、Codex自身が備える一部のツールの結果は届かず伏せられない。[伏せられない場合](claude-code-connections.md#伏せられない場合)）。Codexはシェル出力を退避せず切り詰めて返すため、退避した結果の置き換えは対象外 |
-| plugin `PreCompact/precompact` | 会話の圧縮の前に、会話の記録から復元できる前提で要約を短くし、未保存の判断・要求・承認などは残すよう要約の指示を返す。記録が1件に定まるメインの会話に限る | 対応 | 非対応。Codexの圧縮はホストが要約を作り、この仕組みの対象外 |
+| plugin `PreCompact/precompact` | 会話の圧縮の前に、セッション記録から復元できる前提で要約を短くし、未保存の判断・要求・承認などは残すよう要約の指示を返す。記録が1件に定まるメインの会話に限る | 対応 | 非対応。Codexの圧縮はホストが要約を作り、この仕組みの対象外 |
 | plugin `SessionStart/rules_context` | コンテキストを引き継がずに始まる会話（`source`が`startup`・`clear`・`compact`）のメインエージェントへ、入口のスキル`agent-toolkit:atk-mode`の起動を求める1行を追加する。コンテキストを引き継ぐ`resume`・`fork`では案内しない。あわせて、その場で決まる値（セッション識別子・managed-tempなど）をコンテキストへ追加する。規範の本文は載せない。`agents_server`が起動した委譲先ではメインの案内を追加しない | 対応 | 対応。`rules_context_codex`として射影し、Claude Code固有の値を除いて追加する。メインの入口の案内には、出力の上限を指定せず既定に任せる方針と、省略されたときに届いていない部分だけを取る案内を添える。handlerの`additionalContextLimit`は0とし、切り詰めない |
 | plugin `SubagentStart/rules_context` | サブエージェントの起動時に、委譲先の入口文書`agent-toolkit:delegate/references/subagent.md`の所在とCLIの所在をコンテキストへ追加する。規範の本文は載せない | 対応 | 対応。handlerの`additionalContextLimit`は0とし、切り詰めない |
 | plugin `SubagentStop/subagent_stop_advisor` | 空の完了報告での終了をブロックする | 対応 | 対応。空の完了報告をブロックし、内部返却の言語は判定しない |

@@ -6,7 +6,7 @@
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
 スーパーバイザーは公開中の配布物（update-dotfilesが作るローカル導入用marketplaceのagent-toolkitの`source`が指す`releases/<ID>/agent-toolkit`）で動く。
-作業ツリーにはpush・CIの前のレーンの統合が入るため、作業ツリーから起動したら公開中の配布物へ移り、
+作業ツリーにはpush・CIの前のレーンの取り込みが入るため、作業ツリーから起動したら公開中の配布物へ移り、
 `source`が別の配布物へ変わったときだけ`os.execv`で自分を起動し直す。作業ツリーの変化では起動し直さない。
 公開中の配布物を求められない時と、`--launched-code`で起動した時（隔離した試走）は、起動したコードのまま動き、その世代が変わったら起動し直す。
 スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
@@ -43,6 +43,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.loop import (
     children,
+    claude_guard,
     launches,
     leases,
     merge_queue_worker,
@@ -83,14 +84,14 @@ def _claim_publishers() -> None:
     try:
         targets = publication_scope.repositories()
     except (OSError, ValueError, RuntimeError) as error:
-        _report_failure(f"巡回先を読めないため、公開担当の登録を次の巡回で再試行する: {error}")
+        _report_failure(f"process-loopの対象を読めないため、公開担当の登録を次の周期で再試行する: {error}")
         return
     for repo in targets:
         try:
             if publisher.get_publisher(repo) is None:
                 publisher.claim_publisher(repo)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            _report_failure(f"{repo}の公開担当を登録できないため、次の巡回で再試行する: {error}")
+            _report_failure(f"{repo}の公開担当を登録できないため、次の周期で再試行する: {error}")
 
 
 def _report_failure(detail: str) -> None:
@@ -466,9 +467,7 @@ class AgentsOperations:
         return place_status.remote_states()
 
     def quota_pressed(self, now: float) -> bool:
-        from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
-
-        return process_loop_status.claude_quota_pressed(now)
+        return claude_guard.claude_quota_pressed(now)
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool:
         try:
@@ -705,7 +704,7 @@ class _Loop:
         try:
             backlog = children.agents_server().backlog(supervisor_id, f"{supervisor_id}.json")
         except OSError as error:
-            _report_failure(f"書込主体{supervisor_id}.jsonの待機の材料を確かめられなかった（次の巡回で確かめ直す）: {error}")
+            _report_failure(f"書込主体{supervisor_id}.jsonの待機の材料を確かめられなかった（次の周期で確かめ直す）: {error}")
             backlog = ()
         if waiter.exit_code() == sessions.ABSENT:
             self._host_absent_backlog = self._host_started_backlog

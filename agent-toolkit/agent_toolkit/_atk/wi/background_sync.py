@@ -14,7 +14,7 @@ from collections.abc import Generator
 
 import filelock
 
-from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, outcome
+from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, notes_merge, outcome
 from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -150,7 +150,7 @@ class _Transfer:
             if detached_commit.upstream(self.notes) != self._target:
                 raise _BranchChangedError
             self._record_upstream()
-            git_sync.integrate_upstream(self.notes, redundant_divergence=sync.redundant_terminal_divergence)
+            git_sync.integrate_upstream(self.notes)
             self.last_fetch = time.time()
             self.head, upstream = git.output(["rev-parse", "HEAD", "@{u}"], self.notes).splitlines()
         return self.head != upstream
@@ -210,19 +210,13 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
         _report(status, "pending", last_fetch=last_fetch)
     except git_sync.RebaseInProgressError as error:
         _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
-    except git_sync.DivergenceError as error:
-        _report(status, "recovery-required", last_fetch=last_fetch, reason=_divergence_reason(error))
+    except git_sync.DivergenceError:
+        reason = "共有先で変わったファイルに未保存の変更があるため、取り込めない"
+        _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
     except subprocess.CalledProcessError as error:
         _record_git_failure(status, error, last_fetch)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         _report(status, "failed", last_fetch=last_fetch, reason=str(error))
-
-
-def _divergence_reason(error: git_sync.DivergenceError) -> str:
-    if error.dirty:
-        return "未保存の変更があるため履歴の分岐を解消できない"
-    names = "、".join(error.conflicts)
-    return "private-notesのrebaseを完了できない" + (f"（競合: {names}）" if names else "")
 
 
 def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
@@ -293,7 +287,17 @@ def exclusive(notes: pathlib.Path, *, timeout: float = 120.0) -> Generator[None]
         yield
 
 
+def _warn_other_copies(notes: pathlib.Path) -> None:
+    folder = notes / notes_merge.OTHER_COPIES
+    if copies := sorted(path.relative_to(notes).as_posix() for path in folder.rglob("*") if path.is_file()):
+        outcome.report_warning(
+            f"別の場所での変更と重なったファイルの、使わなかった版が残っている: {'、'.join(copies)}",
+            next_action=notes_merge.OTHER_COPIES_ACTION,
+        )
+
+
 def warn_if_unhealthy(notes: pathlib.Path) -> bool:
+    _warn_other_copies(notes)
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"}:
         return False

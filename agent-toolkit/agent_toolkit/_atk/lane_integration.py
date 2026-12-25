@@ -123,12 +123,13 @@ def _check_range(
     ]:
         raise ValueError(
             Check.MISTAKE.explain(
-                "処置を終えていないinbox・holdのWIのcommitが統合範囲にある:\n"
+                "処置を終えていないinbox・holdのWIのcommitが取り込み範囲にある:\n"
                 + "\n".join(f"- {wi.describe()}" for wi in idle)
-                + "\n次の操作: この統合で扱うWIは`atk wi start-processing`で着手し（holdのWIの着手にはユーザーの指示が要る）、"
+                + "\n次の操作: この取り込みで扱うWIは`atk wi start-processing`で着手し"
+                "（holdのWIの着手にはユーザーの指示が要る）、"
                 "レーンの割当（`atk lane create --wi`）へ加える"
                 "（公開後の確認だけが残るなら、`atk wi check-after-release <AWI>`で分けてから採用する）。"
-                "扱わないWIのcommitは承認HEADの統合範囲から外して再レビューする。いずれも同じ`atk lane submit`を再実行する"
+                "扱わないWIのcommitは承認HEADの取り込み範囲から外して再レビューする。いずれも同じ`atk lane submit`を再実行する"
             )
         )
 
@@ -160,9 +161,9 @@ def _amended(
     rows = {row["name"]: row for row in state["input"]["wis"]}
     requested = {name: row for name, row in requested.items() if not lane_treatments.same_choice(row, rows.get(name))}
     lane_treatments.require(
-        [f"{name}: この統合に含まれないWIには扱いを指定できない" for name in sorted(requested.keys() - rows.keys())]
+        [f"{name}: この取り込みに含まれないWIには扱いを指定できない" for name in sorted(requested.keys() - rows.keys())]
         + [
-            f"{name}: 統合後の操作の一部を済ませたため、扱いを変えられない。指定を外す"
+            f"{name}: 取り込み後の操作の一部を済ませたため、扱いを変えられない。指定を外す"
             for name in sorted(requested)
             if any(key.startswith(f"wis:{name}:") for key in state["completed"])
         ]
@@ -405,7 +406,7 @@ def _finalize(
     head, no_merge = state["input"]["reviewed_head"], state["input"]["no_merge"]
     if not _lane_records.is_ancestor(target, state["integrated_head"], "HEAD"):
         raise ValueError(
-            Check.DATA.explain(f"統合先が統合したHEAD（{state['integrated_head']}）を含まない。統合先の履歴を確かめる")
+            Check.DATA.explain(f"統合先が取り込んだHEAD（{state['integrated_head']}）を含まない。統合先の履歴を確かめる")
         )
     names = _lane_records.allocation(record)["lane_wis"]
     if missing := sorted(set(lane_treatments.of(rows, _lane_records.FINALIZED_TREATMENTS)) - set(names)):
@@ -422,7 +423,7 @@ def _finalize(
     note = (
         f"統合先を変えずに完了した（レーンの先端 {head[:7]}）"
         if no_merge
-        else f"実行レビューを通した統合（{state['integrated_head'][:7]}）で完了した"
+        else f"実行レビューを通した取り込み（{state['integrated_head'][:7]}）で完了した"
     )
     operations = {
         row["name"]: (

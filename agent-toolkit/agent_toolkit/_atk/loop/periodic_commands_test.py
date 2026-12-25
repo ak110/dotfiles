@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot
+from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot, throughput
 from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.wi import entry_index, listing_candidates
 from agent_toolkit._common import inherited_venv, storage_locations
@@ -277,7 +277,7 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
 
 
 _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
-    "要対応": lambda queue: queue.status["attention"].append({"kind": "lane_underfilled"}),
+    "要対応": lambda queue: queue.status["attention"].append({"kind": "next_assignment"}),
     "未確認": lambda queue: queue.status["unconfirmed"].append({"source": "lanes"}),
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
     "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
@@ -440,6 +440,7 @@ def test_operations(context: periodic_commands.Context, atk: _Atk, candidates: l
         ("ok", ["active", "active", "running"], 0, "未着手2件、処理中1件"),
         ("ok", ["running"], 0, "未着手0件、処理中1件"),
         ("auth_required", [], 2, "再連携が必要"),
+        ("ok", ["active-waiting"], 0, None),
     ],
 )
 def test_glatasks(
@@ -448,7 +449,10 @@ def test_glatasks(
     payload = {
         "status": status,
         "count": len(tasks),
-        "tasks": [{"id": index, "status": task} for index, task in enumerate(tasks)],
+        "tasks": [
+            {"id": index, "status": task.removesuffix("-waiting"), "waits_for_material": task.endswith("-waiting")}
+            for index, task in enumerate(tasks)
+        ],
     }
     atk.reply("wi glatasks check --json", payload, code)
     result = periodic_commands.execute("glatasks", context)
@@ -578,7 +582,7 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
     assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
     assert "放置" not in locked.queue_counts and locked.neglect is None
     assert "3時間の採用 2件" in locked.text
-    monkeypatch.setattr(snapshot.process_loop_status, "_history_blobs", lambda *_: None)
+    monkeypatch.setattr(throughput, "_history_blobs", lambda *_: None)
     unreadable = queue.run(context)
     assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
     queue.status["freshness"]["wi_queue_revision"] = git_repository.git_output(notes, "rev-list", "--max-parents=0", "HEAD")

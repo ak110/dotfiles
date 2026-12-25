@@ -132,7 +132,7 @@ def test_commit_resumes_checked_out_plan_after_local_save_failure(
     1.0,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.431秒。"),
 )
-def test_commit_keeps_local_saved_bundle_when_sync_needs_recovery(
+def test_plan_saved_beside_a_concurrent_edit_keeps_both_versions(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -168,13 +168,12 @@ def test_commit_keeps_local_saved_bundle_when_sync_needs_recovery(
     assert requested == [notes]
     assert not working_main.exists()
     assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is None
-    assert background_sync.run(notes) is False
-    assert background_sync.read_status(notes)["state"] == "recovery-required"
-    assert saved_main.read_text(encoding="utf-8") == "# working\n"
+    assert background_sync.run(notes), background_sync.read_status(notes)
+    assert saved_main.read_text(encoding="utf-8") == "# concurrent\n"
+    copies = [path.read_text(encoding="utf-8") for path in notes.glob(f"conflicts/*/plans/{relative.as_posix()}")]
+    assert copies == ["# working\n"]
     assert unrelated.read_text(encoding="utf-8") == "dirty\n"
-    assert (
-        git_repository.run_git(notes, "rev-parse", "HEAD").stdout != git_repository.run_git(notes, "rev-parse", "@{u}").stdout
-    )
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(notes, "rev-parse", "@{u}")
 
 
 def test_commit_recovers_checkout_record_without_working_bundle(

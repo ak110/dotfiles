@@ -555,6 +555,8 @@ class TestStartProcessingFailureBoundaries:
         def fake_status(cmd: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
             if cmd == ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]:
                 return subprocess.CompletedProcess(cmd, 0, "origin/main\n", "")
+            if cmd[:2] == ["git", "reset"]:
+                return subprocess.CompletedProcess(cmd, 0, "", "")
             assert cmd[:3] == ["git", "status", "--porcelain"]
             return subprocess.CompletedProcess(cmd, 0, status_outputs.pop(0), "")
 

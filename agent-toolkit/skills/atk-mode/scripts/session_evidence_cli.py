@@ -91,11 +91,12 @@ def _codex_transcript(thread_id: str, codex_home: str | None) -> Path:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="会話の記録から、発話・ツール呼び出し・集計を取り出す。結果はJSON Linesで返す。\n"
+        description="セッション記録から、発話・ツール呼び出し・集計を取り出す。結果はJSON Linesで返す。\n"
         "記録は--claude-session-id・--codex-thread-id・--transcriptのどれか1つで指す（委譲元の記録は--delegation-record）。",
         epilog="よく使う照会:\n"
         "  ユーザーの発話: atk run-script session-review-evidence -- --claude-session-id <ID> --user-events\n"
         "  語句の検索: atk run-script session-review-evidence -- --claude-session-id <ID> --grep '<正規表現>'\n"
+        "  範囲の通読: atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<開始行>-<終了行>\n"
         "  1件の全文: atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<行番号>\n"
         "  複数の会話を横断: atk run-script session-review-evidence -- --catalog-claude-project <記録のディレクトリ> "
         "--since <時刻> --observation-boundary <時刻> --user-events\n"
@@ -177,8 +178,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--detail",
         action="append",
         default=None,
-        metavar="RECORD:LINE",
-        help="指定した記録と行の全文を返す（行番号だけならメインの記録。反復可）",
+        metavar="RECORD:LINE[-LINE]",
+        help="指定した記録と行の全文を返す（行番号だけならメインの記録。反復可）。"
+        "開始行-終了行なら、その間の発話・本文・ツールの入力と結果を順に抜粋で返す",
     )
     parser.add_argument(
         "--fixed-string",

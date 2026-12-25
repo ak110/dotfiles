@@ -13,7 +13,7 @@ from agent_toolkit._atk.loop import cli, lane_presence, periodic, runner, select
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import assignments, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_launchers, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
@@ -77,7 +77,7 @@ def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, 
     assert run("candidates").count("〔新〕") == 1 + 1 + 4
 
     _change(notes, before_record, "本文", "読んだ後の追記")
-    _judge(run, tmp_path, dict.fromkeys((same, metadata_only, before_record, after_record), "lane-02の統合の後"))
+    _judge(run, tmp_path, dict.fromkeys((same, metadata_only, before_record, after_record), "lane-02の取り込みの後"))
     _change(notes, after_record, "本文", "記録の後の追記")
     _change(notes, metadata_only, "type: awi\n", "type: awi\nsource: intervene\n")
     _write_awi_file(notes, fresh, body="# 新着\n\n本文")
@@ -85,7 +85,7 @@ def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, 
     table = run("candidates", session="second")
     marks = {name: _line(table, name).split("〔")[1][0] for name in (same, metadata_only, before_record, after_record, fresh)}
     assert marks == {same: "済", metadata_only: "済", before_record: "変", after_record: "変", fresh: "新"}
-    assert f"表題{same}" in _line(table, same) and _line(table, same).endswith("lane-02の統合の後")
+    assert f"表題{same}" in _line(table, same) and _line(table, same).endswith("lane-02の取り込みの後")
 
     _judge(run, tmp_path, {same: ""}, session="second")
     assert "〔新〕" in _line(run("candidates", session="second"), same)
@@ -137,7 +137,7 @@ def test_ended_delegates_under_the_supervisor_are_resumed(
     launchers = dict.fromkeys(states, "sup") | {"child-of-running": "running"}
     missing = session_registry.SessionResolution(resolution.MISSING)
     monkeypatch.setattr(session_registry, "resolve", lambda session, **_options: states.get(session, missing))
-    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
+    monkeypatch.setattr(session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
     monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
     here = place.current()
     names = {session: _name(number) for number, session in enumerate(states, 1)}
@@ -165,13 +165,13 @@ def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, note
         _write_awi_file(notes, name)
     _change(notes, names[-1], "type: awi\n", f"type: awi\ndepends_on: [{names[-2]}]\n")
     run("candidates")
-    _judge(run, tmp_path, {**dict.fromkeys(names, "順番待ち"), names[-2]: "lane-02の統合の後"})
+    _judge(run, tmp_path, {**dict.fromkeys(names, "順番待ち"), names[-2]: "lane-02の取り込みの後"})
 
     table = run("candidates", session="second")
     assert _listed(table) == names[: selection.OLDEST_LIMIT]
     assert "残りの〔済〕4件" in table
     assert f"- 順番待ち: {names[-4]}、{names[-3]}\n" in table
-    assert f"- lane-02の統合の後: {names[-2]}\n" in table
+    assert f"- lane-02の取り込みの後: {names[-2]}\n" in table
     assert f"- 一括着手可（{names[-2]}） 順番待ち: {names[-1]}\n" in f"{table}\n"
     assert _listed(run("candidates", "--all", session="second")) == names
 
@@ -213,7 +213,7 @@ def test_judgment_is_reviewed_when_the_prerequisite_starts_or_ends(
     table = run("candidates", "--all")
     assert f"先行の処理待ち: 1件（先行: {second}）" in table and waiting not in _listed(table)
 
-    _judge(run, tmp_path, {waiting: "lane-02の統合の後"})
+    _judge(run, tmp_path, {waiting: "lane-02の取り込みの後"})
     _change(notes, second, "state: processing\n", "state: adopted\n")
     assert "〔変〕" in _line(run("candidates", "--all"), waiting)
 
@@ -688,6 +688,58 @@ def test_the_shown_command_succeeds_while_a_lane_is_integrating_or_being_edited(
 
     _write_awi_file(notes, added)
     assert assign() == ([done, left, added] if joins else [added])
+
+
+@pytest.mark.parametrize(
+    ("limit", "accepting", "place"),
+    [(2, True, "lane-01へ足す"), (2, False, "新しいレーン"), (1, True, "lane-01へ足す"), (1, False, None)],
+)
+def test_status_reports_the_same_next_assignment_as_the_table(
+    limit: int,
+    accepting: bool,
+    place: str | None,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", limit)
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+    git_repository.init_repository(notes, initial_branch="main")
+
+    def atk_output(*argv: str) -> str:
+        with pytest.raises(SystemExit) as result:
+            atk.main(list(argv), home=tmp_path)
+        captured = capsys.readouterr()
+        assert result.value.code == 0, captured.err
+        return captured.out
+
+    running, added = _name(1), _name(2)
+    _write_awi_file(notes, running)
+    git_repository.commit_all(notes, "running")
+    atk_output(*_next(run("candidates")))
+    if not accepting:
+        path = pathlib.Path(lane_records.list_resources()["records"][0]["record_path"])
+        record = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**record, "integration": {"phase": "prepared"}}), encoding="utf-8")
+    _write_awi_file(notes, added)
+    git_repository.commit_all(notes, "added")
+
+    found = [row for row in json.loads(atk_output("status", "--json"))["attention"] if row["kind"] == "next_assignment"]
+
+    table = run("candidates")
+    if place is None:
+        assert not found and "## 次の割り当て: なし（どの対象も、レーンが上限で" in table
+    else:
+        assert found == [{"kind": "next_assignment", "target": "github.com/example/foo", "wis": [added], "place": place}]
+        assert f"## 次の割り当て: github.com/example/fooの1件、{place}\n" in table
 
 
 def test_a_wi_entrusted_to_another_place_returns_at_the_next_check_and_stays(

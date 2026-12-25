@@ -32,7 +32,7 @@ def _ahead(notes: pathlib.Path) -> int:
 def test_returns_the_mark_written_by_the_supervisor_between_queries(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender, receiver = hosts("circe", "euryale")
     supervisor = receiver.start()
-    sent = message_id(sender.tell("lane-01を先に統合する")[1])
+    sent = message_id(sender.tell("lane-01を先に取り込む")[1])
     real_sleep = tell_cli.time.sleep
     delivered: list[str | None] = []
 
@@ -44,7 +44,7 @@ def test_returns_the_mark_written_by_the_supervisor_between_queries(hosts, monke
     monkeypatch.setattr(tell_cli.time, "sleep", deliver_while_waiting)
     code, out = sender.tell("--status", sent, "--wait", "60")
 
-    assert delivered and delivered[0] is not None and "lane-01を先に統合する" in delivered[0]
+    assert delivered and delivered[0] is not None and "lane-01を先に取り込む" in delivered[0]
     assert code == tell_cli.WAIT_DELIVERED
     lines = out.splitlines()
     assert lines[0] == "結果: 配達の印あり"

@@ -78,7 +78,9 @@ def _ensure_stopped(run_id: str | None) -> None:
 class Runner(RequestHandler):
     def _accept(self) -> None:
         requests = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.tasks]
-        starting = self.switching is not None or any(
+        # 終えた切り替えを開始中と数えると、後の追送を止める印が残る。 pyfltr: allow-comment(判断の理由)
+        switching = self.switching is not None and not self.switching.done()
+        starting = switching or any(
             row["kind"] in agents_db.OPENINGS for row in agents_db.open_requests(self.connection, self.agent_id)
         )
         held = starting or self.session is not None and self._switchable(self.session)
@@ -185,7 +187,7 @@ class Runner(RequestHandler):
                     },
                 )
             elif (recorded := self._recorded(request["id"])) is None:
-                raise RuntimeError(f"会話の記録を読めないため、依頼を送り直していない: {self.conv_id}")
+                raise RuntimeError(f"セッション記録を読めないため、依頼を送り直していない: {self.conv_id}")
             elif recorded:
                 agents_db.answer(self.connection, request["id"], runner_answers.DELIVERED)
             elif json.loads(request["response"] or "{}").get("delivery") == "steered":

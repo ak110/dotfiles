@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.lane_records import FINALIZED_TREATMENTS
 from agent_toolkit._common import background_priority, display_time, renamed_fields, session_cost, session_record_paths
 from agent_toolkit._common.bash_invocations import extract_bash_effects
+from agent_toolkit._common.record_operations import codex_call
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_execution import read_operands
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
@@ -44,7 +45,7 @@ _STAGES = {
     "exec-review": "実行レビュー",
     "order-review": "実行レビュー",
     "ui-ux-review": "UI/UXレビュー",
-    "lane-integration": "統合",
+    "lane-integration": "取り込み",
     "publication": "公開とCIの修正",
     "add-wi": "WIの登録",
     "wi-draft-review": "WIの登録",
@@ -52,7 +53,7 @@ _STAGES = {
 """直下の担当の役割から工程を決める。孫以下の担当は直下の担当の工程とroundへ含める。
 
 レーン担当の本体は、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
-その後を統合と推定する。
+その後を取り込みと推定する。
 過去の会話に`plan_ready`・`integration_ready`の報告があれば、その時刻で計画の終わりとレビュー対応の終わりを分ける。
 レビューも無いレーンは`レーン担当（区切り不明）`とする。
 pyfltr: allow-comment(判断の理由)
@@ -463,19 +464,18 @@ def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
     entry = record.entry
     calls: list[tuple[object, str]] = []
     if runtime == "codex":
-        payload = entry.get("payload")
+        call = codex_call(entry.get("payload"))
+        if call is None:
+            return calls
         command: object = None
-        if isinstance(payload, dict) and payload.get("type") == "function_call":
-            try:
-                arguments = json.loads(payload.get("arguments") or "{}")
-            except ValueError:
-                arguments = {}
+        if call.encoded:
+            arguments = call.decoded_input
             command = arguments.get("cmd") or arguments.get("command") if isinstance(arguments, dict) else None
             command = " ".join(command) if isinstance(command, list) else command
-        elif isinstance(payload, dict) and payload.get("type") == "custom_tool_call" and isinstance(payload.get("input"), str):
-            command = "\n".join(match[1:-1] for match in _EXEC_CELL_COMMAND.findall(payload["input"]))
-        if isinstance(payload, dict) and isinstance(command, str) and command and _is_read(command):
-            calls.append((payload.get("call_id"), command))
+        elif isinstance(call.input, str):
+            command = "\n".join(match[1:-1] for match in _EXEC_CELL_COMMAND.findall(call.input))
+        if isinstance(command, str) and command and _is_read(command):
+            calls.append((call.call_id, command))
         return calls
     content = (entry.get("message") or {}).get("content")
     for block in content if entry.get("type") == "assistant" and isinstance(content, list) else []:
@@ -534,7 +534,7 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     トークンを読めない実行系と、記録が見つからない担当はturnを持たず、未計測として扱う。
     同じ担当が一度読んだ資料（パス）を範囲や書き方を変えて再び読んだ件数と結果のバイト数を、読み直しの指標として残す。
     担当をまたぐ読み直し（交代の後任、レビュー担当とその子）は含まないため、読み直しの下限である。
-    会話に現れた実行レビューの管理表のファイル名（`*.exec-review.tsv`）も、表とレーンの結び付けに残す。
+    会話に現れた実行レビューのレビュー指摘管理表のファイル名（`*.exec-review.tsv`）も、表とレーンの結び付けに残す。
     pyfltr: allow-comment(判断の理由)
     """
     return _read_files(
@@ -679,7 +679,7 @@ def _read_files(
 
 
 def table_names(text: str) -> set[str]:
-    """本文に現れる管理表のファイル名を、接尾辞の位置から区切りの文字まで戻って取り出す。
+    """本文に現れるレビュー指摘管理表のファイル名を、接尾辞の位置から区切りの文字まで戻って取り出す。
 
     空白のない長い本文（日本語の段落など）で正規表現が戻り読みを繰り返さないよう、接尾辞の出現ごとに1回だけ走査する。
     pyfltr: allow-comment(判断の理由)

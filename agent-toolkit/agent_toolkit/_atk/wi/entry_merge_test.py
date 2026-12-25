@@ -5,8 +5,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import git_sync
-from agent_toolkit._atk.wi import attachments, entry_merge, frontmatter, user_comment, uwi_thread
+from agent_toolkit._atk.wi import attachments, conflict_copy, entry_merge, frontmatter, user_comment, uwi_thread
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_entry_files import entry_path
 
@@ -74,11 +73,16 @@ def test_append_stays_out_of_a_user_comment(added: str, comment_first: bool, not
 
 
 @pytest.mark.parametrize("comment_first", [True, False])
-@pytest.mark.parametrize("rewritten", ["\n# 直した題\n\n末尾\n", "\n# 本文\n\n直した末尾\n", "\n# 本文\n"])
-def test_rewrite_beside_a_user_comment_stops(rewritten: str, comment_first: bool) -> None:
+@pytest.mark.parametrize(
+    ("rewritten", "merged"),
+    [("\n# 直した題\n\n末尾\n", True), ("\n# 本文\n\n直した末尾\n", False), ("\n# 本文\n", False)],
+)
+def test_rewrite_is_merged_only_apart_from_a_user_comment(rewritten: str, merged: bool, comment_first: bool) -> None:
     base = _entry("state: inbox", "\n# 本文\n\n末尾\n")
     pair = (user_comment.update_user_comment(base, "ユーザーの要求"), _entry("state: inbox", rewritten))
-    assert entry_merge.merge(_PATH, base, *(pair if comment_first else reversed(pair))) is None
+    result = entry_merge.merge(_PATH, base, *(pair if comment_first else reversed(pair)))
+    expected = user_comment.update_user_comment(_entry("state: inbox", rewritten), "ユーザーの要求")
+    assert result == (expected if merged else None)
 
 
 def test_user_comments_on_both_sides_stop() -> None:
@@ -251,7 +255,7 @@ def test_start_and_other_change_are_kept(hosts: _Hosts, monkeypatch: pytest.Monk
 
 @_TWO_HOSTS
 @pytest.mark.parametrize("case", ["state", "uwi"])
-def test_changes_needing_judgment_stop_the_sync(hosts: _Hosts, tmp_path: pathlib.Path, case: str) -> None:
+def test_changes_needing_judgment_keep_both_versions(hosts: _Hosts, tmp_path: pathlib.Path, case: str) -> None:
     if case == "state":
         hosts.ok(hosts.a, "hold", _FIRST)
         hosts.ok(hosts.b, "reject", _FIRST, "--note=不要")
@@ -264,13 +268,19 @@ def test_changes_needing_judgment_stop_the_sync(hosts: _Hosts, tmp_path: pathlib
         name = _ANSWERED
     hosts.ok(hosts.a, "commit")
     code, output = hosts.run(hosts.b, "commit")
-    assert code != 0 and name in output and "次の操作" in output
-    assert git_sync.is_rebase_in_progress(hosts.b)
-    assert git.git_output(hosts.b, "ls-files", "--unmerged")
-    if case == "uwi":
-        thread = uwi_thread.parse_or_none(
-            uwi_thread.body_of(entry_path(hosts.a, name, state="inbox").read_text(encoding="utf-8"))
-        )
+    assert code == 0 and name in output and "atk wi detach" in output
+    hosts.sync()
+    (copy,) = conflict_copy.pending(hosts.a, name)
+    other = attachments.read_attachment(hosts.a, name, copy)[0].decode()
+    if case == "state":
+        assert "state: hold" in hosts.text(name) and "不要" in other
+        code, output = hosts.run(hosts.a, "adopt", name, "--note=済み")
+        assert code != 0 and copy in output and "atk wi detach" in output
+        hosts.ok(hosts.a, "detach", name, copy)
+        hosts.ok(hosts.a, "adopt", name, "--note=済み")
+    else:
+        assert "返事の本文" in other
+        thread = uwi_thread.parse_or_none(uwi_thread.body_of(hosts.text(name)))
         assert thread is not None and [post.body.strip() for post in thread.pending_user_posts()] == ["回答の本文"]
 
 

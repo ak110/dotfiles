@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import lane_timeline, neglect
+from agent_toolkit._atk.loop import lane_timeline, neglect, throughput
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import display_time
 
 if TYPE_CHECKING:
@@ -56,10 +55,10 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
     runs = timeline["verification_runs"]
     failures = timeline["verification_failures"]
     if runs is None or failures is None:
-        verify_text = f"取り込みの検証 {UNRECORDED}"
+        verify_text = f"統合時の検証 {UNRECORDED}"
     else:
         failure_times = "・".join(_fmt_clock(stamp) for stamp in failures)
-        verify_text = f"取り込みの検証 {runs}回・失敗 {len(failures)}回" + (f"（{failure_times}）" if failures else "")
+        verify_text = f"統合時の検証 {runs}回・失敗 {len(failures)}回" + (f"（{failure_times}）" if failures else "")
     reviews = timeline["review_count"]
     review_text = f"実行レビュー {UNRECORDED}" if reviews is None else f"実行レビュー {reviews}回"
     return [f"  段階: {' → '.join(steps)}", f"  {verify_text} / {review_text}"]
@@ -68,7 +67,7 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
 def _throughput_lines(data: Snapshot) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
-    kinds = process_loop_status.kinds_text(win3h["adopted_kinds"])
+    kinds = throughput.kinds_text(win3h["adopted_kinds"])
     w3_adopted = _fmt_count(win3h["adopted_regular"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")
     w3_add = _fmt_count(win3h["added"], "件")
@@ -99,7 +98,9 @@ def _capacity_lines(data: Snapshot) -> list[str]:
         lines += [f"- {row['line']}" for row in queue["repositories"] or []]
         if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
             oldest = queue["merge_elsewhere"]["oldest"]
-            lines.append(f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所か列の担当が取り込む")
+            lines.append(
+                f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所かマージキュー担当が取り込む"
+            )
     res = data["resources"]
     vq = res["verification_queue"]
     cpu = res["cpu_load"]
@@ -178,11 +179,11 @@ def format_text(data: Snapshot) -> str:
             lines.extend(_timeline_lines(lane["timeline"]))
     recent = data["recent_integrated_lanes"]
     if recent is None:
-        lines.append("直近3時間に統合したレーン: 取得不能")
+        lines.append("直近3時間に取り込んだレーン: 取得不能")
     elif not recent:
-        lines.append("直近3時間に統合したレーン: 0本")
+        lines.append("直近3時間に取り込んだレーン: 0本")
     else:
-        lines.append(f"直近3時間に統合したレーン({len(recent)}本):")
+        lines.append(f"直近3時間に取り込んだレーン({len(recent)}本):")
         for lane in recent:
             wi_text = f"{lane['wi_count']}件" if lane["wi_count"] is not None else "?件"
             timeline = lane["timeline"]
@@ -190,6 +191,8 @@ def format_text(data: Snapshot) -> str:
             total = None if started is None or finished is None else max(0, int(finished - started))
             place = "登録回収済み" if lane.get("registration") == "retired" else f"{lane['repo']}:{lane['base_branch']}"
             head = f"- {lane['lane']} [{place}]"
-            lines.append(f"{head} WI {wi_text} / 統合 {_fmt_clock(finished)} / 起動から統合まで {_fmt_or_unrecorded(total)}")
+            lines.append(
+                f"{head} WI {wi_text} / 取り込み {_fmt_clock(finished)} / 起動から取り込みまで {_fmt_or_unrecorded(total)}"
+            )
             lines.extend(_timeline_lines(lane["timeline"]))
     return "\n".join(lines)

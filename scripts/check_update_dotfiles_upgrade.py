@@ -117,7 +117,7 @@ def _git_value(repo: pathlib.Path, *arguments: str, runner: Runner = subprocess.
 def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> str:
     """更新元にする旧版の公開commitを、公開履歴の第一親から選ぶ。
 
-    第一親だけをたどるのは、配布されなかった統合前のcommitを旧版の候補から除くためである。
+    第一親だけをたどるのは、配布されなかった取り込み前のcommitを旧版の候補から除くためである。
     pyfltr: allow-comment(判断の理由)
     """
     timestamp = int(_git_value(repo, "show", "-s", "--format=%ct", current_oid, runner=runner))

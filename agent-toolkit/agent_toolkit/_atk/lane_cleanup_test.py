@@ -156,8 +156,8 @@ def test_orphan_list_rechecks_each_worktree_without_repeating_status(
     (worktrees["edited"] / "another.local").write_text("無視対象\n", encoding="utf-8")
     note = worktrees["ignored"] / "notes.local"
     note.write_text("Gitの無視対象\n", encoding="utf-8")
-    (worktrees["unmerged"] / "tracked.txt").write_text("未統合\n", encoding="utf-8")
-    git_repository.commit_all(worktrees["unmerged"], "未統合の変更")
+    (worktrees["unmerged"] / "tracked.txt").write_text("未取り込み\n", encoding="utf-8")
+    git_repository.commit_all(worktrees["unmerged"], "未取り込みの変更")
 
     second = list_options()
     assert second["clean"]["removable"]
@@ -308,9 +308,9 @@ def test_delete_recovers_finalized_lane_after_base_history_is_rewritten(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record, worktree, new_head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済みの成果"
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済みの成果"
     )
-    git_repository.run_git(repo, "commit", "--amend", "-m", "書換え後の統合済み成果")
+    git_repository.run_git(repo, "commit", "--amend", "-m", "書換え後の取り込み済み成果")
     assert git_repository.git_output(repo, "rev-parse", "HEAD") != new_head
 
     code, deleted, stderr = _invoke(capsys, "delete")
@@ -333,10 +333,10 @@ def test_delete_keeps_finalized_lane_with_a_later_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo, record, worktree, _head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="integrated.txt", feature_text="統合済み"
+        tmp_path, monkeypatch, capsys, feature_name="integrated.txt", feature_text="取り込み済み"
     )
-    (worktree / "later.txt").write_text("未統合", encoding="utf-8")
-    git_repository.commit_all(worktree, "統合後の追加成果")
+    (worktree / "later.txt").write_text("未取り込み", encoding="utf-8")
+    git_repository.commit_all(worktree, "取り込み後の追加成果")
 
     code, held, stderr = _invoke(capsys, "delete")
 
@@ -497,8 +497,8 @@ def test_missing_worktree_cleanup_distinguishes_branch_state(
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
     if branch == "unmerged":
-        (worktree / "unmerged.txt").write_text("保持する未統合成果", encoding="utf-8")
-        git_repository.commit_all(worktree, "保持する未統合成果")
+        (worktree / "unmerged.txt").write_text("保持する未取り込み成果", encoding="utf-8")
+        git_repository.commit_all(worktree, "保持する未取り込み成果")
     branch_head = git_repository.git_output(repo, "rev-parse", record["branch"])
     original_record = record_path.read_bytes()
     shutil.rmtree(worktree)
@@ -607,7 +607,7 @@ def _settle_later(
     states: dict[str, str],
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, pathlib.Path]:
     repo, record, worktree, _head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済みの成果"
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済みの成果"
     )
     notes = tmp_path / "notes"
     git_repository.run_git(notes, "init", "-q", "-b", "main")
@@ -798,8 +798,8 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
         path.write_text(path.read_text(encoding="utf-8") + "\n再着手\n", encoding="utf-8")
         _notes_commit(notes, "chore: start processing 1 entry", int(time.time()))
     elif case == "元のレーンにだけ成果がある":
-        (worktree / "later.txt").write_text("返したWIの未統合の成果", encoding="utf-8")
-        git_repository.commit_all(worktree, "統合後の追加成果")
+        (worktree / "later.txt").write_text("返したWIの未取り込みの成果", encoding="utf-8")
+        git_repository.commit_all(worktree, "取り込み後の追加成果")
     elif case == "WIを読めない":
         wi_entry_files.entry_path(notes, _RETURNED).unlink()
     elif case == "履歴を読めない":

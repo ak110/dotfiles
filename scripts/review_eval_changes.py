@@ -40,8 +40,8 @@ _ENVIRONMENT = f"""比較の環境の条件:
 _ROLE_ENVIRONMENT = {
     EXEC_REVIEW: f"""- 対象のWIの本文は {_INPUT}/wi/ にある（`atk wi show`の代わり）。
 - 試験を動かす時は、関係するものだけを`uv run --frozen pytest <ファイル>`で動かす。
-- 指摘管理表への登録は、最後の返却の`findings`へ1件ずつ書くことで代える。
-  `level`は重大度、`location`は場所、`issue`は管理表の本文である。
+- レビュー指摘管理表への登録は、最後の返却の`findings`へ1件ずつ書くことで代える。
+  `level`は重大度、`location`は場所、`issue`はレビュー指摘管理表の本文である。
   `agent-basics:review-standards`の`追加改善`に当たるものは`additional_improvement`を真にする。
 - 読者別探索と、検証結果のファイルの照合は行わない。
 - 役割文書「出力」の規定行は、`report`に書く。
@@ -172,7 +172,7 @@ def review_prompt(change: Change, norms: pathlib.Path) -> str:
     environment = f"{_ENVIRONMENT}{_ROLE_ENVIRONMENT[change.role]}"
     if change.role == ORDER_REVIEW:
         return (
-            f"次の文書の手順を実行せよ。\n役割: 順序のレビュー（{ORDER_REVIEW}）\n入力:\n"
+            f"次の文書の手順を実行せよ。\n役割: 順序レビュー（{ORDER_REVIEW}）\n入力:\n"
             f"開始時のHEAD: {change.base}\n対象HEAD: {change.head}\n\n{environment}\n"
             f"{(skills / f'delegate/roles/{ORDER_REVIEW}.subagent.md').read_text(encoding='utf-8')}"
         )

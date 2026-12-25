@@ -121,8 +121,6 @@ def test_run_registers_before_install_and_preserves_both_caches(
     if basics_only:
         assert not (codex_fixture / "bin").exists()
 
-        assert [args for args in calls if args[0] == "app-server"] == [["app-server", "daemon", "version"]]
-
 
 def test_plugin_list_queries_are_limited_to_marketplace(codex_fixture: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import pathlib
+import time
 
 import pytest
 
-from agent_toolkit._agents_server import engine_availability, resume_waits, state
+from agent_toolkit._agents_server import engine_availability, state
+from agent_toolkit._atk import claude_connection_plan
 from agent_toolkit._common import quota_failure
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing import limit_policies
@@ -73,11 +75,12 @@ def test_connection_wait_is_decided_at_failure_time_by_limit_type(
     monkeypatch: pytest.MonkeyPatch, policy: str, limit_type: str, waits: bool
 ) -> None:
     limit_policies.use(monkeypatch, "claude", wait=policy)
-    detail = resume_waits._connection_detail(
-        "usage_limit", UsageLimitState("rejected", limit_type, None), {"message": "limit", "apiErrorStatus": 429}
-    )
+    limit = UsageLimitState("rejected", limit_type, None)
+    failure = {"message": "limit", "apiErrorStatus": 429}
+    detail = claude_connection_plan.refused("subscription", "usage_limit", time.time(), limit=limit, error=failure).detail()
     assert detail == {"reason": "usage_limit", "waits": waits, "apiErrorStatus": 429, "limitType": limit_type, "resetsAt": None}
-    credits = resume_waits._connection_detail("api_credits", None, {"message": "x", "apiErrorStatus": 400})
+    shortage = {"message": "x", "apiErrorStatus": 400}
+    credits = claude_connection_plan.refused("credits", "api_credits", time.time(), limit=limit, error=shortage).detail()
     assert credits == {"reason": "api_credits", "waits": False, "apiErrorStatus": 400}
 
 

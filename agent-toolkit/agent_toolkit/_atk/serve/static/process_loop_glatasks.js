@@ -1,4 +1,5 @@
-import {BASE_PATH, interruptedByShutdown, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, setBusy, textWithIdentifiers} from "./common.js";
+import {settleAnswer, writeRequest} from "./write_request.js";
 
 const section = document.getElementById("process-loop-glatasks");
 const button = document.getElementById("process-loop-glatasks-button");
@@ -28,20 +29,13 @@ button.addEventListener("click", async () => {
   sending = true;
   setBusy(button, true);
   setResult("", "success");
-  try {
-    const response = await fetch(`${BASE_PATH}/api/process-loop/glatasks`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: "{}",
-    });
-    const body = await response.json().catch(() => ({}));
-    if (response.ok) setResult(`${body.message}。`, "success");
-    else if (interruptedByShutdown(body)) setResult(body.error, "error");
-    else setResult(`始められませんでした: ${body.error ?? `HTTP ${response.status}`}。`, "error");
-  } catch (error) {
-    setResult(`始められませんでした: ${error.message}`, "error");
-  } finally {
-    sending = false;
-    setBusy(button, false);
-  }
+  const {state, payload, message} = await settleAnswer(writeRequest(`${BASE_PATH}/api/process-loop/glatasks`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: "{}",
+  }), {action: "取り込みを始められ", check: "もう一度押すと、今の状態を確かめられます。渡し済みなら、重ねては始めません。"});
+  if (state === "done") setResult(`${payload.message}。`, "success");
+  else setResult(message, "error");
+  sending = false;
+  setBusy(button, false);
 });

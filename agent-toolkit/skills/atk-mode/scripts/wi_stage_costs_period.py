@@ -1,4 +1,4 @@
-"""統合の有無に依存しない、応答時刻で区切ったAPI換算額。 pyfltr: allow-comment(判断の理由)"""
+"""取り込みの有無に依存しない、応答時刻で区切ったAPI換算額。 pyfltr: allow-comment(判断の理由)"""
 
 from __future__ import annotations
 
@@ -242,7 +242,7 @@ def period_price(
     complete = bool(counted) and not missing and not pruned
     return {
         "scope": (
-            "開始以上終了未満の、スーパーバイザーの配下の全レーン・起動元・配下の応答（未統合・却下・再試行も含む）。"
+            "開始以上終了未満の、スーパーバイザーの配下の全レーン・起動元・配下の応答（未取り込み・却下・再試行も含む）。"
             "同期間の割当済みAWIの採用。process-loopの外の会話が起動した分はoutside_usdに分ける。"
         ),
         "pricing": model_pricing.PRICE_TABLE_ID,
