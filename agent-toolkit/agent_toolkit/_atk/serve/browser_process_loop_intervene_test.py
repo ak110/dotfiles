@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _serve,
 )
+from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -81,3 +82,12 @@ async def test_draft_stays_while_another_tab_is_read(
         await expect(text).to_be_hidden()
         await page.get_by_role("tab", name="介入・停止").click()
         await expect(text).to_have_value("レーン2を止めて")
+        await page.reload()
+        await page.get_by_role("tab", name="介入・停止").click()
+        await expect(text).to_have_value("")
+        keep = page.locator("#process-loop-tell-keep")
+        await keep.check()
+        await _restore_draft(page.locator("#process-loop-intervene"))
+        await expect(text).to_have_value("レーン2を止めて")
+        await expect(text).to_be_focused()
+        await expect(keep).not_to_be_checked()

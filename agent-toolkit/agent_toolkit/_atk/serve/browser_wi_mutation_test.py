@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _assert_detail_notice_and_controls_reachable,
     _entry_path,
     _record_self_write_warnings,
+    _restore_draft,
     _saved_mutation_commit_failure,
     _state_text,
     _wait_for_detail_reload_deferred,
@@ -320,7 +321,7 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
 
     alert = detail.locator("#detail-alert")
     await playwright.async_api.expect(alert).to_contain_text(f"target.md{failure}")
-    recovery = "コピーして退避してください。" if field == "#edit-content" else "書きかけの入力は残ります。"
+    recovery = "コピーして退避してください。" if field == "#edit-content" else "「前回の書きかけを戻す」を押すと戻ります。"
     await playwright.async_api.expect(alert).to_contain_text(recovery)
     await playwright.async_api.expect(page.locator(submit)).to_be_disabled()
     assert await page.locator(field).input_value() == user_input
@@ -343,6 +344,9 @@ async def test_edit_conflict_cancel_shows_the_latest_content_and_keeps_the_draft
         "編集中に外部で更新されたため、最新の内容を表示しました。"
     )
     await detail.locator("#edit-button").dispatch_event("click")
+    await playwright.async_api.expect(detail.locator("#edit-content")).to_have_value(re.compile("他プロセスが変えた質問"))
+    await playwright.async_api.expect(detail.locator("#save-entry-button")).to_be_enabled()
+    await _restore_draft(detail)
     await playwright.async_api.expect(detail.locator("#edit-content")).to_have_value(re.compile("入力の追記"))
     await playwright.async_api.expect(detail.locator("#save-entry-button")).to_be_disabled()
     await playwright.async_api.expect(detail.locator("#detail-alert")).to_contain_text("外部で項目が更新されました。")
@@ -378,8 +382,6 @@ async def test_edit_conflict_recovery_preserves_saved_input_and_external_change(
     await page.locator('.entry-select[data-key="target.md"]').click()
     await detail.locator("#detail-more summary").click()
     await detail.get_by_role("button", name="編集", exact=True).click()
-    await playwright.async_api.expect(field).to_have_value(copied)
-    await detail.locator("#edit-panel").get_by_role("button", name="書きかけを捨てる").click()
     await playwright.async_api.expect(field).to_have_value(re.compile("他プロセスが変えた質問"))
     latest = await field.input_value()
     assert "入力の追記" not in latest
