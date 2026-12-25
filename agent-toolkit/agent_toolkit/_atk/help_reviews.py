@@ -99,7 +99,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "利用場面: 実行レビューを開始する前に、WI単独の表か、CI対応の表を用意するとき。\n"
             "対象と出力: 指定したパスへTSVファイルを作成する。"
             "同じパスに表が既にある場合は、何も変更せずに失敗する。\n"
-            f"前提: pathは作業先直下の`{table_inputs.WI_REVIEW_TABLE_NAME_FORMAT}`か`{table_inputs.CI_REVIEW_TABLE_NAME_FORMAT}`で指定する。"
+            f"前提: pathは作業先（既定は`~/.claude/plans`）直下の`{table_inputs.WI_REVIEW_TABLE_NAME_FORMAT}`か`{table_inputs.CI_REVIEW_TABLE_NAME_FORMAT}`で指定する。"
             "以前の版で作った処理対象WI一覧がある場合は、一覧と同じディレクトリの`<stem>.exec-review.tsv`で指定する。\n"
             "復元・後始末: 誤って作成した表は、そのファイルを削除して取り除く。"
         ),
