@@ -45,7 +45,9 @@ _WIDTHS = (1280, 390)
 _SETTLE_MS = 800
 
 
-_REBUILD_SCRIPT = """body => {
+# 測定は検索からやり直すため、作り直しを続けると、検索と測定の間に毎回重なって終わらない。
+# pyfltr: allow-comment(判断の理由)
+_REBUILD_SCRIPT = """([body, times]) => {
   const build = () => {
     const block = document.createElement("div");
     block.id = "rebuilt";
@@ -54,22 +56,36 @@ _REBUILD_SCRIPT = """body => {
     document.body.append(block);
   };
   build();
-  setInterval(build, 1);
+  let left = times;
+  const timer = setInterval(() => {
+    build();
+    left -= 1;
+    if (left === 0) clearInterval(timer);
+  }, 1);
 }"""
+
+
+async def _rebuild(page: playwright.async_api.Page, body: str) -> None:
+    await page.evaluate(_REBUILD_SCRIPT, [body, 10])
 
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_measurements_see_elements_on_screen_while_they_are_rebuilt(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.set_content("<body></body>")
-    await page.evaluate(_REBUILD_SCRIPT, '<p style="width:50px;height:20px"><span class="identifier">wi-1</span></p>' * 2)
+    body = '<p style="width:50px;height:20px"><span class="identifier">wi-1</span></p>' * 2
     items = page.locator("#rebuilt p")
-    for _ in range(30):
+    for _ in range(5):
+        await _rebuild(page, body)
         assert len(await element_boxes(items)) == 2
+        await _rebuild(page, body)
         assert await measure(items.first, "(element, scale) => element.offsetWidth * scale", 2) == 100
+        await _rebuild(page, body)
         assert await measure_all(items, "(elements, scale) => elements.map(item => item.offsetHeight * scale)", 2) == [40, 40]
+        await _rebuild(page, body)
         box = await measured_box(items.first)
         assert box is not None and (box["width"], box["height"]) == (50, 20)
+        await _rebuild(page, body)
         await assert_identifiers_unbroken(page, context="作り直し中", minimum=2)
 
 
@@ -77,8 +93,8 @@ async def test_measurements_see_elements_on_screen_while_they_are_rebuilt(screen
 async def test_broken_identifier_is_found_while_it_is_rebuilt(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.set_content("<body></body>")
-    await page.evaluate(_REBUILD_SCRIPT, '<p style="width:400px"><span class="identifier">wi-<br>1</span></p>')
     for _ in range(20):
+        await _rebuild(page, '<p style="width:400px"><span class="identifier">wi-<br>1</span></p>')
         with pytest.raises(AssertionError, match="識別子が途中で折れた"):
             await assert_identifiers_unbroken(page, context="作り直し中", minimum=1)
 
