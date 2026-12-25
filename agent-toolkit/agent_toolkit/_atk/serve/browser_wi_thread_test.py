@@ -148,9 +148,11 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
             confirm = detail.locator("#confirm-report-button")
             answer = detail.locator("#answer-input")
             await expect(save).to_have_text("送信")
+            await expect(confirm).to_have_class("button-primary")
+            await expect(save).to_have_class("button-secondary")
+            await answer.fill("やはり日付順のままで。")
             await expect(confirm).to_have_class("button-secondary")
             await expect(save).to_have_class("button-primary")
-            await answer.fill("やはり日付順のままで。")
             await confirm.click()
             await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
             await expect(answer).to_have_value("やはり日付順のままで。")
@@ -387,7 +389,7 @@ async def test_closing_actions_are_next_to_the_answer(browser_harness: _BrowserH
                 for index in range(len(closing)):
                     await expect(choices.nth(index)).to_have_class("button-secondary")
                 save = detail.locator("#save-answer-button")
-                await expect(save).to_have_class("button-primary")
+                await expect(save).to_have_class("button-secondary" if name == report_name else "button-primary")
                 await expect(detail.locator("#answer-input")).to_be_visible()
                 boxes = await page.evaluate(
                     """() => Object.fromEntries(Object.entries({
