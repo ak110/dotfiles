@@ -353,6 +353,51 @@ def test_a_wi_changed_while_waiting_for_ci_is_named_and_the_rerun_finishes(
     assert "補足を足した。" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
 
 
+def _advance_base(flow: _Flow, bare: pathlib.Path, name: str) -> None:
+    clone = flow.tmp / "elsewhere"
+    git_repository.git_output(flow.tmp, "clone", "--quiet", "--branch", "main", str(bare), str(clone))
+    (clone / name).parent.mkdir(parents=True, exist_ok=True)
+    (clone / name).write_text("別の担当の変更\n", encoding="utf-8")
+    git_repository.commit_all(clone, "feat: elsewhere")
+    git_repository.git_output(clone, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+
+
+@pytest.mark.parametrize("moment", ["before", "while-waiting"])
+def test_a_conflict_with_the_latest_base_stops_before_anything_is_handed_off(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    wi, dropped = _add_awi(flow, "競合"), _add_awi(flow, "dropped")
+    record = _create_lane(flow, "lane-01", wi, dropped)
+    tree = pathlib.Path(record["worktree"])
+    bare = _bare_origin(flow, monkeypatch)
+    head = _implement(flow, record, wi)
+    conflicting = git_repository.git_output(tree, "-c", "core.quotePath=false", "show", "--name-only", "--format=", head)
+    checked = []
+
+    def check(_text: str, *, head: str) -> merge_verification.Verification:
+        if moment == "while-waiting" and not checked:
+            _advance_base(flow, bare, conflicting)
+        checked.append(head)
+        return merge_verification.Verification(f"CI成功: {head}")
+
+    monkeypatch.setattr(merge_verification, "check", check)
+    if moment == "before":
+        _advance_base(flow, bare, conflicting)
+    args = _submit(flow, head, "--reject", f"{dropped}=不要")
+    for options in [["--check-only"], []] if moment == "before" else [[]]:
+        code, _, err = flow.atk(*args, *options)
+        assert code == 2 and f"- {conflicting}" in err and "git merge" in err and "実行レビュー" in err, err
+        assert _states(flow, [wi, dropped]) == ["processing", "processing"]
+    if moment == "before":
+        assert not checked and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+    git_repository.git_output(tree, "fetch", "--quiet", str(bare), "main")
+    git_repository.git_output(tree, "merge", "--quiet", "--no-edit", "-X", "ours", "FETCH_HEAD")
+    resolved = git_repository.git_output(tree, "rev-parse", "HEAD")
+    flow.ok(*_submit(flow, resolved, "--reject", f"{dropped}=不要"))
+    assert _states(flow, [wi, dropped]) == ["inbox", "rejected"]
+
+
 def test_handoff_of_a_missing_worktree_names_the_command_that_lets_the_rerun_finish(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:

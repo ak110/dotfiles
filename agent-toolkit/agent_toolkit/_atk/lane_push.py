@@ -30,6 +30,7 @@ from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote
 from agent_toolkit._plan import locations
 
@@ -46,6 +47,27 @@ def _remote_head(tree: pathlib.Path, ref: str) -> str:
 def published_base(tree: pathlib.Path, base: str) -> str:
     lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{base}")
     return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
+
+
+def _require_mergeable(tree: pathlib.Path, base_branch: str, base: str, head: str) -> None:
+    merged = git_command.run(
+        ["-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, head],
+        tree,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=lane_records.TIMEOUT,
+    )
+    if merged.returncode == 0:
+        return
+    if merged.returncode != 1:
+        raise ValueError(f"統合先との競合を確かめられない（git merge-treeが終了{merged.returncode}）: {merged.stderr.strip()}")
+    names = "\n".join(f"- {name}" for name in merged.stdout.splitlines()[1:])
+    raise ActionableError(
+        f"レーンの変更が、最新の統合先（origin/{base_branch}の{base[:10]}）と競合するため、まだ渡していない。ぶつかるファイル:\n{names}",
+        next_action=f"レーンの作業ツリーで`git merge {base}`を実行し、競合を解いて検証とcommitをする。"
+        "必要な実行レビューを受けてから、解いた先端で`atk lane submit`を再実行する",
+    )
 
 
 def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
@@ -330,6 +352,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
             del texts[wi]
     checks = _merge_texts(plan, record, texts, tree, branch, report)
     lane_records.git(tree, "check-ref-format", ref)
+    if plan.finished:
+        _require_mergeable(tree, record["base_branch"], published, head)
     if request.check_only:
         return {"head": head, "merge_branch": branch if plan.finished else None, "treatments": plan.described}
     _continue(record, plan.rows, callers)
@@ -352,6 +376,9 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         del record["integration"]
     lane_records.save(path, record)
     ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published)) if plan.finished else ""
+    if plan.finished:
+        # CIを待つ間に統合先が進む。採否を実行した後に止めると、渡さないWIだけが先に終わる。 pyfltr: allow-comment(判断の理由)
+        _require_mergeable(tree, record["base_branch"], published_base(tree, record["base_branch"]), head)
     # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
     lane_treatments.check_answers(plan.rows)
     _settle(record, state, plan.rows, tree)
