@@ -353,10 +353,18 @@ def quota_recorded(excluded: Mapping[ModelCandidate, str], candidates: list[Mode
 
 
 def _recovered(stop: stop_reasons.ConnectionStop, now: float) -> bool:
-    if stop.waits or stop.connection != stop_reasons.SUBSCRIPTION:
+    """観測に出ない拒否（残高や、観測にない枠など）は、枠が空いて見えても続く。
+    観測だけで回復とみなすと、取り直すたびに断られる起動を繰り返すため、30分は空ける。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if stop.waits or stop.connection != stop_reasons.SUBSCRIPTION or not stop.usage_limited:
         return False
     try:
-        return candidate_exclusions.observed_recovery(stop.engine, stop.model, stop.recorded_at, now)
+        if not candidate_exclusions.observed_recovery(stop.engine, stop.model, stop.recorded_at, now):
+            return False
+        return now - stop.recorded_at >= stop_reasons.RETENTION_SECONDS or candidate_exclusions.limit_observed(
+            stop.engine, stop.model, stop.recorded_at
+        )
     except OSError, ValueError:
         return False
 

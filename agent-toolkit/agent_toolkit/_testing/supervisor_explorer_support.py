@@ -46,11 +46,12 @@ class Explorer:
         self.supervisor._codex_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._budget_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._hold_until = 0.0  # noqa: SLF001
-        self.supervisor._refused_engines = {"claude"} if node.world.waiting else set()  # noqa: SLF001
+        self.supervisor._refused_engines = set(node.world.refused)  # noqa: SLF001
         waits = node.world.claude_waits()
         outcome = self.supervisor.step(node.world.now, "gen")
         node.state = node.world.state = self.supervisor.state
         node.world.waiting = self.supervisor.waiting
+        node.world.refused = set(self.supervisor._refused_engines)  # noqa: SLF001
         node.world.note_claude_wait(waits)
         return outcome
 
@@ -317,6 +318,7 @@ def fingerprint(node: Node) -> str:
             world.wrong_audit_payg,
             world.other_candidate,
             world.waiting,
+            sorted(world.refused),
             relative([list(stop) for stop in world.stops if stop.until > world.now]),
             world.claude_back,
             relative(world.claude_unchecked_since),

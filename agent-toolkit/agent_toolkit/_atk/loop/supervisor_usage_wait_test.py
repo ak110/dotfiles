@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import itertools
 import json
 import pathlib
 
@@ -12,6 +13,7 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._common import antigravity_cli, claude_quota_guard, codex_reserve, quota_failure
+from agent_toolkit._testing.launch_stops_support import Admission
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -605,3 +607,64 @@ def test_a_predecessor_that_resumes_before_the_handoff_starts_keeps_its_turn(
     supervisor.step(NOW + 40, "gen-1")
     assert supervisor.state.pending_handoff is None and supervisor.state.generation == (1 if resumed else 2)
     assert bool(ops.rejected()) is not resumed
+
+
+@pytest.mark.parametrize("wait", ["kept-conversation", "suspended-handoff", "suspended-while-running"])
+def test_codex_reserve_block_ends_after_an_early_reset_without_ending_the_conversation(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, wait: str
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    now = NOW + 10
+    reset_at = now + 1200
+    observed = {"blocked": True}
+    admissions = ops.admissions
+
+    def judged(at: float) -> list[Admission]:
+        reason = codex_reserve.REASON_PREFIX if observed["blocked"] else None
+        return [
+            dataclasses.replace(item, reason=item.reason or reason) if item.candidate[0] == "codex" else item
+            for item in admissions(at)
+        ]
+
+    checks: list[float] = []
+
+    def refresh() -> None:
+        checks.append(now)
+        observed["blocked"] = now < reset_at
+
+    monkeypatch.setattr(ops, "admissions", judged)
+    monkeypatch.setattr(ops, "refresh_codex", refresh)
+    if wait == "kept-conversation":
+        ops.quota[orchestrator] = _waiting(NOW + 4 * 86400)
+    else:
+        ops.reject("claude", NOW + 4 * 86400, at=NOW)
+        ops.status[orchestrator] = "completed"
+        (tmp_path / "supervisor" / "handoff.json").write_text(json.dumps({"session_id": orchestrator}), encoding="utf-8")
+    while supervisor.state.generation == 1 and now < reset_at + 3600:
+        supervisor.step(now, "gen-1")
+        if wait == "suspended-while-running":
+            ops.status[orchestrator] = "running" if now < reset_at + 600 else "completed"
+        now += 30
+    assert supervisor.state.generation == 2
+    assert now - 30 <= reset_at + (600 if wait == "suspended-while-running" else 0) + sv.supervisor_payg.CHECK_SECONDS + 60
+    intervals = {later - earlier for earlier, later in itertools.pairwise(checks)}
+    assert intervals == {float(sv.supervisor_payg.CHECK_SECONDS)}, "待つ間は同じ間隔で取り直す"
+    ended = len(checks)
+    for _ in range(40):
+        supervisor.step(now, "gen-1")
+        now += 30
+    assert len(checks) == ended, "起動した後は取り直さない"
+
+
+def test_codex_is_not_read_again_after_the_kept_conversation_resumes(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.reject("codex", NOW + 4 * 86400, at=NOW)
+    ops.quota[orchestrator] = _waiting(NOW + 3600)
+    for offset in range(10, 610, 30):
+        supervisor.step(NOW + offset, "gen-1")
+    refreshed = ops.codex_refreshes
+    assert refreshed == 2 and supervisor.state.generation == 1
+    del ops.quota[orchestrator]
+    for offset in range(610, 1810, 30):
+        supervisor.step(NOW + offset, "gen-1")
+    assert ops.codex_refreshes - refreshed <= 1, "再開を見た点検の後は取り直さない"

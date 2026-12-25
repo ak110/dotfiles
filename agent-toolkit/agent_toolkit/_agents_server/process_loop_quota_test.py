@@ -446,7 +446,7 @@ async def test_started_but_limited_conversation_is_treated_as_a_quota_failure(
         assert len(codex.start_calls) == 1
 
 
-def _record_codex_weekly(percent: float) -> None:
+def _record_codex_weekly(percent: float, at: float | None = None) -> None:
     usage_refresh.record_codex(
         {
             "rateLimits": {
@@ -458,7 +458,7 @@ def _record_codex_weekly(percent: float) -> None:
         },
         account="limit-test",
         contract="promax",
-        observed_at=time.time(),
+        observed_at=time.time() if at is None else at,
     )
 
 
@@ -491,6 +491,77 @@ async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
         assert len(codex.start_calls) == 1 and supervisor.state.orchestrator is not None
         assert "待機を終え" in capsys.readouterr().out
         assert supervisor.state.launch_wait_engines is None
+
+
+class _RefusedThenStarted(StartedBackend):
+    refuses = True
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self.now = 0.0
+        self.starts: list[float] = []
+
+    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
+        self.starts.append(self.now)
+        if self.refuses:
+            raise backends.StartCandidateUnavailable("usageLimitExceeded")
+        return await super().start(*args, **kwargs)
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("refused", ["launch", "conversation"])
+async def test_a_codex_refusal_the_observation_does_not_show_is_retried_every_30_minutes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
+    async with _served(tmp_path, monkeypatch, "codex:gpt-6-sol/medium") as (server, ops):
+        codex = _RefusedThenStarted(server.manager.sessions, "codex")
+        install_backend(server.manager, "codex", codex)
+        begin = time.time()
+        _record_codex_weekly(50.0, begin)
+        monkeypatch.setattr(ops, "refresh_codex", lambda: _record_codex_weekly(50.0, codex.now))
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        codex.now, codex.refuses = begin, refused == "launch"
+        assert await _step(supervisor, begin) == "continue"
+        if refused == "conversation":
+            orchestrator = supervisor.state.orchestrator
+            assert orchestrator is not None
+            await asyncio.to_thread(server.fail, orchestrator, {"codexErrorInfo": "usageLimitExceeded"})
+            codex.refuses = True
+        for offset in range(30, 3 * sv.USAGE_LIMIT_WAIT_SECONDS, 30):
+            codex.now = begin + offset
+            assert await _step(supervisor, codex.now) == "continue"
+        first = 0 if refused == "launch" else 30
+        rejected = [first + sv.USAGE_LIMIT_WAIT_SECONDS * index for index in range(3)]
+        expected = rejected if refused == "launch" else [0, *rejected[1:]]
+        assert [round(at - begin) for at in codex.starts] == expected
+        assert supervisor.waiting and not supervisor.state.failures
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("observed_first", [True, False], ids=["limit-seen-before", "limit-seen-after"])
+async def test_an_observed_codex_limit_ends_at_the_next_check_after_an_early_reset(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, observed_first: bool
+) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
+    async with _served(tmp_path, monkeypatch, "codex:gpt-6-sol/medium") as (server, ops):
+        codex = _RefusedThenStarted(server.manager.sessions, "codex")
+        codex.refuses = False
+        install_backend(server.manager, "codex", codex)
+        begin = codex.now = time.time()
+        _record_codex_weekly(50.0, begin)
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        assert await _step(supervisor, begin) == "continue"
+        orchestrator = supervisor.state.orchestrator
+        assert orchestrator is not None
+        await asyncio.to_thread(server.fail, orchestrator, {"codexErrorInfo": "usageLimitExceeded"})
+        _record_codex_weekly(100.0, begin + (20 if observed_first else 40))
+        assert await _step(supervisor, begin + 30) == "continue"
+        assert await _step(supervisor, begin + 60) == "continue"
+        assert supervisor.waiting and len(codex.starts) == 1
+        _record_codex_weekly(0.0, begin + 80)
+        assert await _step(supervisor, begin + 90) == "continue"
+        assert len(codex.starts) == 2 and supervisor.state.orchestrator not in (None, orchestrator)
 
 
 def _subscription_weekly_error(resets_at: int) -> dict[str, Any]:

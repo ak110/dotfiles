@@ -63,9 +63,12 @@ class ConnectionStop(NamedTuple):
     waits: bool = False
 
     @property
+    def usage_limited(self) -> bool:
+        return self.reason.partition(":")[0] == USAGE_LIMIT
+
+    @property
     def limit_type(self) -> str | None:
-        kind, _, limit_type = self.reason.partition(":")
-        return limit_type or None if kind == USAGE_LIMIT else None
+        return self.reason.partition(":")[2] or None if self.usage_limited else None
 
     def describe(self) -> str:
         kind = self.reason.partition(":")[0]

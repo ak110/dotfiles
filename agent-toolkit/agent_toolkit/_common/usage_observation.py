@@ -522,6 +522,18 @@ def latest_windows(engine: str, account: str) -> list[StoredWindow]:
     )
 
 
+def recent_history(engine: str, since: float) -> list[StoredWindow]:
+    root = state_dir()
+    if not _database_path(root).is_file():
+        return []
+    rows = _query_read_only(
+        root,
+        lambda db: db.execute("SELECT payload FROM history WHERE stamp>=? ORDER BY stamp, seq", (since,)).fetchall(),
+    )
+    windows = [window for row in rows for window in observed_windows(json.loads(row[0]))]
+    return [window for window in windows if window["engine"] == engine]
+
+
 def claude_weekly_history(account: str, *, observed_since: float) -> list[StoredWindow]:
     root = state_dir()
     kinds = ("weekly_all", "seven_day")

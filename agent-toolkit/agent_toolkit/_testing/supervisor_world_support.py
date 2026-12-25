@@ -64,6 +64,7 @@ class World(LaunchStops):
     def __init__(self) -> None:
         self.stops = []
         self.waiting = False
+        self.refused: set[str] = set()
         self.now = NOW
         self.sessions: dict[str, Session] = {}
         self.keys: dict[str, str] = {}

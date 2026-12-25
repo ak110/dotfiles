@@ -262,15 +262,24 @@ class Handoffs(Wakes):
             # 表へ書けない間に同じ失敗を続けないよう、このプロセスの中だけで待つ。 pyfltr: allow-comment(判断の理由)
             self._hold_until = now + USAGE_LIMIT_WAIT_SECONDS
 
+    def _allowed(self, now: float, admissions: Sequence[launch_admission_port.Admission] | None) -> bool:
+        """起動を待つ経路の全てで利用枠を取り直せるよう、止まった製品は、起動の可否を求めるここだけで記録する。
+        会話が動く間は判定しない点検もあるため、次に判定するまで残す。 pyfltr: allow-comment(判断の理由)
+        """
+        allowed = now >= self._hold_until and (admissions is None or any(item.reason is None for item in admissions))
+        if allowed:
+            self._refused_engines = set()
+        elif admissions is not None:
+            self._refused_engines = {item.candidate[0] for item in admissions if item.reason is not None}
+        return allowed
+
     def _held(self, now: float, admissions: Sequence[launch_admission_port.Admission] | None) -> bool:
         st = self.state
-        allowed = admissions is None or any(item.reason is None for item in admissions)
-        if allowed and now >= self._hold_until:
+        if self._allowed(now, admissions):
             return False
         self.waiting = True
-        refused = [] if admissions is None else [item for item in admissions if item.reason is not None]
-        self._refused_engines = {item.candidate[0] for item in refused}
-        engines = sorted(self._refused_engines)
+        refused = [item for item in admissions or () if item.reason is not None]
+        engines = sorted({item.candidate[0] for item in refused})
         if not refused or engines == st.launch_wait_engines:
             return True
         st.launch_wait_engines = engines
@@ -506,6 +515,7 @@ class Handoffs(Wakes):
         # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。
         # pyfltr: allow-comment(判断の理由)
         self._accepted_policies = None
+        self._refused_engines = set()
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution

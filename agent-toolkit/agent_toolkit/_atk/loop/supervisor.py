@@ -267,7 +267,6 @@ class Supervisor(Commands, Drains):
     def _step(self, now: float, distribution: str) -> Outcome:
         st = self.state
         self._orchestrator_seen = None
-        refused, self._refused_engines = self._refused_engines, set()
         self.waiting = self._unknown = False
         self._observe_drain(now)
         self._settle_wakes(now)
@@ -281,8 +280,8 @@ class Supervisor(Commands, Drains):
         self._stamp_pending(now)
         if self._without_turn() and (self._take_stop() or self._drained(now, reachable=False)):
             return "stop"
-        self._release_recovered_claude(now, "claude" in refused)
-        self._refresh_codex(now, "codex" in refused)
+        self._release_recovered_claude(now, "claude" in self._refused_engines)
+        self._refresh_codex(now, "codex" in self._refused_engines)
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
         if (
@@ -398,6 +397,8 @@ class Supervisor(Commands, Drains):
         quota = info.quota
         if quota is None or quota.kind != quota_failure.USAGE_LIMIT:
             self.state.usage_wait_seen = None
+            if self.state.handoff_suspended is None:
+                self._refused_engines = set()
             return None
         resets = quota.resets()
         engine = quota.engine
@@ -452,6 +453,7 @@ class Supervisor(Commands, Drains):
         if info.engine is not None:
             self.ops.clear_connections(info.engine, (SUBSCRIPTION,), now)
         st.pending_handoff = st.launch_wait_engines = None
+        self._refused_engines = set()
         self._save()
         print(f"前任 {pending['predecessor']} が利用上限の解除で再開した。交代を取り消し、前任へ配送を戻す", flush=True)
         return "continue"
@@ -498,8 +500,7 @@ class Supervisor(Commands, Drains):
         return self._can_launch(now)
 
     def _can_launch(self, now: float) -> bool:
-        admissions = self._admissions(now)
-        return now >= self._hold_until and (admissions is None or any(item.reason is None for item in admissions))
+        return self._allowed(now, self._admissions(now))
 
     def _await_failure_pause(self, now: float) -> Outcome | None:
         st = self.state
