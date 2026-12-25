@@ -26,5 +26,5 @@ def test_parent_launch_section_without_role_is_reported(tmp_path: pathlib.Path) 
         "起動の形を共通節へ委ねている: task.parent.md",
     ]
 
-    _write_pair(tmp_path, parent_body=_parent_body(after_marker="\n| `role` | `task` |\n"))
+    _write_pair(tmp_path, parent_body=_parent_body(after_marker="\n`atk agents start --role task`で起動する。\n"))
     assert not _launch_role_errors(tmp_path)

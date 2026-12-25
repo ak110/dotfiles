@@ -46,16 +46,16 @@ def test_result_guidance_preserves_backend_availability_contract(
     )
     assert (action is not None) == expected
     if action is not None:
-        assert '"handoff_from": "predecessor"' in action
+        assert "`atk agents start --handoff-from predecessor`" in action
 
 
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
         ({"codexErrorInfo": "threadWriterConflict"}, "再送"),
-        ({"codexErrorInfo": "threadStateIncompatible"}, "handoff_from"),
-        ({"message": "Codex connection rejected the request"}, "handoff_from"),
-        ({"message": "Codex connection rejected the request。詳細はログにある"}, "handoff_from"),
+        ({"codexErrorInfo": "threadStateIncompatible"}, "--handoff-from"),
+        ({"message": "Codex connection rejected the request"}, "--handoff-from"),
+        ({"message": "Codex connection rejected the request。詳細はログにある"}, "--handoff-from"),
         ({"message": "再開の一般的な拒否"}, None),
     ],
 )
@@ -69,7 +69,7 @@ def test_result_guidance_distinguishes_resume_failure(error: dict[str, str], exp
         assert action is not None and expected in action
         if expected == "再送":
             assert "未配送" in action and "可能性" in action and "解放を確認" in action
-            assert "handoff_from" not in action
+            assert "--handoff-from" not in action
 
 
 @pytest.mark.parametrize("session_id", [None, "", 0])
@@ -103,12 +103,12 @@ def test_write_failure_only_finishes_draft_when_settings_are_exhausted(monkeypat
     action = handoff_next_action.result_next_action(result)
     assert action is not None
     if remaining or origin in {"initial", "explicit"}:
-        assert "handoff_from" in action
+        assert "--handoff-from" in action
     else:
-        assert "下書き" in action and "handoff_from" not in action and "起動" not in action
+        assert "下書き" in action and "--handoff-from" not in action and "起動" not in action
     result["error"] = {"codexErrorInfo": codex_resume_state.INCOMPATIBLE_STATE}
     action = handoff_next_action.result_next_action(result)
-    assert action is not None and "handoff_from" in action
+    assert action is not None and "--handoff-from" in action
 
 
 def test_result_guidance_offers_the_handoff_for_runner_agents() -> None:
@@ -120,14 +120,14 @@ def test_result_guidance_offers_the_handoff_for_runner_agents() -> None:
             "error": {"message": "Individual quota reached.", "apiErrorStatus": 429},
         }
     )
-    assert action is not None and "handoff_from" in action
+    assert action is not None and "--handoff-from" in action
     ended = {
         "session_id": "a2-8588bdd5",
         "status": "completed",
         "agent_message": "続行できない区分: context_handoff\n続行できない理由: 容量の区切り",
     }
     guided = wait_output.with_result_next_action(ended)["next_action"]
-    assert "`handoff_from`で後任へ" in guided
+    assert "`atk agents start --handoff-from`で後任へ" in guided
 
 
 def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:
@@ -141,7 +141,7 @@ def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path
 def _assert_successor_guidance(action: str | None) -> None:
     assert action is not None
     assert "successor" in action and "引き継ぎ済み" in action
-    assert "handoff_from" not in action and "send_message" not in action
+    assert "--handoff-from" not in action and "send-message" not in action
 
 
 def test_result_guidance_points_to_registered_successor(tmp_path: pathlib.Path) -> None:
@@ -152,7 +152,7 @@ def test_result_guidance_points_to_registered_successor(tmp_path: pathlib.Path) 
         "error": {"message": "Codex connection rejected the request"},
     }
     before = handoff_next_action.result_next_action(result, state_root=tmp_path)
-    assert before is not None and '"handoff_from": "predecessor"' in before
+    assert before is not None and "`atk agents start --handoff-from predecessor`" in before
     _record_successor("predecessor", "successor", tmp_path)
     _assert_successor_guidance(handoff_next_action.result_next_action(result, state_root=tmp_path))
 
@@ -207,7 +207,7 @@ def test_retained_and_restored_results_point_to_registered_successor(
 
     for before in collect(1):
         assert before["agent_message"] == "前任の返却"
-        assert '"handoff_from": "predecessor"' in before["next_action"]
+        assert "`atk agents start --handoff-from predecessor`" in before["next_action"]
     _record_successor("predecessor", "successor", None)
     for after in collect(2):
         assert after["agent_message"] == "前任の返却"
@@ -236,6 +236,6 @@ def test_result_guidance_asks_review_successor_for_current_round_inputs(
         "error": {"codexErrorInfo": "usageLimitExceeded"},
     }
     action = handoff_next_action.result_next_action(result, state_root=tmp_path)
-    assert action is not None and '"handoff_from": "predecessor"' in action
+    assert action is not None and "`atk agents start --handoff-from predecessor`" in action
     assert all(word in action for word in ("`round`", "`対象HEAD`", "`前回確認版`")) == expected
     assert action.endswith(handoff_next_action.HANDOFF_MODEL_INPUTS) != expected

@@ -354,4 +354,4 @@ def test_host_json_reports_missing_working_directory(tmp_path):
     missing = tmp_path / "gone"
     with pytest.raises(plugin_roots.PluginRootError, match="作業ディレクトリが無い") as caught:
         plugin_roots._host_json("claude", ["claude", "plugin", "list", "--json"], missing)
-    assert str(missing) in str(caught.value) and "handoff_from" in str(caught.value)
+    assert str(missing) in str(caught.value) and "--handoff-from" in str(caught.value)

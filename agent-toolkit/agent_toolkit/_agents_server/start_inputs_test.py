@@ -7,13 +7,11 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, start_inputs, tool_commands
+from agent_toolkit._agents_server import launch_requests, start_inputs, tool_arguments, tool_commands
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import agents_server_tools, runtime_environment, task_documents
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agent_calls, manager_conversation
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 _ROLES = sorted(
@@ -30,9 +28,7 @@ def _launched(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
 
 
 async def _start(**arguments: Any) -> dict[str, Any]:
-    result = await mcp_tools.mcp.call_tool("start", arguments)
-    assert isinstance(result, CallToolResult) and isinstance(result.structured_content, dict)
-    return result.structured_content
+    return await agent_calls.call("start", arguments)
 
 
 def _command_arguments(command: str, *argv: str) -> dict[str, Any]:
@@ -71,12 +67,12 @@ async def test_named_inputs_of_any_json_type_start_the_screen_review(
 
 @pytest.mark.asyncio
 async def test_null_input_is_reported_as_missing(launched: AsyncMock, tmp_path: pathlib.Path) -> None:
-    with pytest.raises(ToolError, match="必須入力が欠けています: round"):
+    with pytest.raises(agent_calls.Refused, match="必須入力が欠けています: round"):
         await _start(cwd=str(tmp_path), role="ui-ux-review", params=_ui_review(tmp_path, ["設定画面"], None))
     launched.assert_not_awaited()
 
 
-def test_command_line_and_mcp_give_the_same_arguments() -> None:
+def test_command_line_gives_the_same_arguments_as_json() -> None:
     written = _command_arguments(
         "start", "依頼", "--role", "ui-ux-review", "--param", "変更画面=設定画面", "--param", "変更画面=一覧",
         "--param", "round=1", "--step", "review", "-C", "/work", "--lane", "lane-03",
@@ -95,12 +91,9 @@ def test_command_line_and_mcp_give_the_same_arguments() -> None:
 
 
 @pytest.mark.parametrize("command", ["start", "send-message", "kill", "stop"])
-def test_every_public_argument_is_available_in_both_entrances(command: str, capsys: pytest.CaptureFixture[str]) -> None:
-    arguments = tool_commands._ARGUMENTS[tool_commands.TOOLS[command]]
-    tool = mcp_tools.mcp._tool_manager.get_tool(tool_commands.TOOLS[command])
-    assert tool is not None
+def test_the_help_shows_every_public_argument(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    arguments = tool_arguments.OPERATIONS[tool_commands.TOOLS[command]]
     shown = [item for item in arguments if not item.hidden]
-    assert tool.parameters["properties"].keys() == {item.name for item in shown}
     parser = argparse.ArgumentParser()
     tool_commands.build_parsers(parser.add_subparsers())
     with pytest.raises(SystemExit):

@@ -46,7 +46,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   動作中の担当の交代は断られるため、交代の場面は、担当が終わってから受け付けられるまで頼み直す。
   process-loopの交代（`agents_replacement.request_replacement`の`fresh`）は、動作中の担当にも届く。
   交代の場面は、起動したのと同じ会話が頼む交代だけを扱う。
-  起動と交代は、どちらも応答を待たない受付（`start_submit`）で頼んだものとする。
+  起動と交代は、どちらも応答を待たない受付（`atk agents start-submit`）で頼んだものとする。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
   終わった会話の担当の引き取り（`agents_db.take_over`）も範囲の外である。
   1回のトランザクションで、runnerが書かない所有者・起動元・親の列だけを替えるため、性質1〜5の書き込みとは重ならない。

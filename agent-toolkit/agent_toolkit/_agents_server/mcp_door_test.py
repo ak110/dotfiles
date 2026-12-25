@@ -116,8 +116,8 @@ class _Host:
     def receive(self) -> dict[str, Any]:
         return json.loads(self._lines.get(timeout=_WAIT))
 
-    def initialize(self) -> int:
-        self.send("initialize", 1)
+    def initialize(self, client: str = "claude-code") -> int:
+        self.send("initialize", 1, clientInfo={"name": client})
         answer = self.receive()
         assert answer["id"] == 1
         self.send("notifications/initialized")
@@ -153,8 +153,8 @@ def test_a_worker_is_started_only_by_the_first_message(tmp_path: pathlib.Path) -
 
 
 def test_a_later_conversation_opens_without_the_tool_implementation(tmp_path: pathlib.Path) -> None:
-    def opened(host: _Host) -> list[Any]:
-        initialized = host.initialize()
+    def opened(host: _Host, client: str = "claude-code") -> list[Any]:
+        initialized = host.initialize(client)
         host.send("tools/list", 2)
         listed = host.receive()
         assert listed["id"] == 2
@@ -182,6 +182,9 @@ def test_a_later_conversation_opens_without_the_tool_implementation(tmp_path: pa
     with _Host(tmp_path, environment={"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}) as host:
         opened(host)
         assert workers(host) == 4
+    with _Host(tmp_path) as host:
+        opened(host, "codex-mcp-client")
+        assert workers(host) == 5
 
 
 def test_an_idle_worker_stops_and_the_next_request_sees_an_initialized_one(tmp_path: pathlib.Path) -> None:

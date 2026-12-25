@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from mcp.types import CallToolRequestParams
+from collections.abc import Mapping
+from typing import Any
 
 from agent_toolkit._agents_server import shared_roots
 from agent_toolkit._common import delegated_session, runtime_environment
@@ -10,12 +11,11 @@ from agent_toolkit._common.rejection import Check
 
 def resolve(
     caller: runtime_environment.CallerContext,
-    params: CallToolRequestParams,
+    metadata: Mapping[str, Any] | None = None,
     *,
     identifier_override: str | None = None,
 ) -> tuple[str | None, dict[str, str], bool]:
     env = dict(caller.environment)
-    metadata = params.meta
     identifier = metadata.get("threadId") if metadata else None
     if identifier is not None and (not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier)):
         raise ActionableError(
@@ -45,6 +45,8 @@ def status_identity(identifier: str, env: dict[str, str], native_codex: bool) ->
     writer = env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
     if native_codex and not writer:
         env["CODEX_THREAD_ID"] = identifier
+        return shared_roots.StatusFileIdentity(identifier, "root.json", None)
+    if not writer and identifier == env.get("ANTIGRAVITY_CONVERSATION_ID") and not delegated_session.is_delegated(env):
         return shared_roots.StatusFileIdentity(identifier, "root.json", None)
     identity_env = env
     if writer and writer == identifier:

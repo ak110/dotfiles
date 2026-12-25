@@ -743,15 +743,7 @@ def test_codex_subject_command_disables_agents_server_operations_for_new_and_res
                 {
                     "name": "agents_server",
                     "enabled": True,
-                    "disabled_tools": [
-                        "start",
-                        "start_submit",
-                        "send_message",
-                        "kill",
-                        "stop",
-                        "transfer_ownership",
-                        "apply_runtime_changes",
-                    ],
+                    "disabled_tools": ["apply_runtime_changes"],
                 }
             ),
             True,

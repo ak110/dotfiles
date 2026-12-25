@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 import agent_toolkit.agents_server_mcp as entry_script
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import agent_operations, launch_requests
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing import manager_conversation
@@ -59,7 +59,7 @@ async def test_start_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.
         manager_conversation.use(monkeypatch, manager)
 
         with pytest.raises(ValueError) as raised:
-            await mcp_tools.start(str(workdir), mode="explore", prompt="調査")
+            await agent_operations.start(str(workdir), mode="explore", prompt="調査")
 
         message = _actionable_message(raised.value)
         assert f"cwd={workdir}" in message
@@ -84,7 +84,7 @@ async def test_start_reports_path_check_when_plugin_commands_are_missing(
         manager_conversation.use(monkeypatch, manager)
 
         with pytest.raises(ValueError) as raised:
-            await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査")
+            await agent_operations.start(str(tmp_path), mode="explore", prompt="調査")
 
         message = _actionable_message(raised.value)
         assert "実行ファイルが見つからない" in message

@@ -7,12 +7,10 @@ import shutil
 from typing import Any
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     launch_requests,
-    mcp_tools,
     plugin_root,
     progress_history,
     session_handoff,
@@ -21,7 +19,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import managed_temp, review_table
 from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agent_calls, manager_conversation
 from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
 from agent_toolkit._testing.agents_server_support import (
     _complete,
@@ -52,18 +50,18 @@ async def test_new_request_and_handoff_preserve_required_context(
             return session_handoff.compose_prompt(source, conversation, (record,))
 
         monkeypatch.setattr(session_handoff, "prepare_prompt", extract_context)
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(tmp_path),
             subagent_md_path="exec-review",
             extra_params=_observed_input_params("exec-review.subagent.md", tmp_path),
         )
-        await mcp_tools.send_message(started["session_id"], "追加要求: 新しい文書の差分も確認する")
+        await agent_operations.send_message(started["session_id"], "追加要求: 新しい文書の差分も確認する")
         assert "新しい文書の差分" in backend.prompts[-1]
         for _ in range(2):
-            await mcp_tools.send_message(started["session_id"], "現在の作業を続行する")
+            await agent_operations.send_message(started["session_id"], "現在の作業を続行する")
         assert backend.send_calls == 3
         _complete(manager.sessions[started["session_id"]])
-        successor = await mcp_tools.start(handoff_from=started["session_id"])
+        successor = await agent_operations.start(handoff_from=started["session_id"])
         received = manager.sessions[successor["session_id"]].prompt
         root = managed_temp.temp_root_path()
         previous_prompt = manager.sessions[started["session_id"]].prompt
@@ -74,7 +72,7 @@ async def test_new_request_and_handoff_preserve_required_context(
         assert str(previous_contract) not in received
         assert "レビュー基準: 計画" in received
         assert "追加要求: 新しい文書の差分も確認する" in received
-        await mcp_tools.send_message(successor["session_id"], instruction="再レビューせよ", extra_params={"round": "2"})
+        await agent_operations.send_message(successor["session_id"], instruction="再レビューせよ", extra_params={"round": "2"})
         assert delivery_payload(backend.prompts[-1]) == "再レビューせよ\nround: 2"
 
 
@@ -89,7 +87,7 @@ async def test_send_message_tool_returns_previous_result(
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ")
+        response = await agent_operations.send_message(session.session_id, "追加の確認を進めよ")
 
         assert response == {
             "delivery": "reply_started",
@@ -108,19 +106,19 @@ async def test_followup_updates_only_explicit_contract_changes_after_delivery(
         manager_conversation.use(monkeypatch, manager)
         tasks = "- 担当A: 書式確認\n- 担当B: 内容確認"
         request = f"## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n{tasks}\n\n## 守る制約\n\n- 公開しない。"
-        started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
+        started = await agent_operations.start(str(tmp_path), prompt=request, mode="explore")
         session_id = started["session_id"]
         contract = delegated_session.prompt_own_request_path(manager.sessions[session_id].prompt, managed_temp.temp_root_path())
         assert contract is not None
         before = contract.read_text(encoding="utf-8")
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": "進捗を教えて"})
+        await agent_calls.call("send_message", {"session_id": session_id, "prompt": "進捗を教えて"})
         assert contract.read_text(encoding="utf-8") == before
         assert delivery_payload(backend.prompts[-1]) == "進捗を教えて"
 
         _complete(manager.sessions[session_id])
         edits = [("担当A", "担当B"), ("担当B", "担当C")]
         prompt = "担当Aを担当Bへ、担当Bを担当Cへ訂正する。"
-        await mcp_tools.mcp.call_tool(
+        await agent_calls.call(
             "send_message",
             {"session_id": session_id, "prompt": prompt, "contract_changes": dict(edits[::-1] if reverse_order else edits)},
         )
@@ -139,18 +137,17 @@ async def test_followup_to_missing_text_warns_and_still_delivers(
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        started = await mcp_tools.start(str(tmp_path), prompt="原稿を整える。", mode="explore")
+        started = await agent_operations.start(str(tmp_path), prompt="原稿を整える。", mode="explore")
         session_id = started["session_id"]
         path = delegated_session.prompt_own_request_path(manager.sessions[session_id].prompt, managed_temp.temp_root_path())
         assert path is not None
         before = path.read_text(encoding="utf-8")
         _complete(manager.sessions[session_id])
-        result = await mcp_tools.mcp.call_tool(
+        result = await agent_calls.call(
             "send_message",
             {"session_id": session_id, "prompt": "目的を更新する。", "contract_changes": {"依頼にない文": "新しい文"}},
         )
-        assert isinstance(result, CallToolResult) and not result.is_error
-        assert (result.structured_content or {}).get("warnings")
+        assert result["warnings"]
         assert "目的も含めて自分で書き換えてください" in delivery_payload(backend.prompts[-1])
         assert path.read_text(encoding="utf-8") == before
 
@@ -165,12 +162,12 @@ async def test_handoff_successor_contract_accepts_contract_changes(
         manager_conversation.use(monkeypatch, manager)
         monkeypatch.setattr(session_handoff, "prepare_prompt", lambda source, **_kwargs: "前任の会話の抽出\n")
         request = "## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n- 担当A: 書式確認\n\n## 守る制約\n\n- 公開しない。"
-        started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
+        started = await agent_operations.start(str(tmp_path), prompt=request, mode="explore")
         current = started["session_id"]
         root = managed_temp.temp_root_path()
         for generation in ("担当B", "担当C"):
             _complete(manager.sessions[current])
-            successor = await mcp_tools.start(handoff_from=current, prompt=instruction)
+            successor = await agent_operations.start(handoff_from=current, prompt=instruction)
             current = successor["session_id"]
             received = manager.sessions[current].prompt
             if instruction is not None:
@@ -179,7 +176,7 @@ async def test_handoff_successor_contract_accepts_contract_changes(
             assert contract is not None
             _complete(manager.sessions[current])
             previous = "担当A" if generation == "担当B" else "担当B"
-            result = await mcp_tools.mcp.call_tool(
+            result = await agent_calls.call(
                 "send_message",
                 {
                     "session_id": current,
@@ -187,8 +184,7 @@ async def test_handoff_successor_contract_accepts_contract_changes(
                     "contract_changes": {previous: generation},
                 },
             )
-            assert isinstance(result, CallToolResult) and not result.is_error
-            assert not (result.structured_content or {}).get("warnings"), result
+            assert "warnings" not in result, result
             assert 'kind="work-contract-update"' in delivery_payload(backend.prompts[-1])
             assert f"- {generation}: 書式確認" in contract.read_text(encoding="utf-8")
 
@@ -205,7 +201,7 @@ async def test_startup_request_can_be_read_before_first_turn(monkeypatch: pytest
             return {"session_id": "first-turn", "status": "running", "label": "書式の確認"}
 
     manager_conversation.use(monkeypatch, FirstTurn())
-    result = await mcp_tools.start(str(tmp_path), mode="explore", prompt=request)
+    result = await agent_operations.start(str(tmp_path), mode="explore", prompt=request)
     assert result["session_id"] == "first-turn"
 
 
@@ -221,7 +217,7 @@ async def test_followup_delivers_extra_lines_after_a_named_instruction(
             "再レビューせよ\nround: 2\n担当別の根拠を説明します\n理由: 前提が変わった",
             "再レビューせよ\n今回は2回目。",
         ):
-            await mcp_tools.mcp.call_tool("send_message", {"session_id": session.session_id, "prompt": body})
+            await agent_calls.call("send_message", {"session_id": session.session_id, "prompt": body})
             delivered = backend.prompts[-1]
             assert all(line in delivered.splitlines() for line in body.splitlines())
     finally:
@@ -244,21 +240,21 @@ async def test_named_continuation_delivers_supplement_once_without_using_it_as_i
             ),
         )
         for args, reason in rejected:
-            with pytest.raises(ToolError, match=reason):
-                await mcp_tools.mcp.call_tool("send_message", args)
+            with pytest.raises(agent_calls.Refused, match=reason):
+                await agent_calls.call("send_message", args)
             assert backend.send_calls == count
-        await mcp_tools.mcp.call_tool(
+        await agent_calls.call(
             "send_message",
             {**named, "extra_params": {"round": "2"}, "supplement": extra},
         )
         assert backend.send_calls == count + 1
         assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 2\n\n## 補足\n\n{extra}"
         assert manager.sessions[session_id].followup_prompts[-1].endswith(extra)
-        await mcp_tools.mcp.call_tool("send_message", {**named, "params": {"round": 2, "未宣言": "値"}, "prompt": extra})
+        await agent_calls.call("send_message", {**named, "params": {"round": 2, "未宣言": "値"}, "prompt": extra})
         assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 2\n未宣言: 値\n\n## 補足\n\n{extra}"
         count += 1
         freeform = "レビュー基準: WI\nこの入力で確認してください。"
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": freeform})
+        await agent_calls.call("send_message", {"session_id": session_id, "prompt": freeform})
         assert backend.send_calls == count + 2
         assert delivery_payload(backend.prompts[-1]) == freeform
     finally:
@@ -284,8 +280,8 @@ async def test_continuation_input_errors_return_reason_and_next_action(
     ]
     try:
         for tool, arguments, reason in cases:
-            with pytest.raises(ToolError) as raised:
-                await mcp_tools.mcp.call_tool(tool, arguments)
+            with pytest.raises(agent_calls.Refused) as raised:
+                await agent_calls.call(tool, arguments)
             message = str(raised.value)
             assert reason in message, (tool, arguments, message)
             assert NEXT_ACTION_PREFIX in message, (tool, arguments, message)
@@ -297,13 +293,13 @@ async def test_continuation_input_errors_return_reason_and_next_action(
                 assert freeform == {"prompt": "<今回の指示と新しい入力>"}
                 assert {"instruction": "再レビューせよ", "params": {"round": "<round>"}} in forms
         assert freeform and forms
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, **freeform})
+        await agent_calls.call("send_message", {"session_id": session_id, **freeform})
         assert "<今回の指示と新しい入力>" in backend.prompts[-1]
         retry = next(item for item in forms if item["instruction"] == "再レビューせよ")
         retry["params"]["round"] = "2"
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, **retry})
+        await agent_calls.call("send_message", {"session_id": session_id, **retry})
         assert "再レビューせよ\nround: 2" in backend.prompts[-1]
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "message": "別名で続行する"})
+        await agent_calls.call("send_message", {"session_id": session_id, "message": "別名で続行する"})
         assert "別名で続行する" in backend.prompts[-1]
     finally:
         await manager.close()
@@ -329,7 +325,7 @@ async def test_exec_review_start_delivers_verification_return_without_handoff_re
         params.update({"レビュー種別": "引き継ぎ再レビュー", "round": "2", "前回確認版": str(tmp_path / "previous.md")})
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
-        started = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+        started = await agent_operations.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
         prompt = manager.sessions[started["session_id"]].prompt
         assert f"対象HEAD: {target_head}" in prompt
         assert f"検証結果のファイル: {return_path}" in prompt
@@ -350,23 +346,23 @@ async def test_exec_review_short_target_head_is_replaced_on_start_and_rereview(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         before = len(backend.start_calls)
-        with pytest.raises(ToolError, match="git rev-parse 0000000"):
-            await mcp_tools.mcp.call_tool(
+        with pytest.raises(agent_calls.Refused, match="git rev-parse 0000000"):
+            await agent_calls.call(
                 "start",
                 {"cwd": str(tmp_path), "subagent_md_path": "exec-review", "extra_params": {**params, "対象HEAD": "0000000"}},
             )
         assert len(backend.start_calls) == before
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(tmp_path), subagent_md_path="exec-review", extra_params={**params, "対象HEAD": first[:9]}
         )
         session = manager.sessions[started["session_id"]]
         assert f"対象HEAD: {first}" in session.prompt
         assert any(first[:9] in item["message"] and first in item["message"] for item in started["warnings"])
-        await mcp_tools.send_message(
+        await agent_operations.send_message(
             started["session_id"], instruction="再レビューせよ", extra_params={"round": "2", "対象HEAD": second[:9]}
         )
         assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 2\n対象HEAD: {second}"
-        await mcp_tools.send_message(started["session_id"], f"再レビューせよ\nround: 3\n対象HEAD: {second[:9]}")
+        await agent_operations.send_message(started["session_id"], f"再レビューせよ\nround: 3\n対象HEAD: {second[:9]}")
         assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 3\n対象HEAD: {second}"
         requests = progress_history.review_requests(first, "1", [delivery_payload(prompt) for prompt in backend.prompts[-2:]])
         assert requests == [(first, "1"), (second, "2"), (second, "3")]
@@ -380,7 +376,7 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
     try:
         for round_number in ("2", "3"):
             contract.write_text(f"round: {round_number}\n", encoding="utf-8")
-            await mcp_tools.mcp.call_tool(
+            await agent_calls.call(
                 "send_message",
                 {
                     "session_id": started["session_id"],
@@ -390,21 +386,21 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
             )
             assert f"round: {round_number}" in backend.prompts[-1]
             assert str(contract) in backend.prompts[-1]
-        await mcp_tools.send_message(started["session_id"], "再レビューせよ\nround: 4")
+        await agent_operations.send_message(started["session_id"], "再レビューせよ\nround: 4")
         assert "round: 4" in backend.prompts[-1]
-        await mcp_tools.send_message(
+        await agent_operations.send_message(
             started["session_id"], instruction="再レビューせよ", extra_params={"round": "5", "rewrite_map": str(contract)}
         )
         assert f"rewrite_map: {contract}" in backend.prompts[-1]
         direct_contract = "目的: 必要な入力を保持する\n\n対象: 現在の差分"
-        await mcp_tools.send_message(
+        await agent_operations.send_message(
             started["session_id"],
             instruction="再レビューせよ",
             extra_params={"round": "6", "WI記録": direct_contract},
         )
         expected = "再レビューせよ\nround: 6\nWI記録:\n  目的: 必要な入力を保持する\n  \n  対象: 現在の差分"
         assert delivery_payload(backend.prompts[-1]) == expected
-        await mcp_tools.send_message(started["session_id"], expected.replace("round: 6", "round: 7"))
+        await agent_operations.send_message(started["session_id"], expected.replace("round: 6", "round: 7"))
         assert delivery_payload(backend.prompts[-1]) == expected.replace("round: 6", "round: 7")
         return_paths = []
         init_repository(tmp_path)
@@ -414,7 +410,7 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
             path.write_text(f"検証結果: {target_head} 終了0\n", encoding="utf-8")
             return_paths.append(str(path))
         references = json.dumps(return_paths, ensure_ascii=False)
-        await mcp_tools.send_message(
+        await agent_operations.send_message(
             started["session_id"],
             instruction="再レビューせよ",
             extra_params={"round": "8", "対象HEAD": target_head, "検証結果のファイル": references},
@@ -422,7 +418,7 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         payload = delivery_payload(backend.prompts[-1])
         assert f"対象HEAD: {target_head}" in payload
         assert f"検証結果のファイル: {references}" in payload
-        await mcp_tools.send_message(started["session_id"], instruction="再レビューせよ", extra_params={"round": "9"})
+        await agent_operations.send_message(started["session_id"], instruction="再レビューせよ", extra_params={"round": "9"})
         assert delivery_payload(backend.prompts[-1]) == "再レビューせよ\nround: 9"
         assert not (tmp_path / "handoff.md").exists()
         before = backend.send_calls
@@ -433,8 +429,8 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
             {"round": "8", "対象HEAD": target_head, "検証結果のファイル": "relative.md"},
             {"round": "8", "対象HEAD": target_head, "検証結果のファイル": str(tmp_path / "missing.md")},
         ):
-            with pytest.raises(ToolError):
-                await mcp_tools.mcp.call_tool(
+            with pytest.raises(agent_calls.Refused):
+                await agent_calls.call(
                     "send_message",
                     {
                         "session_id": started["session_id"],
@@ -464,8 +460,8 @@ async def test_continuation_recovery_without_readable_declaration(
     retry: dict[str, str] = {}
     try:
         for args in ({}, {"instruction": "未知の指示"}):
-            with pytest.raises(ToolError) as raised:
-                await mcp_tools.mcp.call_tool("send_message", {"session_id": session.session_id, **args})
+            with pytest.raises(agent_calls.Refused) as raised:
+                await agent_calls.call("send_message", {"session_id": session.session_id, **args})
             message = str(raised.value)
             assert len(backend.prompts) == count
             assert not session.followup_prompts
@@ -477,7 +473,7 @@ async def test_continuation_recovery_without_readable_declaration(
                 assert "定型指示はありません" not in message
             retry, _ = json.JSONDecoder().raw_decode(message.split("自由文の再実行形: ", 1)[1])
         assert retry
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": session.session_id, **retry})
+        await agent_calls.call("send_message", {"session_id": session.session_id, **retry})
         assert "<今回の指示と新しい入力>" in backend.prompts[-1]
         assert len(session.followup_prompts) == 1
     finally:
@@ -538,7 +534,7 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
             )
             materials["原稿"] = str(draft_table)
         common = {key: materials[key] for key in ("要求の全文",)}
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(tmp_path),
             subagent_md_path="wi-draft-review",
             extra_params={
@@ -550,7 +546,7 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
         )
         assert f"方針: {materials['方針']}" in backend.prompts[0]
         session_id = started["session_id"]
-        await mcp_tools.mcp.call_tool(
+        await agent_calls.call(
             "send_message",
             {
                 "session_id": session_id,
@@ -564,8 +560,8 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
         assert len(manager.sessions[session_id].followup_prompts) == 1
 
         for params in ({}, {"指摘の扱い": str(tmp_path / "missing.md")}):
-            with pytest.raises(ToolError, match="指摘の扱い"):
-                await mcp_tools.mcp.call_tool(
+            with pytest.raises(agent_calls.Refused, match="指摘の扱い"):
+                await agent_calls.call(
                     "send_message",
                     {"session_id": session_id, "instruction": "再判定せよ", "extra_params": params},
                 )
@@ -573,7 +569,7 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
         for path in draft_paths:
             path.write_text(f"# 改稿した原稿 {path.stem}\n", encoding="utf-8")
         pathlib.Path(materials["指摘の扱い"]).write_text(responses, encoding="utf-8")
-        await mcp_tools.mcp.call_tool(
+        await agent_calls.call(
             "send_message",
             {
                 "session_id": session_id,
@@ -588,7 +584,7 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
             table = json.loads(pathlib.Path(materials["原稿"]).read_text(encoding="utf-8"))
             assert [item["要求識別子"] for item in table] == ["A", "B"]
             assert all(pathlib.Path(item["原稿"]).read_text(encoding="utf-8").startswith("# 改稿した原稿") for item in table)
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": "訂正: 原稿の対象は開発用"})
+        await agent_calls.call("send_message", {"session_id": session_id, "prompt": "訂正: 原稿の対象は開発用"})
         assert "訂正: 原稿の対象は開発用" in backend.prompts[-1]
         assert len(manager.sessions[session_id].followup_prompts) == 3
 
@@ -619,7 +615,7 @@ async def test_declared_role_continuations_keep_required_inputs(
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(tmp_path),
             subagent_md_path=role,
             extra_params=_observed_input_params(f"{role}.subagent.md", tmp_path),
@@ -627,7 +623,7 @@ async def test_declared_role_continuations_keep_required_inputs(
         if role == "exec":
             initial_writers = _observed_input_params("exec.subagent.md", tmp_path)["書込担当一覧"]
             assert f"書込担当一覧: {initial_writers}" in backend.prompts[-1]
-        await mcp_tools.mcp.call_tool(
+        await agent_calls.call(
             "send_message",
             {
                 "session_id": started["session_id"],
@@ -638,15 +634,15 @@ async def test_declared_role_continuations_keep_required_inputs(
         expected = "\n".join([instruction, *(f"{name}: {value}" for name, value in params.items())])
         assert delivery_payload(backend.prompts[-1]) == expected
         if role == "exec" and instruction == "レビュー指摘の対応をせよ":
-            await mcp_tools.mcp.call_tool("send_message", {"session_id": started["session_id"], "prompt": expected})
+            await agent_calls.call("send_message", {"session_id": started["session_id"], "prompt": expected})
             assert delivery_payload(backend.prompts[-1]) == expected
             session = manager.sessions[started["session_id"]]
             received = len(backend.prompts)
             history = session.followup_prompts
             missing = str(tmp_path / "存在しない表.tsv")
             invalid_params = {**params, "レビュー指摘管理表": json.dumps([str(table), missing])}
-            with pytest.raises(ToolError) as raised:
-                await mcp_tools.mcp.call_tool(
+            with pytest.raises(agent_calls.Refused) as raised:
+                await agent_calls.call(
                     "send_message",
                     {"session_id": started["session_id"], "instruction": instruction, "params": invalid_params},
                 )
@@ -666,7 +662,7 @@ async def test_repair_request_delivers_without_prior_decision_ceremony(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         lane_inputs = _observed_input_params("exec.subagent.md", tmp_path)
-        started = await mcp_tools.start(str(tmp_path), subagent_md_path="exec", extra_params=lane_inputs)
+        started = await agent_operations.start(str(tmp_path), subagent_md_path="exec", extra_params=lane_inputs)
         continuation = {"session_id": started["session_id"], "instruction": "レビュー指摘の対応をせよ", "extra_params": extra}
         recovery = {
             "cwd": str(tmp_path),
@@ -678,9 +674,9 @@ async def test_repair_request_delivers_without_prior_decision_ceremony(
                 **extra,
             },
         }
-        await mcp_tools.mcp.call_tool("send_message", continuation)
+        await agent_calls.call("send_message", continuation)
         assert str(table) in delivery_payload(backend.prompts[-1])
-        await mcp_tools.mcp.call_tool("start", recovery)
+        await agent_calls.call("start", recovery)
         assert str(table) in delivery_payload(backend.prompts[-1])
 
 
@@ -699,7 +695,7 @@ async def test_launch_plugin_root_outlives_server_generation_until_expiry(
         manager_conversation.use(monkeypatch, manager)
         worktree = tmp_path / "worktree"
         worktree.mkdir()
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(worktree), subagent_md_path="exec", extra_params=_observed_input_params("exec.subagent.md", worktree)
         )
         session = manager.sessions[started["session_id"]]
@@ -711,7 +707,7 @@ async def test_launch_plugin_root_outlives_server_generation_until_expiry(
         _complete(session, message="完了")
         table = tmp_path / "review.tsv"
         table.write_text("", encoding="utf-8")
-        response = await mcp_tools.send_message(
+        response = await agent_operations.send_message(
             session.session_id, instruction="レビュー指摘の対応をせよ", extra_params={"レビュー指摘管理表": str(table)}
         )
         assert response["delivery"] in ("reply_started", "steered")

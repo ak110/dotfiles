@@ -31,7 +31,7 @@ class Diagnostics(TypedDict):
 OWNER_LOST_NEXT_ACTION = (
     "所有サーバーを失った実行中のため、次のどちらかを選ぶ。"
     "作業を続けさせる場合は`atk agents wait`で実行の終了を待つ。"
-    "続行のために`kill`する場合は、正式な終了と書き込みの解放を確かめてから同じ`session_id`へ新しい指示を送る。"
+    "続行のために`atk agents kill`する場合は、正式な終了と書き込みの解放を確かめてから同じ`session_id`へ新しい指示を送る。"
     "未確定の指示は停止後も再送せず、受理の根拠と残作業を確かめる"
 )
 

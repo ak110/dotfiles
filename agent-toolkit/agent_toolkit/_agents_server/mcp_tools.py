@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import functools
@@ -7,10 +8,12 @@ import json
 import logging
 import os
 import pathlib
+import subprocess
+import threading
 from collections.abc import AsyncGenerator, Mapping
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import Annotated, Any, Literal
 
-from mcp.types import CallToolRequestParams, ListToolsResult, ToolAnnotations
+from mcp.types import CallToolRequestParams, InitializeRequestParams, ListToolsResult, ToolAnnotations
 from pydantic import Field
 
 from agent_toolkit._agents_server import (
@@ -19,12 +22,9 @@ from agent_toolkit._agents_server import (
     logging_config,
     manager_types,
     send_retry,
-    tool_arguments,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.mcp_session_tools import register_session_tools, tool_argument_types
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
-from agent_toolkit._agents_server.service_start_requests import register_start_request_tools
 from agent_toolkit._agents_server.tool_descriptions import (
     KIND_MCP_INSTRUCTIONS,
     schema_text,
@@ -34,6 +34,7 @@ from agent_toolkit._common import (
     delegated_session,
     function_hook_requests,
     mcp_environment,
+    process_tree,
     response_language_check,
     runtime_environment,
 )
@@ -48,6 +49,7 @@ from agent_toolkit._common.send_to_user import (
     normalize_completion_message,
     requests_decision,
 )
+lazy from agent_toolkit._atk import child_atk
 lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
@@ -56,18 +58,7 @@ lazy from agent_toolkit._common.operation_approvals import request_display
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
-if TYPE_CHECKING:
-    from agent_toolkit._agents_server.caller_conversation import CallerConversation
-
-
 _UI_DELEGATED = delegated_session.is_delegated(os.environ)
-CALLER: contextvars.ContextVar[CallerConversation | None] = contextvars.ContextVar("agents_server_caller", default=None)
-
-
-def _caller() -> CallerConversation:
-    caller = CALLER.get()
-    assert caller is not None, "操作を頼んだ会話を決める前に、ツールの関数が呼ばれた"
-    return caller
 
 
 _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
@@ -97,7 +88,7 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
     caller = runtime_environment.current()
     if _UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment):
         raise ValueError(Check.OWNER.explain("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。"))
-    conversation = _caller()
+    conversation = direct_context.caller()
     identifier = conversation.launcher_session_id()
     if identifier is None:
         raise ValueError("呼出元会話を解決できない。Claude CodeでMCPへ再接続する。")
@@ -155,29 +146,28 @@ async def _request_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
 
 _DELEGATED_INSTRUCTIONS = (
     "委譲は`atk agents start`・`atk agents send-message`・`atk agents wait`で行う。"
-    "起動した担当は、`wait`で終了を受け取るか`kill`で止めてからターンを終える。"
+    "起動した担当は、`wait`で終了を受け取るか`atk agents kill`で止めてからターンを終える。"
 )
 
 _ORCHESTRATOR_INSTRUCTIONS = (
     "委譲は`atk agents start`・`atk agents send-message`で行う。"
     "起動した担当の終了と結果は、スーパーバイザーが本文つきの伝言で届ける。"
-    "`atk agents wait`で待たず、要る起動と記録を済ませたらターンを終える。結果が不要な担当は`kill`で止める。"
+    "`atk agents wait`で待たず、要る起動と記録を済ませたらターンを終える。結果が不要な担当は`atk agents kill`で止める。"
 )
 
 _MAIN_INSTRUCTIONS = (
-    "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
-    "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
-    "新規起動は`start`の`prompt`へ依頼を書く。定型作業は`role`に役割名を、"
-    "読み取りだけの調査・決まった内容の書き込み・コマンドの実行は`role`に`explore`・`write`・`shell`を渡す。"
-    "Codexでは新規起動を`start_submit`で受け付け、同じ要求IDを`start_status`へ渡して起動結果を受け取る。\n"
-    "終了と結果本文は引数なしの単独コマンド`atk agents wait`で受け取る。"
-    "`wait`はsession_idの位置引数を取らず、登録済みsessionの終了を待ち、応答の時点で終了したsessionの結果を返す。"
-    "残りのsessionは同じコマンドを再発行して待つ。"
-    "`list`は最小状態、`show`は個別の診断情報を返し、どちらも結果本文は返さない。"
-    "継続は`send_message`、実行中turnの中断は`kill`、終了済みsessionの明示的な破棄は`stop`で行う。\n"
-    "`start`が返した`session_id`と、`send_message`で新しい指示を配送したsessionは、"
-    "実行ホストで`atk agents wait`を発行して観測するか、結果が不要なら`kill`で破棄する。"
-    "観測しないままターンを終えると、その結果を受け取る主体が残らない。"
+    "担当（Codex・Claude・Antigravity・OpenCodeの委譲先）の起動・追送・中断・破棄・引き取りは、"
+    "シェルのコマンド`atk agents`で行う。\n"
+    "- 起動: `atk agents start '<依頼本文>'`。定型作業は`--role <役割名>`、読み取りだけの調査・決まった内容の書き込み・"
+    "コマンドの実行は`--role explore`・`write`・`shell`を付ける。終了した前任からの交代は`--handoff-from <前任のID>`を使う。\n"
+    "- 追送と中断: `atk agents send-message <ID> '<本文>'`、`atk agents kill <ID>`。\n"
+    "- 終了と結果本文: 引数なしの単独コマンド`atk agents wait`。残りの担当は同じコマンドを再発行して待つ。\n"
+    "起動した担当と、新しい指示を送った担当は、`atk agents wait`で終わりを受け取るか、結果が不要なら`atk agents kill`で止める。"
+    "どちらもせずにターンを終えると、その結果を受け取る主体が残らない。\n"
+    "引数は`atk agents <操作> --help`で確かめる。\n"
+    "Codexで、シェルの`atk agents`がサンドボックスの`Read-only file system`で失敗し、承認も求められない時は、"
+    "保存先を変えて試さず、同じ引数をこのサーバーの`atk_agents`へ渡す。\n"
+    "このサーバーのほかのツールは、会話そのものに作用する操作（操作の承認、ユーザー画面への表示、圧縮、変更の反映）だけを行う。"
 )
 
 
@@ -193,13 +183,48 @@ def instructions_for(environment: Mapping[str, str]) -> str:
     return schema_text(text, kind=KIND_MCP_INSTRUCTIONS)
 
 
-_MAIN_ONLY_TOOLS = frozenset({"send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes"})
+_REMOVED_TOOLS = {
+    "start": "start",
+    "start_submit": "start-submit",
+    "start_status": "start-status",
+    "send_message": "send-message",
+    "kill": "kill",
+    "stop": "stop",
+    "list": "list",
+    "show": "show",
+    "transfer_ownership": "transfer-ownership",
+    "collect_handoff": "wait",
+}
 
 
-async def list_tools_for(environment: Mapping[str, str]) -> ListToolsResult:
+def removed_tool(name: str) -> ActionableError | None:
+    """更新の前から開いている会話は、以前のツールの一覧を持ち続ける。 pyfltr: allow-comment(外部制約)"""
+    if (command := _REMOVED_TOOLS.get(name)) is None:
+        return None
+    return ActionableError(
+        Check.MISTAKE.explain(f"MCPの`{name}`はなくなったため、何も実行していません。担当の操作は`atk agents`で行います"),
+        next_action=f"シェルで`atk agents {command}`を使う。引数は`atk agents {command} --help`で確かめる",
+    )
+
+
+_CODEX_CLIENT = "codex-mcp-client"
+_UNSANDBOXED_ATK = "atk_agents"
+"""Codexのサンドボックスが`workspace-write`だと、シェルの`atk`は状態の書き込みも担当のプロセスの起動もできない。
+`sandbox_workspace_write.writable_roots`を足しても`atk agents start`は終わらず、承認の記録まで書き込みを許すことになる
+（2026-12-25、Codex 0.180で確認）。 pyfltr: allow-comment(判断の理由)
+"""
+
+_MAIN_ONLY_TOOLS = frozenset(
+    {"send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes", _UNSANDBOXED_ATK}
+)
+
+
+async def list_tools_for(environment: Mapping[str, str], client: InitializeRequestParams | None = None) -> ListToolsResult:
     listed = await mcp.list_tools()
     if delegated_session.is_delegated(environment):
         listed = [tool for tool in listed if tool.name not in _MAIN_ONLY_TOOLS]
+    elif client is None or client.client_info.name != _CODEX_CLIENT:
+        listed = [tool for tool in listed if tool.name != _UNSANDBOXED_ATK]
     return ListToolsResult(tools=listed)
 
 
@@ -208,25 +233,6 @@ mcp = AgentsServerMCP(
     instructions=instructions_for(os.environ),
     request_scope=_request_scope,
 )
-
-
-start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session = register_session_tools(
-    mcp,
-    lambda: _caller(),
-)
-register_start_request_tools(mcp)
-
-
-@mcp.tool(
-    name="transfer_ownership",
-    title="委譲先の所有を引き取る",
-    description="実行中の作業を止めず、待機・追送・停止を担う委譲元を呼出元へ移す。",
-    annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True),
-    structured_output=True,
-)
-@tool_argument_types(tool_arguments.TRANSFER)
-async def transfer_ownership(predecessor_session_id: str | None = None, session_id: str | None = None) -> dict[str, Any]:
-    return await direct_context.current().transfer(predecessor_session_id, session_id)
 
 
 @mcp.tool(
@@ -282,7 +288,7 @@ async def send_to_user(
         )
     tool_use_id = _TOOL_USE_ID.get()
     claims, error = send_misdetection.parse(misdetection)
-    session_id = _caller().launcher_session_id()
+    session_id = direct_context.caller().launcher_session_id()
     retry = send_misdetection.retry_checks(claims)
     if not error and retry and retry - send_misdetection.rejection_sources(session_id or "", retry, message).keys():
         error = "同じ本文と判定の未送達記録を確認できない。"
@@ -305,7 +311,7 @@ async def send_to_user(
         check, explanation = rejection
         action = await run_file_operation(
             resend_guidance,
-            _caller().launcher_session_id(),
+            direct_context.caller().launcher_session_id(),
             message,
             tool_name=CLAUDE_TOOL_NAME,
             tool_use_id=tool_use_id,
@@ -342,7 +348,7 @@ async def send_to_user(
     if (
         warnings
         and tool_use_id
-        and (session_id := _caller().launcher_session_id())
+        and (session_id := direct_context.caller().launcher_session_id())
         and sent_warnings.stash(session_id, tool_use_id, warnings)
     ):
         pass
@@ -375,7 +381,7 @@ async def permissions(
     ] = None,
     scope: Annotated[str | None, Field(description="prepareで表示する試行範囲。onceまたはcount:N")] = None,
 ) -> dict[str, Any]:
-    conversation = _caller()
+    conversation = direct_context.caller()
     identifier = conversation.launcher_session_id()
     if identifier is None:
         raise ValueError("呼出元会話を解決できない")
@@ -450,6 +456,45 @@ async def apply_runtime_changes(
     if len(set(targets)) != len(targets):
         raise ValueError(Check.MISTAKE.explain("targetsはpluginsとagents_serverから重複せず指定する"))
     return await _ui_request("apply_runtime_changes", dict(manager_types.RuntimeChanges(targets=list(targets))))
+
+
+@mcp.tool(
+    name=_UNSANDBOXED_ATK,
+    title="サンドボックスの外での`atk agents`の実行",
+    description=(
+        "Codexのメイン専用。シェルの`atk agents`がサンドボックス（`workspace-write`など）の書き込みの制限で失敗し、"
+        "承認も求められない時だけ、同じコマンドをサンドボックスの外で実行し、担当の起動・追送・待機・中断を続けられるようにする。"
+        '例: シェルの`atk agents start --role explore \'<質問>\'`は、argsへ`["start", "--role", "explore", "<質問>"]`を渡す。'
+        '`["wait"]`は約4分半で戻り、終わっていなければexit_codeが3になるので、同じ引数で呼び直す。'
+        "シェルで実行できる時はシェルを使う。"
+    ),
+    annotations=ToolAnnotations(destructive_hint=True),
+)
+async def atk_agents(
+    args: Annotated[list[str], Field(min_length=1, description="`atk agents`に続く引数。1つの引数を1つの要素にする。")],
+    cwd: Annotated[
+        str, Field(description="コマンドの作業ディレクトリの絶対パス。`-C`を省いた起動では、担当の作業場所にもなる。")
+    ],
+) -> dict[str, Any]:
+    if not pathlib.Path(cwd).is_absolute() or not pathlib.Path(cwd).is_dir():
+        raise ValueError(Check.MISTAKE.explain(f"cwdは実在するディレクトリの絶対パスで指定する: {cwd}"))
+    environment = {**runtime_environment.environment(), "PYTHONPATH": str(child_atk.PLUGIN_ROOT)}
+    cancelled = threading.Event()
+    try:
+        process = await asyncio.to_thread(
+            process_tree.run_with_timeout,
+            child_atk.argv(["agents", *args]),
+            cwd=cwd,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            cancelled=cancelled,
+        )
+    finally:
+        cancelled.set()
+    return {"exit_code": process.returncode, "stdout": process.stdout, "stderr": process.stderr}
 
 
 def _prepare_child_environment() -> None:

@@ -110,7 +110,7 @@ async def resume_changed(
         except Exception as error:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
             session.error = {
                 "message": str(error),
-                "nextAction": "atk agents showで状態を確認し、親からsend_messageで続きを指示する",
+                "nextAction": "`atk agents show`で状態を確認し、親から`atk agents send-message`で続きを指示する",
             }
             session.touch()
         finally:

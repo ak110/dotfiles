@@ -16,10 +16,7 @@ lazy from agent_toolkit._agents_server import plugin_root
 FILE_NAME = "agents-server-tool-calls.jsonl"
 _MAX_BYTES = 32 * 1024 * 1024
 
-# quota_exhaustedは全候補が利用枠で外れた`start`、fullは満員で断った`start`で、障害ではない。 pyfltr: allow-comment(判断の理由)
-type Result = typing.Literal[
-    "success", "invalid_input", "authorization_denied", "cancelled", "waiting", "quota_exhausted", "full", "unexpected_error"
-]
+type Result = typing.Literal["success", "invalid_input", "authorization_denied", "cancelled", "waiting", "unexpected_error"]
 type InputError = typing.Literal["unknown_tool", "missing_required", "type_mismatch", "other"]
 
 
@@ -73,7 +70,7 @@ class Call:
     ignored_fields: int = 0
 
     @classmethod
-    def start(cls, instance: logging_config.ServerInstance, tool: str, mode: str | None, ignored_fields: int = 0) -> Call:
+    def start(cls, instance: logging_config.ServerInstance, tool: str, ignored_fields: int = 0) -> Call:
         call = cls(
             instance.path.parent.parent / FILE_NAME,
             tool,
@@ -83,10 +80,7 @@ class Call:
             time.monotonic_ns(),
             ignored_fields,
         )
-        row = call._row("start")
-        if mode is not None:
-            row["mode"] = mode
-        _LOG.append(call.path, row)
+        _LOG.append(call.path, call._row("start"))
         return call
 
     def _row(self, phase: str) -> dict[str, str | int | float]:

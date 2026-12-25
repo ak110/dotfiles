@@ -20,7 +20,7 @@ REVIEW_KEY = "question_review"
 _REVIEW_ROLE = "uwi-question-review"
 _POLICY_CONFIRMATION_SOURCE = "glatasks"
 _REVIEW_NEXT_ACTION = (
-    f"agents_serverの`start`で`{_REVIEW_ROLE}.subagent.md`を起動し、返った`session_id`を"
+    f"agents_serverの`atk agents start`で`{_REVIEW_ROLE}.subagent.md`を起動し、返った`session_id`を"
     'この質問のfrontmatterへ`question_review: {"session": "<session_id>"}`と書く。'
     "判定と理由は`atk`がその担当の記録から取り込む。"
     '担当を起動できない時だけ`{"status": "unavailable", "reason": "<起動できない理由>"}`と書く。'
@@ -92,7 +92,8 @@ def _recorded_verdict(session_id: str) -> tuple[str, str]:
         raise WebInputError(
             Check.MISTAKE.explain(f"{_REVIEW_ROLE}の担当の最後の応答に、判定と理由がありません: {session_id}"),
             next_action=(
-                "担当の終了を`atk agents wait`で待ってから投入し直す。終了済みなら、`send_message`で判定の形式での返却を頼む"
+                "担当の終了を`atk agents wait`で待ってから投入し直す。終了済みなら、"
+                "`atk agents send-message`で判定の形式での返却を頼む"
             ),
         )
     return verdict[1], verdict[2].strip()
@@ -123,7 +124,7 @@ def _reviewed(record: object, *, policy_confirmation: bool) -> dict[str, str]:
             Check.MISTAKE.explain(
                 f"{_REVIEW_ROLE}の担当は、質問の画面だけでは判断できないと判定しました（question_review）: {reason}"
             ),
-            next_action="質問の文面を直し、同じ担当へ`send_message`で直した原稿の判定を頼んでから投入し直す",
+            next_action="質問の文面を直し、同じ担当へ`atk agents send-message`で直した原稿の判定を頼んでから投入し直す",
         )
     return {"status": status, "reason": reason, "session": session_id}
 

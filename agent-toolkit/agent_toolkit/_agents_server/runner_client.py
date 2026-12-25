@@ -386,11 +386,12 @@ def _not_replaceable(connection: sqlite3.Connection, agent_id: str) -> Actionabl
         progress = "が動いています" if selected["state"] == "active" else "が始まるのを待っています"
         return ActionableError(
             Check.OWNER.explain(f"交代は受け付け済みで、新しい会話{progress}: {agent_id}"),
-            next_action="交代を頼み直さず、`atk agents wait`で新しい会話の結果を待つ。交代をやめる時だけ`kill`で中断する",
+            next_action="交代を頼み直さず、`atk agents wait`で新しい会話の結果を待つ。"
+            "交代をやめる時だけ`atk agents kill`で中断する",
         )
     return ActionableError(
         Check.OWNER.explain(f"前任は実行中です: {agent_id}"),
-        next_action="前任の終了を`atk agents wait`で待つか、同じ前任へ`kill`で中断を要求して終了後に引き継ぐ",
+        next_action="前任の終了を`atk agents wait`で待つか、同じ前任へ`atk agents kill`で中断を要求して終了後に引き継ぐ",
     )
 
 
@@ -738,7 +739,7 @@ async def stop(agent_id: str) -> dict[str, Any]:
     if selected["status"] in {"starting", "running"}:
         raise ActionableError(
             Check.OWNER.explain(f"session has a running turn: {agent_id}"),
-            next_action="中断が必要なら`kill`を発行してから破棄する",
+            next_action="中断が必要なら`atk agents kill`を発行してから破棄する",
         )
     message_id = await asyncio.to_thread(_post, agent_id, "close", {})
     await _response(message_id, SEND_TIMEOUT_SECONDS)
@@ -793,7 +794,6 @@ _SHOW_FIELDS = (
     "error",
     "quota_failure",
 )
-_VERBOSE_FIELDS = ("created_at", "started_at", "updated_at", "turn_seq", "launch_preference", "conversation_id")
 
 
 def _public(row: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
@@ -811,11 +811,11 @@ def _public(row: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
     return result
 
 
-def shown(agent_id: str, verbose: bool, delivery_id: str | None) -> dict[str, Any]:
+def shown(agent_id: str, delivery_id: str | None = None) -> dict[str, Any]:
     row = agents_db.read(agent_id)
     if row is None:
         raise unknown(agent_id)
-    result = _public(row, (*_SHOW_FIELDS, *_VERBOSE_FIELDS) if verbose else _SHOW_FIELDS)
+    result = _public(row, _SHOW_FIELDS)
     if delivery_id is not None:
         result["delivery"] = delivery(agent_id, delivery_id)
     return result

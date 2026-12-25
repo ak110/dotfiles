@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import logging
 import os
@@ -26,7 +25,6 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
     state,
-    wait_body_observation,
     wait_journal,
     wait_origins,
     wait_output,
@@ -73,12 +71,12 @@ def _poll_seconds(elapsed: float) -> float:
 _READ_FAILURE_NEXT_ACTION = recover_from_failure(
     component="待機結果の読取",
     evidence="診断と結果ファイル",
-    first_step="MCPの`show`で対象とファイルの権限・内容を確認してください",
+    first_step="`atk agents show <session_id>`で対象とファイルの権限・内容を確認してください",
     retry="結果を読み取れる状態に戻してから`atk agents wait`を再実行してください",
 )
 _ABSENT_TARGETS_NEXT_ACTION = "委譲先を起動してから`atk agents wait`を実行してください。"
 _IDENTITY_NEXT_ACTION = (
-    "MCPの`list`を1回呼び出し、応答の`root_session_id`を`atk agents wait --root-session-id <値>`へ渡して再実行してください。"
+    "担当を起動した会話の中で実行し直すか、起動の応答の`root_session_id`を`--root-session-id <値>`へ渡して再実行してください。"
 )
 _BODY_FILE_NEXT_ACTION = (
     "取り出した結果は保持しているため、managed-tempへ書き込めない原因（容量や権限）を解消してから"
@@ -102,11 +100,6 @@ def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
     )
 
 
-class SavedBodyReceipt(TypedDict):
-    recipient: str
-    sha256: str
-
-
 class JournalRow(TypedDict):
     session_id: str
     status: NotRequired[object]
@@ -116,7 +109,6 @@ class JournalRow(TypedDict):
     next_action: NotRequired[str]
     quota_failure: NotRequired[quota_failure.PublicFailure | quota_failure.Authentication]
     delivery_diagnostic: NotRequired[delivery_diagnostic.DeliveryDiagnostic]
-    saved_body_receipt: NotRequired[SavedBodyReceipt]
     undelivered_reply: NotRequired[bool]
 
 
@@ -171,7 +163,6 @@ def wait_for_result(
 ) -> int:
     logging_config.configure_logging()
     env = os.environ if environment is None else environment
-    root_resolution = None if root_session_id is not None else shared_roots.resolve_conversation_root(env, state_root)
     try:
         identity = shared_roots.resolve_wait_identity(env, root_session_id, state_root)
     except ValueError as error:
@@ -209,13 +200,6 @@ def wait_for_result(
         and (not route.own_status_path.exists() or own_sessions is not None)
         and not route.refused()
     ):
-        if (
-            root_resolution is not None
-            and root_resolution.root_session_id == route.root_session_id
-            and not root_resolution.mapping_confirmed
-        ):
-            reason, next_action = shared_roots.unconfirmed_root_recovery(root_resolution, "atk agents wait")
-            return fail(reason, WaitExit.ROOT_UNRESOLVED, next_action=next_action)
         return route.absent(released_interruptions)
     _LOG.info(
         "wait_start targets=%s origins=%s %s resolution_seconds=%.3f registered_only=%s",
@@ -810,14 +794,6 @@ class _Route:
                 wait_output.print_rows(everything)
                 for writer in writers.values():
                     writer.flush()
-        wait_body_observation.remember_delivery(
-            self.recipient,
-            {
-                row["session_id"]: (path, seq, row["turn_seq"])
-                for _item, row, path, seq in delivered
-                if row.get("status") in state.TERMINAL_STATUSES and isinstance(row.get("turn_seq"), int)
-            },
-        )
         for item in [*settled, *(entry[0] for entry in delivered)]:
             if item.result is not None:
                 try:
@@ -855,11 +831,6 @@ class _Route:
             recorded[quota_failure.JOURNAL_KEY] = judgement
         if row.get("status") == "failed" and (diagnostic := delivery_diagnostic.from_error(row.get("error"))) is not None:
             recorded[delivery_diagnostic.JOURNAL_KEY] = diagnostic
-        if self.recipient and isinstance(body := row.get("agent_message"), str) and "agent_message_path" in row:
-            recorded[wait_journal.SAVED_BODY_RECEIPT_KEY] = {
-                "recipient": self.recipient,
-                "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
-            }
         if any(isinstance(notice, dict) and notice.get("undelivered") for notice in row.get("notices") or ()):
             recorded["undelivered_reply"] = True
         return recorded

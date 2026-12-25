@@ -13,7 +13,7 @@
 - 必須入力名: `成果物`、`種別`、`読者像`、`修正範囲`
 - 任意入力名: `レビュー種別`、`未解決事項`、`比較資料`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - `対象を更新して再レビューせよ`
     - 必須: `成果物`
     - 任意: `比較資料`、`修正範囲`、`未解決事項`、`レビュー種別`
@@ -28,9 +28,9 @@
 ## 起動
 
 起動の要否・1回の量・`再レビュー`の条件は`agent-toolkit:exec-review/references/reviewer.md`「読者別探索」に従う。
-`agents_server`の`start`で`role`に`reader-fit-review`を指定し、読者像ごとにまとめる。
+`atk agents start --role reader-fit-review`で起動し、読者像ごとにまとめる。
 先行の`独立コンテキストレビュー`は比較元・対象・差分・判定範囲・読者要件が同じで未解決0件の組だけ引き継ぐ。
-`再レビュー`は同じ担当へ`instruction: 対象を更新して再レビューせよ`を送る。
+`再レビュー`は同じ担当へ`atk agents send-message`の`--instruction '対象を更新して再レビューせよ'`を送る。
 
 ## 受領
 

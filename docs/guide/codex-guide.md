@@ -117,8 +117,8 @@ Codexでの登録は`agent-toolkit/hooks/hooks.codex.json`、Claude Codeでの�
 
 | フック識別子 | 処理概要 | Claude対応状況 | Codex対応状況 |
 | --- | --- | --- | --- |
-| plugin `PreToolUse/pretooluse` | 所有を確認できない終了・追送、heredocの検査で直接検出したバッククォート置換、pattern killを遮断する。`$(...)` としてだけ検出した置換はheredocの検査では警告し、他の保護は別に評価する。秘匿値を伏せた印をファイルへ書き戻す操作を遮断する。commitの書式、定型委譲の入力不足は警告する。起動ツール自体の入力検査は別に行う。資料不足は初回だけ案内し、再書込を許可する | 対応 | 部分対応。共通の保護と資料選択を使う。PowerShell改行・AskUserQuestionなどホスト固有入力の判定は除く |
-| plugin `PostToolUse/posttooluse` | 成功したツール実行の観測結果を記録し、投入したUWIへの回答の通知、退避したBash・PowerShell結果の抜粋の置き換え、Codexのツール結果に含まれる秘匿値の置き換えを行う | 対応（秘匿値はmodの`session.append`が置き換える） | 部分対応。計画の作成の記録、`agents_server` sessionの状態記録、Bashで実行した振り返りの準備結果の記録、PostToolUseに届くツールの結果に含まれる秘匿値の置き換えに対応する（失敗したMCPの結果、実行中のコマンドの途中の出力、Codex自身が備える一部のツールの結果は届かず伏せられない。[伏せられない場合](claude-code-connections.md#伏せられない場合)）。Codexはシェル出力を退避せず切り詰めて返すため、退避した結果の置き換えは対象外 |
+| plugin `PreToolUse/pretooluse` | サブエージェントからのprocess-loopの会話の中断、heredocの検査で直接検出したバッククォート置換、pattern killを遮断する。`$(...)` としてだけ検出した置換はheredocの検査では警告し、他の保護は別に評価する。秘匿値を伏せた印をファイルへ書き戻す操作を遮断する。commitの書式、定型委譲の入力不足は警告する。起動ツール自体の入力検査は別に行う。資料不足は初回だけ案内し、再書込を許可する | 対応 | 部分対応。共通の保護と資料選択を使う。PowerShell改行・AskUserQuestionなどホスト固有入力の判定は除く |
+| plugin `PostToolUse/posttooluse` | 成功したツール実行の観測結果を記録し、投入したUWIへの回答の通知、退避したBash・PowerShell結果の抜粋の置き換え、Codexのツール結果に含まれる秘匿値の置き換えを行う | 対応（秘匿値はmodの`session.append`が置き換える） | 部分対応。計画の作成の記録、Bashで実行した振り返りの準備結果の記録、PostToolUseに届くツールの結果に含まれる秘匿値の置き換えに対応する（失敗したMCPの結果、実行中のコマンドの途中の出力、Codex自身が備える一部のツールの結果は届かず伏せられない。[伏せられない場合](claude-code-connections.md#伏せられない場合)）。Codexはシェル出力を退避せず切り詰めて返すため、退避した結果の置き換えは対象外 |
 | plugin `PreCompact/precompact` | 会話の圧縮の前に、セッション記録から復元できる前提で要約を短くし、未保存の判断・要求・承認などは残すよう要約の指示を返す。記録が1件に定まるメインの会話に限る | 対応 | 非対応。Codexの圧縮はホストが要約を作り、この仕組みの対象外 |
 | plugin `SessionStart/rules_context` | コンテキストを引き継がずに始まる会話（`source`が`startup`・`clear`・`compact`）のメインエージェントへ、入口のスキル`agent-toolkit:atk-mode`の起動を求める1行を追加する。コンテキストを引き継ぐ`resume`・`fork`では案内しない。あわせて、その場で決まる値（セッション識別子・managed-tempなど）をコンテキストへ追加する。規範の本文は載せない。`agents_server`が起動した委譲先ではメインの案内を追加しない | 対応 | 対応。`rules_context_codex`として射影し、Claude Code固有の値を除いて追加する。メインの入口の案内には、出力の上限を指定せず既定に任せる方針と、省略されたときに届いていない部分だけを取る案内を添える。handlerの`additionalContextLimit`は0とし、切り詰めない |
 | plugin `SubagentStart/rules_context` | サブエージェントの起動時に、委譲先の入口文書`agent-toolkit:delegate/references/subagent.md`の所在とCLIの所在をコンテキストへ追加する。規範の本文は載せない | 対応 | 対応。handlerの`additionalContextLimit`は0とし、切り詰めない |
@@ -202,6 +202,14 @@ Codexのfast mode（高速の処理）を使うかは設定で決めず、エー
 
 `atk config show`では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
 期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
+
+## サンドボックス設定と`atk`の実行
+
+Codexのサンドボックスが`workspace-write`の場合、シェルから実行した`atk`は`uv`のキャッシュと状態ディレクトリへ書き込めず動かない。
+`atk`を使うときは、Codexが求める承認に応じて、サンドボックスの外で実行する。
+承認を求めない設定（`approval_policy = "never"`）と組み合わせても、委譲は使える。
+CodexがMCPサーバー`agents_server`の`atk_agents`を通して、`atk agents`をサンドボックスの外で実行する。
+委譲以外の`atk`（`atk wi`など）もその設定で使うなら、承認を求める設定か`danger-full-access`に変える。
 
 ## Codex CLI本体
 

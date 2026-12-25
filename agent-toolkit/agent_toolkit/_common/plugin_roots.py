@@ -155,7 +155,8 @@ def _host_json(host: str, command: list[str], project: pathlib.Path | None) -> o
     if project is not None and not project.is_dir():
         raise PluginRootError(
             f"{host}の導入情報を照会する作業ディレクトリが無い（削除か移動された）: {project}。"
-            "存在する作業ディレクトリへ移して再実行する。委譲先の継続なら`start`の`handoff_from`と新しい`cwd`で引き継ぐ"
+            "存在する作業ディレクトリへ移して再実行する。"
+            "委譲先の継続なら`atk agents start --handoff-from`と新しい`cwd`で引き継ぐ"
         )
     try:
         result = process_tree.run_with_timeout(

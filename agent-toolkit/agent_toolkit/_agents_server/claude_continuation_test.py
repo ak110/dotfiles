@@ -9,19 +9,19 @@ from typing import Any
 import claude_agent_sdk
 import pytest
 from claude_agent_sdk import ToolResultBlock, UserMessage
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     claude,
     launch_requests,
     launch_requests_preflight,
-    mcp_tools,
     plugin_root,
     responses,
     session_errors,
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import task_documents
@@ -89,21 +89,17 @@ async def test_mcp_steers_running_claude_before_usage_and_turn_complete(
     ):
         install_backend(manager, "claude", backend)
         session = await backend.start("最初の指示", str(tmp_path))
-        params = CallToolRequestParams(
-            name="send_message", arguments={"session_id": session.session_id, "prompt": "追加する指示"}
-        )
+        params = OperationRequest(name="send_message", arguments={"session_id": session.session_id, "prompt": "追加する指示"})
         manager_conversation.use(monkeypatch, manager)
-        token = mcp_tools.CALLER.set(manager_conversation.caller_of(manager))
         try:
             await observing.wait()
-            reply = await mcp_tools.mcp._call_registered_tool(None, params)
-            assert isinstance(reply, CallToolResult) and not reply.is_error
-            assert reply.structured_content is not None and reply.structured_content["delivery"] == "steered"
+            reply = await agent_operations.perform(params.name, params.arguments)
+            assert isinstance(reply, OperationResult) and not reply.is_error
+            assert reply.value is not None and reply.value["delivery"] == "steered"
             assert not usage_replied.is_set() and not session.turn_completed
             assert len(received) == 2 and received[0] == "最初の指示" and "\n追加する指示\n" in received[1]
         finally:
             release_observation.set()
-            mcp_tools.CALLER.reset(token)
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

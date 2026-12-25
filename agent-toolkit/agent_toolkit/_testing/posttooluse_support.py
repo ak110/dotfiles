@@ -6,12 +6,8 @@ import pathlib
 import subprocess
 import types
 
-import pytest
-
-from agent_toolkit._agents_server import shared_layout
-from agent_toolkit._common import session_state, state_paths
+from agent_toolkit._common import session_state
 from agent_toolkit._testing import fork_runner as _fork_runner
-from agent_toolkit._testing import legacy_registry
 
 _SCRIPT = (pathlib.Path(__file__).resolve().parents[1] / "_hooks/posttooluse_test.py").parents[1] / "hook.py"
 
@@ -45,55 +41,6 @@ def _load_posttooluse_module() -> types.ModuleType:
 
 
 _POSTTOOLUSE_MODULE = _load_posttooluse_module()
-
-
-def _isolate_conversation(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, conversation_session_id: str) -> None:
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", conversation_session_id)
-    for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_STATUS_HOST_SESSION"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    monkeypatch.setattr(_POSTTOOLUSE_MODULE, "update_state", lambda *_args: None)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-
-
-def _write_root_status(tmp_path: pathlib.Path, root_session_id: str, sessions: list[dict[str, object]]) -> pathlib.Path:
-    directory = shared_layout.status_directory(root_session_id, tmp_path)
-    directory.mkdir(parents=True)
-    (directory / "root.json").write_text(json.dumps({"version": 1, "sessions": sessions}), encoding="utf-8")
-    return directory
-
-
-def _run_codex_delegate_hook(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    operation: str,
-    tool_input: dict[str, object],
-    structured: dict[str, object],
-) -> int:
-    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
-    for name in (
-        "AGENT_TOOLKIT_DELEGATED_SESSION",
-        "AGENT_TOOLKIT_STATUS_HOST_SESSION",
-        "CLAUDE_CODE_SESSION_ID",
-        "CODEX_THREAD_ID",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(_POSTTOOLUSE_MODULE, "update_state", lambda *_args: None)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    tool_input = dict(tool_input)
-    if operation == "start":
-        tool_input["cwd"] = str(tmp_path)
-    return _POSTTOOLUSE_MODULE.main(
-        json.dumps(
-            {
-                "session_id": "codex-thread",
-                "cwd": str(tmp_path),
-                "tool_name": f"mcp__agents_server__{operation}",
-                "tool_input": tool_input,
-                "tool_response": {"structuredContent": structured},
-            }
-        )
-    )
 
 
 def _state_path(session_id: str) -> pathlib.Path:
@@ -191,58 +138,3 @@ def _shell_payload(tool_name: str, response: dict) -> dict:
         "tool_input": {"command": "cat docs/large.md"},
         "tool_response": base,
     }
-
-
-class _TestAgentsServerSessionStateSupport:
-    @staticmethod
-    def _publish_owned_child(sid: str, tmp_path: pathlib.Path) -> dict[str, object]:
-        legacy_registry.publish(
-            "thread-child",
-            state=legacy_registry.PublicationState.PENDING_RUNNING,
-            engine="claude",
-            cwd=str(tmp_path),
-            launcher_session_id=sid,
-            state_root=state_paths.state_dir(),
-        )
-        record: dict[str, object] = {
-            "session_id": "thread-child",
-            "status": "running",
-            "launcher_agent_id": "main",
-            "owner_agent_id": "main",
-            "pending_observation": True,
-        }
-        _state_path(sid).write_text(json.dumps({"agents_server_sessions": {"thread-child": record}}), encoding="utf-8")
-        return record
-
-    @staticmethod
-    def _background_notice_response(operation: str) -> dict:
-        return {
-            "content": [
-                {
-                    "type": "text",
-                    "text": (
-                        f'MCP tool "plugin:agent-toolkit:agents_server/{operation}" is still running after 120s.'
-                        " It was moved to the background as task task-bg-1 and keeps running;"
-                    ),
-                }
-            ]
-        }
-
-    @staticmethod
-    def _start_pending_session(tmp_path: pathlib.Path, sid: str, remote_session_id: str) -> None:
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__start",
-                "tool_input": {"cwd": str(tmp_path), "prompt": "委譲する"},
-                "tool_response": {
-                    "structuredContent": {
-                        "session_id": remote_session_id,
-                        "status": "running",
-                        "turn_id": "turn-1",
-                    }
-                },
-            },
-            state_dir=tmp_path,
-        )
-        assert result.returncode == 0

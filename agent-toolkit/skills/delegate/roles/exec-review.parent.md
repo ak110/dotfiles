@@ -8,7 +8,7 @@
 
 ## 起動
 
-`agents_server`の`start`で`role`に`exec-review`を指定して起動する。
+`atk agents start --role exec-review`で起動する。
 
 ## 入力
 
@@ -19,7 +19,7 @@
 - 任意入力名: `計画`、`CI記録`、`WI記録`、`評価用WIの一覧`、`修正系列の開始時のHEAD`、`原因commitOID`、`開始時のHEAD`、`対象HEAD`、`レーン識別子`
 - 任意入力名: `レビュー種別`、`round`、`Git管理外の変更`、`前回確認版`、`担当モデル`、`rewrite_map`、`受理済みの完成条件証拠`、`検証結果のファイル`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - `再レビューせよ`
     - 必須: `round`
     - 任意: `対象HEAD`、`WI記録`、`rewrite_map`、`検証結果のファイル`

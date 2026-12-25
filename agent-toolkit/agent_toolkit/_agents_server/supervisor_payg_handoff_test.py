@@ -5,12 +5,10 @@ import pathlib
 from typing import Any
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
     claude,
     launch_admission,
-    mcp_tools,
     record_paths,
     shared_roots,
 )
@@ -20,18 +18,14 @@ from agent_toolkit._atk import claude_connection, config_resolution, payg_launch
 from agent_toolkit._atk.loop import supervisor
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import payg_spending
-from agent_toolkit._testing import legacy_status_files, manager_conversation
+from agent_toolkit._testing import agent_calls, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import _complete, install_backend
 from agent_toolkit._testing.agents_server_support_claude import BlockingContinuationClaudeClient, SystemMessage
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
 
 
 async def _start(**arguments: Any) -> str:
-    response = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="start", arguments=arguments))
-    assert isinstance(response, CallToolResult)
-    assert not response.is_error, response.content
-    assert response.structured_content is not None
-    identifier = response.structured_content["session_id"]
+    identifier = (await agent_calls.call("start", arguments))["session_id"]
     assert isinstance(identifier, str)
     return identifier
 

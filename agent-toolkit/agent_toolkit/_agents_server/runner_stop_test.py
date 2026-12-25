@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
-    mcp_tools,
+    agent_operations,
     runner,
 )
 from agent_toolkit._common import agents_db, delivery_class
@@ -33,7 +33,7 @@ async def test_start_stopped_before_its_conversation_opens_is_not_started(
         launch = asyncio.create_task(start_explore(asker, caller))
         await until(hold.entered.is_set)
         (row,) = agents_db.rows()
-        stopping = asyncio.create_task(mcp_tools.kill(row["session_id"], stop=stop))
+        stopping = asyncio.create_task(agent_operations.kill(row["session_id"], stop=stop))
         await until(lambda: set(_open_kinds(row["session_id"])) & {"interrupt", "close"})
         await until(hold.stopped)
         hold.opened.set()
@@ -53,9 +53,9 @@ async def test_send_stopped_before_its_conversation_opens_is_not_delivered(
         agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         hold.close()
-        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
         await until(hold.entered.is_set)
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id, stop=stop))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id, stop=stop))
         await until(lambda: "interrupt" in _open_kinds(agent_id))
         await until(hold.stopped)
         hold.opened.set()
@@ -87,18 +87,18 @@ async def test_kill_of_a_crashed_agent_cancels_the_sends_before_it(
         if taken:
             await ended(agent_id)
             hold.close()
-            sending = asyncio.create_task(mcp_tools.send_message(agent_id, "先の追送"))
+            sending = asyncio.create_task(agent_operations.send_message(agent_id, "先の追送"))
             await until(hold.entered.is_set)
         place.takes = False
         place.crashes = True
         await ended(agent_id)
         place.crashes = False
         if not taken:
-            sending = asyncio.create_task(mcp_tools.send_message(agent_id, "先の追送"))
+            sending = asyncio.create_task(agent_operations.send_message(agent_id, "先の追送"))
             await until(lambda: _open_kinds(agent_id) == ["send"])
         assert sending is not None
         before = len(place.prompts)
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id, stop=stop))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id, stop=stop))
         await until(lambda: "interrupt" in _open_kinds(agent_id))
         hold.opened.set()
         place.takes = True
@@ -114,7 +114,7 @@ async def test_kill_of_a_crashed_agent_cancels_the_sends_before_it(
             selected = agents_db.agent(connection, agent_id)
         assert selected is not None and selected["state"] == ("closed" if stop else "done")
         if not stop:
-            assert (await mcp_tools.send_message(agent_id, "後の追送"))["delivery"] == "reply_started"
+            assert (await agent_operations.send_message(agent_id, "後の追送"))["delivery"] == "reply_started"
             await ended(agent_id)
             assert len(place.prompts) == before + 1
 
@@ -129,16 +129,16 @@ async def test_kill_of_a_crashed_agent_reports_a_queued_send_and_keeps_a_later_o
         agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         hold.close()
-        assert (await mcp_tools.send_message(agent_id, "先の追送", timeout=0.1))["delivery"] == "reply_queued"
+        assert (await agent_operations.send_message(agent_id, "先の追送", timeout=0.1))["delivery"] == "reply_queued"
         await until(hold.entered.is_set)
         place.takes = False
         place.crashes = True
         await ended(agent_id)
         place.crashes = False
         before = len(place.prompts)
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id))
         await until(lambda: _open_kinds(agent_id) == ["send", "interrupt"])
-        later = asyncio.create_task(mcp_tools.send_message(agent_id, "後の追送"))
+        later = asyncio.create_task(agent_operations.send_message(agent_id, "後の追送"))
         await until(lambda: _open_kinds(agent_id) == ["send", "interrupt", "send"])
         hold.opened.set()
         place.takes = True
@@ -174,9 +174,9 @@ async def test_kill_stops_a_send_that_is_reopening_the_conversation(
         agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         place.release.clear()
-        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
         await reopening.wait()
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id))
         await until(lambda: _open_kinds(agent_id) == ["send", "interrupt"])
         await until(hold.stopped)
         opened.set()
@@ -196,9 +196,9 @@ async def test_kill_saved_before_the_process_starts_cancels_the_send(
         await ended(agent_id)
         place.release.clear()
         place.takes = False
-        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
         await until(lambda: _open_kinds(agent_id) == ["send"])
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id, stop=stop))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id, stop=stop))
         await until(lambda: _open_kinds(agent_id) == ["send", "interrupt"])
         place.takes = True
         place.ensure()
@@ -224,9 +224,9 @@ async def test_kill_of_an_ended_agent_is_answered_before_the_next_turn_ends(
         await ended(agent_id)
         place.release.clear()
         place.takes = False
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id))
         await until(lambda: _open_kinds(agent_id) == ["interrupt"])
-        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
         await until(lambda: _open_kinds(agent_id) == ["interrupt", "send"])
         place.takes = True
         place.ensure()
@@ -254,10 +254,10 @@ async def test_send_after_a_kill_during_the_start_is_delivered(
         await until(starting.is_set)
         (row,) = agents_db.rows()
         agent_id = row["session_id"]
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id))
         await until(lambda: "interrupt" in _open_kinds(agent_id))
         await until(hold.stopped)
-        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
         await until(lambda: "send" in _open_kinds(agent_id))
         opened.set()
         await asyncio.gather(launch, stopping)
@@ -282,10 +282,10 @@ async def test_send_after_a_kill_during_the_switch_is_delivered(
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         await until(switching.is_set)
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id))
         await until(lambda: "interrupt" in _open_kinds(agent_id))
         await until(hold.stopped)
-        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
         await until(lambda: "send" in _open_kinds(agent_id))
         opened.set()
         assert (await stopping)["status"] == "interrupted"

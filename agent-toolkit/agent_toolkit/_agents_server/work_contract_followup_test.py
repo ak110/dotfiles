@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import agent_operations, launch_requests
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import legacy_registry, manager_conversation
@@ -72,12 +72,12 @@ async def test_public_start_delivers_whole_contract_reference(
             inputs["extra_params"]["引き継ぎ記録先"] = f"{own}（{handoff_input}）"
     else:
         inputs = {"prompt": "Aを実装・検収する", "model_type": "chores"}
-    without_contract = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    without_contract = await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     assert f"全体作業契約: {whole}" not in manager.start.await_args.args[1]
     assert without_contract["session_id"] == "child"
     allocate.reset_mock()
     whole.write_text("目的: A全体\n保持対象: Aの利点・X・Y・ZZ\n", encoding="utf-8")
-    response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    response = await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     prompt = manager.start.await_args.args[1]
     assert f"全体作業契約: {whole}" in prompt
     assert "Read" in prompt
@@ -131,7 +131,7 @@ async def test_unresolved_whole_contract_starts_without_contract_reference(
     manager = _manager()
     manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
-    response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    response = await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     assert response["session_id"] == "child"
     assert "全体作業契約:" not in manager.start.await_args.args[1]
 
@@ -160,7 +160,7 @@ async def test_explicit_whole_contract_path_is_delivered(
     manager = _manager()
     manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
-    response = await mcp_tools.start(str(tmp_path), mode=mode, whole_contract_path=str(explicit), **inputs)
+    response = await agent_operations.start(str(tmp_path), mode=mode, whole_contract_path=str(explicit), **inputs)
     prompt = manager.start.await_args.args[1]
     assert prompt.count(f"全体作業契約: {explicit}") == 1
     assert str(other / "work-contract.md") not in prompt
@@ -182,7 +182,7 @@ async def test_first_public_start_accepts_documented_whole_contract_path(
     manager = _manager()
     manager_conversation.use(monkeypatch, manager)
 
-    await mcp_tools.start(
+    await agent_operations.start(
         str(tmp_path), mode=mode, whole_contract_path=str(whole), **_start_inputs(tmp_path, monkeypatch, mode)
     )
 
@@ -211,7 +211,7 @@ async def test_explicit_whole_contract_path_rejects_invalid_target(
     cases["relative/work-contract.md"] = "絶対パスではない"
     for value, reason in cases.items():
         with pytest.raises(ActionableError) as caught:
-            await mcp_tools.start(str(tmp_path), mode=mode, whole_contract_path=value, **inputs)
+            await agent_operations.start(str(tmp_path), mode=mode, whole_contract_path=value, **inputs)
         assert value in caught.value.reason and reason in caught.value.reason
         assert "委譲先は起動していない" in caught.value.reason
         assert "再発行" in caught.value.next_action
@@ -221,7 +221,7 @@ async def test_explicit_whole_contract_path_rejects_invalid_target(
     missing.write_text("目的: 用意した全体要求\n", encoding="utf-8")
     undecodable.write_text("目的: 読める全体要求\n", encoding="utf-8")
     for prepared in (missing, undecodable):
-        await mcp_tools.start(str(tmp_path), mode=mode, whole_contract_path=str(prepared), **inputs)
+        await agent_operations.start(str(tmp_path), mode=mode, whole_contract_path=str(prepared), **inputs)
         assert f"全体作業契約: {prepared}" in manager.start.await_args.args[1]
 
 
@@ -246,7 +246,7 @@ async def test_launcher_conversation_resolves_whole_contract(
     manager = _manager("launcher-conversation")
     manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
-    response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    response = await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     prompt = manager.start.await_args.args[1]
     assert f"全体作業契約: {whole}" in prompt
     handoff = pathlib.Path(response["handoff_record_path"])
@@ -298,7 +298,7 @@ async def test_registered_launcher_reference_is_inherited(
     manager = _manager("lane-session")
     manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
-    await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     prompt = manager.start.await_args.args[1]
     assert f"全体作業契約: {whole}" in prompt
     assert "/not/the/reference.md\n担当工程" not in prompt
@@ -306,5 +306,5 @@ async def test_registered_launcher_reference_is_inherited(
     assert f"引き継ぎ記録先: {own}（新規）" in prompt
     legacy_manager = _manager("legacy-session")
     manager_conversation.use(monkeypatch, legacy_manager)
-    await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     assert "全体作業契約:" not in legacy_manager.start.await_args.args[1]

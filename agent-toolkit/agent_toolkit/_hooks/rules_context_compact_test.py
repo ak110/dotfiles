@@ -7,14 +7,14 @@ import pytest
 
 from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.formatters import NewWorkItem
-from agent_toolkit._common import session_review, session_review_analysis
+from agent_toolkit._common import agents_db, session_review, session_review_analysis
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, update_state
 from agent_toolkit._hooks import (
     agents_server_observations,
     agents_server_session_advisor,
     rules_context,
 )
-from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID
+from agent_toolkit._testing import agent_rows
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 from agent_toolkit._testing.rules_context_support import _output
@@ -84,32 +84,36 @@ def test_compact_delegation_wait_is_scoped_to_current_owner(tmp_path, monkeypatc
     )
     owners = ["other.json", "own.json"] if own_wait else ["other.json"]
     monkeypatch.setattr(agents_server_observations, "_held_wait_lock_owners", lambda _root: owners)
-    monkeypatch.setattr(agents_server_observations, "_registered_wait_targets", lambda *_args: {"running"})
+    monkeypatch.setattr(
+        agents_server_observations.agents_db, "receivable", lambda *_args, **_kwargs: {"running": True, "reply": False}
+    )
     monkeypatch.setattr(
         agents_server_session_advisor,
         "continuation_wait_snapshot",
         lambda identifier: (1, 5) if identifier == "reply" else None,
     )
-    update_state(
-        "compact-wait",
-        lambda state: {
-            **state,
-            "agents_server_sessions": {
-                "running": {"owner_agent_id": MAIN_AGENT_ID, "pending_observation": True},
-                "reply": {"owner_agent_id": MAIN_AGENT_ID, "pending_observation": False},
-                "other-agent-child": {"owner_agent_id": "another-agent", "pending_observation": True},
-            },
-        },
-    )
     payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "compact-wait"}
     assert rules_context.main(json.dumps(payload), host="claude") == 0
     output = _output(capsys)
     assert "未回収: running" in output and "応答待ち: reply" in output
-    assert "other-agent-child" not in output
     if own_wait:
         assert "自セッションが待機中: running" in output and "待機の再開は不要" in output
     else:
         assert "自セッションに有効な待機なし" in output and "待機の再開が必要: running" in output
+
+
+def test_compaction_with_an_unreadable_agent_database_keeps_the_recovery_guidance(tmp_path, monkeypatch, capsys):
+    setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "state")
+    monkeypatch.setattr(rules_context, "compose_session_start", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args: tmp_path)
+    monkeypatch.setattr(rules_context, "_compaction_notice", lambda *_args, **_kwargs: "圧縮後の案内")
+    agent_rows.start("a2-child", "compact-broken")
+    agents_db.database_path().write_bytes(b"broken" * 1000)
+    payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "compact-broken"}
+    assert rules_context.main(json.dumps(payload), host="claude") == 0
+    output = _output(capsys)
+    assert "圧縮後の案内" in output
+    assert "担当の状態を読めない" in output and "`atk agents list`" in output
 
 
 @pytest.mark.parametrize("host", ["claude", "codex"])

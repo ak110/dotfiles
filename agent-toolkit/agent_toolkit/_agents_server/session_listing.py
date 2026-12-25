@@ -507,13 +507,15 @@ def retained_session(root_session_id: str, session_id: str, *, owner_status_file
     return row
 
 
-RELEASED_ACTION = "解放済み（send_messageで同じ会話を継続できる）"
-RELEASED_NEXT_ACTION = "結果は保持していない。続けるならsend_messageで同じsession_idへ指示を送る"
+RELEASED_ACTION = "解放済み（`atk agents send-message`で同じ会話を継続できる）"
+RELEASED_NEXT_ACTION = "結果は保持していない。続けるなら`atk agents send-message`で同じsession_idへ指示を送る"
 
 
 RELEASED_LIMIT = 10
 
-RELEASED_OMITTED_NEXT_ACTION = "省いた委譲先も、session_idが分かれば`atk agents show`で確かめ、send_messageで継続できる"
+RELEASED_OMITTED_NEXT_ACTION = (
+    "省いた委譲先も、session_idが分かれば`atk agents show`で確かめ、`atk agents send-message`で継続できる"
+)
 
 
 def with_released(

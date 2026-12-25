@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -170,9 +171,9 @@ def test_start_refusal_tells_new_work_to_wait_and_finishing_work_to_pass_the_rea
     with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により") as caught:
         launch_admission.check_claude_quota("execute", new_work=True)
     next_action = caught.value.next_action or ""
-    assert "claude_quota_override" in next_action and "新しい作業" in next_action
-    named = [item for item in tool_arguments.START if item.flags and f"`{item.name}" in next_action]
-    assert named and all(item.flags[0] in next_action for item in named)
+    assert "--claude-quota-override" in next_action and "新しい作業" in next_action
+    accepted = {flag for item in tool_arguments.START for flag in item.flags}
+    assert set(re.findall(r"--[a-z-]+", next_action)) <= accepted
     launch_admission.check_claude_quota("execute", new_work=False)
 
 

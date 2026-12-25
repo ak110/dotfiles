@@ -60,7 +60,7 @@ async def test_started_claude_keeps_wait_target_despite_stage_model_change(
             result = await manager_conversation.wait(owner)
             assert result["status"] == "failed", result
             assert result["error"]["configuredModelChanged"] is True
-            assert "handoff_from" in result["next_action"]
+            assert "--handoff-from" in result["next_action"]
             assert owner.sessions[started["session_id"]].usage_limit_resume_at is None
         else:
             await _wait_reason(owner, started["session_id"])

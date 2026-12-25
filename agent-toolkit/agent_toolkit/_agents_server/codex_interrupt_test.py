@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_clients, mcp_tools, state, state_publication
+from agent_toolkit._agents_server import agent_operations, codex, codex_clients, state, state_publication
 from agent_toolkit._agents_server.session_errors import KILL_NOT_DELIVERED_NEXT_ACTION, ActionableTimeoutError
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
@@ -258,7 +258,7 @@ async def test_kill_publishes_result_before_live_child_finishes(tmp_path: Path, 
         session.agent_message = "中断前の結果"
 
         manager_conversation.use(monkeypatch, owner)
-        result = await mcp_tools.kill(session.session_id, timeout=2)
+        result = await agent_operations.kill(session.session_id, timeout=2)
         assert child in (result.get("error") or {}).get("unobservedSessions", [])
         assert (result["status"], result["kill_requested"]) == ("interrupted", True)
         assert child in session.live_child_session_ids

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, session_handoff, state
+from agent_toolkit._agents_server import agent_operations, session_handoff, state
 from agent_toolkit._agents_server.session_handoff_test import _record_extractor as _record_extractor
 from agent_toolkit._atk import config
 from agent_toolkit._common.next_action import ActionableError
@@ -30,7 +30,7 @@ async def test_start_keeps_older_instructions_reachable_without_repeating_turns(
             session = manager.sessions[started["session_id"]]
             session.followup_prompts = (f"追送{index}:" + "問" * 1000,)
             _complete(session, message=f"回答{index}:" + "答" * 2000)
-            started = await mcp_tools.start(
+            started = await agent_operations.start(
                 handoff_from=session.session_id, handoff_record_only=route == "R", prompt=f"追加{index}:照合"
             )
             prompt = manager.sessions[started["session_id"]].prompt
@@ -72,14 +72,14 @@ async def test_start_guides_recovery_when_server_supplied_history_has_expired(
         for extra in ("元の追加指示", "次の追加指示"):
             predecessor = manager.sessions[started["session_id"]]
             _complete(predecessor)
-            started = await mcp_tools.start(handoff_from=predecessor.session_id, prompt=extra)
+            started = await agent_operations.start(handoff_from=predecessor.session_id, prompt=extra)
         predecessor = manager.sessions[started["session_id"]]
         locator = next(line for line in predecessor.prompt.splitlines() if line.startswith("以前の記録: "))
         expired = pathlib.Path(locator.removeprefix("以前の記録: "))
         assert "元の追加指示" in expired.read_text(encoding="utf-8")
         expired.unlink()
         _complete(predecessor)
-        started = await mcp_tools.start(handoff_from=predecessor.session_id, handoff_record_only=record_only)
+        started = await agent_operations.start(handoff_from=predecessor.session_id, handoff_record_only=record_only)
         prompt = manager.sessions[started["session_id"]].prompt
         assert not expired.exists()
         assert str(record_extractor.resolve()) in prompt

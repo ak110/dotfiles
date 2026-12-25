@@ -8,7 +8,6 @@ from textwrap import indent
 from typing import Any
 
 import pytest
-from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import (
     antigravity,
@@ -496,7 +495,17 @@ def test_agy_mcp_and_shell_are_one_conversation(tmp_path: pathlib.Path, monkeypa
     for env in (mcp_env, shell):
         assert shared_roots.resolve_status_owner_identity(env, tmp_path) == identity
         caller = runtime_environment.CallerContext(env, tmp_path)
-        assert caller_identity.resolve(caller, CallToolRequestParams(name="list"))[0] == "writer"
+        assert caller_identity.resolve(caller, None)[0] == "writer"
+
+
+def test_only_a_top_level_agy_shell_owns_its_conversation() -> None:
+    def identity(environment: dict[str, str]) -> shared_roots.StatusFileIdentity:
+        return caller_identity.status_identity("conv", {"ANTIGRAVITY_CONVERSATION_ID": "conv", **environment}, False)
+
+    assert identity({}) == shared_roots.StatusFileIdentity("conv", "root.json", None)
+    for refused in ({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, {"AGENT_TOOLKIT_STATUS_HOST_SESSION": "other"}):
+        with pytest.raises(ActionableError, match="rootの組を特定できません"):
+            identity(refused)
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "shell", "write"])

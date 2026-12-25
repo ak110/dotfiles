@@ -6,7 +6,7 @@
 
 | 待機対象 | 待機手段 |
 | --- | --- |
-| 自分が`agents_server`で起動したか、`handoff_from`か引き取りで受け継いだ子 | `atk agents wait`（単独コマンドで実行） |
+| 自分が`atk agents start`で起動したか、`--handoff-from`か引き取りで受け継いだ子 | `atk agents wait`（単独コマンドで実行） |
 | 満員で断られた起動の空き | 同じ`atk agents wait`（待つ担当がいなくても待てる。`status: vacancy`の行が出たら、始めたい順に、断られるまで続けて頼む） |
 | 常駐の`process-loop`のオーケストレーターが起動した子と、断られた起動の空き | 待たずにturnを終え、スーパーバイザーの通知で再開する |
 | Claude Code `Agent` / バックグラウンドタスク | 完了通知（必要に応じ`atk wait-background`） |
@@ -39,28 +39,28 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 
 ### 追送の配送が未確定の場合
 
-`send_message`がタイムアウトや`reply_ambiguous`になった時は無闇に再送せず、`atk agents show <session_id> --delivery-id <delivery_id>`で`delivery.mark`を確認する。
-`accepted`なら待機し、`not_delivered`なら同一`delivery_id`で再送し、`unconfirmed`なら`session-review-prepare --agents-session-id <session_id> --conversation-only`で到着を確認する。
+`atk agents send-message`がタイムアウトや`reply_ambiguous`になった時は無闇に再送せず、`atk agents show <session_id> --delivery-id <delivery_id>`で`delivery.mark`を確認する。
+`accepted`なら待機し、`not_delivered`なら同一`--delivery-id`で再送し、`unconfirmed`なら`session-review-prepare --agents-session-id <session_id> --conversation-only`で到着を確認する。
 
 ### 起動の成否が不明な時
 
-`start_submit`の結果が`full`なら、担当も受付の記録も作られていないので、空いた後に同じ要求IDで出し直せる。
-`unknown`なら、起動を依頼したセッションで同じ要求IDを`start_status`に渡して照会し、分かるまで別のIDで起動しない。
+`atk agents start-submit`の結果が`full`なら、担当も受付の記録も作られていないので、空いた後に同じ要求IDで出し直せる。
+`unknown`なら、起動を依頼したセッションで同じ要求IDを`atk agents start-status`に渡して照会し、分かるまで別のIDで起動しない。
 一覧にないことや時間切れだけでは、起動しなかったとは扱わない。
-`started`は起動の成立だけを示すので、担当の状態は返った`session_id`を`show`で確かめる。
+`started`は起動の成立だけを示すので、担当の状態は返った`session_id`を`atk agents show`で確かめる。
 過去の受付は、状態ディレクトリの`services/agents-server/start-requests/<要求ID>`と`agents-server.log`で確かめる。
 分からないままなら、委譲先は要求IDと診断を委譲元へ返し、最上位ではその起動を保留して他の作業を続ける。
 
 ## 継続と新規起動
 
-- 同じタスクの未完作業・指摘対応・`再レビュー`で工程（`step`）が一致する間は、同一`session_id`へ`send_message`で差分だけを追送する。
+- 同じタスクの未完作業・指摘対応・`再レビュー`で工程（`--step`）が一致する間は、同一`session_id`へ`atk agents send-message`で差分だけを追送する。
   配送が未確定の追送がある時は「追送の配送が未確定の場合」で先に確定させる。
-- 工程の変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・`cwd`消失時は新規起動（または前任終了確認後の`start(handoff_from=前任ID)`）へ切り替える。
+- 工程の変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・作業ディレクトリ消失時は新規起動（または前任終了確認後の`atk agents start --handoff-from <前任ID>`）へ切り替える。
 - 安全方針拒否を隠して別モデルへ迂回させることはせず、質問や提案のたびに稼働中担当を強制終了しない。
-- Codex組み込み委譲と、`show`の`ownership`が`owner_lost`の担当では、元担当の終了と書込解放を確かめるまで同じ作業ツリーへ新担当を重ねない。
+- Codex組み込み委譲と、`atk agents show`の`ownership`が`owner_lost`の担当では、元担当の終了と書込解放を確かめるまで同じ作業ツリーへ新担当を重ねない。
 
 ## 後任の起動と子の回収
 
-- 前任へ未達となった`reply_handoff_required`の指示は候補適合を確認して後任へ1回送り、終了済み担当から別作業を引き継ぐ時だけ`new_assignment=true`を付ける。
-- `handoff_from`で引き継いだ子と自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完成条件を満たしていれば再起動せず引き取る。
-  別の会話として始まった後任に前任の子が見えない時は、MCPの`transfer_ownership`に`predecessor_session_id`（前任のID）を渡して引き取り、`atk agents wait`で受け取る。
+- 前任へ未達となった`reply_handoff_required`の指示は候補適合を確認して後任へ1回送り、終了済み担当から別作業を引き継ぐ時だけ`--new-assignment`を付ける。
+- `--handoff-from`で引き継いだ子と自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完成条件を満たしていれば再起動せず引き取る。
+  別の会話として始まった後任に前任の子が見えない時は、`atk agents transfer-ownership --predecessor-session-id <前任のID>`で引き取り、`atk agents wait`で受け取る。

@@ -16,7 +16,6 @@ from agent_toolkit._agents_server import (
     commands,
     context_usage,
     manager,
-    mcp_tools,
     result_projection,
     shared_layout,
     state,
@@ -24,7 +23,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._atk import config
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agent_calls, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeClaudeClient, SystemMessage, _rate_limit_event, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -66,8 +65,8 @@ async def _assert_public_error(owner, session, tmp_path, monkeypatch, capsys):
     clock = Mock(wraps=datetime.datetime)
     clock.now.return_value = first_at
     monkeypatch.setattr(result_projection, "datetime", SimpleNamespace(datetime=clock, UTC=datetime.UTC))
-    shown = await mcp_tools.show_session(session.session_id)
-    listed = (await mcp_tools.list_sessions())["sessions"][0]
+    shown = await agent_calls.show(session.session_id)
+    listed = (await agent_calls.listing())["sessions"][0]
     for payload in (shown, listed):
         assert "context_tokens" not in json.dumps(payload) and "context_window" not in json.dumps(payload)
     expected = shown["api_error"]

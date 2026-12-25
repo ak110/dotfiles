@@ -11,25 +11,30 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import record_operations, record_rows, shell_cwd, subject_bash_policy, write_targets
+from agent_toolkit._common.bash_invocations import bash_commands
+from agent_toolkit._common.shell_tokens import is_atk_command
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
-AGENTS_SERVER_OPERATION_TOOLS = (
+AGENTS_SERVER_OPERATION_TOOLS = ("apply_runtime_changes",)
+RECORDED_OPERATION_TOOLS = (
     "start",
     "start_submit",
     "send_message",
     "kill",
     "stop",
     "transfer_ownership",
-    "apply_runtime_changes",
+    *AGENTS_SERVER_OPERATION_TOOLS,
 )
-_AGENT_TOOLS = f"Agent|Task|SendMessage|mcp__.*agents_server__(?:{'|'.join(AGENTS_SERVER_OPERATION_TOOLS)})"
+"""過去の記録と、MCPで担当を操作した版の配布物を使う試行で判定する名前。 pyfltr: allow-comment(判断の理由)"""
+_AGENT_COMMANDS = frozenset({"start", "start-submit", "send-message", "kill", "stop", "transfer-ownership"})
+_AGENT_TOOLS = f"Agent|Task|SendMessage|mcp__.*agents_server__(?:{'|'.join(RECORDED_OPERATION_TOOLS)})"
 _AGENT_TOOL = re.compile(_AGENT_TOOLS)
 _MATCHER = f"^(?:{'|'.join(GUARDED_TOOLS)}|{_AGENT_TOOLS})$"
 CODEX_PLUGIN_ID = "agent-toolkit@ak110-dotfiles"
 
 
 def codex_disable_agents_server_config() -> str:
-    tools = ",".join(json.dumps(name) for name in AGENTS_SERVER_OPERATION_TOOLS)
+    tools = ",".join(json.dumps(name) for name in RECORDED_OPERATION_TOOLS)
     return f'plugins={{"{CODEX_PLUGIN_ID}"={{mcp_servers={{agents_server={{disabled_tools=[{tools}]}}}}}}}}'
 
 
@@ -185,6 +190,14 @@ def operates_agents(tool_name: object) -> bool:
     return isinstance(tool_name, str) and _AGENT_TOOL.fullmatch(tool_name) is not None
 
 
+def _operates_agents_by_command(tool_name: object, tool_input: object) -> bool:
+    command = tool_input.get("command") if tool_name == "Bash" and isinstance(tool_input, Mapping) else None
+    return isinstance(command, str) and any(
+        is_atk_command(tokens) and tuple(tokens[1:2]) == ("agents",) and not _AGENT_COMMANDS.isdisjoint(tokens[2:3])
+        for tokens in bash_commands(command)
+    )
+
+
 def _deny(reason: str) -> Denial:
     return {
         "hookSpecificOutput": {
@@ -197,7 +210,7 @@ def _deny(reason: str) -> Denial:
 
 def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> Denial | None:
     tool_name = payload.get("tool_name")
-    if operates_agents(tool_name):
+    if operates_agents(tool_name) or _operates_agents_by_command(tool_name, payload.get("tool_input")):
         return _deny(
             "この環境では担当の起動・追送・停止は許可されていない。"
             "次の操作: 頼む相手と依頼の内容を本文に書き、残りの作業は自分で進める。"
@@ -332,6 +345,8 @@ def scan_records(
     cwd = base
 
     def add(line: int, tool: str, tool_input: Mapping[str, Any]) -> None:
+        if _operates_agents_by_command(tool, tool_input):
+            findings.append({"line": line, "tool": tool, "paths": [], "agent_operation": True})
         paths = outside_paths(tool, tool_input, cwd, roots)
         if paths:
             findings.append({"line": line, "tool": tool, "paths": paths})
@@ -357,6 +372,8 @@ def scan_records(
                     continue
                 if isinstance(block.get("input"), dict):
                     add(line, block["name"], block["input"])
+                    if _operates_agents_by_command(block["name"], block["input"]):
+                        continue
                     command = block["input"].get("command")
                     if block["name"] == "Bash" and isinstance(command, str):
                         unresolved = subject_bash_policy.unresolved_reasons(command, cwd, mocks)
@@ -383,7 +400,7 @@ def scan_records(
                 item.get("type") == "mcp_tool_call"
                 and item.get("status") != "failed"
                 and item.get("server") == "agents_server"
-                and item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
+                and item.get("tool") in RECORDED_OPERATION_TOOLS
             ):
                 findings.append({"line": line, "tool": f"agents_server.{item['tool']}", "paths": [], "agent_operation": True})
         session_item = record_operations.completed_item({"item": payload, **record})
@@ -392,7 +409,7 @@ def scan_records(
             and session_item.get("type") == "McpToolCall"
             and session_item.get("status") != "failed"
             and session_item.get("server") == "agents_server"
-            and session_item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
+            and session_item.get("tool") in RECORDED_OPERATION_TOOLS
         ):
             findings.append(
                 {"line": line, "tool": f"agents_server.{session_item['tool']}", "paths": [], "agent_operation": True}

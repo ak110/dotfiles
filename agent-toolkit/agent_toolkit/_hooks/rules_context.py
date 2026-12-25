@@ -11,6 +11,7 @@ import time
 from collections.abc import Sequence
 lazy import re
 lazy import shlex
+lazy import sqlite3
 lazy import urllib.parse
 lazy from typing import Any
 
@@ -400,7 +401,10 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 if host == "claude" and subject == MAIN_AGENT_ID:
                     started = time.monotonic()
                     compact_text = _compaction_notice(session_id, payload.get("transcript_path"))
-                    wait_notice = agents_server_session_advisor.compact_wait_notice(session_id, subject)
+                    try:
+                        wait_notice = agents_server_session_advisor.compact_wait_notice(session_id)
+                    except (OSError, ValueError, sqlite3.Error) as error:
+                        wait_notice = notice_render.compact_wait_unreadable(error=str(error))
                     timing.record(payload, "rules_context", started, "ok", stage="compaction-recovery")
                     notices = "\n".join(part for part in (compact_text, wait_notice) if part)
                     if notices:

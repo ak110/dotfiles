@@ -21,7 +21,7 @@ from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release
 
 FILE_NAME = "journal.jsonl"
 DIRECTORY_NAME = "wait-journal"
-SAVED_BODY_RECEIPT_KEY = "saved_body_receipt"
+BODY_DIRECTORY = "agents-wait"
 COMPACT_ENTRIES = 4096
 COMPACT_BYTES = 384 * 1024
 KEEP_ENTRIES = 1024
@@ -109,10 +109,6 @@ def read(path: pathlib.Path) -> Snapshot:
 
 def entries(path: pathlib.Path) -> list[Entry]:
     return read(path).entries
-
-
-def find(path: pathlib.Path, seq: int) -> Entry | None:
-    return next((entry for entry in entries(path) if entry["seq"] == seq), None)
 
 
 @contextlib.contextmanager

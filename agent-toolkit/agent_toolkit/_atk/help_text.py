@@ -51,7 +51,7 @@ ROOT_EPILOG = (
     "  process-loopのサービス状態と直近ログを調べる: atk wi process-loop logs --help\n"
     "  結果・通知を待つ:\n"
     "    通常の委譲元は atk agents wait --help。"
-    "MCPのlist・showは状態照会であり、結果回収ではない。\n"
+    "atk agents list・showは状態の照会で、結果は受け取らない。\n"
     "    process-loopのオーケストレーターはスーパーバイザーの伝言を受け取る。"
     "atk agents waitは使わない。\n"
     "    レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。\n"
@@ -67,7 +67,6 @@ ROOT_EPILOG = (
     "オーケストレーター・通常の委譲元は担当に代わって実行しない。\n\n"
     "役割の定義: agent-toolkit:process-loop、agent-toolkit:delegate/roles/exec.subagent.md、\n"
     "通常の委譲は agent-toolkit:delegate。"
-    "MCPはホストに登録されたツールと入力スキーマを調べる。\n"
     "この一覧にない操作も各サブコマンドのヘルプで探せる。"
     "登録・認可・対象の状態は実行環境で確認する。\n"
 )
@@ -384,7 +383,6 @@ _MCP_ONLY_AGENTS_OPERATIONS = (
     "send_to_user_preflight",
     "compact_conversation",
     "apply_runtime_changes",
-    "collect_handoff",
 )
 
 

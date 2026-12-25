@@ -7,7 +7,8 @@ import types
 
 import pytest
 
-from agent_toolkit._agents_server import api_credits, backends, launch_admission
+from agent_toolkit._agents_server import agent_operations, api_credits, backends, launch_admission
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_env as atk_config_env
@@ -487,7 +488,7 @@ def test_early_week_boundary_does_not_block_and_config_usage_is_consistent(
 async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allocation_and_quota_guard(tmp_path, monkeypatch):
     import asyncio
 
-    from agent_toolkit._agents_server import manager, mcp_tools
+    from agent_toolkit._agents_server import manager
     from agent_toolkit._atk import config_resolution, config_settings
     from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
@@ -536,7 +537,7 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         install_backend(owner, "agy", agy_backend)
         manager_conversation.use(monkeypatch, owner)
 
-        role_started = await mcp_tools.start(
+        role_started = await agent_operations.start(
             str(tmp_path),
             subagent_md_path="exec",
             extra_params={
@@ -556,7 +557,7 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         _complete(role_session, message="途中経過")
         role_session.result_delivered = True
         await asyncio.gather(*owner._candidate_tasks)
-        handoff_started = await mcp_tools.start(
+        handoff_started = await agent_operations.start(
             handoff_from=role_session.session_id,
             handoff_record_only=True,
             model_type="execute",
@@ -566,7 +567,7 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         assert successor.explicit_role_model is True
         assert not claude_backend.start_calls
 
-        direct = await mcp_tools.start(
+        direct = await agent_operations.start(
             str(tmp_path),
             mode="delegate",
             prompt="直接指定の確認",
@@ -581,9 +582,7 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
 async def test_finishing_orchestrator_start_submit_requery_creates_one_session(tmp_path, monkeypatch):
     import asyncio
 
-    from mcp.types import CallToolRequestParams, CallToolResult, TextContent
-
-    from agent_toolkit._agents_server import mcp_tools, service_start_requests
+    from agent_toolkit._agents_server import service_start_requests
     from agent_toolkit._atk.loop import launches
     from agent_toolkit._atk.loop import supervisor as sv
     from agent_toolkit._atk.loop.supervisor_test import FakeOps
@@ -616,32 +615,30 @@ async def test_finishing_orchestrator_start_submit_requery_creates_one_session(t
 
         claude_backend.start = _slow_start  # type: ignore[method-assign]
 
-        async def _dispatch(request: CallToolRequestParams) -> CallToolResult:
-            started = await mcp_tools.start(**(request.arguments or {}))
-            return CallToolResult(
-                content=[TextContent(type="text", text="started")], is_error=False, structured_content=started
-            )
+        async def _dispatch(request: OperationRequest) -> OperationResult:
+            started = await agent_operations.start(**(request.arguments or {}))
+            return OperationResult(started)
 
         submitted = await requests.call(
             "supervisor-1",
-            CallToolRequestParams(name="start_submit", arguments={"request_id": rid, "arguments": dict(arguments)}),
+            OperationRequest(name="start_submit", arguments={"request_id": rid, "arguments": dict(arguments)}),
             _dispatch,
         )
-        assert (submitted.structured_content or {}).get("request_status") == "pending"
+        assert (submitted.value or {}).get("request_status") == "pending"
         await entered.wait()
 
         polled = await requests.call(
-            "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch
+            "supervisor-1", OperationRequest(name="start_status", arguments={"request_id": rid}), _dispatch
         )
-        assert (polled.structured_content or {}).get("request_status") == "pending"
+        assert (polled.value or {}).get("request_status") == "pending"
         assert start_attempts == 1
 
         release.set()
         await asyncio.gather(*list(requests.tasks))
         completed = await requests.call(
-            "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch
+            "supervisor-1", OperationRequest(name="start_status", arguments={"request_id": rid}), _dispatch
         )
-        assert (completed.structured_content or {}).get("request_status") == "started"
+        assert (completed.value or {}).get("request_status") == "started"
         assert start_attempts == 1
         assert len(claude_backend.start_calls) == 1
         assert len(manager.sessions) == 1

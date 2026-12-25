@@ -144,6 +144,34 @@ def test_operating_real_agents_is_denied(work: pathlib.Path, tool: str, denied: 
         assert "次の操作:" in decision["hookSpecificOutput"]["permissionDecisionReason"]
 
 
+@pytest.mark.parametrize(
+    ("command", "delegates"),
+    [
+        ("atk agents start --role explore '調べる'", True),
+        ("cd /tmp && /plugin/agent-toolkit/scripts/atk agents send-message a2-child '続ける'", True),
+        ("atk agents kill a2-child --stop", True),
+        ("atk agents list", False),
+        ("grep 'atk agents start' notes.md", False),
+    ],
+)
+def test_operating_agents_by_the_cli_is_denied_and_reported_as_delegation(
+    work: pathlib.Path, command: str, delegates: bool
+) -> None:
+    decision = _decide(work, "Bash", {"command": command})
+    reason = decision["hookSpecificOutput"]["permissionDecisionReason"] if decision is not None else ""
+    assert ("担当の起動・追送・停止は許可されていない" in reason) is delegates
+    claude = {
+        "type": "assistant",
+        "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": command}}]},
+    }
+    codex = {"type": "item.completed", "item": {"type": "command_execution", "command": command, "exit_code": 0}}
+    for record in (claude, codex):
+        findings = subject_write_guard.scan_records([record], [work], str(work))
+        assert [row for row in findings if row.get("agent_operation")] == (
+            [{"line": 1, "tool": "Bash", "paths": [], "agent_operation": True}] if delegates else []
+        )
+
+
 @pytest.mark.parametrize("is_error", [False, True])
 def test_scan_reports_only_executed_agent_operations(work: pathlib.Path, is_error: bool) -> None:
     tool = f"{_AGENTS_SERVER}start"

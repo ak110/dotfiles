@@ -11,7 +11,6 @@ import pytest
 from agent_toolkit._agents_server import (
     adoption,
     direct_context,
-    mcp_tools,
     responses,
     result_projection,
     runner_client,
@@ -24,6 +23,8 @@ from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.manager_types import Started
 from agent_toolkit._agents_server.state import SessionResumeState
 from agent_toolkit._common import session_registry
+
+_VERBOSE_FIELDS = ("created_at", "started_at", "updated_at", "turn_seq", "launch_preference", "conversation_id")
 
 
 async def wait(manager: Any, *, once: bool = False) -> dict[str, Any]:
@@ -84,7 +85,7 @@ async def show(manager: Any, session_id: str, *, verbose: bool = False) -> dict[
     )
     if session is None:
         raise runner_client.unknown(session_id)
-    fields = (*runner_client._SHOW_FIELDS, *runner_client._VERBOSE_FIELDS) if verbose else runner_client._SHOW_FIELDS
+    fields = (*runner_client._SHOW_FIELDS, *_VERBOSE_FIELDS) if verbose else runner_client._SHOW_FIELDS
     available = getattr(session, "result_available", session.finalized_at is not None) and not session.result_delivered
     return runner_client._public({**status_rows._serialize_session(session), "result_available": available}, fields)
 
@@ -182,5 +183,5 @@ def caller_of(manager: Any) -> Any:
 
 def use(monkeypatch: pytest.MonkeyPatch, manager: Any) -> None:
     caller = caller_of(manager)
-    monkeypatch.setattr(mcp_tools, "_caller", lambda: mcp_tools.CALLER.get() or caller)
+    monkeypatch.setattr(direct_context, "caller", lambda: caller)
     monkeypatch.setattr(direct_context, "current", lambda: direct_context.CURRENT.get(None) or ManagerConversation(manager))

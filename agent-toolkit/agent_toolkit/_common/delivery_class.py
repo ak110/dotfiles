@@ -15,7 +15,7 @@ UNCONFIRMED_REPLY_NEXT_ACTION = (
     "同じIDでも別IDでも送り直さない。"
     "`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」に従い、受信側の記録から当該指示の受理の根拠を照合する。"
     "根拠が不足する間は保留し、`atk agents wait`で正式な終了または失敗を受けたら再確認する。"
-    "`show`で担当の状態を確かめ、書き込みの解放と受理の根拠を照合して後任の要否を判断する。"
+    "`atk agents show`で担当の状態を確かめ、書き込みの解放と受理の根拠を照合して後任の要否を判断する。"
     "停止後に本文が見つからないだけでは未配送としない"
 )
 VALUES = frozenset({RESENDABLE, REJECTED, UNDETERMINED})
@@ -59,10 +59,11 @@ async def classified[T](call: Awaitable[T]) -> T:
                 ActionableError(
                     str(error) or type(error).__name__,
                     next_action=(
-                        "本文は未配送。拒否の理由が示す条件を解消してから、同じ内容で`send_message`を再実行する"
+                        "本文は未配送。拒否の理由が示す条件を解消してから、同じ内容で`atk agents send-message`を再実行する"
                         if classification == RESENDABLE
-                        else "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
-                        "未配送と確かめられた場合だけ`send_message`を再送する"
+                        else "同じ本文をすぐに再送せず、`atk agents show`で対象の状態を、"
+                        "必要に応じて`atk agents wait`で結果を確認する。"
+                        "未配送と確かめられた場合だけ`atk agents send-message`を再送する"
                     ),
                 ),
                 classification,

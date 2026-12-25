@@ -123,7 +123,7 @@ class Door:
         params = message.get("params")
         params = params if isinstance(params, dict) else {}
         expects_answer = isinstance(method, str) and isinstance(identifier, (str, int)) and not isinstance(identifier, bool)
-        key = self._answers.key(message) if expects_answer else None
+        key = self._answers.key(message, self._client(message)) if expects_answer else None
         with self._state:
             if method == "initialize":
                 self._initialize = message
@@ -162,6 +162,12 @@ class Door:
                 -32000,
                 _not_executed(str(method), failure),
             )
+
+    def _client(self, message: Mapping[str, Any]) -> str | None:
+        initialize = message if message["method"] == "initialize" else self._initialize
+        params = (initialize or {}).get("params")
+        client = params.get("clientInfo") if isinstance(params, dict) else None
+        return client.get("name") if isinstance(client, dict) else None
 
     def _retire_handshaken(self) -> None:
         """初期化を使わない要求を断る実装を、使われる限り残してしまうため、先に手放す。
@@ -208,7 +214,7 @@ class Door:
                     self._state.notify_all()
                 if request is None or request.key is None or not isinstance(result := answer.get("result"), dict):
                     continue
-                if self._answers.key(request.message) == request.key:
+                if self._answers.key(request.message, self._client(request.message)) == request.key:
                     self._answers.save(request.key, result)
         code = worker.process.wait()
         with self._state:

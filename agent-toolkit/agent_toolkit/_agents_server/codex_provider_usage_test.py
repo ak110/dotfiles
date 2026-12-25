@@ -93,7 +93,7 @@ async def test_codex_usage_wait_policy_waits_or_fails_with_handoff(
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
         assert (session.usage_limit_resume_at is not None) is waits
         assert session.result_available is not waits
-        assert waits or "handoff_from" in (_next_action(session) or "")
+        assert waits or "--handoff-from" in (_next_action(session) or "")
         assert (await backend.send_message(session, "残る工程を続ける"))["delivery"] == "reply_started"
         assert client.connection == "openai"
 
@@ -266,7 +266,7 @@ async def test_usage_limit_keeps_partial_response_and_hands_off(monkeypatch, tmp
         result = await manager_conversation.wait(root)
         assert result["status"] == "failed" and result["error"]["codexErrorInfo"] == "usageLimitExceeded"
         assert result["agent_message"] == "編集を完了し、検証が残っている"
-        assert "handoff_from" in result["next_action"]
+        assert "--handoff-from" in result["next_action"]
         assert [method for method, _ in client.requests].count("turn/start") == 1
         assert not any(method == "thread/resume" for method, _ in client.requests)
 
@@ -308,7 +308,7 @@ async def test_usage_limit_with_ended_children_keeps_partial_response(
         assert result["status"] == "failed" and result["error"]["codexErrorInfo"] == "usageLimitExceeded"
         assert result["error"][resume_waits.UNOBSERVED_SESSIONS_KEY] == ["child-thread"]
         assert result["agent_message"] == "編集を完了し、検証が残っている"
-        assert "handoff_from" in result["next_action"]
+        assert "--handoff-from" in result["next_action"]
         assert turns == 1
 
 

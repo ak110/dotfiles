@@ -274,6 +274,15 @@ def awaited_agents(
     return [agent_id for agent_id, waited in found.items() if waited]
 
 
+def last_requests(agent_ids: Collection[str], state_root: pathlib.Path | None = None) -> list[tuple[str, int | None]]:
+    if not agent_ids or not exists(state_root):
+        return []
+    kinds = (*OPENINGS, "send")
+    query = f"SELECT MAX(id) AS id FROM messages WHERE agent_id=? AND kind IN ({','.join('?' * len(kinds))})"  # noqa: S608
+    with connect(state_root) as connection:
+        return [(agent_id, connection.execute(query, (agent_id, *kinds)).fetchone()["id"]) for agent_id in agent_ids]
+
+
 def _receivable(
     root: str | None,
     writer: str | None,

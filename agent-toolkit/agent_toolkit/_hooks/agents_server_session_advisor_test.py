@@ -1,101 +1,58 @@
 import json
-import os
 import pathlib
-import re
 
 import pytest
 
-from agent_toolkit._agents_server import continuation_wait, runner_wait, shared_roots
+from agent_toolkit._agents_server import continuation_wait, runner_wait, shared_layout, shared_roots
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
-from agent_toolkit._common import agents_db, agents_replacement, session_registry, session_state, state_paths, task_documents
+from agent_toolkit._common import (
+    agents_db,
+    agents_replacement,
+    completion_exit,
+    delegated_session,
+    session_registry,
+    session_state,
+    task_documents,
+)
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
-from agent_toolkit._hooks import agents_server_observations, notice, stop
+from agent_toolkit._hooks import agents_server_observations, notice, permission_denial_notice, stop
 from agent_toolkit._hooks import agents_server_session_advisor as advisor
-from agent_toolkit._testing import fork_runner as _fork_runner
-from agent_toolkit._testing import stop_check_runner as _stop_check_runner
-from agent_toolkit._testing.helpers import _read_state
+from agent_toolkit._testing import agent_rows
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
-_HOOK = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
-_STOP_CHECK_RUNNER = pathlib.Path(_stop_check_runner.__file__)
-_WARNING_BODY = "`agents_server`の`session`に、観測を試みていない作業が残っている。"
-_NEXT_ACTION_PATTERN = re.compile(r"\n[^\n]*`atk agents wait`[^\n]*`kill\(session_id\)`")
+_OWNER = "owner"
+_CHILD = "a2-child"
+_WARNING_BODY = "起動した担当に、結果を受け取っていないものがある。"
 
 
-def _environment(state_directory: pathlib.Path) -> dict[str, str]:
-    env = os.environ.copy()
-    env.update(
-        {
-            "TMPDIR": str(state_directory),
-            "TEMP": str(state_directory),
-            "TMP": str(state_directory),
-        }
-    )
-    return env
+@pytest.fixture(autouse=True)
+def _conversation(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (*delegated_session.CURRENT_CONVERSATION_ENVS, agents_db.AGENT_ENV):
+        monkeypatch.delenv(name, raising=False)
+    for name in (delegated_session.DELEGATED_SESSION_ENV, delegated_session.OWNER_SESSION_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _OWNER)
 
 
-def _record_operation(
-    state_directory: pathlib.Path,
-    local_session_id: str,
-    operation: str,
-    response: dict[str, object],
-    *,
-    agent_id: str | None = None,
-) -> None:
-    remote_session_id = str(response["session_id"])
-    tool_input: dict[str, object] = {"session_id": remote_session_id}
-    if operation == "start":
-        tool_input = {"cwd": str(state_directory), "mode": "explore", "prompt": "委譲する"}
-    elif operation == "start_explore":
-        tool_input = {"cwd": str(state_directory), "prompt": "委譲する"}
-    elif operation == "send_message":
-        tool_input["prompt"] = "続行する"
-    payload: dict[str, object] = {
-        "session_id": local_session_id,
-        "hook_event_name": "PostToolUse",
-        "tool_name": f"mcp__plugin_agent-toolkit_agents_server__{operation}",
-        "tool_input": tool_input,
-        "tool_response": {"structuredContent": response},
-    }
-    if agent_id is not None:
-        payload["agent_id"] = agent_id
-    result = _fork_runner.run_script(
-        _HOOK,
-        argv=("posttooluse",),
-        input=json.dumps(payload, ensure_ascii=False),
-        env=_environment(state_directory),
-    )
-    assert result.returncode == 0
+@pytest.fixture(name="only_advisor")
+def _only_advisor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
 
 
-def _run_stop(
-    state_directory: pathlib.Path,
-    local_session_id: str,
-    *,
-    stop_hook_active: bool = False,
-    agent_id: str | None = None,
-    last_assistant_message: str | None = None,
-    delegated: bool = False,
-) -> str:
-    payload: dict[str, object] = {"session_id": local_session_id, "stop_hook_active": stop_hook_active}
-    if agent_id is not None:
-        payload["agent_id"] = agent_id
-    if last_assistant_message is not None:
-        payload["last_assistant_message"] = last_assistant_message
-    environment = _environment(state_directory)
-    environment["CLAUDE_CODE_SESSION_ID"] = local_session_id
-    for name in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION"):
-        environment.pop(name, None)
-    if delegated:
-        environment["AGENT_TOOLKIT_DELEGATED_SESSION"] = "1"
-    result = _fork_runner.run_script(
-        _STOP_CHECK_RUNNER,
-        argv=("agents_server_session_advisor",),
-        input=json.dumps(payload),
-        env=environment,
-    )
-    assert result.returncode == 0
-    return result.stdout
+def _stop(**payload: object) -> str:
+    result = _run_hook_in_process("stop", {"session_id": _OWNER, **payload})
+    assert result.returncode == 0 and not result.stderr
+    output = json.loads(result.stdout)
+    assert "decision" not in output
+    specific = output.get("hookSpecificOutput", {})
+    assert not specific or specific["hookEventName"] == "Stop"
+    return specific.get("additionalContext", "")
+
+
+def _lock_path(writer: str = "root.json") -> pathlib.Path:
+    path = shared_layout.status_directory(_OWNER) / "wait-locks" / f"{writer}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 @pytest.mark.parametrize(
@@ -114,13 +71,11 @@ def test_stop_wait_suppresses_only_declared_ids(message, expected):
 
 
 @pytest.mark.parametrize("host_fields", [{}, {"turn_id": "turn-1"}, {"runtime": "agy"}])
-def test_unobserved_stop_advice_matches_host(monkeypatch, host_fields):
-    monkeypatch.setattr(advisor, "read_state", lambda _: {})
-    monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_, **_kwargs: ["child"])
-    monkeypatch.setattr(agents_server_observations, "actively_waited_session_ids", lambda _: set())
-    decision, warning = advisor.evaluate(json.dumps({"session_id": "local", **host_fields}))
+def test_unobserved_stop_advice_matches_host(host_fields):
+    agent_rows.start(_CHILD, _OWNER)
+    decision, warning = advisor.evaluate(json.dumps({"session_id": _OWNER, **host_fields}))
     assert decision == "notify"
-    assert "`kill(session_id)`" in warning
+    assert "`atk agents kill <session_id> --stop`" in warning
     if host_fields:
         assert "実行ホストの`atk agents wait`" in warning
         assert "バックグラウンド起動" not in warning
@@ -142,12 +97,11 @@ def test_the_orchestrator_is_not_asked_to_wait_for_ends_the_supervisor_delivers(
         json.dumps({"supervisor_id": "supervisor", "orchestrator": "orchestrator"}), encoding="utf-8"
     )
     monkeypatch.setattr(state_file, "is_running", lambda _directory: running)
-    monkeypatch.setattr(advisor, "read_state", lambda _: {})
-    monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_, **_kwargs: ["child"])
-    monkeypatch.setattr(agents_server_observations, "actively_waited_session_ids", lambda _: set())
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session_id)
+    agent_rows.start(_CHILD, session_id)
     decision, _warning = advisor.evaluate(json.dumps({"session_id": session_id}))
     assert (decision == "notify") is warned
-    assert ("child" in advisor.compact_wait_notice(session_id, "main")) is warned
+    assert (_CHILD in advisor.compact_wait_notice(session_id)) is warned
 
 
 def test_a_just_started_orchestrator_is_recognized_by_its_agent_id(monkeypatch):
@@ -156,316 +110,172 @@ def test_a_just_started_orchestrator_is_recognized_by_its_agent_id(monkeypatch):
     monkeypatch.setattr(
         orchestrator_identity, "ends_are_delivered", lambda session, agent=None: seen.append((session, agent)) or True
     )
-    monkeypatch.setattr(advisor, "read_state", lambda _: {})
-    monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_, **_kwargs: ["child"])
+    agent_rows.start("a2-next", "supervisor")
+    agent_rows.start(_CHILD, "new", parent_id="a2-next")
+    assert agents_server_observations.pending_agents("new") == [_CHILD]
     assert advisor.evaluate(json.dumps({"session_id": "new"}))[0] != "notify"
-    assert advisor.compact_wait_notice("new", "main") == ""
+    assert advisor.compact_wait_notice("new") == ""
     assert set(seen) == {("new", "a2-next")}
 
 
-def _record_start(state_directory: pathlib.Path, local_session_id: str, remote_session_id: str) -> None:
-    _record_operation(
-        state_directory,
-        local_session_id,
-        "start",
-        {"session_id": remote_session_id, "status": "running"},
-    )
+@pytest.mark.usefixtures("only_advisor")
+def test_stop_names_every_agent_left_without_its_result_once() -> None:
+    agent_rows.start("a2-second", _OWNER)
+    agent_rows.start("a2-first", _OWNER)
+    agent_rows.finish("a2-first")
+    agent_rows.start("a2-foreign", "another")
+
+    shown = _stop()
+
+    assert _WARNING_BODY in shown and "担当: a2-first, a2-second" in shown
+    assert "a2-foreign" not in shown
+    assert not _stop()
 
 
-def _record_running_wait(state_directory: pathlib.Path, local_session_id: str, remote_session_id: str) -> None:
-    del remote_session_id
-    _record_bash(state_directory, local_session_id, "atk agents wait")
-
-
-def _record_send_message(state_directory: pathlib.Path, local_session_id: str, remote_session_id: str) -> None:
-    _record_operation(
-        state_directory,
-        local_session_id,
-        "send_message",
-        {"session_id": remote_session_id, "status": "running", "delivery": "reply_started"},
-    )
-
-
-def _record_bash(state_directory: pathlib.Path, local_session_id: str, command: str, *, background: bool = False) -> None:
-    payload = {
-        "session_id": local_session_id,
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": command, **({"run_in_background": True} if background else {})},
-        "tool_response": {"backgroundTaskId": "wait-task"} if background else "",
-    }
-    result = _fork_runner.run_script(
-        _HOOK,
-        argv=("posttooluse",),
-        input=json.dumps(payload),
-        env=_environment(state_directory),
-    )
-    assert result.returncode == 0
-
-
-def test_pending_observation_emits_stop_hook_event_and_additional_context(tmp_path: pathlib.Path) -> None:
-    local_session_id = "pending-output"
-    state_path = session_state.state_path(local_session_id)
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(
-        json.dumps(
-            {
-                "agents_server_sessions": {
-                    "session-b": {"pending_observation": True, "owner_agent_id": "main"},
-                    "session-a": {"pending_observation": True, "owner_agent_id": "main"},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    output = json.loads(_run_stop(tmp_path, local_session_id))
-
-    assert "decision" not in output
-    hook_output = output["hookSpecificOutput"]
-    assert hook_output["hookEventName"] == "Stop"
-    assert _WARNING_BODY in hook_output["additionalContext"]
-    assert "対象session: session-a, session-b" in hook_output["additionalContext"]
-    assert _NEXT_ACTION_PATTERN.search(hook_output["additionalContext"]) is not None
-    assert "成果を回収する主体が残らない" not in hook_output["additionalContext"]
-    assert "`send_message`" not in hook_output["additionalContext"]
-    assert "ホストが待機コマンドを停止した場合" not in hook_output["additionalContext"]
-
-
-def test_start_only_record_emits_warning(tmp_path: pathlib.Path) -> None:
-    _record_start(tmp_path, "start-only", "remote-start-only")
-    assert _run_stop(tmp_path, "start-only")
-
-
-def test_main_stop_warns_only_sessions_started_by_main(tmp_path: pathlib.Path) -> None:
-    local_session_id = "owner-filter"
-    _record_operation(
-        tmp_path,
-        local_session_id,
-        "start",
-        {"session_id": "remote-child", "status": "running"},
-        agent_id="child-1",
-    )
-    _record_start(tmp_path, local_session_id, "remote-main")
-
-    main_output = _run_stop(tmp_path, local_session_id)
-    assert "remote-main" in main_output
-    assert "remote-child" not in main_output
-
-    child_output = _run_stop(tmp_path, local_session_id, agent_id="child-1")
-    assert "remote-child" in child_output
-    assert "remote-main" not in child_output
-
-
-def test_subagent_transcript_path_does_not_identify_the_caller(tmp_path: pathlib.Path) -> None:
-    local_session_id = "transcript-not-owner"
-    _record_operation(
-        tmp_path,
-        local_session_id,
-        "start",
-        {"session_id": "remote-child", "status": "running"},
-        agent_id="child-1",
-    )
-    payload = {
-        "session_id": local_session_id,
-        "stop_hook_active": False,
-        "transcript_path": str(tmp_path / "agent-child-1.jsonl"),
-    }
-    result = _fork_runner.run_script(
-        _STOP_CHECK_RUNNER,
-        argv=("agents_server_session_advisor",),
-        input=json.dumps(payload),
-        env=_environment(tmp_path),
-    )
-    assert result.returncode == 0
-    assert result.stdout == ""
-
-
-def test_send_message_after_wait_reopens_observation(tmp_path: pathlib.Path) -> None:
-    _record_start(tmp_path, "send-after-wait", "remote-send-after-wait")
-    _record_running_wait(tmp_path, "send-after-wait", "remote-send-after-wait")
-    _record_send_message(tmp_path, "send-after-wait", "remote-send-after-wait")
-    assert _run_stop(tmp_path, "send-after-wait")
-
-
+@pytest.mark.usefixtures("only_advisor")
 @pytest.mark.parametrize("intermediate_stop", [False, True])
-@pytest.mark.parametrize("resolution", ["wait", "script-wait", "kill", "background-kill"])
-def test_public_stop_renotifies_only_after_actual_observation(tmp_path, monkeypatch, resolution, intermediate_stop):
-    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
-    session, remote = "public-reopened", "remote-reopened"
-
-    def check():
-        result = _run_hook_in_process("stop", {"session_id": session})
-        assert result.returncode == 0 and not result.stderr
-        return json.loads(result.stdout).get("hookSpecificOutput", {}).get("additionalContext", "")
-
-    _record_start(tmp_path, session, remote)
-    assert _WARNING_BODY in check()
-    assert not check()
-    if resolution == "wait":
-        _record_running_wait(tmp_path, session, remote)
-    elif resolution == "script-wait":
-        _record_bash(
-            tmp_path,
-            session,
-            "uv run --project /plugin/agent-toolkit --locked --no-default-groups "
-            "/plugin/agent-toolkit/agent_toolkit/atk.py agents wait",
-        )
-    elif resolution == "kill":
-        _record_operation(tmp_path, session, "kill", {"session_id": remote, "status": "interrupted", "kill_requested": True})
-    else:
-        result = _run_hook_in_process(
-            "posttooluse",
-            {
-                "session_id": session,
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__kill",
-                "tool_input": {"session_id": remote},
-                "tool_response": {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": 'MCP tool "plugin:agent-toolkit:agents_server/kill" is still running after 120s.'
-                            " It was moved to the background as task task-bg-1 and keeps running;",
-                        }
-                    ]
-                },
-            },
-        )
-        assert result.returncode == 0 and not result.stderr
-    assert session_state.read_state(session)["agents_server_sessions"][remote]["pending_observation"] is False
+def test_a_followup_after_the_receipt_is_announced_again(intermediate_stop: bool) -> None:
+    agent_rows.start(_CHILD, _OWNER)
+    assert _WARNING_BODY in _stop()
+    agent_rows.finish(_CHILD)
+    assert not _stop(), "同じ依頼の終わりだけでは、もう一度は出さない"
+    agent_rows.receive(_CHILD)
     if intermediate_stop:
-        assert not check()
-    _record_send_message(tmp_path, session, remote)
-    assert session_state.read_state(session)["agents_server_sessions"][remote]["pending_observation"] is True
-    assert _WARNING_BODY in check()
-    assert not check()
+        assert not _stop()
+    agent_rows.send(_CHILD)
+    assert _WARNING_BODY in _stop()
+    assert not _stop()
 
 
-@pytest.mark.parametrize("delivery", ["reply_started", "reply_ambiguous", "steered"])
-def test_public_unresolved_followup_preserves_notice(tmp_path, monkeypatch, delivery):
-    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
-    session, remote = "unresolved-followup", "remote-followup"
-    _record_start(tmp_path, session, remote)
-    first = _run_hook_in_process("stop", {"session_id": session})
-    assert first.returncode == 0 and not first.stderr and _WARNING_BODY in first.stdout
-    fingerprints = session_state.read_state(session)["notice_fingerprints"]
-    _record_operation(tmp_path, session, "send_message", {"session_id": remote, "delivery": delivery})
-    assert session_state.read_state(session)["notice_fingerprints"] == fingerprints
-    repeated = _run_hook_in_process("stop", {"session_id": session})
-    assert repeated.returncode == 0 and not repeated.stderr and _WARNING_BODY not in repeated.stdout
+@pytest.mark.usefixtures("only_advisor")
+def test_an_agent_whose_result_is_discarded_or_received_is_not_announced() -> None:
+    assert not _stop()
+    agent_rows.start("a2-discarded", _OWNER)
+    with agents_db.connect() as connection:
+        agents_db.finish_turn(connection, "a2-discarded", turn_seq=1, row={"turn_seq": 1}, result=None, state="closed")
+    agent_rows.start("a2-received", _OWNER)
+    agent_rows.finish("a2-received")
+    agent_rows.receive("a2-received")
+    assert not _stop()
 
 
-def test_public_reopened_child_preserves_other_owner_and_pending_child(tmp_path, monkeypatch):
-    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
-    session = "multiple-children"
-    for remote, actor in [("child-a", "main"), ("child-b", "main"), ("child-other", "other")]:
-        _record_operation(tmp_path, session, "start", {"session_id": remote, "status": "running"}, agent_id=actor)
-    for actor in ("main", "other"):
-        result = _run_hook_in_process("stop", {"session_id": session, "agent_id": actor})
-        assert result.returncode == 0 and not result.stderr and _WARNING_BODY in result.stdout
-    fingerprints = session_state.read_state(session)["notice_fingerprints"]
-    _record_operation(tmp_path, session, "kill", {"session_id": "child-a", "status": "interrupted"})
-    assert session_state.read_state(session)["notice_fingerprints"] == fingerprints
-    _record_send_message(tmp_path, session, "child-a")
-    state = session_state.read_state(session)
-    assert agents_server_observations.pending_session_ids(state, "main") == ["child-a", "child-b"]
-    target = "stop|main|agents_server_session_advisor|evaluate"
-    assert state["notice_fingerprints"] == {key: value for key, value in fingerprints.items() if key != target}
-    result = _run_hook_in_process("stop", {"session_id": session})
-    assert result.returncode == 0 and not result.stderr and _WARNING_BODY in result.stdout
-    other = _run_hook_in_process("stop", {"session_id": session, "agent_id": "other"})
-    assert other.returncode == 0 and not other.stderr and _WARNING_BODY not in other.stdout
+@pytest.mark.usefixtures("only_advisor")
+def test_a_new_agent_is_announced_with_the_one_already_announced() -> None:
+    agent_rows.start(_CHILD, _OWNER)
+    assert _WARNING_BODY in _stop()
+    agent_rows.start("a2-next", _OWNER)
+    assert f"担当: {_CHILD}, a2-next" in _stop()
 
 
+@pytest.mark.usefixtures("only_advisor")
+@pytest.mark.parametrize("held_by", ["root.json", "another.json", None])
+def test_only_the_wait_of_this_conversation_silences_the_notice(held_by: str | None) -> None:
+    agent_rows.start(_CHILD, _OWNER)
+    _lock_path().touch()
+    if held_by is None:
+        assert _WARNING_BODY in _stop()
+        return
+    with _lock_path(held_by).open("a+b") as lock_file:
+        acquire_lock(lock_file, blocking=False)
+        try:
+            assert bool(_stop()) is (held_by != "root.json")
+            compacted = advisor.compact_wait_notice(_OWNER)
+            assert ("待機の再開が必要" in compacted) is (held_by != "root.json")
+        finally:
+            release_lock(lock_file)
+    assert (_WARNING_BODY in _stop()) is (held_by == "root.json")
+
+
+@pytest.mark.usefixtures("only_advisor")
 @pytest.mark.parametrize(
-    ("event", "operation"),
+    ("payload", "silent"),
     [
-        ("PostToolUse", "kill"),
-        ("PostToolUse", "send_message"),
-        ("PostToolUseFailure", "kill"),
-        ("PostToolUseFailure", "send_message"),
-        ("PostToolUseFailure", "wait"),
+        ({"background_tasks": [{"type": "subagent", "id": "sub"}]}, True),
+        ({"background_tasks": [{"type": "subagent", "id": "sub", "status": "running"}]}, True),
+        ({"background_tasks": [{"type": "subagent", "id": "sub", "status": "completed"}]}, False),
+        ({"background_tasks": [{"type": "shell", "id": "sh", "status": "running"}]}, False),
+        ({"agent_id": "child-1"}, True),
     ],
 )
-def test_public_failed_observation_preserves_notice(tmp_path, monkeypatch, operation, event):
-    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
-    session, remote = "failed-observation", "remote-failed"
-    _record_start(tmp_path, session, remote)
-    first = _run_hook_in_process("stop", {"session_id": session})
-    assert first.returncode == 0 and not first.stderr and _WARNING_BODY in first.stdout
-    before = session_state.read_state(session)
-    payload = {
-        "session_id": session,
-        "hook_event_name": event,
-        "tool_name": "Bash" if operation == "wait" else f"mcp__plugin_agent-toolkit_agents_server__{operation}",
-        "tool_input": {"command": "atk agents wait"} if operation == "wait" else {"session_id": remote},
-        "tool_response": {"stdout": "", "stderr": "待機失敗", "exit_code": 1}
-        if operation == "wait"
-        else {"isError": True, "structuredContent": {"session_id": remote, "status": "error"}},
-    }
-    failed = _run_hook_in_process("posttooluse", payload)
-    assert failed.returncode == 0 and not failed.stderr
-    after = session_state.read_state(session)
-    assert after["notice_fingerprints"] == before["notice_fingerprints"]
-    assert after["agents_server_sessions"] == before["agents_server_sessions"]
-    repeated = _run_hook_in_process("stop", {"session_id": session})
-    assert repeated.returncode == 0 and not repeated.stderr and _WARNING_BODY not in repeated.stdout
+def test_only_the_conversation_without_a_running_subagent_is_told(payload: dict[str, object], silent: bool) -> None:
+    agent_rows.start(_CHILD, _OWNER)
+    assert (_stop(**payload) == "") is silent
+    assert (_WARNING_BODY in _stop(background_tasks=[])) is silent
 
 
+@pytest.mark.usefixtures("only_advisor")
 @pytest.mark.parametrize("exemption", ["lock", "declaration", "active-stop"])
-def test_temporary_stop_exemption_preserves_delivered_fingerprint(tmp_path, monkeypatch, exemption):
-    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
-    session, remote = "temporary-exemption", "remote-temporary"
-    payload: dict[str, object] = {"session_id": session}
-    _record_start(tmp_path, session, remote)
-    first = _run_hook_in_process("stop", payload)
-    assert first.returncode == 0 and not first.stderr and _WARNING_BODY in first.stdout
-    fingerprints = dict(session_state.read_state(session)["notice_fingerprints"])
+def test_temporary_stop_exemption_preserves_delivered_fingerprint(monkeypatch, exemption):
+    agent_rows.start(_CHILD, _OWNER)
+    assert _WARNING_BODY in _stop()
+    fingerprints = dict(session_state.read_state(_OWNER)["notice_fingerprints"])
+    payload: dict[str, object] = {}
     if exemption == "lock":
-        monkeypatch.setattr(agents_server_observations, "actively_waited_session_ids", lambda *_args: {remote})
+        monkeypatch.setattr(agents_server_observations, "waits_for_agents", lambda: True)
     elif exemption == "declaration":
-        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-        payload["last_assistant_message"] = f"待機中: {remote}"
+        monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+        payload["last_assistant_message"] = f"待機中: {_CHILD}"
     else:
         payload["stop_hook_active"] = True
-    exempted = _run_hook_in_process("stop", payload)
-    assert exempted.returncode == 0 and not exempted.stderr
-    assert _WARNING_BODY not in exempted.stdout
-    assert session_state.read_state(session)["notice_fingerprints"] == fingerprints
-    assert agents_server_observations.pending_session_ids(session_state.read_state(session), "main") == [remote]
-    monkeypatch.setattr(agents_server_observations, "actively_waited_session_ids", lambda *_args: set())
-    repeated = _run_hook_in_process("stop", {"session_id": session})
-    assert repeated.returncode == 0 and not repeated.stderr
-    assert _WARNING_BODY not in repeated.stdout
+    assert not _stop(**payload)
+    assert session_state.read_state(_OWNER)["notice_fingerprints"] == fingerprints
+    monkeypatch.undo()
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _OWNER)
+    assert not _stop()
 
 
-def test_wait_alone_clears_pending_observation(tmp_path: pathlib.Path) -> None:
-    _record_start(tmp_path, "wait-clears", "remote-wait-clears")
-    _record_running_wait(tmp_path, "wait-clears", "remote-wait-clears")
-    _record_send_message(tmp_path, "wait-clears", "remote-wait-clears")
-    _record_running_wait(tmp_path, "wait-clears", "remote-wait-clears")
-    assert _run_stop(tmp_path, "wait-clears") == ""
+@pytest.mark.usefixtures("only_advisor")
+@pytest.mark.parametrize(
+    ("message", "delegated", "silent"),
+    [
+        (f"待機中: {_CHILD}", True, True),
+        (f"待機中: {_CHILD}", False, False),
+        (f"待機中: {_CHILD}-2", True, False),
+        ("実装完了\n検証結果: 終了コード0、警告なし", True, False),
+    ],
+    ids=["delegate", "without-continuation-owner", "another-agent", "without-declaration"],
+)
+def test_only_the_declared_wait_of_a_delegate_silences_the_notice(monkeypatch, message, delegated, silent) -> None:
+    if delegated:
+        monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    agent_rows.start(_CHILD, _OWNER)
+    shown = _stop(last_assistant_message=message)
+    assert (shown == "") is silent
+    assert (f"担当: {_CHILD}" in shown) is not silent
 
 
-def test_kill_alone_clears_pending_observation(tmp_path: pathlib.Path) -> None:
-    local_session_id = "kill-clears"
-    remote_session_id = "remote-kill-clears"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-    _record_running_wait(tmp_path, local_session_id, remote_session_id)
-    _record_send_message(tmp_path, local_session_id, remote_session_id)
-    _record_operation(
-        tmp_path,
-        local_session_id,
-        "kill",
-        {"session_id": remote_session_id, "status": "interrupted", "kill_requested": True},
-    )
-    assert _run_stop(tmp_path, local_session_id) == ""
+def test_malformed_payload_allows_stop() -> None:
+    assert advisor.evaluate("not-json") == ("approve", "")
+
+
+@pytest.mark.parametrize("completion", [False, True])
+def test_an_unreadable_agent_database_keeps_the_other_stop_output(monkeypatch, tmp_path, completion) -> None:
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor", "permission_denial_notice"))
+    monkeypatch.setattr(permission_denial_notice, "evaluate", lambda _payload: ("notify", "ほかの案内"))
+    agent_rows.start(_CHILD, _OWNER)
+    agents_db.database_path().write_bytes(b"broken" * 1000)
+    logged: list[tuple[str, dict]] = []
+    monkeypatch.setattr(stop, "append_stop_log", lambda _session, kind, context, **_kw: logged.append((kind, context)))
+    payload: dict[str, object] = {}
+    if completion:
+        monkeypatch.setenv(completion_exit.LAUNCH_ENV, "launch")
+        path = tmp_path / "completion.json"
+        monkeypatch.setattr(completion_exit, "state_path", lambda _launch: path)
+        monkeypatch.setattr(completion_exit, "current_reports", lambda _entries, *, session: {"call"})
+        completion_exit.write_state(path, {"session": _OWNER, "status": "requested", "call": "call"})
+        transcript = tmp_path / "transcript.jsonl"
+        transcript.write_text("", encoding="utf-8")
+        payload["transcript_path"] = str(transcript)
+    assert _stop(**payload) == "ほかの案内"
+    assert {"check_error"} | ({"completion_exit_error"} if completion else set()) <= {kind for kind, _context in logged}
 
 
 @pytest.mark.parametrize(
     ("command", "observed"),
     [
         ("atk agents wait", True),
+        ("timeout 60 atk agents wait", True),
         (
             "uv run --project /plugin/agent-toolkit --locked --no-default-groups "
             "/plugin/agent-toolkit/agent_toolkit/atk.py agents wait",
@@ -483,256 +293,14 @@ def test_kill_alone_clears_pending_observation(tmp_path: pathlib.Path) -> None:
         ("env -Z /plugin/agent-toolkit/scripts/atk agents wait", False),
         ("env -S 'rm -rf x' /plugin/agent-toolkit/scripts/atk agents wait", False),
         ("env --split-string='rm -rf x' /plugin/agent-toolkit/scripts/atk agents wait", False),
+        ("printf '%s' 'atk agents-wait --timeout=1'", False),
+        ("atk agents wait -h", False),
+        ("atk agents wait --help", False),
+        (None, False),
     ],
 )
-def test_agents_wait_through_assigned_variable(tmp_path: pathlib.Path, command: str, observed: bool) -> None:
-    local_session_id = "agents-wait-variable"
-    _record_start(tmp_path, local_session_id, "remote-variable")
-    _record_bash(tmp_path, local_session_id, command)
-    warning = _run_stop(tmp_path, local_session_id)
-    assert (warning == "") is observed
-
-
-def test_background_agents_wait_after_env_prefix_clears_pending_observation(tmp_path: pathlib.Path) -> None:
-    local_session_id = "agents-wait-env-background"
-    _record_start(tmp_path, local_session_id, "remote-env-background")
-    _record_bash(
-        tmp_path,
-        local_session_id,
-        "A=/plugin/agent-toolkit/scripts/atk; env -u PYTHONPATH $A agents wait > /managed-temp/wait.out 2>&1",
-        background=True,
-    )
-    assert _run_stop(tmp_path, local_session_id) == ""
-
-
-def test_agents_wait_resolves_pending_observation_for_all_owned_sessions(tmp_path: pathlib.Path) -> None:
-    local_session_id = "agents-wait-owned"
-    for remote_session_id in ("remote-first", "remote-second"):
-        _record_start(tmp_path, local_session_id, remote_session_id)
-
-    _record_bash(tmp_path, local_session_id, "atk agents wait")
-
-    assert _run_stop(tmp_path, local_session_id) == ""
-
-
-def _status_directory(state_directory: pathlib.Path, local_session_id: str) -> pathlib.Path:
-    del state_directory
-    return state_paths.state_dir() / "agents-server" / local_session_id
-
-
-def _register_wait_target(state_directory: pathlib.Path, local_session_id: str, owner: str, remote_session_id: str) -> None:
-    directory = _status_directory(state_directory, local_session_id) / "wait-targets" / owner
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{remote_session_id}.json").write_text(
-        json.dumps({"version": 1, "session_id": remote_session_id}, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-
-
-def _owner_wait_lock_path(state_directory: pathlib.Path, local_session_id: str, owner: str) -> pathlib.Path:
-    lock_directory = _status_directory(state_directory, local_session_id) / "wait-locks"
-    lock_directory.mkdir(parents=True, exist_ok=True)
-    return lock_directory / f"{owner}.lock"
-
-
-def test_running_agents_wait_lock_satisfies_observation(tmp_path: pathlib.Path) -> None:
-    local_session_id = "agents-wait-running"
-    remote_session_id = "remote-running"
-    owner = "root.json"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-    _register_wait_target(tmp_path, local_session_id, owner, remote_session_id)
-    with _owner_wait_lock_path(tmp_path, local_session_id, owner).open("a+b") as lock_file:
-        acquire_lock(lock_file, blocking=False)
-        try:
-            assert _run_stop(tmp_path, local_session_id) == ""
-        finally:
-            release_lock(lock_file)
-
-
-def test_wait_target_without_held_lock_still_warns(tmp_path: pathlib.Path) -> None:
-    local_session_id = "agents-wait-released"
-    remote_session_id = "remote-released"
-    owner = "root.json"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-    _register_wait_target(tmp_path, local_session_id, owner, remote_session_id)
-    _owner_wait_lock_path(tmp_path, local_session_id, owner).touch()
-
-    assert _WARNING_BODY in _run_stop(tmp_path, local_session_id)
-
-
-def test_held_lock_without_registered_target_still_warns(tmp_path: pathlib.Path) -> None:
-    local_session_id = "agents-wait-unregistered"
-    remote_session_id = "remote-unregistered"
-    owner = "root.json"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-    with _owner_wait_lock_path(tmp_path, local_session_id, owner).open("a+b") as lock_file:
-        acquire_lock(lock_file, blocking=False)
-        try:
-            assert _WARNING_BODY in _run_stop(tmp_path, local_session_id)
-        finally:
-            release_lock(lock_file)
-
-
-def test_waiting_declaration_without_continuation_owner_still_warns(tmp_path: pathlib.Path) -> None:
-    local_session_id = "waiting-declared"
-    remote_session_id = "remote-waiting-declared"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-
-    output = _run_stop(tmp_path, local_session_id, last_assistant_message=f"待機中: {remote_session_id}")
-
-    assert _WARNING_BODY in output
-    assert f"対象session: {remote_session_id}" in output
-
-
-@pytest.mark.parametrize("option", ["-h", "--help"])
-def test_wait_help_leaves_the_result_unobserved(tmp_path: pathlib.Path, option: str) -> None:
-    _record_start(tmp_path, "wait-help", "remote-wait-help")
-
-    _record_bash(tmp_path, "wait-help", f"atk agents wait {option}")
-    assert agents_server_observations.has_pending_owned_observation(_read_state(tmp_path, "wait-help"), "main")
-    assert _WARNING_BODY in _run_stop(tmp_path, "wait-help")
-
-    _record_bash(tmp_path, "wait-help", "timeout 60 atk agents wait")
-    assert not agents_server_observations.has_pending_owned_observation(_read_state(tmp_path, "wait-help"), "main")
-
-
-def test_delegate_waiting_declaration_is_excluded_only_for_that_stop(tmp_path: pathlib.Path) -> None:
-    local_session_id = "waiting-declared-later"
-    remote_session_id = "remote-waiting-declared-later"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-
-    assert _run_stop(tmp_path, local_session_id, last_assistant_message=f"待機中: {remote_session_id}", delegated=True) == ""
-    state = _read_state(tmp_path, local_session_id)
-
-    assert agents_server_observations.has_pending_owned_observation(state, "main")
-    assert agents_server_observations.pending_session_ids(state, "main") == [remote_session_id]
-    assert _WARNING_BODY in _run_stop(
-        tmp_path, local_session_id, last_assistant_message="実装完了\n検証結果: 終了コード0", delegated=True
-    )
-
-    _record_running_wait(tmp_path, local_session_id, remote_session_id)
-
-    assert _run_stop(tmp_path, local_session_id, last_assistant_message="実装完了", delegated=True) == ""
-
-
-def test_send_message_acceptance_and_declaration_do_not_resolve(tmp_path: pathlib.Path) -> None:
-    local_session_id = "waiting-send"
-    remote_session_id = "remote-waiting-send"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-    _record_send_message(tmp_path, local_session_id, remote_session_id)
-    assert _run_stop(tmp_path, local_session_id, last_assistant_message=f"待機中: {remote_session_id}", delegated=True) == ""
-
-    output = _run_stop(tmp_path, local_session_id, last_assistant_message="続行する", delegated=True)
-
-    assert _WARNING_BODY in output
-    assert f"対象session: {remote_session_id}" in output
-
-
-def test_waiting_declaration_for_another_session_still_warns(tmp_path: pathlib.Path) -> None:
-    local_session_id = "waiting-other"
-    remote_session_id = "remote-waiting-other"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-
-    output = _run_stop(tmp_path, local_session_id, last_assistant_message="待機中: remote-waiting-other-2")
-
-    assert _WARNING_BODY in output
-    assert f"対象session: {remote_session_id}" in output
-
-
-def test_response_without_waiting_declaration_still_warns(tmp_path: pathlib.Path) -> None:
-    local_session_id = "waiting-absent"
-    remote_session_id = "remote-waiting-absent"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-
-    output = _run_stop(
-        tmp_path,
-        local_session_id,
-        last_assistant_message="実装完了\n検証結果: 終了コード0、警告なし",
-    )
-
-    assert _WARNING_BODY in output
-    assert f"対象session: {remote_session_id}" in output
-
-
-def test_wait_response_resolves_pending_observation_for_unselected_sessions(tmp_path: pathlib.Path) -> None:
-    local_session_id = "wait-unselected"
-    for remote_session_id in ("remote-selected", "remote-unselected"):
-        _record_start(tmp_path, local_session_id, remote_session_id)
-
-    _record_bash(tmp_path, local_session_id, "atk agents wait")
-
-    assert _run_stop(tmp_path, local_session_id) == ""
-
-
-def test_agents_wait_bash_clears_expired_session_without_result(tmp_path: pathlib.Path) -> None:
-    local_session_id = "agents-wait-expired"
-    remote_session_id = "remote-expired"
-    state_path = session_state.state_path(local_session_id)
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(
-        json.dumps(
-            {
-                "agents_server_sessions": {
-                    remote_session_id: {
-                        "status": "expired",
-                        "result_available": False,
-                        "pending_observation": True,
-                        "owner_agent_id": "main",
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    _record_bash(tmp_path, local_session_id, "atk agents wait")
-
-    assert _run_stop(tmp_path, local_session_id) == ""
-
-
-def test_agents_wait_text_as_argument_does_not_clear_pending_observation(tmp_path: pathlib.Path) -> None:
-    local_session_id = "agents-wait-argument"
-    remote_session_id = "remote-argument"
-    _record_start(tmp_path, local_session_id, remote_session_id)
-
-    _record_bash(tmp_path, local_session_id, "printf '%s' 'atk agents-wait --timeout=1'")
-
-    assert _run_stop(tmp_path, local_session_id)
-
-
-def test_no_pending_observation_emits_nothing(tmp_path: pathlib.Path) -> None:
-    assert _run_stop(tmp_path, "no-state") == ""
-    local_session_id = "all-observed"
-    state_path = session_state.state_path(local_session_id)
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(
-        json.dumps(
-            {
-                "agents_server_sessions": {
-                    "observed": {"pending_observation": False, "owner_agent_id": "main"},
-                    "legacy": {"pending_observation": True},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    assert _run_stop(tmp_path, local_session_id) == ""
-
-
-def test_stop_hook_active_emits_nothing(tmp_path: pathlib.Path) -> None:
-    _record_start(tmp_path, "active-stop", "remote-active-stop")
-    assert _run_stop(tmp_path, "active-stop", stop_hook_active=True) == ""
-
-
-def test_malformed_payload_allows_stop(tmp_path: pathlib.Path) -> None:
-    result = _fork_runner.run_script(
-        _STOP_CHECK_RUNNER,
-        argv=("agents_server_session_advisor",),
-        input="not-json",
-        env=_environment(tmp_path),
-    )
-    assert result.returncode == 0
-    assert result.stdout == ""
+def test_the_wait_command_is_recognized_through_its_launch_forms(command: str | None, observed: bool) -> None:
+    assert agents_server_observations.runs_agents_wait(command) is observed
 
 
 def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -765,16 +333,8 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
     monkeypatch.setattr(session_registry, "resolve", resolve)
     monkeypatch.setattr(continuation_wait.result_projection, "elapsed_seconds", lambda _: 42)
     monkeypatch.setattr(
-        advisor,
-        "read_state",
-        lambda _: {
-            "agents_server_sessions": {
-                identifier: {"owner_agent_id": "main", "pending_observation": False}
-                for identifier in ("answered", "awaiting", "finished")
-            }
-        },
+        agents_server_observations, "receivable_agents", lambda _: dict.fromkeys(("answered", "awaiting", "finished"), False)
     )
-    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_, **_kwargs: [])
     monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
 
     assert continuation_wait.continuation_wait_seconds("answered") is None
@@ -785,21 +345,11 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
     assert body == "応答待ち: awaiting（返却から 42 秒）"
 
 
-def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
-    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_, **_kwargs: [])
+def test_stop_delivers_reply_notice_once_per_return(monkeypatch):
     turn_seq = 1
-    monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (turn_seq, 42))
-    session_state.update_state(
-        "owner",
-        lambda state: {
-            **state,
-            "agents_server_sessions": {
-                "awaiting": {"owner_agent_id": "main", "pending_observation": False},
-                "discarded": {"owner_agent_id": "main", "pending_observation": False, "kill_requested": True},
-            },
-        },
-    )
-    payload = json.dumps({"session_id": "owner"})
+    monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda agent: (turn_seq, 42) if agent == "awaiting" else None)
+    monkeypatch.setattr(agents_server_observations, "receivable_agents", lambda _: {"awaiting": False, "discarded": False})
+    payload = json.dumps({"session_id": _OWNER})
 
     first = advisor.evaluate(payload)
     assert first[0] == "notify" and "応答待ち: awaiting（返却から 42 秒）" in first[1]
@@ -807,58 +357,9 @@ def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
     assert advisor.evaluate(payload) == first
     notice.record_delivery(first[1])
     assert advisor.evaluate(payload) == ("approve", "")
-    assert "awaiting" in advisor.compact_wait_notice("owner", "main")
+    assert "awaiting" in advisor.compact_wait_notice(_OWNER)
     turn_seq = 2
     assert advisor.evaluate(payload) == first
-
-
-def test_runner_agent_is_pending_until_the_wait_hands_over_its_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
-    attempted = False
-
-    def warned() -> bool:
-        session_state.update_state(
-            "owner",
-            lambda state: {
-                **state,
-                "agents_server_sessions": {
-                    "a2-child": {"owner_agent_id": "main", "pending_observation": not attempted},
-                    "a2-other": {"owner_agent_id": "subagent", "pending_observation": True},
-                },
-            },
-        )
-        decision, body = advisor.evaluate(json.dumps({"session_id": "owner"}))
-        assert "a2-other" not in body
-        return decision == "notify" and "a2-child" in body
-
-    with agents_db.connect() as connection:
-        for agent_id in ("a2-child", "a2-other"):
-            agents_db.create(
-                connection,
-                agent_id=agent_id,
-                owner_root="owner",
-                owner_writer="root.json",
-                launcher="owner",
-                parent_id=None,
-                cwd="/work",
-                caller={"environment": {}},
-                plugin_root="/plugin",
-                launch={"mode": "explore"},
-                row={"turn_seq": 1},
-            )
-        assert warned()
-        attempted = True
-        assert warned()
-        opening = agents_db.opening_request(connection, "a2-child")
-        assert opening is not None
-        agents_db.finish_turn(
-            connection, "a2-child", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"}, answers={opening: {}}
-        )
-        assert warned()
-        agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-child"])])
-        assert not warned()
-        attempted = False
-        assert not warned()
 
 
 @pytest.mark.parametrize("by_replacement", [True, False])
@@ -867,13 +368,9 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
     monkeypatch: pytest.MonkeyPatch, by_replacement: bool, left: str
 ) -> None:
     monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
-    record = {"agents_server_sessions": {"a2-child": {"owner_agent_id": "main", "pending_observation": False}}}
-    monkeypatch.setattr(advisor, "read_state", lambda _: record)
-    monkeypatch.setattr(agents_server_observations, "_registered_wait_targets", lambda *_: {"a2-child"})
+    monkeypatch.setattr(advisor, "read_state", lambda _: {})
     if left == "reply":
         monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (1, 42))
-
-    active = session_registry.ACTIVE_PHASES
 
     def receivers() -> list[str]:
         found = []
@@ -882,37 +379,24 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
             monkeypatch.setattr(shared_roots, "resolve_wait_identity", lambda *_, identity=identity: identity)
             decision, _ = advisor.evaluate(json.dumps({"session_id": conversation}))
             waits = runner_wait.targets(conversation, "root.json", conversation) != []
-            pending = agents_server_observations.has_pending_owned_observation(record, "main", conversation_id=conversation)
-            assert pending is waits
-            retained = agents_server_observations.retained_running_session_ids(record, "main", conversation_id=conversation)
-            assert retained == (["a2-child"] if waits and session_registry.resolve("a2-child").phase in active else [])
+            assert (agents_server_observations.pending_agents(conversation) == [_CHILD]) is waits
             if decision == "notify":
                 found.append(conversation)
         return found
 
+    agent_rows.start(_CHILD, "before")
     with agents_db.connect() as connection:
-        opening = agents_db.create(
-            connection,
-            agent_id="a2-child",
-            owner_root="before",
-            owner_writer="root.json",
-            launcher="before",
-            parent_id=None,
-            cwd="/work",
-            caller={"environment": {}},
-            plugin_root="/plugin",
-            launch={"mode": "explore"},
-            row={"turn_seq": 1},
-        )
+        opening = agents_db.opening_request(connection, _CHILD)
+        assert opening is not None
         assert receivers() == ["before"]
         result = {"status": "completed"} if left == "result" else None
-        agents_db.update(connection, "a2-child", resume={})
-        agents_db.finish_turn(connection, "a2-child", turn_seq=1, row={"turn_seq": 1}, result=result, answers={opening: {}})
+        agents_db.update(connection, _CHILD, resume={})
+        agents_db.finish_turn(connection, _CHILD, turn_seq=1, row={"turn_seq": 1}, result=result, answers={opening: {}})
         assert receivers() == ([] if left == "running" else ["before"])
         if by_replacement:
             replacement = agents_replacement.request_replacement(
                 connection,
-                "a2-child",
+                _CHILD,
                 {},
                 owner_root="after",
                 owner_writer="root.json",
@@ -933,5 +417,5 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
                 parent_id=None,
             )
         if left == "running":
-            agents_db.update(connection, "a2-child", state="active")
+            agents_db.update(connection, _CHILD, state="active")
         assert receivers() == ["after"]

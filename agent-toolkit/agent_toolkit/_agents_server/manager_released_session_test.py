@@ -58,5 +58,5 @@ async def test_unknown_session_is_distinct_from_expired_session(
         assert message.startswith(f"unknown session: {session_id}")
         assert "restarted" not in message
         next_action = message.split(f"\n{NEXT_ACTION_PREFIX}", 1)[1]
-        assert "`list`" in next_action
+        assert "`atk agents list`" in next_action
         assert "atk agents wait" in next_action

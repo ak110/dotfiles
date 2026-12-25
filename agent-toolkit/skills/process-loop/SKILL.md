@@ -43,7 +43,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
    起動時のキュー集計はWIを読み直し、内容と解析形式が同じで保存結果の整合性を確認できた場合だけ解析結果を再利用する。
    所有者の確認はその都度必要になる。
    レーン担当の終了時とキューの再判定時は、本書「レーンの進め方」に従い、登録済みのレーンに残るWIも配分の対象にする。
-   終了済み担当を`handoff_from`へ渡す場面だけ`atk agents list --include-terminated`を付ける。
+   終了済み担当を`--handoff-from`へ渡す場面だけ`atk agents list --include-terminated`を付ける。
 2. 表の「次の割り当て」のコマンドを順に実行し、割り当てから外したWIの判断を`atk wi process-loop judgment selection --file <JSON>`で記録する。
    その場所だけの段取り（レーンを増やさない理由、枠待ち、起動の順番など）は`atk wi process-loop judgment lane-reason --text <段取り>`で1件にまとめて書き（解消時は`--clear`）、後任の起動の依頼と画面へ渡す。
 3. 交代の後も残したい判断は、どの場所のオーケストレーターにも届くよう、及ぶ範囲で書き分ける。

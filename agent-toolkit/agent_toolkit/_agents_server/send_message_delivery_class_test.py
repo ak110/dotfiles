@@ -7,11 +7,11 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     claude,
     claude_channels,
     codex,
     manager_resume,
-    mcp_tools,
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import delivery_class
@@ -25,7 +25,7 @@ _UNKNOWN = "3468feae-b2bf-4d67-ac55-3c40207e8b5b"
 
 async def _rejection(**arguments: Any) -> str:
     with pytest.raises(ActionableError) as raised:
-        await mcp_tools.send_message(**arguments)
+        await agent_operations.send_message(**arguments)
     return raised.value.message
 
 

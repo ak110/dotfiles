@@ -21,7 +21,7 @@ PR・MR・Issue・Release・外部チャット等の第三者が読む文面に�
 <!-- 生成元: skills/delegate/roles/external-write-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 - 必須入力名: `文面ファイル`、`投稿先と目的`、`根拠の所在`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:external-write-review:end -->
@@ -29,5 +29,5 @@ PR・MR・Issue・Release・外部チャット等の第三者が読む文面に�
 ### 起動と投稿
 
 1. 対象の日本語本文は`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従って起草・改稿し、タイトル込みの確定文面をUTF-8ファイルへ保存する。
-2. `agents_server.start`（`role: "external-write-review"`）へ`文面ファイル`・`投稿先と目的`・`根拠の所在`を渡して起動し、指摘を反映してから認可範囲内で投稿する。
-   事実の主張が変わった時は、変えた主張と根拠を同じ担当へ`send_message`で送り、`再レビュー`の要否を尋ねる。
+2. `atk agents start --role external-write-review`へ`文面ファイル`・`投稿先と目的`・`根拠の所在`を渡して起動し、指摘を反映してから認可範囲内で投稿する。
+   事実の主張が変わった時は、変えた主張と根拠を同じ担当へ`atk agents send-message`で送り、`再レビュー`の要否を尋ねる。

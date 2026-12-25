@@ -17,7 +17,6 @@ from agent_toolkit._agents_server import (
     logs_export,
     logs_since,
     session_listing,
-    shared_roots,
     tool_commands,
     wait_exit,
 )
@@ -186,15 +185,6 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                 )
             return _watch_list(include_terminated=args.include_terminated)
         groups, omitted = session_views.groups(viewer, human=human, include_terminated=args.include_terminated)
-        if (
-            not human
-            and not any(sessions for _, sessions in groups)
-            and viewer.resolution is not None
-            and not viewer.resolution.mapping_confirmed
-        ):
-            reason, next_action = shared_roots.unconfirmed_root_recovery(viewer.resolution, "atk agents list")
-            report_failure(reason, next_action=next_action)
-            return 4
         if human:
             print(_human_tree(groups, columns=shutil.get_terminal_size().columns, now=datetime.datetime.now(datetime.UTC)))
             if omitted:

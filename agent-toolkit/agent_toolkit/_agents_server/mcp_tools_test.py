@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, shared_roots, state, tool_arguments
+from agent_toolkit._agents_server import agent_operations, mcp_tools, shared_roots, state
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
-from agent_toolkit._testing import legacy_status_files, manager_conversation
+from agent_toolkit._testing import agent_calls, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     UnavailableStartBackend,
@@ -19,30 +19,10 @@ from agent_toolkit._testing.agents_server_support import (
     _install_backend,
     _manager_with_fake,
     _observed_input_lines,
-    _start_tool,
 )
-from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
-
-
-def test_public_start_shows_only_current_arguments_and_accepts_former_ones() -> None:
-    assert set(mcp_tools.mcp._tool_manager._tools) == EXPECTED_TOOL_NAMES
-    start_tool = _start_tool()
-    properties = start_tool.parameters["properties"]
-    assert properties.keys() == {item.name for item in tool_arguments.START if not item.hidden}
-    assert {"mode", "subagent_md_path", "extra_params", "model_type", "engine", "model", "effort"}.isdisjoint(properties)
-    accepted = start_tool.fn_metadata.arg_model.model_fields
-    assert {item.name for item in tool_arguments.START} == accepted.keys(), "以前の名前も受け付け続ける"
-    assert "required" not in start_tool.parameters
-    assert all(item["default"] is None for item in properties.values())
-    kill_tool = mcp_tools.mcp._tool_manager.get_tool("kill")
-    assert kill_tool is not None
-    assert kill_tool.parameters["properties"]["stop"]["default"] is False
-    stop_tool = mcp_tools.mcp._tool_manager.get_tool("stop")
-    assert stop_tool is not None
-    assert stop_tool.parameters["properties"].keys() == {"session_id"}
 
 
 @pytest.mark.asyncio
@@ -77,19 +57,21 @@ async def test_public_start_returns_label_of_started_session(
         )
 
         responses = {
-            "lane-02": await mcp_tools.start(
+            "lane-02": await agent_operations.start(
                 cwd, mode="delegate", prompt="対象の調査\n詳細", model_type="chores", label="lane-02"
             ),
-            "delegate": await mcp_tools.start(cwd, mode="delegate", prompt="別の調査\n詳細", model_type="chores"),
-            "explore": await mcp_tools.start(cwd, mode="explore", prompt="探索"),
-            "write-awi": await mcp_tools.start(cwd, mode="write", prompt="定型変更", label="write-awi", model_type="chores"),
-            "shell-git": await mcp_tools.start(
+            "delegate": await agent_operations.start(cwd, mode="delegate", prompt="別の調査\n詳細", model_type="chores"),
+            "explore": await agent_operations.start(cwd, mode="explore", prompt="探索"),
+            "write-awi": await agent_operations.start(
+                cwd, mode="write", prompt="定型変更", label="write-awi", model_type="chores"
+            ),
+            "shell-git": await agent_operations.start(
                 cwd, mode="shell", command="git status --short", summary_policy="終了コードだけ"
             ),
-            "shell-named": await mcp_tools.start(
+            "shell-named": await agent_operations.start(
                 cwd, mode="shell", command="git status --short", summary_policy="終了コードだけ", label="shell-named"
             ),
-            "lane-07-exec": await mcp_tools.start(cwd, subagent_md_path="exec", extra_params=task_params),
+            "lane-07-exec": await agent_operations.start(cwd, subagent_md_path="exec", extra_params=task_params),
         }
 
         assert "handoff_record_path" in responses["lane-07-exec"]
@@ -103,7 +85,7 @@ async def test_public_start_returns_label_of_started_session(
         async with _manager_with_fake("claude") as (switching, claude):
             _install_backend(switching, "codex", UnavailableStartBackend(switching.sessions, "codex"))
             manager_conversation.use(monkeypatch, switching)
-            switched = await mcp_tools.start(cwd, mode="delegate", prompt="切替", model_type="chores", label="switched")
+            switched = await agent_operations.start(cwd, mode="delegate", prompt="切替", model_type="chores", label="switched")
             assert switched["excluded_candidates"]
             assert (
                 switched["label"] == (await manager_conversation.show(switching, switched["session_id"]))["label"] == "switched"
@@ -111,7 +93,7 @@ async def test_public_start_returns_label_of_started_session(
 
             _install_backend(switching, "claude", UnavailableStartBackend(switching.sessions, "claude"))
             del claude
-            failed = await mcp_tools.start(cwd, mode="delegate", prompt="失敗", model_type="chores", label="all-failed")
+            failed = await agent_operations.start(cwd, mode="delegate", prompt="失敗", model_type="chores", label="all-failed")
             assert failed["status"] == "failed"
             assert (
                 failed["label"] == (await manager_conversation.show(switching, failed["session_id"]))["label"] == "all-failed"
@@ -132,21 +114,21 @@ async def test_send_message_returns_label_of_delivered_session(
         second = await manager.start("execute", "i569の投入", str(tmp_path), label="add-wi-569")
         first_id, second_id = first["session_id"], second["session_id"]
 
-        steered = await mcp_tools.send_message(second_id, "add-wi-568への追加情報")
+        steered = await agent_operations.send_message(second_id, "add-wi-568への追加情報")
         assert (steered["delivery"], steered["label"]) == ("steered", "add-wi-569")
 
         _complete(manager.sessions[first_id])
-        replied = await mcp_tools.send_message(first_id, "add-wi-569への追加情報")
+        replied = await agent_operations.send_message(first_id, "add-wi-569への追加情報")
         assert (replied["delivery"], replied["label"]) == ("reply_started", "add-wi-568")
 
         _complete(manager.sessions[first_id])
         manager._expire_session(first_id)
-        resumed_after_expiry = await mcp_tools.send_message(first_id, "続行")
+        resumed_after_expiry = await agent_operations.send_message(first_id, "続行")
         assert (resumed_after_expiry["delivery"], resumed_after_expiry["label"]) == ("reply_started", "add-wi-568")
 
         _complete(manager.sessions[second_id])
         await manager_conversation.release(manager, second_id)
-        resumed_after_stop = await mcp_tools.send_message(second_id, "続行")
+        resumed_after_stop = await agent_operations.send_message(second_id, "続行")
         assert (resumed_after_stop["delivery"], resumed_after_stop["label"]) == ("reply_started", "add-wi-569")
 
 
@@ -186,13 +168,13 @@ async def test_public_start_and_send_message_return_minimal_responses(
     manager_conversation.use(monkeypatch, manager)
 
     if operation == "send_message":
-        assert await mcp_tools.send_message("session", "続行") == {
+        assert await agent_operations.send_message("session", "続行") == {
             "delivery": "replied",
             "label": "担当",
             "previous_result": {"status": "completed"},
         }
         return
-    result = await mcp_tools.start(str(tmp_path), **arguments)
+    result = await agent_operations.start(str(tmp_path), **arguments)
     if arguments["mode"] == "delegate":
         assert pathlib.Path(result.pop("handoff_record_path")).is_absolute()
     assert result == {
@@ -280,10 +262,10 @@ async def test_send_message_tool_returns_same_root_as_list(monkeypatch: pytest.M
         _complete(session, message="実装完了")
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "実装開始")
+        response = await agent_operations.send_message(session.session_id, "実装開始")
 
         assert response["delivery"] == "reply_started"
-        listed = await mcp_tools.list_sessions()
+        listed = await agent_calls.listing()
         assert response["root_session_id"] == listed["root_session_id"] == "root-session"
         assert listed["summary"] == {"running": 1, "idle": 0}
 
@@ -302,7 +284,7 @@ async def test_start_response_adds_next_action_only_for_failed_start(
     )
     manager_conversation.use(monkeypatch, manager)
 
-    response = await mcp_tools.start(str(tmp_path), mode="delegate", prompt="調査", model_type="chores")
+    response = await agent_operations.start(str(tmp_path), mode="delegate", prompt="調査", model_type="chores")
 
     if expects_next_action:
         assert "atk agents wait" in response["next_action"]
@@ -324,7 +306,7 @@ async def test_send_message_response_adds_next_action_for_unconfirmed_reply(
     manager = SimpleNamespace(send_message=AsyncMock(return_value={"delivery": delivery, "label": "担当"}))
     manager_conversation.use(monkeypatch, manager)
 
-    response = await mcp_tools.send_message("3468feae-b2bf-4d67-ac55-3c40207e8b5b", "続行")
+    response = await agent_operations.send_message("3468feae-b2bf-4d67-ac55-3c40207e8b5b", "続行")
 
     assert response["delivery"] == delivery
     if expects_next_action:

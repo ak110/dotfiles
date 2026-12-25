@@ -1,21 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import dataclasses
 import functools
-import json
 import os
 import pathlib
-import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from typing import Any, cast
-
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 
 from agent_toolkit._agents_server import (
     adoption,
+    agent_operations,
     caller_identity,
     delegation_ownership,
     delivery_uncertainty,
@@ -23,23 +20,20 @@ from agent_toolkit._agents_server import (
     legacy_service,
     managed_interrupt,
     manager_types,
-    mcp_tools,
     runner_client,
     service_rpc,
     service_transport,
-    session_listing,
     session_views,
     shared_roots,
     state,
 )
 from agent_toolkit._agents_server.caller_conversation import CallerConversation
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.launch_requests import resolve_task_document_path
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult, OperationText
 from agent_toolkit._agents_server.service_handoff import ServiceHandoff
-from agent_toolkit._agents_server.service_start_requests import StartRequests, note_start_result
+from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import (
     agents_db,
-    agents_server_tools,
     connection_limit,
     delivery_class,
     runtime_environment,
@@ -67,16 +61,16 @@ async def _ask(tool: str, arguments: Mapping[str, Any], request: Callable[[], di
         ) from error
 
 
-async def _interrupt_managed(arguments: dict[str, Any], environment: Mapping[str, str]) -> CallToolResult | None:
+async def _interrupt_managed(arguments: Mapping[str, Any], environment: Mapping[str, str]) -> OperationResult | None:
     timeout = arguments.get("timeout", state.DEFAULT_KILL_TIMEOUT)
     if not isinstance(timeout, int | float) or isinstance(timeout, bool):
         return None
-    if (owner := await asyncio.to_thread(managed_interrupt.target, arguments, environment)) is None:
+    if (owner := await asyncio.to_thread(managed_interrupt.target, dict(arguments), environment)) is None:
         return None
     payload = {"session_id": arguments["session_id"], "timeout": timeout}
     limit = max(legacy_service.RESPONSE_SECONDS, float(timeout) + 60)
     request = functools.partial(service_rpc.request_sync, owner, managed_interrupt.OPERATION, payload, timeout=limit)
-    return CallToolResult.model_validate(await _ask("kill", arguments, request))
+    return OperationResult.from_old_service(await _ask("kill", arguments, request))
 
 
 class Conversation:
@@ -84,7 +78,6 @@ class Conversation:
         self.identifier = identifier
         self.caller = caller
         self.requests = requests
-        self.last_start_rejection: bytes | None = None
 
     async def _owns(self, session_id: str) -> bool:
         transfer = await run_file_operation(delegation_ownership.lookup, session_id)
@@ -114,11 +107,11 @@ class Conversation:
         if not found:
             raise await self._unreachable(tool, given)
         result = await _ask(tool, given, functools.partial(legacy_service.call, caller, found, tool, given))
-        text = "\n".join(item["text"] for item in result.get("content", ()) if item.get("type") == "text")
-        if result.get("isError"):
-            raise ToolError(text)
-        value = result.get("structuredContent")
-        return value if isinstance(value, dict) else json.loads(text)
+        answer = OperationResult.from_old_service(result)
+        if answer.error is not None:
+            raise OperationText(answer.error)
+        assert answer.value is not None
+        return answer.value
 
     async def _unreachable(self, tool: str, arguments: Mapping[str, Any]) -> ActionableError:
         session_id = arguments.get("session_id") or arguments.get("handoff_from")
@@ -160,7 +153,7 @@ class Conversation:
             raise await self._unreachable("stop", {"session_id": session_id})
         return {}
 
-    async def transfer(self, predecessor: str | None, session_id: str | None, *, inspect: bool = False) -> dict[str, Any]:
+    async def transfer(self, predecessor: str | None, session_id: str | None) -> dict[str, Any]:
         handoff = ServiceHandoff(self.requests.directory.parent, self.requests)
         target = None if session_id is None else await run_file_operation(agents_db.seat, session_id) or session_id
         previous = predecessor
@@ -174,18 +167,16 @@ class Conversation:
         response: dict[str, Any] = {"sessions": [], "skipped": []}
         if not agents_db.is_agent_id(target):
             response = dict(
-                await handoff._handoff_sessions(
-                    self.identifier, self.caller, predecessor=predecessor, identifier=session_id, inspect=inspect
-                )
+                await handoff._handoff_sessions(self.identifier, self.caller, predecessor=predecessor, identifier=session_id)
             )
             if session_id is not None or previous is None:
                 return response
         assert previous is not None
-        await self._take_over_agents(handoff, previous, target, response, inspect=inspect)
+        await self._take_over_agents(handoff, previous, target, response)
         return response
 
     async def _take_over_agents(
-        self, handoff: ServiceHandoff, previous: str, target: str | None, response: dict[str, Any], *, inspect: bool
+        self, handoff: ServiceHandoff, previous: str, target: str | None, response: dict[str, Any]
     ) -> None:
         place = await run_file_operation(runner_client._place, self.caller, runtime_environment.environment())
         assert place is not None
@@ -199,9 +190,6 @@ class Conversation:
             if not agents_db.exists():
                 return []
             with agents_db.connect() as connection:
-                if inspect:
-                    found = agents_db.launched_by(connection, predecessors, target, successor=place.parent_id)
-                    return [row["id"] for row in found]
                 return agents_db.take_over(
                     connection,
                     predecessors,
@@ -214,7 +202,7 @@ class Conversation:
 
         if (taken := await run_file_operation(move)) is None:
             raise handoff.running(previous)
-        response["sessions"] += [{"session_id": agent_id, "owner": previous if inspect else owner} for agent_id in taken]
+        response["sessions"] += [{"session_id": agent_id, "owner": owner} for agent_id in taken]
         if target is not None and not taken:
             response["skipped"].append({"session_id": target, "reason": "前任が起動した担当ではない"})
 
@@ -225,22 +213,9 @@ class Conversation:
             viewer = session_views.viewer(environment)
             return session_views.listing(*session_views.groups(viewer, human=False, include_terminated=include_terminated))
 
-        response = await run_file_operation(read)
-        response["root_session_id"] = self.caller.root_session_id
-        session_listing.add_activity_summary(response, session_listing.activity_summary(response["sessions"]))
-        return response
+        return await run_file_operation(read)
 
-    async def show(self, session_id: str, delivery_id: str | None, *, verbose: bool = False) -> dict[str, Any]:
-        del verbose
-        environment = runtime_environment.environment()
-        details = await run_file_operation(
-            lambda: session_views.details(session_views.viewer(environment), session_id, delivery_id=delivery_id)
-        )
-        if successor := await run_file_operation(session_registry.handoff_successor, session_id):
-            details["handoff_successor"] = successor
-        return details
-
-    async def request(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
+    async def request(self, name: str, arguments: Mapping[str, Any]) -> OperationResult:
         launch = arguments.get("arguments")
         predecessor = launch.get("handoff_from") if isinstance(launch, dict) else None
         if name == "start_submit" and isinstance(predecessor, str) and not agents_db.is_agent_id(predecessor):
@@ -248,14 +223,11 @@ class Conversation:
             by_predecessor = isinstance(request_id, str) and request_id.startswith("handoff-")
             adopted = None if by_predecessor else agents_db.seat(predecessor) or await self.adopt(predecessor)
             if adopted is None:
-                value = await self.forward(name, arguments)
-                return CallToolResult(
-                    content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))], structured_content=value
-                )
+                return OperationResult(await self.forward(name, arguments))
             arguments = {**arguments, "arguments": {**cast("dict[str, Any]", launch), "handoff_from": adopted}}
         return await self.requests.call(
             self.identifier,
-            CallToolRequestParams(name=name, arguments=arguments),
+            OperationRequest(name, arguments),
             _START.get(),
             handoff_owners=self._handoff_owners,
         )
@@ -269,11 +241,15 @@ class Conversation:
 _START: contextvars.ContextVar[Any] = contextvars.ContextVar("agents_direct_start")
 
 
-class Tools:
+class Conversations:
+    """1つの呼び出し元から来る操作を、頼んだ会話ごとに分ける。Codexは1つの接続で複数の会話の操作を送る。
+    pyfltr: allow-comment(外部制約)
+    """
+
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self._caller = caller
         self._conversations: dict[str, Conversation] = {}
-        self._fallback = shared_roots.create_process_root_identity().root_session_id
+        self.fallback = shared_roots.create_process_root_identity().root_session_id
         self._requests: StartRequests | None = None
 
     def _start_requests(self) -> StartRequests:
@@ -292,81 +268,76 @@ class Tools:
             identifier, Conversation(identifier, CallerConversation(identity, env), self._start_requests())
         )
 
-    async def call(self, _context: Any, params: CallToolRequestParams) -> CallToolResult | InputRequiredResult:
-        try:
-            return await self._call(params)
-        except ActionableError as error:
-            return rejection(params, error)
-
-    async def _call(self, params: CallToolRequestParams) -> CallToolResult | InputRequiredResult:
+    @contextlib.asynccontextmanager
+    async def environment(
+        self, metadata: Mapping[str, Any] | None = None
+    ) -> AsyncGenerator[Callable[[], Awaitable[Conversation]]]:
         caller = runtime_environment.current() or self._caller
-        identifier, env, native_codex = caller_identity.resolve(caller, params)
-        identifier = identifier or caller.connection_id or self._fallback
-        if params.name in {"start_submit", "start_status"} and identifier == self._fallback:
-            raise ActionableError(
-                "再接続で照合できる呼出元の会話IDがありません",
-                next_action="MCP接続元の会話IDを確認する。会話IDを提供できないホストは同期のstartを使う",
-            )
+        identifier, env, native_codex = caller_identity.resolve(caller, metadata)
+        identifier = identifier or caller.connection_id or self.fallback
         env = await run_file_operation(connection_limit.bind_session, identifier, env, state_paths.state_dir())
         with runtime_environment.bind(dataclasses.replace(caller, environment=env)):
-            params = await run_file_operation(to_agent, params)
-            if params.name == "kill" and (ended := await _interrupt_managed(params.arguments or {}, env)) is not None:
-                return ended
-            conversation = await self._conversation(identifier, env, native_codex)
-            with (
-                direct_context.CURRENT.set(conversation),
-                _START.set(self._start_detached),
-                mcp_tools.CALLER.set(conversation.caller),
-            ):
-                if params.name in {"start_submit", "start_status"}:
-                    return await conversation.request(params.name, params.arguments or {})
-                result = await mcp_tools.mcp._call_registered_tool(None, params)
-            if params.name == "start" and isinstance(result, CallToolResult):
-                return self._note_start(conversation, params.arguments or {}, result)
-            return result
+            yield functools.partial(self._conversation, identifier, env, native_codex)
 
-    @staticmethod
-    def _note_start(conversation: Conversation, arguments: dict[str, Any], result: CallToolResult) -> CallToolResult:
-        role = None
-        name = agents_server_tools.canonical_arguments(arguments).get("subagent_md_path")
-        if isinstance(name, str) and result.is_error:
-            try:
-                role = resolve_task_document_path(name).resolve()
-            except OSError, ValueError, ActionableError:
-                role = None
-        conversation.last_start_rejection, result = note_start_result(
-            conversation.last_start_rejection, arguments, result, resolved_role=role
-        )
-        return result
-
-    async def _start_detached(self, params: CallToolRequestParams) -> Any:
-        caller = runtime_environment.current()
-        assert caller is not None
-        with runtime_environment.bind(dataclasses.replace(caller, connection_id=None)):
-            return await self.call(None, params)
+    @contextlib.asynccontextmanager
+    async def bound(self, metadata: Mapping[str, Any] | None = None) -> AsyncGenerator[Conversation]:
+        async with self.environment(metadata) as find:
+            conversation = await find()
+            with direct_context.CURRENT.set(conversation):
+                yield conversation
 
     async def close(self) -> None:
         if self._requests is not None:
             await self._requests.close()
 
 
-def new_connection_id() -> str:
-    return "mcp-" + uuid.uuid4().hex
+class Operations:
+    def __init__(self, caller: runtime_environment.CallerContext) -> None:
+        self._conversations = Conversations(caller)
+
+    async def call(self, request: OperationRequest) -> OperationResult:
+        try:
+            return await self._call(request)
+        except ActionableError as error:
+            if request.name == "send_message":
+                delivery_class.annotate(error)
+            return OperationResult.refused(error.message, error)
+
+    async def _call(self, request: OperationRequest) -> OperationResult:
+        async with self._conversations.environment() as find:
+            request = await run_file_operation(to_agent, request)
+            # 介入した会話は状態を所有するrootを持たないことがあるため、呼出元の会話を決める前に中断する。
+            # pyfltr: allow-comment(判断の理由)
+            if request.name == "kill" and (
+                ended := await _interrupt_managed(request.arguments, runtime_environment.environment())
+            ):
+                return ended
+            conversation = await find()
+            with direct_context.CURRENT.set(conversation):
+                return await self._perform(conversation, request)
+
+    async def _perform(self, conversation: Conversation, request: OperationRequest) -> OperationResult:
+        if request.name in {"start_submit", "start_status"}:
+            if conversation.identifier == self._conversations.fallback:
+                raise ActionableError(
+                    "起動の結果を後から照合できる、呼出元の会話IDがありません",
+                    next_action="会話の中から実行する。会話IDのない端末からは`atk agents start`を使う",
+                )
+            with _START.set(self.call):
+                return await conversation.request(request.name, request.arguments)
+        return await agent_operations.perform(request.name, request.arguments)
+
+    async def close(self) -> None:
+        await self._conversations.close()
 
 
-def rejection(params: CallToolRequestParams, error: ActionableError) -> CallToolResult:
-    if params.name == "send_message":
-        delivery_class.annotate(error)
-    return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
-
-
-def to_agent(params: CallToolRequestParams, state_root: pathlib.Path | None = None) -> CallToolRequestParams:
+def to_agent(request: OperationRequest, state_root: pathlib.Path | None = None) -> OperationRequest:
     changed = {
         name: seat
         for name in ("session_id", "handoff_from")
-        if params.name not in {"start_submit", "start_status", "transfer_ownership"}
-        and isinstance(target := (params.arguments or {}).get(name), str)
+        if request.name not in {"start_submit", "start_status", "transfer_ownership"}
+        and isinstance(target := request.arguments.get(name), str)
         and not agents_db.is_agent_id(target)
         and (seat := agents_db.seat(target, state_root)) is not None
     }
-    return params.model_copy(update={"arguments": {**(params.arguments or {}), **changed}}) if changed else params
+    return OperationRequest(request.name, {**request.arguments, **changed}) if changed else request
