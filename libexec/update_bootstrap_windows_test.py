@@ -596,9 +596,9 @@ def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_r
 
 @pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
-@pytest.mark.parametrize("other", [False, True])
+@pytest.mark.parametrize("case", ["resumed", "other-process", "stopped-by-user"])
 def test_bootstrap_stops_atk_serve_only_while_python_is_replaced(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, other: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     for name in ("update_bootstrap.ps1", "update_stopped.ps1", "atk_serve_service.ps1"):
         shutil.copyfile(_ROOT / "libexec" / name, tmp_path / name)
@@ -628,11 +628,20 @@ function Get-PytoolsEnvLockingProcess {
     Get-CimInstance | Where-Object { $_.ProcessId -eq 12 -or ($_.ProcessId -eq 20 -and $env:OTHER -eq '1') }
 }
 function Format-LockingProcessDetail { param($Processes) ($Processes | ForEach-Object { $_.ProcessId }) -join ',' }
-function Invoke-PytoolsMediaRemoteStop { param($Processes) }
+function Invoke-PytoolsMediaRemoteStop {
+    param($Processes)
+    if ($env:USER_STOP -eq '1') {
+        [IO.File]::WriteAllText((Join-Path $env:LOCALAPPDATA 'agent-toolkit\serve\service-stopped'), 'user')
+    }
+}
+$script:requests = 0
 function Start-ScheduledTask {
     param($TaskName, $TaskPath)
-    $stopped = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agent-toolkit\serve\service-stopped')
-    Add-Content -LiteralPath $env:CALLS -Value "start $TaskName stopped=$stopped"
+    $script:requests++
+    Add-Content -LiteralPath $env:CALLS -Value "start $TaskName $script:requests"
+    if ($script:requests -eq 2) {
+        Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'agent-toolkit\serve\service-stopped')
+    }
 }
 """,
         encoding="utf-8-sig",
@@ -652,7 +661,8 @@ function Start-ScheduledTask {
     environment = {
         "CALLS": calls,
         "CASE": "missing",
-        "OTHER": int(other),
+        "OTHER": int(case == "other-process"),
+        "USER_STOP": int(case == "stopped-by-user"),
         "LOCALAPPDATA": tmp_path,
         "PYTHON_ROOT": tmp_path / "managed",
         "PYTHON_PROBE_PATH": tmp_path / "missing.exe",
@@ -662,11 +672,15 @@ function Start-ScheduledTask {
     result = _run_exact_python_bootstrap(monkeypatch, tmp_path / "update_bootstrap.ps1", uv, environment)
     assert result.returncode == 0, result.stderr
     operations = calls.read_text(encoding="utf-8-sig").splitlines()
-    if other:
+    if case == "other-process":
         assert "20" in result.stderr and "python install cpython-3.15.2" not in operations
         assert not any(operation.startswith("start") for operation in operations)
+    elif case == "stopped-by-user":
+        assert "installing while stopped" in operations
+        assert not any(operation.startswith("start") for operation in operations)
+        assert (serve / "service-stopped").read_text(encoding="utf-8") == "user"
     else:
-        start = operations.index("start atk-serve stopped=False")
-        assert operations.index("installing while stopped") < start < operations.index("python find --no-cache 3.15")
-    assert not (serve / "service-stopped").exists()
+        order = ("installing while stopped", "start atk-serve 1", "start atk-serve 2", "python find --no-cache 3.15")
+        assert [operation for operation in operations if operation in order] == list(order)
+        assert not (serve / "service-stopped").exists()
     assert not (tmp_path / "dotfiles" / "update-stopped" / "atk-serve").exists()

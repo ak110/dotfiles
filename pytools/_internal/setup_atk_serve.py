@@ -86,13 +86,34 @@ def _wanted() -> bool:
 def _remove_linux_service() -> post_apply_outcome.PostApplyOutcome:
     if not _unit_path().exists():
         return post_apply_outcome.PostApplyOutcome()
-    failure = _remove_unit(_unit_path(), _SERVICE_UNIT)
-    if failure is not None:
-        return post_apply_outcome.PostApplyOutcome(
-            failure=failure, next_action="`update-dotfiles`を再実行して、サービスの撤去をやり直す。"
-        )
+    with service.operation():
+        failure = _remove_unit(_unit_path(), _SERVICE_UNIT)
+        if failure is not None:
+            return post_apply_outcome.PostApplyOutcome(
+                failure=failure, next_action="`update-dotfiles`を再実行して、サービスの撤去をやり直す。"
+            )
+        # 残すと、再び常駐させる時に、止めてあると見てunitを作らない。 pyfltr: allow-comment(判断の理由)
+        service_state.clear_stopped()
     _launcher_path().unlink(missing_ok=True)
     return post_apply_outcome.PostApplyOutcome(changed=True)
+
+
+def _left_alone(config: serve_config.ServeConfig, *, after_stop: str) -> bool:
+    if service_state.stopped_by() == "user":
+        logger.info(log_format.format_status("atk-serve", "`atk serve stop`で止めてあるため、起動しない"))
+        return True
+    if (holder := service.foreground(config)) is None:
+        return False
+    logger.info(
+        log_format.format_status(
+            "atk-serve",
+            f"{holder}ため、常駐するサービスに触れない。"
+            "その端末でCtrl+Cを押して（ほかのプログラムなら終了して）から"
+            f"{after_stop}を実行すると、新しい版のサービスになる",
+        ),
+        extra=log_format.SHOW,
+    )
+    return True
 
 
 def _run_windows() -> post_apply_outcome.PostApplyOutcome:
@@ -101,20 +122,8 @@ def _run_windows() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome()
     root = (dotfiles / "agent-toolkit").resolve()
     changed = service.register_task(root)
-    if service_state.stopped_by() == "user":
-        logger.info(log_format.format_status("atk-serve", "`atk serve stop`で止めてあるため、起動しない"))
-        return post_apply_outcome.PostApplyOutcome(changed=changed)
     config = serve_config.resolve_config()
-    server = service.running(config.port)
-    if server is not None and not server.service:
-        logger.info(
-            log_format.format_status(
-                "atk-serve",
-                "端末で起動したatk serveが動いているため、入れ替えない。"
-                "その端末でCtrl+Cを押して止め、`atk serve start`を実行すると、新しい版のサービスになる",
-            ),
-            extra=log_format.SHOW,
-        )
+    if _left_alone(config, after_stop="`atk serve start`"):
         return post_apply_outcome.PostApplyOutcome(changed=changed)
     if not service.launching() and not service.interactive_session():
         logger.info(log_format.format_status("atk-serve", "Windowsへログオンしていないため、次のログオンで起動する"))
@@ -126,7 +135,9 @@ def _run_windows() -> post_apply_outcome.PostApplyOutcome:
         running = _wait_for_generation(address, generation, accept_other=True)
         if running is not None and running.generation == generation:
             return post_apply_outcome.PostApplyOutcome(changed=changed)
-    service.restart_for_update()
+    if not service.restart_for_update():
+        _left_alone(config, after_stop="`atk serve start`")
+        return post_apply_outcome.PostApplyOutcome(changed=changed)
     running = _wait_for_generation(address, generation)
     if running is None or running.generation != generation:
         return post_apply_outcome.PostApplyOutcome(
@@ -190,6 +201,8 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
         published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
     )
     address = _serve_address()
+    if address is not None and _left_alone(serve_config.ServeConfig(*address), after_stop="`update-dotfiles`"):
+        return _linux_outcome(launcher_changed, legacy_failure, None)
     running = service_versions.serve_identity(*address) if address is not None else None
     code_changed = running is not None and running.generation != generation
     reasons = [

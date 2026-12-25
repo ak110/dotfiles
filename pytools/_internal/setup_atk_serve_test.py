@@ -29,6 +29,7 @@ def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) 
     monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: uv)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: None)
+    monkeypatch.setattr(service, "foreground", lambda _config: None)
 
 
 class TestWantedService:
@@ -60,9 +61,16 @@ class TestWantedService:
         unit = tmp_path / ".config" / "systemd" / "user" / "atk-serve.service"
         unit.parent.mkdir(parents=True)
         unit.touch()
+        service_state.mark_stopped("user")
         assert setup_atk_serve.run().changed
         assert calls[0] == ["systemctl", "--user", "disable", "--now", "atk-serve.service"]
         assert not unit.exists()
+
+        started: list[dict[str, typing.Any]] = []
+        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(started))
+        toolkit_config.save_mutable_settings({"serve_service": "true"})
+        assert setup_atk_serve.run().failure is None
+        assert started
 
     @pytest.mark.skipif(sys.platform == "win32", reason="systemdのunitはLinuxだけが扱う")
     @pytest.mark.parametrize(("by", "starts"), [("user", False), ("update", True)])
@@ -87,6 +95,11 @@ class TestWindowsService:
     @pytest.fixture(name="calls")
     def _calls(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> list[str]:
         calls: list[str] = []
+
+        def restart() -> bool:
+            calls.append("restart")
+            return True
+
         distribution_files.write_distribution(tmp_path / "agent-toolkit", "2.1.0")
         monkeypatch.setattr(setup_atk_serve.sys, "platform", "win32")
         monkeypatch.setattr(setup_atk_serve, "_wanted", lambda: True)
@@ -95,8 +108,8 @@ class TestWindowsService:
         monkeypatch.setattr(setup_atk_serve, "_IDENTITY_POLL_SECONDS", 0.0)
         monkeypatch.setattr(service, "register_task", lambda _root: bool(calls.append("register")))
         monkeypatch.setattr(service, "unregister_task", lambda: bool(calls.append("unregister")))
-        monkeypatch.setattr(service, "restart_for_update", lambda: calls.append("restart"))
-        monkeypatch.setattr(service, "running", lambda _port: None)
+        monkeypatch.setattr(service, "restart_for_update", restart)
+        monkeypatch.setattr(service, "foreground", lambda _config: None)
         monkeypatch.setattr(service, "launching", lambda: True)
         monkeypatch.setattr(service, "interactive_session", lambda: True)
         return calls
@@ -134,11 +147,19 @@ class TestWindowsService:
         if reason == "user":
             service_state.mark_stopped("user")
         elif reason == "foreground":
-            monkeypatch.setattr(service, "running", lambda _port: service_state.Running(1, 0.0, service=False))
+            monkeypatch.setattr(service, "foreground", lambda _config: "端末で起動したatk serveが動いている")
         else:
             monkeypatch.setattr(service, "interactive_session", lambda: False)
         assert setup_atk_serve.run().failure is None
         assert calls == ["register"]
+
+    def test_a_choice_made_while_the_update_compares_versions_is_kept(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, calls: list[str]
+    ) -> None:
+        self._answer(monkeypatch, tmp_path, calls, current=False)
+        monkeypatch.setattr(service, "restart_for_update", lambda: False)
+        outcome = setup_atk_serve.run()
+        assert outcome.failure is None and not outcome.changed
 
     def test_unwanted_service_is_removed(self, monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> None:
         monkeypatch.setattr(setup_atk_serve, "_wanted", lambda: False)
@@ -589,6 +610,16 @@ class TestRunCodeGeneration:
         assert outcome.changed and outcome.failure is None
         assert setup["restart_needed"] is restarts
         assert setup["restart_reason"] == ("コード更新" if restarts else "")
+
+    def test_a_server_run_from_a_terminal_is_shown_instead_of_failing(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        del prepared
+        monkeypatch.setattr(service, "foreground", lambda _config: "端末で起動したatk serveがポート28766で動いている")
+        monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: pytest.fail(str(kwargs)))
+        with caplog.at_level("INFO"):
+            assert setup_atk_serve.run().failure is None
+        assert "Ctrl+Cを押して" in caplog.text and "`update-dotfiles`を実行する" in caplog.text
 
     @pytest.mark.parametrize("running", ["checkout", "older-service"])
     def test_moves_a_service_that_does_not_run_the_published_distribution(

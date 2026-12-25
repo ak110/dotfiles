@@ -31,11 +31,21 @@ function Get-AtkServeServiceProcess {
     return $found.ToArray()
 }
 
+# 目印を書き換えている途中など、あるのに読めない時は'unknown'を返す。 pyfltr: allow-comment(判断の理由)
+function Get-AtkServeStoppedBy {
+    $stopped = Get-AtkServeStatePath 'service-stopped'
+    if (-not (Test-Path -LiteralPath $stopped -PathType Leaf)) { return '' }
+    try { return [IO.File]::ReadAllText($stopped).Trim() } catch { return 'unknown' }
+}
+
 function Invoke-AtkServeServiceStop {
     param([object[]]$Processes)
     # 途中で終わっても`Invoke-UpdateStoppedResume`が再開できるよう、先に更新側の目印を置く。 pyfltr: allow-comment(判断の理由)
     Set-UpdateStoppedMarker 'atk-serve'
-    [IO.File]::WriteAllText((Get-AtkServeStatePath 'service-stopped'), 'update')
+    # `atk serve stop`の指定を、更新の停止で上書きしない。 pyfltr: allow-comment(判断の理由)
+    if ((Get-AtkServeStoppedBy) -ne 'user') {
+        [IO.File]::WriteAllText((Get-AtkServeStatePath 'service-stopped'), 'update')
+    }
     $deadline = [DateTime]::UtcNow.AddSeconds(25)
     foreach ($listed in $Processes) {
         while ($true) {
@@ -48,13 +58,22 @@ function Invoke-AtkServeServiceStop {
 }
 
 function Invoke-AtkServeServiceStart {
-    $stopped = Get-AtkServeStatePath 'service-stopped'
     $started = $false
-    # `atk serve stop`で止めたものと、その後に起動し直したものには触れない。 pyfltr: allow-comment(判断の理由)
-    if ((Test-Path -LiteralPath $stopped -PathType Leaf) -and [IO.File]::ReadAllText($stopped).Trim() -eq 'update') {
-        Remove-Item -LiteralPath $stopped -Force
-        Start-ScheduledTask -TaskName 'atk-serve' -TaskPath '\'
-        $started = $true
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    $request = [DateTime]::MinValue
+    # `atk serve stop`で止めたものと、その後に起動し直したものには触れない。
+    # 直前の停止の終わりをタスク側が反映する前の起動要求は、断りなく捨てられるため、起動するまで要求し直す。
+    # 起動した`serve_windows_service.py`が目印を消すので、消えたことで起動を確かめる。
+    # 起動しない間は目印を残し、更新の終わりの再開か次の更新が起動できるようにする。 pyfltr: allow-comment(外部制約)
+    while (($by = Get-AtkServeStoppedBy) -in 'update', 'unknown') {
+        $now = [DateTime]::UtcNow
+        if ($now -ge $deadline) { throw 'atk serveのタスクを起動できません。' }
+        if ($by -eq 'update' -and $now -ge $request) {
+            Start-ScheduledTask -TaskName 'atk-serve' -TaskPath '\'
+            $request = $now.AddSeconds(3)
+            $started = $true
+        }
+        Start-Sleep -Milliseconds 200
     }
     Remove-Item -LiteralPath (Join-Path (Get-UpdateStoppedDirectory) 'atk-serve') -Force -ErrorAction Ignore
     return $started

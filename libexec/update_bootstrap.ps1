@@ -122,7 +122,12 @@ try {
                 $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', $requirement)
                 if ($code -eq 0) { Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue }
             } finally {
-                if ($stopsAtkServe) { [void](Invoke-AtkServeServiceStart) }
+                if ($stopsAtkServe) {
+                    # 失敗しても、残した目印で更新の終わりに再開する。 pyfltr: allow-comment(判断の理由)
+                    try { [void](Invoke-AtkServeServiceStart) } catch {
+                        Write-UpdateError "atk serveをまだ再開できません: $_。更新の後処理か、更新の終わりに再開します。"
+                    }
+                }
             }
         }
     }

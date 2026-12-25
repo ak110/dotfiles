@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import socket
 import sys
 import time
 
@@ -72,6 +73,50 @@ def test_start_leaves_a_server_run_from_a_terminal(monkeypatch: pytest.MonkeyPat
         service.start()
 
 
+@pytest.mark.parametrize(
+    ("platform", "active", "refused"), [("win32", False, True), ("linux", False, True), ("linux", True, False)]
+)
+def test_a_former_version_without_a_record_is_found_by_its_port(
+    monkeypatch: pytest.MonkeyPatch, platform: str, active: bool, refused: bool
+) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        config = serve_config.ServeConfig("127.0.0.1", listener.getsockname()[1])
+        started: list[serve_config.ServeConfig] = []
+        monkeypatch.setattr(service.sys, "platform", platform)
+        monkeypatch.setattr(serve_config, "resolve_config", lambda: config)
+        monkeypatch.setattr(service, "_require_linux_unit", lambda: None)
+        monkeypatch.setattr(service, "_require_enabled", lambda: None)
+        monkeypatch.setattr(service, "_systemctl_active", lambda: active)
+        monkeypatch.setattr(service, "_start_linux", started.append)
+        monkeypatch.setattr(service, "_start_windows", started.append)
+        if refused:
+            with pytest.raises(ActionableError, match="前の版のatk serve"):
+                service.start()
+        else:
+            service.start()
+        assert bool(started) is not refused
+
+
+@pytest.mark.parametrize("meanwhile", ["stopped", "foreground"])
+def test_an_update_checks_the_users_choice_again_before_restarting(monkeypatch: pytest.MonkeyPatch, meanwhile: str) -> None:
+    monkeypatch.setattr(serve_config, "resolve_config", lambda: _CONFIG)
+    monkeypatch.setattr(service, "foreground", lambda _config: "端末" if meanwhile == "foreground" else None)
+    monkeypatch.setattr(service, "_start_windows", lambda _config: pytest.fail("起動しない"))
+    if meanwhile == "stopped":
+        service_state.mark_stopped("user")
+    assert service.restart_for_update() is False
+    assert service_state.stopped_by() == ("user" if meanwhile == "stopped" else None)
+
+
+def test_a_start_that_never_answers_tells_how_to_apply_a_changed_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "_READY_SECONDS", 0.0)
+    monkeypatch.setattr(service, "_answers", lambda _config: False)
+    monkeypatch.setattr(service, "_run", lambda _argv, _failure: "")
+    with pytest.raises(ActionableError) as error:
+        service._start_linux(_CONFIG)
+    assert "`atk serve stop`の後に`atk serve start`" in (error.value.next_action or "")
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="systemdの操作はLinuxだけが行う")
 def test_linux_stop_lasts_until_the_next_start(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
@@ -85,6 +130,7 @@ def test_linux_stop_lasts_until_the_next_start(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(service, "_require_linux_unit", lambda: None)
     monkeypatch.setattr(service, "_systemctl_active", lambda: True)
     monkeypatch.setattr(service, "_answers", lambda _config: True)
+    monkeypatch.setattr(service, "foreground", lambda _config: None)
     monkeypatch.setattr(service, "_run", run)
 
     assert service.stop()

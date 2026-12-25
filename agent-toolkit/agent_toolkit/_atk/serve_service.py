@@ -44,6 +44,9 @@ _OPERATION_SECONDS = _READY_SECONDS + _STOP_SECONDS + 60.0
 _POLL_SECONDS = 0.2
 _COMMAND_SECONDS = 60.0
 _LOGS = "`atk serve logs`で起動の失敗を確かめて直し、`atk serve start`を再実行する"
+_RESTART = (
+    f"動いている間にポートを変えた後なら、`atk serve stop`の後に`atk serve start`を実行する。それでも応答しない時は、{_LOGS}"
+)
 _ENABLE = "`atk config set serve_service true`を実行してから`update-dotfiles`を実行する。端末で動かすだけなら`atk serve`を使う"
 
 
@@ -260,7 +263,7 @@ def _raise_not_ready(config: serve_config.ServeConfig) -> None:
     raise ActionableError(
         f"atk serveを起動したが、{_READY_SECONDS:.0f}秒待っても{config.host}:{config.port}が応答しない"
         + (f": {detail}" if detail else ""),
-        next_action=_LOGS,
+        next_action=_RESTART,
     )
 
 
@@ -301,12 +304,28 @@ def _require_enabled() -> None:
         )
 
 
-def _reject_foreground(config: serve_config.ServeConfig) -> None:
+def foreground(config: serve_config.ServeConfig) -> str | None:
+    """サービスではないものが待受のポートを使っていれば、何が使っているかを返す。
+
+    稼働中の記録を残さない前の版は、ポートの応答で見つける。
+    Linuxでは、入れ替える前のサービスも記録を残していないため、systemdの状態と合わせて見分ける。
+    pyfltr: allow-comment(判断の理由)
+    """
     server = running(config.port)
-    if server is not None and not server.service:
+    if server is not None:
+        if server.service:
+            return None
+        return f"端末で起動したatk serveがポート{config.port}で動いている（PID {server.pid}）"
+    if not _answers(config) or (sys.platform != "win32" and _systemctl_active()):
+        return None
+    return f"端末で起動した前の版のatk serveか、ほかのプログラムが、ポート{config.port}を使っている"
+
+
+def _reject_foreground(config: serve_config.ServeConfig) -> None:
+    if (holder := foreground(config)) is not None:
         raise ActionableError(
-            Check.OWNER.explain(f"端末で起動したatk serveがポート{config.port}で動いている（PID {server.pid}）"),
-            next_action="その端末でCtrl+Cを押して止めてから、`atk serve start`を再実行する",
+            Check.OWNER.explain(holder),
+            next_action="その端末でCtrl+Cを押して（ほかのプログラムなら終了して）から、`atk serve start`を再実行する",
         )
 
 
@@ -340,12 +359,16 @@ def stop() -> bool:
         return active
 
 
-def restart_for_update() -> None:
+def restart_for_update() -> bool:
     """`update-dotfiles`がWindowsで新しい版へ入れ替える。Linuxの入れ替えは、`dotfiles`側のsystemdの設定工程が行う。
+    更新が版を調べている間に、ユーザーが止めたか端末で起動した時は、触れずにFalseを返す。
     pyfltr: allow-comment(判断の理由)
     """
     config = serve_config.resolve_config()
     with operation():
+        if service_state.stopped_by() == "user" or foreground(config) is not None:
+            return False
         _stop_windows("update")
         service_state.clear_stopped()
         _start_windows(config)
+    return True
