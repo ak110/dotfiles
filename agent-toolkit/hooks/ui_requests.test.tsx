@@ -318,7 +318,6 @@ test(`Stop一覧から独立してREPL待機の期限を守る: ${expired}`, asy
   on("fs.exists", () => ({ value: true }));
   on("session.id", () => ({ value: "expiry-main" }));
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
-  on("command.register", (_$, e) => ({ value: { command: e.name } }));
   let observed: string[] = [];
   on("state.set", { plugin: "agent-toolkit", key: "backgroundWaits" }, async (_$, e, next) => {
     const result = await next(e);

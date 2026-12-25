@@ -63,7 +63,6 @@ Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと�
 Modsを使うにはCLIが2.1.287以降であることを`claude --version`で確認する。
 読み込み状況の確認と個別停止は`/plugin`のInstalledタブから行う（`disableAllHooks: true`は設定hookやstatuslineも止めるため個別停止を優先する。読み込み条件は[公式の読み込み条件](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)）。
 
-- 対話パネル（`/atk`）: agent-toolkitのModを読み込んだメインのターミナルのセッションで`/atk`を実行すると、担当の選択、指示の追送、effortの相対変更（次ターンから適用）、セッションと子孫の推定費用確認を行える
 - 再読み込みと再接続: Modを読み込んだセッションでは、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Modなしでは`/reload-plugins`・`/mcp`を使う）
 - 再起動をまたぐ待機: Mod有効のメインのセッションで単独バックグラウンド処理として`atk agents wait`を実行していた場合、手動の`/restart`や`/update`の後も同じセッションで待機を続ける。
   ほかのバックグラウンド処理とREPL内の実行は止めないため、それらの実行中は本体が再起動を拒否する場合がある
