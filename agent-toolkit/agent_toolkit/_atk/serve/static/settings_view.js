@@ -4,7 +4,7 @@ import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose, place,
-  offerRowDraft, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
+  offerRowDraft, readFailing, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
 } from "./settings_parts.js";
 import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
 import {confirmPublisher, createRepositorySection} from "./settings_repositories.js";
@@ -200,6 +200,10 @@ export function createSettingsView({content, navigation, actions}) {
       }
       if (!glatasksBusy) glatasksCard.connectButton.disabled = glatasksCard.connectDisabled;
     } catch {
+      if (readFailing(state.entries.get(""))) {
+        glatasksCard.retryButton.hidden = true;
+        return;
+      }
       glatasksCard.summaryValue.textContent = "取得失敗";
       glatasksCard.statusText.textContent = "連携状態を取得できませんでした。「再取得」を押してください。";
       glatasksCard.retryButton.hidden = false;
@@ -812,10 +816,8 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
   function renderHostFailures() {
-    const failures = state.names.filter(host => {
-      const entry = host && state.entries.get(host);
-      return entry && (entry.state === "error" || entry.retrying);
-    });
+    const failures = readFailing(state.entries.get("")) ? [] :
+      state.names.filter(host => host && readFailing(state.entries.get(host)));
     const stale = [...failureLines].filter(([host]) => !failures.includes(host));
     if (!failures.length) {
       leaveFailures(stale.map(([, line]) => line));
