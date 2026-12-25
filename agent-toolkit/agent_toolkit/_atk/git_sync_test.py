@@ -333,12 +333,13 @@ def test_pending_commit_count_distinguishes_remote_and_upstream_states(tmp_path:
     assert _atk_git_sync.pending_commit_count(repo) == 1
 
 
-@pytest.mark.parametrize("operation", ["pull", "push"])
+@pytest.mark.parametrize(("operation", "label"), [("pull", "プル"), ("push", "プッシュ")])
 @pytest.mark.usefixtures("remote_sync")
 def test_sync_failure_reports_recovery_steps_and_preserves_exception(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     operation: str,
+    label: str,
 ) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -357,7 +358,7 @@ def test_sync_failure_reports_recovery_steps_and_preserves_exception(
 
     assert exc_info.value is expected
     stderr = capsys.readouterr().err
-    assert f"private-notesの{operation}に失敗した: {repo.resolve()}" in stderr
+    assert f"private-notesの{label}に失敗した: {repo.resolve()}" in stderr
     assert f"確認: `git -C {repo.resolve()} status`" in stderr
     assert "失敗した`atk`操作を再実行" in stderr
 

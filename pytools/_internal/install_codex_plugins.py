@@ -326,7 +326,7 @@ def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plug
                     logger.info(log_format.format_status("codex", f"{' '.join(args)}: {output}"), extra=log_format.LOG_ONLY)
                 operation = " ".join(args[:-1])
                 raise RuntimeError(
-                    f"Codex {operation}に失敗。旧版を保持。"
+                    f"`codex {operation}`に失敗。旧版を保持。"
                     f"update-dotfiles logsで、{operation}を含むcodexの行を確認してください。"
                 )
         staged = directory / "plugins/cache" / marketplace / plugin / destination.name

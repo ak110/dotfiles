@@ -121,7 +121,7 @@ BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
 )
 CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     "`root`またはユーザー未指定のコンテナーへ、書き込み可能なホストのバインドマウントを渡している。"
-    "生成物が`root`所有でホストに残り、実行中のOSアカウントで削除できなくなる可能性がある。",
+    "生成物が`root`所有でホストに残り、実行中の`OS`アカウントで削除できなくなる可能性がある。",
     '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
     "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
     'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
