@@ -9,7 +9,7 @@ import argparse
 import datetime
 import sys
 
-from agent_toolkit._atk import config_settings, outcome
+from agent_toolkit._atk import config_keys, outcome
 
 from pytools._internal import removal_registry, removed_paths
 from pytools._internal import update_claude_settings as ucs
@@ -17,8 +17,8 @@ from pytools._internal import update_claude_settings as ucs
 
 def tables() -> dict[str, list[removal_registry.HasRegistered]]:
     return {
-        "config_settings.RENAMED_KEYS": list(config_settings.RENAMED_KEYS.values()),
-        "config_settings.SHARED_COPY": [config_settings.SHARED_COPY],
+        "config_keys.RENAMED_KEYS": list(config_keys.RENAMED_KEYS.values()),
+        "config_keys.SHARED_COPY": [config_keys.SHARED_COPY],
         "removed_paths._REMOVED_PATHS": [entry for entries in removed_paths._REMOVED_PATHS.values() for entry in entries],  # noqa: SLF001
         "removed_paths._REMOVED_PATHS_IF_CONTENT": [
             entry
@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "次の操作: 報告された項目をpytools/_internal/removed_paths.pyと"
             "pytools/_internal/update_claude_settings.pyと"
-            "agent-toolkit/agent_toolkit/_atk/config_settings.pyの表から外してコミットする。"
+            "agent-toolkit/agent_toolkit/_atk/config_keys.pyの表から外してコミットする。"
             "SHARED_COPYは、参照する移行の処理も一緒に外す",
             file=sys.stderr,
         )

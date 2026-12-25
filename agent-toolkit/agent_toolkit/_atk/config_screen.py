@@ -8,6 +8,7 @@ from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
     config_defaults,
+    config_descriptions,
     config_env,
     config_repositories_cli,
     config_stage_models,
@@ -156,7 +157,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             if isinstance(error, _next_action.ActionableError):
                 failure += f"。次の操作: {error.next_action}"
         source = config_verify.mutable_source(key, local, shared, temporary)
-        description = _config_settings.setting_description(key)
+        description = config_descriptions.setting_description(key)
         settings[key] = {
             "effective": env_values.public(key, effective) if isinstance(effective, str) else effective,
             **({"error": failure} if failure else {}),
@@ -175,7 +176,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
                 if key in env_values.SECRET_LINE_KEYS
                 else {}
             ),
-            "format": _config_settings.setting_format(key),
+            "format": config_descriptions.setting_format(key),
             "choices": _config_settings.SETTING_CHOICES.get(key),
             **({"secret": True} if key in env_values.GEMINI_KEYS else {}),
             **({"multiline": True} if key == env_values.PROTECTED_ENV_NAMES else {}),

@@ -5,7 +5,13 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import config_resolution, config_settings, config_stage_models, launch_admission_port
+from agent_toolkit._atk import (
+    config_descriptions,
+    config_resolution,
+    config_settings,
+    config_stage_models,
+    launch_admission_port,
+)
 from agent_toolkit._common import (
     claude_usage_limit,
     codex_fast_mode,
@@ -540,8 +546,8 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, list
                 "value": config_resolution.resolve_mutable_setting(key, account=account),
                 "origin": _setting_origin(key, account),
                 "choices": list(config_settings.SETTING_CHOICES.get(key, ())),
-                "description": config_settings.setting_description(key),
-                "format": config_settings.setting_format(key),
+                "description": config_descriptions.setting_description(key),
+                "format": config_descriptions.setting_format(key),
             }
             for key in keys
         ]

@@ -7,7 +7,7 @@ import subprocess
 import time
 import typing
 
-from agent_toolkit._atk import config, config_screen, config_settings, git_sync
+from agent_toolkit._atk import config, config_descriptions, config_screen, config_settings, git_sync
 from agent_toolkit._atk.ssh import ssh_mux, ssh_transport
 from agent_toolkit._atk.ssh.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS, stderr_excerpt
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -339,8 +339,8 @@ def remote_snapshot(
         settings[key] = {
             "effective": value,
             "saved": value,
-            "description": config_settings.setting_description(key) if known else "",
-            "format": config_settings.setting_format(key) if known else "",
+            "description": config_descriptions.setting_description(key) if known else "",
+            "format": config_descriptions.setting_format(key) if known else "",
             "choices": config_settings.SETTING_CHOICES.get(key),
             "read_only": not known or key == "repositories" or not LEGACY_TOKEN.fullmatch(value),
         }

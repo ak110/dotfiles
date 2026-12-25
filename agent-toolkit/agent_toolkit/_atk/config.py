@@ -24,6 +24,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.config_keys import CONNECTION_KINDS
 from agent_toolkit._atk.config_resolution import (
     claude_weekly_guard_enabled,
     codex_auto_reset_enabled,
@@ -39,7 +40,6 @@ from agent_toolkit._atk.config_resolution import (
     resolve_mutable_setting,
 )
 from agent_toolkit._atk.config_settings import (
-    CONNECTION_KINDS,
     MODEL_TYPES,
     ConfiguredRepository,
     atomic_write,

@@ -21,7 +21,7 @@ from agent_toolkit._atk import (
     publisher,
 )
 from agent_toolkit._atk.wi import background_sync, sync
-from agent_toolkit._common import agents_generation_index, next_action, state_paths
+from agent_toolkit._common import agents_generation_index, next_action, state_paths, usage_settings
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 from agent_toolkit._testing.user_directories import replace_user_directories
@@ -498,7 +498,7 @@ def test_writing_preference_reaches_other_clone(hosts, capsys):
     assert _main(hosts.tmp_path, "config", "get", "write_models") == 0
     assert capsys.readouterr().out.strip() == candidates
     assert {key for key in config_settings.SHARED_SETTING_KEYS if key.endswith("_models")} == set(
-        config_settings.usage_settings.STAGE_MODEL_KEYS
+        usage_settings.STAGE_MODEL_KEYS
     )
 
 
