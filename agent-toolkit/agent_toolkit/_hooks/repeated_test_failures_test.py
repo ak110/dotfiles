@@ -127,6 +127,28 @@ _RUNNERS = {
         "test codec::reads ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; finished in {0}s\n"
         "   Doc-tests codec\ntest result: ok. 0 passed; 0 failed; 0 ignored; finished in 0.00s",
     ),
+    "vitest-projects": (
+        "src/a.test.ts > 合計",
+        " FAIL  |node| src/a.test.ts > 合計\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n   Duration  {0}s",
+        " Test Files  1 passed (1)\n      Tests  1 passed (1)\n   Duration  {0}s",
+    ),
+    "vitest-colored-projects": (
+        "src/a.test.ts > 合計",
+        " FAIL   dom  src/a.test.ts > 合計\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n   Duration  {0}s",
+        " Test Files  1 passed (1)\n      Tests  1 passed (1)\n   Duration  {0}s",
+    ),
+    "playwright-all-failed": (
+        "e2e/login.spec.ts:3:1 › ログイン",
+        "  ✘  1 [chromium] › e2e/login.spec.ts:3:1 › ログイン ({0}s)\n\n  1 failed\n    [chromium] › e2e/login.spec.ts",
+        "  1 passed ({0}s)",
+    ),
+    "cargo-equal-binaries": (
+        "reads",
+        "test a ... ok\ntest result: ok. 2 passed; 0 failed; finished in 0.00s\n"
+        "test reads ... FAILED\ntest result: FAILED. 1 passed; 1 failed; finished in 0.00s",
+        "test a ... ok\ntest result: ok. 2 passed; 0 failed; finished in 0.00s\n"
+        "test reads ... ok\ntest result: ok. 2 passed; 0 failed; finished in 0.00s",
+    ),
 }
 
 
@@ -145,6 +167,14 @@ def test_last_lines_of_a_failed_run_keep_the_count(tmp_path, runner) -> None:
     last = "\n".join(failed.format(1.3).splitlines()[-3:])
     assert _failures(tmp_path, *failures, ("make test | tail -3", last)) == {name: 2}
     assert _failures(tmp_path, *failures, ("make other", "  1 passed (1.0s)\n   Duration  1.0s")) == {name: 2}
+
+
+def test_logs_without_durations_are_told_apart_by_the_run_that_wrote_them(tmp_path) -> None:
+    name, failed, _passed = _RUNNERS["playwright-all-failed"]
+    output = failed.format("1.0")
+    run, read = ("npx playwright test > e.log", ""), ("cat e.log", output)
+    assert _failures(tmp_path, run, read, read) == {}
+    assert _failures(tmp_path, run, read, run, read) == {name: 2}
 
 
 def test_each_worker_is_judged_by_its_own_record(tmp_path) -> None:

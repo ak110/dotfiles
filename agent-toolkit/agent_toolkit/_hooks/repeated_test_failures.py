@@ -19,18 +19,11 @@ _ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 _FAILED = (
     re.compile(r"^(?:FAILED|ERROR)\s+(\S+::\S+)", re.MULTILINE),
     re.compile(r"^\s*(?:\d+:)?\s*✘\s+\d+\s+(?:\[[^\]]+\]\s+›\s+)?(.+?)(?:\s+\([\d.]+m?s?\))?\s*$", re.MULTILINE),
-    re.compile(r"^\s*FAIL\s+(\S+\.(?:test|spec)\.\S+(?:\s+>\s+.+)?)$", re.MULTILINE),
+    re.compile(r"^\s*FAIL\s+(?:(?:\|[^|\n]+\||[\w-]+)\s+)?(\S+\.(?:test|spec)\.\S+(?:\s+>\s+.+)?)$", re.MULTILINE),
     re.compile(r"^test (\S+) \.\.\. FAILED", re.MULTILINE),
 )
-_RUN_SUMMARY = re.compile(
-    r"^.*(?:\b\d+ (?:failed|passed)\b.* in [\d.]+s|test result: .* finished in [\d.]+s|^\s*Duration\s+[\d.]+m?s"
-    r"|^\s*\d+ (?:passed|failed) \([\d.]+m?s?\)).*$",
-    re.MULTILINE,
-)
-
-
-_COUNT_LINE = re.compile(
-    r"^(?:.*\b\d+ (?:failed|passed|errors?)\b.* in [\d.]+s.*|.*test result: .*|\s*Tests\s+\d.*"
+_RESULT_LINE = re.compile(
+    r"^(?:.*\b\d+ (?:failed|passed|errors?)\b.* in [\d.]+s.*|.*test result: .*|\s*Tests\s+\d.*|\s*Duration\s+[\d.]+m?s.*"
     r"|\s*\d+ (?:failed|passed)(?:\s+\([\d.]+m?s?\))?\s*)$",
     re.MULTILINE,
 )
@@ -79,6 +72,11 @@ class _Run(NamedTuple):
     output: str
 
 
+class _Logged(NamedTuple):
+    order: int
+    command: str
+
+
 def repeated_failures(payload: dict, since: float) -> dict[str, int]:
     """`since`の後の別々の実行で繰り返し失敗し、その後に成功を観測していない試験と、失敗した回数を返す。
 
@@ -87,30 +85,41 @@ def repeated_failures(payload: dict, since: float) -> dict[str, int]:
     """
     counts: dict[str, int] = {}
     sizes: dict[str, int] = {}
-    seen: dict[str, set[str | None]] = {}
-    logs: dict[str, str] = {}
-    for command, text in _runs(payload, since):
+    shown_by: dict[str, set[str | None]] = {}
+    read: set[int] = set()
+    logs: dict[str, _Logged] = {}
+    for order, (command, text) in enumerate(_runs(payload, since)):
         display = command is None or _only_displays(command)
         if command is not None and not display:
-            logs.update(dict.fromkeys(_REDIRECT.findall(command), command))
+            logs.update(dict.fromkeys(_REDIRECT.findall(command), _Logged(order, command)))
         clean = _ESCAPE.sub("", text)
-        summaries = _RUN_SUMMARY.findall(clean)
-        if not summaries:
+        lines = _RESULT_LINE.findall(clean)
+        if not lines:
             continue
-        # 速い試験は所要まで同じ集計行になるため、同じコマンドの再実行は別の実行として数える。
-        # pyfltr: allow-comment(判断の理由)
-        if (commands := seen.setdefault(summaries[-1], set())) and (display or command not in commands):
+        # 速い試験や、全部が失敗したPlaywrightは、別の実行でも集計行が同じになる。
+        # 同じ集計行を別の実行と数えるのは、同じコマンドの再実行と、別の実行が書いたと分かるログの表示に限る。
+        # pyfltr: allow-comment(外部制約)
+        logged = _logged(command, logs) if display else _Logged(order, command or "")
+        commands = shown_by.setdefault(lines[-1], set())
+        if logged is not None and display:
+            reread = logged.order in read
+        else:
+            reread = bool(commands) and (display or command not in commands)
+        if reread:
             continue
         commands.add(command)
+        if logged is not None:
+            read.add(logged.order)
         failed = {name.strip() for pattern in _FAILED for name in pattern.findall(clean)}
-        # cargoは試験の実行ファイルごと、VitestとPlaywrightは所要と別の行に、件数を出す。 pyfltr: allow-comment(外部制約)
-        found = [_COUNT.findall(line) for line in set(_COUNT_LINE.findall(clean))]
-        size = sum(int(count) for line in found for count, _kind in line)
+        # cargoは試験の実行ファイルごとに集計行を出し、速い試験では同じ行が並ぶ。 pyfltr: allow-comment(外部制約)
+        distinct = lines if any("test result:" in line for line in lines) else dict.fromkeys(lines)
+        found = [count for line in distinct for count in _COUNT.findall(line)]
+        size = sum(int(count) for count, _kind in found)
         for name in failed:
             counts[name] = counts.get(name, 0) + 1
             sizes[name] = size
-        ran = (_logged_command(command, logs) if display else command) or ""
-        shown = bool(found) and sum(int(count) for line in found for count, kind in line if kind == "failed") <= len(failed)
+        ran = "" if logged is None else logged.command
+        shown = bool(found) and sum(int(count) for count, kind in found if kind == "failed") <= len(failed)
         if shown:
             counts = {
                 name: count
@@ -128,7 +137,7 @@ def _only_displays(command: str) -> bool:
     return True
 
 
-def _logged_command(command: str | None, logs: dict[str, str]) -> str | None:
+def _logged(command: str | None, logs: dict[str, _Logged]) -> _Logged | None:
     if command is None:
         return None
     try:
