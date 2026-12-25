@@ -2,7 +2,7 @@
   "case": "cli-help-current-value",
   "kind": "single",
   "source": {
-    "adaptation": "実ヘルプの値と照会手段の違いを読み取り専用の合成キューに移した。試行記録はcomparisons.jsonlを参照すること。"
+    "adaptation": "実ヘルプの値と照会手段の違いを読み取り専用の合成キューに移した。"
   },
   "conditions": [
     "before",

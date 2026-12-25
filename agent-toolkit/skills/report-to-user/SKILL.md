@@ -97,7 +97,7 @@ process-loopの`judgment lane-reason`とAWIの先行適用は、後任への引�
 
 #### 進捗点検
 
-途中経過や改善点の処置状況を報告する時と、30分点検通知（`source="progress-self-check"`）を受けた時は、`agent-toolkit:report-to-user/references/progress.md`で該当する書式と点検手順を確認する。
+途中経過や改善点の処置状況を報告する時と、30分ごとの点検の通知（`source="progress-self-check"`）を受けた時は、`agent-toolkit:report-to-user/references/progress.md`で書式と対応を確認する。
 
 ## 注意点
 

@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import pathlib
-import time
 import uuid
 from collections.abc import Callable, Generator, Iterable
 
@@ -146,7 +145,6 @@ def _save_start(
     private_notes: pathlib.Path,
     entries: tuple[EntryRecord, ...],
     configured_start: ConfiguredStart,
-    ready_by_target: dict[str, list[str]] | None,
 ) -> None:
     digest = save(directory / "baseline.json", entries)
     pending_at_start = sorted(
@@ -174,7 +172,6 @@ def _save_start(
         "digest": digest,
         "unanswered": sorted(unanswered),
         "pending_at_start": pending_at_start,
-        **({"ready": ready_by_target, "ready_checked_at": time.time()} if ready_by_target is not None else {}),
     }
     atomic_write(directory / "source.json", json.dumps(source, ensure_ascii=False).encode())
 
@@ -187,7 +184,6 @@ def record_list_start(
     candidate_list: bool,
     output: pathlib.Path | None,
     configured_output: bool,
-    ready_by_target: dict[str, list[str]] | None = None,
 ) -> bool:
     if not candidate_list and output is None:
         return False
@@ -215,7 +211,7 @@ def record_list_start(
                 if not session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location}):
                     raise OSError("初回取得の保存先を記録できなかった")
             if registered is None and _claim_or_record_failure(directory, session_id):
-                _save_start(directory, private_notes, entries, configured_start, ready_by_target)
+                _save_start(directory, private_notes, entries, configured_start)
     except (OSError, ActionableError) as error:
         _unavailable(f"処理の開始時集合を保存できない: {error}", output)
         return True
@@ -270,7 +266,6 @@ def progress_sources(session_id: str) -> dict:
         return {}
     if not isinstance(source, dict):
         raise ValueError(Check.MISTAKE.explain("開始時集合の登録にJSONオブジェクトが必要"))
-    ready = source.get("ready")
     return {
         json.dumps([repo, branch]): {
             "repo": repo,
@@ -280,8 +275,6 @@ def progress_sources(session_id: str) -> dict:
             "digest": source["digest"],
             "unanswered": source["unanswered"],
             "pending_at_start": source.get("pending_at_start", []),
-            "ready_checked_at": source.get("ready_checked_at"),
-            "ready": ready.get(json.dumps([repo, branch])) if isinstance(ready, dict) else None,
         }
         for repo, branch in source["targets"]
     }

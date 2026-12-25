@@ -1,6 +1,4 @@
 import datetime
-import json
-import uuid
 from pathlib import Path
 
 import pytest
@@ -10,7 +8,6 @@ from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
-from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._testing import git_repository
 
 
@@ -35,32 +32,9 @@ def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
         ReadinessResult(ready=names[3:]),
         tmp_path,
     )
-    result = progress_self_check.time_overruns(snapshot, {**starts, names[4]: 3200.0}, 4000.0)
+    result = progress_findings.time_overruns(snapshot, {**starts, names[4]: 3200.0}, 4000.0)
     assert result == (((names[4], 800.0, 600.0, 3),), (names[6],))
-    assert progress_self_check.time_overruns(snapshot, None, 4000.0) is None
-
-
-@pytest.mark.parametrize(
-    ("status", "result", "message"),
-    [
-        (0, {"wrapper_exit_code": 0}, None),
-        (7, {"wrapper_exit_code": 7}, "統合検証が失敗"),
-        (124, {"wrapper_exit_code": 124, "timed_out": True}, "統合検証が時間切れ"),
-        (7, {"wrapper_exit_code": 7, "git_head": "b" * 40}, "統合検証の結果未確認"),
-        (7, None, "統合検証の結果未確認"),
-        (None, None, "統合検証の結果未確認"),
-    ],
-)
-def test_verification_uses_current_owned_record(tmp_path, status, result, message):
-    head = "a" * 40
-    path = tmp_path / "record.json"
-    if result is not None:
-        path.write_text(json.dumps({"git_head": head, **result}), encoding="utf-8")
-    receipt = {"record_path": str(path), "child_exit_code": status}
-    if status is not None:
-        receipt["wrapper_exit_code"] = status
-    record = {"integration": {"phase": "verified", "new_head": head, "results": {"verification-project-0": receipt}}}
-    assert progress_evidence._verification_failure(record, tmp_path) == ((head, message) if message else None)
+    assert progress_findings.time_overruns(snapshot, None, 4000.0) is None
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -195,7 +169,7 @@ def test_wi_elapsed_uses_same_target_median_without_write_size_bucketing(tmp_pat
     scope = RepositorySnapshot(
         ConfiguredRepository(key, tmp_path, tmp_path / ".git"), (*records, *pending), ReadinessResult(), tmp_path
     )
-    result = progress_self_check.time_overruns(scope, starts, 1800.0, completed=frozenset({names[6]}))
+    result = progress_findings.time_overruns(scope, starts, 1800.0, completed=frozenset({names[6]}))
     assert result == (((names[4], 800.0, 300.0, 4), (names[5], 800.0, 300.0, 4)), ())
 
 
@@ -218,70 +192,3 @@ def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_pa
     assigned.publication_results[tmp_path] = (10.0, issue, None)
     findings = progress_evidence_lifecycle.publication_problems(snapshot, assigned)
     assert findings == ((f"{a.key}、{b.key}", f"公開結果の系統を未確認（{issue}）"),)
-
-
-def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, capsys):
-    from agent_toolkit import atk
-    from agent_toolkit._atk.wi import listing
-    from agent_toolkit._atk.wi.formatters import NewWorkItem
-    from agent_toolkit._common import session_state
-
-    sid = str(uuid.uuid4())
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
-    assert session_state.update_state(sid, session_state.set_process_wi_invoked)
-    for key in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION"):
-        monkeypatch.delenv(key, raising=False)
-    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
-    overrun_names = [f"20261201-010000-{index:03}.md" for index in range(1, 25)]
-    old_names = [f"20261201-030000-{index:03}.md" for index in range(1, 9)]
-    uwi_names = [f"20261201-040000-{index:03}.md" for index in range(1, 13)]
-    new_wis = (
-        NewWorkItem("20261201-050000-001.md", "implement", True, "inbox"),
-        NewWorkItem("20261201-050000-002.md", "implement", True, "inbox"),
-        NewWorkItem("20261201-050000-003.md", "process-wi", True),
-        *(NewWorkItem(f"20261201-060000-{index:03}.md", "process-loop", False) for index in range(1, 16)),
-        *(NewWorkItem(name, "process-loop", False, answered_inbox=True) for name in uwi_names),
-    )
-    entries = (
-        *((Path(name), repo.key, "", "processing", "awi") for name in overrun_names),
-        *((Path(name), repo.key, "", "inbox", "awi") for name in old_names),
-        *((Path(name), repo.key, "\n## 回答\n\n案Aを採用する。\n", "inbox", "uwi") for name in uwi_names),
-    )
-    assigned = progress_evidence.Assignments(complete=True)
-    assigned.targets.add(repo.key)
-    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
-    overdue = tuple((name, 10000.0 + index * 60, 600.0, 3) for index, name in enumerate(overrun_names))
-    monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ("長い未確認理由" * 200,) * 42))
-    scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
-    snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
-    monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: snapshot)
-
-    before_state = session_state.read_state(sid)
-    with pytest.raises(SystemExit) as exited:
-        atk.main(["run-script", "progress-check-detail", "--", "--session-id", sid, "--json"], home=tmp_path)
-    assert exited.value.code == 0
-    detail = json.loads(capsys.readouterr().out)
-    assert detail["pending_merge"]["count"] == 3
-    assert detail["new_wi"]["count"] == 15
-    assert detail["answered_uwi"]["count"] == 12
-    assert detail["overrun"]["count"] == 24
-    assert session_state.read_state(sid) == before_state
-
-    with pytest.raises(SystemExit) as filtered_exit:
-        atk.main(
-            ["run-script", "progress-check-detail", "--", "--session-id", sid, "--category", "overrun", "--json"],
-            home=tmp_path,
-        )
-    assert filtered_exit.value.code == 0
-    filtered = json.loads(capsys.readouterr().out)
-    assert list(filtered.keys()) == ["overrun", "snapshot"]
-    assert len(filtered["overrun"]["items"]) == 24
-
-    with pytest.raises(SystemExit) as unknown_exit:
-        atk.main(
-            ["run-script", "progress-check-detail", "--", "--session-id", sid, "--category", "no_such_kind"],
-            home=tmp_path,
-        )
-    assert unknown_exit.value.code == 2
-    stderr = capsys.readouterr().err
-    assert "未知の種類" in stderr and "overrun" in stderr and "new_wi" in stderr

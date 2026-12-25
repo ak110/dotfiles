@@ -25,16 +25,39 @@ def posted_content_not_checked(locations: Sequence[str]) -> NoticeText:
     return notice._replace(body=notice.body.format(locations="、".join(f"`{location}`" for location in locations[:8])))
 
 
-def progress_self_check(*, elapsed: str | None, previous: str | None, substance: str, answered: str) -> NoticeText:
-    elapsed_text = (
-        templates.ASSEMBLY["PROGRESS_SELF_CHECK_ELAPSED_TEXT"].format(elapsed=elapsed)
-        if elapsed is not None
-        else templates.ASSEMBLY["PROGRESS_SELF_CHECK_ELAPSED_TEXT_2"]
-    )
-    previous_text = (
-        templates.ASSEMBLY["PROGRESS_SELF_CHECK_PREVIOUS_TEXT"].format(previous=previous) if previous is not None else ""
-    )
-    return NoticeText(elapsed_text + previous_text + substance + answered)
+_LISTED = 5
+
+
+def _listed(items: Sequence[str]) -> str:
+    rest = len(items) - _LISTED
+    return "、".join(items[:_LISTED]) + (templates.ASSEMBLY["LISTED_REST"].format(count=rest) if rest > 0 else "")
+
+
+def repeated_test_failures(*, failures: Mapping[str, int]) -> str:
+    ordered = sorted(failures.items(), key=lambda item: (-item[1], item[0]))
+    tests = [templates.ASSEMBLY["REPEATED_TEST_FAILURE"].format(test=test, count=count) for test, count in ordered]
+    return templates.ASSEMBLY["REPEATED_TEST_FAILURES"].format(tests=_listed(tests))
+
+
+def answered_uwis(*, names: Sequence[str]) -> str:
+    return templates.ASSEMBLY["ANSWERED_UWIS"].format(names="、".join(names))
+
+
+def answered_uwis_unknown(*, error: str) -> str:
+    return templates.ASSEMBLY["ANSWERED_UWIS_UNKNOWN"].format(error=error)
+
+
+def orphan_worktrees(*, removable: Sequence[str], retained: Sequence[str]) -> str:
+    lines = [
+        templates.ASSEMBLY[key].format(paths=_listed([f"`{path}`" for path in paths]))
+        for key, paths in (("ORPHAN_WORKTREES_REMOVABLE", removable), ("ORPHAN_WORKTREES_RETAINED", retained))
+        if paths
+    ]
+    return "\n".join(lines)
+
+
+def orphan_worktrees_unknown(*, error: str) -> str:
+    return templates.ASSEMBLY["ORPHAN_WORKTREES_UNKNOWN"].format(error=error)
 
 
 def awaiting_result_summary(awaiting: dict[str, int]) -> str:
