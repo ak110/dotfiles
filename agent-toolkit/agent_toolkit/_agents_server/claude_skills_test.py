@@ -53,6 +53,18 @@ def _exec_prompt(tmp_path: pathlib.Path) -> str:
     return launch_requests.task_document_request(str(document), params)[1]
 
 
+@pytest.mark.parametrize(
+    ("role", "ttl"),
+    [("process-loop-audit", "5m"), ("wi-draft-review", "5m"), ("add-wi", None), ("exec", None), ("exec-review", None)],
+)
+def test_only_roles_without_long_pauses_use_the_short_prompt_cache(project: pathlib.Path, role: str, ttl: str | None) -> None:
+    document = task_documents.require_role_document(pathlib.Path(claude_skills.__file__).parents[2], role)
+    prompt = f"{task_documents.task_prompt_header(document)}\n入力:\n"
+    options = claude._build_options(str(project), "model", "high", "saved-session", handoff_prompt=prompt)
+    assert options.env.get("CLAUDE_CODE_PROMPT_CACHE_TTL") == ttl
+    assert options.env["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"] == "1h"
+
+
 def test_declared_role_keeps_every_skill_outside_our_plugins(tmp_path: pathlib.Path, project: pathlib.Path) -> None:
     options = claude._build_options(str(project), "model", "high", handoff_prompt=_exec_prompt(tmp_path))
     names = set(options.skills)

@@ -19,6 +19,7 @@ import tempfile
 import threading
 import traceback
 import typing
+import warnings
 from collections.abc import Callable, Generator, Iterable, Mapping
 
 import platformdirs
@@ -98,6 +99,36 @@ def without_parent_venv_path(path_value: str) -> str:
     return os.pathsep.join(entry for entry in path_value.split(os.pathsep) if entry not in _HOST_VENV_BINARIES)
 
 
+def without_mise_shims(path_value: str) -> str:
+    """PATHのうちmiseのshimのディレクトリを、miseが解決した実体のディレクトリへ置き換える。
+    shimはmiseを起動し、隔離したHOMEではホストの設定を未信頼として止まるか、隔離した保存先へツールを導入し始める。
+    ホストの保存先を試験へ渡すと、削除・導入を行う製品コードの試験がホストのツールを変えうるため、渡さずに済む形にする。
+    pyfltr: allow-comment(判断の理由)
+    """
+    environment = build_host_environ()
+    shims = pathlib.Path(storage_locations.mise_directories(environment)["MISE_DATA_DIR"], "shims")
+    entries = path_value.split(os.pathsep)
+    if not any(entry and pathlib.Path(entry) == shims for entry in entries):
+        return path_value
+    mise = shutil.which("mise", path=path_value)
+    if mise is None:
+        return path_value
+    resolved = subprocess.run(
+        [mise, "bin-paths"], env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+    )
+    if resolved.returncode != 0:
+        warnings.warn(f"miseのshimを実体へ置き換えられない: {resolved.stderr.strip()}", stacklevel=2)
+        return path_value
+    binaries = resolved.stdout.splitlines()
+    return os.pathsep.join(
+        item for entry in entries for item in (binaries if entry and pathlib.Path(entry) == shims else [entry])
+    )
+
+
+def _host_path_without_agent_clis(link_root: pathlib.Path) -> str:
+    return build_isolated_path(without_mise_shims(without_parent_venv_path(_HOST_ENVIRON.get("PATH", ""))), link_root)
+
+
 def build_isolated_path(path_value: str, link_root: pathlib.Path) -> str:
     """PATHのうちエージェントCLIを含むディレクトリを、CLI以外の項目へのリンクだけを持つディレクトリへ置き換える。
     ディレクトリごと外すと、同じ場所にある`uv`などテストが使うツールまで解決できなくなるため、CLI以外の項目はシンボリ
@@ -132,9 +163,7 @@ def build_isolated_path(path_value: str, link_root: pathlib.Path) -> str:
 
 @pytest.fixture(name="_isolated_path_value", scope="session")
 def isolated_path_value(tmp_path_factory: pytest.TempPathFactory) -> str:
-    return build_isolated_path(
-        without_parent_venv_path(_HOST_ENVIRON.get("PATH", "")), tmp_path_factory.mktemp("isolated-path")
-    )
+    return _host_path_without_agent_clis(tmp_path_factory.mktemp("isolated-path"))
 
 
 @pytest.fixture(name="_isolate_development_state", autouse=True)
@@ -440,8 +469,7 @@ def isolated_development_state(root: pathlib.Path) -> Generator[None]:
     # pyfltr: allow-comment(判断の理由)
     links = pathlib.Path(tempfile.mkdtemp(prefix="isolated-path-", dir=root))
     with pytest.MonkeyPatch.context() as monkeypatch:
-        path_value = build_isolated_path(without_parent_venv_path(_HOST_ENVIRON.get("PATH", "")), links)
-        apply_development_state_isolation(root, monkeypatch, path_value)
+        apply_development_state_isolation(root, monkeypatch, _host_path_without_agent_clis(links))
         yield
 
 
