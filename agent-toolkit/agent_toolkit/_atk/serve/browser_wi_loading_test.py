@@ -21,6 +21,14 @@ pytestmark = [
 ]
 
 
+async def _hold_push_check(route: playwright.async_api.Route, *, release: asyncio.Event) -> None:
+    if route.request.method == "POST":
+        await release.wait()
+        await route.fulfill(json={"subscribed": True})
+    else:
+        await route.continue_()
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHarness) -> None:
@@ -140,6 +148,34 @@ async def test_switching_does_not_wait_after_an_operation(browser_harness: _Brow
         await page.get_by_role("radio", name="通常表示", exact=True).check()
         await expect(normal).to_be_visible()
         await expect(page.locator("#wi-state-counts")).to_be_visible()
+        await started.wait()
+    finally:
+        release.set()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_switching_does_not_wait_after_checking_the_push_subscription(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.add_init_script(
+        """PushManager.prototype.getSubscription = async () => ({endpoint: "https://fcm.googleapis.com/fcm/send/fixture"});"""
+    )
+    release_check = asyncio.Event()
+    await page.route("**/api/web-push", functools.partial(_hold_push_check, release=release_check))
+    async with page.expect_request_finished(lambda request: "/api/entries?view=waiting" in request.url):
+        await page.goto(browser_harness.base_url + "/")
+    normal = page.locator('.entry-select[data-key="awi.md"]')
+    waiting = page.locator('.entry-select[data-key="question.md"]')
+    await expect(normal).to_be_visible()
+    release_check.set()
+    await expect(page.get_by_role("button", name="Web Pushを解除")).to_be_visible()
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/entries?*", functools.partial(_hold_route, started=started, release=release))
+    try:
+        await page.get_by_role("radio", name="判断待ち", exact=True).check()
+        await expect(normal).to_have_count(0)
+        await expect(waiting).to_be_visible()
         await started.wait()
     finally:
         release.set()
