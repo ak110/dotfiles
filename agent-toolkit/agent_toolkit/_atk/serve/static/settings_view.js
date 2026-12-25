@@ -325,7 +325,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function budgetHosts(key, host) {
     const rowOf = name => {
-      const row = ready(name) && data(name).settings[key]?.account_row;
+      const row = state.entries.get(name)?.state !== "error" && data(name)?.settings?.[key]?.account_row;
       return row && data(name).shared_identity ? JSON.stringify([data(name).shared_identity, row.key]) : null;
     };
     const wanted = rowOf(host);

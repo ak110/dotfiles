@@ -7,7 +7,6 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage
-from agent_toolkit._atk.serve.browser_drafts_order_test import _RESYNC
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _open_setting,
     isolate_observation_refresh,
@@ -25,6 +24,9 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
+
+_READ_AGAIN = """["", "remote"].forEach(host => document.dispatchEvent(
+    new CustomEvent("atk-observation", {detail: {kind: "settings", host}})))"""
 
 
 @routed_responses
@@ -354,7 +356,7 @@ async def test_failed_refresh_keeps_the_field_being_edited(
     failed_screen = page.get_by_text("設定を取得できません", exact=False).filter(visible=True)
     value = "1"
     for broken in (True, False):
-        await page.evaluate(_RESYNC)
+        await page.evaluate(_READ_AGAIN)
         await expect(failed_host).to_have_count(int(broken))
         await expect(failed_screen).to_have_count(2 * int(broken))
         await expect(item).to_have_attribute("open", "")
@@ -363,6 +365,39 @@ async def test_failed_refresh_keeps_the_field_being_edited(
         await page.keyboard.type("0")
         value += "0"
         await expect(field).to_have_value(value)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_typing_a_deadline_scrolls_back_to_the_field_pushed_out_by_failures(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path
+) -> None:
+    snapshot = config_screen.settings_snapshot(tmp_path)
+    broken = False
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if broken:
+            await route.abort()
+        else:
+            await route.fulfill(json={**snapshot, "settings_state": "ready", "hosts": ["remote"]})
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.route("**/api/settings**", settings)
+    async with _at_viewport(page, 320, 640):
+        await page.goto(screen_harness.base_url + "/settings?group=temporary")
+        item = page.locator('[data-temporary-host=""]')
+        await _open_setting(item)
+        until = item.get_by_label("until", exact=True)
+        await until.fill("2099-03-04T05:06:07")
+        await until.evaluate("field => field.scrollIntoView({block: 'end'})")
+        broken = True
+        await page.evaluate(_READ_AGAIN)
+        await expect(page.locator('#settings-group-temporary [data-failed-host="remote"]')).to_be_attached()
+        await expect(until).not_to_be_in_viewport(ratio=1)
+        await page.keyboard.press("ArrowUp")
+        await expect(until).not_to_have_value("2099-03-04T05:06:07")
+        await expect(until).to_be_in_viewport(ratio=1)
 
 
 @routed_responses
@@ -387,7 +422,7 @@ async def test_refresh_keeps_the_retry_button_focused_beside_provider_warnings(
     retry = group.get_by_role("button", name="remoteの設定を再取得")
     await retry.focus()
     snapshot["provider_warnings"] = [{"message": "合成の警告2"}]
-    await page.evaluate(_RESYNC)
+    await page.evaluate(_READ_AGAIN)
     await expect(group.locator("[data-host-failures] + [data-provider-warning]")).to_contain_text("合成の警告2")
     await expect(retry).to_be_focused()
 

@@ -119,7 +119,10 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
           `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
         if (warning.textContent) warning.dataset.notice = warning.textContent;
       };
-      until.addEventListener("input", showWarning);
+      until.addEventListener("input", () => {
+        showWarning();
+        until.scrollIntoView({block: "nearest"});
+      });
       // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
       const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;

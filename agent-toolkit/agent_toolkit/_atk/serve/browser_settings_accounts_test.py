@@ -97,6 +97,42 @@ async def test_hosts_of_one_account_share_one_budget_field(
     await expect(summary).to_contain_text("browser-test・peer-a: 50")
 
 
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_shared_budget_is_saved_through_a_reachable_host(screen_harness: _ScreenHarness, tmp_path: pathlib.Path) -> None:
+    local = config_screen.settings_snapshot(tmp_path)
+    peer = json.loads(json.dumps(local))
+    peer.update(shared_identity="notes", settings_state="ready")
+    peer["settings"][_KEY].update(saved="30", effective="30", account_row={"key": _ROW, "saved": True})
+    down = False
+    saved_hosts: list[str] = []
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        host = "".join(name for name in ("peer-a", "peer-b") if f"host={name}" in route.request.url)
+        if down and host == "peer-a":
+            await route.fulfill(status=400, json={"error": "合成の失敗"})
+        elif route.request.method == "POST":
+            saved_hosts.append(host)
+            await route.fulfill(json={"saved": True})
+        else:
+            await route.fulfill(json={**(peer if host else local), "hosts": ["peer-a", "peer-b"]})
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.route("**/api/settings**", settings)
+    item = await _open_usage(page, screen_harness.base_url, 1280)
+    await _open_setting(item)
+    await expect(item.get_by_label("peer-a・peer-b", exact=True)).to_have_value("30")
+    down = True
+    await page.evaluate(
+        """document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "settings", host: "peer-a"}}))"""
+    )
+    await item.get_by_label("peer-b", exact=True).fill("50")
+    await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    assert saved_hosts == ["peer-b"]
+
+
 class _OneAccountRemotes(_FakeRemotes):
     def snapshot(self, host: str, **_kwargs: object):
         data, warning = super().snapshot(host)
