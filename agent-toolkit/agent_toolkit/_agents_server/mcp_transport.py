@@ -426,7 +426,7 @@ class AgentsServerMCP(MCPServer[None]):
                 if result == "unexpected_error" and isinstance(error, Exception):
                     exception_type = _unexpected_error_type(error)
                     _LOG.warning(
-                        "ツールの予期しない失敗: tool=%s type=%s reason=%s",
+                        logging_config.TOOL_FAILURE_MESSAGE,
                         params.name,
                         exception_type,
                         redact_secrets(str(error) or exception_type),

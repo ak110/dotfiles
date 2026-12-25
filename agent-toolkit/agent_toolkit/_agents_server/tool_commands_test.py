@@ -12,7 +12,7 @@ from mcp.types import CallToolResult, TextContent
 from agent_toolkit import atk
 from agent_toolkit._agents_server import legacy_service, service_owner_lookup, service_rpc, service_transport, tool_commands
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, delivery_class, runtime_environment
+from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, state_paths
 from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.legacy_registry import own_as
 
@@ -249,3 +249,12 @@ def test_cli_send_message_reuses_delivery_id_after_uncertain_failure(monkeypatch
     ids = [payload["params"]["arguments"]["delivery_id"] for _operation, payload, _timeout in sent]
     assert ids[0] == ids[1]
     assert ids[2] != ids[1]
+
+
+def test_unexpected_failure_is_logged_but_not_repeated_on_the_terminal(capfd: pytest.CaptureFixture[str]) -> None:
+    unknown = f"a2-{uuid.uuid4()}"
+    assert _run("kill", {"session_id": unknown}) == 1
+    printed = capfd.readouterr()
+    assert (printed.out + printed.err).count(f"unknown session: {unknown}") == 1
+    log = (state_paths.state_dir() / "agents-server.log").read_text(encoding="utf-8")
+    assert "ツールの予期しない失敗: tool=kill" in log
