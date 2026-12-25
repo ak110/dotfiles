@@ -127,7 +127,7 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 
 設定値の詳細は`Makefile`・`.github/workflows/*.yaml`・`.pre-commit-config.yaml`（prekが読む
 設定ファイルで、ファイル名自体は変更しない）を参照する。
-エンドユーザー向けのグローバル設定一覧は[docs/guide/security.md](../guide/security.md)を参照する。
+エンドユーザー向けの説明は[公開直後のパッケージを避ける](../guide/dotfiles-options.md#公開直後のパッケージを避ける)にある。
 
 ## 依存のバージョン指定を変えるときの検証
 

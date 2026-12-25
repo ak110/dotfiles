@@ -1,91 +1,87 @@
-# agent-toolkit導入ガイド（Agent Plugins・Claude Code・Codex）
+# Claude Code
 
-このページでは端末への導入、ランチャー、更新を扱う。
-各機能の手順は[ガイドの目次](index.md)から探す。
+## ランチャーで起動する
 
-## 前提条件と導入
+`opus`・`sonnet`・`fable`は、それぞれのモデルでClaude Codeを起動する。
+`poteto-mode`は、agent-toolkitとagent-basicsを止め、代わりにpstackを使う。
+この間はagent-toolkitのスキルを使えず、APIキーなどを伏せる働きも止まる。
 
-ローカル端末へのagent-toolkit導入はdotfiles全体（`update-dotfiles`または`chezmoi apply`）で行う。
-単体インストーラーは品質スキル（`agent-basics`）だけを導入するため、agent-toolkitだけをdotfilesなしで入れるインストーラーはない。
+- モデルを替える時は`--model <名前>`を付ける
+- 先頭に`--full`を付けると、止めているclaude.aiの自動連携とChromeの連携を有効にして起動する
+- `opus`・`sonnet`・`fable`では、対象の作業を終えると自動で終了する。
+  対象は`/agent-toolkit:atk-mode`の`add-awi-by-user`・`implement`・`process-user-comments`で、完了報告と再開のコマンドが残る
+- セッションを開いたままにする時は、環境変数`AGENT_TOOLKIT_KEEP_SESSION`に何か値を入れて起動する
 
-1. [READMEの導入](../../agent-toolkit/README.md#導入)に従ってdotfilesを導入する（`chezmoi apply`後の処理で公式インストーラーによるClaude Code・Codex CLI導入と、`~/dotfiles/agent-toolkit/scripts`のPATH追加も完了する）
-2. [導入確認](../../agent-toolkit/README.md#導入確認)と[最初の操作](../../agent-toolkit/README.md#最初の操作)で動作を確かめる
+起動ごとの接続の選び方は[起動ごとに接続を選ぶ](connections.md#起動ごとに接続を選ぶ)にある。
 
-### 更新延期やnpm・pnpm版が残る場合
+実行中の処理を止めるキーは`Ctrl+X`に続けて`Ctrl+C`である。
+`Esc`の割り当ては、押し間違いで止まるのを防ぐため外してある。
+作業が全部終わると、最後の回答の末尾に`以上で、このセッションの作業は全て終わった。`と出る。
 
-通常は自動更新で完了するが、次の状態では手動対処が必要になる。
+## 設定を変える
 
-- WindowsでClaude Code実行中: 公式インストーラー版の更新を次回へ延期する。
-  すぐ更新したい場合はClaude Codeを終了してから`update-dotfiles`を再実行する（Codexの延期条件は[Codex CLI本体](codex-guide.md#codex-cli本体)）
-- 除去を延期した起動ファイルが残る場合: 該当プロセスを終了して表示された削除コマンドをPowerShellで実行する（PATHで先に見つかる間は表示された更新済み起動先をフルパス指定する）
-- npm・pnpmで導入したClaude Codeが残る場合: 自動では削除しない（公式より先に見つかる間は警告の公式起動先をフルパス指定する）。
-  不要と確認できた場合だけ、次を順に実行する
+`~/.claude/settings.json`の`autoCompactWindow`・`feedbackDrafts`と、`/autocompact`で決めた値は、`update-dotfiles`のたびに配布値に戻る。
+ずっと変えるには、dotfilesの`share/claude_settings_json_managed.json`を編集する。
+キー割り当ては`.chezmoi-source/dot_claude/keybindings.json`を編集する。
+どちらも`update-dotfiles`で反映する。
 
-  1. npm・pnpm版のClaude Codeを終了する
-  2. 自分で配置・編集したファイルがあれば退避する
-  3. 警告に表示された削除コマンドを実行する
+### プラグイン
 
-- 削除コマンドが表示されない警告・本体不在ファイル: 警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
-  本体が見つからない起動ファイルは、不要と確認できたものだけ別の場所へ移す
+| 扱い | プラグイン |
+| --- | --- |
+| 使ってよいもの | `typescript-lsp`（推奨。必要なものは`update-dotfiles`が入れる）、`skill-creator` |
+| 無効にしておくもの | `context7`・`claude-md-management`・`pyright-lsp`・`plugin-dev`・`mcp-server-dev`（入れるなら`Disable`にする） |
 
-## 基本的な使い方
+### VSCodeのターミナル
 
-### Claude Codeのモデル別ランチャー
+右クリックの貼り付けを止めるには、VSCodeの`settings.json`に`"terminal.integrated.rightClickBehavior": "nothing"`を足す。
 
-`opus`、`sonnet`、`fable`、`poteto-mode`は、それぞれ既定モデルでClaude Codeを起動するランチャーである。
+## Code Mode
 
-- モデルの上書き: `--model VALUE`または`--model=VALUE`を指定すると既定モデルを渡さない（`fable`のfallbackと`poteto-mode`のプラグイン設定は維持）
-- 自動連携の抑制と解除: 手動導入の開発機能を保ったままclaude.ai自動連携とChrome連携を止める。
-  先頭に`--full`を置くと停止せずに起動する
-- 完了後の自動終了: 対話端末で`opus`・`sonnet`・`fable`から`/agent-toolkit:atk-mode`の`add-awi-by-user`・`implement`・`process-user-comments`を終えると、完了報告と再開コマンドを残して自動終了する。
-  回答待ちや未回収作業・セッション内cronが残る場合は終了しない。
-  無効にするには起動前に環境変数`AGENT_TOOLKIT_KEEP_SESSION`（値は任意）を設定する
+実験的な機能で、Claude Code 2.1.323以降で使う（[要件](https://code.claude.com/docs/en/code-mode#requirements)）。
+初回の起動の確認に答え、`Code Mode (experimental) is on`と出ることを確かめる。
 
-### 委譲先の名前を付ける
+`atk config set claude_code_mode false`で無効にし、`true`で有効に戻す。
+次の起動から変わり、全端末で共有する。
+別の端末で変えた時、素の`claude`では2回目の起動から変わる。
+Remote Control・Chrome連携・computer useを使う時は無効にする。
 
-`atk agents list`などで委譲先を見分けるため、委譲を依頼するときに名前（例: `lane-01-exec`、`設計-review`）を伝えると起動時に付与される（形式はエージェントが整える。起動後の名前は変わらない）。
+## Mods
 
-## 詳細設定と操作
+Claude Codeの画面と操作を足すプラグインで、2.1.287以降で使う。
+`/plugin`の「Installed」タブで読み込まれているかを確かめ、1つずつ止められる。
+作る時は`/plugin-authoring`を使う（[公式の作成ガイド](https://code.claude.com/docs/en/plugins/mods/create)）。
+ModはOSの自分の権限で動くため、信頼できるものだけを入れる。
 
-[ガイドの目次](index.md)から作業や設定を探す。
-導入先によって手順が異なる場合は[環境別導入](claude-code-installation.md)、対応機能の一覧は[README](../../agent-toolkit/README.md#対応ホストと機能)を参照する。
+## 組織でModsを使う
 
-## 更新と削除
+組織のOwnerが、claude.aiの「Organization settings」→「Claude Code」→「Managed settings」で設定する（[公式の手順](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods-and-set-the-order)）。
 
-一般の更新・削除は[READMEの更新と削除](../../agent-toolkit/README.md#更新と削除)を参照（dotfiles環境では`update-dotfiles`か`chezmoi apply`で更新できる）。
+1. `extraKnownMarketplaces`でmarketplaceを宣言する
+2. `enabledPlugins`で`agent-toolkit@ak110-dotfiles`を`true`にする
+3. `prependPlugins`に`agent-toolkit@ak110-dotfiles`と`sec-default@builtin`を並べる。
+   `sec-default@builtin`は、組み込みの保護を残すために要る
 
-- 更新の自動反映: `agents_server`のClaude委譲先は、進行中turn終了後の次の入力からプラグインと設定の更新を自動反映する（ユーザーが直接起動したセッションは対象外。失敗時は診断ログを確認。設計は[Claude委譲先のプラグイン再読込](../development/design-agents-server-runtime.md#claude委譲先のプラグイン再読込)）
-- Codexからの更新: Codexのセッションから実行する`update-dotfiles`は独立jobとして動く（結果確認とdaemon再起動は[プラグイン更新の反映](codex-guide.md#プラグイン更新の反映)）
+組み込みの保護を使わない組織は、`{"prependPlugins": []}`とすれば全部のModのフックが動く。
+反映には時間がかかるため、新しいセッションの`/plugin`で確かめる。
 
-### 更新後に委譲先が残る場合
+## 困った時
 
-委譲先は1つずつ別のプロセスで動き、更新の後も最後まで進む。
-古い版の管理サービスが動かしている委譲先も同じで、管理サービスは委譲先が終わると自動で終了する。
-更新の前から開いているセッションを使い続けると、古い管理サービスがまた起動することがある。
-そのセッションを閉じるか、次に`update-dotfiles`を実行すると終了する。
-委譲先が一覧に残る場合は、`atk agents show <session-id>`で状態を確認する。
-`running`なら、ふつうは作業が続いていて、待てば終わる。
-止める時は`atk agents kill <session-id>`を使う（作業は中断される）。
+### 更新した後もModやMCPが古い
 
-終わった委譲先は、起動したセッションで`atk agents wait`を実行して結果を受け取る。
-通知やほかの担当の結果だけなら、対象の終了結果を受け取るまで待つ。
-受け取った後に`atk agents stop <session-id>`で破棄する。
+`/reload-plugins`か`/mcp`を実行する。
 
-IDが`a2-`で始まらない委譲先は、古い版の管理サービスが動かしている。
-止められない時は、プロセスを直接止めずに、案内された次の操作に従うか、委譲先が終わった後に`update-dotfiles`を実行する。
-PCの再起動などで管理サービスが消えた委譲先は、`running`のまま残っても終わらない。
-「担当を持っていた管理サービスが動いていない」と断られたら待たずに、`atk agents show`の内容を渡して新しい委譲先へ頼み直す。
+### MCPが`CONNECT_TIMEOUT`になる
 
-### 旧MCP定義`codex`が残る場合
+[導入確認](../../agent-toolkit/README.md#導入確認)の手順で、接続を待つ時間を延ばす。
 
-過去のUser scope定義`codex`（`codex mcp-server`）は使わない。
-残っていれば、内容を確認してから次で削除する。
+### 前の版で始まった委譲先が一覧に残る
 
-```bash
-claude mcp get codex
-claude mcp remove --scope user codex
-```
+`atk agents show <session-id>`で状態を見る。
+`running`は、ふつうは待てば終わる。
+止める時は`atk agents kill <session-id>`を実行する。
+「管理サービスが動いていない」と断られたら、もう動いていないので、`atk agents show`の内容を渡して頼み直す。
 
-## 品質基準だけを導入する
+### User scopeに古いMCP定義`codex`が残っている
 
-品質スキル（`agent-basics`）の単独導入と適用条件は[agent-basicsのREADME](../../agent-basics/README.md)を参照。
+`claude mcp get codex`で確かめ、`claude mcp remove --scope user codex`で消す。
