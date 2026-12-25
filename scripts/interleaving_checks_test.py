@@ -137,7 +137,7 @@ def test_run_reports_a_failure_after_running_every_selected_check(
         "runner_interleaving_test.py",
     ]
     assert calls[0][1]["AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS"] == "all"
-    assert (calls[1][1].get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS") == "all") is full
+    assert calls[1][1]["AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS"] == ("all" if full else "short")
 
 
 _HEAVY = ["a_test.py::test_a[one]", "a_test.py::test_a[two]"]
