@@ -352,9 +352,16 @@ def _irregular(value: str) -> bool:
     return _IRREGULAR.fullmatch(value) is not None and not _ordinary(value)
 
 
+def _written_credentials(text: str) -> set[str]:
+    # 「先はhttps://…」のように日本語へ続けて書いた値は、日本語が語の一部になり見つからないため、バイトごとに読んだ文も調べる。
+    # pyfltr: allow-comment(判断の理由)
+    views = (text, text.encode("utf-8", errors="surrogateescape").decode("latin-1"))
+    return {value for view in views for value in diagnostic_redaction.credential_values(view) if _irregular(value)}
+
+
 def redact_for_storage(text: str, catalog: Catalog) -> str:
     text = redact(text, catalog)
-    while found := {value for value in diagnostic_redaction.credential_values(text) if _irregular(value)}:
+    while found := _written_credentials(text):
         for value in sorted(found, key=len, reverse=True):
             text = text.replace(value, marker(CREDENTIAL_NAME))
     return text

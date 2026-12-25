@@ -143,6 +143,19 @@ def test_text_secret_is_saved_hidden(tmp_path: pathlib.Path, capsys: pytest.Capt
     assert capsys.readouterr().err == "情報: 秘匿値を伏せて保存した: log.txt\n"
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+@pytest.mark.parametrize("before", ["接続先は", "値は", "（", "：", "入"])
+@pytest.mark.parametrize(
+    "form", ["https://user:{}@host/db です", "Bearer {} を使う", "Authorization: token {}", "API_TOKEN={}。"]
+)
+def test_secret_right_after_japanese_is_hidden(tmp_path: pathlib.Path, before: str, form: str, encoding: str) -> None:
+    source = tmp_path / "log.txt"
+    source.write_text(before + form.format(_SECRET), encoding=encoding)
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    marker = secret_values.marker(secret_values.CREDENTIAL_NAME)
+    assert saved.read_text(encoding=encoding) == before + form.format(marker)
+
+
 def test_binary_secret_is_rejected_without_changing_the_file(tmp_path: pathlib.Path) -> None:
     source = tmp_path / "archive.bin"
     source.write_bytes(b"\x00\x01\xff" + f"password={_SECRET}\n".encode() + b"\x00\x02")

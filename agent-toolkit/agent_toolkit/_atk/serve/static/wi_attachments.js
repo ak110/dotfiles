@@ -392,3 +392,9 @@ export function maskedNotice(result) {
   const names = Array.isArray(result?.masked_attachments) ? result.masked_attachments : [];
   return names.length ? `秘匿値を伏せて保存した添付: ${names.join('、')}` : '';
 }
+
+export function maskedSentNotice(entry, payload) {
+  const sent = new Set((payload.attachments ?? []).map(item => item.name));
+  const masked = (entry.attachments ?? []).filter(item => item.masked === true && sent.has(item.name));
+  return maskedNotice({masked_attachments: masked.map(item => item.name)});
+}
