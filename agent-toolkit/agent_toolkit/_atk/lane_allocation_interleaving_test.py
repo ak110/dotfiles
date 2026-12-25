@@ -96,6 +96,7 @@ _SCENARIOS = (
     _Scenario(
         "resume-vs-delete", "採否の前で止まった取り込みの再開に、別の会話の回収が重なる", 2, ("lane", "commit", "landed")
     ),
+    _Scenario("integrate-vs-add", "統合に、同じ割当へのWIの追加が重なる", 2, ("lane", "commit")),
     _Scenario("integrate-vs-publish", "統合に、公開前の照合が重なる", 2, ("lane", "commit")),
     _Scenario(
         "failed-reuse-vs-create",
@@ -140,6 +141,7 @@ class _World:
     head: str | None = None
     integrated_report: tuple[float, str, pathlib.Path] | None = None
     held: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
+    operations: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     creators: dict[str, str] = dataclasses.field(default_factory=dict)
     commits: dict[str, str] = dataclasses.field(default_factory=dict)
     worktrees: dict[str, pathlib.Path] = dataclasses.field(default_factory=dict)
@@ -150,7 +152,7 @@ class _World:
 def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     real_lane_locked, real_keyed = lane_records.lane_locked, lane_records._keyed_locked
     real_save, real_list, real_retire = lane_records.save, lane_records.list_resources, lane_records.retire_record
-    real_report = lane_submit._save
+    real_report, real_sweep = lane_submit._save, lane_records.sweep
     real_prove, real_remove = lane_cleanup.lane_retirement.prove, lane_worktree_cleanup.remove_registered_worktree
 
     @contextlib.contextmanager
@@ -164,14 +166,25 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
             modelcheck.release(key)
 
     @contextlib.contextmanager
-    def lane_locked(path: pathlib.Path, *, blocking: bool = True) -> Generator[lane_records.LaneLock]:
+    def lane_locked(
+        path: pathlib.Path, *, operation: str = "試験の操作", blocking: bool = True
+    ) -> Generator[lane_records.LaneLock]:
         key = ("lane-lock", path.stem)
-        if not blocking:
-            modelcheck.step(key, write=True, label=f"try-lock:{path.stem}")
-            if key in world.held:
-                raise ValueError(f"{path.stem}の取り込みが実行中。取り込みの終了後に同じ操作を再実行する")
-        with hold(key, f"lock:{path.stem}"), real_lane_locked(path, blocking=blocking) as handle:
-            yield handle
+        modelcheck.step(key, write=True, label=f"try-lock:{path.stem}")
+        if key in world.held and (not blocking or world.operations[key] == lane_records.SUBMITTING):
+            with real_lane_locked(path, operation=operation, blocking=blocking):
+                raise AssertionError("使用中の割当の排他を取れた")
+        with (
+            hold(key, f"lock:{path.stem}"),
+            real_lane_locked(path, operation=operation, blocking=blocking) as handle,
+        ):
+            world.operations[key] = operation
+            try:
+                yield handle
+            finally:
+                # 解放を手順にしないと、保持中に確かめる順序が、解放後に確かめる順序と同じとみなされて省かれる。
+                # pyfltr: allow-comment(判断の理由)
+                modelcheck.step(key, write=True, label=f"unlock:{path.stem}")
 
     @contextlib.contextmanager
     def keyed_locked(name: str) -> Generator[None]:
@@ -187,6 +200,10 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     def retire(path: pathlib.Path, lock: lane_records.LaneLock, *, receipt: pathlib.Path | None = None) -> None:
         modelcheck.step(("records",), write=True, label=f"retire:{path.stem}")
         real_retire(path, lock, receipt=receipt)
+
+    def sweep() -> None:
+        modelcheck.step(("records",), write=True, label="sweep")
+        real_sweep()
 
     def list_resources() -> dict[str, Any]:
         modelcheck.step(("records",), write=False, label="list")
@@ -212,6 +229,7 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
         monkeypatch.setattr(module, "list_resources", list_resources)
     monkeypatch.setattr(lane_records, "_keyed_locked", keyed_locked)
     monkeypatch.setattr(lane_records, "retire_record", retire)
+    monkeypatch.setattr(lane_records, "sweep", sweep)
     monkeypatch.setattr(lane_cleanup.lane_retirement, "prove", prove)
     monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", remove)
 
@@ -257,6 +275,16 @@ def _queue(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lane_claims, "_plan", plan)
     monkeypatch.setattr(lane_claims.transitions, "transition_entries", transition)
     monkeypatch.setattr(lease, "remember", lambda *_args: None)
+
+
+def _adding_before_the_lock(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
+        path = lane_records.find_records(args.lane)[0]
+        record = json.loads(path.read_text(encoding="utf-8"))
+        lane_records.save(path, record | {"wis": sorted(args.wi)})
+        return real(args, callers)
+
+    return create
 
 
 def _held_by_the_creator(real: Callable[[dict[str, Any]], list[str]]) -> Callable[[dict[str, Any]], list[str]]:
@@ -520,6 +548,8 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             return {"B": delete("B"), "C": delete("C")}
         case "integrate-vs-delete" | "resume-vs-delete":
             return {"A": integrate, "B": delete("B")}
+        case "integrate-vs-add":
+            return {"A": integrate, "B": create("B", _LANE_X, _X, _Y)}
         case "integrate-vs-publish":
             return {"A": integrate, "B": publish}
         case "failed-reuse-vs-create":
@@ -588,6 +618,13 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
         kept = [record.get("wis") for record in records if record["lane"] == _LANE_X]
         if kept != [sorted(scenario.wis)]:
             found.append(f"性質1: 失敗した作成が割当のWIを変えたまま残した（{kept}）")
+    if scenario.key == "integrate-vs-add":
+        expected = [_X, _Y] if isinstance(returns.get("B"), dict) else [_X]
+        kept = [record.get("wis") for record in records]
+        if kept != [expected]:
+            found.append(f"性質16: 追加の結果と割当のWIが食い違う（{kept}）")
+        if any(_Y in record.get("treatments", {}) for record in records):
+            found.append("性質16: 足したWIを、処置していないのに処置済みにした")
     outside = [record["display_lane"] for record in records if int(record["display_lane"][5:7]) > scenario.limit]
     if outside:
         found.append(f"性質2: 上限{scenario.limit}の外の番号へ配置した（{outside}）")
@@ -869,6 +906,13 @@ MUTANTS = Mutants(
                 Swap(lane_submit, "_save", _postponed),
             ),
             ("test_every_interleaving_keeps_lane_allocation_contract[resume-vs-delete]",),
+        ),
+        Mutant(
+            "add-before-lock",
+            "割当の排他を取る前に、足すWIを登録へ書く。",
+            "性質16: 追加の結果と割当のWIが食い違う",
+            (Swap(lane_create, "create", _adding_before_the_lock),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-add]",),
         ),
         Mutant(
             "publication-ignores-state",

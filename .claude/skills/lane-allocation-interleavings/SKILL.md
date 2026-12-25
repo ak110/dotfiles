@@ -35,14 +35,16 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   会話は呼び出しの`callers`で区別し、プロセスの環境変数は使わない。
 - 1手順は次のどれかである。
   - 排他の取得: 割当ごとの`lane_records.lane_locked`、統合先と配置の`lane_records._keyed_locked`（`target_locked`・`placement_locked`）。
-    回収が使う非待機の取得（`blocking=False`）は、保持中なら取得せずに失敗する1手順とする。
-  - 登録の一覧（`lane_records.list_resources`）、保存（`lane_records.save`）、登録の移動（`lane_records.retire_record`）。
+    割当ごとの排他は、取得の前に使用者を確かめる手順と、解放の手順も置く（解放を置かないと、保持中に断られる順序が列挙から省かれる）。
+    回収が使う非待機の取得（`blocking=False`）は保持中なら、作成と取り込みの取得は`atk lane submit`の保持中なら、取得せずに失敗する。
+  - 登録の一覧（`lane_records.list_resources`）、保存（`lane_records.save`）、登録の移動（`lane_records.retire_record`）、残った記録の掃除（`lane_records.sweep`）。
   - 取り込み済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回の書き込み（未commitの変更）と1回のcommit。
   - 仕上がりの記録の保存（`lane_submit._save`）。
   - 公開する主体による、候補にする統合先の先端の読み取りと、その候補が公開できるかの確認（それぞれ1手順）。
   - 割り当てるWIの状態と所有の読み取り（`lane_claims._plan`）、着手か返却（`transition_entries`）、別の場所の会話による着手（それぞれ1手順）。
 - 前提:
   - 実際のファイルロックは試験側が管理する排他の内側で取るため、主体はファイルロックで待たない。
+    作成と取り込みがほかの操作を待つ時間の上限（60秒）には届かず、届いた時は、保持中に断られる順序と同じく何も変えずに終わる。
     非待機の取得は、試験側の保持表を読んだ後に排他を取るまでの間に他の主体が先に取ると、失敗せずに待つ。
     この順序は「他の主体が解放した後に取得した」順序と同じ結果になる。
   - 割当のWIの所有（`wi.lease.current_leases`）と上限（`lane_records.lane_limit`）は、シナリオごとの固定値へ差し替える。
@@ -102,6 +104,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | 性質13: 検証の間に取り消した変更は入らない | ユーザーが止めた変更が公開される |
 | 性質14: 採用になるのは入った変更のWIだけで、1回だけである。担当がpushの直後に止まっても、次の担当が採用を終える | 入っていない変更が採用済みと記録されるか、入った変更のWIが残り続ける |
 | 性質15: 取り込める変更があれば、どれかは入る | マージキューが進まなくなる |
+| 性質16: 取り込みと重なったWIの追加は、割当に入って成功するか、割当を変えずに断られる。足したWIを処置済みにしない | 足したはずのWIが担当へ渡らないか、断られたWIが割当に残る |
 | 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・取り込み・回収がロック待ちで止まる |
 
 ## 範囲外

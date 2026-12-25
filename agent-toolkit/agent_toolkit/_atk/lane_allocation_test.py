@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import os
@@ -11,9 +12,10 @@ from collections.abc import Iterable
 import pytest
 
 from agent_toolkit._atk import lane, lane_cleanup, lane_records
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import delegated_session, file_lock
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository, lane_support
 from agent_toolkit._testing.lane_support import _invoke
 from agent_toolkit._testing.wi_entry_files import write_awi
@@ -552,3 +554,36 @@ def test_limit_is_one_for_repository_without_identifiable_origin(tmp_path: pathl
     repo = _repo(tmp_path)
     git_repository.run_git(repo, "remote", "add", "origin", str(tmp_path / "missing"))
     assert lane_records.lane_limit(repo, "main") == 1
+
+
+def test_waiting_operations_leave_at_once_while_a_submission_holds_the_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = tmp_path / "lanes" / "repo" / "lane-01.json"
+    monkeypatch.setattr(assignments.time, "sleep", lambda _seconds: pytest.fail("待たずに終える"))
+    with lane_records.lane_locked(record, operation=lane_records.SUBMITTING):
+        with pytest.raises(ActionableError, match="`atk lane submit`（PID ") as raised, lane_records.lane_locked(record):
+            pass
+        assert "終了後に、同じコマンドを再実行する" in raised.value.next_action
+    with lane_records.lane_locked(record):
+        pass
+
+
+def test_a_short_use_of_the_lane_is_waited_for_and_a_long_one_is_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    record = tmp_path / "lanes" / "repo" / "lane-01.json"
+    held = contextlib.ExitStack()
+    held.enter_context(lane_records.lane_locked(record, operation="レーンの回収"))
+    monkeypatch.setattr(assignments.time, "sleep", lambda _seconds: held.close())
+    with lane_records.lane_locked(record):
+        assert "レーンの回収（PID " in capsys.readouterr().err
+
+    monkeypatch.setattr(assignments, "_WAIT_SECONDS", 0.0)
+    monkeypatch.setattr(assignments.time, "sleep", lambda _seconds: None)
+    with (
+        lane_records.lane_locked(record, operation="レーンの回収"),
+        pytest.raises(ActionableError, match="レーンの回収（PID "),
+        lane_records.lane_locked(record),
+    ):
+        pass
