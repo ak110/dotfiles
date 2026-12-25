@@ -29,8 +29,12 @@ _RUN_SUMMARY = re.compile(
 )
 
 
-_FAILED_COUNT = re.compile(r"\b(\d+) failed\b")
-_COUNT = re.compile(r"\b(\d+) (?:failed|passed|errors?)\b")
+_COUNT_LINE = re.compile(
+    r"^(?:.*\b\d+ (?:failed|passed|errors?)\b.* in [\d.]+s.*|.*test result: .*|\s*Tests\s+\d.*"
+    r"|\s*\d+ (?:failed|passed)(?:\s+\([\d.]+m?s?\))?\s*)$",
+    re.MULTILINE,
+)
+_COUNT = re.compile(r"\b(\d+) (failed|passed|errors?)\b")
 _TEST_FILE = re.compile(r"[\w.-]*(?:test|spec)[\w.-]*\.(?:py|[cm]?[jt]sx?)\b")
 _SELECTOR = re.compile(r"\s(?:-k|-t|-g|--grep)[\s=]")
 _EXPANSION = re.compile(r"[*${]")
@@ -99,12 +103,14 @@ def repeated_failures(payload: dict, since: float) -> dict[str, int]:
             continue
         commands.add(command)
         failed = {name.strip() for pattern in _FAILED for name in pattern.findall(clean)}
-        size = sum(int(count) for count in _COUNT.findall(summaries[-1]))
+        # cargoは試験の実行ファイルごと、VitestとPlaywrightは所要と別の行に、件数を出す。 pyfltr: allow-comment(外部制約)
+        found = [_COUNT.findall(line) for line in set(_COUNT_LINE.findall(clean))]
+        size = sum(int(count) for line in found for count, _kind in line)
         for name in failed:
             counts[name] = counts.get(name, 0) + 1
             sizes[name] = size
         ran = (_logged_command(command, logs) if display else command) or ""
-        shown = max((int(count) for count in _FAILED_COUNT.findall(summaries[-1])), default=0) <= len(failed)
+        shown = bool(found) and sum(int(count) for line in found for count, kind in line if kind == "failed") <= len(failed)
         if shown:
             counts = {
                 name: count

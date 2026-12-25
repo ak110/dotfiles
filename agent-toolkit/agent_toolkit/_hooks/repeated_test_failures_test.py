@@ -109,20 +109,42 @@ def test_counts_only_after_the_previous_check(tmp_path) -> None:
     assert _failures(tmp_path, *runs, since=3.0) == {}
 
 
-@pytest.mark.parametrize(
-    ("template", "name"),
-    [
-        (
-            "  ✘  1 [chromium] › e2e/login.spec.ts:3:1 › ログイン ({0}s)\n\n  1 failed ({0}s)",
-            "e2e/login.spec.ts:3:1 › ログイン",
-        ),
-        (" FAIL  src/a.test.ts > 合計\n   Duration  {0}s", "src/a.test.ts > 合計"),
-        ("test codec::reads ... FAILED\ntest result: FAILED. 0 passed; 1 failed; finished in {0}s", "codec::reads"),
-    ],
-    ids=["playwright", "vitest", "cargo"],
-)
-def test_reads_the_failures_of_other_test_runners(tmp_path, template, name) -> None:
-    assert _failures(tmp_path, ("make test", template.format(1.1)), ("make test", template.format(1.2))) == {name: 2}
+_RUNNERS = {
+    "playwright": (
+        "e2e/login.spec.ts:3:1 › ログイン",
+        "  ✘  1 [chromium] › e2e/login.spec.ts:3:1 › ログイン ({0}s)\n\n"
+        "  1 failed\n    [chromium] › e2e/login.spec.ts\n  3 passed ({0}s)",
+        "  4 passed ({0}s)",
+    ),
+    "vitest": (
+        "src/a.test.ts > 合計",
+        " FAIL  src/a.test.ts > 合計\n Test Files  1 failed (1)\n      Tests  1 failed | 3 passed (4)\n   Duration  {0}s",
+        " Test Files  1 passed (1)\n      Tests  4 passed (4)\n   Duration  {0}s",
+    ),
+    "cargo": (
+        "codec::reads",
+        "test codec::reads ... FAILED\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; finished in {0}s",
+        "test codec::reads ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; finished in {0}s\n"
+        "   Doc-tests codec\ntest result: ok. 0 passed; 0 failed; 0 ignored; finished in 0.00s",
+    ),
+}
+
+
+@pytest.mark.parametrize("runner", _RUNNERS)
+def test_reads_the_results_of_other_test_runners(tmp_path, runner) -> None:
+    name, failed, passed = _RUNNERS[runner]
+    failures = [("make test", failed.format(1.1)), ("make test", failed.format(1.2))]
+    assert _failures(tmp_path, *failures) == {name: 2}
+    assert _failures(tmp_path, *failures, ("make test", passed.format(1.3))) == {}
+
+
+@pytest.mark.parametrize("runner", ["playwright", "vitest"])
+def test_last_lines_of_a_failed_run_keep_the_count(tmp_path, runner) -> None:
+    name, failed, _passed = _RUNNERS[runner]
+    failures = [("make test", failed.format(1.1)), ("make test", failed.format(1.2))]
+    last = "\n".join(failed.format(1.3).splitlines()[-3:])
+    assert _failures(tmp_path, *failures, ("make test | tail -3", last)) == {name: 2}
+    assert _failures(tmp_path, *failures, ("make other", "  1 passed (1.0s)\n   Duration  1.0s")) == {name: 2}
 
 
 def test_each_worker_is_judged_by_its_own_record(tmp_path) -> None:
