@@ -215,6 +215,20 @@ def rows(
         return [public_row(connection, _full(connection, place["id"])) for place in selected if place["state"] in wanted]
 
 
+def rows_by_owner(state_root: pathlib.Path | None = None, *, unsettled: bool) -> dict[str, list[dict[str, Any]]]:
+    """会話ごとの担当の行を、1回の接続で全部の会話の分だけ読む。
+
+    `unsettled`では、動作中か、未処理の依頼か未受領の結果がある担当だけを読む。 pyfltr: allow-comment(判断の理由)
+    """
+    found: dict[str, list[dict[str, Any]]] = {}
+    if not exists(state_root):
+        return found
+    with connect(state_root) as connection, snapshot(connection):
+        for place in _places(connection, "state<>'closed'", source=_UNSETTLED if unsettled else _LISTED):
+            found.setdefault(place["owner_root"], []).append(public_row(connection, _full(connection, place["id"])))
+    return found
+
+
 def owners(owner_root: str, state_root: pathlib.Path | None = None) -> set[tuple[str, str]]:
     if not exists(state_root):
         return set()

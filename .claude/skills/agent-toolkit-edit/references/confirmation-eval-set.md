@@ -10,6 +10,7 @@
 1. 対象worktreeの `atk info` でplugin rootを確かめ、 `atk run-script multi-turn-trials -- --list` で課題を取得する。
    公開素材、初期状態、モデル・effort、開示・終了条件、採点基準を変更前後でそろえ、新しい文脈で試す。
    評価汚染を防ぐため被験側には公開素材と対象文書の複製だけを渡し、非公開要件と過去採点は仲介担当が保持する。
+   担当を`atk agents start`で起動する課題では、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「比べる担当へ先行適用を届けない」にも従う。
 2. 機能要件と対話の判断を別々に採点し、質問の要否・時機は対話全体と引用で判定する。
    全試行の条件、文書版、実モデルと設定、結果・根拠・指標は、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「試行の結果の置き場所」に従って残し、合成例を区別する。
 3. 試行費用を抑えつつ揺れを見分けるため、各課題を変更前後1回ずつ試し、合否が反転・悪化した課題だけ両版を同条件の新文脈でもう1回ずつ試す。

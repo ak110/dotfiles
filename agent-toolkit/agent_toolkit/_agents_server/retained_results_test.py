@@ -100,10 +100,10 @@ def test_result_collected_requires_published_end_to_be_taken(tmp_path: pathlib.P
     path.parent.mkdir(parents=True)
     body = {"status": "completed", "agent_message": "完了", "turn_seq": 3, "finalized_at": "2026-11-24T00:00:00Z"}
 
-    assert not registry_index.result_collected("child", 3, state_root=tmp_path)
+    assert not registry_index.CollectedResults(tmp_path).collected("child", 3)
     legacy_status_files.publish_result(path, body)
-    assert not registry_index.result_collected("child", 3, state_root=tmp_path)
+    assert not registry_index.CollectedResults(tmp_path).collected("child", 3)
     taken, _ = agents_wait_support.take_result("root", "child", "root.json", state_root=tmp_path)
     assert taken == {"status": "completed", "agent_message": "完了"}
-    assert registry_index.result_collected("child", 3, state_root=tmp_path)
-    assert not registry_index.result_collected("child", 4, state_root=tmp_path)
+    assert registry_index.CollectedResults(tmp_path).collected("child", 3)
+    assert not registry_index.CollectedResults(tmp_path).collected("child", 4)

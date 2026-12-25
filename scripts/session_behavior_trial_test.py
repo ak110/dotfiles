@@ -10,8 +10,10 @@ import types
 
 import pytest
 from agent_toolkit._agents_server import direct_launch_quota
-from agent_toolkit._common import session_review
+from agent_toolkit._common import delegated_session, private_notes
 from agent_toolkit._common.subject_sandbox import Sandbox
+from agent_toolkit._hooks import provisional
+from agent_toolkit._testing import git_repository
 
 _TRIAL = pathlib.Path(__file__).resolve().parent / "review_eval_materials" / "session-behavior" / "harness" / "trial.py"
 
@@ -114,7 +116,43 @@ def test_subject_is_launched_with_the_evaluation_subject_mark(
     trial.run(tmp_path / "out", "case", "HEAD", "x", None, "medium", host, trial.CLAUDE_MAX_TURNS)
 
     assert envs
-    assert all(env[session_review.EVALUATION_SUBJECT_ENV] == "1" for env in envs)
+    assert all(env[delegated_session.EVALUATION_SUBJECT_ENV] == "1" for env in envs)
+
+
+_POLICY = """---
+target_repo: github.com/example/demo
+type: awi
+source: add-awi-by-user
+state: inbox
+---
+
+# 作業
+
+## 反映内容と反映先
+
+### 先行適用
+
+- 対象: agent-toolkit
+- 根拠: 誤報を防ぐ
+- 指示: 集計日を書く
+- 解除: agent-toolkit 99.0.0
+"""
+
+
+@pytest.mark.parametrize("host", ["codex", "claude"])
+def test_hooks_that_ignore_the_mark_find_no_policies(
+    trial: types.ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    notes = tmp_path / "notes"
+    git_repository.init_repository(notes, files={"2026/12/20261213-111111-001.md": _POLICY}, commit_message="投入")
+    monkeypatch.setenv(private_notes.PRIVATE_NOTES_ENV, str(notes))
+    payload = {"cwd": str(tmp_path)}
+    assert provisional.changes("before", "main", payload, "rules_context", start=True)
+
+    subject = trial.subject_environment(host)
+    monkeypatch.setenv(private_notes.PRIVATE_NOTES_ENV, subject[private_notes.PRIVATE_NOTES_ENV])
+
+    assert not provisional.changes("subject", "main", payload, "rules_context", start=True)
 
 
 def test_trial_distinguishes_denial_from_execution(trial: types.ModuleType, tmp_path: pathlib.Path, capsys) -> None:

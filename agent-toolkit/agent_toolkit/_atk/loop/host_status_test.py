@@ -241,7 +241,7 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
     state = {"supervisor_id": "owner", "orchestrator": "current"}
     entry = {"status": turn, **({"api_error": api_error} if api_error is not None else {})}
     snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": entry})
-    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _: snapshot)
+    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _owner, *, agents: snapshot)
     cli_status, cli_entry = orchestrator_status.session_state(state)
     cli_wait = None if cli_entry is None else orchestrator_status.usage_wait(cli_entry)
     cli_line = loop_cli.orchestrator_line(state, cli_status, cli_wait)

@@ -204,8 +204,9 @@ def _lane_state(scene: _Scene) -> object:
 
 
 def _lane_collected(scene: _Scene) -> object:
-    scene.set(registry_index, "result_collected", lambda *_a, **_kw: True)
-    return worktree_usage._exited_and_collected(_ID, scene.root)
+    results = registry_index.CollectedResults(scene.root)
+    scene.set(results, "collected", lambda *_a: True)
+    return worktree_usage._exited_and_collected(_ID, scene.root, results)
 
 
 def _release_request(scene: _Scene) -> object:

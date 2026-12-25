@@ -107,6 +107,26 @@ def test_zero_business_time_ranges_show_dates_for_each_commit(tmp_path: pathlib.
     assert len(_shown_dates(result.stdout)) == 3
 
 
+@pytest.mark.parametrize(
+    ("start_date", "end_date", "expected"),
+    [
+        ("2026-10-08 11:59:58", "2026-10-08 12:45:01", ["2026-10-08 12:45:01", "2026-10-08 12:45:00", "2026-10-08 11:59:59"]),
+        ("2026-10-07 17:59:58", "2026-10-08 09:00:01", ["2026-10-08 09:00:01", "2026-10-08 09:00:00", "2026-10-07 17:59:59"]),
+        ("2026-10-02 17:59:58", "2026-10-05 09:00:01", ["2026-10-05 09:00:01", "2026-10-05 09:00:00", "2026-10-02 17:59:59"]),
+        ("2026-10-09 17:59:58", "2026-10-13 09:00:01", ["2026-10-13 09:00:01", "2026-10-13 09:00:00", "2026-10-09 17:59:59"]),
+        ("2026-10-09 17:59:57", "2026-10-11 15:00:00", ["2026-10-09 18:00:00", "2026-10-09 17:59:59", "2026-10-09 17:59:58"]),
+    ],
+    ids=["lunch", "night", "weekend", "holiday", "end-on-day-off"],
+)
+def test_dates_skip_non_working_time(tmp_path: pathlib.Path, start_date: str, end_date: str, expected: list[str]) -> None:
+    repository = _repository(tmp_path, 3)
+
+    result = _run(repository, start_date, end_date, answer="n\n")
+
+    assert result.returncode == 0, result.stderr
+    assert [f"{date:{_DATE_FORMAT}}" for date in _shown_dates(result.stdout)] == expected
+
+
 @pytest.mark.parametrize("no_business", [True, False], ids=["no-business", "business"])
 def test_normal_range_applies_shown_dates(tmp_path: pathlib.Path, no_business: bool) -> None:
     repository = _repository(tmp_path, 3)

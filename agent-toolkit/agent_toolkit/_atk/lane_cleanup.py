@@ -30,7 +30,7 @@ from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as
 from agent_toolkit._atk.lane_worktree_cleanup import _projection_fingerprints as _projection_fingerprints
 from agent_toolkit._atk.lane_worktree_cleanup import projection_manifest as projection_manifest
 from agent_toolkit._atk.loop import retired_lane_metrics
-from agent_toolkit._common import delegated_session, worktree_hooks
+from agent_toolkit._common import delegated_session, registry_index, worktree_hooks
 from agent_toolkit._common.rejection import Check
 
 
@@ -659,6 +659,7 @@ def summarize_resources(
     target_repo = None if repo is None else repo.resolve()
     entries: list[dict[str, typing.Any]] = []
     has_indeterminate = False
+    results = registry_index.CollectedResults()
 
     for error_item in listed["errors"]:
         has_indeterminate = True
@@ -721,6 +722,7 @@ def summarize_resources(
                 wait_release=False,
                 callers=callers,
                 read_only=True,
+                results=results,
             )
             worker_running = (
                 lane_workers.is_working(lane_workers.Lane(path, record)) if data.reason and state.worktree_path else False

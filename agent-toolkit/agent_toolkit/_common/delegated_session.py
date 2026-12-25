@@ -129,6 +129,14 @@ def launch_environment(prompt: str) -> dict[str, str]:
     return environment
 
 
+EVALUATION_SUBJECT_ENV = "AGENT_TOOLKIT_EVALUATION_SUBJECT"
+"""委譲先の印は委譲先向けの通知を変えるため流用しない。 pyfltr: allow-comment(判断の理由)"""
+
+
+def is_evaluation_subject(environ: Mapping[str, str]) -> bool:
+    return environ.get(EVALUATION_SUBJECT_ENV) == "1"
+
+
 PROVISIONAL_EXCLUDE_ENV = "AGENT_TOOLKIT_PROVISIONAL_EXCLUDE"
 """案を見せずに影響を洗い出す担当へ、検討中のAWIの方式を届けないために使う。 pyfltr: allow-comment(判断の理由)"""
 

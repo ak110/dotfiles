@@ -28,7 +28,10 @@ def _inline(removed: list[str], policies: dict[str, provisional.Policy], *, full
 
 
 def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool = False) -> str:
-    if not session:
+    """被験は渡した版の文書だけで判断させるため、先行適用を配らない（改訂前の版の試行に改訂後の指示が混ざる）。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not session or delegated_session.is_evaluation_subject(os.environ):
         return ""
     previous = read_state(session).get(_FIELD, {}).get(actor, [])
     before = json.loads(previous[0]) if previous else {}

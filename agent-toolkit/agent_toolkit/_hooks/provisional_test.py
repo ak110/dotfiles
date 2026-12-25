@@ -5,6 +5,7 @@ import re
 import pytest
 
 from agent_toolkit._atk.wi import provisional
+from agent_toolkit._common import session_review
 from agent_toolkit._hooks import rules_context, user_prompt_submit
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing import git_repository
@@ -201,6 +202,21 @@ def test_blind_launch_never_receives_the_excluded_policy(
     for output in [*outputs, resumed]:
         delivered = pathlib.Path(m[1]).read_text(encoding="utf-8") if (m := re.search(r"(/\S+?\.json)", output)) else ""
         assert "集計" not in output + delivered
+
+
+def test_evaluation_subject_judges_only_from_the_given_documents(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
+    notes = git_repository.init_repository(tmp_path / "notes", files={_PATH: body}, commit_message="投入")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    for name, value in session_review.evaluation_subject_environment({}).items():
+        monkeypatch.setenv(name, value)
+    payload = {"session_id": "policy-subject", "cwd": str(notes)}
+    rules_context.main(json.dumps(dict(payload, hook_event_name="SessionStart", source="startup")), host="codex")
+    dispatch.main(json.dumps(dict(payload, tool_name="Read", tool_input={"file_path": "README.md"})))
+    user_prompt_submit.main(json.dumps(dict(payload, prompt="方針を決めてください")))
+    assert "wi-policy-" not in capsys.readouterr().out
 
 
 def test_delegate_receives_policies_inline_and_never_orchestrator_policies(

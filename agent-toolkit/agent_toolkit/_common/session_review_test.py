@@ -12,7 +12,7 @@ from collections import Counter
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._common import session_activity, session_family, session_review, session_state
+from agent_toolkit._common import delegated_session, session_activity, session_family, session_review, session_state
 
 
 def test_auto_start_waits_until_last_consultation_closes(monkeypatch):
@@ -232,10 +232,10 @@ def test_record_skips_evaluation_subject(host, tmp_path, monkeypatch) -> None:
         "transcript_path": str(tmp_path / "subject-id.jsonl"),
         "cwd": str(tmp_path),
     }
-    monkeypatch.setenv(session_review.EVALUATION_SUBJECT_ENV, "1")
+    monkeypatch.setenv(delegated_session.EVALUATION_SUBJECT_ENV, "1")
     assert not session_review.record(payload, host=host)
     assert not session_review.pending()
-    monkeypatch.delenv(session_review.EVALUATION_SUBJECT_ENV)
+    monkeypatch.delenv(delegated_session.EVALUATION_SUBJECT_ENV)
     assert session_review.record(payload, host=host)
     assert [item["session_id"] for item in session_review.pending()] == ["subject-id"]
 

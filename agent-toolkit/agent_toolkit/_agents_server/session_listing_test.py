@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
+import sqlite3
+from collections.abc import Generator
+from typing import Any
 
 import pytest
 
@@ -13,7 +17,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state_resume,
 )
-from agent_toolkit._common import claude_connection, session_registry
+from agent_toolkit._common import agents_db, agents_db_reads, claude_connection, session_layout, session_registry
 from agent_toolkit._testing import legacy_registry, legacy_status_files
 
 _CONTRACT = pathlib.Path(__file__).resolve().parents[3] / "rust/claude-statusline/testdata/agents_server_state.json"
@@ -130,3 +134,76 @@ async def test_login_query_failure_is_unknown() -> None:
         raise RuntimeError("応答なし")
 
     assert await codex_instructions.logged_in_payment(request, None) is None
+
+
+def _with_agents(roots: int) -> None:
+    with agents_db.connect() as connection:
+        for root in range(roots):
+            session_layout.status_directory(f"root-{root}").mkdir(parents=True)
+            for name in ("working", "unread", "settled", "noticed", "closed"):
+                agent_id = f"a2-{name}-{root}"
+                start = agents_db.create(
+                    connection,
+                    agent_id=agent_id,
+                    owner_root=f"root-{root}",
+                    owner_writer="root.json",
+                    launcher="launcher",
+                    parent_id=None,
+                    cwd="/work",
+                    caller={"environment": {}},
+                    plugin_root="/plugin",
+                    launch={"mode": "explore", "reply_awaited": False},
+                    row={
+                        "session_id": agent_id,
+                        "status": "running",
+                        "turn_seq": 1,
+                        "started_at": f"2026-12-25T00:00:0{root % 10}Z",
+                    },
+                )
+                agents_db.answer(connection, start, {})
+                if name == "working":
+                    agents_db.update(connection, agent_id, state="active")
+                    continue
+                agents_db.finish_turn(
+                    connection,
+                    agent_id,
+                    turn_seq=1,
+                    row={"session_id": agent_id, "status": "completed", "turn_seq": 1},
+                    result={"status": "completed"},
+                    state="closed" if name == "closed" else "done",
+                )
+                if name in {"settled", "noticed"}:
+                    agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, [agent_id])])
+                if name == "noticed":
+                    connection.execute(
+                        "INSERT INTO messages(agent_id, kind, body, created_at) VALUES(?,'notice','{}','2026')", (agent_id,)
+                    )
+
+
+def test_listing_shows_the_same_agents_whether_settled_ones_are_read() -> None:
+    _with_agents(3)
+
+    def listed(*, include_terminated: bool) -> dict[str, list[str]]:
+        groups = session_listing.list_groups(human=True, root_session_id=None, include_terminated=include_terminated)
+        return {root: sorted(str(row["session_id"]) for row in rows) for root, rows in groups}
+
+    assert listed(include_terminated=False) == {f"root-{n}": [f"a2-unread-{n}", f"a2-working-{n}"] for n in range(3)}
+    assert listed(include_terminated=True) == {
+        f"root-{n}": [f"a2-{name}-{n}" for name in ("noticed", "settled", "unread", "working")] for n in range(3)
+    }
+
+
+def test_listing_connects_no_more_when_conversations_pile_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_agents(20)
+    connections: list[object] = []
+    connect = agents_db_reads.connect
+
+    @contextlib.contextmanager
+    def counted(*args: Any, **kwargs: Any) -> Generator[sqlite3.Connection]:
+        connections.append(args)
+        with connect(*args, **kwargs) as connection:
+            yield connection
+
+    monkeypatch.setattr(agents_db_reads, "connect", counted)
+    session_listing.list_groups(human=True, root_session_id=None, include_terminated=False)
+    assert len(connections) == 1

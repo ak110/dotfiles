@@ -10,8 +10,6 @@ classifiers = [
 # 一致は`agent_toolkit_dependencies_invariant_test.py`が確かめる。
 dependencies = [
     "argcomplete>=3.6.3",
-    "bashplotlib",
-    "businesstimedelta",
     "claude-agent-sdk>=0.2.144,<0.3",
     "cryptography>=50.0.2",
     "fido2>=2.3.0",

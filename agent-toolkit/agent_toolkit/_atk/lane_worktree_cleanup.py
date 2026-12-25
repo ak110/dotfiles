@@ -15,7 +15,7 @@ from agent_toolkit._atk import lane_launch_cache, lane_retirement, prepare_outpu
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
-from agent_toolkit._common import plugin_manifest
+from agent_toolkit._common import plugin_manifest, registry_index
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
 
@@ -463,6 +463,7 @@ def eligibility(
     discard: bool = False,
     force: bool = False,
     read_only: bool = False,
+    results: registry_index.CollectedResults | None = None,
 ) -> WorktreeData:
     """登録済みレーンの回収の可否を返す。
 
@@ -539,6 +540,7 @@ def eligibility(
                 wait_release=wait_release,
                 stop_released_delegates=not read_only,
                 read_only=read_only,
+                results=results,
             )
         except _lane_records.record_errors() as error:
             if force:
