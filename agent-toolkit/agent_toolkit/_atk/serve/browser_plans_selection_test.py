@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_app,
     _browser_fixture,
     _BrowserOperations,
@@ -437,19 +438,17 @@ _TOOLBAR_GAPS_SCRIPT = """toolbar => {
 }"""
 
 
-@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_plan_masthead_actions_are_one_evenly_spaced_group(
-    screen_harness: _ScreenHarness, width: int, height: int
-) -> None:
+async def test_plan_masthead_actions_are_one_evenly_spaced_group(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(screen_harness.base_url + "/plans")
-    await page.locator("#files .file").first.click()
-    await playwright.async_api.expect(page.locator("#copy-btn")).to_be_enabled()
-    gaps = await page.locator("#screen-plans .plan-actions").evaluate(_TOOLBAR_GAPS_SCRIPT)
-    assert len(gaps) >= 2, gaps
-    assert set(gaps) == {8}, gaps
+    for width, height in [(1280, 800), (320, 640)]:
+        async with _at_viewport(page, width, height):
+            await page.goto(screen_harness.base_url + "/plans")
+            await page.locator("#files .file").first.click()
+            await playwright.async_api.expect(page.locator("#copy-btn")).to_be_enabled()
+            gaps = await page.locator("#screen-plans .plan-actions").evaluate(_TOOLBAR_GAPS_SCRIPT)
+            assert len(gaps) >= 2, gaps
+            assert set(gaps) == {8}, gaps
 
 
 @routed_responses
@@ -527,33 +526,34 @@ _NEXT_FRAME = "() => new Promise(resolve => requestAnimationFrame(() => requestA
 
 
 @routed_responses
-@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     screen_harness.plan_path.write_text("# 長い本文\n\n" + "段落\n\n" * 200, encoding="utf-8")
-    await page.set_viewport_size({"width": width, "height": 800})
-    await page.goto(screen_harness.base_url + "/plans")
-    await page.locator("#files .file").filter(has_text="plan.md").first.click()
-    expect = playwright.async_api.expect
-    await expect(page.locator("#preview h1")).to_have_text("長い本文")
-    await page.evaluate(f"() => {{ {_READING_POSITION} = 1500; }}")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(screen_harness.base_url + "/plans")
+            await page.locator("#files .file").filter(has_text="plan.md").first.click()
+            expect = playwright.async_api.expect
+            await expect(page.locator("#preview h1")).to_have_text("長い本文")
+            await page.evaluate(f"() => {{ {_READING_POSITION} = 1500; }}")
 
-    async def fail(route: playwright.async_api.Route) -> None:
-        if await retry_pressed(page):
-            await route.continue_()
-        else:
-            await route.fulfill(status=503, body="一時失敗")
+            async def fail(route: playwright.async_api.Route) -> None:
+                if await retry_pressed(page):
+                    await route.continue_()
+                else:
+                    await route.fulfill(status=503, body="一時失敗")
 
-    await page.route("**/api/plans/file?*", fail)
-    await watch_retry_presses(page)
-    await serve_plans.schedule_broadcast(screen_harness.plans_state)
-    notice = page.locator("#update-status")
-    await expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
-    await notice.get_by_role("button", name="再取得").click()
-    await expect(notice).to_be_hidden()
-    await page.evaluate(_NEXT_FRAME)
-    assert await page.evaluate(_READING_POSITION) == 1500
+            await page.route("**/api/plans/file?*", fail)
+            await watch_retry_presses(page)
+            await serve_plans.schedule_broadcast(screen_harness.plans_state)
+            notice = page.locator("#update-status")
+            await expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
+            await notice.get_by_role("button", name="再取得").click()
+            await expect(notice).to_be_hidden()
+            await page.evaluate(_NEXT_FRAME)
+            assert await page.evaluate(_READING_POSITION) == 1500
+            await page.unroute("**/api/plans/file?*", fail)
 
 
 async def _hold(route: playwright.async_api.Route, started: asyncio.Event, release: asyncio.Event) -> None:

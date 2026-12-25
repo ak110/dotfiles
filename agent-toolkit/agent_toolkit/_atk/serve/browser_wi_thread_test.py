@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
 )
@@ -113,100 +114,101 @@ _LATEST_IN_VIEW = """() => {
 }"""
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    filename = f"20200101-000000-01{0 if width > 700 else 2}.md"
-    _replied_report(harness, filename)
-    expect = playwright.async_api.expect
-    page = harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    detail = page.locator("#detail-dialog")
-    await page.goto(harness.base_url + "/")
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
-    posts = detail.locator(".uwi-post")
-    await expect(posts).to_have_count(3)
-    latest = detail.locator("#uwi-latest-post")
-    await expect(latest).to_contain_text("戻せます。")
-    await expect(latest).to_be_focused()
-    position = await page.evaluate(_LATEST_IN_VIEW)
-    assert abs(position["offset"]) <= 2
-    await page.keyboard.press("Tab")
-    assert (await page.evaluate(_LATEST_IN_VIEW))["visible"], "Tabの後も最新の投稿が表示域に残る"
-    await expect(detail.locator("#answer-input")).to_have_attribute("placeholder", "新しい返信を入力")
-    await latest.focus()
-    await page.keyboard.press("PageUp")
-    await expect(posts.nth(1)).to_be_in_viewport()
-    await expect(posts.nth(1)).to_contain_text("名前順に戻せますか？")
-    await expect(detail.locator(".uwi-post-kind")).to_have_count(0)
-    weight = await posts.first.evaluate("element => getComputedStyle(element).fontWeight")
-    assert weight == "400"
+    for width in [1280, 390]:
+        async with _at_viewport(harness.page, width, 900):
+            filename = f"20200101-000000-01{0 if width > 700 else 2}.md"
+            _replied_report(harness, filename)
+            expect = playwright.async_api.expect
+            page = harness.page
+            detail = page.locator("#detail-dialog")
+            await page.goto(harness.base_url + "/")
+            await page.locator(f'.entry-select[data-key="{filename}"]').click()
+            posts = detail.locator(".uwi-post")
+            await expect(posts).to_have_count(3)
+            latest = detail.locator("#uwi-latest-post")
+            await expect(latest).to_contain_text("戻せます。")
+            await expect(latest).to_be_focused()
+            position = await page.evaluate(_LATEST_IN_VIEW)
+            assert abs(position["offset"]) <= 2
+            await page.keyboard.press("Tab")
+            assert (await page.evaluate(_LATEST_IN_VIEW))["visible"], "Tabの後も最新の投稿が表示域に残る"
+            await expect(detail.locator("#answer-input")).to_have_attribute("placeholder", "新しい返信を入力")
+            await latest.focus()
+            await page.keyboard.press("PageUp")
+            await expect(posts.nth(1)).to_be_in_viewport()
+            await expect(posts.nth(1)).to_contain_text("名前順に戻せますか？")
+            await expect(detail.locator(".uwi-post-kind")).to_have_count(0)
+            weight = await posts.first.evaluate("element => getComputedStyle(element).fontWeight")
+            assert weight == "400"
 
-    save = detail.locator("#save-answer-button")
-    confirm = detail.locator("#confirm-report-button")
-    answer = detail.locator("#answer-input")
-    await expect(save).to_have_text("送信")
-    await expect(confirm).to_have_class("button-secondary")
-    await expect(save).to_have_class("button-primary")
-    await answer.fill("やはり日付順のままで。")
-    await confirm.click()
-    await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
-    await expect(answer).to_have_value("やはり日付順のままで。")
-    await save.click()
-    await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
+            save = detail.locator("#save-answer-button")
+            confirm = detail.locator("#confirm-report-button")
+            answer = detail.locator("#answer-input")
+            await expect(save).to_have_text("送信")
+            await expect(confirm).to_have_class("button-secondary")
+            await expect(save).to_have_class("button-primary")
+            await answer.fill("やはり日付順のままで。")
+            await confirm.click()
+            await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
+            await expect(answer).to_have_value("やはり日付順のままで。")
+            await save.click()
+            await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
 
-    await expect(posts).to_have_count(4)
-    await expect(answer).to_have_value("")
-    await expect(confirm).to_be_disabled()
-    await expect(detail.locator("#confirm-report-hint")).to_be_visible()
-    await expect(detail.locator("#confirm-report-hint")).to_contain_text("返信への返事を待っている")
-    await posts.nth(3).get_by_role("button", name="この返信を編集").click()
-    await expect(answer).to_have_value("やはり日付順のままで。")
-    lines = await detail.locator("#confirm-report-hint").evaluate(
-        "element => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))"
-    )
-    assert lines == 1
-    await expect(detail.locator("#answer-panel p:visible").filter(has_text="取り消")).to_have_count(1)
-    await answer.fill("")
-    await save.click()
-    await page.get_by_role("status").filter(has_text="返信を削除しました").wait_for(state="visible")
-    await expect(posts).to_have_count(3)
-    await expect(confirm).to_be_enabled()
-    await expect(detail.locator("#confirm-report-hint")).to_be_hidden()
-    assert "state: inbox" in _entry_path(harness.root, filename).read_text(encoding="utf-8")
+            await expect(posts).to_have_count(4)
+            await expect(answer).to_have_value("")
+            await expect(confirm).to_be_disabled()
+            await expect(detail.locator("#confirm-report-hint")).to_be_visible()
+            await expect(detail.locator("#confirm-report-hint")).to_contain_text("返信への返事を待っている")
+            await posts.nth(3).get_by_role("button", name="この返信を編集").click()
+            await expect(answer).to_have_value("やはり日付順のままで。")
+            lines = await detail.locator("#confirm-report-hint").evaluate(
+                """element =>
+                  Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))"""
+            )
+            assert lines == 1
+            await expect(detail.locator("#answer-panel p:visible").filter(has_text="取り消")).to_have_count(1)
+            await answer.fill("")
+            await save.click()
+            await page.get_by_role("status").filter(has_text="返信を削除しました").wait_for(state="visible")
+            await expect(posts).to_have_count(3)
+            await expect(confirm).to_be_enabled()
+            await expect(detail.locator("#confirm-report-hint")).to_be_hidden()
+            assert "state: inbox" in _entry_path(harness.root, filename).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_own_answer_keeps_answer_wording_and_question_in_view(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_own_answer_keeps_answer_wording_and_question_in_view(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    filename = f"answered-{width}.md"
-    question, _extra, _type = uwi_thread.question_input_from_json(json.dumps(_QUESTION, ensure_ascii=False))
-    thread = uwi_thread.new_question_thread(question)
-    thread = thread.with_posts([*thread.posts, uwi_thread.user_post("日付順")])
-    _entry_path(harness.root, filename).write_text(
-        "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\nquestion_type: choice\n---\n\n"
-        + thread.render(),
-        encoding="utf-8",
-    )
-    expect = playwright.async_api.expect
-    page = harness.page
-    await page.set_viewport_size({"width": width, "height": 844})
-    detail = page.locator("#detail-dialog")
-    await page.goto(harness.base_url + "/")
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
-    await expect(detail.locator("#save-answer-button")).to_have_text("送信")
-    await expect(detail.get_by_role("button", name="この回答を編集")).to_be_visible()
-    await expect(detail.locator("#uwi-latest-post")).to_be_focused()
-    title_visible = await page.evaluate(
-        """() => {
-          const title = document.querySelector('#detail-content h1').getBoundingClientRect();
-          const body = document.getElementById('detail-dialog-body').getBoundingClientRect();
-          return title.top >= body.top && title.bottom <= body.bottom;
-        }"""
-    )
-    assert title_visible
+    for width in [1280, 390]:
+        async with _at_viewport(harness.page, width, 844):
+            filename = f"answered-{width}.md"
+            question, _extra, _type = uwi_thread.question_input_from_json(json.dumps(_QUESTION, ensure_ascii=False))
+            thread = uwi_thread.new_question_thread(question)
+            thread = thread.with_posts([*thread.posts, uwi_thread.user_post("日付順")])
+            _entry_path(harness.root, filename).write_text(
+                "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\nquestion_type: choice\n---\n\n"
+                + thread.render(),
+                encoding="utf-8",
+            )
+            expect = playwright.async_api.expect
+            page = harness.page
+            detail = page.locator("#detail-dialog")
+            await page.goto(harness.base_url + "/")
+            await page.locator(f'.entry-select[data-key="{filename}"]').click()
+            await expect(detail.locator("#save-answer-button")).to_have_text("送信")
+            await expect(detail.get_by_role("button", name="この回答を編集")).to_be_visible()
+            await expect(detail.locator("#uwi-latest-post")).to_be_focused()
+            title_visible = await page.evaluate(
+                """() => {
+                  const title = document.querySelector('#detail-content h1').getBoundingClientRect();
+                  const body = document.getElementById('detail-dialog-body').getBoundingClientRect();
+                  return title.top >= body.top && title.bottom <= body.bottom;
+                }"""
+            )
+            assert title_visible
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -275,59 +277,58 @@ async def test_own_question_is_edited_until_agent_posts(browser_harness: _Browse
     await expect(detail).to_contain_text("新しい投稿として送る")
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    filename = f"20200101-000000-05{0 if width == 1280 else 1}.md"
-    question, _extra, _type = uwi_thread.question_input_from_json(
-        json.dumps({"question": "どちらにしますか？", "choices": [{"label": "A"}, {"label": "B"}], "body": "背景"})
-    )
-    _entry_path(harness.root, filename).write_text(
-        "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\nquestion_type: choice\n---\n\n"
-        + uwi_thread.new_question_thread(question).render(),
-        encoding="utf-8",
-    )
-    page = harness.page
-    await page.set_viewport_size({"width": width, "height": 844})
-    detail = page.locator("#detail-dialog")
-    await page.goto(harness.base_url + "/")
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
-    more = detail.locator("#detail-more")
-    if not await more.evaluate("element => element.open"):
-        await more.locator("summary").click()
-    await detail.get_by_role("button", name="編集", exact=True).click()
-    edit_input = detail.locator("#edit-content")
-    await edit_input.fill((await edit_input.input_value()).replace("\n背景\n", "\n背景を直した\n"))
-    await detail.locator("#save-entry-button").click()
-    alert = detail.locator("#detail-alert")
-    await playwright.async_api.expect(alert).to_contain_text("回答欄（`atk wi answer`）から送る")
-    text = await alert.inner_text()
-    assert re.search(r"(?<!エージェントは)`atk wi reply", text) is None, text
-    assert "--question-file" not in text, text
-    alert_box, input_box = await alert.bounding_box(), await edit_input.bounding_box()
-    assert alert_box is not None and input_box is not None
-    uncovered = input_box["y"] + input_box["height"] - max(input_box["y"], alert_box["y"] + alert_box["height"])
-    assert uncovered >= input_box["height"] / 2, f"拒否表示が本文欄を覆う: {alert_box} {input_box}"
-    draft = await edit_input.input_value()
-    assert "背景を直した" in draft
-    close = alert.get_by_role("button", name="操作通知を閉じる")
-    await playwright.async_api.expect(close).to_be_visible()
-    if width == 390:
-        await close.click()
-    else:
-        await close.press("Enter")
-    await playwright.async_api.expect(alert).to_be_hidden()
-    await playwright.async_api.expect(edit_input).to_have_value(draft)
-    await edit_input.press("Control+End")
-    await page.keyboard.insert_text("追記")
-    await playwright.async_api.expect(edit_input).to_have_value(draft + "追記")
+    for width in [1280, 390]:
+        async with _at_viewport(harness.page, width, 844):
+            filename = f"20200101-000000-05{0 if width == 1280 else 1}.md"
+            question, _extra, _type = uwi_thread.question_input_from_json(
+                json.dumps({"question": "どちらにしますか？", "choices": [{"label": "A"}, {"label": "B"}], "body": "背景"})
+            )
+            _entry_path(harness.root, filename).write_text(
+                "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\nquestion_type: choice\n---\n\n"
+                + uwi_thread.new_question_thread(question).render(),
+                encoding="utf-8",
+            )
+            page = harness.page
+            detail = page.locator("#detail-dialog")
+            await page.goto(harness.base_url + "/")
+            await page.locator(f'.entry-select[data-key="{filename}"]').click()
+            more = detail.locator("#detail-more")
+            if not await more.evaluate("element => element.open"):
+                await more.locator("summary").click()
+            await detail.get_by_role("button", name="編集", exact=True).click()
+            edit_input = detail.locator("#edit-content")
+            await edit_input.fill((await edit_input.input_value()).replace("\n背景\n", "\n背景を直した\n"))
+            await detail.locator("#save-entry-button").click()
+            alert = detail.locator("#detail-alert")
+            await playwright.async_api.expect(alert).to_contain_text("回答欄（`atk wi answer`）から送る")
+            text = await alert.inner_text()
+            assert re.search(r"(?<!エージェントは)`atk wi reply", text) is None, text
+            assert "--question-file" not in text, text
+            alert_box, input_box = await alert.bounding_box(), await edit_input.bounding_box()
+            assert alert_box is not None and input_box is not None
+            uncovered = input_box["y"] + input_box["height"] - max(input_box["y"], alert_box["y"] + alert_box["height"])
+            assert uncovered >= input_box["height"] / 2, f"拒否表示が本文欄を覆う: {alert_box} {input_box}"
+            draft = await edit_input.input_value()
+            assert "背景を直した" in draft
+            close = alert.get_by_role("button", name="操作通知を閉じる")
+            await playwright.async_api.expect(close).to_be_visible()
+            if width == 390:
+                await close.click()
+            else:
+                await close.press("Enter")
+            await playwright.async_api.expect(alert).to_be_hidden()
+            await playwright.async_api.expect(edit_input).to_have_value(draft)
+            await edit_input.press("Control+End")
+            await page.keyboard.insert_text("追記")
+            await playwright.async_api.expect(edit_input).to_have_value(draft + "追記")
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.parametrize("waiting", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_closing_actions_are_next_to_the_answer(browser_harness: _BrowserHarness, width: int, waiting: bool) -> None:
+async def test_closing_actions_are_next_to_the_answer(browser_harness: _BrowserHarness, waiting: bool) -> None:
     harness = browser_harness
     report_name = f"20200101-000000-04{0 if waiting else 1}.md"
     approval_name = f"20200101-000000-04{2 if waiting else 3}.md"
@@ -354,44 +355,45 @@ async def test_closing_actions_are_next_to_the_answer(browser_harness: _BrowserH
         )
     expect = playwright.async_api.expect
     page = harness.page
-    await page.set_viewport_size({"width": width, "height": 844})
-    detail = page.locator("#detail-dialog")
-    await page.goto(harness.base_url + "/")
-    if waiting:
-        await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    for name, closing in (
-        (report_name, []),
-        (approval_name, ["その対応で問題無い", "問題がある"]),
-    ):
-        await page.locator(f'.entry-select[data-key="{name}"]').click()
-        choices = detail.locator("#answer-choices button:visible")
-        await expect(choices).to_have_text(closing)
-        for index in range(len(closing)):
-            await expect(choices.nth(index)).to_have_class("button-secondary")
-        save = detail.locator("#save-answer-button")
-        await expect(save).to_have_class("button-primary")
-        await expect(detail.locator("#answer-input")).to_be_visible()
-        boxes = await page.evaluate(
-            """() => Object.fromEntries(Object.entries({
-              choice: '#answer-choices button:not([hidden])', input: '#answer-input', save: '#save-answer-button',
-              confirm: '#confirm-report-button', attach: '#answer-attachment-button', progress: '#waiting-progress',
-              next: '#waiting-next-button',
-            }).flatMap(([name, selector]) => {
-              const element = document.querySelector(selector);
-              return element?.checkVisibility() ? [[name, element.getBoundingClientRect().toJSON()]] : [];
-            }))"""
-        )
-        assert ("next" in boxes) == ("progress" in boxes) == waiting
-        assert boxes["attach"]["top"] >= boxes["input"]["bottom"]
-        assert abs(boxes["attach"]["left"] - boxes["input"]["left"]) < 1
-        if name == approval_name:
-            assert boxes["choice"]["bottom"] <= boxes["input"]["top"]
-            assert "confirm" not in boxes
-        else:
-            assert boxes["confirm"]["left"] >= boxes["save"]["right"]
-            assert abs(boxes["confirm"]["top"] - boxes["save"]["top"]) < 1
-        if waiting:
-            assert boxes["progress"]["left"] >= boxes["attach"]["right"]
-            last = boxes["confirm" if name == report_name else "save"]
-            assert abs(boxes["next"]["right"] - last["right"]) < 1
-        await page.keyboard.press("Escape")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 844):
+            detail = page.locator("#detail-dialog")
+            await page.goto(harness.base_url + "/")
+            if waiting:
+                await page.get_by_role("radio", name="判断待ち", exact=True).check()
+            for name, closing in (
+                (report_name, []),
+                (approval_name, ["その対応で問題無い", "問題がある"]),
+            ):
+                await page.locator(f'.entry-select[data-key="{name}"]').click()
+                choices = detail.locator("#answer-choices button:visible")
+                await expect(choices).to_have_text(closing)
+                for index in range(len(closing)):
+                    await expect(choices.nth(index)).to_have_class("button-secondary")
+                save = detail.locator("#save-answer-button")
+                await expect(save).to_have_class("button-primary")
+                await expect(detail.locator("#answer-input")).to_be_visible()
+                boxes = await page.evaluate(
+                    """() => Object.fromEntries(Object.entries({
+                      choice: '#answer-choices button:not([hidden])', input: '#answer-input', save: '#save-answer-button',
+                      confirm: '#confirm-report-button', attach: '#answer-attachment-button', progress: '#waiting-progress',
+                      next: '#waiting-next-button',
+                    }).flatMap(([name, selector]) => {
+                      const element = document.querySelector(selector);
+                      return element?.checkVisibility() ? [[name, element.getBoundingClientRect().toJSON()]] : [];
+                    }))"""
+                )
+                assert ("next" in boxes) == ("progress" in boxes) == waiting
+                assert boxes["attach"]["top"] >= boxes["input"]["bottom"]
+                assert abs(boxes["attach"]["left"] - boxes["input"]["left"]) < 1
+                if name == approval_name:
+                    assert boxes["choice"]["bottom"] <= boxes["input"]["top"]
+                    assert "confirm" not in boxes
+                else:
+                    assert boxes["confirm"]["left"] >= boxes["save"]["right"]
+                    assert abs(boxes["confirm"]["top"] - boxes["save"]["top"]) < 1
+                if waiting:
+                    assert boxes["progress"]["left"] >= boxes["attach"]["right"]
+                    last = boxes["confirm" if name == report_name else "save"]
+                    assert abs(boxes["next"]["right"] - last["right"]) < 1
+                await page.keyboard.press("Escape")

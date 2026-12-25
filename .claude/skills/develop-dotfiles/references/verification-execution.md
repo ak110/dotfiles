@@ -117,6 +117,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 - pytestは試験が所有するCPU（子プロセスと待機は除く）と実時間を別に判定する。
   net CPUが0.5秒以上（暗号化した通信で動かす画面の試験は1秒以上）なら警告だけで、マージまで進めてよい。
+  どちらの上限にも、1件の中で`_at_viewport`により確かめた画面の大きさの数を掛ける。
   個別の警告ラインは`pytest.mark.cpu_limit(seconds, reason=...)`（試験本体だけなら`call_limit`）で指定し、gross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
 - ハングはpytest-timeoutで打ち切る（既定10秒、CIは90秒、`統合時の検証`・`-m browser`・エージェントの会話の中の起動は60秒）。
   共通プラグインが値を選ぶので、担当は`PYTEST_TIMEOUT`や`--timeout`を指定しない。

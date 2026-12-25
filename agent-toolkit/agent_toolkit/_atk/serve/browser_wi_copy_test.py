@@ -1,4 +1,5 @@
 import asyncio
+import typing
 import urllib.parse
 
 import playwright.async_api
@@ -11,6 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
@@ -29,6 +31,34 @@ pytestmark = [
 ]
 
 
+async def _row_boxes(row: playwright.async_api.Locator) -> list[typing.Any]:
+    return [await row.locator(selector).bounding_box() for selector in (".entry-select", ".summary-cell")]
+
+
+async def _assert_row_readable(row: playwright.async_api.Locator, original: list[typing.Any]) -> None:
+    assert await _row_boxes(row) == original
+    assert await row.locator(".entry-copy").evaluate("element => element.scrollWidth <= element.clientWidth")
+    metrics = await row.evaluate("""row => {
+      const summary = row.querySelector('.summary-cell');
+      const summaryRect = summary.getBoundingClientRect();
+      const statusRect = row.querySelector('.status-cell').getBoundingClientRect();
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      context.font = getComputedStyle(summary).font;
+      return {
+        width: summaryRect.width,
+        prefixWidth: context.measureText(summary.textContent.slice(0, 6) + '…').width,
+        summaryLeft: summaryRect.left,
+        summaryTop: summaryRect.top,
+        statusRight: statusRect.right,
+        statusBottom: statusRect.bottom
+      };
+    }""")
+    assert metrics["width"] >= metrics["prefixWidth"], metrics
+    assert await row.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
+
+
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -37,9 +67,11 @@ pytestmark = [
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(
-    ("width", "list_width"),
-    [
+async def test_entry_copy_button_copies_filename_without_selecting(
+    screen_harness: _ScreenHarness,
+) -> None:
+    page = screen_harness.page
+    for width, list_width in [
         (320, None),
         (500, None),
         (501, None),
@@ -53,68 +85,35 @@ pytestmark = [
         (1920, 1168),
         (1920, 1169),
         (1920, None),
-    ],
-)
-async def test_entry_copy_button_copies_filename_without_selecting(
-    screen_harness: _ScreenHarness,
-    width: int,
-    list_width: int | None,
-) -> None:
-    page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 800})
-    await page.goto(screen_harness.base_url + "/")
-    await _wait_connected(page)
-    if list_width is not None:
-        await page.locator(".entry-pane").evaluate(
-            "(element, width) => { element.style.boxSizing = 'content-box'; element.style.width = `${width}px`; }",
-            list_width,
-        )
-    row = page.locator('.entry-row:has(.entry-select[data-key="awi.md"])')
-    await row.locator(".entry-copy").wait_for(state="visible")
-    await row.locator(".entry-copy").scroll_into_view_if_needed()
-    filename = await row.locator(".entry-select").inner_text()
-    visible_summary = await row.locator(".summary-cell").inner_text()
-    original_selection = await row.locator(".entry-select").bounding_box()
-    original_summary = await row.locator(".summary-cell").bounding_box()
+    ]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(screen_harness.base_url + "/")
+            await _wait_connected(page)
+            if list_width is not None:
+                await page.locator(".entry-pane").evaluate(
+                    "(element, width) => { element.style.boxSizing = 'content-box'; element.style.width = `${width}px`; }",
+                    list_width,
+                )
+            row = page.locator('.entry-row:has(.entry-select[data-key="awi.md"])')
+            await row.locator(".entry-copy").wait_for(state="visible")
+            await row.locator(".entry-copy").scroll_into_view_if_needed()
+            filename = await row.locator(".entry-select").inner_text()
+            visible_summary = await row.locator(".summary-cell").inner_text()
+            original = await _row_boxes(row)
 
-    async def assert_readable() -> None:
-        assert await row.locator(".entry-select").bounding_box() == original_selection
-        assert await row.locator(".summary-cell").bounding_box() == original_summary
-        assert await row.locator(".entry-copy").evaluate("element => element.scrollWidth <= element.clientWidth")
-        metrics = await row.evaluate("""row => {
-          const summary = row.querySelector('.summary-cell');
-          const summaryRect = summary.getBoundingClientRect();
-          const statusRect = row.querySelector('.status-cell').getBoundingClientRect();
-          const canvas = document.createElement('canvas');
-          const context = canvas.getContext('2d');
-          context.font = getComputedStyle(summary).font;
-          return {
-            width: summaryRect.width,
-            prefixWidth: context.measureText(summary.textContent.slice(0, 6) + '…').width,
-            summaryLeft: summaryRect.left,
-            summaryTop: summaryRect.top,
-            statusRight: statusRect.right,
-            statusBottom: statusRect.bottom
-          };
-        }""")
-        assert metrics["width"] >= metrics["prefixWidth"], metrics
-        assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
+            assert visible_summary
+            await _assert_row_readable(row, original)
 
-    assert visible_summary
-    await assert_readable()
+            await row.locator(".entry-copy").click()
 
-    await row.locator(".entry-copy").click()
-
-    assert await page.evaluate("() => navigator.clipboard.readText()") == filename
-    await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
-    await assert_readable()
-    assert await page.locator("#detail-dialog").evaluate("element => element.open") is False
+            assert await page.evaluate("() => navigator.clipboard.readText()") == filename
+            await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
+            await _assert_row_readable(row, original)
+            assert await page.locator("#detail-dialog").evaluate("element => element.open") is False
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 1280])
-async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     samples = {
         "unique-title-none.md": ("", ""),
@@ -127,62 +126,61 @@ async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _Br
             "target_branch: demo\nplan_file: /unused/plan.md\n---\n\n" + summary + "\n",
             encoding="utf-8",
         )
-    await page.set_viewport_size({"width": width, "height": 800})
-    await page.goto(browser_harness.base_url + "/")
-    await page.locator("#search-input").fill("unique-title-")
-    expect = playwright.async_api.expect
-    await expect(page.locator("#entry-list .entry-row")).to_have_count(3)
-    for filename, (_, displayed) in samples.items():
-        link = page.locator(f'.entry-select[data-key="{filename}"]')
-        row = page.locator(".entry-row").filter(has=link)
-        await expect(link).to_have_text(filename)
-        await expect(row.locator(".summary-cell")).to_have_text(displayed)
-        await expect(row.locator(".target-repo-cell")).to_have_text("item-repo")
-        await expect(row.locator(".entry-kind")).to_have_text("awi")
-        await expect(row.locator(".state-badge")).to_have_text("inbox")
-        await expect(row.locator(".branch-badge")).to_have_text("demo")
-        await expect(row.locator(".plan-badge")).to_have_text("plan")
-        await expect(row.locator("time")).to_have_count(0)
-        assert (await link.get_attribute("aria-label") or "").count(filename) == 1
-        if displayed:
-            await expect(row.locator(".summary-cell")).to_have_attribute("title", displayed)
-            await expect(row.locator(".summary-cell").get_by_role("link", name="awi.md")).to_have_count(1)
-        await row.get_by_role("button", name=f"{filename}のファイル名をコピー").click()
-        assert await page.evaluate("() => navigator.clipboard.readText()") == filename
-    await page.locator('.entry-select[data-key="unique-title-same.md"]').click()
-    await expect(page.locator("#detail-filename")).to_have_text("unique-title-same.md")
-    await page.locator("#detail-copy").click()
-    await expect(page.locator("#detail-announcement")).to_contain_text("コピーしました")
-    assert await page.evaluate("navigator.clipboard.readText()") == "unique-title-same.md"
-    await page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: null})")
-    await page.locator("#detail-copy").click()
-    await expect(page.locator("#detail-alert")).to_contain_text("クリップボード権限")
-    await expect(page.locator("#detail-announcement")).to_have_text("")
-    await expect(page.locator("#detail-copy")).to_have_attribute("data-copied", "false")
+    for width in [320, 1280]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(browser_harness.base_url + "/")
+            await page.locator("#search-input").fill("unique-title-")
+            expect = playwright.async_api.expect
+            await expect(page.locator("#entry-list .entry-row")).to_have_count(3)
+            for filename, (_, displayed) in samples.items():
+                link = page.locator(f'.entry-select[data-key="{filename}"]')
+                row = page.locator(".entry-row").filter(has=link)
+                await expect(link).to_have_text(filename)
+                await expect(row.locator(".summary-cell")).to_have_text(displayed)
+                await expect(row.locator(".target-repo-cell")).to_have_text("item-repo")
+                await expect(row.locator(".entry-kind")).to_have_text("awi")
+                await expect(row.locator(".state-badge")).to_have_text("inbox")
+                await expect(row.locator(".branch-badge")).to_have_text("demo")
+                await expect(row.locator(".plan-badge")).to_have_text("plan")
+                await expect(row.locator("time")).to_have_count(0)
+                assert (await link.get_attribute("aria-label") or "").count(filename) == 1
+                if displayed:
+                    await expect(row.locator(".summary-cell")).to_have_attribute("title", displayed)
+                    await expect(row.locator(".summary-cell").get_by_role("link", name="awi.md")).to_have_count(1)
+                await row.get_by_role("button", name=f"{filename}のファイル名をコピー").click()
+                assert await page.evaluate("() => navigator.clipboard.readText()") == filename
+            await page.locator('.entry-select[data-key="unique-title-same.md"]').click()
+            await expect(page.locator("#detail-filename")).to_have_text("unique-title-same.md")
+            await page.locator("#detail-copy").click()
+            await expect(page.locator("#detail-announcement")).to_contain_text("コピーしました")
+            assert await page.evaluate("navigator.clipboard.readText()") == "unique-title-same.md"
+            await page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: null})")
+            await page.locator("#detail-copy").click()
+            await expect(page.locator("#detail-alert")).to_contain_text("クリップボード権限")
+            await expect(page.locator("#detail-announcement")).to_have_text("")
+            await expect(page.locator("#detail-copy")).to_have_attribute("data-copied", "false")
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
-async def test_detail_header_actions_are_one_evenly_spaced_group(
-    screen_harness: _ScreenHarness, width: int, height: int
-) -> None:
+async def test_detail_header_actions_are_one_evenly_spaced_group(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(screen_harness.base_url + "/?filename=awi.md")
-    header = page.locator("#detail-dialog .dialog-header")
-    await playwright.async_api.expect(header.get_by_role("button", name="末尾へ")).to_be_visible()
-    groups = await header.evaluate(ACTION_GAPS_SCRIPT)
-    assert [group["labels"] for group in groups] == [["ファイル名をコピー", "先頭へ", "末尾へ"]]
-    gaps = groups[0]["gaps"]
-    assert len(gaps) == 2 and gaps[0] == gaps[1] == 0, groups
-    assert len(set(groups[0]["tops"])) == 1, groups
-    close = await header.get_by_role("button", name="閉じる").bounding_box()
-    last = await header.get_by_role("button", name="末尾へ").bounding_box()
-    assert close is not None and last is not None
-    if width >= 1280:
-        assert close["x"] - (last["x"] + last["width"]) > gaps[0]
-    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    await _screenshot(page, f"wi-detail-actions-{width}")
+    for width, height in [(1280, 800), (320, 640)]:
+        async with _at_viewport(page, width, height):
+            await page.goto(screen_harness.base_url + "/?filename=awi.md")
+            header = page.locator("#detail-dialog .dialog-header")
+            await playwright.async_api.expect(header.get_by_role("button", name="末尾へ")).to_be_visible()
+            groups = await header.evaluate(ACTION_GAPS_SCRIPT)
+            assert [group["labels"] for group in groups] == [["ファイル名をコピー", "先頭へ", "末尾へ"]]
+            gaps = groups[0]["gaps"]
+            assert len(gaps) == 2 and gaps[0] == gaps[1] == 0, groups
+            assert len(set(groups[0]["tops"])) == 1, groups
+            close = await header.get_by_role("button", name="閉じる").bounding_box()
+            last = await header.get_by_role("button", name="末尾へ").bounding_box()
+            assert close is not None and last is not None
+            if width >= 1280:
+                assert close["x"] - (last["x"] + last["width"]) > gaps[0]
+            assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            await _screenshot(page, f"wi-detail-actions-{width}")
 
 
 @pytest.mark.asyncio(loop_scope="session")

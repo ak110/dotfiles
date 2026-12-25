@@ -13,7 +13,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -70,30 +73,31 @@ async def _prepare(screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monke
     await screen_harness.page.goto(screen_harness.base_url + "/settings")
 
 
-@pytest.mark.parametrize("width", (1280, 390))
 @pytest.mark.cpu_limit(2.0, reason="設定画面の5分類を開き、同じ分類の入力欄の左端と幅を実ブラウザーで比べる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_inputs_in_each_settings_group_share_left_edge_and_width(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await _prepare(screen_harness, tmp_path, monkeypatch, width)
-    page = screen_harness.page
-    for group in _GROUPS:
-        section = await _show_group(page, group)
-        await section.evaluate("section => section.querySelectorAll('details').forEach(row => { row.open = true; })")
-        if group in ("connections", "usage"):
-            await playwright.async_api.expect(
-                section.locator('[data-host="beta"] .settings-host-value > input').first
-            ).to_be_visible()
-        controls = section.locator(_CONTROLS)
-        if width > 768 and group == "repos":
-            controls = section.locator(".settings-repository-shared").locator(_CONTROLS)
-        await playwright.async_api.expect(controls.first).to_be_visible()
-        assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
-        labels = await section.locator(_LABELS).evaluate_all(_LABEL_LINES_SCRIPT)
-        assert labels, f"{group}（幅{width}）: ラベルがありません"
-        broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
-        assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"
+    for width in (1280, 390):
+        async with _at_viewport(screen_harness.page, width, 900):
+            await _prepare(screen_harness, tmp_path, monkeypatch, width)
+            page = screen_harness.page
+            for group in _GROUPS:
+                section = await _show_group(page, group)
+                await section.evaluate("section => section.querySelectorAll('details').forEach(row => { row.open = true; })")
+                if group in ("connections", "usage"):
+                    await playwright.async_api.expect(
+                        section.locator('[data-host="beta"] .settings-host-value > input').first
+                    ).to_be_visible()
+                controls = section.locator(_CONTROLS)
+                if width > 768 and group == "repos":
+                    controls = section.locator(".settings-repository-shared").locator(_CONTROLS)
+                await playwright.async_api.expect(controls.first).to_be_visible()
+                assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
+                labels = await section.locator(_LABELS).evaluate_all(_LABEL_LINES_SCRIPT)
+                assert labels, f"{group}（幅{width}）: ラベルがありません"
+                broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
+                assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"
 
 
 async def _relative_boxes(
@@ -114,11 +118,10 @@ async def _fill(control: playwright.async_api.Locator, value: str) -> None:
 
 
 @routed_responses
-@pytest.mark.parametrize("width", (1280, 390))
 @pytest.mark.cpu_limit(1.5, reason="別ホストの設定の取得を止め、取得中と取得後の行の位置と高さを実ブラウザーで比べる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_loading_remote_host_keeps_rows_in_place(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = screen_harness.page
     held = asyncio.Event()
@@ -133,28 +136,31 @@ async def test_loading_remote_host_keeps_rows_in_place(
         await route.continue_()
 
     await page.route("**/api/settings?*", hold_alpha)
-    await _prepare(screen_harness, tmp_path, monkeypatch, width)
-    await held.wait()
-    rows = [
-        ("repos", f'[data-repository="{_REPO}"]'),
-        ("usage", '[data-setting="claude_payg_account"]'),
-        ("automation", '[data-setting="session_review_auto_start"]'),
-    ]
-    before = {}
-    for group, row in rows:
-        section = await _show_group(page, group)
-        item = section.locator(row)
-        await _open_setting(item)
-        await playwright.async_api.expect(item.locator(".inline-loading").first).to_be_visible()
-        before[row] = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
-    release.set()
-    for group, row in rows:
-        section = await _show_group(page, group)
-        await playwright.async_api.expect(section.locator(f"{row} .inline-loading")).to_have_count(0)
-        item = section.locator(row)
-        after = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
-        assert_unmoved(before[row], after, context=f"{row}の別ホストの取得の前後（幅{width}）")
-    await page.unroute("**/api/settings?*", hold_alpha)
+    for width in (1280, 390):
+        async with _at_viewport(page, width, 900):
+            held.clear()
+            release.clear()
+            await _prepare(screen_harness, tmp_path, monkeypatch, width)
+            await held.wait()
+            rows = [
+                ("repos", f'[data-repository="{_REPO}"]'),
+                ("usage", '[data-setting="claude_payg_account"]'),
+                ("automation", '[data-setting="session_review_auto_start"]'),
+            ]
+            before = {}
+            for group, row in rows:
+                section = await _show_group(page, group)
+                item = section.locator(row)
+                await _open_setting(item)
+                await playwright.async_api.expect(item.locator(".inline-loading").first).to_be_visible()
+                before[row] = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
+            release.set()
+            for group, row in rows:
+                section = await _show_group(page, group)
+                await playwright.async_api.expect(section.locator(f"{row} .inline-loading")).to_have_count(0)
+                item = section.locator(row)
+                after = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
+                assert_unmoved(before[row], after, context=f"{row}の別ホストの取得の前後（幅{width}）")
 
 
 @pytest.mark.parametrize("width", (1280, 390))
@@ -230,35 +236,36 @@ async def test_save_is_enabled_only_while_the_input_differs_from_the_saved_value
     await expect(save).to_be_disabled()
 
 
-@pytest.mark.parametrize("width", (1280, 390))
 @pytest.mark.cpu_limit(
     2.0, reason="一時指定の保存と全解除の前後で、全解除の出入りと入力欄・保存ボタンの位置を実ブラウザーで比べる。"
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_clear_all_temporary_appears_only_while_overrides_exist(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await _prepare(screen_harness, tmp_path, monkeypatch, width)
-    expect = playwright.async_api.expect
-    section = await _show_group(screen_harness.page, "temporary")
-    row = '[data-temporary-host=""]'
-    await _open_setting(section.locator(row))
-    clear = section.locator(row).get_by_text("一時指定を全解除", exact=True)
-    await expect(clear).to_be_hidden()
-    await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
-    watched = section.locator(row).locator(_WATCHED)
-    save = section.locator(f"{row} .settings-form-actions button[type=submit]")
-    before = await _relative_boxes(section, watched)
-    save_before = await _relative_boxes(section, save)
-    await _fill(section.locator(row).get_by_label("value", exact=True), "5")
-    await save.click()
-    await expect(clear).to_be_visible()
-    assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
-    assert_unmoved(save_before, await _relative_boxes(section, save), context=f"一時指定の保存ボタン（幅{width}）")
-    await clear.click()
-    await expect(clear).to_be_hidden()
-    assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
-    assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
+    for width in (1280, 390):
+        async with _at_viewport(screen_harness.page, width, 900):
+            await _prepare(screen_harness, tmp_path, monkeypatch, width)
+            expect = playwright.async_api.expect
+            section = await _show_group(screen_harness.page, "temporary")
+            row = '[data-temporary-host=""]'
+            await _open_setting(section.locator(row))
+            clear = section.locator(row).get_by_text("一時指定を全解除", exact=True)
+            await expect(clear).to_be_hidden()
+            await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
+            watched = section.locator(row).locator(_WATCHED)
+            save = section.locator(f"{row} .settings-form-actions button[type=submit]")
+            before = await _relative_boxes(section, watched)
+            save_before = await _relative_boxes(section, save)
+            await _fill(section.locator(row).get_by_label("value", exact=True), "5")
+            await save.click()
+            await expect(clear).to_be_visible()
+            assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
+            assert_unmoved(save_before, await _relative_boxes(section, save), context=f"一時指定の保存ボタン（幅{width}）")
+            await clear.click()
+            await expect(clear).to_be_hidden()
+            assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
+            assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
 
 
 @pytest.mark.parametrize("width", [390, 320])

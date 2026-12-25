@@ -2,7 +2,10 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import assets
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+)
 from agent_toolkit._testing.serve_layout_guard import ACTION_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
@@ -35,28 +38,32 @@ _PAGE = """<!doctype html><html lang="ja"><head><meta charset="utf-8">
 </dialog></body></html>"""
 
 
-async def _page(browser: playwright.async_api.Browser, width: int, height: int) -> playwright.async_api.Page:
-    context = await browser.new_context(viewport={"width": width, "height": height})
-    page = await context.new_page()
+_SIZES = ((1280, 800), (320, 640))
+
+
+async def _page(browser: playwright.async_api.Browser) -> playwright.async_api.Page:
+    page = await browser.new_page()
     await page.set_content(_PAGE.format(css=assets.CSS))
     return page
 
 
-@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_nested_action_groups_are_evenly_spaced(browser: playwright.async_api.Browser, width: int, height: int) -> None:
-    page = await _page(browser, width, height)
-    groups = await page.locator("main").evaluate(ACTION_GAPS_SCRIPT)
-    actions = [group for group in groups if group["labels"][0] == "ファイル名をコピー"]
-    assert actions[0]["labels"] == ["ファイル名をコピー", "先頭へ", "末尾へ", "閉じる"]
-    assert actions[0]["gaps"] and set(actions[0]["gaps"]) == {8}, actions
-    assert await page.locator("#hidden-stack").is_hidden()
-    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+async def test_nested_action_groups_are_evenly_spaced(browser: playwright.async_api.Browser) -> None:
+    page = await _page(browser)
+    for width, height in _SIZES:
+        async with _at_viewport(page, width, height):
+            groups = await page.locator("main").evaluate(ACTION_GAPS_SCRIPT)
+            actions = [group for group in groups if group["labels"][0] == "ファイル名をコピー"]
+            assert actions[0]["labels"] == ["ファイル名をコピー", "先頭へ", "末尾へ", "閉じる"]
+            assert actions[0]["gaps"] and set(actions[0]["gaps"]) == {8}, actions
+            assert await page.locator("#hidden-stack").is_hidden()
+            assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_busy_button_keeps_size_position_and_focus(browser: playwright.async_api.Browser) -> None:
-    page = await _page(browser, 320, 640)
+    page = await _page(browser)
+    await page.set_viewport_size({"width": 320, "height": 640})
     retry = page.locator("#retry")
     before = await retry.bounding_box()
     await retry.focus()
@@ -68,49 +75,48 @@ async def test_busy_button_keeps_size_position_and_focus(browser: playwright.asy
     assert await retry.evaluate("button => getComputedStyle(button, '::before').content") == '""'
 
 
-@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_dialog_is_centered_and_notice_wraps_without_scroll(
-    browser: playwright.async_api.Browser, width: int, height: int
-) -> None:
-    page = await _page(browser, width, height)
-    opener = page.locator("#open")
-    await opener.focus()
-    await page.evaluate("document.getElementById('dialog').showModal()")
-    metrics = await page.locator("#dialog").evaluate(
-        """dialog => {
-          const box = dialog.getBoundingClientRect();
-          const notice = document.getElementById('notice');
-          const style = getComputedStyle(notice);
-          const content = notice.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-          const lines = [...notice.querySelector('.ui-notice-text').getClientRects()];
-          const dismiss = notice.querySelector('.ui-notice-dismiss');
-          const dismissStyle = getComputedStyle(dismiss);
-          const beside = dismiss.getBoundingClientRect().width
-            + parseFloat(dismissStyle.marginLeft) + parseFloat(dismissStyle.marginRight);
-          const body = dialog.querySelector('.ui-dialog-body');
-          return {
-            left: box.left, right: innerWidth - box.right, top: box.top, bottom: innerHeight - box.bottom,
-            widest: Math.max(...lines.map(line => line.width)), content, beside,
-            widestBelow: Math.max(0, ...lines
-              .filter(line => line.top >= dismiss.getBoundingClientRect().bottom)
-              .filter(line => line.top < Math.max(...lines.map(other => other.top)))
-              .map(line => line.width)),
-            lineCount: new Set(lines.map(line => Math.round(line.top))).size,
-            noticeScrolls: notice.scrollHeight > notice.clientHeight + 1,
-            bodyScrolls: body.scrollHeight > body.clientHeight + 1,
-          };
-        }"""
-    )
-    assert abs(metrics["left"] - metrics["right"]) <= 1 and abs(metrics["top"] - metrics["bottom"]) <= 1, metrics
-    assert not metrics["noticeScrolls"] and not metrics["bodyScrolls"], metrics
-    assert metrics["widest"] <= metrics["content"] + 1, metrics
-    if width == 320:
-        assert metrics["widestBelow"] > 0, metrics
-    if metrics["widestBelow"] > 0:
-        assert metrics["widestBelow"] >= metrics["content"] * 0.9, metrics
-    elif metrics["lineCount"] > 1:
-        assert metrics["widest"] >= (metrics["content"] - metrics["beside"]) * 0.9, metrics
-    await page.keyboard.press("Escape")
-    await playwright.async_api.expect(page.locator("#dialog")).to_be_hidden()
-    await playwright.async_api.expect(opener).to_be_focused()
+async def test_dialog_is_centered_and_notice_wraps_without_scroll(browser: playwright.async_api.Browser) -> None:
+    page = await _page(browser)
+    for width, height in _SIZES:
+        async with _at_viewport(page, width, height):
+            opener = page.locator("#open")
+            await opener.focus()
+            await page.evaluate("document.getElementById('dialog').showModal()")
+            metrics = await page.locator("#dialog").evaluate(
+                """dialog => {
+                  const box = dialog.getBoundingClientRect();
+                  const notice = document.getElementById('notice');
+                  const style = getComputedStyle(notice);
+                  const content = notice.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                  const lines = [...notice.querySelector('.ui-notice-text').getClientRects()];
+                  const dismiss = notice.querySelector('.ui-notice-dismiss');
+                  const dismissStyle = getComputedStyle(dismiss);
+                  const beside = dismiss.getBoundingClientRect().width
+                    + parseFloat(dismissStyle.marginLeft) + parseFloat(dismissStyle.marginRight);
+                  const body = dialog.querySelector('.ui-dialog-body');
+                  return {
+                    left: box.left, right: innerWidth - box.right, top: box.top, bottom: innerHeight - box.bottom,
+                    widest: Math.max(...lines.map(line => line.width)), content, beside,
+                    widestBelow: Math.max(0, ...lines
+                      .filter(line => line.top >= dismiss.getBoundingClientRect().bottom)
+                      .filter(line => line.top < Math.max(...lines.map(other => other.top)))
+                      .map(line => line.width)),
+                    lineCount: new Set(lines.map(line => Math.round(line.top))).size,
+                    noticeScrolls: notice.scrollHeight > notice.clientHeight + 1,
+                    bodyScrolls: body.scrollHeight > body.clientHeight + 1,
+                  };
+                }"""
+            )
+            assert abs(metrics["left"] - metrics["right"]) <= 1 and abs(metrics["top"] - metrics["bottom"]) <= 1, metrics
+            assert not metrics["noticeScrolls"] and not metrics["bodyScrolls"], metrics
+            assert metrics["widest"] <= metrics["content"] + 1, metrics
+            if width == 320:
+                assert metrics["widestBelow"] > 0, metrics
+            if metrics["widestBelow"] > 0:
+                assert metrics["widestBelow"] >= metrics["content"] * 0.9, metrics
+            elif metrics["lineCount"] > 1:
+                assert metrics["widest"] >= (metrics["content"] - metrics["beside"]) * 0.9, metrics
+            await page.keyboard.press("Escape")
+            await playwright.async_api.expect(page.locator("#dialog")).to_be_hidden()
+            await playwright.async_api.expect(opener).to_be_focused()
