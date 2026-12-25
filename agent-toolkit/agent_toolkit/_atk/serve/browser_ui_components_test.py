@@ -42,7 +42,8 @@ _SIZES = ((1280, 800), (320, 640))
 
 
 async def _page(browser: playwright.async_api.Browser) -> playwright.async_api.Page:
-    page = await browser.new_page()
+    context = await browser.new_context()
+    page = await context.new_page()
     await page.set_content(_PAGE.format(css=assets.CSS))
     return page
 
