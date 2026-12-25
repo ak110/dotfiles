@@ -32,6 +32,19 @@ _UNSETTLED = (
 順番を任せると、所有者の索引から始めて、終わった担当の行の本体まで読む。 pyfltr: allow-comment(判断の理由)
 """
 
+_FAILED_OPENING = (
+    "(agents.state='closed'"
+    " AND EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND consumed_at IS NULL AND kind='notice')"
+    " AND EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND kind='start'"
+    "   AND json_extract(response, '$.error') IS NOT NULL AND json_extract(response, '$.session_id') IS NULL))"
+)
+"""起動に失敗して閉じ、失敗の通知が未読の担当。
+
+`closed`には破棄した担当も入る。破棄した側は終わりを知っているため、未読の結果が残っていても知らせない。
+pyfltr: allow-comment(判断の理由)
+"""
+_LEFT = f"(agents.state<>'closed' OR {_FAILED_OPENING})"
+
 
 def is_agent_id(value: object) -> bool:
     return isinstance(value, str) and value.startswith(ID_PREFIX)
@@ -49,7 +62,7 @@ def launched_by(
     marks = ",".join("?" * len(names))
     found = connection.execute(
         f"SELECT {_PLACE} FROM agents WHERE (launcher IN ({marks}) AND parent_id IS NULL"  # noqa: S608
-        f" OR parent_id IN ({','.join('?' * len(parents))})) AND state<>'closed' ORDER BY created_at",
+        f" OR parent_id IN ({','.join('?' * len(parents))})) AND {_LEFT} ORDER BY created_at",
         (*names, *parents),
     ).fetchall()
     lineage: set[str] = set()
@@ -118,8 +131,10 @@ def children(connection: sqlite3.Connection, parent_id: str, *, unsettled: bool 
     return _places(connection, "parent_id=?", (parent_id,), source=_UNSETTLED if unsettled else _LISTED)
 
 
-def unsettled(connection: sqlite3.Connection) -> list[sqlite3.Row]:
-    return _places(connection, "state<>'closed'", source=_UNSETTLED)
+def unsettled(connection: sqlite3.Connection, parent_id: str | None = None) -> list[sqlite3.Row]:
+    if parent_id is None:
+        return _places(connection, _LEFT, source=_UNSETTLED)
+    return _places(connection, f"parent_id=? AND {_LEFT}", (parent_id,), source=_UNSETTLED)
 
 
 def _places(
@@ -281,8 +296,8 @@ def unsettled_children(parent_id: str, state_root: pathlib.Path | None = None) -
         unread = unread_kinds(connection)
         return [
             public_row(connection, _full(connection, row["id"]))
-            for row in children(connection, parent_id, unsettled=True)
-            if row["state"] != "closed" and awaited(row["state"], unread.get(row["id"], ()))
+            for row in unsettled(connection, parent_id)
+            if awaited(row["state"], unread.get(row["id"], ()))
         ]
 
 
@@ -290,13 +305,31 @@ def parents_ended(state_root: pathlib.Path | None = None) -> dict[str, str]:
     if not exists(state_root):
         return {}
     with connect(state_root) as connection, snapshot(connection):
-        return {
-            row["id"]: row["parent_id"]
-            for row in unsettled(connection)
-            if row["parent_id"] is not None
-            and (parent := agent(connection, row["parent_id"])) is not None
-            and not working(connection, parent)
-        }
+        return {row["id"]: row["parent_id"] for row in _orphans(connection)}
+
+
+def orphaned_failures(owner_root: str, state_root: pathlib.Path | None = None) -> list[dict[str, Any]]:
+    """親が終わり、起動の失敗が誰にも届いていない担当。閉じているため`atk agents list`には出ない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not exists(state_root):
+        return []
+    with connect(state_root) as connection, snapshot(connection):
+        return [
+            public_row(connection, _full(connection, row["id"]))
+            for row in _orphans(connection)
+            if row["state"] == "closed" and row["owner_root"] == owner_root
+        ]
+
+
+def _orphans(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+    return [
+        row
+        for row in unsettled(connection)
+        if row["parent_id"] is not None
+        and (parent := agent(connection, row["parent_id"])) is not None
+        and not working(connection, parent)
+    ]
 
 
 def last_requests(agent_ids: Collection[str], state_root: pathlib.Path | None = None) -> list[tuple[str, int | None]]:

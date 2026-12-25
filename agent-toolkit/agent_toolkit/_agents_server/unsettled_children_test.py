@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit._agents_server import result_projection, wait_output
 from agent_toolkit._common import agents_db
-from agent_toolkit._testing.runner_support import add_child
+from agent_toolkit._testing.runner_support import add_child, add_failed_start
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -41,6 +41,14 @@ def test_only_children_left_in_the_database_are_handed_to_the_upstream() -> None
     assert "--predecessor-session-id a2-parent" in guided["next_action"]
     assert not {"a2-received", "a2-other"} & set(guided["next_action"].replace("（", "、").split("、"))
     assert "error" not in guided
+
+
+def test_a_failed_start_is_handed_to_the_upstream_until_its_notice_is_read() -> None:
+    add_failed_start("a2-refused", _PARENT, label="始まらなかった担当")
+    assert "始まらなかった担当（a2-refused、failed）" in _received({})["next_action"]
+    with agents_db.connect() as connection:
+        agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-refused"])])
+    assert "a2-refused" not in _received({}).get("next_action", "")
 
 
 def test_children_of_a_replaced_conversation_are_left_to_the_successor() -> None:

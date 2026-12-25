@@ -17,7 +17,7 @@ from agent_toolkit._atk.loop import cli, drain_remains, periodic_commands, runne
 from agent_toolkit._atk.loop_state import drain, orchestrator_identity, publication_scope, service, state_file
 from agent_toolkit._common import session_launchers, session_registry
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.runner_support import add_child
+from agent_toolkit._testing.runner_support import add_child, add_failed_start
 from agent_toolkit._testing.wi_entry_files import write_awi
 
 _notes = claims._notes  # noqa: SLF001
@@ -212,6 +212,7 @@ def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(
     ]
     add_child("a2-ended", None, status="completed", label="親", received=True)
     add_child("a2-left", "a2-ended", status="completed", label="残った担当")
+    add_failed_start("a2-refused", "a2-ended", label="始まらなかった担当", owner_root="parent")
     answer = subprocess.CompletedProcess([], 0, json.dumps({"sessions": sessions}), "")
     monkeypatch.setattr(drain_remains.children, "atk", lambda *_args, **_kwargs: answer)
     monkeypatch.setattr(periodic_commands, "unpublished_refs", lambda: ([("repo develop", 2)], {"far": True, "none": False}))
@@ -231,6 +232,8 @@ def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(
         "未回収の結果: 終えた担当（w2）",
         "未回収の結果: 残った担当（a2-left）。起動した担当が終了しているので、"
         "`atk agents transfer-ownership --predecessor-session-id a2-ended --session-id a2-left`で引き取る",
+        "失敗した起動: 始まらなかった担当（a2-refused）。起動した担当が終了しているので、"
+        "`atk agents transfer-ownership --predecessor-session-id a2-ended --session-id a2-refused`で引き取る",
         f"処理中のWI: {_FIRST}",
         "未pushの変更: repo develop",
     ), "人の会話が持つWIは数えない"

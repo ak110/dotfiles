@@ -109,11 +109,13 @@ def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
     sessions: Sequence[Mapping[str, Any]] = children.json_output(result)["sessions"]
     ended = agents_db.parents_ended()
     left = False
-    for row in sessions:
+    uncollected = [(row, "結果は未回収" if row.get("result_available") else "") for row in sessions]
+    uncollected += [(row, "起動の失敗は未回収") for row in agents_db.orphaned_failures(supervisor_id)]
+    for row, uncollected_part in uncollected:
         visible.add(row["session_id"])
         model = "/".join(str(row[key]) for key in ("engine", "model", "effort") if row.get(key))
-        facts = [model, str(row.get("status")), "結果は未回収" if row.get("result_available") else ""]
-        if row.get("result_available") and (parent := ended.get(row["session_id"])) is not None:
+        facts = [model, str(row.get("status")), uncollected_part]
+        if uncollected_part and (parent := ended.get(row["session_id"])) is not None:
             facts.append(f"起動した担当{parent}は終了")
             left = True
         yield f"- {row.get('label') or '名前なし'}: {row['session_id']}（{'、'.join(filter(None, facts))}）"

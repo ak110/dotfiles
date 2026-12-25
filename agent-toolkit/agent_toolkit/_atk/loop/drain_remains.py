@@ -99,6 +99,10 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
             for row in rows
             if row not in active and row.get("result_available")
         )
+        judgments.extend(
+            f"失敗した起動: {row.get('label') or '名前なし'}（{row['session_id']}）{_adoption(row['session_id'], ended)}"
+            for row in agents_db.orphaned_failures(supervisor_id)
+        )
 
     def lanes() -> None:
         for path, record in _lanes(notes, residents):

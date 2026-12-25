@@ -15,7 +15,7 @@ from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.lane_support import hold_leases
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
-from agent_toolkit._testing.runner_support import add_child
+from agent_toolkit._testing.runner_support import add_child, add_failed_start
 
 _NOW = 1_796_640_000
 _SESSIONS = [
@@ -98,10 +98,15 @@ def test_uncollected_results_of_an_ended_launcher_are_marked_for_adoption(
     add_child("a2-left", "a2-ended", status="completed", label="a2-left")
     add_child("a2-waited", "a2-working", status="completed", label="a2-waited")
     add_child("a2-direct", None, status="completed", label="a2-direct")
+    add_failed_start("a2-refused", "a2-ended", label="a2-refused", owner_root="sup-session-1")
+    add_failed_start("a2-refused-waited", "a2-working", label="a2-refused-waited", owner_root="sup-session-1")
+    add_failed_start("a2-refused-elsewhere", "a2-ended", label="a2-refused-elsewhere")
     listed = agents()
     assert [line for line in listed.splitlines() if "は終了" in line] == [
-        "- a2-left: a2-left（completed、結果は未回収、起動した担当a2-endedは終了）"
+        "- a2-left: a2-left（completed、結果は未回収、起動した担当a2-endedは終了）",
+        "- a2-refused: a2-refused（claude、failed、起動の失敗は未回収、起動した担当a2-endedは終了）",
     ]
+    assert "a2-refused-waited" not in listed and "a2-refused-elsewhere" not in listed
     assert "`atk agents transfer-ownership --predecessor-session-id <起動した担当> --session-id <その行のID>`" in listed
 
 
