@@ -6,7 +6,7 @@ import threading
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, config_settings
+from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _open_setting,
     isolate_observation_refresh,
@@ -25,6 +25,9 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
+
+_READ_AGAIN = """["", "remote"].forEach(host => document.dispatchEvent(
+    new CustomEvent("atk-observation", {detail: {kind: "settings", host}})))"""
 
 
 @routed_responses
@@ -308,6 +311,129 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     await expect(port_field).to_have_value("5910")
     await expect(host_item.locator('[data-host="offline"]')).to_contain_text("取得できません")
     await expect(failures.get_by_role("button", name="再取得")).to_have_count(1)
+
+
+@routed_responses
+@pytest.mark.cpu_limit(
+    2.0, reason="入力中に取得を失敗させてから回復させ、実ブラウザーで同じ欄とフォーカスが残ることを確かめる。"
+)
+@pytest.mark.parametrize("form", ["temporary", "repository", "not-shared"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_refresh_keeps_the_field_being_edited(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, form: str
+) -> None:
+    repo = "github.com/example/project"
+    config_usage.update_temporary("codex_payg_weekly_budget_usd", "5", "2099-01-02T03:04:05+00:00")
+    snapshot = config_screen.settings_snapshot(tmp_path)
+    snapshot["settings"]["agents_concurrency"].update(shared=True, shared_sync=True, saved="2", effective="2", source="共有")
+    snapshot["shared_identity"] = "same"
+    snapshot["repositories"] = {repo: {"edit": "allow", "path": "/srv/project"}}
+    peer = copy.deepcopy(snapshot)
+    peer["shared_identity"] = "other"
+    broken = ""
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if broken == "all" or broken == "remote" and "host=remote" in route.request.url:
+            await route.abort()
+            return
+        data = {**peer, "settings_state": "ready"} if "host=remote" in route.request.url else snapshot
+        await route.fulfill(json={**data, "hosts": ["remote"]})
+
+    group, selector, label = {
+        "temporary": ("temporary", '[data-temporary-host="remote"]', "value"),
+        "repository": ("repos", f'[data-repository="{repo}"]', "remote path"),
+        "not-shared": ("other", '[data-setting="agents_concurrency"]', "remote（共有外）"),
+    }[form]
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.route("**/api/settings**", settings)
+    await page.goto(f"{screen_harness.base_url}/settings?group={group}")
+    item = page.locator(selector)
+    await _open_setting(item)
+    field = item.get_by_label(label, exact=True)
+    await field.fill("1")
+    await field.evaluate("field => { window.editedField = field; }")
+    failed_host = page.locator(f'#settings-group-{group} [data-failed-host="remote"]')
+    failed_screen = page.get_by_text("設定を取得できません", exact=False).filter(visible=True)
+    value = "1"
+    for broken in ("remote", "", "all", ""):
+        await page.evaluate(_READ_AGAIN)
+        await expect(failed_host).to_have_count(int(broken == "remote"))
+        await expect(failed_screen).to_have_count(int(bool(broken)))
+        await expect(item).to_have_attribute("open", "")
+        await expect(field).to_be_focused()
+        assert await field.evaluate("field => field === window.editedField")
+        await page.keyboard.type("0")
+        value += "0"
+        await expect(field).to_have_value(value)
+
+
+@routed_responses
+@pytest.mark.parametrize("way", ["key", "picker"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_entering_a_deadline_scrolls_back_to_the_field_pushed_out_by_failures(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, way: str
+) -> None:
+    snapshot = config_screen.settings_snapshot(tmp_path)
+    broken = False
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if broken and "host=remote" in route.request.url:
+            await route.abort()
+        else:
+            await route.fulfill(json={**snapshot, "settings_state": "ready", "hosts": ["remote"]})
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.route("**/api/settings**", settings)
+    async with _at_viewport(page, 320, 640):
+        await page.goto(screen_harness.base_url + "/settings?group=temporary")
+        item = page.locator('[data-temporary-host=""]')
+        await _open_setting(item)
+        until = item.get_by_label("until", exact=True)
+        await until.focus()
+        await until.evaluate("field => field.scrollIntoView({block: 'end'})")
+        broken = True
+        await page.evaluate(_READ_AGAIN)
+        await expect(page.locator('#settings-group-temporary [data-failed-host="remote"]')).to_be_attached()
+        await expect(until).not_to_be_in_viewport(ratio=1)
+        if way == "key":
+            await page.keyboard.type("2")
+        else:
+            await until.evaluate(
+                """field => {
+                    field.value = "2099-03-04T05:06:07";
+                    field.dispatchEvent(new Event("input", {bubbles: true}));
+                }"""
+            )
+        await expect(until).to_be_in_viewport(ratio=1)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_refresh_keeps_the_retry_button_focused_beside_provider_warnings(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path
+) -> None:
+    snapshot = config_screen.settings_snapshot(tmp_path)
+    snapshot["provider_warnings"] = [{"message": "合成の警告1"}]
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if "host=remote" in route.request.url:
+            await route.fulfill(status=400, json={"error": "合成の失敗"})
+        else:
+            await route.fulfill(json={**snapshot, "hosts": ["remote"]})
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.route("**/api/settings**", settings)
+    await page.goto(screen_harness.base_url + "/settings?group=connections")
+    group = page.locator("#settings-group-connections")
+    retry = group.get_by_role("button", name="remoteの設定を再取得")
+    await retry.focus()
+    snapshot["provider_warnings"] = [{"message": "合成の警告2"}]
+    await page.evaluate(_READ_AGAIN)
+    await expect(group.locator("[data-host-failures] + [data-provider-warning]")).to_contain_text("合成の警告2")
+    await expect(retry).to_be_focused()
 
 
 @routed_responses

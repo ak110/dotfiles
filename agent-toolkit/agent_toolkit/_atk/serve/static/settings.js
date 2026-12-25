@@ -1,7 +1,7 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
-import {changesRepositoryField, isProtectionSetting, rowDirty, rowSavable, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
+import {changesRepositoryField, isProtectionSetting, readFailing, rowDirty, rowSavable, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -15,6 +15,7 @@ const entries = new Map([["", {state: "loading"}]]);
 let names = [""];
 const queues = new Map();
 const reads = new Map();
+let recoveries = 0;
 
 const view = createSettingsView({
   content, navigation,
@@ -88,6 +89,8 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
     const retrying = entry.state === "error" || Boolean(entry.retrying);
     entries.set(host, {...entry, state: entry.data && !retry ? entry.state : "loading", retrying});
   }
+  const began = recoveries;
+  let again = false;
   const read = (async () => {
     try {
       const data = host ? await readRemote(host, retry) : await readLocal(background, preload);
@@ -97,8 +100,10 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
         if (current.retrying) entries.set(host, {...current, state: "error", retrying: false, reason: PENDING_REASON});
         return;
       }
+      const recovered = !host && readFailing(entries.get(host));
       entries.set(host, {state: "ready", data});
       if (!host) {
+        if (recovered) readFailedHostsAgain();
         if (background && entry.data && JSON.stringify(entry.data.repositories) !== JSON.stringify(data.repositories)) {
           document.dispatchEvent(new Event("atk-repository-settings-change"));
         }
@@ -107,7 +112,10 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       }
       return true;
     } catch (error) {
+      if (host) await loadHost("", {background: true});
       if (!entries.has(host)) return;
+      again = Boolean(host) && began !== recoveries;
+      if (again) return;
       const previous = entries.get(host);
       entries.set(host, {...previous, state: "error", retrying: false, reason: error.message || "設定を取得できません。"});
       if (!host) {
@@ -116,12 +124,23 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       }
     } finally {
       reads.delete(host);
+      if (again) void loadHost(host, {background: true});
       render();
     }
   })();
   reads.set(host, read);
   render();
   return read;
+}
+
+function readFailedHostsAgain() {
+  recoveries++;
+  for (const name of names) {
+    const entry = entries.get(name);
+    if (!name || !readFailing(entry)) continue;
+    entries.set(name, {...entry, state: "loading", retrying: false});
+    void loadHost(name, {background: true});
+  }
 }
 
 async function reloadSaved(hosts, payload, result) {
@@ -141,7 +160,9 @@ async function readLocal(background, preload) {
   } catch (error) {
     if (background || readFailure(error.status) !== "temporary") throw error;
     await new Promise(resolve => setTimeout(resolve, 1500));
-    return await request("");
+    const data = await request("");
+    recoveries++;
+    return data;
   }
 }
 
