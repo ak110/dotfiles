@@ -6,7 +6,7 @@ import {
   focusBelowAlert, openDialog, resolveFailure, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, newRequestId, unansweredText
+  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, markEdited, newRequestId, unansweredText
 } from "./common.js";
 import {
   clearFilters
@@ -14,7 +14,7 @@ import {
 import {
   createAttachmentInput
 } from "./wi_attachments.js";
-import {createDraftNotice, draftSent, draftUndo, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
+import {createDraftOffer, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 
 const createAttachments = createAttachmentInput({
   prefix: 'create', dropZone: byId('create-dialog'),
@@ -32,16 +32,9 @@ export function closeCreateDialog() {
 const CREATE_DRAFT = 'create';
 const CREATE_FIELDS = ['create-kind', 'create-content', 'create-target', 'create-branch', 'create-scope',
   'create-question-type', 'create-choices'];
-const createNotice = createDraftNotice(byId('create-kind').closest('.dialog-field'), () => {
-  const undo = draftUndo(CREATE_DRAFT, () => {
-    if (!byId('create-dialog').open) return;
-    restoreCreateDraft();
-    byId('create-content').focus();
-  });
-  forgetDraft(CREATE_DRAFT);
-  resetCreateForm();
+const createOffer = createDraftOffer(byId('create-kind').closest('.dialog-field'), () => {
+  restoreCreateDraft();
   byId('create-content').focus();
-  return undo;
 });
 let createFilesGeneration = 0;
 let createFilesKept = true;
@@ -50,12 +43,17 @@ let createTextKept = false;
 export function storeCreateDraft({sending = false} = {}) {
   const typed = ['create-content', 'create-scope', 'create-choices'].some(id => byId(id).value !== '');
   const confirmPlan = byId('create-confirm-plan').checked;
-  if (!typed && !confirmPlan && !createAttachments.hasPending()) {
-    createNotice.hide();
+  const written = typed || createAttachments.hasPending();
+  if (createOffer.waiting) {
+    if (!written) return;
+    createOffer.replaced();
+    void writeDraftFiles(CREATE_DRAFT, []).catch(() => {});
+  }
+  if (!written && !confirmPlan) {
+    createOffer.hide();
     forgetDraft(CREATE_DRAFT);
     return;
   }
-  createNotice.written();
   const values = Object.fromEntries(CREATE_FIELDS.map(id => [id, byId(id).value]));
   createTextKept = writeDraft(CREATE_DRAFT, {values, confirmPlan, sending, ...createAttachments.draft()});
   markCreateKept(createTextKept && createFilesKept);
@@ -79,10 +77,17 @@ createAttachments.onEdit(async () => {
   if (byId('create-dialog').open) markCreateKept(createTextKept);
 });
 
-function restoreCreateDraft() {
-  createNotice.hide();
-  createFilesKept = true;
+const unconfirmedCreation = draft => draft.sending ? '追加できたか確かめられていません。一覧にないことを確かめてから、追加してください。' : '';
+
+function offerCreateDraft() {
   const draft = readDraft(CREATE_DRAFT);
+  if (draft) createOffer.show(unconfirmedCreation(draft));
+}
+
+function restoreCreateDraft() {
+  const draft = readDraft(CREATE_DRAFT);
+  createFilesKept = true;
+  createOffer.restored(draft ? unconfirmedCreation(draft) : '');
   if (!draft) return;
   const target = draft.values['create-target'];
   if (target && ![...byId('create-target').options].some(option => option.value === target)) {
@@ -93,8 +98,8 @@ function restoreCreateDraft() {
   byId('create-confirm-plan').checked = draft.confirmPlan;
   updateCreateFields();
   createAttachments.restore(null, draft, readDraftFiles(CREATE_DRAFT));
+  markEdited(byId('create-content'));
   markCreateKept(true);
-  createNotice.show(draft.sending ? '追加できたか確かめられていません。一覧にないことを確かめてから、追加してください。' : '');
 }
 
 export function changeCreateKind() {
@@ -114,7 +119,7 @@ function resetCreateForm() {
   createAttachments.reset();
   byId('create-target').value = '';
   delete byId('create-branch').dataset.wanted;
-  createNotice.hide();
+  createOffer.hide();
   byId('create-scope').value = '';
   byId('create-question-type').value = 'yes-no';
   byId('create-choices').value = '';
@@ -191,7 +196,7 @@ export function updateCreateChoices() {
 
 export function openCreateDialog(origin = null) {
   resetCreateForm();
-  restoreCreateDraft();
+  offerCreateDraft();
   clearDialogMessages('create');
   openDialog(byId('create-dialog'), origin || document.activeElement, byId('create-content'));
 }

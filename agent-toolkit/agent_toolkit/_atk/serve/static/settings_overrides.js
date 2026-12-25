@@ -1,5 +1,5 @@
 import {formatCliTime} from "./common.js";
-import {createDraftNotice, readDraft, restoreValues, storeValues} from "./drafts.js";
+import {createDraftOffer, draftInField, hasRestorableValues, readDraft, restoreValues, storeValues} from "./drafts.js";
 import {button, control, createRowSummary, element, hostLabel, setValue} from "./settings_parts.js";
 
 export function createOverrideSections({sections, temporaries, data, ready, getState, actions}) {
@@ -134,29 +134,52 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
       const draftKey = `temporary:${host}`;
       const dirty = () => [valueField, until].some(input => input.value !== input.dataset.initialValue);
-      const draftNotice = createDraftNotice(footer, () => {
-        for (const input of [valueField, until]) input.value = input.dataset.initialValue;
-        store();
+      const offer = createDraftOffer(keyWrapper, () => {
+        restoreDraft();
         valueField.focus();
       });
       const store = () => {
+        if (offer.waiting) {
+          if (!dirty()) return;
+          offer.replaced();
+        }
         storeValues(draftKey, [valueField, until], {
           key: keyField.value, saved: [valueField, until].map(input => input.dataset.initialValue),
         });
         showWarning();
-        if (!dirty()) draftNotice.hide();
+        if (!dirty()) offer.hide();
       };
       form.addEventListener("input", store);
-      const draft = readDraft(draftKey);
-      if (draft && keys.includes(draft.base.key)) {
-        keyField.value = draft.base.key;
+      const readable = () => {
+        const draft = readDraft(draftKey);
+        return draft && keys.includes(draft.base.key) ? draft : null;
+      };
+      const chooseKey = key => {
+        keyField.value = key;
         renderValue();
+      };
+      const restoreDraft = () => {
+        const draft = readable();
+        if (!draft) {
+          offer.hide();
+          return;
+        }
+        chooseKey(draft.base.key);
         const latest = [valueField, until].flatMap((input, index) =>
           String(index) in draft.values && input.dataset.initialValue !== draft.base.saved[index] ?
             [`${["value", "until"][index]}: ${(input === until ? input.dataset.initialValue.replace("T", " ") : input.dataset.initialValue) || "なし"}`] : []);
         const changed = latest.length ? `保存値が変わりました（最新: ${latest.join("、")}）。保存すると入力した値で上書きします。` : "";
-        if (restoreValues(draftKey, [valueField, until])) draftNotice.show(changed);
+        offer.restored(restoreValues(draftKey, [valueField, until]) ? changed : "");
         showWarning();
+      };
+      const kept = readable();
+      if (kept && draftInField(draftKey)) restoreDraft();
+      else if (kept) {
+        const selected = keyField.value;
+        chooseKey(kept.base.key);
+        const restorable = hasRestorableValues(draftKey, [valueField, until]);
+        chooseKey(selected);
+        if (restorable) offer.show();
       }
       form.addEventListener("submit", async event => {
         event.preventDefault();

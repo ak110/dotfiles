@@ -1,10 +1,10 @@
 import {BASE_PATH, setBusy, valueLabel} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
-import {forgetDraft} from "./drafts.js";
+import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place,
-  restoreRowDraft, rowDirty, rowSavable, setHostCaption, setValue,
+  offerRowDraft, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
 } from "./settings_parts.js";
 import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
 import {confirmPublisher, createRepositorySection} from "./settings_repositories.js";
@@ -289,17 +289,17 @@ export function createSettingsView({content, navigation, actions}) {
     const editing = !first && rowDirty(row);
     let changed = !first && values.raw !== row.saved;
     row.saved = values.raw;
+    row.latest = values.label;
     row.inputs.forEach((input, index) => {
       if (!editing) setValue(input, values.fields[index]);
       else input.dataset.initialValue = values.fields[index];
     });
-    const draft = first ? restoreRowDraft(row) : null;
-    if (draft) changed = draft.base !== row.saved;
-    if ((editing || draft) && changed && !row.pending) {
-      row.result.setAttribute("role", "status");
-      const latest = values.label ? `（最新: ${values.label}）` : "";
-      row.result.textContent = `保存値が変わりました${latest}。保存すると入力した値で上書きします。`;
-    }
+    const draft = first && !row.secret && draftInField(row.draftKey) ? restoreValues(row.draftKey, row.inputs) : null;
+    if (draft) {
+      row.offered = false;
+      changed = draft.base !== row.saved;
+    } else if (!editing && (first || row.offered)) offerRowDraft(row);
+    if ((editing || draft) && changed && !row.pending) showSavedChange(row);
   }
 
   function budgetHosts(key, host) {
@@ -534,7 +534,10 @@ export function createSettingsView({content, navigation, actions}) {
     submit.setAttribute("aria-disabled", "true");
     const footer = element("div", "", "form-actions settings-form-actions");
     footer.append(outcome, submit);
-    form.append(rows, footer);
+    const fields = element("div", "", "ui-stack");
+    fields.dataset.density = "compact";
+    fields.append(rows);
+    form.append(fields, footer);
     const defaultValue = element("p", "", "settings-default-value secondary-text");
     defaultValue.hidden = true;
     const peerNotes = element("ul", "", "settings-shared-peer-notes secondary-text");
@@ -614,11 +617,13 @@ export function createSettingsView({content, navigation, actions}) {
     const wanted = hostsFor(key);
     const keep = new Set(wanted.map(([host]) => host));
     const drafts = [];
+    const offered = [];
     let lostFocus;
     for (const [host, row] of record.hostRows) {
       if (!keep.has(host)) {
         if (row.element.contains(document.activeElement)) lostFocus = host;
         if (!row.pending && rowDirty(row)) drafts.push([host, row, document.activeElement === row.inputs[0]]);
+        else if (rowOffersDraft(row)) offered.push([host, row.draftKey]);
         row.element.remove();
         record.hostRows.delete(host);
       }
@@ -641,6 +646,12 @@ export function createSettingsView({content, navigation, actions}) {
       row.inputs[0].dispatchEvent(new Event("input", {bubbles: true}));
       forgetDraft(draftKey);
       if (focused) row.inputs[0].focus();
+    }
+    for (const [host, draftKey] of offered) {
+      const row = record.hostRows.get(budgetHosts(key, host)[0]);
+      if (!row?.inputs.length || rowDirty(row) || row.offered) continue;
+      moveDraft(draftKey, row.draftKey);
+      offerRowDraft(row);
     }
     if (lostFocus !== undefined && !record.rows.contains(document.activeElement)) {
       const target = record.hostRows.get(budgetHosts(key, lostFocus)[0]) ?? record.hostRows.get(wanted[0]?.[0]);

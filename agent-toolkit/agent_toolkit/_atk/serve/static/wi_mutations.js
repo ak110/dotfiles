@@ -79,6 +79,7 @@ async function showUnreadUpdate(before, sent, error, {operation, available, done
     const next = available(entry) ? '読んでから、もう一度操作してください。' :
       entry.awaiting_answer === true ? '増えた問いを読んで、回答してください。' : '';
     displayArrivedEntry(entry, {unsent: failure});
+    if (note) wiState.returnedDecision = operation.replace('transition-', '');
     deliverOperationMessage(`${sent.filename}は読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。` +
       `${next}${note && '書いたメモは残っています。'}`, true, [], failure);
   } else {
@@ -112,7 +113,7 @@ function failureInDetail({sent, operation, failed, unanswered = '', draft = fals
   const key = sent.filename;
   if (wiState.detailMutations.get(key)?.operation === operation) return null;
   const unsynced = error.payload?.code === 'sync_incomplete';
-  const recovery = draft && !unsynced ? '書きかけは残っています。項目を開き直すと続けられます。' : '';
+  const recovery = draft && !unsynced ? '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと続けられます。' : '';
   let pageMessage;
   if (error.status === undefined && error.wiReason !== undefined) {
     pageMessage = (unanswered || `${key}の保存結果は未確認です。${error.wiReason}`) + recovery;

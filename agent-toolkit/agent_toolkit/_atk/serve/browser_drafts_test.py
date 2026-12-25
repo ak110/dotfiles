@@ -7,7 +7,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_settings, config_usage
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -16,12 +16,12 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
 _expect = playwright.async_api.expect
-_RESTORED = "前回の書きかけを戻しました。"
+_OFFER = "前回の書きかけを戻す"
 _AWI = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: session-review\n---\n\n# 対象\n\n本文\n"
 
 
@@ -34,6 +34,10 @@ def _prompts(page: playwright.async_api.Page) -> list[str]:
 
     page.on("dialog", record)
     return found
+
+
+def _offer(scope: playwright.async_api.Locator) -> playwright.async_api.Locator:
+    return scope.get_by_role("button", name=_OFFER)
 
 
 def _notice(scope: playwright.async_api.Locator) -> playwright.async_api.Locator:
@@ -85,16 +89,19 @@ async def test_creation_comes_back_after_reload_until_it_is_added(
     await _expect(content).to_have_value("続きは後で attachment:note.txt")
     await _expect(content).to_have_attribute("data-draft-kept", "")
     await page.reload()
+    for _ in range(2):
+        await opener.click()
+        await _expect(content).to_have_value("")
+        await _expect(dialog.locator("#create-kind")).to_have_value("awi")
+        await _expect(_offer(dialog)).to_be_visible()
+        await dialog.locator("#create-confirm-plan").check()
+        await dialog.locator("#create-close-button").click()
     await opener.click()
+    await _restore_draft(dialog)
+    await _expect(content).to_be_focused()
     await _expect(content).to_have_value("続きは後で attachment:note.txt")
     await _expect(dialog.locator("#create-kind")).to_have_value("uwi")
     await _expect(dialog.locator("#create-choices")).to_have_value("A\nB")
-    await _expect(dialog.locator("#create-attachment-list .attachment-name")).to_have_text(["note.txt"])
-    await _expect(_notice(dialog)).to_contain_text(_RESTORED)
-    await _notice(dialog).get_by_role("button", name="書きかけを捨てる").click()
-    await _expect(content).to_have_value("")
-    await _notice(dialog).get_by_role("button", name="元に戻す").click()
-    await _expect(content).to_have_value("続きは後で attachment:note.txt")
     await _expect(dialog.locator("#create-attachment-list .attachment-name")).to_have_text(["note.txt"])
     await dialog.get_by_role("button", name="追加", exact=True).click()
     await _expect(dialog).to_be_hidden()
@@ -105,7 +112,7 @@ async def test_creation_comes_back_after_reload_until_it_is_added(
     assert not prompts
 
 
-@pytest.mark.cpu_limit(2.0, reason="詳細の3つの欄を、閉じる・再読み込み・保存の前後で実ブラウザーで確かめる。")
+@pytest.mark.cpu_limit(4.0, reason="詳細の3つの欄を、閉じる・再読み込み・保存の前後で実ブラウザーで確かめる。")
 @pytest.mark.parametrize(
     ("opener", "field", "submit"),
     [
@@ -115,7 +122,7 @@ async def test_creation_comes_back_after_reload_until_it_is_added(
     ],
 )
 @pytest.mark.asyncio(loop_scope="session")
-async def test_detail_field_comes_back_and_can_be_discarded(
+async def test_detail_field_starts_clean_until_the_draft_is_restored(
     browser_harness: _BrowserHarness, opener: str, field: str, submit: str
 ) -> None:
     page = browser_harness.page
@@ -137,25 +144,31 @@ async def test_detail_field_comes_back_and_can_be_discarded(
     await _open_target(browser_harness, "other.md")
     await start()
     await _expect(control).to_have_value(saved)
-    await _open_target(browser_harness)
-    await start()
+    await _expect(_offer(detail)).to_have_count(0)
+    for _ in range(2):
+        await _open_target(browser_harness)
+        await start()
+        await _expect(control).to_have_value(saved)
+        await _expect(_offer(detail)).to_be_visible()
+    await _restore_draft(detail)
     await _expect(control).to_have_value(saved + "書きかけ")
-    await _expect(_notice(detail)).to_contain_text(_RESTORED)
-    await _notice(detail).get_by_role("button", name="書きかけを捨てる").click()
-    await _expect(control).to_have_value(saved)
     await _expect(control).to_be_focused()
-    await _notice(detail).get_by_role("button", name="元に戻す").click()
-    await _expect(control).to_have_value(saved + "書きかけ")
-    await _notice(detail).get_by_role("button", name="書きかけを捨てる").click()
-    await _expect(_notice(detail)).to_contain_text("書きかけを捨てました。")
-    await control.press("End")
-    await control.press_sequentially("a")
-    await _expect(_notice(detail)).to_have_count(0)
+    await page.reload()
+    await start()
+    top = await control.evaluate("node => node.offsetTop")
+    await control.fill(saved + "別の文")
+    await _expect(_offer(detail)).to_have_count(0)
+    assert await control.evaluate("node => node.offsetTop") == top
+    await page.reload()
+    await start()
+    await _restore_draft(detail)
+    await _expect(control).to_have_value(saved + "別の文")
     await control.fill(saved)
     await page.reload()
     await _expect(detail.locator("#detail-filename")).to_have_text("target.md")
     await start()
     await _expect(control).to_have_value(saved)
+    await _expect(_offer(detail)).to_have_count(0)
 
     await control.fill(saved + "送る内容")
     await detail.locator(submit).click()
@@ -177,14 +190,19 @@ async def test_reply_draft_reports_new_posts_and_keeps_a_lost_edit(browser_harne
     await _expect(answer).to_have_value("元の回答")
     await answer.fill("直しかけ")
     await detail.locator("#cancel-answer-edit-button").click()
-    await _expect(answer).to_have_value("続けて送る文")
+    await _expect(answer).to_have_value("")
+    await _expect(_offer(detail)).to_be_visible()
 
     _thread(path, mine, uwi_thread.agent_post("返事です。", kind="reply"))
     detail = await _open_target(browser_harness)
+    await _expect(answer).to_have_value("")
+    await _restore_draft(detail)
     await _expect(answer).to_have_value("直しかけ")
     await _expect(_notice(detail)).to_contain_text("直していた投稿はもう直せないため、新しい投稿として送れます。")
     await answer.press("Control+Enter")
     await _expect(detail.locator(".uwi-post-user").last).to_contain_text("直しかけ")
+    await _expect(answer).to_have_value("")
+    await _restore_draft(detail)
     await _expect(answer).to_have_value("続けて送る文")
     await _expect(_notice(detail)).to_contain_text("エージェントの新しい投稿が届いています。")
     await answer.press("Control+Enter")
@@ -213,6 +231,99 @@ async def test_reply_already_posted_does_not_come_back(browser_harness: _Browser
     detail = await _open_target(browser_harness)
     await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
     await _expect(detail.locator("#answer-input")).to_have_value("")
+    await _expect(_offer(detail)).to_have_count(0)
+
+
+@pytest.mark.cpu_limit(3.0, reason="直しかけを置き換えた返信を、開き直すたびに実ブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_new_reply_replaces_a_lost_edit_without_being_taken_for_it(browser_harness: _BrowserHarness) -> None:
+    path = _entry_path(browser_harness.root, "target.md")
+    mine = uwi_thread.user_post("元の回答")
+    _thread(path, mine)
+    detail = await _open_target(browser_harness)
+    answer = detail.locator("#answer-input")
+    await detail.locator("#edit-answer-button").click()
+    await answer.fill("直しかけ")
+    _thread(path, mine, uwi_thread.agent_post("返事です。", kind="reply"))
+    detail = await _open_target(browser_harness)
+    await _expect(_offer(detail)).to_be_visible()
+    await answer.fill("新しい返信")
+    detail = await _open_target(browser_harness)
+    await _restore_draft(detail)
+    await _expect(answer).to_have_value("新しい返信")
+    await _expect(_notice(detail)).to_have_count(0)
+
+
+@pytest.mark.cpu_limit(3.0, reason="外部の更新と確認の前後で、戻す前の書きかけを実ブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_offered_reply_survives_an_update_and_does_not_block_confirming(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    thread = uwi_thread.new_report_thread("# 報告: 一覧を日付順にした\n\n本文")
+
+    def write(*posts: uwi_thread.Post) -> None:
+        path.write_text(
+            "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\nquestion_type: report\n---\n\n"
+            + thread.with_posts([*thread.posts, *posts]).render(),
+            encoding="utf-8",
+        )
+
+    write()
+    detail = await _open_target(browser_harness)
+    answer = detail.locator("#answer-input")
+    await answer.fill("書きかけの返信")
+    detail = await _open_target(browser_harness)
+    await _expect(_offer(detail)).to_be_visible()
+    write(uwi_thread.agent_post("追加の報告です。", kind="reply"))
+    await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
+    await _expect(detail.locator(".uwi-post")).to_have_count(2)
+    await _expect(answer).to_have_value("")
+    await _restore_draft(detail)
+    await _expect(_notice(detail)).to_contain_text("エージェントの新しい投稿が届いています。")
+    await detail.locator("#confirm-report-button").click()
+    await _expect(detail.locator("#answer-input-error")).to_contain_text("入力を消してから確認してください。")
+
+    detail = await _open_target(browser_harness)
+    await _expect(_offer(detail)).to_be_visible()
+    await detail.locator("#confirm-report-button").click()
+    await _expect(page.get_by_role("status").filter(has_text="確認済みにしました")).to_be_visible()
+
+
+@routed_responses
+@pytest.mark.cpu_limit(2.0, reason="更新の応答を止めた間の操作を、応答の前後で実ブラウザーで確かめる。")
+@pytest.mark.parametrize("action", ["restore", "write", "ignore"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reply_draft_handled_while_an_update_is_being_read(browser_harness: _BrowserHarness, action: str) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    _thread(path)
+    detail = await _open_target(browser_harness)
+    answer = detail.locator("#answer-input")
+    await answer.fill("前の文")
+    detail = await _open_target(browser_harness)
+    await _expect(_offer(detail)).to_be_visible()
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        started.set()
+        await release.wait()
+        await route.continue_()
+
+    _thread(path, uwi_thread.agent_post("補足です。", kind="reply"))
+    await page.route("**/api/entries/target.md", hold)
+    await page.evaluate("async () => { void (await import('./static/wi.js')).reloadFromExternalChange(); }")
+    await asyncio.wait_for(started.wait(), 20)
+    if action == "restore":
+        await _restore_draft(detail)
+    elif action == "write":
+        await answer.fill("新しい文")
+    release.set()
+    await _expect(detail.locator(".uwi-post")).to_have_count(2)
+    await _expect(answer).to_have_value({"restore": "前の文", "write": "新しい文", "ignore": ""}[action])
+    await _expect(_offer(detail)).to_have_count(1 if action == "ignore" else 0)
+    detail = await _open_target(browser_harness)
+    await _restore_draft(detail)
+    await _expect(answer).to_have_value("新しい文" if action == "write" else "前の文")
 
 
 async def _fail_at_proxy(route: playwright.async_api.Route) -> None:
@@ -244,6 +355,9 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
     await _expect(dialog.locator("#create-content")).to_have_value("---\ntarget_repo: example/repo\n---\n\n本文")
     await page.reload()
     await page.get_by_role("button", name="新規追加").click()
+    await _expect(dialog.locator("#create-content")).to_have_value("")
+    await _expect(_notice(dialog)).to_contain_text("追加できたか確かめられていません。")
+    await _restore_draft(dialog)
     await _expect(_notice(dialog)).to_contain_text("追加できたか確かめられていません。")
 
 
@@ -362,6 +476,7 @@ async def test_lost_attachment_asks_to_attach_again(browser_harness: _BrowserHar
         }"""
     )
     detail = await _open_target(browser_harness)
+    await _restore_draft(detail)
     await _expect(detail.locator("#answer-attachment-error")).to_have_text(
         "shot.txtは残っていないため、戻せませんでした。もう一度添付してください。"
     )
@@ -369,7 +484,7 @@ async def test_lost_attachment_asks_to_attach_again(browser_harness: _BrowserHar
     await _expect(detail.locator("#answer-attachment-list")).to_be_hidden()
 
 
-@pytest.mark.cpu_limit(2.0, reason="設定の通常の値と秘密の値を、再読み込みと保存の前後で実ブラウザーで確かめる。")
+@pytest.mark.cpu_limit(3.0, reason="設定の通常の値と秘密の値を、再読み込みと保存の前後で実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_setting_draft_comes_back_but_secret_is_never_stored(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -384,11 +499,12 @@ async def test_setting_draft_comes_back_but_secret_is_never_stored(screen_harnes
     changed = await field.input_value()
     await page.reload()
     await _open_setting(port)
-    await _expect(field).to_have_value(changed)
-    await _expect(_notice(port)).to_contain_text(_RESTORED)
-    await _notice(port).get_by_role("button", name="書きかけを捨てる").click()
     await _expect(field).to_have_value(saved)
     await _expect(port.locator(".settings-draft-state")).to_be_hidden()
+    await _restore_draft(port)
+    await _expect(field).to_have_value(changed)
+    await _expect(field).to_be_focused()
+    await _expect(port.locator(".settings-draft-state")).to_be_visible()
     await field.fill("54003")
     await port.get_by_role("button", name="保存", exact=True).click()
     await _expect(port.locator(".settings-item-result")).to_have_text("保存しました。")
@@ -403,7 +519,7 @@ async def test_setting_draft_comes_back_but_secret_is_never_stored(screen_harnes
     assert prompts == ["beforeunload"]
 
 
-@pytest.mark.cpu_limit(2.0, reason="一時指定の値と期限を、外での変更の前後で実ブラウザーで開き直して確かめる。")
+@pytest.mark.cpu_limit(3.0, reason="一時指定の値と期限を、外での変更の前後で実ブラウザーで開き直して確かめる。")
 @pytest.mark.parametrize("changed", ["", "value", "until"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: _ScreenHarness, changed: str) -> None:
@@ -428,13 +544,75 @@ async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: 
         config_usage.update_temporary(key, "20" if changed == "value" else "5", after if changed == "until" else before)
         await screen_harness.prepare_values()
     await show()
-    await _expect(_notice(row)).to_contain_text(_RESTORED)
+    await _expect(until if changed == "until" else value).not_to_have_value(
+        "2099-03-04T05:06:07" if changed == "until" else "7"
+    )
+    await _restore_draft(row)
+    await _expect(until if changed == "until" else value).to_have_value("2099-03-04T05:06:07" if changed == "until" else "7")
     if changed:
         latest = "value: 20" if changed == "value" else "until: 2099-02-03 "
         await _expect(_notice(row)).to_contain_text(f"保存値が変わりました（最新: {latest}")
         await _expect(_notice(row)).to_contain_text("保存すると入力した値で上書きします。")
     else:
-        await _expect(_notice(row)).not_to_contain_text("保存値が変わりました")
+        await _expect(_notice(row)).to_have_count(0)
+        await row.locator(":scope > summary").focus()
+        config_usage.update_temporary(key, "20", before)
+        await screen_harness.prepare_values()
+        await page.evaluate("() => document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'resync'}}))")
+        await _expect(_notice(row)).to_contain_text("保存値が変わりました（最新: value: 20）")
+        await _expect(value).to_have_value("7")
+
+
+@pytest.mark.cpu_limit(3.0, reason="3ホストの設定を実ブラウザーで開き直して確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_writing_one_host_keeps_the_draft_of_another(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remotes(tmp_path, monkeypatch, ("alpha", "beta"))
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    item = page.locator('[data-setting="serve_host"]')
+    alpha, beta = item.get_by_label("alpha"), item.get_by_label("beta")
+
+    async def show() -> None:
+        await page.goto(screen_harness.base_url + "/settings?group=serve")
+        await _open_setting(item)
+        await _expect(alpha).to_have_value("alpha-host")
+        await _expect(beta).to_have_value("beta-host")
+
+    await show()
+    await alpha.fill("alpha-draft")
+    await beta.fill("beta-draft")
+    await page.goto(screen_harness.base_url + "/usage")
+    await show()
+    await alpha.fill("alpha-new")
+    await _restore_draft(item)
+    await _expect(alpha).to_have_value("alpha-new")
+    await _expect(beta).to_have_value("beta-draft")
+
+
+@pytest.mark.cpu_limit(3.0, reason="リポジトリの追加欄を実ブラウザーで開き直して確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_new_repository_starts_empty_until_the_draft_is_restored(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    editor = page.locator("[data-repository-add]")
+    repo = editor.get_by_label("repo", exact=True)
+
+    async def show() -> None:
+        await page.goto(screen_harness.base_url + "/settings?group=repos")
+        await editor.locator(":scope > summary").click()
+        await _expect(repo).to_be_visible()
+
+    await show()
+    await repo.fill("github.com/example/draft")
+    await page.goto(screen_harness.base_url + "/usage")
+    await show()
+    await _expect(repo).to_have_value("")
+    await editor.get_by_label("edit", exact=True).select_option("allow")
+    await _restore_draft(editor)
+    await _expect(repo).to_have_value("github.com/example/draft")
+    await _expect(editor.get_by_label("edit", exact=True)).to_have_value("deny")
 
 
 @routed_responses

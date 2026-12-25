@@ -1,5 +1,5 @@
 import {SERVE_HOST} from "./common.js";
-import {createDraftNotice, forgetDraft, restoreValues, storeValues} from "./drafts.js";
+import {createDraftOffer, hasRestorableValues, restoreValues, storeValues} from "./drafts.js";
 
 export function hostLabel(name) {
   return name || SERVE_HOST;
@@ -121,7 +121,7 @@ export function setHostCaption(label, names) {
 
 export function createRow(item, host, rowElement) {
   const row = {
-    item, host, inputs: [], pending: null, saved: undefined,
+    item, host, inputs: [], pending: null, saved: undefined, offered: false, latest: "",
     element: rowElement, draftKey: `setting:${host}:${item.key}`, secret: false,
     result: element("p", "", "settings-row-result"),
     note: element("p", "", "settings-row-note secondary-text"),
@@ -137,26 +137,45 @@ export function rowDirty(row) {
   return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
 }
 
-export function storeRowDraft(row) {
-  if (!row.secret) storeValues(row.draftKey, row.inputs, row.saved);
+export function rowOffersDraft(row) {
+  return row.offered && row.inputs.length > 0;
 }
 
-export function restoreRowDraft(row) {
-  const draft = row.secret ? null : restoreValues(row.draftKey, row.inputs);
-  if (!draft) return null;
-  row.item.draftNotice ??= createDraftNotice(row.item.footer, () => {
-    const rows = row.item.collect();
-    for (const other of rows) {
-      if (other.secret || other.pending) continue;
-      for (const input of other.inputs) input.value = input.dataset.initialValue;
-      forgetDraft(other.draftKey);
-      other.result.textContent = "";
-    }
-    row.item.block.dispatchEvent(new Event("change", {bubbles: true}));
-    row.inputs[0]?.focus();
-  });
-  row.item.draftNotice.show();
-  return draft;
+export function storeRowDraft(row) {
+  if (row.secret || rowOffersDraft(row) && !rowDirty(row)) return;
+  row.offered = false;
+  storeValues(row.draftKey, row.inputs, row.saved);
+}
+
+export function offerRowDraft(row) {
+  row.offered = !row.secret && hasRestorableValues(row.draftKey, row.inputs);
+}
+
+export function showSavedChange(row) {
+  row.result.setAttribute("role", "status");
+  const latest = row.latest ? `（最新: ${row.latest}）` : "";
+  row.result.textContent = `保存値が変わりました${latest}。保存すると入力した値で上書きします。`;
+}
+
+function restoreRowDrafts(item) {
+  const rows = item.collect().filter(rowOffersDraft);
+  for (const row of rows) {
+    row.offered = false;
+    const draft = restoreValues(row.draftKey, row.inputs);
+    if (draft && draft.base !== row.saved) showSavedChange(row);
+  }
+  item.draftOffer.restored();
+  item.block.dispatchEvent(new Event("change", {bubbles: true}));
+  rows[0]?.inputs[0].focus();
+}
+
+export function syncDraftOffer(item) {
+  const rows = item.collect();
+  if (rows.some(rowOffersDraft)) {
+    item.draftOffer ??= createDraftOffer(item.rows, () => restoreRowDrafts(item));
+    if (!item.draftOffer.waiting) item.draftOffer.show();
+  } else if (!rows.some(rowDirty)) item.draftOffer?.hide();
+  else if (item.draftOffer?.waiting) item.draftOffer.replaced();
 }
 
 export function rowSavable(row) {

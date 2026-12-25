@@ -22,7 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -154,16 +154,19 @@ async def test_creation_accepts_paste_drop_and_picker_and_shows_the_image(browse
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_discarded_creation_and_batch_keep_no_attachment(browser_harness: _BrowserHarness) -> None:
+async def test_ignored_creation_and_batch_keep_no_attachment(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     dialog = await _open_create(page, harness.base_url)
     content = dialog.locator("#create-content")
     image = await _paste_image(page, content)
     await dialog.get_by_role("button", name="キャンセル").click()
     await page.get_by_role("button", name="新規追加").click()
-    await _expect(_rows(dialog)).to_have_text([image])
-    await dialog.get_by_role("button", name="書きかけを捨てる").click()
     await _expect(content).to_have_value("")
+    await _expect(_rows(dialog)).to_have_count(0)
+    await _restore_draft(dialog)
+    await _expect(_rows(dialog)).to_have_text([image])
+    await dialog.get_by_role("button", name="キャンセル").click()
+    await page.get_by_role("button", name="新規追加").click()
     await _expect(_rows(dialog)).to_have_count(0)
 
     await dialog.locator("#create-kind").select_option("batch")
@@ -226,7 +229,7 @@ async def test_limits_and_rejected_saves_keep_the_input(browser_harness: _Browse
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_edit_adds_and_removes_attachments_and_draft_can_be_discarded(browser_harness: _BrowserHarness) -> None:
+async def test_edit_adds_and_removes_attachments_and_draft_can_be_ignored(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write_target(harness.root)
     dialog = await _open_edit(page, harness.base_url)
@@ -241,9 +244,11 @@ async def test_edit_adds_and_removes_attachments_and_draft_can_be_discarded(brow
     assert path.read_text(encoding="utf-8") == _BODY and _names(harness.root) == ["history.md", "old.txt"]
 
     await dialog.locator("#edit-button").click()
+    await _restore_draft(dialog)
     await _expect(content).to_have_value(draft)
     await _expect(_rows(dialog)).to_have_text(added)
-    await dialog.get_by_role("button", name="書きかけを捨てる").click()
+    await dialog.get_by_role("button", name="キャンセル", exact=True).click()
+    await dialog.locator("#edit-button").click()
     await _expect(content).to_have_value(_BODY)
     await _expect(_rows(dialog)).to_have_text(["old.txt"])
     image = await _paste_image(page, content)

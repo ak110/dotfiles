@@ -303,7 +303,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     output.className = "settings-item-result";
     footer.append(output, submit);
     form.append(footer);
-    const draft = bindFormDraft({key: "repository-add", controls: Object.values(fields), before: footer});
+    const draft = bindFormDraft({key: "repository-add", controls: Object.values(fields), before: form.firstElementChild});
     form.addEventListener("submit", event => {
       event.preventDefault();
       const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};

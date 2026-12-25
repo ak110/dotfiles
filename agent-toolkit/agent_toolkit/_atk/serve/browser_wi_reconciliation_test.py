@@ -213,7 +213,7 @@ async def test_external_update_recovery_survives_save_and_answer_failures(
         finally:
             release.set()
         await detail.get_by_role("alert").filter(has_text="Git同期に失敗しました").wait_for(state="visible")
-        recovery = "コピーして退避" if input_selector == "#edit-content" else "書きかけの入力は残ります"
+        recovery = "コピーして退避" if input_selector == "#edit-content" else "「前回の書きかけを戻す」を押すと戻ります"
         assert recovery in await detail.locator("#detail-alert").inner_text()
         await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
         assert await field.input_value() == user_input

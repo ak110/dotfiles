@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _FREE_FORM_UWI,
     _entry_path,
     _open_detail_more_if_needed,
+    _restore_draft,
     _state_text,
 )
 
@@ -171,6 +172,7 @@ async def test_failure_after_closing_the_detail_is_reported(
         if case.mode_button is not None:
             await _open_detail_more_if_needed(page, case.mode_button)
             await page.locator(case.mode_button).click()
+        await _restore_draft(detail)
         await _expect(page.locator(case.field[0])).to_have_value(typed)
 
 
@@ -461,7 +463,8 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     await _expect(detail.locator("#detail-filename")).to_have_text("first.md")
     await _expect(alert).to_contain_text(reason)
     await _expect(alert).not_to_contain_text("first.md")
-    await _expect(detail.locator("#answer-input")).to_have_value("書いた答え")
+    await _expect(detail.locator("#answer-input")).to_have_value("")
+    await _expect(detail.get_by_role("button", name="前回の書きかけを戻す")).to_be_visible()
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
     await detail.locator("#detail-close-button").click()
@@ -756,6 +759,8 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
             if next_detail == "reopened" and case.mode_button is not None:
                 await _open_detail_more_if_needed(page, case.mode_button)
                 await page.locator(case.mode_button).click()
+            if next_detail == "reopened":
+                await _restore_draft(detail)
             await _expect(field).to_have_value("新しい入力" if next_detail == "different" else typed)
             await _expect(submit).to_be_enabled()
             await _expect(detail.locator("#detail-status")).to_be_hidden()
