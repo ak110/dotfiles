@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit._atk import (
     claude_connection,
+    claude_release,
     config_resolution,
     orchestrator,
     run_skill,
@@ -33,6 +34,18 @@ from agent_toolkit._testing.run_skill_support import (
 __all__ = ["_engine_env"]
 
 
+def _advancing_clock(monkeypatch: pytest.MonkeyPatch, module: types.ModuleType) -> list[float]:
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    start = time.time()
+    clock = types.SimpleNamespace(time=lambda: start + sum(sleeps), monotonic=time.monotonic, sleep=sleep)
+    monkeypatch.setattr(module, "time", clock)
+    return sleeps
+
+
 @pytest.mark.parametrize("candidates", ["claude:opus/high,codex:gpt-5.6-sol/low", "claude:opus/high"])
 def test_nonwaiting_probe_skips_to_the_next_candidate_or_waits(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], candidates: str
@@ -40,8 +53,7 @@ def test_nonwaiting_probe_skips_to_the_next_candidate_or_waits(
     limit_policies.use(monkeypatch, "claude", wait="never")
     set_orchestrate_environment(monkeypatch, candidates)
     monkeypatch.setenv("FAKE_PROBE_REJECT_COUNT", "1")
-    sleeps: list[float] = []
-    monkeypatch.setattr(orchestrator, "time", types.SimpleNamespace(sleep=sleeps.append, time=time.time))
+    sleeps = _advancing_clock(monkeypatch, orchestrator)
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
     assert code == 0, err
     expected = "codex" if "codex" in candidates else "claude"
@@ -55,14 +67,13 @@ def test_usage_limit_retries_same_claude_candidate(
 ) -> None:
     set_orchestrate_environment(monkeypatch, "claude:opus/high,codex:gpt-5.6-sol/low")
     monkeypatch.setenv("FAKE_PROBE_REJECT_COUNT", "1")
-    sleeps: list[float] = []
-    monkeypatch.setattr(orchestrator, "time", types.SimpleNamespace(sleep=sleeps.append, time=time.time))
+    sleeps = _advancing_clock(monkeypatch, orchestrator)
 
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
 
     assert code == 0, err
     assert [record["name"] for record in _records(engine_env, "probe")] == ["claude", "claude"]
-    assert sleeps == [claude_usage_limit.RECHECK_SECONDS]
+    assert sleeps == pytest.approx([claude_usage_limit.RECHECK_SECONDS])
     assert _records(engine_env, "session")[0]["name"] == "claude"
     assert "利用上限の解除待ち: claude:opus/high" in _log_files(engine_env)[0].read_text(encoding="utf-8")
 
@@ -92,8 +103,7 @@ def test_claude_limit_continues_by_the_decision(
     monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
     observe_stopping_subscriptions()
-    sleeps: list[float] = []
-    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
+    sleeps = _advancing_clock(monkeypatch, run_skill)
     code, out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
     assert code == 0, err + _log_files(engine_env)[0].read_text(encoding="utf-8")
     assert len(out.splitlines()) == 1
@@ -144,8 +154,10 @@ def test_claude_limit_uses_the_decided_order(
         asked.append((name, context.wait_for_limits))
         if len(asked) > 1 and ("payg" if name == "claude" else name) not in available:
             raise orchestrator.NoAvailableCandidateError(name, 1, "上限")
-        return name, model, effort, None, inherit if name == "claude" else None
+        return name, model, effort, None, (context.claude_connection or inherit) if name == "claude" else None
 
+    monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: True)
+    monkeypatch.setattr(config_resolution, "open_payg_turn", lambda *_a, **_kw: None)
     monkeypatch.setattr(orchestrator, "select_available_with_provider", select)
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
     assert code == 0, err
@@ -183,8 +195,7 @@ def test_payg_refused_by_the_weekly_budget_moves_on(
         return environment(env, inherit)
 
     monkeypatch.setattr(connections, "connection_environment", record_connection)
-    sleeps: list[float] = []
-    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
+    sleeps = _advancing_clock(monkeypatch, run_skill)
     selected: list[str] = []
 
     def select(items, _env, _cwd, _context):
@@ -200,6 +211,7 @@ def test_payg_refused_by_the_weekly_budget_moves_on(
         refusals.append(engine)
         raise payg_spending.Refused("見込み額が週予算の残りを超える")
 
+    monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: not refusals)
     monkeypatch.setattr(config_resolution, "open_payg_turn", refuse)
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
     assert code == 0, err
@@ -236,8 +248,7 @@ def test_startup_limit_uses_payg_only_when_allowed(
         return (claude_usage_limit.UsageLimitState("rejected", "seven_day", None), None) if limited else None
 
     monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
-    sleeps: list[float] = []
-    monkeypatch.setattr(orchestrator, "time", types.SimpleNamespace(sleep=sleeps.append, time=time.time))
+    sleeps = _advancing_clock(monkeypatch, orchestrator)
     context = orchestrator.ProbeContext(title=None, prompt="ok")
     selected = orchestrator.select_available_with_provider([("claude", "opus", "high")], {}, tmp_path, context)[4]
     assert selected is not None
@@ -340,8 +351,7 @@ def test_usage_limit_outside_wait_policy_returns_failure(
     monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
     observe_stopping_subscriptions()
-    sleeps: list[float] = []
-    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
+    sleeps = _advancing_clock(monkeypatch, run_skill)
     code, out, err = _run(["--target-repo", str(engine_env.repo), "nonwaiting-skill"], capsys)
     assert code == 1 and not out
     assert "異常終了" in err
@@ -351,43 +361,48 @@ def test_usage_limit_outside_wait_policy_returns_failure(
 
 def test_claude_session_retry_waits_without_waiting_for_cli_exit(engine_env, monkeypatch, capsys):
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
-    sleeps: list[float] = []
-    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
+    sleeps = _advancing_clock(monkeypatch, run_skill)
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "seven_day")
     monkeypatch.setenv("FAKE_USAGE_LIMIT_RETRY", "1")
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "60", "nonwaiting-skill"], capsys)
     assert code == 0, err
     assert len(_records(engine_env, "session")) == 2
-    assert sleeps == [claude_usage_limit.RECHECK_SECONDS]
+    assert sleeps == pytest.approx([claude_usage_limit.RECHECK_SECONDS])
 
 
-def test_alternative_connection_recheck_reports_resumed_after_wait(
-    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("recovers_after", "waited"), [(2, 600), (None, 7200)])
+def test_weekly_limit_follows_the_early_recovery_without_relaunching(
+    engine_env: _Env,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recovers_after: int | None,
+    waited: float,
 ) -> None:
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
-    monkeypatch.setenv("FAKE_LIMIT_TYPE", "five_hour")
-    inherit = run_skill_execution._connection.Connection("inherit")
+    monkeypatch.setenv("FAKE_LIMIT_TYPE", "seven_day")
+    sleeps = _advancing_clock(monkeypatch, run_skill)
+    monkeypatch.setenv("FAKE_LIMIT_RESETS_AT", str(int(run_skill.time.time()) + 7200))
+    inherit, payg = claude_connection.Connection("inherit"), claude_connection.Connection("payg")
     monkeypatch.setattr(
         run_skill_execution._connection,
         "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
-            (inherit, run_skill_execution._connection.Connection("payg")),
-            role="orchestrate",
-        ),
+        lambda *_args, **_kwargs: claude_connection.Candidates((inherit, payg), role="orchestrate"),
     )
-    selections: list[int] = []
+    monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: False)
+    probed: list[float] = []
 
-    def select(candidates, _env, _cwd, context):
-        selections.append(len(selections))
-        orchestrator_name, model, effort = candidates[0]
-        if len(selections) == 2:
-            limit = claude_usage_limit.UsageLimitState("rejected", "five_hour", None)
-            context.record_wait(f"{orchestrator_name}:{model}/{effort}", limit, 5.0)
-        return orchestrator_name, model, effort, None, inherit
+    def select(candidates, _env, _cwd, _context):
+        probed.append(sum(sleeps))
+        name, model, effort = candidates[0]
+        return name, model, effort, None, inherit
 
-    monkeypatch.setattr(run_skill_execution._orchestrator, "select_available_with_provider", select)
+    monkeypatch.setattr(orchestrator, "select_available_with_provider", select)
+    recovery = types.SimpleNamespace(
+        claude_usage_recovered=lambda *_args: recovers_after is not None and len(sleeps) >= recovers_after
+    )
+    monkeypatch.setattr(claude_release.launch_admission_port, "admissions", lambda: recovery)
     events: list[str] = []
     real_run_locked = run_skill.run_locked
 
@@ -398,7 +413,8 @@ def test_alternative_connection_recheck_reports_resumed_after_wait(
     monkeypatch.setattr(run_skill, "run_locked", run_with_observer)
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
     assert code == 0, err
-    assert len(selections) == 2
+    assert max(sleeps) <= 300 and sum(sleeps) == pytest.approx(waited, abs=30)
+    assert probed == [0], "待つ間に、有料の接続を確かめるだけの起動を繰り返さない"
     assert events == ["launched", "usage_limit_wait", "resumed"]
     assert len(_records(engine_env, "session")) == 2
 

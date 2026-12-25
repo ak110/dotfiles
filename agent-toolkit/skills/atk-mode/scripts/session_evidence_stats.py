@@ -13,6 +13,7 @@ import session_evidence_unit_costs
 from agent_toolkit._common.agy_records import normalize_entries, usage_tokens
 from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.record_operations import codex_call, codex_result, token_count, tool_calls, tool_results
 from agent_toolkit._common.record_rows import is_codex_event, is_compact_boundary, original_id
 from agent_toolkit._common.runtime_identity import distinct_identities as _distinct_identities
 from session_evidence_calls import _claude_call_hint, _codex_call_hint
@@ -152,16 +153,10 @@ def _codex_token_usages(records: list[_Record]) -> list[tuple[_Record, dict[str,
     usages: list[tuple[_Record, dict[str, int]]] = []
     previous_total: dict[str, Any] | None = None
     for record in records:
-        payload = record.entry.get("payload")
-        if not isinstance(payload, dict) or payload.get("type") != "token_count":
+        count = token_count(record.entry.get("payload"))
+        if count is None or not isinstance(last_usage := count.last, dict):
             continue
-        info = payload.get("info")
-        if not isinstance(info, dict):
-            continue
-        last_usage = info.get("last_token_usage")
-        if not isinstance(last_usage, dict):
-            continue
-        total_usage = info.get("total_token_usage")
+        total_usage = count.total
         comparable = isinstance(total_usage, dict) and "total_tokens" in total_usage
         if comparable and previous_total is not None and total_usage == previous_total:
             continue
@@ -271,31 +266,13 @@ def _stats_call_entries(records: list[_Record], runtime: _Runtime) -> list[dict[
         timestamp = _record_timestamp(record)
         if timestamp is None:
             continue
-        if runtime in {"claude", "agy"}:
-            message = record.entry.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            if not isinstance(content, list):
-                continue
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                block_type = block.get("type")
-                if block_type == "tool_use" and isinstance(block.get("id"), str):
-                    hint = _claude_call_hint(block.get("input"))
-                    calls.setdefault(block["id"], (str(block.get("name", "")), hint, record.line, timestamp))
-                elif block_type == "tool_result" and isinstance(block.get("tool_use_id"), str):
-                    results.setdefault(block["tool_use_id"], []).append(timestamp)
-            continue
-
-        payload = record.entry.get("payload")
-        if not isinstance(payload, dict):
-            continue
-        payload_type = payload.get("type")
-        if payload_type in {"custom_tool_call", "function_call"} and isinstance(payload.get("call_id"), str):
-            hint = _codex_call_hint(payload)
-            calls.setdefault(payload["call_id"], (str(payload.get("name", "")), hint, record.line, timestamp))
-        elif payload_type in {"custom_tool_call_output", "function_call_output"} and isinstance(payload.get("call_id"), str):
-            results.setdefault(payload["call_id"], []).append(timestamp)
+        for call in tool_calls(record.entry):
+            if call.identifier is not None:
+                hint = _codex_call_hint(call.recorded) if runtime == "codex" else _claude_call_hint(call.input)
+                calls.setdefault(call.identifier, (str(call.recorded.get("name", "")), hint, record.line, timestamp))
+        for result in tool_results(record.entry):
+            if result.identifier is not None:
+                results.setdefault(result.identifier, []).append(timestamp)
 
     paired: list[dict[str, Any]] = []
     for call_id, (name, hint, line, started) in calls.items():
@@ -537,15 +514,13 @@ def _compaction_usage_events(item: _CollectedRecord) -> list[dict[str, Any]]:
             payload = entry.get("payload")
             if not isinstance(payload, dict):
                 continue
-            payload_type = payload.get("type")
-            if payload_type in {"custom_tool_call", "function_call"} and isinstance(payload.get("call_id"), str):
-                calls[payload["call_id"]] = _displayed_norm_documents(
+            call, output = codex_call(payload), codex_result(payload)
+            if call is not None and call.identifier is not None:
+                calls[call.identifier] = _displayed_norm_documents(
                     str(payload.get("name", "")), _json_object(payload.get("arguments")), _codex_call_hint(payload)
                 )
-            elif payload_type in {"custom_tool_call_output", "function_call_output"} and isinstance(
-                payload.get("call_id"), str
-            ):
-                outputs.append((payload["call_id"], _output_bytes(payload.get("output")) or 0))
+            elif output is not None and output.identifier is not None:
+                outputs.append((output.identifier, _output_bytes(output.output) or 0))
         for call_id, size in outputs:
             total += size
             displayed = calls.get(call_id, [])

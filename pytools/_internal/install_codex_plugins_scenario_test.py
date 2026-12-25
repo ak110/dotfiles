@@ -268,7 +268,7 @@ def test_update_dotfiles_public_entry_restores_all_previous_plugin_caches(
 
     def command(args: list[str]) -> bool:
         assert args[:2] != ["plugin", "add"]
-        return args != ["app-server", "daemon", "version"]
+        return True
 
     def run(args: list[str], *, env_overrides: dict[str, str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         for previous in ("1.2.1", "1.2.2"):

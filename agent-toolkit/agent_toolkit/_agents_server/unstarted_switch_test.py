@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import pathlib
+import time
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -15,9 +16,10 @@ from agent_toolkit._agents_server import (
     turn_state,
     unstarted_switch,
 )
-from agent_toolkit._atk import claude_connection
-from agent_toolkit._common import agents_db
-from agent_toolkit._testing import runner_support
+from agent_toolkit._atk import claude_connection, claude_connection_plan
+from agent_toolkit._common import agents_db, delivery_class
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import connection_checks, runner_support
 from agent_toolkit._testing.agents_server_support_claude import (
     AssistantMessage,
     FakeClaudeClient,
@@ -64,7 +66,7 @@ async def test_connection_failure_before_any_work_leaves_no_trace_in_the_convers
         successor = await unstarted_switch.switch(manager, session)
         assert successor is not None and successor.session_id == "used"
         assert successor.claude_connection == "subscription"
-        assert set(successor.claude_connection_failures) == {"credits"}, "同じ接続を試し直さない"
+        assert set(successor.claude_blocks) == {"credits"}, "同じ接続を試し直さない"
         assert "failed" not in manager.sessions
     assert len(used.queries) == 1 and _REQUEST in used.queries[0]
     assert text not in used.queries[0] and "接続先を切り替えて" not in used.queries[0]
@@ -80,7 +82,7 @@ async def test_agent_restarts_the_request_and_returns_one_result(
             run(self, session)
             return
         session.claude_connection = "subscription"
-        session.claude_connection_failures["credits"] = "Credit balance is too low"
+        session.claude_blocks["credits"] = claude_connection_plan.refused("credits", "api_credits", time.time())
         session.hold_result(turn_state.ClaudeConnectionWait({"status": "failed", "agent_message": "", "error": None}))
 
     monkeypatch.setattr(runner_support.Engine, "_run", reject_first)
@@ -104,14 +106,21 @@ async def test_continuation_avoids_credits_while_the_shortage_is_known(
     if case != "unknown":
         api_credits.record_shortage("claude")
     if case == "already_failed":
-        session.claude_connection_failures["subscription"] = "logged out"
+        session.claude_blocks["subscription"] = claude_connection_plan.refused("subscription", "authentication", time.time())
     async with claude.ClaudeServerManager() as backend:
         start = AsyncMock(return_value=session)
         monkeypatch.setattr(backend, "_start_owned_task", start)
         existing = session if case == "already_failed" else None
-        await backend.resume(
+        resuming = backend.resume(
             "ended", state.ResumePrompt("続行"), str(tmp_path), connection_kind="credits", existing_session=existing
         )
+        if case == "already_failed":
+            with pytest.raises(ActionableError, match="次に試す時刻") as refused:
+                await resuming
+            assert delivery_class.classify(refused.value) == delivery_class.RESENDABLE
+            assert not start.await_count and session.turn_seq == 0, "残高がないと分かっている接続で始めた"
+            return
+        await resuming
     assert start.await_args is not None
     assert start.await_args.kwargs["connection_kind"] == ("subscription" if case == "shared" else "credits")
 
@@ -132,15 +141,15 @@ async def test_credit_shortage_wait_moves_on_once_the_subscription_can_be_confir
     assert resume_waits.begin_usage_limit_wait(session, failure)
     assert session.usage_limit_resume_at is not None and session.api_error is not None
     assert "サブスクリプション" in session.api_error["payg_reason"]
-    assert not resume_waits.payg_check_due(session)
-    session.claude_payg_check_at = asyncio.get_running_loop().time()
-    assert resume_waits.payg_check_due(session) and resume_waits.next_route(session) is None
-    kinds.append("subscription")
-    selected = resume_waits.next_route(session)
-    assert isinstance(selected, claude_connection.Connection)
-    resume_waits.begin_payg_retry(session, selected)
+    assert session.usage_limit_resume_at - asyncio.get_running_loop().time() > 3000, "残高を待つ間は1時間試さない"
+    async with claude_manager(monkeypatch, None) as (manager, _backend):
+        manager.sessions[session.session_id] = session
+        await connection_checks.check_wait(manager, session)
+        assert session.usage_limit_resume_at is not None and session.claude_connection == "credits"
+        kinds.append("subscription")
+        await connection_checks.check_wait(manager, session)
     assert session.claude_connection == "subscription" and session.claude_api_resume_pending
-    assert session.claude_subscription_retry_at is None, "サブスクリプションの上限ではない"
+    assert "subscription" not in session.claude_blocks, "サブスクリプションの上限ではない"
 
 
 @pytest.mark.usefixtures("connections")
@@ -175,13 +184,14 @@ async def test_late_subscription_leaves_the_wait_to_the_usual_continuation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, worked: bool
 ) -> None:
     session = state.SessionState("waiting", str(tmp_path), engine="claude", claude_connection="credits", model_type="execute")
-    session.hold_result(turn_state.UsageLimitWait({"status": "failed", "agent_message": "", "error": None}, 0.0))
+    hold = turn_state.UsageLimitWait({"status": "failed", "agent_message": "", "error": None}, 0.0)
+    session.hold_result(hold)
     session.model_output_observed = worked
-    monkeypatch.setattr(resume_waits, "next_route", lambda _session: claude_connection.Connection("subscription"))
+    decision = claude_connection_plan.Move(claude_connection.Connection("subscription"))
     async with claude_manager(monkeypatch, None) as (manager, _backend):
         resumed = AsyncMock()
         monkeypatch.setattr(manager, "_resume_claude_wait", resumed)
-        await manager._recheck_claude_wait(session)
+        await manager._apply_check(session, hold, decision)
         assert not resumed.await_count and session.claude_api_resume_pending
         assert session.claude_connection == "subscription"
         await manager._advance_pending_result(session)

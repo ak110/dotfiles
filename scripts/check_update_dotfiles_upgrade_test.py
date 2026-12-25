@@ -20,8 +20,8 @@ from pytools import post_apply
 from pytools._internal import (
     codex_hook_trust,
     codex_runtime,
-    install_codex_plugins,
     log_format,
+    restart_codex_daemon,
     setup_atk_launcher,
     setup_herdr_cli,
     setup_statusline_binary,
@@ -494,11 +494,11 @@ def test_allowed_notice_matches_post_apply_source() -> None:
 
 
 @pytest.mark.parametrize("platform_name", ["linux", "windows"])
-def test_upgrade_accepts_planned_codex_restart_notice(
+def test_upgrade_accepts_postponed_codex_daemon_restart(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, platform_name: str
 ) -> None:
     with caplog.at_level(logging.INFO, logger=post_apply.__name__):
-        post_apply._print_post_apply_notices([install_codex_plugins._CODEX_PLUGIN_RESTART_NOTICE])
+        post_apply._print_post_apply_notices(list(restart_codex_daemon._postponed("接続あり").notices))
     (record,) = caplog.records
     (tmp_path / "update-dotfiles.log").write_text(
         f"2026-10-28 12:00:00,000 run=check {record.levelname} {record.getMessage()}\n", encoding="utf-8"

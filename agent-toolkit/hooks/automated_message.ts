@@ -41,13 +41,15 @@ export function uiRequestCleanupNotice({ error }: { error: string }): string {
     `\n診断: ${diagnostic}`;
 }
 
-const secretRetry = "\n次の操作: 1分後に自動で作り直す。続く時は`atk config get protected_env_names`の診断を確かめ、セッションを開始し直してください。";
+const secretRetry = "自動で作り直す。続く時は`atk config get protected_env_names`の診断を確かめ、セッションを開始し直してください。";
 
 export const secretNotices = {
-  unavailable: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
-    `APIキーなどを伏せる仕組みが、このセッションで働いていない。ツールの結果は元のままセッションに入る。原因: ${cause}${secretRetry}`),
+  unavailable: ({ cause, general }: { cause: string; general: boolean }) => automatedMessage("redact-secrets", "warn",
+    "APIキーなどを伏せる一覧を作れないため、ツールの結果を" +
+    (general ? "ほぼ元のままセッションに入れる。伏せるのは、秘密鍵と、決まった形のトークン・Webhook URLだけである。" : "伏せずに、元のままセッションに入れる。") +
+    `原因: ${cause}\n次の操作: 秘匿値が見えても、返答・記録・投稿へ書き写さず、値を表示する操作を避けてください。次のツールの結果で${secretRetry}`),
   stale: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
-    `APIキーなどを伏せる一覧を更新できなかった。前に作れた一覧で伏せ続けるが、その後に足した値は伏せられない。原因: ${cause}${secretRetry}`),
+    `APIキーなどを伏せる一覧を更新できなかった。前に作れた一覧で伏せ続けるが、その後に足した値は伏せられない。原因: ${cause}\n次の操作: 1分後に${secretRetry}`),
   partial: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
     `APIキーなどを伏せる一覧の一部を作れなかった。読めた分だけを伏せる。読めない設定: ${cause}` +
     "\n次の操作: 設定のキーは`atk serve`の「設定」→「接続・資格情報」で書き直し、ファイルは読み取りの権限を確かめてください。"),

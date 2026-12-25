@@ -210,22 +210,30 @@ def test_every_surface_reads_the_same_conversation(
     assert sorted((event.kind, event.text or "") for event in hook_events if event.kind in kinds) == sorted(utterances)
 
 
-def test_raw_record_fields_are_read_only_through_the_entry() -> None:
+def _files_naming(pattern: re.Pattern[str]) -> set[str]:
     root = pathlib.Path(__file__).resolve().parents[1]
-    fields = [
-        value for name, value in vars(record_rows).items() if name.isupper() and isinstance(value, str) and name[0] != "_"
-    ]
-    assert {"isSidechain", "copyOf", "response_item"} <= set(fields)
-    names = re.compile("|".join((*fields, "split_joined_line")))
-    found = {
+    return {
         path.relative_to(root).as_posix()
         for path in root.rglob("*.py")
         if not path.name.endswith("_test.py")
         and "_testing" not in path.parts
         and ".venv" not in path.parts
-        and names.search(path.read_text(encoding="utf-8"))
+        and pattern.search(path.read_text(encoding="utf-8"))
     }
+
+
+def test_raw_record_fields_are_read_only_through_the_entry() -> None:
+    fields = [
+        value for name, value in vars(record_rows).items() if name.isupper() and isinstance(value, str) and name[0] != "_"
+    ]
+    assert {"isSidechain", "copyOf", "response_item"} <= set(fields)
+    found = _files_naming(re.compile("|".join((*fields, "split_joined_line"))))
     assert found == {"agent_toolkit/_common/record_rows.py"}
+
+
+def test_operation_kinds_are_read_only_through_the_typed_reader() -> None:
+    kinds = "(?:function|custom_tool)_call(?:_output)?|token_count|item_completed"
+    assert _files_naming(re.compile(f"[\"'](?:{kinds})[\"']")) == {"agent_toolkit/_common/record_operations.py"}
 
 
 def test_process_loop_page_shows_kept_rows_once(tmp_path: pathlib.Path) -> None:

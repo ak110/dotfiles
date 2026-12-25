@@ -19,6 +19,7 @@ from agent_toolkit._common import record_rows
 from agent_toolkit._common import session_family as _family
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item, token_count
 from agent_toolkit._common.record_rows import is_codex_event
 
 logger = logging.getLogger(__name__)
@@ -102,25 +103,24 @@ def _slim_entry(raw: bytes, entry: dict[str, typing.Any], calls: set[str]) -> di
 
 
 def _slim_codex(entry: dict[str, typing.Any], payload: dict[str, typing.Any], calls: set[str]) -> dict[str, typing.Any] | None:
-    kind, payload_type = entry.get("type"), payload.get("type")
+    kind = entry.get("type")
     if kind == "session_meta":
         return {**_base(entry), "payload": {"id": payload.get("id")}}
     if kind == "turn_context":
         return {**_base(entry), "payload": {"model": payload.get("model")}}
-    if is_codex_event(entry) and payload_type == "token_count":
+    if is_codex_event(entry) and token_count(payload) is not None:
         info = payload.get("info")
         if isinstance(info, dict):
             info = {key: info[key] for key in ("last_token_usage", "total_token_usage") if key in info}
-        return {**_base(entry), "payload": {"type": payload_type, "info": info}}
-    if is_codex_event(entry) and payload_type == "item_completed":
+        return {**_base(entry), "payload": {"type": payload["type"], "info": info}}
+    if is_codex_event(entry) and completed_item(payload) is not None:
         return entry if _family._codex_mcp_start_item(entry) is not None else None
-    call_id = payload.get("call_id")
-    if payload_type in {"custom_tool_call", "function_call"} and isinstance(call_id, str):
-        if payload.get("name") in _family._AGENTS_SERVER_TOOL_NAMES:
-            calls.add(call_id)
-            return entry
-        return None
-    if payload_type in {"custom_tool_call_output", "function_call_output"} and call_id in calls:
+    call = codex_call(payload)
+    if call is not None and call.identifier is not None and call.name in _family._AGENTS_SERVER_TOOL_NAMES:
+        calls.add(call.identifier)
+        return entry
+    result = codex_result(payload)
+    if result is not None and result.call_id in calls:
         return entry
     return None
 

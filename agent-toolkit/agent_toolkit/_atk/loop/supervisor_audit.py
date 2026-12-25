@@ -186,6 +186,15 @@ class Audits(FailureStreaks):
             st.audit_started_at = now
             st.audit_launching = True
             self._save()
+        if st.audit_refused_full and st.drain is not None:
+            # 満員で断られた起動は受付に残らず、終了待ちの間は頼み直さない。 pyfltr: allow-comment(判断の理由)
+            st.audit_launching = st.audit_refused_full = False
+            self._save()
+            return
+        if st.audit_refused_full:
+            # 応答を失っても、受け付けられた起動を満員と読まないよう、頼む前に印を下ろす。 pyfltr: allow-comment(判断の理由)
+            st.audit_refused_full = False
+            self._save()
         key = f"audit:{st.audit_attempt}"
         try:
             payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)
@@ -206,6 +215,7 @@ class Audits(FailureStreaks):
             self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
             return
         self._failure_ended(AUDIT_QUERY)
+        st.audit_refused_full = launch.state == "full"
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
             st.audit_started_at = now

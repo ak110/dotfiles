@@ -10,7 +10,7 @@ import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import record_rows, shell_cwd, subject_bash_policy, write_targets
+from agent_toolkit._common import record_operations, record_rows, shell_cwd, subject_bash_policy, write_targets
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
 AGENTS_SERVER_OPERATION_TOOLS = (
@@ -386,24 +386,23 @@ def scan_records(
                 and item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
             ):
                 findings.append({"line": line, "tool": f"agents_server.{item['tool']}", "paths": [], "agent_operation": True})
-        if record.get("type") == "item_completed":
-            session_item = item if isinstance(item, dict) else payload if isinstance(payload, dict) else None
-            if (
-                isinstance(session_item, dict)
-                and session_item.get("type") == "McpToolCall"
-                and session_item.get("status") != "failed"
-                and session_item.get("server") == "agents_server"
-                and session_item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
-            ):
-                findings.append(
-                    {"line": line, "tool": f"agents_server.{session_item['tool']}", "paths": [], "agent_operation": True}
-                )
-        response = record_rows.codex_item(record)
-        if response is not None and response.get("type") in ("custom_tool_call", "function_call"):
-            patch = _codex_patch_input(response)
+        session_item = record_operations.completed_item({"item": payload, **record})
+        if (
+            session_item is not None
+            and session_item.get("type") == "McpToolCall"
+            and session_item.get("status") != "failed"
+            and session_item.get("server") == "agents_server"
+            and session_item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
+        ):
+            findings.append(
+                {"line": line, "tool": f"agents_server.{session_item['tool']}", "paths": [], "agent_operation": True}
+            )
+        call = record_operations.codex_call(record_rows.codex_item(record))
+        if call is not None:
+            patch = _codex_patch_input(call.recorded)
             if patch is not None:
                 add(line, "apply_patch", {"command": patch})
-            elif response.get("type") == "function_call" and (command := _codex_command(response)) is not None:
+            elif call.encoded and (command := _codex_command(call.recorded)) is not None:
                 add(line, "Bash", {"command": command})
     return findings
 

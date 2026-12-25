@@ -19,7 +19,14 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate
-from agent_toolkit._atk import antigravity_usage, candidate_exclusions, claude_connection, codex_connection, payg_launch
+from agent_toolkit._atk import (
+    antigravity_usage,
+    candidate_exclusions,
+    claude_connection,
+    claude_connection_plan,
+    codex_connection,
+    payg_launch,
+)
 from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
@@ -43,12 +50,13 @@ CLAUDE_PACE_NEXT_ACTION = (
     "process-loopの新しい作業のClaudeでの起動を後回しにした。工程の次の候補（Codex・agy）があればそちらで起動する。"
     "レーンの担当などがオーケストレーターの下で起動する担当は仕上げとして扱うため、この理由では止まらない。"
     "オーケストレーターが着手済みの作業を仕上げる起動なら、ユーザーに尋ねずに"
-    '`start`へ`claude_quota_override="<理由>"`を渡して再実行する（この指定があれば、ホストの負荷が高い間も断られない）。新しい作業は経過の割合が使用率に並ぶまで待つか、'
+    '`start`へ`claude_quota_override="<理由>"`（`atk agents start`では`--claude-quota-override <理由>`）を渡して'
+    "再実行する（この指定があれば、ホストの負荷が高い間も断られない）。新しい作業は経過の割合が使用率に並ぶまで待つか、"
     "急ぎの不良なら`agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従って次回リセットまで保護を外す。"
 )
 
 
-RECOVERY_FRESH_SECONDS = resume_waits.RECOVERY_CHECK_SECONDS / 2
+RECOVERY_FRESH_SECONDS = claude_connection_plan.CHECK_SECONDS / 2
 """点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
 pyfltr: allow-comment(判断の理由)
 """

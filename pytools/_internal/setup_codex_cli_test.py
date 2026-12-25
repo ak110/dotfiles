@@ -15,7 +15,6 @@ from pytools._internal import (
     http_retry,
     post_apply_outcome,
     prune_codex_packages,
-    remove_codex_claude_mcp,
     setup_cli_common,
     setup_codex_cli,
 )
@@ -32,11 +31,10 @@ _UNINSTALLED_LISTING = '[{"version": "0.1.0", "installed": false, "active": fals
 
 @pytest.mark.parametrize("operation", ["readlink", "resolve", "stat"])
 @pytest.mark.parametrize("error_number", [errno.EACCES, errno.EIO])
-def test_windows_inspection_failure_prevents_mcp_removal(
+def test_windows_inspection_failure_is_not_a_missing_launcher(
     monkeypatch, tmp_path: Path, operation: str, error_number: int
 ) -> None:
     _isolate(monkeypatch, tmp_path, "win32")
-    monkeypatch.setattr(remove_codex_claude_mcp, "sys", types.SimpleNamespace(platform="win32"))
     release = tmp_path / ".codex/packages/standalone/releases/version"
     executable = release / "bin/codex.exe"
     executable.parent.mkdir(parents=True)
@@ -51,14 +49,9 @@ def test_windows_inspection_failure_prevents_mcp_removal(
             raise OSError(error_number, "inspection denied")
         return original(path, *args, **kwargs)
 
-    def forbidden(*args: object, **kwargs: object) -> None:
-        del args, kwargs
-        pytest.fail("検査失敗後にMCPコマンドを起動した")
-
     monkeypatch.setattr(Path, operation, inspect)
-    monkeypatch.setattr(remove_codex_claude_mcp.common, "run_subprocess", forbidden)
     with pytest.raises(OSError) as caught:
-        remove_codex_claude_mcp.run()
+        codex_runtime.find_runtime_launcher(windows=True)
     assert caught.value.errno == error_number
 
 

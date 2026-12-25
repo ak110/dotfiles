@@ -103,8 +103,8 @@ def payg_budget_status(
     return payg_spending.default().with_reservations(status, refresh=not _BUDGET_PREVIEW.get())
 
 
-def payg_turn_fits(engine: str, *, model: str | None, role: str) -> bool:
-    status = payg_budget_status(engine, refresh_peers=True, include_reservations=False)
+def payg_turn_fits(engine: str, *, model: str | None, role: str, refresh_peers: bool = True) -> bool:
+    status = payg_budget_status(engine, refresh_peers=refresh_peers, include_reservations=False)
     return payg_spending.default().fits(status, model, role)
 
 

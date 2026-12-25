@@ -43,10 +43,10 @@ class _Site:
     queries: int = 0
     pushes: list[list[str]] = dataclasses.field(default_factory=list)
 
-    def publish(self, *args: str, branch: str = "main") -> tuple[int, dict[str, Any], str]:
+    def publish(self, *args: str, branch: str = "main", repository: str = _REPOSITORY) -> tuple[int, dict[str, Any], str]:
         code, out, err = self.flow.atk(
             *("run-script", "publish-candidate", "--", "--work-dir", str(self.flow.repo)),
-            *("--repository", _REPOSITORY, "--branch", branch, "--base", self.base, "--candidate", self.candidate),
+            *("--repository", repository, "--branch", branch, "--base", self.base, "--candidate", self.candidate),
             *("--record", str(self.flow.tmp / "publication.json"), "--lane-record", str(self.lane), *args),
         )
         assert len(out.splitlines()) == 1, out + err
@@ -328,7 +328,11 @@ def test_publication_removes_settled_contained_branches_and_explains_the_rest(
     site: _Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registered = lane_publish.lane_merge_preflight.shared_branches
-    monkeypatch.setattr(lane_publish.lane_merge_preflight, "shared_branches", lambda *args: registered(*args) | {"registered"})
+    monkeypatch.setattr(
+        lane_publish.lane_merge_preflight,
+        "shared_branches",
+        lambda *args: registered(*args) | ({"registered"} if args[2] == _REPOSITORY else set()),
+    )
     rebased = _commit(site, site.base, site.candidate, "取り込み前の同じ変更")
     (site.flow.repo / "unpublished").write_text("候補にない変更\n", encoding="utf-8")
     git_repository.run_git(site.flow.repo, "add", "unpublished")
@@ -360,9 +364,14 @@ def test_publication_removes_settled_contained_branches_and_explains_the_rest(
         _record_wi(site, number, "adopted", branch, site.base)
     _push(site, site.base, "handoff/lane", "topic")
 
-    code, _, err = site.publish()
+    code, _, err = site.publish(repository="github.com/Other/Repo")
+    assert code == 1 and not site.pushes
+    assert "github.com/other/repo" in err and f"origin: {_REPOSITORY}" in err
+
+    code, result, err = site.publish(repository="github.com/Test/Repo")
 
     assert code == 0, err
+    assert result["repository"] == _REPOSITORY
     kept = {branch: reason for branch, (*_, reason) in cases.items() if reason} | {"handoff/lane": "対応するWIがない"}
     assert _remaining(site) == {*kept, *shared, "topic"}, err
     assert err.count("一時branchを") == 1 and f"一時branchを{len(kept)}件残した" in err

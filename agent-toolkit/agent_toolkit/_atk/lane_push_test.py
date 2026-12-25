@@ -181,6 +181,29 @@ def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.Mo
     assert code == 2 and "まだ取り込まれていない" in err, err
 
 
+def test_assigning_the_lane_again_leaves_the_handed_off_wi_in_the_queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    branch = json.loads(flow.ok(*args))["branch"]
+    added = _add_awi(flow, "second")
+
+    def assign() -> dict[str, Any]:
+        names = [value for name in (wi, added) for value in ("--wi", name)]
+        return json.loads(flow.ok("lane", "create", "--integration-worktree", str(flow.repo), "--lane", "lane-01", *names))
+
+    result = assign()
+    assert result["started_wis"] == [added] and [row["wi"] for row in result["not_started_wis"]] == [wi]
+    flow.ok("wi", "return-to-inbox", added, "--target-repo", str(flow.repo))
+    assert assign()["started_wis"] == [added], "渡した後に`inbox`へ戻ったWIには着手する"
+    shutil.rmtree(record["worktree"])
+    assert pathlib.Path(assign()["worktree"]).is_dir()
+    assert _states(flow, [wi, added]) == ["inbox", "processing"]
+    assert f"merge_branch: {branch}" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
+    with sync.local_save(False):
+        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
+    assert assign()["started_wis"] == [wi], "列から戻ったWIには着手する"
+    assert _states(flow, [wi, added]) == ["processing", "processing"]
+
+
 def test_a_returned_change_whose_new_handoff_stops_is_not_taken_as_finished(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
