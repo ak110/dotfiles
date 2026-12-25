@@ -163,7 +163,12 @@ async def test_detail_field_starts_clean_until_the_draft_is_restored(
     await start()
     await _restore_draft(detail)
     await _expect(control).to_have_value(saved + "別の文")
+    await page.reload()
+    await start()
+    top = await control.evaluate("node => node.offsetTop")
+    await control.fill(saved + "消す文")
     await control.fill(saved)
+    assert await control.evaluate("node => node.offsetTop") == top
     await page.reload()
     await _expect(detail.locator("#detail-filename")).to_have_text("target.md")
     await start()

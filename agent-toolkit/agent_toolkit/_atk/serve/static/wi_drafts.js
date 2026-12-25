@@ -1,4 +1,4 @@
-import {markDraftKept, markEdited} from "./common.js";
+import {markDraftKept, markRestored} from "./common.js";
 import {createDraftOffer, draftKeys, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 import {byId, wiState} from "./wi_state.js";
 
@@ -22,7 +22,8 @@ export function bindFieldDraft({control, before = control, attachments = null, k
     if (!target) return;
     if (!changed()) {
       if (offer.waiting) return;
-      hide();
+      post = undefined;
+      offer.replaced();
       forgetDraft(target);
       return;
     }
@@ -61,12 +62,15 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       control.value = draft.text;
       attachments?.restore(entry, draft, readDraftFiles(target));
       filesKept = true;
-      markEdited(control);
-      markDraftKept(control, true);
+      markRestored(control);
       offer.restored(detail);
     },
     sent() {
-      const forget = offer.waiting ? () => {} : draftSent(key());
+      const sent = offer.waiting ? null : draftSent(key());
+      const forget = () => {
+        sent?.forget();
+        if (offer.waiting && !read()) offer.replaced();
+      };
       return {
         send: async request => {
           try {

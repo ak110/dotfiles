@@ -1,5 +1,5 @@
 import {SERVE_HOST} from "./common.js";
-import {createDraftOffer, hasRestorableValues, restoreValues, storeValues} from "./drafts.js";
+import {createDraftOffer, focusRestored, hasRestorableValues, leaveField, restoreValues, storeValues} from "./drafts.js";
 
 export function hostLabel(name) {
   return name || SERVE_HOST;
@@ -166,7 +166,28 @@ function restoreRowDrafts(item) {
   }
   item.draftOffer.restored();
   item.block.dispatchEvent(new Event("change", {bubbles: true}));
-  rows[0]?.inputs[0].focus();
+  focusRestored(rows.flatMap(row => row.inputs));
+}
+
+const closing = new WeakMap();
+
+export function onItemClose(block, close) {
+  closing.set(block, close);
+}
+
+export function closeItem(block) {
+  closing.get(block)?.();
+}
+
+export function closeRowDrafts(item) {
+  for (const row of item.collect()) {
+    if (row.pending || !rowDirty(row) || !leaveField(row.draftKey, row.inputs)) continue;
+    row.candidateError = null;
+    row.result.textContent = "";
+    offerRowDraft(row);
+  }
+  if (!item.collect().some(rowOffersDraft)) item.draftOffer?.hide();
+  item.block.dispatchEvent(new Event("change", {bubbles: true}));
 }
 
 export function syncDraftOffer(item) {
@@ -174,8 +195,7 @@ export function syncDraftOffer(item) {
   if (rows.some(rowOffersDraft)) {
     item.draftOffer ??= createDraftOffer(item.rows, () => restoreRowDrafts(item));
     if (!item.draftOffer.waiting) item.draftOffer.show();
-  } else if (!rows.some(rowDirty)) item.draftOffer?.hide();
-  else if (item.draftOffer?.waiting) item.draftOffer.replaced();
+  } else if (item.draftOffer?.waiting) item.draftOffer.replaced();
 }
 
 export function rowSavable(row) {

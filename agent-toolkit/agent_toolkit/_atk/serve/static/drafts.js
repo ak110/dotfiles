@@ -1,4 +1,4 @@
-import {BASE_PATH, markDraftKept} from "./common.js";
+import {BASE_PATH, markDraftKept, markRestored} from "./common.js";
 
 const PREFIX = `atk:${BASE_PATH}:draft:`;
 const KEEP_MS = 90 * 24 * 60 * 60_000;
@@ -39,7 +39,13 @@ export function forgetDraft(key, raw = known.get(key)) {
 
 export function draftSent(key) {
   const raw = known.get(key);
-  return () => forgetDraft(key, raw);
+  return {
+    forget: () => forgetDraft(key, raw),
+    revise(changes) {
+      const draft = readDraft(key);
+      if (draft && known.get(key) === raw) writeDraft(key, {...draft, ...changes});
+    },
+  };
 }
 
 export function draftKeys(prefix = "") {
@@ -170,36 +176,53 @@ export function storeValues(key, controls, base) {
   for (const [, control] of changed) markDraftKept(control, kept);
 }
 
-export function restoreValues(key, controls) {
+function accepts(control, value) {
+  if (control.type === "checkbox") return typeof value === "boolean";
+  const probe = control.cloneNode(true);
+  probe.value = value;
+  return probe.value === value;
+}
+
+function restorable(key, controls) {
   const draft = readDraft(key);
-  if (!draft) return null;
-  for (const [index, value] of Object.entries(draft.values ?? {})) {
-    const control = controls[index];
-    if (!control) continue;
+  const values = Object.entries(draft?.values ?? {}).map(([index, value]) => [controls[index], value])
+    .filter(([control, value]) => control && value !== initialOf(control) && accepts(control, value));
+  if (draft && !values.length) forgetDraft(key);
+  return {draft, values};
+}
+
+export function restoreValues(key, controls) {
+  const {draft, values} = restorable(key, controls);
+  if (!values.length) return null;
+  for (const [control, value] of values) {
     if (control.type === "checkbox") control.checked = value;
     else control.value = value;
-    if (valueOf(control) !== value) control.value = initialOf(control);
-    else markDraftKept(control, true);
+    markRestored(control);
   }
-  if (controls.some(isChanged)) {
-    inField.add(key);
-    return draft;
-  }
-  forgetDraft(key);
-  return null;
+  inField.add(key);
+  return draft;
 }
 
 export const draftInField = key => inField.has(key);
 
 export function hasRestorableValues(key, controls) {
-  const draft = restoreValues(key, controls);
-  if (!draft) return false;
+  return restorable(key, controls).values.length > 0;
+}
+
+// 残せない入力（秘密の値と、保存に失敗した書きかけ）は、欄から消すと戻せないため、閉じても欄に保つ。
+// pyfltr: allow-comment(判断の理由)
+export function leaveField(key, controls) {
+  if (controls.some(control => isChanged(control) && control.dataset.draftKept === undefined)) return false;
   inField.delete(key);
   resetValues(controls);
   return true;
 }
 
-export function bindFormDraft({key, controls, before, changed = () => {}}) {
+export function focusRestored(controls) {
+  controls.find(isChanged)?.focus();
+}
+
+export function bindFormDraft({key, controls, before, changed = () => {}, busy = () => false}) {
   for (const control of controls) {
     if (control.type !== "checkbox" && control.defaultValue !== undefined) control.dataset.initialValue ??= control.defaultValue;
   }
@@ -209,7 +232,7 @@ export function bindFormDraft({key, controls, before, changed = () => {}}) {
     restoreValues(key, controls);
     offer.restored();
     changed();
-    controls[0].focus();
+    focusRestored(controls);
   });
   const store = () => {
     if (offer.waiting) {
@@ -217,10 +240,15 @@ export function bindFormDraft({key, controls, before, changed = () => {}}) {
       offer.replaced();
     }
     storeValues(key, controls);
-    if (!controls.some(isChanged)) offer.hide();
+    if (!controls.some(isChanged)) offer.replaced();
   };
   for (const control of controls) control.addEventListener("input", store);
-  if (hasRestorableValues(key, controls)) offer.show();
-  changed();
-  return {store};
+  const close = () => {
+    if (busy() || !leaveField(key, controls)) return;
+    if (hasRestorableValues(key, controls)) offer.show();
+    else offer.hide();
+    changed();
+  };
+  close();
+  return {store, close};
 }

@@ -3,7 +3,7 @@ import {settleAnswer, writeRequest} from "./write_request.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
-  arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place,
+  arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose, place,
   offerRowDraft, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
 } from "./settings_parts.js";
 import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
@@ -214,8 +214,21 @@ export function createSettingsView({content, navigation, actions}) {
     categoryPicker.value = activeGroup;
   }
 
-  function chooseGroup(id) {
+  content.addEventListener("toggle", ({target}) => {
+    if (!target.open) closeItem(target);
+  }, true);
+
+  function closeItems(section = content) {
+    for (const block of section?.querySelectorAll("details") ?? []) closeItem(block);
+  }
+
+  function selectGroup(id) {
+    if (id !== activeGroup) closeItems(sections.get(activeGroup) ?? null);
     activeGroup = id;
+  }
+
+  function chooseGroup(id) {
+    selectGroup(id);
     showGroup();
     const url = new URL(location.href);
     url.searchParams.set("group", activeGroup);
@@ -548,6 +561,7 @@ export function createSettingsView({content, navigation, actions}) {
       details: element("div", "", "settings-setting-details ui-field secondary-text"), hostRows: new Map(), searchText};
     defaultValue.after(record.details);
     record.collect = () => [...record.hostRows.values()];
+    onItemClose(block, () => closeRowDrafts(record));
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const rows = record.collect();
@@ -915,10 +929,10 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   return {
-    render, showGroup, allRows,
+    render, showGroup, allRows, closeItems,
     records: () => [...items.values(), ...accounts.values(), ...repositories.values()],
     setActiveGroup(id) {
-      if (GROUPS.some(([group]) => group === id)) activeGroup = id;
+      if (GROUPS.some(([group]) => group === id)) selectGroup(id);
     },
   };
 }

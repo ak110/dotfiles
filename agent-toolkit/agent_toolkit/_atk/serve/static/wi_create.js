@@ -6,7 +6,7 @@ import {
   focusBelowAlert, openDialog, resolveFailure, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, markEdited, newRequestId, unansweredText
+  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, markRestored, newRequestId, unansweredText
 } from "./common.js";
 import {
   clearFilters
@@ -34,7 +34,7 @@ const CREATE_FIELDS = ['create-kind', 'create-content', 'create-target', 'create
   'create-question-type', 'create-choices'];
 const createOffer = createDraftOffer(byId('create-kind').closest('.dialog-field'), () => {
   restoreCreateDraft();
-  byId('create-content').focus();
+  byId(['create-content', 'create-scope', 'create-choices'].find(id => byId(id).value) ?? 'create-content').focus();
 });
 let createFilesGeneration = 0;
 let createFilesKept = true;
@@ -50,7 +50,7 @@ export function storeCreateDraft({sending = false} = {}) {
     void writeDraftFiles(CREATE_DRAFT, []).catch(() => {});
   }
   if (!written && !confirmPlan) {
-    createOffer.hide();
+    createOffer.replaced();
     forgetDraft(CREATE_DRAFT);
     return;
   }
@@ -84,6 +84,12 @@ function offerCreateDraft() {
   if (draft) createOffer.show(unconfirmedCreation(draft));
 }
 
+function refreshCreateOffer() {
+  if (!createOffer.waiting) return;
+  createOffer.hide();
+  offerCreateDraft();
+}
+
 function restoreCreateDraft() {
   const draft = readDraft(CREATE_DRAFT);
   createFilesKept = true;
@@ -98,8 +104,8 @@ function restoreCreateDraft() {
   byId('create-confirm-plan').checked = draft.confirmPlan;
   updateCreateFields();
   createAttachments.restore(null, draft, readDraftFiles(CREATE_DRAFT));
-  markEdited(byId('create-content'));
   markCreateKept(true);
+  markRestored(byId('create-content'));
 }
 
 export function changeCreateKind() {
@@ -295,13 +301,13 @@ export async function createEntry(event) {
   const operation = beginOperation('wi', 'mutation:create', {trigger: 'click'});
   let outcome = 'ok';
   storeCreateDraft({sending: true});
-  const forget = draftSent(CREATE_DRAFT);
+  const sent = draftSent(CREATE_DRAFT);
   try {
     const result = await (runPending('create', {
       container: byId('create-form'), button: byId('create-submit-button')
     }, async () => sendCreation(isBatch ? '/api/entries/batch' : '/api/entries',
       {...payload, ...await createAttachments.payload()}, operation.timing)));
-    forget();
+    sent.forget();
     closeDialog(byId('create-dialog'));
     await (clearFilters({timing: operation.timing}));
     const filenames = Array.isArray(result.filenames) ? result.filenames : [];
@@ -311,14 +317,18 @@ export async function createEntry(event) {
     const place = byId('create-dialog').open ? 'near' : 'both';
     if (error.payload?.code === 'sync_incomplete') {
       outcome = 'sync-incomplete';
-      forget();
+      sent.forget();
+      refreshCreateOffer();
       await clearFilters({timing: operation.timing});
       deliverOperationFailure(error, {key: 'create', target: '', place});
       return;
     }
     outcome = 'error';
     const refused = error.wiReason === undefined || error.status !== undefined && !error.outcomeUnknown;
-    if (refused && byId('create-dialog').open) storeCreateDraft();
+    if (refused) {
+      sent.revise({sending: false});
+      refreshCreateOffer();
+    }
     if (error.payload?.code === 'missing_target_repo' && byId('create-dialog').open) {
       const select = byId('create-target');
       const hasTargets = select.options.length > 1;

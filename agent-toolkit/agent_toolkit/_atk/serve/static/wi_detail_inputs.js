@@ -126,6 +126,7 @@ export async function reloadEditFromLatest() {
     });
     if (!confirmed || !current()) return;
   }
+  const replaced = byId('edit-content').value;
   let latest;
   try {
     latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;
@@ -133,7 +134,7 @@ export async function reloadEditFromLatest() {
     if (current()) reportFailure(detailFailureMessage(error, '最新の内容を読み込めませんでした。 '), {key: failureKey(entry.filename, 'reload-edit'), inputMode: 'edit'});
     return;
   }
-  if (!current()) return;
+  if (!current() || byId('edit-content').value !== replaced) return;
   detailRead.outdate();
   wiState.currentEntry = latest;
   wiState.detailOriginKey = entryKey(latest);

@@ -1,7 +1,7 @@
 import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
-import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, rowDirty, setValue, nextFieldId} from "./settings_parts.js";
+import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, onItemClose, place, rowDirty, setValue, nextFieldId} from "./settings_parts.js";
 
 // 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。 pyfltr: allow-comment(判断の理由)
 const REPOSITORY_SHARED = [
@@ -303,7 +303,11 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     output.className = "settings-item-result";
     footer.append(output, submit);
     form.append(footer);
-    const draft = bindFormDraft({key: "repository-add", controls: Object.values(fields), before: form.firstElementChild});
+    let adding = false;
+    const draft = bindFormDraft({
+      key: "repository-add", controls: Object.values(fields), before: form.firstElementChild, busy: () => adding,
+    });
+    onItemClose(addRepository, draft.close);
     form.addEventListener("submit", event => {
       event.preventDefault();
       const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
@@ -311,7 +315,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         if (fields[name].value) payload[name] = fields[name].value;
       }
       if (fields.merge_from.value) payload.merge_from = joinList(fields.merge_from.value);
+      adding = true;
       void actions.run("", payload, output).then(saved => {
+        adding = false;
         if (!saved) return;
         for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
         draft.store();
