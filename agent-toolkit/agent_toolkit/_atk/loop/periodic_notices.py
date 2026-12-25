@@ -13,6 +13,7 @@ NOTICES = {
         "点検報告",
         "process-loop/references/upkeep.md「点検報告」に従いatk wi process-loop judgment reportで記録する",
     ),
+    "notices": ("1日1件の通知の配達", "ためた通知を届けられなかった原因を直す（次の回で送り直す）"),
     "operations": ("サービスのログ点検", "候補を既存WIと照合して起票か追記をし、失敗した観測元を確かめる"),
     "glatasks": (
         "GLATasksのタスク取り込み",

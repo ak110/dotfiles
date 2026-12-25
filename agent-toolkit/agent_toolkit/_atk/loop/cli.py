@@ -373,6 +373,18 @@ def build_stop_parser(parser: argparse.ArgumentParser) -> None:
     mode.add_argument("--resume", action="store_true", help="終了待ちを解除し、通常の動作に戻す")
 
 
+def _deliver_held_notices() -> None:
+    from agent_toolkit._atk.wi import notices  # noqa: PLC0415
+
+    try:
+        notices.deliver(private_notes.default_private_notes(), datetime.datetime.now(datetime.UTC), stopping=True)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        outcome.report_warning(
+            f"ためていた通知を届けられなかった: {error}",
+            next_action="private-notesのprocess-loop/notices/に残っている。再開すると、次の5:00の後に届く",
+        )
+
+
 def _cmd_drain(directory: pathlib.Path) -> int:
     if not state_file.is_running(directory):
         outcome.report_failure(
@@ -392,6 +404,7 @@ def _cmd_drain(directory: pathlib.Path) -> int:
         f"PCの再起動後も起動しない。残りはatk wi process-loop statusで確かめる。解除は{drain.RESUME_COMMAND}"
     )
     outcome.report_success(message)
+    _deliver_held_notices()
     if published := drain.published_here():
         print(drain.publisher_notice(published))
     return 0

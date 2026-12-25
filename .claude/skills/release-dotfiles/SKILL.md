@@ -199,8 +199,9 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
-   - 実際に使い方が変わる場合と、画面の見た目を変えたAWIが便に含まれる場合だけ、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って回答不要の通知UWI（`--question-type=report`）を1件登録する。
-     見た目の変更は、AWIに添付された変更前後の画像（`atk wi attachments <AWI>`）と、何が変わったかの1行を載せる。
+   - 使い方と見た目の変更は、`develop`への公開で知らせてあるので、便では通知しない（`agent-toolkit:publish-changes/SKILL.md`「使い方が変わる変更」）。
+     便で初めて必要になったユーザーの操作と、放っておくと使えなくなる機能やなくなるデータだけを知らせる。
+     知らせ先は、協調モードでは起動元の会話の完了報告、`process-wi`では`agent-toolkit:draft-wi/references/draft-uwi.md`「通知UWIの届け方」に従う通知とする。
      自動で更新される環境に`update-dotfiles`の実行を頼まない。
    - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（ブランチ、PR、run）と再開に必要な情報を記録する。
@@ -213,4 +214,4 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
    - 完成条件: 下の報告の項目がすべて埋まっている。
 
 返す報告に含める項目: 便と締切、候補のOIDとCIのrun、リリースブランチと採番の結果、PRのURL、マージコミットの完全OID、`master`のCIとReleaseのrunの結果、統合先への取り込みの結果。
-環境別の公開OIDと`atk serve versions`の確認結果、登録した通知UWIとユーザーにしかできない残作業も含める。
+環境別の公開OIDと`atk serve versions`の確認結果、知らせた内容と届け先（通知UWIか完了報告）、ユーザーにしかできない残作業も含める。

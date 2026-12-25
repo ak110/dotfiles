@@ -40,7 +40,7 @@ from agent_toolkit._atk.loop_state import publication_scope, state_file
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import entry_index, lease, listing_candidates, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import entry_index, lease, listing_candidates, notices, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import inherited_venv, json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
@@ -426,6 +426,11 @@ def _report(context: Context) -> CommandResult:
     return CommandResult(False)
 
 
+def _notices(context: Context) -> CommandResult:
+    notices.deliver(context.notes, context.at)
+    return CommandResult(False)
+
+
 def _operations(context: Context) -> CommandResult:
     args = ["ops", "check"]
     result = _atk(context, args)
@@ -595,6 +600,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "publication": _publication,
     "queue": _queue,
     "report": _report,
+    "notices": _notices,
     "operations": _operations,
     "glatasks": _glatasks,
     "followup": _followup,

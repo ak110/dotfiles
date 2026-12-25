@@ -29,6 +29,7 @@ def test_every_job_decides_where_it_runs() -> None:
         "publication": periodic.Scope.REPOSITORY,
         "queue": periodic.Scope.PLACE,
         "report": periodic.Scope.PLACE,
+        "notices": periodic.Scope.PLACE,
         "operations": periodic.Scope.PLACE,
         "glatasks": periodic.Scope.PUBLISHING,
         "followup": periodic.Scope.REPOSITORY,
