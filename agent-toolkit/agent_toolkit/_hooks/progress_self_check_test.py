@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import pathlib
@@ -14,14 +15,13 @@ from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._common import session_state
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import notice as notice_module
-from agent_toolkit._hooks import progress_self_check
+from agent_toolkit._hooks import progress_self_check, repeated_test_failures
 from agent_toolkit._testing import fork_runner as _fork_runner
-from agent_toolkit._testing.output_policy_support import assert_output_policy
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
 _INTERVAL = progress_self_check.SELF_CHECK_INTERVAL_SECONDS
-_OPENING = f'<atk-auto source="{progress_self_check.SOURCE}" kind="notice">'
+_OPENING = f'<atk-auto source="{progress_self_check.SOURCE}" kind="warn">'
 
 
 def _entries(session_id: str) -> dict:
@@ -42,23 +42,29 @@ def _session_id() -> str:
     return f"self-check-{uuid.uuid4().hex}"
 
 
-@pytest.mark.parametrize(
-    ("selected", "started", "waiting", "at", "expected"),
-    [
-        (True, False, False, 1.0, "action"),
-        (True, False, False, 2.0, "clear"),
-        (False, False, False, 1.0, "clear"),
-        (True, True, False, None, "clear"),
-        (True, False, True, None, "waiting"),
-        (True, None, False, 1.0, "unknown"),
-        (True, False, False, None, "unknown"),
-    ],
-)
-def test_start_needs_per_wi_start_and_readiness_evidence(selected, started, waiting, at, expected):
-    assert (
-        progress_self_check.start_status(selected=selected, started=started, waiting=waiting, ready_since=at, now=1801.0)
-        == expected
-    )
+_FAILING = "a_test.py::test_a"
+
+
+@pytest.fixture
+def failing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *_args: {_FAILING: 3})
+
+
+def _transcript(path: pathlib.Path, outputs: list[tuple[float, str]]) -> str:
+    rows = [
+        {
+            "type": "user",
+            "timestamp": datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat(),
+            "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{index}", "content": text}]},
+        }
+        for index, (stamp, text) in enumerate(outputs)
+    ]
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    return str(path)
+
+
+def _failed_run(seconds: float, test: str = _FAILING) -> str:
+    return f"FAILED {test} - AssertionError\n===== 1 failed, 2 passed in {seconds}s ====="
 
 
 def test_first_observation_records_start_without_notice() -> None:
@@ -67,85 +73,83 @@ def test_first_observation_records_start_without_notice() -> None:
     assert _entries(sid) == {"main": {"started_at": 1000.0, "last_notified_at": 1000.0}}
 
 
+def test_clean_conversation_stays_silent_and_is_checked_once_per_interval(tmp_path, monkeypatch) -> None:
+    sid = _session_id()
+    path = _transcript(tmp_path / f"{sid}.jsonl", [(1500.0, "3 passed in 1.0s")])
+    payload = {"session_id": sid, "transcript_path": path}
+    checks = []
+    original = repeated_test_failures.repeated_failures
+    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *args: (checks.append(args[1]), original(*args))[1])
+    assert progress_self_check.claim_notice(payload, now=1000.0) is None
+    for offset in (_INTERVAL - 1, _INTERVAL, _INTERVAL + 1, 2 * _INTERVAL - 1, 2 * _INTERVAL):
+        assert progress_self_check.claim_notice(payload, now=1000.0 + offset) is None
+    assert checks == [1000.0, 1000.0 + _INTERVAL]
+    assert _entries(sid)["main"] == {"started_at": 1000.0, "last_notified_at": 1000.0 + 2 * _INTERVAL}
+
+
+def test_test_failing_three_times_in_a_row_reaches_the_worker_with_its_name_and_count(tmp_path) -> None:
+    sid = _session_id()
+    path = _transcript(tmp_path / f"{sid}.jsonl", [(1100.0 + n, _failed_run(n)) for n in (1, 2, 3)])
+    payload = {"session_id": sid, "transcript_path": path}
+    _seed(sid, "main", started_at=1000.0, last_notified_at=1000.0)
+    notice = progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL)
+    assert notice is not None and notice.startswith(_OPENING)
+    assert f"`{_FAILING}`（3回）" in notice and "agent-basics:bugfix" in notice
+    notice_module.record_delivery(notice)
+    assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
+    assert progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL) is None
+
+
 @pytest.mark.parametrize("mode", ["mixed", "empty", "failure", "delegated"])
-def test_orphan_candidates_are_read_only_when_main_notice_is_due(
+def test_orphan_worktrees_are_named_until_the_list_changes(
     mode: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     if mode == "delegated":
         monkeypatch.setenv(OWNER_SESSION_ENV, "test-owner")
     monkeypatch.setattr(lane_cleanup, "repository_at", lambda _path: tmp_path)
+    own, done, old, recent = (str(tmp_path / name) for name in ("own", "done", "old", "recent"))
+    rows = [
+        {"worktree": own, "removable": False, "reason": "呼出元", "age_seconds": 86401},
+        {"worktree": done, "removable": True, "reason": None, "age_seconds": 30},
+        {"worktree": old, "removable": False, "reason": "未追跡あり", "age_seconds": 86401},
+        {"worktree": recent, "removable": False, "reason": "未追跡あり", "age_seconds": 86400},
+    ]
     scanned = []
 
     def scan(_repo, _registered, **_kwargs):
         scanned.append(mode)
         if mode == "failure":
             raise ValueError("Gitの一覧エラー")
-        if mode == "mixed":
-            return [
-                {"worktree": "統合済み", "removable": True, "reason": None, "age_seconds": 30},
-                {"worktree": "古い変更", "removable": False, "reason": "未追跡あり", "age_seconds": 86401},
-                {"worktree": "最近の変更", "removable": False, "reason": "未追跡あり", "age_seconds": 86400},
-            ]
-        return []
+        return [] if mode == "empty" else list(rows)
 
     monkeypatch.setattr(lane_cleanup, "classify_orphans", scan)
-    payload = {"session_id": _session_id(), "cwd": str(tmp_path)}
+    payload = {"session_id": _session_id(), "cwd": own}
     assert progress_self_check.claim_notice(payload, now=1000.0) is None
     assert not scanned
     notice = progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL)
-    assert notice and "完成条件の根拠と残工程" in notice
     assert scanned == ([] if mode == "delegated" else [mode])
-    if mode == "mixed":
-        assert "回収可能な登録外worktree 1件。" in notice
-        assert "保持候補 1件。" in notice
-        assert "古い変更" not in notice and "最近の変更" not in notice
-        assert "atk lane delete --list --repo <統合先worktree>" in notice
-    elif mode == "failure":
-        assert "登録外worktreeの一覧を取得できない" in notice and "Gitの一覧エラー" in notice
-        assert "atk lane delete --list --repo <統合先worktree>" in notice
-    else:
-        assert "登録外worktree" not in notice
-
-
-def test_notice_waits_for_interval_and_fires_once() -> None:
-    sid = _session_id()
-    payload = {"session_id": sid}
-    assert progress_self_check.claim_notice(payload, now=1000.0) is None
-    assert progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL - 1) is None
-    assert _entries(sid)["main"]["last_notified_at"] == 1000.0
-
-    notice = progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL)
-    assert notice is not None and notice.startswith(_OPENING)
-
-    assert "完成条件の根拠と残工程" in notice
-    assert "完了見込み" not in notice
-    assert "git -C" not in notice
-    assert "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」" in notice
-    assert "cat --" not in notice and "Get-Content" not in notice
-
-    assert _entries(sid)["main"]["last_notified_at"] == 1000.0
+    if mode in {"empty", "delegated"}:
+        assert notice is None
+        return
+    assert notice is not None and "atk lane delete --list --repo <統合先worktree>" in notice
+    if mode == "failure":
+        assert "一覧を取得できない" in notice and "Gitの一覧エラー" in notice
+        return
+    assert f"`{done}`" in notice and f"`{old}`" in notice
+    assert own not in notice and recent not in notice
     notice_module.record_delivery(notice)
-    assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
-
-    assert progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL + 60) is None
-    assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
-    next_notice = progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL)
-    assert next_notice is not None and next_notice.startswith(_OPENING)
-    assert len(next_notice) < len(notice)
-    assert "たった" not in next_notice and "繰り返し読む作業記録" not in next_notice
-    assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
-    notice_module.record_delivery(next_notice)
-    assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + 2 * _INTERVAL
-    third_notice = progress_self_check.claim_notice(payload, now=1000.0 + 3 * _INTERVAL)
-    assert third_notice == next_notice
-    notice_module.record_delivery(third_notice)
-
-    progress_self_check.reset_notice(sid, "main")
+    assert progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL) is None
+    rows[3]["age_seconds"] = 86401
+    changed = progress_self_check.claim_notice(payload, now=1000.0 + 3 * _INTERVAL)
+    assert changed is not None and recent in changed
+    notice_module.record_delivery(changed)
+    progress_self_check.reset_notice(payload["session_id"], "main")
     restored = progress_self_check.claim_notice(payload, now=1000.0 + 4 * _INTERVAL)
-    assert restored is not None and "report-to-user/SKILL.md" in restored and "完成条件の根拠と残工程" in restored
+    assert restored is not None and recent in restored
 
 
+@pytest.mark.usefixtures("failing")
 def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     sid = _session_id()
     payload = {"session_id": sid}
@@ -164,8 +168,8 @@ def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch:
     assert progress_self_check.claim_notice(payload, now=due + 1)
 
 
-@pytest.mark.parametrize("old_delivered", [True, False])
-def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch, old_delivered: bool) -> None:
+@pytest.mark.parametrize("old_checked", [True, False])
+def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch, old_checked: bool) -> None:
     sid = _session_id()
     payload = {"session_id": sid}
     _seed(sid, "main", started_at=1.0, last_notified_at=1.0)
@@ -181,27 +185,13 @@ def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch,
     assert new_text
     held = _entries(sid)["main"]
     assert held["reservation"] != old
-    progress_self_check.finish_notice(sid, "main", old, delivered=old_delivered)
+    progress_self_check.finish_notice(sid, "main", old, checked=old_checked)
     assert _entries(sid)["main"] == held
     notice_module.record_delivery(new_text)
     assert _entries(sid)["main"] == {"started_at": 1.0, "last_notified_at": new_at}
 
 
-def _due_notice(sid: str, *, agent: str | None = None) -> str:
-    now = time.time()
-    payload = {"session_id": sid, **({"agent_id": agent} if agent else {})}
-    _seed(sid, agent or "main", started_at=now - 2 * _INTERVAL, last_notified_at=now - _INTERVAL - 1)
-    generated = progress_self_check.claim_notice(payload, now=now)
-    assert generated is not None
-    return generated
-
-
-def test_progress_notice_asks_to_check_repeated_records_once() -> None:
-    notice = _due_notice(_session_id())
-    assert "繰り返し読む作業記録の重複" in notice
-    assert notice.count("report-to-user/SKILL.md`「進捗点検」") == 1
-
-
+@pytest.mark.usefixtures("failing")
 def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:
     sid = _session_id()
     _seed(sid, "main", started_at=0.0, last_notified_at=0.0)
@@ -213,38 +203,6 @@ def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:
 
     later = float(2 * _INTERVAL)
     assert progress_self_check.claim_notice({"session_id": sid}, now=later) is not None
-
-
-@pytest.mark.parametrize(
-    ("elapsed_seconds", "expected"),
-    [(45 * 60, "45分"), (2 * 3600, "2時間"), (13 * 3600 + 5 * 60, "13時間5分")],
-)
-def test_notice_reports_elapsed_time_since_session_start(elapsed_seconds: int, expected: str) -> None:
-    sid = _session_id()
-    now = 100000.0
-    _seed(sid, "main", started_at=now - elapsed_seconds, last_notified_at=now - _INTERVAL)
-    notice = progress_self_check.claim_notice({"session_id": sid}, now=now)
-    assert notice is not None and f"この主体の初回観測から{expected}たった。" in notice
-    assert "前回の通知から30分たった" in notice
-    assert "+00:00" not in notice
-
-
-@pytest.mark.parametrize("now", [86399.0, 86400.0])
-def test_notice_reports_elapsed_time_across_midnight(now: float) -> None:
-    sid = _session_id()
-    _seed(sid, "main", started_at=now - _INTERVAL, last_notified_at=now - _INTERVAL)
-    notice = progress_self_check.claim_notice({"session_id": sid}, now=now)
-    assert notice is not None and "初回観測から30分" in notice
-    assert "前回の通知から" not in notice and "+00:00" not in notice
-
-
-def test_notice_does_not_report_negative_elapsed_after_clock_disagreement() -> None:
-    sid = _session_id()
-    _seed(sid, "main", started_at=100000.0, last_notified_at=1000.0)
-    notice = progress_self_check.claim_notice({"session_id": sid}, now=2800.0)
-    assert notice is not None and "経過時間は不明" in notice
-    assert "-1620分" not in notice
-    assert _entries(sid)["main"]["started_at"] == 100000.0
 
 
 @pytest.mark.parametrize("payload", [{}, {"session_id": ""}, {"session_id": 1}])
@@ -296,8 +254,11 @@ _POSTTOOLUSE_PAYLOAD = {
     ],
     ids=["posttooluse", "task-notification"],
 )
-def test_hooks_attach_notice_only_after_interval(subcommand: str, payload: dict) -> None:
+def test_hooks_attach_notice_only_after_interval(subcommand: str, payload: dict, tmp_path: pathlib.Path) -> None:
     sid = _session_id()
+    now = time.time()
+    path = _transcript(tmp_path / f"{sid}.jsonl", [(now - 20, _failed_run(1.0)), (now - 10, _failed_run(2.0))])
+    payload = {**payload, "transcript_path": path}
     first = _additional_context(_run_hook(subcommand, {**payload, "session_id": sid}))
     assert _OPENING not in first
     assert set(_entries(sid)) == {"main"}
@@ -320,6 +281,7 @@ def _in_process(subcommand: str, payload: dict) -> str:
     return json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
 
 
+@pytest.mark.usefixtures("failing")
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
@@ -354,6 +316,7 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
     assert notified == [10_000.0 + cycle * _INTERVAL for cycle in range(1, 4)]
 
 
+@pytest.mark.usefixtures("failing")
 def test_two_wait_returns_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
     sid = _session_id()
     clock = {"now": 10_000.0}
@@ -372,22 +335,15 @@ def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatc
     sid = _session_id()
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
-    monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: ("", ""))
     session_state.update_state(sid, lambda state: {**state, session_state.PROCESS_WI_STATE_KEY: True})
-    name = "20261123-145959-001.md"
-    rows = (NewWorkItem(name, "process-wi", False, answered_inbox=True),)
+    names = [f"20261123-145959-{index:03}.md" for index in range(1, 9)]
+    rows = tuple(NewWorkItem(name, "process-wi", False, answered_inbox=True) for name in names)
     monkeypatch.setattr(listing, "progress_new_wis", lambda *_args: rows)
     payload = {"session_id": sid}
     assert progress_self_check.claim_notice(payload, now=1) is None
     for now in (1801, 3601):
         notice = progress_self_check.claim_notice(payload, now=now)
-        assert notice is not None
-        assert name in notice and "--category answered_uwi" in notice
-        assert "処理可能な新着WI" not in notice
-        assert_output_policy(
-            "answered_uwi_repeat", next(line for line in notice.splitlines() if "--category answered_uwi" in line)
-        )
+        assert notice is not None and all(name in notice for name in names)
         notice_module.record_delivery(notice)
-    rows = (NewWorkItem(name, "process-wi", False),)
-    notice = progress_self_check.claim_notice(payload, now=5401)
-    assert not notice or name not in notice
+    rows = (NewWorkItem(names[0], "process-wi", False),)
+    assert progress_self_check.claim_notice(payload, now=5401) is None

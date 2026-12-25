@@ -922,6 +922,22 @@ def test_install_leaves_out_uncommitted_changes_and_counts_them(manifest_root: P
     assert marker.read_text(encoding="utf-8") == "未commit"
 
 
+def test_install_leaves_out_test_only_files(manifest_root: Path) -> None:
+    excluded = ("agent_toolkit/module_test.py", "agent_toolkit/_testing/support.py", "hooks/panel.test.ts", "conftest.py")
+    kept = ("agent_toolkit/module.py", "agent_toolkit/_testing/test_durations.json")
+    for name in (*excluded, *kept):
+        path = manifest_root / "agent-toolkit" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+
+    _install(manifest_root)
+
+    for root in (Path("agent-toolkit"), subject.CODEX_PLUGIN_ROOT_TARGET):
+        published = _release(manifest_root) / root
+        assert not [name for name in excluded if (published / name).exists()]
+        assert all((published / name).is_file() for name in kept)
+
+
 def test_install_publishes_without_upstream(manifest_root: Path) -> None:
     _commit_marker(manifest_root, "追跡先なし")
 

@@ -1,10 +1,9 @@
-"""長時間の作業で、取得済みの根拠と残工程の照合を主体ごとに一定間隔で促す。
+"""長い作業の途中で、繰り返し失敗している試験、放置された作業ツリー、未着手の回答を、主体ごとに30分間隔で調べ、対象を示して通知する。
 
-機械注入のターン（タスク完了通知など）にも付ける。委譲先を待つ間に届くターンは主に機械注入で、除くと長い待機の間に点検の契機がなくなる。
-発話の有無によらず前回の通知からの経過時間で判定し、発話が続く間も同じ間隔の点検を保つ。
-期日ごとに全文を出すと通知の量が増えたため（2026年12月6日に改めた）、同じ内容の期日は一文だけを届け、
-前の全文がコンテキストにない圧縮の後は全文を出し直す。
-通知の時刻は点検の実施や内容の十分性を証明しないため、履行を確かめる状態や監視は持たない。
+機械注入のターン（タスク完了通知など）でも調べる。委譲先を待つ間に届くターンは主に機械注入で、除くと長い待機の間に点検の契機がなくなる。
+見つからない時は何も届けない。
+手順を読んで点検するよう頼む通知は、直後の行動を変えていなかった（2026年12月25日にやめた）。
+通知の文を足す時も、対象の名前がないものは出さない。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -14,47 +13,15 @@ import os
 import pathlib
 import time
 import uuid
-from typing import TYPE_CHECKING
 
-from agent_toolkit._agents_server.progress_findings import (
-    SELF_CHECK_INTERVAL_SECONDS,
-    CheckStatus,
-    ProgressCategory,
-    clip_text,
-    collect_progress_findings,
-    format_elapsed,
-    start_status,
-    time_overruns,
-)
+from agent_toolkit._agents_server.progress_findings import SELF_CHECK_INTERVAL_SECONDS
 from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 from agent_toolkit._hooks import notice as _notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
-lazy from agent_toolkit._hooks.notice_render import progress_self_check
-lazy from agent_toolkit._hooks.notice_text import (
-    PROGRESS_SELF_CHECK_DELEGATED,
-    PROGRESS_SELF_CHECK_MAIN,
-    PROGRESS_SELF_CHECK_RECORDS,
-    PROGRESS_SELF_CHECK_REPEAT,
-)
-
-if TYPE_CHECKING:
-    from agent_toolkit._atk.wi.formatters import NewWorkItem
-
-__all__ = [
-    "SELF_CHECK_INTERVAL_SECONDS",
-    "STATE_KEY",
-    "SOURCE",
-    "CheckStatus",
-    "ProgressCategory",
-    "claim_notice",
-    "collect_progress_findings",
-    "reset_notice",
-    "start_status",
-    "time_overruns",
-]
+lazy from agent_toolkit._hooks import notice_render, notice_text, repeated_test_failures
 
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
@@ -65,25 +32,11 @@ _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 
 _llm_notice = _notice_formatter(SOURCE)
 
-_DETAIL_COMMAND = "atk run-script progress-check-detail"
-
 
 def _number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value)
-
-
-def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...]) -> str:
-    answered = [row.filename for row in rows if row.answered_inbox]
-    if not answered:
-        return ""
-    return (
-        f"\n[answered_uwi] 回答済みで未着手のUWI: {len(answered)}件（例 {answered[0]}）。"
-        f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category answered_uwi`。"
-        "`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」と"
-        "`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」で扱う。\n"
-    )
 
 
 def answered_wi_notice(session_id: str) -> str:
@@ -94,48 +47,33 @@ def answered_wi_notice(session_id: str) -> str:
     try:
         rows = progress_new_wis(session_id)
     except (Exception, SystemExit) as error:  # noqa: BLE001  # 確認できない旨を本文に示して返す
-        return (
-            f"\n回答済みで未着手のUWIは未確認（{type(error).__name__}）。"
-            "`atk wi list --configured-repos --type=uwi --state=inbox --answered=yes`で確認する。\n"
-        )
-    return _answered_wi_text(session_id, rows or ())
+        return notice_render.answered_uwis_unknown(error=type(error).__name__)
+    answered = [row.filename for row in rows or () if row.answered_inbox]
+    return notice_render.answered_uwis(names=answered) if answered else ""
 
 
-def _orphan_worktree_notice(cwd: object, now: float) -> tuple[str, str]:
+def _orphan_worktree_notice(cwd: object, now: float) -> str:
     if not isinstance(cwd, str) or not pathlib.Path(cwd).is_absolute():
-        return "", ""
+        return ""
+    caller = pathlib.Path(cwd)
     try:
-        repo = lane_cleanup.repository_at(pathlib.Path(cwd))
+        repo = lane_cleanup.repository_at(caller)
         if repo is None:
-            return "", ""
+            return ""
         resources = lane_records.list_resources()
         if resources["errors"]:
             raise ValueError(resources["errors"][0]["reason"])
-        rows = lane_cleanup.classify_orphans(repo, resources["records"], caller=pathlib.Path(cwd), now=now)
+        rows = lane_cleanup.classify_orphans(repo, resources["records"], caller=caller, now=now)
     except lane_records.record_errors() as error:
-        return (
-            f"\n登録外worktreeの一覧を取得できない（{type(error).__name__}）。"
-            "`atk lane delete --list --repo <統合先worktree>`で診断を確認する。"
-        ), f"登録外worktreeの一覧の診断: {type(error).__name__}: {clip_text(str(error))}"
-    removable = sum(bool(row["worktree"] and row["removable"]) for row in rows)
-    retained = sum(
-        1
-        for row in rows
-        if row["worktree"]
-        and not row["removable"]
-        and row["reason"]
-        and row["age_seconds"] is not None
-        and row["age_seconds"] > _ORPHAN_KEEP_NOTICE_SECONDS
-    )
-    lines = []
-    if removable:
-        lines.append(f"回収可能な登録外worktree {removable}件。")
-    if retained:
-        lines.append(f"24時間を過ぎた保持候補 {retained}件。")
-    if not lines:
-        return "", ""
-    lines.append("`atk lane delete --list --repo <統合先worktree>`でパスと理由を確認する。")
-    return "".join(f"\n{line}" for line in lines), ""
+        return notice_render.orphan_worktrees_unknown(error=f"{type(error).__name__}: {error}")
+    trees = [row for row in rows if row["worktree"] and not caller.is_relative_to(row["worktree"])]
+    removable = [row["worktree"] for row in trees if row["removable"]]
+    retained = [
+        row["worktree"]
+        for row in trees
+        if not row["removable"] and row["age_seconds"] is not None and row["age_seconds"] > _ORPHAN_KEEP_NOTICE_SECONDS
+    ]
+    return notice_render.orphan_worktrees(removable=removable, retained=retained) if removable or retained else ""
 
 
 def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool = False) -> str | None:
@@ -144,12 +82,11 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
         return None
     agent_id = resolve_hook_agent_id(payload)
     current_time = time.time() if now is None else now
-    elapsed: float | None = None
-    since_notice: float | None = None
+    since: float | None = None
     reservation = ""
 
     def update(state: dict) -> dict | None:
-        nonlocal elapsed, since_notice, reservation
+        nonlocal since, reservation
         entries = state.get(STATE_KEY)
         entries = dict(entries) if isinstance(entries, dict) else {}
         entry = entries.get(agent_id)
@@ -166,23 +103,21 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
         held_at = _number(entry.get("reserved_at"))
         if held_at is not None and held_at <= current_time < held_at + _RESERVATION_SECONDS:
             return None
-        elapsed = current_time - started_at
-        if previous > started_at:
-            since_notice = current_time - previous
+        since = previous
         reservation = uuid.uuid4().hex
         entries[agent_id] = {**entry, "reservation": reservation, "reserved_at": current_time}
         state[STATE_KEY] = entries
         return state
 
-    if not update_state(session_id, update) or elapsed is None:
+    if not update_state(session_id, update) or since is None:
         return None
     try:
-        text = _render_notice(payload, session_id, agent_id, current_time, elapsed, since_notice)
+        text = _render_notice(payload, session_id, agent_id, current_time, since)
     except Exception:
-        finish_notice(session_id, agent_id, reservation, delivered=False)
+        finish_notice(session_id, agent_id, reservation, checked=False)
         raise
     if not text:
-        finish_notice(session_id, agent_id, reservation, delivered=False)
+        finish_notice(session_id, agent_id, reservation, checked=True)
         return None
     _notice.stage_delivery(text, session_id, STATE_KEY, agent_id, reservation, effect="progress")
     return text
@@ -204,7 +139,7 @@ def reset_notice(session_id: str, agent_id: str) -> None:
     update_state(session_id, forget)
 
 
-def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered: bool) -> None:
+def finish_notice(session_id: str, agent_id: str, reservation: str, *, checked: bool) -> None:
     matched = False
 
     def update(state: dict) -> dict | None:
@@ -216,48 +151,31 @@ def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered
         matched = True
         reserved_at = entry.pop("reserved_at", None)
         entry.pop("reservation", None)
-        if reserved_at is not None and delivered:
+        if reserved_at is not None and checked:
             entry["last_notified_at"] = reserved_at
         return state
 
-    if not update_state(session_id, update) and matched and delivered:
-        raise OSError("進捗点検の送達を記録できない")
+    if not update_state(session_id, update) and matched and checked:
+        raise OSError("進捗点検の時刻を記録できない")
 
 
-def _render_notice(
-    payload: dict,
-    session_id: str,
-    agent_id: str,
-    current_time: float,
-    elapsed: float,
-    since_notice: float | None,
-) -> str:
-    main_agent = is_main_agent_context(payload)
-    parent_notice = main_agent and not is_delegated(os.environ)
-    instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
+def _render_notice(payload: dict, session_id: str, agent_id: str, current_time: float, since: float) -> str:
+    parent_notice = is_main_agent_context(payload) and not is_delegated(os.environ)
+    failures = repeated_test_failures.repeated_failures(payload, since)
     answered = answered_wi_notice(session_id) if parent_notice else ""
-    orphans, orphan_details = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ("", "")
-    substance = instruction + PROGRESS_SELF_CHECK_RECORDS + orphans
-    details = orphan_details.strip()
-    whole = substance + orphan_details
-    identity = f"{current_time}\n{whole}{answered}" if answered else whole
+    orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
+    due = str(current_time)
+    notices = []
     with _notice.notice_cycle(session_id, _NOTICE_SCOPE, agent_id):
-        text = _llm_notice(
-            progress_self_check(
-                elapsed=format_elapsed(elapsed) if elapsed >= 0 else None,
-                previous=format_elapsed(since_notice) if since_notice is not None else None,
-                substance=substance,
-                answered=answered,
-            ),
-            tag="notice",
-            repeat_identity=identity,
-            details=details,
-        )
-        if text:
-            return text
-        return _llm_notice(
-            PROGRESS_SELF_CHECK_REPEAT,
-            tag="notice",
-            subject="定期点検",
-            repeat_identity=str(current_time),
-        )
+        if failures:
+            body = notice_render.repeated_test_failures(failures=failures)
+            fix = notice_text.REPEATED_TEST_FAILURES_FIX
+            notices.append(_llm_notice(body, tag="warn", fix=fix, subject="tests", repeat_identity=due))
+        if answered:
+            fix = notice_text.ANSWERED_UWIS_FIX
+            notices.append(_llm_notice(answered, tag="warn", fix=fix, subject="uwis", repeat_identity=due))
+        if orphans:
+            # 同じ作業ツリーは、一覧が変わるか会話が圧縮されるまで届け直さない。 pyfltr: allow-comment(判断の理由)
+            fix = notice_text.ORPHAN_WORKTREES_FIX
+            notices.append(_llm_notice(orphans, tag="warn", fix=fix, subject="worktrees", repeat_identity=orphans))
+    return "\n".join(text for text in notices if text)

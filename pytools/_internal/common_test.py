@@ -455,3 +455,18 @@ def test_write_settings_keeps_link_and_permissions(tmp_path: Path, updated: dict
     assert link.is_symlink()
     assert json.loads(target.read_text(encoding="utf-8")) == updated
     assert sys.platform == "win32" or target.stat().st_mode & 0o777 == 0o644
+
+
+def test_copy_tree_reports_failed_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "source"
+    (source / "nested").mkdir(parents=True)
+    (source / "nested" / "a.txt").write_text("内容", encoding="utf-8")
+    common.copy_tree(source, tmp_path / "copied")
+    assert (tmp_path / "copied" / "nested" / "a.txt").read_text(encoding="utf-8") == "内容"
+
+    def deny(_source: str, _target: str) -> None:
+        raise PermissionError("使用中")
+
+    monkeypatch.setattr(common.shutil, "copy2", deny)
+    with pytest.raises(PermissionError, match="使用中"):
+        common.copy_tree(source, tmp_path / "failed")

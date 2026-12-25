@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import plugin_environment, plugin_manifest
+from agent_toolkit._common import plugin_environment, plugin_manifest, published_distribution
 
 from pytools._internal import common, post_apply_outcome
 
@@ -109,7 +109,11 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
     for directory in directories:
         for path in sorted((source / directory).rglob("*")):
             relative = path.relative_to(source)
-            if not path.is_file() or _EXCLUDED.intersection(relative.parts) or path.name.endswith("_test.py"):
+            if (
+                not path.is_file()
+                or _EXCLUDED.intersection(relative.parts)
+                or not published_distribution.is_distributed(relative)
+            ):
                 continue
             data = path.read_bytes()
             if path.suffix == ".md":
