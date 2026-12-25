@@ -91,6 +91,10 @@ class Engine(FakeBackend):
         session.touch()
 
 
+def _running(agent_id: str) -> bool:
+    return any(thread.name == agent_id for thread in threading.enumerate()) or agents_db.held(agents_db.lock_name(agent_id))
+
+
 class Place:
     def __init__(self) -> None:
         self.release = threading.Event()
@@ -102,10 +106,15 @@ class Place:
         self.skips_backoff = True
         self.crashes = False
         self.threads: list[threading.Thread] = []
+        self._launch = threading.Lock()
 
     def run(self, agent_id: str, withheld: dict[str, str] | None = None) -> None:
-        self.threads.append(threading.Thread(target=runner.run, args=(agent_id, withheld)))
-        self.threads[-1].start()
+        with self._launch:
+            if withheld is None and _running(agent_id):
+                return
+            thread = threading.Thread(name=agent_id, target=runner.run, args=(agent_id, withheld))
+            self.threads.append(thread)
+            thread.start()
 
     def ensure(self) -> None:
         if not self.takes or not agents_db.exists():
@@ -113,8 +122,7 @@ class Place:
         with agents_db.connect() as connection:
             waiting = [row["id"] for row in agents_db.runnable(connection, float("inf") if self.skips_backoff else time.time())]
         for agent_id in waiting:
-            if not agents_db.held(agents_db.lock_name(agent_id)):
-                self.run(agent_id)
+            self.run(agent_id)
 
 
 @pytest.fixture(name="place")
@@ -200,7 +208,7 @@ async def until(condition: Any) -> None:
 
 
 async def ended(agent_id: str) -> None:
-    await until(lambda: not agents_db.held(agents_db.lock_name(agent_id)))
+    await until(lambda: not _running(agent_id))
 
 
 async def start_explore(asker: CallerConversation, cwd: pathlib.Path, model_type: str = HAIKU) -> Any:
