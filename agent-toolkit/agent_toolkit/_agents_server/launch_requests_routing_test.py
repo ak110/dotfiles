@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import cli_turn, launch_requests, launch_requests_materials, mcp_tools
+from agent_toolkit._agents_server import cli_turn, launch_requests, launch_requests_materials, mcp_tools, mcp_transport
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import delegated_session
@@ -115,8 +115,9 @@ async def test_standard_review_task_documents_launch_with_declared_kinds(
     [
         "# 担当\n\n## 入力\n\n```text\n必須入力名: 対象\nmode: explore\n作業ツリーへの書込: あり\n```\n",
         "# 担当\n\n## 入力\n\n- 対象\n",
+        "---\nmode: [\n---\n\n# 担当\n",
     ],
-    ids=["body-declaration", "no-declaration"],
+    ids=["body-declaration", "no-declaration", "broken-frontmatter"],
 )
 @pytest.mark.asyncio
 async def test_start_rejects_role_without_model_type_declaration(
@@ -130,8 +131,12 @@ async def test_start_rejects_role_without_model_type_declaration(
     with pytest.raises(ActionableError) as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
 
-    assert "subagent task has no model_type declaration: declared.subagent.md" in rejected.value.message
-    assert "frontmatterへmodel_typeを宣言" in rejected.value.message
+    if document_text.startswith("---"):
+        assert "役割文書のfrontmatterを直して" in rejected.value.message
+    else:
+        assert "subagent task has no model_type declaration: declared.subagent.md" in rejected.value.message
+        assert "frontmatterへmodel_typeを宣言" in rejected.value.message
+    assert mcp_transport._exception_result(rejected.value) == "unexpected_error"
     manager.start.assert_not_awaited()
 
 
