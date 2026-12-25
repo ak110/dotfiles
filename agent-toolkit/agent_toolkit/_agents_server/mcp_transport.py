@@ -57,6 +57,7 @@ from agent_toolkit._common.next_action import (
     recover_from_failure,
     with_next_action,
 )
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 _WAITING_STATUS = {
@@ -67,11 +68,17 @@ _WAITING_STATUS = {
 }
 
 
-def _start_input_error(error: ActionableError) -> bool:
-    return isinstance(error, (LaunchInputError, StartInputError))
+def _stated_refusal(error: BaseException) -> tool_call_metrics.Result | None:
+    """断った理由の区分は、担当のプロセスからの応答でも文面に残る。型は応答で失われるため、判定を型だけに頼らない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    reason = str(error)
+    if isinstance(error, (LaunchInputError, StartInputError)) or Check.MISTAKE in reason:
+        return "invalid_input"
+    return "authorization_denied" if any(check in reason for check in Check) else None
 
 
-def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Result:
+def _exception_result(error: BaseException) -> tool_call_metrics.Result:
     sdk_unexpected = False
     while isinstance(error, ToolError):
         sdk_unexpected |= isinstance(error, UnexpectedToolError)
@@ -82,9 +89,7 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
         isinstance(error, ActionableError) and isinstance(error.__cause__, PermissionError)
     ):
         return "authorization_denied"
-    if (isinstance(error, ValidationError) and not sdk_unexpected) or (
-        tool in {"start", "send_message"} and isinstance(error, ActionableError) and _start_input_error(error)
-    ):
+    if isinstance(error, ValidationError) and not sdk_unexpected:
         return "invalid_input"
     if isinstance(error, anyio.get_cancelled_exc_class()):
         return "cancelled"
@@ -92,7 +97,7 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
         return "quota_exhausted"
     if (evidence := start_not_created_evidence(error)) is not None and evidence[0] == FULL_STAGE:
         return "full"
-    return "unexpected_error"
+    return _stated_refusal(error) or "unexpected_error"
 
 
 def _unexpected_error_type(error: BaseException) -> str:
@@ -420,7 +425,7 @@ class AgentsServerMCP(MCPServer[None]):
             except BaseException as error:
                 result = "unexpected_error"
                 with contextlib.suppress(Exception):
-                    result = _exception_result(tool, error)
+                    result = _exception_result(error)
                     if result == "invalid_input":
                         input_error = _input_error(tool, error)
                 if result == "unexpected_error" and isinstance(error, Exception):

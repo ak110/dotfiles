@@ -10,7 +10,14 @@ import pytest
 from mcp.types import CallToolResult, TextContent
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import legacy_service, service_owner_lookup, service_rpc, service_transport, tool_commands
+from agent_toolkit._agents_server import (
+    legacy_service,
+    runner_client,
+    service_owner_lookup,
+    service_rpc,
+    service_transport,
+    tool_commands,
+)
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, state_paths
 from agent_toolkit._testing import legacy_registry
@@ -251,10 +258,25 @@ def test_cli_send_message_reuses_delivery_id_after_uncertain_failure(monkeypatch
     assert ids[2] != ids[1]
 
 
-def test_unexpected_failure_is_logged_but_not_repeated_on_the_terminal(capfd: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("command", ["send-message", "kill", "stop"])
+def test_a_wrong_target_is_refused_without_a_failure_log(command: str, capfd: pytest.CaptureFixture[str]) -> None:
     unknown = f"a2-{uuid.uuid4()}"
-    assert _run("kill", {"session_id": unknown}) == 1
+    assert _run(command, {"session_id": unknown, **({"prompt": "続けて"} if command == "send-message" else {})}) == 1
     printed = capfd.readouterr()
     assert (printed.out + printed.err).count(f"unknown session: {unknown}") == 1
+    log = state_paths.state_dir() / "agents-server.log"
+    assert not log.exists() or "予期しない失敗" not in log.read_text(encoding="utf-8")
+
+
+def test_unexpected_failure_is_logged_but_not_repeated_on_the_terminal(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    async def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("想定外の故障")
+
+    monkeypatch.setattr(runner_client, "call", fail)
+    assert _run("kill", {"session_id": f"a2-{uuid.uuid4()}"}) == 1
+    printed = capfd.readouterr()
+    assert (printed.out + printed.err).count("想定外の故障") == 1
     log = (state_paths.state_dir() / "agents-server.log").read_text(encoding="utf-8")
     assert "ツールの予期しない失敗: tool=kill" in log

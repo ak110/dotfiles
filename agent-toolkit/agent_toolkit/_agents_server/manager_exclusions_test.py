@@ -787,7 +787,7 @@ async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex
             await manager.start("execute", "作業", str(tmp_path))
     assert isinstance(raised.value, session_errors.CandidatesQuotaExhausted) is quota_only
     expected = "quota_exhausted" if quota_only else "unexpected_error"
-    assert mcp_transport._exception_result("start", raised.value) == expected
+    assert mcp_transport._exception_result(raised.value) == expected
 
 
 @pytest.mark.asyncio

@@ -12,11 +12,22 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import admission, launch_requests, logging_config, mcp_transport, tool_call_metrics
+from agent_toolkit._agents_server import (
+    admission,
+    input_validation,
+    launch_requests,
+    launch_requests_preflight,
+    logging_config,
+    mcp_transport,
+    runner_answers,
+    runner_client,
+    tool_call_metrics,
+)
 from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted, StartInputError
 from agent_toolkit._common import file_lock, process_tree, state_paths
 from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -281,10 +292,29 @@ async def test_send_message_separates_input_errors(metrics_path, tmp_path, case,
     assert ("exception_type" in end) == (result == "unexpected_error")
 
 
+def _worker_refusal(case: str) -> ActionableError:
+    if case == "answered_cwd":
+        with pytest.raises(ActionableError) as raised:
+            launch_requests_preflight.require_working_directory("/missing/directory")
+        return raised.value
+    if case == "answered_authority":
+        return ActionableError(Check.AUTHORITY.explain("枠の外の候補"), next_action="枠の中の候補を選ぶ")
+    return ActionableError("担当のプロセスが止まった", next_action="状態を確かめる")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("case", "result"),
-    [("full", "full"), ("input", "invalid_input"), ("role", "invalid_input"), ("crash", "unexpected_error")],
+    [
+        ("full", "full"),
+        ("input", "invalid_input"),
+        ("role", "invalid_input"),
+        ("prompt", "invalid_input"),
+        ("answered_cwd", "invalid_input"),
+        ("answered_authority", "authorization_denied"),
+        ("answered_stop", "unexpected_error"),
+        ("crash", "unexpected_error"),
+    ],
 )
 async def test_command_without_server_instance_classifies_and_records_refusals(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, case: str, result: str
@@ -300,6 +330,10 @@ async def test_command_without_server_instance_classifies_and_records_refusals(
             raise StartInputError("入力がない", next_action="入力を渡す")
         if case == "role":
             launch_requests.resolve_task_document_path("general")
+        if case == "prompt":
+            input_validation.validate_prompt(" ")
+        if case.startswith("answered_"):
+            raise runner_client._raised(runner_answers.error_payload(_worker_refusal(case)))
         raise RuntimeError("想定外")
 
     response = await server._call_registered_tool(None, CallToolRequestParams(name="start", arguments={}))
