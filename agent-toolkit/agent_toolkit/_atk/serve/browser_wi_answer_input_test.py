@@ -12,7 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -150,6 +150,8 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await _expect(edit).to_be_focused()
 
     await edit.click()
+    await _expect(answer).to_have_value("2件目 attachment:mine.txt")
+    await _restore_draft(detail)
     await _expect(answer).to_have_value("書きかけ")
     await answer.fill("2件目を直した attachment:mine.txt")
     await answer.press("Control+Enter")
@@ -178,6 +180,7 @@ async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_post
     await detail.locator("#detail-close-button").click()
     await _expect(detail).to_be_hidden()
     detail = await _open(harness)
+    await _restore_draft(detail)
     await _expect(detail.locator("#answer-attachment-list .attachment-name")).to_have_text(["a.txt"])
 
     async def lose(route: playwright.async_api.Route) -> None:

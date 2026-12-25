@@ -1,9 +1,9 @@
-import {BASE_PATH, markDraftKept} from "./common.js";
+import {BASE_PATH, markDraftKept, markRestored} from "./common.js";
 
 const PREFIX = `atk:${BASE_PATH}:draft:`;
-const RESTORED = "前回の書きかけを戻しました。";
 const KEEP_MS = 90 * 24 * 60 * 60_000;
 const known = new Map();
+const inField = new Set();
 
 export function readDraft(key) {
   try {
@@ -27,6 +27,7 @@ export function writeDraft(key, draft) {
 }
 
 export function forgetDraft(key, raw = known.get(key)) {
+  inField.delete(key);
   try {
     if (!raw || localStorage.getItem(PREFIX + key) !== raw) return;
     localStorage.removeItem(PREFIX + key);
@@ -38,7 +39,13 @@ export function forgetDraft(key, raw = known.get(key)) {
 
 export function draftSent(key) {
   const raw = known.get(key);
-  return () => forgetDraft(key, raw);
+  return {
+    forget: () => forgetDraft(key, raw),
+    revise(changes) {
+      const draft = readDraft(key);
+      if (draft && known.get(key) === raw) writeDraft(key, {...draft, ...changes});
+    },
+  };
 }
 
 export function draftKeys(prefix = "") {
@@ -99,17 +106,18 @@ function sweep() {
 }
 sweep();
 
-export function draftUndo(key, resume) {
-  const draft = readDraft(key);
-  const files = readDraftFiles(key);
-  return draft && (async () => {
-    writeDraft(key, draft);
-    await writeDraftFiles(key, await files).catch(() => {});
-    resume();
-  });
+export function moveDraft(from, to) {
+  try {
+    const raw = localStorage.getItem(PREFIX + from);
+    if (raw === null) return;
+    localStorage.setItem(PREFIX + to, raw);
+  } catch {
+    return;
+  }
+  forgetDraft(from);
 }
 
-export function createDraftNotice(before, discard) {
+export function createDraftOffer(before, restore) {
   const element = document.createElement("div");
   element.className = "ui-split";
   element.dataset.draftNotice = "";
@@ -120,95 +128,127 @@ export function createDraftNotice(before, discard) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "button-secondary";
-  let undo = null;
-  const hide = () => {
-    undo = null;
-    element.hidden = true;
-  };
-  button.addEventListener("click", async () => {
-    const back = undo;
-    hide();
-    if (back) {
-      back();
-      return;
-    }
-    const restore = await discard();
-    if (!restore || !element.hidden) return;
-    undo = restore;
-    text.textContent = "書きかけを捨てました。";
-    button.textContent = "元に戻す";
-    element.hidden = false;
+  button.textContent = "前回の書きかけを戻す";
+  button.addEventListener("click", () => {
+    if (waiting) restore();
   });
+  let waiting = false;
+  const settle = (offered, detail, shown) => {
+    waiting = offered;
+    text.textContent = detail;
+    button.hidden = !offered;
+    element.hidden = !shown;
+    delete element.dataset.reserved;
+  };
   element.append(text, button);
   before.before(element);
   return {
-    show(detail = "") {
-      undo = null;
-      element.hidden = false;
-      text.textContent = RESTORED + detail;
-      button.textContent = "書きかけを捨てる";
-    },
-    hide,
-    written() {
-      if (undo) hide();
+    get waiting() { return waiting; },
+    show(detail = "") { settle(true, detail, true); },
+    restored(detail = "") { settle(false, detail, detail !== ""); },
+    hide() { settle(false, "", false); },
+    replaced() {
+      waiting = false;
+      element.dataset.reserved = "";
     },
   };
 }
 
 const valueOf = control => control.type === "checkbox" ? control.checked : control.value;
 const initialOf = control => control.dataset.initialValue ?? (control.type === "checkbox" ? control.defaultChecked : control.defaultValue);
+const isChanged = control => valueOf(control) !== initialOf(control);
+
+function resetValues(controls) {
+  for (const control of controls) {
+    if (control.type === "checkbox") control.checked = control.defaultChecked;
+    else control.value = initialOf(control);
+  }
+}
 
 export function storeValues(key, controls, base) {
-  const changed = [...controls.entries()].filter(([, control]) => valueOf(control) !== initialOf(control));
+  const changed = [...controls.entries()].filter(([, control]) => isChanged(control));
   if (!changed.length) {
     forgetDraft(key);
     return;
   }
+  inField.add(key);
   const kept = writeDraft(key, {values: Object.fromEntries(changed.map(([index, control]) => [index, valueOf(control)])), base});
   for (const [, control] of changed) markDraftKept(control, kept);
 }
 
-export function restoreValues(key, controls) {
-  const draft = readDraft(key);
-  if (!draft) return null;
-  for (const [index, value] of Object.entries(draft.values ?? {})) {
-    const control = controls[index];
-    if (!control) continue;
-    if (control.type === "checkbox") control.checked = value;
-    else control.value = value;
-    if (valueOf(control) !== value) control.value = initialOf(control);
-    else markDraftKept(control, true);
-  }
-  if (controls.some(control => valueOf(control) !== initialOf(control))) return draft;
-  forgetDraft(key);
-  return null;
+function accepts(control, value) {
+  if (control.type === "checkbox") return typeof value === "boolean";
+  const probe = control.cloneNode(true);
+  probe.value = value;
+  return probe.value === value;
 }
 
-export function bindFormDraft({key, controls, before, changed = () => {}}) {
-  const store = () => {
-    storeValues(key, controls);
-    if (controls.every(control => valueOf(control) === initialOf(control))) notice.hide();
-    else notice.written();
-  };
-  const restore = () => {
-    if (restoreValues(key, controls)) notice.show();
+function restorable(key, controls) {
+  const draft = readDraft(key);
+  const values = Object.entries(draft?.values ?? {}).map(([index, value]) => [controls[index], value])
+    .filter(([control, value]) => control && value !== initialOf(control) && accepts(control, value));
+  if (draft && !values.length) forgetDraft(key);
+  return {draft, values};
+}
+
+export function restoreValues(key, controls) {
+  const {draft, values} = restorable(key, controls);
+  if (!values.length) return null;
+  for (const [control, value] of values) {
+    if (control.type === "checkbox") control.checked = value;
+    else control.value = value;
+    markRestored(control);
+  }
+  inField.add(key);
+  return draft;
+}
+
+export const draftInField = key => inField.has(key);
+
+export function hasRestorableValues(key, controls) {
+  return restorable(key, controls).values.length > 0;
+}
+
+// 残せない入力（秘密の値と、保存に失敗した書きかけ）は、欄から消すと戻せないため、閉じても欄に保つ。
+// pyfltr: allow-comment(判断の理由)
+export function leaveField(key, controls) {
+  if (controls.some(control => isChanged(control) && control.dataset.draftKept === undefined)) return false;
+  inField.delete(key);
+  resetValues(controls);
+  return true;
+}
+
+export function focusRestored(controls) {
+  controls.find(isChanged)?.focus();
+}
+
+export function bindFormDraft({key, controls, before, changed = () => {}, busy = () => false}) {
+  for (const control of controls) {
+    if (control.type !== "checkbox" && control.defaultValue !== undefined) control.dataset.initialValue ??= control.defaultValue;
+  }
+  const written = () => controls.some(control => control.matches("textarea, input:not([type=checkbox])") && isChanged(control));
+  const offer = createDraftOffer(before, () => {
+    resetValues(controls);
+    restoreValues(key, controls);
+    offer.restored();
     changed();
-  };
-  const notice = createDraftNotice(before, () => {
-    const undo = draftUndo(key, () => {
-      restore();
-      controls[0].focus();
-    });
-    for (const control of controls) {
-      if (control.type === "checkbox") control.checked = control.defaultChecked;
-      else control.value = initialOf(control);
-    }
-    store();
-    changed();
-    controls[0].focus();
-    return undo;
+    focusRestored(controls);
   });
+  const store = () => {
+    if (offer.waiting) {
+      if (!written()) return;
+      offer.replaced();
+    }
+    storeValues(key, controls);
+    if (!controls.some(isChanged)) offer.replaced();
+  };
   for (const control of controls) control.addEventListener("input", store);
-  restore();
-  return {store};
+  const close = () => {
+    if (busy() || !leaveField(key, controls)) return;
+    if (hasRestorableValues(key, controls)) offer.show();
+    else offer.hide();
+    changed();
+  };
+  close();
+  return {store, close};
 }

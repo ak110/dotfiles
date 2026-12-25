@@ -19,7 +19,6 @@
   GETは`content_ref`を省くと既定ブランチを検証し、どちらも静的チェックと生成のシミュレーション（`dry_run`）を区別する。
   版別資料はSelf-Managed 17.11と既定版で見比べた。
   2版の実装では、GET・POSTのどちらも生成シミュレーションに`:push`を渡す。
-  実サーバーでのlintとパイプラインの実行は行っていない。
 - 観測したバージョン: GitLab 17.11の版別資料、2026年12月12日時点の既定版の資料。
   実装はタグ `v17.11.0`と、観測日当時のcommit `d7b9a6176ab4e279465ba3ee09922cde2b74de47`。
 - 再検証手段: [17.11のCI Lint API](https://archives.docs.gitlab.com/17.11/api/lint/)と[既定版のCI Lint API](https://docs.gitlab.com/api/lint/)で、GET・POSTの引数と既定値を比べる。
@@ -51,7 +50,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_tool
 
 ## agent-basics/skills/coding-standards/references/python.md：静的解析の誤検出と抑制：2026年10月20日
 
-- 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認、同じ解析は再実行していない）。
+- 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認）。
   同記録はLinuxで`sys.platform`による`msvcrt`と`fcntl`の分岐importを抑止なしで解析し、`msvcrt`だけに診断1件が出たと報告している
 - 観測したバージョン: pylint 4.1.3、astroid 4.3.4
 - 再検証手段: 同じ分岐importを一時Pythonファイルへ保存し、`uv run --frozen pylint --disable=all --enable=import-error <絶対パス>`で解析する。
@@ -60,7 +59,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_tool
 
 ## agent-basics/skills/coding-standards/references/python.md：テストコード（pytest）：2026年10月20日
 
-- 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認、Windows上では再現していない）。
+- 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認）。
   同記録はpyfltrのWindows CI実行39222530624で`Popen.pid`と子の自己申告PIDの不一致を観測したと報告している。
   修正commit `60161d7`後の実行39227766095は成功とされる
 - 観測したバージョン: uvが作成したWindows runnerの仮想環境。
@@ -107,7 +106,6 @@ Claude Codeの[公式環境変数資料](https://code.claude.com/docs/en/env-var
 settingsのenvは変数を削除できず、空の値はBash・MCPサーバー・hookへ継承される。
 Claude Agent SDK 0.2.168の起動環境はos.environへoptions.envを重ねる。
 2026年10月21日の観測（リポジトリ外の作業記録）では、設定に接続変数がない環境でも、委譲先のBashへ26変数が空の値で渡った。
-認証を伴う実機の再測定は行っていない。
 再検証はAPI環境ファイルを設定し、user・project・local設定のenvへ同じキーを持つ場合と持たない場合で、新規・再開した子の変数名と空値の件数だけを比較する。
 
 ## agent-basics/skills/formal-verification/references/build-check.md：操作列と独立モデルの例：2026年12月6日

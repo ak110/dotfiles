@@ -256,6 +256,10 @@
     border-block-start: 1px solid var(--color-border);
   }
 
+  /* 書き始めて不要になった「前回の書きかけを戻す」は、書いている欄の位置が動かないよう場所を残して隠す。
+     pyfltr: allow-comment(判断の理由) */
+  [data-draft-notice][data-reserved] { visibility: hidden; }
+
   /* 入力欄とそのラベル・補足・誤りの文を縦に積む。 pyfltr: allow-comment(判断の理由) */
   .ui-field {
     display: grid;

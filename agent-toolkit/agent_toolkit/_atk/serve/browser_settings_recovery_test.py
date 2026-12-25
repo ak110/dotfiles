@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -168,7 +169,7 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_search_and_unsaved_value_survives_leaving(
+async def test_settings_search_and_unsaved_value_is_restorable_after_leaving(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = screen_harness.page
@@ -187,6 +188,8 @@ async def test_settings_search_and_unsaved_value_survives_leaving(
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="セッション").click()
     await expect(page.locator("#screen-sessions")).to_be_visible()
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="設定").click()
+    await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("127.0.0.1")
+    await _restore_draft(editor)
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("draft-host")
 
 

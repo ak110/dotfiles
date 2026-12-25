@@ -148,7 +148,13 @@ async function send(event) {
 }
 
 form.addEventListener("submit", send);
-const draft = bindFormDraft({key: "intervene", controls: [request, keep], before: request, changed: showDestination});
+const draft = bindFormDraft({key: "intervene", controls: [request, keep], before: request, busy: () => sending, changed() {
+  syncSubmit();
+  showDestination();
+}});
+document.addEventListener("atk-screen-change", ({detail}) => {
+  if (detail !== "process-loop") draft.close();
+});
 keep.addEventListener("change", () => {
   syncSubmit();
   showDestination();

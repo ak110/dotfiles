@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import atk  # noqa: E402
 from agent_toolkit._testing import git_repository, wi_bodies  # noqa: E402
-from agent_toolkit._testing.atk_support import _make_subprocess_fake
+from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT  # noqa: E402
 from agent_toolkit._testing.git_fakes import (
     fake_git_worktree_remote_response as _fake_git_worktree_remote_response,  # noqa: E402
@@ -313,6 +313,7 @@ def test_rejected_status_excludes_inbox_uwi_without_notification(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="")
+    _mark_fetched(notes)
 
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "list", "--status=rejected", "--skip-pull"], home=tmp_path)

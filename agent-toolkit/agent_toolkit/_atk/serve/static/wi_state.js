@@ -44,6 +44,7 @@ export const wiState = {
   displayMode: 'normal',
   waitingMovePending: false,
   editingPostId: '',
+  returnedDecision: '',
   cooldownTimer: null,
   entryStateDisplays: new Map(),
   currentPage: 1,

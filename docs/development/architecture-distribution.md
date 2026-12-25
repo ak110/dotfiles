@@ -21,6 +21,6 @@ Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展�
 
 ## OpenCodeの対話ホストへの導入
 
-OpenCodeはフックを登録しないため、`agent-toolkit.md`には最初に読むスキル`agent-toolkit-atk-mode`の案内と、plugin rootとスキル名の対応だけを置き、規範の本文は載せない。
+OpenCodeはフックを登録しないため、`agent-toolkit.md`には最初に読むスキル`agent-toolkit-atk-mode`の案内と、plugin rootとスキル名の対応だけを置く。
 既存のグローバル`AGENTS.md`とClaude互換規範の読み込み順位、provider・permission・mcpなどの値は保ち、MCP登録とTS hook移植は導入の範囲に含めない。
 ホストが定める検出と読込の契約は[skills](https://opencode.ai/docs/skills/)と[rules](https://opencode.ai/docs/rules/)にある。

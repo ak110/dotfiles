@@ -29,7 +29,6 @@
 
 引き継いだ表は、`git log <確かめた時のcommit>..HEAD -- <ファイル>`で変わったファイルの行だけを見直す。
 なくなったファイルの行は消し、文が変わった行は見込みと過去の結果を確かめ直す。
-変わっていない行はそのまま使う。
 
 洗い出しでは、直近7日間の次の集計の`api_cost.known_usd_by_document`を使う。
 `agent-basics`と`agent-toolkit`のファイルを額の大きい順に読んで、候補を選ぶ。
@@ -70,10 +69,16 @@ atk run-script wi-stage-costs -- period --since <開始> --until <終了>
    `trial.py`は`<出力先>/cases/`がない時だけ書庫を展開するため、先に展開しないと既存の課題を使えない。
    次の回も使えるよう、判断に使えた課題は、採用する変更で書庫へ足し、読ませる資料を`inputs.md`、必須の項目を`rubric.md`の同じ節へ書く。
    採点の基準と、1つでも満たさなければ不合格になる必須の項目を、試行の前に書く。
-3. 2つの版を同じモデル・設定で、課題ごとに3回ずつ動かす。
+3. 2つの版を同じモデル・設定で、課題とモデルの組ごとに3回ずつ動かす。
+   モデルとeffortは、そのファイルを読む役割が実際に使う値とする（役割文書の`model_type`の工程を、`atk config usage`の`新しい作業の起動:`で引く）。
+   レーン担当が読むファイルは、手順書が名指しする`claude:sonnet[1m]/medium`でも動く。
+   使う値が複数あれば、読む回数の多い値と、最も軽いモデルの値の2つで試し、両方で合格した版だけを合格とする。
+   `--host`は、値の先頭が`claude`なら`claude`、`codex`なら`codex`とする。
+   `trial.py`で動かせない値（`agy`など）は、その工程の候補のうち次に並ぶ`claude`か`codex`の値で代える。
+   短い指示で足りるかはモデルで変わり、上位のモデルで合格しても、軽いモデルでの合格は分からないためである。
 
    ```sh
-   uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <出力先> --host claude --model <実装担当のモデル> --effort medium --max-turns 60 <課題> <版のcommit> <ラベル>
+   uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <出力先> --host <claudeかcodex> --model <読む役割のモデル> --effort <読む役割のeffort> --max-turns 60 <課題> <版のcommit> <ラベル>
    ```
 
    同じ課題とラベルの記録は次の実行で消えるため、ラベルは版と回ごとに変える。

@@ -81,7 +81,6 @@
   CIの分割（toolkit、直下、ブラウザーE2E、Windows）が、試験ファイルを配るために使う。
 - `test_durations.json`: 1秒以上の試験ごとの所要。
   手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
-  分割には影響しない。
 
 偏りがあれば、全件を実行した同じ成功run（統合候補のpushなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
 分割の偏りは`test_file_seconds.json`だけで直るが、2つの記録の時点をそろえるため、本書「pytest分割の計測例」で両方を作り直してcommitする。

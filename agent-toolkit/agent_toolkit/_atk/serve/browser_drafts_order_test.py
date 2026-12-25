@@ -1,0 +1,225 @@
+import json
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._atk import config_settings, config_usage
+from agent_toolkit._atk.serve.browser_asset_reload_test import _assert_kept, _serve_newer_assets
+from agent_toolkit._atk.serve.browser_drafts_test import _offer
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_wi_order_test import _Held, _open, _reopen_while_answering, _write
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
+    _browser_harness_fixture,
+    _screen_harness_fixture,
+    _ScreenHarness,
+)
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    _BrowserHarness,
+    _observe_screen_requests,
+    _wait_connected,
+    _wait_screen_requests_consumed,
+)
+from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _AGENT_AWI,
+    _open_detail_more_if_needed,
+    _restore_draft,
+)
+
+pytestmark = [pytest.mark.browser]
+
+_expect = playwright.async_api.expect
+_DRAFTS = "Object.entries(localStorage).filter(([key]) => key.includes(':draft:')).map(([, value]) => JSON.parse(value))"
+_RESYNC = "document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'resync'}}))"
+
+
+async def _open_edit(page: playwright.async_api.Page) -> playwright.async_api.Locator:
+    detail = await _open(page, "target.md")
+    await _open_detail_more_if_needed(page, "#edit-button")
+    await page.locator("#edit-button").click()
+    return detail
+
+
+@routed_responses
+@pytest.mark.cpu_limit(2.0, reason="最新の本文の応答を止めた間の操作を、応答の前後で実ブラウザーで確かめる。")
+@pytest.mark.parametrize("action", ["restore", "write"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_text_entered_while_the_latest_content_is_read_is_kept(browser_harness: _BrowserHarness, action: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "target.md", _AGENT_AWI)
+    await _observe_screen_requests(page, "/api/entries/target.md")
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open_edit(page)
+    content = detail.locator("#edit-content")
+    typed = await content.input_value() + "\n書きかけ\n"
+    await content.fill(typed)
+    await detail.locator("#detail-close-button").click()
+    await _open_edit(page)
+    await _expect(_offer(detail)).to_be_visible()
+    path.write_text(path.read_text(encoding="utf-8") + "\n外部の追記\n", encoding="utf-8")
+    harness.current_state.publish()
+    latest = detail.locator("#reload-edit-button")
+    await _expect(latest).to_be_visible()
+    held = _Held("GET")
+    await page.route("**/api/entries/target.md", held)
+    await latest.click()
+    await held.started.wait()
+    if action == "restore":
+        await _restore_draft(detail)
+    else:
+        await content.fill(typed)
+    held.release.set()
+    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _expect(content).to_have_value(typed)
+    assert [draft["text"] for draft in await page.evaluate(_DRAFTS)] == [typed]
+    await _expect(latest).to_be_visible()
+    await latest.click()
+    confirmation = page.get_by_role("dialog", name="本文の置き換えの確認")
+    await confirmation.get_by_role("button", name="本文を置き換える").click()
+    await _expect(content).to_have_value(path.read_text(encoding="utf-8"))
+
+
+@routed_responses
+@pytest.mark.cpu_limit(2.0, reason="回答の応答を止めた間に開き直し、応答の前後を実ブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_offer_is_withdrawn_when_the_reopened_answer_turns_out_to_be_saved(browser_harness: _BrowserHarness) -> None:
+    detail, held, path, saved = await _reopen_while_answering(browser_harness)
+    await _expect(_offer(detail)).to_be_visible()
+    path.write_text(saved, encoding="utf-8")
+    held.release.set()
+    await _expect(detail.locator("#detail-content")).to_contain_text("自由記述の回答")
+    await _expect(_offer(detail)).to_have_count(0)
+    assert await browser_harness.page.evaluate(_DRAFTS) == []
+
+
+@pytest.mark.cpu_limit(4.0, reason="添付の保存を止めた間に書きかけを置き換え、実ブラウザーで読み直して確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_attachment_of_the_replacing_draft_outlives_the_removal_of_the_old_one(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(
+        config_settings.config_env_name("repositories"), json.dumps({"github.com/example/repo": {"edit": "awi"}})
+    )
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    opener = page.get_by_role("button", name="新規追加")
+    dialog = page.locator("#create-dialog")
+    content, picker = dialog.locator("#create-content"), dialog.locator("#create-attachment-input")
+    names = dialog.locator("#create-attachment-list .attachment-name")
+    await opener.click()
+    await picker.set_input_files({"name": "same.txt", "mimeType": "text/plain", "buffer": b"old"})
+    await _expect(content).to_have_attribute("data-draft-kept", "")
+    await page.reload()
+    await page.evaluate(
+        """async () => {
+          const {name} = (await indexedDB.databases()).find(({name}) => name.endsWith(':drafts'));
+          const database = await new Promise(resolve => {
+            const opening = indexedDB.open(name);
+            opening.onsuccess = () => resolve(opening.result);
+          });
+          const store = database.transaction('files', 'readwrite').objectStore('files');
+          const hold = () => { if (!window.releaseFiles) store.get('hold').onsuccess = hold; };
+          hold();
+        }"""
+    )
+    await opener.click()
+    await picker.set_input_files({"name": "same.txt", "mimeType": "text/plain", "buffer": b"new"})
+    await _expect(names).to_have_text(["same.txt"])
+    await _expect(content).not_to_have_attribute("data-draft-kept", "")
+    await page.evaluate("window.releaseFiles = true")
+    await _expect(content).to_have_attribute("data-draft-kept", "")
+    await page.reload()
+    await opener.click()
+    await _restore_draft(dialog)
+    await _expect(names).to_have_text(["same.txt"])
+    await dialog.locator("#create-target").select_option("github.com/example/repo")
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    await _expect(dialog).to_be_hidden()
+    assert [path.read_bytes() for path in browser_harness.root.glob("attachments/*/same.txt")] == [b"new"]
+
+
+@routed_responses
+@pytest.mark.cpu_limit(2.0, reason="追加の応答を止めた間に閉じ、拒否の前後を実ブラウザーで確かめる。")
+@pytest.mark.parametrize("reopened", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_refused_creation_is_not_reported_as_unconfirmed(browser_harness: _BrowserHarness, reopened: bool) -> None:
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    opener, dialog = page.locator("#create-button"), page.locator("#create-dialog")
+    held = _Held("POST", {"status": 403, "json": {"error": "合成の理由", "code": "refused"}})
+    await page.route("**/api/entries", held)
+    await opener.click()
+    await dialog.locator("#create-content").fill("---\ntarget_repo: example/repo\n---\n\n本文")
+    await dialog.locator("#create-submit-button").click()
+    await held.started.wait()
+    await dialog.locator("#create-close-button").click()
+    warning = dialog.get_by_text("追加できたか確かめられていません。")
+    if reopened:
+        await opener.click()
+        await _expect(warning).to_be_visible()
+    held.release.set()
+    await _expect(page.get_by_text("項目を追加できませんでした。").first).to_be_visible()
+    if not reopened:
+        await page.locator("#operation-notice-close-button").click()
+        await opener.click()
+    await _expect(_offer(dialog)).to_be_visible()
+    await _expect(warning).to_have_count(0)
+    await _restore_draft(dialog)
+    await _expect(dialog.locator("#create-content")).to_have_value("---\ntarget_repo: example/repo\n---\n\n本文")
+
+
+@pytest.mark.cpu_limit(4.0, reason="欄を選択した間の再描画を、実ブラウザーの選択範囲で確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_redrawing_an_offered_setting_keeps_the_selection(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    port = page.locator('[data-setting="serve_port"]')
+    field = port.locator("input").first
+    await page.goto(screen_harness.base_url + "/settings?group=serve")
+    await _open_setting(port)
+    await field.fill("54003")
+    await page.reload()
+    await _open_setting(port)
+    await _expect(_offer(port)).to_be_visible()
+    await field.focus()
+    await field.press("Control+A")
+    config_settings.save_config({**config_settings.load_config(), "serve_host": "redrawn-host"})
+    await screen_harness.prepare_values()
+    await page.evaluate(_RESYNC)
+    await _expect(page.locator('[data-setting="serve_host"] > summary')).to_contain_text("redrawn-host")
+    await page.keyboard.type("54004")
+    await _expect(field).to_have_value("54004")
+
+
+@routed_responses
+@pytest.mark.cpu_limit(4.0, reason="戻した欄を残したまま新しい資材の応答を受け、実ブラウザーで読み直しの有無を確かめる。")
+@pytest.mark.parametrize("form", ["temporary", "repository"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_restored_field_blocks_the_reload_for_new_assets(screen_harness: _ScreenHarness, form: str) -> None:
+    page = screen_harness.page
+    if form == "temporary":
+        config_usage.update_temporary("codex_payg_weekly_budget_usd", "5", "2099-01-02T03:04:05+00:00")
+    await screen_harness.prepare_values()
+    group, selector, name, value = {
+        "temporary": ("temporary", '[data-temporary-host=""]', "until", "2099-03-04T05:06:07"),
+        "repository": ("repos", "[data-repository-add]", "branches", "develop"),
+    }[form]
+    editor = page.locator(selector)
+    field = editor.get_by_label(name, exact=True)
+
+    async def show() -> None:
+        await page.goto(f"{screen_harness.base_url}/settings?group={group}")
+        await editor.locator(":scope > summary").click()
+        await _expect(field).to_be_visible()
+
+    await show()
+    await field.fill(value)
+    await page.goto(screen_harness.base_url + "/usage")
+    await show()
+    await _restore_draft(editor)
+    await _expect(field).to_be_focused()
+    await _serve_newer_assets(page)
+    await _assert_kept(page)
+    await _expect(field).to_have_value(value)

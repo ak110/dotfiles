@@ -55,7 +55,7 @@
 
 ### 止めた理由の置き場所
 
-候補を止める理由は2つあり、可否の答えは保存せず、利用枠のDB（`usage-observations.sqlite3`）から毎回計算する。
+候補を止める理由は2つあり、可否の答えは利用枠のDB（`usage-observations.sqlite3`）から毎回計算する。
 
 - 観測と設定から分かる停止は`launch_admission.judge`が決め、起動・待機からの引き継ぎ・表示が同じ関数を呼ぶ。
 - 起動してみて初めて分かった停止は、表`stop_reasons`に残し、`candidate_exclusions.current_stops`が今も有効な行を返す。
@@ -196,13 +196,12 @@ ONのアカウントでは取り置きを無効扱いにする。
 - 守る条件: リクエストへの応答を失っただけで副作用のある操作を再送せず、失敗したツール呼び出しも再送しない。
   daemonの再起動後に同じ数値の承認リクエストIDが再利用されても、旧daemonへの応答で承認しない。
 - 非対話の`codex exec`とagents_serverの専用App Serverは共有daemonに依存させず、起動管理を通す形へ置き換えない。
-  別の常駐サービスとTTY代理は設けない。
 
 ## update-dotfilesの更新job
 
 - 起動元（Codexのdaemonなど）が再起動で終了しても、更新jobのworkerは処理と終了結果の保存を続ける。
   uv内で更新jobを待つ構成は、起動元の停止に更新処理が巻き込まれるため採らなかった。
-  daemon再起動後の会話復旧は既存の起動管理へつなぎ、更新jobに別の常駐serverや会話復旧の仕組みを足さない。
+  daemon再起動後の会話復旧は既存の起動管理へつなぐ。
 - process-loopの中では、稼働中のランタイムを入れ替えないよう、uvの自己更新と管理Pythonの更新を省く（`update_bootstrap.sh`・`.ps1`）。
 - 管理Pythonは同じパッチバージョンを`--upgrade`で入れ直さず、別のパッチバージョンだけを並置する。
   `--upgrade`の置き換えは、使用中のファイルの削除に失敗する前に他のファイルを消し、導入済みのPythonを使えなくすることがあるためである。
@@ -240,7 +239,7 @@ Antigravityでは、担当が裏で動かした処理が終わると同じturn�
 
 ### statusline
 
-Antigravity CLIのstatuslineは、別のバイナリを足さずに`claude-statusline`の`agy-statusline`モードとして同居させる。
+Antigravity CLIのstatuslineは、`claude-statusline`の`agy-statusline`モードとして同居させる。
 配布アセットを1個に保つためである。
 
 ## OpenCodeのbackend
