@@ -24,6 +24,7 @@
   一本化の前は、対話の会話からMCPの`start`だけで起動でき、シェルの`atk agents start`は持ち主を決められず拒否していた。
   今は、委譲の印がなく、会話IDの指定が食い違わない時に、シェルの会話IDを持ち主とする（`caller_identity.status_identity`）。
   会話IDの環境変数を信じる度合いは、Claude Code・Codexの会話と同じである。
+  持ち主を決められない時は起動せず、委譲元の情報が欠けた委譲先か、環境変数どうしの食い違いかを、値を出さずに文で分けて示す。
 - コードの置き場所: 担当の操作の本体はMCPに依存しない`_agents_server/agent_operations.py`、結果の型は`operation_results.py`に置く。
   `direct.py`は会話の見分け（`Conversations`）とCLI用の実行（`Operations`）に分かれ、MCPの入口は`mcp_worker.Tools`が持つ。
   更新の前から開いている会話が消えたMCPツールを呼ぶと、対応する`atk agents`のコマンドを示す失敗を返す（`mcp_tools.removed_tool`）。

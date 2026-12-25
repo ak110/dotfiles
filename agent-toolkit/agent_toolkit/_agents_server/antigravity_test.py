@@ -504,7 +504,7 @@ def test_only_a_top_level_agy_shell_owns_its_conversation() -> None:
 
     assert identity({}) == shared_roots.StatusFileIdentity("conv", "root.json", None)
     for refused in ({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, {"AGENT_TOOLKIT_STATUS_HOST_SESSION": "other"}):
-        with pytest.raises(ActionableError, match="rootの組を特定できません"):
+        with pytest.raises(ActionableError, match="担当の持ち主を決められません"):
             identity(refused)
 
 

@@ -257,3 +257,44 @@ async def test_the_conversations_of_codex_are_kept_apart(conversation_id: str, p
         agent_id = (await _call(own, "start", **_launch(tmp_path)))["session_id"]
         assert (await _listed(other))["sessions"] == []
         assert [row["session_id"] for row in (await _listed(own))["sessions"]] == [agent_id]
+
+
+@pytest.mark.asyncio
+async def test_a_top_level_antigravity_shell_owns_the_agents_it_starts(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path
+) -> None:
+    del conversation_id, place
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    async with (
+        _tools(tmp_path, CLAUDE_CODE_SESSION_ID="", ANTIGRAVITY_CONVERSATION_ID=first) as own,
+        _tools(tmp_path, CLAUDE_CODE_SESSION_ID="", ANTIGRAVITY_CONVERSATION_ID=second) as other,
+    ):
+        started = await _call(own, "start", **_launch(tmp_path))
+        assert started["root_session_id"] == first
+        assert (await _listed(other))["sessions"] == []
+        assert [row["session_id"] for row in (await _listed(own))["sessions"]] == [started["session_id"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("environment", "reason"),
+    [
+        ({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, "この会話は委譲先ですが"),
+        (
+            {"AGENT_TOOLKIT_DELEGATED_SESSION": "1", "AGENT_TOOLKIT_STATUS_HOST_SESSION": "writer-value"},
+            "この会話は委譲先ですが",
+        ),
+        ({"AGENT_TOOLKIT_STATUS_HOST_SESSION": "writer-value"}, "環境変数どうしが食い違う"),
+    ],
+)
+async def test_a_refused_antigravity_start_names_its_reason_without_values(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path, environment: dict[str, str], reason: str
+) -> None:
+    del conversation_id, place
+    async with _tools(
+        tmp_path, CLAUDE_CODE_SESSION_ID="", ANTIGRAVITY_CONVERSATION_ID="conversation-value", **environment
+    ) as tools:
+        refused = await _refused(tools, "start", **_launch(tmp_path))
+    assert reason in refused
+    assert not any(value in refused for value in ("conversation-value", "writer-value"))
+    assert not agents_db.exists() or not agents_db.rows()

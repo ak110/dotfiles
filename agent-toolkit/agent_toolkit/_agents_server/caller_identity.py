@@ -55,10 +55,15 @@ def status_identity(identifier: str, env: dict[str, str], native_codex: bool) ->
     if identity is None and not identifier.startswith(shared_roots.PROCESS_ROOT_PREFIX):
         root = shared_roots.resolve_root_session_id(identity_env)
         host = delegated_session.current_conversation_session_id(identity_env) or writer
+        if root is None and delegated_session.is_delegated(identity_env):
+            raise ActionableError(
+                Check.OWNER.explain("この会話は委譲先ですが、委譲元の会話を示す情報がないため、担当の持ち主を決められません"),
+                next_action="担当を起動せず、委譲元へこの診断を返す。委譲元は`atk agents start`で委譲先を起動し直す",
+            )
         if root is None or host != identifier:
             raise ActionableError(
-                Check.OWNER.explain("呼出元の会話と状態を所有するrootの組を特定できません"),
-                next_action="接続元の会話IDと所有会話を確認してから再接続する",
+                Check.OWNER.explain("この会話を示す環境変数どうしが食い違うため、担当の持ち主を決められません"),
+                next_action="別の会話の環境変数を引き継いでいないシェルか、新しい会話から実行し直す",
             )
         identity = shared_roots.StatusFileIdentity(root, f"{identifier}.json", identifier)
     return identity or shared_roots.create_process_root_identity()
