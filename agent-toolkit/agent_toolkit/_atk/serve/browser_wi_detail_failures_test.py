@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -85,7 +86,8 @@ async def test_detail_reason_and_action_precede_storage_in_browser(browser_harne
             await expect(detail.locator(field)).to_be_focused()
             await expect(detail.locator(field)).to_have_value("合成の回答" if answer else _FREE_FORM_UWI + "\n合成の追記\n")
             await expect(detail.locator(submit)).to_be_enabled()
-            positions = await alert.locator(":scope > span").evaluate(
+            positions = await measure(
+                alert.locator(":scope > span"),
                 """(element, labels) => {
                   const text = element.firstChild;
                   return labels.map(label => {
@@ -153,7 +155,8 @@ async def test_save_failure_notice_wraps_at_body_width_without_scroll(browser_ha
             await detail.locator("#save-entry-button").click()
             alert = detail.locator("#detail-alert")
             await playwright.async_api.expect(alert).to_contain_text(next_action)
-            metrics = await alert.evaluate(
+            metrics = await measure(
+                alert,
                 """alert => {
                   const style = getComputedStyle(alert);
                   const content = alert.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
@@ -167,14 +170,15 @@ async def test_save_failure_notice_wraps_at_body_width_without_scroll(browser_ha
                     scrolls: alert.scrollHeight > alert.clientHeight + 1,
                     inside: box.top >= body.top - 1 && box.bottom <= body.bottom + 1,
                   };
-                }"""
+                }""",
             )
             assert not metrics["scrolls"], metrics
             assert metrics["inside"], metrics
             assert metrics["widest"] >= metrics["content"] * 0.9, metrics
             await playwright.async_api.expect(alert.get_by_role("button", name="操作通知を閉じる")).to_be_visible()
             await _screenshot(page, f"wi-save-failure-{width}x{height}")
-            cover = await alert.evaluate(
+            cover = await measure(
+                alert,
                 """alert => {
                   const body = alert.closest('.dialog-body');
                   body.scrollTop = body.scrollHeight;
@@ -182,7 +186,7 @@ async def test_save_failure_notice_wraps_at_body_width_without_scroll(browser_ha
                   const [offset = 0, spread = 0] = (getComputedStyle(alert).boxShadow.match(/-?[\\d.]+px/g) ?? [])
                     .map(parseFloat).filter((_, index) => index === 1 || index === 3);
                   return {gap, covered: -offset + spread};
-                }"""
+                }""",
             )
             assert cover["covered"] >= cover["gap"], cover
             await alert.get_by_role("button", name="操作通知を閉じる").click()

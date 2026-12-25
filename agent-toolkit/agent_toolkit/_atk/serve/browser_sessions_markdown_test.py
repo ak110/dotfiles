@@ -7,6 +7,7 @@ import pytest
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401
     _MARKDOWN_REMOTE_HOST,
     _MARKDOWN_REMOTE_PATH,
@@ -76,13 +77,14 @@ async def test_session_detail_title_shows_engine_and_session_name(
             await expect(item).to_contain_text("browser-test")
         if variant == "long":
             await page.set_viewport_size({"width": 320, "height": 720})
-            metrics = await title.evaluate(
+            metrics = await measure(
+                title,
                 "element => ({scroll: element.scrollWidth, client: element.clientWidth,"
-                " right: element.getBoundingClientRect().right, viewport: document.documentElement.clientWidth})"
+                " right: element.getBoundingClientRect().right, viewport: document.documentElement.clientWidth})",
             )
             assert metrics["scroll"] <= metrics["client"], metrics
             assert metrics["right"] <= metrics["viewport"], metrics
-            assert await title.evaluate("element => getComputedStyle(element).textOverflow") != "ellipsis"
+            assert await measure(title, "element => getComputedStyle(element).textOverflow") != "ellipsis"
 
 
 @pytest.mark.asyncio(loop_scope="session")

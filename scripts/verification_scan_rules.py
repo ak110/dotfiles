@@ -144,6 +144,10 @@ SCANS: dict[str, dict[str, Scan]] = {
         "source": Scan(names=("*_test.py", "*_test_helpers.py", "conftest.py"), mode="tracked"),
         "testing": Scan((f"{_TOOLKIT}/_testing",), ("*.py",), ("*_test.py",), mode="tracked"),
     },
+    "agent-toolkit/browser_measurement_invariant_test.py": {
+        "source": Scan((f"{_TOOLKIT}/_atk/serve",), ("browser_*_test.py",), mode="tracked"),
+        "testing": Scan((f"{_TOOLKIT}/_testing",), ("*.py",), ("*_test.py",), mode="tracked"),
+    },
     "agent-toolkit/unused_definition_invariant_test.py": {
         "definitions": Scan(
             (_TOOLKIT, "pytools"),

@@ -2,6 +2,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import assets
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -53,7 +54,7 @@ async def test_nested_action_groups_are_evenly_spaced(browser: playwright.async_
     page = await _page(browser)
     for width, height in _SIZES:
         async with _at_viewport(page, width, height):
-            groups = await page.locator("main").evaluate(ACTION_GAPS_SCRIPT)
+            groups = await measure(page.locator("main"), ACTION_GAPS_SCRIPT)
             actions = [group for group in groups if group["labels"][0] == "ファイル名をコピー"]
             assert actions[0]["labels"] == ["ファイル名をコピー", "先頭へ", "末尾へ", "閉じる"]
             assert actions[0]["gaps"] and set(actions[0]["gaps"]) == {8}, actions
@@ -66,14 +67,14 @@ async def test_busy_button_keeps_size_position_and_focus(browser: playwright.asy
     page = await _page(browser)
     await page.set_viewport_size({"width": 320, "height": 640})
     retry = page.locator("#retry")
-    before = await retry.bounding_box()
+    before = await measured_box(retry)
     await retry.focus()
     await retry.evaluate(
         "button => { button.setAttribute('aria-busy', 'true'); button.setAttribute('aria-disabled', 'true'); }"
     )
     await playwright.async_api.expect(retry).to_be_focused()
-    assert await retry.bounding_box() == before
-    assert await retry.evaluate("button => getComputedStyle(button, '::before').content") == '""'
+    assert await measured_box(retry) == before
+    assert await measure(retry, "button => getComputedStyle(button, '::before').content") == '""'
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -84,7 +85,8 @@ async def test_dialog_is_centered_and_notice_wraps_without_scroll(browser: playw
             opener = page.locator("#open")
             await opener.focus()
             await page.evaluate("document.getElementById('dialog').showModal()")
-            metrics = await page.locator("#dialog").evaluate(
+            metrics = await measure(
+                page.locator("#dialog"),
                 """dialog => {
                   const box = dialog.getBoundingClientRect();
                   const notice = document.getElementById('notice');
@@ -107,7 +109,7 @@ async def test_dialog_is_centered_and_notice_wraps_without_scroll(browser: playw
                     noticeScrolls: notice.scrollHeight > notice.clientHeight + 1,
                     bodyScrolls: body.scrollHeight > body.clientHeight + 1,
                   };
-                }"""
+                }""",
             )
             assert abs(metrics["left"] - metrics["right"]) <= 1 and abs(metrics["top"] - metrics["bottom"]) <= 1, metrics
             assert not metrics["noticeScrolls"] and not metrics["bodyScrolls"], metrics

@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -136,7 +137,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         notices = content.locator(".usage-host-notices")
         await expect(notices).to_contain_text("down-hostの利用枠を取得できません。SSH先が時間内に応答しませんでした。")
         text_left = "node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)"
-        assert await notices.evaluate(text_left) == await page.locator("#usage-payg-heading").evaluate(text_left)
+        assert await measure(notices, text_left) == await measure(page.locator("#usage-payg-heading"), text_left)
         await expect(notices).to_contain_text("old-host: SSH先のatkを更新してください。最後の観測: 2020-09-13")
         await expect(notices.get_by_text("old-empty: SSH先のatkを更新してください。", exact=True)).to_be_visible()
         await expect(circe).to_contain_text("Claude: 認証に失敗。claude auth statusで認証状態を確認してください。")
@@ -278,12 +279,13 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
             await page.goto(screen_harness.base_url + "/usage")
             links = page.get_by_role("navigation", name="公式の利用状況").get_by_role("link")
             await playwright.async_api.expect(links).to_have_count(2)
-            boxes = await page.locator("#usage-workspace .monitor-toolbar").evaluate(
+            boxes = await measure(
+                page.locator("#usage-workspace .monitor-toolbar"),
                 """toolbar => {
                   const box = node => node.getBoundingClientRect();
                   return {toolbar: box(toolbar), refresh: box(document.getElementById("usage-refresh")),
                     links: [...toolbar.querySelectorAll("a")].map(box)};
-                }"""
+                }""",
             )
             await _shot(page, f"usage-toolbar-{width}")
             assert abs(boxes["refresh"]["right"] - boxes["toolbar"]["right"]) <= 1
