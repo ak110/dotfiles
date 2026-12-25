@@ -60,7 +60,7 @@ Codexの委譲先（`codex:sol/medium`）とClaudeの委譲先（`claude:sonnet[
 
 Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provider`、providerを持たない`turn_context`、`response_item`のreasoning内`encrypted_content`を観測した。
 対象はリポジトリ外のセッション記録である。
-値を再掲せず、フィールドの所在と型を確認した。
+フィールドの所在と型を確認した。
 再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて見比べる。
 元障害の別ホストの原記録を再現したという証拠には用いない。
 
@@ -77,7 +77,6 @@ codex-cli 0.179.0と0.180.0の`codex app-server`へ、loopbackの擬似APIを指
 codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`でschemaを生成した。
 生成された`v2/ThreadStartParams.json`と`v2/ThreadResumeParams.json`は、どちらも`baseInstructions`と`developerInstructions`を受理する。
 ベース指示の差替えと既存のdeveloper指示の配送を併用できる。
-外部モデルに回答させて確かめた結果は含まない。
 再検証はCodexのバージョンを`codex --version`で確認し、同じ公開コマンドが生成する両schemaで行う。
 
 ## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日

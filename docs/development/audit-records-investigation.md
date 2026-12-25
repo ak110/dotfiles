@@ -19,7 +19,6 @@ JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`comm
 `codex-rs/exec/src/cli.rs`の`--ephemeral`と`codex-rs/exec/src/lib.rs`の適用はセッションの永続化を抑止する。
 認証処理は`codex-rs/login/src/auth/manager.rs`と`codex-rs/login/src/auth/storage.rs`にあり、ChatGPTトークンの期限が5分以内か、最後のrefreshから8日を超える条件で更新し、認証ストレージへ保存する。
 `--ephemeral`はこの更新・保存を抑止しない。
-実機でrefreshを新たに起こす観測は行っていない。
 
 再検証では同じ公式タグのCLIオプション、execへの適用、認証更新条件と保存処理を対応付けて読む。
 実機で測定する場合は公開された状態隔離手段と通常認証の成立を先に確認し、同じ実体のmtimeなどを前後で比較する。
