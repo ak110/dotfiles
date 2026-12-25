@@ -80,7 +80,7 @@ async def test_wait_skips_initial_result_and_returns_auto_resumed_result(
         session = await _start(manager, tmp_path, monkeypatch)
         wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("task-1"))
-        client.emit(ResultMessage("状態: completed\n結果: 初回結果"))
+        client.emit(ResultMessage("待機中: task-1"))
         await _await_state(lambda: session.awaiting_auto_resume)
 
         assert wait_task.done() is False
@@ -140,7 +140,7 @@ async def test_claude_collects_background_wait_before_holding_result(
         else:
             output.write_text(terminal, encoding="utf-8")
         client.emit(TaskUpdatedMessage("wait-job", "completed"))
-        client.emit(ResultMessage("待機中: remaining-child" if remaining == "child" else "状態: completed\n結果: 実装完了"))
+        client.emit(ResultMessage(f"待機中: remaining-{remaining}" if remaining else "状態: completed\n結果: 実装完了"))
         await _await_state(lambda: session.turn_completed or session.awaiting_auto_resume)
 
         assert child not in session.live_child_session_ids
@@ -242,14 +242,14 @@ async def test_pending_result_is_finalized_without_auto_resume(
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
         client.emit(TaskStartedMessage("task-1"))
-        client.emit(ResultMessage("状態: completed\n結果: 保留結果"))
+        client.emit(ResultMessage("待機中: task-1"))
         await _await_state(lambda: session.awaiting_auto_resume)
         if completion == "stream_end":
             client.end_stream()
 
         result = await manager_conversation.wait(manager)
 
-        assert result["agent_message"] == "状態: completed\n結果: 保留結果"
+        assert result["agent_message"] == "待機中: task-1"
         assert result["error"] == {"unfinishedBackgroundTasks": ["task-1"], "heldResultFinalized": True}
         assert session.awaiting_auto_resume is False
         assert session.pending_result is None
@@ -266,13 +266,13 @@ async def test_kill_interrupts_while_initial_result_is_pending(
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
         client.emit(TaskStartedMessage("task-1"))
-        client.emit(ResultMessage("状態: completed\n結果: 初回結果"))
+        client.emit(ResultMessage("待機中: task-1"))
         await _await_state(lambda: session.awaiting_auto_resume)
 
         result = await manager.kill(session.session_id, timeout=1)
 
         assert result["status"] == "interrupted"
-        assert result["agent_message"] == "状態: completed\n結果: 初回結果"
+        assert result["agent_message"] == "待機中: task-1"
         assert result["error"] == {"unfinishedBackgroundTasks": ["task-1"], "heldResultFinalized": True}
         assert result["kill_requested"] is True
         assert client.interrupts == 1
@@ -348,7 +348,7 @@ async def test_new_reply_can_auto_resume_after_prior_auto_resume(
         session = await _start(manager, tmp_path, monkeypatch)
         if initial_auto_resume:
             client.emit(TaskStartedMessage("task-1"))
-            client.emit(ResultMessage("状態: completed\n結果: 初回結果"))
+            client.emit(ResultMessage("待機中: task-1"))
             client.emit(TaskNotificationMessage("task-1", "completed"))
             client.emit(ResultMessage("状態: completed\n結果: 再開結果", origin={"kind": "task-notification"}))
         else:
@@ -359,7 +359,7 @@ async def test_new_reply_can_auto_resume_after_prior_auto_resume(
         assert response["delivery"] == "reply_started"
 
         client.emit(TaskStartedMessage("task-2"))
-        client.emit(ResultMessage("状態: completed\n結果: 次の初回結果"))
+        client.emit(ResultMessage("待機中: task-2"))
         await _await_state(lambda: session.awaiting_auto_resume)
         client.emit(TaskNotificationMessage("task-2", "completed"))
         client.emit(ResultMessage("状態: completed\n結果: 次の再開結果", origin={"kind": "task-notification"}))
