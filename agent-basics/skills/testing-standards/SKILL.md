@@ -99,6 +99,11 @@ Playwright Test v1系とPythonバインディングで画面結果を安定し�
 
 - ロケーターとアサーション: ロールとアクセシブル名を優先（次点`testId`、DOM階層依存は最終手段）し、Web-first assertionsや`expect().toPass()`で自動待機する。
   `waitForTimeout`・`networkidle`・自作ループは使わず、初期表示後の非同期反映を待ってから測定・操作し、VRTは`animations: 'disabled'`を付けて描画失敗を差分なしにしない。
+- 見えることは、要素があることとは別に確かめる: 画面ごとの主な操作は、見えて押せることを確かめる共通の試験を1つ作って当てる。
+  `toBeVisible`は透明（`opacity: 0`）の要素も見えると判定し（[公式の定義](https://playwright.dev/docs/actionability#visible)）、`click`も成功するため、ボタンが透明になって人に見えなくなっても試験は通る。
+  画面の準備（hydrationなど）が終わってから要素を画面内へスクロールし、透明は`checkVisibility({ opacityProperty: true })`、重なりと画面の外は要素の中心の点の`elementFromPoint`で見る。
+  横か`overflow: hidden`の要素の中がスクロールで動いた時は、使う人が見つけられない位置にあるため、画面の外とみなす（`elementFromPoint`だけでは合格する）。
+  スマートフォンでも使う画面では、PCとスマートフォンの両方の幅で当てる。
 - 分離・flaky対策・構成: テスト間の順序依存をなくし（対象外ログインは`storageState`再利用、対象外外部通信はNetwork API代用）、Page Object Modelは保守便益が上回る場面だけ採りCIはシャーディングで分割する。
   CIではトレース採取用に`retries`（ローカル0）と`failOnFlakyTests`および`trace: 'on-first-retry'`を設定する。
 - Pythonとの違い: 対象ブラウザーは、Playwright Testでは`projects`設定、Pythonではランナーのブラウザー指定とフィクスチャで決まる。
