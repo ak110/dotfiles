@@ -291,6 +291,7 @@ async def test_backend_terminal_boundary_checks_task_result(
             await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
     else:
         async with opencode.OpenCodeManager() as backend:
+            await backend.process_event(session, {"type": "text", "part": {"text": message}})
             backend.finish_process(session, 0, "", False)
     assert session.result_contract_recovery_pending is held
     assert session.result_available is not held

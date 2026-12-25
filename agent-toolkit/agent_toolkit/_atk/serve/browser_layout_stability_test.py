@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_layout_support import (
 )
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _CountedRoute,
     _pause_clock,
@@ -106,74 +107,68 @@ async def _assert_wi_search_loading_keeps_in_place(
 
 
 @routed_responses
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.cpu_limit(1.5, reason="WI画面で検索の入力と同期を実ブラウザーで行い、前後の位置を比べる")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/")
-    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    controls = page.locator("#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, .wi-entry-head)")
-    for mode in ("通常表示", "条件検索"):
-        await page.get_by_role("radio", name=mode, exact=True).click()
-        await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-        if mode == "条件検索":
-            await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_visible()
-        await _assert_wi_search_loading_keeps_in_place(
-            page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）"
-        )
-        await _assert_typing_keeps_in_place(page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）")
-    before = await element_boxes(controls)
-    refresh = page.locator("#refresh-button")
-    release = asyncio.Event()
-
-    async def hold_sync(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/api/sync", hold_sync)
-    try:
-        await refresh.click()
-        await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
-        await playwright.async_api.expect(refresh).to_be_focused()
-        assert_unmoved(before, await element_boxes(controls), context=f"WIの同期中（幅{width}）")
-    finally:
-        release.set()
-    await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
-    await playwright.async_api.expect(refresh).to_be_focused()
-    await page.unroute("**/api/sync", hold_sync)
-    assert_unmoved(before, await element_boxes(controls), context=f"WIの同期の完了後（幅{width}）")
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/")
+            await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+            controls = page.locator(
+                "#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, .wi-entry-head)"
+            )
+            for mode in ("通常表示", "条件検索"):
+                await page.get_by_role("radio", name=mode, exact=True).click()
+                await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+                if mode == "条件検索":
+                    await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_visible()
+                await _assert_wi_search_loading_keeps_in_place(
+                    page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）"
+                )
+                await _assert_typing_keeps_in_place(
+                    page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）"
+                )
+            before = await element_boxes(controls)
+            refresh = page.locator("#refresh-button")
+            async with _held(page, "**/api/sync", method="POST"):
+                await refresh.click()
+                await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
+                await playwright.async_api.expect(refresh).to_be_focused()
+                assert_unmoved(before, await element_boxes(controls), context=f"WIの同期中（幅{width}）")
+            await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
+            await playwright.async_api.expect(refresh).to_be_focused()
+            assert_unmoved(before, await element_boxes(controls), context=f"WIの同期の完了後（幅{width}）")
 
 
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_list_search_typing_keeps_panes_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_list_search_typing_keeps_panes_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    for path, search, item in (
-        ("/wi-processing-lists", "#plans-filter", "#screen-plans .file"),
-        ("/sessions", "#sessions-filter", "#screen-sessions .session-item"),
-    ):
-        await page.goto(screen_harness.base_url + path)
-        await page.locator(item).first.wait_for(state="visible")
-        fixed = page.locator(f"{search}, .app-header, main h2:not(.visually-hidden)")
-        await _assert_typing_keeps_in_place(page.locator(search), fixed, "a", f"{path}の検索（幅{width}）")
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            for path, search, item in (
+                ("/wi-processing-lists", "#plans-filter", "#screen-plans .file"),
+                ("/sessions", "#sessions-filter", "#screen-sessions .session-item"),
+            ):
+                await page.goto(screen_harness.base_url + path)
+                await page.locator(item).first.wait_for(state="visible")
+                fixed = page.locator(f"{search}, .app-header, main h2:not(.visually-hidden)")
+                await _assert_typing_keeps_in_place(page.locator(search), fixed, "a", f"{path}の検索（幅{width}）")
 
 
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_process_loop_tabs_do_not_push_the_status(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_process_loop_tabs_do_not_push_the_status(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/process-loop")
-    summary = page.locator("#process-loop-status-summary")
-    await playwright.async_api.expect(summary).not_to_contain_text("取得中")
-    fixed = page.locator("#process-loop-status, #process-loop-status-summary")
-    before = await element_boxes(fixed)
-    await page.locator("#process-loop-intervene-button").click()
-    await playwright.async_api.expect(page.locator("#process-loop-intervene-form")).to_be_visible()
-    assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの介入のタブを開く（幅{width}）")
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/process-loop")
+            summary = page.locator("#process-loop-status-summary")
+            await playwright.async_api.expect(summary).not_to_contain_text("取得中")
+            fixed = page.locator("#process-loop-status, #process-loop-status-summary")
+            before = await element_boxes(fixed)
+            await page.locator("#process-loop-intervene-button").click()
+            await playwright.async_api.expect(page.locator("#process-loop-intervene-form")).to_be_visible()
+            assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの介入のタブを開く（幅{width}）")
 
 
 @contextlib.asynccontextmanager
@@ -208,26 +203,26 @@ async def _held(
 
 
 @routed_responses
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/usage")
-    refresh = page.locator("#usage-refresh")
-    await playwright.async_api.expect(refresh).to_be_enabled()
-    fixed = page.locator("#usage-refresh, .usage-official-links, #usage-payg-heading")
-    before = await element_boxes(fixed)
-    async with _held(page, "**/api/usage/refresh", method="POST") as held:
-        await refresh.click()
-        await held.wait()
-        await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
-        await playwright.async_api.expect(refresh).to_be_focused()
-        assert await refresh.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
-        assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得中（幅{width}）")
-    await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
-    await playwright.async_api.expect(refresh).to_be_focused()
-    assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得の完了後（幅{width}）")
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage")
+            refresh = page.locator("#usage-refresh")
+            await playwright.async_api.expect(refresh).to_be_enabled()
+            fixed = page.locator("#usage-refresh, .usage-official-links, #usage-payg-heading")
+            before = await element_boxes(fixed)
+            async with _held(page, "**/api/usage/refresh", method="POST") as held:
+                await refresh.click()
+                await held.wait()
+                await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
+                await playwright.async_api.expect(refresh).to_be_focused()
+                assert await refresh.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
+                assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得中（幅{width}）")
+            await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
+            await playwright.async_api.expect(refresh).to_be_focused()
+            assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得の完了後（幅{width}）")
 
 
 _ROW_BOXES_SCRIPT = """buttons => buttons.filter(button => button.getClientRects().length).map(button => {
@@ -242,42 +237,42 @@ async def _boxes_in_row(buttons: playwright.async_api.Locator) -> dict[str, dict
 
 
 @routed_responses
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.cpu_limit(1.5, reason="WIの追加と詳細の操作を処理中で止め、処理中と完了後のボタンの寸法を実ブラウザーで比べる")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/")
-    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    await page.locator("#create-button").click()
-    await page.locator("#create-content").fill("# 処理中のボタンの寸法を測る")
-    submit = page.locator("#create-submit-button")
-    buttons = page.locator("#create-form .dialog-footer button")
-    before = await _boxes_in_row(buttons)
-    async with _held(page, "**/api/entries", method="POST", fail=True) as held:
-        await submit.click()
-        await held.wait()
-        await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "true")
-        assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の処理中（幅{width}）")
-    await playwright.async_api.expect(submit).not_to_have_attribute("aria-busy", "true")
-    assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の完了後（幅{width}）")
-    await page.locator("#create-cancel-button").click()
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/")
+            await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+            await page.locator("#create-button").click()
+            await page.locator("#create-content").fill("# 処理中のボタンの寸法を測る")
+            submit = page.locator("#create-submit-button")
+            buttons = page.locator("#create-form .dialog-footer button")
+            before = await _boxes_in_row(buttons)
+            async with _held(page, "**/api/entries", method="POST", fail=True) as held:
+                await submit.click()
+                await held.wait()
+                await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "true")
+                assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の処理中（幅{width}）")
+            await playwright.async_api.expect(submit).not_to_have_attribute("aria-busy", "true")
+            assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の完了後（幅{width}）")
+            await page.locator("#create-cancel-button").click()
 
-    await page.locator('#entry-list .entry-select[data-key="awi.md"]').click()
-    detail = page.locator("#detail-dialog")
-    adopt = detail.locator("#adopt-button")
-    await playwright.async_api.expect(adopt).to_be_visible()
-    buttons = detail.locator(".detail-footer button")
-    before = await _boxes_in_row(buttons)
-    async with _held(page, "**/api/entries/hold", method="POST", fail=True) as held:
-        await detail.locator("#hold-button").evaluate("button => button.click()")
-        await held.wait()
-        await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
-        assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の処理中（幅{width}）")
-    await playwright.async_api.expect(detail.locator("#hold-button")).not_to_have_attribute("aria-busy", "true")
-    assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の完了後（幅{width}）")
-    await page.keyboard.press("Escape")
+            await page.locator('#entry-list .entry-select[data-key="awi.md"]').click()
+            detail = page.locator("#detail-dialog")
+            adopt = detail.locator("#adopt-button")
+            await playwright.async_api.expect(adopt).to_be_visible()
+            buttons = detail.locator(".detail-footer button")
+            before = await _boxes_in_row(buttons)
+            async with _held(page, "**/api/entries/hold", method="POST", fail=True) as held:
+                await detail.locator("#hold-button").evaluate("button => button.click()")
+                await held.wait()
+                await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
+                assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の処理中（幅{width}）")
+            await playwright.async_api.expect(detail.locator("#hold-button")).not_to_have_attribute("aria-busy", "true")
+            assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の完了後（幅{width}）")
+            await page.keyboard.press("Escape")
 
 
 @routed_responses
@@ -324,88 +319,89 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
 
 
 @routed_responses
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     filename = "question.md"
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     record.write_text(
         json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": f"{filename} を確認"}]}}) + "\n",
         encoding="utf-8",
     )
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="claude"]').click()
-    await _show_all_events(page)
-    link = page.locator("#detail .kind-tool_result summary").get_by_role("link", name=filename).first
-    await playwright.async_api.expect(link).to_be_visible()
-    dialog = page.locator(".wi-reference-dialog").first
-    parts = dialog.locator(":is(.dialog-frame, .dialog-header, .dialog-close, .dialog-body, .dialog-footer)")
-    async with _held(page, f"**/api/entries/{filename}*") as held:
-        await link.click()
-        await held.wait()
-        await playwright.async_api.expect(dialog.locator(".inline-loading")).to_be_visible()
-        await playwright.async_api.expect(dialog.get_by_role("button", name="このWIを開く")).to_have_count(0)
-        loading = await element_boxes(parts)
-    await playwright.async_api.expect(dialog.get_by_role("button", name="このWIを開く")).to_be_visible()
-    assert_unmoved(loading, await element_boxes(parts), context=f"参照のWIの読み込みの前後（幅{width}）")
-    await page.keyboard.press("Escape")
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            await _show_all_events(page)
+            link = page.locator("#detail .kind-tool_result summary").get_by_role("link", name=filename).first
+            await playwright.async_api.expect(link).to_be_visible()
+            dialog = page.locator(".wi-reference-dialog").first
+            parts = dialog.locator(":is(.dialog-frame, .dialog-header, .dialog-close, .dialog-body, .dialog-footer)")
+            async with _held(page, f"**/api/entries/{filename}*") as held:
+                await link.click()
+                await held.wait()
+                await playwright.async_api.expect(dialog.locator(".inline-loading")).to_be_visible()
+                await playwright.async_api.expect(dialog.get_by_role("button", name="このWIを開く")).to_have_count(0)
+                loading = await element_boxes(parts)
+            await playwright.async_api.expect(dialog.get_by_role("button", name="このWIを開く")).to_be_visible()
+            assert_unmoved(loading, await element_boxes(parts), context=f"参照のWIの読み込みの前後（幅{width}）")
+            await page.keyboard.press("Escape")
 
 
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/process-loop")
-    await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
-    await page.locator("#process-loop-log-button").click()
-    await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
-    texts = await element_boxes(page.locator(".process-loop-status-tools > :not([hidden])").first)
-    await page.locator("#process-loop-intervene-button").click()
-    first = page.locator("#process-loop-intervene-form > :not([hidden])").first
-    framed = await first.evaluate("element => element.classList.contains('ui-notice')")
-    box = next(iter((await element_boxes(first)).values()))
-    texts["介入のタブの最初の要素"] = {**box, "contentLeft": box["left"] if framed else box["contentLeft"]}
-    assert_aligned(texts, context=f"process-loopの本文の左端（幅{width}）", check_width=False, edge="contentLeft")
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/process-loop")
+            await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
+            await page.locator("#process-loop-log-button").click()
+            await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
+            texts = await element_boxes(page.locator(".process-loop-status-tools > :not([hidden])").first)
+            await page.locator("#process-loop-intervene-button").click()
+            first = page.locator("#process-loop-intervene-form > :not([hidden])").first
+            framed = await first.evaluate("element => element.classList.contains('ui-notice')")
+            box = next(iter((await element_boxes(first)).values()))
+            texts["介入のタブの最初の要素"] = {**box, "contentLeft": box["left"] if framed else box["contentLeft"]}
+            assert_aligned(texts, context=f"process-loopの本文の左端（幅{width}）", check_width=False, edge="contentLeft")
 
-    await page.goto(screen_harness.base_url + "/agents")
-    host = page.locator("#agents-hosts > section").first
-    await host.locator(".agent-host-heading").wait_for(state="visible")
-    await host.locator(".empty-state, .agent-list").first.wait_for(state="visible")
-    edges = host.locator(":scope > .agent-host-heading, .empty-state, .agent-list > li:first-child")
-    assert_aligned(
-        await element_boxes(edges),
-        context=f"エージェントのホストの見出しと本文の左端（幅{width}）",
-        check_width=False,
-        edge="contentLeft",
-    )
+            await page.goto(screen_harness.base_url + "/agents")
+            host = page.locator("#agents-hosts > section").first
+            await host.locator(".agent-host-heading").wait_for(state="visible")
+            await host.locator(".empty-state, .agent-list").first.wait_for(state="visible")
+            edges = host.locator(":scope > .agent-host-heading, .empty-state, .agent-list > li:first-child")
+            assert_aligned(
+                await element_boxes(edges),
+                context=f"エージェントのホストの見出しと本文の左端（幅{width}）",
+                check_width=False,
+                edge="contentLeft",
+            )
 
 
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    placements = {}
-    for path, item in (
-        ("/wi-processing-lists", "#screen-plans .file"),
-        ("/sessions", "#screen-sessions .session-item"),
-    ):
-        await page.goto(screen_harness.base_url + path)
-        await page.locator(item).first.wait_for(state="visible")
-        placements[path] = await page.locator(f"{item} .pane-item-meta").evaluate_all(
-            """metas => metas.map(meta => {
-              const [host, date] = [meta.firstElementChild, meta.lastElementChild].map(node => node.getBoundingClientRect());
-              const item = meta.closest(".pane-item").getBoundingClientRect();
-              return {hostLeft: Math.round(host.left - item.left), gap: Math.round(date.left - host.right)};
-            })"""
-        )
-        assert placements[path], path
-    assert {tuple(row.values()) for rows in placements.values() for row in rows} == {
-        tuple(placements["/sessions"][0].values())
-    }, (width, placements)
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            placements = {}
+            for path, item in (
+                ("/wi-processing-lists", "#screen-plans .file"),
+                ("/sessions", "#screen-sessions .session-item"),
+            ):
+                await page.goto(screen_harness.base_url + path)
+                await page.locator(item).first.wait_for(state="visible")
+                placements[path] = await page.locator(f"{item} .pane-item-meta").evaluate_all(
+                    """metas => metas.map(meta => {
+                      const [host, date] = [meta.firstElementChild, meta.lastElementChild]
+                        .map(node => node.getBoundingClientRect());
+                      const item = meta.closest(".pane-item").getBoundingClientRect();
+                      return {hostLeft: Math.round(host.left - item.left), gap: Math.round(date.left - host.right)};
+                    })"""
+                )
+                assert placements[path], path
+            assert {tuple(row.values()) for rows in placements.values() for row in rows} == {
+                tuple(placements["/sessions"][0].values())
+            }, (width, placements)
 
 
 _IDENTIFIER_SCREENS = (
@@ -420,22 +416,22 @@ _IDENTIFIER_SCREENS = (
 
 
 @routed_responses
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.cpu_limit(2.0, reason="7画面を順に読み込み、識別子の行数を実ブラウザーで測る")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
 
     async def stale_status(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
         await route.fulfill(response=response, json={**await response.json(), "stale": True})
 
     await page.route("**/api/process-loop/status*", stale_status)
-    for path, ready, minimum in _IDENTIFIER_SCREENS:
-        await page.goto(screen_harness.base_url + path)
-        await page.locator(ready).first.wait_for(state="visible")
-        await assert_identifiers_unbroken(page, context=f"{path}（幅{width}）", minimum=minimum)
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            for path, ready, minimum in _IDENTIFIER_SCREENS:
+                await page.goto(screen_harness.base_url + path)
+                await page.locator(ready).first.wait_for(state="visible")
+                await assert_identifiers_unbroken(page, context=f"{path}（幅{width}）", minimum=minimum)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -472,28 +468,28 @@ _TOGGLE_SCRIPT = """events => events.map((event, index) => {
 })"""
 
 
-@pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_event_toggle_keeps_headings_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_session_event_toggle_keeps_headings_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="codex"]').click()
-    await _show_all_events(page)
-    events = page.locator("#detail > details.event")
-    await playwright.async_api.expect(events.first).to_be_visible()
-    results = await events.evaluate_all(_TOGGLE_SCRIPT)
-    assert {result["open"] for result in results} == {True, False}, results
-    moved = [
-        result
-        for result in results
-        if any(
-            abs(before - after) > TOLERANCE
-            for row_before, row_after in zip(result["before"], result["after"], strict=True)
-            for before, after in zip(row_before, row_after, strict=True)
-        )
-    ]
-    assert not moved, f"幅{width}で開閉により見出しか上の発話が動いた: {moved}"
+    for width in _WIDTHS:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="codex"]').click()
+            await _show_all_events(page)
+            events = page.locator("#detail > details.event")
+            await playwright.async_api.expect(events.first).to_be_visible()
+            results = await events.evaluate_all(_TOGGLE_SCRIPT)
+            assert {result["open"] for result in results} == {True, False}, results
+            moved = [
+                result
+                for result in results
+                if any(
+                    abs(before - after) > TOLERANCE
+                    for row_before, row_after in zip(result["before"], result["after"], strict=True)
+                    for before, after in zip(row_before, row_after, strict=True)
+                )
+            ]
+            assert not moved, f"幅{width}で開閉により見出しか上の発話が動いた: {moved}"
 
 
 @routed_responses
@@ -619,27 +615,29 @@ async def test_session_edges_do_not_move(screen_harness: _ScreenHarness) -> None
     assert_unmoved(short, await element_boxes(buttons), context="短い記録に長い発話が加わったとき")
 
 
-@pytest.mark.parametrize("width", [1280, 320])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_search_does_not_move_the_other_controls(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_session_search_does_not_move_the_other_controls(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 800})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="claude"]').click()
-    await page.locator("#detail .event").first.wait_for(state="visible")
-    controls = page.locator("#session-search, .reading-navigation button, .reading-options button, .reading-options label")
-    # 帯は画面の上端に留まるため、帯の左上からの位置で比べる。 pyfltr: allow-comment(判断の理由)
-    places = """nodes => {
-      const bar = document.querySelector("#session-reading").getBoundingClientRect();
-      return nodes.map(node => {
-        const box = node.getBoundingClientRect();
-        return [box.x - bar.x, box.y - bar.y, box.width, box.height].map(Math.round);
-      });
-    }"""
-    before = await controls.evaluate_all(places)
-    await page.locator("#session-search").fill("発話")
-    await playwright.async_api.expect(page.locator("#session-search-count")).to_have_text(re.compile("件"))
-    assert await controls.evaluate_all(places) == before
+    for width in [1280, 320]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            await page.locator("#detail .event").first.wait_for(state="visible")
+            controls = page.locator(
+                "#session-search, .reading-navigation button, .reading-options button, .reading-options label"
+            )
+            # 帯は画面の上端に留まるため、帯の左上からの位置で比べる。 pyfltr: allow-comment(判断の理由)
+            places = """nodes => {
+              const bar = document.querySelector("#session-reading").getBoundingClientRect();
+              return nodes.map(node => {
+                const box = node.getBoundingClientRect();
+                return [box.x - bar.x, box.y - bar.y, box.width, box.height].map(Math.round);
+              });
+            }"""
+            before = await controls.evaluate_all(places)
+            await page.locator("#session-search").fill("発話")
+            await playwright.async_api.expect(page.locator("#session-search-count")).to_have_text(re.compile("件"))
+            assert await controls.evaluate_all(places) == before
 
 
 @pytest.mark.parametrize("width", [1280, 360])

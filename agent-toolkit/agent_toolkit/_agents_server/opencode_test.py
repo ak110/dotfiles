@@ -8,10 +8,11 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import agent_operations, launch_prompts, opencode, session_errors
+from agent_toolkit._agents_server import agent_operations, launch_prompts, opencode, runner, runner_test, session_errors
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import config
+from agent_toolkit._common import agents_db
 from agent_toolkit._testing import agents_server_support, manager_conversation
 
 _CREATE_PROCESS = asyncio.create_subprocess_exec
@@ -249,3 +250,250 @@ async def test_public_start_uses_configured_candidate_and_fallback(
         if case == "auth-failure":
             assert response["excluded_candidates"][0]["engine"] == "opencode"
             assert "authentication failed" in response["excluded_candidates"][0]["reason"]
+
+
+# OpenCode 1.19.6の`run --format json`を、応答を固定した接続先につないで得た出力から、判定に使う項目だけを残した記録。
+# pyfltr: allow-comment(外部制約)
+_OVERFLOW = {"type": "error", "error": {"name": "ContextOverflowError", "data": {"message": "Input exceeds context window"}}}
+_API_ERROR = {"type": "error", "error": {"name": "APIError", "data": {"message": "bad request example", "statusCode": 400}}}
+_CONTINUE = {
+    "type": "text",
+    "part": {
+        "type": "text",
+        "synthetic": True,
+        "metadata": {"compaction_continue": True},
+        "text": "Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.",
+    },
+}
+_START = {"type": "step_start", "part": {"type": "step-start"}}
+_TOOL = {"type": "tool_use", "part": {"type": "tool", "tool": "bash", "state": {"status": "completed", "input": {}}}}
+_KILLED = {"signal": "SIGKILL"}
+_POSIX_SIGNAL = pytest.mark.skipif(os.name == "nt", reason="POSIXの強制終了のシグナルを使う")
+_FINAL = "状態: completed\n結果: 完了\n"
+
+_REPLAY = """#!{python}
+import json
+import os
+import signal
+import sys
+import time
+
+sys.stdin.buffer.read()
+turns = json.loads(open(os.environ["OPENCODE_REPLAY"], encoding="utf-8").read())
+events, code = turns[1 if "--session" in sys.argv else 0]
+for event in events:
+    if "sleep" in event:
+        time.sleep(event["sleep"])
+    elif "wait" in event:
+        while not os.path.exists(event["wait"]):
+            time.sleep(0.01)
+    elif "signal" in event:
+        os.kill(os.getpid(), getattr(signal, event["signal"]))
+    else:
+        print(json.dumps(dict(event, sessionID="ses_example")), flush=True)
+sys.exit(code)
+"""
+
+
+def _text(text: str) -> dict[str, Any]:
+    return {"type": "text", "part": {"type": "text", "text": text}}
+
+
+def _finish(reason: str = "stop") -> dict[str, Any]:
+    return {"type": "step_finish", "part": {"type": "step-finish", "reason": reason, "tokens": {"total": 15}}}
+
+
+_WORK = [_START, _text("作業中\n"), _TOOL, _finish("tool-calls")]
+_CUT = [_START, _OVERFLOW, _text("途中で切れた本文")]
+_SUMMARY = [_START, _text("状態: completed\n結果: 圧縮の要約"), _finish()]
+_ANSWER = [_START, _text(_FINAL), _finish()]
+
+
+def _replay(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *turns: tuple[list[dict[str, Any]], int]) -> None:
+    script = tmp_path / "replay.py"
+    script.write_text(_REPLAY.format(python=sys.executable), encoding="utf-8")
+    record = tmp_path / "replay.json"
+    record.write_text(json.dumps(turns), encoding="utf-8")
+    monkeypatch.setenv("OPENCODE_REPLAY", str(record))
+    monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
+    build = opencode.build_command
+    monkeypatch.setattr(
+        opencode.OpenCodeManager,
+        "build_command",
+        staticmethod(lambda *args: [sys.executable, str(script), *build(*args)[1:]]),
+    )
+
+
+@pytest.mark.windows
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        pytest.param([*_CUT, *_SUMMARY, _CONTINUE, *_ANSWER], _FINAL, id="partial-text"),
+        pytest.param([*_WORK, _OVERFLOW, *_SUMMARY, _CONTINUE, *_ANSWER], f"作業中\n{_FINAL}", id="after-tool"),
+        pytest.param([_OVERFLOW, *_SUMMARY, *_ANSWER], _FINAL, id="request-replayed-without-notice"),
+        pytest.param([_API_ERROR, *_ANSWER], _FINAL, id="other-error"),
+    ],
+)
+async def test_turn_that_continues_after_an_error_returns_only_the_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]], message: str
+) -> None:
+    _replay(tmp_path, monkeypatch, (events, 1))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("依頼", str(tmp_path), "local/qwen")
+        await _finished(manager, session)
+    assert (session.status, session.error, session.agent_message) == ("completed", None, message)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answered", [False, True])
+async def test_compaction_without_an_error_keeps_its_summary_out_of_the_result(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answered: bool
+) -> None:
+    before, after = (_ANSWER, [_START, _finish()]) if answered else (_WORK, _ANSWER)
+    _replay(tmp_path, monkeypatch, ([*before, *_SUMMARY, _CONTINUE, *after], 0))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("依頼", str(tmp_path), "local/qwen")
+        await _finished(manager, session)
+    assert (session.status, session.agent_message) == ("completed", _FINAL if answered else f"作業中\n{_FINAL}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "events",
+    [
+        pytest.param([*_WORK, _OVERFLOW, *_SUMMARY], id="summary-only"),
+        pytest.param([*_WORK, _OVERFLOW, *_SUMMARY, _CONTINUE, _START, _finish()], id="empty-answer"),
+    ],
+)
+async def test_missing_answer_after_compaction_is_reported_as_lost(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]]
+) -> None:
+    _replay(tmp_path, monkeypatch, (events, 1))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("依頼", str(tmp_path), "local/qwen")
+        await _finished(manager, session)
+    assert (session.status, session.agent_message) == ("failed", "作業中\n")
+    assert "結果が失われた" in session.error["message"] and "追送" in session.error["next_action"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("events", "code", "reason"),
+    [
+        pytest.param([*_ANSWER, _API_ERROR], 1, "bad request example", id="text-error"),
+        pytest.param([*_ANSWER, _API_ERROR], 0, "bad request example", id="text-error-exit-0"),
+        pytest.param(_CUT, 1, "ContextOverflowError", id="error-text"),
+        pytest.param([*_WORK, _OVERFLOW, _TOOL], 1, "ContextOverflowError", id="error-tool"),
+        pytest.param([*_CUT, *_SUMMARY, _CONTINUE, _START, _API_ERROR], 1, "bad request example", id="second-error"),
+        pytest.param([*_ANSWER], 3, "exit=3", id="nonzero-exit"),
+        pytest.param([*_CUT, *_SUMMARY, _CONTINUE, *_WORK], 1, "exit=1", id="stopped-while-working"),
+        pytest.param([*_CUT, _KILLED], 0, "ContextOverflowError", id="error-text-killed", marks=_POSIX_SIGNAL),
+        pytest.param([*_CUT, *_SUMMARY, _KILLED], 0, "exit=-9", id="killed-after-compaction", marks=_POSIX_SIGNAL),
+    ],
+)
+async def test_turn_without_a_successful_end_fails_with_its_cause(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]], code: int, reason: str
+) -> None:
+    _replay(tmp_path, monkeypatch, (events, code))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("依頼", str(tmp_path), "local/qwen")
+        await _finished(manager, session)
+    assert session.status == "failed" and reason in session.error["message"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_error_of_an_ended_turn_does_not_reach_the_followup(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, interrupted: bool
+) -> None:
+    first = [*_CUT, {"sleep": 60}] if interrupted else _CUT
+    _replay(tmp_path, monkeypatch, (first, 1), (_ANSWER, 0))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("依頼", str(tmp_path), "local/qwen")
+        if interrupted:
+            async with manager._condition:
+                await manager._condition.wait_for(lambda: bool(session.agent_message))
+            await manager.interrupt(session)
+        await _finished(manager, session)
+        assert session.status == ("interrupted" if interrupted else "failed")
+        await manager.send_message(session, "続き")
+        await _finished(manager, session)
+    assert (session.status, session.error, session.agent_message) == ("completed", None, _FINAL)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("events", "reason"),
+    [
+        pytest.param([*_WORK, _START, _API_ERROR, _text("途中")], "bad request example", id="unrecovered"),
+        pytest.param([*_CUT, _START, _text("途中")], None, id="continuing"),
+        pytest.param([*_CUT, *_SUMMARY, _CONTINUE, _START, _text("途中")], None, id="recovered"),
+    ],
+)
+async def test_interrupt_keeps_an_error_that_the_turn_has_not_continued_from(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]], reason: str | None
+) -> None:
+    _replay(tmp_path, monkeypatch, ([*events, {"sleep": 60}], 0))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("依頼", str(tmp_path), "local/qwen")
+        async with manager._condition:
+            await manager._condition.wait_for(lambda: session.progress == "途中")
+        await manager.interrupt(session)
+    assert session.status == "interrupted"
+    assert session.error is None if reason is None else reason in session.error["message"]
+
+
+def _order_runner_around_the_error(monkeypatch: pytest.MonkeyPatch, looked: pathlib.Path | None) -> None:
+    handled: list[str] = []
+    process_event = opencode.OpenCodeManager.process_event
+    step = runner.Runner._step
+
+    async def handle(self: opencode.OpenCodeManager, session: SessionState, payload: dict[str, Any]) -> bool:
+        result = await process_event(self, session, payload)
+        if handled or payload["type"] == "error":
+            handled.append(payload["type"])
+        return result
+
+    async def look(self: runner.Runner) -> bool:
+        if looked is None and len(handled) == 1:
+            return False
+        sees_error = bool(handled) and all(task.done() for task in self._all_tasks())
+        result = await step(self)
+        if looked is not None and sees_error:
+            looked.touch()
+        return result
+
+    monkeypatch.setattr(opencode.OpenCodeManager, "process_event", handle)
+    monkeypatch.setattr(runner.Runner, "_step", look)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize(
+    ("looks_between", "continues"),
+    [
+        pytest.param(False, False, id="ends-before-the-runner-looks"),
+        pytest.param(False, True, id="continues-before-the-runner-looks"),
+        pytest.param(True, True, id="continues-after-the-runner-looks"),
+    ],
+)
+def test_runner_waits_for_the_process_to_decide_after_an_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, looks_between: bool, continues: bool
+) -> None:
+    looked = tmp_path / "looked"
+    pause = [{"wait": str(looked)}] if looks_between else []
+    rest = [*_SUMMARY, _CONTINUE, *_ANSWER] if continues else []
+    _replay(tmp_path, monkeypatch, ([*_WORK, _START, _OVERFLOW, *pause, _text("途中"), *rest], 1))
+    _order_runner_around_the_error(monkeypatch, looked if looks_between else None)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _CREATE_PROCESS)
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
+    runner_test._create(tmp_path, model_type="opencode:local/qwen@high")
+    assert runner.run(runner_test._AGENT) == 0
+    with agents_db.connect() as connection:
+        (report,) = agents_db.pending_reports(connection, [runner_test._AGENT])
+    result = json.loads(report["body"])
+    if continues:
+        assert (result["status"], result["agent_message"]) == ("completed", f"作業中\n{_FINAL}")
+    else:
+        assert result["status"] == "failed" and "ContextOverflowError" in result["error"]["message"]

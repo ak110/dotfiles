@@ -17,6 +17,7 @@ from agent_toolkit._atk import (
     lane_merge_preflight,
     lane_publication,
     lane_records,
+    merge_queue_settings,
     wait_ci_forge,
     wait_ci_records,
 )
@@ -206,6 +207,10 @@ def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: 
     except (*_ERRORS, wait_ci_records.RunListError) as error:
         return f"判定不能（CIの状態を照会できない: {error}）"
     if ci.state is commit_ci.State.UNREGISTERED:
+        # マージキューを使うリポジトリは、引き渡しの枝をpushの前に手元で検証し、CIを動かさない場合がある。
+        # pyfltr: allow-comment(判断の理由)
+        if branch.startswith("handoff/") and merge_queue_settings.settings(work, args.candidate) is not None:
+            return None
         return "判定不能（先端のCIの記録がない）"
     if ci.running:
         return "使用中（CIが未完了）"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 from collections.abc import Mapping
@@ -11,6 +12,12 @@ from agent_toolkit._agents_server.cli_turn import CliTurnManager, finalize_turn,
 from agent_toolkit._agents_server.result_projection import action_detail
 from agent_toolkit._agents_server.state import LaunchKind, SessionState
 from agent_toolkit._common import host_homes, message_format
+
+_CONTINUING_REASONS = frozenset({"tool-calls", "unknown"})
+_LOST_RESULT = {
+    "message": "OpenCodeが会話を圧縮した後、最終の本文を返さずに終わったため、結果が失われた",
+    "next_action": "作業ツリーなどの成果を確かめ、結果の報告と残りの作業を同じ担当へ追送で依頼する",
+}
 
 
 def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
@@ -54,6 +61,74 @@ def system_prompt(launch_kind: LaunchKind) -> str:
     return "\n\n".join(sections)
 
 
+@dataclasses.dataclass
+class _Step:
+    summary: bool = False
+    text: str = ""
+    reason: str | None = None
+
+    @property
+    def ended(self) -> bool:
+        return self.reason is not None and self.reason not in _CONTINUING_REASONS
+
+
+@dataclasses.dataclass
+class _Turn:
+    """OpenCode 1.19.6は、文脈の上限を超えると`error`を出した後に会話を圧縮して続ける。
+
+    圧縮の要約は、`error`の次のstepか、`compaction_continue`の印を持つ定型文の直前のstepとして届く。
+    続けて完了した時も終了コードは1になる。 pyfltr: allow-comment(外部制約)
+    """
+
+    seq: int
+    steps: list[_Step] = dataclasses.field(default_factory=list)
+    error: dict[str, Any] | None = None
+    recovered: bool = False
+    compacting: bool = False
+    continuing: bool = False
+
+    @property
+    def message(self) -> str:
+        return "".join(step.text for step in self.steps if not step.summary)
+
+    @property
+    def lost(self) -> bool:
+        compacted = any(step.summary and step.ended for step in self.steps)
+        return compacted and not any(step.ended and step.text.strip() for step in self.steps if not step.summary)
+
+    def fail(self, error: Any) -> None:
+        self.error = {"message": error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)}
+        self.continuing = False
+        self.compacting |= isinstance(error, dict) and error.get("name") == "ContextOverflowError"
+
+    def start_step(self) -> None:
+        self.continuing = True
+        if self.error is not None and self.steps and self.steps[-1].reason is None:
+            self.steps.pop()
+        self.steps.append(_Step(summary=self.compacting))
+
+    def add_text(self, part: Mapping[str, Any]) -> None:
+        if part.get("synthetic") is True:
+            metadata = part.get("metadata")
+            if self.steps and isinstance(metadata, dict) and metadata.get("compaction_continue") is True:
+                self.steps[-1].summary = True
+            return
+        if not self.steps:
+            self.steps.append(_Step())
+        self.steps[-1].text += str(part.get("text") or "")
+
+    def finish_step(self, reason: object) -> None:
+        if not self.steps:
+            self.steps.append(_Step())
+        self.steps[-1].reason = str(reason)
+        self.recovered |= self.error is not None
+        self.error = None
+        self.compacting = False
+
+    def succeeded(self, returncode: int | None) -> bool:
+        return returncode == 0 or returncode == 1 and self.recovered and self.steps[-1].ended
+
+
 class OpenCodeManager(CliTurnManager):
     ENGINE = "opencode"
     NAME = "OpenCode CLI"
@@ -63,6 +138,16 @@ class OpenCodeManager(CliTurnManager):
     PROMPT_STDIN = True
     build_command = staticmethod(build_command)
     system_prompt = staticmethod(system_prompt)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._turns: dict[str, _Turn] = {}
+
+    def _turn(self, session: SessionState) -> _Turn:
+        turn = self._turns.get(session.session_id)
+        if turn is None or turn.seq != session.turn_seq:
+            turn = self._turns[session.session_id] = _Turn(session.turn_seq)
+        return turn
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
@@ -80,19 +165,19 @@ class OpenCodeManager(CliTurnManager):
         kind = payload.get("type")
         part = payload.get("part")
         part = part if isinstance(part, dict) else {}
+        turn = self._turn(session)
         if kind == "error":
-            error = payload.get("error")
-            message = error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)
-            finalize_turn(session, {"status": "failed", "agent_message": session.agent_message, "error": {"message": message}})
-            await self._notify_waiters()
-            return True
+            turn.fail(payload.get("error"))
+        elif kind == "step_start":
+            turn.start_step()
         if kind in {"text", "reasoning", "tool_use"}:
             session.observe_model_output()
             text = part.get("text")
-            if isinstance(text, str) and text:
+            if kind == "text":
+                turn.add_text(part)
+                session.agent_message = turn.message
+            if isinstance(text, str) and text and part.get("synthetic") is not True:
                 session.set_progress(text)
-                if kind == "text":
-                    session.agent_message += text
             if kind == "tool_use":
                 tool = str(part.get("tool") or "tool")
                 state = part.get("state")
@@ -102,18 +187,32 @@ class OpenCodeManager(CliTurnManager):
             session.touch()
             await self._notify_waiters()
         if kind == "step_finish":
+            turn.finish_step(part.get("reason"))
             tokens = part.get("tokens")
             if isinstance(tokens, dict):
                 total = context_usage.valid_number(tokens.get("total"))
                 context_usage.record_context_usage(session, total, None)
+        session.agent_message = turn.message
         return False
 
+    def interrupted_error(self, session: SessionState) -> dict[str, Any] | None:
+        turn = self._turn(session)
+        self._turns.pop(session.session_id, None)
+        return None if turn.continuing else turn.error
+
     def finish_process(self, session: SessionState, returncode: int | None, stderr: str, finalized: bool) -> None:
-        if finalized:
+        del finalized
+        turn = self._turn(session)
+        self._turns.pop(session.session_id, None)
+        error = turn.error
+        if error is None:
+            if not turn.succeeded(returncode) or not turn.message.strip() and not turn.lost:
+                raise session_errors.DelegateBackendError(
+                    f"OpenCode CLI returned no successful assistant output: exit={returncode}, stderr={stderr}"
+                )
+            error = dict(_LOST_RESULT) if turn.lost else None
+        if error is not None:
+            finalize_turn(session, {"status": "failed", "agent_message": turn.message, "error": error})
             return
-        if returncode != 0 or not session.agent_message.strip():
-            raise session_errors.DelegateBackendError(
-                f"OpenCode CLI returned no successful assistant output: exit={returncode}, stderr={stderr}"
-            )
-        finalize_turn(session, {"status": "completed", "agent_message": session.agent_message, "error": None})
+        finalize_turn(session, {"status": "completed", "agent_message": turn.message, "error": None})
         hold_for_children(session)

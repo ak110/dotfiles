@@ -17,11 +17,11 @@ Modsは、Claude Codeの画面やツール呼び出しを拡張するプラグ�
 
 ### 常時有効な仕組み
 
-セッション開始時とセッションの圧縮の後には、フックが入口スキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts.md#ルールの配置と配送)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
+セッション開始時とセッションの圧縮の後には、フックが最初に読むスキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[最初に読むスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts.md#ルールの配置と配送)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
 
 - 途中報告と完了の見分け方: 作業途中の報告は会話内Modが表示し、最後の回答はClaude Codeの通常テキストで表示される。
   完了は末尾の`以上で、このセッションの作業は全て終わった。`で見分けられる。
-  会話内の表示を担う`send_to_user`の本文検査が誤検出したときの扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/references/presentation.md#claude-codeの本文送信と再送)を参照
+  会話内の表示を担う`send_to_user`の本文チェックが誤検出したときの扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/references/presentation.md#claude-codeの本文送信と再送)を参照
 - フック仕様とCodex対応: 各フックの処理とホストごとの対応状況は[フックのホスト対応](codex-guide.md#フックのホスト対応)、Codexでの信頼操作は[フックの信頼確認](codex-guide.md#フックの信頼確認)を参照
 
 ### 手動で起動する主なスキル
@@ -30,10 +30,10 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 
 | スキル・引数 | 用途 |
 | --- | --- |
-| `agent-toolkit:atk-mode <作業> [入力]` | 作業の入口。作業は`add-awi-by-user`・`implement`・`process-user-comments`・`process-wi`・`process-loop`・`intervene`・`review-session`・`export-session`。例: `add-awi-by-user <要求>`、`process-wi [single-lane\|all-repos]` |
+| `agent-toolkit:atk-mode <作業> [入力]` | 各作業を起動する共通スキル。作業は`add-awi-by-user`・`implement`・`process-user-comments`・`process-wi`・`process-loop`・`intervene`・`review-session`・`export-session`。例: `add-awi-by-user <要求>`、`process-wi [single-lane\|all-repos]` |
 | `agent-toolkit:atk-mode implement --uwi <要求>` | 方針の確認の後の質問と完了報告を、端末ではなく1つのUWIで受け取る。`atk serve`で答えると続きが進む（会話は開いたままにする） |
 | `agent-toolkit:atk-mode review-session [着眼点]` | 現在のセッションを振り返り、原因と恒久対策をAWIとして登録する |
-| `agent-toolkit:atk-mode review-session batch` | 振り返り待ちのセッションをまとめて分析する（既定で自動起動。停止は`atk config set session_review_auto_start false`）。Claude Codeなどのエージェントがツール（シェル実行など）から直接起動した`claude`・`codex`のセッションは待ちに入らない（`atk run-skill`経由は入る） |
+| `agent-toolkit:atk-mode review-session batch` | 振り返り待ちのセッションをまとめて分析する（初期設定では自動起動。停止は`atk config set session_review_auto_start false`）。Claude Codeなどのエージェントがツール（シェル実行など）から直接起動した`claude`・`codex`のセッションは待ちに入らない（`atk run-skill`経由は入る） |
 | `agent-toolkit:atk-mode review-session meta`・`research`・`architecture`・`ablation` | 週次のメタ分析・外部情報調査・設計点検・指示の削減の試行（設定は次項） |
 | `agent-toolkit:atk-mode export-session` | Claude CodeとCodexのセッション記録をMarkdownへ出力する |
 | `agent-toolkit:continue [追加の指示]` | 利用上限や誤操作による割り込みで止まった作業を、中断前の指示に従って再開させる（ユーザーだけが起動でき、エージェントからは起動されない） |

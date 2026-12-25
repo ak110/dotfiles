@@ -66,7 +66,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   `atk run-script lane-run -- --record <所有登録> --model <モデル>`を使えるのは、マージキューを使わないリポジトリの通常1件を、統合先へ取り込める場所（そのリポジトリの公開担当の場所）で進めるときに限る。
   ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane submit`で渡す。
   `方針確認`の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
-  `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る経路を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
+  `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る別の箇所を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
   ユーザーコメントのある通常のAWIも、`lane-run`の担当には是正の原因と再発防止を調べる手順が届かないため、`exec`へ渡す。
   常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`を使わず`exec`へ渡す。
   並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える通常のAWIも同じ扱いとする。

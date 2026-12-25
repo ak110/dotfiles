@@ -87,11 +87,12 @@ def test_range_variables_are_read_by_the_tests() -> None:
 
 
 def test_candidate_ci_and_audit_run_the_selected_ranges() -> None:
-    job = _workflow("ci.yaml")["jobs"]["interleaving"]
-    assert job["needs"] == "common-ci-owner"
-    assert job["if"] == "needs.common-ci-owner.outputs.interleavings != ''"
+    call = _workflow("ci.yaml")["jobs"]["common-checks"]
+    assert call["with"]["interleavings"] == "${{ needs.common-ci-owner.outputs.interleavings }}"
+    job = _workflow("common-checks.yaml")["jobs"]["interleaving"]
+    assert job["if"] == "inputs.interleavings != ''"
     step = job["steps"][-1]
-    assert step["env"]["NAMES"] == "${{ needs.common-ci-owner.outputs.interleavings }}"
+    assert step["env"]["NAMES"] == "${{ inputs.interleavings }}"
     assert 'interleaving_checks.py run "${names[@]}"' in step["run"]
 
     jobs = _workflow("audit.yaml")["jobs"]

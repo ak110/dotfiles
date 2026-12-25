@@ -210,6 +210,8 @@ def _junit_nodes(data: bytes) -> tuple[list[str], int]:
 
 def _artifact_prefix(repo: str, job: str) -> str | None:
     if repo == "ak110/dotfiles":
+        # 再利用workflowのjobの名前には、呼び出し側のjobの名前が前に付く。 pyfltr: allow-comment(外部制約)
+        job = job.rpartition(" / ")[2]
         if root_shard := re.fullmatch(r"pytest \(\d+\.\d+, (\d+)/(\d+)\)", job):
             return f"pytest-root-junit-{root_shard[1]}-of-{root_shard[2]}"
         shard = re.fullmatch(r"pytest-toolkit \(\d+\.\d+, (\d+)/(\d+)\)", job)

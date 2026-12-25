@@ -20,7 +20,9 @@
   起動したプロセスの走査は`isolation.py`の`own_process_tree`で自分の子孫に限り、ホスト全体の走査や実インストーラーの起動が契約の試験だけにmarkerを付ける。
 - pytestの外の単発スクリプトで公開コマンドを呼ぶ検証（hook入力の再生など）は、保存先を個別に差し替えず、`isolation.py`の`isolated_development_state(root)`の区間内で呼ぶ。
 - 子プロセスは既定で隔離を継承するため、`env`を渡さずに起動する。
-  ホストの状態自体を検証するテストだけが`host_environ()`で`env`を作り、渡せない形態では`restore_host_environment(monkeypatch)`で対象の設定と状態を別の一時ディレクトリへ退避し、`ci.yaml`の対象ジョブと同じランチャー経由でも実行する。
+  ホストの状態自体を検証するテストだけが`host_environ()`で`env`を作る。
+  `env`を渡せない形態では`restore_host_environment(monkeypatch)`で対象の設定と状態を別の一時ディレクトリへ退避する。
+  どちらの形態のテストも、`common-checks.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <runtime名> -- <pytest引数>`で確かめる。
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
 - コンテナーのCIに無い道具（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
@@ -60,13 +62,13 @@
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |
 | `_atk/serve/static/`の`common.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
 | serveのAPIの辞書の項目 | 辞書全体を完全一致で比べる試験（`_atk/serve/`の`assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など） |
-| `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定 | `ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py` |
+| `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定 | `ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py`、`scripts/ci_result_test.py`（結果の再利用が読む名前と判定）、`scripts/interleaving_checks_test.py` |
 | `agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録、`hook.py`と各イベント処理が読むモジュール | `agent-toolkit/agent_toolkit/hook_test.py`（hooks設定を新たに読む処理では、その処理を実行する試験のfixtureも） |
 | 共有のGit処理 | `libexec/update_dotfiles.py`・`update_dotfiles_stash.py`の試験 |
 | 配布パッケージのバージョンの指定（`agent-toolkit/.mcp.json`と生成物、直下の`pyproject.toml`と`agent-toolkit/scripts/launch.py`の`dependencies`、`.chezmoi-source/`の導入・更新処理が渡す値） | `uv run --frozen pytest -v -p no:cacheprovider install_sh_test.py`。直下の`dependencies`か`override-dependencies`なら、`docs/development/development.md`「依存のバージョン指定を変えるときの検証」の`uvx`による解決も |
 | 配布名とimport名が違う依存 | `scripts/check_script_imports.py`の`_DEPENDENCY_IMPORT_NAMES`へ対応を加え、`pyfltr run --commands=check-script-imports` |
 | Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`） | `claude plugin test <worktree>/agent-toolkit`と、変更パスを渡した`pyfltr run`の`function-hooks-types`（CIは生成型を用意しない。成功の条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」の手順2。一時設定と型はcommitしない） |
-| CIのコンテナージョブで`uv sync`が読む入力（`.python-version`、`ci.yaml`のmatrixのPythonと「ネイティブ依存インストール」ステップ、直下の`uv.lock`、`pyproject.toml`の依存の宣言・`[tool.uv]`） | `make ci-deps-check`（lockだけの更新を含む。Dockerが必要で、1バージョンあたり約1分） |
+| CIのコンテナージョブで`uv sync`が読む入力（`.python-version`、`common-checks.yaml`・`python-lint.yaml`の`UV_PYTHON`、`.github/actions/prepare-python-check/action.yml`の「ネイティブ依存インストール」ステップ、直下の`uv.lock`、`pyproject.toml`の依存の宣言・`[tool.uv]`） | `make ci-deps-check`（lockだけの更新を含む。Dockerが必要で、1バージョンあたり約1分） |
 | Windowsの実装・fixtureで、Linuxで同じ境界を観測できないもの | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「Windowsだけで動く変更」 |
 
 `make ci-deps-check`の根拠は、前提と同じ資料の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月18日」にある。

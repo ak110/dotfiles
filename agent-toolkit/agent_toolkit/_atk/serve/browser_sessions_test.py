@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _hold_route,
     _isolate_screen_server,
@@ -75,8 +76,7 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 1280])
-async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness: _ScreenHarness) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     prefix = "mcp__agents_server__get_pending_user_"
     names = [prefix + suffix for suffix in ("messages", "requests", "results")]
@@ -104,139 +104,142 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     record.write_text("".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
     await _wait_record_notification(screen_harness, queue, record)
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="claude"]').click()
-    await _show_all_events(page)
-    labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
-    await playwright.async_api.expect(labels).to_have_text(names)
-    calls = page.locator("#detail > details.kind-tool_call")
-    if width == 1280:
-        occupied = await calls.evaluate_all(
-            "rows => rows.at(-1).getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top"
-        )
-        assert occupied < 207
-        summary = calls.first.locator("summary")
-        await playwright.async_api.expect(summary.locator(".event-time")).to_be_visible()
-        await playwright.async_api.expect(summary.locator("a.event-link")).to_be_visible()
-        await summary.press("Enter")
-        await playwright.async_api.expect(calls.first).to_have_attribute("open", "")
-        await playwright.async_api.expect(calls.first.locator("pre")).to_contain_text("pending")
-        await playwright.async_api.expect(summary).to_be_focused()
-        await summary.press("Enter")
-        await playwright.async_api.expect(labels).to_have_text(names)
-        results = page.locator("#detail > details.kind-tool_result")
-        await playwright.async_api.expect(results).to_have_count(2)
-        gap = await page.evaluate(
-            """() => {
-              const row = document.querySelector("#detail > details.kind-tool_result");
-              return row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom;
-            }"""
-        )
-        assert 0 <= gap <= 1
-        for row, content in ((results.first, "完了"), (results.last, long_result), (calls.last, "入力の末尾")):
-            summary = row.locator("summary")
-            await summary.press("Enter")
-            await playwright.async_api.expect(row.locator("pre")).to_contain_text(content)
-            await playwright.async_api.expect(summary).to_be_focused()
-            await summary.press("Enter")
-    for label in await labels.all():
-        assert await label.evaluate(
-            """(label, index) => {
-            const text = label.querySelector("bdi").firstChild;
-            const suffixStart = new Range();
-            suffixStart.setStart(text, index);
-            suffixStart.setEnd(text, index + 1);
-            const bounds = label.getBoundingClientRect();
-            const firstLetter = suffixStart.getBoundingClientRect();
-            return firstLetter.left >= bounds.left && firstLetter.right <= bounds.right + 1;
-        }""",
-            len(prefix),
-        )
+    for width in [320, 1280]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            await _show_all_events(page)
+            labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
+            await playwright.async_api.expect(labels).to_have_text(names)
+            calls = page.locator("#detail > details.kind-tool_call")
+            if width == 1280:
+                occupied = await calls.evaluate_all(
+                    "rows => rows.at(-1).getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top"
+                )
+                assert occupied < 207
+                summary = calls.first.locator("summary")
+                await playwright.async_api.expect(summary.locator(".event-time")).to_be_visible()
+                await playwright.async_api.expect(summary.locator("a.event-link")).to_be_visible()
+                await summary.press("Enter")
+                await playwright.async_api.expect(calls.first).to_have_attribute("open", "")
+                await playwright.async_api.expect(calls.first.locator("pre")).to_contain_text("pending")
+                await playwright.async_api.expect(summary).to_be_focused()
+                await summary.press("Enter")
+                await playwright.async_api.expect(labels).to_have_text(names)
+                results = page.locator("#detail > details.kind-tool_result")
+                await playwright.async_api.expect(results).to_have_count(2)
+                gap = await page.evaluate(
+                    """() => {
+                      const row = document.querySelector("#detail > details.kind-tool_result");
+                      return row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom;
+                    }"""
+                )
+                assert 0 <= gap <= 1
+                for row, content in ((results.first, "完了"), (results.last, long_result), (calls.last, "入力の末尾")):
+                    summary = row.locator("summary")
+                    await summary.press("Enter")
+                    await playwright.async_api.expect(row.locator("pre")).to_contain_text(content)
+                    await playwright.async_api.expect(summary).to_be_focused()
+                    await summary.press("Enter")
+            for label in await labels.all():
+                assert await label.evaluate(
+                    """(label, index) => {
+                    const text = label.querySelector("bdi").firstChild;
+                    const suffixStart = new Range();
+                    suffixStart.setStart(text, index);
+                    suffixStart.setEnd(text, index + 1);
+                    const bounds = label.getBoundingClientRect();
+                    const firstLetter = suffixStart.getBoundingClientRect();
+                    return firstLetter.left >= bounds.left && firstLetter.right <= bounds.right + 1;
+                }""",
+                    len(prefix),
+                )
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 390, 1280])
-async def test_closed_events_share_row_height_regardless_of_kind(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_closed_events_share_row_height_regardless_of_kind(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="codex"]').click()
-    await _show_all_events(page)
-    expect = playwright.async_api.expect
-    await expect(page.locator("#detail > details.kind-tool_call")).to_have_count(2)
-    opened = page.locator("#detail > details.event[open]")
-    for remaining in range(await opened.count(), 0, -1):
-        await opened.first.locator(":scope > summary").click()
-        await expect(opened).to_have_count(remaining - 1)
-    rows = page.locator("#detail > details.event")
-    metrics = await rows.evaluate_all(
-        """rows => rows.map(row => ({
-          kind: row.className.match(/kind-(\\S+)/)[1],
-          preview: row.querySelector(":scope > summary .event-input-summary") !== null,
-          height: row.querySelector(":scope > summary").getBoundingClientRect().height,
-          top: row.getBoundingClientRect().top,
-          labelFits: (label => label.scrollWidth <= label.clientWidth)(row.querySelector(":scope > summary .event-kind")),
-        }))"""
-    )
-    kinds = {metric["kind"] for metric in metrics}
-    assert {"user", "developer", "assistant", "thinking", "tool_result", "tool_call", "compact_boundary"} <= kinds
-    assert all(metric["labelFits"] for metric in metrics), metrics
-    assert {metric["preview"] for metric in metrics} == {True, False}
-    assert len({metric["height"] for metric in metrics}) == 1, metrics
-    pitches = {round(after["top"] - before["top"], 1) for before, after in zip(metrics, metrics[1:], strict=False)}
-    assert len(pitches) == 1, metrics
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.locator("#detail").screenshot(path=Path(directory) / f"closed-event-rows-{width}.png")
+    for width in [320, 390, 1280]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="codex"]').click()
+            await _show_all_events(page)
+            expect = playwright.async_api.expect
+            await expect(page.locator("#detail > details.kind-tool_call")).to_have_count(2)
+            opened = page.locator("#detail > details.event[open]")
+            for remaining in range(await opened.count(), 0, -1):
+                await opened.first.locator(":scope > summary").click()
+                await expect(opened).to_have_count(remaining - 1)
+            rows = page.locator("#detail > details.event")
+            metrics = await rows.evaluate_all(
+                """rows => rows.map(row => ({
+                  kind: row.className.match(/kind-(\\S+)/)[1],
+                  preview: row.querySelector(":scope > summary .event-input-summary") !== null,
+                  height: row.querySelector(":scope > summary").getBoundingClientRect().height,
+                  top: row.getBoundingClientRect().top,
+                  labelFits: (label => label.scrollWidth <= label.clientWidth)(
+                    row.querySelector(":scope > summary .event-kind")),
+                }))"""
+            )
+            kinds = {metric["kind"] for metric in metrics}
+            assert {"user", "developer", "assistant", "thinking", "tool_result", "tool_call", "compact_boundary"} <= kinds
+            assert all(metric["labelFits"] for metric in metrics), metrics
+            assert {metric["preview"] for metric in metrics} == {True, False}
+            assert len({metric["height"] for metric in metrics}) == 1, metrics
+            pitches = {round(after["top"] - before["top"], 1) for before, after in zip(metrics, metrics[1:], strict=False)}
+            assert len(pitches) == 1, metrics
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.locator("#detail").screenshot(path=Path(directory) / f"closed-event-rows-{width}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 360, 390, 520, 900, 1280])
-async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_harness: _ScreenHarness) -> None:
     # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="claude"]').click()
-    await _show_all_events(page)
-    rows = page.locator("#detail > details.event")
-    await playwright.async_api.expect(page.locator("#detail > details.kind-tool_call").first).to_be_visible()
-    measure = """rows => rows.map(row => {
-      const summary = row.querySelector(":scope > summary");
-      const after = getComputedStyle(summary, "::after");
-      const texts = [...summary.children].filter(child => !child.matches(".event-link") && child.getClientRects().length);
-      const link = summary.querySelector(".event-link");
-      const style = getComputedStyle(summary);
-      const end = link ? link.getBoundingClientRect().left :
-        summary.getBoundingClientRect().right - parseFloat(style.paddingRight);
-      const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
-      return {
-        kind: row.className,
-        before: getComputedStyle(summary, "::before").content,
-        after: after.content,
-        size: parseFloat(after.width),
-        linkOverflow: link ? link.getBoundingClientRect().right - summary.getBoundingClientRect().right : 0,
-        room: end - Math.max(...texts.map(child => child.getBoundingClientRect().right)) - mark,
-      };
-    })"""
-    calls = page.locator("#detail > details.kind-tool_call")
-    names = calls.locator(".event-name bdi")
-    linked = calls.last.locator(".event-input-summary")
-    await linked.evaluate("node => { node.innerHTML = `<a href='#'>${'20261222-215459-201.md '.repeat(5)}</a>`; }")
-    for name in ("Bash", "WebSearch", "mcp__plugin_agent-toolkit_agents_server__start"):
-        await names.evaluate_all("(nodes, name) => nodes.forEach(node => { node.textContent = name; })", name)
-        for metric in await rows.evaluate_all(measure):
-            assert (metric["before"], metric["after"]) == ("none", '""'), metric
-            assert metric["size"] > 0 and metric["room"] >= -1 and metric["linkOverflow"] <= 0, (name, metric)
-        if name == "Bash":
-            assert await calls.first.locator(".event-input-summary").evaluate("node => node.clientWidth") >= 30
-            for row in await calls.all():
-                assert await row.locator(".event-name").evaluate("node => node.scrollWidth <= node.clientWidth")
-        summary = calls.first.locator(":scope > summary")
-        await summary.press("Enter")
-        await playwright.async_api.expect(summary).to_be_focused()
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.locator("#detail").screenshot(path=Path(directory) / f"event-disclosure-mark-{width}.png")
+    for width in [320, 360, 390, 520, 900, 1280]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/sessions")
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            await _show_all_events(page)
+            rows = page.locator("#detail > details.event")
+            await playwright.async_api.expect(page.locator("#detail > details.kind-tool_call").first).to_be_visible()
+            measure = """rows => rows.map(row => {
+              const summary = row.querySelector(":scope > summary");
+              const after = getComputedStyle(summary, "::after");
+              const texts = [...summary.children]
+                .filter(child => !child.matches(".event-link") && child.getClientRects().length);
+              const link = summary.querySelector(".event-link");
+              const style = getComputedStyle(summary);
+              const end = link ? link.getBoundingClientRect().left :
+                summary.getBoundingClientRect().right - parseFloat(style.paddingRight);
+              const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
+              return {
+                kind: row.className,
+                before: getComputedStyle(summary, "::before").content,
+                after: after.content,
+                size: parseFloat(after.width),
+                linkOverflow: link ? link.getBoundingClientRect().right - summary.getBoundingClientRect().right : 0,
+                room: end - Math.max(...texts.map(child => child.getBoundingClientRect().right)) - mark,
+              };
+            })"""
+            calls = page.locator("#detail > details.kind-tool_call")
+            names = calls.locator(".event-name bdi")
+            linked = calls.last.locator(".event-input-summary")
+            await linked.evaluate("node => { node.innerHTML = `<a href='#'>${'20261222-215459-201.md '.repeat(5)}</a>`; }")
+            for name in ("Bash", "WebSearch", "mcp__plugin_agent-toolkit_agents_server__start"):
+                await names.evaluate_all("(nodes, name) => nodes.forEach(node => { node.textContent = name; })", name)
+                for metric in await rows.evaluate_all(measure):
+                    assert (metric["before"], metric["after"]) == ("none", '""'), metric
+                    assert metric["size"] > 0 and metric["room"] >= -1 and metric["linkOverflow"] <= 0, (name, metric)
+                if name == "Bash":
+                    assert await calls.first.locator(".event-input-summary").evaluate("node => node.clientWidth") >= 30
+                    for row in await calls.all():
+                        assert await row.locator(".event-name").evaluate("node => node.scrollWidth <= node.clientWidth")
+                summary = calls.first.locator(":scope > summary")
+                await summary.press("Enter")
+                await playwright.async_api.expect(summary).to_be_focused()
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.locator("#detail").screenshot(path=Path(directory) / f"event-disclosure-mark-{width}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")

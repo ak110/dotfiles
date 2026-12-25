@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_shell_support import _NAV_LINK_METRICS, _DelayedResponse
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
@@ -313,38 +314,37 @@ async def test_plan_and_session_sidebars_match_and_session_opens_first_detail(
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [1920, 1440, 1280, 900])
-async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 800})
     links = page.locator(".screen:not([hidden]) nav.app-nav a")
+    for width in [1920, 1440, 1280, 900]:
+        async with _at_viewport(page, width, 800):
+            direct: dict[str, list[dict[str, typing.Any]]] = {}
+            for path in ("/", "/wi-processing-lists", "/agents", "/sessions", "/usage", "/settings"):
+                await page.goto(screen_harness.base_url + path)
+                await links.first.wait_for(state="visible")
+                direct[path] = await links.evaluate_all(_NAV_LINK_METRICS)
+            for path, metrics in direct.items():
+                assert len(metrics) == len(direct["/"]), path
+                for link, reference in zip(metrics, direct["/"], strict=True):
+                    assert link == {**reference, "x": pytest.approx(reference["x"], abs=0.5)}, path
 
-    direct: dict[str, list[dict[str, typing.Any]]] = {}
-    for path in ("/", "/wi-processing-lists", "/agents", "/sessions", "/usage", "/settings"):
-        await page.goto(screen_harness.base_url + path)
-        await links.first.wait_for(state="visible")
-        direct[path] = await links.evaluate_all(_NAV_LINK_METRICS)
-    for path, metrics in direct.items():
-        assert len(metrics) == len(direct["/"]), path
-        for link, reference in zip(metrics, direct["/"], strict=True):
-            assert link == {**reference, "x": pytest.approx(reference["x"], abs=0.5)}, path
-
-    clicked: dict[str, object] = {}
-    await page.goto(screen_harness.base_url + "/")
-    for name, path in (
-        ("処理対象WI一覧", "/wi-processing-lists"),
-        ("エージェント", "/agents"),
-        ("セッション", "/sessions"),
-        ("利用枠", "/usage"),
-        ("設定", "/settings"),
-        ("ワークアイテム", "/"),
-    ):
-        await page.locator(".screen:not([hidden]) nav.app-nav").get_by_role("link", name=name).click()
-        await playwright.async_api.expect(
-            page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]')
-        ).to_have_text(name)
-        clicked[path] = await links.evaluate_all(_NAV_LINK_METRICS)
-    assert clicked == direct
+            clicked: dict[str, object] = {}
+            await page.goto(screen_harness.base_url + "/")
+            for name, path in (
+                ("処理対象WI一覧", "/wi-processing-lists"),
+                ("エージェント", "/agents"),
+                ("セッション", "/sessions"),
+                ("利用枠", "/usage"),
+                ("設定", "/settings"),
+                ("ワークアイテム", "/"),
+            ):
+                await page.locator(".screen:not([hidden]) nav.app-nav").get_by_role("link", name=name).click()
+                await playwright.async_api.expect(
+                    page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]')
+                ).to_have_text(name)
+                clicked[path] = await links.evaluate_all(_NAV_LINK_METRICS)
+            assert clicked == direct
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -399,7 +399,6 @@ async def test_direct_entry_names_the_current_screen(
             assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
 
 
-@pytest.mark.parametrize("width", [390, 320])
 @pytest.mark.parametrize(
     "separate_document",
     [
@@ -419,12 +418,10 @@ async def test_direct_entry_names_the_current_screen(
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_narrow_navigation_picker_matches_restored_document(
-    screen_harness: _ScreenHarness, width: int, separate_document: bool
+    screen_harness: _ScreenHarness, separate_document: bool
 ) -> None:
     page = screen_harness.page
     picker = page.get_by_role("combobox", name="画面を切り替える")
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/usage", wait_until="domcontentloaded")
 
     async def assert_screen(screen: str, title: str) -> None:
         await page.wait_for_function(
@@ -436,22 +433,26 @@ async def test_narrow_navigation_picker_matches_restored_document(
             arg=[screen_harness.base_url + f"/{screen}", screen, f"{title} - atk serve"],
         )
 
-    await assert_screen("usage", "利用枠")
-    await page.evaluate("window.testPageIdentity = 'usage-document'")
-    if separate_document:
-        await page.goto(screen_harness.base_url + "/settings", wait_until="domcontentloaded")
-    else:
-        await page.keyboard.press("Tab")
-        await page.keyboard.press("Tab")
-        await playwright.async_api.expect(picker).to_be_focused()
-        await page.keyboard.press("ArrowDown")
-    await assert_screen("settings", "設定")
-    assert await page.evaluate("window.testPageIdentity") == (None if separate_document else "usage-document")
+    for width in [390, 320]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage", wait_until="domcontentloaded")
 
-    await page.go_back(wait_until="domcontentloaded")
-    await assert_screen("usage", "利用枠")
-    await page.go_forward(wait_until="domcontentloaded")
-    await assert_screen("settings", "設定")
+            await assert_screen("usage", "利用枠")
+            await page.evaluate("window.testPageIdentity = 'usage-document'")
+            if separate_document:
+                await page.goto(screen_harness.base_url + "/settings", wait_until="domcontentloaded")
+            else:
+                await page.keyboard.press("Tab")
+                await page.keyboard.press("Tab")
+                await playwright.async_api.expect(picker).to_be_focused()
+                await page.keyboard.press("ArrowDown")
+            await assert_screen("settings", "設定")
+            assert await page.evaluate("window.testPageIdentity") == (None if separate_document else "usage-document")
+
+            await page.go_back(wait_until="domcontentloaded")
+            await assert_screen("usage", "利用枠")
+            await page.go_forward(wait_until="domcontentloaded")
+            await assert_screen("settings", "設定")
 
 
 @pytest.mark.cpu_limit(
@@ -541,34 +542,34 @@ async def test_plan_and_session_lists_expand_after_hundred_items(
 
 @pytest.mark.cpu_limit(3.0, reason="ナビと本文の左右の端を7画面の実描画で比べる。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [1920, 1280, 1024])
-async def test_every_screen_uses_the_same_body_column(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_every_screen_uses_the_same_body_column(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 800})
-    starts, ends = {}, {}
-    for path, first in (
-        ("/", ".ui-page"),
-        ("/process-loop", "#process-loop-status > :first-child"),
-        ("/sessions", "#sessions .pane-item"),
-        ("/plans", "#files .pane-item"),
-        ("/agents", ".ui-page"),
-        ("/usage", ".ui-page"),
-        ("/settings", ".ui-page"),
-    ):
-        await page.goto(screen_harness.base_url + path)
-        body = page.locator(f".screen:not([hidden]) {first}").first
-        await body.wait_for(state="visible")
-        await page.locator(".screen:not([hidden]) :is(.ui-panel, .ui-pane)").locator("visible=true").first.wait_for()
-        nav, start, end = await body.evaluate(
-            """body => {
-              const start = node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft);
-              const screen = body.closest(".screen");
-              const panels = [...screen.querySelectorAll(".ui-panel, .ui-pane")].filter(node => node.offsetWidth);
-              return [start(screen.querySelector("nav.app-nav a")), start(body),
-                Math.max(...panels.map(node => node.getBoundingClientRect().right))];
-            }"""
-        )
-        assert nav == pytest.approx(start, abs=1), path
-        starts[path], ends[path] = start, end
-    assert max(starts.values()) - min(starts.values()) <= 1, starts
-    assert max(ends.values()) - min(ends.values()) <= 1, ends
+    for width in [1920, 1280, 1024]:
+        async with _at_viewport(page, width, 800):
+            starts, ends = {}, {}
+            for path, first in (
+                ("/", ".ui-page"),
+                ("/process-loop", "#process-loop-status > :first-child"),
+                ("/sessions", "#sessions .pane-item"),
+                ("/plans", "#files .pane-item"),
+                ("/agents", ".ui-page"),
+                ("/usage", ".ui-page"),
+                ("/settings", ".ui-page"),
+            ):
+                await page.goto(screen_harness.base_url + path)
+                body = page.locator(f".screen:not([hidden]) {first}").first
+                await body.wait_for(state="visible")
+                await page.locator(".screen:not([hidden]) :is(.ui-panel, .ui-pane)").locator("visible=true").first.wait_for()
+                nav, start, end = await body.evaluate(
+                    """body => {
+                      const start = node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft);
+                      const screen = body.closest(".screen");
+                      const panels = [...screen.querySelectorAll(".ui-panel, .ui-pane")].filter(node => node.offsetWidth);
+                      return [start(screen.querySelector("nav.app-nav a")), start(body),
+                        Math.max(...panels.map(node => node.getBoundingClientRect().right))];
+                    }"""
+                )
+                assert nav == pytest.approx(start, abs=1), path
+                starts[path], ends[path] = start, end
+            assert max(starts.values()) - min(starts.values()) <= 1, starts
+            assert max(ends.values()) - min(ends.values()) <= 1, ends

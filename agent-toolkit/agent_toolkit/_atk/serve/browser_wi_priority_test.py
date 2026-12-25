@@ -6,6 +6,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
@@ -143,29 +144,29 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     assert "別の担当が追記した本文。" in target.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     _entry_path(browser_harness.root, "minor.md").write_text(
         "---\ntype: awi\nstate: inbox\npriority: low\ntarget_repo: github.com/example/repo\n---\n\n# 軽い不具合\n",
         encoding="utf-8",
     )
-    await page.set_viewport_size({"width": width, "height": 800})
-    await page.goto(browser_harness.base_url + "/")
-    await playwright.async_api.expect(page.get_by_text("priority: low（このページ 1件）")).to_be_visible()
-    lefts = await page.locator("#entry-list").evaluate(
-        """list => {
-          const left = node => {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            return range.getBoundingClientRect().left;
-          };
-          return [left(list.querySelector('[data-key="low-heading"] > *')),
-            left(list.querySelector('.entry-select[data-key="minor.md"]'))];
-        }"""
-    )
-    assert abs(lefts[0] - lefts[1]) < 0.5, lefts
+    for width in [320, 1280]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(browser_harness.base_url + "/")
+            await playwright.async_api.expect(page.get_by_text("priority: low（このページ 1件）")).to_be_visible()
+            lefts = await page.locator("#entry-list").evaluate(
+                """list => {
+                  const left = node => {
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    return range.getBoundingClientRect().left;
+                  };
+                  return [left(list.querySelector('[data-key="low-heading"] > *')),
+                    left(list.querySelector('.entry-select[data-key="minor.md"]'))];
+                }"""
+            )
+            assert abs(lefts[0] - lefts[1]) < 0.5, lefts
 
 
 @routed_responses

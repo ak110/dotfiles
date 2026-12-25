@@ -111,7 +111,7 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
 
 
 def _configured_checks_executed(jobs: Sequence[JobRecord]) -> bool:
-    if not jobs or any(not isinstance(name := job.get("name"), str) or "(non-owner)" in name for job in jobs):
+    if not jobs or any(not isinstance(job.get("name"), str) for job in jobs):
         return False
     return all(
         job.get("conclusion") == "success"
