@@ -74,7 +74,7 @@ def session_state(state: Mapping[str, Any]) -> tuple[str | None, Mapping[str, An
         return None, None
     if not isinstance(owner, str) or not owner:
         return UNREACHABLE, None
-    snapshot = status_reader.load_root(owner)
+    snapshot = status_reader.load_root(owner, agents=(session,))
     if snapshot.failures:
         return UNREACHABLE, None
     entry = snapshot.sessions.get(session)
