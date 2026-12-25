@@ -494,7 +494,7 @@ _RETIRED_TERMS = (
             ("作業計画ルート", "`~/.claude/plans`"),
             ("保存ルート", "`private-notes/plans/`"),
             ("資源ルート", "「`<役割名>.parent.md`と`<役割名>.subagent.md`を読み込むプラグインルート」"),
-            ("プラグイン資源ルート", "plugin root"),
+            ("プラグイン資源ルート", "プラグインルート"),
             ("候補ルート", "「プラグインルートの候補」"),
             ("専用ルート", "`agent-toolkit-codex/`"),
             ("Codex専用ルート", "`agent-toolkit-codex/`"),
@@ -598,7 +598,19 @@ _RETIRED_TERMS = (
             ("広域の検証", "全体検証"),
             ("統合の最終検証", "統合時の検証"),
             ("横断同期", "プロジェクト間の同期"),
+            ("裸のリポジトリ", "ベアリポジトリ"),
         )
+    ),
+    _RetiredTerm(
+        term="枝",
+        replacement="ブランチ（Git以外では、分岐・選択肢など指すものの名前）",
+        allowed=(
+            _AllowedLocation("retired_terms_invariant_test.py"),
+            _AllowedLocation("docs/development/design-terminology.md"),
+            _AllowedLocation("docs/development/concepts-document-writing.md", "「枝」と書いてはならない"),
+            _AllowedLocation("agent-basics/skills/writing-standards/SKILL.md", "「枝」のような直訳"),
+            _AllowedLocation("scripts/review_eval_materials/*/*"),
+        ),
     ),
     _RetiredTerm(
         term="needs_escalation",
