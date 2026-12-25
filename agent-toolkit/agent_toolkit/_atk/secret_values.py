@@ -48,18 +48,21 @@ _WEBHOOK_START = rf"(?<![A-Za-z0-9-])(?:https?:{_SLASH}{_SLASH})?"
 _WEBHOOK_SAMPLE = rf"(?:{_SAMPLE_WORDS}|[Xx]{{4}})"
 _NOT_SAMPLE_PATH = rf"(?!(?:[A-Za-z0-9_-]|{_SLASH})*{_WEBHOOK_SAMPLE})"
 _QUERY = r"(?:[A-Za-z0-9%&=;:+,.~_/?@!$*-]|\\/|\\u0026)*"
+# 先頭の字句を先に見るのは、後ろの条件を全ての位置で試すと、5MBのbase64の検査に4分以上かかるため。
+# pyfltr: allow-comment(判断の理由)
 PATTERNS = (
-    ("AnthropicのAPIキー", _START + _NOT_SAMPLE + r"sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}"),
-    ("OpenAIのAPIキー", _START + _NOT_SAMPLE + r"sk-(?!ant-)" + _MIXED + r"[A-Za-z0-9_-]{32,}"),
-    ("GitHubのトークン", _NOT_SAMPLE + diagnostic_redaction.GITHUB_TOKEN.pattern),
+    ("AnthropicのAPIキー", r"(?=sk-ant-)" + _START + _NOT_SAMPLE + r"sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}"),
+    ("OpenAIのAPIキー", r"(?=sk-)" + _START + _NOT_SAMPLE + r"sk-(?!ant-)" + _MIXED + r"[A-Za-z0-9_-]{32,}"),
+    ("GitHubのトークン", r"(?=gh[oprsu]_|github_pat_)" + _NOT_SAMPLE + diagnostic_redaction.GITHUB_TOKEN.pattern),
     (
         "GitLabのトークン",
-        _START
+        r"(?=gl[a-z]+-)"
+        + _START
         + _NOT_SAMPLE
         + r"gl(?:pat|dt|rt|cbt|ptt|soat|ft|agent|oas)-(?=[A-Za-z0-9_-]*[0-9A-Z])[A-Za-z0-9_-]{20,}"
         + r"(?:\.[0-9a-z]{2}\.[0-9a-z]{7,})?",
     ),
-    ("GoogleのAPIキー", _START + _NOT_SAMPLE + r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
+    ("GoogleのAPIキー", r"(?=AIza)" + _START + _NOT_SAMPLE + r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
     # URLを知る人は誰でも投稿できるため、末尾の秘密の部分を含むURLごと伏せる。 pyfltr: allow-comment(判断の理由)
     (
         "SlackのWebhook URL",
@@ -91,6 +94,7 @@ _EMAIL = re.compile(r"[^@\s:/]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _REFERENCE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")
 _PATH = re.compile(r"(?:~|\.{1,2}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%|[A-Za-z]:)[\\/]|\\\\")
 _FILE = re.compile(r"[A-Za-z0-9_.-]+(?:[\\/][A-Za-z0-9_.-]+)+\.[a-z]{2,5}")
+_IRREGULAR = re.compile(r"(?=[!-~]*[0-9])(?=[!-~]*[A-Za-z])[!-~]{20,}")
 _KEY_END = re.compile(r"([A-Za-z0-9_.-]+)[\"']?[ \t]*$")
 _DOUBLE_QUOTED = re.compile(r'"((?:\\.|[^"\\])*)"')
 # Windowsの環境変数名は大文字と小文字を区別しない。 pyfltr: allow-comment(外部制約)
@@ -341,6 +345,14 @@ def redact(text: str, catalog: Catalog) -> str:
             source, lambda match, new=replacement: new if len(match[0]) >= MINIMUM_LENGTH else match[0], text, flags=re.ASCII
         )
     return text
+
+
+def _irregular(value: str) -> bool:
+    return _IRREGULAR.fullmatch(value) is not None and not _ordinary(value)
+
+
+def contains(text: str, catalog: Catalog) -> bool:
+    return redact(text, catalog) != text or any(map(_irregular, diagnostic_redaction.credential_values(text)))
 
 
 def redact_tree(value: Any, catalog: Catalog) -> Any:

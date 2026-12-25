@@ -374,7 +374,7 @@ _install_codex_basics() {
 main() {
     if [ "${1:-}" != "--basics-only" ]; then
         echo "install-claude.shはagent-basicsだけを導入します。--basics-only を付けて実行してください。" >&2
-        echo "agent-toolkitはローカルではdotfilesと一緒に導入します（docs/guide/claude-code-installation.md）。" >&2
+        echo "agent-toolkitはローカルではdotfilesと一緒に導入します（docs/guide/installation.md）。" >&2
         return 2
     fi
     _require_command claude "Claude Code" "https://docs.anthropic.com/ja/docs/claude-code/overview"

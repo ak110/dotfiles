@@ -208,7 +208,7 @@ async def test_limits_and_rejected_saves_keep_the_input(browser_harness: _Browse
         await dialog.get_by_role("button", name=f"{n}.binを外す", exact=True).click()
     await _expect(error).to_be_hidden()
 
-    await picker.set_input_files({"name": "log.txt", "mimeType": "", "buffer": b"password=fake-password"})
+    await picker.set_input_files({"name": "log.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"})
     await content.press("Control+End")
     await content.press_sequentially(" keep")
     value = await content.input_value()
@@ -440,7 +440,7 @@ async def test_previous_attachment_errors_do_not_remain(browser_harness: _Browse
     picker = dialog.locator("#create-attachment-input")
     alert, error = dialog.locator("#create-alert"), dialog.locator("#create-attachment-error")
     submit = dialog.get_by_role("button", name="追加", exact=True)
-    await picker.set_input_files({"name": "log.txt", "mimeType": "", "buffer": b"password=fake-password"})
+    await picker.set_input_files({"name": "log.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"})
     await submit.click()
     await _expect(alert).to_contain_text("秘匿値")
     await dialog.locator("#create-kind").select_option("batch")
@@ -497,7 +497,7 @@ async def test_rejected_creation_does_not_cover_the_body_on_a_narrow_screen(brow
     dialog = await _open_create(page, browser_harness.base_url)
     await page.set_viewport_size({"width": 390, "height": 844})
     secrets: list[playwright.async_api.FilePayload] = [
-        {"name": f"{n}.txt", "mimeType": "", "buffer": b"password=fake-password"} for n in range(8)
+        {"name": f"{n}.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"} for n in range(8)
     ]
     await dialog.locator("#create-attachment-input").set_input_files(secrets)
     await dialog.locator(".dialog-body").evaluate("element => { element.scrollTop = element.scrollHeight; }")

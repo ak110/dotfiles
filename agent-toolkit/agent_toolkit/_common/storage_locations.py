@@ -13,6 +13,7 @@ HOME・XDG・private-notesの差し替えの一部を忘れた手動の検証が
 from __future__ import annotations
 
 import functools
+import hashlib
 import ntpath
 import os
 import pathlib
@@ -177,6 +178,13 @@ def cache_dir() -> pathlib.Path:
 
 def managed_temp_dir() -> pathlib.Path:
     return _checked(_managed_temp_dir())
+
+
+SESSION_TEMP_PREFIX = "session"
+
+
+def session_temp_name(session_id: str) -> str:
+    return f"{SESSION_TEMP_PREFIX}-{hashlib.sha256(session_id.encode()).hexdigest()[:16]}"
 
 
 def private_notes_dir(home_directory: pathlib.Path | None = None) -> pathlib.Path:

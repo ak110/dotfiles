@@ -80,6 +80,7 @@ class MatchedWindow(TypedDict, total=False):
     observed_at: float | None
     usage_observed_at: float | None
     resets_at: float | None
+    started_at: float
     used_percent: float | None
     duration_seconds: float | None
     rejected: bool
@@ -92,6 +93,15 @@ def _with_duration(window: MatchedWindow, seconds: int | None) -> MatchedWindow:
     return window
 
 
+def window_start(window: Mapping[str, Any]) -> float | None:
+    started = finite_number(window.get("started_at"))
+    if started is not None:
+        return started
+    reset = finite_number(window.get("resets_at"))
+    duration = finite_number(window.get("duration_seconds"))
+    return reset - duration if reset is not None and duration is not None and duration > 0 else None
+
+
 def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastResult:
     current = time.time() if now is None else now
     reset = finite_number(window.get("resets_at"))
@@ -100,12 +110,12 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastRes
         return NoProjection("expired")
     if window.get("rejected") or (percent is not None and percent >= 100):
         return LimitTime("reached", at=current)
-    duration = finite_number(window.get("duration_seconds"))
-    if percent is None or reset is None or duration is None or duration <= 0:
+    start = window_start(window)
+    if percent is None or reset is None or start is None:
         return NoProjection("missing")
     if percent == 0:
         return NoProjection("zero")
-    start = reset - duration
+    duration = reset - start
     sample = finite_number(window.get("usage_observed_at"))
     if sample is None:
         sample = finite_number(window.get("observed_at"))

@@ -21,6 +21,26 @@ RECHECK_SECONDS = 300.0
 _REJECTED = "rejected"
 
 
+def report_window(kind: str, scope: str) -> tuple[str, str]:
+    if kind in REPORT_WINDOWS:
+        return REPORT_WINDOWS[kind]
+    if kind in {"session", "weekly_all"}:
+        return kind, "all"
+    if kind == "weekly_scoped" and scope.startswith("{"):
+        try:
+            parts = json.loads(scope)
+        except ValueError:
+            return kind, scope
+        model = parts.get("model") if isinstance(parts, dict) else None
+        if isinstance(model, dict):
+            model = model.get("display_name")
+        if isinstance(model, str):
+            family = next((part for part in ("opus", "sonnet") if part in model.lower()), "")
+            if family:
+                return kind, f"model:{family}"
+    return kind, scope
+
+
 @dataclasses.dataclass(frozen=True)
 class UsageLimitState:
     status: str
