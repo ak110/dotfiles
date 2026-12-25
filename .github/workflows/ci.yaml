@@ -5,6 +5,8 @@ on:
       - '*'
     branches:
       - '**'
+      # 引き渡しの枝は、pushの前とマージキューの候補で検証する。
+      - '!handoff/**'
   pull_request:
     branches:
       - master
@@ -16,12 +18,6 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
-env:
-  # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
-  PYTEST_TIMEOUT: "90"
-  # コンテナーのイメージはバイトコードの保存を止めている。試験は多数のPythonを起動するため、
-  # 保存しないと起動のたびに全モジュールをコンパイルし直し、toolkitの1分割のCPU時間が約1.8倍になる。空の値で保存を有効にする。
-  PYTHONDONTWRITEBYTECODE: ""
 jobs:
   common-ci-owner:
     name: common-ci-owner
@@ -30,15 +26,18 @@ jobs:
     permissions:
       actions: read
       contents: read
+    env:
+      # 結果のまとめは、masterの必須checkに要るrunだけで動かす。
+      REQUIRED: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/') }}
     outputs:
+      required: ${{ env.REQUIRED }}
       owns: ${{ steps.owner.outputs.owns }}
-      reason: ${{ steps.owner.outputs.reason }}
-      # 比較元に依存する検査（python-lint）を動かすか。共通CIを所有しない時も、候補の比較元が違えば動かす。
-      lint: ${{ steps.owner.outputs.lint }}
+      # 共通の検査を再利用しても、候補の比較元が違う時に、比較元に依存する検査だけをやり直すための比較元。
+      lint_base: ${{ steps.owner.outputs.lint_base }}
       rust: ${{ steps.scope.outputs.rust }}
       browser: ${{ steps.scope.outputs.browser }}
       scope_reason: ${{ steps.scope.outputs.scope_reason }}
-      compare_base: ${{ steps.scope.outputs.compare_base || steps.owner.outputs.lint_base }}
+      compare_base: ${{ steps.scope.outputs.compare_base }}
       statusline_release: ${{ steps.rust-releases.outputs.statusline_release }}
       launcher_release: ${{ steps.rust-releases.outputs.launcher_release }}
       interleavings: ${{ steps.interleavings.outputs.names }}
@@ -78,6 +77,11 @@ jobs:
           names=$(python3 scripts/interleaving_checks.py select "$BASE")
           echo "選んだ網羅検査: ${names:-なし}"
           echo "names=$names" >> "$GITHUB_OUTPUT"
+      # 結果を再利用する側（scripts/ci_owner.py）は、このstepの成功と名前から、検査を省いていないrunと、飛ばしてよいjobを知る。
+      - name: '全部の検査を実行する。飛ばすjob:${{ steps.interleavings.outputs.names == '''' && '' interleaving'' || '''' }}${{ env.REQUIRED == ''false'' && '' required'' || '''' }}'
+        if: steps.owner.outputs.owns == 'true' && steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true'
+        shell: bash
+        run: ':'
       - name: 配布物の要否を判定
         id: rust-releases
         if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))
@@ -85,243 +89,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: python3 scripts/rust_releases.py needed --ref "$GITHUB_REF"
-  test-linux:
+  common-checks:
+    # 所有しないrunでは、この呼び出しごと飛ばす。飛ばした時に出るcheckは`common-checks`だけで、必須checkの`common-checks / required / result`は出ない。
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
-    runs-on: ubuntu-latest
-    # 旧版の更新（上限6分）、新規導入・確認（上限2分45秒）、PowerShellの静的検査（上限2分）、コンテナーで動かせない試験（上限5分）を順に実行する。
-    timeout-minutes: 19
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: echo "$OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          fetch-depth: 0
-          path: dotfiles
-      - name: Linuxの旧版更新と新規導入
-        uses: ./dotfiles/.github/actions/ci-test-linux
-        if: needs.common-ci-owner.outputs.owns == 'true'
-  update-dotfiles-upgrade-windows:
+    if: needs.common-ci-owner.outputs.owns == 'true'
+    name: common-checks
+    uses: ./.github/workflows/common-checks.yaml
+    with:
+      rust: ${{ needs.common-ci-owner.outputs.rust }}
+      browser: ${{ needs.common-ci-owner.outputs.browser }}
+      scope_reason: ${{ needs.common-ci-owner.outputs.scope_reason }}
+      compare_base: ${{ needs.common-ci-owner.outputs.compare_base }}
+      interleavings: ${{ needs.common-ci-owner.outputs.interleavings }}
+      required: ${{ needs.common-ci-owner.outputs.required }}
+  compare-base-lint:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'update-dotfiles-upgrade (windows) (non-owner)' || 'update-dotfiles-upgrade (windows)' }}
-    runs-on: windows-latest
-    timeout-minutes: 19
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: pwsh
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: Write-Output "$env:OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          fetch-depth: 0
-          path: dotfiles
-      - uses: ./dotfiles/.github/actions/ci-update-dotfiles-upgrade-windows
-        if: needs.common-ci-owner.outputs.owns == 'true'
-  test-windows-tests:
-    needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('test-windows (tests, {0}) (non-owner)', matrix.shard) || format('test-windows (tests, {0})', matrix.shard) }}
-    runs-on: windows-latest
-    timeout-minutes: 16
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - 1/2
-          - 2/2
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: pwsh
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: Write-Output "$env:OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          fetch-depth: 0
-          path: dotfiles
-      - uses: ./dotfiles/.github/actions/ci-test-windows
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          shard: ${{ matrix.shard }}
-  test-windows-codex:
-    needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (codex, atk-launcher) (non-owner)' || 'test-windows (codex, atk-launcher)' }}
-    runs-on: windows-latest
-    timeout-minutes: 11
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: pwsh
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: Write-Output "$env:OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          fetch-depth: 0
-          path: dotfiles
-      - uses: ./dotfiles/.github/actions/ci-codex-windows
-        if: needs.common-ci-owner.outputs.owns == 'true'
-      # Codexの検査が失敗しても、どちらの失敗かを分けて示すために実行する。
-      - name: atk-launcherの検証
-        uses: ./dotfiles/.github/actions/ci-atk-launcher
-        if: ${{ !cancelled() && needs.common-ci-owner.outputs.rust == 'true' }}
-        with:
-          source: dotfiles
-          target: x86_64-pc-windows-msvc
-          binary: atk-launcher.exe
-      # ホストのPowerShellとcmd.exeの更新で値が欠け始めても気付けるよう、ビルドした実物へ値を渡す。
-      - name: atk.exeの検証
-        if: needs.common-ci-owner.outputs.rust == 'true'
-        shell: pwsh
-        working-directory: ${{ github.workspace }}/dotfiles
-        env:
-          ATK_LAUNCHER_BINARY: ${{ github.workspace }}/dotfiles/rust/atk-launcher/target/x86_64-pc-windows-msvc/release/atk-launcher.exe
-        run: uv run --frozen --python 3.15 pytest -v -p no:cacheprovider agent-toolkit/agent_toolkit/_common/batch_arguments_test.py
-          bin/atk_launcher_test.py
-  test-windows-install:
-    needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (install) (non-owner)' || 'test-windows (install)' }}
-    runs-on: windows-latest
-    timeout-minutes: 13
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: pwsh
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: Write-Output "$env:OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          fetch-depth: 0
-          path: dotfiles
-      - uses: ./dotfiles/.github/actions/ci-install-windows
-        if: needs.common-ci-owner.outputs.owns == 'true'
-  browser-e2e-shards:
-    needs: common-ci-owner
-    if: ${{ !cancelled() }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('browser-e2e ({0}) (non-owner)', matrix.shard) || format('browser-e2e ({0})', matrix.shard) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 22
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - 1/3
-          - 2/3
-          - 3/3
-    container:
-      # 非所有の経路は理由の表示だけなので、コンテナを作らずランナー上で動かし、枠を占める時間を縮める。
-      # 式は所有判定が空や失敗の時もコンテナを使う向きにする（`'' || ...`は常に右辺になるため、空を右に置く）。
-      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
-      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init' || '' }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      PYTHONDEVMODE: '1'
-      UV_FROZEN: '1'
-      UV_PYTHON: '3.15'
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: echo "$OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: 検査領域の判定を確認
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_RESULT: ${{ needs.common-ci-owner.result }}
-          SELECTED: ${{ needs.common-ci-owner.outputs.browser }}
-          SCOPE_REASON: ${{ needs.common-ci-owner.outputs.scope_reason }}
-          CHECK_NAME: browser-e2e
-        run: bash scripts/ci_check_scope.sh
-        id: selection
-      - name: ブラウザーE2Eの実行
-        timeout-minutes: 16
-        uses: ./.github/actions/ci-browser-e2e
-        if: steps.selection.outputs.selected == 'true'
-        with:
-          shard: ${{ matrix.shard }}
-  # 結果をまとめるだけのjob（*-result）は、masterのrulesetの必須checkに名前が要るPRとrelease branchだけで動かす。
-  # 他のpushでは実行枠の列に並び直して待ちを増やすため省き、分けた各jobの結果だけでrunの成否を決める。
-  browser-e2e-result:
-    needs:
-      - common-ci-owner
-      - browser-e2e-shards
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'browser-e2e (non-owner)' || 'browser-e2e' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 必須checkの全実行結果確認
-        env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-          NEEDS: ${{ toJSON(needs) }}
-        shell: bash
-        run: python3 scripts/ci_result.py
-  rust-lint:
-    needs: common-ci-owner
-    if: ${{ !cancelled() }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'rust-lint (non-owner)' || 'rust-lint' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: echo "$OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: 検査領域の判定を確認
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_RESULT: ${{ needs.common-ci-owner.result }}
-          SELECTED: ${{ needs.common-ci-owner.outputs.rust }}
-          SCOPE_REASON: ${{ needs.common-ci-owner.outputs.scope_reason }}
-          CHECK_NAME: rust-lint
-        run: bash scripts/ci_check_scope.sh
-        id: selection
-      - name: Rust検証の実行
-        uses: ./.github/actions/ci-rust-lint
-        if: steps.selection.outputs.selected == 'true'
-      # statuslineの検証が失敗しても、どちらの失敗かを分けて示すために実行する。
-      - name: atk-launcherの検証
-        uses: ./.github/actions/ci-atk-launcher
-        if: ${{ !cancelled() && steps.selection.outputs.selected == 'true' }}
-        with:
-          target: x86_64-unknown-linux-musl
-          binary: atk-launcher
+    if: needs.common-ci-owner.outputs.lint_base != ''
+    name: compare-base-lint
+    uses: ./.github/workflows/python-lint.yaml
+    with:
+      compare_base: ${{ needs.common-ci-owner.outputs.lint_base }}
   statusline-build:
     name: statusline-build (${{ matrix.os }})
     needs: common-ci-owner
@@ -439,360 +226,3 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}
           CURRENT_SHA: ${{ github.sha }}
         run: python3 scripts/check_plugin_version.py
-  python-lint:
-    needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.lint == 'false' && 'python-lint-other (3.15) (non-owner)' || 'python-lint-other (3.15)' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 14
-    container:
-      image: ${{ needs.common-ci-owner.outputs.lint != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
-      options: ${{ needs.common-ci-owner.outputs.lint != 'false' && '--user root --init' || '' }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      PYTHONDEVMODE: '1'
-      UV_FROZEN: '1'
-      UV_PYTHON: '3.15'
-      GITHUB_TOKEN: ${{ github.token }}
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.lint == 'false'
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: echo "$OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.lint == 'true'
-        with:
-          fetch-depth: '0'
-      - name: ユーザー設定から隔離したlockfile検証
-        if: needs.common-ci-owner.outputs.lint == 'true'
-        run: |
-          set -euo pipefail
-          config_dir="$(mktemp -d)"
-          trap 'rm -r -- "$config_dir"' EXIT
-          env --unset=UV_FROZEN XDG_CONFIG_HOME="$config_dir" uv lock --check
-      - uses: ./.github/actions/prepare-python-check
-        with:
-          cache-mise: 'true'
-          native: 'true'
-        if: needs.common-ci-owner.outputs.lint == 'true'
-      - name: Python 3.15 pytest以外の検査
-        id: pyfltr
-        if: needs.common-ci-owner.outputs.lint == 'true'
-        env:
-          # 比較元はcommon-ci-ownerがPRの基点か取得できるpush前のOID、無ければorigin/developとのmerge-baseに決める。
-          CLAUDE_SETTINGS_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
-        # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
-        run: pyfltr ci --disable=pytest,gitleaks,claude-plugin-validate,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
-      - name: 失敗した検査を注釈に出す
-        # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
-        if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
-        run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
-      - name: 性能回帰の旧版対照と基点比較
-        # 旧版と基点の取り出しに全履歴が要るため、全履歴をcheckoutするこのjobで実行する（設計: docs/development/design-performance-regression.md）。
-        id: perf
-        if: ${{ !cancelled() && needs.common-ci-owner.outputs.lint == 'true' }}
-        env:
-          AGENT_TOOLKIT_PERF_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
-        # container jobではrunner.tempがコンテナー内のパスと異なるため、記録先をstep出力で保存の手順へ渡す。
-        run: |
-          set -euo pipefail
-          export AGENT_TOOLKIT_WORK_RECORD="$RUNNER_TEMP/perf-work-linux.jsonl"
-          echo "record=$AGENT_TOOLKIT_WORK_RECORD" >> "$GITHUB_OUTPUT"
-          uv run --frozen pytest -v -m perf_controls --maxfail=0 agent-toolkit/agent_toolkit/perf_regression_controls_test.py
-      - name: '共通CI比較元: ${{ needs.common-ci-owner.outputs.compare_base }} (attempt ${{ github.run_attempt }})'
-        if: needs.common-ci-owner.outputs.lint == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')
-        run: ':'
-      - name: 性能回帰の測定記録を保存
-        if: ${{ !cancelled() && steps.perf.outputs.record != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: perf-work-linux
-          path: ${{ steps.perf.outputs.record }}
-          if-no-files-found: error
-      - name: Prune uv cache for CI
-        if: needs.common-ci-owner.outputs.lint == 'true'
-        run: uv cache prune --ci
-  pytest-root:
-    needs: common-ci-owner
-    name: >-
-      ${{ needs.common-ci-owner.outputs.owns == 'false' &&
-      format('pytest (3.15, {0}) (non-owner)', matrix.shard) ||
-      format('pytest (3.15, {0})', matrix.shard) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 9
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - 1/2
-          - 2/2
-    container:
-      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
-      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init --tmpfs /opt/pytest-env:exec,size=3g' || '' }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      PYTHONDEVMODE: '1'
-      UV_FROZEN: '1'
-      UV_PYTHON: '3.15'
-      GITHUB_TOKEN: ${{ github.token }}
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: echo "$OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-      - name: 直下の仮想環境をメモリーに置く
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        run: ln -s /opt/pytest-env .venv
-      - uses: ./.github/actions/prepare-python-check
-        with:
-          native: 'true'
-        if: needs.common-ci-owner.outputs.owns == 'true'
-      - name: Python 3.15 pytest 直下
-        id: pytest
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        env:
-          TEST_SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          git ls-files -z -- '*_test.py' 'test_*.py' \
-            ':!:agent-toolkit/**' ':!:agent-toolkit-codex/**' ':!:pytools/dirsize_browser_test.py' \
-            > "$RUNNER_TEMP/pytest-root-targets"
-          mapfile -d '' -t targets < "$RUNNER_TEMP/pytest-root-targets"
-          test "${#targets[@]}" -gt 0
-          # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
-          # jobの準備と終了処理はActionsのstep時刻で別に観測する。
-          # container jobではrunner.tempがコンテナー内のパスと異なるため、保存先をstep出力で後続へ渡す。
-          shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
-          junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"
-          {
-            echo "junit=$junit"
-            echo "artifact=pytest-root-junit-$shard"
-          } >> "$GITHUB_OUTPUT"
-          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}"
-          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
-      - name: 失敗した試験を注釈に出す
-        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
-        env:
-          JUNIT: ${{ steps.pytest.outputs.junit }}
-        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
-      - name: pytest 直下のJUnit XMLを保存
-        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
-        if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.junit != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.pytest.outputs.artifact }}
-          path: ${{ steps.pytest.outputs.junit }}
-          if-no-files-found: error
-      - name: Prune uv cache for CI
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        run: uv cache prune --ci
-  pytest-root-result:
-    needs:
-      - common-ci-owner
-      - pytest-root
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
-    name: >-
-      ${{ needs.common-ci-owner.outputs.owns == 'false' &&
-      'pytest (3.15) (non-owner)' || 'pytest (3.15)' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 必須checkの全実行結果確認
-        env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-          NEEDS: ${{ toJSON(needs) }}
-        shell: bash
-        run: python3 scripts/ci_result.py
-  pytest-toolkit:
-    needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('pytest-toolkit (3.15, {0}) (non-owner)', matrix.shard) || format('pytest-toolkit (3.15, {0})', matrix.shard) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 23
-    container:
-      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
-      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init' || '' }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      PYTHONDEVMODE: '1'
-      UV_FROZEN: '1'
-      UV_PYTHON: '3.15'
-      GITHUB_TOKEN: ${{ github.token }}
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: echo "$OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-      - uses: ./.github/actions/prepare-python-check
-        with:
-          native: 'true'
-        if: needs.common-ci-owner.outputs.owns == 'true'
-      - name: Python 3.15 pytest toolkit
-        id: pytest
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        env:
-          TEST_SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
-          # jobの準備と終了処理はActionsのstep時刻で別に観測する。
-          # container jobではrunner.tempがコンテナー内のパスと異なるため、保存先をstep出力で後続へ渡す。
-          shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
-          junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"
-          {
-            echo "junit=$junit"
-            echo "artifact=pytest-toolkit-junit-$shard"
-          } >> "$GITHUB_OUTPUT"
-          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担う。
-          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit
-          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
-      - name: 失敗した試験を注釈に出す
-        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
-        env:
-          JUNIT: ${{ steps.pytest.outputs.junit }}
-        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
-      - name: pytest toolkitのJUnit XMLを保存
-        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
-        if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.junit != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.pytest.outputs.artifact }}
-          path: ${{ steps.pytest.outputs.junit }}
-          if-no-files-found: error
-      - name: Prune uv cache for CI
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        run: uv cache prune --ci
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - 1/5
-          - 2/5
-          - 3/5
-          - 4/5
-          - 5/5
-  pytest-toolkit-result:
-    needs:
-      - common-ci-owner
-      - pytest-toolkit
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'pytest-toolkit (3.15) (non-owner)' || 'pytest-toolkit (3.15)' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 必須checkの全実行結果確認
-        env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-          NEEDS: ${{ toJSON(needs) }}
-        shell: bash
-        run: python3 scripts/ci_result.py
-  interleaving:
-    # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
-    needs: common-ci-owner
-    if: needs.common-ci-owner.outputs.interleavings != ''
-    name: interleaving
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    container:
-      image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
-    defaults:
-      run:
-        shell: bash
-    env:
-      UV_FROZEN: '1'
-      UV_PYTHON: '3.15'
-      GITHUB_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/prepare-python-check
-        with:
-          native: 'false'
-      - name: 変更に当たる網羅検査の実行
-        env:
-          NAMES: ${{ needs.common-ci-owner.outputs.interleavings }}
-        run: |
-          set -euo pipefail
-          read -r -a names <<< "$NAMES"
-          uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
-  skip-check:
-    # どのjobでもskipだった試験を失敗にする。共通CIを所有しないrunでは、試験を動かさないため飛ばす。
-    # 名前に`test`を入れない。入れると、引き渡しとマージ用AWIの確認（`merge_verification.py`）が、飛ばしたrunを試験の未実行とみなす。
-    # 待つ相手のjobはブラウザーE2Eより先に終わる。実行枠の順番待ちが長い時だけ、このjobがrunの最後になる。
-    needs:
-      - common-ci-owner
-      - test-linux
-      - test-windows-tests
-      - pytest-root
-      - pytest-toolkit
-    if: needs.common-ci-owner.outputs.owns == 'true'
-    name: skip-check
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: どのjobでも動かなかった試験の検出
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --pattern 'pytest-*-junit-*' --pattern linux-vm-junit --dir "$RUNNER_TEMP/junit"
-          python3 scripts/ci_skipped_tests.py "$RUNNER_TEMP/junit"
-  test-windows-result:
-    needs:
-      - common-ci-owner
-      - test-windows-tests
-      - test-windows-codex
-      - test-windows-install
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (non-owner)' || 'test-windows' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 必須checkの全実行結果確認
-        env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-          NEEDS: ${{ toJSON(needs) }}
-        shell: bash
-        run: python3 scripts/ci_result.py
-  python-lint-result:
-    needs:
-      - common-ci-owner
-      - python-lint
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'python-lint (3.15) (non-owner)' || 'python-lint (3.15)' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 必須checkの全実行結果確認
-        env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-          NEEDS: ${{ toJSON(needs) }}
-        shell: bash
-        run: python3 scripts/ci_result.py

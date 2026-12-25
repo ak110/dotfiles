@@ -26,7 +26,6 @@ def _body(evidence=None):
     ("runs", "jobs", "allowed"),
     [
         ([(1, _COMMIT, "completed", "success")], [{"name": "test", "conclusion": "success"}], True),
-        ([(1, _COMMIT, "completed", "success")], [{"name": "test (non-owner)", "conclusion": "success"}], False),
         ([(1, "b" * 40, "completed", "success")], [{"name": "test", "conclusion": "success"}], False),
         ([(1, _COMMIT, "completed", "cancelled")], [], False),
         ([(1, _COMMIT, "in_progress", None)], [], False),

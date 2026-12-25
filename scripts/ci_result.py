@@ -5,12 +5,27 @@ from check_rejection import Check
 
 
 def main() -> int:
-    if os.environ["OWNS"] == "false":
-        print(os.environ["OWNER_REASON"])
-        return 0
-    needs = json.loads(os.environ["NEEDS"])
-    if os.environ["OWNS"] != "true" or not needs or any(job.get("result") != "success" for job in needs.values()):
-        print("::error::必須checkの依存jobが未成功です。依存jobのログを確認し、修正後に再実行してください。")
+    needs = {name: job.get("result") for name, job in json.loads(os.environ["NEEDS"]).items()}
+    # 選ばなかった検査だけは飛ばしてよい。選んだ検査の`skipped`は、前のjobの失敗か条件の誤りである。
+    # pyfltr: allow-comment(判断の理由)
+    unselected = {
+        name
+        for name, selected in {
+            "rust-lint": os.environ["RUST"] != "false",
+            "browser-e2e-shards": os.environ["BROWSER"] != "false",
+            "interleaving": bool(os.environ["INTERLEAVINGS"]),
+        }.items()
+        if not selected
+    }
+    print(f"{os.environ['SCOPE_REASON']} 省いた検査: {'、'.join(sorted(unselected)) or 'なし'}")
+    failed = {
+        name: result
+        for name, result in needs.items()
+        if result != "success" and not (result == "skipped" and name in unselected)
+    }
+    if failed or not needs:
+        detail = "、".join(f"{name}={result}" for name, result in failed.items()) or "依存jobがない"
+        print(f"::error::必須checkの依存jobが未成功です（{detail}）。依存jobのログを確認し、修正後に再実行してください。")
         print(Check.MISTAKE)
         return 1
     return 0

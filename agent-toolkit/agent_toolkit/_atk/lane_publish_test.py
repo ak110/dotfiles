@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_publication, lane_publish, lane_records, wait_ci_forge, worktree_usage
+from agent_toolkit._atk import lane_publication, lane_publish, lane_records, merge_queue_settings, wait_ci_forge, worktree_usage
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -417,6 +417,23 @@ def test_publication_keeps_a_branch_moved_after_the_check(site: _Site, monkeypat
     code, _, err = site.publish()
     assert code == 0 and _remaining(site) == {"ready"}, err
     assert "- ready: 判定不能（照合か削除の失敗" in err
+
+
+@pytest.mark.parametrize("queued", [True, False])
+def test_published_handoff_without_ci_is_removed_only_with_a_merge_queue(
+    site: _Site, monkeypatch: pytest.MonkeyPatch, queued: bool
+) -> None:
+    absent, running = f"handoff/lane-05-{site.base}", f"handoff/lane-06-{site.base}"
+    site.branch_ci = {absent: [], running: [("in_progress", None)]}
+    settings = merge_queue_settings.Settings(["verify"], "guide.md") if queued else None
+    monkeypatch.setattr(merge_queue_settings, "settings", lambda _tree, _commit: settings)
+    for number, branch in enumerate((absent, running), 1):
+        _push(site, site.base, branch)
+        _record_wi(site, number, "adopted", branch, site.base)
+    code, _, err = site.publish()
+    assert code == 0 and _remaining(site) == ({running} if queued else {absent, running}), err
+    assert f"- {running}: 使用中" in err
+    assert (f"- {absent}: 判定不能（先端のCIの記録がない" in err) is not queued
 
 
 def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> None:

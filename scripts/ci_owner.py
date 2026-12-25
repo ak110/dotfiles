@@ -10,54 +10,18 @@ import urllib.request
 import ci_scope
 from check_rejection import Check
 
-_LINT_JOB = "python-lint-other (3.15)"
-_BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
-_ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
-_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/5)" for shard in range(1, 6))
-_WINDOWS_CODEX_CHECK = "test-windows (codex, atk-launcher)"
-_RESULT_CHECKS = frozenset({"test-windows", "browser-e2e", "python-lint (3.15)", "pytest (3.15)", "pytest-toolkit (3.15)"})
-_SKIPPED_RESULT_CHECKS = frozenset(
-    f"needs.common-ci-owner.outputs.owns == 'false' && '{name} (non-owner)' || '{name}'" for name in _RESULT_CHECKS
-)
-_COMMON_CHECKS = frozenset(
-    {
-        "common-ci-owner",
-        *_RESULT_CHECKS,
-        "test-linux",
-        "skip-check",
-        "test-windows (tests, 1/2)",
-        "test-windows (tests, 2/2)",
-        _WINDOWS_CODEX_CHECK,
-        "test-windows (install)",
-        "update-dotfiles-upgrade (windows)",
-        *_BROWSER_SHARDS,
-        "rust-lint",
-        _LINT_JOB,
-        *_ROOT_PYTEST_SHARDS,
-        *_TOOLKIT_PYTEST_SHARDS,
-    }
-)
-
+_OWNER_JOB = "common-ci-owner"
+_COMMON_CHECKS_PREFIX = "common-checks / "
+_ALL_CHECKS_STEP_PREFIX = "全部の検査を実行する。飛ばすjob:"
 _PLUGIN_VERSION_CHECK = "plugin-version"
 _COMPARE_BASE_STEP = re.compile(r"共通CI比較元: ([0-9a-f]{40}) \(attempt (\d+)\)")
 _COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
-_OPTIONAL_CHECKS = frozenset(
-    {
-        "interleaving",
-        "statusline-build (ubuntu-latest)",
-        "statusline-build (windows-latest)",
-        "statusline-build (${{ matrix.os }})",
-        "atk-launcher-build (ubuntu-latest)",
-        "atk-launcher-build (windows-latest)",
-        "atk-launcher-build (${{ matrix.os }})",
-    }
-)
-_RETIRED_RELEASE_CHECKS = frozenset({"pylint (3.15) (cross-module)"})
 
 
 def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
     api = os.environ["GITHUB_API_URL"].rstrip("/")
     url = f"{api}/{path}"
+    count = total = 0
     while url:
         if not url.startswith(f"{api}/"):
             raise ValueError(Check.AUTHORITY.explain("CIの次ページのURLがGitHub APIの外を指している"))
@@ -70,9 +34,14 @@ def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
             },
         )
         with urllib.request.urlopen(request, timeout=20) as response:
-            yield from json.load(response)[key]
+            page = json.load(response)
+            count += len(page[key])
+            total = page["total_count"]
+            yield from page[key]
             links = urllib.request.parse_http_list(response.headers.get("Link", ""))
         url = next((link.split(">", 1)[0].lstrip("<") for link in links if 'rel="next"' in link), "")
+    if count != total:
+        raise ValueError(f"{key}の一覧の一部を取得できない（{total}件のうち{count}件）")
 
 
 def _second_parent_for_reuse(sha: str) -> str | None:
@@ -89,48 +58,38 @@ def _second_parent_for_reuse(sha: str) -> str | None:
     return second if git("rev-parse", f"{sha}^{{tree}}") == git("rev-parse", f"{second}^{{tree}}") else None
 
 
-def _candidate_compare_base(steps: list[dict[str, typing.Any]], attempt: int) -> str | None:
-    succeeded = {step["name"] for step in steps if step["conclusion"] == "success"}
-    markers = [step["name"] for step in steps if step["name"].startswith(_COMPARE_BASE_STEP_PREFIX)]
-    if len(markers) != 1 or not {markers[0], "Python 3.15 pytest以外の検査", "性能回帰の旧版対照と基点比較"} <= succeeded:
+def _candidate_compare_base(jobs: list[dict[str, typing.Any]], attempt: int) -> str | None:
+    markers = [(job, step) for job in jobs for step in job["steps"] if step["name"].startswith(_COMPARE_BASE_STEP_PREFIX)]
+    if len(markers) != 1 or {part["conclusion"] for part in markers[0]} != {"success"}:
         return None
-    match = _COMPARE_BASE_STEP.fullmatch(markers[0])
+    match = _COMPARE_BASE_STEP.fullmatch(markers[0][1]["name"])
     return match[1] if match is not None and int(match[2]) == attempt else None
 
 
-def _has_required_checks(jobs: typing.Iterable[dict[str, typing.Any]], *, release: bool) -> bool:
-    required = _COMMON_CHECKS | {_PLUGIN_VERSION_CHECK} if release else _COMMON_CHECKS - _RESULT_CHECKS
-    expected_skips = frozenset() if release else _SKIPPED_RESULT_CHECKS | {_PLUGIN_VERSION_CHECK}
-    seen = set()
-    checks = set()
-    selected_steps = {
-        **dict.fromkeys(_BROWSER_SHARDS, {"ブラウザーE2Eの実行"}),
-        **dict.fromkeys(_ROOT_PYTEST_SHARDS, {"Python 3.15 pytest 直下"}),
-        "test-linux": {"Linuxの旧版更新と新規導入"},
-        "rust-lint": {"Rust検証の実行", "atk-launcherの検証"},
-        _WINDOWS_CODEX_CHECK: {"atk-launcherの検証"},
+def _ran_all_checks(jobs: list[dict[str, typing.Any]], *, release: bool) -> bool:
+    """省いた検査がないことと飛ばすジョブは、範囲を決めるジョブが同じrunに残した名前で確かめ、検査の一覧はここに持たない。
+    宣言と違う`skipped`と、宣言した名前の欠落は、どちらも検査の不足として扱う。 pyfltr: allow-comment(判断の理由)
+    """
+    if any(job["status"] != "completed" or job["conclusion"] not in {"success", "skipped"} for job in jobs):
+        return False
+    scopes = [
+        step
+        for job in jobs
+        if job["name"] == _OWNER_JOB
+        for step in job["steps"]
+        if step["name"].startswith(_ALL_CHECKS_STEP_PREFIX)
+    ]
+    if len(scopes) != 1 or scopes[0]["conclusion"] != "success":
+        return False
+    declared = set(scopes[0]["name"].removeprefix(_ALL_CHECKS_STEP_PREFIX).split())
+    checks = {
+        job["name"].removeprefix(_COMMON_CHECKS_PREFIX): job for job in jobs if job["name"].startswith(_COMMON_CHECKS_PREFIX)
     }
-    if not release:
-        selected_steps.update(dict.fromkeys(_TOOLKIT_PYTEST_SHARDS, {"Python 3.15 pytest toolkit"}))
-    for job in jobs:
-        name = job["name"]
-        if name in seen or job["status"] != "completed":
-            return False
-        seen.add(name)
-        if name in expected_skips or name in _OPTIONAL_CHECKS:
-            allowed = {"skipped", "success"} if name in _OPTIONAL_CHECKS else {"skipped"}
-            if job["conclusion"] not in allowed:
-                return False
-            continue
-        if name not in (required | _RETIRED_RELEASE_CHECKS) or job["conclusion"] != "success":
-            return False
-        if steps := selected_steps.get(name):
-            succeeded = {item["name"] for item in job["steps"] if item["conclusion"] == "success"}
-            if not steps <= succeeded:
-                return False
-        if name in required:
-            checks.add(name)
-    return checks == required
+    skipped = {name for name, job in checks.items() if job["conclusion"] == "skipped"}
+    if skipped != declared or skipped == checks.keys():
+        return False
+    versions = [job["conclusion"] for job in jobs if job["name"] == _PLUGIN_VERSION_CHECK]
+    return not release or versions == ["success"]
 
 
 def _push_runs(repository: str, sha: str, branch_prefix: str) -> typing.Iterator[dict[str, typing.Any]]:
@@ -158,16 +117,15 @@ def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | 
     if (second := _second_parent_for_reuse(sha)) is None:
         return None
     runs = _successful_runs(repository, second, "release/")
-    return next((run for run, jobs in runs if _has_required_checks(jobs, release=True)), None)
+    return next((run for run, jobs in runs if _ran_all_checks(jobs, release=True)), None)
 
 
 def _reusable_candidate_run(repository: str, sha: str, base: str) -> tuple[dict[str, typing.Any], bool] | None:
     other = None
     for run, jobs in _successful_runs(repository, sha, "ci-candidate/"):
-        if not _has_required_checks(jobs, release=False):
+        if not _ran_all_checks(jobs, release=False):
             continue
-        lint = next(job for job in jobs if job["name"] == _LINT_JOB)
-        recorded = _candidate_compare_base(lint["steps"], int(run["run_attempt"]))
+        recorded = _candidate_compare_base(jobs, int(run["run_attempt"]))
         if recorded == base:
             return run, True
         if recorded is not None and other is None:
@@ -182,19 +140,13 @@ def main() -> None:
     if os.environ["RELEASE_PULL_REQUEST"] == "true":
         owns = False
         reason = "release PR: release branchのpushが共通CIを所有します。release branchのCI結果を確認してください。"
-    elif os.environ["GITHUB_EVENT_NAME"] == "push" and (
-        os.environ["GITHUB_REF"] in {"refs/heads/master", "refs/heads/develop"}
-        or os.environ["GITHUB_REF"].startswith("refs/heads/handoff/")
-    ):
+    elif os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] in {
+        "refs/heads/master",
+        "refs/heads/develop",
+    }:
         try:
             repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-            if os.environ["GITHUB_REF"].startswith("refs/heads/handoff/"):
-                # 渡した変更は、マージキュー担当がまとめた候補でもう一度確かめる。比較元の違いは見ない。
-                # pyfltr: allow-comment(判断の理由)
-                if (found := _reusable_candidate_run(repository, sha, "")) is not None:
-                    owns = False
-                    reason = f"同じ内容を全体検証済み: 引き渡し前のCI {found[0]['html_url']} を再利用する。"
-            elif os.environ["GITHUB_REF"] == "refs/heads/master":
+            if os.environ["GITHUB_REF"] == "refs/heads/master":
                 if (run := _reusable_release_run(repository, sha)) is not None:
                     owns = False
                     reason = f"同じ内容を全体検証済み: release branchのCI {run['html_url']} を再利用する。"
@@ -211,8 +163,8 @@ def main() -> None:
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print(f"他のCIの成功を確認できないため、このrunで共通検証を実行する: {type(error).__name__}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        lint = str(owns or bool(lint_base)).lower()
-        output.write(f"owns={str(owns).lower()}\nreason={reason}\nlint={lint}\nlint_base={lint_base}\n")
+        output.write(f"owns={str(owns).lower()}\nlint_base={lint_base}\n")
+    print(reason)
 
 
 if __name__ == "__main__":
