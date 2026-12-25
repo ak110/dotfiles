@@ -293,7 +293,14 @@ async def test_empty_tabs_look_the_same(
                 assert measured["overview"]["text"] == measured["directives"]["text"], measured
 
 
-def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped: int = 0) -> dict[str, object]:
+def _lanes(used: int, stopped: int, limit: int) -> dict[str, object]:
+    states = {"担当が動作中": used - stopped, "担当停止": stopped, "回収待ち": 0}
+    return {"used": used, "limit": limit, "states": states, "text": ""}
+
+
+def _repository(
+    name: str, counts: tuple[int, int, int], used: int = 0, stopped: int = 0, surplus: dict[str, object] | None = None
+) -> dict[str, object]:
     return {
         "name": f"github.com/example/{name}",
         "summary": "",
@@ -301,12 +308,7 @@ def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped:
         "branch": None,
         "short_name": None,
         "counts": dict(zip(("unstarted", "waiting", "processing"), counts, strict=True)),
-        "lanes": {
-            "used": used,
-            "limit": 5,
-            "states": {"担当が動作中": used - stopped, "担当停止": stopped, "回収待ち": 0},
-            "text": "",
-        },
+        "lanes": {**_lanes(used, stopped, 5), **({} if surplus is None else {"surplus": surplus})},
     }
 
 
@@ -317,8 +319,8 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     rows: list[dict[str, object]] | None = [
-        _repository("alpha", (3, 1, 47), used=3, stopped=1),
-        _repository("warehouse-inventory-synchronizer", (128, 0, 1024)),
+        _repository("alpha", (3, 1, 47), used=3, stopped=1, surplus=_lanes(2, 1, 2)),
+        _repository("warehouse-inventory-synchronizer", (128, 0, 1024), surplus=_lanes(1, 0, 1)),
         *(_repository(f"repo-{number}", (0, 0, 0)) for number in range(18)),
     ]
     monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
@@ -334,7 +336,15 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         table = page.get_by_role("table", name="リポジトリごとのWIの件数とレーン数")
         await expect(table.get_by_role("row")).to_have_count(21)
         first = table.get_by_role("row", name="alpha")
-        await expect(first.get_by_role("cell")).to_have_text(["3", "1", "47", re.compile("3 / 5.*動作中 2.*担当停止 1")])
+        await expect(first.get_by_role("cell")).to_have_text(
+            ["3", "1", "47", "3 / 5動作中 2担当停止 1余り枠 2 / 2動作中 1担当停止 1"]
+        )
+        await expect(table.get_by_role("row", name="warehouse").get_by_role("cell").last).to_have_text(
+            "0 / 5余り枠 1 / 1動作中 1"
+        )
+        await expect(table.get_by_text("余り枠")).to_have_count(2)
+        tops = await first.locator(".process-loop-lane-states").evaluate_all("els => els.map(el => el.getBoundingClientRect())")
+        assert tops[1]["top"] >= tops[0]["bottom"]
         assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         name = await first.get_by_role("rowheader").bounding_box()
         count = await first.get_by_role("cell").first.bounding_box()

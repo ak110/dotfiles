@@ -366,6 +366,7 @@
     display: grid;
     grid-template-columns: subgrid;
     align-items: baseline;
+    row-gap: var(--space-1);
     padding-inline-start: var(--space-5);
     text-align: start;
   }

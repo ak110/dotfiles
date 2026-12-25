@@ -431,7 +431,7 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
     - atk serveのWI一覧とprocess-loop画面は、未着手・待ち・処理中の3つにまとめた件数を示す。
   - `--json`はprocess-loop画面と同じ集計をJSONで書く（`--at`は集計の時刻。`--previous`は旧版との互換のために受け取り、使わない）。
   - `--at`を付けない時は、リポジトリと系統ごとの`repositories`も書く。
-    欄は、区分とレーン数の要約`summary`、atk serveの画面と同じ3つの件数`counts`、レーンの使用中・上限・内訳`lanes`、識別子`repo`・`branch`・`short_name`とする。
+    欄は、区分とレーン数の要約`summary`、atk serveの画面と同じ3つの件数`counts`、レーンの使用中・上限・内訳`lanes`（余り枠のレーンがある時は、その分を`surplus`に分ける）、識別子`repo`・`branch`・`short_name`とする。
   - 場所ごとの稼働は`places`に書く。
     欄は、`place`、このホストかを示す`local`、`state`（`running`・`stopped`・`unanswered`）、別の場所の接続先`remote_host`とする。
   - スーパーバイザーと別のホストで動く`atk serve`は、SSH先のヘルパー経由で`--json --local`を読む。

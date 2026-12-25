@@ -64,7 +64,8 @@ class Usage:
         return shown if self.surplus is None else f"{shown}、余り枠のレーン {self.surplus.text()}"
 
     def as_json(self) -> dict[str, Any]:
-        return {"used": len(self.states), "limit": self.limit, "states": self.counts(), "text": self.text()}
+        shown: dict[str, Any] = {"used": len(self.states), "limit": self.limit, "states": self.counts(), "text": self.text()}
+        return shown if self.surplus is None else {**shown, "surplus": self.surplus.as_json()}
 
 
 def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:

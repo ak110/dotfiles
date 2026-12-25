@@ -21,9 +21,8 @@ from agent_toolkit._testing.wi_entry_files import HELD_LEASE, entry_path
 
 REPO = "github.com/example/foo"
 DIVISIONS = "未割当2件、一括着手可1件、レーンに割り当て済み2件、他のセッションが処理中1件、公開担当の取り込み待ち1件"
-LANES = (
-    "使用中3/上限1（担当が動作中1・担当停止1・回収待ち1）、余り枠のレーン 使用中1/上限1（担当が動作中1・担当停止0・回収待ち0）"
-)
+SURPLUS_LANES = "使用中1/上限1（担当が動作中1・担当停止0・回収待ち0）"
+LANES = f"使用中3/上限1（担当が動作中1・担当停止1・回収待ち1）、余り枠のレーン {SURPLUS_LANES}"
 
 
 def _name(number: int) -> str:
@@ -114,6 +113,7 @@ def test_every_command_counts_the_same_divisions_and_lanes(
     (row,) = structured["repositories"]
     assert _line(row["line"]) == expected
     assert row["lanes"]["used"] == 3 and row["lanes"]["limit"] == lane_records.lane_limit(place.parent / "repo", "main")
+    assert row["lane_wis"] == [1, 1, 1], "余り枠のレーンは通常のレーンに数えない"
     monkeypatch.delenv("AI_AGENT")
     assert _line(_run(tmp_path, capsys, "status")) == expected
 
@@ -138,6 +138,12 @@ def test_every_command_counts_the_same_divisions_and_lanes(
         "limit": 1,
         "states": {"担当が動作中": 1, "担当停止": 1, "回収待ち": 1},
         "text": LANES,
+        "surplus": {
+            "used": 1,
+            "limit": 1,
+            "states": {"担当が動作中": 1, "担当停止": 0, "回収待ち": 0},
+            "text": SURPLUS_LANES,
+        },
     }
 
 

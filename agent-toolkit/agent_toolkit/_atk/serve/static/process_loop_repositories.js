@@ -27,21 +27,38 @@ function countCell(count) {
   return tableCell("td", "cell", zero);
 }
 
-function repositoryLanes(lanes) {
+function laneUsage(lanes) {
   const usage = document.createElement("span");
   usage.className = "process-loop-lane-usage";
   usage.textContent = lanes ? `${lanes.used} / ${lanes.limit}` : UNKNOWN;
   if (!lanes?.used) usage.dataset.idle = "";
+  return usage;
+}
+
+function laneStates(lanes, ...before) {
   const states = document.createElement("span");
   states.className = "process-loop-lane-states ui-cluster";
   states.dataset.density = "loose";
-  states.append(...Object.entries(lanes?.states ?? {}).filter(([, count]) => count).map(([name, count]) => {
+  states.append(...before, ...Object.entries(lanes?.states ?? {}).filter(([, count]) => count).map(([name, count]) => {
     const state = document.createElement("span");
     if (name === "担当停止") state.dataset.state = "stopped";
     state.textContent = `${LANE_STATE_LABELS[name] ?? name} ${count}`;
     return state;
   }));
-  const cell = tableCell("td", "cell", usage, states);
+  return states;
+}
+
+function surplusLanes(lanes) {
+  const usage = document.createElement("span");
+  usage.append("余り枠 ", laneUsage(lanes));
+  const line = laneStates(lanes, usage);
+  line.dataset.surplus = "";
+  return line;
+}
+
+function repositoryLanes(lanes) {
+  const cell = tableCell("td", "cell", laneUsage(lanes), laneStates(lanes));
+  if (lanes?.surplus) cell.append(surplusLanes(lanes.surplus));
   cell.className = "process-loop-repository-lanes";
   cell.dataset.group = "";
   return cell;
