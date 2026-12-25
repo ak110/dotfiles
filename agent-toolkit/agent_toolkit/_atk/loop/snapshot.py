@@ -11,6 +11,7 @@ from typing import Any, TypedDict
 from agent_toolkit._atk import config_usage_view, place, status_resources
 from agent_toolkit._atk.loop import (
     claude_guard,
+    lead_time,
     neglect,
     periodic,
     release_items,
@@ -124,6 +125,7 @@ class Snapshot(TypedDict):
     neglect: neglect.View | None
     supervisor: SupervisorSummary
     windows: dict[str, Window]
+    lead_times: dict[str, lead_time.LeadTime] | None
     queue: QueueSummary | None
     next_release: dict[str, list[release_items.ReleaseItem]] | None
     lanes: list[LaneRow] | None
@@ -485,6 +487,7 @@ def collect(
         ),
         "supervisor": supervisor,
         "windows": windows,
+        "lead_times": None if entries is None else lead_time.measure(entries, resolved_now),
         "queue": queue,
         "next_release": None if entries is None else release_items.collect(entries),
         "lanes": lanes,
