@@ -97,7 +97,7 @@ _COUNTED_QUANTITY = "".join(
     )
 )
 _CAUTION_PATTERNS = {
-    "に数える": (rf"{_COUNTED_QUANTITY}(?:に|と(?:して)?)(?:は|も)?数え(?!方)", _COUNTING),
+    "に数える": (rf"{_COUNTED_QUANTITY}(?:に|へ|と(?:して)?)(?:は|も)?数え(?!方)", _COUNTING),
     "原本": (r"原本(?!文)", _ORIGINAL),
     "道具": (r"道具", _NAMING),
     "置き場": (r"置き場(?!所)", _NAMING),

@@ -227,7 +227,7 @@ def launcher_costs(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     """レーンを起動した主体が直接起動した、レーン担当以外の担当（公開、WIの登録、回復・検収など）の期間内の消費。
 
-    子孫は直下の担当の工程へ含める。母集団に入らなかったレーン担当（取り込みに至らないか期間外に取り込み）は、工程へ数えず別に返す。
+    子孫は直下の担当の工程へ含める。母集団に入らなかったレーン担当（取り込みに至らないか期間外に取り込み）は、工程へ含めず別に返す。
     pyfltr: allow-comment(判断の理由)
     """
     children = _children(sessions)
