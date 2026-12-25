@@ -69,7 +69,7 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 
 - 単回実行では進行中と終了前に`atk wi list --pull`で新着を確かめ、回答・追加指示と、現物で確定した不良を同じ実行へ加える。
   不良は発生未観測や所要増を理由に先送りせず、`agent-toolkit:atk-mode`の先送り条件に当たるものだけ残す。
-  ツールのWI（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）と、直した不具合の残る経路（`agent-toolkit:exec-review/references/fix.md`「残る経路の指摘への対応」）は、直す費用と比べるそれぞれの基準に従う。
+  ツールのWI（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）と、直した不具合の残る箇所（`agent-toolkit:exec-review/references/fix.md`「残る箇所の指摘への対応」）は、直す費用と比べるそれぞれの基準に従う。
   同期失敗は新着なしとせず、担当中のWIは重複配分せず追送する。
 - 単回実行でWIを別の担当へ移す時は、旧担当の終了と、新担当が引き受けたことを確かめるまで移管を終えたと扱わない。
 - 担当が範囲外として報告した不具合は、メインが`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。

@@ -649,7 +649,7 @@ addopts = [
     "--dist=worksteal",
 ]
 markers = [
-    "heavy_scenario: 網羅検査の重いシナリオ（agent_toolkit._testing.exhaustive_marksが付ける）。scripts/interleaving_checks.pyが長い検査を区切って動かす時の単位",
+    "heavy_scenario: 総当たり試験の重いシナリオ（agent_toolkit._testing.exhaustive_marksが付ける）。scripts/interleaving_checks.pyが長い試験を区切って動かす時の単位",
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧版対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",

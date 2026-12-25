@@ -1,6 +1,6 @@
 """毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-full`）は、候補のCIに収まらない全範囲（`audit`）を動かす。
 対象のファイルを足す・改名する・消す変更では、同じ変更でこの一覧を直す。
-そこで`run --full`は、全範囲の重いシナリオを何件かずつ区切って別のpytestで動かし、合間に、待っている別の検査を通す。
+そこで`run --full`は、全範囲の重いシナリオを何件かずつ区切って別のpytestで動かし、合間に、待っている別の試験を通す。
 シナリオを足すうちに長くなっても枠を持ち続けないよう、全範囲には区切らない指定を設けない。
 `select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。 pyfltr: allow-comment(連動先)
 """
@@ -247,7 +247,7 @@ def _select_since(base: str) -> list[str]:
     try:
         return select(_changed(base))
     except subprocess.CalledProcessError as error:
-        print(f"{base}と比べられないため、全部の網羅検査を選ぶ: {error.stderr.strip()}", file=sys.stderr)
+        print(f"{base}と比べられないため、全部の総当たり試験を選ぶ: {error.stderr.strip()}", file=sys.stderr)
         return [check.name for check in CHECKS]
 
 
@@ -288,7 +288,7 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
             tests = [test for test in run.tests if file is None or test.partition("::")[0].endswith(file)]
             if not tests:
                 continue
-            print(f"網羅検査: {check.name} {' '.join(tests)}", flush=True)
+            print(f"総当たり試験: {check.name} {' '.join(tests)}", flush=True)
             environment = {**os.environ, **dict([run.variable] if run.variable else [])}
             if isinstance(run, SectionedRun):
                 passed = _run_sections(tests, environment, run.heavy_per_section)
@@ -299,20 +299,20 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))
         print(
-            f"失敗した網羅検査がある。次の操作: 上の反例を、{skills}と、"
+            f"失敗した総当たり試験がある。次の操作: 上の反例を、{skills}と、"
             ".claude/skills/develop-dotfiles/references/verification-execution.mdの"
-            "「網羅検査の変異と記録」に従って調べる。"
+            "「総当たり試験の変異と記録」に従って調べる。"
         )
     return int(bool(failed))
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="変更に当たる網羅検査を選んで動かす。")
+    parser = argparse.ArgumentParser(description="変更に当たる総当たり試験を選んで動かす。")
     commands = parser.add_subparsers(dest="command", required=True)
-    selecting = commands.add_parser("select", help="比較元からHEADまでの変更に当たる検査の名前を、空白で区切って出す。")
+    selecting = commands.add_parser("select", help="比較元からHEADまでの変更に当たる試験の名前を、空白で区切って出す。")
     selecting.add_argument("base", help="比較元のcommit。HEADとの分岐点から後の変更だけを見る。")
-    commands.add_parser("audit-names", help="毎日のAuditで全範囲を動かす検査の名前を、JSONの配列で出す。")
-    running = commands.add_parser("run", help="検査を動かす。")
+    commands.add_parser("audit-names", help="毎日のAuditで全範囲を動かす試験の名前を、JSONの配列で出す。")
+    running = commands.add_parser("run", help="試験を動かす。")
     running.add_argument("names", nargs="+", choices=[check.name for check in CHECKS])
     running.add_argument("--full", action="store_true", help="候補のCIの範囲でなく、全範囲を動かす。")
     running.add_argument("--file", help="一覧の試験のうち、この名前で終わるファイルだけを動かす。")

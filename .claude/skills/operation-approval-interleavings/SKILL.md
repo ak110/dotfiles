@@ -7,14 +7,14 @@ description: >
   並行する要求と取消の全ての順序で、承認の範囲を超える許可と承認済みの操作の拒否が起きないかを確かめる時に起動する。
 ---
 
-# 操作承認の一致の確認・消費・取消の網羅検査
+# 操作承認の一致の確認・消費・取消の総当たり試験
 
-このスキルが扱う網羅検査は、並行する要求と取消のどの順序でも、承認を超える許可や承認済みの操作の拒否が起きないことを確かめるためにある。
+このスキルが扱う総当たり試験は、並行する要求と取消のどの順序でも、承認を超える許可や承認済みの操作の拒否が起きないことを確かめるためにある。
 
-`agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py`は、操作承認の有界の網羅検査である。
+`agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py`は、操作承認の有界の総当たり試験である。
 実際の`operation_permissions`と`operation_approvals`のコードで、同じセッションの2つの実行要求と1回の取消の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -42,9 +42,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
     実効設定の変化や対話画面の不在による拒否は範囲の外とする。
   - 範囲は要求2件、取消1回、承認1件である。
 
-## 性質と害、検査が働く証拠
+## 性質と害、試験が働く証拠
 
-検査ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
+試験ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
 
 ```bash
 uv run --frozen python scripts/run_interleaving_mutants.py --list --file operation_permissions_interleaving_test.py
@@ -67,7 +67,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file operati
 - 保存の失敗を注入したシナリオでは、失敗した要求の分の承認が消費済みのまま残ることがある（例: `uwi-once-session-write`は5通りすべてで許可0件・`consumed`）。
   保存できないときに許可しない方向の振る舞いで、契約どおりである。
 - 通常のツール権限規則と旧形式のUWIは、対象の契約に含まれないため扱わない。
-- 対象リポジトリ、作業ディレクトリ、ツール、実入力のどれかが違う操作の照合は、同じ入力の要求だけを並べるため範囲の外で、`operation_approvals.matches`の試験が逐次で確かめる。
+- 対象リポジトリ、作業ディレクトリ、ツール、実入力のどれかが違う操作が承認に当たらないことは、同じ入力の要求だけを並べるため範囲の外で、`operation_approvals.matches`の試験が逐次で確かめる。
 - `session_state.py`の状態ファイルの掃除が使う終了の判定は、モデルの外である。
 
 ## 追従

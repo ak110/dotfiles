@@ -3,7 +3,7 @@ name: Audit
 # Python・Rust依存の脆弱性監査と撤去表の期限の確認を定期実行する。いずれも結果が
 # コード変更と無関係に変動する（外部脆弱性データベース・実行日）。push/PR毎のCIには載せず、
 # スケジュール実行と手動実行に限定する。
-# 網羅検査の検出力の確認（変異ごとに探索を回すため重い）と、候補のCIに収まらない網羅検査の全範囲も同じ定期実行に載せる。
+# 総当たり試験の検出力の確認（変異ごとに探索を回すため重い）と、候補のCIに収まらない総当たり試験の全範囲も同じ定期実行に載せる。
 # Pythonの検出はSARIF形式でCode Scanningへ送り、同一脆弱性を集約・解消時にクローズする。
 # Rustの検出とツール異常はジョブの失敗とログに残す。
 on:
@@ -116,7 +116,7 @@ jobs:
         run: uv run --frozen python -m pytools._internal.removal_registry_report
 
   interleaving-mutants:
-    # 網羅検査（*_interleaving_test.py）へ既知の誤り（変異）を1つずつ適用し、
+    # 総当たり試験（*_interleaving_test.py）へ既知の誤り（変異）を1つずつ適用し、
     # 各検査が今も誤りを検出できるかを確かめる。変異ごとに探索を回すためpush毎のCIには載せない。
     # 上限は、変異34件の手元の実測（約6分30秒、2026年12月24日）に準備と負荷の余裕を見込んだ値である。
     # 変異を足した時は合計の所要を測り、develop-dotfiles「テストとCIの所要基準」の算出で見直す。
@@ -140,7 +140,7 @@ jobs:
         with:
           native: 'false'
 
-      - name: 網羅検査の変異の検出
+      - name: 総当たり試験の変異の検出
         # 検出できなかった変異は、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
         run: uv run --frozen python scripts/run_interleaving_mutants.py
 
@@ -157,7 +157,7 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
 
-      - name: 全範囲を動かす網羅検査の一覧
+      - name: 全範囲を動かす総当たり試験の一覧
         id: names
         shell: bash
         run: |
@@ -166,7 +166,7 @@ jobs:
           echo "names=$names" >> "$GITHUB_OUTPUT"
 
   interleaving-full:
-    # 候補のCIでは短い範囲だけを動かす網羅検査（scripts/interleaving_checks.pyの`audit`）の全範囲を、毎日1回動かす。
+    # 候補のCIでは短い範囲だけを動かす総当たり試験（scripts/interleaving_checks.pyの`audit`）の全範囲を、毎日1回動かす。
     # 失敗は`atk wi check-alerts`がAWIにする。
     needs: interleaving-names
     name: interleaving-full (${{ matrix.name }})
@@ -198,7 +198,7 @@ jobs:
         with:
           native: 'false'
 
-      - name: 網羅検査の全範囲
+      - name: 総当たり試験の全範囲
         env:
           NAME: ${{ matrix.name }}
         run: uv run --frozen python scripts/interleaving_checks.py run --full "$NAME"

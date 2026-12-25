@@ -41,7 +41,7 @@ _LIMIT_PLUGINS = frozenset({"xdist", "xdist.plugin", "xdist.looponfail", "timeou
 _LIMIT_PLUGIN_PREFIXES = ("agent_toolkit.", "dotfiles-")
 _LAUNCHER_VALUE_OPTIONS = frozenset({"--with", "--with-editable", "--from", "--package"})
 _INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT)?")
-"""網羅検査の試験は変数が無いとskipするため、所要の記録は短い。
+"""総当たり試験は変数が無いとskipするため、所要の記録は短い。
 変数を付けた実行は記録で測れず、専用の枠を長く占有するため少数と判定しない。 pyfltr: allow-comment(判断の理由)
 """
 _EXHAUSTIVE_COMMAND = re.compile(

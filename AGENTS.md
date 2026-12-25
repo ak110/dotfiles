@@ -22,7 +22,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 | エージェント向け文書の改訂と追従、自セッションへの適用 | `edit-dotfiles-norms` |
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装、LinuxとWindowsのペアファイルの同期 | `pytools-edit` |
-| 並行更新・レーン・スーパーバイザー・担当の網羅検査 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / runnerの担当: `runner-agent-interleavings` |
+| 並行更新・レーン・スーパーバイザー・担当の総当たり試験 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / runnerの担当: `runner-agent-interleavings` |
 
 `agent-basics` は分野やプロジェクトを問わず配る汎用の品質基準で、内容の採否と置き場所は `agent-toolkit-edit` の「配布物としての記述方針」で決める。
 
@@ -41,7 +41,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 
 Desktop Commanderなどの外部MCP経由で作業するときは、先に`docs/development/operations-desktop-commander.md`「AIエージェントからdotfilesを操作する」を読む。
 
-## 重要経路
+## 主要な流れ
 
 ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、別環境へのWIの移送、委譲、hook）は、一覧`scripts/golden_paths.json`にそれぞれの持ち主のファイルと試験を載せている。
 流れの持ち主のファイルを変えたら、`uv run --frozen pytest golden_paths_invariant_test.py`と、一覧の`tests`のうち当たった流れの試験を実行する。

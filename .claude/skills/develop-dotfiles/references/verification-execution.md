@@ -75,7 +75,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   別の方法で作ると、`atk lane delete --suspend`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
   生成物が要らなければ何もしなくてよく、取り込みを終えたレーンの回収は作り方に依らない。
 
-### 網羅検査の変異と記録
+### 総当たり試験の変異と記録
 
 `-interleavings`で終わる全スキルに共通の手順である。
 以下の「試験」は、`scripts/interleaving_checks.py`の`CHECKS`に載る、順序などを列挙する試験を指す。
@@ -159,9 +159,9 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `git commit`内の`pyfltr run --commands=fast` | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。本書「短い検証を共有枠の外で進める」の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
-| `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わず、専用の1つの枠を自動で取る（ほかの網羅検査などが動いていれば、終わるまで待つ） |
-| 網羅検査の環境変数（`AGENT_TOOLKIT_*_INTERLEAVINGS`）付きのpytest、`scripts/run_interleaving_mutants.py` | 使わず、上の行と同じ専用の枠を自動で取る |
-| `scripts/interleaving_checks.py run --full` | 使わず、専用の枠を10分ほどの区切りごとに取り直す（合間に、待っている別の網羅検査が先に動く）。`verify-command`で包んでも外側は枠を取らない |
+| `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わず、専用の1つの枠を自動で取る（ほかの総当たり試験などが動いていれば、終わるまで待つ） |
+| 総当たり試験の環境変数（`AGENT_TOOLKIT_*_INTERLEAVINGS`）付きのpytest、`scripts/run_interleaving_mutants.py` | 使わず、上の行と同じ専用の枠を自動で取る |
+| `scripts/interleaving_checks.py run --full` | 使わず、専用の枠を10分ほどの区切りごとに取り直す（合間に、待っている別の総当たり試験が先に動く）。`verify-command`で包んでも外側は枠を取らない |
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・取り込みで引数がHEADか完全OIDだけの形） | 使わない |

@@ -89,9 +89,12 @@ _FORMAL_NAME_ALLOWED = (
 
 _RETIRED_TERMS = (
     _RetiredTerm(
-        term="重要経路の台帳",
-        replacement="重要経路の一覧",
-        allowed=(_AllowedLocation("retired_terms_invariant_test.py", 'term="重要経路の台帳"'),),
+        term="重要経路",
+        replacement="主要な流れ",
+        allowed=(
+            *_FORMAL_NAME_ALLOWED,
+            _AllowedLocation("agent-basics/skills/lock-golden-paths/SKILL.md", "主要な流れ（重要経路）を固めて"),
+        ),
     ),
     *(
         _RetiredTerm(
@@ -591,6 +594,7 @@ _RETIRED_TERMS = (
             ("公開検収", "公開後の確認"),
             ("反映検収", "公開後の確認"),
             ("関所", "レビュー前チェック"),
+            ("網羅検査", "総当たり試験"),
             ("広域の検証", "全体検証"),
             ("統合の最終検証", "統合時の検証"),
             ("横断同期", "プロジェクト間の同期"),

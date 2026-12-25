@@ -14,20 +14,20 @@
   配布境界の依存混入を防ぐため、共通処理は`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」の`_testing`パッケージに置く。
 - 隔離は`agent-toolkit/agent_toolkit/_testing/isolation.py`の共通の仕組みだけを使う。
   ホーム・設定・保存先はテストごとの一時ディレクトリを指すため、保存先の解決関数（`state_dir`など）の差し替えや`HOME`・XDG・`AGENT_TOOLKIT_PRIVATE_NOTES`の再設定は行わない（試験が用意した場所を入力として渡すときを除く）。
-  裏の処理（private-notesの同期、掃引、利用枠の取り直し）は既定で止まっており、観測する試験だけが同モジュールの`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で許可する。
+  裏の処理（private-notesの同期、掃引、利用枠の取り直し）は、許可しない限り止まっており、観測する試験だけが同モジュールの`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で許可する。
 - 実際のGit操作を伴うテストは、状態をテスト自身の一時リポジトリに作ってすべてのGitコマンドで対象を明示し（`_testing/git_repository.py`）、cwdは実行元リポジトリのルートのまま保つ。
 - 実OSのプロセス走査、実インストーラー、SSH、ループバック以外への接続は、`real_host`のmarkerがない試験では拒否される（試験が起動した子プロセス内の操作は止めない）。
   起動したプロセスの走査は`isolation.py`の`own_process_tree`で自分の子孫に限り、ホスト全体の走査や実インストーラーの起動が契約の試験だけにmarkerを付ける。
 - pytestの外の単発スクリプトで公開コマンドを呼ぶ検証（hook入力の再生など）は、保存先を個別に差し替えず、`isolation.py`の`isolated_development_state(root)`の区間内で呼ぶ。
-- 子プロセスは既定で隔離を継承するため、`env`を渡さずに起動する。
+- 子プロセスは、`env`を渡さなければ隔離を継承するため、渡さずに起動する。
   ホストの状態自体を検証するテストだけが`host_environ()`で`env`を作る。
   `env`を渡せない形態では`restore_host_environment(monkeypatch)`で対象の設定と状態を別の一時ディレクトリへ退避する。
   どちらの形態のテストも、`common-checks.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <runtime名> -- <pytest引数>`で確かめる。
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
-- コンテナーのCIに無い道具（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
+- コンテナーのCIに無いコマンド（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
   付けた試験は`test-linux`が動かし、どのjobでも動かない試験は`skip-check`が失敗にする。
-  `skip-check`は試験の名前で突き合わせるため、OSで値が変わるパラメーターには同じ`ids`を付ける。
+  `skip-check`は同じ名前の試験の結果をjobの間で比べるため、OSで値が変わるパラメーターには同じ`ids`を付ける。
 - `scripts/`配下はテストから直接importできる。
   import対象はアンダースコア区切りで名付け、shebangを持つものには実行権限を付ける。
 
@@ -54,7 +54,7 @@
 
 | 変えたもの | 足す試験 |
 | --- | --- |
-| 重要経路の持ち主のファイル | `scripts/golden_paths.json`の`tests`（node IDはルートからの相対なので、ルートをcwdにする） |
+| 主要な流れの持ち主のファイル | `scripts/golden_paths.json`の`tests`（node IDはルートからの相対なので、ルートをcwdにする） |
 | `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`と、それが呼ぶ実装（`_atk/`の`lane*.py`と`wi/`、`_agents_server/`） | `agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py` |
 | 役割の新設 | `scripts/sync_generated_files_test.py` |
 | `atk agents start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |

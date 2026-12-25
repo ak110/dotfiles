@@ -25,7 +25,7 @@ def _tracked() -> list[str]:
 def test_ledger_loads_and_every_path_has_the_required_items(ledger: dict) -> None:
     assert golden_paths.load(_ROOT) is not None
     missing = {name: [key for key in _REQUIRED if not entry.get(key)] for name, entry in ledger["paths"].items()}
-    assert not {name: keys for name, keys in missing.items() if keys}, "一覧の経路に必須の項目が無い"
+    assert not {name: keys for name, keys in missing.items() if keys}, "一覧の流れに必須の項目が無い"
 
 
 def test_owner_and_shared_globs_match_tracked_files(ledger: dict, tracked: list[str]) -> None:
@@ -46,7 +46,7 @@ def test_each_owner_file_belongs_to_one_path_unless_marked_shared(ledger: dict, 
                 owners.setdefault(path, []).append(name)
     duplicated = {path: names for path, names in owners.items() if len(names) > 1}
     assert not duplicated, (
-        f"複数の経路が持ち主のファイル: {duplicated}。持ち主を1つにするか、複数の経路が使う中核なら`shared`に入れる"
+        f"複数の流れが持ち主のファイル: {duplicated}。持ち主を1つにするか、複数の流れが使う中核なら`shared`に入れる"
     )
 
 

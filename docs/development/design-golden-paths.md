@@ -1,4 +1,4 @@
-# 重要経路の一覧とCIでの固定の設計記録
+# 主要な流れの一覧とCIでの固定の設計記録
 
 [設計記録の索引](design.md)
 
@@ -57,7 +57,7 @@
 - process-loop-selection・wi-add-sync: 当てる（所有とWIの同期の競合）
 - agents-delegation: 当てる（委譲の受領、担当のプロセスの終わりと依頼の競合）
 - process-loop-lanes: 当てる（並行する取り込みと回収で作業を失う害が大きく、修正が最も集中し、試験は順序の一部しか届かない）。
-  `.claude/skills/lane-allocation-interleavings`が網羅検査を持つ
+  `.claude/skills/lane-allocation-interleavings`が総当たり試験を持つ
 
 ## 載せた流れと外した流れ
 
