@@ -131,6 +131,7 @@ async def test_irreversible_actions_require_the_danger_part(browser: playwright.
     await page.set_content("""
       <button class="button-secondary">WIを削除</button>
       <button class="button-primary wide" hidden>受け付けを止めて、終わったら停止</button>
+      <button class="button-secondary">受け付けを止める</button>
       <button aria-label="登録を削除"></button>
       <button class="button-danger">削除</button>
       <button class="button-danger-confirm">本文を置き換える</button>
@@ -142,5 +143,6 @@ async def test_irreversible_actions_require_the_danger_part(browser: playwright.
     assert await page.evaluate(DANGER_ROLES_SCRIPT) == [
         "WIを削除: button-secondary",
         "受け付けを止めて、終わったら停止: button-primary wide",
+        "受け付けを止める: button-secondary",
         "登録を削除: 部品なし",
     ]
