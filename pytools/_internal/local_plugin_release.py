@@ -18,6 +18,7 @@ import subprocess
 import tarfile
 import time
 from collections.abc import Iterable
+from concurrent import futures
 from pathlib import Path
 
 from agent_toolkit._common import private_directory, published_distribution
@@ -131,13 +132,10 @@ def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previ
     release.parent.mkdir(parents=True, exist_ok=True)
     staging = private_directory.make_temporary(release.parent, ".staging-")
     try:
-        for relative, (content, mode) in sorted(files.items(), key=lambda item: item[0].as_posix()):
-            target = staging / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if previous is not None and _link_unchanged(previous / relative, target, content, mode):
-                continue
-            target.write_bytes(content)
-            target.chmod(mode)
+        with futures.ThreadPoolExecutor(common.FILE_WORKERS) as pool:
+            for placed in [pool.submit(_place, staging, relative, item, previous) for relative, item in files.items()]:
+                placed.result()
+        common.read_ahead(staging)
         try:
             staging.rename(release)
         except PermissionError:
@@ -146,6 +144,16 @@ def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previ
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+
+def _place(staging: Path, relative: Path, item: tuple[bytes, int], previous: Path | None) -> None:
+    content, mode = item
+    target = staging / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if previous is not None and _link_unchanged(previous / relative, target, content, mode):
+        return
+    target.write_bytes(content)
+    target.chmod(mode)
 
 
 def _rename_after_diagnosis(staging: Path, release: Path) -> bool:
@@ -317,6 +325,7 @@ def committed_files(root: Path, commit: str) -> dict[Path, tuple[bytes, int]]:
     """ファイルへ書き出すと、Windowsでは変更のない更新でも毎回約18秒かかるため、メモリー上に置く。
     `git archive`は`commit`の`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく
     適用する。
+    試験のファイルは、配布先で動かず、Windowsでは複製と初回の読み取りの時間の約半分を占めるため除く。
     tarのmodeは`tar.umask`に依存するため、実行ビットの有無から0755か0644に決め、同じcommitなら同じ
     `release_id`にする。 pyfltr: allow-comment(判断の理由)
     """
@@ -329,7 +338,7 @@ def committed_files(root: Path, commit: str) -> dict[Path, tuple[bytes, int]]:
     files: dict[Path, tuple[bytes, int]] = {}
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as package:
         for member in package:
-            if member.isdir():
+            if member.isdir() or not published_distribution.is_distributed(Path(member.name)):
                 continue
             contents = package.extractfile(member) if member.isfile() else None
             if contents is None:

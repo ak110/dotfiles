@@ -172,6 +172,7 @@ Claude Codeの会話プロセスは起動引数にも開いたファイルにも
 例外は、Windowsで`update-dotfiles`が置くGit管理外の`bin/atk.exe`だけで、配布物の`scripts/atk.exe`へ写す。
 Gitの操作では書き換わらないので、1つの版の中で新旧のファイルが混在する原因にならない。
 `bin/atk.exe`の内容が変われば、同じcommitでも別の版になる。
+試験だけに使うファイルは入れない（理由は`operations-update.md`「`update-dotfiles`の所要」）。
 gitの`merge`と`pull`は、ファイルを書いてから最後にHEADを動かす。
 作業ツリーから作っていた時は、読む間に別の処理の`git merge --ff-only`が始まると、1つの版の中で新旧のファイルが混在した（2026年12月24日に再現）。
 書いている間はHEADが古いままなので、読んだ後にHEADが変わっていないか確かめても見つからない。

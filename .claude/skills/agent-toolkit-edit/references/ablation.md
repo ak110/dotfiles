@@ -107,3 +107,4 @@ atk run-script wi-stage-costs -- period --since <開始> --until <終了>
 採用した版を反映するAWIを1件登録し、その版の差分と、書庫へ足す課題・採点の基準を`atk wi attach`で添付する。
 一時的な作業ツリーを片付けた後に、別の担当が、試した版をそのまま反映できるようにするためである。
 変えない時は、どの課題で何を満たさなかったかを表に書く。
+試行の結果をリポジトリへ入れない決まりは、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「試行の結果の置き場所」に従う。

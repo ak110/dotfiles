@@ -109,7 +109,7 @@ def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Pat
             _copy_python(base, stage, source)
             shutil.copy2(node, stage / "node.exe")
             for i, entry in enumerate(entries):
-                shutil.copytree(_modules(entry), stage / str(i) / "node_modules")
+                common.copy_tree(_modules(entry), stage / str(i) / "node_modules")
             for required in ("pythonw.exe", "Lib/os.py", *paths):
                 if not (stage / required).is_file():
                     raise OSError(f"MCPの起動に必要なファイルがない: {required}")

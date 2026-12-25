@@ -2,7 +2,7 @@ import logging
 
 from agent_toolkit._common import dotfiles_mode
 
-from pytools._internal import claude_common, common
+from pytools._internal import claude_common, common, post_apply_cache
 
 logger = logging.getLogger(__name__)
 PLUGIN = "pstack@pstack-claude"
@@ -27,6 +27,8 @@ def run(listing: claude_common.PluginListing | None) -> bool:
     plugins, marketplaces = listing.plugins, listing.marketplaces
     installed = next((entry for entry in plugins if isinstance(entry, dict) and entry.get("id") == PLUGIN), None)
     registered = any(isinstance(entry, dict) and entry.get("name") == MARKETPLACE for entry in marketplaces)
+    if installed is not None and registered and post_apply_cache.external_is_fresh(MARKETPLACE):
+        return False
     if not (
         _command(["plugin", "marketplace", "update", MARKETPLACE])
         if registered
@@ -36,8 +38,12 @@ def run(listing: claude_common.PluginListing | None) -> bool:
     if installed is not None:
         latest = claude_common.advertised_version(marketplaces, MARKETPLACE, PLUGIN.partition("@")[0])
         if latest is not None and installed.get("version") == latest:
+            post_apply_cache.mark_external_refreshed(MARKETPLACE)
             return False
-        return _command(["plugin", "update", PLUGIN, "--scope=user"])
+        updated = _command(["plugin", "update", PLUGIN, "--scope=user"])
+        if updated:
+            post_apply_cache.mark_external_refreshed(MARKETPLACE)
+        return updated
     if not _command(["plugin", "install", PLUGIN, "--scope=user"]):
         return False
     disable = ["plugin", "disable", PLUGIN, "--scope=user"]
