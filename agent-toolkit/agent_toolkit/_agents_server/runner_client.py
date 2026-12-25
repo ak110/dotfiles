@@ -36,6 +36,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_replacement,
     agents_replies,
+    connection_limit,
     delegated_session,
     delivery_class,
     runtime_environment,
@@ -136,7 +137,8 @@ async def adopt(conversation: CallerConversation, session_id: str) -> str | None
 @session_errors.confirm_before_creation("candidate_resolution")
 def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
     try:
-        return _atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)[0][0]
+        first = _atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)[0][0]
+        return first if (limit := connection_limit.current()) is None else limit.engine
     except ValueError as error:
         raise ActionableError(
             Check.MISTAKE.explain(str(error)), next_action=for_error(error, known=launch_requests.MODEL_TYPE_NEXT_ACTION)

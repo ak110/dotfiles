@@ -75,8 +75,10 @@ def plan(session: SessionState, *, current: str | None = None, observe: bool = T
     kind = current or current_kind(session)
     role = engine_types.claude_connection_role(session.model_type)
     now = time.time()
-    if connection_limit.current() is not None:
-        found = claude_connection.Candidates(())
+    limit = connection_limit.current()
+    if limit is not None:
+        fixed = (claude_connection.Connection("subscription"),) if limit.kind == "subscription" else ()
+        found = claude_connection.Candidates(fixed)
     elif kind == "inherit":
         found = claude_connection.Candidates((claude_connection.Connection("inherit"),))
     else:
@@ -94,7 +96,7 @@ def plan(session: SessionState, *, current: str | None = None, observe: bool = T
     ):
         _LOG.info("claude_usage_recovered session_id=%s turn=%s", session.session_id, session.turn_seq)
         blocks[limited] = dataclasses.replace(block, retry_at=now)
-    return claude_connection_plan.decide(
+    decision = claude_connection_plan.decide(
         Situation(
             kind,
             found.connections,
@@ -107,6 +109,9 @@ def plan(session: SessionState, *, current: str | None = None, observe: bool = T
             diagnostics=found.diagnostics,
         )
     )
+    if limit is not None and isinstance(decision, claude_connection_plan.Wait):
+        return dataclasses.replace(decision, payg_reason="接続をサブスクリプションに固定した会話のため、解除を待つ")
+    return decision
 
 
 def _payg_fits(session: SessionState, role: str, *, peers: bool) -> bool:
