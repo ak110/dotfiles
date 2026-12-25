@@ -6,23 +6,8 @@
 .pane-sidebar input { inline-size: 100%; }
 .pane-sidebar .pane-search > [role="status"]:empty { display: none; }
 .pane-search > :is([role="status"], [role="progressbar"]) { grid-column: 1 / -1; }
-.plans-screen .file .name { display: flex; }
-.plans-screen .file-name-prefix {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.plans-screen .file-name-key { flex: none; }
-/* 幅が足りない時は、文字の途中で切らずに種類の全体を2行目へ送って隠す。 pyfltr: allow-comment(判断の理由) */
-.plans-screen .file-name-kind {
-  display: flex;
-  flex: 0 1000000 auto;
-  flex-wrap: wrap;
-  min-inline-size: 0;
-  block-size: 1lh;
-  overflow: hidden;
-}
-.plans-screen .file-name-kind::before { content: "\200b"; }
+/* 名前のどこで記録を見分けるかは記録ごとに違うため、一部を省かず全部を出す。 pyfltr: allow-comment(判断の理由) */
+.plans-screen .file .name { white-space: normal; }
 .files-sentinel { block-size: 1px; }
 .plans-screen .meta .host { overflow-wrap: anywhere; }
 .plans-screen .meta .ctime { white-space: nowrap; }
