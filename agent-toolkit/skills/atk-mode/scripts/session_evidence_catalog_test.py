@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import session_review_evidence as evidence
 from agent_toolkit._common import display_time, skill_modes
+from agent_toolkit._testing.launch_records_support import add_agent
 from agent_toolkit._testing.session_evidence_support import (
     TOOL_CALL_THREAD,
     agy_step,
@@ -653,6 +654,23 @@ def test_catalog_keeps_cross_period_parent_child_relations(
     else:
         assert any(event["call_id"] == new_parent for event in results)
         assert all(event["call_id"] not in {old_parent, new_child, old_child} for event in results)
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+def test_catalog_takes_agents_from_the_database(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], runtime: str
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    root = tmp_path / "home/.claude/projects/project" if runtime == "claude" else tmp_path / "codex/sessions/2026/10/06"
+    timestamp = "2026-10-06T00:00:00Z"
+    for identity, launched in (("first", "a2-child"), ("owner", "a2-gone"), ("child", None)):
+        _period_record(root, runtime, identity, timestamp, launched)
+    add_agent(None, "a2-child", "2026-10-06T09:00:00+09:00", "child", launcher="owner")
+    events = _period_catalog(root, runtime, [], capsys)
+    parents = {event["session_id"]: event["descendant_count"] for event in events if event["kind"] == "catalog-parent"}
+    assert parents == {"first": 0, "owner": 1}
+    assert [event["record"] for event in events if event["kind"] == "unresolved-record"] == ["a2-gone"]
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex"])

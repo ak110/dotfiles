@@ -1,7 +1,6 @@
 import asyncio
 import datetime
 import functools
-import json
 import os
 import urllib.parse
 from pathlib import Path
@@ -32,6 +31,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _shift_click_default_prevented,
     _step_read_retry,
     _wait_read_retry,
+    browser_timing_records,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -324,14 +324,8 @@ class TestPlanOperationTimings:
         page = harness.page
         await route_mermaid(harness.page)
         harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
-        sent: list[dict] = []
-        timings_changed = asyncio.Event()
+        log = harness.root.parent / "state" / "serve" / "timings.jsonl"
         body_responses: list[playwright.async_api.Response] = []
-
-        def record_timings(request: playwright.async_api.Request) -> None:
-            if request.method == "POST" and request.url.endswith("/api/timings"):
-                sent.extend(json.loads(request.post_data or "{}").get("records", []))
-                timings_changed.set()
 
         def record_body_response(response: playwright.async_api.Response) -> None:
             url = urllib.parse.urlsplit(response.url)
@@ -347,7 +341,7 @@ class TestPlanOperationTimings:
         async def wait_for_operation(operation: str, trigger: str, routes: set[str], request_ids: set[str]) -> None:
             async with asyncio.timeout(30):
                 while True:
-                    timings_changed.clear()
+                    sent = browser_timing_records(log)
                     for record in sent:
                         if (
                             record.get("screen") != "plans"
@@ -369,7 +363,7 @@ class TestPlanOperationTimings:
                         ):
                             assert record["total_ms"] >= 0
                             return
-                    await timings_changed.wait()
+                    await asyncio.sleep(0.05)
 
         async def body_request_ids(heading: str) -> set[str]:
             request_ids = set()
@@ -381,7 +375,6 @@ class TestPlanOperationTimings:
             assert request_ids, heading
             return request_ids
 
-        page.on("request", record_timings)
         page.on("response", record_body_response)
         await page.set_viewport_size({"width": 320, "height": 900})
         await page.goto(harness.base_url + "/plans")

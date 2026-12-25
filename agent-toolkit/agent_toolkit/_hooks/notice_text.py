@@ -151,9 +151,7 @@ GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認して
 
 PROCESS_OWNER_NOT_CONFIRMED = NoticeText(
     "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
-    "自身が起動しPIDで特定したプロセスに対して`kill <PID>`か、その子だけを止める`pkill -P <PID>`を使ってください。"
-    "遮断対象はコマンド名・起動引数・コマンド置換・変数展開したコマンド名・実行名の本文に限る。"
-    "検索・表示するだけなら、そのコマンドの引数へ語を移すか、`p[k]ill`のように文字クラスで書いてください。",
+    "自身が起動しPIDで特定したプロセスに対して`kill <PID>`か、その子だけを止める`pkill -P <PID>`を使ってください。",
 )
 PROCESS_SEARCH_MATCHES_SELF = NoticeText(
     "`pgrep -f`のパターンがこのコマンド自身の本文に一致するため、コマンドを実行するシェル自身を検出し、待機や判定が誤る。",

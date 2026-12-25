@@ -15,6 +15,7 @@ description: >
 
 `agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
+起動の判定（`launch_admission.evaluate`）と停止の表は、`agent-toolkit/agent_toolkit/_testing/launch_stops_support.py`の代用に置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13と18・19の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちの性質15〜17と20・21の判定・変異・範囲は試験ファイルにある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
@@ -35,10 +36,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - `test_draining_place_stops_exactly_when_the_work_is_done`は、到達した状態ごとに終了待ちにし、担当が残る場合と残らない場合、途中の解除、点検ごとの保存と読み直しを試す。
   `short`と`failures`は、終了待ちの最初の点検で外部の操作の1つが失敗する場合も全て調べ、`deep`は調べない。
 - `test_sequences_from_caller_only_wait_check_candidate_recovery`は範囲の指定とは別に毎回実行する。
-  呼出元の除外だけで待っている状態を初期値とし、2点検分の候補復帰の有無と起動の結果を列挙する。
+  Claudeの停止だけが表にあり、使える候補がなくて待っている状態を初期値とし、2点検分の候補復帰の有無と起動の結果を列挙する。
 - `test_early_recovery_ends_the_claude_wait`も毎回実行する。
   後任を起動できずに待つ状態、止まった会話の解除を待つ状態、替える先がなく解除を待つ会話を残す状態を初期値とし、2点検分の回復の有無と起動の結果を列挙する。
-  どちらも、確認の起点の記録（`claude_rejection`）がある場合と、記録を書かない版の状態から起動し直した場合を調べる。
 - `test_audit_after_a_full_refusal_is_settled_by_the_drain`も毎回実行する。
   監査役の起動が満員で断られた状態を初期値とし、次の起動の全ての結果の後に終了待ちを求める。
 - `test_a_predecessor_that_resumed_is_not_replaced`も毎回実行する。
@@ -53,7 +53,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 対象 | 列挙する値 | 実際のコード |
 | --- | --- | --- |
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
-| 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰、Claudeの枠が解除予定より前に回復、解除を待つ会話が自分で再開 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
+| 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、起こせる候補がなく待つ間に他の候補が復帰、Claudeの枠が解除予定より前に回復、解除を待つ会話が自分で再開 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。監査役の起動だけは、満員で断られる場合も含む。受け付けた記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
 | 交代の受付 | 同じIDのまま会話を替える、替えられない前任を破棄して別の担当を起動する、破棄を確かめられない。会話の交代が失敗すれば、前の会話で終わった担当へ戻る | `Operations.start`の`replaces` |
 | 起動の取り下げ | 取り下げた、直前に担当のプロセスが引き受けた、DBへ書き込めない | `Operations.withdraw` |
@@ -92,10 +92,10 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   - 状態の照会は代用の外にあり、`runner_test.py`が実際の`atk agents show`で確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定したときに残っている項目を除くことだけを確かめる。
-  - 候補を再点検できる時間が経過した点検で、他エンジンの候補が復帰した場合は起動を試す（性質12）。
+  - 待つ間に他エンジンの候補が復帰した場合は起動を試す（性質12）。
     候補列と起動の返却は別々に代用し、実行環境の設定や利用枠へはアクセスしない。
-    取得失敗時の観測の保持と、候補が消えた観測の保存・再起動は、列挙の範囲に含めない。
-    `supervisor_usage_wait_test.py`の`test_candidate_absence_is_saved_but_failed_reads_keep_the_last_observation`で直接確かめる。
+    表の読み書きの失敗は列挙の範囲に含めず、`supervisor_usage_wait_test.py`の`test_a_broken_stop_table_neither_stops_nor_repeats_launches`で直接確かめる。
+    実際の判定と表は、`_agents_server/process_loop_quota_test.py`と`_common/stop_reasons_test.py`が確かめる。
   - 従量課金の可否（`payg_launch.available`）は工程によらず同じ値を返す。
     監査役が自身の工程（`review`）で照会することは`supervisor_audit_test.py`が確かめる。
   - サブスクリプションの上限の観測（`supervisor_limits.observed_reset`）は、従量課金ありでは常に到達、なしでは常に未到達を返す。
@@ -123,8 +123,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 性質9: 同じ項目を渡すのは、前任と後任を含む全ての会話を通じて1回までである。渡ったか確かめられない項目は送り直さずに知らせる。前の伝言が渡るまで次の伝言を足さない | 同じ指示を2回実行するか、届いたか分からない項目に誰も気付かない |
 | 性質10: 前任を破棄する前に、別の担当を後任として起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
-| 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除までprocess-loopが止まる |
-| 性質18: Claudeを外しているか解除を待つ間は、枠の回復を300秒ごとに確かめ、回復していれば除外と待ちを終える。待つかは確認の記録によらず期限だけで判定する | ユーザーがリセット権を使っても、週の解除までprocess-loopが止まる |
+| 性質12: 待つ間に使える候補が戻ったら、期限前でも次の点検で後任の起動を試す | 使える別の候補が戻った後も週次上限の解除までprocess-loopが止まる |
+| 性質18: Claudeを外しているか解除を待つ間は、枠の回復を300秒ごとに確かめ、回復していれば除外と待ちを終える。待つかは、停止の表の行の期限だけで判定する | ユーザーがリセット権を使っても、週の解除までprocess-loopが止まる |
 | 性質19: 利用上限の解除を待つ前任が再開したと照会で分かれば、新しい交代を頼まない | 引き継ぎを書く前のturnを止め、途中の判断を失う |
 | 性質13: 定期の仕事のコマンドを重ねて動かさず、渡すと決まった結果は届くまで項目に残り、渡すものがない結果を項目にしない | CI失敗や未公開の変更に誰も気付かないか、判断の要らない仕事でオーケストレーターの費用を使う |
 | 性質14: 会話が動かないまま、伝言を足せないか受け取らない状態が900秒続けば、交代して後任へ項目を渡す | 終わった担当の成果がいつまでも届かず、WIの処理が止まる |

@@ -33,6 +33,17 @@ def is_agents_wait_arguments(arguments: Sequence[str]) -> bool:
     return tuple(arguments[:2]) == ("agents", "wait") and {"-h", "--help"}.isdisjoint(arguments)
 
 
+AGENTS_START_OPERATIONS = frozenset({"start", "start_submit", "start_status"})
+
+
+def agents_start_operation(tokens: Sequence[str]) -> str | None:
+    if len(tokens) < 3 or not is_atk_command(tokens) or tokens[1] != "agents":
+        return None
+    operation = tokens[2].replace("-", "_")
+    shown = not {"-h", "--help", "--schema"}.isdisjoint(tokens[3:])
+    return operation if operation in AGENTS_START_OPERATIONS and not shown else None
+
+
 def is_agents_exit_session_command(tokens: Sequence[str]) -> bool:
     if len(tokens) < 2 or not is_atk_command(tokens) or tokens[1] != "agents-exit-session":
         return False

@@ -1,6 +1,4 @@
 import asyncio
-import json
-import pathlib
 import re
 import time
 
@@ -9,7 +7,7 @@ import pytest
 
 from agent_toolkit._atk import glatasks
 from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, browser_timing_records  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -59,23 +57,30 @@ async def test_connecting_glatasks_goes_to_the_other_site_and_comes_back(
     await expect(card).to_contain_text("連携済み（http://tasks.test）")
 
 
+@pytest.mark.parametrize("count", [pytest.param(1, id="未送信"), pytest.param(50, id="離れる直前に送信開始")])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_timings_left_on_the_page_reach_the_server_when_leaving(screen_harness: _ScreenHarness) -> None:
+async def test_timings_left_on_the_page_reach_the_server_when_leaving(screen_harness: _ScreenHarness, count: int) -> None:
     page = screen_harness.page
+    # 離れる画面の要求をChromiumが捨てるのは負荷がある時だけなので、毎回捨てさせる。 pyfltr: allow-comment(外部制約)
+    await page.add_init_script(
+        """Object.defineProperty(navigator, "sendBeacon", {value: () => true});
+        const originalFetch = window.fetch;
+        window.fetch = (url, ...rest) =>
+          String(url).endsWith("/api/timings") ? new Promise(() => {}) : originalFetch(url, ...rest);"""
+    )
     log = screen_harness.root.parent / "state" / "serve" / "timings.jsonl"
     await page.goto(f"{screen_harness.base_url}/plans")
     await page.wait_for_function("() => document.querySelector('#connection-status')?.dataset.connected === 'true'")
     operation = "leaving-page"
     await page.evaluate(
-        "async operation => (await import('/static/common.js')).recordTiming({operation, kind: 'operation'})", operation
+        """async ([operation, count]) => {
+          const {recordTiming} = await import("/static/common.js");
+          recordTiming({operation, kind: "operation"});
+          for (let index = 1; index < count; index++) recordTiming({operation: "filler", kind: "operation"});
+        }""",
+        [operation, count],
     )
     await page.goto("about:blank")
     async with asyncio.timeout(15):
-        while operation not in _operations(log):
+        while operation not in {record["operation"] for record in browser_timing_records(log)}:
             await asyncio.sleep(0.05)
-
-
-def _operations(log: pathlib.Path) -> set[str]:
-    if not log.exists():
-        return set()
-    return {json.loads(line).get("operation", "") for line in log.read_text(encoding="utf-8").splitlines()}

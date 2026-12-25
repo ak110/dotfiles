@@ -257,7 +257,7 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
     assert orchestrator_status.orchestrator_display(state, False) == "停止"
     assert orchestrator_status.orchestrator_display(None, True) is None
     assert orchestrator_status.orchestrator_display(state | {"pending_handoff": {}}, True) == "起動待ち"
-    for key in ("launch_wait_until", "failure_pause_until", "usage_limit_until"):
+    for key in ("failure_pause_until",):
         waiting = state | {key: 1796562000}
         label = orchestrator_status.orchestrator_display(waiting, True)
         assert label is not None

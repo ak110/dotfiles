@@ -146,7 +146,7 @@ def test_guarded_claude_is_retried_at_its_release(tmp_path: pathlib.Path, ops: _
     current = NOW
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(current, "gen-1")
-    assert supervisor.state.launch_wait_until == release
+    assert ops.release() == release
     current = release
     supervisor.step(current, "gen-1")
     assert supervisor.state.orchestrator is not None
@@ -164,10 +164,11 @@ def test_payg_launch_rejected_for_quota_waits_instead_of_counting_a_failure(
     failure = {"kind": "unavailable", "excluded": excluded}
     ops.server_start = lambda _key, _arguments: supervisor_records.Launch("failed", failure=failure)
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
-    supervisor.state.rejected_engines = {"claude": NOW + 86400, "codex": NOW + 86400}
+    ops.reject("claude", NOW + 86400)
+    ops.reject("codex", NOW + 86400)
     supervisor.step(NOW, "gen-1")
     assert ops.arguments[-1]["payg_only_engines"] == ["claude"]
-    assert supervisor.state.launch_wait_until == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
+    assert ops.release() == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
     assert not supervisor.state.failures
 
 

@@ -171,11 +171,12 @@ def stage_model_lines() -> list[str]:
             lines.append(f"{row['stage']}: 取得不可（{row['error']}）")
             continue
         lines.append(f"{row['stage']}: {row['candidates']}（出所: {config_resolution.STAGE_ORIGINS[row['origin']]}）")
+        launch = "オーケストレーターの起動" if row["stage"] == "orchestrate" else "新しい作業の起動"
         if "admission_error" in row:
-            lines.append(f"  新しい作業の起動: 判定できない（{row['admission_error']}）")
+            lines.append(f"  {launch}: 判定できない（{row['admission_error']}）")
             continue
         following = row.get("next")
-        lines.append(f"  新しい作業の起動: {following or 'どの候補も今は起動できない'}")
+        lines.append(f"  {launch}: {following or 'どの候補も今は起動できない'}")
         for item in row.get("excluded", []):
             retry = item["retry_at"]
             until = "" if retry is None else f"、見直し {display_time.format_display_time(retry)}"

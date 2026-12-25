@@ -10,7 +10,6 @@ lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, BashInvo
 lazy from agent_toolkit._common.shell_tokens import ShellWord
 
 _FULL_READ_COMMANDS = frozenset({"cat", "less", "more"})
-_SEARCH_COMMANDS = frozenset({"rg", "grep", "egrep", "fgrep"})
 
 
 def _resolve_path(value: str, cwd: str) -> pathlib.Path:
@@ -105,17 +104,6 @@ def _read_operands(tokens: Sequence[str], *, include_partial: bool, first_line_o
         if program in {"{print}", "{print$0}"}:
             return (tokens[2],)
     return ()
-
-
-def arguments_are_data(tokens: Sequence[str]) -> bool:
-    if not tokens:
-        return False
-    name = pathlib.PurePath(tokens[0]).name
-    if name in _SEARCH_COMMANDS:
-        return not any(token == "--pre" or token.startswith(("--pre=", "--pre-glob")) for token in tokens[1:])
-    if name in {"head", "tail"}:
-        return True
-    return bool(_read_operands(tokens, include_partial=True))
 
 
 def sed_read_range(tokens: Sequence[str]) -> tuple[str, int, int | None] | None:

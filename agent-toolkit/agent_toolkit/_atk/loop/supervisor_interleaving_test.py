@@ -136,6 +136,16 @@ def _renew_usage_wait(real: Any) -> Any:
     return note
 
 
+def _keep_refusals(real: Any) -> Any:
+    def admissions(supervisor: sv.Supervisor, now: float) -> Any:
+        found = real(supervisor, now)
+        if found is None or supervisor.state.launch_wait_engines is None:
+            return found
+        return [dataclasses.replace(item, reason=item.reason or "前の判定") for item in found]
+
+    return admissions
+
+
 def _audit_while_draining(real: Any) -> Any:
     def audit(supervisor: sv.Supervisor, now: float) -> None:
         kept, supervisor.state.drain = supervisor.state.drain, None
@@ -216,9 +226,9 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "stage-candidate-return-ignored",
-            "他エンジンの候補の復帰を無視する。",
-            "性質12: 他エンジンの候補が復帰しても起動を試さなかった",
-            (Swap(sv.Supervisor, "_stage_candidates", lambda _real: lambda *_args: []),),
+            "待ち始めた時の判定を使い続け、候補の復帰を無視する。",
+            "性質12: 使える候補が戻っても起動を試さなかった",
+            (Swap(sv.Supervisor, "_admissions", _keep_refusals),),
             ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
         ),
         Mutant(
@@ -321,12 +331,11 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
     _mock_stage_candidates(explorer, monkeypatch)
     MUTANTS.apply(request)
     state = explorer.supervisor.state
-    state.rejected_engines = {"claude": NOW + 3600}
-    state.launch_wait_until = NOW + 3600
     state.launch_wait_engines = ["claude"]
-    state.launch_wait_candidates = []
     world = World()
     world.state = state
+    world.reject("claude", NOW + 3600, at=NOW)
+    world.waiting = True
     node = Node(state, world, ())
     visited = set()
     candidate_events = {"なし", "他エンジンの候補が復帰"}
@@ -343,40 +352,34 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
 
 
 @pytest.mark.parametrize("wait", ["launch", "conversation", "kept-conversation"])
-@pytest.mark.parametrize("recorded", [True, False])
 def test_early_recovery_ends_the_claude_wait(
-    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str, recorded: bool
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str
 ) -> None:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
     explorer = Explorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
     MUTANTS.apply(request)
     state = explorer.supervisor.state
-    if recorded:
-        state.claude_rejection = {"at": NOW, "limit_type": "seven_day"}
     world = World()
     world.state = state
     if wait == "launch":
-        state.rejected_engines = {"claude": NOW + 4 * _LIMIT_RELEASE}
-        state.launch_wait_until = NOW + 4 * _LIMIT_RELEASE
+        world.reject("claude", NOW + 4 * _LIMIT_RELEASE, at=NOW)
     elif wait == "kept-conversation":
         state.orchestrator = world._launch("orchestrator:0")  # noqa: SLF001
         world.sessions[state.orchestrator].quota = failure("running-wait", NOW)
         state.launch_attempt = 1
-        state.claude_rejection = None
-        if not recorded:
-            state.rejected_engines = {"claude": NOW + _LIMIT_RELEASE}
     else:
-        state.usage_limit_until = NOW + 4 * _LIMIT_RELEASE
-        state.usage_wait_claude = True
+        world.reject("claude", NOW + 4 * _LIMIT_RELEASE, waits=True, at=NOW)
         state.orchestrator = world._launch("orchestrator:0")  # noqa: SLF001
         world.sessions[state.orchestrator].status = "failed"
         state.launch_attempt = 1
+        state.pending_handoff = {"predecessor": state.orchestrator, "reason": "利用上限", "note": ""}
     node = Node(state, world, ())
-    if recorded and wait != "kept-conversation":
-        world.note_claude_wait({})
-    else:
+    if wait == "kept-conversation":
         explorer.step(node)
+    else:
+        world.waiting = True
+        world.note_claude_wait({})
     recovery = {"なし", "Claudeの枠が早く回復"}
     launched = set()
     for first, elapsed in itertools.product(
@@ -431,7 +434,7 @@ def test_a_predecessor_that_resumed_is_not_replaced(
     state.orchestrator = predecessor = world._launch("orchestrator:0")  # noqa: SLF001
     world.sessions[predecessor].quota = failure("running-wait", NOW)
     state.launch_attempt = 1
-    state.rejected_engines = {"claude": NOW + 3600}
+    world.reject("claude", NOW + 3600, at=NOW)
     state.pending_handoff = {
         "predecessor": predecessor,
         "reason": "利用上限",

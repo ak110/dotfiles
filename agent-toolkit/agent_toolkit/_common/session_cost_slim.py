@@ -19,12 +19,12 @@ from agent_toolkit._common import record_rows
 from agent_toolkit._common import session_family as _family
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item, token_count
+from agent_toolkit._common.record_operations import ToolCall, codex_call, codex_result, completed_item, token_count
 from agent_toolkit._common.record_rows import is_codex_event
 
 logger = logging.getLogger(__name__)
 
-_VERSION = 2
+_VERSION = 3
 """残す項目を変えたら上げ、前の版の縮約記録を作り直す。 pyfltr: allow-comment(判断の理由)"""
 
 _HEAD_BYTES = 4096
@@ -40,7 +40,7 @@ pyfltr: allow-comment(判断の理由)
 
 _MAX_MEMORY_ENTRIES = 400_000
 
-_LAUNCH_TOOL_NAMES = _family._AGENTS_SERVER_TOOL_NAMES | {"invoke_subagent"}
+_LAUNCH_TOOL_NAMES = _family._AGENTS_SERVER_TOOL_NAMES | _family._ASYNC_START_TOOLS.keys() | {"invoke_subagent"}
 _KEPT_TYPES = frozenset({"cost-state", "queue-operation"})
 _DETECTED_TYPES = frozenset({record_rows.CODEX_EVENT, record_rows.CODEX_ITEM, "user", "assistant"})
 
@@ -59,6 +59,17 @@ def _notification_texts(raw: bytes, content: typing.Any) -> list[str]:
     return [text for text in _family._text_blocks(content) if "<task-notification" in text]
 
 
+def _launch_block(block: typing.Any, *, may_launch: bool) -> dict[str, typing.Any] | None:
+    if not isinstance(block, dict) or block.get("type") != "tool_use":
+        return None
+    kept = {"type": "tool_use", "id": block.get("id"), "name": block.get("name")}
+    if block.get("name") in _LAUNCH_TOOL_NAMES:
+        return kept
+    if may_launch and _family._start_operations(ToolCall(block.get("id"), block.get("name"), block.get("input"), block)):
+        return {**kept, "input": block["input"]}
+    return None
+
+
 def _slim_entry(raw: bytes, entry: dict[str, typing.Any], calls: set[str]) -> dict[str, typing.Any] | None:
     if b"SubAgentActivity" in raw:
         return entry
@@ -74,22 +85,17 @@ def _slim_entry(raw: bytes, entry: dict[str, typing.Any], calls: set[str]) -> di
     content = message.get("content")
     texts = _notification_texts(raw, content)
     if kind == "assistant":
-        blocks = (
-            [
-                block
-                for block in content
-                if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in _LAUNCH_TOOL_NAMES
-            ]
-            if isinstance(content, list)
-            else []
-        )
+        may_launch = _family.CLI_START.encode() in raw
+        blocks = [
+            kept
+            for block in (content if isinstance(content, list) else ())
+            if (kept := _launch_block(block, may_launch=may_launch)) is not None
+        ]
         calls.update(block["id"] for block in blocks if isinstance(block.get("id"), str))
         if not blocks and not texts and not isinstance(message.get("usage"), dict):
             return None
         kept = {key: message[key] for key in ("id", "model", "usage") if key in message}
-        kept["content"] = [{"type": "tool_use", "id": block.get("id"), "name": block.get("name")} for block in blocks] + [
-            {"type": "text", "text": text} for text in texts
-        ]
+        kept["content"] = [*blocks, *({"type": "text", "text": text} for text in texts)]
         return {**_base(entry), "message": kept}
     if kind == "user" and isinstance(content, list):
         results = {
@@ -116,7 +122,11 @@ def _slim_codex(entry: dict[str, typing.Any], payload: dict[str, typing.Any], ca
     if is_codex_event(entry) and completed_item(payload) is not None:
         return entry if _family._codex_mcp_start_item(entry) is not None else None
     call = codex_call(payload)
-    if call is not None and call.identifier is not None and call.name in _family._AGENTS_SERVER_TOOL_NAMES:
+    if (
+        call is not None
+        and call.identifier is not None
+        and (call.name in _family._AGENTS_SERVER_TOOL_NAMES or _family._start_operations(call))
+    ):
         calls.add(call.identifier)
         return entry
     result = codex_result(payload)

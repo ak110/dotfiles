@@ -66,7 +66,7 @@ def test_usage_limit_without_a_reset_time_waits_the_default_interval_and_never_s
         assert supervisor.state.orchestrator == current
         now += sv.USAGE_LIMIT_WAIT_SECONDS
         assert supervisor.step(now, "gen-1") == "continue"
-        assert supervisor.state.usage_limit_until is None and supervisor.state.orchestrators[-1]["started_at"] == now
+        assert ops.waits_until() is None and supervisor.state.orchestrators[-1]["started_at"] == now
     assert not ops.notified and not (tmp_path / "supervisor" / "stopped.json").exists()
 
 

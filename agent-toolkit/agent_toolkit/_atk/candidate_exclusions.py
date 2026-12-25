@@ -9,6 +9,7 @@ from agent_toolkit._common import (
     stop_reasons,
     usage_forecast,
     usage_observation,
+    usage_settings,
 )
 
 # 利用枠別に記録する前のClaudeの429。週次と5時間の上限も含むため除外の根拠にせず、起動して判定し直す。
@@ -84,9 +85,37 @@ def _recovered(candidate: stop_reasons.Candidate, stop: stop_reasons.Stop, now: 
     engine, model, _ = candidate
     if not recovers_by_record(engine, stop.reason):
         return False
-    recorded_at = stop.recorded_at.timestamp()
+    return observed_recovery(engine, model, stop.recorded_at.timestamp(), now.timestamp())
+
+
+def limit_observed(engine: str, model: str | None, recorded_at: float) -> bool:
+    history = usage_observation.recent_history(engine, recorded_at - usage_observation.HISTORY_SLOT_SECONDS)
     if engine == "codex":
-        return codex_reserve.recovered_since(recorded_at, now=now.timestamp())
+        profile = usage_settings.read_metadata(engine)
+        account, contract = profile.get("account"), str(profile.get("contract") or "unknown")
+        history = [
+            window
+            for window in history
+            if (not account or window["account"] == account)
+            and (contract.startswith("unknown") or window["contract"] == contract)
+        ]
+    else:
+        history = [window for window in history if model in str(window.get("group") or "").split(",")]
+    at_refusal: dict[tuple[str, str], usage_observation.StoredWindow] = {}
+    later: list[usage_observation.StoredWindow] = []
+    for window in sorted(history, key=lambda item: item["observed_at"]):
+        if window["observed_at"] > recorded_at:
+            later.append(window)
+        else:
+            at_refusal[window["window_id"], window["scope"]] = window
+    return any(window["rejected"] or (window["used_percent"] or 0.0) >= 100 for window in (*at_refusal.values(), *later))
+
+
+def observed_recovery(engine: str, model: str | None, recorded_at: float, now: float) -> bool:
+    if engine == "codex":
+        return codex_reserve.recovered_since(recorded_at, now=now)
+    if engine != "agy":
+        return False
     try:
         observed = usage_observation.latest_windows(engine, antigravity_cli.USAGE_ACCOUNT)
     except OSError, ValueError:
@@ -98,7 +127,7 @@ def _recovered(candidate: stop_reasons.Candidate, stop: stop_reasons.Stop, now: 
             (used := usage_forecast.finite_number(window["used_percent"])) is not None
             and used < 100
             or (end := usage_forecast.finite_number(window["resets_at"])) is not None
-            and end <= now.timestamp()
+            and end <= now
         )
         for window in windows
     )

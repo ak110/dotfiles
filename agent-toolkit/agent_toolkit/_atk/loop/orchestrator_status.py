@@ -1,43 +1,71 @@
+import time
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
-from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
+from agent_toolkit._atk import launch_admission_port
+from agent_toolkit._atk.loop import supervisor_limits, supervisor_records
 from agent_toolkit._common import display_time, quota_failure, status_reader
 
 UNREACHABLE = "照会できない"
 
 
-def launch_waits(state: dict[str, Any]) -> list[str]:
-    waits: list[str] = []
+class Wait(NamedTuple):
+    text: str
+    until: float | None = None
+
+
+def _candidate_wait(state: Mapping[str, Any]) -> Wait | None:
+    """待つ理由と期限は状態に持たず、スーパーバイザーの起動の判定と同じ表から求める。 pyfltr: allow-comment(判断の理由)"""
+    requested = state.get("launch_payg")
+    if isinstance(requested, Mapping) and requested.get("attempt") == state.get("launch_attempt"):
+        return None
+    if not state.get("supervisor_id") or state.get("orchestrator") and not state.get("pending_handoff"):
+        return None
+    now = time.time()
+    admission = launch_admission_port.admissions()
+    try:
+        admissions = admission.evaluate("orchestrate", now=now)
+        held = next((stop for stop in admission.connection_stops("orchestrate", now) if stop.waits), None)
+    except OSError, ValueError, RuntimeError:
+        return None
+    if not admissions or any(item.reason is None for item in admissions):
+        return None
+    if held is not None:
+        until = display_time.format_display_time(held.until)
+        return Wait(f"利用上限の解除待ち（{held.limit_type or held.describe()}、{until}に起動を試す）", held.until)
+    release = supervisor_limits.release(admissions)
+    expected = "解除の見込みは不明"
+    if release is not None:
+        expected = f"最も早い解除の見込み {display_time.format_display_time(release)}"
+    reasons = "、".join(supervisor_limits.refusals(admissions))
+    return Wait(f"利用上限・残高不足で使える候補が無い（{reasons}。{expected}、理由が消え次第、起動を試す）", release)
+
+
+def waits(state: Mapping[str, Any]) -> list[Wait]:
+    found: list[Wait] = []
     if isinstance(until := state.get("failure_pause_until"), (int, float)):
         cause = f"原因: {cause}、" if (cause := state.get("failure_pause_cause")) else ""
-        waits.append(f"停止が続いたため起動を休止（{cause}{display_time.format_display_time(until)}に再び試す）")
+        found.append(Wait(f"停止が続いたため起動を休止（{cause}{display_time.format_display_time(until)}に再び試す）", until))
     budget = state.get("budget_wait")
     if isinstance(budget, dict):
         question = f"（承認依頼: {budget['uwi']}）" if budget.get("uwi") else ""
-        waits.append("Claudeの週予算不足。設定変更で解除可能" + question)
-    elif isinstance(until := state.get("launch_wait_until"), (int, float)):
-        engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
-        interval = supervisor_payg.CHECK_SECONDS // 60
-        check = f"従量課金を{interval}分ごとに再確認"
-        if isinstance(state.get("launch_wait_candidates"), list):
-            check = f"他の候補と{check}"
-        waits.append(
-            f"利用上限・ペース保護で使える候補が無い（外した候補: {engines}、"
-            f"{display_time.format_display_time(until)}に起動を試す、{check}）"
-        )
-    elif isinstance(until := state.get("usage_limit_until"), (int, float)):
-        waits.append(f"利用上限の解除待ち（{display_time.format_display_time(until)}に起動を試す）")
+        found.append(Wait("Claudeの週予算不足。設定変更で解除可能" + question))
+    elif (wait := _candidate_wait(state)) is not None:
+        found.append(wait)
     if isinstance(handoff := state.get("pending_handoff"), dict):
-        waits.append(f"交代の途中（理由: {handoff.get('reason') or '不明'}）")
+        found.append(Wait(f"交代の途中（理由: {handoff.get('reason') or '不明'}）"))
     if isinstance(dist := state.get("distribution_update_status"), dict) and dist.get("status") in {
         "failed",
         "no_candidate",
         "up_to_date",
     }:
         reason = dist.get("reason") or "理由不明"
-        waits.append(f"起動失敗時の配布物更新（{dist.get('status')}）: {reason}")
-    return waits
+        found.append(Wait(f"起動失敗時の配布物更新（{dist.get('status')}）: {reason}"))
+    return found
+
+
+def launch_waits(state: Mapping[str, Any]) -> list[str]:
+    return [wait.text for wait in waits(state)]
 
 
 def session_state(state: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any] | None]:
@@ -99,19 +127,16 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
         return None
     if not running:
         return "停止"
-    waits = launch_waits(state)
+    found = waits(state)
     status: str | None = None
     usage_waiting = False
     usage_resets: str | None = None
-    if not waits:
+    if not found:
         status, entry = session_state(state)
         if entry is not None:
             usage_waiting, usage_resets = usage_wait_resets(entry)
-    label = classify(waits, status, usage_waiting=usage_waiting)
+    label = classify([wait.text for wait in found], status, usage_waiting=usage_waiting)
     if label == "解除待ち":
         return f"{label} {usage_resets}" if usage_resets else label
-    if waits:
-        for key in ("failure_pause_until", "launch_wait_until", "usage_limit_until"):
-            if isinstance(until := state.get(key), (int, float)):
-                return f"{label} {display_time.format_display_time(until)}"
-    return label
+    until = next((wait.until for wait in found if wait.until is not None), None)
+    return label if until is None else f"{label} {display_time.format_display_time(until)}"

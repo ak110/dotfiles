@@ -14,8 +14,8 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import sessions, sessions_models
-from agent_toolkit._common import model_pricing
-from agent_toolkit._testing import session_tree
+from agent_toolkit._common import agents_db, model_pricing
+from agent_toolkit._testing import launch_records_support, session_tree
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _start_warmer, _wait_until
 
 
@@ -187,6 +187,31 @@ def test_cost_with_unresolved_descendant_is_recalculated_each_time(
     assert sessions.read_local_cost(context, "claude", str(parent))["incomplete"]
     assert len(estimated) == 2
     assert context.state.family_costs.get(parent) is None
+
+
+def test_cost_is_recalculated_when_launched_agents_change(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record = _claude_record(tmp_path)
+    child = record.with_name("child.jsonl")
+    usage = {"input_tokens": 1000, "output_tokens": 10}
+    child.write_text(
+        json.dumps({"type": "assistant", "message": {"id": "child", "model": "claude-opus-5-5", "usage": usage}}) + "\n",
+        encoding="utf-8",
+    )
+    _age(record, child)
+    estimated = _recording_estimates(monkeypatch)
+    state = tmp_path / "state"
+    context = _context(tmp_path, state_dir=state)
+    alone = sessions.read_local_cost(context, "claude", str(record))
+    launch_records_support.add_agent(state, "a2-child", "2026-10-06T09:00:00+09:00", "child", launcher=record.stem)
+    together = sessions.read_local_cost(context, "claude", str(record))
+    assert together["known_usd"] > alone["known_usd"]
+    assert sessions.read_local_cost(context, "claude", str(record)) == together
+    assert sessions.read_local_cost(_context(tmp_path, state_dir=state), "claude", str(record)) == together
+    assert len(estimated) == 2
+    with agents_db.connect(state) as connection:
+        agents_db.take_over(connection, [record.stem], owner_root="r", owner_writer="w", launcher="other", parent_id=None)
+    assert sessions.read_local_cost(context, "claude", str(record)) == alone
+    assert len(estimated) == 3
 
 
 @pytest.mark.parametrize(

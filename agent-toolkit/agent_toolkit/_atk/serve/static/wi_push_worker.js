@@ -21,8 +21,20 @@ self.addEventListener('pushsubscriptionchange', event => {
   event.waitUntil(registerChangedSubscription(event));
 });
 
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'atk-send-timings') return;
+  event.waitUntil(postJson(event.data.url, event.data.body));
+});
+
+function send(url, init) {
+  return self.pytilpackTransport ? self.pytilpackTransport.fetch(url, init) : fetch(url, init);
+}
+
+function postJson(url, body) {
+  return send(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
+}
+
 async function registerChangedSubscription(event) {
-  const send = self.pytilpackTransport ? self.pytilpackTransport.fetch.bind(self.pytilpackTransport) : fetch;
   const route = new URL('api/web-push', self.registration.scope);
   let subscription = event.newSubscription;
   if (!subscription) {
@@ -33,11 +45,7 @@ async function registerChangedSubscription(event) {
     }
     subscription = await self.registration.pushManager.subscribe(options);
   }
-  await send(route, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(subscription.toJSON())
-  });
+  await postJson(route, JSON.stringify(subscription.toJSON()));
 }
 
 self.addEventListener('notificationclick', event => {

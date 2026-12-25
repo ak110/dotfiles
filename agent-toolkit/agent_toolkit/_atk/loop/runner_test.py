@@ -85,10 +85,10 @@ class _FakeSupervisor:
                 "pending_handoff": None,
                 "orchestrator": None,
                 "failure_pause_until": None,
-                "launch_wait_until": None,
                 "service_scope": "normal",
             },
         )()
+        self.waiting = False
         self.retries_at_check_interval = lambda: False
         self.distributions: list[str] = []
         self._actions = actions
