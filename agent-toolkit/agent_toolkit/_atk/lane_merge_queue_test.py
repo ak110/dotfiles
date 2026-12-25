@@ -79,9 +79,10 @@ class _Queue:
             self.git("merge", "--quiet", "--no-ff", "--no-edit", head)
         return self.git("rev-parse", "HEAD")
 
-    def land(self, *branches: str, base: str | None = None) -> tuple[int, str, str]:
+    def land(self, *branches: str, base: str | None = None, tree: pathlib.Path | None = None) -> tuple[int, str, str]:
         chosen = [value for branch in branches for value in ("--branch", branch)]
-        argv = ["lane", "land", "--worktree", str(self.repo), "--target-branch", "main", "--base", base or self.base]
+        argv = ["lane", "land", "--worktree", str(tree or self.repo), "--target-branch", "main"]
+        argv += ["--base", base or self.base]
         return self.flow.atk(*argv, *chosen)
 
     def tip(self) -> str:
@@ -165,6 +166,25 @@ def test_extra_commit_and_unlisted_branch_do_not_land(queue: _Queue) -> None:
     code, _, err = queue.land(first[1], second[1])
     assert code == 2 and "先端が候補にない" in err
     assert queue.tip() == queue.base
+
+
+@pytest.mark.parametrize("mistake", ["elsewhere", "uncommitted", "extra-commit"])
+def test_refused_candidate_tells_what_was_checked_and_how_to_point_elsewhere(queue: _Queue, mistake: str) -> None:
+    _, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    candidate = queue.flow.tmp / "candidate"
+    queue.git("worktree", "add", "--quiet", "--detach", str(candidate), "HEAD")
+    queue.git("checkout", "--quiet", "--detach", queue.base)
+    if mistake != "elsewhere":
+        (queue.repo / "extra").write_text("1", encoding="utf-8")
+    if mistake == "extra-commit":
+        git_repository.commit_all(queue.repo, "feat: 別の作業")
+    code, _, err = queue.land(branch)
+    assert code == 2
+    assert queue.git("rev-parse", "HEAD") in err and str(queue.repo) in err
+    assert "候補の作業ツリーを`--worktree`に指定" in err.partition("次の操作: ")[2]
+    assert queue.tip() == queue.base
+    assert queue.land(branch, tree=candidate)[0] == 0, "案内のとおり場所を直せば、同じ候補が入る"
 
 
 def test_commit_of_another_wi_inside_a_branch_does_not_land(queue: _Queue) -> None:

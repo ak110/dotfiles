@@ -5,13 +5,14 @@ pyfltr: allow-comment(判断の理由)
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import os
 import pathlib
 import re
 import subprocess
 import typing
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 
 from agent_toolkit._atk import lane_merge_preflight, lane_records, lane_settlement
 from agent_toolkit._atk.merge_queue_settings import settings
@@ -37,7 +38,7 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import delegated_session, display_time, inherited_venv, process_tree
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -229,6 +230,20 @@ def _contains(tree: pathlib.Path, branch: str, head: str, base: str, tips: dict[
     return lane_records.is_ancestor(tree, head, base)
 
 
+@contextlib.contextmanager
+def _checking_candidate(tree: pathlib.Path, candidate: str) -> Generator[None]:
+    """場所を取り違えた担当は、断られた理由だけを見ると正しい候補を作り直す。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        yield
+    except ValueError as error:
+        raise ActionableError(
+            f"{error}\n候補として調べたHEAD: {candidate}\n候補として調べた作業ツリー: {tree}",
+            next_action="調べた場所が候補の作業ツリーでなければ、候補は作り直さず、"
+            "候補の作業ツリーを`--worktree`に指定して実行し直す。"
+            f"候補の作業ツリーであれば、{for_error(error)}",
+        ) from error
+
+
 def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str]) -> None:
     current = candidate
     while current != base:
@@ -236,32 +251,31 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
             break
         parents = lane_records.git(tree, "show", "-s", "--format=%P", current).split()
         if len(parents) != 2 or parents[1] not in heads:
-            raise ValueError(
-                Check.AUTHORITY.explain(
-                    f"候補に、渡されたブランチのマージでないコミットがある: {current}。"
-                    "最新の統合先から、渡されたブランチを1本ずつ`git merge --no-ff`して作り直す"
-                )
+            raise ActionableError(
+                Check.AUTHORITY.explain(f"候補に、渡されたブランチのマージでないコミットがある: {current}"),
+                next_action="最新の統合先から、渡されたブランチを1本ずつ`git merge --no-ff`して候補を作り直す",
             )
         merged = git_command.run(["merge-tree", "--write-tree", *parents], tree, capture_output=True, text=True, check=False)
         expected = merged.stdout.partition("\n")[0]
         if merged.returncode or expected != lane_records.git(tree, "rev-parse", f"{current}^{{tree}}"):
-            raise ValueError(
-                Check.AUTHORITY.explain(
-                    f"候補のマージ {current}の中身が、Gitの自動のマージと違う。競合を直した変更は入れず、担当へ戻す"
-                )
+            raise ActionableError(
+                Check.AUTHORITY.explain(f"候補のマージ {current}の中身が、Gitの自動のマージと違う"),
+                next_action="競合を直した変更は入れず、担当へ戻す",
             )
         current = parents[0]
     if left := [head for head in sorted(heads) if not lane_records.is_ancestor(tree, head, candidate)]:
-        raise ValueError(Check.MISTAKE.explain(f"入れると指定したブランチの先端が候補にない: {'、'.join(left)}"))
+        raise ActionableError(
+            Check.MISTAKE.explain(f"入れると指定したブランチの先端が候補にない: {'、'.join(left)}"),
+            next_action="指定したブランチを全部マージして候補を作り直すか、候補に入れたブランチだけを`--branch`に指定する",
+        )
 
 
 def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) -> None:
     traced = lane_settlement.wi_commits(tree, base, candidate)
     if extra := sorted(traced.keys() - names):
-        raise ValueError(
-            Check.AUTHORITY.explain(
-                f"入れると指定していないWIのコミットが候補にある: {'、'.join(extra)}。そのコミットを含むブランチも候補から外す"
-            )
+        raise ActionableError(
+            Check.AUTHORITY.explain(f"入れると指定していないWIのコミットが候補にある: {'、'.join(extra)}"),
+            next_action="そのコミットを含むブランチを外して候補を作り直す",
         )
 
 
@@ -304,8 +318,12 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
     repository = _repository(tree)
     _require_publisher(repository)
     candidate = lane_records.git(tree, "rev-parse", "HEAD")
-    if lane_records.git(tree, "status", "--porcelain"):
-        raise ValueError(Check.MISTAKE.explain("候補の作業ツリーに未コミットの変更がある"))
+    with _checking_candidate(tree, candidate):
+        if lane_records.git(tree, "status", "--porcelain"):
+            raise ActionableError(
+                Check.MISTAKE.explain("候補の作業ツリーに未コミットの変更がある"),
+                next_action="`git status`で変更の出所を確かめ、なくしてから同じ引数で再実行する",
+            )
     items = _chosen(queue(tree, base_branch), chosen)
     pushed = False
     if any(not item["landed"] for item in items):
@@ -319,8 +337,9 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
             raise ValueError(
                 Check.AUTHORITY.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
             )
-        _verify_merges(tree, base, candidate, {item["head"] for item in items})
-        _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
+        with _checking_candidate(tree, candidate):
+            _verify_merges(tree, base, candidate, {item["head"] for item in items})
+            _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
         # マージキューは1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
         verify(tree, config.verification, candidate, priority=True)
         # 検証を待つ間に、取り消し・コメント・ブランチの更新があった変更は入れない。 pyfltr: allow-comment(判断の理由)

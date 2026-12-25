@@ -16,13 +16,15 @@
 git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 ```
 
-以後のコマンドはこの作業ツリーで実行し、終わる時に`git -C <REPO> worktree remove --force <記録先>/tree`で消す。
+以後のコマンドには、例のとおり`<記録先>/tree`を指定する。
+省くと現在の場所が使われ、統合先の作業ツリーを動かすか、正しい候補が断られる。
+終わる時に`git -C <REPO> worktree remove --force <記録先>/tree`で消す。
 1つ進むたびに（候補を作った、検証の結果が出た、取り込んだ、戻した）、記録先の`progress.log`へ時刻と結果を1行足す。
 30分足されないと、止まったとみなされて知らせが出る。
 
 ## 繰り返すこと
 
-1. `atk lane queue --target-branch develop`でマージキューを読む。
+1. `atk lane queue --worktree <記録先>/tree --target-branch develop`でマージキューを読む。
    - `entries`の`landed`が`true`のブランチは、既に`develop`に入っている。
      ほかより先に、そのブランチだけを`--branch`に渡して手順5を実行し、採用を終える。
    - `unfit`のブランチは、`reason`を理由に書いて、本書「戻す」で戻す。
@@ -35,20 +37,20 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    `head`の完全OIDを使う。
 
    ```sh
-   git fetch origin
-   git checkout --detach <base>
-   git merge --no-ff --no-edit <head>
+   git -C <記録先>/tree fetch origin
+   git -C <記録先>/tree checkout --detach <base>
+   git -C <記録先>/tree merge --no-ff --no-edit <head>
    ```
 
-   競合したら`git merge --abort`し、本書「戻す」で戻す。
+   競合したら`git -C <記録先>/tree merge --abort`し、本書「戻す」で戻す。
    残りは続ける。
-   1本だけで、`git merge-base --is-ancestor <base> <head>`が成功するなら、マージせずに`git checkout --detach <head>`とする。
-4. 依存を合わせる: `uv sync --frozen`。
+   1本だけで、`git -C <記録先>/tree merge-base --is-ancestor <base> <head>`が成功するなら、マージせずに`git -C <記録先>/tree checkout --detach <head>`とする。
+4. 依存を合わせる: `uv sync --directory <記録先>/tree --frozen`。
 5. 取り込む。
    `--branch`に、候補に入れたブランチを全部渡す。
 
    ```sh
-   atk lane land --target-branch develop --base <base> --branch <ブランチ> --branch <ブランチ>
+   atk lane land --worktree <記録先>/tree --target-branch develop --base <base> --branch <ブランチ> --branch <ブランチ>
    ```
 
    検証（CI全体）もこの中で動き、1回で20分ほどかかるので、本書「検証の待ち方」で待つ。
@@ -71,7 +73,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 | 不合格 | 本書「不合格の時」（取り消しのブランチは「取り消しのブランチが落ちた時」） |
 | 判定できない | 変更のせいにせず、ブランチも戻さない。出力が直し方（型の用意など）を示していれば行う。10分空けて同じ引数で1回やり直し、同じなら`atk agents notify`で理由を知らせて終える。常駐が後で起こし直す |
 | `develop`が進んだ、WIかブランチが変わった | 手順1へ戻り、候補を作り直す |
-| ほかの理由で断られた | 理由に従って候補を作り直す。同じ理由で2回断られたら、`atk agents notify`で知らせて終える |
+| ほかの理由で断られた | 理由に従って直す。同じ理由で2回断られたら、`atk agents notify`で知らせて終える |
 
 ## 不合格の時
 
@@ -81,7 +83,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 先に、落ちた原因になりうるブランチが候補にあるかを差分で見る。
 
 1. 出力とrunから、落ちたジョブと、落ちた試験（またはチェックが指したファイル）の名前を読む。
-2. 候補に入れたブランチごとに`git diff --name-only <base>...<ブランチのhead>`を見て、次のどちらかを変えたブランチを「関係するブランチ」とする。
+2. 候補に入れたブランチごとに`git -C <記録先>/tree diff --name-only <base>...<ブランチのhead>`を見て、次のどちらかを変えたブランチを「関係するブランチ」とする。
    - 落ちた試験のファイルか、チェックが指したファイル
    - その試験が確かめる製品のコード
 3. 関係するブランチの数で分ける。
@@ -101,7 +103,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 本書「検証の待ち方」で待ち、終了75なら、同じコマンドで続きを待つ。
 
 ```sh
-env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --frozen python scripts/merge_queue_verify.py "$(git rev-parse HEAD)"
+env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --directory <記録先>/tree --frozen python scripts/merge_queue_verify.py "$(git -C <記録先>/tree rev-parse HEAD)"
 ```
 
 1. 合格したら、試験の成否が揺れている。
@@ -160,7 +162,7 @@ atk wi edit <対象のWI> --append --body-file <記録先>/reopen.md
 していない再実行や単独の検証を、したと書かない。
 
 ```sh
-atk lane unqueue --target-branch develop --branch <ブランチ> --reason-file <理由のファイル>
+atk lane unqueue --worktree <記録先>/tree --target-branch develop --branch <ブランチ> --reason-file <理由のファイル>
 ```
 
 出力の`returns`が2以上なら、同じブランチが繰り返し落ちている。
