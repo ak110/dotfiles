@@ -84,11 +84,7 @@ def inherited(holder: Holder, sessions: Collection[str]) -> bool:
     if not sessions or not delegated or holder.session is None or not holder.place.same(_place.current()):
         return False
     answer = _trace(holder.session)
-    return (
-        answer.phase not in session_registry.ACTIVE_PHASES
-        and answer.state is work_holder.State.CONTINUES
-        and answer.holder in sessions
-    )
+    return answer.state is work_holder.State.CONTINUES and answer.holder != holder.session and answer.holder in sessions
 
 
 def _ended_reason(answer: work_holder.Answer) -> str:

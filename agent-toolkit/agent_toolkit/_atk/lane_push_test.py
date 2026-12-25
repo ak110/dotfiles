@@ -393,14 +393,16 @@ def test_a_wi_continued_after_a_handoff_never_leaves_its_worker(flow: _Flow, mon
     head = _implement(flow, record, first)
     args = _submit(flow, head, "--continue", second)
     before = entries.entry_path(flow.notes, second).read_text(encoding="utf-8")
-    flow.ok(*args)
+    result = json.loads(flow.ok(*args))
+    assert f"{second}の残りを同じレーンで" in result["next_action"] and "返して終える" not in result["next_action"]
+    assert json.loads(flow.ok(*args))["next_action"] == result["next_action"]
     assert _states(flow, [first, second]) == ["inbox", "processing"]
     assert entries.entry_path(flow.notes, second).read_text(encoding="utf-8") == before, "所有者も変えない"
     assert json.loads(flow.ok(*args))["head"] == head
     git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
     flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo))
     successor = _implement(flow, record, second)
-    flow.ok(*_submit(flow, successor))
+    assert "`取り込み待ち`" in json.loads(flow.ok(*_submit(flow, successor)))["next_action"]
     assert _states(flow, [first, second]) == ["adopted", "inbox"] and _finished(record) == [second]
 
 

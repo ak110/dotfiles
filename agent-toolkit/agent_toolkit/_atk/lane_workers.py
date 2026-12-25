@@ -14,11 +14,13 @@ from typing import Any
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
+    agents_db,
     file_lock,
     registry_index,
     session_registry,
     state_paths,
     task_documents,
+    work_holder,
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
@@ -131,8 +133,8 @@ def is_working(lane: Lane) -> bool | None:
         lane.record_path, record
     ):
         return True
-    phases = {session_registry.resolve_conversation(session).phase for session in _owners(record)}
-    if phases & session_registry.ACTIVE_PHASES:
+    phases = _owner_phases(record).values()
+    if session_registry.ACTIVE_PHASES.intersection(phases):
         return True
     unknown = session_registry.Phase.UNREADABLE in phases
     try:
@@ -145,10 +147,12 @@ def is_working(lane: Lane) -> bool | None:
     return None if unknown else False
 
 
-def _owners(record: dict[str, Any]) -> list[str]:
+def _owner_phases(record: dict[str, Any]) -> dict[str, session_registry.Phase]:
     if not isinstance(record.get("wis"), list):
-        return []
-    return lane_records.delegate_sessions(lane_records.allocation(record)["lane_wis"])
+        return {}
+    supervisor = state_file.supervisor_state()
+    owners = lane_records.delegate_sessions(lane_records.allocation(record)["lane_wis"])
+    return {session: work_holder.trace(session, supervisor).phase for session in owners}
 
 
 def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:
@@ -179,6 +183,18 @@ def reserve(lane: Lane, *, excluded: Collection[str] = (), lane_run_owner: bool 
                 f"動作中（session_id={running}）",
                 f"その担当の結果を`atk agents wait`で待つか、指示を`send_message`で{running}へ送る。"
                 "交代する時は、その担当の終了を確かめてから起動する",
+            )
+        unreadable = [
+            session
+            for session, phase in _owner_phases(dict(lane.record)).items()
+            if phase is session_registry.Phase.UNREADABLE and session not in agents_db.with_conversations(excluded)
+        ]
+        if unreadable:
+            raise _conflict(
+                lane,
+                f"動いているか分からない（登録を読めないsession_id={'、'.join(unreadable)}）",
+                "`atk agents show <session_id>`で読めない理由を確かめる。担当が動いていないと確かめたら、"
+                "そのレーンのWIを`atk wi start-processing`で自分の担当にしてから起動する",
             )
         if not lane_run_owner and lane_run.is_running(lane.record_path, dict(lane.record)):
             raise _conflict(lane, "`lane-run`で動作中", "`lane-run`の終了を待ち、その報告を読んでから起動する")
