@@ -10,7 +10,6 @@
 `master`への更新はPRのマージコミットだけに限り、squash merge・rebase merge・auto-merge・マージ後のbranch自動削除を使わない。
 エージェントが同期状態を検収した後にだけ次の工程へ進めるためである。
 `required_linear_history`はマージコミット要件と両立しないため設定しない。
-head branchの機械的な限定は設けない。
 
 `develop`へ書き込むのは統合先を持つ担当だけに保ち、GitHub Actionsなど別の書き手から`develop`へpushしない。
 別の書き手がpushすると手元の統合先と`origin/develop`が分岐し、次の公開のたびに取り込みのレーンが要るためである。
@@ -227,7 +226,7 @@ GitHubの仕様は、2026年8月26日時点の[Rulesets REST API](https://docs.g
 - 統合先は系統の登録（`atk config repos`）で決め、登録がなければ、登録した作業ツリーのブランチの追跡先とする。
   登録だけで決めていた時は、登録のない公開担当の場所で担当が起きず、知らせも出なかった（2026年12月24日）。
   `origin/HEAD`は`master`を指すため代わりに使わず、決められない時は「列を使わない」と区別して失敗を知らせる。
-- マージキューは`atk lane submit`が書く`merge_branch`を使い、進みの記録も作らない。
+- マージキューは`atk lane submit`が書く`merge_branch`を使う。
   どこまで済んだかはGitとWIの状態で決まるため、担当が止まっても、次の担当が同じマージキューを読んで続ける。
 - 検証コマンドの設定は、統合先のcommitから読む。
   候補が自分の検証を差し替えないようにするためである。

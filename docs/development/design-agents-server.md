@@ -372,7 +372,6 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
   ユーザー自身の会話を`codex resume`の一覧から探しやすくするためである。
   手で開くときは`codex unarchive <thread ID>`を先に実行する。
 - Codexのserver request: backend固有のserver requestは共有の公開ツールを増やさず、非対話の非対応エラーとして応答し、対応turnをfailedへ遷移して待機を解く。
-  結果を回収し忘れたときにStopで機械的に遮断する仕組みは持たない。
 
 ## 委譲先へ渡す指示と実行環境
 
@@ -695,7 +694,7 @@ labelが`-review`で終わるsessionの`completed`結果には、受領者が採
 
 `explore`と`delegate`を選ぶ目安は`tool_descriptions.py`の`MODE_DESCRIPTION`だけが持つ。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
-読了管理表・常設監視と本文の意味からの自動追送は足さず、探索の意味上の完了は委譲元が検収する。
+探索の意味上の完了は委譲元が検収する。
 
 ### 調査の段位（走査と判定を分ける）
 
