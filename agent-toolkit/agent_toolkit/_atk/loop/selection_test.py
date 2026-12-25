@@ -774,3 +774,70 @@ def test_an_entrusted_wi_returns_when_the_judgment_is_withdrawn(tmp_path: pathli
     _judge(run, tmp_path, {_name(1): ""})
     assert _wis(_next(run("candidates"))) == [_name(1)]
     assert "前に1回任せた" in _judge(run, tmp_path, {_name(1): f"{selection.ENTRUST}: ak@far"}, code=2)
+
+
+def test_surplus_improvements_stay_out_of_the_ordinary_assignment(
+    notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ordinary, surplus = _name(1), _name(2)
+    for name in (ordinary, surplus):
+        _write_awi_file(notes, name, body=f"# 表題{name}\n\n本文")
+    before = run("candidates", "--all")
+    assert surplus in before[: before.index("## 割り当ての列")], "印がなければ通常の列に入る前提"
+    _change(notes, surplus, "type: awi\n", "type: awi\nsource: surplus-improvement\npriority: low\n")
+    table = run("candidates", "--all", session="second")
+    following, queue, separate = (
+        table[table.index(start) : table.index(end) if end else None]
+        for start, end in (("## 次の割り当て", "## 割り当ての列"), ("## 割り当ての列", "## 余った"), ("## 余った", None))
+    )
+    assert ordinary in following and ordinary in queue
+    assert surplus not in following + queue and surplus in separate
+
+
+@pytest.mark.parametrize("waiting", [False, True])
+@pytest.mark.parametrize(
+    "metadata", ["source: surplus-improvement\npriority: low\n", "source: agent\npriority: low\n", "source: agent\n"]
+)
+@pytest.mark.parametrize("limited", [True, False])
+def test_ordinary_wis_never_join_a_lane_for_surplus_quota(
+    limited: bool,
+    metadata: str,
+    waiting: bool,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+    monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", 1)
+    improvement, ordinary = _name(1), _name(2)
+    _write_awi_file(notes, improvement)
+    _change(notes, improvement, "type: awi\n", f"type: awi\n{metadata}")
+    branch = git_repository.run_git(repo, "branch", "--show-current").stdout.strip()
+    create = ["lane", "create", "--repo", str(repo), "--base-branch", branch]
+    option = ["--subscription-only", "claude"] if limited else []
+    with pytest.raises(SystemExit) as result:
+        atk.main([*create, "--lane", "lane-01", "--wi", improvement, *option], home=tmp_path)
+    assert result.value.code == 0, capsys.readouterr().err
+    capsys.readouterr()
+    if waiting:
+        _change(notes, improvement, "type: awi\n", 'type: awi\ncooldown_until: "2099-01-01T00:00:00+09:00"\n')
+    _write_awi_file(notes, ordinary)
+
+    table = run("candidates")
+
+    assert _wis(_next(table)) == ([ordinary] if limited else [improvement, ordinary])
+    assert ("新しいレーン" in table) == limited
+    assert "ほかに追加を受けられるレーン" not in table
+    with pytest.raises(SystemExit) as result:
+        atk.main(_next(table), home=tmp_path)
+    assert result.value.code == 0, capsys.readouterr().err
+    shown = {row["record"]["display_lane"] for row in lane_records.list_resources()["records"]}
+    assert shown == ({"lane-01", "lane-51"} if limited else {"lane-01"})

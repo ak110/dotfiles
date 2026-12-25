@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import pathlib
 import sys
+import uuid
 
 import psutil
 import pytest
@@ -10,7 +13,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import agent_operations, direct, mcp_tools, mcp_worker, tool_commands
 from agent_toolkit._atk import child_atk
-from agent_toolkit._common import agents_db, runtime_environment, subject_write_guard
+from agent_toolkit._common import agents_db, connection_limit, runtime_environment, state_paths, subject_write_guard
 
 
 @pytest.mark.asyncio
@@ -64,6 +67,28 @@ async def test_atk_agents_passes_each_argument_and_returns_the_failure(
     assert result["exit_code"] == 3
     assert result["stdout"].strip() == f"{tmp_path} {['agents', *arguments]}"
     assert result["stderr"].strip() == "理由"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_atk_agents_keeps_the_subscription_limit_after_the_connection_is_replaced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    code = "import json, os; print(json.dumps(dict(os.environ)))"
+    monkeypatch.setattr(child_atk, "argv", lambda _args: [sys.executable, "-X", "utf8", "-c", code])
+    given = connection_limit.subscription_only("codex", {})
+    thread = str(uuid.uuid4())
+    for environment in (given, {}):
+        caller = runtime_environment.CallerContext({**os.environ, **environment}, tmp_path)
+        conversations = direct.Conversations(caller)
+        try:
+            async with conversations.bound({"threadId": thread}):
+                result = await mcp_tools.atk_agents(["start", "調べる"], str(tmp_path))
+        finally:
+            await conversations.close()
+        received = json.loads(result["stdout"])
+        assert {name: received.get(name) for name in given} == given
 
 
 @pytest.mark.asyncio

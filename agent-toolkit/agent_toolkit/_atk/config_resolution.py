@@ -15,6 +15,7 @@ from agent_toolkit._common import (
     antigravity_cli,
     codex_fast_mode,
     codex_models,
+    connection_limit,
     env_values,
     payg_budget,
     payg_spending,
@@ -193,6 +194,9 @@ def allocation_kinds(engine: str) -> frozenset[str]:
 def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissions.Reason | None]:
     from agent_toolkit._atk import billing_connection
 
+    limit = connection_limit.current()
+    if limit is not None and limit.engine != engine:
+        return frozenset(), usage_permissions.Reason.FORBIDDEN
     try:
         profile = billing_connection.profile_for_launch(engine)
     except OSError, ValueError:
@@ -204,6 +208,8 @@ def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissio
         kinds = frozenset({"subscription", "payg"})
         if resolve_mutable_setting(CREDITS_CONNECTION_KEYS[engine]):
             kinds |= {"credits"}
+        if limit is not None:
+            kinds &= {limit.kind}
         subject = usage_permissions.Account(engine, identity)
         permission = usage_permissions.Permissions(subject, subscription=True, credits="credits" in kinds)
         route = usage_permissions.Route(
