@@ -133,25 +133,12 @@ def time_overruns(
 type Overrun = tuple[str, float, float, int]
 
 
-NEW_LANE_MIN_WIS = 8
-
-
-def new_lane_wis(unassigned: tuple[str, ...], *, running: bool) -> tuple[str, ...]:
-    """稼働中のレーンとの書き込みの重なりは、割り当てを待つ理由にならないため見ない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if not running or len(unassigned) >= NEW_LANE_MIN_WIS:
-        return unassigned
-    return ()
-
-
 @dataclasses.dataclass(frozen=True)
 class ScopeEvidence:
     ready: set[str]
     unassigned: set[str]
     live_lanes: set[str]
     unattended: tuple[str, ...]
-    available_wis: tuple[str, ...]
     overruns: tuple[tuple[Overrun, ...], tuple[str, ...]] | None
     registered_wis: tuple[frozenset[str], ...] = ()
     divisions: Divisions | None = None
@@ -229,15 +216,11 @@ def inspect_scope(
             now,
             completed=others,
         )
-    available = ()
-    if unassigned and len(usage.states) < usage.limit:
-        available = new_lane_wis(tuple(sorted(unassigned)), running=bool(registered))
     return ScopeEvidence(
         ready,
         unassigned,
         live_lanes,
         unattended,
-        available,
         overruns,
         registered,
         divisions,
@@ -257,7 +240,7 @@ def collect_progress_findings(
     progress: ProgressWiSnapshot,
     now: float,
     state: dict,
-) -> tuple[dict[str, ProgressCategory], progress_evidence.Assignments, set[str], bool]:
+) -> tuple[dict[str, ProgressCategory], progress_evidence.Assignments, set[str]]:
     from functools import cache, partial
 
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history
@@ -269,7 +252,7 @@ def collect_progress_findings(
     processing_times_at = cache(processing_times)
     overrun_rows: list[tuple[float, str, str, str]] = []
     late_start_rows: list[tuple[float, str, str]] = []
-    unassigned_rows: list[tuple[str, str, Usage | None, bool]] = []
+    unassigned_rows: list[tuple[str, str, Usage | None]] = []
     unassigned_target_rows: list[tuple[str, Divisions | None, str]] = []
     handoff_rows: list[tuple[str, str, str]] = []
     lane_issue_rows: list[tuple[str, str, str]] = []
@@ -280,7 +263,6 @@ def collect_progress_findings(
     ready_by_target: dict[str, set[str]] = {}
     external_waits: dict[str, set[str]] = {}
     remarks: set[str] = set()
-    verify_capacity = False
     lane_rows: list[dict[str, Any]] | None = None
     for scope in progress.repositories:
         key = scope.repository.key
@@ -349,9 +331,7 @@ def collect_progress_findings(
         if unassigned:
             remarks.add("担当のいないWI")
             for wi in unassigned:
-                unassigned_rows.append((key, wi, observed.usage, wi in observed.available_wis))
-            if observed.available_wis:
-                verify_capacity = True
+                unassigned_rows.append((key, wi, observed.usage))
         if observed.unattended:
             unassigned_target_rows.append((key, observed.divisions, observed.unattended[0]))
     for key, issue in progress_evidence_lifecycle.publication_problems(progress, assigned):
@@ -388,9 +368,9 @@ def collect_progress_findings(
     register(
         "unassigned",
         tuple(
-            f"{target} {wi}（レーン {'未確認' if usage is None else usage.text()}・"
-            f"{'配分可能' if avail else '上限を使用中' if usage is not None and usage.full else '追加配分は未確定'}）"
-            for target, wi, usage, avail in sorted(unassigned_rows, key=lambda row: row[:2])
+            f"{target} {wi}（レーン {'未確認' if usage is None else usage.text()}"
+            f"{'・上限を使用中' if usage is not None and usage.full else ''}）"
+            for target, wi, usage in sorted(unassigned_rows, key=lambda row: row[:2])
         ),
     )
     register(
@@ -413,4 +393,4 @@ def collect_progress_findings(
         "unconfirmed",
         tuple(f"{target}: {summary}" if target else summary for target, summary in sorted(set(unconfirmed_rows))),
     )
-    return categories, assigned, remarks, verify_capacity
+    return categories, assigned, remarks

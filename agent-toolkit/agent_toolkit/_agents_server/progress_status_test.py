@@ -390,17 +390,13 @@ def test_status_reconciles_processing_owners_only_after_pull(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("lane_sizes", "merge_lanes", "underfilled"),
+    ("lane_sizes", "merge_lanes"),
     [
-        pytest.param((1, 1, 1, 1), False, True, id="one-each-at-limit"),
-        pytest.param((10, 10, 10, 10), False, False, id="ten-each"),
-        pytest.param((1, 1, 1), False, False, id="below-limit"),
-        pytest.param((1, 1, 1, 1), True, False, id="merge-lanes-only"),
+        pytest.param((1, 1, 1, 1), False, id="regular-lanes"),
+        pytest.param((1, 1, 1, 1), True, id="merge-lanes-only"),
     ],
 )
-def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting_work(
-    tmp_path, lane_sizes, merge_lanes, underfilled
-):
+def test_summary_shows_the_size_of_each_regular_lane(tmp_path, lane_sizes, merge_lanes):
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     waiting = [f"20261207-100000-{index:03}.md" for index in range(39)]
     merge = "merge_branch: feat/fixture\n" if merge_lanes else ""
@@ -426,7 +422,6 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
         set(waiting),
         set(lanes),
         (),
-        (),
         ((), ()),
         registered_wis=tuple(lanes.values()),
         divisions=listing_candidates.Divisions(dict.fromkeys(waiting, listing_candidates.UNASSIGNED)),
@@ -435,15 +430,12 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
     report = progress_status.Report()
     owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
     progress_status._repository(report, scope, observed, assigned, 0, owners)
-    findings = [row for row in report.attention if row["kind"] == "lane_underfilled"]
-    assert bool(findings) is underfilled
     row = report.repositories[0]
     assert row["divisions"][listing_candidates.UNASSIGNED] == 39
     assert row["lane_wis"] == ([] if merge_lanes else sorted(lane_sizes))
-    if underfilled:
-        report.freshness["checked_at"] = "fixture"
-        summary = progress_status.format_text(report)
-        assert "通常のレーンのWI 1・1・1・1件" in summary and "未割当39件" in summary
+    report.freshness["checked_at"] = "fixture"
+    summary = progress_status.format_text(report)
+    assert ("通常のレーンのWI 1・1・1・1件" in summary) is not merge_lanes and "未割当39件" in summary
 
 
 def _owned(owner: lease.Owner) -> dict[str, object]:
@@ -483,7 +475,7 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
     )
     monkeypatch.setattr(lease, "observer", lambda: observer)
     monkeypatch.setattr(listing, "_lane_wis", frozenset)
-    observed = progress_findings.ScopeEvidence(set(), set(), set(), (), (), ((), ()))
+    observed = progress_findings.ScopeEvidence(set(), set(), set(), (), ((), ()))
     report = progress_status.Report()
     progress_status._repository(
         report, scope, observed, progress_evidence.Assignments(complete=True), 0, listing.OwnerView(now)
@@ -613,10 +605,8 @@ def test_status_counts_low_awi_as_unassigned(
 
 
 @pytest.mark.parametrize(("complete", "uncertain"), [(True, False), (False, False), (True, True)])
-@pytest.mark.parametrize(
-    ("lanes", "waiting", "idle"), [(0, 1, True), (1, 8, True), (1, 7, False), (4, 8, False), (1, 0, False)]
-)
-def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete, uncertain, lanes, waiting, idle):
+@pytest.mark.parametrize(("lanes", "waiting"), [(0, 1), (1, 8), (1, 0)])
+def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete, uncertain, lanes, waiting):
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     names = [f"20261207-100000-{index:03}.md" for index in range(waiting + lanes)]
     entries = tuple(
@@ -636,7 +626,6 @@ def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete
     progress_status._repository(report, scope, observed, assigned, 0, owners)
     assert report.repositories[0]["lanes"]["used"] == lanes
     assert observed.unassigned == set(names[lanes:])
-    assert any(issue["kind"] == "lane_capacity_idle" for issue in report.attention) is idle
 
 
 _STOPPED_LANE = {"lane": "lane-01", "worker_running": False}
@@ -676,17 +665,8 @@ def test_only_wis_that_can_be_given_a_worker_make_a_repository_unassigned(
     assert any(row["kind"] == "repository_unassigned" for row in report.attention) is unassigned
 
 
-@pytest.mark.parametrize(
-    ("limit", "lanes", "waiting", "expected"),
-    [
-        (4, 0, 0, set()),
-        (4, 1, 7, set()),
-        (4, 1, 8, {"lane_capacity_idle"}),
-        (1, 1, 0, set()),
-        (1, 1, 1, {"lane_underfilled"}),
-    ],
-)
-def test_check_after_release_never_asks_for_a_lane(tmp_path, monkeypatch, limit, lanes, waiting, expected):
+@pytest.mark.parametrize(("lanes", "waiting"), [(0, 0), (1, 7)])
+def test_check_after_release_is_not_counted_as_unassigned(tmp_path, monkeypatch, lanes, waiting):
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     names = [f"20261207-100000-{index:03}.md" for index in range(lanes + waiting + 1)]
     observes = {names[-1]: "observes: 20261201-100000-001.md\n"}
@@ -695,19 +675,13 @@ def test_check_after_release_never_asks_for_a_lane(tmp_path, monkeypatch, limit,
         for name in names
     )
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
-    monkeypatch.setattr(RepositorySnapshot, "lane_limit", limit)
     records = [
         {"record_path": str(tmp_path / f"{name}.json"), "record": {"common_dir": str(repo.common_dir), "wis": [name]}}
         for name in names[:lanes]
     ]
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
-    assigned = progress_evidence.Assignments(complete=True)
-    observed = progress_findings.inspect_scope(scope, assigned, 0, lambda *_: {})
-    report = progress_status.Report()
-    owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
-    progress_status._repository(report, scope, observed, assigned, 0, owners)
+    observed = progress_findings.inspect_scope(scope, progress_evidence.Assignments(complete=True), 0, lambda *_: {})
     assert observed.unassigned == set(names[lanes:-1])
-    assert {issue["kind"] for issue in report.attention} & {"lane_capacity_idle", "lane_underfilled"} == expected
 
 
 @pytest.mark.parametrize("branch", ["develop", "master"])
@@ -725,7 +699,6 @@ def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, bra
     monkeypatch.setattr(progress_status.lane_records, "registered_branch", lambda _, base: base.removeprefix("worktree-"))
     observed = progress_findings.inspect_scope(scope, progress_evidence.Assignments(complete=False), 0, lambda *_: {})
     assert len(observed.registered_wis) == (1 if branch == "develop" else 0)
-    assert observed.available_wis == (() if branch == "develop" else (name,))
 
 
 def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_attention(

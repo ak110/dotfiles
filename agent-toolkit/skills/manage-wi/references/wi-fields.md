@@ -16,6 +16,9 @@ WIの待機手段・着手・主要frontmatterキーの動作を示す。
 
 冷却期限の解除には`--cooldown-until ''`を使う。
 
+マージキューから戻された枝のWIは、枝を渡した場所が直すため、戻ってから1時間はほかの場所の候補に出ない（`blocked_reason=rework-elsewhere`）。
+1時間たっても渡した場所が着手しなければ、どの場所でも着手できる。
+
 ## 自分の担当にする操作と所有判定
 
 場所はホスト名、OSユーザー、OSの種類で分ける。
@@ -27,7 +30,8 @@ WIの待機手段・着手・主要frontmatterキーの動作を示す。
 
 ## frontmatterの値
 
-次のキーはCLIに任せる: `owner`・`lease`・`next_step_missing`・`detailed`・`target_commit`・`cooldown_recheck`・`submitter_session`・`adopted_at`・`observes`・`observed_by`・各種`fingerprint`など。
+次のキーはCLIに任せる: `owner`・`lease`・`rework`・`next_step_missing`・`detailed`・`target_commit`・`cooldown_recheck`など。
+`submitter_session`・`adopted_at`・`observes`・`observed_by`と各種の`fingerprint`も同じである。
 `公開後の確認`で不合格のAWIを通常のAWIに変える時の`observes: ""`と、確認のAWIが待つ系統を後から変える時の`observes_branch: <系統>`だけは、原稿に書く。
 基本属性（`target_repo`・`target_branch`・`type`・`kind`・`depends_on`・`cooldown_until`・`cooldown_reason`・`source`・`proposal_id`）はCLIまたは原稿frontmatterで指定する。
 UWI用の`question_type`・`choices`・`scope`およびマージAWI用の`merge_branch`・`merge_ci_workflow`・`merge_local_verification`も目的に応じて指定する。

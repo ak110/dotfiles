@@ -47,7 +47,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "WI[=UPSTREAM]",
             "差し戻すWI。上流のWI（コンマ区切り）を渡すと、それを待つ依存を付けてから戻す。",
         ),
-        ("--continue", "continue_wi", "WI", "途中成果を取り込み、処理中のまま続けるWI。枝で渡すリポジトリでは使えない。"),
+        (
+            "--continue",
+            "continue_wi",
+            "WI",
+            "処理中のまま同じレーンで続けるWI。枝で渡す時はcommitのないWIだけ。",
+        ),
         ("--leave", "leave", "WI", "今回は扱わないWI。"),
         ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
         ("--note-file", "note_file", "WI=PATH", "採用のメモか不採用の理由を書いたファイル。"),

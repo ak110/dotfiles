@@ -95,7 +95,6 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
         unassigned=set(),
         live_lanes={"running-session", "wrong-session", "old-processed-session", "old-recovered-session"},
         unattended=(),
-        available_wis=(),
         overruns=(tuple((wi, 50, 10, 3) for wi in (held, vacant, running, released, foreign_live)), ()),
     )
     monkeypatch.setattr(assignments, "lanes_root", lambda: root)
