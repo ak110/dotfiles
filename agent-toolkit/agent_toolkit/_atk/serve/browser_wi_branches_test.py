@@ -24,6 +24,7 @@ pytestmark = [
 
 _REGISTERED = "github.com/example/branched"
 _PLAIN = "github.com/example/plain"
+_WITHOUT_BRANCHES = "github.com/example/without-branches"
 
 
 def _write_entry(harness: _BrowserHarness, filename: str, repo: str, *, branch: str | None = None) -> None:
@@ -43,7 +44,10 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
         tmp_path,
         {
             "repositories": json.dumps(
-                {_REGISTERED: {"edit": "allow", "branches": ["maint", "develop"], "default_branch": "develop"}}
+                {
+                    _REGISTERED: {"edit": "allow", "branches": ["maint", "develop"], "default_branch": "develop"},
+                    _WITHOUT_BRANCHES: {"edit": "allow"},
+                }
             )
         },
     )
@@ -76,6 +80,9 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
     await playwright.async_api.expect(create_dialog.locator(f'#create-target option[value="{_PLAIN}"]')).to_have_count(0)
     await create_dialog.locator("#create-target").select_option(_REGISTERED)
     await playwright.async_api.expect(branch_choice).to_be_visible()
+    await create_dialog.locator("#create-target").select_option(_WITHOUT_BRANCHES)
+    await playwright.async_api.expect(branch_choice).to_be_hidden()
+    await create_dialog.locator("#create-target").select_option(_REGISTERED)
     await playwright.async_api.expect(branch_choice).to_have_value("develop")
     await branch_choice.select_option("maint")
     await create_dialog.locator("#create-content").fill("系統を選んだ本文")

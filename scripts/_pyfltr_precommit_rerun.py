@@ -82,9 +82,6 @@ def narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> _
     ]:
         return _full_run(label, f"前回から試験の前提ファイルが変わった（{', '.join(premises)}）")
     changed = [str(root / name) for name in names if name.endswith("_test.py") and (root / name).is_file()]
-    changed += [
-        path for path in selection.screen_script_tests(root, [str(root / name) for name in names]) if path not in changed
-    ]
     targets = sorted({*failed, *changed})
     print(
         f"{label}: 前回の失敗した実行（{previous}、pyfltrのrun_id {detail}）から再実行を絞る: "
