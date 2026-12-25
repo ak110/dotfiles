@@ -389,14 +389,13 @@ async def test_typing_a_deadline_scrolls_back_to_the_field_pushed_out_by_failure
         item = page.locator('[data-temporary-host=""]')
         await _open_setting(item)
         until = item.get_by_label("until", exact=True)
-        await until.fill("2099-03-04T05:06:07")
+        await until.focus()
         await until.evaluate("field => field.scrollIntoView({block: 'end'})")
         broken = True
         await page.evaluate(_READ_AGAIN)
         await expect(page.locator('#settings-group-temporary [data-failed-host="remote"]')).to_be_attached()
         await expect(until).not_to_be_in_viewport(ratio=1)
-        await page.keyboard.press("ArrowUp")
-        await expect(until).not_to_have_value("2099-03-04T05:06:07")
+        await page.keyboard.type("2")
         await expect(until).to_be_in_viewport(ratio=1)
 
 

@@ -51,7 +51,6 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     if (previous?.classList.contains("settings-long-result")) output.classList.add("settings-long-result");
     if (keys.length) {
       const form = element("form", "", "settings-temporary-form ui-stack");
-      form.dataset.density = "compact";
       form.addEventListener("input", () => {
         if (output.getAttribute("role") === "status") output.textContent = "";
       });
@@ -119,10 +118,8 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
           `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
         if (warning.textContent) warning.dataset.notice = warning.textContent;
       };
-      until.addEventListener("input", () => {
-        showWarning();
-        until.scrollIntoView({block: "nearest"});
-      });
+      until.addEventListener("input", showWarning);
+      until.addEventListener("keydown", () => until.scrollIntoView({block: "nearest"}));
       // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
       const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;
@@ -138,7 +135,10 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       showClear();
       const removal = element("div", "", "form-actions settings-form-actions");
       removal.append(remove);
-      form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
+      const target = element("div", "", "ui-stack");
+      target.dataset.density = "compact";
+      target.append(keyWrapper, valueWrapper, removal);
+      form.append(target, untilWrapper, warning, footer, clear);
       const draftKey = `temporary:${host}`;
       const dirty = () => [valueField, until].some(input => input.value !== input.dataset.initialValue);
       const offer = createDraftOffer(keyWrapper, () => {
