@@ -95,7 +95,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "対象と出力: 指定したパスへTSVファイルを作成する。"
             "同じパスに表が既にある場合は、何も変更せずに失敗する。\n"
             "前提: pathは一覧と同じディレクトリにある`<stem>.exec-review.tsv`。"
-            f"処理対象WI一覧がない場合は、一覧の作業先直下にある`{table_inputs.WI_REVIEW_TABLE_NAME_FORMAT}`か`{table_inputs.CI_REVIEW_TABLE_NAME_FORMAT}`で指定する。\n"
+            f"処理対象WI一覧がない場合は、一覧の作業先（既定は`~/.claude/plans`）直下にある`{table_inputs.WI_REVIEW_TABLE_NAME_FORMAT}`か`{table_inputs.CI_REVIEW_TABLE_NAME_FORMAT}`で指定する。\n"
             "復元・後始末: 誤って作成した表は、そのファイルを削除して取り除く。"
         ),
         "epilog": "実行例:\n\n  atk review-table init <レビュー指摘管理表の絶対パス>",

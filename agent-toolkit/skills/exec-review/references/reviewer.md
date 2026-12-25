@@ -42,7 +42,7 @@
 
 ## 読者別探索
 
-`atk run-script agent-doc-changes -- --repo <対象worktree> <開始時点> <レビューHEAD> --review-risk`でリスクを調べる。
+`atk run-script agent-doc-changes -- --repo <対象worktree> <開始時点> <レビューHEAD> --review-risk`でリスクを調べる（`低リスク`か`通常`の1行が返る）。
 低リスクの管理下文書と、他の文書に依存しない人間向けの誤字・整形だけの変更は直接確認できる。
 外部送信文面・管理外文書・回答下書き・読者別根拠を求められた文書・可読性の是正は、独立の担当へ渡す。
 読者像ごとにまとめ、1人が全文を読み切れる量にする。
@@ -56,17 +56,47 @@ atk agents wait
 ```
 
 返却では、渡した全対象に判定があることと`未解決の指摘数`を確かめ、実害のある読解阻害だけを採って自分の指摘に加える。
-`再レビュー`では変更が及ぶ未点検の箇所も調べ、`send_message`の`instruction: 対象を更新して再レビューせよ`で同じ担当へ渡す。
+`再レビュー`では変更が及ぶ未点検の箇所も調べ、次の形で同じ担当へ渡す。
+
+```sh
+atk agents send-message <ID> --instruction 対象を更新して再レビューせよ \
+  --param 成果物='["<対象worktree>/<パス1>"]' --param 修正範囲='<点検する範囲>' \
+  --param 比較資料='<前回のレビューHEAD>..<レビューHEAD>'
+```
+
 差分・契約範囲・前提が同じか、担当が「不要」として評価の前提が保たれた範囲だけ、根拠を残して省く。
 
 ## 指摘の登録と再レビュー
 
-指摘があれば`atk review-table add`で登録する（表の新設は`atk review-table init`。名前は`--help`に従う）。
+指摘があれば、次の形で全件を1回で登録し、最後の行の出力で件数を確かめる（引数はこの例で足りる。`<round>`は今回の回数で、初回は1）。
+
+```sh
+table="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plans/wi-<開始時のHEADの先頭10桁>-<対象WIのうち名前が最も古いもの（.mdを除く）>.exec-review.tsv"
+[ -f "$table" ] || atk review-table init "$table"
+atk review-table add "$table" --round=<round> --track=exec-review --items-file=<指摘のJSON>
+atk review-table show "$table" --format=summary --round=<round>
+```
+
+指摘のJSONは`[{"location":"<パス:行>","level":"<要件|仕様|詳細|実装>","issue":"<本文>"}]`とする。
+`atk lane submit`はこの場所と名前の表だけを保存するため、自分や委譲元のmanaged-tempには作らない。
+`計画`を受け取った時は、計画と同じ場所の`<計画のファイル名から.mdを除いた名前>.exec-review.tsv`とする。
+CIの修正で計画もWIもない時は、上と同じ場所の`ci-<修正系列の開始時のHEADの先頭10桁>.exec-review.tsv`とする。
+
 本文には、問題と、直した後に全発生条件を確かめる手順を書く。
 2回目からは`区分:`に、修正が生んだ`修正に起因`、既存の`前回の見落とし`、別の差分の`新しい変更`、後から加わった`要求追加`のいずれかだけを書く。
 見落とした観点は同じ回で残りの範囲にも当てる。
 
+`再レビュー`では、前回のレビューHEADから今回の対象HEADまでの差分と、指摘への応答から読む。
+会話に残っている差分やファイルの全文は、もう一度出力しない（圧縮で消えた時を除く）。
 前回の各指摘は`recheck`で判定し、対応不十分・未対応の`前回から残存`は同コマンドで登録する。
+
+```sh
+# showの<round>は前回、recheckの<round>は今回。直っていない指摘は`対応不十分`か`未対応`にする
+atk review-table show <表> --format=jsonl --round=<round>
+atk review-table recheck <表> --row-id=<N> --round=<round> --verdict=完了
+atk review-table recheck <表> --row-id=<N> --round=<round> --verdict=対応不十分 --issue-file=<残る問題のファイル>
+```
+
 移管は割当先の実在と内容の一致を確かめて完了とする。
 残る経路を直さない応答は、起きる条件・頻度・害と直す費用の理由が現物で成り立ち、ユーザーが明示した要求を外していなければ完了とする。
 その経路は完成条件の判定から外し、同じ指摘を出し直さない。
@@ -80,9 +110,10 @@ atk agents wait
 製品の実行では、保存先を自分のmanaged-tempへ向け、稼働中のサービスとデータを変えない。
 対象worktreeの編集・`git checkout`・`reset`は禁止する。
 
-別HEADで試す時や、対象worktreeに未コミットの変更がある時は、自分のmanaged-tempに試行用のworktreeを作り、返却前に`atk trial-worktree finish`で回収する。
+別HEADで試す時や、対象worktreeに未コミットの変更がある時は、自分のmanaged-tempに試行用のworktreeを作り、返却前に回収する。
 依存の用意は`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」に従う。
 
 ```sh
 atk trial-worktree create <作成先> --repo <対象worktree> --base <対象HEADの完全OID> --discard
+atk trial-worktree finish <作成先> --discard
 ```
