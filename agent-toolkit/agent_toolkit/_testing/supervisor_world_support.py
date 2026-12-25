@@ -90,6 +90,8 @@ class World:
         self.draining = False
         self.lane_running = False
         self.new_work = False
+        self.refused_full: set[str] = set()
+        self.asked_refused = False
         self.disabled = False
 
     def owed_items(self) -> set[str]:
@@ -153,7 +155,13 @@ class World:
             skipped = list(arguments.get("excluded_engines") or ())
             if key.startswith("orchestrator:") and skipped and not self.other_candidate:
                 options += ("caller-excluded",)
+            if key.startswith("audit:"):
+                options += ("full",)
             result = self._pick(f"start {key}", *options)
+            self.refused_full.discard(key)
+            if result == "full":
+                self.refused_full.add(key)
+                return supervisor_records.Launch("full")
             if result == "caller-excluded":
                 self._fail(key)
                 reasons = [{"engine": engine, "reason": "呼出元が外した"} for engine in skipped]
@@ -363,6 +371,7 @@ class World:
         self.commands[ident] = "stopped"
 
     def launch_status(self, key: str) -> supervisor_records.Launch:
+        self.asked_refused |= key in self.refused_full
         return self.start(key, {}) if key in self.keys else supervisor_records.Launch("failed")
 
     def withdraw(self, key: str, reason: str) -> bool:

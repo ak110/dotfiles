@@ -6,6 +6,8 @@ import statistics
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from agent_toolkit._common.record_operations import codex_result, tool_calls
+
 if TYPE_CHECKING:
     from session_evidence_extract import _CollectedRecord, _Record, _Runtime
 
@@ -25,10 +27,8 @@ def _timeout_result_count(records: list[_Record]) -> int:
                 for block in message["content"]
                 if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error")
             )
-        payload = entry.get("payload")
-        if isinstance(payload, dict) and payload.get("type") in {"function_call_output", "custom_tool_call_output"}:
-            output = payload.get("output")
-            text = str(output)[:2000]
+        if (result := codex_result(entry.get("payload"))) is not None:
+            text = str(result.output)[:2000]
             if "exit code" in text.lower() or "error" in text.lower():
                 texts.append(text)
         count += sum(1 for text in texts if any(marker in text.lower() for marker in _TIMEOUT_MARKERS))
@@ -57,22 +57,10 @@ def _merge(intervals: list[tuple[datetime.datetime, datetime.datetime]]) -> list
 def _report_lengths(records: list[_Record]) -> list[int]:
     lengths: list[int] = []
     for record in records:
-        message = record.entry.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        for block in content if isinstance(content, list) else []:
-            if (
-                isinstance(block, dict)
-                and block.get("type") == "tool_use"
-                and str(block.get("name", "")).endswith("send_to_user")
-            ):
-                lengths.append(len(json.dumps(block.get("input", ""), ensure_ascii=False)))
-        payload = record.entry.get("payload")
-        if (
-            isinstance(payload, dict)
-            and payload.get("type") in {"function_call", "custom_tool_call"}
-            and str(payload.get("name", "")).endswith("send_to_user")
-        ):
-            lengths.append(len(str(payload.get("arguments", payload.get("input", "")))))
+        for call in tool_calls(record.entry):
+            if str(call.name).endswith("send_to_user"):
+                sent = call.input if isinstance(call.input, str) else json.dumps(call.input, ensure_ascii=False)
+                lengths.append(len(sent))
     return lengths
 
 
@@ -84,9 +72,7 @@ def _is_request(entry: dict[str, Any]) -> bool:
     if not isinstance(payload, dict):
         return False
     kind = payload.get("type")
-    return kind in {"function_call_output", "custom_tool_call_output", "user_message"} or (
-        kind == "message" and payload.get("role") == "user"
-    )
+    return codex_result(payload) is not None or kind == "user_message" or (kind == "message" and payload.get("role") == "user")
 
 
 def unit_cost_event(

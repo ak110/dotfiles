@@ -266,6 +266,34 @@ async def test_send_after_a_kill_during_the_start_is_delivered(
         await ended(agent_id)
 
 
+@pytest.mark.asyncio
+async def test_send_after_a_kill_during_the_switch_is_delivered(
+    caller: pathlib.Path, place: Place, hold: Hold, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    switching, opened = threading.Event(), threading.Event()
+
+    async def slow(_manager: Any, session: Any) -> None:
+        session.unstarted_switch_attempted = True
+        switching.set()
+        await asyncio.to_thread(opened.wait)
+
+    monkeypatch.setattr(runner.unstarted_switch, "applies", lambda session: not session.unstarted_switch_attempted)
+    monkeypatch.setattr(runner.unstarted_switch, "switch", slow)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        await until(switching.is_set)
+        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        await until(lambda: "interrupt" in _open_kinds(agent_id))
+        await until(hold.stopped)
+        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        await until(lambda: "send" in _open_kinds(agent_id))
+        opened.set()
+        assert (await stopping)["status"] == "interrupted"
+        assert (await sending)["delivery"] == "reply_started"
+        place.release.set()
+        await ended(agent_id)
+
+
 def _open_kinds(agent_id: str) -> list[str]:
     with agents_db.connect() as connection:
         return [row["kind"] for row in agents_db.open_requests(connection, agent_id)]

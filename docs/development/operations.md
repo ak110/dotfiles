@@ -7,7 +7,7 @@
 - [Claude Codeの質問と出力設定](operations-claude-settings.md)
 - [dotfilesの更新と導入モード](operations-update.md)
 - [補完キャッシュとstatusline](operations-shell-statusline.md)
-- [Codexの古いバージョン・診断ログ・文脈](operations-codex.md)
+- [Codexの古いバージョン・文脈](operations-codex.md)
 - [常駐サービス](operations-services.md)
 - [agents_serverの委譲先が動かない事象の調査](operations-agents-server.md)
 - [process-loopの検証](operations-process-loop.md)

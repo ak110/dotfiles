@@ -247,6 +247,18 @@ def test_body_overwritten_before_the_post_is_checked_only_with_new_content(comma
         ("make-body > ok.md; gh pr create -t t -F ok.md", "-F"),
         ("gh pr create -t t -F - <<E\n$B\nE", "-F -"),
         ("gh api repos/org/public/issues -F body=@$F", "-F body"),
+        ('a=(-t t -b Qz); gh pr create "${a[@]}"', "まとめて渡した引数"),
+        ('gh pr comment 1 -b ok "${a[@]}"', "まとめて渡した引数"),
+        ('gh api -X POST repos/org/public/issues "${a[@]}"', "まとめて渡した引数"),
+        ('gh api repos/org/public/issues "${a[@]}"', "まとめて渡した引数"),
+        ('f() { gh issue create -t t "$@"; }; f -b Qz', "まとめて渡した引数"),
+        ('gh pr create -b "${a[*]}" -t t', "-b"),
+        ("gh pr create -t t $OPTIONS", "変数で渡した引数"),
+        ("gh pr edit $OPTIONS", "変数で渡した引数"),
+        ("gh pr create --fill", "本文"),
+        ("gh issue comment 1 --text Qz", "本文"),
+        ("gh pr edit 1 --text Qz", "--text"),
+        ("gh pr review 1 --request-changes", "--request-changes"),
     ],
 )
 def test_unread_post_is_reported_without_blocking(command: str, location: str, public_post: Path) -> None:
@@ -260,6 +272,16 @@ def test_unread_post_is_reported_without_blocking(command: str, location: str, p
     [
         "gh pr merge 1 --merge",
         "gh issue close $N",
+        "gh pr close $N --delete-branch",
+        'gh pr edit "$N" --add-label "$L" --add-assignee @me',
+        "gh pr review $N --approve",
+        "gh pr merge $N -sd --auto",
+        'gh pr comment "$N" -b ok',
+        "gh repo edit org/public --enable-issues=false",
+        'gh pr list "${a[@]}"',
+        'gh api -X GET repos/org/public/issues "${a[@]}"',
+        'echo "gh pr create"; echo "$(date)"',
+        "case $x in a) gh pr view 1;; esac",
         "gh pr view $N",
         "gh api repos/org/public/actions/runs/$ID/rerun -X POST -f ref=$R",
         "gh api graphql -f query='query{viewer{login}}'",
@@ -290,10 +312,52 @@ def test_operation_without_unread_public_text_is_silent(command: str, public_pos
         ('"x" > ok.md; gh issue create -t t -F ok.md', False, True),
         ("Add-Content bad.md 'x'; gh issue create -t t -F bad.md", True, False),
         ("Write-Output 'gh issue create -t t -b Qz'", False, False),
+        ("$params = '-t', 't', '-b', 'Qz'\ngh pr create @params", False, True),
+        ("gh pr create -t t $more", False, True),
+        ("$params = @('pr','create','-t','t','-b','Qz'); gh @params", False, True),
+        ("$params = @(\n  'create'\n  '-b', 'Qz'\n)\ngh pr @params", False, True),
+        ("$params = 'pr','view','1'; gh @params", False, False),
+        ("gh pr new -t t -b Qz", True, False),
+        ("gh pr edit 1 --add-assignee @me", False, False),
+        ("bash -c 'x=$(case $y in a) echo a;; esac); gh pr create -t t -b Qz'", False, True),
+        ("bash -c 'x=$(case $y in a) echo a;; esac); gh pr view 1'", False, False),
+        ("gh pr create -t t -b 'ok", False, True),
     ],
 )
 def test_powershell_posts_are_checked(command: str, blocked: bool, warned: bool, public_post: Path) -> None:
     payload = {"cwd": str(public_post)}
     decision = dispatch._decide(payload, "PowerShell", {"command": command}, "", is_codex=False)
     assert bool(decision.block) == blocked
-    assert any("照合していません" in notice for notice in decision.notices) == warned
+    assert any("照合していません" in notice or "確かめていません" in notice for notice in decision.notices) == warned
+    assert "Qz" not in "".join(decision.notices)
+
+
+@pytest.mark.parametrize(
+    ("command", "warned"),
+    [
+        ("CASE; gh pr create -t t -b Qz", True),
+        ("CASE; gh -R org/public issue \\\n  comment 1 -b Qz", True),
+        ("CASE; gh api repos/org/public/issues -f body=Qz", True),
+        ("bash -c 'CASE; gh pr create -t t -b Qz'", True),
+        ("CASE; echo 'gh pr create'", True),
+        ("CASE; gh pr view 1", False),
+        ("CASE; echo pr create", False),
+        ('a=(pr create -t t -b Qz); gh "${a[@]}"', True),
+        ('a=(create -t t -b Qz); echo gh pr create; gh pr "${a[@]}"', True),
+        ('a=(pr view 1); gh "${a[@]}"', False),
+        ('a=("pr" "create" -t t -b Qz); gh "${a[@]}"', True),
+        ('a=("api" "repos/o/r/issues" -f body=Qz); gh "${a[@]}"', True),
+        ('a=(gh pr create -t t -b Qz); "${a[@]}"', True),
+        ('a=(gh pr view 1); "${a[@]}"', False),
+        ('a=(ls -l); "${a[@]}"', False),
+        ('gh() { command gh "$@"; }; gh pr create -t t -b ok', False),
+    ],
+)
+def test_command_that_cannot_be_read_is_reported_only_when_a_post_is_written(
+    command: str, warned: bool, public_post: Path
+) -> None:
+    command = command.replace("CASE", "x=$(case $y in a) echo a;; esac)")
+    decision = dispatch._decide_bash_tool({"cwd": str(public_post)}, {"command": command}, "", is_codex=True)
+    assert decision.block is None
+    assert any("確かめていません" in notice for notice in decision.notices) == warned
+    assert "qz" not in "".join(decision.notices).lower()

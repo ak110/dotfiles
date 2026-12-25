@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 from pathlib import Path
@@ -8,6 +7,7 @@ from typing import Any
 
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX
+from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import CODEX_EVENT, CODEX_ITEM, is_codex_item
 from session_evidence_extract import (
     _BODY_KEYS,
@@ -28,6 +28,8 @@ from session_evidence_extract import (
 )
 
 _MAX_DETAIL_LENGTH = 8000
+_RANGE_TEXT_LENGTH = 1000
+_LINE_RANGE = re.compile(r"(?:(?P<record>.+):)?(?P<start>[0-9]+)-(?P<end>[0-9]+)")
 
 
 def _grep_events(records: list[_Record], pattern: re.Pattern[str]) -> list[dict[str, Any]]:
@@ -143,25 +145,20 @@ def _codex_detail_events(line: int, entry: dict[str, Any], budget: _DetailBudget
                     if text.strip()
                 ]
             return [{**common, "role": role, "text": budget.clip(text)} for role, text in _message_texts(entry)]
-        if kind in {"function_call", "custom_tool_call"}:
-            raw = payload.get("arguments") if kind == "function_call" else payload.get("input")
-            if kind == "function_call" and isinstance(raw, str):
-                with contextlib.suppress(json.JSONDecodeError):
-                    raw = json.loads(raw)
+        if (call := codex_call(payload)) is not None:
             return [
                 {
                     **common,
-                    "name": payload.get("name"),
-                    "call_id": payload.get("call_id"),
-                    "input": _clip_structure(raw, budget),
+                    "name": call.name,
+                    "call_id": call.call_id,
+                    "input": _clip_structure(call.decoded_input, budget),
                 }
             ]
-        if kind in {"function_call_output", "custom_tool_call_output"}:
-            output = payload.get("output", "")
-            text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
-            return [{**common, "tool": payload.get("call_id"), "call_id": payload.get("call_id"), "text": budget.clip(text)}]
-    item = payload.get("item")
-    if kind != "item_completed" or not isinstance(item, dict):
+        if (result := codex_result(payload)) is not None:
+            text = result.output if isinstance(result.output, str) else json.dumps(result.output, ensure_ascii=False)
+            return [{**common, "tool": result.call_id, "call_id": result.call_id, "text": budget.clip(text)}]
+    item = completed_item(payload)
+    if item is None:
         return []
     if item.get("type") == "CommandExecution":
         output = next(
@@ -200,6 +197,8 @@ def _codex_detail_events(line: int, entry: dict[str, Any], budget: _DetailBudget
 
 
 def _message_texts(entry: dict[str, Any]) -> list[tuple[str, str]]:
+    if entry.get("type") == "attachment" and (queued := _transcript.queued_message(entry.get("attachment"))) is not None:
+        return [("user", queued[0])] if queued[0].strip() else []
     message = entry.get("message")
     if (
         isinstance(message, dict)
@@ -432,9 +431,38 @@ def _resolve_record_locator(
     return selected, line, None
 
 
+def _range_events(selected: _CollectedRecord, start: int, end: int) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for record in selected.records:
+        if not start <= record.line <= end:
+            continue
+        for event in _entry_detail_events(
+            record.line,
+            record.raw_entry,
+            limit=_RANGE_TEXT_LENGTH,
+            full_message_text=True,
+            codex=selected.runtime == "codex",
+        ):
+            if not event.keys() & {"role", "name", "tool"}:
+                continue
+            if "role" in event and len(event["text"]) > _RANGE_TEXT_LENGTH:
+                event.update(text=_clip(event["text"], _RANGE_TEXT_LENGTH), omitted=True)
+            events.append(event)
+    return events
+
+
 def _detail_collection_events(collected: list[_CollectedRecord], locators: list[str]) -> tuple[list[dict[str, Any]], int]:
     events: list[dict[str, Any]] = []
     for locator in locators:
+        span = _LINE_RANGE.fullmatch(locator)
+        # `-`を含む記録IDと1行だけの位置は、範囲と読まない。 pyfltr: allow-comment(判断の理由)
+        name = (span["record"] or "main") if span is not None else ""
+        if span is not None and (found := _resolve_record_alias(collected, name)[0]) is not None:
+            start, end = int(span["start"]), int(span["end"])
+            if not any(start <= record.line <= end for record in found.records):
+                return [_error_event(f"行{start}から{end}に記録がない", next_action=_RECORD_LOCATOR_NEXT_ACTION)], 2
+            events.extend(_events_with_record(_range_events(found, start, end), found.record_id))
+            continue
         selected, line, error_events = _resolve_record_locator(collected, locator)
         if error_events is not None:
             return error_events, 2

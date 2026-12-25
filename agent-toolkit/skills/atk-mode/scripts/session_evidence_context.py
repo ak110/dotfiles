@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from agent_toolkit._common.record_operations import codex_call, codex_result
 from agent_toolkit._common.record_rows import is_codex_item, is_compact_summary
 from agent_toolkit._common.runtime_identity import latest_identity as _latest_identity
 from session_evidence_detail import (
@@ -143,16 +144,14 @@ def _context_channels(records: list[_Record]) -> dict[int, dict[str, Any]]:
         elif entry_type == "compacted":
             channel = {"channel": "compaction-retained"}
         elif is_codex_item(entry) and isinstance(payload, dict):
-            payload_type = payload.get("type")
-            call_id = payload.get("call_id")
-            if payload_type == "message" and isinstance(payload.get("role"), str):
+            if payload.get("type") == "message" and isinstance(payload.get("role"), str):
                 channel = {"channel": payload["role"]}
-            elif payload_type in {"custom_tool_call", "function_call"}:
-                if isinstance(call_id, str):
-                    calls[call_id] = (str(payload.get("name", "")), _codex_call_hint(payload))
+            elif (call := codex_call(payload)) is not None:
+                if call.identifier is not None:
+                    calls[call.identifier] = (str(payload.get("name", "")), _codex_call_hint(payload))
                 channel = {"channel": "assistant"}
-            elif payload_type in {"custom_tool_call_output", "function_call_output"}:
-                channel = _tool_result_channel(calls.get(call_id) if isinstance(call_id, str) else None)
+            elif (output := codex_result(payload)) is not None:
+                channel = _tool_result_channel(calls.get(output.identifier) if output.identifier is not None else None)
         channels[record.line] = channel
     return channels
 

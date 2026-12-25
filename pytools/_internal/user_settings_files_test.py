@@ -19,7 +19,6 @@ from pytools._internal import (
     common,
     install_codex_plugins,
     install_opencode_toolkit,
-    remove_legacy_codex_mcp_from_claude,
     update_claude_settings,
     update_gemini_settings,
     update_npmrc,
@@ -89,12 +88,6 @@ _CASES = (
         output=".claude/settings.json",
     ),
     _Case(
-        "claude-legacy-mcp",
-        ".claude.json",
-        '{"mcpServers": {"codex": {"command": "codex", "args": ["mcp-server"]}}}',
-        lambda _: remove_legacy_codex_mcp_from_claude.run(),
-    ),
-    _Case(
         "vscode",
         "vscode/settings.json",
         '{"editor.tabSize": 2}',
@@ -159,7 +152,6 @@ def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
     monkeypatch.setattr(claude_common, "SETTINGS_JSON_PATH", home / ".claude/settings.json")
     monkeypatch.setattr(claude_marketplace, "_SETTINGS_JSON_PATH", home / ".claude/settings.json")
-    monkeypatch.setattr(remove_legacy_codex_mcp_from_claude, "_CLAUDE_CONFIG_PATH", home / ".claude.json")
     monkeypatch.setattr(claude_common, "resolve_claude", lambda: Path("claude"))
     monkeypatch.setattr(claude_common, "run_claude", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(install_codex_plugins, "_replace_marketplace", lambda _root, _name, restore: restore)

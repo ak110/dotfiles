@@ -8,6 +8,7 @@ from typing import Any
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import agy_records as _agy_records
 from agent_toolkit._common import display_time
+from agent_toolkit._common.record_operations import codex_call, tool_calls
 from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.runtime_inserted import is_runtime_generated as _is_runtime_generated
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text as _is_runtime_inserted_text
@@ -264,25 +265,15 @@ def _launch_mode(item: _CollectedRecord, collected: list[_CollectedRecord]) -> s
     if isinstance(payload, dict) and payload.get("call_id"):
         ids.add(str(payload["call_id"]))
     for record in parent.records:
-        message = record.entry.get("message")
-        if isinstance(message, dict) and isinstance(message.get("content"), list):
-            for block in message["content"]:
-                if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("id") in ids:
-                    inputs = block.get("input")
-                    if isinstance(inputs, dict):
-                        return _agents_server_tool_names.start_mode(str(block.get("name", "")).rsplit("__", 1)[-1], inputs)
-        call = record.entry.get("payload")
-        if isinstance(call, dict) and call.get("call_id") in ids and call.get("type") in {"function_call", "custom_tool_call"}:
-            arguments = call.get("arguments")
-            inputs = arguments if isinstance(arguments, dict) else _json_object(arguments)
-            if inputs is not None:
-                return _agents_server_tool_names.start_mode(str(call.get("name", "")).rsplit("__", 1)[-1], inputs)
+        for started in tool_calls(record.entry):
+            if started.call_id in ids and isinstance(inputs := started.decoded_input, dict):
+                name = str(started.recorded.get("name", "")).rsplit("__", 1)[-1]
+                return _agents_server_tool_names.start_mode(name, inputs)
     return None
 
 
 def _is_codex_call(row: _Record) -> bool:
-    payload = row.entry.get("payload")
-    return isinstance(payload, dict) and payload.get("type") in {"function_call", "custom_tool_call"}
+    return codex_call(row.entry.get("payload")) is not None
 
 
 def _collection_events(

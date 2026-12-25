@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit._common import mcp_environment, process_tree
 
 from pytools import codex_daemon_restart
-from pytools._internal import codex_daemon_clients, codex_runtime
+from pytools._internal import codex_daemon_clients, codex_runtime, restart_codex_daemon
 
 
 def _judge(monkeypatch: pytest.MonkeyPatch, verdict: str) -> None:
@@ -21,13 +21,13 @@ def _judge(monkeypatch: pytest.MonkeyPatch, verdict: str) -> None:
 
 
 def _restart_result(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]], result: tuple[int, str] | None) -> None:
-    monkeypatch.setattr(codex_daemon_restart.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(restart_codex_daemon.shutil, "which", lambda name: f"/bin/{name}")
 
     def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
         calls.append(args)
         return None if result is None else subprocess.CompletedProcess(args, result[0], result[1], "")
 
-    monkeypatch.setattr(codex_daemon_restart.common, "run_subprocess", run)
+    monkeypatch.setattr(restart_codex_daemon.common, "run_subprocess", run)
 
 
 @pytest.mark.parametrize(
@@ -38,6 +38,7 @@ def _restart_result(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]], res
         ("not-running", False, 0, False),
         ("clients", False, 2, False),
         ("executor-only", False, 2, False),
+        ("working", False, 2, False),
         ("undetermined", False, 2, False),
     ],
 )

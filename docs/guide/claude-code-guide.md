@@ -78,7 +78,8 @@ PCの再起動などで管理サービスが消えた委譲先は、`running`の
 
 ### 旧MCP定義`codex`が残る場合
 
-過去のUser scope定義`codex`（`codex mcp-server`）は自動除去されるが、残った場合は内容を確認してから次で削除する。
+過去のUser scope定義`codex`（`codex mcp-server`）は使わない。
+残っていれば、内容を確認してから次で削除する。
 
 ```bash
 claude mcp get codex

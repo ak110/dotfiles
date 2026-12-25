@@ -728,6 +728,27 @@ def test_weekly_quota_counts_only_values_observed_in_the_period(tmp_path: pathli
     assert weekly_quota_percent_used(tmp_path, period[0], period[1], []) == {"claude": 2.0}
 
 
+def test_weekly_quota_of_the_merged_history_equals_every_observation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reset = _epoch(13, 0)
+    points = [(_epoch(6, step / 12), reset, 10.0 + (step + step % 3) // 9) for step in range(120)]
+    _observe(tmp_path / "raw", "claude", "weekly_all", points)
+    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path / "merged")
+    monkeypatch.setattr(usage_observation.time, "time", lambda: points[-1][0])
+    usage_observation.observe(
+        [
+            usage_observation.QuotaWindow(
+                "claude", "acct", "weekly_all", used, resets_at, stamp, contract="pro", duration_seconds=604800.0
+            )
+            for stamp, resets_at, used in points
+        ]
+    )
+    period = [datetime.datetime(2026, 12, 6, hour, tzinfo=datetime.UTC) for hour in (2, 8)]
+    merged, raw = (weekly_quota_percent_used(tmp_path / name, period[0], period[1], []) for name in ("merged", "raw"))
+    assert merged == raw == {"claude": 8.0}
+
+
 def test_quota_efficiency_reports_model_quota(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     homes = {name: tmp_path / name for name in ("state", "claude", "codex")}
     notes = tmp_path / "notes"

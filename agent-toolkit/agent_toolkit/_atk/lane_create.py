@@ -350,7 +350,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 _reopen(saved, reopened)
                 _lane_records.save(path, saved)
             try:
-                claims = _claim(callers, current, requested=set(current["lane_wis"]) - set(previous_wis))
+                claims = _claim(callers, existing, requested=set(current["lane_wis"]) - set(previous_wis))
             except BaseException as error:
                 if note := _restore_wis(common, scope, path, previous_wis, existing["wis"]):
                     raise ValueError(f"{str(error).rstrip('。')}。{note}") from error
@@ -472,7 +472,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _require_unshared_wis(common, args.base_branch, path, allocated)
             _lane_records.save(path, record)
         try:
-            claims = _claim(callers, _lane_records.allocation(record), requested=set(allocated))
+            claims = _claim(callers, record, requested=set(allocated))
         except BaseException:
             _lane_records.retire_record(path, lock)
             raise
@@ -486,10 +486,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         return dict(record, record_path=str(path), reused=False, **claims.result())
 
 
-def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
+def _claim(callers: frozenset[str], record: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
     """割り当ての未処置のWIに着手する。 pyfltr: allow-comment(判断の理由)"""
-    pending = set(current["remaining_wis"])
-    return _lane_claims.claim(pending, callers, requested=requested & pending)
+    pending = set(_lane_records.allocation(record)["remaining_wis"])
+    return _lane_claims.claim(pending, callers, requested=requested & pending, handed=_lane_claims.handed_off(record))
 
 
 def _restarted(record: dict[str, typing.Any], callers: frozenset[str]) -> set[str]:

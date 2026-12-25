@@ -9,6 +9,7 @@ from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import display_time, model_pricing
 from agent_toolkit._common.agy_records import usage_tokens
+from agent_toolkit._common.record_operations import token_count
 from agent_toolkit._common.record_rows import is_codex_event, original_id
 
 
@@ -158,15 +159,13 @@ def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = F
         if entry.get("type") == "turn_context":
             value = payload.get("model")
             model = value if isinstance(value, str) else None
-        if not is_codex_event(entry) or payload.get("type") != "token_count":
+        count = token_count(payload) if is_codex_event(entry) else None
+        if count is None:
             continue
-        info = payload.get("info")
-        if not isinstance(info, dict):
-            continue
-        usage = info.get("last_token_usage")
+        usage = count.last
         if not isinstance(usage, dict) and not recover_cumulative:
             continue
-        total = info.get("total_token_usage")
+        total = count.total
         if isinstance(total, dict) and "total_tokens" in total:
             if total == previous_total:
                 continue

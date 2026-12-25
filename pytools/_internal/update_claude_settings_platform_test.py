@@ -71,129 +71,16 @@ class TestPlatformOverride:
         assert result == {"language": "japanese"}
 
 
-class TestCodexMcpTimeout:
+class TestCodexMcpRegistration:
     def test_production_config_does_not_manage_codex_mcp(self) -> None:
         managed = json.loads(_PROD_MANAGED_CONFIG.read_text(encoding="utf-8"))
         assert "mcpServers" not in managed
 
-    def test_legacy_timeout_is_removed_from_generated_definition(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
+    def test_user_registration_is_preserved(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         _setup_run_paths(tmp_path, monkeypatch, {})
         config_path = tmp_path / "claude.json"
-        existing_codex = {
-            "type": "stdio",
-            "command": "codex",
-            "args": ["mcp-server"],
-            "env": {},
-            "timeout": 7_200_000,
-        }
-        config_path.write_text(json.dumps({"mcpServers": {"codex": existing_codex}}), encoding="utf-8")
-
-        mod.run()
-
-        result = json.loads(config_path.read_text(encoding="utf-8"))["mcpServers"]["codex"]
-        assert result == {key: value for key, value in existing_codex.items() if key != "timeout"}
-
-    def test_definition_with_extra_fields_is_preserved(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _setup_run_paths(tmp_path, monkeypatch, {})
-        config_path = tmp_path / "claude.json"
-        existing = {
-            "mcpServers": {
-                "codex": {
-                    "type": "stdio",
-                    "command": "codex",
-                    "args": ["mcp-server"],
-                    "env": {"CUSTOM": "value"},
-                    "customField": True,
-                    "timeout": 7_200_000,
-                }
-            }
-        }
-        config_path.write_text(json.dumps(existing), encoding="utf-8")
-
-        mod.run()
-
-        assert json.loads(config_path.read_text(encoding="utf-8")) == existing
-
-    def test_settings_json_does_not_strip_legacy_timeout(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        settings_path = _setup_run_paths(tmp_path, monkeypatch, {})
-        existing_codex = {"command": "codex", "args": ["mcp-server"], "timeout": 7_200_000}
-        settings_path.write_text(json.dumps({"mcpServers": {"codex": existing_codex}}), encoding="utf-8")
-
-        mod.run()
-
-        result = json.loads(settings_path.read_text(encoding="utf-8"))["mcpServers"]["codex"]
-        assert result == existing_codex
-
-    @pytest.mark.parametrize(
-        "existing_codex",
-        [
-            {"command": "other", "args": ["mcp-server"], "timeout": 7_200_000},
-            {"type": "http", "command": "codex", "args": ["mcp-server"], "timeout": 7_200_000},
-            {"command": "codex", "args": ["other"], "timeout": 7_200_000},
-        ],
-    )
-    def test_non_legacy_definition_preserves_timeout(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        existing_codex: dict,
-    ) -> None:
-        _setup_run_paths(tmp_path, monkeypatch, {})
-        config_path = tmp_path / "claude.json"
-        config_path.write_text(json.dumps({"mcpServers": {"codex": existing_codex}}), encoding="utf-8")
-
-        mod.run()
-
-        assert json.loads(config_path.read_text(encoding="utf-8"))["mcpServers"]["codex"] == existing_codex
-
-    def test_custom_timeout_is_preserved(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _setup_run_paths(tmp_path, monkeypatch, {})
-        config_path = tmp_path / "claude.json"
-        existing = {"mcpServers": {"codex": {"command": "codex", "args": ["mcp-server"], "timeout": 1_000}}}
-        config_path.write_text(json.dumps(existing), encoding="utf-8")
-
-        mod.run()
-
-        assert json.loads(config_path.read_text(encoding="utf-8")) == existing
-
-    @pytest.mark.parametrize(
-        "existing",
-        [
-            {},
-            {"mcpServers": {"codex": {"type": "stdio", "args": ["mcp-server"]}}},
-            {"mcpServers": {"codex": {"type": "stdio", "command": ""}}},
-            {"mcpServers": {"codex": {"type": "http", "command": "codex"}}},
-        ],
-    )
-    def test_missing_or_incomplete_definition_does_not_create_timeout_only_entry(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        existing: dict,
-    ) -> None:
-        _setup_run_paths(
-            tmp_path,
-            monkeypatch,
-            {},
-            {},
-        )
-        config_path = tmp_path / "claude.json"
+        codex = {"type": "stdio", "command": "codex", "args": ["mcp-server"], "env": {}, "timeout": 7_200_000}
+        existing = {"mcpServers": {"codex": codex}}
         config_path.write_text(json.dumps(existing), encoding="utf-8")
 
         mod.run()
