@@ -22,7 +22,6 @@
 commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
 `--previous-since` で前期と当期を比べるときは、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
 単位はpushしたcommitの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<workflow名>`）とする。
-同じSHAでもリポジトリやブランチが異なるrunは同じ単位に数えない。
 初回の成否は最初の試行の結論で決め、結論の読み方は[commitのCIの判定](design-release.md#commitのciの判定)に従う（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
 成功・失敗の件数は `observed_count` に数え、取消は `cancelled_count`、未完了は `incomplete_count`、スキップなど他の結論は `not_performed_count` に分ける。
 `unresolved_count` は最新の試行が成功していない単位の数である。
@@ -38,7 +37,7 @@ commit・workflow・ブランチ・起動元リポジトリが同じrunのうち
 CIの比較では、前期は当期の開始直前まで、当期は指定した終了日時を含めて集計する。
 照会した範囲は、最も早い期間の開始の`lookback_days`日前から、最も遅い期間の終わりまでである。
 集計行がないことや `unknown_count` が0であることを、欠測なしと読まない。
-公開CIの集計行は週ごとに1つで、セッション記録とは結び付けない。
+公開CIの集計行は週ごとに1つである。
 GitHub Actionsのworkflow名は、各単位（`units[]`）の `work` の末尾にある。
 `--ci-failure-evidence` と `--only ci` では、初回が失敗したrunに外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
 GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJUnitのnode ID、同じcommitのhook設定を示す。

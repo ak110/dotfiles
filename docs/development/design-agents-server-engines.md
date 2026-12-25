@@ -55,7 +55,7 @@
 
 ### 止めた理由の置き場所
 
-候補を止める理由は2つあり、可否の答えは保存せず、利用枠のDB（`usage-observations.sqlite3`）から毎回計算する。
+候補を止める理由は2つあり、可否の答えは利用枠のDB（`usage-observations.sqlite3`）から毎回計算する。
 
 - 観測と設定から分かる停止は`launch_admission.judge`が決め、起動・待機からの引き継ぎ・表示が同じ関数を呼ぶ。
 - 起動してみて初めて分かった停止は、表`stop_reasons`に残し、`candidate_exclusions.current_stops`が今も有効な行を返す。
@@ -124,7 +124,7 @@ ONのアカウントでは取り置きを無効扱いにする。
 ### 温存
 
 権利を使うと期間がその時点から始め直しになり、直後に全体リセットが来ても使った権利は戻らない（OpenAIヘルプ「How resets work in Codex」）。
-このため期間配分の見直し担当が使うか温存するかをその場で判断し、式や閾値は置かない。
+このため期間配分の見直し担当が使うか温存するかをその場で判断する。
 判断の前提は`agent-toolkit/skills/delegate/roles/allocation-review.subagent.md`「手順」のうち、Codexリセット権の上限行使か温存（`reset_hold`）を選ぶ段に置く。
 状況ごとの判断を式で固定すると、前提を1つ落としただけで判断を誤るためである。
 
