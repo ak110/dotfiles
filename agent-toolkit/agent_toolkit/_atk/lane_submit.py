@@ -15,7 +15,6 @@ from agent_toolkit._atk import (
     lane_records,
     lane_result,
     lane_treatments,
-    outcome,
 )
 from agent_toolkit._atk.lane_integration_steps import EMPTY_RANGE_KEY, verification_summary
 from agent_toolkit._common import state_paths
@@ -251,11 +250,6 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         force=args.force,
         reason=(args.reason or "").strip() or None,
     )
-    if not args.check_only and (unsaved := lane_integration_input.unsaved_plans(record)):
-        outcome.report_warning(
-            f"レーンの計画が保存されずに残っている: {'、'.join(map(str, unsaved))}",
-            next_action="処理は続くため、`atk wi-processing-lists commit <計画の絶対パス>`で計画を保存してください",
-        )
     target = f"refs/heads/{record['base_branch']}"
     if not args.check_only and lane_integration.in_progress(record, tree):
         result = lane_integration.integrate(request, callers, head)

@@ -129,7 +129,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - 待ちのあるWI、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
 - 途中成果の記録から公開前の確認までは`process_flow_returned_publication_e2e_test.py`で確かめる。
 - 後続のレーンが取り込んだ後に手前の候補を公開するシナリオはなく、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
-- 公開のコマンドの工程の順と再開は`lane_publish_test.py`、保存した計画と未保存の計画があるレーンの取り込みは`lane_integration_plan_test.py`、必須の検証を再実行する範囲は`lane_integration_rerun_test.py`で確かめる。
+- 公開のコマンドの工程の順と再開は`lane_publish_test.py`、必須の検証を再実行する範囲は`lane_integration_rerun_test.py`で確かめる。
+- 以前の版で作った計画があるレーンの取り込みは`lane_integration_plan_test.py`、枝で渡した時のレビューの表の保存は`lane_push_test.py`で確かめる。
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
 - WI 1件の処置の区分（`lane_settlement.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
 - 担当の終了の判定は、`worktree_usage._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`worktree_usage_test.py`で確かめる。

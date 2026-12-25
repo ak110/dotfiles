@@ -96,7 +96,7 @@ def create_context(
     else:
         root_specs = default_root_specs()
     if not root_specs:
-        raise ValueError("処理対象WI一覧の参照先がありません")
+        raise ValueError("レビューの記録の参照先がありません")
     resolved_root = root_specs[0].path
     resolved_hostname = hostname if hostname is not None else socket.gethostname()
     remote_host_list = list(remote_hosts) if remote_hosts else []

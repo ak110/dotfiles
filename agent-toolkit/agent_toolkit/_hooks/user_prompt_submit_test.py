@@ -639,30 +639,16 @@ def test_utterance_notice_returns_after_context_loss(tmp_path, source):
     assert utterance_count() == 0
 
 
-def test_plan_state_names_session_without_procedure_injection(tmp_path):
-    sid = "plan-title-no-procedure"
-    home = tmp_path / "home"
-    plan = home / ".claude" / "plans" / "current-plan.md"
-    plan.parent.mkdir(parents=True)
-    plan.write_text("# 計画\n", encoding="utf-8")
-    _write_state(sid, {"current_plan_file_path": str(plan)})
-    result = _run({"session_id": sid, "prompt": "通常の入力"}, state_dir=tmp_path, home_dir=home)
-    assert result.returncode == 0, result.stderr
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["sessionTitle"] == "current-plan"
-    bodies = _notice_bodies(output["additionalContext"])
-    assert len(bodies) == 1 and "発話の理解" in bodies[0]
-
-
 @pytest.mark.parametrize("codex", [False, True])
 @pytest.mark.parametrize("prompt", ["通常の入力", "/agent-toolkit:atk-mode process-wi", "/atk-mode process-wi"])
 def test_python_hook_names_only_claude_session(tmp_path: pathlib.Path, codex: bool, prompt: str) -> None:
     sid = "python-title"
+    # 以前の版が残した計画の記録は、名前に使わない。 pyfltr: allow-comment(判断の理由)
     _write_state(sid, {"current_plan_file_path": "/plans/18-1921_計画.md"})
     payload = {"session_id": sid, "prompt": prompt, **({"model": "gpt-5"} if codex else {})}
     result = _run(payload, state_dir=tmp_path)
     assert result.returncode == 0
-    expected = None if codex else "計画" if prompt == "通常の入力" else "process-wi 計画"
+    expected = None if codex or prompt == "通常の入力" else "process-wi"
     assert _session_title(result) == expected
     assert _read_state(tmp_path, sid).get("last_hook_session_title") == expected
     assert not (tmp_path / "claude-agent-toolkit-session-title").exists()

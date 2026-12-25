@@ -79,7 +79,7 @@ hookの通知は共有のformatterで作る。
 - Claude Codeの`UserPromptSubmit`のpayloadは、セッションの現在の名前を`session_title`に持つ。
 - Pythonのコマンドhookは`hookSpecificOutput.sessionTitle`でタイトルを設定し、注記は同じオブジェクトの`additionalContext`に入れて返す。
 - 手動設定の上書き消失を防ぐため、現在の名前が空か前回自動設定名と一致するときだけ更新し、ユーザー設定のタイトルはそのまま保つ。
-- 命名用の種別は`PostToolUse(Skill)`と手動起動時の`UserPromptSubmit`が状態へ記録し、タイトルは`process-loop`の環境印と計画名から決める。
+- 命名用の種別は`PostToolUse(Skill)`と手動起動時の`UserPromptSubmit`が状態へ記録し、タイトルはその種別から決める。
 - 未対応ホストでのスキーマエラーを防ぐため、`sessionTitle`の出力はClaude Codeだけに限定し他ホストでは出さない。
 
 ### 委譲先で配送本文を検証する

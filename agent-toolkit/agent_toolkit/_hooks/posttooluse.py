@@ -18,7 +18,7 @@ lazy from agent_toolkit._common import env_values, function_hook_requests, outpu
 lazy from agent_toolkit._common.bash_invocations import bash_commands
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import update_state
-lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_exit_session_command, is_atk_command
+lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_exit_session_command
 lazy from agent_toolkit._common.transcript import SEND_TO_USER_TOOL_SUFFIX
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks import background_tasks as _background_tasks
@@ -50,7 +50,6 @@ lazy from agent_toolkit._hooks.notice_render import (
 )
 lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER, SECRET_VALUES_REDACTED, SUBAGENT_MONITOR_LAUNCHED
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
-lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
 _HOOK_ID = "posttooluse"
 
@@ -156,42 +155,6 @@ def _record_bash_response_state(session_id: str, command: str, tool_response: ob
     exit_invoked = any(is_agents_exit_session_command(tokens) for tokens in commands)
     if exit_invoked and _response_has_exit_invocation(tool_response):
         update_state(session_id, _reset_process_wi_invoked)
-    _record_created_plan_file(session_id, commands, tool_response)
-
-
-_PLAN_CREATION_SCRIPT_NAME = "create_plan_files.py"
-_PLAN_CREATION_RUN_SCRIPT = "wi-processing-list-create"
-
-
-def _is_plan_creation_invocation(tokens: tuple[str, ...]) -> bool:
-    if "--help" in tokens or "-h" in tokens:
-        return False
-    if any(_PLAN_CREATION_SCRIPT_NAME in token for token in tokens):
-        return True
-    return is_atk_command(tokens) and len(tokens) >= 3 and tokens[1] == "run-script" and tokens[2] == _PLAN_CREATION_RUN_SCRIPT
-
-
-def _record_created_plan_file(session_id: str, commands: list[tuple[str, ...]], tool_response: object) -> None:
-    if not any(_is_plan_creation_invocation(tokens) for tokens in commands):
-        return
-    if isinstance(tool_response, dict):
-        if tool_response.get("exit_code", 0) != 0 or tool_response.get("interrupted"):
-            return
-        tool_response = tool_response.get("stdout")
-    for text in _response_texts(tool_response):
-        for line in text.splitlines():
-            candidate = line.strip()
-            if candidate and is_plan_main_file(candidate):
-                _record_plan_file(session_id, candidate)
-                update_state(session_id, _set_plan_mode_invoked)
-                return
-
-
-def _set_plan_mode_invoked(state: dict) -> dict | None:
-    if state.get("plan_mode_skill_invoked", False):
-        return None
-    state["plan_mode_skill_invoked"] = True
-    return state
 
 
 def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] | None:
@@ -298,29 +261,6 @@ def _free_text_answers(tool_response: object) -> list[str]:
         if isinstance(notes, str) and notes.strip():
             texts.append(notes)
     return texts
-
-
-def _record_plan_file(session_id: str, file_path: str) -> None:
-
-    def _set_current_plan_file_path(current_state: dict) -> dict | None:
-        if current_state.get("current_plan_file_path") == file_path:
-            return None
-        current_state["current_plan_file_path"] = file_path
-        return current_state
-
-    update_state(session_id, _set_current_plan_file_path)
-
-
-def _observe_edit_tool(session_id: str, tool_name: str, tool_input: dict, cwd: str) -> None:
-    operations = _hook_tool_input.parse_operations(tool_name, tool_input, cwd)
-    if operations is None:
-        return
-    for operation in operations:
-        if not operation.exists_after_apply:
-            continue
-        display_path = operation.display_path
-        if is_plan_main_file(display_path):
-            _record_plan_file(session_id, display_path)
 
 
 def _observe_bash_tool(payload: dict, session_id: str, tool_input: dict) -> None:
@@ -455,8 +395,6 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             and response["message"].startswith(_TASK_STOP_SUCCESS_PREFIX)
         ):
             function_hook_requests.enqueue(session_id, "background_complete", {"id": response["task_id"]})
-    elif tool_name in _hook_tool_input.EDIT_TOOLS:
-        _observe_edit_tool(session_id, tool_name, tool_input, cwd)
     elif tool_name in ATK_SHELL_TOOLS:
         _observe_bash_tool(payload, session_id, tool_input)
     return notices
