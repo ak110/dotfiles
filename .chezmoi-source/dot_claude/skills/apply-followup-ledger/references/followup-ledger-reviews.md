@@ -28,7 +28,7 @@
   - 探す獲得: `open`・子プロセス・サーバー・ロックに加え、fdを返す取得（`tempfile.mkstemp`とそのfdを包む`os.fdopen`、`tempfile.NamedTemporaryFile`、`socket.socket`・`socket.create_connection`）も検索式に含める
   - `mkstemp`と`NamedTemporaryFile(delete=False)`はfdを閉じてもファイルが残るため、例外が起きた時にファイルを消すか、残すならその所有者も確かめる
 - 参照先: `github.com/ak110/pytilpack`の`pytilpack/asyncio/jobrunner.py`、`pytilpack/flask/misc.py`、`pytilpack/secrets.py`
-- 適用済みの見分け方: 資源の獲得直後から解放が保証され、自作の所有クラスもコンテキストマネージャーなどで寿命を表し、例外が起きた場合のテストに抜けがない
+- 適用済みの見分け方: 資源の獲得直後から解放が保証され、自作の所有クラスもコンテキストマネージャーなどで寿命を表し、例外が起きた場合のテストで、資源が解放されずに残らない
 
 ## 固定時間の待機を状態の観測へ変える
 

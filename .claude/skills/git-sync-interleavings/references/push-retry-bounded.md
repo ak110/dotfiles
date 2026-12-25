@@ -1,6 +1,6 @@
 # pushの送り直しを範囲を限って確かめる試験
 
-この資料は、private-notesのpushが拒否された後の送り直しを変える担当が、この試験の範囲・性質・負の対照を確かめて再実行するためにある。
+この資料は、private-notesのpushが拒否された後の送り直しを変える担当が、送り直しを範囲を限って確かめる試験の範囲・性質・負の対照を確かめて再実行するためにある。
 裏の同期も同じ`push_with_retry`を使うが、受信・送信・待ちの間は作業ツリーのロックを持たないため、排他ロックの保持期限の性質は当たらない（`wi/background_sync_refused_test.py`で確かめる）。
 `.claude/skills/git-sync-interleavings/SKILL.md`「pushの送り直しを範囲を限って確かめる試験」から、`git_sync.push_with_retry`とその呼び出し元を変えるときに読む。
 
@@ -41,7 +41,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
   残り時間が復旧用の予備（5秒）に近く、拒否の後にremoteを取り直せないときは、remoteが手元のHEADを持っていても失敗を返す。
   拒否行のない失敗（認証、通信の途切れ）の後も、remoteが手元のHEADを持っていても失敗を返す。
   どちらも`commit_guarded`は手元の更新を戻すが、次の同期で取り込まれ、受理した更新は失わない。
-  実際のGitの拒否行（色の装飾を含む）と、公開している操作からの回復は、別の試験が確かめる。
+  実際のGitの拒否行（色の装飾を含む）と、利用側が呼ぶコマンドを通した時の回復は、別の試験が確かめる。
   その試験は`git_sync_push_retry_test.py`、`process_flow_wi_update_e2e_test.py`、`lane_integration_plan_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
 - 負の対照: この試験が異常を検出できることは、次のどれかを変えて、対応する反例が出ることで確かめる。
   - `commit_guarded`の取り込み前の`verify_upstream()`を削る: 上流の確認付きpushで上書き。

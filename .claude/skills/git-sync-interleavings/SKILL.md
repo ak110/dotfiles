@@ -47,7 +47,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
-  変数がなければ、通常のテスト（`make test`、CIのpytest）はこの試験を省いて進み、このファイルだけの起動は収集0件の終了5になる。
+  変数がなければ、通常のテスト（`make test`、CIのpytest）はこの網羅検査を省いて進み、このファイルだけの起動は収集0件の終了5になる。
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 全シナリオで約50分かかるため、通常のテストから外している。
   網羅検査はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。

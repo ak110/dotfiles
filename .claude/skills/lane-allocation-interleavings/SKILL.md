@@ -136,7 +136,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   `released_delegate_leftovers`と`_orphaned_executors`の区分は試験で確かめていない。
 - 回収した登録の集計（取り込みの組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
 
-この試験の実行場所には終了待ちの記録がなく、終了待ちの間の拒否は通らない。
+この網羅検査の実行場所には終了待ちの記録がなく、終了待ちの間の拒否は通らない。
 拒否する組は`agent-toolkit/agent_toolkit/_atk/loop_state/drain_test.py`で直接確かめる。
 
 ## 違反を検出できる証拠

@@ -484,8 +484,8 @@ def _check_atk_foundation() -> list[str]:
             for match in _ATK_UPPER_STRING_RE.finditer(line)
         }
         problems.extend(
-            f"{_display_path(path)}:{lineno}: `_atk`の土台から、上に載る`{upper}`を呼んでいる。"
-            "次の操作: 両方が使う処理を土台へ移すか、呼ぶ側の処理を上へ移す"
+            f"{_display_path(path)}:{lineno}: `_atk`の下層から、上層の`{upper}`を呼んでいる。"
+            "次の操作: 両方が使う処理を下層へ移すか、呼ぶ側の処理を上層へ移す"
             "（関数の中のimportや遅延読み込みに変えても向きは残る）"
             for lineno, upper in sorted(found)
         )

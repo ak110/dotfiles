@@ -54,16 +54,16 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
   追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、`runner_stop_test.py`が扱う。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
-  状態を変える書き込みを、この関数を通さずに足すと試験側が止めない。
+  状態を変える書き込みを、この関数を通さずに足すと網羅検査が止めない。
 - 模擬のエンジンは、渡された依頼をセッション記録へ書いてから実行する。
   実行中のturnへ足した追送だけは、受け取った後、記録へ書く前に止まる場合と、書いたが応答する前に止まる場合も表す。
   `send-unread`・`send-unread-left`・`send-unclosed`の3場面は、追送が実行中のturnへ届くまでturnを続け、届いた回数が0に近ければ失敗する。
   起動と交代の依頼が記録に入る前に止まる場合は表せない。
   この時、起動と交代は失敗を返し、交代は前の会話へ戻す（`runner_test.py`が確かめる）。
   セッション記録もClaudeの形だけである。
-  ほかのエンジンのセッション記録の確認は`conversation_inputs_test.py`が扱い、この試験の成功は根拠にならない。
+  ほかのエンジンのセッション記録の確認は`conversation_inputs_test.py`が扱い、この網羅検査の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
-  ディスクへの同期はこの試験では省くため、電源断は扱わない。
+  ディスクへの同期はこの網羅検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序と、停止が期限を過ぎて残りも止まらない時の扱いは`runner_test.py`が扱う。
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`・`settle_unstarted`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である（`launches_test.py`が両方の順を確かめる）。
@@ -76,7 +76,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 - 模擬のエンジンは利用上限に当たらない。
   接続を替える間の強制終了と依頼の重なりは範囲の外で、どの試験も確かめていない。
   強制終了がない時に、接続を替える間に届いた追送が1回だけ渡ることと、週予算の拒否で待ちへ戻ることは、`claude_limit_routes_test.py`が確かめる（未読の追送の一覧は固定値へ差し替えている）。
-- 満員の判定と空きの知らせは、`admission_test.py`・`runner_full_test.py`が扱う（この試験は人数の上限を使わない）。
+- 満員の判定と空きの知らせは、`admission_test.py`・`runner_full_test.py`が扱う（この網羅検査は人数の上限を使わない）。
 - 終わりを待たない中断（`timeout`が0）の後の強制終了は、`runner_client_test.py`が扱う。
 
 ## 性質と害
