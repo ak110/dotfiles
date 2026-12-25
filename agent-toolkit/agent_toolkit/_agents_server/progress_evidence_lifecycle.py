@@ -180,7 +180,7 @@ def publication_problems(snapshot: ProgressWiSnapshot, assigned: Assignments) ->
                 scopes = exact
             elif issue:
                 key = "、".join(sorted(scope.key for scope in scopes))
-                latest[key] = stamp, f"公開結果の系統を未確認（{issue}）"
+                latest[key] = stamp, f"公開結果のブランチを未確認（{issue}）"
                 continue
             else:
                 continue

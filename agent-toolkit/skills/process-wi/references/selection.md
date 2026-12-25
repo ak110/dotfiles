@@ -16,7 +16,7 @@
 
   処理中から戻ったまま次の一手がないAWIは、標準エラーの警告に名前と操作が出る。
 
-  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（系統の登録があれば`target_branch`も）で分ける。
+  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（ブランチの登録があれば`target_branch`も）で分ける。
 - 語句での検索は`atk wi grep --state=processable <語>`を使う。
 - 候補の出力順（`high`・`normal`・`low`、同じ段では登録の古い順）に上から割り当てる。
   順番を選び直さないのは、着手できるのに後から来たWIに追い越され、48時間以上始まらないWIが出ていたためである。

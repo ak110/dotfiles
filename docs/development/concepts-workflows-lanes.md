@@ -16,7 +16,7 @@
 
 通常のベース（dotfilesでは`develop`）へのpushは速やかに行い、リリースはその単位のCI成功を条件にする（2026年11月27日のユーザーの発話）。
 常駐のprocess-loopは、統合先へのpushをリリースの便まで待たずに統合のたびに行う（2026年12月7日、統合した変更を溜めていたことへのユーザー指摘）。
-dotfilesの作業では、公開した変更を、`remote_hosts`のうち公開した系統を追跡する全ホストへ`update-dotfiles`で反映する（2026年12月6日、ユーザーの発話「remote_hostsに設定されてるホスト全部にupdate-dotfilesで反映させる手順にして」）。
+dotfilesの作業では、公開した変更を、`remote_hosts`のうち公開したブランチを追跡する全ホストへ`update-dotfiles`で反映する（2026年12月6日、ユーザーの発話「remote_hostsに設定されてるホスト全部にupdate-dotfilesで反映させる手順にして」）。
 認可の範囲は`.chezmoi-source/dot_claude/rules/myprojects.md.tmpl`にある。
 公開した変更の反映で、遠隔ホスト（少なくともsthenoとcirce）の常駐・接続・作業を頻繁に途切れさせない（2026年12月16日、ユーザーの発話。頻度はエージェントが[反映の手順](operations-services.md#公開単位ごとの反映と稼働中のバージョンの確認)で決める）。
 単回実行のprocess-wiを含む公開の時機の現行規定は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」にある。

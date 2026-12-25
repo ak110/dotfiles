@@ -448,7 +448,7 @@ def test_fetched_destination_tip_is_accepted_while_local_branch_lags(tmp_path, c
 def test_fetched_destination_ref_rejects_oid_outside_its_history(tmp_path, capsys, destination):
     destination.advance(_write("docs/guide.md"))
     git_repository.run_git(destination.repo, "switch", "-c", "side")
-    _write("src/app.py", "別系統")(destination.repo)
+    _write("src/app.py", "別ブランチ")(destination.repo)
     side = git_repository.commit_all(destination.repo, "side")
     git_repository.run_git(destination.repo, "switch", "main")
     assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--draft-base", "origin/main", side)) == 1

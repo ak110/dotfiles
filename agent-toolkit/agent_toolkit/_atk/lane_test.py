@@ -188,8 +188,8 @@ def test_missing_detached_worktree_is_rebuilt_without_losing_commits(
     head = git_repository.commit_all(worktree, "成果")
     git_repository.run_git(worktree, "checkout", "--quiet", "--detach")
     if extra:
-        (worktree / "extra.txt").write_text("枝の外\n", encoding="utf-8")
-        lost = git_repository.commit_all(worktree, "枝の外")
+        (worktree / "extra.txt").write_text("ブランチの外\n", encoding="utf-8")
+        lost = git_repository.commit_all(worktree, "ブランチの外")
         shutil.rmtree(worktree)
         code, _, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
         assert code == 2 and lost in stderr and f"{record['branch']}-detached" in stderr, stderr
@@ -204,7 +204,7 @@ def test_missing_detached_worktree_is_rebuilt_without_losing_commits(
     assert git_repository.git_output(resumed["worktree"], "rev-parse", "HEAD") == head
 
 
-@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーを別の枝のまま失い、公開CLIで作り直すまでを確かめる最小の状態列。")
+@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーを別のブランチのまま失い、公開CLIで作り直すまでを確かめる最小の状態列。")
 def test_worktree_lost_on_another_branch_is_rebuilt_and_keeps_that_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -213,8 +213,8 @@ def test_worktree_lost_on_another_branch_is_rebuilt_and_keeps_that_branch(
     (worktree / "result.txt").write_text("成果\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果")
     git_repository.run_git(worktree, "checkout", "--quiet", "-b", "other")
-    (worktree / "extra.txt").write_text("別の枝\n", encoding="utf-8")
-    other = git_repository.commit_all(worktree, "別の枝")
+    (worktree / "extra.txt").write_text("別のブランチ\n", encoding="utf-8")
+    other = git_repository.commit_all(worktree, "別のブランチ")
     shutil.rmtree(worktree)
 
     code, resumed, stderr = _create_in(capsys, monkeypatch, "next-session", repo)

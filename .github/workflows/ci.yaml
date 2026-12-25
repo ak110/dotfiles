@@ -5,7 +5,7 @@ on:
       - '*'
     branches:
       - '**'
-      # 引き渡しの枝は、pushの前とマージキューの候補で検証する。
+      # 引き渡しのブランチは、pushの前とマージキューの候補で検証する。
       - '!handoff/**'
   pull_request:
     branches:

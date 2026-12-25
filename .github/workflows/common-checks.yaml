@@ -316,7 +316,7 @@ jobs:
       compare_base: ${{ inputs.compare_base }}
   skip-check:
     # 全件を動かすjobの全部でskipだった試験を失敗にする。待つ相手のjobはブラウザーE2Eより先に終わる。
-    # 名前に`test`を入れない。入れると、枝のCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす。
+    # 名前に`test`を入れない。入れると、ブランチのCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす。
     needs:
       - test-linux
       - test-windows-tests

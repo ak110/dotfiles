@@ -236,7 +236,7 @@ def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD")
                 "無い場合は最初のコミットを作成してから再実行する"
                 if revision == "HEAD"
                 else f"{_in_worktree(local_worktree, 'git fetch origin')}を実行して"
-                "系統のリモートブランチを取得してから再実行する"
+                "宛先のリモートブランチを取得してから再実行する"
             ),
         )
         sys.exit(2)

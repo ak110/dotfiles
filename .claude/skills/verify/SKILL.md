@@ -63,14 +63,14 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 1. `git init <S>/target`でリポジトリを作り、ファイルを1つ加えて初回のcommitを作る。
 2. originは対象の識別だけに使う実在しないURLで加える（`git -C <S>/target remote add origin https://github.com/example/verify`）。
 3. 外部のGit通信を`git -C <S>/target config protocol.allow never`と`git -C <S>/target config protocol.file.allow always`で止める。
-4. HEADを読む試行では`--target-branch`を渡さず、系統も登録しない。
-   系統があると`atk wi add`はHEADではなく`refs/remotes/origin/<系統>`を読む。
+4. HEADを読む試行では`--target-branch`を渡さず、ブランチも登録しない。
+   ブランチがあると`atk wi add`はHEADではなく`refs/remotes/origin/<ブランチ>`を読む。
 5. 外部通信とリポジトリ識別子のずれを防ぐため、対象のGit通信は`git init --bare <S>/target.git`で作った専用裸リポジトリとだけ行い、識別用のoriginのURLは変えない。
    送信は`git -C <S>/target config remote.origin.pushurl <S>/target.git`でその裸のリポジトリへ向ける。
    取得は`git -C <S>/target fetch <S>/target.git '+refs/heads/*:refs/remotes/origin/*'`のようにパスを直接指定する。
    `git fetch origin`や`ls-remote origin`のようにoriginを名指しする取得は、識別用のURLへ向かって失敗する。
    `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変える害があるため使わない。
-   系統の登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、系統なしの投入で検証する。
+   ブランチの登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、ブランチなしの投入で検証する。
 6. `atk wi add`の成功は`<S>/private-notes`への保存だけを示し、裏の同期の完了を待たない。
    到達が完成条件なら、`<sandbox> run <S> notes-sync atk wi commit`で同期し、`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
    ローカル保存、照会時点の未到達、到達または失敗（終了コードと診断、待機上限と最後の照会結果）を分けて記録する。
@@ -184,7 +184,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 初期化の後に投入、処理開始、採用の3件のcommitがあり、どれも`<WI名>`の1ファイルだけを変えている。
 本文は`state: adopted`で、`## 処理結果`の下に`メモ: 検証で採用`がある。
 
-処理候補の選定を確かめる時は、「操作」の手順1〜3の使い捨てのリポジトリ`<S>/target`を`--target-repo`へ渡して投入する（系統の指定は付けない）。
+処理候補の選定を確かめる時は、「操作」の手順1〜3の使い捨てのリポジトリ`<S>/target`を`--target-repo`へ渡して投入する（ブランチの指定は付けない）。
 `atk wi list --state=processable --selection-candidates --target-repo <S>/target --skip-pull --jsonl`に、投入したWIが`"ready":true`の1行で出る。
 この一覧はローカルの作業ツリーを使うため、URLを渡すと終了コード2になる。
 

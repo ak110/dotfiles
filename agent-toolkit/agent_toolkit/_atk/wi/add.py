@@ -663,7 +663,7 @@ def resolve_item_branches(
         if raw_branch is not None and (not isinstance(raw_branch, str) or not raw_branch):
             raise WebInputError(
                 Check.MISTAKE.explain("target_branchは空でない文字列で指定してください"),
-                next_action="frontmatterのtarget_branchへ登録した系統の名前を指定する",
+                next_action="frontmatterのtarget_branchへ登録したブランチの名前を指定する",
             )
         requested = raw_branch if isinstance(raw_branch, str) else target_branch if item_repo == target_repo else None
         assert item_repo is not None

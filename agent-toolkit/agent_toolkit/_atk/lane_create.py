@@ -121,7 +121,7 @@ def _holds_slot(record: dict[str, typing.Any], common: str) -> bool:
 
 
 def slot_records(repository: config_settings.ConfiguredRepository) -> list[tuple[pathlib.Path, dict[str, typing.Any]]]:
-    """対象（リポジトリと系統）のレーンの番号を使っている割当の登録。読めない登録は数えない。
+    """対象（リポジトリとブランチ）のレーンの番号を使っている割当の登録。読めない登録は数えない。
     pyfltr: allow-comment(判断の理由)
     """
     common = str(repository.common_dir)
@@ -554,7 +554,7 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
 def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
     """消えた作業ツリーの登録だけが指すcommitがあれば、残し方を示して止める。
 
-    登録を外すと、どの枝にも含まれないcommitへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
+    登録を外すと、どのブランチにも含まれないcommitへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
     """
     rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
     fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
@@ -567,9 +567,9 @@ def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) 
         return
     kept = shlex.join(["git", "-C", str(repo), "branch", f"{existing['branch']}-detached", head])
     raise ActionableError(
-        f"作業ツリーが消えたレーンのHEADが、どの枝にも含まれないcommitを指している: {head}",
+        f"作業ツリーが消えたレーンのHEADが、どのブランチにも含まれないcommitを指している: {head}",
         next_action=f"`{kept}`でcommitを残してから、同じ引数で再実行する。"
-        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残した枝から取り込む",
+        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残したブランチから取り込む",
     )
 
 

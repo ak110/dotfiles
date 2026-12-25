@@ -117,7 +117,7 @@ class _World:
                 self.wis[name] = "adopted"
 
     def cancel(self) -> None:
-        """検証を終えた後の列の読み直しより後の取り消しは、間に合わなくてよい。 pyfltr: allow-comment(判断の理由)"""
+        """検証を終えた後のマージキューの読み直しより後の取り消しは、間に合わなくてよい。 pyfltr: allow-comment(判断の理由)"""
         modelcheck.step("wis", write=True, label="cancel")
         if self.wis["X.md"] == "inbox" and "x" not in self.contents[self.develop]:
             self.wis["X.md"] = "hold"
@@ -207,7 +207,7 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "skip-reread",
-            "検証の後に列を読み直した結果を使わない。",
+            "検証の後にマージキューを読み直した結果を使わない。",
             _CANCELED_OUT,
             (
                 Swap(

@@ -346,7 +346,7 @@ def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dic
     jobs = workflow_jobs(workflow_data)
     job = workflow_mapping(jobs["skip-check"])
     assert job["needs"] == ["test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"] and "if" not in job
-    # 枝のCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす名前にしない。
+    # ブランチのCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす名前にしない。
     # pyfltr: allow-comment(連動先)
     assert "test" not in str(job["name"])
     steps = {step.get("name"): step for step in workflow_steps(job)}

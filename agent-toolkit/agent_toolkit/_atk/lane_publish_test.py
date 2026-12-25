@@ -381,7 +381,7 @@ def test_publication_removes_settled_contained_branches_and_explains_the_rest(
     assert sum(":refs/heads/ready" in args for args in site.pushes) == 1
 
 
-@pytest.mark.cpu_limit(4.0, reason="実Gitの公開先へ、CIの状態ごとの候補CIの枝を置いて回収を確かめる。")
+@pytest.mark.cpu_limit(4.0, reason="実Gitの公開先へ、CIの状態ごとの候補CIのブランチを置いて回収を確かめる。")
 def test_publication_removes_ci_branches_only_after_their_ci_ended(site: _Site) -> None:
     done, running, absent, unknown, ahead = (
         f"ci-candidate/{name}" for name in ("done", "running", "absent", "unknown", "ahead")

@@ -26,7 +26,7 @@ def _register(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, branches: lis
 
 
 @pytest.mark.parametrize("case", ["upstream", "registered", "merge-from", "unpublished", "unknown-line"])
-@pytest.mark.cpu_limit(5.0, reason="公開済みのcommitを取り込んだレーンの取り込み前検査を、実Gitの系統の構成ごとに通す。")
+@pytest.mark.cpu_limit(5.0, reason="公開済みのcommitを取り込んだレーンの取り込み前検査を、実Gitのブランチの構成ごとに通す。")
 def test_published_commits_of_idle_wi_do_not_block_integration(flow: _Flow, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     wi, stray = (_add_awi(flow, title) for title in ("今回", "公開済み"))
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")

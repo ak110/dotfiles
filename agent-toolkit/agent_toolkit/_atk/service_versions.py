@@ -62,7 +62,7 @@ class VersionCheck:
             elif self.status == "mismatch":
                 status = "Git OIDが不一致（未反映）"
         if other_publication is not None:
-            status = f"公開バージョンと不一致（同じOIDの{other_publication}系統と一致）"
+            status = f"公開バージョンと不一致（同じOIDの{other_publication}ブランチと一致）"
         running = self.running_label or _label(self.running)
         if self.unfetched is not None:
             return f"{self.service}: 公開commitが未取得（稼働バージョン: {running}、公開: {self.unfetched[:12]}）"
@@ -478,7 +478,7 @@ def show_versions(
     if published is not None and branch is not None:
         tracking = _publication_branch(_origin_tracking_ref(repo))
         if tracking != branch:
-            print(f"照合系統: {branch}、追跡系統: {tracking or '確認不能'}")
+            print(f"照合ブランチ: {branch}、追跡ブランチ: {tracking or '確認不能'}")
     if isolated_agents is not None:
         directory, identity = isolated_agents
         print(f"CLIが選ぶ隔離領域: {directory}（agents_serverの稼働バージョン: {_label(identity)}）")
@@ -488,7 +488,7 @@ def show_versions(
     mismatches = [check for check in checks if check.status != "match"]
     if mismatches:
         if not unresolved:
-            print("検収対象の配布系統を確認してください。")
+            print("検収対象の配布ブランチを確認してください。")
         elif any(check.unfetched is not None for check in checks):
             print(f"`git -C {repo} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。")
         else:

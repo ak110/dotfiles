@@ -205,7 +205,7 @@ def test_branch_registration_round_trip(
     assert _main(tmp_path, *base, "--branches", "release,missing", "--default-branch", "release") == 2
     assert "originに無いブランチ" in capsys.readouterr().err
     assert _main(tmp_path, *base, "--branches", "release,main", "--default-branch", "other") == 2
-    assert "登録した系統: release, main" in capsys.readouterr().err
+    assert "登録したブランチ: release, main" in capsys.readouterr().err
     assert not config_settings.config_file_path().exists() or repo_id not in _saved(tmp_path).get("repositories", "{}")
     assert _main(tmp_path, *base, "--branches", "release,main", "--default-branch", "main", "--merge-from", "main=release") == 0
     capsys.readouterr()

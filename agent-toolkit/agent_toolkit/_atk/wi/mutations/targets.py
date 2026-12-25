@@ -250,7 +250,7 @@ def invalidate_repo_bound_metadata(original: str, updated: str) -> str:
         if not isinstance(branch, str) or not branch or not isinstance(target_repo, str):
             raise WebInputError(
                 Check.MISTAKE.explain("target_branchは空でない文字列で指定してください"),
-                next_action="frontmatterのtarget_branchへ登録した系統の名前を指定するか、行を除いてdefault_branchの系統へ戻す",
+                next_action="frontmatterのtarget_branchへ登録したブランチの名前を指定するか、行を除いてdefault_branchのブランチへ戻す",
             )
         _wi_branches.resolve_for_save(target_repo, branch, _wi_branches.registry())
     updated_data.pop("target_commit", None)

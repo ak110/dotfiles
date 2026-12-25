@@ -143,7 +143,7 @@ def queue_release_action(released: str) -> str:
     if lane_records.is_ancestor(pathlib.Path.cwd(), released, "refs/remotes/origin/develop"):
         return (
             "次の操作: `origin/develop`の先端を取り込んで渡し直す"
-            "（レーンの枝は`git merge origin/develop`、列の候補はその先端から作り直す）。"
+            "（レーンのブランチは`git merge origin/develop`、マージキューの候補はその先端から作り直す）。"
         )
     return "次の操作: リリースの戻しのmergeが`develop`へ入るのを待つ（`origin/develop`もまだ含まない）。"
 

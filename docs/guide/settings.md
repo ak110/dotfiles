@@ -28,7 +28,7 @@ flowchart LR
 
 | 保存先 | 主なもの |
 | --- | --- |
-| 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・系統、GLATasksのURLとリスト名 |
+| 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・ブランチ、GLATasksのURLとリスト名 |
 | 端末ごと | APIキーと接続先、`remote_hosts`、`atk serve`の待受とパスキー、同時に動かす数、process-loopの常駐と対象、週次の自動起動、リポジトリのcloneの場所 |
 | 従量課金の週予算 | 従量課金アカウント名を付けた端末は同じ名前で共有し、付けていない端末は端末ごと（[接続と費用の「設定例」](connections.md#設定例)） |
 
@@ -48,7 +48,7 @@ Windowsでしかテストできないリポジトリは、`atk config repos set 
 Linuxのエージェントも作業し、ビルドを確かめる。
 テストの合否はWindowsのCIで決まる。
 
-### 系統
+### 登録するブランチ
 
 保守用と開発用など、作業が続くブランチが複数ある時に登録すると、WIとprocess-loopがブランチごとに分かれる。
 
@@ -56,7 +56,7 @@ Linuxのエージェントも作業し、ビルドを確かめる。
 atk config repos set ~/project-a --branches release-1.x,main --default-branch main --merge-from main=release-1.x
 ```
 
-宛先は`atk wi add --target-branch <系統>`で選び、省くと`--default-branch`になる。
+宛先は`atk wi add --target-branch <ブランチ>`で選び、省くと`--default-branch`になる。
 両方に要る修正は、取り込み元（例では`release-1.x`）へ1件だけ登録する。
 
 ## 週次・自動実行
@@ -113,4 +113,4 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 
 ### `blocked_reason=branch-unregistered`でWIが止まる
 
-外した系統が宛先になっているため、`atk wi edit`で`target_branch`を直す。
+外したブランチが宛先になっているため、`atk wi edit`で`target_branch`を直す。

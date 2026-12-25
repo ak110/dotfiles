@@ -84,7 +84,7 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
     if not attributes.default_branch:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchで系統を省略したWIの宛先にする系統を指定する"
+                f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchでブランチを省略したWIの宛先にするブランチを指定する"
             )
         )
     unknown = sorted({attributes.default_branch, *attributes.merge_from, *attributes.merge_from.values()} - set(names))
@@ -92,11 +92,11 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
         raise ValueError(
             Check.MISTAKE.explain(
                 f"{key}のdefault_branchとmerge_fromはbranchesの名前だけを指定できる: {', '.join(unknown)}"
-                f"（登録した系統: {', '.join(names)}）"
+                f"（登録したブランチ: {', '.join(names)}）"
             )
         )
     if any(target == source for target, source in attributes.merge_from.items()):
-        raise ValueError(Check.MISTAKE.explain(f"{key}のmerge_fromに同じ系統どうしの対応がある"))
+        raise ValueError(Check.MISTAKE.explain(f"{key}のmerge_fromに同じブランチどうしの対応がある"))
     result: _Branches = {"branches": list(names), "default_branch": attributes.default_branch}
     if attributes.merge_from:
         result["merge_from"] = dict(attributes.merge_from)

@@ -15,7 +15,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 
-pytestmark = [pytest.mark.cpu_limit(4.0, reason="実Gitで枝の受け渡し・候補の作成・push・WIの採用までを試す。")]
+pytestmark = [pytest.mark.cpu_limit(4.0, reason="実Gitでブランチの受け渡し・候補の作成・push・WIの採用までを試す。")]
 
 _CHECK = """import os, pathlib, sys
 tree = pathlib.Path(__file__).parent
@@ -40,7 +40,7 @@ class _Queue:
         (self.repo / "pyproject.toml").write_text(config, encoding="utf-8")
         (self.repo / "check.py").write_text(_CHECK, encoding="utf-8")
         (self.repo / "shared").write_text("元\n", encoding="utf-8")
-        self.base = git_repository.commit_all(self.repo, "chore: 列の設定")
+        self.base = git_repository.commit_all(self.repo, "chore: マージキューの設定")
         self.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
         # 担当の会話は、配布版のコードを指す値を引き継いでいる。 pyfltr: allow-comment(判断の理由)
         monkeypatch.setenv("PYTHONPATH", str(pathlib.Path(lane_merge_queue.__file__).parents[2]))
@@ -155,12 +155,12 @@ def test_extra_commit_and_unlisted_branch_do_not_land(queue: _Queue) -> None:
     first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
     queue.merge(first[2], second[2])
     code, _, err = queue.land(first[1])
-    assert code == 2 and "渡された枝のmergeでない" in err
+    assert code == 2 and "渡されたブランチのmergeでない" in err
     queue.merge(first[2])
     (queue.repo / "extra").write_text("1", encoding="utf-8")
     git_repository.commit_all(queue.repo, "feat: 担当が足した変更")
     code, _, err = queue.land(first[1])
-    assert code == 2 and "渡された枝のmergeでない" in err
+    assert code == 2 and "渡されたブランチのmergeでない" in err
     queue.merge(first[2])
     code, _, err = queue.land(first[1], second[1])
     assert code == 2 and "先端が候補にない" in err
@@ -214,7 +214,7 @@ def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
     place = "waiting" if change == "hold" else "unfit"
     assert [item["branch"] for item in listed[place]] == [branch]
     code, _, err = queue.land(branch)
-    assert code == 2 and "マージキューにない枝は取り込まない" in err
+    assert code == 2 and "マージキューにないブランチは取り込まない" in err
     assert queue.tip() == queue.base
 
 
@@ -390,4 +390,4 @@ def test_repository_without_the_setting_refuses_to_land(queue: _Queue) -> None:
     _, branch, head = queue.add("first", {"a": "1"})
     queue.merge(head)
     code, _, err = queue.land(branch)
-    assert code == 2 and "列を使う設定がない" in err
+    assert code == 2 and "マージキューを使う設定がない" in err

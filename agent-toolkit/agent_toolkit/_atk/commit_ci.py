@@ -13,7 +13,7 @@ type Run = dict[str, Any]
 
 CONCLUSIVE = frozenset({State.SUCCESS, State.FAILURE, State.HELD, State.UNKNOWN})
 
-# GitHubは、commitのpushと関係なく起動したこれらの実行にも、既定の枝の先端のcommitを付ける。
+# GitHubは、commitのpushと関係なく起動したこれらの実行にも、既定ブランチの先端のcommitを付ける。
 # pyfltr: allow-comment(外部制約)
 _UNRELATED_GITHUB_EVENTS = frozenset(
     {

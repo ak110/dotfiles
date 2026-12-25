@@ -453,9 +453,9 @@ def test_explicit_route_uses_same_oid_labels_independently_of_checkout(
     assert "Git OIDが一致" in lines[1]
     assert "配布バージョン不明" in lines[1]
     assert all(line.endswith(f"公開バージョン: {label}）") for line in lines[1:3])
-    assert (f"照合系統: {target_branch}、追跡系統: {checkout_branch}" in lines) is (target_branch != checkout_branch)
+    assert (f"照合ブランチ: {target_branch}、追跡ブランチ: {checkout_branch}" in lines) is (target_branch != checkout_branch)
     assert result == (1 if target_branch == "master" else 0)
-    assert ("同じOIDのdevelop系統と一致" in lines[2]) is (target_branch == "master")
+    assert ("同じOIDのdevelopブランチと一致" in lines[2]) is (target_branch == "master")
     assert "未反映" not in lines[2]
 
 
@@ -475,7 +475,7 @@ def test_explicit_route_does_not_treat_an_unmatched_fingerprint_as_other_route(p
     assert result == 1
     output = capsys.readouterr().out
     assert "未反映" in output
-    assert "同じOIDのdevelop系統と一致" not in output
+    assert "同じOIDのdevelopブランチと一致" not in output
 
 
 @pytest.mark.parametrize(("has_upstream", "same_oid"), ((True, True), (False, True), (True, False)))
@@ -501,7 +501,7 @@ def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distrib
     assert result == (0 if same_oid else 1)
     assert ("Git OIDが一致" if same_oid else "公開OIDを含むか確認できません") in output
     assert "稼働バージョン: 配布バージョン不明" in output
-    assert f"追跡系統: {'develop' if has_upstream else '確認不能'}" in output
+    assert f"追跡ブランチ: {'develop' if has_upstream else '確認不能'}" in output
 
 
 @pytest.mark.parametrize("serving", ("head", "behind_head", "older", "diverged", "missing", "shallow"))

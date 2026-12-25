@@ -141,9 +141,9 @@ def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch,
         assert add([]) != 0
         expected = {
             "missing-upstream": "宛先refを解決できない",
-            "other-repo": "別repoまたは別系統",
+            "other-repo": "別repoまたは別ブランチ",
             "other-branch": "リポジトリ相対パスが無く",
-            "other-line": "既定の系統mainへ保存される",
+            "other-line": "既定のブランチmainへ保存される",
         }[case]
         assert expected in capsys.readouterr().err
         assert not tuple(notes.rglob("*.md"))

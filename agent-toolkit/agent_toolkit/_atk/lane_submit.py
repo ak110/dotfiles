@@ -50,7 +50,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--continue",
             "continue_wi",
             "WI",
-            "処理中のまま同じレーンで続けるWI。枝で渡す時はcommitのないWIだけ。",
+            "処理中のまま同じレーンで続けるWI。ブランチで渡す時はcommitのないWIだけ。",
         ),
         ("--leave", "leave", "WI", "今回は扱わないWI。"),
         ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
@@ -75,13 +75,13 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--result",
         type=pathlib.Path,
         metavar="PATH",
-        help="枝で渡す時にWIへ書く、実装・検証・レビューの結果のファイル。省くとcommitの件名を書く。",
+        help="ブランチで渡す時にWIへ書く、実装・検証・レビューの結果のファイル。省くとcommitの件名を書く。",
     )
     parser.add_argument("--check-only", action="store_true", help="何も変えずに、WIごとの扱いと、渡せるかを確かめる。")
     parser.add_argument(
         "--push",
         action="store_true",
-        help="枝をpushして渡す。GitLabのマージトレインなど、プロジェクトの手順書が自前の取り込みを定める時に付ける。",
+        help="ブランチをpushして渡す。GitLabのマージトレインなど、プロジェクトの手順書が自前の取り込みを定める時に付ける。",
     )
     parser.add_argument(
         "--run-verification",
@@ -90,7 +90,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         metavar="COMMAND",
         help=(
             "統合時の検証（[tool.agent-toolkit.lane-integration]の設定）をこのコマンドの中で実行する。"
-            "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。枝で渡す時は使えない。"
+            "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。ブランチで渡す時は使えない。"
         ),
     )
     parser.add_argument(
@@ -257,7 +257,7 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
     pushes = _pushes(args, record, tree)
     if pushes and args.run_verification is not None:
         raise ActionableError(
-            Check.MISTAKE.explain("枝で渡すリポジトリでは、--run-verificationの検証は実行されない"),
+            Check.MISTAKE.explain("ブランチで渡すリポジトリでは、--run-verificationの検証は実行されない"),
             next_action="要る検証をレーンの作業ツリーで先に実行し、`--run-verification`を外して再実行する",
         )
     base = lane_push.published_base(tree, record["base_branch"]) if pushes else target
@@ -285,7 +285,8 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         output["next_action"] = _next_action("取り込み待ち", report, continued)
         if continued:
             output["next_action"] += (
-                "。渡した枝が統合先に入るまでは断られる。枝が列から戻されたら、先に`atk wi start-processing`で着手し直して直す"
+                "。渡したブランチが統合先に入るまでは断られる。"
+                "ブランチがマージキューから戻されたら、先に`atk wi start-processing`で着手し直して直す"
             )
         return _warned(output, warnings, request)
     confirmed = args.reviewed_head is not None and head.startswith(args.reviewed_head)

@@ -677,7 +677,7 @@ def format_text(report: Report) -> str:
             lines.append(
                 f"Gitの最終fetch: {display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
             )
-    lines.append("リポジトリ・系統:")
+    lines.append("リポジトリ・ブランチ:")
     for row in report.repositories:
         line = f"- {row['line'] or row['target'] + ': 区分とレーン数は未確認'}"
         if row["lane_wis"]:

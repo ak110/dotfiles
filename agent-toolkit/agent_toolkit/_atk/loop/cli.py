@@ -220,7 +220,9 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         ready: set[str] = set()
         rows, incomplete = lane_presence.resources()
         queue = snapshot.scan_queue(private_notes, now, entries, actionable=ready, lane_rows=rows)
-        print("リポジトリ・系統:" if queue is not None else "リポジトリ・系統: WIのキューを読めず、区分とレーン数は未取得")
+        print(
+            "リポジトリ・ブランチ:" if queue is not None else "リポジトリ・ブランチ: WIのキューを読めず、区分とレーン数は未取得"
+        )
         for row in [] if queue is None else queue["repositories"] or []:
             print(f"- {row['line']}")
         if waiting is None:
@@ -613,7 +615,7 @@ def cmd_dotfiles_candidate(args: argparse.Namespace) -> int:
     else:
         print(f"状態: {result.status}")
         if result.branch:
-            print(f"系統: {result.branch}")
+            print(f"ブランチ: {result.branch}")
         if result.candidate:
             print(f"候補: {result.candidate}")
         if result.reason:

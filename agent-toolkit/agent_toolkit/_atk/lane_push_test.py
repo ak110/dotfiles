@@ -197,7 +197,9 @@ def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.Mo
     wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
     branch = json.loads(flow.ok(*args))["branch"]
     with sync.local_save(False):
-        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
+        lane_merge_queue._edit(
+            [wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きのブランチ: `{branch}`\n"), branch=branch
+        )
     flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
     assert json.loads(flow.ok(*args))["branch"] == branch
     assert "merge_branch: " in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
@@ -226,8 +228,10 @@ def test_assigning_the_lane_again_leaves_the_handed_off_wi_in_the_queue(flow: _F
     assert _states(flow, [wi, added]) == ["inbox", "processing"]
     assert f"merge_branch: {branch}" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
     with sync.local_save(False):
-        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
-    assert assign()["started_wis"] == [wi], "列から戻ったWIには着手する"
+        lane_merge_queue._edit(
+            [wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きのブランチ: `{branch}`\n"), branch=branch
+        )
+    assert assign()["started_wis"] == [wi], "マージキューから戻ったWIには着手する"
     assert _states(flow, [wi, added]) == ["processing", "processing"]
 
 
@@ -237,7 +241,9 @@ def test_a_returned_change_whose_new_handoff_stops_is_not_taken_as_finished(
     wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
     branch = json.loads(flow.ok(*args))["branch"]
     with sync.local_save(False):
-        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
+        lane_merge_queue._edit(
+            [wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きのブランチ: `{branch}`\n"), branch=branch
+        )
     flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
     failed = merge_verification.FailedCiError("CIが成功していない", next_action="直す")
     with monkeypatch.context() as patch:
@@ -275,7 +281,7 @@ def test_a_commit_of_an_answered_uwi_is_refused_before_asking_to_read_the_answer
     monkeypatch.setenv("AI_AGENT", "1")
     for options in (["--check-only"], []):
         code, _, err = flow.atk(*_submit(flow, head), *options)
-        assert code == 2 and "UWIのcommitは枝で渡せない" in err and f"--adopt {uwi}" in err, err
+        assert code == 2 and "UWIのcommitはブランチで渡せない" in err and f"--adopt {uwi}" in err, err
         assert "--answer-dispositions" not in err and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     git_repository.run_git(tree, "commit", "--quiet", "--amend", "-m", f"feat: 回答のとおりに変えた\n\nWI: {wi}")
     args = [*_submit(flow, head), "--adopt", uwi]

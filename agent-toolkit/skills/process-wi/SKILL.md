@@ -12,18 +12,18 @@ description: >
 
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・`実行レビュー`・取り込み・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
 レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`にある。
-枝で渡されたレーン（`取り込み待ち`）の受領、マージ用AWIの取り込み、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`にある。
+ブランチで渡されたレーン（`取り込み待ち`）の受領、マージ用AWIの取り込み、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`にある。
 
 ## 主な手順
 
 ### 選定とレーン分け
 
-`atk config repos list`の系統ごとに`公開後の確認`まで進める。
+`atk config repos list`のブランチごとに`公開後の確認`まで進める。
 AWIの選び方、割り当ての順、レーンへの分け方と準備は`agent-toolkit:process-wi/references/selection.md`に従う。
 
 ### 取り込み・公開を行える場所
 
-マージキューを使うリポジトリでは、統合先へ取り込むのはマージキュー担当だけで、レーンは枝で渡す。
+マージキューを使うリポジトリでは、統合先へ取り込むのはマージキュー担当だけで、レーンはブランチで渡す。
 ほかのリポジトリでは、マージ用AWIの選定・取り込み・公開は、公開担当の場所が未設定なら行ってよい。
 設定済みの時は、常駐なら自分が公開担当の場所の時、会話から起動したなら担当の常駐の停止を確かめた時に限る（同じ場所でも確かめる。応答なしや照会先なしは停止ではない）。
 公開担当の場所は`atk config repos list`、稼働は`atk wi process-loop status`で確かめる。

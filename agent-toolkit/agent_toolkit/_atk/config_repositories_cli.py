@@ -67,12 +67,12 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         command.add_argument("--platforms", help="検証OSをlinux,windowsのカンマ区切りで指定する。省略時は両方。")
         command.add_argument(
             "--branches",
-            help="継続して作業が入るoriginのブランチ（系統）をカンマ区切りで指定する。空文字列で系統の登録を外す。",
+            help="継続して作業が入るoriginのブランチをカンマ区切りで指定する。空文字列でブランチの登録を外す。",
         )
-        command.add_argument("--default-branch", help="系統を省略したWIの宛先にする系統。branchesの名前を指定する。")
+        command.add_argument("--default-branch", help="ブランチを省略したWIの宛先にするブランチ。branchesの名前を指定する。")
         command.add_argument(
             "--merge-from",
-            help="リリース前に取り込む系統を<取り込む側>=<取り込み元>のカンマ区切りで指定する。空文字列で外す。",
+            help="リリース前に取り込むブランチを<取り込む側>=<取り込み元>のカンマ区切りで指定する。空文字列で外す。",
         )
 
 
@@ -328,7 +328,7 @@ def _print_repositories(
         else:
             print(f"  この端末には未登録: atk config repos set {repo} --path <clone>")
         if branches := entry.get("branches"):
-            print(f"  系統: {', '.join(branches)}（省略時: {entry['default_branch']}）")
+            print(f"  ブランチ: {', '.join(branches)}（省略時: {entry['default_branch']}）")
         for target, source in entry.get("merge_from", {}).items():
             print(f"  リリース前の取込: {source} → {target}")
         if entry.get("github_issues"):
@@ -370,7 +370,9 @@ def _require_remote_branches(repo_id: str, item: config_repositories.RepositoryE
         return
     path = item.get("path")
     if not path:
-        raise ValueError(Check.MISTAKE.explain(f"{repo_id}の系統を登録するにはpathが必要。--path <ローカルworktree>を指定する"))
+        raise ValueError(
+            Check.MISTAKE.explain(f"{repo_id}のブランチを登録するにはpathが必要。--path <ローカルworktree>を指定する")
+        )
     result = git.run(
         ["-C", path, "ls-remote", "--heads", "origin", *(f"refs/heads/{name}" for name in settings.branches)],
         capture_output=True,
@@ -389,7 +391,7 @@ def _require_remote_branches(repo_id: str, item: config_repositories.RepositoryE
     if missing:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"originに無いブランチは系統に登録できない: {', '.join(missing)}。"
+                f"originに無いブランチは登録できない: {', '.join(missing)}。"
                 f"originへブランチをpushするか、`git -C {path} branch -r`で名前を確かめて--branchesを直す"
             )
         )

@@ -610,7 +610,7 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "partial-group",
-            "同じ枝を指すWIの組の不足を、常に空とする。",
+            "同じブランチを指すWIの組の不足を、常に空とする。",
             _WHOLE_GROUP,
             (Swap(lane_merge_groups, "missing", lambda _real: lambda *lane_arguments: {}),),
             ("test_publisher_order[group]",),

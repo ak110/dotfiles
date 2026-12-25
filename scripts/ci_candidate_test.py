@@ -329,7 +329,7 @@ def test_commit_that_already_passed_ci_is_not_run_again(tmp_path: pathlib.Path, 
 def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repository, origin, _sha = _candidate(tmp_path, monkeypatch)
     tree = run_git(repository, "write-tree").stdout.strip()
-    unrelated = run_git(repository, "commit-tree", tree, "-m", "別系統").stdout.strip()
+    unrelated = run_git(repository, "commit-tree", tree, "-m", "別ブランチ").stdout.strip()
     calls = _fake_ci(monkeypatch, origin, [])
     assert ci_candidate.main([unrelated]) == ci_candidate.wait_ci.EXIT_USAGE
     assert calls == []

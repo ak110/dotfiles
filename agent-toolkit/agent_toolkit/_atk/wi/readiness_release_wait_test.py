@@ -152,7 +152,7 @@ def test_publication_is_judged_by_the_committed_parentage(tmp_path: pathlib.Path
     repo = git.init_repository(tmp_path / "repo", initial_branch="main", commit_message="分岐点")
     base = git.git_output(repo, "rev-parse", "HEAD")
     git.run_git(repo, "switch", "-c", "side")
-    separate = git.commit_all(repo, "別系統")
+    separate = git.commit_all(repo, "別ブランチ")
     git.run_git(repo, "switch", "main")
     main = git.commit_all(repo, "統合先")
     _publish(repo, "main", main)

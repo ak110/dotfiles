@@ -147,7 +147,7 @@ def test_amend_mapping_is_saved_as_one_pair(
 def amended_merge(repo: pathlib.Path) -> tuple[str, str, str, str, str]:
     base = _git(repo, "rev-parse", "HEAD")
     _git(repo, "checkout", "-b", "topic")
-    topic = _commit(repo, "topic.txt", "枝", "枝の作業")
+    topic = _commit(repo, "topic.txt", "ブランチ", "ブランチの作業")
     _git(repo, "checkout", "main")
     _git(repo, "merge", "--no-ff", "--no-edit", "topic")
     old = _git(repo, "rev-parse", "HEAD")

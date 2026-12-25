@@ -215,10 +215,13 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         if name == "land":
             queued.add_argument("--base", required=True, help="候補を作った時の統合先の完全OID（atk lane queueのbase）。")
             queued.add_argument(
-                "--branch", action="append", required=True, help="候補に入れた枝。列のentriesのbranch。複数回指定可。"
+                "--branch",
+                action="append",
+                required=True,
+                help="候補に入れたブランチ。マージキューのentriesのbranch。複数回指定可。",
             )
         elif name == "unqueue":
-            queued.add_argument("--branch", required=True, help="マージキューから外して担当へ戻す枝。")
+            queued.add_argument("--branch", required=True, help="マージキューから外して担当へ戻すブランチ。")
             queued.add_argument(
                 "--reason-file", type=pathlib.Path, required=True, help="戻す理由と、失敗の説明・証拠の所在を書いたファイル。"
             )

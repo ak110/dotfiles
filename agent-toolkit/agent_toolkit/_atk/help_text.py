@@ -119,7 +119,7 @@ HELP: dict[str, dict[str, str]] = {
             "利用場面: 担当なしや停滞、公開中と稼働中のバージョンの差を確かめるとき。\n"
             "対象と出力: エージェント環境か`--json`の指定時はJSON、人は要約。"
             "取得できない範囲は未確認に分ける。"
-            "リポジトリと系統ごとに、WIの区分の件数とレーン数（使用中N/上限M（担当が動作中・担当停止・回収待ち））を、`atk wi process-loop status`・`snapshot`・`candidates`と同じ形で示す（atk serveのWI一覧とprocess-loop画面は、未着手・待ち・処理中の3つで数える）。\n"
+            "リポジトリとブランチごとに、WIの区分の件数とレーン数（使用中N/上限M（担当が動作中・担当停止・回収待ち））を、`atk wi process-loop status`・`snapshot`・`candidates`と同じ形で示す（atk serveのWI一覧とprocess-loop画面は、未着手・待ち・処理中の3つで数える）。\n"
             "前提: 既定はローカル読取のみ。"
             "`--pull`を指定した場合だけprivate-notesを同期する。\n"
             "復元・後始末: 既定では作業状態を変えない。"

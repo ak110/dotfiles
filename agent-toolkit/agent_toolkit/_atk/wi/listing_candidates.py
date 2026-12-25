@@ -355,7 +355,9 @@ def staleness(text: str, local_worktree: pathlib.Path | None, now: datetime.date
 def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
     records = [record for snapshot in snapshots for record in snapshot.candidate_records()]
     if not records:
-        targets = "、".join(f"{item.repository.repo_id}（{item.repository.branch or '系統指定なし'}）" for item in snapshots)
+        targets = "、".join(
+            f"{item.repository.repo_id}（{item.repository.branch or 'ブランチ指定なし'}）" for item in snapshots
+        )
         reason = (
             f"{targets}の選定候補は0件（着手可能または同じ対象内で依存する候補なし）"
             if targets
@@ -375,7 +377,7 @@ def validate_candidate_branch(args: argparse.Namespace) -> None:
     targets = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
     repos = tuple(dict.fromkeys(resolve_repo_id(target) for target in targets))
     if len(repos) != 1:
-        args.subparser.error("--selection-candidatesで系統を指定するには対象リポジトリを1つ指定する")
+        args.subparser.error("--selection-candidatesでブランチを指定するには対象リポジトリを1つ指定する")
         return
     repo = repos[0]
     if branch == _wi_branches.AUTO:
@@ -383,13 +385,13 @@ def validate_candidate_branch(args: argparse.Namespace) -> None:
     settings = _wi_branches.registry().get(repo)
     if settings is None:
         raise ActionableError(
-            Check.MISTAKE.explain(f"{repo}は系統を登録していないため、明示された系統 {branch} の候補を取得できない"),
-            next_action="無系統として取得するには --target-branch=auto を使うか、系統の指定を外して再実行する",
+            Check.MISTAKE.explain(f"{repo}はブランチを登録していないため、明示されたブランチ {branch} の候補を取得できない"),
+            next_action="ブランチの登録なしとして取得するには --target-branch=auto を使うか、ブランチの指定を外して再実行する",
         )
     if branch not in settings.branches:
         raise ActionableError(
             Check.MISTAKE.explain(
-                f"{repo}に候補取得の系統 {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）"
+                f"{repo}に候補取得のブランチ {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）"
             ),
-            next_action="登録済みの系統を指定するか、対象worktreeを指定して --target-branch=auto で再実行する",
+            next_action="登録済みのブランチを指定するか、対象worktreeを指定して --target-branch=auto で再実行する",
         )

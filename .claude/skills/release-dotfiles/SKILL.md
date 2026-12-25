@@ -191,9 +191,9 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
 7. 利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
-   手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
+   手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡ブランチに対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
-   - 完成条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービス（ない時は作業ツリー）で一致を返す。
+   - 完成条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡ブランチに対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービス（ない時は作業ツリー）で一致を返す。
      同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`など）は理由を記録する。
      旧世代残留の見逃しを防ぐため、`update-dotfiles`の終了0だけでは反映成功と扱わず`atk serve versions`の一致まで確認する。
 8. 結果を分けて報告する。

@@ -57,7 +57,7 @@ def advance(
         try:
             _advance_one(directory, ops, repositories.get(name), name, row, now, notify, draining=draining or not owned)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            _failed(row, name, f"列を確かめられない: {error}", now, notify)
+            _failed(row, name, f"マージキューを確かめられない: {error}", now, notify)
         if json.dumps(row) != before:
             atomic_write(directory / _FILE, json.dumps(rows, ensure_ascii=False))
 
@@ -85,7 +85,7 @@ def _advance_one(
         del row["session"]
         row["attempt"] += 1
         if row.pop("queue", None) == _signature(name):
-            _failed(row, name, f"担当が列を進めずに終わった（{status}）。記録 {base}", now, notify)
+            _failed(row, name, f"担当がマージキューを進めずに終わった（{status}）。記録 {base}", now, notify)
         else:
             row.pop("failures", None)
             row.pop("retry", None)

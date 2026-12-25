@@ -209,7 +209,7 @@ export function openCreateDialog(origin = null) {
 
 const IGNORED_SINGLE_FIELD_LABELS = {
   target_repo: 'target-repo',
-  target_branch: '系統',
+  target_branch: 'ブランチ',
   scope: '確認範囲',
   question_type: '回答形式',
   choices: '選択肢',

@@ -183,19 +183,19 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk worktree-stash drop refs/worktree/before-rebase",
     },
     "atk lane submit": {
-        "summary": "レーンの仕上がりを渡す（取り込むか、枝をpushして渡す）",
+        "summary": "レーンの仕上がりを渡す（取り込むか、ブランチをpushして渡す）",
         "description": (
             "レーンの仕上がりを渡す。"
             "レーンの作業ツリーの中で、引数なしで実行する。\n\n"
             "目的: レビューを終えた変更を統合先へ取り込み、割り当てたWIの採否まで終える。\n"
             "すること: 割当のWIごとの扱いをcommitのWI:の行とWIの状態から決める。"
-            "マージキューを使うリポジトリと、取り込みを別の場所が担当するリポジトリでは、枝をpushして検証の合格を待ち（CIなら最長30分）、マージ用AWIにして返す。"
+            "マージキューを使うリポジトリと、取り込みを別の場所が担当するリポジトリでは、ブランチをpushして検証の合格を待ち（CIなら最長30分）、マージ用AWIにして返す。"
             "ほかでは統合先を取り込み、レーンの準備コマンドがあれば実行し直してから検証し、統合先へ取り込んでWIの採否を記録する。\n"
             "扱いが実際と違うWIだけを--adopt・--reject・--return・--continue・--leaveで指定する。"
             "--check-onlyは、何も変えずに扱いを示す。\n"
             "止まる時: 実行レビューの後に変更が変わった、WI:の行の付け忘れが疑われる、統合先と競合した、検証が要る時は、理由と次の操作を示して終える。"
             "直して同じコマンドを再実行すれば、終えた操作を繰り返さずに続く。\n"
-            "出力: WIごとの扱い（treatments）、先端、枝、結果のファイル（report）、次の操作のJSON。"
+            "出力: WIごとの扱い（treatments）、先端、ブランチ、結果のファイル（report）、次の操作のJSON。"
         ),
         "epilog": (
             "実行例:\n\n"
@@ -227,8 +227,8 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
         "description": (
             "検証に合格した候補だけを、統合先へ入れてWIを採用にする。\n\n"
             "目的: 確かめていない変更が統合先へ入ることを防ぐ。\n"
-            "利用場面: 作業ツリーのHEADに、最新の統合先へ列の枝をmergeした候補がある時。\n"
-            "対象と出力: 枝とWIの状態、mergeが自動の結果と同じか、含まれるWIを確かめ、[tool.agent-toolkit.merge-queue]の検証コマンドを候補に対して実行する。"
+            "利用場面: 作業ツリーのHEADに、最新の統合先へマージキューのブランチをmergeした候補がある時。\n"
+            "対象と出力: ブランチとWIの状態、mergeが自動の結果と同じか、含まれるWIを確かめ、[tool.agent-toolkit.merge-queue]の検証コマンドを候補に対して実行する。"
             "合格すればoriginの統合先へpushし、入れたWIを採用にする。"
             "結果をJSONで返す。\n"
             "前提: 公開担当の場所で、未commitの変更がない作業ツリーから実行する。"
@@ -236,20 +236,20 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "復元・後始末: 途中で止まったら同じ引数で再実行する。"
             "pushまで済んでいれば、採用だけを続ける。"
         ),
-        "epilog": "実行例:\n\n  atk lane land --target-branch develop --base <base> --branch <枝1> --branch <枝2>",
+        "epilog": "実行例:\n\n  atk lane land --target-branch develop --base <base> --branch <ブランチ1> --branch <ブランチ2>",
     },
     "atk lane unqueue": {
         "summary": "取り込めない変更をマージキューから外し、理由を付けて担当へ戻す",
         "description": (
             "取り込めない変更をマージキューから外し、理由を付けて担当へ戻す。\n\n"
             "目的: 壊れた変更だけを外し、残りを進める。\n"
-            "利用場面: 競合した枝、1本で検証に落ちた枝、列のunfitの枝。\n"
-            "対象と出力: 枝のWI全件からmerge_branchを外し、枝の名前と理由を本文に書いて優先度をhighにする。"
+            "利用場面: 競合したブランチ、1本で検証に落ちたブランチ、列のunfitのブランチ。\n"
+            "対象と出力: ブランチのWI全件からmerge_branchを外し、ブランチの名前と理由を本文に書いて優先度をhighにする。"
             "戻した回数（returns）をJSONで返す。\n"
             "前提: 公開担当の場所で実行する。"
-            "枝は消さないので、次のレーンが続きから直せる。"
+            "ブランチは消さないので、次のレーンが続きから直せる。"
         ),
-        "epilog": "実行例:\n\n  atk lane unqueue --target-branch develop --branch <枝> --reason-file <理由のファイル>",
+        "epilog": "実行例:\n\n  atk lane unqueue --target-branch develop --branch <ブランチ> --reason-file <理由のファイル>",
     },
     "atk lane create": {
         "summary": "レーン専用資源を準備して割当を登録する",

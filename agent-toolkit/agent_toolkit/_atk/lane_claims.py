@@ -47,10 +47,10 @@ class Claims:
 
 
 def handed_off(record: dict[str, typing.Any]) -> dict[str, str]:
-    """このレーンが枝で渡したWIと、その枝を返す。
+    """このレーンがブランチで渡したWIと、そのブランチを返す。
 
     渡したWIは処置の記録を持たず、割当では未処置に見える。
-    着手すると、列が渡した枝を取り込めなくなる。 pyfltr: allow-comment(判断の理由)
+    着手すると、マージキューが、渡したブランチを取り込めなくなる。 pyfltr: allow-comment(判断の理由)
     """
     return {
         name: handoff["merge_branch"]

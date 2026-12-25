@@ -94,7 +94,7 @@ class _FakeSupervisor:
         self._actions = actions
 
     def add_note(self, _ident: str, _text: str) -> None:
-        raise AssertionError("列を使う設定がない")
+        raise AssertionError("マージキューを使う設定がない")
 
     def step(self, now: float, distribution: str) -> str:
         del now

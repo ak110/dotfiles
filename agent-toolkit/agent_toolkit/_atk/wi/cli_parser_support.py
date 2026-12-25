@@ -36,7 +36,7 @@ def _add_target_branch_filter_arg(parser: argparse.ArgumentParser) -> None:
         "--target-branch",
         metavar="BRANCH",
         default=None,
-        help=("宛先の系統（登録済みのブランチ名）で絞る。autoは、--target-repoの作業ツリーの系統を使う。"),
+        help=("宛先のブランチ（登録済みの名前）で絞る。autoは、--target-repoの作業ツリーのブランチを使う。"),
     )
 
 

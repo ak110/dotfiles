@@ -79,7 +79,7 @@ def test_exit_removes_only_disposable_orphan_worktrees(
     repo, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     (repo / "integrated-only.txt").write_text("記録された統合先だけへの取込み", encoding="utf-8")
-    git_repository.commit_all(repo, "対象系統へ取込み")
+    git_repository.commit_all(repo, "対象ブランチへ取込み")
     monkeypatch.chdir(repo)
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     deletable = repo.parent / "integrated"

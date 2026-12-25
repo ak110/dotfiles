@@ -191,7 +191,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         "--target-branch",
         metavar="BRANCH",
         default=None,
-        help=("宛先の系統（登録済みのブランチ名）。省略時は登録のdefault_branch。"),
+        help=("宛先のブランチ（登録済みの名前）。省略時は登録のdefault_branch。"),
     )
     add.set_defaults(subparser=add)
     _add_opening_output_arg(add)
@@ -376,7 +376,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     check.add_argument(
         "--branch",
         metavar="NAME",
-        help="元の実装がこの系統へ公開されるまで選定しない。既定は元のAWIの系統（リリースを待つ時は`master`など）。",
+        help="元の実装がこのブランチへ公開されるまで選定しない。既定は元のAWIのブランチ（リリースを待つ時は`master`など）。",
     )
     check.set_defaults(subparser=check)
 

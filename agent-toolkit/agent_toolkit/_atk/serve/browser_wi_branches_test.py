@@ -86,14 +86,14 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
     await create_dialog.locator("#create-target").select_option(_REGISTERED)
     await playwright.async_api.expect(branch_choice).to_have_value("develop")
     await branch_choice.select_option("maint")
-    await create_dialog.locator("#create-content").fill("系統を選んだ本文")
+    await create_dialog.locator("#create-content").fill("ブランチを選んだ本文")
     async with page.expect_request(lambda request: request.url.endswith("/api/entries") and request.method == "POST") as posted:
         await create_dialog.get_by_role("button", name="追加").click()
     body = (await posted.value).post_data_json
     assert body is not None
     assert body["target_branch"] == "maint"
     await create_dialog.wait_for(state="hidden")
-    created = page.locator("#entry-list .entry-row").filter(has_text="系統を選んだ本文")
+    created = page.locator("#entry-list .entry-row").filter(has_text="ブランチを選んだ本文")
     await created.wait_for(state="visible")
     await playwright.async_api.expect(created.locator(".branch-badge")).to_have_text("maint")
 
@@ -112,7 +112,7 @@ async def test_unregistered_repositories_show_no_branch_ui_and_send_no_branch(br
     create_dialog = page.get_by_role("dialog", name="新規追加")
     await create_dialog.wait_for(state="visible")
     await playwright.async_api.expect(create_dialog.locator(f'#create-target option[value="{_PLAIN}"]')).to_have_count(0)
-    await create_dialog.locator("#create-content").fill(f"---\ntarget_repo: {_PLAIN}\n---\n\n系統の無い本文")
+    await create_dialog.locator("#create-content").fill(f"---\ntarget_repo: {_PLAIN}\n---\n\nブランチの無い本文")
     await playwright.async_api.expect(create_dialog.locator("#create-branch")).to_be_hidden()
     async with page.expect_request(lambda request: request.url.endswith("/api/entries") and request.method == "POST") as posted:
         await create_dialog.get_by_role("button", name="追加").click()

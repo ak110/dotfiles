@@ -43,14 +43,14 @@ def _due(raw: str) -> str:
 
 
 def _check_branch(target_repo: str, branch: str) -> None:
-    """誤った系統の名前では公開を待たずに候補へ出るため、手元のリポジトリで確かめられる時は断る。
+    """誤ったブランチの名前では公開を待たずに候補へ出るため、手元のリポジトリで確かめられる時は断る。
     pyfltr: allow-comment(判断の理由)
     """
     path = config_settings.repository_settings(check_paths=False, read_only=True).get(target_repo, {}).get("path")
     if path and pathlib.Path(path).is_dir() and not release_wait.base_known(pathlib.Path(path), branch):
         raise _rejected(
-            f"--branchの系統が{path}の取得済みのリモート追跡refにない: {branch}",
-            "`git fetch`してから、`git branch -r`にある系統の名前を指定する",
+            f"--branchのブランチが{path}の取得済みのリモート追跡refにない: {branch}",
+            "`git fetch`してから、`git branch -r`にあるブランチの名前を指定する",
         )
 
 

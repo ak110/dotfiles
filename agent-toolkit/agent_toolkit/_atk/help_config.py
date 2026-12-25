@@ -332,13 +332,13 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk config remove remote_hosts remote-host",
     },
     "atk config repos": {
-        "summary": "repositoryの編集可否とprocess-loop対象・検証OS・系統・公開担当を管理する",
+        "summary": "repositoryの編集可否とprocess-loop対象・検証OS・ブランチ・公開担当を管理する",
         "description": (
             "repositoryの扱いを管理する。\n\n"
             "目的: repositoriesのJSON mapと公開担当を管理する。"
             "公開担当はprivate-notesのatk-repository-publishersに別途保存する。\n"
             "利用場面: 公開担当（set --publisher）を変更するとき。"
-            "編集可否、process-loop対象、検証OS、継続して作業が入るブランチ（系統）を登録するとき。\n"
+            "編集可否、process-loop対象、検証OS、継続して作業が入るブランチを登録するとき。\n"
             "対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は全端末で共通の共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。"
             "この端末のconfig.jsonに残る共通の属性は、次のatkの実行で共有設定へ自動で移す。"
             "共有設定に同じ登録があって値が違うときは、他の端末が使っている共有の値を残し、この端末の値は使わない。"
@@ -362,10 +362,10 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "ローカルパスならoriginを解決する。"
             "pathは任意だがprocess-loop対象では同じrepositoryの実在するworktreeが必要。"
             "platformsはlinux,windowsのカンマ区切りで、省略時は両方を対象とする。"
-            "--branchesはoriginに実在するブランチ名のカンマ区切りで、--default-branch（系統を省略したWIの宛先）が必要。"
+            "--branchesはoriginに実在するブランチ名のカンマ区切りで、--default-branch（ブランチを省略したWIの宛先）が必要。"
             "--merge-fromは<取り込む側>=<取り込み元>で、取り込む側のリリース前に取り込み元のマージを求める。"
-            "系統の登録にはpathが必要。"
-            "系統ごとにWIの宛先とprocess-loopの処理対象が分かれる。\n"
+            "ブランチの登録にはpathが必要。"
+            "ブランチごとにWIの宛先とprocess-loopの処理対象が分かれる。\n"
             "復元・後始末: repos removeで登録を削除できる。"
         ),
         "epilog": (
@@ -381,15 +381,15 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "目的: 指定した属性だけを更新して他の属性を保持する。"
             "公開担当は--publisher hereでこの場所、--publisher USER@HOSTでremote_hostsの照会で特定できた場所へ移す。"
             "エージェントはユーザーの指示がある場合だけ--user-instructionを付ける。\n"
-            "利用場面: 編集可否・ローカルパス・検証OS・系統を変えるとき。\n"
+            "利用場面: 編集可否・ローカルパス・検証OS・ブランチを変えるとき。\n"
             "対象と出力: private-notesがある場合、パスとprocess_loop以外の属性は共有設定へ、パスとprocess_loopはこの端末のconfig.jsonへ保存する。"
             "端末側だけに残る共通の属性は、変更のときに共有設定へ移す。"
             "別の端末で登録済みのrepositoryは--pathだけでこの端末のcloneを関連付ける。"
             "パスはcwd起点の絶対パスへ正規化し、originが登録と違うcloneは拒否する。\n"
             "前提: 登録済みの識別子を指定する。"
             "--no-process-loopで対象から外す。"
-            '--branches ""で系統の登録（default_branchの系統と取り込み元を含む）を外す。'
-            "登録から外した系統を宛先に持つWIはblocked_reason=branch-unregisteredで着手不能になる。\n"
+            '--branches ""でブランチの登録（default_branchのブランチと取り込み元を含む）を外す。'
+            "登録から外したブランチを宛先に持つWIはblocked_reason=branch-unregisteredで着手不能になる。\n"
             "復元・後始末: 同じ操作で以前の値を設定できる。"
         ),
         "epilog": (
@@ -415,7 +415,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
         "summary": "リポジトリの登録内容を一覧表示する",
         "description": (
             "リポジトリの登録内容を一覧表示する。\n\n"
-            "目的: edit・path・process_loop・platformsと、系統を登録したrepositoryのbranches・default_branch・merge_fromを確認する。\n"
+            "目的: edit・path・process_loop・platformsと、ブランチを登録したrepositoryのbranches・default_branch・merge_fromを確認する。\n"
             "利用場面: 編集や設定変更の前に扱いを確認するとき。\n"
             "対象と出力: 人の端末では編集可否・process-loopの対象か・検証OSと登録属性を表示する。"
             "公開担当がある場合は端末とJSONの両方にpublisherを表示する。"

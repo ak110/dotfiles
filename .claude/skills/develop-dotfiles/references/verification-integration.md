@@ -12,13 +12,13 @@
 
 1. レーン固有の検証（受入の操作、CIが動かさない画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など、列の検証コマンドが覆わないもの。なければ変更ファイルに当てる最も軽いチェック）を実行する。
 2. `atk lane submit --result <検証とレビューの結果のファイル>`で渡す。
-   枝を送る前に、マージキューと同じ検証コマンド（`scripts/merge_queue_verify.py`。ファイルの行数などの短いチェック、CIが動かさないチェック、条件に当たる候補だけCI全体）で、レーンの先端を確かめる。
+   ブランチを送る前に、マージキューと同じ検証コマンド（`scripts/merge_queue_verify.py`。ファイルの行数などの短いチェック、CIが動かさないチェック、条件に当たる候補だけCI全体）で、レーンの先端を確かめる。
    落ちたら直してcommitし、`実行レビュー`を受けて渡し直す。
 
 渡した後は、マージキュー担当が`.claude/skills/develop-dotfiles/references/merge-queue.md`に従って、最新の`develop`の上でまとめて検証し、入れる。
 落ちた変更は、理由を付けて`high`で戻る。
 
-枝で渡すため、`atk lane submit`の`--run-verification`は使えない（付けると止まる）。
+ブランチで渡すため、`atk lane submit`の`--run-verification`は使えない（付けると止まる）。
 
 - `agent-toolkit/agent_toolkit/_atk/serve/`の画面試験（`browser`の印）は、手順2の中で動くCIが確かめるので、手順1では実行しない。
   ほかの場所の画面試験（`pytools/dirsize_browser_test.py`）を変えた時は、`統合時の検証`が手元で動かす。

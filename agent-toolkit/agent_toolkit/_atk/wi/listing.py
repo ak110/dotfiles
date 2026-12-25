@@ -451,7 +451,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         or getattr(args, "merge_branch", "all") != "all"
     ):
         args.subparser.error(
-            "--selection-candidatesは--state=processableと対象リポジトリ・系統を指定し、他の条件と併用できない"
+            "--selection-candidatesは--state=processableと対象リポジトリ・ブランチを指定し、他の条件と併用できない"
         )
     if candidate_only:
         validate_candidate_branch(args)
