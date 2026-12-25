@@ -170,3 +170,29 @@ def test_lane_started_from_a_removed_selection_file_continues_with_registered_wi
     assert "selection_file" not in _stored(created)
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", _LANE)
     assert code == 0 and deleted["removed"] == [_LANE], stderr
+
+
+def test_surplus_lane_keeps_its_product_and_an_ordinary_lane_never_becomes_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, ordinary, _head = _ready_lane(tmp_path, monkeypatch, capsys, None)
+    assert "subscription_only" not in _stored(ordinary)
+    surplus = "lane-20261207-100000-003"
+    limited = ("--subscription-only", "claude")
+
+    def create(lane_id: str, wis: tuple[str, ...], *options: str) -> tuple[int, dict, str]:
+        names = [argument for name in wis for argument in ("--wi", name)]
+        return _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", lane_id, *names, *options)
+
+    code, created, stderr = create(surplus, (_ADDED,), *limited)
+    assert code == 0 and created["subscription_only"] == "claude", stderr
+    more = "20261207-100000-004.md"
+    code, _result, stderr = create(surplus, (_ADDED, more))
+    assert code == 0 and _stored(created)["subscription_only"] == "claude", stderr
+    assert _stored(created)["wis"] == [_ADDED, more]
+
+    for lane_id, record, option in ((_LANE, ordinary, limited), (surplus, created, ("--subscription-only", "codex"))):
+        before = _stored(record)
+        code, _result, stderr = create(lane_id, (*before["wis"], "20261207-100000-005.md"), *option)
+        assert code == 2 and "後からは変えられない" in stderr
+        assert _stored(record) == before

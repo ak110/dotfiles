@@ -6,6 +6,8 @@
 .process-loop-lane-usage, .process-loop-lane-states > * { white-space: nowrap; }
 .process-loop-lane-usage[data-idle] { color: var(--color-secondary-text); }
 .process-loop-lane-states { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
+.process-loop-lane-states[data-surplus] { grid-column: 1 / -1; align-items: baseline; }
+.process-loop-lane-states .process-loop-lane-usage { color: var(--color-text); font-size: var(--font-size-base); }
 .process-loop-lane-states:empty { display: none; }
 .process-loop-lane-states > [data-state="stopped"] { color: var(--color-warning); font-weight: var(--weight-label); }
 @media (width <= 42rem) {

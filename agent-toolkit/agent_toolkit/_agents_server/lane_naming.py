@@ -43,6 +43,11 @@ def lane_record(cwd: str, inputs: Mapping[str, str] | None = None) -> dict[str, 
     return None
 
 
+def subscription_only(cwd: str, inputs: Mapping[str, str] | None = None) -> str | None:
+    record = lane_record(cwd, inputs)
+    return None if record is None else record.get("subscription_only")
+
+
 def label(record: Mapping[str, typing.Any], role: str) -> str:
     return f"{lane_records.display_lane(dict(record))}-{role}"
 

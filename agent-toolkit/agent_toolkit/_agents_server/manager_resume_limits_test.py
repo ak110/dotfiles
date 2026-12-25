@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import resume_waits
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import claude_usage_limit, stop_reasons
+from agent_toolkit._common import claude_usage_limit, connection_limit, stop_reasons
 from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _OVERLOAD_ERROR,
@@ -24,6 +24,7 @@ from agent_toolkit._testing.agents_server_support import (
     _usage_limit_result,
     _usage_limited_manager,
     _wait_until_terminal,
+    configure_claude_payg,
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -169,6 +170,29 @@ async def test_claude_usage_limit_waits_and_resumes_same_session(
         assert len(client.queries) == 2
         assert limit_type in client.queries[1] and "所定の返却形式" in client.queries[1]
         assert not stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_a_subscription_only_turn_waits_instead_of_using_payg_or_another_product(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    configure_claude_payg(monkeypatch)
+    limit_policies.use(monkeypatch, "claude", wait="never", continue_with="candidate")
+    monkeypatch.setenv(connection_limit.ENV, "claude:subscription")
+    monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0.05)
+    streams = [
+        _rejected_stream("seven_day", None, before_init=False, session_id="claude-fixed"),
+        [AssistantMessage("再開後"), ResultMessage("状態: completed\n結果: 解除後の結果")],
+    ]
+    async with _usage_limited_manager(monkeypatch, streams) as (manager, client, codex):
+        started = await manager.start("execute", "作業する", str(tmp_path))
+        response = await _wait_until_terminal(manager)
+
+        assert response["session_id"] == started["session_id"] == "claude-fixed"
+        assert response["agent_message"] == "状態: completed\n結果: 解除後の結果"
+        assert manager.sessions["claude-fixed"].claude_connection == "subscription"
+        assert len(client.queries) == 2 and codex.start_calls == []
 
 
 @pytest.mark.asyncio

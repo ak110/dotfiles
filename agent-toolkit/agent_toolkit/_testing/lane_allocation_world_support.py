@@ -65,10 +65,10 @@ def lane_arguments(*argv: str) -> argparse.Namespace:
     return parser.parse_args(list(argv))
 
 
-def create_arguments(repo: pathlib.Path, assignment: str, *wis: str) -> argparse.Namespace:
-    return lane_arguments(
-        "create", "--repo", str(repo), "--base-branch", "main", "--lane", assignment, *(f"--wi={name}" for name in wis)
-    )
+def create_arguments(repo: pathlib.Path, assignment: str, *wis: str, surplus: bool = False) -> argparse.Namespace:
+    names = [f"--wi={name}" for name in wis]
+    option = ["--subscription-only=claude"] if surplus else []
+    return lane_arguments("create", "--repo", str(repo), "--base-branch", "main", "--lane", assignment, *names, *option)
 
 
 @dataclasses.dataclass
