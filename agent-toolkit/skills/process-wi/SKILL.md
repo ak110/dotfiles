@@ -13,8 +13,6 @@ description: >
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・`実行レビュー`・取り込み・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
 レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`にある。
 枝で渡されたレーン（`取り込み待ち`）の受領、マージ用AWIの取り込み、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`にある。
-`lane-run`の下調べと実装の手順は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`にある。
-検収の手順は`agent-toolkit:process-wi/references/lane-run/reviewer.md`にある。
 
 ## 主な手順
 

@@ -44,7 +44,7 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 
 ## 配布する設定と除去する旧設定
 
-ユーザー向けの推奨設定は[Claude Codeの推奨設定](../guide/claude-code-settings.md)にある。
+ユーザーが設定を変える手順は[Claude Codeの利用ガイド](../guide/claude-code-guide.md#設定を変える)にある。
 
 - 以前に配布していた`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`と`env.CLAUDE_CODE_AUTO_COMPACT_WINDOW`は、`/autocompact`より優先されて会話の途中で変えられないため、設定更新時に除去する。
 - `/autocompact`が保存するモデルごとの`modelSettings.<モデル>.autoCompactWindow`は、設定更新時に値を問わず除去する（理由は`update_claude_settings.py`の`_strip_model_auto_compact_window`）。

@@ -48,14 +48,14 @@ def test_configures_both_agents_with_basics_only(kind: str, tmp_path: pathlib.Pa
 @pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell 5.1の標準エラー処理を検証する")
 @pytest.mark.parametrize("exit_code", [0, 23])
-def test_daemon_restart_guide_preserves_native_exit(tmp_path: pathlib.Path, exit_code: int) -> None:
+def test_daemon_restart_recipe_preserves_native_exit(tmp_path: pathlib.Path, exit_code: int) -> None:
     powershell = shutil.which("powershell.exe")
     assert powershell is not None
     (tmp_path / "codex.cmd").write_text(
         f'@echo off\n>&2 echo {{"status":"shutdown_requested"}}\necho {{"status":"restarted"}}\nexit /b {exit_code}\n',
         encoding="ascii",
     )
-    guide = (REPO_ROOT / "docs/guide/codex-guide.md").read_text(encoding="utf-8")
+    guide = (REPO_ROOT / "docs/development/operations-codex.md").read_text(encoding="utf-8")
     recipe = guide.split("```powershell\n", 1)[1].split("```", 1)[0]
     strict = "Set-StrictMode -Version Latest\n$ErrorActionPreference = 'Stop'\n$env:PATH = \"$PSScriptRoot;$env:PATH\"\n"
     shell = [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]

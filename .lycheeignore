@@ -3,3 +3,6 @@ https://www\.githubstatus\.com/api/
 
 # Claudeの利用状況画面はログインが必要なため、このURLだけを検査対象から除外する
 ^https://claude\.ai/settings/usage$
+# 自分のリポジトリのファイルは、改名した変更がmasterへ届くまで404になる。
+# ファイルと見出しの実在は`markdown_link_anchor_invariant_test.py`が作業ツリーで確かめる。
+^https://github\.com/ak110/dotfiles/blob/master/

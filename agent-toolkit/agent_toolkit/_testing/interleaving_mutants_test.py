@@ -3,14 +3,16 @@ import types
 import pytest
 
 from agent_toolkit._testing.interleaving_mutants import APPLIED, MissingTarget, Mutant, Mutants, Swap
+from agent_toolkit._testing.interleaving_properties import Property
 
 _VARIABLE = "AGENT_TOOLKIT_EXAMPLE_INTERLEAVINGS_MUTANT"
 _OWNER = types.SimpleNamespace(double=lambda value: value * 2, triple=lambda value: value * 3)
+_EXACT = Property("足さない", "値を足さない", "数が合わない")
 
 
 def _mutants(*tests: str, attribute: str = "double") -> Mutants:
     swaps = tuple(Swap(_OWNER, name, lambda real: lambda value: real(value) + 1) for name in (attribute, "triple"))
-    return Mutants(_VARIABLE, (Mutant("example", "1を足す。", "1多い", swaps, tests),))
+    return Mutants(_VARIABLE, (Mutant("example", "1を足す。", _EXACT, swaps, tests),))
 
 
 @pytest.fixture(autouse=True)

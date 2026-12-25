@@ -28,7 +28,7 @@ from agent_toolkit._common import agents_db, background_priority, display_time, 
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error, report
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
-from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
+from wi_stage_costs_methods import merge_shares
 from wi_stage_costs_period import (
     PLACE_KIND,
     cost_table,
@@ -453,11 +453,8 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         if any(event["at"] is not None and period[0] <= event["at"] <= period[1] for event in instance["integrations"])
     ]
     processed = processed_wis(args.wi_dir, *period) if args.wi_dir else []
-    lane_runs = load_lane_runs(args.state_dir, warnings)
-    run_wis = integrated_wis(lane_runs)
-    by_lane = [wi for wi in processed if wi["name"] not in run_wis]
     price_instances = [instance.copy() for instance in instances]
-    price_unassigned = assign_wis(price_instances, by_lane, sessions, cache)
+    price_unassigned = assign_wis(price_instances, processed, sessions, cache)
     api_cost_result = period_price(
         sessions,
         homes,
@@ -467,7 +464,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
         processed,
         {wi["name"] for wi in price_unassigned},
-        lane_runs,
         merge_shares(price_instances, processed),
         pruned,
         args.wi_dir is not None and args.wi_dir.is_dir(),
@@ -478,7 +474,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
             "quota_efficiency": {"weekly_quota_percent_used": weekly_quota_percent_used(args.state_dir, *period, warnings)},
             "warnings": warnings,
         }
-    unassigned = assign_wis(population, by_lane, sessions, cache)
+    unassigned = assign_wis(population, processed, sessions, cache)
     states = {wi["name"]: wi["state"] for wi in processed}
     lanes = []
     for instance in population:

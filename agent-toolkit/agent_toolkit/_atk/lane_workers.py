@@ -26,7 +26,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.process_identity import recorded_processes
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import lane_run, worktree_usage
+lazy from agent_toolkit._atk import worktree_usage
 
 _OWNER_RECORD = re.compile(r"^所有登録[:：][ \t]*(?P<path>\S.*?)[ \t]*\r?$", re.MULTILINE)
 _LANE_ROLE = re.compile(r"^担当種別[:：][ \t]*レーン担当[ \t]*\r?$", re.MULTILINE)
@@ -129,9 +129,7 @@ def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
 def is_working(lane: Lane) -> bool | None:
     """判定できない時は`None`を返す。使う側は、担当がいないとは扱わない。 pyfltr: allow-comment(判断の理由)"""
     record = dict(lane.record)
-    if any(process.exists() for process in recorded_processes(_read(_reservation(lane)))) or lane_run.is_running(
-        lane.record_path, record
-    ):
+    if any(process.exists() for process in recorded_processes(_read(_reservation(lane)))):
         return True
     phases = _owner_phases(record).values()
     if session_registry.ACTIVE_PHASES.intersection(phases):
@@ -166,7 +164,7 @@ def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:
 
 
 @contextlib.contextmanager
-def reserve(lane: Lane, *, excluded: Collection[str] = (), lane_run_owner: bool = False) -> Generator[None]:
+def reserve(lane: Lane, *, excluded: Collection[str] = ()) -> Generator[None]:
     path = _reservation(lane)
     token = uuid.uuid4().hex
     with _locked(path):
@@ -196,8 +194,6 @@ def reserve(lane: Lane, *, excluded: Collection[str] = (), lane_run_owner: bool 
                 "`atk agents show <session_id>`で読めない理由を確かめる。担当が動いていないと確かめたら、"
                 "そのレーンのWIを`atk wi start-processing`で自分の担当にしてから起動する",
             )
-        if not lane_run_owner and lane_run.is_running(lane.record_path, dict(lane.record)):
-            raise _conflict(lane, "`lane-run`で動作中", "`lane-run`の終了を待ち、その報告を読んでから起動する")
         owner = session_registry.owner_process()
         if owner is None:
             raise RuntimeError("レーン担当の起動を所有するプロセスの識別を取得できない")

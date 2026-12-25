@@ -88,6 +88,8 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_git/environment.py",
             f"{_ATK}/git_sync_interleaving_test.py",
             f"{_ATK}/git_sync_push_retry_bounded_test.py",
+            "agent-toolkit/agent_toolkit/_testing/git_sync_judgment_support.py",
+            "agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py",
             f"{_ATK}/loop/message_box.py",
             f"{_ATK}/loop/message_box_interleaving_test.py",
         ),
@@ -134,6 +136,8 @@ CHECKS = (
             f"{_ATK}/lane_allocation_interleaving_test.py",
             f"{_ATK}/lane_merge_queue.py",
             f"{_ATK}/lane_merge_queue_interleaving_test.py",
+            "agent-toolkit/agent_toolkit/_testing/lane_allocation_judgment_support.py",
+            "agent-toolkit/agent_toolkit/_testing/lane_allocation_world_support.py",
         ),
         candidate=(
             Run(
@@ -294,7 +298,11 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
                 failed.append(check.name)
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))
-        print(f"失敗した網羅検査がある。次の操作: 上の反例を、{skills}の「欠陥と検証の誤りの区別」に従って調べる。")
+        print(
+            f"失敗した網羅検査がある。次の操作: 上の反例を、{skills}と、"
+            ".claude/skills/develop-dotfiles/references/verification-execution.mdの"
+            "「網羅検査の変異と記録」に従って調べる。"
+        )
     return int(bool(failed))
 
 
