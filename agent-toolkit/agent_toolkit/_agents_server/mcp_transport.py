@@ -39,7 +39,6 @@ from agent_toolkit._agents_server.session_errors import (
     START_NOT_CREATED_NEXT_ACTION_KEY,
     CandidatesQuotaExhausted,
     DelegateBackendError,
-    LaunchInputError,
     SessionInitializationTimeoutError,
     StartInputError,
     confirm_before_creation,
@@ -51,7 +50,13 @@ from agent_toolkit._agents_server.tool_arguments import Argument
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
 from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure, with_next_action
+from agent_toolkit._common.next_action import (
+    ActionableError,
+    LaunchInputError,
+    for_error,
+    recover_from_failure,
+    with_next_action,
+)
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 _WAITING_STATUS = {
@@ -380,37 +385,28 @@ class AgentsServerMCP(MCPServer[None]):
 
         metadata.arg_model = type(argument_model.__name__, (argument_model,), {"model_validate": validate_arguments})
 
-    async def call_local_tool(self, name: str, arguments: Mapping[str, Any]) -> CallToolResult:
-        try:
-            return typing.cast(CallToolResult, await self.call_tool(name, dict(arguments)))
-        except ToolError as error:
-            return _refusal(error)
-
     async def _list_registered_tools(
         self, _context: ServerRequestContext[None], _params: PaginatedRequestParams | None
     ) -> ListToolsResult:
         return ListToolsResult(tools=await self.list_tools())
 
-    def _start_metrics(self, params: CallToolRequestParams) -> tool_call_metrics.Call | None:
-        instance = logging_config.current_server_instance()
-        if instance is None:
-            return None
+    def _start_metrics(self, params: CallToolRequestParams, tool: str) -> tool_call_metrics.Call:
         registered = self._tool_manager.get_tool(params.name)
-        tool = params.name if registered is not None else "未登録"
         accepted = registered.fn_metadata.arg_model.model_fields if registered is not None else {}
         ignored = sum(1 for key in params.arguments or {} if key not in accepted) if registered is not None else 0
         mode = None
         if tool == "start":
             arguments = params.arguments or {}
             mode = "引き継ぎ" if arguments.get("handoff_from") else agents_server_tools.start_mode(tool, arguments) or "その他"
-        return tool_call_metrics.Call.start(instance, tool, mode, ignored)
+        return tool_call_metrics.Call.start(logging_config.current_server_instance(), tool, mode, ignored)
 
     async def _call_registered_tool(
         self, _context: ServerRequestContext[None] | None, params: CallToolRequestParams
     ) -> CallToolResult | InputRequiredResult:
+        tool = "未登録" if self._tool_manager.get_tool(params.name) is None else params.name
         call = None
         with contextlib.suppress(Exception):
-            call = self._start_metrics(params)
+            call = self._start_metrics(params, tool)
         result: tool_call_metrics.Result = "unexpected_error"
         input_error: tool_call_metrics.InputError | None = None
         exception_type: str | None = None
@@ -418,17 +414,15 @@ class AgentsServerMCP(MCPServer[None]):
             try:
                 async with self._request_scope(params) if self._request_scope is not None else contextlib.nullcontext():
                     response = await self.call_tool(params.name, params.arguments or {})
-                    if call is not None:
-                        with contextlib.suppress(Exception):
-                            result = _response_result(call.tool, response)
+                    with contextlib.suppress(Exception):
+                        result = _response_result(tool, response)
                     return response
             except BaseException as error:
                 result = "unexpected_error"
-                if call is not None:
-                    with contextlib.suppress(Exception):
-                        result = _exception_result(call.tool, error)
-                        if result == "invalid_input":
-                            input_error = _input_error(call.tool, error)
+                with contextlib.suppress(Exception):
+                    result = _exception_result(tool, error)
+                    if result == "invalid_input":
+                        input_error = _input_error(tool, error)
                 if result == "unexpected_error" and isinstance(error, Exception):
                     exception_type = _unexpected_error_type(error)
                     _LOG.warning(

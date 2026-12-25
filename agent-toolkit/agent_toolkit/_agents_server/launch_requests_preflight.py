@@ -6,7 +6,7 @@ import subprocess
 
 from agent_toolkit._agents_server import child_environment
 from agent_toolkit._common import delivery_class
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._common.rejection import Check
 
 # 委譲先は同じPATHと作業ディレクトリからこれらを解決するため、作業ディレクトリの設定（未trustのmise設定など）で失敗する
@@ -64,7 +64,7 @@ def require_working_directory(cwd: str, session_id: str | None = None) -> None:
             "（前任の会話そのものは新しい場所では再開しない）"
         )
     raise delivery_class.mark(
-        ActionableError(
+        (LaunchInputError if session_id is None else ActionableError)(
             Check.MISTAKE.explain(f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}"),
             next_action=next_action,
         ),

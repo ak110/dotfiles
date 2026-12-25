@@ -120,10 +120,6 @@ def start_failure(error: BaseException | None) -> dict[str, typing.Any] | None:
     return None
 
 
-class LaunchInputError(ActionableError):
-    pass
-
-
 class StartInputError(ActionableError):
     def __init__(
         self,

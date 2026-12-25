@@ -12,9 +12,9 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import admission, logging_config, mcp_transport, tool_call_metrics
-from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted
-from agent_toolkit._common import file_lock, process_tree
+from agent_toolkit._agents_server import admission, launch_requests, logging_config, mcp_transport, tool_call_metrics
+from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted, StartInputError
+from agent_toolkit._common import file_lock, process_tree, state_paths
 from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.next_action import ActionableError
 
@@ -279,3 +279,35 @@ async def test_send_message_separates_input_errors(metrics_path, tmp_path, case,
     _, end = _read(metrics_path)
     assert end["result"] == result
     assert ("exception_type" in end) == (result == "unexpected_error")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "result"),
+    [("full", "full"), ("input", "invalid_input"), ("role", "invalid_input"), ("crash", "unexpected_error")],
+)
+async def test_command_without_server_instance_classifies_and_records_refusals(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, case: str, result: str
+) -> None:
+    monkeypatch.setattr(logging_config, "current_server_instance", lambda: None)
+    server = mcp_transport.AgentsServerMCP("agents_server", instructions="")
+
+    @server.tool()
+    def start() -> None:
+        if case == "full":
+            raise admission.Full(admission.Block("満員"))
+        if case == "input":
+            raise StartInputError("入力がない", next_action="入力を渡す")
+        if case == "role":
+            launch_requests.resolve_task_document_path("general")
+        raise RuntimeError("想定外")
+
+    response = await server._call_registered_tool(None, CallToolRequestParams(name="start", arguments={}))
+
+    assert isinstance(response, CallToolResult) and response.is_error
+    warnings = [record for record in caplog.records if "予期しない失敗" in record.getMessage()]
+    assert len(warnings) == (result == "unexpected_error")
+    start_row, end_row = _read(state_paths.state_dir() / tool_call_metrics.FILE_NAME)
+    assert end_row["result"] == result
+    assert start_row["transport"] == end_row["transport"] == "cli"
+    assert start_row["instance_id"] == end_row["instance_id"]

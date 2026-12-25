@@ -66,13 +66,13 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     if tool == "send_message" and not arguments.get("delivery_id"):
         reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
         arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
-    if agents_db.is_agent_id(arguments.get("session_id")) and tool in {"send_message", "kill", "stop"}:
-        code = _runner_call(tool, arguments)
-        if tool == "send_message" and code == 0 and conversation:
-            send_delivery_ids.release(conversation, "cli", arguments)
-        return code
     logging_config.configure_command_logging()
     try:
+        if agents_db.is_agent_id(arguments.get("session_id")) and tool in {"send_message", "kill", "stop"}:
+            code = _runner_call(tool, arguments)
+            if tool == "send_message" and code == 0 and conversation:
+                send_delivery_ids.release(conversation, "cli", arguments)
+            return code
         result = asyncio.run(_run_tool(tool, arguments, environment))
     finally:
         logging_config.close_logging()
@@ -92,7 +92,8 @@ async def _run_tool(tool: str, arguments: Mapping[str, Any], environment: Mappin
 def _runner_call(tool: str, arguments: Mapping[str, Any]) -> int:
     from agent_toolkit._agents_server.mcp_tools import mcp
 
-    result = asyncio.run(mcp.call_local_tool(tool, arguments))
+    params = CallToolRequestParams(name=tool, arguments=dict(arguments))
+    result = cast("CallToolResult", asyncio.run(mcp._call_registered_tool(None, params)))
     if result.is_error:
         print("\n".join(item.text for item in result.content if item.type == "text"), file=sys.stderr)
         return 1

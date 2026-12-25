@@ -67,7 +67,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.agents_server_tools import LIGHT_ROLES, StartMode
 from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_headings
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import plugin_root
 
@@ -161,7 +161,7 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
             reason = f"指定した役割文書が古いバージョンのagent-toolkitのshare/を参照しています: {task_document}"
             if current is not None:
                 reason += f"。現在の役割文書: {current}"
-            raise ActionableError(reason, next_action="プラグイン更新後は会話を再起動し、新しいスキル本文を読み直す")
+            raise LaunchInputError(reason, next_action="プラグイン更新後は会話を再起動し、新しいスキル本文を読み直す")
         owner = task_documents.role_document_plugin_root(task_document)
         if owner is None:
             return task_document
@@ -177,7 +177,7 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
         if candidate is not None:
             return candidate
     reason = "役割名に区切り文字か`.subagent.md`を含む" if not is_role_name else "役割名に対応する文書が無い"
-    raise ActionableError(
+    raise LaunchInputError(
         Check.MISTAKE.explain(
             f"役割を決められません: {subagent_md_path}（{reason}）。"
             f"受理する役割名: {', '.join([*sorted(LIGHT_ROLES), *_accepted_role_names()])}。委譲先は起動していない。"
@@ -188,12 +188,12 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
 
 def _require_task_document(task_document: pathlib.Path, *, next_action: str) -> None:
     if not task_document.is_file() or not task_document.name.endswith(_TASK_DOCUMENT_SUFFIX):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"役割文書がありません: {task_document}"),
             next_action=next_action,
         )
     if not _is_agent_toolkit_task_document(task_document):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"agent-toolkitの役割文書ではありません: {task_document}"),
             next_action=next_action,
         )
@@ -582,7 +582,7 @@ def delegate_request(
     whole_contract = whole_contract_reference(whole_contract_path=whole_contract_path, launcher_session_id=launcher_session_id)
     present, explicit = delegated_session.parse_prompt_handoff_path(prompt)
     if present and explicit is None:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("引き継ぎ記録先を絶対パスとして読めません。委譲先は起動していない。"),
             next_action="引き継ぎ記録先の行を絶対パスへ直すか、行を削ってstartを再発行する",
         )
@@ -627,7 +627,7 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
         except (OSError, UnicodeError) as error:
             reason = f"UTF-8で読めない（{error}）"
     if reason is not None:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(
                 f"whole_contract_pathの全体作業契約を使えません: {value}: {reason}。委譲先は起動していない。"
             ),
@@ -764,7 +764,7 @@ def task_document_request(
     if on_resolved := ON_TASK_DOCUMENT_RESOLVED.get():
         on_resolved(task_document)
     if any(not isinstance(name, str) or not _REQUIRED_INPUT_NAME_PATTERN.fullmatch(name) for name in extra_params):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("paramsの入力の名前を読めません"),
             next_action="`params`のキーを直す。空白・バッククォート・読点を含めず、先頭と末尾をコロンにしない",
         )

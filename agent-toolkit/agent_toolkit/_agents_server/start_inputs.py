@@ -9,7 +9,7 @@ from agent_toolkit._agents_server import launch_requests, session_errors
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import runtime_environment, task_documents
 from agent_toolkit._common.markdown_headings import without_literal_blocks
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import LaunchInputError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote
 
@@ -142,7 +142,7 @@ def _read_requirement(path: pathlib.Path) -> str:
             raise OSError("通常のファイルではない")
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
-        raise ActionableError(
+        raise LaunchInputError(
             f"投入する要求か共通入力のファイルを読み取れません: {path}: {error}。委譲先は起動していない。",
             next_action="UTF-8の要求ファイルと共通入力の絶対パスを確認して同じstartを再発行する",
         ) from error

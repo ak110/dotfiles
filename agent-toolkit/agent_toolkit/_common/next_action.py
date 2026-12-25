@@ -47,6 +47,10 @@ class ActionableError(ValueError):
         return with_next_action(self.reason, self.next_action)
 
 
+class LaunchInputError(ActionableError):
+    pass
+
+
 def exception_guidance(error: BaseException) -> str:
     action = f"。{NEXT_ACTION_PREFIX}{error.next_action}" if isinstance(error, ActionableError) else ""
     return (diagnostic_redaction.exception_excerpt(error) or type(error).__name__) + action
