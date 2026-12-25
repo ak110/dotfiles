@@ -104,7 +104,7 @@ atk serve
 
 ホストごとのフックの対応範囲は[フックのホスト対応](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md#フックのホスト対応)の対応表を参照。
 
-Claude Codeで応答が終わって入力待ちになったときは、すべてのOSで端末ベルを鳴らす。
+Claude Codeで応答が終わって入力待ちになったときは、すべてのOSで端末ベルを鳴らす（設定はない）。
 
 ## 更新と削除
 
