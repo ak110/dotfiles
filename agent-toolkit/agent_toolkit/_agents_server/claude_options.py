@@ -19,7 +19,7 @@ from agent_toolkit._agents_server.launch_prompts import (
 from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._common import claude_connection as connection_settings
 from agent_toolkit._common import delegated_session as _delegated_session
-from agent_toolkit._common import plugin_environment, runtime_environment, startup_features
+from agent_toolkit._common import plugin_environment, runtime_environment, startup_features, task_documents
 
 _ENV_EMIT_SESSION_STATE_EVENTS = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
 _ENV_THREAD_POOL_SIZE = "UV_THREADPOOL_SIZE"
@@ -28,6 +28,12 @@ _THREAD_POOL_SIZE = "4"
 2026年12月25日のeuryaleでは、担当17人のプールがCPUの順番待ちの約4割を占めた。
 値はlibuvの既定と同じにし、引き継いだ子のコマンドの動作を変えない。
 pyfltr: allow-comment(外部制約)
+"""
+
+_SHORT_CACHE_ROLES = frozenset({"process-loop-audit", "wi-draft-review"})
+"""前の要求から5分を超えて空くことが少なく、1時間の書き込み単価の方が高くつく役割。
+空くことの多い役割を足すと、空いた後の書き直しで逆に高くなる。
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -129,6 +135,7 @@ def _build_options(
     # 軽量起動（探索委譲とシェル実行委譲）は連続する要求の間隔が短く、5分でも失効しないため、書き込み単価の低い
     # 側を選ぶ。
     # 通常起動は配下のサブエージェントへユーザー設定ファイルの指定が届かないため、1時間を明示する。
+    # 本体は`_SHORT_CACHE_ROLES`の役割だけを5分にする。
     # pyfltr: allow-comment(判断の理由)
     lightweight = profile == "lightweight"
     if lightweight:
@@ -136,6 +143,9 @@ def _build_options(
         env["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m"
     else:
         env["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"] = "1h"
+        document = task_documents.launched_task_document(handoff_prompt)
+        if document is not None and document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) in _SHORT_CACHE_ROLES:
+            env["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m"
     options: dict[str, Any] = {
         "cwd": cwd,
         "model": model,
