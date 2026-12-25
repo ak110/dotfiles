@@ -83,7 +83,6 @@ def _npm_install(root: pathlib.Path, package: str) -> pathlib.Path:
     return link / "index.js"
 
 
-@pytest.mark.usefixtures("share_mise_storage")
 def test_prepare_requires_resolvable_dependencies(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     base = tmp_path / "python"
