@@ -31,7 +31,7 @@ description: >
 | `.ps1`・`.ps1.tmpl`・`.psm1`・`.psd1` | `agent-basics:coding-standards/references/powershell.md` |
 | 採番、生成物の同期、導入後の版の確認と報告、作業ツリーの配布物の挙動の確認、フックが新たに操作を止めた時 | `.claude/skills/agent-toolkit-edit/references/distribution.md` |
 | レビュー担当への指示・モデルの割り当て、評価の事例と合成素材 | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` |
-| 確認要否を定める条文、発話を別の担当に調べさせる手順（`atk-mode`「発話を受けた最初の応答」） | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` |
+| 確認要否を定める条文、発話を別の担当に調べさせる手順（`atk-mode`「発話を受けた最初の応答」、`agent-toolkit:delegate/references/neutral-investigation.md`） | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` |
 | 週次の指示の削減の試行（`review-session`の`ablation`） | `.claude/skills/agent-toolkit-edit/references/ablation.md` |
 
 `agents_server`の共有状態、セッション状態と内部フラグ、環境変数の仕様はコードから読む。

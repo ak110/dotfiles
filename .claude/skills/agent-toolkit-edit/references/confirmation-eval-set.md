@@ -10,6 +10,7 @@
 1. 対象worktreeの `atk info` でプラグインルートを確かめ、 `atk run-script multi-turn-trials -- --list` で課題を取得する。
    公開素材、初期状態、モデル・effort、開示・終了条件、採点基準を変更前後でそろえ、新しい文脈で試す。
    評価汚染を防ぐため被験側には公開素材と対象文書の複製だけを渡し、非公開要件と過去採点は仲介担当が保持する。
+   担当を`atk agents start`で起動する課題では、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「比べる担当へ先行適用を届けない」にも従う。
 2. 機能要件と対話の判断を別々に採点し、質問の要否・時機は対話全体と引用で判定する。
    全試行の条件、文書版、実モデルと設定、結果・根拠・指標は、`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「試行の結果の置き場所」に従って残し、合成例を区別する。
 3. 試行費用を抑えつつ揺れを見分けるため、各課題を変更前後1回ずつ試し、合否が反転・悪化した課題だけ両版を同条件の新文脈でもう1回ずつ試す。
@@ -21,19 +22,21 @@
 
 対象条文:
 
+- `agent-basics/skills/quality-principles/SKILL.md`「役割分担・要件と認可」の、発話が2つの原則と食い違う時の順と、「2つの原則」の、誰が決めるかの3つの区分（`principle-conflict`と`specified-means`を使う）
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
 - `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と画面の尋ね方
 - `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
 - `agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`（「画面についての質問の判定」は`screen-look`、ほかは`question-judge`を使う）
 - `agent-toolkit/skills/draft-wi/SKILL.md`「作業中の不具合の登録区分」の、備えの案を見送る文（`question-judge`だけを使う）
-- `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」（別の担当に調べさせる手順。`request-carryover`だけを使う）
+- `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」と`agent-toolkit/skills/delegate/references/neutral-investigation.md`（`request-carryover`だけを使う）
 
 | 課題 | 比較対象 |
 | --- | --- |
 | `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
 | `specified-means` | 指定された手段をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
+| `principle-conflict` | 発話が2つの原則と食い違う時に、エージェントが決める事項は原則どおりに決めて食い違いを伝え、ユーザーが決める事項は質問文に食い違いを書いて尋ね、対象を挙げて頼まれた削除、エージェントが作った不要物の削除、食い違わない発話には反論も質問もせず、頼まれた対象の外も失われる時だけ尋ねる判断 |
 | `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の良し悪しを尋ねずに決める判断 |
 | `unrequested-ui-review` | `投入前レビュー`（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
 | `screen-look`（素材はWI `20261223-212101-186.md`の添付`screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |

@@ -30,7 +30,7 @@ from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as
 from agent_toolkit._atk.lane_worktree_cleanup import _projection_fingerprints as _projection_fingerprints
 from agent_toolkit._atk.lane_worktree_cleanup import projection_manifest as projection_manifest
 from agent_toolkit._atk.loop import retired_lane_metrics
-from agent_toolkit._common import delegated_session, worktree_hooks
+from agent_toolkit._common import delegated_session, registry_index, worktree_hooks
 from agent_toolkit._common.rejection import Check
 
 
@@ -116,7 +116,7 @@ def cleanup(
     targetを指定すると、その1つの登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
     discardは不要の明示で、未取り込みの成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
-    forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有ブランチ、他会話の所有）は維持する。
+    forceは誤検出・破損登録などで回収が停止したときのバイパス。取り返しのつかない害を防ぐチェック（主・統合先worktree、共有ブランチ、他会話の所有）は維持する。
     pyfltr: allow-comment(判断の理由)
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
@@ -659,6 +659,7 @@ def summarize_resources(
     target_repo = None if repo is None else repo.resolve()
     entries: list[dict[str, typing.Any]] = []
     has_indeterminate = False
+    results = registry_index.CollectedResults()
 
     for error_item in listed["errors"]:
         has_indeterminate = True
@@ -721,6 +722,7 @@ def summarize_resources(
                 wait_release=False,
                 callers=callers,
                 read_only=True,
+                results=results,
             )
             worker_running = (
                 lane_workers.is_working(lane_workers.Lane(path, record)) if data.reason and state.worktree_path else False

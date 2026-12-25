@@ -7,12 +7,14 @@ import sys
 
 lazy import numpy as np
 lazy import tqdm
-lazy from bashplotlib.histogram import plot_hist
 
 from pytools._internal.cli import enable_completion, setup_logging
 lazy from pytools.imageconverter import open_image_with_exif
 
 logger = logging.getLogger(__name__)
+
+_BINS = 20
+_HEIGHT = 20
 
 
 def main() -> None:
@@ -49,11 +51,27 @@ def _do_dir(target_dir: pathlib.Path) -> None:
         sys.exit(1)
     width_list = np.array(width_list)
     height_list = np.array(height_list)
-    plot_hist(width_list, title="width", bincount=20, showSummary=True)
-    plot_hist(height_list, title="height", bincount=20, showSummary=True)
+    _print_histogram(width_list, "width")
+    _print_histogram(height_list, "height")
 
     sizes = np.sqrt(width_list * height_list)
-    plot_hist(sizes, title="sqrt(width * height)", bincount=20, showSummary=True)
+    _print_histogram(sizes, "sqrt(width * height)")
+
+
+def _print_histogram(values: np.ndarray, title: str) -> None:
+    counts, _ = np.histogram(values, bins=_BINS)
+    top = int(counts.max())
+    lines = min(top, _HEIGHT)
+    label_width = len(str(top))
+    print(f"\n{title}\n")
+    for line in range(lines, 0, -1):
+        level = 1 + top * (line - 1) // lines
+        print(f"{level:>{label_width}}| {''.join('o' if count >= level else ' ' for count in counts)}".rstrip())
+    print(f"{'':>{label_width}}  {'-' * _BINS}")
+    print(f"observations: {len(values)}")
+    print(f"min value: {values.min():f}")
+    print(f"mean: {values.mean():f}")
+    print(f"max value: {values.max():f}")
 
 
 if __name__ == "__main__":

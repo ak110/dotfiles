@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, ReadOnly, TypedDict, cast
 
 from agent_toolkit._agents_server import (
@@ -148,7 +148,11 @@ def list_groups(
         if human
         else ([root_session_id] if root_session_id else [])
     )
-    groups = [(root_id, load_sessions(root_id)) for root_id in root_ids]
+    if human:
+        agent_rows = agents_db.rows_by_owner(unsettled=not include_terminated)
+        groups = [(root_id, load_sessions(root_id, agent_rows=agent_rows.get(root_id, ()))) for root_id in root_ids]
+    else:
+        groups = [(root_id, load_sessions(root_id)) for root_id in root_ids]
     groups = _with_running_registry_sessions(groups, root_session_id=root_session_id, logical_owner=logical_owner, human=human)
     if not human and logical_owner is not None:
         groups = _list_logical_children(logical_owner, root_session_id, groups)
@@ -435,8 +439,10 @@ def _elapsed(start: object, end: object) -> str | None:
     return f"{seconds}s"
 
 
-def load_sessions(root_session_id: str, *, owner_status_file: str | None = None) -> list[ListingRow]:
-    by_id = status_reader.load_root(root_session_id, owner_status_file=owner_status_file).sessions
+def load_sessions(
+    root_session_id: str, *, owner_status_file: str | None = None, agent_rows: Sequence[dict[str, Any]] | None = None
+) -> list[ListingRow]:
+    by_id = status_reader.load_root(root_session_id, owner_status_file=owner_status_file, agent_rows=agent_rows).sessions
     for session in by_id.values():
         if agents_db.is_agent_id(session["session_id"]):
             add_output_activity(session)

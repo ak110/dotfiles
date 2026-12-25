@@ -18,6 +18,7 @@ import {
   answerWord, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
 import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
   loadEntriesAfterChange
@@ -231,6 +232,7 @@ export async function saveEntry() {
     return;
   }
   if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
+  const savedText = entry => `${key}の入力は保存済みです。${maskedSentNotice(entry, payload)}`;
   const changesAttachments = editAttachments.changed();
   const draft = editDraft.sent();
   const matchesSaved = draft.confirm(entry => !byId('edit-panel').hidden && byId('edit-content').value === content &&
@@ -239,12 +241,12 @@ export async function saveEntry() {
   try {
     await (runDetailMutation('save', byId('save-entry-button'),
       timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
-    `${key}を保存しました。`, null, matchesSaved));
+    result => `${key}を保存しました。${maskedNotice(result)}`, null, matchesSaved, savedText));
   } catch (error) {
     if (error.payload?.code === 'edit_conflict' || changesAttachments && error.status === 400) {
       const entry = await readCurrentMutationEntry(sent);
       if (entry && matchesSaved(entry)) {
-        await finishDetailMutation(sent, `${key}の入力は保存済みです。`);
+        await finishDetailMutation(sent, savedText(entry));
         return;
       }
       if (entry && entry.content === payload.expected_content && refreshEditAttachments(entry)) {
@@ -321,8 +323,11 @@ export async function saveAnswer() {
       return await request(latest);
     }
   });
-  const showSent = (message, result) => shownInOpenDetail(sent, message,
-    () => displaySentAnswer(result?.entry ?? wiState.currentEntry, message));
+  const showSent = (message, result) => {
+    const entry = result?.entry ?? wiState.currentEntry;
+    const notice = maskedSentNotice(entry, payload);
+    return shownInOpenDetail(sent, message + notice, () => displaySentAnswer(entry, message, notice));
+  };
   try {
     await (runDetailMutation('answer', byId('save-answer-button'), send, result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :

@@ -29,8 +29,6 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/refine-prompt"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/export-session"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/session-review-dotfiles"), datetime.date(2026, 8, 7)),
-        cleanup_paths.RemovedPath(Path("skills/add-feedback"), datetime.date(2026, 7, 8)),
-        cleanup_paths.RemovedPath(Path("skills/process-feedbacks"), datetime.date(2026, 7, 8)),
         cleanup_paths.RemovedPath(Path("skills/sync-cross-project"), datetime.date(2026, 9, 13)),
         cleanup_paths.RemovedPath(Path("skills/ak110-projects-operations"), datetime.date(2026, 11, 1)),
         cleanup_paths.RemovedPath(
@@ -71,10 +69,6 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         ),
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-reviews"), datetime.date(2026, 12, 18)),
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-testing"), datetime.date(2026, 12, 18)),
-        cleanup_paths.RemovedPath(Path("rules/agent-toolkit/02-claude-code.md"), datetime.date(2026, 7, 14)),
-        cleanup_paths.RemovedPath(Path("rules/agent-toolkit/03-styles.md"), datetime.date(2026, 7, 14)),
-        cleanup_paths.RemovedPath(Path("rules/agent-toolkit/04-terminology.md"), datetime.date(2026, 7, 14)),
-        cleanup_paths.RemovedPath(Path("skills/autopilot"), datetime.date(2026, 7, 14)),
         cleanup_paths.RemovedPath(Path("rules/agent-toolkit/02-collaboration.md"), datetime.date(2026, 7, 26)),
         cleanup_paths.RemovedPath(Path("rules/agent-toolkit/03-claude-code.md"), datetime.date(2026, 7, 26)),
         cleanup_paths.RemovedPath(Path("rules/agent-toolkit/04-styles.md"), datetime.date(2026, 7, 26)),
@@ -84,8 +78,6 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
     ],
     Path.home() / ".codex": [
         cleanup_paths.RemovedPath(Path("agent-toolkit/agents"), datetime.date(2026, 9, 3)),
-        cleanup_paths.RemovedPath(Path("skills/plan-impl"), datetime.date(2026, 7, 11)),
-        cleanup_paths.RemovedPath(Path("skills/plan-codex-review"), datetime.date(2026, 7, 11)),
         cleanup_paths.RemovedPath(Path("skills/refine-prompt"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/export-session"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/session-review-dotfiles"), datetime.date(2026, 8, 7)),

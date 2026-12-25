@@ -30,6 +30,7 @@ lazy from agent_toolkit._common.delegated_session import (
 )
 lazy from agent_toolkit._common.runtime_inserted import is_subagent_hand_back
 lazy from agent_toolkit._common.session_state import (  # noqa: E402
+    COMPLETION_DIALOGUE_KEY,
     set_process_wi_invoked,
     update_state,
 )
@@ -193,6 +194,8 @@ def main(payload_text: str) -> int:
         if not is_codex:
             session_title.observe_skill(session_id, full_name, arguments)
 
+        if is_normal_prompt and (dialogue := skill_modes.ends_with_report(typed_name, full_name)) is not None:
+            update_state(session_id, lambda state: {**state, COMPLETION_DIALOGUE_KEY: dialogue})
         if named_work in skill_modes.AUTONOMOUS_WORKS:
             update_state(session_id, set_process_wi_invoked)
 

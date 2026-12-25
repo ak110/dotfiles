@@ -129,27 +129,6 @@ _REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]
     removal_registry.Registered(
         (
             "autoMode.allow",
-            "自律実行系CLIからの間接起動セッションの完遂条件を満たしたときの正当な自律終了操作",
-        ),
-        datetime.date(2026, 7, 16),
-    ),
-    removal_registry.Registered(
-        (
-            "autoMode.allow",
-            "呼び出し元スキルから明示的に呼ばれた場合、またはユーザーがSkill名を明示指定した場合の正当な自律終了操作",
-        ),
-        datetime.date(2026, 7, 16),
-    ),
-    removal_registry.Registered(
-        (
-            "autoMode.allow",
-            "自律終了再促フックからの誘導・ユーザーのSkill名明示指定のいずれか",
-        ),
-        datetime.date(2026, 7, 16),
-    ),
-    removal_registry.Registered(
-        (
-            "autoMode.allow",
             "ak110の個人リポジトリ（dotfiles, pytilpack",
         ),
         datetime.date(2026, 8, 16),

@@ -4,6 +4,7 @@ import tempfile
 
 import markdown_it
 
+from agent_toolkit._atk import secret_values
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
@@ -55,6 +56,10 @@ def entry_text(body: str) -> str:
     return "\n\n".join(post_text(post) for post in uwi_thread.parse(body).posts)
 
 
+def _saved_as(saved: bytes, source: bytes) -> bool:
+    return saved in (source, attachments.mask(source, secret_values.collect()))
+
+
 def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | None = None) -> attachments.Changes | None:
     kept = {path.name: path for path in saved or []}
     added: list[tuple[str, bytes]] = []
@@ -66,7 +71,7 @@ def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | N
                 missing.append(name)
             continue
         data = attachments.read_source(source)
-        if name not in kept or kept[name].read_bytes() != data:
+        if name not in kept or not _saved_as(kept[name].read_bytes(), data):
             added.append((name, data))
     if missing:
         raise WebInputError(
@@ -75,6 +80,7 @@ def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | N
         )
     if not added:
         return None
-    with tempfile.TemporaryDirectory() as scratch, attachments.Changes(added=added).applied(pathlib.Path(scratch), "check.md"):
+    checked = attachments.Changes(added=added, reports=False)
+    with tempfile.TemporaryDirectory() as scratch, checked.applied(pathlib.Path(scratch), "check.md"):
         pass
     return attachments.Changes(added=added)

@@ -5,7 +5,7 @@ import time
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, secret_values
 from agent_toolkit._atk.wi import attachments, bulk_sync, sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository as git
@@ -127,11 +127,41 @@ def test_accepts_up_to_fixed_limit(tmp_path: pathlib.Path) -> None:
     assert (tmp_path / "attachments/cumulative-bytes").read_text(encoding="ascii") == _RETIRED_RECORD
 
 
-def test_rejects_secret(tmp_path: pathlib.Path) -> None:
+_SECRET = "k7Qz" * 5
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp932", "utf-16", "utf-16-be", "utf-32", "utf-32-be"])
+def test_text_secret_is_saved_hidden(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], encoding: str) -> None:
     source = tmp_path / "log.txt"
-    source.write_text("password=k7Qzk7Qzk7Qzk7Qzk7Qz", encoding="utf-16")
-    with pytest.raises(ValueError, match="秘匿値"):
+    source.write_bytes(f"# 記録\r\npassword={_SECRET}\r\n終了コード0\r\n".encode(encoding))
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    marker = secret_values.marker(secret_values.CREDENTIAL_NAME)
+    if encoding == "cp932":
+        assert saved.read_bytes() == source.read_bytes().replace(_SECRET.encode(), marker.encode())
+    else:
+        assert saved.read_bytes().decode(encoding) == f"# 記録\r\npassword={marker}\r\n終了コード0\r\n"
+    assert capsys.readouterr().err == "情報: 秘匿値を伏せて保存した: log.txt\n"
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+@pytest.mark.parametrize("before", ["接続先は", "値は", "（", "：", "入"])
+@pytest.mark.parametrize(
+    "form", ["https://user:{}@host/db です", "Bearer {} を使う", "Authorization: token {}", "API_TOKEN={}。"]
+)
+def test_secret_right_after_japanese_is_hidden(tmp_path: pathlib.Path, before: str, form: str, encoding: str) -> None:
+    source = tmp_path / "log.txt"
+    source.write_text(before + form.format(_SECRET), encoding=encoding)
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    marker = secret_values.marker(secret_values.CREDENTIAL_NAME)
+    assert saved.read_text(encoding=encoding) == before + form.format(marker)
+
+
+def test_binary_secret_is_rejected_without_changing_the_file(tmp_path: pathlib.Path) -> None:
+    source = tmp_path / "archive.bin"
+    source.write_bytes(b"\x00\x01\xff" + f"password={_SECRET}\n".encode() + b"\x00\x02")
+    with pytest.raises(ValueError, match="文字でない添付に秘匿値"):
         attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    assert not attachments.paths(tmp_path, _NAME)
 
 
 @pytest.mark.parametrize(

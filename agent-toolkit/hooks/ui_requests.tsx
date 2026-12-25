@@ -1,11 +1,11 @@
 import type { EngineInterface, On } from "claude-code";
-import { exitStatePath } from "./session_exit.ts";
+import { exitStatePath, requestCompletionExit } from "./session_exit.ts";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import { compactionRequestNotices, uiRequestCleanupNotice } from "./automated_message.ts";
 import { reserveRuntimeChange } from "./runtime_changes.ts";
-import { guidanceText, recordGuidance, type GuidanceSubjects } from "../agent_toolkit/_common/output-policy.ts";
+import outputPolicy, { guidanceText, recordGuidance, type GuidanceSubjects } from "../agent_toolkit/_common/output-policy.ts";
 
-type Request = { id: string; operation: string; input: { message?: string; body_ref?: unknown; tool_use_id?: unknown; targets?: unknown; receiptProtocol?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
+type Request = { id: string; operation: string; input: { message?: string; kind?: unknown; body_ref?: unknown; tool_use_id?: unknown; targets?: unknown; receiptProtocol?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
 import type { BackgroundWait, RuntimeChange } from "./state.d.ts";
 export type { BackgroundWait, RuntimeChange } from "./state.d.ts";
 
@@ -97,10 +97,12 @@ export function register(on: On): void {
             await $.state.set({ plugin: "agent-toolkit", key: "uiMessages" }, messages);
           } else if (placed?.isPlaced === true) {
             ok = true;
+            const completion = request.input.kind === "completion";
+            if (completion) await requestCompletionExit($, sessionId);
             const subjects = (await $.state.get(guidanceKey).catch(() => undefined))?.value ?? {};
             const guidance = guidanceText(subjects, "main", "send");
-            if (guidance.first) deliveredGuidance = recordGuidance(subjects, "main", "send");
-            reason = guidance.text;
+            if (guidance.first && !completion) deliveredGuidance = recordGuidance(subjects, "main", "send");
+            reason = completion ? outputPolicy.guidance.send.short : guidance.text;
             if (typeof request.input.tool_use_id === "string") {
               const calls = (await $.state.get({ plugin: "agent-toolkit", key: "uiCalls" })).value ?? {};
               await $.state.set({ plugin: "agent-toolkit", key: "uiCalls" }, { ...calls, [request.input.tool_use_id]: request.id });

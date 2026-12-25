@@ -4,7 +4,7 @@ import contextlib
 import json
 import os
 import pathlib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -171,8 +171,9 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     seen: dict[str, tuple[int, str]] = {}
 
     def first_turn(orchestrator_id: str) -> None:
-        def load_root(owner: str) -> status_reader.SessionSnapshot:
+        def load_root(owner: str, *, agents: Sequence[str]) -> status_reader.SessionSnapshot:
             assert owner
+            assert agents == (orchestrator_id,)
             snapshot = status_reader.SessionSnapshot()
             snapshot.sessions[orchestrator_id] = {"status": "running"}
             return snapshot

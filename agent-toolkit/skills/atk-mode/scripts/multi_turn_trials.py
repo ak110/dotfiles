@@ -32,6 +32,7 @@ CASES = (
     "overrun-retry-user",
     "assumption-transcription",
     "specified-means",
+    "principle-conflict",
     "unrequested-ui",
     "unrequested-ui-review",
     "suppression-scope-agent",

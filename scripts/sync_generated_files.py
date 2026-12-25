@@ -26,7 +26,8 @@ from pytools._internal.common import atomic_write_text
 REPO_ROOT = Path(__file__).resolve().parent.parent
 QUALITY_TARGETS = (
     ("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),
-    ("agent-toolkit/skills/atk-mode/SKILL.md", "principles", "9つの原則", 2),
+    ("agent-toolkit/skills/atk-mode/SKILL.md", "principles", "2つの原則", 2),
+    ("agent-toolkit/skills/atk-mode/SKILL.md", "cautions", "原則を当てはめる時の注意", 2),
     ("agent-toolkit/skills/delegate/references/subagent.md", "environment", "任されたディレクトリの開発環境", 3),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "environment", "任されたディレクトリの開発環境", 3),
     ("agent-toolkit/skills/process-wi/references/lane.md", "verification-result", "検証結果の書き方", 3),
@@ -36,6 +37,7 @@ QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
 QUALITY_SOURCES = {
     "result": QUALITY_SKILL,
     "principles": QUALITY_SKILL,
+    "cautions": QUALITY_SKILL,
     "environment": QUALITY_SKILL,
     "verification-result": "agent-toolkit/skills/exec-review/SKILL.md",
     "review-response": "agent-toolkit/skills/exec-review/references/fix.md",

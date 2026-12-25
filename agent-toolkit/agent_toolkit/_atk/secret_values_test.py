@@ -381,7 +381,10 @@ _IRREGULAR = "s3cr3t-Value_0123456789abcdefXYZ"
 
 
 def _contains(text: str) -> bool:
-    return secret_values.contains(text, secret_values.collect())
+    catalog = secret_values.collect()
+    stored = secret_values.redact_for_storage(text, catalog)
+    assert secret_values.redact_for_storage(stored, catalog) == stored
+    return stored != text
 
 
 @pytest.mark.parametrize(
@@ -443,6 +446,7 @@ def test_ordinary_text_with_secret_like_names_is_not_a_secret(text):
 )
 def test_irregular_values_and_known_formats_are_secrets(text):
     assert _contains(text)
+    assert _IRREGULAR not in secret_values.redact_for_storage(text, secret_values.collect())
 
 
 def test_registered_value_is_a_secret_wherever_it_is_written(monkeypatch):

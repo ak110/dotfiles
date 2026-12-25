@@ -54,6 +54,7 @@
 - process-loop-supervisor: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。流れの試験で届く）
 - process-loop-orchestration: 当てる（書き手は1つだが、外部の操作の失敗・待ち・停止要求の組み合わせが多く、12月9日と10日の異常終了と止まり続けは個別の試験が届かない組で起きた）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
+- dialogue-completion-exit: 当てない（1つの会話の中の逐次の処理で、終了の途中に入力が届く順序は`session_exit.test.ts`が1つずつ確かめる）
 - process-loop-selection・wi-add-sync: 当てる（所有とWIの同期の競合）
 - agents-delegation: 当てる（委譲の受領、担当のプロセスの終わりと依頼の競合）
 - process-loop-lanes: 当てる（並行する取り込みと回収で作業を失う害が大きく、修正が最も集中し、試験は順序の一部しか届かない）。
@@ -62,6 +63,9 @@
 ## 載せた流れと外した流れ
 
 - ユーザーが別環境へWIを移すbatで使う`atk wi list --pull`・`show --all --skip-pull`・`rm --all --skip-pull`を、ユーザーの要望で流れ`wi-transfer`として載せた（2026年12月7日）。
+- 対話の完了報告から自動の終了までを、流れ`dialogue-completion-exit`として載せた（2026年12月25日）。
+  終了の手順とチェックが別の改稿で欠け、報告も終了もされなくなったためである。
+  画面側のフックの試験（`claude plugin test`）はCIで動かないため、流れの試験は、表示の後の要求、Stopの承認、終了の実行を実際のコードのままNodeとPythonで通す。
 - オーケストレーターが質問で止まらないことは、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、載せない。
 - update-dotfilesのランチャーからchezmoi・post-applyまでを1本で通す確認は、pytestではなくCIのステップ（`scripts/check_update_dotfiles_upgrade.py`）が持つため、流れの試験は公開コマンドごとの試験にした。
 - process-loop画面の実描画の試験（`browser`の印）は通常のpytestで動かないため、流れの試験はAPIの試験にした。

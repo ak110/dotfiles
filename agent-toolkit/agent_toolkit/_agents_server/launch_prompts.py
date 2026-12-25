@@ -32,7 +32,7 @@ SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 
 
 NOTICE_HEADING = message_format.DELEGATE_NOTICE_HEADING
-CONSTRAINTS_HEADING = "硬い制約"
+PRINCIPLES_HEADING = "判断の原則"
 IMMEDIATE_NOTICE_HEADING = "確認事項の即時通知"
 CLAUDE_AGENT_NOTICE_HEADING = "Claude CodeのAgentツールで委譲された場合"
 SERVER_NOTICE_HEADING = "agents_serverで委譲された場合"
@@ -146,8 +146,8 @@ def base_instructions() -> str:
     return _body(2, NOTICE_HEADING)
 
 
-def _hard_constraints() -> str:
-    return f"## {CONSTRAINTS_HEADING}\n\n{_body(2, CONSTRAINTS_HEADING)}"
+def _principles() -> str:
+    return f"## {PRINCIPLES_HEADING}\n\n{_body(2, PRINCIPLES_HEADING)}"
 
 
 def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
@@ -170,7 +170,7 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
     if kind == "explore":
         role += f"\n\n{EXPLORE_CAPABILITIES}"
     scope = _body(3, "作業対象と認可", within=_section(2, "委譲時の厳守事項"))
-    sections = [_hard_constraints(), scope, role, result_contract()]
+    sections = [_principles(), scope, role, result_contract()]
     if not notice_in_base:
         sections.insert(0, base_instructions())
     return _normative("\n\n".join(sections), kind=kind)

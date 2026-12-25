@@ -100,7 +100,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 ## 所要時間と完成条件
 
-本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを原則180分以内に収める（別cwdのall-reposのオーケストレーターも同じ。見直しは`agent-basics:quality-principles/SKILL.md`の原則2）。
+本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを原則180分以内に収める（別cwdのall-reposのオーケストレーターも同じ。見直しは`agent-basics:quality-principles/SKILL.md`のQCDの原則）。
 目標と実績を比べて超過した工程と原因を記録し、繰り返す遅れや削れる負担の改善策は、既存WIへ追記するか`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録する。
 
 1レーンの件数と費用の要件は`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
