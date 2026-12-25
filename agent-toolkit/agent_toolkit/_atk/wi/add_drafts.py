@@ -12,7 +12,13 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames, frontmatter, layout
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
-from agent_toolkit._atk.wi.constants import WI_COOLDOWN_RECHECK_KEY, WI_OWNER_KEY, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import (
+    WI_COOLDOWN_RECHECK_KEY,
+    WI_OWNER_KEY,
+    WI_TYPE_AWI,
+    WI_TYPE_UWI,
+    WI_UPSTREAM_RELEASES_KEY,
+)
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
@@ -112,6 +118,8 @@ def retry_fingerprint(namespace: str, data: dict[str, object], body: str) -> str
     varying = {"target_commit", WI_OWNER_KEY}
     if WI_COOLDOWN_RECHECK_KEY in data:
         varying |= {"cooldown_until", WI_COOLDOWN_RECHECK_KEY}
+    if WI_UPSTREAM_RELEASES_KEY in data:
+        varying.add("cooldown_until")
     stable = {key: value for key, value in sorted(data.items()) if key not in varying}
     content = frontmatter.normalize_newlines(frontmatter.serialize_frontmatter(stable, body))
     return hashlib.sha256(f"{namespace}\0{content}".encode()).hexdigest()

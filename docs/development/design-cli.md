@@ -371,7 +371,8 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
   - FILENAMEを省略した場合は、inbox配下でファイル名順が最大の項目を$EDITORで開く。
   - 非対話の本文編集には`--body-file`を使う。
   - `--cooldown-until`はinbox・processing・holdのAWIへ既知の時刻をタイムゾーン付きISO 8601日時で渡して期限を設定し、根拠の`--cooldown-reason`を必須とする。
-  - `--recheck`は時刻の分からない外部の出来事を待つ再確認の期限（24時間後）を付けて待ち直した回数を1増やし、本文に`## 再確認の手順`を要する。
+  - `--wait-release`はPyPIかnpmの新しい版の公開を待たせ、本文に`## 再確認の手順`を要する（[状態と依存](design-wi.md#状態と依存)）。
+  - `--recheck`はほかの時刻の分からない外部の出来事を待つ再確認の期限（24時間後）を付けて待ち直した回数を1増やし、本文に`## 再確認の手順`を要する。
   - 作業で解ける条件は担当の割り当てか依存で表す。
   - 手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。
   - 空文字列の`--cooldown-until`で期限・根拠・再確認の回数を解除する。

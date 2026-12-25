@@ -27,6 +27,10 @@ _FIELD_USES = {
         "progress_statusの要対応とlisting",
         "時刻の分からない出来事を待ち直した回数を数え、待ち直しの続く項目をユーザーへ示す。手入力しない",
     ),
+    "upstream_releases": (
+        "定期の仕事upstreamとlisting",
+        "待つパッケージと確かめ終えた版を残し、新しい版が取り込めるようになった時だけ着手の候補へ戻す。手入力しない",
+    ),
     "lease": ("leaseのjudgeとreconcile", "旧版が書いた期限付きの所有を読み、期限で戻すか所有へ移す。手入力しない"),
     "legacy_operation_approval": ("operation_permissionsの旧承認処理", "旧形式の承認の消費を記録する。手入力しない"),
     "merge_branch": ("merge_verification", "取り込むブランチを識別する"),

@@ -310,7 +310,7 @@ MAIN_OPTIONS: dict[str, tuple[str, ...]] = {
     "atk wi edit": ("--append", "--body-file", "--detail", "--dry-run"),
     "atk wi adopt": ("--note", "--note-file", "--commit"),
     "atk wi reject": ("--note", "--note-file"),
-    "atk wi return-to-inbox": ("--cooldown-until", "--cooldown-reason", "--recheck"),
+    "atk wi return-to-inbox": ("--cooldown-until", "--cooldown-reason", "--recheck", "--wait-release"),
 }
 _FORM_WIDTH = 150
 

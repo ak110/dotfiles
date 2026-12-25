@@ -39,6 +39,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
     WI_TYPES,
+    WI_UPSTREAM_RELEASES_KEY,
     priority_field,
 )
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
@@ -167,6 +168,8 @@ def _owner_suffix(view: OwnerView, name: str, metadata: Mapping[str, object]) ->
 
 
 def _cooldown_basis(metadata: Mapping[str, object]) -> str:
+    if releases := _waits.release_wait(metadata):
+        return f"{WI_UPSTREAM_RELEASES_KEY}={','.join(releases)}"
     recheck = metadata.get(WI_COOLDOWN_RECHECK_KEY)
     if recheck is not None:
         return f"cooldown_recheck={recheck}"

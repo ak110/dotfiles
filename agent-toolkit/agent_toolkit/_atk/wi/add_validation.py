@@ -169,6 +169,7 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "cooldown_reason": "--cooldown-untilと一緒に--cooldown-reasonで指定する",
     "cooldown_count": "指定せずに除く。見送りの回数はatkが記録する",
     "cooldown_recheck": "--recheckで指定する（回数はatkが記録する）",
+    "upstream_releases": "--wait-releaseで指定する",
     "next_step_missing": "指定せずに除く。処理中から戻した時にatkが記録する",
     "owner": "保存と同時に着手するには--start-processingを指定する（所有はatkが記録する）",
     "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、新しく書けない）",
@@ -290,6 +291,7 @@ def _validate_add_entries(
     cooldown_reason: str | None = None,
     agent_cli: bool = False,
     recheck: bool = False,
+    wait_releases: tuple[str, ...] = (),
     detailed: bool = False,
     draft_sources: list[str] | None = None,
     now: datetime.datetime | None = None,
@@ -299,12 +301,14 @@ def _validate_add_entries(
             Check.MISTAKE.explain("messagesには1件以上を指定してください"), next_action="本文を1件以上指定して再投入する"
         )
     normalized_cooldown = None
-    if (cooldown_until is not None or recheck) and entry_type != WI_TYPE_AWI:
+    if (cooldown_until is not None or recheck or wait_releases) and entry_type != WI_TYPE_AWI:
         raise WebInputError(
             Check.MISTAKE.explain("冷却期限はAWIでのみ指定できる"),
-            next_action="--cooldown-until・--recheckを外すか--type=awiで投入する",
+            next_action="--cooldown-until・--recheck・--wait-releaseを外すか--type=awiで投入する",
         )
-    _waits.validate_cooldown_options(cooldown_until, cooldown_reason, recheck, deadline_option="--cooldown-until")
+    _waits.validate_cooldown_options(
+        cooldown_until, cooldown_reason, recheck, deadline_option="--cooldown-until", releases=wait_releases
+    )
     if cooldown_until is not None:
         normalized_cooldown = normalize_cooldown_until(cooldown_until)
     if target_commit is not None and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", target_commit) is None:
