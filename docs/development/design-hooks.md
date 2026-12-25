@@ -147,12 +147,12 @@ SessionStartの言語指示は、常時規範の廃止とあわせて撤去し�
 値の導出と観測は`operations-claude-settings.md`「Claude CodeのBash出力の上限」にある。
 
 - Claude Code 2.1.296の`Read`は`allow_large: true`を受け付け、通常の上限（25,000トークン、全文で256KB）の代わりにコンテキストの空きに応じた量を1回で返す（tools仕様「Large files」）。
-  2026年10月12日に観測したのは通常上限内のファイルでの全文の返却までで、通常上限を超えるファイルでの返却は観測していない。
+  2026年10月12日に観測したのは通常上限内のファイルでの全文の返却までである。
 - `updatedToolOutput`を選んだのは、本体の出力スキーマがこの項目を「Replaces the tool output before it is sent to the model」と説明するためである。
   `updatedMCPToolOutput`より全ツールへ働く項目としても案内されている。
 - 退避の有無はホストが付ける`persistedOutputPath`で判定し、上限値をhook側で再実装しない。
 - 導入の契機となった未読8件はホストの出力退避の観測であり、この補助の不具合とは数えない。
-  ホストが返す保存先から標準の読み取りで全量を回収する前提を保ち、別の取得プロトコルを足さない。
+  ホストが返す保存先から標準の読み取りで全量を回収する前提を保つ。
 
 | 採らなかった案 | 理由 |
 | --- | --- |
@@ -247,7 +247,7 @@ CodexとAntigravityでは、全ての操作の警告を続ける。
   PreCompactは要約APIそのものを省く契約ではない。
 - Agentツールの子では先行要約（`precompute`）を常に見送る。
   子は後任へ渡す設計なので、先行要約は使う前に渡されて無駄になりやすいと推論した。
-  子の`precompute`は実機で観測しておらず、2.1.336の子の圧縮36件はすべて先行要約を使っていた。
+  2.1.336の子の圧縮36件はすべて先行要約を使っていた。
   代償として、子が後任への渡しに失敗して自動圧縮まで進むと、同期の要約を待つ（窓100kで1回約12〜18秒）。
 - Codexの圧縮はこの仕組みの対象外で、ホストがLLMで要約を作る。
 - 圧縮の予約を終了要求へ混ぜる案は、再予約できる圧縮とセッションを終える操作の寿命が異なるため採らない。
@@ -275,7 +275,6 @@ CodexとAntigravityでは、全ての操作の警告を続ける。
   委譲先・サブエージェント・`atk run-skill`・認証や課金のエラー・ユーザーの中止は対象外で、別のターンの開始かCLIの終了で予約を解除する。
   猶予通知の「実行中サブエージェント」は同じ会話のAgentを指し、agents_serverの委譲先の解除待ちへは当てはめない。
 - ホスト挙動の典拠は[mods API](https://code.claude.com/docs/en/plugins/mods/api)と[reference](https://code.claude.com/docs/en/plugins/mods/reference)で、2026年10月14日にClaude Code 2.1.299で確かめた。
-  実上限時の`percentUsed`と、猶予後にターンが打ち切られたときのStopFailureの発火は観測しておらず、予約の永続化は検証の範囲に含めない。
   Remote Controlでの猶予通知と解除後のturnの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「agent-toolkit/skills/report-to-user/SKILL.md：利用上限の猶予通知を受けたときの続行と再開：2026年10月14日」にある。
 - 旧再開方式には解除から約8分の遅れなどの報告があり、解除を待つ正当な時間とは区別する。
   予約が働かない場合は、正規の解除を待って同じ会話を明示的に続ける。
@@ -318,7 +317,6 @@ CodexとAntigravityでは、全ての操作の警告を続ける。
   子の設定は親の複製で（`codex-rs/core/src/agent/child_config.rs`の`build_agent_shared_config`）、自動圧縮の上限も親の値を継ぐ。
   機能`subagent_default_context_limits`（開発中、既定は無効）を有効にしたときだけモデルの既定へ戻る。
   `async_compaction_root_only`は先に要約を作る圧縮（`async_compaction`、既定は無効）だけを親に限るもので、通常の自動圧縮は変えない。
-- 子で境界を超えた事例と、子の自動圧縮の実機の発動はまだ観測していない。
 - 通知がないことは、境界に達していないことを示さない（失敗したhookや必要な入力がない時は通知しない）。
 
 ### Codexの単価が上がる手前の区切り
@@ -363,7 +361,6 @@ OpenAIの単価は、1応答の入力が272k（`context_policy.CODEX_LONG_CONTEX
 
 [Responses APIの永続推論](https://developers.openai.com/api/docs/guides/persistent-reasoning#manage-a-deadline-across-requests)では、会話圧縮から再開しても推論の期限は延びない。
 [会話圧縮の仕様](https://developers.openai.com/api/docs/guides/compaction)は、既存の状態や推論の要点を小さくして引き継ぐ仕組みを示す。
-これらはCodex CLIの圧縮後の品質や、圧縮を省けることを保証しない。
 Codexはオーケストレーターだけが区切りで交代し、それ以外は自動圧縮で続ける。
 この方針を見直すには、同じ作業・モデル・Codexのバージョンで、圧縮前後に作業要件と引き継ぎ情報を保てたか、作業の中断に何秒かかったかを比べられる記録が要る。
 

@@ -77,7 +77,6 @@ import文ごとの`lazy`は、全importの遅延が働かない`atk`のほかの
 失敗すると分かっているものは動かさずに`_NEVER_DEFERRED`へ使うモジュールと並べ、使うモジュールが増えた時に失敗にする。
 このチェックは操作の登録を見ないため、`httpx`を使う操作を登録していないことは`agent-toolkit/agent_toolkit/atk_commands_test.py`の`test_only_short_operations_defer_all_imports`が確かめる。
 遅延が隠す読み込みの失敗は、`scripts/check_entry_imports.py`が遅延なしの読み込みで検出する。
-独自のloaderと読み込み結果の永続キャッシュは設けない。
 PEP 810は無効化の指定として`-X lazy_imports=none`を記すが、Python 3.15.0はこの値を拒否するため、遅延を無効にした対照は`sys.set_lazy_imports_filter`へ常に偽を返す関数を渡して作る。
 
 ## agent-toolkitの依存の宣言と開発環境
@@ -213,4 +212,4 @@ CIと同じ条件の環境で追加実行する案は、テスト自身が開発
 ## ユーザーが求めた高速化
 
 - 遅延importは、2026年10月10日にユーザーが「lazy importとかによる高速化もやれる限りやって」と要求した。
-- mypyの型情報を全プロジェクトで同じ保存先へ共有する仕組みは、2026年10月17日のユーザーの質問`worktree間とかでキャッシュが共有できなくて効率すごく悪化しないかな`に応じて残した。
+- mypyの型情報を全プロジェクトで同じ保存先へ共有する仕組みは、2026年10月17日のユーザーの質問`worktree間とかでキャッシュが共有できなくて効率すごく悪化しないかな`に応じて残した（dotfiles自身はmypyを使わない）。
