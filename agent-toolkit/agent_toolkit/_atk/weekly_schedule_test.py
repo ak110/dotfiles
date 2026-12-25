@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import (
+    publisher,
     research_sources,
     run_skill,
     run_skill_batch,
@@ -349,6 +350,18 @@ def test_disabled_work_does_not_start(weekly, monkeypatch, setting, value, expec
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{setting}", value)
     now = _at(2026, 11, 22, 15)
     assert _due(now) == expected
+
+
+@pytest.mark.parametrize("publishing", [True, False])
+def test_only_the_publishing_place_starts_the_enabled_works(weekly, monkeypatch, capsys, publishing):
+    here = publisher.Publisher("here", "test", "Linux")
+    owner = here if publishing else publisher.Publisher("elsewhere", "test", "Linux")
+    monkeypatch.setattr(publisher, "here", lambda: here)
+    monkeypatch.setattr(publisher, "registered", lambda: [owner])
+    _clock(monkeypatch, _at(2026, 11, 22, 15))
+    assert weekly_command.run_due() == 0
+    assert weekly["calls"] == (["meta@2026-11-22", "research@2026-11-22"] if publishing else [])
+    assert ("公開担当の端末（test@elsewhere (Linux)）だけ" in capsys.readouterr().out) is not publishing
 
 
 def test_research_is_disabled_by_default(tokyo, monkeypatch):

@@ -22,7 +22,7 @@ _SETTING_USES = {
     "gemini_payg_weekly_budget_usd": ("config_resolution.payg_budget_status", "Geminiの従量課金の上限を決める"),
     "claude_credits_env": ("claude_connectionの共有接続環境", "有限クレジットの認証と接続先を編集する"),
     "claude_payg_env": ("claude_connectionの共有接続環境", "従量課金APIの認証と接続先を編集する"),
-    "weekly_research_x_env": ("research_sources.x_token", "X APIの共有認証を編集する"),
+    "x_api_env": ("research_sources.x_token", "X APIの共有認証を編集する"),
     "protected_env_names": ("secret_values.collect", "環境独自の秘匿値を持つ変数を、会話へ入る前に伏せる対象へ足す"),
     "protected_values": ("secret_values.collect", "変数やファイルにない環境独自の秘匿値を、会話へ入る前に伏せる対象へ足す"),
     "execute_models": (_MODEL_CONSUMER, "実装で使うモデルの品質・料金を変える"),

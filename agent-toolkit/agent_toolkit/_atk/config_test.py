@@ -393,3 +393,14 @@ def test_rejected_operation_does_not_guide_to_change_a_setting(tmp_path, capsys,
     assert _main(tmp_path, "config", *argv) == 2
     error = capsys.readouterr().err
     assert "理由に示した所を直して、同じ操作を実行し直す" in error and "atk config set" not in error
+
+
+def test_products_are_listed_in_one_order_and_saved_defaults_are_not_pinned(tmp_path, capsys):
+    assert _main(tmp_path, "config", "show") == 0
+    shown = [line.partition(" ")[0] for line in capsys.readouterr().out.splitlines()]
+    products = [key for key in shown if key.startswith(("claude_", "codex_", "gemini_", "x_api"))]
+    ranks = [("claude", "codex", "gemini", "x").index(key.partition("_")[0]) for key in products]
+    assert ranks == sorted(ranks) and set(ranks) == {0, 1, 2, 3}
+    for value, pinned in (("true", True), ("false", False)):
+        assert _main(tmp_path, "config", "set", "weekly_research_auto_start", value) == 0
+        assert config_screen.settings_snapshot(tmp_path)["settings"]["weekly_research_auto_start"].get("pinned") is pinned

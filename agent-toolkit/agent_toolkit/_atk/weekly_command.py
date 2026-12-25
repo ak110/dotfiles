@@ -10,6 +10,7 @@ import sys
 import time
 
 from agent_toolkit._atk import outcome, run_skill_weekly, weekly_account
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 from agent_toolkit._common import file_lock, session_review, storage_locations, usage_settings, weekly_work
 from agent_toolkit._common.atomic_file import atomic_write
@@ -92,7 +93,12 @@ def run_due() -> int:
     if enabled and not due and not session_review.consultation_open():
         weekly_account.end_skips()
     if not due:
-        outcome.report_success("起動する週次の作業は無い（最新の回は完了済みか、このホストで無効）")
+        reason = (
+            "最新の回は完了済みか、設定で無効"
+            if publication_scope.publishing_place()
+            else f"自動で動かすのは公開担当の端末（{publication_scope.publishing_owner()}）だけ"
+        )
+        outcome.report_success(f"起動する週次の作業は無い（{reason}）")
         return 0
     code = 0
     for work in due:

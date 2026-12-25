@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime
 import json
 import math
 import pathlib
@@ -78,11 +79,6 @@ SERVE_HOSTS_KEYS = frozenset({"remote_hosts"})
 
 CONNECTION_KINDS = ("subscription", "credits", "payg")
 
-CONNECTION_DEFAULTS = {
-    "codex_payg_provider": "",
-    "codex_credits_provider": "",
-}
-
 ARRAY_KEYS = SERVE_HOSTS_KEYS
 
 PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_credits_provider"})
@@ -100,7 +96,19 @@ WEEKLY_KEY_DEFAULTS = {
     "weekly_research_x_api": "false",
 }
 
-WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS.values()), "weekly_research_x_api"})
+WEEKLY_FLAG_KEYS = frozenset(WEEKLY_KEY_DEFAULTS)
+
+
+@dataclasses.dataclass(frozen=True)
+class SharedCopy:
+    keys: frozenset[str]
+    registered: datetime.date
+
+
+# 端末ごとの設定だった旧版の端末は、共有設定を保存する時にこのキーを消す。動かす端末が控えを持ち、消えたら共有設定へ戻す。
+# 既定値と同じ値も書き、「消された」と「既定値を選んだ」を区別する。
+# pyfltr: allow-comment(判断の理由)
+SHARED_COPY = SharedCopy(WEEKLY_FLAG_KEYS, datetime.date(2026, 12, 25))
 
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
@@ -110,22 +118,23 @@ SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING,
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
-    **CONNECTION_DEFAULTS,
-    "codex_payg_weekly_budget_usd": "0",
-    **dict.fromkeys(env_values.GEMINI_KEYS, ""),
-    "gemini_payg_weekly_budget_usd": "0",
-    "gemini_payg_account": "",
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
     "claude_payg_account": "",
+    "claude_code_mode": "true",
+    "codex_credits_provider": "",
+    "codex_payg_provider": "",
+    "codex_payg_weekly_budget_usd": "0",
     "codex_payg_account": "",
     "codex_auto_reset": "false",
-    "account_settings": "{}",
-    "claude_code_mode": "true",
-    "weekly_research_x_env": "",
+    **dict.fromkeys(env_values.GEMINI_KEYS, ""),
+    "gemini_payg_weekly_budget_usd": "0",
+    "gemini_payg_account": "",
+    "x_api_env": "",
     env_values.PROTECTED_ENV_NAMES: "",
     env_values.PROTECTED_VALUES: "",
+    "account_settings": "{}",
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
@@ -155,15 +164,10 @@ HOST_SETTING_REASONS = {
     SERVE_SERVICE_SETTING: "atk serveを常駐させるかが端末ごとに異なるため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
     "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
-    "weekly_meta_auto_start": "同じキューに対して定時起動する1台を選ぶため",
-    "weekly_architecture_auto_start": "設計点検を実行する端末とその費用を選ぶため",
-    "weekly_ablation_auto_start": "試行のコストを払う端末を1台に選ぶため",
-    "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
-    "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
     **dict.fromkeys(env_values.GEMINI_KEYS, "環境の請求先を混ぜず、資格情報を共有しないため"),
     "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
-    "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
+    "x_api_env": "資格情報を共有のリポジトリへ複製しないため",
     env_values.PROTECTED_VALUES: "秘匿値を共有のリポジトリへ複製しないため",
     "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
     "codex_credits_provider": "端末ごとの専用プロバイダーとAPIクレジット契約に結び付くため",
@@ -222,17 +226,33 @@ def load_config() -> dict[str, str]:
     return local_setting_strings(_revealed_secrets(_with_current_names(data)))
 
 
-_RENAMED_KEYS = {"serve_installed": SERVE_SERVICE_SETTING}
+@dataclasses.dataclass(frozen=True)
+class RenamedKey:
+    name: str
+    registered: datetime.date
+
+
+RENAMED_KEYS = {
+    "serve_installed": RenamedKey(SERVE_SERVICE_SETTING, datetime.date(2026, 12, 25)),
+    "weekly_research_x_env": RenamedKey("x_api_env", datetime.date(2026, 12, 25)),
+}
+
+
+def check_renamed(key: str) -> None:
+    if (renamed := RENAMED_KEYS.get(key)) is not None:
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain(f"{key}は{renamed.name}へ改名した"), next_action=f"{renamed.name}を指定して再実行する"
+        )
 
 
 def _with_current_names(data: dict[str, Any]) -> dict[str, Any]:
     """読む時に読み替え、次の保存で新しい名前だけにする。
     同じ端末で前の版がまだ動く間も、保存するまでは前の名前の値が残る。 pyfltr: allow-comment(判断の理由)
     """
-    if not data.keys() & _RENAMED_KEYS.keys():
+    if not data.keys() & RENAMED_KEYS.keys():
         return data
-    renamed = {new: data[old] for old, new in _RENAMED_KEYS.items() if old in data}
-    return renamed | {key: value for key, value in data.items() if key not in _RENAMED_KEYS}
+    renamed = {new.name: data[old] for old, new in RENAMED_KEYS.items() if old in data}
+    return renamed | {key: value for key, value in data.items() if key not in RENAMED_KEYS}
 
 
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
@@ -472,7 +492,7 @@ _SETTING_DESCRIPTIONS = {
     "repositories": "処理対象リポジトリと編集可否・検証OS・ブランチの登録",
     "session_review_auto_start": "セッションの終わりに振り返りの候補を自動で処理するか",
     **{
-        work.setting: f"Claudeの週間上限のリセットから12時間後に{work.title}を自動で起動するか"
+        work.setting: f"Claudeの週間上限のリセットから12時間後に、公開担当の端末で{work.title}を自動で起動するか"
         for work in weekly_work.DEFINITIONS.values()
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",

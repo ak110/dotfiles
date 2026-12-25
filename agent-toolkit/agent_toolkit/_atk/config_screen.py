@@ -163,11 +163,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "saved": _saved_public_value(key, local, shared, shared_sync),
             "default": default,
             "source": source,
-            **(
-                {"pinned": key in local or (key in _config_settings.SHARED_SETTING_KEYS and key in shared)}
-                if config_defaults.follows_default(key)
-                else {}
-            ),
+            **({"pinned": _pinned(key, local, shared)} if config_defaults.follows_default(key) else {}),
             "shared": shared_key,
             "shared_sync": shared_key and shared_sync,
             "description": description,
@@ -239,6 +235,13 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
         "codex_account": current_account("codex"),
         "usage_display": config_usage.usage_display_snapshot(usage, state),
     }
+
+
+def _pinned(key: str, local: dict[str, str], shared: dict[str, str]) -> bool:
+    saved = shared.get(key, local.get(key)) if key in _config_settings.SHARED_SETTING_KEYS else local.get(key)
+    if saved is not None and key in _config_settings.SHARED_COPY.keys:
+        return not config_defaults.is_default_value(key, saved)
+    return saved is not None
 
 
 def _account_row(key: str, local: dict[str, str], shared: dict[str, str]) -> _AccountRowFields:

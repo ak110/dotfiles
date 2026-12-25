@@ -201,7 +201,7 @@ def _entries() -> list[tuple[dict[str, object], str]]:
 @pytest.mark.parametrize("proposals", [True, False])
 def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkeypatch, x_key, proposals):
     if x_key:
-        config.save_mutable_settings({"weekly_research_x_env": f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}"})
+        config.save_mutable_settings({"x_api_env": f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}"})
     flow.proposals = proposals
     assert _manual(flow.work_dir) == 0
     assert flow.runs == ["research@2026-11-22"]

@@ -263,7 +263,7 @@ async def test_host_summary_groups_nondefault_values(
     for values in remotes.values.values():
         values.update(remote_hosts="[]", serve_host="same", serve_service="true")
     remotes.values["stheno"].update(
-        serve_service="false", serve_encrypted_transport="true", weekly_research_x_env="X_BEARER_TOKEN=[REDACTED]"
+        serve_service="false", serve_encrypted_transport="true", x_api_env="X_BEARER_TOKEN=[REDACTED]"
     )
     candidates = ", ".join(f"agy:fixture-{index}/medium" for index in range(10))
     stage = remotes.local["settings"]["review_models"]["stage"]
@@ -278,7 +278,7 @@ async def test_host_summary_groups_nondefault_values(
     await expect(page.locator('[data-setting="serve_host"] [data-host="eco@circe"] input')).to_have_count(1)
     for key, value in (
         ("weekly_research_x_api", "false"),
-        ("weekly_research_x_env", "stheno: X_BEARER_TOKEN=[REDACTED]"),
+        ("x_api_env", "stheno: X_BEARER_TOKEN=[REDACTED]"),
         ("serve_service", "stheno: false eco@circe: true"),
         ("serve_encrypted_transport", "browser-test: true（次回起動: false） stheno: true"),
         ("remote_hosts", 'browser-test: ["stheno", "eco@circe"]'),

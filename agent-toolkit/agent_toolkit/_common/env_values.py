@@ -22,7 +22,7 @@ _OBFUSCATION_KEY = b"agent-toolkit-config"
 SETTING_FILES = {
     "claude_credits_env": "claude-credits.env",
     "claude_payg_env": "claude-payg.env",
-    "weekly_research_x_env": "x-api.env",
+    "x_api_env": "x-api.env",
 }
 PROTECTED_ENV_NAMES = "protected_env_names"
 PROTECTED_VALUES = "protected_values"

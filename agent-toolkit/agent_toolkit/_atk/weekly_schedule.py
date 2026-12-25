@@ -6,6 +6,7 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._atk import config
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import add_reports, frontmatter, layout
 from agent_toolkit._common import private_notes, session_review, usage_observation, usage_settings, weekly_work
 from agent_toolkit._common.rejection import Check
@@ -114,7 +115,9 @@ def work_of_scope(scope: str) -> str | None:
 def enabled(work: str) -> bool:
     if config.resolve_mutable_setting(_AUTO_START_KEYS[work]) != "true":
         return False
-    return work != "meta" or config.resolve_mutable_setting("session_review_auto_start") != "false"
+    if work == "meta" and config.resolve_mutable_setting("session_review_auto_start") == "false":
+        return False
+    return publication_scope.publishing_place()
 
 
 def record_path(work: str) -> pathlib.Path:

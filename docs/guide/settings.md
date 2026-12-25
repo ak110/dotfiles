@@ -28,8 +28,8 @@ flowchart LR
 
 | 保存先 | 主なもの |
 | --- | --- |
-| 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・ブランチ、GLATasksのURLとリスト名 |
-| 端末ごと | APIキーと接続先、`remote_hosts`、`atk serve`の待受とパスキー、同時に動かす数、process-loopの常駐と対象、週次の自動起動、リポジトリのクローンの場所 |
+| 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・ブランチ、GLATasksのURLとリスト名、週次の自動起動 |
+| 端末ごと | APIキーと接続先、`remote_hosts`、`atk serve`の待受とパスキー、同時に動かす数、process-loopの常駐と対象、リポジトリのクローンの場所 |
 | 従量課金の週予算 | 従量課金アカウント名を付けた端末は同じ名前で共有し、付けていない端末は端末ごと（[接続と費用の「設定例」](connections.md#設定例)） |
 
 2台で同じキーを変えた時は、先に同期した方の値が残り、使われなかったキーが警告に出る。
@@ -62,7 +62,9 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 ## 週次・自動実行
 
 週次の作業は、Claudeの週の利用枠のリセットから12時間後に1回動く。
-同じキューを使う端末が複数ある時は、1台だけ`true`にする。
+設定は全端末で共通で、公開担当の端末だけが動かす（決まり方は次の「GLATasksの連携」と同じ）。
+公開担当の登録がなければ、`true`の間はどの端末も動かす。
+1台だけで動かすには、その端末で`atk config repos set <リポジトリ> --publisher here`を実行する。
 
 | キー | すること | 初期値 |
 | --- | --- | --- |
@@ -76,7 +78,8 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 ### 外部情報の調査でXを読む
 
 先に[X Developer Consoleの支出上限](https://docs.x.com/x-api/getting-started/pricing#spending-limits)を決める。
-`weekly_research_x_env`に`X_BEARER_TOKEN=<値>`を保存し、`weekly_research_x_api`を`true`にする。
+公開担当の端末で`x_api_env`に`X_BEARER_TOKEN=<値>`を保存し、`weekly_research_x_api`を`true`にする。
+資格情報は共有しないため、公開担当を移したら、移した先の端末にも保存する。
 1回に読むのは100投稿・20ユーザーまでである。
 購読するアカウントと検索語は、結果のUWIへの回答かコマンドで変える。
 
@@ -107,7 +110,8 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 
 ### 週次の作業が動かない
 
-キーが`true`で、`atk serve`の常駐か`atk weekly install`の登録があることを確かめる。
+キーが`true`で、公開担当の端末に`atk serve`の常駐か`atk weekly install`の登録があることを確かめる。
+`atk weekly run`は、動かせる作業があればその場で始め、なければ理由を出す。
 それでも動かない時は、`atk config usage --refresh`を実行する。
 `weekly_meta_auto_start`は、`session_review_auto_start`が`false`でも止まる。
 

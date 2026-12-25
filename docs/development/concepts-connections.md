@@ -26,7 +26,7 @@
   在庫の増加と実際の回復は別に扱う。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`で無効にでき、従量課金APIを使う環境で使わずに済むようにする。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザーの要望）。
-- 接続先・資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_credits_provider`・`codex_payg_provider`）は、private-notesで共有せずホストごとに設定する。
+- 接続先・資格情報（`claude_credits_env`・`claude_payg_env`・`x_api_env`・`codex_credits_provider`・`codex_payg_provider`）は、private-notesで共有せずホストごとに設定する。
   従量課金の週次上限は、アカウント名を付けていないホストではホストごとに設定し、同じアカウント名を付けたホストではアカウントごとの1つの値を共有する。
   別のアカウントのサブスクリプションで動かすホストへ同じAPIキー・接続先・週次上限が適用されることを避けるためである（2026年12月1日・12月2日、ユーザーの発話）。
   端末ごとの値の食い違いを画面の文で知らせず、食い違わない持ち方にする（2026年12月21日、ユーザーの指摘）。
