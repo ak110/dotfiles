@@ -11,6 +11,7 @@ const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
+const SAME_WINDOW = 600;
 let timer;
 let data;
 
@@ -28,8 +29,17 @@ function measuredAt(window) {
   return window.usage_observed_at ?? window.observed_at ?? -Infinity;
 }
 
+// 途中のリセットは、その時に観測していた端末だけが知っている。
+// pyfltr: allow-comment(判断の理由)
+function latestStart(windows, reset) {
+  const starts = windows.filter(window => Number.isFinite(window.started_at) && Math.abs(window.resets_at - reset) <= SAME_WINDOW)
+    .map(window => window.started_at);
+  return starts.length ? {started_at: Math.max(...starts)} : {};
+}
+
 function mergedWindow(windows) {
-  const latest = windows.reduce((kept, window) => (window.observed_at ?? -Infinity) > (kept.observed_at ?? -Infinity) ? window : kept);
+  const newest = windows.reduce((kept, window) => (window.observed_at ?? -Infinity) > (kept.observed_at ?? -Infinity) ? window : kept);
+  const latest = {...newest, ...latestStart(windows, newest.resets_at)};
   if (latest.engine !== "claude" || !Number.isFinite(latest.resets_at)) return latest;
   const readings = windows.filter(window => Number.isFinite(window.used_percent) && window.resets_at === latest.resets_at);
   if (!readings.length) return latest;
@@ -53,8 +63,7 @@ function quota(window, now, id, prediction, sharedPeriod) {
   const measured = Number.isFinite(fraction);
   const percentText = measured ? percent.format(fraction / 100) : window.engine === "claude" ? "不明" : "";
   row.append(rowHead(heading, percentText));
-  windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
-    warned(prediction));
+  windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window, now, warned(prediction));
   if (Number.isFinite(window.duration_seconds) || Number.isFinite(window.resets_at)) {
     values(row, [["次回リセット", nextReset(window.resets_at, now)]]);
   }
@@ -359,11 +368,11 @@ function renderAntigravity(result) {
       const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
       const showRemaining = Number.isFinite(window.remaining_fraction) && !expired;
       const used = showRemaining ? 100 * (1 - window.remaining_fraction) : null;
-      const prediction = duration && showRemaining
-        ? forecast({used_percent: used, resets_at: window.resets_at, duration_seconds: duration, observed_at: result.observed_at}, now)
-        : {kind: "missing"};
+      const reading = {used_percent: used, resets_at: window.resets_at, started_at: window.started_at, duration_seconds: duration,
+        observed_at: result.observed_at};
+      const prediction = duration && showRemaining ? forecast(reading, now) : {kind: "missing"};
       row.append(rowHead(heading, showRemaining ? percent.format(used / 100) : ""));
-      windowTrack(row, `${name}・${title}`, used, duration, window.resets_at, now, warned(prediction));
+      windowTrack(row, `${name}・${title}`, used, reading, now, warned(prediction));
       if (duration || (!expired && Number.isFinite(window.resets_at))) values(row, [["次回リセット", nextReset(window.resets_at, now)]]);
       appendForecast(row, id, prediction, showRemaining);
       group.append(row);
