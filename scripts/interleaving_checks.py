@@ -308,7 +308,8 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))
         print(
             f"失敗した網羅検査がある。次の操作: 上の反例を、{skills}と、"
-            ".claude/skills/develop-dotfiles/references/verification-execution.mdの「網羅検査の変異と記録」に従って調べる。"
+            ".claude/skills/develop-dotfiles/references/verification-execution.mdの"
+            "「網羅検査の変異と記録」に従って調べる。"
         )
     return int(bool(failed))
 

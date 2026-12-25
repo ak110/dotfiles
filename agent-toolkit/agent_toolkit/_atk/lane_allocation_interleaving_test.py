@@ -35,6 +35,7 @@ from agent_toolkit._testing.lane_allocation_judgment_support import (
     RELEASED,
     RESULT_MATCHES,
     SETTLED_ONLY,
+    WITHIN_LIMIT,
     attempt_operation,
     check_publication,
     find_violations,
@@ -64,6 +65,8 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
 _SCENARIOS = (
     Scenario("limit", "上限1で、2つの会話が別々のWIの割当を作る", 1, ()),
+    Scenario("limit-surplus", "上限1で、2つの会話が別々のWIの余り枠の割当を作る", 1, ()),
+    Scenario("limit-apart", "上限1で、通常の割当と余り枠の割当の作成が重なる", 1, ()),
     Scenario("same-wi", "2つの会話が、同じWIを含む別々の割当を作る", 2, ()),
     Scenario("reuse-vs-delete", "未処置の割当の再利用とcommitに、別の会話の回収が重なる", 2, ("lane",)),
     Scenario(
@@ -107,6 +110,14 @@ _SCENARIOS = (
     Scenario("start-vs-elsewhere", "割当の作成に、別の場所の会話による同じWIの着手が重なる", 2, (), queued=True),
     Scenario("discard-vs-create", "割当の破棄に、同じWIの割当の作成が重なる", 2, ("lane",), queued=True),
 )
+
+
+def _one_more(real: Callable[..., range]) -> Callable[..., range]:
+    def numbers(*arguments: Any) -> range:
+        found = real(*arguments)
+        return range(found.start, found.stop + 1)
+
+    return numbers
 
 
 def _held_by_the_creator(real: Callable[[dict[str, Any]], list[str]]) -> Callable[[dict[str, Any]], list[str]]:
@@ -155,10 +166,12 @@ def _postponed(real: Callable[[pathlib.Path, dict[str, Any]], str]) -> Callable[
 def _actors(world: World, scenario: Scenario) -> dict[str, Callable[[], Any]]:
     repo = world.repo
 
-    def create(name: str, assignment: str, *wis: str) -> Callable[[], Any]:
+    def create(name: str, assignment: str, *wis: str, surplus: bool = False) -> Callable[[], Any]:
         def run() -> Any:
             result = attempt_operation(
-                lambda: lane_create.create(create_arguments(repo, assignment, *wis), frozenset({CONVERSATIONS[name]}))
+                lambda: lane_create.create(
+                    create_arguments(repo, assignment, *wis, surplus=surplus), frozenset({CONVERSATIONS[name]})
+                )
             )
             if isinstance(result, dict) and not result.get("reused"):
                 world.creators.setdefault(assignment, CONVERSATIONS[name])
@@ -231,6 +244,10 @@ def _actors(world: World, scenario: Scenario) -> dict[str, Callable[[], Any]]:
             return {"A": discard, "B": create("B", LANE_Y, WI_X)}
         case "limit":
             return {"A": create("A", LANE_X, WI_X), "B": create("B", LANE_Y, WI_Y)}
+        case "limit-surplus":
+            return {"A": create("A", LANE_X, WI_X, surplus=True), "B": create("B", LANE_Y, WI_Y, surplus=True)}
+        case "limit-apart":
+            return {"A": create("A", LANE_X, WI_X), "B": create("B", LANE_Y, WI_Y, surplus=True)}
         case "same-wi":
             return {"A": create("A", LANE_X, WI_X), "B": create("B", LANE_Y, WI_Y, WI_X)}
         case "reuse-vs-delete" | "partial-reuse-vs-delete" | "returned-reuse-vs-delete":
@@ -478,6 +495,22 @@ def test_publisher_order(
 MUTANTS = Mutants(
     "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
     (
+        Mutant(
+            "shared-limit",
+            "余り枠のレーンを、通常のレーンと同じ番号の範囲で数える。",
+            WITHIN_LIMIT,
+            (Swap(lane_create, "_numbers", lambda real: lambda repo, branch, _only, wis: real(repo, branch, None, wis)),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[limit-apart]",),
+            detail="通常のレーンと余り枠のレーンが互いの空きを待った",
+        ),
+        Mutant(
+            "past-limit",
+            "上限より1つ多い番号まで配置する。",
+            WITHIN_LIMIT,
+            (Swap(lane_create, "_numbers", _one_more),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[limit-surplus]",),
+            detail="上限1の外の番号へ配置した",
+        ),
         Mutant(
             "conversation-owner",
             "操作する会話がレーンを作った会話と違えば、保持の理由を返す。",

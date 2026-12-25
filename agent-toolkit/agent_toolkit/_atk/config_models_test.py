@@ -156,7 +156,12 @@ def test_legacy_value_is_read_until_migration_and_then_only_the_recorded_value(t
     _write_config(tmp_path, {"execute_model": "agy:two/high"})
     assert config.candidates("execute") == recorded
     with monkeypatch.context() as older:
-        older.delitem(config_settings.MODEL_DEFAULTS, "review_model")
+        # `delitem`は戻す時にキーを末尾へ移し、並び順で代わりのモデルを選ぶ後の試験を壊す。 pyfltr: allow-comment(判断の理由)
+        older.setattr(
+            config_settings,
+            "MODEL_DEFAULTS",
+            {key: value for key, value in config_settings.MODEL_DEFAULTS.items() if key != "review_model"},
+        )
         config.migrate()
     path = _write_config(tmp_path, dict.fromkeys(("execute_model", "chores_model", "review_model"), "agy:one/high"))
     before = path.read_bytes()

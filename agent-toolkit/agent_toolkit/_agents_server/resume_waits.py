@@ -22,6 +22,7 @@ from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._atk import claude_connection, claude_connection_plan, config_usage, usage_limit_policy
 from agent_toolkit._common import (
     claude_usage_limit,
+    connection_limit,
     payg_spending,
     quota_failure,
     usage_observation,
@@ -435,7 +436,7 @@ def schedule_check(session: SessionState) -> None:
     session.hold_result(dataclasses.replace(hold, check_at=asyncio.get_running_loop().time() + delay))
     error = session.api_error or {}
     error.pop("payg_check_at", None)
-    if session.claude_connection == "subscription":
+    if session.claude_connection == "subscription" and connection_limit.current() is None:
         payg = session.claude_blocks.get("payg")
         next_try = time.time() + delay if payg is None or payg.retry_at is None else max(time.time() + delay, payg.retry_at)
         error["payg_check_at"] = datetime.datetime.fromtimestamp(next_try).astimezone().isoformat(timespec="seconds")
