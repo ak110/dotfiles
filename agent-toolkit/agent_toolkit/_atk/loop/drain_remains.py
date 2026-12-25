@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import lane_records, lane_run, place
 from agent_toolkit._atk.loop import children, merge_queue_worker, periodic_commands, scheduled_release, snapshot
@@ -10,10 +10,20 @@ from agent_toolkit._atk.loop.supervisor_records import ACTIVE_STATUSES, Remains
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import lease_owner
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._common import agents_db
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 _LIST_SECONDS = 60
 _INTEGRATING = frozenset({"prepared", "merging", "verified", "git-integrated"})
+
+
+def _adoption(session_id: str, ended: Mapping[str, str]) -> str:
+    if (parent := ended.get(session_id)) is None:
+        return ""
+    return (
+        "。起動した担当が終了しているので、"
+        f"`atk agents transfer-ownership --predecessor-session-id {parent} --session-id {session_id}`で引き取る"
+    )
 
 
 def owned(holder: lease_owner.Holder | None, residents: frozenset[str]) -> bool:
@@ -83,8 +93,9 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
         workers.append(len(active))
         if active:
             working.append("動いている担当: " + "、".join(str(row.get("label") or row["session_id"]) for row in active))
+        ended = agents_db.parents_ended()
         judgments.extend(
-            f"未回収の結果: {row.get('label') or '名前なし'}（{row['session_id']}）"
+            f"未回収の結果: {row.get('label') or '名前なし'}（{row['session_id']}）{_adoption(row['session_id'], ended)}"
             for row in rows
             if row not in active and row.get("result_available")
         )

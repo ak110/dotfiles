@@ -274,6 +274,31 @@ def awaited_agents(
     return [agent_id for agent_id, waited in found.items() if waited]
 
 
+def unsettled_children(parent_id: str, state_root: pathlib.Path | None = None) -> list[dict[str, Any]]:
+    if not exists(state_root):
+        return []
+    with connect(state_root) as connection, snapshot(connection):
+        unread = unread_kinds(connection)
+        return [
+            public_row(connection, _full(connection, row["id"]))
+            for row in children(connection, parent_id, unsettled=True)
+            if awaited(row["state"], unread.get(row["id"], ()))
+        ]
+
+
+def parents_ended(state_root: pathlib.Path | None = None) -> dict[str, str]:
+    if not exists(state_root):
+        return {}
+    with connect(state_root) as connection, snapshot(connection):
+        return {
+            row["id"]: row["parent_id"]
+            for row in unsettled(connection)
+            if row["parent_id"] is not None
+            and (parent := agent(connection, row["parent_id"])) is not None
+            and not working(connection, parent)
+        }
+
+
 def last_requests(agent_ids: Collection[str], state_root: pathlib.Path | None = None) -> list[tuple[str, int | None]]:
     if not agent_ids or not exists(state_root):
         return []

@@ -30,7 +30,11 @@ const outputPolicy = {
       "short": null
     },
     "unobserved_children": {
-      "full": "未回収の子は`unobservedSessions`にある。agents_serverの子の結果が必要なら、`atk agents send-message`で元の委譲先に`atk agents wait`での回収を依頼する",
+      "full": "この委譲先が起動した担当が残っている: {children}。`atk agents send-message`で元の委譲先に、終わった担当の結果は`atk agents wait`で受け取り、動いている担当は待つか止めて、失敗と`気付いた改善点:`まで処置して返すよう依頼する。委譲先を続けられない時だけ、`atk agents transfer-ownership --predecessor-session-id {parent}`で引き取って自分で処置する",
+      "short": null
+    },
+    "unobserved_children_names": {
+      "full": "この委譲先が起動した担当が残っている: {children}",
       "short": null
     },
     "search_options": {

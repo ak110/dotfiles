@@ -36,18 +36,6 @@ def test_review_wait_statement_does_not_request_review_receipt() -> None:
     assert finished["read_requirements"]
 
 
-def test_unobserved_child_guidance_preserves_final_review() -> None:
-    result = result_projection.with_result_next_action(
-        {"status": "completed", "agent_message": "適合", "error": {"unobservedSessions": ["child-1"]}},
-        "scope-review",
-    )
-    assert result["error"]["unobservedSessions"] == ["child-1"]
-    assert result["agent_message"] == "適合"
-    assert "レビュー結果を受領しました" in result["next_action"]
-    assert "`atk agents send-message`で元の委譲先に`atk agents wait`" in result["next_action"]
-    assert result["read_requirements"]
-
-
 @pytest.mark.parametrize("label", ["lane-01-exec", "lane-123-exec", "exec", "lane-01-exec-review"])
 def test_lane_completion_guidance_is_specific_to_lane_executors(label: str) -> None:
     result = result_projection.with_result_next_action(

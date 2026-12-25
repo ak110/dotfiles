@@ -298,3 +298,21 @@ async def test_a_refused_antigravity_start_names_its_reason_without_values(
     assert reason in refused
     assert not any(value in refused for value in ("conversation-value", "writer-value"))
     assert not agents_db.exists() or not agents_db.rows()
+
+
+@pytest.mark.asyncio
+async def test_the_upstream_conversation_takes_over_a_result_its_ended_agent_left(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path
+) -> None:
+    async with _tools(tmp_path) as tools:
+        parent = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
+        async with _tools(tmp_path, **_agent_environment(parent)) as inner:
+            child = (await _call(inner, "start", **_launch(tmp_path)))["session_id"]
+        place.release.set()
+        for agent_id in (child, parent):
+            await ended(agent_id)
+        assert agents_db.parents_ended() == {child: parent}
+        taken = await _call(tools, "transfer_ownership", predecessor_session_id=parent, session_id=child)
+    assert [row["session_id"] for row in taken["sessions"]] == [child]
+    assert child in runner_wait.targets(conversation_id, "root.json", None)
+    assert agents_db.parents_ended() == {}

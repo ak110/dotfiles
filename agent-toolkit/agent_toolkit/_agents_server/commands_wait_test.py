@@ -235,17 +235,16 @@ def test_agents_wait_writes_notice_and_terminal_summary(
         pytest.param(
             {"unobservedSessions": ["child-1"]},
             ' error={"unobservedSessions":["child-1"]}',
-            id="resumed-turn-with-unobserved-child",
+            id="codex-thread-outside-the-database",
         ),
         pytest.param(
             {"unfinishedBackgroundTasks": ["buaqxv1xf"], "unobservedSessions": ["child-1"], "heldResultFinalized": True},
-            ' error={"unfinishedBackgroundTasks":["buaqxv1xf"],"unobservedSessions":["child-1"],"heldResultFinalized":true}'
-            " unfinished_waits=2",
+            ' error={"unfinishedBackgroundTasks":["buaqxv1xf"],"unobservedSessions":["child-1"],"heldResultFinalized":true}',
             id="remaining-targets",
         ),
         pytest.param(
             {"heldResultFinalized": True},
-            ' error={"heldResultFinalized":true} unfinished_waits=0',
+            ' error={"heldResultFinalized":true}',
             id="finalized-without-remaining-targets",
         ),
     ],
@@ -274,13 +273,6 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
     if (error or {}).get("heldResultFinalized"):
         expected = (
             ' next_action="これは再開したturnの結果ではなく待機表明。`atk agents show`で現在のturnと待機対象の状態を確かめる"'
-        )
-        assert expected in line
-        line = line.replace(expected, "")
-    elif (error or {}).get("unobservedSessions"):
-        expected = (
-            ' next_action="未回収の子は`unobservedSessions`にある。agents_serverの子の結果が必要なら、'
-            '`atk agents send-message`で元の委譲先に`atk agents wait`での回収を依頼する"'
         )
         assert expected in line
         line = line.replace(expected, "")

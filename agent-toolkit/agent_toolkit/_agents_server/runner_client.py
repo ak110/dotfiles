@@ -29,6 +29,7 @@ from agent_toolkit._agents_server import (
     state,
     steward,
     tool_names,
+    unsettled_children,
 )
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.loop_state import orchestrator_identity
@@ -747,12 +748,11 @@ async def kill(agent_id: str, *, timeout: float, stop: bool, force: bool = False
         ) from None
     if (error := response.get("error")) is not None and set(response) == {"error"}:
         raise _raised(error)
-    if result_projection.is_finalized_wait_statement(response) or (
-        not stop and result_projection.has_unobserved_children(response)
-    ):
+    children = [] if stop else await asyncio.to_thread(unsettled_children.of, response, agent_id)
+    if children or result_projection.is_finalized_wait_statement(response):
         agent = await asyncio.to_thread(agents_db.read, agent_id) or {}
-        return result_projection.with_result_next_action(response, agent.get("label"))
-    return response
+        response = result_projection.with_result_next_action(response, agent.get("label"))
+    return response if stop else unsettled_children.with_guidance(response, agent_id, children)
 
 
 async def stop(agent_id: str) -> dict[str, Any]:

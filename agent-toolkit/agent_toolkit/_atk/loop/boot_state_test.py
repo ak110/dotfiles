@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.lane_support import hold_leases
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
+from agent_toolkit._testing.runner_support import add_child
 
 _NOW = 1_796_640_000
 _SESSIONS = [
@@ -76,6 +77,32 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
     assert "> developへ送信済み" in pending
     assert f"{publications / 'long' / 'pending.md'}（122行。扱う時に開く）" in pending and "途中の経過" not in pending
     assert "> develop公開 pub9" in pending and "> 末尾: 残: sthenoの反映" in pending
+
+
+def test_uncollected_results_of_an_ended_launcher_are_marked_for_adoption(
+    case: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, notes = case
+
+    def agents() -> str:
+        return _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))["担当"]
+
+    assert "transfer-ownership" not in agents()
+    rows = [
+        {"session_id": agent_id, "status": "completed", "label": agent_id, "result_available": True}
+        for agent_id in ("a2-left", "a2-waited", "a2-direct")
+    ]
+    _answer(monkeypatch, json.dumps({"sessions": rows}))
+    add_child("a2-ended", None, status="completed", label="終えた親", received=True)
+    add_child("a2-working", None, status="running", label="動いている親")
+    add_child("a2-left", "a2-ended", status="completed", label="a2-left")
+    add_child("a2-waited", "a2-working", status="completed", label="a2-waited")
+    add_child("a2-direct", None, status="completed", label="a2-direct")
+    listed = agents()
+    assert [line for line in listed.splitlines() if "は終了" in line] == [
+        "- a2-left: a2-left（completed、結果は未回収、起動した担当a2-endedは終了）"
+    ]
+    assert "`atk agents transfer-ownership --predecessor-session-id <起動した担当> --session-id <その行のID>`" in listed
 
 
 def test_accumulated_publications_stay_small_and_newest_first(tmp_path: pathlib.Path) -> None:
