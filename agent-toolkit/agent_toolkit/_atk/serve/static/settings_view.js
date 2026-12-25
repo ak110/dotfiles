@@ -300,19 +300,27 @@ export function createSettingsView({content, navigation, actions}) {
   function reconcileInputs(row, values) {
     const first = row.saved === undefined;
     const editing = !first && rowDirty(row);
-    let changed = !first && values.raw !== row.saved;
+    const changed = !first && values.raw !== row.saved;
+    let overwrites = false;
     row.saved = values.raw;
     row.latest = values.label;
     row.inputs.forEach((input, index) => {
-      if (!editing) setValue(input, values.fields[index]);
-      else input.dataset.initialValue = values.fields[index];
+      const untouched = !editing || input.value === input.dataset.initialValue &&
+        (!row.pending || !row.pending.changed[index] && input.value === row.pending.values[index]);
+      if (untouched) {
+        setValue(input, values.fields[index]);
+        if (row.pending) row.pending.values[index] = input.value;
+        return;
+      }
+      if (changed && input.dataset.initialValue !== values.fields[index]) overwrites = true;
+      input.dataset.initialValue = values.fields[index];
     });
     const draft = first && !row.secret && draftInField(row.draftKey) ? restoreValues(row.draftKey, row.inputs) : null;
     if (draft) {
       row.offered = false;
-      changed = draft.base !== row.saved;
+      overwrites = draft.base !== row.saved;
     } else if (!editing && (first || row.offered)) offerRowDraft(row);
-    if ((editing || draft) && changed && !row.pending) showSavedChange(row);
+    if (overwrites && !row.pending) showSavedChange(row);
   }
 
   function budgetHosts(key, host) {

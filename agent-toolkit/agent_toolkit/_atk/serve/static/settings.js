@@ -1,7 +1,7 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
-import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
+import {changesRepositoryField, isProtectionSetting, rowDirty, rowSavable, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -219,7 +219,7 @@ function saveRows(rows) {
     if (!rowSavable(row)) continue;
     const payload = row.payload();
     const submitted = row.inputs.map(input => input.value);
-    const save = {payload, values: submitted};
+    const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index))};
     row.pending = save;
     void enqueue(row.host, async () => {
       let message, warning, result;

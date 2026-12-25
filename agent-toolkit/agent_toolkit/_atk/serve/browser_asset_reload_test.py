@@ -10,7 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -45,7 +45,7 @@ async def _assert_reloaded(page: playwright.async_api.Page) -> None:
 @routed_responses
 @pytest.mark.cpu_limit(1.0, reason="介入のタブの切り替えと画面の切り替えの前後で、読み直しの有無を実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_closed_request_draft_survives_new_assets(browser_harness: _BrowserHarness) -> None:
+async def test_request_blocks_new_assets_between_tabs_and_is_restorable_after_leaving(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/process-loop")
     await page.locator("#process-loop-intervene-button").click()
@@ -57,12 +57,12 @@ async def test_closed_request_draft_survives_new_assets(browser_harness: _Browse
     await _serve_newer_assets(page)
     await _assert_kept(page)
     await page.get_by_role("link", name="利用枠").click()
-    await _assert_kept(page)
+    await _assert_reloaded(page)
     await page.get_by_role("link", name="process-loop").click()
     await page.locator("#process-loop-intervene-button").click()
+    await playwright.async_api.expect(request).to_have_value("")
+    await _restore_draft(page.locator("#process-loop-intervene"))
     await playwright.async_api.expect(request).to_have_value("書きかけの依頼")
-    await request.fill("")
-    await _assert_reloaded(page)
 
 
 @routed_responses
@@ -145,7 +145,9 @@ async def test_attachment_left_without_text_waits_until_the_edit_is_cancelled(br
 @routed_responses
 @pytest.mark.cpu_limit(1.5, reason="設定の入力・開閉・保存の前後で、読み直しの有無を実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_closed_unsaved_setting_waits_without_a_leave_prompt(screen_harness: _ScreenHarness) -> None:
+async def test_unsaved_setting_blocks_new_assets_until_closed_without_a_prompt(
+    screen_harness: _ScreenHarness,
+) -> None:
     page = screen_harness.page
     prompts: list[str] = []
 
@@ -161,13 +163,15 @@ async def test_closed_unsaved_setting_waits_without_a_leave_prompt(screen_harnes
     await _open_setting(item)
     field = item.locator("input").first
     await field.fill("54003")
-    await item.locator(":scope > summary").click()
     await _serve_newer_assets(page)
     await _assert_kept(page)
-    assert not prompts
     await item.locator(":scope > summary").click()
+    await _assert_reloaded(page)
+    assert not prompts
+    await _open_setting(item)
+    await playwright.async_api.expect(field).not_to_have_value("54003")
+    await _restore_draft(item)
     await playwright.async_api.expect(field).to_have_value("54003")
     await item.get_by_role("button", name="保存", exact=True).click()
     await playwright.async_api.expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
-    await _assert_reloaded(page)
     assert not prompts
