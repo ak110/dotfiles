@@ -15,8 +15,6 @@ _REG_SZ = 1
 _REG_EXPAND_SZ = 2
 
 _PLACEHOLDER_VAR_ORDER: tuple[str, ...] = ("LOCALAPPDATA", "APPDATA", "USERPROFILE")
-_RETIRED_WINGET_IDS = frozenset({"burntsushi.ripgrep.msvc", "twpayne.chezmoi"})
-_WINGET_SOURCE_MARKER = "_microsoft.winget.source_"
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
@@ -45,7 +43,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     new_value, removed = _filter_user_path(
         _PATH_SEPARATOR.join(placeholder_entries), system_value or "", obsolete_key=_obsolete_toolkit_bin_key()
     )
-    new_value, removed_winget = _filter_retired_winget_paths(new_value)
+    new_value, removed_winget = _filter_missing_winget_paths(new_value)
     removed.extend(removed_winget)
 
     missing, unresolved = _find_missing_paths(_split(new_value))
@@ -88,26 +86,8 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     return post_apply_outcome.PostApplyOutcome(changed=True)
 
 
-def remove_winget_package_paths(package_directories: Iterable[Path]) -> bool:
-    directory_keys = frozenset(winutils.path_key(str(path)) for path in package_directories)
-    if not directory_keys:
-        return False
-    value, reg_type = winutils.read_user_env_var("Path")
-    if not value:
-        return False
-    updated, removed = _filter_retired_winget_paths(value, directory_keys=directory_keys, include_known=False)
-    if not removed:
-        return False
-    winutils.write_user_env_var("Path", updated, reg_type)
-    for entry in removed:
-        logger.info(log_format.format_status(_LOG_LABEL, f"ユーザー PATH から除外: {entry}"))
-    winutils.broadcast_environment_change()
-    return True
-
-
-def _filter_retired_winget_paths(
-    value: str, *, directory_keys: frozenset[str] = frozenset(), include_known: bool = True
-) -> tuple[str, list[str]]:
+def _filter_missing_winget_paths(value: str) -> tuple[str, list[str]]:
+    """WinGetは版を上げると新しい版のPATHを足し、消えた古い版の分を残す。 pyfltr: allow-comment(外部制約)"""
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         return value, []
@@ -117,27 +97,9 @@ def _filter_retired_winget_paths(
     for entry in _split(value):
         expanded = ntpath.expandvars(entry)
         path = PureWindowsPath(expanded)
-        try:
-            relative = path.relative_to(packages)
-        except ValueError:
-            kept.append(entry)
-            continue
-        if not relative.parts or ".." in relative.parts or "%" in expanded:
-            kept.append(entry)
-            continue
-        folder = relative.parts[0]
-        package_id, marker, source = folder.casefold().partition(_WINGET_SOURCE_MARKER)
-        matched = (
-            marker
-            and source
-            and (
-                (include_known and package_id in _RETIRED_WINGET_IDS)
-                or winutils.path_key(str(packages / folder)) in directory_keys
-            )
-        )
-        if matched:
+        if path != packages and path.is_relative_to(packages) and ".." not in path.parts and "%" not in expanded:
             try:
-                Path(str(packages / folder)).lstat()
+                Path(expanded).stat()
             except FileNotFoundError:
                 removed.append(entry)
                 continue

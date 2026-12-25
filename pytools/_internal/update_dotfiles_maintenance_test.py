@@ -216,7 +216,8 @@ def test_gcloud_outside_mise_needs_no_guidance_only_when_it_works(
 
     assert skipped is not None and "gcloud" not in skipped.enabled_tools
     assert started == [outside]
-    assert any(record.levelname == "WARNING" for record in caplog.records) is not works
+    assert not any(record.levelname == "WARNING" for record in caplog.records)
+    assert ("gcloudを使わなければ対応不要" in caplog.text) is not works
 
     caplog.clear()
     assert setup_mise_gcloud.skip_install(tmp_path / "mise", cwd=None, announce=False) == skipped
