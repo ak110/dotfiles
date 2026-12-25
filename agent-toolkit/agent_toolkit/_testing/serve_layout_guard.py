@@ -34,6 +34,17 @@ UNLAYERED_RULES_SCRIPT = """() => [...document.styleSheets].flatMap(sheet => [..
   .map(rule => rule.cssText.slice(0, 120))"""
 
 
+# 取り消せない操作は名前で見分ける。回答の選択肢はWIの本文の文字がそのまま名前になり、タブは画面を選ぶだけなので除く。
+# 一覧の行のように独自の部品を持つボタンも、中身がデータなので見ない。 pyfltr: allow-comment(判断の理由)
+DANGER_ROLES_SCRIPT = """() => [...document.querySelectorAll('button')]
+  .filter(button => !button.closest('#answer-choices') && button.getAttribute('role') !== 'tab')
+  .filter(button => !button.className || /(^|\\s)button-/.test(button.className))
+  .map(button => ({label: button.textContent.trim() || button.getAttribute('aria-label') || '', part: button.className}))
+  .filter(({label, part}) => /削除|破棄|消去|停止|置き換える/.test(label))
+  .filter(({part}) => !/(^|\\s)button-danger(-confirm)?(\\s|$)/.test(part))
+  .map(({label, part}) => `${label}: ${part || '部品なし'}`)"""
+
+
 ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-actions > .ui-actions)')]
   .filter(group => group.getClientRects().length)
   .map(group => {

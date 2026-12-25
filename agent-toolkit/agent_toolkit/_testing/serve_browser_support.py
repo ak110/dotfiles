@@ -28,7 +28,7 @@ from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing import browser_evidence, pytest_cpu_budget, serve_browser_transport
+from agent_toolkit._testing import browser_evidence, pytest_cpu_budget, serve_browser_transport, serve_layout_guard
 
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
@@ -557,6 +557,9 @@ async def _serve(
                 await _start_transport(context, port, base_path)
             page = await context.new_page()
             yield context, page, port
+            for shown in context.pages:
+                misused = await shown.evaluate(serve_layout_guard.DANGER_ROLES_SCRIPT)
+                assert not misused, f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {misused}"
         finally:
             try:
                 if context is not None:

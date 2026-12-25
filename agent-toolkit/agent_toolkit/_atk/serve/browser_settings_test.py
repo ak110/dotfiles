@@ -157,12 +157,12 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     save = row.get_by_role("button", name="保存", exact=True)
     await row.locator("textarea").fill("agy:fixture/high")
     await save.click()
-    await expect(row.get_by_role("button", name="設定を削除")).to_be_visible()
+    await expect(row.get_by_role("button", name="入力を空にする")).to_be_visible()
     assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
     value = "agy:fixture/high,claude:haiku,codex:luna"
     await row.locator("textarea").fill(value)
     await save.click()
-    clear = row.get_by_role("button", name="設定を削除")
+    clear = row.get_by_role("button", name="入力を空にする")
     await expect(row.locator("textarea")).to_have_attribute("data-initial-value", value)
     assert config_screen.saved_setting_value("write_models") == value
     await row.locator("textarea").fill("claude:haiku/ultra,codex:luna")

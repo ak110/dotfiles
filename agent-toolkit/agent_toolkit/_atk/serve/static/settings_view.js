@@ -396,7 +396,7 @@ export function createSettingsView({content, navigation, actions}) {
           if (picker.value) edit([input.value, picker.value].filter(Boolean).join(","));
           picker.value = "";
         });
-        const clear = button("設定を削除", () => edit(""), "button-secondary");
+        const clear = button("入力を空にする", () => edit(""), "button-secondary");
         value.append(picker, clear);
         row.stageControls = {picker, clear};
       }

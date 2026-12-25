@@ -28,7 +28,8 @@
 
 - 作成時は、本節冒頭の要素表の行に加えて、足す要素ごとに入る操作の群と、処理中・失敗・空での表示を同じファイルに書いてから実装する。
   間隔・整列は`static/app_ui*.css`のコンポーネント（`ui-stack`・`ui-actions`・`ui-split`・`ui-notice`・`ui-dialog`など）と余白のトークン（`--space-*`）に持たせ、画面別のCSS、IDセレクター、JSの`style`操作で間隔と配置を書かない。
-  各コンポーネントの使い方は`static/app_ui.css`・`static/app_ui_parts.css`の定義直前のコメント、層の順序は`static/app.css`の先頭、処理中の表し方は`static/common.js`の`setBusy`にある。
+  ボタンは役割（主な操作・補助・取り消せない操作・閉じる）で選び、役割とコンポーネントの対応は`static/app.css`の`.button-primary`の直前のコメントにある。
+  ほかのコンポーネントの使い方は`static/app_ui.css`・`static/app_ui_parts.css`の定義直前のコメント、層の順序は`static/app.css`の先頭、処理中の表し方は`static/common.js`の`setBusy`にある。
   使うコンポーネントはこれらのコメントで探し、合うものがなければ画面の側で補わずコンポーネントを足すか広げる。
   自動チェック（`assets_layout_guard_test.py`）はコンポーネントの外の間隔、IDセレクターでの配置、`style`の直接操作を全件で数え、例外を許す一覧を持たないため、1件でもあれば失敗する。
 - 検収では、本書「手動検証の公開操作」の起動か既存のPlaywright試験で次の条件を描き、要素・幅・状態ごとのキャプチャーと、実際に測った間隔・外寸の値を証拠にする。
