@@ -6,7 +6,7 @@
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| `実装担当`・`レビュー修正担当`・`CI修正担当`が作業を始める前 | `agent-toolkit:process-wi/references/lane.md`（冒頭の9つの原則と「実装」だけを使う） |
+| `実装担当`・`レビュー修正担当`・`CI修正担当`が作業を始める前 | `agent-toolkit:process-wi/references/lane.md`（冒頭の原則の決まりと表、「実装」だけを使う） |
 | `レビュー修正担当`・`CI修正担当`が修正を始める前 | `agent-toolkit:exec-review/references/fix.md` |
 
 ## 出力
