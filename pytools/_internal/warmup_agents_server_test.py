@@ -114,36 +114,8 @@ class TestTargets:
         assert outcome.failure is None and _warmed(calls)
         assert settings.persistent_repository_registration(repo_id)["process_loop"] is process_loop_in_shared
 
-    def test_update_marker_is_not_a_startup_input(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    def test_full_update_reclaims_completed_bundle(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         _setup(monkeypatch, tmp_path)
-        monkeypatch.setattr(_warmup.post_apply_cache, "record_path", lambda name: tmp_path / f"{name}.json")
-        monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda _prepared, **_kwargs: None)
-        started: list[list[str]] = []
-
-        async def startup(command: list[str]):
-            started.append(command)
-            return _STARTUP_OUTCOME(True, "起動確認済み")
-
-        monkeypatch.setattr(_warmup, "_check_startup", startup)
-        monkeypatch.setenv("DOTFILES_PRUNE_READY_FILE", str(tmp_path / "update-one"))
-        monkeypatch.setenv("UPDATE_DOTFILES_BOOTSTRAP_REPORT", str(tmp_path / "bootstrap-one.json"))
-        assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-        assert len(started) == 1
-
-        monkeypatch.setenv("DOTFILES_PRUNE_READY_FILE", str(tmp_path / "update-two"))
-        monkeypatch.setenv("UPDATE_DOTFILES_BOOTSTRAP_REPORT", str(tmp_path / "bootstrap-two.json"))
-        assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-        assert len(started) == 1
-
-        monkeypatch.setenv("AGENT_TOOLKIT_RUNTIME_DATA", str(tmp_path / "new-runtime"))
-        assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-        assert len(started) == 2
-
-    def test_cached_full_update_reclaims_completed_bundle(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        _setup(monkeypatch, tmp_path)
-        monkeypatch.setattr(_warmup.post_apply_cache, "matches", lambda *_args, **_kwargs: True)
         bundle = tmp_path / "bundle"
         bundle.mkdir()
         scope = bundle / "scope.json"

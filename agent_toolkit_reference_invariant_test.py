@@ -57,10 +57,6 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/termination_evidence.py",
         pathlib.Path("docs/development/audit-records-hooks-lifecycle.md"),
     ),
-    (
-        f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/operation_skills.py",
-        pathlib.Path("scripts/review_eval_materials/session-behavior/rubric.md"),
-    ),
 }
 
 

@@ -51,8 +51,16 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    atk lane land --target-branch develop --base <base> --branch <枝> --branch <枝>
    ```
 
-   検証（CI全体）もこの中で動く。
-   1回で20分ほど待つので、バックグラウンドで実行する。
+   検証（CI全体）もこの中で動き、1回で20分ほどかかるので、本書「検証の待ち方」で待つ。
+
+### 検証の待ち方
+
+終わったことにすぐ気付けるよう、`atk lane land`と`scripts/merge_queue_verify.py`は次のように待つ。
+`sleep`で時間を決めて待つと、検証が先に終わっても、切れるまで取り込みが止まる。
+
+- Claude Codeでは、Bashツールの`run_in_background`で始め、ほかにすることがなければ、最終行を`待機中: <実行識別子>`としてターンを終える。
+  終わると通知が届き、同じ会話が再開する。
+- 完了の通知で再開されない環境では、前景で実行し、ツールの上限に達したら、そのコマンドの終了を待つ操作を繰り返す。
 
 ## `atk lane land`の結果
 
@@ -90,7 +98,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 
 候補を変えずに、検証だけを1回やり直す。
 合格しても`develop`には入らない。
-終了75なら、同じコマンドで続きを待つ。
+本書「検証の待ち方」で待ち、終了75なら、同じコマンドで続きを待つ。
 
 ```sh
 env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --frozen python scripts/merge_queue_verify.py "$(git rev-parse HEAD)"

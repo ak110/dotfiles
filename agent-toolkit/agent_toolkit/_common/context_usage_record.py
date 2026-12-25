@@ -24,24 +24,9 @@ def context_usage(
     codex_turn_id: str | None = None,
     agent_id: str | None = None,
 ) -> ContextUsage:
-    if engine not in {"claude", "codex"}:
-        return ContextUsage()
-    path = pathlib.Path(transcript_path) if transcript_path else None
-    if path is not None and (not path.is_absolute() or (agent_id is None and not _matches(path, session_id, engine))):
-        return ContextUsage()
-    if agent_id is not None:
-        path = _child_record(session_id, engine, path, agent_id)
-        if path is None:
-            return ContextUsage()
+    path = own_record(session_id, engine, transcript_path, agent_id=agent_id)
     if path is None:
-        paths = (
-            session_record_paths.find_claude_records(session_id)
-            if engine == "claude"
-            else session_record_paths.find_codex_records(session_id)
-        )
-        if len(paths) != 1:
-            return ContextUsage()
-        path = paths[0]
+        return ContextUsage()
     try:
         with path.open("rb") as stream:
             offset = max(0, stream.seek(0, 2) - _TAIL_BYTES)
@@ -59,6 +44,26 @@ def context_usage(
     checked_to = offset + complete
     tokens, compacted_at = _latest(data[skip:complete], checked_to, session_id, engine, codex_turn_id, agent_id)
     return ContextUsage(tokens, compacted_at, tail_start, checked_to, str(path))
+
+
+def own_record(
+    session_id: str, engine: str, transcript_path: str | None, *, agent_id: str | None = None
+) -> pathlib.Path | None:
+    if engine not in {"claude", "codex"}:
+        return None
+    path = pathlib.Path(transcript_path) if transcript_path else None
+    if path is not None and (not path.is_absolute() or (agent_id is None and not _matches(path, session_id, engine))):
+        return None
+    if agent_id is not None:
+        return _child_record(session_id, engine, path, agent_id)
+    if path is not None:
+        return path
+    paths = (
+        session_record_paths.find_claude_records(session_id)
+        if engine == "claude"
+        else session_record_paths.find_codex_records(session_id)
+    )
+    return paths[0] if len(paths) == 1 else None
 
 
 def _child_record(session_id: str, engine: str, parent: pathlib.Path | None, agent_id: str) -> pathlib.Path | None:
