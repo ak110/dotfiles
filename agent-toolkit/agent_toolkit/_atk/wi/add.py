@@ -42,6 +42,7 @@ from agent_toolkit._atk.wi.constants import (
     CONFIRM_PLAN_KEY,
     DETAILED_KEY,
     QUESTION_TYPE_REPORT,
+    UNDECIDED_REPO,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_STATE_INBOX,
@@ -50,7 +51,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_UWI,
 )
 from agent_toolkit._atk.wi.repo import resolve_add_target, resolve_head_commit, resolve_repo_id_or_raise
-from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
 from agent_toolkit._common import body_match as _body_match
 from agent_toolkit._common import display_time, markdown_headings, session_review, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
@@ -499,6 +500,7 @@ def add_entries(
     draft_sources: list[str] | None = None,
     diagnose_commit_identity: bool = False,
     attachment_changes: _attachments.Changes | None = None,
+    allow_undecided: bool = False,
 ) -> list[str]:
     if confirm_plan and entry_type != WI_TYPE_AWI:
         raise WebInputError(
@@ -531,6 +533,13 @@ def add_entries(
         draft_sources=draft_sources,
         now=now,
     )
+    if not (allow_undecided and entry_type == WI_TYPE_AWI) and any(
+        data.get("target_repo", normalized_target_repo) == UNDECIDED_REPO for data, _body in parsed_messages
+    ):
+        raise MissingTargetRepoError(
+            Check.MISTAKE.explain("行き先が未定のまま追加できるのは、`atk serve`の画面から追加するAWIだけです"),
+            next_action="`--target-repo`か各メッセージのfrontmatterで対象リポジトリを指定する",
+        )
     if dedicated:
         for data, _body in parsed_messages:
             data.pop("source", None)

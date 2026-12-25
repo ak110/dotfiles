@@ -48,6 +48,7 @@ from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
+from agent_toolkit._atk.wi.mutations.destination import set_destination
 from agent_toolkit._atk.wi.mutations.priority import set_priority
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
@@ -412,6 +413,9 @@ class Operations:
     def set_priority(self, state: str, filename: str, priority: str, expected_content: str) -> bool:
         return set_priority(self.private_notes, state, filename, priority, expected_content, storage=self._storage)
 
+    def set_destination(self, state: str, filename: str, target_repo: str, expected_content: str) -> bool:
+        return set_destination(self.private_notes, state, filename, target_repo, expected_content, storage=self._storage)
+
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         if state not in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}:
             raise WebApiInputError("ユーザーコメントを編集できる状態はinboxまたはholdだけです")
@@ -493,6 +497,7 @@ class Operations:
             confirm_plan=confirm_plan,
             resolve_draft_links=False,
             attachment_changes=attachment_changes,
+            allow_undecided=True,
         )
 
     def add_batch(self, text: str) -> BatchResult:

@@ -1,4 +1,6 @@
 import json
+import os
+import pathlib
 import re
 
 import playwright.async_api
@@ -6,6 +8,7 @@ import pytest
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import runtime
+from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -152,7 +155,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     async with page.expect_request(lambda request: request.url.endswith("/api/entries") and request.method == "POST"):
         await create_dialog.get_by_role("button", name="追加").click()
     await create_dialog.wait_for(state="hidden")
-    assert harness.operations.add_calls[-1]["target_repo"] is None
+    assert harness.operations.add_calls[-1]["target_repo"] == wi_constants.UNDECIDED_REPO
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail).to_be_hidden()
     await page.locator("#entry-list .entry-row").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
@@ -406,17 +409,55 @@ async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser
     content = dialog.locator("#create-content")
     target = dialog.locator("#create-target")
     hint = dialog.locator("#create-target-error")
+    expect = playwright.async_api.expect
+    await expect(target.locator("option").first).to_have_text("おまかせ")
+    await dialog.locator("#create-kind").select_option("uwi")
+    await expect(target.locator("option").first).to_have_text("選択してください")
     await content.fill("対象の選び直し")
     await dialog.get_by_role("button", name="追加", exact=True).click()
-    expect = playwright.async_api.expect
     await expect(hint).to_have_text("登録済みの対象リポジトリを選んでください。")
     await expect(hint).to_be_in_viewport()
     await expect(target).to_be_focused()
+    await dialog.locator("#create-kind").select_option("awi")
+    await expect(hint).to_be_hidden()
+    await expect(target).not_to_have_attribute("aria-invalid", "true")
+    await dialog.locator("#create-kind").select_option("uwi")
     await expect(content).to_have_value("対象の選び直し")
     await target.select_option("github.com/example/repo")
     await expect(hint).to_be_hidden()
     await dialog.get_by_role("button", name="追加", exact=True).click()
     await expect(dialog).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
+async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + "/")
+    await page.get_by_role("button", name="新規追加").click()
+    dialog = page.get_by_role("dialog", name="新規追加")
+    await dialog.locator("#create-content").fill("行き先を任せる依頼")
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    await expect(dialog).to_be_hidden()
+    row = page.locator("#entry-list .entry-row").filter(has_text="行き先を任せる依頼")
+    await expect(row).to_contain_text("対象は未定")
+    await row.locator(".entry-select").click()
+    detail = page.locator("#detail-dialog")
+    await expect(detail.locator("#detail-metadata")).to_contain_text("対象は未定")
+    await detail.get_by_text("target_repoを変更", exact=True).click()
+    choice, change = detail.locator("#destination-select"), detail.locator("#destination-button")
+    await expect(choice).to_have_value(wi_constants.UNDECIDED_REPO)
+    await expect(change).to_be_disabled()
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        for width, height in ((1280, 800), (320, 640)):
+            await page.set_viewport_size({"width": width, "height": height})
+            await page.screenshot(path=pathlib.Path(directory) / f"destination-{width}.png")
+    await choice.select_option("github.com/example/repo")
+    await change.click()
+    await expect(row).not_to_contain_text("対象は未定")
+    (saved,) = browser_harness.root.rglob(await row.locator(".entry-select").get_attribute("data-key") or "")
+    assert "target_repo: github.com/example/repo" in saved.read_text(encoding="utf-8")
 
 
 @routed_responses

@@ -13,6 +13,7 @@ import {
 import {
   api, resolveFailure, setGlobalError
 } from "./wi_feedback.js";
+import {savedDestination} from "./wi_detail_controls.js";
 import {
   renderWaitingNavigation
 } from "./wi_waiting.js";
@@ -375,10 +376,21 @@ export function loadBranchRegistry({timing} = {}) {
   return branchesRead.refresh({timing});
 }
 
+export function renderDestinationOptions(chosen = '') {
+  const saved = savedDestination(wiState.currentEntry);
+  const {values, names} = wiState.registeredRepos;
+  const shown = !saved || values.includes(saved) ? values : [saved, ...values];
+  const select = byId('destination-select');
+  select.replaceChildren(...shown.map(value => new Option(repositoryName(value, value, names), value)));
+  select.value = shown.includes(chosen) ? chosen : saved;
+}
+
 function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
-  replaceOptions(byId('create-target'), orderedRepositories(registered_repos), '選択してください',
+  replaceOptions(byId('create-target'), orderedRepositories(registered_repos), byId('create-kind').value === 'uwi' ? '選択してください' : 'おまかせ',
     values => repositoryOptionNames(values, repo_names), {keepMissing: false});
   updateCreateBranchChoices();
+  wiState.registeredRepos = {values: orderedRepositories(registered_repos), names: repo_names};
+  renderDestinationOptions(byId('destination-select').value);
 }
 
 document.addEventListener("atk-repository-order", () => void loadTargetRepos());

@@ -34,6 +34,8 @@ OLDEST_LIMIT = 10
 TOGETHER = listing_candidates.TOGETHER
 WAITING = listing_candidates.WAITING
 LOW = "low"
+UNDECIDED = "行き先を決めていないAWI"
+UNDECIDED_ACTION = "割り当ての前に、agent-toolkit:process-wi/references/selection.md「行き先の決定」に従って行き先を決める"
 ENTRUST = "別の場所に任せる"
 LEGEND = (
     "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
@@ -529,6 +531,7 @@ def table(
     now: datetime.datetime,
     *,
     show_all: bool = False,
+    undecided: Collection[str] = (),
 ) -> str:
     current = state_file.current(directory, session_id)
     notes = {item.private_notes for item in snapshots}
@@ -545,6 +548,8 @@ def table(
     lines += [f"{target_name(item)}: {divisions[item.repository.key].text()}" for item in snapshots]
     if others := [name for value in divisions.values() for name in value.names(listing_candidates.ELSEWHERE)]:
         lines.append(f"{listing_candidates.ELSEWHERE}: {'、'.join(others)}")
+    if undecided:
+        lines += ["", f"## {UNDECIDED} {len(undecided)}件（{UNDECIDED_ACTION}）", *sorted(undecided)]
     lines += ["", f"## {found.following}"]
     if found.immediate:
         lines += ["", f"## すぐ処置するもの {len(found.immediate)}件", *(row.line for row in found.immediate)]

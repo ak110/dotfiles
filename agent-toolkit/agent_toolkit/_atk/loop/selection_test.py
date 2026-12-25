@@ -11,7 +11,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import lane_records, output_file, place
 from agent_toolkit._atk.loop import cli, lane_presence, periodic, runner, selection, snapshot
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.wi import assignments, lease, listing_candidates
+from agent_toolkit._atk.wi import assignments, constants, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import session_launchers, session_registry
 from agent_toolkit._testing import git_repository
@@ -89,6 +89,19 @@ def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, 
 
     _judge(run, tmp_path, {same: ""}, session="second")
     assert "〔新〕" in _line(run("candidates", session="second"), same)
+
+
+def test_undecided_wis_are_listed_before_the_next_assignment(notes: pathlib.Path, run: Run) -> None:
+    waiting, claimed = _name(1), _name(2)
+    for name in (waiting, claimed):
+        _write_awi_file(notes, name)
+        _change(notes, name, "github.com/example/foo", constants.UNDECIDED_REPO)
+    _change(notes, claimed, "state: inbox\n", "state: processing\n")
+    table = run("candidates")
+    head, _, rest = table.partition("## 次の割り当て")
+    assert "## 行き先を決めていないAWI 1件" in head and waiting in head
+    assert claimed not in table, "別の担当が決めている間は、もう一度決めさせない"
+    assert waiting not in rest
 
 
 def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch) -> None:

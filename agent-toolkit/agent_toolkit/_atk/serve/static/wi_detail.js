@@ -139,6 +139,7 @@ export function displayEntry(entry) {
   if (!byId('detail-view')) {
     const template = byId('detail-view-template');
     template.after(template.content.cloneNode(true));
+    byId('detail-metadata').after(byId('destination-setting'));
   }
   if (keepTypedAnswer) {
     byId('answer-input').dataset.initialValue = openingAnswer(entry);

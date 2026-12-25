@@ -29,6 +29,7 @@ from agent_toolkit._atk.loop import (
     neglect,
     publication_workers,
     report_history,
+    selection,
     snapshot,
     update_digest,
 )
@@ -359,6 +360,10 @@ def _queue(context: Context) -> CommandResult:
         report.reasons.append(f"未割当の回答済みUWIが{answered}件ある")
     if high := lane_presence.unattended(entries, queue["high"], rows):
         report.reasons.append(f"着手できるのに担当が動いていないpriority: highのWIが{len(high)}件ある: {'、'.join(high)}")
+    if undecided := queue["undecided"]:
+        report.reasons.append(
+            f"{selection.UNDECIDED}が{len(undecided)}件ある: {'、'.join(undecided)}。{selection.UNDECIDED_ACTION}"
+        )
     for label, names in zip(("期限を迎えた項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
         if names:
             report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")

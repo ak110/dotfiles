@@ -232,6 +232,7 @@ class _Queue:
         self.readable = True
         self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}, "high": {}}
         self.queue["neglect_candidates"] = {}
+        self.queue["undecided"] = []
         self.reports = 0
         self.atk = atk
         monkeypatch.setattr(snapshot, "scan_entries", lambda _notes: self.entries if self.readable else None)
@@ -288,6 +289,7 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
     "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
     "進められるのに担当がいない時間が6時間以上": lambda queue: queue.neglect("idle.md"),
+    "行き先を決めていないAWIが1件ある: any.md": lambda queue: queue.queue["undecided"].append("any.md"),
     "読めない": lambda queue: setattr(queue, "readable", False),
     "CopilotとDependabot": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
 }

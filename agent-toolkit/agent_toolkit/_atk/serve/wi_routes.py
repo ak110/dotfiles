@@ -504,6 +504,16 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             )
         return quart.jsonify(changed=await workers.run(ops.set_priority, state, filename, priority, expected))
 
+    @app.post("/api/entries/<filename>/target-repo")
+    async def set_destination(filename: str) -> quart.Response:
+        keys = {"state", "target_repo", "expected_content"}
+        data = _json_object(await _request_json(), allowed=keys, required=keys)
+        values = [_specified_string(data, key) for key in ("state", "target_repo", "expected_content")]
+        if None in values:
+            raise _wi_operations.WebApiInputError("state、target_repo、expected_contentには文字列を指定してください")
+        state, target_repo, expected = typing.cast("list[str]", values)
+        return quart.jsonify(changed=await workers.run(ops.set_destination, state, filename, target_repo, expected))
+
     @app.post("/api/entries/user-comment")
     async def save_user_comment() -> quart.Response:
         data = _json_object(

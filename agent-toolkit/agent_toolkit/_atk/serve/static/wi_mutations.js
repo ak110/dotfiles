@@ -17,7 +17,7 @@ import {
 import {
   answerWord, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
-import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {reportAwaitingReply, savedDestination, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
@@ -518,6 +518,33 @@ export async function changePriority() {
     if (!reportUnconfirmedSave(key, error, button, failure)) {
       deliverOperationFailure(error, {
         ...failure, prefix: 'priorityを変更できませんでした。 ', recovery: '', staleRecovery: mutationFailureRecovery(key, error)
+      });
+    }
+  }
+}
+
+export async function changeDestination() {
+  const entry = wiState.currentEntry;
+  if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi' || !['inbox', 'hold'].includes(entry.state)) return;
+  const sent = sentFromDetail();
+  const key = entryKey(entry);
+  const button = byId('destination-button');
+  const destination = byId('destination-select').value;
+  const name = repositoryName(destination, destination, wiState.registeredRepos.names);
+  const payload = {state: entry.state, target_repo: destination, expected_content: entry.content};
+  const path = `/api/entries/${encodeURIComponent(entry.filename)}/target-repo`;
+  try {
+    await runDetailMutation('target-repo', button, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
+    `target_repoを${name}にしました。`, null, latest => savedDestination(latest) === destination,
+    () => `${key}のtarget_repoは、もう${name}です。`);
+  } catch (error) {
+    const failed = `${key}のtarget_repoを変更できませんでした。`;
+    const unanswered = unansweredText(`${key}のtarget_repoを変更できた`, CHECK_STATE);
+    const failure = failureInDetail({sent, operation: 'target-repo', failed, unanswered}, error);
+    if (!failure) return;
+    if (!reportUnconfirmedSave(key, error, button, failure)) {
+      deliverOperationFailure(error, {
+        ...failure, prefix: 'target_repoを変更できませんでした。 ', recovery: '', staleRecovery: mutationFailureRecovery(key, error)
       });
     }
   }

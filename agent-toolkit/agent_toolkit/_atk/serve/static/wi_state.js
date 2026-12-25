@@ -27,6 +27,7 @@ export const wiState = {
   branchRegistry: {},
   repoCandidates: [],
   repoNames: null,
+  registeredRepos: {values: [], names: {}},
   keptLists: new Map(),
   listLoadingVisible: false,
   listRequestPending: false,
@@ -66,7 +67,10 @@ export const wiState = {
 };
 
 export const byId = id => document.getElementById(id);
+export const UNDECIDED_REPO = "undecided.invalid/atk/undecided";
+
 export function repositoryName(value, original = value, names = wiState.repoNames) {
+  if (value === UNDECIDED_REPO) return "対象は未定";
   if (typeof value !== "string" || !value) return "—";
   return repositoryShortName(original, names && Object.hasOwn(names, value) ? names[value] : "") || "—";
 }

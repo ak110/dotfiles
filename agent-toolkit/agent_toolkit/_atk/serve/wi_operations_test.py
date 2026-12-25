@@ -10,7 +10,19 @@ from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.loop import queue_progress
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, listing_candidates, readiness, sync, uwi_thread
+from agent_toolkit._atk.wi import (
+    add,
+    branches,
+    entries,
+    frontmatter,
+    listing,
+    listing_candidates,
+    readiness,
+    sync,
+    uwi_thread,
+    web_input,
+)
+from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_snapshot_support import configure_repository
 from agent_toolkit._testing.wi_bodies import question_json
@@ -402,6 +414,25 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, mon
             "waiting": 3,
             "processing": 1,
         }
+
+
+def test_undecided_awi_is_added_from_the_web_and_moved_to_a_chosen_repository(tmp_path: pathlib.Path) -> None:
+    git_repository.init_repository(tmp_path)
+    git_repository.commit_all(tmp_path, "empty")
+    operations = wi_operations.Operations(tmp_path)
+    (name,) = operations.add(["色を直して。並び順も。"], entry_type="awi", target_repo=wi_constants.UNDECIDED_REPO)
+    with pytest.raises(web_input.MissingTargetRepoError):
+        operations.add(["尋ねる"], entry_type="uwi", target_repo=wi_constants.UNDECIDED_REPO, question_type="yes-no")
+    before = operations.detail("inbox", name)["content"]
+    changed = before.replace("type: awi\n", "type: awi\ntarget_commit: 0123\n")
+    assert operations.edit("inbox", name, changed, before)
+    assert operations.set_destination("inbox", name, "github.com/example/other", changed)
+    after = operations.detail("inbox", name)
+    assert after["target_repo"] == "github.com/example/other"
+    assert "色を直して。並び順も。" in after["content"]
+    assert "target_commit" not in after["content"]
+    with pytest.raises(RuntimeError, match="他プロセス"):
+        operations.set_destination("inbox", name, "github.com/example/late", changed)
 
 
 def test_priority_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> None:

@@ -60,6 +60,28 @@
   ツールの改善点は、ツールのWIの基準に当たるものだけをAWIにし、ほかは`--status discarded`で閉じる。
   ペース保護を理由に保留にせず、保留（`--status waiting`）には`--review-at`か`--review-event`を付ける。
 
+## 行き先の決定
+
+ユーザーは`atk serve`で、対象リポジトリを「おまかせ」にしてAWIを追加できる。
+`target_repo`は`undecided.invalid/atk/undecided`になり、候補の表の「行き先を決めていないAWI」に出る。
+割り当ての前に、オーケストレーターが次の順で決める。
+
+1. `atk wi start-processing <WI>`で着手する（ほかの場所が先に着手していれば、その場所に任せる）。
+2. 本文を読み、`atk config repos list`の登録から行き先を決める。
+   決めきれない時も尋ねず、一番近いリポジトリにする。
+3. 関係のない話や、複数のリポジトリの話が入っていれば、話ごとに分ける。
+   1つ目は元のAWIをそのまま使い、2つ目からは`atk wi add --target-repo=<リポジトリ> --source=process-wi`で足す。
+   足すAWIには、担当する話と、元の本文の全文を「## ユーザー発言の逐語引用」に書き、添付も付ける。
+4. 同じ話の未着手のAWIがあれば、そこへ`atk wi edit <既存のWI> --append`で元の本文の全文を足し、元のAWIは、まとめた先を理由に書いて`atk wi reject`で閉じる。
+5. 残した元のAWIは、本文を変えずに末尾へ「## 行き先の判断」を足し、原稿の先頭のfrontmatterに決めた`target_repo`を書いて、`atk wi edit <WI> --body-file <原稿>`で保存する。
+   この節には、決めたリポジトリと理由を書く。
+   分けた時は、このAWIの担当する話と、分けた先のファイル名も書く。
+   足したAWIとまとめた先にも、同じ節で理由を書く。
+6. 元のAWIを`atk wi return-to-inbox <WI> --next-step "行き先を決めた。通常どおり割り当てる"`で戻す。
+
+ユーザーは、決めた後も画面の「target_repoを変更」から行き先を変えられる。
+変えられていたら、その行き先を使う。
+
 ## レーン分けと配分
 
 - 公開へ進めない場所（`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」）ではマージ用AWIを選ばない。

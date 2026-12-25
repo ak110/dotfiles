@@ -99,6 +99,7 @@ class QueueSummary(TypedDict):
     cooldown: int
     unanswered_uwi: int
     high: dict[str, str]
+    undecided: list[str]
     neglect_candidates: dict[str, str]
 
 
@@ -191,6 +192,14 @@ def _may_be_neglected(row: entry_index.IndexedEntry, *, published_here: bool) ->
     if row.state == wi_constants.WI_STATE_PROCESSING and lease_owner.holder_of(row.metadata) is not None:
         return lease_owner.held_by_process_loop(row.metadata)
     return published_here
+
+
+def undecided_names(entries: list[entry_index.IndexedEntry]) -> list[str]:
+    return [
+        row.path.name
+        for row in entries
+        if row.state == wi_constants.WI_STATE_INBOX and row.metadata.get("target_repo") == wi_constants.UNDECIDED_REPO
+    ]
 
 
 def scan_queue(
@@ -313,6 +322,7 @@ def scan_queue(
         "cooldown": len(readiness.cooldown_pending),
         "unanswered_uwi": unanswered_uwi,
         "high": high,
+        "undecided": undecided_names(entries),
         "neglect_candidates": neglect_candidates,
     }
 

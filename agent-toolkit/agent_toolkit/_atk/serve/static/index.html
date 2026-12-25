@@ -208,6 +208,13 @@
             </div>
           </section>
         </template>
+        <details id="destination-setting" hidden>
+          <summary class="ui-summary">target_repoを変更</summary>
+          <div class="ui-actions" data-together>
+            <select id="destination-select" aria-label="target_repo" data-view-only></select>
+            <button id="destination-button" class="button-secondary" type="button">変更</button>
+          </div>
+        </details>
         <section id="edit-panel" class="edit-panel ui-stack ui-divided" data-density="compact" hidden>
           <h3>ファイル全体を編集</h3>
           <div class="ui-split">
@@ -334,7 +341,7 @@
           </div>
           <div id="create-repo-fields" class="dialog-field ui-field">
             <label for="create-target">対象リポジトリ</label>
-            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">選択してください</option></select>
+            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">おまかせ</option></select>
             <p id="create-target-error" class="inline-error" hidden></p>
           </div>
           <div id="create-branch-fields" class="dialog-field ui-field" hidden>

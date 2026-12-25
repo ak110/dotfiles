@@ -1,5 +1,5 @@
 import {
-  byId, wiState
+  UNDECIDED_REPO, byId, wiState
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, closeDialog, deliverOperationFailure, deliverOperationMessage, firstInvalid,
@@ -142,12 +142,13 @@ export function updateCreateFields() {
   const showFormatHint = !isBatch && isShowFormatCandidate(byId('create-content').value);
   const isUwi = kind === 'uwi';
   const isAwi = kind === 'awi';
+  byId('create-target').options[0].textContent = isUwi ? '選択してください' : 'おまかせ';
   const isChoice = isUwi && !showFormatHint && byId('create-question-type').value === 'choice';
   byId('awi-fields').hidden = !isAwi || showFormatHint;
   byId('uwi-fields').hidden = !isUwi || showFormatHint;
   byId('choice-fields').hidden = !isChoice;
   byId('create-repo-fields').hidden = isBatch || showFormatHint;
-  if (isBatch || showFormatHint) clearCreateTargetError();
+  if (!isUwi || showFormatHint) clearCreateTargetError();
   byId('create-content-label').textContent = isBatch || showFormatHint ? 'show形式テキスト' : '本文';
   if (!isChoice || choiceValues().length >= 2) {
     setFieldError(byId('create-choices'), byId('create-choices-error'), '');
@@ -285,6 +286,7 @@ export async function createEntry(event) {
   const payload = isBatch ? {text: rawContent} : {type, messages: [message], raw_text: rawContent};
   if (!isBatch) {
     if (targetRepo) payload.target_repo = targetRepo;
+    else if (type === 'awi' && !showFormatHint) payload.target_repo = UNDECIDED_REPO;
     if (!byId('create-branch-fields').hidden && byId('create-branch').value) {
       payload.target_branch = byId('create-branch').value;
     }
