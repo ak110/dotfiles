@@ -66,7 +66,9 @@ def _require_mergeable(tree: pathlib.Path, base_branch: str, base: str, head: st
     raise ActionableError(
         f"レーンの変更が、最新の統合先（origin/{base_branch}の{base[:10]}）と競合するため、まだ渡していない。ぶつかるファイル:\n{names}",
         next_action=f"レーンの作業ツリーで`git merge {base}`を実行し、競合を解いて検証とcommitをする。"
-        "必要な実行レビューを受けてから、解いた先端で`atk lane submit`を再実行する",
+        "解消が統合先の変更への追随だけなら、実行レビューを取り直さずに"
+        "`atk lane submit --reviewed-head <解いた先端>`を実行する。"
+        "レーン自身の変更の意味を変えたら、変えた箇所の実行レビューを受けてから`atk lane submit`を再実行する",
     )
 
 

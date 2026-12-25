@@ -386,7 +386,13 @@ def test_a_conflict_with_the_latest_base_stops_before_anything_is_handed_off(
     args = _submit(flow, head, "--reject", f"{dropped}=不要")
     for options in [["--check-only"], []] if moment == "before" else [[]]:
         code, _, err = flow.atk(*args, *options)
-        assert code == 2 and f"- {conflicting}" in err and "git merge" in err and "実行レビュー" in err, err
+        assert (
+            code == 2
+            and f"- {conflicting}" in err
+            and "git merge" in err
+            and "--reviewed-head" in err
+            and "実行レビュー" in err
+        ), err
         assert _states(flow, [wi, dropped]) == ["processing", "processing"]
     if moment == "before":
         assert not checked and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
