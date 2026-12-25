@@ -63,11 +63,13 @@ def serve_default_port(platform: str | None = None) -> int:
     return SERVE_WINDOWS_DEFAULT_PORT if (platform or sys.platform) == "win32" else SERVE_LINUX_DEFAULT_PORT
 
 
+SERVE_SERVICE_SETTING = "serve_service"
+
 SERVE_KEY_DEFAULTS = {
     "serve_host": "127.0.0.1",
     "serve_encrypted_transport": "false",
     "serve_auth": "false",
-    "serve_installed": "true",
+    SERVE_SERVICE_SETTING: "auto",
     "serve_port": str(serve_default_port()),
     "remote_hosts": "[]",
 }
@@ -150,7 +152,7 @@ HOST_SETTING_REASONS = {
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
     "serve_encrypted_transport": "画面を開くURLが安全な文脈（HTTPSかlocalhost）かが端末ごとに異なるため",
     "serve_auth": "パスキーの登録と、他の人も使う環境かが端末ごとに異なるため",
-    "serve_installed": "サービスの導入有無が端末ごとに異なるため",
+    SERVE_SERVICE_SETTING: "atk serveを常駐させるかが端末ごとに異なるため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
     "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
     "weekly_meta_auto_start": "同じキューに対して定時起動する1台を選ぶため",
@@ -217,7 +219,20 @@ def load_config() -> dict[str, str]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return local_setting_strings(_revealed_secrets(data))
+    return local_setting_strings(_revealed_secrets(_with_current_names(data)))
+
+
+_RENAMED_KEYS = {"serve_installed": SERVE_SERVICE_SETTING}
+
+
+def _with_current_names(data: dict[str, Any]) -> dict[str, Any]:
+    """読む時に読み替え、次の保存で新しい名前だけにする。
+    同じ端末で前の版がまだ動く間も、保存するまでは前の名前の値が残る。 pyfltr: allow-comment(判断の理由)
+    """
+    if not data.keys() & _RENAMED_KEYS.keys():
+        return data
+    renamed = {new: data[old] for old, new in _RENAMED_KEYS.items() if old in data}
+    return renamed | {key: value for key, value in data.items() if key not in _RENAMED_KEYS}
 
 
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
@@ -241,7 +256,7 @@ def load_config_strict() -> dict[str, Any]:
             next_action=f"{path}をJSONのオブジェクトへ直して再実行する",
         )
     try:
-        return _revealed_secrets(data)
+        return _revealed_secrets(_with_current_names(data))
     except ValueError as error:
         raise _next_action.ActionableError(
             f"設定ファイル{path}の資格情報を読めない: {error}",
@@ -417,7 +432,7 @@ def parse_agents_concurrency(value: str) -> ConcurrencySetting | None:
 SETTING_CHOICES = {
     "serve_encrypted_transport": ("true", "false"),
     "serve_auth": ("true", "false"),
-    "serve_installed": ("true", "false"),
+    SERVE_SERVICE_SETTING: ("auto", "true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
     "codex_auto_reset": ("true", "false"),
@@ -486,7 +501,10 @@ _SETTING_DESCRIPTIONS = {
     "serve_auth": (
         "登録したパスキーでログインした人だけに、atk serveの画面を使わせるか。パスキーを1つ以上登録してから有効にする"
     ),
-    "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
+    SERVE_SERVICE_SETTING: (
+        "atk serveを、画面を出さないサービスとしてこの端末に常駐させるか（LinuxのsystemdとWindows）。"
+        "autoは、dotfilesがサーバーと定めたLinuxの端末だけで常駐させる"
+    ),
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
     "remote_hosts": "設定・レビューの記録・エージェント・セッションのSSH接続先",
 }

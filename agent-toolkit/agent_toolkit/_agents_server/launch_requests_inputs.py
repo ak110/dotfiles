@@ -9,7 +9,7 @@ from agent_toolkit._agents_server.launch_requests_materials import _check_explor
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import parse_headings
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._common.next_action import ActionableError, for_error
+from agent_toolkit._common.next_action import ActionableError, LaunchInputError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._review import table_inputs
 
@@ -52,7 +52,7 @@ def check_declared_inputs(
     if missing and task_documents.REQUEST_INPUT in extra_params:
         return
     if missing:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"必須入力が欠けています: {', '.join(missing)}; 役割: {task_document}"),
             next_action=(
                 _input_contract_guidance(task_document)
@@ -65,7 +65,7 @@ def check_declared_inputs(
         role = extra_params.get("担当種別")
         table = extra_params.get("レビュー指摘管理表")
         if role == "レビュー修正担当" and table is None:
-            raise ActionableError(
+            raise LaunchInputError(
                 Check.MISTAKE.explain("レビュー指摘管理表がありません"),
                 next_action="現在のレビュー指摘管理表を指定してstartを再発行する",
             )
@@ -86,22 +86,22 @@ def input_file_list(name: str, value: str) -> list[pathlib.Path]:
     try:
         items = json.loads(value) if value.lstrip().startswith("[") else [value]
     except json.JSONDecodeError as error:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"パス配列入力{name}のJSONを読めません: {value}"), next_action=guidance
         ) from error
     if not isinstance(items, list) or not items:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"パス配列入力{name}には空でない配列が必要です: {value}"), next_action=guidance
         )
     paths: list[pathlib.Path] = []
     for item in items:
         if not isinstance(item, str) or not pathlib.Path(item).is_absolute() or not pathlib.Path(item).is_file():
-            raise ActionableError(
+            raise LaunchInputError(
                 Check.MISTAKE.explain(f"パス配列入力{name}の要素を受理できません: {item!r}"), next_action=guidance
             )
         paths.append(pathlib.Path(item))
     if len(set(paths)) != len(paths):
-        raise ActionableError(Check.MISTAKE.explain(f"パス配列入力{name}に重複があります: {value}"), next_action=guidance)
+        raise LaunchInputError(Check.MISTAKE.explain(f"パス配列入力{name}に重複があります: {value}"), next_action=guidance)
     return paths
 
 

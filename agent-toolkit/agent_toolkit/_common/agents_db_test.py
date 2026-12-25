@@ -213,6 +213,26 @@ def test_lock_is_released_when_holder_is_killed(tmp_path: pathlib.Path) -> None:
         assert not agents_db.held("agent-x", tmp_path)
 
 
+def test_checking_a_lock_never_refuses_the_one_who_takes_it(tmp_path: pathlib.Path) -> None:
+    with agents_db.hold("agent-x", tmp_path):
+        pass
+    stop = threading.Event()
+
+    def check() -> None:
+        while not stop.is_set():
+            agents_db.held("agent-x", tmp_path)
+
+    checking = threading.Thread(target=check)
+    checking.start()
+    try:
+        for _ in range(300):
+            with agents_db.hold("agent-x", tmp_path) as handle:
+                assert handle is not None, "確かめているだけの相手を、持ち主とみなした"
+    finally:
+        stop.set()
+        checking.join()
+
+
 def test_first_database_is_created_by_many_starts_at_once(tmp_path: pathlib.Path) -> None:
     def start(root: pathlib.Path, number: int) -> None:
         ready.wait()

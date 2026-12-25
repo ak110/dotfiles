@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -148,9 +149,9 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
             amount = shared.locator(".metric-reading")
             await expect(shared).not_to_contain_text("￥")
             await amount.hover()
-            assert "約￥2,025" in await amount.evaluate("node => getComputedStyle(node, '::after').content")
+            assert "約￥2,025" in await measure(amount, "node => getComputedStyle(node, '::after').content")
             await page.keyboard.press("Escape")
-            assert await amount.evaluate("node => getComputedStyle(node, '::after').content") == "none"
+            assert await measure(amount, "node => getComputedStyle(node, '::after').content") == "none"
             await expect(page.locator("#usage-payg")).not_to_contain_text("次の区切り")
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.locator("#usage-workspace").screenshot(path=Path(directory) / f"usage-payg-format-{width}.png")

@@ -136,7 +136,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   ログや`pending.md`だけではユーザーに届かないため、保存を確かめ、同じ待ちには同じUWIを使う。
   回答時とキューの再判定のたびに解除条件を確かめ、解消したら該当工程を自動で再開させ、同じUWIに結果を返信して閉じる。
   時間の経過だけで解消する待ちには操作を依頼しない。
-- 取り込みのたびと便の締切には`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」を適用する。
+- 取り込みのたびと便の締切には`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」を適用する（取り込みのたびのローカルの開発環境への反映を含む）。
 - Copilot・Dependabotの監査通知は`agent-toolkit:delegate/roles/copilot-review-audit.parent.md`で扱う。
 - 公開前確認には`atk run-script check-lane-publication -- --work-dir <作業ツリー> --repository <識別子> --branch <公開先> --base <追跡refのOID> --candidate <候補のOID>`を使う。
 

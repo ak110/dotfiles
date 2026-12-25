@@ -4,28 +4,52 @@ import playwright.async_api
 
 TOLERANCE = 1.0
 
+_BOUNDING_BOX_SCRIPT = """element => {
+  if (!element.getClientRects().length) return null;
+  const {x, y, width, height} = element.getBoundingClientRect();
+  return {x, y, width, height};
+}"""
+
 _BOXES_SCRIPT = """(elements, keyAttribute) => elements.map((element, index) => {
   const rect = element.getBoundingClientRect();
   const style = getComputedStyle(element);
   return {
     contentLeft: rect.left + scrollX + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth),
     key: (keyAttribute && element.getAttribute(keyAttribute)) || `${element.tagName}#${element.id || index}`,
-    connected: element.isConnected, visible: rect.width > 0 && rect.height > 0,
+    visible: rect.width > 0 && rect.height > 0,
     left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height,
   };
 })"""
 
 
+async def measure(locator: playwright.async_api.Locator, script: str, arg: typing.Any = None) -> typing.Any:
+    """1つの要素を、画面から外れていない時に測る。
+
+    Playwrightは要素の検索とスクリプトの実行を別の呼び出しで行う。
+    その間に画面が要素を作り直すと、外れた要素の大きさは0になるため、検索からやり直す。
+    pyfltr: allow-comment(外部制約)
+    """
+    guarded = f"async (element, arg) => element.isConnected ? [await ({script})(element, arg)] : null"
+    while (measured := await locator.evaluate(guarded, arg)) is None:
+        pass
+    return measured[0]
+
+
+async def measure_all(locator: playwright.async_api.Locator, script: str, arg: typing.Any = None) -> typing.Any:
+    guarded = f"async (elements, arg) => elements.every(item => item.isConnected) ? [await ({script})(elements, arg)] : null"
+    while (measured := await locator.evaluate_all(guarded, arg)) is None:
+        pass
+    return measured[0]
+
+
+async def measured_box(locator: playwright.async_api.Locator) -> playwright.async_api.FloatRect | None:
+    return await measure(locator, _BOUNDING_BOX_SCRIPT)
+
+
 async def element_boxes(
     locator: playwright.async_api.Locator, *, key_attribute: str | None = None
 ) -> dict[str, dict[str, typing.Any]]:
-    """要素の検索と測定は別の呼び出しになる。
-    その間に画面が要素を作り直すと、外れた要素の大きさは0になるため、検索からやり直す。
-    pyfltr: allow-comment(判断の理由)
-    """
-    boxes = await locator.evaluate_all(_BOXES_SCRIPT, key_attribute)
-    while not all(box["connected"] for box in boxes):
-        boxes = await locator.evaluate_all(_BOXES_SCRIPT, key_attribute)
+    boxes = await measure_all(locator, _BOXES_SCRIPT, key_attribute)
     return {box["key"]: box for box in boxes if box["visible"]}
 
 
@@ -85,7 +109,7 @@ _IDENTIFIER_LINES_SCRIPT = """elements => elements.filter(element => element.che
 async def assert_identifiers_unbroken(
     page: playwright.async_api.Page, *, context: str, required: typing.Iterable[str] = (), minimum: int = 0
 ) -> None:
-    found = await page.locator(".identifier").evaluate_all(_IDENTIFIER_LINES_SCRIPT)
+    found = await measure_all(page.locator(".identifier"), _IDENTIFIER_LINES_SCRIPT)
     assert len(found) >= minimum, f"{context}: 識別子が{minimum}件未満です（{[item['text'] for item in found]}）"
     texts = {item["text"] for item in found}
     symbols = sorted(text for text in texts if not any(char.isalnum() for char in text))
@@ -123,7 +147,7 @@ _LINE_END_FORBIDDEN = "（「『【〔［｛〈《"
 
 
 async def assert_no_brackets_at_line_edges(locator: playwright.async_api.Locator, *, context: str) -> list[str]:
-    lines: list[str] = await locator.evaluate(_LINE_EDGES_SCRIPT)
+    lines: list[str] = await measure(locator, _LINE_EDGES_SCRIPT)
     broken = [line for line in lines if line[0] in _LINE_START_FORBIDDEN or line[-1] in _LINE_END_FORBIDDEN]
     assert not broken, f"{context}: 行頭か行末に括弧・句読点が残った: {broken}（行: {lines}）"
     return lines

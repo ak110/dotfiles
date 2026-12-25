@@ -17,7 +17,7 @@ import yaml
 
 from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.markdown_headings import h2_section_bodies, top_level_atx_headings
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import LaunchInputError
 from agent_toolkit._common.rejection import Check
 
 REQUIRED_INPUT_PREFIX = "必須入力名: "
@@ -526,7 +526,7 @@ def parse_named_inputs(lines: list[str], *, rest: list[str] | None = None) -> di
             if rest is not None:
                 rest.extend(lines[number - 2 :])
                 return params
-            raise ActionableError(
+            raise LaunchInputError(
                 Check.MISTAKE.explain(f"入力本文の{number}行目を受理できません: {line}"),
                 next_action="指示と宣言済みの名前付き入力だけで再実行する。本文生成にはdelegation-promptを使う",
             )

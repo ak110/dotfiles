@@ -47,6 +47,11 @@ class TestDefaultSteps:
         "atk config の資格情報の難読化": {"agents_server 旧世代の片付け"},
         "atk serve の導入設定": {"Claude Codeプラグインのインストール", "agents_serverのuv環境ウォームアップ"},
         "一時ファイルの経過削除タイマー セットアップ (Linux)": {"atk serve の導入設定"},
+        "Codex CLI の更新": {"dotfilesプラグインの反映"},
+        "Claude Code CLI の更新": {"dotfilesプラグインの反映"},
+        "Antigravity CLI の更新": {"dotfilesプラグインの反映"},
+        "Herdr CLI の更新": {"dotfilesプラグインの反映"},
+        "mise 管理ツールの更新": {"dotfilesプラグインの反映", "Codex CLI の更新"},
     }
     _UPDATE_STEPS = (
         "Codex CLI の更新",
@@ -92,7 +97,6 @@ class TestDefaultSteps:
         assert steps[-1].name == "ユーザー PATH 整理 (Windows)"
         assert [step.name for step in steps if step.after_all_preceding] == [
             "dotfilesプラグインの反映",
-            *self._UPDATE_STEPS,
             "Git の更新 (Windows)",
             "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
             "ユーザー PATH 整理 (Windows)",
@@ -150,7 +154,9 @@ class TestDefaultSteps:
             "ユーザー PATH 整理 (Windows)",
         ]
         updates = [step for step in self._UPDATE_STEPS if platform == "win32" or step not in self._WINDOWS_STEPS]
-        assert after == [*updates, *(windows_only if platform == "win32" else [])]
+        assert set(after[: len(updates)]) == set(updates)
+        assert after.index("Codex CLI の更新") < after.index("mise 管理ツールの更新")
+        assert after[len(updates) :] == (windows_only if platform == "win32" else [])
 
     def test_platform_declarations(self) -> None:
         steps = post_apply.DEFAULT_STEPS  # noqa: SLF001

@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import (
     delivery_uncertainty,
     direct_context,
     lane_naming,
+    logging_config,
     manager_types,
     start_inputs,
     state,
@@ -41,7 +42,7 @@ from agent_toolkit._common import (
     task_documents,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure
+from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure, with_next_action
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import runner_client
 
@@ -462,16 +463,22 @@ async def perform(name: str, arguments: Mapping[str, Any]) -> OperationResult:
         return OperationResult(await call(name, arguments))
     except OperationText as error:
         return OperationResult.refused(str(error), error)
-    except ActionableError as error:
+    except Exception as error:  # noqa: BLE001 -- 成否の分からない失敗にも、次の操作を付けて返す
+        return refused(name, error)
+
+
+def refused(name: str, error: Exception) -> OperationResult:
+    reason = str(error) or type(error).__name__
+    if isinstance(error, ActionableError):
         if name == "send_message":
             delivery_class.annotate(error)
-        return OperationResult.refused(error.message, error)
-    except Exception as error:  # noqa: BLE001 -- 成否の分からない失敗にも、次の操作を付けて返す
-        reason = str(error) or type(error).__name__
-        kind = type(error).__name__
-        _LOG.warning("担当の操作の予期しない失敗: operation=%s type=%s reason=%s", name, kind, redact_secrets(reason))
-        failure = ActionableError(reason, next_action=for_error(error, known=_unexpected_error_next_action(error)))
-        return OperationResult.refused(failure.message, error)
+        text = error.message
+    else:
+        text = with_next_action(reason, for_error(error, known=_unexpected_error_next_action(error)))
+    result = OperationResult.refused(text, error)
+    if result.result == "unexpected_error":
+        _LOG.warning(logging_config.OPERATION_FAILURE_MESSAGE, name, type(error).__name__, redact_secrets(reason))
+    return result
 
 
 def _unexpected_error_next_action(error: Exception) -> str:

@@ -22,6 +22,9 @@ from agent_toolkit._testing.serve_browser_layout_support import (
     assert_identifiers_unbroken,
     assert_unmoved,
     element_boxes,
+    measure,
+    measure_all,
+    measured_box,
 )
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -42,24 +45,65 @@ _WIDTHS = (1280, 390)
 _SETTLE_MS = 800
 
 
+# 測定は検索からやり直すため、作り直しを続けると、検索と測定の間に毎回重なって終わらない。
+# pyfltr: allow-comment(判断の理由)
+_REBUILD_SCRIPT = """([body, times]) => {
+  const build = () => {
+    const block = document.createElement("div");
+    block.id = "rebuilt";
+    block.innerHTML = body;
+    document.querySelector("#rebuilt")?.remove();
+    document.body.append(block);
+  };
+  build();
+  let left = times;
+  const timer = setInterval(() => {
+    build();
+    left -= 1;
+    if (left === 0) clearInterval(timer);
+  }, 1);
+}"""
+
+
+async def _rebuild(page: playwright.async_api.Page, body: str) -> None:
+    await page.evaluate(_REBUILD_SCRIPT, [body, 10])
+
+
 @pytest.mark.asyncio(loop_scope="session")
-async def test_element_boxes_measures_elements_on_screen_while_they_are_rebuilt(screen_harness: _ScreenHarness) -> None:
+async def test_measurements_see_elements_on_screen_while_they_are_rebuilt(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.evaluate(
-        """() => {
-          const build = () => {
-            const block = document.createElement("div");
-            block.id = "rebuilt";
-            block.innerHTML = "<p>1</p><p>2</p>";
-            document.querySelector("#rebuilt")?.remove();
-            document.body.append(block);
-          };
-          build();
-          setInterval(build, 1);
-        }"""
-    )
-    counts = {len(await element_boxes(page.locator("#rebuilt p"))) for _ in range(50)}
-    assert counts == {2}
+    await page.set_content("<body></body>")
+    body = '<p style="width:50px;height:20px"><span class="identifier">wi-1</span></p>' * 2
+    items = page.locator("#rebuilt p")
+    for _ in range(5):
+        await _rebuild(page, body)
+        assert len(await element_boxes(items)) == 2
+        await _rebuild(page, body)
+        assert await measure(items.first, "(element, scale) => element.offsetWidth * scale", 2) == 100
+        await _rebuild(page, body)
+        assert await measure_all(items, "(elements, scale) => elements.map(item => item.offsetHeight * scale)", 2) == [40, 40]
+        await _rebuild(page, body)
+        box = await measured_box(items.first)
+        assert box is not None and (box["width"], box["height"]) == (50, 20)
+        await _rebuild(page, body)
+        await assert_identifiers_unbroken(page, context="作り直し中", minimum=2)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_broken_identifier_is_found_while_it_is_rebuilt(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.set_content("<body></body>")
+    for _ in range(20):
+        await _rebuild(page, '<p style="width:400px"><span class="identifier">wi-<br>1</span></p>')
+        with pytest.raises(AssertionError, match="識別子が途中で折れた"):
+            await assert_identifiers_unbroken(page, context="作り直し中", minimum=1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_measured_box_of_a_hidden_element_is_none(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.set_content("<p hidden>1</p>")
+    assert await measured_box(page.locator("p")) is None
 
 
 async def _assert_typing_keeps_in_place(
@@ -218,7 +262,7 @@ async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarne
                 await held.wait()
                 await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
                 await playwright.async_api.expect(refresh).to_be_focused()
-                assert await refresh.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
+                assert await measure(refresh, "node => getComputedStyle(node, '::before').content !== 'none'")
                 assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得中（幅{width}）")
             await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
             await playwright.async_api.expect(refresh).to_be_focused()
@@ -233,7 +277,7 @@ _ROW_BOXES_SCRIPT = """buttons => buttons.filter(button => button.getClientRects
 
 
 async def _boxes_in_row(buttons: playwright.async_api.Locator) -> dict[str, dict[str, typing.Any]]:
-    return dict(await buttons.evaluate_all(_ROW_BOXES_SCRIPT))
+    return dict(await measure_all(buttons, _ROW_BOXES_SCRIPT))
 
 
 @routed_responses
@@ -390,13 +434,14 @@ async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _
             ):
                 await page.goto(screen_harness.base_url + path)
                 await page.locator(item).first.wait_for(state="visible")
-                placements[path] = await page.locator(f"{item} .pane-item-meta").evaluate_all(
+                placements[path] = await measure_all(
+                    page.locator(f"{item} .pane-item-meta"),
                     """metas => metas.map(meta => {
                       const [host, date] = [meta.firstElementChild, meta.lastElementChild]
                         .map(node => node.getBoundingClientRect());
                       const item = meta.closest(".pane-item").getBoundingClientRect();
                       return {hostLeft: Math.round(host.left - item.left), gap: Math.round(date.left - host.right)};
-                    })"""
+                    })""",
                 )
                 assert placements[path], path
             assert {tuple(row.values()) for rows in placements.values() for row in rows} == {
@@ -478,7 +523,7 @@ async def test_session_event_toggle_keeps_headings_in_place(screen_harness: _Scr
             await _show_all_events(page)
             events = page.locator("#detail > details.event")
             await playwright.async_api.expect(events.first).to_be_visible()
-            results = await events.evaluate_all(_TOGGLE_SCRIPT)
+            results = await measure_all(events, _TOGGLE_SCRIPT)
             assert {result["open"] for result in results} == {True, False}, results
             moved = [
                 result
@@ -573,23 +618,26 @@ async def test_vertical_scroll_does_not_move_controls(
             "() => { const css = getComputedStyle(document.documentElement); return [css.overflowY, css.scrollbarGutter]; }"
         )
         assert root[0] == "scroll" and "stable" in root[1].split(), root
-        assert await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter") == "auto"
+        assert await measure(scroll, "el => getComputedStyle(el).scrollbarGutter") == "auto"
         return
-    assert "stable" in (await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter")).split()
-    await scroll.evaluate("""el => {
+    assert "stable" in (await measure(scroll, "el => getComputedStyle(el).scrollbarGutter")).split()
+    await measure(
+        scroll,
+        """el => {
       const height = el.scrollHeight + 50 + 'px';
       el.style.flex = 'none';
       el.style.height = height;
       el.style.minHeight = height;
-    }""")
-    assert await scroll.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
+    }""",
+    )
+    assert await measure(scroll, "el => el.scrollHeight <= el.clientHeight + 1")
     short = await element_boxes(targets)
     await scroll.evaluate("""el => {
       const extra = document.createElement('div');
       extra.style.minHeight = '3000px';
       el.append(extra);
     }""")
-    assert await scroll.evaluate("el => el.scrollHeight > el.clientHeight")
+    assert await measure(scroll, "el => el.scrollHeight > el.clientHeight")
     assert_unmoved(short, await element_boxes(targets), context=f"{path}に縦スクロールバーを表示")
 
 
@@ -634,10 +682,10 @@ async def test_session_search_does_not_move_the_other_controls(screen_harness: _
                 return [box.x - bar.x, box.y - bar.y, box.width, box.height].map(Math.round);
               });
             }"""
-            before = await controls.evaluate_all(places)
+            before = await measure_all(controls, places)
             await page.locator("#session-search").fill("発話")
             await playwright.async_api.expect(page.locator("#session-search-count")).to_have_text(re.compile("件"))
-            assert await controls.evaluate_all(places) == before
+            assert await measure_all(controls, places) == before
 
 
 @pytest.mark.parametrize("width", [1280, 360])

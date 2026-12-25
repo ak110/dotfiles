@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -116,8 +117,8 @@ async def test_low_height_saved_notice_and_controls_are_reachable(
                 page, browser_harness.root / f"{operation}-320x480-notice-end.png"
             )
         else:
-            assert await page.locator("#detail-dialog").evaluate("e => getComputedStyle(e).display") == "grid"
-            assert await page.locator("#detail-alert").evaluate("e => getComputedStyle(e).position") == "sticky"
+            assert await measure(page.locator("#detail-dialog"), "e => getComputedStyle(e).display") == "grid"
+            assert await measure(page.locator("#detail-alert"), "e => getComputedStyle(e).position") == "sticky"
         await page.locator("#detail-dialog").evaluate("e => { e.scrollTop = 0; }")
         await page.screenshot(path=str(browser_harness.root / f"{operation}-{width}x{height}.png"))
 
@@ -511,7 +512,8 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
     alert = detail.locator("#detail-alert")
     await playwright.async_api.expect(alert).to_contain_text("保存処理に失敗しました")
     await playwright.async_api.expect(detail.locator("#edit-content")).to_be_focused()
-    metrics = await body.evaluate(
+    metrics = await measure(
+        body,
         """element => {
           const bodyRect = element.getBoundingClientRect();
           const alertRect = document.getElementById('detail-alert').getBoundingClientRect();
@@ -522,7 +524,7 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
             alertBottom: alertRect.bottom,
             paddingTop: Number.parseFloat(getComputedStyle(element).paddingTop)
           };
-        }"""
+        }""",
     )
     assert metrics["bodyTop"] <= metrics["alertTop"] <= metrics["bodyTop"] + metrics["paddingTop"] + 1
     assert metrics["alertBottom"] <= metrics["bodyBottom"]

@@ -17,6 +17,7 @@ from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote, ru
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -98,7 +99,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
             else:
                 await expect(page.locator("#process-loop-drain-cancel")).to_be_focused()
             await expect(submit).to_be_in_viewport(ratio=1)
-            overflow = await dialog.evaluate(_OVERFLOW)
+            overflow = await measure(dialog, _OVERFLOW)
             assert not overflow
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await _shot(page, f"dialog-{width}-{scheme}")
@@ -120,7 +121,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
             await submit.click()
             await expect(button).to_have_attribute("aria-busy", "true")
             await expect(submit).to_have_attribute("aria-busy", "true")
-            assert await submit.evaluate("el => getComputedStyle(el, '::before').content !== 'none'")
+            assert await measure(submit, "el => getComputedStyle(el, '::before').content !== 'none'")
             await _shot(page, "sending-1280")
             await expect(page.locator("#process-loop-drain-cancel")).to_be_disabled()
             await expect(page.locator("#process-loop-drain-close")).to_be_disabled()

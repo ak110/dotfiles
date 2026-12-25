@@ -8,6 +8,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -26,7 +27,7 @@ async def test_navigation_preserves_filters_and_screen_styles(screen_harness: _S
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list").wait_for(state="visible")
     await _open_filters(page)
-    initial_font_size = await page.locator("body").evaluate("element => getComputedStyle(element).fontSize")
+    initial_font_size = await measure(page.locator("body"), "element => getComputedStyle(element).fontSize")
     await page.locator("#search-input").fill("ワークアイテム条件")
 
     await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
@@ -51,7 +52,7 @@ async def test_navigation_preserves_filters_and_screen_styles(screen_harness: _S
     assert await page.locator("#plans-filter").input_value() == "計画条件"
     await page.locator("nav.app-nav").get_by_role("link", name="ワークアイテム").click()
     assert await page.locator("#search-input").input_value() == "ワークアイテム条件"
-    assert await page.locator("body").evaluate("element => getComputedStyle(element).fontSize") == initial_font_size
+    assert await measure(page.locator("body"), "element => getComputedStyle(element).fontSize") == initial_font_size
     await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
     assert await page.locator("#sessions-filter").input_value() == "セッション条件"
 
@@ -145,7 +146,8 @@ async def test_three_screens_scroll_below_the_fixed_header(screen_harness: _Scre
         elif path == "/sessions":
             await page.locator("#sessions .session-item").first.click()
             await page.locator("#detail details").first.wait_for(state="visible")
-        metrics = await scrollable.evaluate(
+        metrics = await measure(
+            scrollable,
             """element => {
               element.scrollTop = element.scrollHeight;
               const header = element.closest('.screen').querySelector('.app-header').getBoundingClientRect();
@@ -159,7 +161,7 @@ async def test_three_screens_scroll_below_the_fixed_header(screen_harness: _Scre
                 headerBottom: header.bottom,
                 contentTop: rect.top
               };
-            }"""
+            }""",
         )
         assert metrics["documentScrollHeight"] <= metrics["documentClientHeight"], path
         assert metrics["scrollHeight"] > metrics["clientHeight"], path
@@ -189,8 +191,8 @@ async def test_panes_follow_header_height_on_narrow_width(screen_harness: _Scree
         await header.wait_for(state="visible")
         pane = harness.page.locator(selector)
         await pane.wait_for(state="visible")
-        header_box = await header.bounding_box()
-        pane_box = await pane.bounding_box()
+        header_box = await measured_box(header)
+        pane_box = await measured_box(pane)
         assert header_box is not None and pane_box is not None, path
         viewport_height = await harness.page.evaluate("document.documentElement.clientHeight")
 
@@ -229,7 +231,8 @@ async def test_plan_and_session_panes_share_the_768px_boundary(screen_harness: _
 
         toolbar = page.get_by_role("main").get_by_role("group", name="記録の操作")
         for control in ("#copy-btn", "#copy-path-btn"):
-            assert await toolbar.evaluate(
+            assert await measure(
+                toolbar,
                 """(toolbar, selector) => {
                     const available = toolbar.getBoundingClientRect();
                     const button = toolbar.querySelector(selector).getBoundingClientRect();
@@ -254,13 +257,13 @@ async def _check_plan_toolbar(
     main: playwright.async_api.Locator, controls: list[playwright.async_api.Locator], width: int
 ) -> float:
     toolbar = main.locator(".reading-toolbar")
-    pane = await main.bounding_box()
-    toolbar_box = await toolbar.bounding_box()
+    pane = await measured_box(main)
+    toolbar_box = await measured_box(toolbar)
     assert pane is not None and toolbar_box is not None
-    assert await toolbar.evaluate("element => getComputedStyle(element).position") == "sticky"
+    assert await measure(toolbar, "element => getComputedStyle(element).position") == "sticky"
     rows = []
     for control in controls:
-        box = await control.bounding_box()
+        box = await measured_box(control)
         assert box is not None, control
         assert pane["x"] <= box["x"] and box["x"] + box["width"] <= pane["x"] + pane["width"], (control, box, pane)
         assert toolbar_box["y"] <= box["y"] < box["y"] + box["height"] <= min(toolbar_box["y"] + toolbar_box["height"], 800)
@@ -294,11 +297,11 @@ async def test_plan_toolbar_keeps_actions_in_view_while_scrolling(screen_harness
             await last.click()
             await expect(main.get_by_text("最後の段落")).to_be_in_viewport()
             await expect(main.locator("#plan-title")).not_to_be_in_viewport()
-            pane_box = await main.bounding_box()
+            pane_box = await measured_box(main)
             assert pane_box is not None
             assert await _check_plan_toolbar(main, controls, width) == pytest.approx(pane_box["y"], abs=1)
             await first.click()
-            assert await main.evaluate("element => element.scrollTop") == 0
+            assert await measure(main, "element => element.scrollTop") == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -327,7 +330,7 @@ async def test_mobile_list_detail_labels_titles_and_reduced_motion(screen_harnes
         await page.keyboard.press("Enter")
         await playwright.async_api.expect(item).to_be_focused()
         await playwright.async_api.expect(main).to_be_hidden()
-        assert await sidebar.evaluate("element => getComputedStyle(element).transitionDuration") == "0s"
+        assert await measure(sidebar, "element => getComputedStyle(element).transitionDuration") == "0s"
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -340,7 +343,8 @@ async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarnes
         await page.locator(item).first.click()
         toolbar = page.locator(f"#screen-{screen} .detail-toolbar").first
         await toolbar.wait_for()
-        observed[screen] = await toolbar.evaluate(
+        observed[screen] = await measure(
+            toolbar,
             """toolbar => {
                 const style = getComputedStyle(toolbar);
                 const button = getComputedStyle([...toolbar.querySelectorAll('button')]
@@ -353,7 +357,7 @@ async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarnes
                     font: button.fontSize, height: button.minBlockSize,
                     edgeOffset: masthead.getBoundingClientRect().right - bounds.right - inset
                 };
-            }"""
+            }""",
         )
         assert float(observed[screen]["font"].removesuffix("px")) >= 16
     for result in observed.values():
@@ -363,12 +367,13 @@ async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarnes
     await page.goto(screen_harness.base_url + "/plans")
     last = page.get_by_role("main").get_by_role("button", name="末尾へ")
     await last.wait_for()
-    edge = await last.evaluate(
+    edge = await measure(
+        last,
         """button => {
             const row = button.closest('.reading-toolbar');
             return row.getBoundingClientRect().right - button.getBoundingClientRect().right
                 - parseFloat(getComputedStyle(row).paddingRight);
-        }"""
+        }""",
     )
     assert edge == pytest.approx(0, abs=1)
 

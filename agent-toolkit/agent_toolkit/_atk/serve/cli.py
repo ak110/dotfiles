@@ -8,12 +8,15 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 import traceback
+from collections.abc import Callable
 
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
 
 from agent_toolkit._atk import child_atk
+from agent_toolkit._atk import serve_service_state as service_state
 from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import log_file, stop_report
 from agent_toolkit._common import (
@@ -34,6 +37,8 @@ lazy from agent_toolkit._atk.serve.agent_routes import AgentListing
 lazy from agent_toolkit._atk.wi import sync as _wi_sync
 
 logger = logging.getLogger(__name__)
+
+_STOP_MARKER_SECONDS = 0.5
 
 
 def _journal_available() -> bool:
@@ -85,12 +90,15 @@ async def _serve(
     agent_listing: AgentListing | None = None,
     *,
     weekly: bool = False,
+    stop_by_marker: bool = False,
 ) -> None:
     """hypercornが標準で行うシグナル処理はSIGHUPを含まないため、プロセス監視ツール等からのSIGHUP到達時も購読中のSSE接続
     を片付けてから終了できるようにする。 pyfltr: allow-comment(判断の理由)
     """
     async with _atk_serve_state.ServeState(private_notes) as state:
-        await _serve_with_state(private_notes, config, state, agent_listing=agent_listing, weekly=weekly)
+        await _serve_with_state(
+            private_notes, config, state, agent_listing=agent_listing, weekly=weekly, stop_by_marker=stop_by_marker
+        )
 
 
 async def _serve_with_state(
@@ -100,6 +108,7 @@ async def _serve_with_state(
     *,
     agent_listing: AgentListing | None = None,
     weekly: bool = False,
+    stop_by_marker: bool = False,
 ) -> None:
     repo = versions.package_checkout()
     running = await asyncio.to_thread(versions.RunningCode, child_atk.PLUGIN_ROOT) if repo is not None else None
@@ -134,16 +143,21 @@ async def _serve_with_state(
     async def shutdown_trigger() -> None:
         await shutdown_event.wait()
 
-    if not weekly:
-        await hypercorn.asyncio.serve(app, hypercorn_config, shutdown_trigger=shutdown_trigger)
-        return
-    task = asyncio.create_task(_weekly_loop(shutdown_event))
+    tasks = [asyncio.create_task(_weekly_loop(shutdown_event))] if weekly else []
+    if stop_by_marker:
+        tasks.append(asyncio.create_task(_wait_for_stop_marker(lambda: request_shutdown("サービスの停止の指定"))))
     try:
         await hypercorn.asyncio.serve(app, hypercorn_config, shutdown_trigger=shutdown_trigger)
     finally:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _wait_for_stop_marker(request_shutdown: Callable[[], None]) -> None:
+    while not service_state.is_stopped():
+        await asyncio.sleep(_STOP_MARKER_SECONDS)
+    request_shutdown()
 
 
 async def _weekly_loop(stop: asyncio.Event) -> None:
@@ -178,15 +192,32 @@ def run(
         for output in logging.getLogger().handlers:
             output.setFormatter(log_files.JournalFormatter(log_file.FORMAT))
     handler = log_file.open_handler()
+    # 子へ継がせると、子が起こす`atk serve`もサービスとして振る舞う。 pyfltr: allow-comment(判断の理由)
+    service = os.environ.pop(service_state.SERVICE_ENV, None) == "1"
+    if service and not journal:
+        # 画面のないサービスの標準エラーは回転しないファイルなので、起動の失敗だけを残す。 pyfltr: allow-comment(判断の理由)
+        logging.getLogger().handlers.clear()
     logging.getLogger().addHandler(handler)
+    if service and os.name != "nt":
+        # 止めた指定は、次のPCの起動か`atk serve start`までとする。 pyfltr: allow-comment(判断の理由)
+        service_state.clear_stopped()
     try:
         with contextlib.redirect_stderr(log_files.StderrRecorder(console, handler, journal=journal)):
             resolved_home = storage_locations.process_home() if home is None else home
             private_notes = _wi_sync.ensure_environment(resolved_home)
             config = _atk_serve_config.resolve_config(host=host, port=port)
             logger.info("atk serveを http://%s:%s/ で配信します", config.host, config.port)
-            with _console_title.console_title(build_console_title(), stream=console):
-                asyncio.run(_serve(private_notes, config, agent_listing, weekly=True))
+            hold = service_state.hold(
+                service_state.server_record(config.port),
+                started=time.time(),
+                service=service,
+                subject=f"ポート{config.port}のatk serve",
+                next_action="そのまま使うか、動いているatk serveを止めてから再実行する",
+            )
+            with hold, _console_title.console_title(build_console_title(), stream=console):
+                asyncio.run(
+                    _serve(private_notes, config, agent_listing, weekly=True, stop_by_marker=service and os.name == "nt")
+                )
     except Exception:
         handler.handle(
             logger.makeRecord(logger.name, logging.ERROR, __file__, 0, "atk serveが異常終了しました", (), sys.exc_info())
@@ -235,7 +266,7 @@ def show_versions(
         args.published is None or args.published_branch is None or args.skip_serve or args.skip_agents_server
     ):
         args.serve_parser.error("--comparison-jsonには--publishedと--published-branchが必要です。照合対象は省略できません。")
-    excluded_by_config = not args.skip_serve and not _atk_serve_config.installed()
+    excluded_by_config = not args.skip_serve and not _atk_serve_config.resident()
     if excluded_by_config and args.skip_agents_server:
         args.serve_parser.error("設定でatk serveが対象外のため、--skip-agents-serverを外してください。")
     repo = versions.comparison_checkout(pathlib.Path.cwd()) if comparison_json else versions.dotfiles_checkout(home)
@@ -244,7 +275,7 @@ def show_versions(
         return 1
     serve_address = None
     if excluded_by_config and not comparison_json:
-        print("atk serve: 設定（serve_installed=false）により照合の対象外")
+        print("atk serve: この端末に常駐させない設定（serve_service）のため照合の対象外")
     if not excluded_by_config and not args.skip_serve:
         config = _atk_serve_config.resolve_config(host=args.host, port=args.port)
         serve_address = (config.host, config.port)

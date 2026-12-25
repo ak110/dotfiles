@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _valid_diagram_markdown,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
@@ -177,7 +178,7 @@ async def test_plan_link_resolves_source_before_selecting_file(
         for label in ("従来の保存先", "従来の作業先"):
             origin = items.get_by_text(label, exact=True)
             await playwright.async_api.expect(origin).to_be_visible()
-            assert await origin.evaluate("span => span.scrollWidth <= span.clientWidth")
+            assert await measure(origin, "span => span.scrollWidth <= span.clientWidth")
         return
     await playwright.async_api.expect(selected).to_have_count(1)
     await playwright.async_api.expect(page.locator("#preview h1")).to_be_visible()
@@ -266,10 +267,11 @@ async def test_list_shows_every_letter_of_similar_long_names(screen_harness: _Sc
             await page.goto(harness.base_url + "/wi-processing-lists")
             for name in _SIMILAR_LONG_NAMES:
                 await playwright.async_api.expect(page.locator("#files .file").filter(has_text=name)).to_be_visible()
-            clipped = await page.locator("#files .name").evaluate_all(
+            clipped = await measure_all(
+                page.locator("#files .name"),
                 "names => names.flatMap(name => [name, ...name.querySelectorAll('*')])"
                 ".filter(part => part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight)"
-                ".map(part => part.textContent)"
+                ".map(part => part.textContent)",
             )
             assert not clipped, (width, clipped)
 
@@ -314,7 +316,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
             await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("後の計画")
             await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
             await page.locator("#screen-plans main").evaluate("element => { element.scrollTop = 240; }")
-            assert await page.locator("#screen-plans main").evaluate("element => element.scrollTop") == 240
+            assert await measure(page.locator("#screen-plans main"), "element => element.scrollTop") == 240
         release.set()
         await fulfilled.wait()
         await page.wait_for_function("window.__screenRequests.pending === 0")
@@ -322,7 +324,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
         await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("後の計画")
         await playwright.async_api.expect(page.locator('#files .file[aria-current="true"]')).to_contain_text("second.md")
         if select_during_initial_fetch:
-            assert await page.locator("#screen-plans main").evaluate("element => element.scrollTop") == 240
+            assert await measure(page.locator("#screen-plans main"), "element => element.scrollTop") == 240
             await page.go_back()
             await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
             await playwright.async_api.expect(page.locator('#files .file[aria-current="true"]')).to_contain_text("plan.md")
@@ -483,7 +485,7 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(screen_harness:
             await page.goto(screen_harness.base_url + "/plans")
             await page.locator("#files .file").first.click()
             await playwright.async_api.expect(page.locator("#copy-btn")).to_be_enabled()
-            gaps = await page.locator("#screen-plans .plan-actions").evaluate(_TOOLBAR_GAPS_SCRIPT)
+            gaps = await measure(page.locator("#screen-plans .plan-actions"), _TOOLBAR_GAPS_SCRIPT)
             assert len(gaps) >= 2, gaps
             assert set(gaps) == {8}, gaps
 

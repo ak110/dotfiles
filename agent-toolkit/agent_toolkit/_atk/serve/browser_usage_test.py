@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _pause_clock,
@@ -92,7 +93,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
         await expect(button).to_have_text("再取得")
         await expect(button).to_be_disabled()
         await expect(button).to_have_attribute("aria-busy", "true")
-        assert await button.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
+        assert await measure(button, "node => getComputedStyle(node, '::before').content !== 'none'")
         await expect(screen.get_by_role("progressbar")).to_be_visible()
     finally:
         release.set()
@@ -368,13 +369,16 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await expect(screen.get_by_text("2026-11-28(土) 06:00", exact=False)).to_have_count(1)
         await expect(fresh.get_by_text("2026-11-28(土) 06:00", exact=False)).to_be_visible()
         await expect(fresh.get_by_text("2026-11-30(月) 21:00", exact=False)).to_be_visible()
-        assert await fresh.locator(".metric-track").evaluate("""track => {
+        assert await measure(
+            fresh.locator(".metric-track"),
+            """track => {
             const scale = track.getBoundingClientRect();
             const needle = track.querySelector('.metric-needle').getBoundingClientRect();
             const label = track.querySelector('.metric-marker').getBoundingClientRect();
             return Math.abs(needle.left - scale.left - scale.width / 2) < 1 &&
                 label.left >= scale.left && label.right <= scale.right;
-        }""")
+        }""",
+        )
         await expect(stale.locator("summary")).to_have_count(0)
         await expect(stale.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "32")
         await expect(unknown).not_to_contain_text("使用率")
@@ -451,9 +455,9 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
     retry = banner.get_by_role("button", name="再取得")
     await retry.focus()
-    retry_box = await retry.bounding_box()
+    retry_box = await measured_box(retry)
     links = page.locator("#usage-official-links a").first
-    link_box = await links.bounding_box()
+    link_box = await measured_box(links)
     assert retry_box and link_box
     try:
         async with page.expect_request("**/api/usage/refresh"):
@@ -463,8 +467,8 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
         await expect(retrying).to_have_attribute("aria-busy", "true")
         await expect(retrying).to_be_disabled()
         await expect(retrying).to_be_focused()
-        assert await retrying.bounding_box() == retry_box
-        assert await links.bounding_box() == link_box
+        assert await measured_box(retrying) == retry_box
+        assert await measured_box(links) == link_box
         await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
         await expect(banner.get_by_role("status")).to_contain_text("再取得しています。")
         await retrying.press("Enter")

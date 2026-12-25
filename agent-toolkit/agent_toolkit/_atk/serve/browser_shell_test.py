@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_shell_support import (
     _SCREEN_STREAMS,
     _open_screen,
@@ -404,7 +405,7 @@ async def test_controls_accept_presses_only_after_scripts_load(
     await started.wait()
     create = page.locator("#create-button")
     await expect(create).to_have_css("opacity", "0.55")
-    waiting = await create.bounding_box()
+    waiting = await measured_box(create)
     assert waiting is not None
     await page.mouse.click(waiting["x"] + waiting["width"] / 2, waiting["y"] + waiting["height"] / 2)
     release.set()

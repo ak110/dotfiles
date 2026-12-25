@@ -12,6 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -372,7 +373,9 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(browser_harn
                 error = dialog.locator(f"#{input_id}-error")
                 await playwright.async_api.expect(error).to_be_visible()
 
-                metrics = await error.evaluate("""error => {
+                metrics = await measure(
+                    error,
+                    """error => {
                   const body = error.closest('.dialog-body') || error.closest('.dialog-footer');
                   const bounds = body.getBoundingClientRect();
                   const message = error.getBoundingClientRect();
@@ -381,14 +384,15 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(browser_harn
                     visibleTop: bounds.top + body.clientTop,
                     visibleBottom: bounds.top + body.clientTop + body.clientHeight
                   };
-                }""")
+                }""",
+                )
                 assert metrics["top"] >= metrics["visibleTop"], (case, metrics)
                 assert metrics["bottom"] <= metrics["visibleBottom"], (case, metrics)
-                header = await dialog.locator(".dialog-header").bounding_box()
-                footer = await dialog.locator(".dialog-footer").bounding_box()
+                header = await measured_box(dialog.locator(".dialog-header"))
+                footer = await measured_box(dialog.locator(".dialog-footer"))
                 await dialog.locator(".dialog-body").evaluate("element => { element.scrollTop = 0; }")
-                assert await dialog.locator(".dialog-header").bounding_box() == header
-                assert await dialog.locator(".dialog-footer").bounding_box() == footer
+                assert await measured_box(dialog.locator(".dialog-header")) == header
+                assert await measured_box(dialog.locator(".dialog-footer")) == footer
 
 
 @pytest.mark.asyncio(loop_scope="session")

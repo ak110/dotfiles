@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -110,10 +111,13 @@ async def test_post_approval_fixed_choices_show_saved_state(
     await last.scroll_into_view_if_needed()
     await page.locator("#screen-wi .wi-screen-scroll").evaluate("e => { e.scrollTop = e.scrollHeight; }")
     await playwright.async_api.expect(last).to_be_in_viewport()
-    assert await last.evaluate("""e => {
+    assert await measure(
+        last,
+        """e => {
       const rect = e.getBoundingClientRect();
       return e.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-    }""")
+    }""",
+    )
     await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
     assert await page.evaluate("window.resizeErrors") == []
     if saved_state == "inbox":
@@ -474,8 +478,8 @@ async def test_uwi_detail_offers_answer_and_other_operations_at_once(browser_har
     )
     choices = footer.locator("#answer-choices button")
     assert await choices.count() >= 1
-    input_box = await footer.locator("#answer-input").bounding_box()
-    line_height = await page.locator("#answer-input").evaluate("element => parseFloat(getComputedStyle(element).lineHeight)")
+    input_box = await measured_box(footer.locator("#answer-input"))
+    line_height = await measure(page.locator("#answer-input"), "element => parseFloat(getComputedStyle(element).lineHeight)")
     assert input_box is not None
     assert input_box["height"] < line_height * 2.5
 
@@ -526,8 +530,8 @@ async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _Brow
             await playwright.async_api.expect(preview_metadata.get_by_text("状態", exact=True)).to_have_count(0)
             await playwright.async_api.expect(child.locator(".state-badge")).to_have_text("inbox")
             preview_values = await preview_metadata.text_content()
-            parent_rect = await detail.bounding_box()
-            child_rect = await child.bounding_box()
+            parent_rect = await measured_box(detail)
+            child_rect = await measured_box(child)
             assert parent_rect is not None and child_rect is not None
             assert child_rect["x"] + child_rect["width"] == pytest.approx(parent_rect["x"] + parent_rect["width"], abs=1)
             assert child_rect["y"] + child_rect["height"] == pytest.approx(parent_rect["y"] + parent_rect["height"], abs=1)
@@ -562,7 +566,7 @@ async def test_wi_detail_keeps_reading_space_and_discloses_secondary_actions(bro
     await playwright.async_api.expect(footer.locator("#adopt-button")).to_be_visible()
     await playwright.async_api.expect(footer.locator("#edit-button")).to_be_visible()
     await playwright.async_api.expect(delete).to_be_hidden()
-    bounds = await footer.bounding_box()
+    bounds = await measured_box(footer)
     assert bounds is not None and bounds["height"] <= 100
     await playwright.async_api.expect(
         detail.locator("#detail-content").get_by_text("編集対象の本文", exact=True)
@@ -609,14 +613,14 @@ async def test_wi_reference_stops_offset_at_readable_boundary(
     opened_from = parent.get_by_role("link", name="legacy child.md")
     await opened_from.click()
     child = page.locator(".wi-reference-dialog").first
-    parent_bounds, child_bounds = await parent.bounding_box(), await child.bounding_box()
+    parent_bounds, child_bounds = await measured_box(parent), await measured_box(child)
     assert parent_bounds is not None and child_bounds is not None
     assert child_bounds["x"] > parent_bounds["x"]
     assert child_bounds["y"] > parent_bounds["y"]
     next_link = child.get_by_role("link", name="grandchild.md")
     await next_link.click()
     last = page.locator(".wi-reference-dialog").last
-    assert await last.bounding_box() == child_bounds
+    assert await measured_box(last) == child_bounds
     await page.keyboard.press("Escape")
     await playwright.async_api.expect(next_link).to_be_focused()
     await page.keyboard.press("Escape")
@@ -641,7 +645,7 @@ async def test_long_wi_references_stay_inside_the_viewport(browser_harness: _Bro
                 await parent.get_by_role("link", name=name).click()
                 child = page.locator(f'.wi-reference-dialog[data-depth="{depth}"]')
                 await expect(child).to_contain_text("本文の末尾")
-                before, after = await parent.bounding_box(), await child.bounding_box()
+                before, after = await measured_box(parent), await measured_box(child)
                 assert before is not None and after is not None
                 assert (after["x"], after["y"]) == pytest.approx((before["x"] + shift, before["y"] + shift), abs=1)
                 assert after["y"] + after["height"] == pytest.approx(before["y"] + before["height"], abs=1)

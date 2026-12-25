@@ -170,6 +170,7 @@ def test_denied_release_rename_records_users_and_keeps_previous_release(
         return "使用者の診断"
 
     monkeypatch.setattr(local_plugin_release, "_WINDOWS", True)
+    monkeypatch.setattr(local_plugin_release, "_RENAME_RETRY_SECONDS", 0)
     monkeypatch.setattr(local_plugin_release.winutils, "describe_tree_users", describe)
     with monkeypatch.context() as context:
         context.setattr(Path, "rename", deny_staging)
@@ -178,16 +179,17 @@ def test_denied_release_rename_records_users_and_keeps_previous_release(
     assert "改名が拒否された" in caplog.text
     assert "使用者の診断" in caplog.text
     assert "拒否の時点の改名先: なし" in caplog.text
-    assert "2回目の改名: 失敗: PermissionError(13, '2回目の拒否')" in caplog.text
-    assert len(denied) == 2
+    assert "3回目の改名: 失敗: PermissionError(13, '3回目の拒否')" in caplog.text
+    assert len(denied) == 3
     assert len(diagnosed) == 1
     assert not diagnosed[0].exists()
     assert _release(manifest_root) == published
     assert [path.name for path in published.parent.iterdir()] == [published.name]
 
 
-def test_release_rename_denied_once_is_published_after_diagnosis(
-    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("denials", [1, 2])
+def test_release_rename_is_retried_before_the_diagnosis(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, denials: int
 ) -> None:
     assert _install(manifest_root)
     published = _release(manifest_root)
@@ -197,31 +199,36 @@ def test_release_rename_denied_once_is_published_after_diagnosis(
     denied: list[Path] = []
 
     def deny_first(path: Path, target: Path) -> Path:
-        if path.parent == published.parent and path.name.startswith(".staging-") and not denied:
-            target.mkdir()
+        if path.parent == published.parent and path.name.startswith(".staging-") and len(denied) < denials:
             denied.append(target)
             raise PermissionError(13, "アクセスが拒否されました")
         return rename(path, target)
 
+    def wait(seconds: float) -> None:
+        clock[0] += seconds
+
     def describe(_root: Path) -> str:
-        denied[0].rmdir()
-        clock[0] += 8.25
+        wait(8.25)
         return "使用者の診断"
 
     monkeypatch.setattr(local_plugin_release, "_WINDOWS", True)
     monkeypatch.setattr(local_plugin_release.winutils, "describe_tree_users", describe)
-    fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], monotonic_ns=time.monotonic_ns, time=time.time)
+    fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], monotonic_ns=time.monotonic_ns, time=time.time, sleep=wait)
     monkeypatch.setattr(local_plugin_release, "time", fake_time)
     monkeypatch.setattr(Path, "rename", deny_first)
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("INFO"):
         assert _install(manifest_root)
     release = _release(manifest_root)
     assert release == denied[0]
     assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
     assert not list(release.parent.glob(".staging-*"))
-    assert "使用者の診断。拒否の時点の改名先: あり。" in caplog.text
-    assert "診断の開始0.000秒、診断の終了8.250秒、2回目の改名8.250秒" in caplog.text
-    assert "2回目の改名: 成功" in caplog.text
+    if denials == 1:
+        assert "改名が拒否されたが、1.000秒後の改名で公開した" in caplog.text
+        assert "使用者の診断" not in caplog.text
+    else:
+        assert "使用者の診断。拒否の時点の改名先: なし。" in caplog.text
+        assert "診断の開始1.000秒、診断の終了9.250秒、3回目の改名9.250秒" in caplog.text
+        assert "3回目の改名: 成功" in caplog.text
 
 
 @pytest.mark.windows

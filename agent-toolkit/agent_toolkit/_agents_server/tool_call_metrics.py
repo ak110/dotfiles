@@ -10,13 +10,16 @@ import typing
 import uuid
 
 from agent_toolkit._agents_server import logging_config
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import file_lock, state_paths
 lazy from agent_toolkit._agents_server import plugin_root
 
 FILE_NAME = "agents-server-tool-calls.jsonl"
 _MAX_BYTES = 32 * 1024 * 1024
 
-type Result = typing.Literal["success", "invalid_input", "authorization_denied", "cancelled", "waiting", "unexpected_error"]
+# quota_exhaustedは全候補が利用枠で外れた`start`、fullは満員で断った`start`で、障害ではない。 pyfltr: allow-comment(判断の理由)
+type Result = typing.Literal[
+    "success", "invalid_input", "authorization_denied", "cancelled", "waiting", "quota_exhausted", "full", "unexpected_error"
+]
 type InputError = typing.Literal["unknown_tool", "missing_required", "type_mismatch", "other"]
 
 
@@ -53,6 +56,7 @@ class _Log:
 
 
 _LOG = _Log()
+_COMMAND_INSTANCE = f"cli-{uuid.uuid4().hex}"
 
 
 def _timestamp() -> str:
@@ -65,17 +69,19 @@ class Call:
     tool: str
     instance_id: str
     version: str
+    transport: typing.Literal["mcp", "cli"]
     call_id: str
     started_ns: int
     ignored_fields: int = 0
 
     @classmethod
-    def start(cls, instance: logging_config.ServerInstance, tool: str, ignored_fields: int = 0) -> Call:
+    def start(cls, instance: logging_config.ServerInstance | None, tool: str, ignored_fields: int = 0) -> Call:
         call = cls(
-            instance.path.parent.parent / FILE_NAME,
+            (state_paths.state_dir() if instance is None else instance.path.parent.parent) / FILE_NAME,
             tool,
-            instance.instance_id,
+            _COMMAND_INSTANCE if instance is None else instance.instance_id,
             plugin_root.SERVER_RUNTIME_CODE.version or "unknown",
+            "cli" if instance is None else "mcp",
             uuid.uuid4().hex,
             time.monotonic_ns(),
             ignored_fields,
@@ -89,7 +95,7 @@ class Call:
             "phase": phase,
             "tool": self.tool,
             "version": self.version,
-            "transport": "mcp",
+            "transport": self.transport,
             "instance_id": self.instance_id,
             "call_id": self.call_id,
         }
