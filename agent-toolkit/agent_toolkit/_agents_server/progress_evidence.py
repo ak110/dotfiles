@@ -17,9 +17,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.progress_agents import RunnerAgent
 from agent_toolkit._agents_server.progress_evidence_lifecycle import (
-    OID,
     read_evidence,
-    read_owned_evidence,
     read_review,
     record_publication,
     terminal_handoff,
@@ -52,10 +50,7 @@ class LaneEvidence:
 class Assignments:
     wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     targets: set[str] = dataclasses.field(default_factory=set)
-    failed_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     uncertain: set[str] = dataclasses.field(default_factory=set)
-    started: dict[tuple[str, str], tuple[float, bool]] = dataclasses.field(default_factory=dict)
     complete: bool = False
     missing: str = "委譲した担当の一部を、受領記録と照合できない"
     live_sessions: frozenset[str] | None = None
@@ -67,7 +62,6 @@ class Assignments:
     lane_records: dict[tuple[str, str], LaneEvidence] = dataclasses.field(default_factory=dict)
     executor_pids: set[int] = dataclasses.field(default_factory=set)
     latest_review: dict[pathlib.Path, tuple[float, str, str | None, str | None]] = dataclasses.field(default_factory=dict)
-    lane_verification: dict[tuple[str, str], tuple[pathlib.Path, str, str]] = dataclasses.field(default_factory=dict)
     pending_handoffs: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     publication_results: dict[pathlib.Path, tuple[float, str | None, str | None]] = dataclasses.field(default_factory=dict)
 
@@ -84,36 +78,8 @@ class _LaneAssignment:
     label: str
     common_dir: pathlib.Path
     pending: frozenset[str]
-    verification: tuple[str, str] | None
     initial_head: str | None = None
     allocated_at: str | None = None
-    begun: bool = False
-
-
-def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] | None:
-    state = record.get("integration")
-    if not isinstance(state, dict) or state.get("phase") != "verified":
-        return None
-    head, runs = state.get("new_head"), state.get("results")
-    unknown = "統合検証の結果未確認"
-    if not isinstance(head, str) or not OID.fullmatch(head):
-        return "", unknown
-    if not isinstance(runs, dict):
-        return head, unknown
-    verification = [run for label, run in runs.items() if label.startswith("verification-")]
-    missing = not verification
-    for run in verification:
-        status = run.get("wrapper_exit_code") if isinstance(run, dict) else None
-        if not isinstance(status, int) or isinstance(status, bool):
-            missing = True
-            continue
-        body = checked(partial(read_owned_evidence, root, run.get("record_path")), "")
-        result = checked(partial(json.loads, body), None)
-        if not isinstance(result, dict) or result.get("git_head") != head or result.get("wrapper_exit_code") != status:
-            missing = True
-        elif status:
-            return head, "統合検証が時間切れ" if result.get("timed_out") else "統合検証が失敗"
-    return (head, unknown) if missing else None
 
 
 def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment | None:
@@ -143,10 +109,8 @@ def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment |
         lane_records.display_lane(record),
         pathlib.Path(record["common_dir"]).resolve(),
         frozenset(allocation["remaining_wis"]),
-        _verification_failure(record, path.with_name(f"{lane}-integration")),
         record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
         record.get("lane_started_at"),
-        len(allocation["remaining_wis"]) < len(allocation["lane_wis"]),
     )
 
 
@@ -215,7 +179,7 @@ def assignments(
                 processing.add((scope.repository.key, entry[0].name))
 
     target_keys = tuple((scope.repository.common_dir.resolve(), scope.repository.key) for scope in snapshot.repositories)
-    assign = _AssignmentScan(result, owner or session_id or "", live, by_wi, now, target_keys, processing)
+    assign = _AssignmentScan(result, owner or session_id or "", live, by_wi, now, target_keys)
     grants = {grant.session_id: grant for grant in delegation_ownership.children(session_id)} if session_id else {}
     physical = delegation_ownership.physical_children(session_id) if session_id else ()
     outgoing = {grant.session_id for grant in physical if grant.owner != session_id}
@@ -265,7 +229,6 @@ class _AssignmentScan:
     by_wi: dict[str, list[RepositoryIdentity]]
     now: float
     target_keys: tuple[tuple[pathlib.Path, str], ...] = ()
-    processing: set[tuple[str, str]] = dataclasses.field(default_factory=set)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -438,22 +401,11 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
         return
     pending = lane.pending
     handoff = terminal_handoff(worker.result_waiting, info, scan.now) if terminal and pending else None
-    launched = max(
-        (
-            stamp
-            for value in (info.launch_info.created_at, lane.allocated_at)
-            if (stamp := checked(partial(read_timestamp, value, scan.now), None)) is not None
-        ),
-        default=None,
-    )
-    begun = lane.begun or any((key, name) in scan.processing for _, key in scan.target_keys for name in pending)
     lane_targets = {key for common, key in scan.target_keys if common == lane.common_dir}
     if active and len(lane_targets) == 1:
         key = next(iter(lane_targets))
         result.lane_worktrees[(key, session)] = pathlib.Path(info.cwd)
         result.lane_pending.setdefault((key, session), set())
-        if lane.verification is not None:
-            result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
     for target in lane_targets:
         target_names = (
             pending
@@ -473,21 +425,12 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
         if active:
             result.lane_worktrees[(key, session)] = pathlib.Path(info.cwd)
             result.lane_pending.setdefault((key, session), set()).add(name)
-            if lane.verification is not None:
-                result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
-        if active:
-            result.selection.add(identity)
         if worker.received:
             if active:
                 result.wis.add(identity)
                 result.receipts.add((session, key, name))
                 result.targets.add(key)
-            elif terminal:
-                if handoff is not None:
-                    result.pending_handoffs[identity] = handoff
-                if info.status in {"failed", "interrupted"}:
-                    result.failed_wis.add(identity)
+            elif terminal and handoff is not None:
+                result.pending_handoffs[identity] = handoff
         elif active:
             result.uncertain.add(key)
-        if active and launched is not None:
-            result.started[identity] = launched, begun or identity in scan.processing

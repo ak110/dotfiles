@@ -6,16 +6,17 @@ LANGUAGE_FINAL_REPLY = NoticeText(
     "次の回答は通常のテキストで日本語で書いてください。"
     "途中で送った内容は翻訳や要約で繰り返さず、引用・入力素材はそのまま残してください。",
 )
-PROGRESS_SELF_CHECK_MAIN = (
-    "通知時刻は点検結果ではない。完成条件の根拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
+REPEATED_TEST_FAILURES_FIX = (
+    "次に直す前に、`agent-basics:bugfix`に従って原因を確かめ、やり方を変えてください。"
+    "変えたやり方は、次の報告に1行で書いてください。"
 )
-
-PROGRESS_SELF_CHECK_DELEGATED = (
-    "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
+ANSWERED_UWIS_FIX = (
+    "`atk wi list --configured-repos --type=uwi --state=inbox --answered=yes`で全件を確かめ、"
+    "`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」と"
+    "`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従って扱ってください。"
 )
-PROGRESS_SELF_CHECK_REPEAT = "同じ手順で進捗を点検してください。"
-PROGRESS_SELF_CHECK_RECORDS = (
-    "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」の手順で、繰り返し読む作業記録の重複も確かめてください。"
+ORPHAN_WORKTREES_FIX = (
+    "`atk lane delete --list --repo <統合先worktree>`で残っている理由を確かめ、要らないものを片付けてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。二重作用を防ぐため状態を変えるコマンドは再実行せず、欠けた範囲だけを取り直して作業を続けてください"
@@ -226,9 +227,14 @@ ASSEMBLY: dict[str, str] = {
     "LANGUAGE_COMPLETION_BODY": "今回の完了本文を日本語の説明として判定できない。判定対象の冒頭: {plain_text}\n",
     "LANGUAGE_COMPLETION_FIX": "検出された箇所が自身の説明なら、成果・判断・未達と指定の返却形式、引用・入力素材を保って次の"
     "説明は日本語で書いてください。日本語以外が引用・入力素材・技術的な識別子だけなら、完了本文の書き直しや再出力は不要です。",
-    "PROGRESS_SELF_CHECK_ELAPSED_TEXT": "この主体の初回観測から{elapsed}たった。",
-    "PROGRESS_SELF_CHECK_ELAPSED_TEXT_2": "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。",
-    "PROGRESS_SELF_CHECK_PREVIOUS_TEXT": "前回の通知から{previous}たった。",
+    "REPEATED_TEST_FAILURES": "前の点検の後に、同じ試験が続けて失敗している: {tests}。",
+    "REPEATED_TEST_FAILURE": "`{test}`（{count}回）",
+    "ANSWERED_UWIS": "回答が届いたのに、まだ着手していないUWIがある: {names}。",
+    "ANSWERED_UWIS_UNKNOWN": "回答が届いて未着手のUWIがあるかを確かめられない（{error}）。",
+    "ORPHAN_WORKTREES_REMOVABLE": "使うレーンがなく、回収できる作業ツリーがある: {paths}。",
+    "ORPHAN_WORKTREES_RETAINED": "使うレーンがなく、24時間を過ぎても残っている作業ツリーがある: {paths}。",
+    "ORPHAN_WORKTREES_UNKNOWN": "使うレーンのない作業ツリーの一覧を取得できない（{error}）。",
+    "LISTED_REST": "、ほか{count}件",
     "AWAITING_RESULT_SUMMARY_BODY": "{identifier}（返却から {seconds} 秒）",
     "PENDING_DELEGATES": "未回収: {identifiers}",
     "COMPACT_OWN_WAIT": "自セッションが待機中: {identifiers}。",

@@ -9,7 +9,7 @@ import time
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots
+from agent_toolkit._agents_server import delegation_ownership, progress_evidence, shared_layout, shared_roots
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
@@ -51,10 +51,10 @@ def _cli(*argv: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _detail(*args: str) -> str:
-    result = _cli("run-script", "progress-check-detail", "--", "--session-id", _SESSION, *args)
-    assert result.returncode == 0, result.stderr
-    return result.stdout
+def _progress() -> tuple[listing.ProgressWiSnapshot, set[str]]:
+    current = listing.progress_wi_snapshot(_SESSION, include_current=True)
+    assert current is not None
+    return current, {row.filename for row in current.new_wis or ()}
 
 
 def _atk_in_process(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
@@ -66,7 +66,7 @@ def _atk_in_process(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
     return captured.out
 
 
-def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(progress_notes, tmp_path, monkeypatch):
+def test_transferred_lane_is_confirmed_from_its_pid_projection(progress_notes, tmp_path, monkeypatch):
     notes, _ = progress_notes
     _write_awi_file(notes, _FIRST)
     git_repository.commit_all(notes, "担当するAWIを保存")
@@ -118,18 +118,19 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     assert session_state.update_state(
         predecessor, lambda state: {**state, "agents_server_sessions": {worker: {"owner_agent_id": "main"}}}
     )
-    monkeypatch.setenv("AI_AGENT", "1")
-    known = json.loads(_detail("--json"))
-    assert known["new_wi"]["count"] == 1
-    assert "unassigned_target" not in known
-    assert known["late_start"]["count"] == 1, known
+
+    def assigned() -> dict[tuple[str, str], set[str]]:
+        current, new = _progress()
+        assert new == {_FIRST}
+        state = session_state.read_state(_SESSION)
+        return progress_evidence.assignments(_SESSION, current, state, time.time()).lane_pending
+
+    assert assigned() == {(_REPO, worker): {_FIRST}}
     alias.rename(alias.with_name(f"root-p{process.pid + 1}.json"))
-    unknown = json.loads(_detail("--json"))
-    assert unknown["new_wi"]["count"] == 1
-    assert not {"late_start", "unconfirmed", "unassigned_target"} & unknown.keys(), unknown
+    assert not assigned()
 
 
-def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds_lock(
+def test_progress_and_hook_read_committed_state_while_separate_process_holds_lock(
     progress_notes, tmp_path, monkeypatch, capsys
 ):
     notes, _ = progress_notes
@@ -153,10 +154,9 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
             while not ready.exists() and holder.poll() is None:
                 time.sleep(0.02)
             assert ready.exists() and holder.poll() is None
-            data = json.loads(_detail("--json"))
-            assert data["snapshot"]["revision"] == revision
-            assert data["new_wi"]["count"] == 1 and _FIRST in data["new_wi"]["items"][0]
-            assert _SECOND not in str(data)
+            current, new = _progress()
+            assert current.revision == revision
+            assert new == {_FIRST, _QUESTION}
             assert _QUESTION in {row.filename for row in listing.progress_new_wis(_SESSION) or () if row.answered_inbox}
             monkeypatch.setattr(rules_context, "compose_session_start", lambda *_args, **_kwargs: None)
             assert (
@@ -168,9 +168,9 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
         finally:
             _, err = holder.communicate()
             assert holder.returncode == 0, err
-    assert json.loads(_detail("--json")) == data
+    assert _progress()[1] == new
     git_repository.commit_all(notes, f"chore: add {_SECOND}")
-    assert json.loads(_detail("--json"))["new_wi"]["count"] == 2
+    assert _progress()[1] == {_FIRST, _SECOND, _QUESTION}
 
 
 def test_pin_survives_new_commit_between_revision_resolution_and_enumeration(progress_notes, monkeypatch):
@@ -198,17 +198,16 @@ def test_pin_survives_new_commit_between_revision_resolution_and_enumeration(pro
 
 def test_progress_distinguishes_zero_and_unavailable_snapshots(progress_notes):
     notes, baseline = progress_notes
-    zero = json.loads(_detail("--json", "--category", "new_wi"))
-    assert zero["new_wi"]["count"] == 0
-    assert "（0件）" in _detail("--category", "new_wi")
+    zero, _ = _progress()
+    assert zero.new_wis == () and not zero.unconfirmed
     baseline.unlink()
-    missing = json.loads(_detail("--json"))
-    assert missing["new_wi"]["count"] is None and "開始時集合を読めない" in str(missing["new_wi"]["unconfirmed"])
+    missing, _ = _progress()
+    assert missing.new_wis is None and "開始時集合を読めない" in str(missing.unconfirmed["new_wi"])
     outside_branch = git_repository.git_output(notes, "rev-parse", "HEAD")
     git_repository.run_git(notes, "checkout", "--detach", outside_branch)
-    assert "コミット済み記録を読めない" in _detail("--category", "new_wi")
-    unavailable = json.loads(_detail("--json"))
-    assert unavailable["snapshot"]["revision"] is None and unavailable["new_wi"]["count"] is None
+    unavailable, _ = _progress()
+    assert unavailable.revision is None and unavailable.new_wis is None
+    assert "コミット済み記録を読めない" in str(unavailable.unconfirmed["new_wi"])
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == outside_branch
 
 
@@ -230,14 +229,12 @@ def test_progress_preserves_independent_counts_until_claim_is_recorded(progress_
         encoding="utf-8",
     )
     git_repository.commit_all(notes, "chore: start processing 1 entry")
-    gap = json.loads(_detail("--json"))
-    assert gap["pending_merge"]["count"] is None and gap["tracked_merge"]["count"] is None
-    assert gap["new_wi"]["count"] == 1 and _SECOND in gap["new_wi"]["items"][0]
-    assert "着手記録を照合できない" in _detail("--category", "tracked_merge")
+    gap, new = _progress()
+    assert new == {_SECOND}
+    assert list(gap.unconfirmed) == ["pending_merge"] and "着手記録を照合できない" in gap.unconfirmed["pending_merge"][0]
     lease.remember(notes, [_FIRST], claim)
-    recorded = json.loads(_detail("--json"))
-    assert recorded["tracked_merge"]["count"] == 1 and _FIRST in recorded["tracked_merge"]["items"][0]
-    assert recorded["pending_merge"]["count"] == 0
+    recorded, new = _progress()
+    assert new == {_SECOND} and not recorded.unconfirmed
 
 
 def test_progress_preserves_claim_through_append_but_not_a_different_claim(progress_notes, tmp_path, monkeypatch, capsys):
@@ -252,19 +249,14 @@ def test_progress_preserves_claim_through_append_but_not_a_different_claim(progr
     details.write_text("記録だけを追記する。", encoding="utf-8")
     _atk_in_process(capsys, "wi", "edit", _FIRST, "--append", "--body-file", str(details), "--target-repo", _REPO)
 
-    detail_args = ("run-script", "progress-check-detail", "--", "--session-id", _SESSION)
-    data = json.loads(_atk_in_process(capsys, *detail_args, "--json"))
-    assert data["pending_merge"]["count"] == 0
-    assert data["tracked_merge"]["count"] == 1 and _FIRST in data["tracked_merge"]["items"][0]
-    detail = _atk_in_process(capsys, *detail_args, "--category", "tracked_merge")
-    assert "（1件）" in detail and _FIRST in detail
+    current, new = _progress()
+    assert not new and not current.unconfirmed
 
     _atk_in_process(capsys, "wi", "return-to-inbox", _FIRST, "--target-repo", _REPO)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "other-progress-session")
     _atk_in_process(capsys, "wi", "start-processing", _FIRST, "--target-repo", _REPO)
-    newer = json.loads(_detail("--json"))
-    assert newer["pending_merge"]["count"] is None and newer["tracked_merge"]["count"] is None
-    assert newer["new_wi"]["count"] == 0
+    newer, new = _progress()
+    assert not new and _FIRST in newer.unconfirmed["pending_merge"][0]
 
 
 def test_progress_reads_last_complete_branch_during_conflicted_rebase(progress_notes):
