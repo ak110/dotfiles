@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Coroutine, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import host_observation, logging_config, tool_arguments
+from agent_toolkit._agents_server import host_observation, logging_config, tool_arguments, tool_call_metrics
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, send_delivery_ids
 from agent_toolkit._common.next_action import with_next_action
@@ -53,11 +53,16 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
         arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
     logging_config.configure_command_logging()
+    call = tool_call_metrics.Call.start(None, tool)
+    outcome: tool_call_metrics.Result = "unexpected_error"
     try:
         result = asyncio.run(_until_terminated(_perform(operation_results.OperationRequest(tool, arguments), environment)))
+        outcome = result.result
     except asyncio.CancelledError:
+        outcome = "cancelled"
         return 128 + signal.SIGTERM
     finally:
+        call.finish(outcome)
         logging_config.close_logging()
     print(result.text)
     if tool == "send_message" and not result.is_error and conversation:

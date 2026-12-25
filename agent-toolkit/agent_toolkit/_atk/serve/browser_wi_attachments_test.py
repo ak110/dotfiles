@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -474,7 +475,7 @@ async def test_dropping_a_file_outside_the_attachment_area_keeps_the_screen(
     await page.goto(f"{harness.base_url}/?filename={_NAME}" if place == "view" else harness.base_url + "/")
     target = page.locator("#detail-dialog" if place == "view" else "#entry-list")
     await _expect(target).to_be_visible()
-    box = await target.bounding_box()
+    box = await measured_box(target)
     assert box is not None
     point = {"x": box["x"] + 200, "y": box["y"] + 50}
     url = page.url
@@ -505,7 +506,7 @@ async def test_rejected_creation_does_not_cover_the_body_on_a_narrow_screen(brow
     alert = dialog.locator("#create-alert")
     await _expect(alert).to_contain_text("秘匿値")
     await _expect(dialog.locator("#create-content")).to_be_focused()
-    alert_box, input_box = await alert.bounding_box(), await dialog.locator("#create-content").bounding_box()
+    alert_box, input_box = await measured_box(alert), await measured_box(dialog.locator("#create-content"))
     assert alert_box is not None and input_box is not None
     assert alert_box["y"] + alert_box["height"] <= input_box["y"] + 1
 

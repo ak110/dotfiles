@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
@@ -73,8 +74,11 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
             await expect(row).to_contain_text(term)
         for term in ("登録し直", "後払い", "約10分間", "請求書払い", "実費が上限なく", "同意", "1担当"):
             await expect(row).not_to_contain_text(term)
-        assert await row.evaluate("""e => e.querySelector('.setting-description').clientWidth ===
-            e.querySelector('.settings-form-actions').clientWidth""")
+        assert await measure(
+            row,
+            """e => e.querySelector('.setting-description').clientWidth ===
+            e.querySelector('.settings-form-actions').clientWidth""",
+        )
         await expect(row).not_to_contain_text("dummy-retired")
         await _screenshot(page, "gemini-settings")
         field = row.get_by_label("browser-test", exact=True)

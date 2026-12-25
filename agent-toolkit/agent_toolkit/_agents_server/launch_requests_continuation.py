@@ -19,7 +19,7 @@ from agent_toolkit._agents_server.launch_requests_materials import (
     prepare_reader_materials,
 )
 from agent_toolkit._common import delivery_class, renamed_fields, storage_locations, task_documents
-from agent_toolkit._common.next_action import ActionableError, for_error
+from agent_toolkit._common.next_action import ActionableError, LaunchInputError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._review import table_inputs
@@ -79,12 +79,12 @@ def continuation_prompt(
     if declaration is None and ".subagent.md" in first_line:
         declaration = "起動記録の役割文書へ到達できません"
     if supplement is not None and (instruction is None or prompt is not None):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("supplementは宣言されたinstructionにだけ添えられます。追送は未配送です。"),
             next_action="定型指示と名前付き入力にsupplementを添えるか、自由な指示なら補足もpromptに入れる",
         )
     if (prompt is None) == (instruction is None) or (prompt is not None and extra_params is not None):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("本文（`prompt`）か定型の指示（`instruction`）のどちらかが必要です。"),
             next_action=_continuation_recovery(declaration),
         )
@@ -97,7 +97,7 @@ def continuation_prompt(
     contract = next((item for item in continuations if item.instruction == declared), None)
     if contract is None:
         if instruction is not None:
-            raise ActionableError(
+            raise LaunchInputError(
                 Check.MISTAKE.explain(f"宣言された継続指示ではありません: {instruction}"),
                 next_action=_continuation_recovery(declaration),
             )
@@ -120,7 +120,7 @@ def continuation_prompt(
     optional = sorted(set(contract.accepted) - set(contract.required))
     guidance = f"。任意で渡せる項目: {', '.join(optional) or 'なし'}。説明は同じ呼び出しの`prompt`に書く"
     if instruction is not None and len(lines) != 1:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"instructionに説明行が混在しています: {instruction}"),
             next_action="最小の再実行形: " + minimal_form + guidance,
         )
@@ -139,7 +139,7 @@ def continuation_prompt(
             _check_review_responses(launch_prompt, documents[0], None, cwd)
         return prompt
     if missing:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"定型の指示に要る入力がありません: {'、'.join(missing)}"),
             next_action="最小の再実行形: "
             + json.dumps({"instruction": contract.instruction, "params": minimal}, ensure_ascii=False)
@@ -156,7 +156,7 @@ def continuation_prompt(
                 **minimal,
                 name: json.dumps([f"<{name}の実在するファイルの絶対パス>"], ensure_ascii=False),
             }
-            raise ActionableError(
+            raise LaunchInputError(
                 Check.MISTAKE.explain(str(error)),
                 next_action="実在するファイルの絶対パス1件か、重複の無いその非空JSON配列を渡す。最小の再実行形: "
                 + json.dumps({"instruction": contract.instruction, "params": corrected}, ensure_ascii=False),
@@ -219,7 +219,7 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
         if round_value < 1:
             raise ValueError
     except ValueError as error:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("roundは1以上の整数で指定する。再レビューは未配送"),
             next_action=for_error(error, known="今回のラウンド番号をroundに指定して再レビューを送り直す"),
         ) from error
@@ -242,12 +242,12 @@ def _freeform_named_inputs(launch_prompt: str) -> dict[str, str]:
 def _review_series_oid(oid: str, cwd: object) -> str:
     next_action = "対象のGit作業ツリーで修正系列の開始時のHEADを確認し、再レビューを送り直す"
     if not re.fullmatch("[0-9a-f]{7,64}", oid):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("修正系列の開始時のHEADは7桁以上のコミットOIDで指定する。再レビューは未配送"),
             next_action=next_action,
         )
     if not isinstance(cwd, str) or (cwd and not pathlib.Path(cwd).is_absolute()):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain("記録のcwdには対象作業ツリーの絶対パスを指定する。再レビューは未配送"),
             next_action=next_action,
         )
@@ -263,7 +263,7 @@ def _review_series_oid(oid: str, cwd: object) -> str:
             f"修正系列の開始時のHEADを解決できないため再レビューは未配送: {oid}: {error}", next_action=next_action
         ) from error
     if result.returncode:
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(
                 f"修正系列の開始時のHEADを解決できないため再レビューは未配送: {oid}: {result.stderr.strip()}"
             ),
@@ -271,7 +271,7 @@ def _review_series_oid(oid: str, cwd: object) -> str:
         )
     short = result.stdout.strip()
     if not short or not oid.startswith(short):
-        raise ActionableError(
+        raise LaunchInputError(
             Check.MISTAKE.explain(f"修正系列の開始時のHEADを一意なコミットOIDへ解決できないため再レビューは未配送: {oid}"),
             next_action=next_action,
         )

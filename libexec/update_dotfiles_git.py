@@ -16,7 +16,7 @@ import update_dotfiles_runtime
 import update_dotfiles_stashing
 from agent_toolkit._git import stale_lock
 
-from pytools._internal import sync_report
+from pytools._internal import log_format, sync_report
 
 
 def _scan_git_processes() -> stale_lock.ProcessScan:
@@ -220,6 +220,10 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
                 stale_lock.release(lock, identity)
 
 
+def _timed(name: str) -> contextlib.AbstractContextManager[None]:
+    return log_format.timed(update_dotfiles_runtime.logger, name)
+
+
 def _discard_mise_lock_changes() -> bool:
     status = update_dotfiles_process.git_value("status", "--porcelain=v1", "--", update_dotfiles_runtime.MISE_LOCK)
     if status is None:
@@ -356,7 +360,9 @@ def _update_to_published_head(published_head: str) -> int:
 def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int:
     if update_dotfiles_runtime.update_index is None:
         raise RuntimeError("Git更新にはindexの所有が必要です")
-    if not update_dotfiles_stashing.sweep_backups():
+    with _timed("過去の写しの整理"):
+        swept = update_dotfiles_stashing.sweep_backups()
+    if not swept:
         print(
             "過去の写しを確認できませんでしたが、更新を続けます。過去の写しは変更されず残ります。",
             file=sys.stderr,
@@ -366,7 +372,9 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
             "git statusとupdate-dotfiles logsで原因を確かめ、解消しない場合はログを添えて報告してください。",
             update_dotfiles_runtime.last_stderr_tail,
         )
-    if not _discard_mise_lock_changes():
+    with _timed("mise.lockの差分の破棄"):
+        discarded = _discard_mise_lock_changes()
+    if not discarded:
         print(
             "mise.lockの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット変更として扱います。",
             file=sys.stderr,
@@ -377,7 +385,9 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
             "update-dotfilesを再実行してください。",
             update_dotfiles_runtime.last_stderr_tail,
         )
-    if not _discard_generated_manifest_changes():
+    with _timed("派生JSONの差分の破棄"):
+        discarded = _discard_generated_manifest_changes()
+    if not discarded:
         print(
             "派生JSONの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット変更として扱います。",
             file=sys.stderr,
@@ -402,5 +412,9 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     remote_url = (
         update_dotfiles_process.git_value("config", "--get", f"remote.{remote}.url") if remote and remote != "." else None
     )
-    code = update_dotfiles_process.run_git_pull(step_no, total, timeout=timeout, remote_url=remote_url)
-    return code or update_dotfiles_apply.apply_upstream(branch, upstream)
+    with _timed("上流の取得"):
+        code = update_dotfiles_process.run_git_pull(step_no, total, timeout=timeout, remote_url=remote_url)
+    if code:
+        return code
+    with _timed("作業ツリーへの反映"):
+        return update_dotfiles_apply.apply_upstream(branch, upstream)

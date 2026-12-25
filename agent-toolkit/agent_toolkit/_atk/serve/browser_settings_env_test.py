@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
@@ -51,9 +52,10 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
     await expect(field).to_have_accessible_description(re.compile("このホストだけで使う"))
     await expect(row.locator('[data-host=""] .settings-row-note')).not_to_contain_text("保存先")
     await expect(row.locator('[data-host]:not([data-host=""]) .settings-row-note')).to_have_count(0)
-    redaction = await row.evaluate(
+    redaction = await measure(
+        row,
         """item => [...item.querySelectorAll(".settings-row-body p")]
-            .filter(node => node.checkVisibility() && node.textContent.includes("[REDACTED]")).length"""
+            .filter(node => node.checkVisibility() && node.textContent.includes("[REDACTED]")).length""",
     )
     assert redaction == 1
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):

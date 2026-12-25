@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _valid_diagram_markdown,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_mermaid_support import route_mermaid
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
@@ -57,8 +58,8 @@ async def test_plan_copy_feedback_preserves_toolbar_positions(screen_harness: _S
                     "() => { navigator.clipboard.writeText = async () => { throw new Error('clipboard unavailable'); }; }"
                 )
             buttons = page.locator("#screen-plans .browse-detail").get_by_role("button")
-            used_buttons = await buttons.evaluate_all(
-                "elements => elements.map(element => element.getBoundingClientRect().toJSON())"
+            used_buttons = await measure_all(
+                buttons, "elements => elements.map(element => element.getBoundingClientRect().toJSON())"
             )
             for selector, label in (("#copy-btn", "本文"), ("#copy-path-btn", "パス")):
                 button = page.locator(selector)
@@ -71,13 +72,13 @@ async def test_plan_copy_feedback_preserves_toolbar_positions(screen_harness: _S
                     await playwright.async_api.expect(page.locator("#plan-copy-status")).to_have_text(
                         f"{label}をコピーしました。"
                     )
-                after = await buttons.evaluate_all(
-                    "elements => elements.map(element => element.getBoundingClientRect().toJSON())"
+                after = await measure_all(
+                    buttons, "elements => elements.map(element => element.getBoundingClientRect().toJSON())"
                 )
                 assert [rect for rect, before in zip(after, used_buttons, strict=True) if before["width"]] == [
                     rect for rect in used_buttons if rect["width"]
                 ]
-                assert await button.evaluate("element => element.scrollWidth <= element.clientWidth")
+                assert await measure(button, "element => element.scrollWidth <= element.clientWidth")
             assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
@@ -181,7 +182,7 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
       const bounds = document.getElementById('plans-selection-status').getBoundingClientRect();
       return bounds.x >= 0 && bounds.right <= innerWidth;
     }""")
-    bounds = await sidebar_status.bounding_box()
+    bounds = await measured_box(sidebar_status)
     assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320
     assert bounds["y"] >= 0 and bounds["y"] + bounds["height"] <= 720
     await page.screenshot(path=str(tmp_path / "missing-selection-320-after.png"))
@@ -248,7 +249,7 @@ async def test_mobile_plan_copy_buttons_stay_on_one_line(screen_harness: _Screen
     path = page.get_by_role("button", name="ファイルのパスをコピー", exact=True)
     for button in (body, path):
         await playwright.async_api.expect(button.locator("svg")).to_be_visible()
-    assert await body.evaluate("button => button.offsetTop") == await path.evaluate("button => button.offsetTop")
+    assert await measure(body, "button => button.offsetTop") == await measure(path, "button => button.offsetTop")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -393,7 +394,8 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     await harness.page.set_viewport_size({"width": 1280, "height": 900})
     await harness.page.goto(harness.base_url + "/plans")
 
-    normal_widths = await harness.page.locator("#preview").evaluate(
+    normal_widths = await measure(
+        harness.page.locator("#preview"),
         """preview => {
             const main = preview.closest("main");
             const rect = preview.getBoundingClientRect();
@@ -409,7 +411,8 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
 
     await harness.page.locator('a[data-plan-path="plan.exec-review.tsv"]').click()
     await harness.page.get_by_role("columnheader", name="箇所").wait_for(state="visible")
-    review_widths = await harness.page.locator("#preview").evaluate(
+    review_widths = await measure(
+        harness.page.locator("#preview"),
         """preview => ({
             preview: preview.getBoundingClientRect().width,
             main: preview.closest("main").clientWidth,
@@ -428,7 +431,8 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     await expect(reason).to_contain_text("既存の検査が覆う")
     for width in (1280, 1024, 768, 767, 320):
         await harness.page.set_viewport_size({"width": width, "height": 900})
-        layout = await review.evaluate(
+        layout = await measure(
+            review,
             """table => {
                 const main = table.closest("main");
                 const cells = [...table.querySelector("tbody tr").cells];
@@ -630,15 +634,15 @@ async def test_plan_and_wi_detail_share_scroll_edge_controls(screen_harness: _Sc
     await main.get_by_role("button", name="末尾へ", exact=True).click()
     await playwright.async_api.expect(main.get_by_text("最後の段落")).to_be_in_viewport()
     await main.get_by_role("button", name="先頭へ", exact=True).click()
-    assert await main.evaluate("el => el.scrollTop") == 0
+    assert await measure(main, "el => el.scrollTop") == 0
 
     await page.goto(screen_harness.base_url + "/?filename=question.md")
     dialog = page.locator("#detail-dialog")
     await dialog.get_by_role("button", name="末尾へ", exact=True).click()
     body = dialog.locator("#detail-dialog-body")
-    assert await body.evaluate("el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1")
+    assert await measure(body, "el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1")
     await dialog.get_by_role("button", name="先頭へ", exact=True).click()
-    assert await body.evaluate("el => el.scrollTop") == 0
+    assert await measure(body, "el => el.scrollTop") == 0
 
 
 @routed_responses

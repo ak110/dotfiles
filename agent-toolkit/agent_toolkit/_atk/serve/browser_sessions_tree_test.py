@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401
     _LEGACY_REMOTE_HOST,
     _NEW_REMOTE_HOST,
@@ -50,7 +51,7 @@ async def test_subagent_records_open_from_the_parent_detail(screen_harness: _Scr
     assert await items.nth(1).is_disabled()
 
     offsets = [
-        await items.nth(index).evaluate("(element) => parseFloat(getComputedStyle(element).paddingLeft)") for index in (0, 1)
+        await measure(items.nth(index), "(element) => parseFloat(getComputedStyle(element).paddingLeft)") for index in (0, 1)
     ]
     assert offsets[1] > offsets[0]
 
@@ -91,7 +92,7 @@ async def test_session_tree_expands_one_branch_and_retains_keyboard_focus(screen
     await page.goto(screen_harness.base_url + "/sessions")
     rows = page.locator("#sessions .session-tree-row")
     await playwright.async_api.expect(rows).to_have_count(2)
-    heights = await rows.evaluate_all("nodes => nodes.map(node => node.getBoundingClientRect().height)")
+    heights = await measure_all(rows, "nodes => nodes.map(node => node.getBoundingClientRect().height)")
     assert max(heights) - min(heights) < 1
     parent = rows.filter(has=page.locator('.session-item[data-engine="claude"]'))
     toggle = parent.locator(".session-tree-toggle")

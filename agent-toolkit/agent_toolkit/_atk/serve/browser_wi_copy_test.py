@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -32,13 +33,15 @@ pytestmark = [
 
 
 async def _row_boxes(row: playwright.async_api.Locator) -> list[typing.Any]:
-    return [await row.locator(selector).bounding_box() for selector in (".entry-select", ".summary-cell")]
+    return [await measured_box(row.locator(selector)) for selector in (".entry-select", ".summary-cell")]
 
 
 async def _assert_row_readable(row: playwright.async_api.Locator, original: list[typing.Any]) -> None:
     assert await _row_boxes(row) == original
-    assert await row.locator(".entry-copy").evaluate("element => element.scrollWidth <= element.clientWidth")
-    metrics = await row.evaluate("""row => {
+    assert await measure(row.locator(".entry-copy"), "element => element.scrollWidth <= element.clientWidth")
+    metrics = await measure(
+        row,
+        """row => {
       const summary = row.querySelector('.summary-cell');
       const summaryRect = summary.getBoundingClientRect();
       const statusRect = row.querySelector('.status-cell').getBoundingClientRect();
@@ -53,7 +56,8 @@ async def _assert_row_readable(row: playwright.async_api.Locator, original: list
         statusRight: statusRect.right,
         statusBottom: statusRect.bottom
       };
-    }""")
+    }""",
+    )
     assert metrics["width"] >= metrics["prefixWidth"], metrics
     assert await row.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
@@ -169,13 +173,13 @@ async def test_detail_header_actions_are_one_evenly_spaced_group(screen_harness:
             await page.goto(screen_harness.base_url + "/?filename=awi.md")
             header = page.locator("#detail-dialog .dialog-header")
             await playwright.async_api.expect(header.get_by_role("button", name="末尾へ")).to_be_visible()
-            groups = await header.evaluate(ACTION_GAPS_SCRIPT)
+            groups = await measure(header, ACTION_GAPS_SCRIPT)
             assert [group["labels"] for group in groups] == [["ファイル名をコピー", "先頭へ", "末尾へ"]]
             gaps = groups[0]["gaps"]
             assert len(gaps) == 2 and gaps[0] == gaps[1] == 0, groups
             assert len(set(groups[0]["tops"])) == 1, groups
-            close = await header.get_by_role("button", name="閉じる").bounding_box()
-            last = await header.get_by_role("button", name="末尾へ").bounding_box()
+            close = await measured_box(header.get_by_role("button", name="閉じる"))
+            last = await measured_box(header.get_by_role("button", name="末尾へ"))
             assert close is not None and last is not None
             if width >= 1280:
                 assert close["x"] - (last["x"] + last["width"]) > gaps[0]

@@ -12,6 +12,7 @@ from collections.abc import Iterable
 
 from agent_toolkit._atk import (
     git_sync,
+    lane_claims,
     lane_integration_steps,
     lane_merge_preflight,
     lane_merge_queue,
@@ -214,6 +215,12 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
         elif fact.commits:
             problems.append(f"{name}: 渡さないWIのcommitが枝にある。そのcommitを除いて再レビューするか、`--adopt {name}`で渡す")
         elif fact.state == WI_STATE_PROCESSING and treatment == "untouched":
+            # 手放すと決めた場合と、足された割当を担当がまだ知らない場合を見分けられない。 pyfltr: allow-comment(判断の理由)
+            if not row.get("chosen"):
+                problems.append(
+                    f"{name}: 割当にあるが、`WI:`の行を持つcommitも指定もない。このレーンで続けるなら`--continue {name}`、"
+                    f"手放して`inbox`へ戻すなら`--leave {name}`、commitなしで終えたなら`--adopt {name}`を足す"
+                )
             returned.append(name)
     traced = lane_settlement.wi_commits(tree, base, head)
     if outside := sorted(traced.keys() - set(names)):
@@ -295,6 +302,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         if _same_request(previous, request, head) and lane_records.allocation(json.loads(json.dumps(record)))[
             "lane_wis"
         ] == previous.get("wis", sorted({*previous["finished"], *previous["unfinished"]})):
+            if not request.check_only:
+                _continue(record, previous.get("chosen", []), callers)
             return previous
         if not lane_records.is_ancestor(tree, previous["head"], published):
             raise ActionableError(
@@ -323,6 +332,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     lane_records.git(tree, "check-ref-format", ref)
     if request.check_only:
         return {"head": head, "merge_branch": branch if plan.finished else None, "treatments": plan.described}
+    _continue(record, plan.rows, callers)
     state = {
         "phase": "submitting",
         "head": head,
@@ -353,6 +363,17 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     lane_records.save(path, record)
     _return(plan, tree, ref, head, branch, f"{report}\n\n{_head_line(head)}\nCI: {ci}\n", texts, notes)
     return _finish(path, record)
+
+
+def _continue(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:
+    claims = lane_claims.claim(lane_treatments.of(rows, {"continue"}), callers, handed=lane_claims.handed_off(record))
+    if blocked := [*(reason for _, reason in claims.taken), *(f"{name}（{reason}）" for name, reason in claims.not_started)]:
+        raise ValueError(
+            Check.OWNER.explain(
+                f"`--continue`のWIをこのレーンで続けられない: {'、'.join(blocked)}。"
+                "`--leave <WI>`へ替えて、同じ`atk lane submit`を再実行する"
+            )
+        )
 
 
 def _return(

@@ -1,8 +1,10 @@
 import dataclasses
 import os
+import pathlib
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_settings
+from agent_toolkit._common import storage_locations
 
 
 @dataclasses.dataclass(frozen=True)
@@ -27,8 +29,13 @@ class ServeConfig:
     encrypted_transport: bool = False
 
 
-def installed() -> bool:
-    return _config.resolve_mutable_setting("serve_installed") != "false"
+def linux_unit_path() -> pathlib.Path:
+    return storage_locations.process_home() / ".config" / "systemd" / "user" / "atk-serve.service"
+
+
+def resident() -> bool:
+    value = _config.resolve_mutable_setting(config_settings.SERVE_SERVICE_SETTING)
+    return linux_unit_path().is_file() if value == "auto" else value == "true"
 
 
 def resolve_config(*, host: str | None = None, port: int | None = None, read_only: bool = False) -> ServeConfig:

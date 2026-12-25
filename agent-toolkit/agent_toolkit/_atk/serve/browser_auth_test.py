@@ -12,6 +12,7 @@ import pytest
 
 from agent_toolkit._atk import auth_store, config
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -234,8 +235,8 @@ async def test_failures_are_readable_where_the_action_was(
         await card.locator(":scope > summary").click()
         first = card.get_by_role("listitem").first
         control = first.get_by_role("button")
-        name = await first.locator("strong").bounding_box()
-        box = await control.bounding_box()
+        name = await measured_box(first.locator("strong"))
+        box = await measured_box(control)
         assert name is not None and box is not None
         assert box["x"] >= name["x"] + name["width"], "削除が名前の下の行へ落ちている"
         await page.route("**/api/auth/passkeys/*/delete", lambda route: route.abort())
@@ -261,8 +262,8 @@ async def test_failures_are_readable_where_the_action_was(
         await card.get_by_role("button", name="パスキーを登録").click()
         failure = card.locator("form").get_by_role("alert")
         await expect(failure).to_be_in_viewport(ratio=1)
-        text = await failure.bounding_box()
-        form = await card.locator("form").bounding_box()
+        text = await measured_box(failure)
+        form = await measured_box(card.locator("form"))
         assert text is not None and form is not None
         if size[0] < 600:
             assert text["width"] > form["width"] * 0.8 and abs(text["x"] - form["x"]) < 2
@@ -304,12 +305,12 @@ async def test_login_button_accepts_presses_only_after_scripts_load(
         await started.wait()
         button = page.locator("#login-button")
         await playwright.async_api.expect(button).to_have_css("opacity", "0.55")
-        waiting = await button.bounding_box()
+        waiting = await measured_box(button)
         assert await button.evaluate("node => (node.focus(), document.activeElement !== node)")
         release.set()
         await playwright.async_api.expect(button).to_be_focused()
         await playwright.async_api.expect(button).to_have_css("opacity", "1")
-        assert await button.bounding_box() == waiting
+        assert await measured_box(button) == waiting
         await _sign_in(page)
 
 

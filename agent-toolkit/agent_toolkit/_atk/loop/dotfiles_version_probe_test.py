@@ -64,7 +64,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
         AGENT_TOOLKIT_STORAGE_ROOT=str(tmp_path / "state"),
         AGENT_TOOLKIT_PRIVATE_NOTES=str(tmp_path / "private-notes"),
         AGENT_TOOLKIT_DISABLE_BACKGROUND_SYNC="1",
-        AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED="true",
+        AGENT_TOOLKIT_CONFIG_SERVE_SERVICE="true",
         AGENT_TOOLKIT_SERVE_HOST="127.0.0.1",
         PYTHONDONTWRITEBYTECODE="1",
     )

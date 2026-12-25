@@ -6,6 +6,17 @@
 初期値は`http://127.0.0.1:28766/`（Windowsは28876番）で、止める時は`Ctrl+C`を押す。
 待受アドレスとポートは`serve_host`と`serve_port`で変えられる。
 
+ターミナルを開かずに使い続けるには、常駐させる。
+次の後は、Windowsではログオン時、LinuxではPCの起動時に自動で起動する。
+
+```bash
+atk config set serve_service true
+update-dotfiles
+```
+
+起動と停止は`atk serve start`と`atk serve stop`で行い、やめる時は`serve_service`を`false`にして`update-dotfiles`を実行する。
+止めたものは、次の`start`か、ログオン（LinuxではPCの起動）まで止まったままになる。
+
 ほかの端末のセッションと設定もまとめて見るには、SSHの接続先を足す。
 
 ```bash
@@ -64,7 +75,7 @@ HTTPSか`localhost`・`127.0.0.1`で開いたブラウザーだけが使える�
 atk config set serve_encrypted_transport true
 ```
 
-常駐させている場合は`systemctl --user restart atk-serve.service`で再起動する。
+常駐させている場合は、`atk serve stop`の後に`atk serve start`を実行する。
 切り替えた後は「閉じていても通知する」を押し直す。
 プロキシの認証がCookieを使う時は、CookieのPathを`atk serve`の前置き（または`/`）にする。
 
