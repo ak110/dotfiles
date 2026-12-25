@@ -240,6 +240,27 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str) -> str:
     return merged
 
 
+_PREPARE_KEY = "prepare_required"
+"""統合先を取り込み、準備コマンドがまだ成功していない。途中で止まっても、次の実行が引き継ぐ。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
+def _prepare_merged(record: dict[str, typing.Any], state: dict[str, typing.Any]) -> None:
+    """取り込みで変わった依存を、検証の前に作業ツリーへ反映する。 pyfltr: allow-comment(判断の理由)"""
+    if not state.get(_PREPARE_KEY):
+        return
+    try:
+        _lane_records.procedure(record, "prepare")
+    except ValueError as error:
+        raise ActionableError(
+            f"統合先を取り込んだ後の準備コマンドが失敗したため、検証も統合先の更新もしていない: {error}",
+            next_action="示した記録で原因を直し、同じ`atk lane submit`を再実行する（準備コマンドから続ける）",
+        ) from error
+    del state[_PREPARE_KEY]
+    _lane_records.save(pathlib.Path(record["record_path"]), record)
+
+
 def _record_verification_skipped(state: dict[str, typing.Any], reason: str) -> None:
     if "verification-skipped" not in state["completed"]:
         state["completed"].append("verification-skipped")
@@ -488,10 +509,11 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     if current != head:
         raise _changed_while_checking(head, current)
     carried: list[lane_treatments.Row] = []
-    unverified = False
+    unverified = unprepared = False
     if state is not None:
         if state["phase"] != "finalized":
             carried = [row for row in state["input"]["wis"] if row.get("chosen") and row["name"] in names]
+            unprepared = _PREPARE_KEY in state
             unverified = "merge_verification_required" in state and not (request.confirmed or request.force)
         record["previous_integration"] = _lane_records.integration_receipt(state)
     no_merge = _lane_records.is_ancestor(worktree, head, target_head)
@@ -547,6 +569,8 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     }
     if request.force and request.reason is not None:
         state["bypass_reason"] = request.reason
+    if unprepared:
+        state[_PREPARE_KEY] = True
     record["integration"] = state
     _lane_records.save(path, record)
     if not no_merge:
@@ -555,6 +579,7 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
         new_head = head
         if merging:
             state.update(phase="merging", new_base=target_head)
+            state[_PREPARE_KEY] = True
             if not request.force:
                 state["merge_verification_required"] = head
             _lane_records.save(path, record)
@@ -567,6 +592,7 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
             bypass_warnings.append(f"統合先を取り込んだ先端（{new_head}）の検証を--forceにより省いた")
         state["publication_commit_format"] = verify_publication_candidate(worktree, new_head, branch)
         _lane_records.save(path, record)
+        _prepare_merged(record, state)
     if (waiting := _verify(request, record, state, worktree)) is not None:
         return waiting
     advanced = _update_target(record, state, target, worktree)
