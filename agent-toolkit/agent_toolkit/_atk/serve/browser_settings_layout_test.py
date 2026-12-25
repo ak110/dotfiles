@@ -12,7 +12,13 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes, measure_all
+from agent_toolkit._testing.serve_browser_layout_support import (
+    assert_aligned,
+    assert_unmoved,
+    element_boxes,
+    measure,
+    measure_all,
+)
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -254,7 +260,7 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             await expect(clear).to_be_hidden()
             await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
             value, remove, until = [
-                await part.evaluate("part => { const box = part.getBoundingClientRect(); return [box.top, box.bottom]; }")
+                await measure(part, "part => { const box = part.getBoundingClientRect(); return [box.top, box.bottom]; }")
                 for part in (
                     section.locator(row).get_by_label("value", exact=True),
                     section.locator(row).get_by_text("選択した1件を解除", exact=True),
