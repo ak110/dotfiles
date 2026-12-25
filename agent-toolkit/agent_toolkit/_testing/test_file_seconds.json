@@ -115,7 +115,6 @@
     "agent-toolkit/agent_toolkit/_atk/lane_publish_test.py": 105.8,
     "agent-toolkit/agent_toolkit/_atk/lane_recovery_test.py": 16.3,
     "agent-toolkit/agent_toolkit/_atk/lane_merge_groups_test.py": 8.0,
-    "agent-toolkit/agent_toolkit/_atk/lane_run_test.py": 208.6,
     "agent-toolkit/agent_toolkit/_atk/lane_slots_test.py": 2.5,
     "agent-toolkit/agent_toolkit/_atk/lane_submit_test.py": 30.0,
     "agent-toolkit/agent_toolkit/_atk/lane_test.py": 24.6,

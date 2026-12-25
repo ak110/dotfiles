@@ -8,6 +8,7 @@ from pytilpack import modelcheck
 from agent_toolkit._atk import lane_merge_queue, lane_records, merge_queue_settings, publisher_gate
 from agent_toolkit._atk.wi import entries
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
+from agent_toolkit._testing.interleaving_properties import Property, completed
 
 _BASE = "base"
 _CHANGES = {"x": "X.md", "y": "Y.md"}
@@ -15,6 +16,28 @@ _CHANGES = {"x": "X.md", "y": "Y.md"}
 
 class _Killed(BaseException):
     pass
+
+
+_VERIFIED_ONLY = Property(
+    "検証に合格した変更だけを入れる",
+    "検証に合格した候補だけが統合先へ入る",
+    "壊れた変更が`develop`に入る",
+)
+_NOT_LOST = Property(
+    "入った変更を消さない",
+    "統合先に入った変更は、別の担当の「入れる」で消えない",
+    "公開前の変更が失われる",
+)
+_CANCELED_OUT = Property(
+    "取り消した変更を入れない",
+    "検証の間に取り消した変更は入らない",
+    "ユーザーが止めた変更が公開される",
+)
+_ADOPTED_ONCE = Property(
+    "入った変更だけを1回採用する",
+    "採用になるのは入った変更のWIだけで、1回だけである。担当がpushの直後に止まっても、次の担当が採用を終える",
+    "入っていない変更が採用済みと記録されるか、入った変更のWIが残り続ける",
+)
 
 
 class _World:
@@ -50,11 +73,11 @@ class _World:
 
     def _move(self, target: str) -> None:
         if target not in self.passed:
-            self.violations.append(f"性質11: 検証に合格していない候補{target}が入った")
+            self.violations.append(_VERIFIED_ONLY.violated(f"検証に合格していない候補{target}が入った"))
         if self.contents[self.develop] - self.contents[target]:
-            self.violations.append("性質12: 入っていた変更が統合先から消えた")
+            self.violations.append(_NOT_LOST.violated("入っていた変更が統合先から消えた"))
         if self.canceled_unverified and "x" in self.contents[target]:
-            self.violations.append("性質13: 検証の間に取り消した変更が入った")
+            self.violations.append(_CANCELED_OUT.violated("検証の間に取り消した変更が入った"))
         self.develop = target
 
     def queue(self, _tree: pathlib.Path, _branch: str) -> lane_merge_queue.Queue:
@@ -90,7 +113,7 @@ class _World:
         for branch, name in _CHANGES.items():
             if name in filenames:
                 if branch not in self.contents[self.develop]:
-                    self.violations.append(f"性質14: 入っていない{name}を採用した")
+                    self.violations.append(_ADOPTED_ONCE.violated(f"入っていない{name}を採用した"))
                 self.wis[name] = "adopted"
 
     def cancel(self) -> None:
@@ -147,10 +170,10 @@ def _without_lease(git: Any) -> Any:
 
 
 def _adopt_first(verify: Any) -> Any:
-    def run(tree: pathlib.Path, argv: list[str], candidate: str) -> None:
+    def run(tree: pathlib.Path, argv: list[str], candidate: str, **options: Any) -> None:
         world = verify.__self__
         world.adopt(tree, filenames=[_CHANGES[name] for name in world.contents[candidate]])
-        verify(tree, argv, candidate)
+        verify(tree, argv, candidate, **options)
 
     return run
 
@@ -177,14 +200,15 @@ MUTANTS = Mutants(
         Mutant(
             "push-without-lease",
             "統合先が候補を作った時のままかを確かめずにpushする。",
-            "性質12: 入っていた変更が統合先から消えた",
+            _NOT_LOST,
             (Swap(lane_records, "git", _without_lease),),
             ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
+            detail="入っていた変更が統合先から消えた",
         ),
         Mutant(
             "skip-reread",
             "検証の後に列を読み直した結果を使わない。",
-            "性質13: 検証の間に取り消した変更が入った",
+            _CANCELED_OUT,
             (
                 Swap(
                     lane_merge_queue,
@@ -193,15 +217,29 @@ MUTANTS = Mutants(
                 ),
             ),
             ("test_two_workers_never_lose_or_repeat_a_change[canceled]",),
+            detail="検証の間に取り消した変更が入った",
         ),
         Mutant(
             "adopt-before-check",
             "検証の前に採用する。",
-            "性質14: 入っていないX.mdを採用した",
+            _ADOPTED_ONCE,
             (Swap(lane_merge_queue, "verify", _adopt_first),),
             ("test_two_workers_never_lose_or_repeat_a_change[same-changes]",),
+            detail="入っていないX.mdを採用した",
         ),
     ),
+)
+
+
+_PROGRESSES = Property(
+    "取り込める変更を入れる",
+    "取り込める変更があれば、どれかは入る",
+    "マージキューが進まなくなる",
+)
+_STOPS = Property(
+    "どの担当も止まらない",
+    "どの順序でも、すべての担当とユーザーの取り消しが、想定外の例外も待ち続けもなく終わる",
+    "マージキューが進まなくなる",
 )
 
 
@@ -233,11 +271,13 @@ def test_two_workers_never_lose_or_repeat_a_change(
     explorer = modelcheck.ThreadExplorer(actors, setup, count_equivalent=False)
     violations: dict[str, str] = {}
     results: dict[tuple[str, ...], int] = {}
-    for run in explorer:
+    for run in completed(explorer, _STOPS):
         if run.equivalent:
             continue
-        errors = [repr(error) for error in run.exceptions.values() if not isinstance(error, _Killed)]
-        found = [*world.violations, *errors, *(["停止: 待ち続けた"] if run.deadlock else [])]
+        errors = [
+            _STOPS.violated(f"例外で終わった: {error!r}") for error in run.exceptions.values() if not isinstance(error, _Killed)
+        ]
+        found = [*world.violations, *errors, *([_STOPS.violated(f"待ち続けた: {run.blocked}")] if run.deadlock else [])]
         world.violations = []
         landed = sorted(world.contents[world.develop])
         if left := [name for name in landed if world.wis[_CHANGES[name]] == "inbox"]:
@@ -247,11 +287,11 @@ def test_two_workers_never_lose_or_repeat_a_change(
         # pushの直前の読み直しより後の取り消しは間に合わず、変更だけが入る。取り消したWIは採用しない。
         # pyfltr: allow-comment(判断の理由)
         if any((world.wis[wi] == "adopted") != (name in landed and world.wis[wi] != "hold") for name, wi in _CHANGES.items()):
-            found.append("性質14: 入った変更とWIの採用が一致しない")
+            found.append(_ADOPTED_ONCE.violated("入った変更とWIの採用が一致しない"))
         if not landed:
-            found.append("性質15: 取り込める変更があるのに、誰も取り込まなかった")
+            found.append(_PROGRESSES.violated("取り込める変更があるのに、誰も取り込まなかった"))
         for violation in [*found, *world.violations]:
             violations.setdefault(violation, " → ".join(f"{step.actor}:{step.label}" for step in run.steps))
-    print(f"マージキュー: 順序{explorer.runs - explorer.equivalent_runs}、結果{results}、違反: {violations or 'なし'}")
+    print(f"マージキュー: 順序{explorer.runs - explorer.equivalent_runs}、結果{results}、違反{len(violations)}件")
     assert explorer.outcome is modelcheck.Outcome.EXHAUSTIVE
-    assert not violations, "\n".join(f"{name}: {path}" for name, path in violations.items())
+    assert not violations, "\n".join(f"{name}。順序: {path}" for name, path in violations.items())

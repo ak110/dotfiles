@@ -19,7 +19,6 @@ from pytools._internal import (
     install_codex_plugins,
     log_format,
     plugin_warmup,
-    post_apply_cache,
     post_apply_outcome,
 )
 
@@ -27,7 +26,6 @@ _TAG = "agent-toolkit warmup"
 _SCRIPT_RELATIVE = Path("agent_toolkit") / "agents_server_mcp.py"
 _INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
 _STARTUP_TIMEOUT = 30.0
-_UNCHANGED = "コード・起動条件が同じためMCP起動確認を省略"
 _REPO_ID = "github.com/ak110/dotfiles"
 _UPDATE_ONLY_PREFIXES = (
     "CHEZMOI",
@@ -92,24 +90,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             failure="; ".join(failures) if failures else None,
             next_action=post_apply_outcome.CHECK_UPDATE_LOG if failures else None,
         )
-    paths: list[Path] = []
-    for command in commands:
-        paths.extend((Path(command[0]), Path(command[1])))
-        paths.append(Path(command[command.index("--project") + 1]) if "--project" in command else Path(command[-1]))
-
-    update_markers = {
-        "DOTFILES_PYTOOLS_INSTALL_DETAIL",
-        "UPDATE_DOTFILES_RUN_ID",
-        "UPDATE_DOTFILES_STAGE_DEADLINE",
-        "DOTFILES_PRUNE_READY_FILE",
-        "UPDATE_DOTFILES_BOOTSTRAP_REPORT",
-        "UPDATE_DOTFILES_BOOTSTRAP_FAILURES",
-    }
-    startup_environment = sorted((name, value) for name, value in os.environ.items() if name not in update_markers)
-    key = post_apply_cache.fingerprint(paths, values=[repr(commands), repr(startup_environment)])
-    unchanged = post_apply_cache.matches("agents-server-startup", key)
     started = time.monotonic()
-    outcomes = asyncio.run(_check_targets(commands, skip_startup=_UNCHANGED if unchanged else None))
+    for command in commands:
+        common.read_ahead(Path(command[command.index("--project") + 1]))
+    outcomes = asyncio.run(_check_targets(commands))
     logger.info("依存とMCPの起動の確認: %.3f秒", time.monotonic() - started, extra=log_format.LOG_ONLY)
     reclaim_errors = [outcome for outcome in outcomes if isinstance(outcome, process_tree.ReclaimError)]
     for command, outcome in zip(commands, outcomes, strict=True):
@@ -133,7 +117,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             failure="; ".join(failures),
             next_action=post_apply_outcome.CHECK_UPDATE_LOG,
         )
-    post_apply_cache.save("agents-server-startup", key)
     plugin_warmup.cleanup_prepared(prepared, approved_commands=commands)
     _replace_steward([command[command.index("--project") + 1] for command in commands])
     return post_apply_outcome.PostApplyOutcome()
@@ -165,13 +148,11 @@ def _exception_summary(error: BaseException) -> str:
     return f"{type(error).__name__}: {reason}" if reason else type(error).__name__
 
 
-async def _check_targets(commands: Sequence[Sequence[str]], *, skip_startup: str | None = None) -> list[_Outcome]:
+async def _check_targets(commands: Sequence[Sequence[str]]) -> list[_Outcome]:
     async def check(command: Sequence[str]) -> _Outcome:
         dependency = await plugin_warmup.check_command([*command, "--check-dependencies"])
         if not dependency.ok:
             return dependency, None
-        if skip_startup is not None:
-            return dependency, _StartupOutcome(True, skip_startup)
         return dependency, await _check_startup(command)
 
     return await asyncio.gather(*(check(command) for command in commands), return_exceptions=True)

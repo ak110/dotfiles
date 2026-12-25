@@ -32,7 +32,7 @@ def error_payload(error: BaseException) -> dict[str, Any]:
 def undelivered(agent_id: str, reason: str) -> dict[str, Any]:
     error = ActionableError(
         f"{reason}。追送は届いていない: {agent_id}",
-        next_action="渡らなかった理由を確かめ、まだ必要な時だけ`send_message`で送り直す",
+        next_action="渡らなかった理由を確かめ、まだ必要な時だけ`atk agents send-message`で送り直す",
     )
     delivery_class.mark(error, delivery_class.RESENDABLE)
     return {"error": error_payload(error)}

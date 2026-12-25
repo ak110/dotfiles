@@ -13,84 +13,6 @@ from agent_toolkit._hooks import (
     user_prompt_submit,
 )
 from agent_toolkit._hooks.pretooluse import dispatch
-from agent_toolkit._testing.helpers import _read_state
-from agent_toolkit._testing.posttooluse_support import (
-    _run,
-    _TestAgentsServerSessionStateSupport,
-)
-
-
-class TestAgentsServerSessionState(_TestAgentsServerSessionStateSupport):
-    def test_background_kill_notice_clears_pending_observation(self, tmp_path: pathlib.Path) -> None:
-        operation = "kill"
-        sid = "background-kill"
-        remote_session_id = "remote-background-kill"
-        self._start_pending_session(tmp_path, sid, remote_session_id)
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": f"mcp__plugin_agent-toolkit_agents_server__{operation}",
-                "tool_input": {"session_id": remote_session_id},
-                "tool_response": self._background_notice_response(operation),
-            },
-            state_dir=tmp_path,
-        )
-        assert result.returncode == 0
-        record = _read_state(tmp_path, sid)["agents_server_sessions"][remote_session_id]
-        assert record["pending_observation"] is False
-
-        assert record["status"] == "running"
-        assert record["turn_id"] == "turn-1"
-
-    @pytest.mark.parametrize("operation", ["start", "start_explore"])
-    def test_background_notice_of_start_records_nothing(self, tmp_path: pathlib.Path, operation: str) -> None:
-        sid = f"background-start-{operation}"
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": f"mcp__plugin_agent-toolkit_agents_server__{operation}",
-                "tool_input": {"cwd": str(tmp_path), "prompt": "委譲する"},
-                "tool_response": self._background_notice_response(operation),
-            },
-            state_dir=tmp_path,
-        )
-        assert result.returncode == 0
-        assert not _read_state(tmp_path, sid).get("agents_server_sessions", {})
-
-    def test_background_notice_of_send_message_keeps_state(self, tmp_path: pathlib.Path) -> None:
-        sid = "background-send-message"
-        remote_session_id = "remote-background-send-message"
-        self._start_pending_session(tmp_path, sid, remote_session_id)
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_message",
-                "tool_input": {"session_id": remote_session_id, "prompt": "続行する"},
-                "tool_response": self._background_notice_response("send_message"),
-            },
-            state_dir=tmp_path,
-        )
-        assert result.returncode == 0
-        record = _read_state(tmp_path, sid)["agents_server_sessions"][remote_session_id]
-        assert record["pending_observation"] is True
-
-    def test_background_notice_does_not_create_unknown_session(self, tmp_path: pathlib.Path) -> None:
-        sid = "background-unknown-session"
-        known_session_id = "remote-known"
-        self._start_pending_session(tmp_path, sid, known_session_id)
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__kill",
-                "tool_input": {"session_id": "remote-unknown"},
-                "tool_response": self._background_notice_response("kill"),
-            },
-            state_dir=tmp_path,
-        )
-        assert result.returncode == 0
-        sessions = _read_state(tmp_path, sid)["agents_server_sessions"]
-        assert "remote-unknown" not in sessions
-        assert sessions[known_session_id]["pending_observation"] is True
 
 
 def _bash_launch(
@@ -178,7 +100,6 @@ def _completion(event: dict, output: pathlib.Path, code: int | None) -> None:
 @pytest.mark.parametrize(
     ("command", "code", "key"),
     (
-        ("atk run-script wi-processing-list-create --", 0, "current_plan_file_path"),
         ("atk agents wait", 0, REVIEW_RECEIPT_STATE),
         ("pytest sample_test.py", 0, None),
     ),
@@ -188,21 +109,17 @@ def test_bash_result_is_recorded_at_matched_completion(
 ) -> None:
     session = "background-evidence"
     event, output = _bash_launch(tmp_path, session, command)
-    keys = {"current_plan_file_path", REVIEW_RECEIPT_STATE}
-    assert not keys.intersection(session_state.read_state(session))
-    plan = pathlib.Path.home() / ".claude" / "plans" / "29-0900_test.md"
+    assert REVIEW_RECEIPT_STATE not in session_state.read_state(session)
     receipt = sorted(FULL_REVIEW_RECEIPT_ACTIONS)[0]
     output.write_text(
-        f"{plan}\n終了行: session_id=review label=test status=completed next_action={receipt} "
+        f"終了行: session_id=review label=test status=completed next_action={receipt} "
         'read_requirements=["agent-basics:review-standards/SKILL.md"]\n',
         encoding="utf-8",
     )
     _completion(event, output, code)
     state = session_state.read_state(session)
-    assert keys.intersection(state) == ({key} if key is not None else set())
-    if key == "current_plan_file_path":
-        assert state[key] == str(plan)
-    elif key == REVIEW_RECEIPT_STATE:
+    assert (REVIEW_RECEIPT_STATE in state) is (key is not None)
+    if key is not None:
         assert state[key]["main"]["required"] == ["agent-basics:review-standards/SKILL.md"]
         assert state[GUIDANCE_STATE]["main"] == [RESULT_GUIDANCE_NAMES[receipt]]
 
@@ -276,7 +193,6 @@ def _trigger_pretooluse(payload: dict) -> None:
     ("command", "code"),
     (
         ("atk wi add --body-file example.md", 1),
-        ("atk run-script wi-processing-list-create --", 0),
         ("atk agents-exit-session", 0),
         ("atk agents wait", 0),
     ),
@@ -287,13 +203,12 @@ def test_unusable_bash_completion_preserves_results_without_rescanning(
     session = "background-unusable-completion"
     session_state.update_state(session, lambda state: {**state, "process_wi_skill_invoked": True})
     event, output = _bash_launch(tmp_path, session, command)
-    plan = pathlib.Path.home() / ".claude" / "plans" / "29-0900_test.md"
     receipt = sorted(FULL_REVIEW_RECEIPT_ACTIONS)[0]
     if kind != "unreadable":
         stdout = (
             '{"exit_session_invoked": true}'
             if command == "atk agents-exit-session"
-            else f"{plan}\n終了行: session_id=review label=test status=completed next_action={receipt} "
+            else f"終了行: session_id=review label=test status=completed next_action={receipt} "
             'read_requirements=["agent-basics:review-standards/SKILL.md"]\n'
         )
         output.write_text(stdout, encoding="utf-8")
@@ -309,7 +224,6 @@ def test_unusable_bash_completion_preserves_results_without_rescanning(
     def observed() -> tuple:
         state = session_state.read_state(session)
         return (
-            state.get("current_plan_file_path"),
             state.get("process_wi_skill_invoked"),
             state.get(REVIEW_RECEIPT_STATE),
         )

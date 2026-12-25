@@ -67,91 +67,13 @@ def test_command_hooks_name_session(
     user_prompt_submit.main(json.dumps(payload))
     title = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["sessionTitle"]
 
-    assert title == ("process-wi all-repos" if kind == "all-repos" else f"{kind} 画像整理")
+    assert title == ("process-wi all-repos" if kind == "all-repos" else kind)
     user_prompt_submit.main(json.dumps({**payload, "session_title": "手動の名前"}))
     output = capsys.readouterr().out
     assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
     user_prompt_submit.main(json.dumps({**payload, "session_title": title}))
     output = capsys.readouterr().out
     assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
-
-
-def test_plan_writes_update_automatic_title(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    session = "plan-title"
-    user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "/atk-mode process-wi"}))
-    capsys.readouterr()
-    plans = pathlib.Path.home() / ".claude/plans"
-    plans.mkdir(parents=True, exist_ok=True)
-    current = ""
-    for name in ("21-1234_最初の計画.md", "21-1235_更新した計画.md"):
-        plan = plans / name
-        plan.write_text("# 計画\n", encoding="utf-8")
-        posttooluse.main(
-            json.dumps(
-                {
-                    "session_id": session,
-                    "cwd": str(tmp_path),
-                    "tool_name": "Write",
-                    "tool_input": {"file_path": str(plan), "content": "# 計画\n"},
-                }
-            )
-        )
-        capsys.readouterr()
-        user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続ける", "session_title": current}))
-        output = capsys.readouterr().out
-        current = json.loads(output)["hookSpecificOutput"]["sessionTitle"]
-        assert current == "process-wi " + name.split("_", 1)[1].removesuffix(".md")
-    user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続ける", "session_title": "手動名"}))
-    output = capsys.readouterr().out
-    assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
-
-
-def _write_plan(session: str, cwd: pathlib.Path, name: str) -> None:
-    plan = pathlib.Path.home() / ".claude/plans" / name
-    plan.parent.mkdir(parents=True, exist_ok=True)
-    plan.write_text("# 計画\n", encoding="utf-8")
-    posttooluse.main(
-        json.dumps(
-            {
-                "session_id": session,
-                "cwd": str(cwd),
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan), "content": "# 計画\n"},
-            }
-        )
-    )
-
-
-def _hook_title(session: str, current: str, capsys: pytest.CaptureFixture[str]) -> str | None:
-    user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続ける", "session_title": current}))
-    output = capsys.readouterr().out
-    if not output:
-        return None
-    return json.loads(output)["hookSpecificOutput"].get("sessionTitle")
-
-
-def test_all_repos_title_stays_across_plan_switches(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    session = "all-repos-title"
-    arguments = "all-repos"
-    posttooluse.main(
-        json.dumps(
-            {
-                "session_id": session,
-                "hook_event_name": "PostToolUse",
-                "tool_name": "Skill",
-                "tool_input": {"skill": skill_modes.PROCESS_WI, "args": arguments},
-            }
-        )
-    )
-    capsys.readouterr()
-    current = _hook_title(session, "", capsys)
-    assert current == "process-wi all-repos"
-    for name in ("31-1000_pyfltr.md", "31-1001_lc.md"):
-        _write_plan(session, tmp_path, name)
-        capsys.readouterr()
-
-        assert _hook_title(session, current, capsys) is None
-    assert _hook_title(session, "手動名", capsys) is None
 
 
 @pytest.mark.parametrize(

@@ -18,8 +18,10 @@ from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_limit
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.loop_state import drain, place_status
+from agent_toolkit._testing import supervisor_explorer_support
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
+from agent_toolkit._testing.interleaving_properties import Property
 from agent_toolkit._testing.supervisor_explorer_support import ADVANCES, RECOVERY_STEP, RECOVERY_STEPS, Explorer, Node
 from agent_toolkit._testing.supervisor_world_support import (
     AUDIT_PAYG_SUBMISSIONS,
@@ -34,6 +36,33 @@ from agent_toolkit._testing.supervisor_world_support import (
 _ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
 _LIMIT_RELEASE = 86400.0
 _JOBS = tuple(job for job in periodic.JOBS if job.key in ("queue", periodic.EFFICIENCY_JOB))
+
+
+_NO_NEW_WORK = Property(
+    "終了待ちに新しい仕事を始めない",
+    "終了待ちの間は、監査役と新しい作業を生む定期コマンドを始めない",
+    "止めるはずの場所の仕事が増え続ける",
+)
+_WAITS_FOR_WORK = Property(
+    "担当が残る間は止まらない",
+    "担当が残る間と、残る仕事を照会できない間は止まらない",
+    "仕掛かりの仕事と担当の結果を失う",
+)
+_ENDS = Property(
+    "残る仕事がなくなれば止まる",
+    "残る仕事がなくなれば、サービスを無効にし、オーケストレーターを残さずに止まる。解除の後は止まらず通常の動作に戻る",
+    "止まらずに利用枠を使い続けるか、PCの再起動で動き出すか、再開したつもりの場所が止まる",
+)
+_REFUSED_NOT_ASKED = Property(
+    "断られた起動の結果を尋ねない",
+    "終了待ちの間は、満員で断られて受付に記録のない起動の結果を尋ねない",
+    "起動していない監査役を失敗と数え、不要な警告を出す",
+)
+_ACCEPTED_COLLECTED = Property(
+    "受け付けられた監査役を引き取る",
+    "受け付けられた監査役の起動は、終了待ちの間に結果を尋ねて引き取る（満員で断られた後に受け付けられ、応答を失った場合を含む）",
+    "動いている監査役を誰も受け取らず、終了待ちが進まない",
+)
 
 
 class _DrainExplorer(Explorer):
@@ -63,27 +92,27 @@ class _DrainExplorer(Explorer):
                     outcome = self._drain_steps(child, RECOVERY_STEPS)
                 else:
                     child.trace = (*node.trace, label)
-                    self.violate("性質16: 担当が残る間に止まった", child)
+                    self.violate(_WAITS_FOR_WORK.violated("担当が残る間に止まった"), child)
             elif busy:
                 child.trace = (*node.trace, label)
-                self.violate("性質16: 担当が残る間に止まった", child)
+                self.violate(_WAITS_FOR_WORK.violated("担当が残る間に止まった"), child)
             else:
                 outcome = outcome if outcome == "stop" else self._drain_steps(child, RECOVERY_STEPS)
             child.trace = (*node.trace, label, "以後の外部の操作は全て成功")
             if child.world.new_work:
-                self.violate("性質15: 終了待ちの間に新しい仕事を始めた", child)
+                self.violate(_NO_NEW_WORK.violated("終了待ちの間に新しい仕事を始めた"), child)
             if any(
                 session.role == "audit" and session.status == "running" and session_id != child.state.audit_session
                 for session_id, session in child.world.sessions.items()
             ):
-                self.violate("性質21: 受け付けられた監査役の起動の結果を尋ねずに捨てた", child)
+                self.violate(_ACCEPTED_COLLECTED.violated("受け付けられた監査役の起動の結果を尋ねずに捨てた"), child)
             if child.world.asked_refused:
-                self.violate("性質20: 満員で断られた起動の結果を尋ね、失敗と数えた", child)
+                self.violate(_REFUSED_NOT_ASKED.violated("満員で断られた起動の結果を尋ね、失敗と数えた"), child)
             orchestrators = [s for s in child.world.sessions.values() if s.role == "orchestrator" and s.status == "running"]
             if outcome != "stop" or not child.world.disabled or drain.read(self.directory) is not None:
-                self.violate("性質17: 残る仕事がなくなっても、サービスを無効にして止まらなかった", child)
+                self.violate(_ENDS.violated("残る仕事がなくなっても、サービスを無効にして止まらなかった"), child)
             elif orchestrators:
-                self.violate("性質17: 止まった後にオーケストレーターが残った", child)
+                self.violate(_ENDS.violated("止まった後にオーケストレーターが残った"), child)
         drain.clear(self.directory)
 
     def _drain_steps(self, node: Node, count: int) -> sv.Outcome:
@@ -104,7 +133,7 @@ class _DrainExplorer(Explorer):
         node.trace = trace
         self.probe_recovery(node)
         if node.world.disabled:
-            self.violate("性質17: 解除の後に止まった", node)
+            self.violate(_ENDS.violated("解除の後に止まった"), node)
 
 
 def _uncaught_query(_real: Any) -> Any:
@@ -181,126 +210,6 @@ def _forget_remains(real: Any) -> Any:
             supervisor.state.drain["working"] = []
 
     return check
-
-
-MUTANTS = Mutants(
-    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
-    (
-        Mutant(
-            "remote-audit-ignored",
-            "別の場所の監査を無視して、監査役を起動する。",
-            "別の場所の監査を見落とした",
-            (Swap(sv.Supervisor, "_plan_audit", lambda _real: lambda *_args: True),),
-            ("test_remote_audit_retry",),
-        ),
-        Mutant(
-            "launch-query-uncaught",
-            "起動の照会の例外を捕まえない。",
-            "性質1: 点検が想定外の例外を出した",
-            (Swap(sv.Supervisor, "_query_launch", _uncaught_query),),
-        ),
-        Mutant(
-            "stop-ignored",
-            "停止要求を読まない。",
-            "性質6: 停止要求に従わなかった",
-            (Swap(sv.Supervisor, "_take_stop", lambda _real: lambda _supervisor: False),),
-        ),
-        Mutant(
-            "launch-left-behind",
-            "引き受けられた起動も取り下げたとみなして、次を起動する。",
-            "性質2: 誰も持たないorchestratorの会話が残った",
-            (Swap(sv.Supervisor, "_withdraw_launch", lambda _real: lambda *_args: True),),
-        ),
-        Mutant(
-            "handoff-starts-agent",
-            "交代で前任の会話を替えず、前任を残したまま別の担当を起動する。",
-            "性質10: 前任を破棄する前に、別の担当を後任として起動した",
-            (Swap(sv.Supervisor, "_query_launch", _forget_predecessor),),
-        ),
-        Mutant(
-            "resumed-predecessor-replaced",
-            "前任が解除で再開しても、交代を取り消さない。",
-            "性質19: 利用上限の解除で再開した前任を、交代で止めた",
-            (Swap(sv.Supervisor, "_cancel_usage_handoff", _only_look),),
-            ("test_a_predecessor_that_resumed_is_not_replaced",),
-        ),
-        Mutant(
-            "stage-candidate-return-ignored",
-            "待ち始めた時の判定を使い続け、候補の復帰を無視する。",
-            "性質12: 使える候補が戻っても起動を試さなかった",
-            (Swap(sv.Supervisor, "_admissions", _keep_refusals),),
-            ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
-        ),
-        Mutant(
-            "claude-recovery-ignored",
-            "Claudeの枠の回復を確かめない。",
-            "性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
-            (Swap(sv.Supervisor, "_release_recovered_claude", lambda _real: lambda *_args: None),),
-            ("test_early_recovery_ends_the_claude_wait",),
-        ),
-        Mutant(
-            "usage-wait-renewed",
-            "会話を残して解除を待つ間、点検のたびに同じ拒否を記録し直す。",
-            "性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
-            (Swap(sv.Supervisor, "_note_usage_wait", _renew_usage_wait),),
-            ("test_early_recovery_ends_the_claude_wait",),
-        ),
-        Mutant(
-            "wake-timeout-ignored",
-            "伝言を受け取らない会話の期限を無視する。",
-            "性質14: 渡らない伝言が期限で交代に至らない",
-            (Swap(sv.Supervisor, "_wake_expired", lambda _real: lambda *_args: False),),
-            ("test_wake_deadline",),
-        ),
-        Mutant(
-            "drain-starts-audit",
-            "終了待ちの間も、監査役を起動する。",
-            "性質15: 終了待ちの間に新しい仕事を始めた",
-            (Swap(sv.Supervisor, "_audit", _audit_while_draining),),
-            ("test_draining_place_stops_exactly_when_the_work_is_done",),
-        ),
-        Mutant(
-            "drain-remains-ignored",
-            "終了待ちで、残る担当を無視する。",
-            "性質16: 担当が残る間に止まった",
-            (Swap(sv.Supervisor, "_check_drain", _forget_remains),),
-            ("test_draining_place_stops_exactly_when_the_work_is_done",),
-        ),
-        Mutant(
-            "drain-never-stops",
-            "残る仕事がなくなっても、終了待ちを終えない。",
-            "性質17: 残る仕事がなくなっても、サービスを無効にして止まらなかった",
-            (Swap(sv.Supervisor, "_drained", lambda _real: lambda *_args, **_options: False),),
-            ("test_draining_place_stops_exactly_when_the_work_is_done",),
-        ),
-        Mutant(
-            "drain-asks-refused-audit",
-            "監査役の起動が満員で断られたことを忘れる。",
-            "性質20: 満員で断られた起動の結果を尋ね、失敗と数えた",
-            (Swap(sv.Supervisor, "_audit", _forget_refusal),),
-            ("test_draining_place_stops_exactly_when_the_work_is_done",),
-        ),
-        Mutant(
-            "drain-drops-accepted-audit",
-            "満員の後の起動が応答を失っても、満員の印を残す。",
-            "性質21: 受け付けられた監査役の起動の結果を尋ねずに捨てた",
-            (Swap(sv.Supervisor, "_audit", _keep_refusal),),
-            ("test_audit_after_a_full_refusal_is_settled_by_the_drain",),
-        ),
-        Mutant(
-            "command-result-dropped",
-            "定期の仕事のコマンドの、渡すと決まった結果も、渡すものなしとして扱う。",
-            "性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
-            (
-                Swap(
-                    sv.Supervisor,
-                    "_finish_command",
-                    lambda real: lambda supervisor, key, _result: real(supervisor, key, CommandResult(False)),
-                ),
-            ),
-        ),
-    ),
-)
 
 
 def _stage_candidates_for_test(explorer: Explorer, filtered: list[str] | None = None) -> tuple[str, str]:
@@ -561,6 +470,13 @@ def test_draining_place_stops_exactly_when_the_work_is_done(
     assert explorer.outcomes and not explorer.violations, _report(explorer)
 
 
+_WAKE_DEADLINE = Property(
+    "渡らない伝言は期限で交代する",
+    "会話が動かないまま、伝言を足せないか受け取らない状態が900秒続けば、交代して後任へ項目を渡す",
+    "終わった担当の成果がいつまでも届かず、WIの処理が止まる",
+)
+
+
 @pytest.mark.parametrize("failure", ["waiting", "refused"])
 @pytest.mark.parametrize("duration", [899, 900])
 @pytest.mark.parametrize("payg", [False, True])
@@ -592,17 +508,24 @@ def test_wake_deadline(
     world.now += duration
     explorer.step(node)
     changed = node.state.generation != generation or node.state.pending_handoff is not None
-    assert changed == (duration == 900), "性質14: 渡らない伝言が期限で交代に至らない"
+    assert changed == (duration == 900), _WAKE_DEADLINE.violated("渡らない伝言が期限で交代に至らない")
     monkeypatch.setattr(world, "_pick", pick)
     for _ in range(4):
         if "worker" in world.delivered:
             break
         world.now += 30
         explorer.step(node)
-    assert "worker" in world.delivered
+    assert "worker" in world.delivered, _WAKE_DEADLINE.violated("交代の後任へ項目が渡らない")
     explorer.judge(node)
     explorer.probe_recovery(node)
     assert not explorer.violations, _report(explorer)
+
+
+_REMOTE_AUDIT = Property(
+    "別の場所の監査と分担する",
+    "別の場所が動かしているか成功した、この場所も含む監査があれば、開始から1時間は監査役を起動せず、過ぎれば起動する。失敗した監査と、この場所を含まない監査では待たない",
+    "同じ範囲を複数の場所で点検して利用枠を使うか、別の場所の失敗の後も監査が欠ける",
+)
 
 
 @pytest.mark.parametrize("status", ["running", "success", "failed"])
@@ -618,9 +541,146 @@ def test_remote_audit_retry(request, tmp_path, monkeypatch, status, age, covered
     )
     monkeypatch.setattr(world, "audit_remotes", lambda: [remote])
     deferred = covered and status != "failed" and age < 3600
-    assert supervisor._plan_audit(NOW) is not deferred, "別の場所の監査を見落とした"
+    assert supervisor._plan_audit(NOW) is not deferred, _REMOTE_AUDIT.violated("別の場所の監査を見落とした")
     monkeypatch.setattr(world, "audit_remotes", lambda: [])
     delay = min(600, 3600 - age) if deferred else 0
     if delay:
-        assert not supervisor._plan_audit(NOW + delay - 1)
-    assert supervisor._plan_audit(NOW + delay)
+        assert not supervisor._plan_audit(NOW + delay - 1), _REMOTE_AUDIT.violated("待つ期限の前に起動する")
+    assert supervisor._plan_audit(NOW + delay), _REMOTE_AUDIT.violated("待つ期限の後も起動しない")
+
+
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "remote-audit-ignored",
+            "別の場所の監査を無視して、監査役を起動する。",
+            _REMOTE_AUDIT,
+            (Swap(sv.Supervisor, "_plan_audit", lambda _real: lambda *_args: True),),
+            ("test_remote_audit_retry",),
+            detail="別の場所の監査を見落とした",
+        ),
+        Mutant(
+            "launch-query-uncaught",
+            "起動の照会の例外を捕まえない。",
+            supervisor_explorer_support.ALIVE,
+            (Swap(sv.Supervisor, "_query_launch", _uncaught_query),),
+            detail="点検が想定外の例外を出した",
+        ),
+        Mutant(
+            "stop-ignored",
+            "停止要求を読まない。",
+            supervisor_explorer_support.STOPPABLE,
+            (Swap(sv.Supervisor, "_take_stop", lambda _real: lambda _supervisor: False),),
+            detail="停止要求に従わなかった",
+        ),
+        Mutant(
+            "launch-left-behind",
+            "引き受けられた起動も取り下げたとみなして、次を起動する。",
+            supervisor_explorer_support.OWNED,
+            (Swap(sv.Supervisor, "_withdraw_launch", lambda _real: lambda *_args: True),),
+            detail="誰も持たないorchestratorの会話が残った",
+        ),
+        Mutant(
+            "handoff-starts-agent",
+            "交代で前任の会話を替えず、前任を残したまま別の担当を起動する。",
+            supervisor_explorer_support.ONE_WRITER,
+            (Swap(sv.Supervisor, "_query_launch", _forget_predecessor),),
+            detail="前任を破棄する前に、別の担当を後任として起動した",
+        ),
+        Mutant(
+            "resumed-predecessor-replaced",
+            "前任が解除で再開しても、交代を取り消さない。",
+            supervisor_explorer_support.RESUMED_KEPT,
+            (Swap(sv.Supervisor, "_cancel_usage_handoff", _only_look),),
+            ("test_a_predecessor_that_resumed_is_not_replaced",),
+            detail="利用上限の解除で再開した前任を、交代で止めた",
+        ),
+        Mutant(
+            "stage-candidate-return-ignored",
+            "待ち始めた時の判定を使い続け、候補の復帰を無視する。",
+            supervisor_explorer_support.CANDIDATE_RETURN,
+            (Swap(sv.Supervisor, "_admissions", _keep_refusals),),
+            ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
+            detail="使える候補が戻っても起動を試さなかった",
+        ),
+        Mutant(
+            "claude-recovery-ignored",
+            "Claudeの枠の回復を確かめない。",
+            supervisor_explorer_support.CLAUDE_RETURN,
+            (Swap(sv.Supervisor, "_release_recovered_claude", lambda _real: lambda *_args: None),),
+            ("test_early_recovery_ends_the_claude_wait",),
+            detail="Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
+        ),
+        Mutant(
+            "usage-wait-renewed",
+            "会話を残して解除を待つ間、点検のたびに同じ拒否を記録し直す。",
+            supervisor_explorer_support.CLAUDE_RETURN,
+            (Swap(sv.Supervisor, "_note_usage_wait", _renew_usage_wait),),
+            ("test_early_recovery_ends_the_claude_wait",),
+            detail="Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
+        ),
+        Mutant(
+            "wake-timeout-ignored",
+            "伝言を受け取らない会話の期限を無視する。",
+            _WAKE_DEADLINE,
+            (Swap(sv.Supervisor, "_wake_expired", lambda _real: lambda *_args: False),),
+            ("test_wake_deadline",),
+            detail="渡らない伝言が期限で交代に至らない",
+        ),
+        Mutant(
+            "drain-starts-audit",
+            "終了待ちの間も、監査役を起動する。",
+            _NO_NEW_WORK,
+            (Swap(sv.Supervisor, "_audit", _audit_while_draining),),
+            ("test_draining_place_stops_exactly_when_the_work_is_done",),
+            detail="終了待ちの間に新しい仕事を始めた",
+        ),
+        Mutant(
+            "drain-remains-ignored",
+            "終了待ちで、残る担当を無視する。",
+            _WAITS_FOR_WORK,
+            (Swap(sv.Supervisor, "_check_drain", _forget_remains),),
+            ("test_draining_place_stops_exactly_when_the_work_is_done",),
+            detail="担当が残る間に止まった",
+        ),
+        Mutant(
+            "drain-never-stops",
+            "残る仕事がなくなっても、終了待ちを終えない。",
+            _ENDS,
+            (Swap(sv.Supervisor, "_drained", lambda _real: lambda *_args, **_options: False),),
+            ("test_draining_place_stops_exactly_when_the_work_is_done",),
+            detail="残る仕事がなくなっても、サービスを無効にして止まらなかった",
+        ),
+        Mutant(
+            "drain-asks-refused-audit",
+            "監査役の起動が満員で断られたことを忘れる。",
+            _REFUSED_NOT_ASKED,
+            (Swap(sv.Supervisor, "_audit", _forget_refusal),),
+            ("test_draining_place_stops_exactly_when_the_work_is_done",),
+            detail="満員で断られた起動の結果を尋ね、失敗と数えた",
+        ),
+        Mutant(
+            "drain-drops-accepted-audit",
+            "満員の後の起動が応答を失っても、満員の印を残す。",
+            _ACCEPTED_COLLECTED,
+            (Swap(sv.Supervisor, "_audit", _keep_refusal),),
+            ("test_audit_after_a_full_refusal_is_settled_by_the_drain",),
+            detail="受け付けられた監査役の起動の結果を尋ねずに捨てた",
+        ),
+        Mutant(
+            "command-result-dropped",
+            "定期の仕事のコマンドの、渡すと決まった結果も、渡すものなしとして扱う。",
+            supervisor_explorer_support.COMMAND_RESULT,
+            (
+                Swap(
+                    sv.Supervisor,
+                    "_finish_command",
+                    lambda real: lambda supervisor, key, _result: real(supervisor, key, CommandResult(False)),
+                ),
+            ),
+            detail="コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
+        ),
+    ),
+    judged_in=(supervisor_explorer_support,),
+)

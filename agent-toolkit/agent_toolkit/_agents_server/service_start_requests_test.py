@@ -4,9 +4,9 @@ import uuid
 from typing import TYPE_CHECKING
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import service_start_requests, service_types, session_errors
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import legacy_registry
 
@@ -15,7 +15,7 @@ from agent_toolkit._testing import legacy_registry
 @pytest.mark.parametrize("by_predecessor", [False, True])
 async def test_general_start_submit_still_rejects_handoff(tmp_path, by_predecessor):
     requests = service_start_requests.StartRequests(tmp_path, "live")
-    submit = CallToolRequestParams(
+    submit = OperationRequest(
         name="start_submit",
         arguments={
             "request_id": "handoff-old-session" if by_predecessor else str(uuid.uuid4()),
@@ -26,7 +26,7 @@ async def test_general_start_submit_still_rejects_handoff(tmp_path, by_predecess
     async def unexpected_start(_params):
         pytest.fail("引き継ぎが新規受付を通過した")
 
-    with pytest.raises(ActionableError, match="新規start"):
+    with pytest.raises(ActionableError, match="要求IDと新規起動の引数が必要"):
         await requests.call("owner", submit, unexpected_start)
     assert not list(tmp_path.rglob("handoff-*"))
 
@@ -48,17 +48,15 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
         entered.set()
         await release.wait()
         if started:
-            return CallToolResult(
-                content=[], structured_content={"session_id": "child", "status": "running", "root_session_id": "root"}
-            )
+            return OperationResult({"session_id": "child", "status": "running", "root_session_id": "root"})
         error = ValueError("起動しませんでした")
         session_errors.mark_start_not_created(error, "caller_scope")
         raise error
 
     request_id = str(uuid.uuid4())
-    query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+    query = OperationRequest(name="start_status", arguments={"request_id": request_id})
     arguments = {"cwd": str(tmp_path), "mode": "explore", "prompt": "調査"}
-    submit = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
+    submit = OperationRequest(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
     acknowledge = asyncio.Event()
 
     async def delayed_reserve(function, *args, **kwargs):
@@ -76,28 +74,28 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
         acknowledge.set()
         await entered.wait()
         reconnected = service_start_requests.StartRequests(tmp_path, "next-process")
-        pending = (await reconnected.call("owner", query, start)).structured_content
+        pending = (await reconnected.call("owner", query, start)).value
         assert pending == {"request_id": request_id, "request_status": "pending", "cwd": str(tmp_path)}
-        assert (await reconnected.call("owner", submit, start)).structured_content == pending
-        other = (await reconnected.call("other", query, start)).structured_content
-        assert other == {"request_id": request_id, "request_status": "not_found"}
+        assert (await reconnected.call("owner", submit, start)).value == pending
+        other = (await reconnected.call("other", query, start)).value
+        assert other is not None and other["request_status"] == "not_found" and "`atk agents list`" in other["next_action"]
         with pytest.raises(ActionableError, match="利用できません"):
             await reconnected.call("other", submit, start)
-        modified = submit.model_copy(
-            update={"arguments": {"request_id": request_id, "arguments": {**arguments, "prompt": "別の依頼"}}}
+        modified = OperationRequest(
+            "start_submit", {"request_id": request_id, "arguments": {**arguments, "prompt": "別の依頼"}}
         )
         with pytest.raises(ActionableError, match="異なる入力"):
             await reconnected.call("owner", modified, start)
         release.set()
         await asyncio.gather(*requests.tasks)
-        result = (await reconnected.call("owner", query, start)).structured_content
+        result = (await reconnected.call("owner", query, start)).value
         assert result is not None
         assert count == 1
         if started:
             assert result["request_status"] == "started"
             assert result["session_id"] == "child"
             assert result["root_session_id"] == "root"
-            assert "status" not in result and "`show`" in result["next_action"]
+            assert "status" not in result and "`atk agents show <session_id>`" in result["next_action"]
         else:
             assert result["request_status"] == "failed"
             assert "stage=caller_scope" in result["diagnostics"][0]
@@ -110,14 +108,12 @@ async def test_closed_admission_keeps_an_accepted_request_but_does_not_reserve_a
     requests = service_start_requests.StartRequests(tmp_path, "live")
     start_called = asyncio.Event()
     request_id = str(uuid.uuid4())
-    submit = CallToolRequestParams(
-        name="start_submit", arguments={"request_id": request_id, "arguments": {"cwd": str(tmp_path)}}
-    )
+    submit = OperationRequest(name="start_submit", arguments={"request_id": request_id, "arguments": {"cwd": str(tmp_path)}})
 
     async def start(_params):
         assert not start_called.is_set()
         start_called.set()
-        return CallToolResult(content=[], structured_content={"session_id": "child"})
+        return OperationResult({"session_id": "child"})
 
     def refuse():
         raise ActionableError("新規受付を停止しています", next_action="現在の受付先から起動する")
@@ -127,13 +123,14 @@ async def test_closed_admission_keeps_an_accepted_request_but_does_not_reserve_a
         await asyncio.gather(*requests.tasks)
         assert start_called.is_set()
         replay = await requests.call("owner", submit, start, admit=refuse)
-        assert replay.structured_content["request_status"] == "started"
+        assert replay.value is not None and replay.value["request_status"] == "started"
         new_id = str(uuid.uuid4())
-        new = submit.model_copy(update={"arguments": {"request_id": new_id, "arguments": {"cwd": str(tmp_path)}}})
+        new = OperationRequest("start_submit", {"request_id": new_id, "arguments": {"cwd": str(tmp_path)}})
         with pytest.raises(ActionableError, match="新規受付を停止"):
             await requests.call("owner", new, start, admit=refuse)
-        query = CallToolRequestParams(name="start_status", arguments={"request_id": new_id})
-        assert (await requests.call("owner", query, start, admit=refuse)).structured_content["request_status"] == "not_found"
+        query = OperationRequest(name="start_status", arguments={"request_id": new_id})
+        missing = (await requests.call("owner", query, start, admit=refuse)).value
+        assert missing is not None and missing["request_status"] == "not_found"
     finally:
         await requests.close()
 
@@ -171,8 +168,8 @@ async def test_abandoned_handoff_settles_from_the_candidate_state(tmp_path, monk
         pytest.fail("照会が起動を実行した")
 
     async def status(request):
-        query = CallToolRequestParams(name="start_status", arguments={"request_id": request})
-        return (await new.call("owner", query, unexpected_start)).structured_content
+        query = OperationRequest(name="start_status", arguments={"request_id": request})
+        return (await new.call("owner", query, unexpected_start)).value
 
     settled = await status(request_id)
     assert settled["request_status"] == expected
@@ -200,7 +197,7 @@ def _marked_before_creation() -> Exception:
         (_marked_before_creation, "failed", "stage=candidate_preparation (ValueError): ValueError: Codexの利用可能な接続"),
         (lambda: RuntimeError("作成後の失敗"), "unknown", "RuntimeError: 作成後の失敗"),
         (
-            lambda: CallToolResult(content=[TextContent(type="text", text="誤り応答の本文")], is_error=True),
+            lambda: OperationResult(None, "誤り応答の本文"),
             "unknown",
             "誤り応答の本文",
         ),
@@ -220,12 +217,12 @@ async def test_start_failure_keeps_the_reason_and_fails_only_before_creation(
 
     request_id = str(uuid.uuid4())
     arguments = {"cwd": str(tmp_path), "mode": "explore", "prompt": "調査"}
-    submit = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
-    query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+    submit = OperationRequest(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
+    query = OperationRequest(name="start_status", arguments={"request_id": request_id})
     try:
         await requests.call("owner", submit, start)
         await asyncio.gather(*requests.tasks, return_exceptions=True)
-        result = (await requests.call("owner", query, start)).structured_content
+        result = (await requests.call("owner", query, start)).value or {}
     finally:
         await requests.close()
     assert result["request_status"] == expected_state

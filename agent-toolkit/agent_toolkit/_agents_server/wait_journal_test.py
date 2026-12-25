@@ -23,8 +23,8 @@ def test_compaction_folds_old_keys_and_keeps_them_announced(tmp_path, monkeypatc
     assert len(snapshot.entries) <= 8
     assert all(f"end:s{index}:1:t" in snapshot for index in range(40))
     assert "end:s40:1:t" not in snapshot
-    newest = wait_journal.find(journal, seqs[-1])
-    assert newest is not None and newest["row"]["session_id"] == "s39"
+    [newest] = [entry for entry in snapshot.entries if entry["seq"] == seqs[-1]]
+    assert newest["row"]["session_id"] == "s39"
     assert [entry["seq"] for entry in snapshot.entries] == sorted(entry["seq"] for entry in snapshot.entries)
     assert wait_journal.record("root-session", _items(0, 1), recipient="root-session", state_root=tmp_path) == []
 

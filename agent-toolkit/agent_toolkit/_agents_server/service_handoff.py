@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import pathlib
 from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
@@ -96,7 +95,7 @@ class ServiceHandoff:
         if not await self.start_requests.same_owner(parent, successor):
             raise ActionableError(
                 Check.OWNER.explain(f"{previous} は呼出元の子ではありません"),
-                next_action="前任の会話からの引き取りなら predecessor_session_id を指定して再実行する",
+                next_action="前任の会話からの引き取りなら`--predecessor-session-id`を指定して再実行する",
             )
         resolution = await run_file_operation(session_registry.resolve, previous, state_root=self.directory.parent.parent)
         if resolution.phase in session_registry.ACTIVE_PHASES:
@@ -134,7 +133,6 @@ class ServiceHandoff:
         *,
         predecessor: str | None,
         identifier: str | None,
-        inspect: bool = False,
     ) -> _HandoffResponse:
         if (
             predecessor == successor
@@ -167,7 +165,7 @@ class ServiceHandoff:
         statusline_current = True
         try:
             for target in targets:
-                async with ownership.transfer_lock(root, target) if not inspect else contextlib.nullcontext():
+                async with ownership.transfer_lock(root, target):
                     existing = await run_file_operation(ownership.lookup, target, root)
                     observed = await run_file_operation(session_registry.resolve, target, state_root=root)
                     previous = (
@@ -188,9 +186,6 @@ class ServiceHandoff:
                     elif previous not in predecessors:
                         skipped.append({"session_id": target, "reason": "別の会話へ移譲済み", "owner": previous})
                         continue
-                    if inspect:
-                        received.append({"session_id": target, "owner": previous})
-                        continue
                     source = (
                         await run_file_operation(self._wait_source, previous, target)
                         if existing is None
@@ -203,11 +198,11 @@ class ServiceHandoff:
                     if result is None:
                         raise ActionableError(
                             Check.OWNER.explain(f"session {target}の所有者が並行更新されました"),
-                            next_action="listで現在の委譲元を確かめ、必要な引き取りだけ再実行する",
+                            next_action="`atk agents list`で現在の委譲元を確かめ、必要な引き取りだけ再実行する",
                         )
                     received.append({"session_id": target, "owner": successor})
         finally:
-            if refresh_statusline and not inspect:
+            if refresh_statusline:
                 statusline_current = await run_file_operation(ownership.refresh_statusline, root)
         response: _HandoffResponse = {
             "sessions": received,
@@ -217,6 +212,7 @@ class ServiceHandoff:
         if not statusline_current and received:
             response["warnings"] = [
                 "移譲は確定しましたがstatusLineの参照を更新できませんでした。"
-                f"同じ会話で transfer_ownership に session_id={received[0]['session_id']} を渡して表示を復元してください。"
+                f"同じ会話で`atk agents transfer-ownership --session-id {received[0]['session_id']}`を実行し、"
+                "表示を復元してください。"
             ]
         return response

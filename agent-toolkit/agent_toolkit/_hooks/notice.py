@@ -118,7 +118,7 @@ def record_delivery(text: str) -> None:
         if receipt.get("effect") == "progress":
             from agent_toolkit._hooks import progress_self_check
 
-            progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], delivered=True)
+            progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], checked=True)
             _delivery_candidates.remove(receipt)
             continue
         if receipt.get("effect") == "wi_queue":
@@ -165,7 +165,7 @@ def release_delivery_reservations(response: Mapping[str, Any]) -> None:
             with contextlib.suppress(Exception):
                 from agent_toolkit._hooks import progress_self_check
 
-                progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], delivered=False)
+                progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], checked=False)
             _delivery_candidates.remove(receipt)
 
 

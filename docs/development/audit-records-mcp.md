@@ -25,7 +25,7 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 初期送信の4,096文字と検索後の16,384文字を同時に満たすため、agents_serverは検索の有無で説明を変えない。
 
 再検証は同じコマンドで後続のバージョンのリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
-値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと説明長のテストを改める。
+値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions_test.py`の説明長の試験を改める。
 
 ## agent-basics/skills/design-standards/references/runtime-services.md：一次資料：2026年10月29日
 

@@ -14,7 +14,7 @@
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `投入経路`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - `保存開始`
     - 必須: `要求識別子`
     - 任意: なし
@@ -28,9 +28,9 @@
 
 ## 起動
 
-`agents_server`の`start`で`role`に`add-wi`を指定して起動する。
+`atk agents start --role add-wi`で起動する。
 
 ## 起動方法
 
-1. `agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」に従い、関連する要求組は同一担当へまとめて`agents_server.start`（`role: "add-wi"`、`cwd`: 投入先worktree）で起動する。
-2. 返却された原稿・既存WIの扱い・未決の点・保存したファイル名とpushの反映を確かめ、付随型では検収合格分へ`instruction: 保存開始`を送る。
+1. `agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」に従い、関連する要求組は同一担当へまとめて`atk agents start --role add-wi -C <投入先worktree>`で起動する。
+2. 返却された原稿・既存WIの扱い・未決の点・保存したファイル名とpushの反映を確かめ、付随型では検収合格分へ`atk agents send-message`の`--instruction '保存開始'`を送る。

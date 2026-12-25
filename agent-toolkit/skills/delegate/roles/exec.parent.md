@@ -16,7 +16,7 @@
 - 条件付きの必須入力名（`担当種別`が`実装担当`の時）: `対象WI`、`実装範囲`
 - 任意入力名: `レーン識別子`、`所有登録`、`統合先worktree`、`統合先branch`、`固有指示`、`再開位置`、`レビュー指摘管理表`、`CI記録`、`対象WI`、`実装範囲`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - `レビュー指摘の対応をせよ`
     - 必須: `レビュー指摘管理表`
     - 任意: なし
@@ -26,11 +26,11 @@
 `書込担当一覧`は起動時に必ず渡す。
 WIごとの扱いなど取り込みの指定はレーン担当が自分で決めるため、委譲元は取り込みの前に追送しない。
 
-`atk lane create`で用意した専用worktreeを`cwd`とし、`role: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane submit`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
+`atk lane create`で用意した専用worktreeを`-C`に指定し、`--role exec`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane submit`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
 
 ## 起動
 
-`agents_server`の`start`で`role`に`exec`を指定して起動する。
+`atk agents start --role exec`で起動する。
 
 ## 読込表
 

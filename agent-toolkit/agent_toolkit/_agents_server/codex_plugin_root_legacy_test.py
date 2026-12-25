@@ -148,7 +148,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                         initialized = await client.initialize()
                         assert initialized.server_info.name == "agents_server"
                         tools = {tool.name for tool in (await client.list_tools()).tools}
-                        assert "start" in tools
+                        assert "permissions" in tools
                         entrypoint = source / "agent_toolkit/agents_server_mcp.py"
                         servers = []
                         ancestor_pids: set[int] = set()

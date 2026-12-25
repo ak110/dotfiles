@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, session_handoff
+from agent_toolkit._agents_server import agent_operations, launch_requests, session_handoff
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk.loop import judgment, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
@@ -35,7 +35,7 @@ async def test_delegate_with_explicit_record_uses_single_path(
         launcher_session_id=lambda: None,
     )
     manager_conversation.use(monkeypatch, manager)
-    response = await mcp_tools.start(
+    response = await agent_operations.start(
         str(tmp_path), mode="delegate", prompt=f"引き継ぎ記録先: {path}（新規）{newline}作業", model_type="chores"
     )
     prompt = manager.start.await_args.args[1]
@@ -53,7 +53,7 @@ async def test_delegate_rejects_unreadable_record_line(
     manager = SimpleNamespace(start=AsyncMock(), launcher_session_id=lambda: None)
     manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError, match="絶対パス"):
-        await mcp_tools.start(
+        await agent_operations.start(
             str(tmp_path), mode="delegate", prompt=f"引き継ぎ記録先: {value}{newline}作業", model_type="chores"
         )
     manager.start.assert_not_awaited()
@@ -106,7 +106,7 @@ async def test_delegate_preserves_original_and_returns_same_record(
     )
     manager_conversation.use(monkeypatch, manager)
     original = "Aを変更する。\n追加指示の後もA全体を検収する。"
-    response = await mcp_tools.start(str(tmp_path), mode="delegate", prompt=original, model_type="chores")
+    response = await agent_operations.start(str(tmp_path), mode="delegate", prompt=original, model_type="chores")
     delivered = manager.start.await_args.args[1]
     assert delivered.startswith(original + "\n\n")
     assert f"引き継ぎ記録先: {path}（新規）" in delivered
@@ -134,7 +134,7 @@ async def test_lightweight_start_does_not_allocate_record(
         inputs["whole_contract_path"] = str(tmp_path / "absent-contract.md")
     if mode == "write":
         inputs.update(model_override="user_instruction")
-    response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    response = await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     assert "handoff_record_path" not in response
     manager.start.assert_awaited_once()
     warnings = response.get("warnings", [])
@@ -169,7 +169,9 @@ async def test_lightweight_task_does_not_deliver_contract_materials(
     )
     manager_conversation.use(monkeypatch, manager)
     inputs: dict[str, Any] = {"whole_contract_path": str(tmp_path / "absent-contract.md")} if explicit_contract else {}
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params={"対象": "調査"}, **inputs)
+    response = await agent_operations.start(
+        str(tmp_path), subagent_md_path=str(document), extra_params={"対象": "調査"}, **inputs
+    )
     operation.assert_awaited_once()
     call = operation.await_args
     assert call is not None
@@ -195,9 +197,9 @@ async def test_whole_contract_path_rejected_for_handoff(
     )
     manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError) as caught:
-        await mcp_tools.start(handoff_from="prior", whole_contract_path=str(whole))
+        await agent_operations.start(handoff_from="prior", whole_contract_path=str(whole))
     assert "whole_contract_path" in caught.value.reason
-    assert "委譲先は起動していない" in caught.value.message or "handoff_from" in caught.value.reason
+    assert "引き継ぎ" in caught.value.reason
     for operation in (manager.start, manager.start_handoff):
         operation.assert_not_awaited()
 

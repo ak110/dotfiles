@@ -39,7 +39,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 
 ## 外部MCP経由の作業
 
-Desktop Commanderなどの外部MCP経由で作業するときは、先に`docs/guide/desktop-commander-mcp.md`「AIエージェントからdotfilesを操作する」を読む。
+Desktop Commanderなどの外部MCP経由で作業するときは、先に`docs/development/operations-desktop-commander.md`「AIエージェントからdotfilesを操作する」を読む。
 
 ## 重要経路
 

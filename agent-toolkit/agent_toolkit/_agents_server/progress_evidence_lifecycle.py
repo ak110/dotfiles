@@ -202,14 +202,6 @@ def _matches_branch_head(cwd: pathlib.Path, branch: str, head: str) -> bool:
     return result.returncode == 0 and result.stdout.strip() == head
 
 
-def verification_problems(assigned: Assignments) -> tuple[tuple[str, str, str], ...]:
-    return tuple(
-        (target, session, issue)
-        for (target, session), (cwd, head, issue) in sorted(assigned.lane_verification.items())
-        if not head or checked(partial(_review_input_is_current, cwd, head), False)
-    )
-
-
 def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
     try:
         output = git.run(

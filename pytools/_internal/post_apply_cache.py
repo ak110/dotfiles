@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import stat
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import platformdirs
 
 from pytools._internal import common
 
+_EXTERNAL_REFRESH_SECONDS = 24 * 60 * 60
 _IGNORED = frozenset(
     {".git", ".venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".hypothesis", ".orphaned_at"}
 )
@@ -59,3 +61,13 @@ def matches(name: str, key: str) -> bool:
 
 def save(name: str, key: str) -> None:
     common.atomic_write_text(record_path(name), json.dumps({"key": key}), tag="post-apply cache")
+
+
+def external_is_fresh(name: str) -> bool:
+    record = common.load_json_dict(record_path(name))
+    refreshed_at = record.get("refreshed_at") if record is not None else None
+    return isinstance(refreshed_at, (int, float)) and 0 <= time.time() - refreshed_at < _EXTERNAL_REFRESH_SECONDS
+
+
+def mark_external_refreshed(name: str) -> None:
+    common.atomic_write_text(record_path(name), json.dumps({"refreshed_at": time.time()}), tag="post-apply cache")

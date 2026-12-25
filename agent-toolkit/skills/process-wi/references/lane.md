@@ -18,7 +18,7 @@
 | --- | --- |
 | WIを詳細化するか、`方針確認`の対象かを確かめる | `agent-toolkit:draft-wi/SKILL.md`（「詳細化と方針確認」「方針確認の印」） |
 | ユーザー原文のWI（`source`がないか、`human`か`user`） | `agent-toolkit:intake-request/SKILL.md` |
-| 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
+| WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「WI外の条項を基準にする時」 |
 | 画面・通知を変えた（取り込みの前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた（条件は`agent-toolkit:implement/references/pre-check.md`「順序を変える時」） | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
@@ -29,33 +29,14 @@
 
 ## 着手と詳細化
 
-1. 計画の前（計画を省く時は実装の前）に、未処置のWIを`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
+1. 実装の前に、未処置のWIを`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
    `inbox`のままなら`atk wi list`で待ち（冷却期限、未回答のUWI、別リポジトリの先行）を確かめる。
    待ちがあれば着手せず、割り当てに残して理由を委譲元へ伝える。
 2. `方針確認`の対象は、方針の合意まで詳細化・分割・実装に進まない。
-   `confirm_plan: true`のWIは内容によらず対象で、印がなくても、エンドユーザーの観測する挙動の変更の範囲をエージェントが具体化したWIは対象になる（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
+   `confirm_plan: true`のWIは対象で、印がなくても、エンドユーザーの観測する挙動の変更の範囲をエージェントが具体化したWIは対象になる（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
    未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
    保存前の`投入前レビュー`（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と投入前レビューの選択」に当たる時に通す。
 3. 委譲元の返事を待たずに実装へ進む（実装のないWIは「取り込み」へ進む）。
-
-### 複数のWIの一覧を作る時
-
-複数のWIをまとめて追跡するか設計の整理が要る時だけ、処理対象WI一覧（計画）を作る（1件ならWIの本文を基準にし、作らない）。
-WIの本文と二重に管理しないよう、中身は次のfrontmatterとH1だけにする。
-
-```md
----
-launch_route: <skillまたは起動経路>
-target_repo: /absolute/repository/path
-related_wis:
-  - 20260831-000000-001.md
----
-
-# <計画の主題>
-```
-
-`atk run-script wi-processing-list-create -- --main-source <原稿> --name <名称> --work-dir <対象リポジトリ>`で作る。
-`実行レビュー`の収束後に`atk wi-processing-lists commit <一覧の絶対パス>`で保存する。
 
 ## 実装
 
@@ -141,9 +122,7 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 
 ## 取り込み
 
-計画を作ったレーンは、先に`atk wi-processing-lists commit <計画の絶対パス>`で計画とレビュー指摘管理表を保存する（`atk lane submit`は計画を保存しない）。
-保存した後に計画か表を変える時は、`atk wi-processing-lists checkout <private-notesに保存された計画の絶対パス>`で取り直して直し、もう一度`commit`する。
-計画を作ったディレクトリ（`~/.claude/plans`など）に変更済みの計画か表が残っていれば、取り直す前にそのディレクトリの外へ移し、要る差分だけを写す。
+以前の版で処理対象WI一覧（計画）を作ったレーンだけは、先に`atk wi-processing-lists commit <計画の絶対パス>`で計画と表を保存する（`atk lane submit`が保存するのは、WI単独のレビュー指摘管理表だけである）。
 
 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
 

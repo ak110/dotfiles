@@ -17,7 +17,6 @@ from agent_toolkit._agents_server import (
     logs_export,
     logs_since,
     session_listing,
-    shared_roots,
     tool_commands,
     wait_exit,
 )
@@ -60,6 +59,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--root-session-id",
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",
     )
+    wait.add_argument("--receipt-file", type=pathlib.Path, help=argparse.SUPPRESS)
     notify = _help.add_command(sub, "notify", **_help.HELP["atk agents notify"])
     notify.set_defaults(error_parser=notify)
     notification_body = notify.add_mutually_exclusive_group(required=True)
@@ -122,7 +122,9 @@ def _dump(payload: Any, environment: Mapping[str, str]) -> str:
 
 def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None = None) -> int:
     if args.agents_subcommand == "wait":
-        return agents_wait.wait_for_result(environment=environment, root_session_id=args.root_session_id)
+        return agents_wait.wait_for_result(
+            environment=environment, root_session_id=args.root_session_id, receipt=args.receipt_file
+        )
     if args.agents_subcommand == "notify":
         body = args.body
         if args.body_file is not None:
@@ -186,15 +188,6 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                 )
             return _watch_list(include_terminated=args.include_terminated)
         groups, omitted = session_views.groups(viewer, human=human, include_terminated=args.include_terminated)
-        if (
-            not human
-            and not any(sessions for _, sessions in groups)
-            and viewer.resolution is not None
-            and not viewer.resolution.mapping_confirmed
-        ):
-            reason, next_action = shared_roots.unconfirmed_root_recovery(viewer.resolution, "atk agents list")
-            report_failure(reason, next_action=next_action)
-            return 4
         if human:
             print(_human_tree(groups, columns=shutil.get_terminal_size().columns, now=datetime.datetime.now(datetime.UTC)))
             if omitted:

@@ -1,12 +1,9 @@
-import json
-import subprocess
 import typing
 
 import pytest
 
 from agent_toolkit._atk.serve import assets
-from agent_toolkit._testing import isolation
-from agent_toolkit._testing.serve_support import _module_body
+from agent_toolkit._testing.serve_support import _module_body, run_node
 
 _HARNESS = """
 const errors = new Map();
@@ -67,17 +64,7 @@ def _run(scenario: str) -> dict[str, typing.Any]:
         + scenario
         + "\n})().then(result => process.stdout.write(JSON.stringify(result)));\n"
     )
-    completed = subprocess.run(
-        ["node", "--input-type=commonjs"],
-        input=script,
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        check=False,
-        env=isolation.build_host_environ(),
-    )
-    assert completed.returncode == 0, completed.stderr
-    return json.loads(completed.stdout)
+    return run_node(script)
 
 
 _SCENARIOS: dict[str, tuple[str, dict[str, typing.Any]]] = {

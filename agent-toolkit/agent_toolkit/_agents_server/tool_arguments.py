@@ -1,4 +1,4 @@
-"""`atk`の起動を遅くしないため、pydanticとMCPのSDKを読み込まない。
+"""`atk`の起動を遅くしないため、pydanticを読み込まない。
 `hidden`の引数は、以前の版の担当と内部の呼び出しのために受け付けるが、スキーマと一覧には出さない。
 pyfltr: allow-comment(判断の理由)
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import inspect
+import functools
 import json
 import types
 from collections.abc import Mapping, Sequence
@@ -17,9 +17,9 @@ from agent_toolkit._agents_server import delivery_uncertainty
 from agent_toolkit._agents_server.tool_descriptions import (
     HANDOFF_MODEL_INPUTS,
     WRITE_USE_POLICY,
-    parameter_description,
 )
 from agent_toolkit._common import agents_server_tools
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 REQUIRED = object()
@@ -35,10 +35,6 @@ class Argument:
     flags: tuple[str, ...] = ()
     metavar: str | None = None
     limits: Mapping[str, Any] = dataclasses.field(default_factory=dict)
-
-    @property
-    def description(self) -> str:
-        return parameter_description(self.text)
 
 
 _INPUT_NAMES = "`atk run-script delegation-prompt -- --kind inputs <役割名>`"
@@ -115,7 +111,8 @@ _START_VISIBLE = (
         str | None,
         "終了した前任のsession_id。役割・作業場・起動時の依頼と進捗を引き継いだ後任を起動する。"
         "ほかに渡せるのは`prompt`・`cwd`・`step`・`model_override`だけで、`cwd`と`step`は変える時だけ渡す。"
-        "実行中の前任は、終了を待つか`kill`してから指定する。応答の`session_id`は後任である。" + HANDOFF_MODEL_INPUTS,
+        "実行中の前任は、終了を待つか`atk agents kill`してから指定する。応答の`session_id`は後任である。"
+        + HANDOFF_MODEL_INPUTS,
         flags=("--handoff-from",),
         metavar="SESSION_ID",
     ),
@@ -165,7 +162,7 @@ START = (
     Argument(
         "handoff_retry_failed",
         str | None,
-        "同じ前任の起動失敗を`start_status`で確定した後、再試行する要求のID。",
+        "同じ前任の起動失敗を`atk agents start-status`で確定した後、再試行する要求のID。",
         hidden=True,
         flags=("--handoff-retry-failed",),
     ),
@@ -185,7 +182,11 @@ START = (
 )
 
 SESSION_ID = Argument(
-    "session_id", str, "対象の担当のID。`start`の応答か`list`が返した`session_id`。", default=REQUIRED, metavar="SESSION_ID"
+    "session_id",
+    str,
+    "対象の担当のID。`atk agents start`の応答か`atk agents list`が返した`session_id`。",
+    default=REQUIRED,
+    metavar="SESSION_ID",
 )
 
 SEND = (
@@ -297,20 +298,47 @@ REQUEST_ID = Argument(
 )
 
 START_STATUS = (
-    dataclasses.replace(REQUEST_ID, text="`start_submit`で使ったUUID v4か、前任の`show`が返した`handoff_request_id`"),
+    dataclasses.replace(
+        REQUEST_ID, text="`atk agents start-submit`で使ったUUID v4か、前任の`atk agents show`が返した`handoff_request_id`"
+    ),
 )
 
 
-def signature(arguments: Sequence[Argument], returns: Any = dict[str, Any]) -> inspect.Signature:
-    from pydantic import BeforeValidator, Field
+OPERATIONS: Mapping[str, tuple[Argument, ...]] = {
+    "start": START,
+    "start_submit": (REQUEST_ID, *START),
+    "start_status": START_STATUS,
+    "send_message": SEND,
+    "kill": KILL,
+    "stop": STOP,
+    "transfer_ownership": TRANSFER,
+}
 
-    parameters = []
-    for item in arguments:
+
+@functools.cache
+def _model(operation: str) -> Any:
+    from pydantic import BeforeValidator, Field, create_model
+
+    fields: dict[str, Any] = {}
+    for item in OPERATIONS[operation]:
         extra = (BeforeValidator(agents_server_tools.text_value_or_none),) if item.name == "prompt" else ()
-        annotation = Annotated[item.annotation, *extra, Field(description=item.description, **item.limits)]
-        default = inspect.Parameter.empty if item.default is REQUIRED else item.default
-        parameters.append(inspect.Parameter(item.name, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=annotation))
-    return inspect.Signature(parameters, return_annotation=returns)
+        default = {} if item.default is REQUIRED else {"default": item.default}
+        fields[item.name] = (Annotated[item.annotation, *extra, Field(**item.limits)], Field(**default))
+    return create_model(operation, **fields)
+
+
+def validated(operation: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    from pydantic import ValidationError
+
+    try:
+        accepted = _model(operation).model_validate(dict(arguments))
+    except ValidationError as error:
+        reasons = "、".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
+        raise ActionableError(
+            Check.MISTAKE.explain(f"引数を受け付けられません: {reasons}"),
+            next_action=f"`atk agents {operation.replace('_', '-')} --help`で引数の形を確かめて出し直す",
+        ) from error
+    return {name: getattr(accepted, name) for name in type(accepted).model_fields}
 
 
 _DESTINATION = "tool_"

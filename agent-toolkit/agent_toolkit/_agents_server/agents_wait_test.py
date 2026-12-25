@@ -66,7 +66,7 @@ def test_agents_wait_outputs_every_retained_result(
     assert "turn_seq" not in completed
     next_action = failed.pop("next_action")
     assert failed == second
-    assert "`send_message`" in next_action
+    assert "`atk agents send-message`" in next_action
     assert "作業を巻き取る" in next_action
     assert "handoff_from" not in next_action
     assert not captured.err
@@ -148,11 +148,11 @@ def test_agents_wait_handoff_guidance_matches_backend_availability(
     result = json.loads(capsys.readouterr().out)
     action = result["next_action"]
     if handoff:
-        assert '{"handoff_from": "predecessor"}' in action
-        assert "send_message" not in action
+        assert "--handoff-from predecessor" in action
+        assert "send-message" not in action
     else:
-        assert "send_message" in action
-        assert "handoff_from" not in action
+        assert "`atk agents send-message`" in action
+        assert "--handoff-from" not in action
     assert result["agent_message"] == "進捗全文"
 
 
@@ -377,7 +377,7 @@ def test_agents_wait_delivers_collected_results_before_reporting_read_failure(
     assert not captured.out
     assert "終了時の結果ファイルを読めません" in captured.err
     assert f"\n{NEXT_ACTION_PREFIX}" in captured.err
-    assert "`show`" in captured.err
+    assert "`atk agents show <session_id>`" in captured.err
     assert "本文は未配送です。" in captured.err.partition(f"\n{NEXT_ACTION_PREFIX}")[0]
     assert "`atk agents wait`を再実行してください。" in captured.err
 
@@ -434,16 +434,7 @@ def test_wait_displays_recovered_continuation_without_redelivering_result(
 
     monkeypatch.setattr(agents_wait.time, "sleep", publish_result)
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _: 30)
-    monkeypatch.setattr(
-        agents_wait.continuation_wait.session_state,
-        "read_state",
-        lambda _: {
-            "agents_server_sessions": {
-                identifier: {"owner_agent_id": "main", "pending_observation": False}
-                for identifier in ("session-1", "session-2")
-            }
-        },
-    )
+    monkeypatch.setattr(agents_wait.agents_db, "receivable", lambda *_args, **_kwargs: {"session-1": False, "session-2": False})
     monkeypatch.setattr(
         agents_wait.continuation_wait,
         "continuation_wait_seconds",

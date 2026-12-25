@@ -113,7 +113,7 @@ def test_review_metrics_distinguish_storage_roots(
 
 
 def _current_adoption(dataset, capsys) -> dict[str, Any]:
-    claude, codex, repo = dataset
+    _, _, repo = dataset
     arguments = [
         "--",
         "--since",
@@ -122,10 +122,6 @@ def _current_adoption(dataset, capsys) -> dict[str, Any]:
         "2026-10-12",
         "--private-notes",
         str(repo),
-        "--claude-projects-dir",
-        str(claude),
-        "--codex-sessions-dir",
-        str(codex),
     ]
     assert run_script.dispatch(argparse.Namespace(script_name="review-adoption", script_args=arguments)) == 0
     periods = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -234,7 +230,6 @@ def test_review_metrics_share_transfer_and_legacy_interpretation(dataset, capsys
     assert review["without_modification_ratio"] == pytest.approx(4 / 7)
     assert (current["adopted"], current["transferred"], current["unanswered"]) == (1, 1, 1)
     assert current["by_level"]["詳細"] == {"adopted": 0, "rejected": 2, "transferred": 1, "unanswered": 0}
-    assert current["by_model"]["モデル不明"]["transferred"] == 1
     assert current["by_reason"] == {"判断による見送り": 1, "レビュー担当の前提の誤り・撤回": 1, "判断主体不明": 2}
     assert table.read_bytes() == before
 

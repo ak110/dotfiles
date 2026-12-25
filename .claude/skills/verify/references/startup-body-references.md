@@ -8,7 +8,7 @@ Claude CodeとCodexの両構成で採取する対象と、不成立に数えな�
 
 - hook: SessionStartのClaude Codeの`startup`・`compact`とCodexの`startup`、UserPromptSubmitの代表発話
 - `atk run-skill`: 目的文と、その起動入力で始めたSessionStart（claude・codex）
-- agents_serverの公開`start`: 全役割のtask起動と`delegate`・`explore`・`write`（claude・codex）
+- `atk agents start`: 全役割の起動と`delegate`・`explore`・`write`（claude・codex）
 
 失敗した試験は、不成立の参照を`NOFILE`（ファイルがない）、`NOSECTION`（見出しがない）、`NOITEM`（「節」の「項目」の項目が節の見出しにも箇条にもない）、`NOPATH`（絶対パスがない）の一覧で示す。
 本文ごとの採取結果は`<B>/<名前>.txt`、検査結果は`<B>/<名前>.refcheck.txt`にある。

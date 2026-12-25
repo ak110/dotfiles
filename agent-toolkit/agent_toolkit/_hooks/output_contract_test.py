@@ -6,12 +6,13 @@ import pathlib
 import shlex
 import subprocess
 import sys
+import time
 
 import pytest
 
 from agent_toolkit._common import session_state
 from agent_toolkit._common.persisted_output_reference import CODEX_NOTICE_REFERENCE_PREFIX
-from agent_toolkit._hooks import notice, notice_text, output_budget
+from agent_toolkit._hooks import agents_server_observations, notice, notice_text, output_budget
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 
@@ -78,18 +79,19 @@ def _build_fixture(
         assert session_state.update_state(session_id, lambda _previous: {"plan_mode_skill_invoked": False})
         payload.update(
             {
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__start",
-                "tool_input": {"cwd": str(tmp_path)},
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(tmp_path / "file"), "content": "test " + chr(0xFFFD)},
             }
         )
     elif fixture_name == "posttooluse":
         payload.update(
             {
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__kill",
-                "tool_input": {"session_id": "missing"},
-                "tool_response": {},
+                "tool_name": "functions.exec",
+                "tool_input": {"input": "make test"},
+                "tool_response": {"exit_code": 1},
             }
         )
+        assert agents_server_observations.operation_notice(payload, now=time.time()) is None
     elif fixture_name == "stop":
         payload["background_tasks"] = []
         payload["transcript_path"] = str(_write_transcript(tmp_path, _FINISHED_TURN_ENTRIES))
@@ -98,10 +100,8 @@ def _build_fixture(
         payload["last_assistant_message"] = ""
     elif fixture_name == "user_prompt_submit":
         home = tmp_path / "home-prompt"
-        plan = home / ".claude" / "plans" / "draft.md"
-        plan.parent.mkdir(parents=True)
-        plan.write_text("# 計画\n", encoding="utf-8")
-        assert session_state.update_state(session_id, lambda _previous: {"current_plan_file_path": str(plan)})
+        home.mkdir()
+        assert session_state.update_state(session_id, lambda _previous: {"session_title_kind": "process-wi"})
         payload["prompt"] = "続行します"
         env.update({"HOME": str(home), "USERPROFILE": str(home)})
     return payload, env
@@ -133,11 +133,7 @@ def test_registered_hook_output_matches_event_contract(
     payload, env = _build_fixture(event_name, fixture_name, tmp_path)
     if host == "codex":
         payload["turn_id"] = "codex-turn"
-        if event_name == "PreToolUse":
-            payload.update(
-                tool_name="Write", tool_input={"file_path": str(tmp_path / "file"), "content": "test " + chr(0xFFFD)}
-            )
-        elif event_name == "Stop":
+        if event_name == "Stop":
             payload["last_assistant_message"] = "完了しました。"
     result = subprocess.run(
         [sys.executable, str(_HOOK_SCRIPT), subcommand],
@@ -155,7 +151,7 @@ def test_registered_hook_output_matches_event_contract(
         assert validate_hook_output(event_name, output, host=host) == []
         _assert_context_fits_without_fallback(output)
         if event_name == "UserPromptSubmit" and host == "claude-code":
-            assert output["hookSpecificOutput"]["sessionTitle"] == "draft"
+            assert output["hookSpecificOutput"]["sessionTitle"] == "process-wi"
             assert not (tmp_path / "claude-agent-toolkit-session-title").exists()
 
 
@@ -402,7 +398,9 @@ def test_pretooluse_public_entry_returns_host_output(tmp_path: pathlib.Path, hos
             for hook_entry in group["hooks"]
         )
         payload["turn_id"] = "codex-turn"
-    if scenario == "warning":
+    if scenario == "pass":
+        payload["tool_input"] = {"file_path": str(tmp_path / "file"), "content": "test"}
+    elif scenario == "warning":
         payload["tool_name"] = "ExitPlanMode"
         payload["tool_input"] = {"plan": "内容を確認" + chr(0xFFFD) + "してください。"}
     elif scenario == "block":
@@ -429,10 +427,8 @@ def test_pretooluse_public_entry_returns_host_output(tmp_path: pathlib.Path, hos
     elif scenario == "warning":
         assert "U+FFFD" in output["hookSpecificOutput"]["additionalContext"]
         assert "permissionDecision" not in output["hookSpecificOutput"]
-    elif host == "codex":
-        assert "permissionDecision" not in output.get("hookSpecificOutput", {})
     else:
-        assert output["hookSpecificOutput"]["permissionDecision"] == "allow"
+        assert "permissionDecision" not in output.get("hookSpecificOutput", {})
     if scenario in {"warning", "block"}:
         if host == "codex":
             assert "systemMessage" not in output

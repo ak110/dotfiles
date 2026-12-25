@@ -694,7 +694,7 @@ def test_run_counts_denial_once_and_only_successful_skill(tmp_path: pathlib.Path
         "type": "tool_result",
         "tool_use_id": "b",
         "is_error": True,
-        "content": "書込先を静的に確かめられないBashの命令は許可されていない",
+        "content": "名前空間を作れないため、被験のBashは許可されていない: 合成の理由",
     }
     for calls, results, expected in [
         ([skill, bash], [{"type": "tool_result", "tool_use_id": "s1", "is_error": True}, denial], False),
@@ -730,7 +730,7 @@ def test_codex_subject_command_disables_agents_server_operations_for_new_and_res
     for resume in (None, "thread-123"):
         args = type("Args", (), {"engine": "codex", "workspace": tmp_path, "model": None, "effort": None, "resume": resume})()
         cmd = module._subject_command(args, "確認")
-        assert expected in cmd
+        assert expected in cmd and '"atk_agents"' in expected
         assert ("resume" in cmd) is (resume is not None)
 
 
@@ -743,15 +743,7 @@ def test_codex_subject_command_disables_agents_server_operations_for_new_and_res
                 {
                     "name": "agents_server",
                     "enabled": True,
-                    "disabled_tools": [
-                        "start",
-                        "start_submit",
-                        "send_message",
-                        "kill",
-                        "stop",
-                        "transfer_ownership",
-                        "apply_runtime_changes",
-                    ],
+                    "disabled_tools": ["apply_runtime_changes", "atk_agents"],
                 }
             ),
             True,
@@ -760,7 +752,7 @@ def test_codex_subject_command_disables_agents_server_operations_for_new_and_res
         (json.dumps([{"name": "agents_server", "enabled": False}]), None, True),
         (
             json.dumps([{"name": "agents_server", "enabled": True}]),
-            json.dumps({"name": "agents_server", "enabled": True, "disabled_tools": ["start"]}),
+            json.dumps({"name": "agents_server", "enabled": True, "disabled_tools": ["start", "apply_runtime_changes"]}),
             False,
         ),
         (

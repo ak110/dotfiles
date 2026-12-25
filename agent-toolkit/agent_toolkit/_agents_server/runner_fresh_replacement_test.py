@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, runner, runner_answers, runner_client, runner_manager
+from agent_toolkit._agents_server import agent_operations, runner, runner_answers, runner_client, runner_manager
 from agent_toolkit._common import agents_db, agents_replacement, runtime_environment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -227,7 +227,7 @@ async def test_a_stop_after_a_crash_also_cancels_the_waiting_replacement(
         before = _state(agent_id)["caller"]
         replacing = asyncio.create_task(_replace(asker, agent_id, caller))
         await until(lambda: _rows("replace"))
-        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        stopping = asyncio.create_task(agent_operations.kill(agent_id))
         await until(lambda: _rows("interrupt"))
         place.takes = True
         place.ensure()

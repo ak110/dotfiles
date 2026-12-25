@@ -11,10 +11,9 @@ import sqlite3
 from typing import Any
 
 from agent_toolkit._common import display_time, model_pricing, usage_consumption, usage_observation
-from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
+from wi_stage_costs_methods import method_costs, method_shares, method_table
 from wi_stage_costs_records import (
     _LANE_ROLE,
-    _LANE_RUN_ROLE,
     _cached,
     _children,
     _RecordSources,
@@ -81,19 +80,6 @@ def _outside(session_id: str, sessions: dict[str, _Session], anchors: set[str]) 
     return False
 
 
-def _outside_run(session_id: str, sessions: dict[str, _Session], anchors: set[str], runs: RunCosts) -> bool:
-    """`lane-run`の工程の会話は登録を持たないため、同じ所有登録を`--record`で渡した`shell`の担当の起点で決める。
-    pyfltr: allow-comment(判断の理由)
-    """
-    record = runs.record_of(session_id)
-    shells = [
-        item.session_id
-        for item in sessions.values()
-        if record and item.role == _LANE_RUN_ROLE and any(record in prompt for prompt in item.prompts)
-    ]
-    return bool(shells) and all(_outside(shell, sessions, anchors) for shell in shells)
-
-
 def period_price(
     sessions: dict[str, _Session],
     homes: _RecordSources,
@@ -103,7 +89,6 @@ def period_price(
     supervisor_ids: set[str],
     processed: list[dict[str, Any]],
     unassigned: set[str],
-    lane_runs: list[LaneRun],
     merge_shares: dict[str, float],
     pruned: bool,
     has_wi_data: bool,
@@ -111,16 +96,15 @@ def period_price(
     since, until = period
     children = _children(sessions)
     lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
-    runs = RunCosts(lane_runs, since, until)
     anchors = orchestrators | supervisor_ids
-    launchers = {item.launcher for item in sessions.values() if item.role in (_LANE_ROLE, _LANE_RUN_ROLE)} - {None}
+    launchers = {item.launcher for item in sessions.values() if item.role == _LANE_ROLE} - {None}
     roots = orchestrators | {
         sid
         for sid in launchers
         if sid and sid not in supervisor_ids and sid not in lanes and not _outside(sid, sessions, anchors)
     }
     outside_roots = {sid for sid in launchers if sid and sid not in supervisor_ids and sid not in lanes} - roots
-    pending = [*sorted(lanes | roots | outside_roots), *runs.sessions()]
+    pending = sorted(lanes | roots | outside_roots)
     for supervisor in supervisor_ids:
         pending.extend(item.session_id for item in children.get(supervisor, []))
     visited: set[str] = set()
@@ -146,7 +130,7 @@ def period_price(
             continue
         visited.add(sid)
         item = sessions.get(sid)
-        started = runs.started_at(sid) if sid in runs else item.created_at if item else None
+        started = item.created_at if item else None
         if started and started >= until:
             continue
         pending.extend(child.session_id for child in children.get(sid, []))
@@ -154,9 +138,8 @@ def period_price(
     load_table_records(homes, cache, set(targets))
     for sid, started in targets.items():
         item = sessions.get(sid)
-        in_run = sid in runs
         usage = _cached(cache, sid, homes)
-        if _outside_run(sid, sessions, anchors, runs) if in_run else _outside(sid, sessions, anchors):
+        if _outside(sid, sessions, anchors):
             for response, _nested, _uses in usage.responses:
                 at, identity = response.moment, response.identity
                 key = identity if identity[0] == "response" else (sid, *identity)
@@ -166,7 +149,7 @@ def period_price(
                     outside_sessions.add(sid)
             continue
         role = "オーケストレーター" if sid in roots else (item.role if item else None) or "不明"
-        shares = method_shares(sid, sessions, merge_shares, runs)
+        shares = method_shares(sid, sessions, merge_shares)
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)
         context = responses = 0
@@ -208,9 +191,6 @@ def period_price(
                 group["unpriced"] += 1
             else:
                 group["known_usd"] += response.usd
-                if in_run:
-                    role = runs.role_at(sid, at)
-                    runs.add(sid, role, response.usd)
                 roles[role] += response.usd
                 for use, part in uses.items():
                     kind, document = split_document(use)
@@ -260,8 +240,7 @@ def period_price(
         "known_usd_by_role": roles,
         "known_usd_by_use": by_use,
         "known_usd_by_document": dict(sorted(by_document.items(), key=lambda item: -item[1])),
-        "methods": method_costs(methods, processed, adopted, integrated_wis(lane_runs), has_wi_data, WEEKLY_TARGET),
-        "lane_runs": runs.report(),
+        "methods": method_costs(methods, processed, adopted, has_wi_data, WEEKLY_TARGET),
         "orchestrator_wakes": _wake_costs(wakes),
         "lane_conversations": conversations,
         "outside_usd": outside_usd,

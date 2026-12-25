@@ -212,8 +212,10 @@ async def test_repository_name_wraps_only_when_it_cannot_fit(
     await playwright.async_api.expect(row.locator(".status-chip")).to_have_count(
         {"none": 1, "many": 4, "many-and-low": 5}[chips]
     )
-    measured = await row.evaluate(
-        """(row, name) => {
+    # 一覧は描き直すたびに行を作り直すため、行を探すことと測ることを画面の中で続けて行う。 pyfltr: allow-comment(判断の理由)
+    measured = await page.evaluate(
+        """name => {
+          const row = document.querySelector('.entry-select[data-key="chips.md"]').closest('.entry-row');
           const cell = row.querySelector('.target-repo-cell');
           cell.textContent = name;
           const range = document.createRange();

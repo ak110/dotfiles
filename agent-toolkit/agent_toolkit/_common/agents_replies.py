@@ -56,7 +56,7 @@ def undelivered_notice(request: sqlite3.Row, response: Mapping[str, Any]) -> str
         return None
     error = response.get("error") or {}
     outcome, default = (
-        ("配送できなかった", "必要なら同じ本文を`send_message`で送り直す")
+        ("配送できなかった", "必要なら同じ本文を`atk agents send-message`で送り直す")
         if mark == "not_delivered"
         else ("配送できたか確かめられない", delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION)
     )

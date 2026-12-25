@@ -16,7 +16,7 @@
 - 必須入力名: `対象の不良`、`引き継ぎ記録先`
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:defect-investigation:end -->

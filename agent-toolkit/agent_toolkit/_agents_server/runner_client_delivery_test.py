@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     caller_credentials,
-    mcp_tools,
     runner,
     runner_client,
     runner_manager,
@@ -28,6 +28,7 @@ from agent_toolkit._common import (
     runtime_environment,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import agent_calls
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended, start_explore, until
@@ -105,7 +106,7 @@ async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
         task = asyncio.create_task(start_explore(asker, caller))
         await until(agents_db.rows)
         (row,) = agents_db.rows()
-        assert (await mcp_tools.kill(row["session_id"]))["status"] == "interrupted"
+        assert (await agent_operations.kill(row["session_id"]))["status"] == "interrupted"
         with pytest.raises(ActionableError, match="中断された"):
             await task
 
@@ -142,12 +143,12 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
         with agents_db.connect() as connection:
             (report,) = agents_db.pending_reports(connection, [agent_id])
             assert "ANTHROPIC_API_KEY" in json.loads(report["body"])["error"]["message"]
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
     assert seen == ["dummy-value", None, "dummy-value"] and len(place.prompts) == 2
     async with conversation(tmp_path, monkeypatch):
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY") as refused:
-            await mcp_tools.send_message(agent_id, "値を持たないセッションから続ける")
+            await agent_operations.send_message(agent_id, "値を持たないセッションから続ける")
         assert delivery_class.classify(refused.value) == delivery_class.REJECTED
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
             await _start_child(asker, caller, agent_id)
@@ -192,7 +193,7 @@ async def test_credentials_reach_the_runner_without_being_stored(
     place.takes = False
     place.release.set()
     async with conversation(tmp_path, monkeypatch, SERVICE_API_KEY="dummy-value"):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id = started["session_id"]
@@ -201,7 +202,7 @@ async def test_credentials_reach_the_runner_without_being_stored(
         launcher = {"CLAUDE_CODE_SESSION_ID": "root-session", "SERVICE_API_KEY": "dummy-value"}
         assert "error" not in await runner_client.change_effort(agent_id, "up", launcher)
         await asyncio.to_thread(direct[1].join)
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await asyncio.to_thread(direct[2].join)
     assert seen == ["dummy-value"] * 3
     with agents_db.connect() as connection:
@@ -220,7 +221,7 @@ async def test_queued_send_keeps_the_result_of_the_turn_before_it(
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller, f"{engine}:test/low"))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加"))["delivery"] == "queued"
+        assert (await agent_operations.send_message(agent_id, "追加"))["delivery"] == "queued"
         place.release.set()
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
@@ -254,7 +255,7 @@ async def test_queued_send_that_cannot_be_delivered_is_reported_by_the_wait(
 
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller, "agy:test/low"))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加の本文"))["delivery"] == "queued"
+        assert (await agent_operations.send_message(agent_id, "追加の本文"))["delivery"] == "queued"
         monkeypatch.setattr(runner_manager.RunnerManager, "send_message", refuse)
         place.release.set()
         await ended(agent_id)
@@ -275,13 +276,13 @@ async def test_send_asks_for_a_handoff_when_the_preferred_candidate_recovered(
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, work))["session_id"]
         await ended(agent_id)
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_handoff_required"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_handoff_required"
         await ended(agent_id)
         monkeypatch.setattr(runner_manager.RunnerManager, "_preferred_candidate_recovered", AsyncMock(return_value=False))
         work.rmdir()
         with pytest.raises(ActionableError) as refused:
-            await mcp_tools.send_message(agent_id, "まだ続けて")
-    assert refused.value.next_action is not None and "handoff_from" in refused.value.next_action
+            await agent_operations.send_message(agent_id, "まだ続けて")
+    assert refused.value.next_action is not None and "--handoff-from" in refused.value.next_action
 
 
 @pytest.mark.asyncio
@@ -298,7 +299,7 @@ async def test_send_answered_by_the_time_limit_is_reported_when_it_fails_later(
         await ended(agent_id)
         monkeypatch.setattr(runner_manager.RunnerManager, "send_message", AsyncMock(side_effect=RuntimeError("起動できない")))
         place.takes = False
-        assert (await mcp_tools.send_message(agent_id, "追加の本文", timeout=0.1))["delivery"] == "reply_queued"
+        assert (await agent_operations.send_message(agent_id, "追加の本文", timeout=0.1))["delivery"] == "reply_queued"
         place.takes = True
         place.ensure()
         for thread in place.threads:
@@ -326,7 +327,7 @@ async def test_send_while_waiting_for_a_child_does_not_report_the_waiting_reply(
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         for body in ("途中の追加", "次の追加"):
-            await mcp_tools.send_message(agent_id, body)
+            await agent_operations.send_message(agent_id, body)
         place.release.set()
         await ended(agent_id)
         with agents_db.connect() as connection:
@@ -356,16 +357,16 @@ async def test_handoff_never_changes_who_pays(
         before = saved(agent_id)
         place.start_error = RuntimeError("始められない")
         with pytest.raises(ActionableError):
-            await mcp_tools.start(handoff_from=agent_id)
+            await agent_operations.start(handoff_from=agent_id)
         place.start_error = None
         await ended(agent_id)
         assert saved(agent_id) == before
     started = len(place.prompts)
     async with conversation(tmp_path, monkeypatch) as asker:
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
-            await mcp_tools.start(handoff_from=agent_id)
+            await agent_operations.start(handoff_from=agent_id)
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
-            await mcp_tools.send_message(agent_id, "値を持たないセッションから続ける")
+            await agent_operations.send_message(agent_id, "値を持たないセッションから続ける")
         monkeypatch.setattr(orchestrator_identity, "supervisor_of_agent", lambda _agent: "supervisor")
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
             await _start_child(asker, caller, agent_id)
@@ -391,7 +392,7 @@ async def test_send_that_meets_the_end_of_the_agent_keeps_who_pays(
         agent_id = (await start_explore(asker, caller))["session_id"]
         place.release.set()
         await asyncio.to_thread(closing.wait)
-        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
         with agents_db.connect() as connection:
             await until(lambda: agents_db.open_requests(connection, agent_id))
         proceed.set()
@@ -427,7 +428,7 @@ async def test_send_during_a_failed_handoff_continues_with_the_previous_credenti
         await ended(agent_id)
     async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value"):
         with pytest.raises(ActionableError):
-            await mcp_tools.start(handoff_from=agent_id)
+            await agent_operations.start(handoff_from=agent_id)
         await ended(agent_id)
         place.ensure()
         await until(lambda: len(place.prompts) == 2)
@@ -443,7 +444,7 @@ async def test_named_instruction_with_a_supplement_reaches_the_agent_once(
     named = {"instruction": "保存開始", "params": {"要求識別子": "request-1"}}
     extra = "既存項目: 読み物であり入力ではない"
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             cwd=str(caller),
             role="add-wi",
             params={"投入する要求": "投入先: github.com/ak110/dotfiles\n\n要求の本文"},
@@ -451,10 +452,10 @@ async def test_named_instruction_with_a_supplement_reaches_the_agent_once(
         agent_id = started["session_id"]
         await ended(agent_id)
         with pytest.raises(ActionableError):
-            await mcp_tools.send_message(agent_id, instruction="保存開始", prompt=extra)
+            await agent_operations.send_message(agent_id, instruction="保存開始", prompt=extra)
         assert len(place.prompts) == 1
         for given in ({**named, "prompt": extra}, named):
-            assert (await mcp_tools.send_message(agent_id, **given))["delivery"] == "reply_started"
+            assert (await agent_calls.call("send_message", {"session_id": agent_id, **given}))["delivery"] == "reply_started"
             await ended(agent_id)
     with_supplement, without = place.prompts[1:]
     for delivered in (with_supplement, without):

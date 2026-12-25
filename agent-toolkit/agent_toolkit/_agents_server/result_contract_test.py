@@ -7,7 +7,6 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
 
 from agent_toolkit._agents_server import (
     antigravity,
@@ -18,13 +17,12 @@ from agent_toolkit._agents_server import (
     launch_requests,
     manager,
     manager_types,
-    mcp_tools,
     opencode,
     result_contract,
     state,
 )
 from agent_toolkit._common import session_registry, task_documents
-from agent_toolkit._testing import legacy_registry, manager_conversation
+from agent_toolkit._testing import agent_calls, legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import ResultMessage
 
 
@@ -401,13 +399,13 @@ async def test_cli_role_model_change_rejects_public_reply_but_keeps_result_recov
         recovery_prompt = started.await_args_list[0].args[0]
         started.reset_mock()
         if stale:
-            with pytest.raises(ToolError, match="handoff_from"):
-                await mcp_tools.mcp.call_tool(
+            with pytest.raises(agent_calls.Refused, match="--handoff-from"):
+                await agent_calls.call(
                     "send_message", {"session_id": session.session_id, "prompt": recovery_prompt, "result_recovery": True}
                 )
             started.assert_not_awaited()
         else:
-            await mcp_tools.mcp.call_tool("send_message", {"session_id": session.session_id, "prompt": "別の依頼"})
+            await agent_calls.call("send_message", {"session_id": session.session_id, "prompt": "別の依頼"})
             started.assert_awaited_once()
 
 

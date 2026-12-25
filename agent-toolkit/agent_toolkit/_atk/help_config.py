@@ -2,7 +2,7 @@
 
 from agent_toolkit._common import env_values
 
-CONNECTION_GUIDE_URL = "https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-connections.md#接続の使い分け"
+CONNECTION_GUIDE_URL = "https://github.com/ak110/dotfiles/blob/master/docs/guide/connections.md#接続の使い分け"
 """ガイドはプラグインの配布物に含まれないため、リポジトリの`master`ブランチの公開URLを案内する。
 pyfltr: allow-comment(判断の理由)
 """

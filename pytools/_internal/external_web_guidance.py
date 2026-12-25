@@ -4,13 +4,14 @@ import os
 import shutil
 import stat
 import subprocess
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
 from agent_toolkit._common import dotfiles_mode, private_directory
 
-from pytools._internal import claude_common, common
+from pytools._internal import claude_common, common, post_apply_cache
 
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
@@ -18,6 +19,7 @@ SOURCE = "GoogleChrome/modern-web-guidance"
 # 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してcloneに失敗するため、動作を確かめた版に固定する。
 # pyfltr: allow-comment(外部制約)
 SKILLS_CLI = "skills@1.10.1"
+_AGY_SKILL = ".gemini/config/skills/modern-web-guidance"
 
 
 def _restore_claude_registration(path: Path, previous: dict) -> None:
@@ -42,9 +44,33 @@ def _restore_claude_registration(path: Path, previous: dict) -> None:
         raise OSError(f"検証済みpluginの登録を復元できません: {path}")
 
 
+def _home(host: str) -> Path:
+    variable = "CODEX_HOME" if host == "codex" else "CLAUDE_CONFIG_DIR"
+    return Path(os.environ.get(variable, str(Path.home() / (".codex" if host == "codex" else ".claude"))))
+
+
+def _is_installed(host: str, listing: claude_common.PluginListing | None) -> bool:
+    """登録を外してもcacheの実体は残るため、実体だけでは判定しない。 pyfltr: allow-comment(外部制約)"""
+    if host == "antigravity":
+        return (Path.home() / _AGY_SKILL / "SKILL.md").is_file()
+    cache = _home(host) / "plugins/cache/googlechrome/modern-web-guidance"
+    if not any(cache.glob("*/skills/modern-web-guidance/SKILL.md")):
+        return False
+    if host == "claude":
+        return (
+            listing is not None
+            and any(isinstance(entry, dict) and entry.get("id") == PLUGIN for entry in listing.plugins)
+            and any(isinstance(entry, dict) and entry.get("name") == "googlechrome" for entry in listing.marketplaces)
+        )
+    try:
+        config = tomllib.loads((_home(host) / "config.toml").read_text(encoding="utf-8-sig"))
+        return PLUGIN in config["plugins"] and "googlechrome" in config["marketplaces"]
+    except OSError, ValueError, KeyError, TypeError:
+        return False
+
+
 def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
-    home_variable = "CODEX_HOME" if host == "codex" else "CLAUDE_CONFIG_DIR"
-    home = Path(os.environ.get(home_variable, str(Path.home() / (".codex" if host == "codex" else ".claude"))))
+    home = _home(host)
     registry = home / "plugins/installed_plugins.json"
     previous: dict = {"version": 2, "plugins": {}}
     if host == "claude" and registry.exists():
@@ -109,7 +135,7 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
 
 
 def _run_agy(executable: Path) -> bool:
-    destination = Path.home() / ".gemini/config/skills/modern-web-guidance"
+    destination = Path.home() / _AGY_SKILL
     destination.parent.mkdir(parents=True, exist_ok=True)
     with private_directory.temporary(destination.parent, ".web-guidance-") as staging:
         result = common.run_subprocess(
@@ -136,7 +162,7 @@ def _run_agy(executable: Path) -> bool:
                 "NPM_CONFIG_USERCONFIG": os.environ.get("NPM_CONFIG_USERCONFIG", str(Path.home() / ".npmrc")),
             },
         )
-        source = staging / ".gemini/config/skills/modern-web-guidance"
+        source = staging / _AGY_SKILL
         if result is None or result.returncode:
             raise ValueError(f"skills CLIの取得に失敗しました: {common.format_cli_error(result)}")
         if not (source / "SKILL.md").is_file():
@@ -185,6 +211,9 @@ def _verify_plugin(host: str, execute: Callable[[list[str]], subprocess.Complete
 
 def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.PluginListing | None = None) -> bool:
     if dotfiles_mode.is_minimal():
+        return False
+    refresh_record = f"modern-web-guidance-{host}"
+    if post_apply_cache.external_is_fresh(refresh_record) and _is_installed(host, listing):
         return False
     # Nodeはmise shimが唯一の提供元になり得る。 pyfltr: allow-comment(外部制約)
     executable = {
@@ -253,6 +282,7 @@ def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.
                     raise ValueError("marketplaceを更新できません")
                 latest = claude_common.advertised_version(markets, "googlechrome", PLUGIN.partition("@")[0])
                 if latest is not None and all(entry.get("version") == latest for entry in installed):
+                    post_apply_cache.mark_external_refreshed(refresh_record)
                     return True
                 operation = []
             changed = _preserve_cache(
@@ -265,6 +295,7 @@ def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.
             )
         if not changed:
             raise ValueError("導入または更新に失敗しました")
+        post_apply_cache.mark_external_refreshed(refresh_record)
         return True
     except (ValueError, OSError) as error:
         logger.warning("Modern Web Guidance: %s。既存配置を削除せずagent-basicsを利用する。update-dotfilesで再試行する", error)

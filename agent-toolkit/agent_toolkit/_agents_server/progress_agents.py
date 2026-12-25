@@ -117,8 +117,8 @@ def _agent(connection: sqlite3.Connection, selected: sqlite3.Row, body: _Body, a
     if not needed:
         return agent
     if body.resume is None:
-        body.resume = peer_sessions.decode_resume(
-            connection.execute("SELECT resume FROM agents WHERE id=?", (agent.session,)).fetchone()
+        body.resume = peer_sessions.readable_resume(
+            connection.execute("SELECT id, resume FROM agents WHERE id=?", (agent.session,)).fetchone()
         )
     if (resume := body.resume) is None:
         return agent

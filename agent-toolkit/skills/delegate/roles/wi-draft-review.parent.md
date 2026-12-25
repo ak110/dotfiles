@@ -14,7 +14,7 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `確認段階`、`方針`、`原稿`、`起動発話の位置`、`調査の記録`、`ユーザー向け部分`、`dry-run出力`、`追加条件の候補`、`判定の記録`
 
-- 定型の継続指示（`send_message`）:
+- 定型の継続指示（`atk agents send-message`）:
   - `本文確認`
     - 必須: `原稿`、`要求の全文`
     - 任意: `起動発話の位置`、`調査の記録`、`ユーザー向け部分`、`dry-run出力`、`追加条件の候補`、`判定の記録`
@@ -34,12 +34,12 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
 
 ## 起動
 
-`agents_server`の`start`で`role`に`wi-draft-review`を指定して起動する。
+`atk agents start --role wi-draft-review`で起動する。
 
-`agents_server.start`（`role: "wi-draft-review"`、`cwd`: 対象リポジトリ）へ`要求の全文`・`原稿`（または`方針`）を渡す。
+`atk agents start --role wi-draft-review -C <対象リポジトリ>`へ`要求の全文`・`原稿`（または`方針`）を渡す。
 
 ## 検収と修正
 
 1. `agent-toolkit:draft-wi/references/review.md`に従い、原要求の充足・`確認した要求と根拠:`・`削れる部分:`（簡素化案との比較有無）を確認し、指摘の採否を判断する。
-2. 方針合格後は`instruction: 本文確認`で本文を渡す。
-   指摘対応後の`再レビュー`には同書「初回と再レビュー・差戻し」の`指摘の扱い`ファイルを`instruction: 再判定せよ`で送る。
+2. 方針合格後は`atk agents send-message`の`--instruction '本文確認'`で本文を渡す。
+   指摘対応後の`再レビュー`には同書「初回と再レビュー・差戻し」の`指摘の扱い`ファイルを`atk agents send-message`の`--instruction '再判定せよ'`で送る。

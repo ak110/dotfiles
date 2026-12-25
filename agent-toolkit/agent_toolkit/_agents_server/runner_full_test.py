@@ -8,18 +8,17 @@ import uuid
 from typing import Any
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
     admission,
+    agent_operations,
     agents_wait,
-    mcp_tools,
-    mcp_transport,
     runner,
     service_start_requests,
     service_transport,
     session_handoff,
 )
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._common import agents_db
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
@@ -110,13 +109,11 @@ async def test_refusal_is_recorded_where_the_wait_of_the_same_conversation_holds
     assert seen == [True]
 
 
-async def _launch(params: CallToolRequestParams) -> Any:
+async def _launch(params: OperationRequest) -> Any:
     try:
-        return CallToolResult(content=[], structured_content=dict(await mcp_tools.start(**(params.arguments or {}))))
+        return OperationResult(await agent_operations.start(**params.arguments))
     except ActionableError as error:
-        refusal = mcp_transport.ToolError(error.message)
-        refusal.__cause__ = error
-        return mcp_transport._refusal(refusal)
+        return OperationResult.refused(error.message, error)
 
 
 @pytest.mark.asyncio
@@ -129,20 +126,20 @@ async def test_submission_refused_while_full_leaves_no_request_and_the_same_id_s
     submission = {"request_id": request_id, "arguments": {**arguments, "model_override": "user_instruction"}}
     place.release.set()
 
-    async def call(tool: str, **options: Any) -> CallToolResult:
-        return await requests.call("root-session", CallToolRequestParams(name=tool, arguments=options), _launch)
+    async def call(tool: str, **options: Any) -> OperationResult:
+        return await requests.call("root-session", OperationRequest(name=tool, arguments=options), _launch)
 
     async with conversation(tmp_path, monkeypatch):
         _limit(monkeypatch, 0)
         for _ in range(2):
             refused = await call("start_submit", **submission)
-            value = refused.structured_content or {}
+            value = refused.value or {}
             assert refused.is_error and value["request_status"] == "full"
             assert "同じ要求IDで出し直せる" in value["next_action"] and "試験" in value["diagnostics"][0]
         inquiry = await call("start_status", request_id=request_id)
-        assert (inquiry.structured_content or {})["request_status"] == "not_found"
+        assert (inquiry.value or {})["request_status"] == "not_found"
         _limit(monkeypatch, 1)
-        accepted = (await call("start_submit", **submission)).structured_content or {}
+        accepted = (await call("start_submit", **submission)).value or {}
         assert accepted["request_status"] in {"pending", "started"}
         await until(lambda: agents_db.rows() and agents_db.rows()[0]["status"] == "completed")
         await requests.close()
@@ -156,7 +153,7 @@ async def test_full_limit_never_holds_sends_resumes_and_replacements(
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
     async with conversation(tmp_path, monkeypatch):
-        started = await mcp_tools.start(
+        started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
         agent_id = started["session_id"]
@@ -168,8 +165,8 @@ async def test_full_limit_never_holds_sends_resumes_and_replacements(
         await until(lambda: len(place.prompts) == 2)
         place.release.set()
         await ended(agent_id)
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
-        assert (await mcp_tools.start(handoff_from=agent_id))["session_id"] == agent_id
+        assert (await agent_operations.start(handoff_from=agent_id))["session_id"] == agent_id
         await ended(agent_id)
     assert len(place.prompts) == 4

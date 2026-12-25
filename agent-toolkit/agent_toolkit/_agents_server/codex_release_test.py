@@ -266,7 +266,7 @@ async def test_release_failure_is_retryable(tmp_path: pathlib.Path, monkeypatch:
         with pytest.raises(ActionableError) as raised:
             await manager_conversation.release(manager, session_id)
         assert session_id in str(raised.value)
-        assert "`stop`を再発行" in raised.value.next_action
+        assert "`atk agents stop`を再発行" in raised.value.next_action
         assert all(str(pid) in str(raised.value) for pid in mcp_pids)
         assert manager.sessions[session_id] is session
         assert session_id not in manager.expired_sessions

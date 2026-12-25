@@ -5,12 +5,10 @@ import pathlib
 from unittest.mock import AsyncMock
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import backends, launch_requests, mcp_tools, session_handoff
+from agent_toolkit._agents_server import agent_operations, backends, launch_requests, session_handoff
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agent_calls, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _complete,
     _manager_with_fake,
@@ -37,21 +35,20 @@ async def test_configured_review_candidate_can_be_selected_without_override(monk
         else:
             inputs.update(mode="delegate", prompt="レビューする")
         if route == "handoff":
-            started = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", prompt="調査", model_type="review_fast")
+            started = await agent_operations.start(cwd=str(tmp_path), mode="delegate", prompt="調査", model_type="review_fast")
             child = manager.sessions[started["session_id"]]
             _complete(child, message="残作業")
             inputs = {"handoff_from": child.session_id, "model_type": inputs["model_type"]}
         before = len(backend.start_calls)
         for outside in ("claude:haiku/xhigh", "claude:haiku/medium,claude:unknown/high"):
-            with pytest.raises(ToolError, match="候補外の起動"):
-                await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": outside})
+            with pytest.raises(agent_calls.Refused, match="候補外の起動"):
+                await agent_calls.call("start", {**inputs, "model_type": outside})
         if route != "delegate":
-            with pytest.raises(ToolError, match="候補外の起動"):
-                await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "claude:opus/high"})
+            with pytest.raises(agent_calls.Refused, match="候補外の起動"):
+                await agent_calls.call("start", {**inputs, "model_type": "claude:opus/high"})
         assert len(backend.start_calls) == before
-        accepted = await mcp_tools.mcp.call_tool("start", inputs)
-        assert isinstance(accepted, CallToolResult) and accepted.structured_content is not None
-        assert manager.sessions[accepted.structured_content["session_id"]].model_override_record is None
+        accepted = await agent_calls.call("start", inputs)
+        assert manager.sessions[accepted["session_id"]].model_override_record is None
         assert backend.start_calls[-1][:2] == ("haiku", "medium")
 
 
@@ -62,8 +59,8 @@ async def test_rejection_lists_the_configured_candidates_that_can_be_passed(monk
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high,codex:sol/high")
     async with _manager_with_fake("claude") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        with pytest.raises(ToolError) as raised:
-            await mcp_tools.mcp.call_tool(
+        with pytest.raises(agent_calls.Refused) as raised:
+            await agent_calls.call(
                 "start", {"cwd": str(tmp_path), "mode": mode, "prompt": "レビューする", "model_type": "claude:unknown/high"}
             )
         assert not backend.start_calls
@@ -84,13 +81,12 @@ async def test_reader_fit_review_accepts_review_candidate_without_override(monke
     }
     async with _manager_with_fake("claude") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        with pytest.raises(ToolError, match="候補外の起動"):
-            await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "claude:haiku/medium"})
-        await mcp_tools.mcp.call_tool("start", inputs)
+        with pytest.raises(agent_calls.Refused, match="候補外の起動"):
+            await agent_calls.call("start", {**inputs, "model_type": "claude:haiku/medium"})
+        await agent_calls.call("start", inputs)
         assert backend.start_calls[-1][:2] == ("opus", "high")
-        accepted = await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "claude:sonnet[1m]/medium"})
-        assert isinstance(accepted, CallToolResult) and accepted.structured_content is not None
-        assert manager.sessions[accepted.structured_content["session_id"]].model_override_record is None
+        accepted = await agent_calls.call("start", {**inputs, "model_type": "claude:sonnet[1m]/medium"})
+        assert manager.sessions[accepted["session_id"]].model_override_record is None
         assert backend.start_calls[-1][:2] == ("sonnet[1m]", "medium")
 
 
@@ -105,14 +101,12 @@ async def test_public_start_accepts_user_override_without_conversation_or_wi(tmp
         setup.update(mode=route, prompt="このレビューだけ指定のモデルを使う")
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        first = await mcp_tools.mcp.call_tool("start", setup)
-        assert isinstance(first, CallToolResult) and first.structured_content is not None
-        child = manager.sessions[first.structured_content["session_id"]]
+        first = await agent_calls.call("start", setup)
+        child = manager.sessions[first["session_id"]]
         _complete(child, message="残作業")
         await launch_requests.reject_stale_role_reply(child)
-        second = await mcp_tools.mcp.call_tool("start", {"handoff_from": child.session_id})
-        assert isinstance(second, CallToolResult) and second.structured_content is not None
-        successor = manager.sessions[second.structured_content["session_id"]]
+        second = await agent_calls.call("start", {"handoff_from": child.session_id})
+        successor = manager.sessions[second["session_id"]]
         assert successor.model == "explicit"
         assert successor.model_override_record is not None
         kind = "delegate" if route == "task" else route
@@ -125,9 +119,9 @@ async def test_public_handoff_accepts_new_user_override_without_evidence(tmp_pat
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        first = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", model_type="review", prompt="依頼")
+        first = await agent_operations.start(cwd=str(tmp_path), mode="delegate", model_type="review", prompt="依頼")
         _complete(manager.sessions[first["session_id"]], message="残作業")
-        await mcp_tools.mcp.call_tool(
+        await agent_calls.call(
             "start", {"handoff_from": first["session_id"], "model_type": _MODEL, "model_override": "user_instruction"}
         )
         assert backend.start_calls == [("configured", "medium", "delegate"), ("explicit", "high", "delegate")]
@@ -154,15 +148,15 @@ async def test_unrecorded_fallback_does_not_start_or_release(
             case "explore":
                 inputs["mode"] = "explore"
             case "handoff":
-                started = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", prompt="調査", model_type="review")
+                started = await agent_operations.start(cwd=str(tmp_path), mode="delegate", prompt="調査", model_type="review")
                 child = manager.sessions[started["session_id"]]
                 _complete(child, message="残作業")
                 inputs = {"handoff_from": child.session_id}
                 backend.start_calls.clear()
         release = AsyncMock(wraps=backend.release_session)
         monkeypatch.setattr(backend, "release_session", release)
-        with pytest.raises(ToolError, match="週間上限.*起動していない"):
-            await mcp_tools.mcp.call_tool(
+        with pytest.raises(agent_calls.Refused, match="週間上限.*起動していない"):
+            await agent_calls.call(
                 "start",
                 {
                     **inputs,
@@ -186,13 +180,13 @@ async def test_dependency_failure_does_not_authorize_override(monkeypatch: pytes
         monkeypatch.setattr(
             backend, "start", AsyncMock(side_effect=backends.StartCandidateUnavailable("candidateDependencyUnavailable"))
         )
-        with pytest.raises(ToolError, match="no available model candidates"):
-            await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "review"})
+        with pytest.raises(agent_calls.Refused, match="no available model candidates"):
+            await agent_calls.call("start", {**inputs, "model_type": "review"})
         monkeypatch.setattr(backend, "start", original_start)
         fallback = {**inputs, "model_type": _MODEL, "model_override": "fallback_failure"}
         for phase in ("review", "review_fast"):
-            with pytest.raises(ToolError, match="週間上限"):
-                await mcp_tools.mcp.call_tool("start", {**fallback, "model_override_evidence": f"phase:{phase}"})
+            with pytest.raises(agent_calls.Refused, match="週間上限"):
+                await agent_calls.call("start", {**fallback, "model_override_evidence": f"phase:{phase}"})
         assert not backend.start_calls
 
 
@@ -206,18 +200,18 @@ async def test_failed_handoff_does_not_change_phase_without_authority(monkeypatc
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        started = await mcp_tools.start(cwd=str(tmp_path), mode=mode, prompt="前の作業", model_type=phase)
+        started = await agent_operations.start(cwd=str(tmp_path), mode=mode, prompt="前の作業", model_type=phase)
         child = manager.sessions[started["session_id"]]
         _complete(child, error={"codexErrorInfo": "serverOverloaded"})
         backend.start_calls.clear()
         release = AsyncMock(wraps=backend.release_session)
         monkeypatch.setattr(backend, "release_session", release)
         for wrong in (another_phase, _MODEL):
-            with pytest.raises(ToolError, match="週間上限"):
-                await mcp_tools.mcp.call_tool("start", {"handoff_from": child.session_id, "model_type": wrong})
+            with pytest.raises(agent_calls.Refused, match="週間上限"):
+                await agent_calls.call("start", {"handoff_from": child.session_id, "model_type": wrong})
         assert not backend.start_calls
         release.assert_not_awaited()
-        await mcp_tools.mcp.call_tool("start", {"handoff_from": child.session_id, "model_type": phase})
+        await agent_calls.call("start", {"handoff_from": child.session_id, "model_type": phase})
         assert backend.start_calls == [("configured", "high", mode)]
 
 
@@ -227,17 +221,14 @@ async def test_observation_can_use_configured_phase_but_not_override_it(monkeypa
     inputs = {"cwd": str(tmp_path), "mode": "explore", "prompt": "実機確認"}
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        with pytest.raises(ToolError, match="週間上限.*起動していない"):
-            await mcp_tools.mcp.call_tool(
+        with pytest.raises(agent_calls.Refused, match="週間上限.*起動していない"):
+            await agent_calls.call(
                 "start",
                 {**inputs, "model_type": "codex:luna/low", "model_override": "observation"},
             )
         assert not backend.start_calls
-        accepted = await mcp_tools.mcp.call_tool(
-            "start", {**inputs, "model_type": "chores_fast", "model_override": "observation"}
-        )
-        assert isinstance(accepted, CallToolResult) and accepted.structured_content is not None
-        assert "warnings" not in accepted.structured_content
+        accepted = await agent_calls.call("start", {**inputs, "model_type": "chores_fast", "model_override": "observation"})
+        assert "warnings" not in accepted
         assert backend.start_calls == [("configured", "high", "explore")]
 
 
@@ -256,7 +247,7 @@ async def test_public_fallback_checks_weekly_evidence_for_every_candidate(monkey
             second = candidate.endswith("-b")
             phase = "review_fast" if second and scenario == "other_phase" else "review"
             cwd = str(alternate) if second and scenario == "other_cwd" else str(tmp_path)
-            started = await mcp_tools.start(cwd=cwd, mode="delegate", prompt=inputs["prompt"], model_type=phase)
+            started = await agent_operations.start(cwd=cwd, mode="delegate", prompt=inputs["prompt"], model_type=phase)
             if second and scenario == "available":
                 continue
             session = manager.sessions[started["session_id"]]
@@ -277,11 +268,11 @@ async def test_public_fallback_checks_weekly_evidence_for_every_candidate(monkey
             "model_override_evidence": "phase:review",
         }
         if scenario == "weekly":
-            await mcp_tools.mcp.call_tool("start", fallback)
+            await agent_calls.call("start", fallback)
             assert backend.start_calls == [("explicit", "high", "delegate")]
         else:
-            with pytest.raises(ToolError, match="週間上限.*起動していない"):
-                await mcp_tools.mcp.call_tool("start", fallback)
+            with pytest.raises(agent_calls.Refused, match="週間上限.*起動していない"):
+                await agent_calls.call("start", fallback)
             assert not backend.start_calls
 
 
@@ -292,7 +283,7 @@ async def test_claude_fallback_combines_rejection_and_weekly_report(monkeypatch,
     inputs = {"cwd": str(tmp_path), "mode": "delegate", "prompt": "作業を再開"}
     async with _manager_with_fake("claude") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        result = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", prompt=inputs["prompt"], model_type="review")
+        result = await agent_operations.start(cwd=str(tmp_path), mode="delegate", prompt=inputs["prompt"], model_type="review")
         session = manager.sessions[result["session_id"]]
         session.status = "failed"
         session.error = {"apiErrorStatus": api_status}
@@ -306,9 +297,9 @@ async def test_claude_fallback_combines_rejection_and_weekly_report(monkeypatch,
             "model_override_evidence": "phase:review",
         }
         if api_status == 429:
-            await mcp_tools.mcp.call_tool("start", fallback)
+            await agent_calls.call("start", fallback)
             assert backend.start_calls == [("haiku", "low", "delegate")]
         else:
-            with pytest.raises(ToolError, match="週間上限"):
-                await mcp_tools.mcp.call_tool("start", fallback)
+            with pytest.raises(agent_calls.Refused, match="週間上限"):
+                await agent_calls.call("start", fallback)
             assert not backend.start_calls

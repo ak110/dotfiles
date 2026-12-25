@@ -7,9 +7,6 @@ import pathlib
 import re
 from collections.abc import Sequence
 
-from agent_toolkit._agents_server import (
-    tool_names as _agents_server_tool_names,
-)
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import managed_interrupt, tool_arguments
 lazy from agent_toolkit._common import delegated_session, session_launchers
@@ -19,23 +16,6 @@ lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload
 lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
-
-_AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
-_AGENTS_SERVER_START_TOOLS = frozenset(
-    f"{namespace}{tool}" for namespace in _AGENTS_SERVER_NAMESPACES for tool in _agents_server_tool_names.START_OPERATIONS
-)
-_AGENTS_SERVER_SEND_TOOLS = frozenset(f"{namespace}send_message" for namespace in _AGENTS_SERVER_NAMESPACES)
-_AGENTS_SERVER_KILL_TOOLS = frozenset(f"{namespace}kill" for namespace in _AGENTS_SERVER_NAMESPACES)
-_AGENTS_SERVER_LIST_TOOLS = frozenset(f"{namespace}list" for namespace in _AGENTS_SERVER_NAMESPACES)
-_AGENTS_SERVER_TOOL_NAMES = (
-    _AGENTS_SERVER_START_TOOLS
-    | _AGENTS_SERVER_SEND_TOOLS
-    | _AGENTS_SERVER_KILL_TOOLS
-    | _AGENTS_SERVER_LIST_TOOLS
-    | {f"{namespace}start_submit" for namespace in _AGENTS_SERVER_NAMESPACES}
-)
-
-AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
 
 AGENT_TOOL_NAMES = frozenset({"Agent", "Task"})
 _GENERIC_AGENT_TYPES = frozenset({"", "claude", "general-purpose"})

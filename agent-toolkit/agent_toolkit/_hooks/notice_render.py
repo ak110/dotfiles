@@ -25,16 +25,39 @@ def posted_content_not_checked(locations: Sequence[str]) -> NoticeText:
     return notice._replace(body=notice.body.format(locations="、".join(f"`{location}`" for location in locations[:8])))
 
 
-def progress_self_check(*, elapsed: str | None, previous: str | None, substance: str, answered: str) -> NoticeText:
-    elapsed_text = (
-        templates.ASSEMBLY["PROGRESS_SELF_CHECK_ELAPSED_TEXT"].format(elapsed=elapsed)
-        if elapsed is not None
-        else templates.ASSEMBLY["PROGRESS_SELF_CHECK_ELAPSED_TEXT_2"]
-    )
-    previous_text = (
-        templates.ASSEMBLY["PROGRESS_SELF_CHECK_PREVIOUS_TEXT"].format(previous=previous) if previous is not None else ""
-    )
-    return NoticeText(elapsed_text + previous_text + substance + answered)
+_LISTED = 5
+
+
+def _listed(items: Sequence[str]) -> str:
+    rest = len(items) - _LISTED
+    return "、".join(items[:_LISTED]) + (templates.ASSEMBLY["LISTED_REST"].format(count=rest) if rest > 0 else "")
+
+
+def repeated_test_failures(*, failures: Mapping[str, int]) -> str:
+    ordered = sorted(failures.items(), key=lambda item: (-item[1], item[0]))
+    tests = [templates.ASSEMBLY["REPEATED_TEST_FAILURE"].format(test=test, count=count) for test, count in ordered]
+    return templates.ASSEMBLY["REPEATED_TEST_FAILURES"].format(tests=_listed(tests))
+
+
+def answered_uwis(*, names: Sequence[str]) -> str:
+    return templates.ASSEMBLY["ANSWERED_UWIS"].format(names="、".join(names))
+
+
+def answered_uwis_unknown(*, error: str) -> str:
+    return templates.ASSEMBLY["ANSWERED_UWIS_UNKNOWN"].format(error=error)
+
+
+def orphan_worktrees(*, removable: Sequence[str], retained: Sequence[str]) -> str:
+    lines = [
+        templates.ASSEMBLY[key].format(paths=_listed([f"`{path}`" for path in paths]))
+        for key, paths in (("ORPHAN_WORKTREES_REMOVABLE", removable), ("ORPHAN_WORKTREES_RETAINED", retained))
+        if paths
+    ]
+    return "\n".join(lines)
+
+
+def orphan_worktrees_unknown(*, error: str) -> str:
+    return templates.ASSEMBLY["ORPHAN_WORKTREES_UNKNOWN"].format(error=error)
 
 
 def awaiting_result_summary(awaiting: dict[str, int]) -> str:
@@ -64,19 +87,12 @@ def compact_wait(pending: Sequence[str], own_wait: Sequence[str], missing: Seque
 
 
 def agents_server_pending_results(
-    *, pending: Sequence[str], awaiting: dict[str, int], continued: bool, background_wait: bool, recover_wait: bool
+    *, pending: Sequence[str], awaiting: dict[str, int], background_wait: bool, recover_wait: bool
 ) -> NoticeText:
     lines: list[str] = []
     actions: list[str] = []
     if pending:
-        description = (
-            templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_DESCRIPTION"]
-            if continued
-            else templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_DESCRIPTION_2"]
-        )
-        lines.append(
-            templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART"].format(description=description, pending=", ".join(pending))
-        )
+        lines.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART"].format(pending=", ".join(pending)))
         if recover_wait:
             actions.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART_2"])
         elif background_wait:
@@ -110,36 +126,6 @@ def repeated_tool_outcome(
     )
     return NoticeText(
         templates.ASSEMBLY["REPEATED_TOOL_OUTCOME_BODY"].format(family=family, scope=scope, outcome=outcome, progress=progress)
-    )
-
-
-def agents_server_missing_response(*, operation: str, missing: Sequence[str]) -> NoticeText:
-    fields = ", ".join(missing)
-    if operation == "list":
-        return NoticeText(
-            templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_BODY"].format(fields=fields),
-            recover_from_failure(
-                component=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_COMPONENT"],
-                evidence=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE"],
-                first_step=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP"],
-                retry=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_RETRY"],
-            ),
-        )
-    return NoticeText(
-        templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_BODY_2"].format(operation=operation, fields=fields),
-        recover_from_failure(
-            component=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_COMPONENT_2"],
-            evidence=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE_2"],
-            first_step=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP_2"],
-            retry=templates.ASSEMBLY["AGENTS_SERVER_MISSING_RESPONSE_RETRY_2"],
-        ),
-    )
-
-
-def agents_server_wait_registration_failed(*, error: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["AGENTS_SERVER_WAIT_REGISTRATION_FAILED_BODY"].format(error=error),
-        templates.ASSEMBLY["AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX"],
     )
 
 
@@ -382,6 +368,10 @@ def batch_analysis_record(*, path: str, missing: Sequence[str] | None) -> Notice
 
 def startup_repository_failure(*, error: str) -> str:
     return templates._STARTUP_REPOSITORY_FAILURE_BODY.format(error=_excerpt(error, 400))
+
+
+def compact_wait_unreadable(*, error: str) -> str:
+    return templates._COMPACT_WAIT_UNREADABLE_BODY.format(error=_excerpt(error, 400))
 
 
 def startup_input_reference(*, escaped_path: str) -> str:

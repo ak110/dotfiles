@@ -65,7 +65,7 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "stop_selected_services",
     ): "独立起動した検証用管理サービスを検証rootとプロセスの世代で特定してから有限時間で停止する",
     (
-        "agent-toolkit/agent_toolkit/_agents_server/mcp_session_tools.py",
+        "agent-toolkit/agent_toolkit/_agents_server/agent_operations.py",
         "kill",
     ): "要求の会話を所有するManagerの公開停止APIへの委譲",
     (

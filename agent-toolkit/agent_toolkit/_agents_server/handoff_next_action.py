@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import pathlib
 from collections.abc import Mapping
 from typing import Any
@@ -71,7 +70,7 @@ def successor_next_action(session_id: object, state_root: pathlib.Path | None = 
         return None
     return (
         f"前任 {session_id} は後任 {successor} へ引き継ぎ済み。"
-        f"同じ前任から後任を起動し直さず、`show`に後任 {successor} を指定して作業を確認する"
+        f"同じ前任から後任を起動し直さず、`atk agents show`に後任 {successor} を指定して作業を確認する"
     )
 
 
@@ -117,8 +116,7 @@ def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | 
         return existing
     if unavailable and _writing_exhausted(result):
         return FINISH_DRAFT
-    identifier = json.dumps(session_id, ensure_ascii=False)
-    action = f'`start`へ`{{"handoff_from": {identifier}}}`を渡して引き継ぐ。{HANDOFF_MODEL_INPUTS}'
+    action = f"`atk agents start --handoff-from {session_id}`で引き継ぐ。{HANDOFF_MODEL_INPUTS}"
     if _predecessor_role(session_id, state_root) == _REVIEW_ROLE:
         action += _REVIEW_HANDOFF_INPUTS
     return action

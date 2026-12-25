@@ -61,11 +61,11 @@ def test_claude_direct_launch_blocks_even_when_credits_lead_delegation_order(mon
 
 @pytest.mark.usefixtures("subscription_only_backend")
 @pytest.mark.parametrize(
-    ("caller", "finishing", "blocked"),
-    [("orchestrator", False, True), ("orchestrator", True, False), ("lane", False, False), ("main", False, False)],
+    ("caller", "blocked"),
+    [("orchestrator", True), ("lane", False), ("main", False)],
 )
 def test_claude_direct_launch_paces_only_new_process_loop_work(
-    monkeypatch: pytest.MonkeyPatch, caller: str, finishing: bool, blocked: bool
+    monkeypatch: pytest.MonkeyPatch, caller: str, blocked: bool
 ) -> None:
     from agent_toolkit._agents_server import managed_interrupt
 
@@ -76,7 +76,7 @@ def test_claude_direct_launch_paces_only_new_process_loop_work(
     weekly = {"kind": "weekly_all", "percent": 60.0, "resets_at": now + 7 * 86400 // 2}
     usage_refresh.record_claude_report({"rate_limits": {"limits": [weekly]}}, contract="max")
     monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda session_id, **_kwargs: session_id == "orchestrator")
-    reason = direct_launch_quota.blocked_reason("claude", env={"CLAUDE_CODE_SESSION_ID": caller}, finishing=finishing)
+    reason = direct_launch_quota.blocked_reason("claude", env={"CLAUDE_CODE_SESSION_ID": caller})
     assert (reason is not None) is blocked
 
 

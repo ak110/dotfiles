@@ -12,14 +12,14 @@ import {confirmPublisher, createRepositorySection} from "./settings_repositories
 
 const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
 const GROUPS = [
-  ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
-  ["usage", "利用枠", "claude-code-models.md#利用枠とリセット設定"],
-  ["models", "工程別モデル", "claude-code-models.md#工程別モデル"],
-  ["automation", "週次・自動実行", "claude-code-settings.md#atk-config"],
-  ["repos", "リポジトリ", "claude-code-wi.md#処理対象と検証os"],
-  ["serve", "atk serve", "claude-code-serve.md#atk-serveの画面"],
-  ["other", "環境", "claude-code-settings.md#atk-config"],
-  ["temporary", "一時指定", "claude-code-connections.md#緊急時だけ従量課金を許可する"],
+  ["connections", "接続・資格情報", "connections.md#接続の使い分け"],
+  ["usage", "利用枠", "usage-models.md#利用枠"],
+  ["models", "工程別モデル", "usage-models.md#工程別モデル"],
+  ["automation", "週次・自動実行", "settings.md#週次自動実行"],
+  ["repos", "リポジトリ", "settings.md#リポジトリ"],
+  ["serve", "atk serve", "remote-access.md#画面を開く"],
+  ["other", "環境", "settings.md#設定の優先順"],
+  ["temporary", "一時指定", "connections.md#従量課金を一時的に許可する"],
 ];
 const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
 
@@ -53,7 +53,7 @@ function accountEffective(item) {
 function reflection(key, item, data) {
   if (overridden(item)) return "上書きの解除後";
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
-  if (key === "remote_hosts") return "保存後。計画・セッションは次回起動時";
+  if (key === "remote_hosts") return "保存後。レビューの記録・セッションは次回起動時";
   if (key === "serve_auth") return null;
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
   return null;

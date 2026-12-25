@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, mcp_tools, runner, runner_manager
+from agent_toolkit._agents_server import agent_operations, claude, runner, runner_manager
 from agent_toolkit._agents_server.runner_test import _AGENT, _create
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import agents_db, agents_replies, delivery_class, message_format, session_record_paths
@@ -57,7 +57,7 @@ async def test_send_left_at_the_end_of_the_turn_is_delivered_once(
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        assert (await agent_operations.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
         (sent,) = _sends(agent_id)
         assert sent["consumed_at"] is None and agents_replies.sent_mark(sent) == "accepted"
         if answered is not None:
@@ -92,7 +92,7 @@ async def test_send_whose_turn_was_cut_by_a_slow_stop_is_continued(
 
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        assert (await agent_operations.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
         (sent,) = _sends(agent_id)
         if answered:
             write(sent["id"])
@@ -120,10 +120,10 @@ async def test_unread_send_to_a_stopped_agent_is_reported(
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        assert (await agent_operations.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
         if crashed:
             await _crash(place, agent_id)
-        assert (await mcp_tools.kill(agent_id, stop=stop))["status"] == "interrupted"
+        assert (await agent_operations.kill(agent_id, stop=stop))["status"] == "interrupted"
         await ended(agent_id)
     assert len(place.prompts) == 2
     (notice,) = _reports(agent_id, "notice")
@@ -137,7 +137,7 @@ async def test_crashed_agent_continues_with_the_unread_send(
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        assert (await agent_operations.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
         await _crash(place, agent_id)
         place.release.set()
         place.ensure()
@@ -165,11 +165,11 @@ async def test_send_held_for_the_next_turn_runs_after_a_kill_unless_discarded(
     monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
-        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "queued"
+        assert (await agent_operations.send_message(agent_id, "追加の指示"))["delivery"] == "queued"
         assert len(place.prompts) == 1
         if crashed:
             await _crash(place, agent_id)
-        assert (await mcp_tools.kill(agent_id, stop=stop))["status"] == "interrupted"
+        assert (await agent_operations.kill(agent_id, stop=stop))["status"] == "interrupted"
         if not stop:
             await until(lambda: len(place.prompts) == 2)
         place.release.set()
@@ -198,7 +198,7 @@ async def test_send_timed_out_while_reopening_is_sent_again(
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
-        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "reply_started"
+        assert (await agent_operations.send_message(agent_id, "追加の指示"))["delivery"] == "reply_started"
         await ended(agent_id)
     assert failures == [] and len(place.prompts) == 2
 

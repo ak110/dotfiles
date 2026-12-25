@@ -13,9 +13,11 @@ _NAME = re.compile(r"wi-([0-9a-f]{7,64})-([0-9]{8}-[0-9]{6}-[0-9]{3})\.exec-revi
 
 
 def saved_wi_review(path: pathlib.Path) -> bool:
-    return (
-        re.fullmatch(r"\d{4}/(?:0[1-9]|1[0-2])", path.parent.as_posix()) is not None and _NAME.fullmatch(path.name) is not None
-    )
+    return re.fullmatch(r"\d{4}/(?:0[1-9]|1[0-2])", path.parent.as_posix()) is not None and is_wi_review_name(path.name)
+
+
+def is_wi_review_name(name: str) -> bool:
+    return _NAME.fullmatch(name) is not None
 
 
 def archive_lane_review(initial_head: str, wis: list[str]) -> None:
@@ -68,7 +70,7 @@ def archive_review(
     match = _NAME.fullmatch(table.name)
     if not match or table.is_symlink() or not table.is_file():
         raise ValueError(Check.DATA.explain(f"レビュー表は通常ファイルにしてください: {table}"))
-    sources = plans_bundle.with_similar_review(table)
+    sources = plans_bundle.member_files(table)
     with git_sync.repo_lock(notes, timeout=lock_timeout):
         sync = not skip_push and git_sync.has_remote(notes)
         if sync:
@@ -119,7 +121,7 @@ def checkout_wi_review(
             raise WebInputError(
                 f"保存済みレビュー表を読めません: {relative}", next_action="保存済みの年月とファイル名を指定する"
             )
-        sources = plans_bundle.with_similar_review(saved)
+        sources = plans_bundle.member_files(saved)
         destinations = tuple(root / source.name for source in sources)
         with plans_bundle.copied_files(sources, destinations):
             return destinations

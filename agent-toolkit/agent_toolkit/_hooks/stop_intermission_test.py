@@ -7,10 +7,10 @@ from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit._common import session_state
 from agent_toolkit._common.completion_exit import delivered_messages
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import stop
+from agent_toolkit._testing import agent_rows
 from agent_toolkit._testing.helpers import repl_send_to_user_entries
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -400,15 +400,7 @@ def test_wait_reuses_notification_before_starting_another_wait(
     if machine_turn:
         entries.extend(_machine_input("machine"))
     payload = _payload(entries, tmp_path, last_assistant_message="…", background_tasks=[])
-    session_state.update_state(
-        payload["session_id"],
-        lambda state: {
-            **state,
-            "agents_server_sessions": {
-                "remaining": {"owner_agent_id": "main", "pending_observation": True},
-            },
-        },
-    )
+    agent_rows.start("a2-remaining", payload["session_id"])
     result = stop.evaluate(json.dumps(payload))
     assert "delivered_repost_gate" not in str(result)
     if notification == "queued":

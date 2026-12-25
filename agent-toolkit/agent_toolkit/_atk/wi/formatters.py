@@ -1,6 +1,5 @@
 import collections.abc
 import dataclasses
-import json
 import pathlib
 import re
 import shutil
@@ -19,17 +18,7 @@ class NewWorkItem:
     filename: str
     source: str
     has_merge_branch: bool
-    merge_pending: str | None = None
     answered_inbox: bool = False
-
-    def label(self, *, omit_defaults: bool) -> str:
-        name = self.filename if re.fullmatch(r"[A-Za-z0-9._-]+", self.filename) else json.dumps(self.filename)
-        merge = "、merge_branch: あり" if self.has_merge_branch else "" if omit_defaults else "、merge_branch: なし"
-        if self.merge_pending == "processing":
-            merge += "、担当済み・取り込み結果待ち"
-        elif self.merge_pending:
-            merge += "、取り込み前のマージ用AWI（割当停止対象外）"
-        return f"{name} (source: {self.source}{merge})"
 
 
 def display_width(text: str) -> int:

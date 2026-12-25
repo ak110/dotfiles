@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import agent_operations, launch_requests
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._testing import legacy_registry, manager_conversation
@@ -76,7 +76,7 @@ async def test_explicit_contract_in_temp_warns_rotating_launcher(
     contract.write_text("目的: 全レーンの成果を公開する\n", encoding="utf-8")
     _register(_ORCHESTRATOR, "巡回を続ける", tmp_path)
     manager_conversation.use(monkeypatch, _manager(_ORCHESTRATOR))
-    response = await mcp_tools.start(
+    response = await agent_operations.start(
         str(tmp_path), mode=mode, whole_contract_path=str(contract), **_inputs(tmp_path, monkeypatch, mode)
     )
     [warning] = _warnings(response)
@@ -96,7 +96,7 @@ async def test_inherited_contract_in_temp_warns(
     assert reference is not None
     _register("lane-owner", "レーンを担当する\n\n" + reference, tmp_path)
     manager_conversation.use(monkeypatch, _manager("lane-owner"))
-    response = await mcp_tools.start(str(tmp_path), mode=mode, **_inputs(tmp_path, monkeypatch, mode))
+    response = await agent_operations.start(str(tmp_path), mode=mode, **_inputs(tmp_path, monkeypatch, mode))
     [warning] = _warnings(response)
     assert str(contract) in warning
 
@@ -118,7 +118,7 @@ async def test_default_contract_of_rotating_launcher_warns(
     )
     manager = _manager(_ORCHESTRATOR)
     manager_conversation.use(monkeypatch, manager)
-    response = await mcp_tools.start(str(tmp_path), mode=mode, **_inputs(tmp_path, monkeypatch, mode))
+    response = await agent_operations.start(str(tmp_path), mode=mode, **_inputs(tmp_path, monkeypatch, mode))
     assert f"全体作業契約: {contract}" in manager.start.await_args.args[1]
     [warning] = _warnings(response)
     assert str(contract) in warning
@@ -132,7 +132,7 @@ async def test_contract_in_temp_of_unregistered_conversation_does_not_warn(
     contract = _conversation_area("interactive") / "work-contract.md"
     contract.write_text("目的: 対話で頼まれた変更\n", encoding="utf-8")
     manager_conversation.use(monkeypatch, _manager("interactive"))
-    response = await mcp_tools.start(
+    response = await agent_operations.start(
         str(tmp_path), mode=mode, whole_contract_path=str(contract), **_inputs(tmp_path, monkeypatch, mode)
     )
     assert _warnings(response) == []
@@ -149,7 +149,7 @@ async def test_durable_contract_is_read_after_rotation(
     inputs = _inputs(tmp_path, monkeypatch, mode)
     old = _manager(_ORCHESTRATOR)
     manager_conversation.use(monkeypatch, old)
-    first = await mcp_tools.start(str(tmp_path), mode=mode, whole_contract_path=str(contract), **inputs)
+    first = await agent_operations.start(str(tmp_path), mode=mode, whole_contract_path=str(contract), **inputs)
     assert _warnings(first) == []
     _register("lane-owner", old.start.await_args.args[1], tmp_path)
 
@@ -159,7 +159,7 @@ async def test_durable_contract_is_read_after_rotation(
     _register(_SUCCESSOR, "巡回を続ける", tmp_path)
     lane = _manager("lane-owner")
     manager_conversation.use(monkeypatch, lane)
-    second = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    second = await agent_operations.start(str(tmp_path), mode=mode, **inputs)
     assert f"全体作業契約: {contract}" in lane.start.await_args.args[1]
     assert _warnings(second) == []
     assert contract.read_text(encoding="utf-8") == "目的: 全レーンの成果を公開する\n"
@@ -180,7 +180,7 @@ async def test_inherited_contract_lost_after_reclaim_is_reported(
     area.rmdir()
     manager = _manager("lane-owner")
     manager_conversation.use(monkeypatch, manager)
-    response = await mcp_tools.start(str(tmp_path), mode=mode, **_inputs(tmp_path, monkeypatch, mode))
+    response = await agent_operations.start(str(tmp_path), mode=mode, **_inputs(tmp_path, monkeypatch, mode))
     assert "全体作業契約:" not in manager.start.await_args.args[1]
     [warning] = _warnings(response)
     assert str(contract) in warning

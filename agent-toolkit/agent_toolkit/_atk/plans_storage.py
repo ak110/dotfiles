@@ -3,13 +3,11 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
-import re
 import tempfile
 from collections.abc import Iterable
 
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._common import atomic_file
 from agent_toolkit._plan import locations as _plan_file
 
 
@@ -85,32 +83,6 @@ def _require_unchanged(
             )
 
 
-def remove_finalized_working_bundle(
-    working_bundle: tuple[pathlib.Path, ...],
-    snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
-    destinations: tuple[pathlib.Path, ...],
-    relative_main: pathlib.Path,
-    working_root: pathlib.Path,
-) -> None:
-    _require_unchanged(working_bundle, snapshots)
-    destination_by_name = {path.name: path for path in destinations}
-    ordered_sources = sorted(working_bundle, key=lambda path: (path.name == relative_main.name, path.name))
-    for source in ordered_sources:
-        finalize_plan_file(source, destination_by_name[source.name], snapshots[source][1])
-    _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
-    remove_empty_working_directories(working_bundle[0].parent, working_root)
-
-
-def remove_empty_working_directories(parent: pathlib.Path, working_root: pathlib.Path) -> None:
-    root = working_root.resolve(strict=False)
-    for directory in (parent, parent.parent):
-        if directory != root and directory.is_relative_to(root):
-            try:
-                directory.rmdir()
-            except OSError:
-                break
-
-
 def working_snapshots(
     working_bundle: tuple[pathlib.Path, ...],
 ) -> dict[pathlib.Path, tuple[tuple[int, int], bytes]]:
@@ -126,18 +98,10 @@ def remove_checked_out_working_bundle(
     snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
     relative_main: pathlib.Path,
 ) -> None:
-    remove_working_files(working_bundle, snapshots, relative_main)
-    _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
-
-
-def remove_working_files(
-    working_bundle: tuple[pathlib.Path, ...],
-    snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
-    relative_main: pathlib.Path,
-) -> None:
     _require_unchanged(working_bundle, snapshots)
     for source in sorted(working_bundle, key=lambda path: (path.name == relative_main.name, path.name)):
         source.unlink()
+    _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
 
 
 def bundle_contents(bundle: Iterable[pathlib.Path]) -> dict[str, bytes]:
@@ -149,7 +113,7 @@ def update_saved_bundle(
     saved_bundle: tuple[pathlib.Path, ...],
     working_contents: dict[str, bytes],
 ) -> tuple[pathlib.Path, ...]:
-    """claude-plans-viewerは作成日時を計画の並び順へ使うため、同名の既存ファイルは置換せず書き込み、新規ファイルだけを排
+    """`atk serve`は作成日時を記録の並び順へ使うため、同名の既存ファイルは置換せず書き込み、新規ファイルだけを排
     他的に作成する。 pyfltr: allow-comment(判断の理由)
     """
     saved_by_name = {path.name: path for path in saved_bundle}
@@ -168,30 +132,6 @@ def update_saved_bundle(
         if name not in working_contents:
             path.unlink()
     return tuple(sorted(destination_directory / name for name in working_contents))
-
-
-def finalize_plan_file(source: pathlib.Path, destination: pathlib.Path, content: bytes) -> None:
-    """`atk serve`の計画ファイル画面は作成日時を計画の並び順へ使う。
-    Linuxには作成日時を設定するAPIがないため、移し元のinodeを置き換えで移して作成日時を保つ。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if source.read_bytes() != content:
-        raise _wi_web_input.WebInputError(
-            f"保存処理中に作業ファイルが変更されたため回収しません: {source}",
-            next_action=_plans_bundle.CHANGED_DURING_SAVE_NEXT_ACTION,
-        )
-    atomic_file.replace_file(source, destination)
-
-
-def plan_display_name(relative_main: pathlib.Path) -> str:
-    filename = relative_main.name
-    match = re.fullmatch(r"[0-9]{2}-(?P<label>.+)-[0-9a-f]{4}\.md", filename)
-    if match is not None:
-        return match.group("label")
-    migrated = re.fullmatch(r"[0-9]{2}-(?P<label>.+)\.md", filename)
-    if migrated is not None:
-        return migrated.group("label")
-    return relative_main.stem
 
 
 def checkout_conflict_differences(
