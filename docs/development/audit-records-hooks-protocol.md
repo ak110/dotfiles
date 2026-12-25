@@ -59,12 +59,11 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 
 - 観測日: 2026年10月20日に[公式Hooksリファレンス](https://code.claude.com/docs/en/hooks#json-output)を再取得した。
   10,000文字の制限は各JSON文字列と通常の標準出力へ個別に適用され、超過時はセッション内の保存ファイルと最大2,000文字のプレビューへ置き換わる。
-  標準エラー44,224文字が接頭辞込み44,346文字で全文届いた結果は、2026-10-19の既存調査記録に由来し、再現していない。
+  標準エラー44,224文字が接頭辞込み44,346文字で全文届いた結果は、2026-10-19の既存調査記録に由来する。
 - 観測したバージョン: 標準エラー配送の観測はClaude Code 2.1.303。
 - 再検証手段: 固定したBash操作のPreToolUseへ、連番本文と末尾の`END-MARK-QZX`を標準エラーへ出力して終了2を返すhookを装着する。
   stream-jsonのツール結果との全文一致とモデルが回答した末尾を比べる。
   JSON各値と通常の標準出力は10,000文字の前後で保存先とプレビューを確認する。
-  標準エラーの単一条件の成功から、配送量が無制限とは判断しない。
 
 ## agent-basics/skills/agent-hook-design/references/hook-implementation.md：組織向け設定：2026年10月20日
 

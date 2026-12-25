@@ -119,7 +119,20 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
         assert (notes / "other.md").read_text(encoding="utf-8") == "別のcloneの更新\n"
 
 
-def test_default_read_schedules_and_explicit_modes_do_not(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("skip", [True, False])
+@pytest.mark.parametrize(("age", "told"), [(60, False), (1800, True), (None, True)])
+def test_read_of_unsynced_notes_tells_that_other_places_are_missing(tmp_path, monkeypatch, capsys, skip, age, told):
+    status = {} if age is None else {"last_fetch": time.time() - age}
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync, "read_status", lambda _notes: status)
+    monkeypatch.setattr(background_sync, "schedule", lambda _notes: None)
+    background_sync.prepare_read(tmp_path, skip=skip, force=False)
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert ("未同期の内容" in captured.err and "--pull" in captured.err) is told
+
+
+def test_default_read_schedules_and_explicit_modes_do_not(tmp_path, monkeypatch):
     requests: list[pathlib.Path] = []
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
     monkeypatch.setattr(background_sync, "read_status", lambda _notes: {})
@@ -128,7 +141,6 @@ def test_default_read_schedules_and_explicit_modes_do_not(tmp_path, monkeypatch,
     assert not requests
     background_sync.prepare_read(tmp_path, skip=False, force=False)
     assert requests == [tmp_path]
-    assert not capsys.readouterr().err
 
 
 def test_same_start_claim_returns_success_to_only_one_clone(tmp_path, monkeypatch):

@@ -20,4 +20,4 @@ Claude Codeの入力待ちでは端末ベルを鳴らす。
   同じ仕様では、Git BashがないWindowsは`shell`の既定がPowerShellになり、このコマンドは失敗してベルが鳴らない（`Notification`のhookの失敗は操作を止めない）。
   対処は同じ仕様の「Failed hooks on Windows without Git Bash」の節にあり、Git for Windowsを導入するか、非標準の場所にあれば`CLAUDE_CODE_GIT_BASH_PATH`で指定し、新しいセッションを始める。
   `update-dotfiles`の設定更新は、配布したベルをこのコマンドとmatcherの組で判別して重複を除くため、両OSの値をそろえる
-- tmux本体はアタッチ済みセッションの現在のwindowへベルフラグを設定しないため、アクティブなwindow自身ではベルアイコンが増えない（仕様どおりの挙動であり是正対象ではない）
+- tmux本体はアタッチ済みセッションの現在のwindowへベルフラグを設定しないため、アクティブなwindow自身ではベルアイコンが増えない（仕様どおりの挙動である）

@@ -4,7 +4,7 @@
 
 本書は、agent-toolkitとagent-basicsの手順で独自に使う用語の処置と理由の一覧である。
 手順を読む人とエージェントが、製品だけの用語集を引かずに担当・対象・次の操作を取り違えないことを目的とする（`20261203-191053-002.md`）。
-語の定義そのものは定義元（`agent-toolkit:atk-mode/SKILL.md`「用語」、`agent-basics:quality-principles/SKILL.md`「品質の用語」、各スキル）の1か所に置き、本書は定義を複製しない。
+語の定義そのものは定義元（`agent-toolkit:atk-mode/SKILL.md`「用語」、`agent-basics:quality-principles/SKILL.md`「品質の用語」、各スキル）の1か所に置く。
 同じ対象の言い方が割れていて、規範と発話で何を指すかが曖昧だったため、2026年12月25日に正式名称を1つずつ決めた（`20261224-234713-029.md`、ユーザーの合意は`20261225-000939-623.md`）。
 名前の選び方の基準は`agent-basics:writing-standards/references/naming.md`「名前の出所」である。
 

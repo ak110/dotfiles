@@ -60,16 +60,14 @@ Codexの委譲先（`codex:sol/medium`）とClaudeの委譲先（`claude:sonnet[
 
 Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provider`、providerを持たない`turn_context`、`response_item`のreasoning内`encrypted_content`を観測した。
 対象はリポジトリ外のセッション記録である。
-値を再掲せず、フィールドの所在と型を確認した。
+フィールドの所在と型を確認した。
 再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて見比べる。
-元障害の別ホストの原記録を再現したという証拠には用いない。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日
 
 codex-cli 0.179.0と0.180.0の`codex app-server`へ、loopbackの擬似APIを指す2つのproviderを設定し、1つ目で1turnを終えたthreadを2つ目で続けた。
 `thread/resume`へ別の`modelProvider`を渡すと、どちらの版も`Cannot change this thread's model provider from <元> to <先> on resume.`（code -32600）で拒否した。
 `thread/fork`は別の`modelProvider`を受理し、新しいthread IDの最初の要求に元の入力と応答を含めた。
-拒否が始まった版は確かめていない。
 再検証は`codex_usage_limit_integration_test.py`を実行する。
 
 ## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日
@@ -77,7 +75,6 @@ codex-cli 0.179.0と0.180.0の`codex app-server`へ、loopbackの擬似APIを指
 codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`でschemaを生成した。
 生成された`v2/ThreadStartParams.json`と`v2/ThreadResumeParams.json`は、どちらも`baseInstructions`と`developerInstructions`を受理する。
 ベース指示の差替えと既存のdeveloper指示の配送を併用できる。
-外部モデルに回答させて確かめた結果は含まない。
 再検証はCodexのバージョンを`codex --version`で確認し、同じ公開コマンドが生成する両schemaで行う。
 
 ## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日
@@ -88,9 +85,8 @@ codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`で
 採用された指摘16個のうち挙げられなかったのは、どちらも4個だった（両方が挙げなかったもの1個、片方だけが挙げなかったもの3個ずつ）。
 採用の条件は、動かす前に、合計が10%以上下がること、4件以上で下がること、挙げられない指摘の数が増えないことと決めた。
 試行では文を依頼の一番上へそのまま置いた。
-製品では配布元の案内の要素の中の先頭へ置いており、この位置での効果は比べていない。
+製品では配布元の案内の要素の中の先頭へ置いている。
 判定に使わなかった先行の6件では、合計が20%下がり、挙げられなかった指摘は11個のうち付けない時5個、付けた時3個だった。
-`process-loop-audit`・`add-wi`・`uwi-question-review`では比べていない。
 起動時の共通の指示とhookは外して比べた。
 文の出所は<https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6>の「Keep research focused」である。
 再検証では、採否の記録が残る別のレビューを使い、採用された指摘と判定式を先に決めてから、同じ入力で文の有無だけを変えて比べる。

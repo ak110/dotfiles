@@ -11,7 +11,7 @@ from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import filters, listing
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.atk_support import _make_subprocess_fake
+from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_file, _write_uwi_file
@@ -200,6 +200,7 @@ def test_candidate_records_match_filtered_candidates(tmp_path: pathlib.Path, mon
 @pytest.mark.parametrize("output", ["--jsonl", "--no-jsonl", "--summary-only", "--count"])
 def test_list_output_preserves_source_matches(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], output: str) -> None:
     notes = _setup_notes(tmp_path)
+    _mark_fetched(notes)
     _write_awi_file(notes, "first.md", source="session-review", body="要約")
     _write_uwi_file(notes, "second.md", source="session-review", question="質問", answer="回答")
     with pytest.raises(SystemExit) as result:
