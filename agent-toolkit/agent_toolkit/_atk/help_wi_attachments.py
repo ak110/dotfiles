@@ -1,4 +1,6 @@
-ATTACHMENT_HELP = {
+# ruff: noqa: E501
+
+WI_ATTACHMENTS_HELP: dict[str, dict[str, str]] = {
     "atk wi attach": {
         "summary": "保存済みのWIにファイルを添付する",
         "description": (
@@ -6,12 +8,16 @@ ATTACHMENT_HELP = {
             "目的: WIの本文とともに参照できるファイルを保存する。\n"
             "利用場面: WIの証拠として画像やログを添えるとき。\n"
             "対象と出力: 指定したファイルをprivate-notesに保存し、Gitで同期する。\n"
-            "前提: WIは保存済みで、添付はサイズ上限内であること。秘匿値を含むテキストは受け付けない。\n"
-            "復元・後始末: `atk wi detach`で添付を削除できる。削除した分は全WIの合計から減り、Gitの履歴には残る。"
+            "前提: WIは保存済みで、添付はサイズ上限内であること。"
+            "秘匿値を含むテキストは受け付けない。\n"
+            "復元・後始末: `atk wi detach`で添付を削除できる。"
+            "削除した分は全WIの合計から減り、Gitの履歴には残る。"
         ),
         "epilog": (
-            "実行例:\n\n  atk wi attach <WIのファイル名> evidence.png check.txt\n\n"
-            "実値の取得:\n\n  atk wi list --state=all --summary-only"
+            "実行例:\n\n"
+            "  atk wi attach <WIのファイル名> evidence.png check.txt\n\n"
+            "実値の取得:\n\n"
+            "  atk wi list --state=all --summary-only"
         ),
     },
     "atk wi attachments": {
@@ -24,7 +30,9 @@ ATTACHMENT_HELP = {
             "前提: 指定したWIが保存済みであること。\n"
             "復元・後始末: この一覧表示では添付を変更しない。"
         ),
-        "epilog": "実行例:\n\n  atk wi attachments <WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
+        "epilog": (
+            "実行例:\n\n  atk wi attachments <WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only"
+        ),
     },
     "atk wi detach": {
         "summary": "WIの添付ファイルを削除する",
@@ -33,13 +41,17 @@ ATTACHMENT_HELP = {
             "目的: 指定した添付をWIから取り除く。\n"
             "利用場面: 不要になった添付や、差し替える前の添付を削除するとき。\n"
             "対象と出力: 指定した添付をprivate-notesの作業ツリーから削除し、Gitで同期する。\n"
-            "前提: WIが保存済みであること。添付名には相対パスではなくファイル名を指定する。\n"
-            "復元・後始末: 削除前のファイルはGitの履歴から取得できる。削除した分は全WIの合計から減る。"
+            "前提: WIが保存済みであること。"
+            "添付名には相対パスではなくファイル名を指定する。\n"
+            "復元・後始末: 削除前のファイルはGitの履歴から取得できる。"
+            "削除した分は全WIの合計から減る。"
         ),
         "epilog": (
-            "実行例:\n\n  atk wi detach <WIのファイル名> evidence.png\n\n"
-            "実値の取得:\n\n  atk wi list --state=all --summary-only"
-            "\n  atk wi attachments <WIのファイル名>"
+            "実行例:\n\n"
+            "  atk wi detach <WIのファイル名> evidence.png\n\n"
+            "実値の取得:\n\n"
+            "  atk wi list --state=all --summary-only\n"
+            "  atk wi attachments <WIのファイル名>"
         ),
     },
 }
