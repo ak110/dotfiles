@@ -35,12 +35,14 @@ _UNSETTLED = (
 _FAILED_OPENING = (
     "(agents.state='closed'"
     " AND EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND consumed_at IS NULL AND kind='notice')"
+    " AND NOT EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND kind='result')"
     " AND EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND kind='start'"
     "   AND json_extract(response, '$.error') IS NOT NULL AND json_extract(response, '$.session_id') IS NULL))"
 )
 """起動に失敗して閉じ、失敗の通知が未読の担当。
 
 `closed`には破棄した担当も入る。破棄した側は終わりを知っているため、未読の結果が残っていても知らせない。
+起動の失敗だけで閉じた担当は、終わったturnがないため`result`を持たない。続けて失敗して終わった担当は、破棄されて初めて閉じる。
 pyfltr: allow-comment(判断の理由)
 """
 _LEFT = f"(agents.state<>'closed' OR {_FAILED_OPENING})"
@@ -472,7 +474,8 @@ def launch_places(state_root: pathlib.Path | None = None) -> list[LaunchPlace] |
 def launch_marks(state_root: pathlib.Path | None = None) -> tuple[object, ...] | None:
     """`launch_places`の答えが変わると変わる値を、索引だけから読む。
 
-    起動元の一部（`caller`）は索引にない。書き換わるのは交代の受付と取り消しだけで、未処理の交代の有無も同時に変わる。
+    起動元の一部（`caller`）は索引にない。書き換わるのは交代の受付と取り消しだけで、未処理の交代も同時に変わる。
+    取り消しと再依頼が続いても見分けるため、依頼の番号も読む。
     pyfltr: allow-comment(判断の理由)
     """
     if not exists(state_root):
@@ -484,7 +487,7 @@ def launch_marks(state_root: pathlib.Path | None = None) -> tuple[object, ...] |
             for query in (
                 f"SELECT id, launcher, parent_id, conv_id FROM {_LISTED} ORDER BY created_at, id",  # noqa: S608
                 "SELECT max(rowid), count(*) FROM conversations",
-                "SELECT agent_id, kind FROM messages WHERE consumed_at IS NULL AND kind IN ('start','replace')",
+                "SELECT id, agent_id, kind FROM messages WHERE consumed_at IS NULL AND kind IN ('start','replace')",
             )
         )
 

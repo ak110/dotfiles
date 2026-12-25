@@ -519,10 +519,36 @@ def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row,
         return
     body = json.loads(request["body"])
     awaited = (body["options"] if request["kind"] == "replace" else body).get("reply_awaited", True)
-    if awaited or any(other["kind"] in STOPS for other in open_requests(connection, request["agent_id"])):
+    known = awaited or sent(connection, _failed_opening_key(request)) is not None
+    if known or any(other["kind"] in STOPS for other in open_requests(connection, request["agent_id"])):
         return
     text = agents_replies.failed_opening_notice(request, error, stopped=stopped_after(connection, request))
-    _notify(connection, request["agent_id"], text)
+    insert_message(
+        connection,
+        request["agent_id"],
+        "notice",
+        {"sent_at": now(), "body": text},
+        dedup_key=_failed_opening_key(request),
+    )
+
+
+def _failed_opening_key(request: sqlite3.Row) -> str:
+    return f"failed-opening:{request['id']}"
+
+
+def receive_failed_opening(connection: sqlite3.Connection, request_id: str, launcher: str) -> None:
+    """起動の失敗を`start_status`で読んだ会話が、今も届け先である時だけ、同じ失敗の通知を既読にする。
+    pyfltr: allow-comment(判断の理由)
+    """
+    with transaction(connection):
+        request = submission(connection, request_id)
+        if request is None or request["kind"] != "start":
+            return
+        if launched_by(connection, [launcher], request["agent_id"]):
+            connection.execute(
+                "UPDATE messages SET consumed_at=? WHERE dedup_key=? AND consumed_at IS NULL",
+                (now(), _failed_opening_key(request)),
+            )
 
 
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:

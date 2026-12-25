@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import boot_state, children, runner, supervisor_records
 from agent_toolkit._atk.wi import provisional
-from agent_toolkit._common import private_notes, state_paths
+from agent_toolkit._common import agents_db, private_notes, state_paths
 from agent_toolkit._testing.lane_support import hold_leases
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
 from agent_toolkit._testing.runner_support import add_child, add_failed_start
@@ -92,6 +92,7 @@ def test_uncollected_results_of_an_ended_launcher_are_marked_for_adoption(
         {"session_id": agent_id, "status": "completed", "label": agent_id, "result_available": True}
         for agent_id in ("a2-left", "a2-waited", "a2-direct")
     ]
+    rows.append({"session_id": "a2-refused", "status": "starting", "label": "一覧の後に失敗した担当"})
     _answer(monkeypatch, json.dumps({"sessions": rows}))
     add_child("a2-ended", None, status="completed", label="終えた親", received=True)
     add_child("a2-working", None, status="running", label="動いている親")
@@ -101,7 +102,11 @@ def test_uncollected_results_of_an_ended_launcher_are_marked_for_adoption(
     add_failed_start("a2-refused", "a2-ended", label="a2-refused", owner_root="sup-session-1")
     add_failed_start("a2-refused-waited", "a2-working", label="a2-refused-waited", owner_root="sup-session-1")
     add_failed_start("a2-refused-elsewhere", "a2-ended", label="a2-refused-elsewhere")
+    ended = agents_db.parents_ended()
+    del ended["a2-refused"]
+    monkeypatch.setattr(agents_db, "parents_ended", lambda: ended)
     listed = agents()
+    assert "一覧の後に失敗した担当" not in listed
     assert [line for line in listed.splitlines() if "は終了" in line] == [
         "- a2-left: a2-left（completed、結果は未回収、起動した担当a2-endedは終了）",
         "- a2-refused: a2-refused（claude、failed、起動の失敗は未回収、起動した担当a2-endedは終了）",

@@ -3,6 +3,7 @@ from __future__ import annotations
 import pathlib
 import subprocess
 from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_run, place
 from agent_toolkit._atk.loop import children, merge_queue_worker, periodic_commands, scheduled_release, snapshot
@@ -17,12 +18,13 @@ _LIST_SECONDS = 60
 _INTEGRATING = frozenset({"prepared", "merging", "verified", "git-integrated"})
 
 
-def _adoption(session_id: str, ended: Mapping[str, str]) -> str:
-    if (parent := ended.get(session_id)) is None:
-        return ""
+def _left(title: str, row: Mapping[str, Any], parent: str | None) -> str:
+    named = f"{title}: {row.get('label') or '名前なし'}（{row['session_id']}）"
+    if parent is None:
+        return named
     return (
-        "。起動した担当が終了しているので、"
-        f"`atk agents transfer-ownership --predecessor-session-id {parent} --session-id {session_id}`で引き取る"
+        f"{named}。起動した担当が終了しているので、"
+        f"`atk agents transfer-ownership --predecessor-session-id {parent} --session-id {row['session_id']}`で引き取る"
     )
 
 
@@ -88,21 +90,20 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
         result = children.atk(["agents", "list", "--json"], session_id=supervisor_id, timeout=_LIST_SECONDS)
         if result.returncode != 0:
             raise ValueError(children.tail(result, 200))
-        rows = [row for row in children.json_output(result)["sessions"] if row["session_id"] not in residents]
+        failures = agents_db.orphaned_failures(supervisor_id)
+        listed = residents | {row["session_id"] for row in failures}
+        rows = [row for row in children.json_output(result)["sessions"] if row["session_id"] not in listed]
         active = [row for row in rows if row.get("status") in ACTIVE_STATUSES]
         workers.append(len(active))
         if active:
             working.append("動いている担当: " + "、".join(str(row.get("label") or row["session_id"]) for row in active))
         ended = agents_db.parents_ended()
         judgments.extend(
-            f"未回収の結果: {row.get('label') or '名前なし'}（{row['session_id']}）{_adoption(row['session_id'], ended)}"
+            _left("未回収の結果", row, ended.get(row["session_id"]))
             for row in rows
             if row not in active and row.get("result_available")
         )
-        judgments.extend(
-            f"失敗した起動: {row.get('label') or '名前なし'}（{row['session_id']}）{_adoption(row['session_id'], ended)}"
-            for row in agents_db.orphaned_failures(supervisor_id)
-        )
+        judgments.extend(_left("失敗した起動", row, row["host_session_id"]) for row in failures)
 
     def lanes() -> None:
         for path, record in _lanes(notes, residents):

@@ -128,6 +128,11 @@ def test_a_withdrawn_replacement_returns_the_child_to_its_first_launcher(state: 
             request = agents_db.insert_message(connection, "a2-child", "replace", {})
         assert _tree(state).parent("child") == "person-2"
         with agents_db.transaction(connection):
+            replace_caller(connection, "person-3")
+            connection.execute("UPDATE messages SET consumed_at='t' WHERE id=?", (request,))
+            request = agents_db.insert_message(connection, "a2-child", "replace", {})
+        assert _tree(state).parent("child") == "person-3", "取り消しと再依頼が続いても見分ける"
+        with agents_db.transaction(connection):
             replace_caller(connection, "person-1")
             connection.execute("UPDATE messages SET consumed_at='t' WHERE id=?", (request,))
     assert _tree(state).parent("child") == "person-1"

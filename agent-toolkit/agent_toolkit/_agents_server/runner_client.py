@@ -283,6 +283,12 @@ def submitted_outcome(request_id: str) -> Submitted | None:
         )
 
 
+def receive_failure(request_id: str, launcher: str) -> None:
+    if agents_db.exists():
+        with agents_db.connect() as connection:
+            agents_db.receive_failed_opening(connection, request_id, launcher)
+
+
 async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
     # 書き込みのスレッドは取り消しで止まらないため、担当の行ができてから破棄を頼む。 pyfltr: allow-comment(外部制約)
     try:

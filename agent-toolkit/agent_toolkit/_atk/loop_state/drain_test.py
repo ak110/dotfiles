@@ -15,7 +15,7 @@ from agent_toolkit._atk import lane_claims_test as claims
 from agent_toolkit._atk import lane_run, place, publisher
 from agent_toolkit._atk.loop import cli, drain_remains, periodic_commands, runner, scheduled_release, snapshot, snapshot_format
 from agent_toolkit._atk.loop_state import drain, orchestrator_identity, publication_scope, service, state_file
-from agent_toolkit._common import session_launchers, session_registry
+from agent_toolkit._common import agents_db, session_launchers, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.runner_support import add_child, add_failed_start
 from agent_toolkit._testing.wi_entry_files import write_awi
@@ -209,10 +209,14 @@ def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(
         {"session_id": "w1", "status": "running", "label": "レーン担当"},
         {"session_id": "w2", "status": "completed", "label": "終えた担当", "result_available": True},
         {"session_id": "a2-left", "status": "completed", "label": "残った担当", "result_available": True},
+        {"session_id": "a2-refused", "status": "starting", "label": "一覧の後に失敗した担当"},
     ]
     add_child("a2-ended", None, status="completed", label="親", received=True)
     add_child("a2-left", "a2-ended", status="completed", label="残った担当")
     add_failed_start("a2-refused", "a2-ended", label="始まらなかった担当", owner_root="parent")
+    ended = agents_db.parents_ended()
+    del ended["a2-refused"]
+    monkeypatch.setattr(agents_db, "parents_ended", lambda: ended)
     answer = subprocess.CompletedProcess([], 0, json.dumps({"sessions": sessions}), "")
     monkeypatch.setattr(drain_remains.children, "atk", lambda *_args, **_kwargs: answer)
     monkeypatch.setattr(periodic_commands, "unpublished_refs", lambda: ([("repo develop", 2)], {"far": True, "none": False}))
