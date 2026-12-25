@@ -51,13 +51,6 @@ def _preserved_times(path: pathlib.Path) -> tuple[float | None, int]:
     return birth, path.stat().st_mtime_ns
 
 
-def _assert_preserved_times(path: pathlib.Path, expected: tuple[float | None, int]) -> None:
-    birth, mtime_ns = expected
-    assert path.stat().st_mtime_ns == mtime_ns
-    if birth is not None:
-        assert _plan_file._creation_epoch(path) == birth
-
-
 def _set_stable_mtime(path: pathlib.Path) -> tuple[float | None, int]:
     timestamp_ns = 1_700_000_000_123_456_789
     os.utime(path, ns=(timestamp_ns, timestamp_ns))
@@ -86,19 +79,3 @@ _SERIES_HEAD = "修正系列の開始時のHEAD"
 def _assert_guides_series_head_name(text: str) -> None:
     assert f"ci-<{_SERIES_HEAD}" in text
     assert "原因commit" not in text
-
-
-_PROGRESS_PLAN_TEMPLATE = """# plan
-
-## 進捗ログ（実行時）
-
-| 日時 | 完了した工程 | 結果・特記事項 |
-| --- | --- | --- |
-{rows}"""
-
-
-def _write_saved_progress_plan(notes: pathlib.Path, relative: pathlib.Path, rows: str) -> pathlib.Path:
-    main = notes / "plans" / relative
-    main.parent.mkdir(parents=True, exist_ok=True)
-    main.write_text(_PROGRESS_PLAN_TEMPLATE.format(rows=rows), encoding="utf-8")
-    return main

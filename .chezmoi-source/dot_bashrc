@@ -408,7 +408,7 @@ if [ -e "$(which code)" ]; then
 fi
 
 if [ -x "$HOME/.local/bin/claude" ]; then
-    # 処理対象WI一覧の確認用コマンド
+    # レビューの記録の確認用コマンド
     wi-processing-lists() {
         local private_notes_root root
         local claude_config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"

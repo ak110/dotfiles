@@ -14,8 +14,9 @@ from filelock import Timeout
 from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import assignments, filters, listing_candidates, sections, sync
-from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_PROCESSING, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
+from agent_toolkit._atk.wi.formatters import parse_source
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import display_time
@@ -360,6 +361,7 @@ class _Table:
     queue: list[_Row]
     immediate: list[_Row]
     entrusted: list[_Row]
+    surplus: list[_Row]
     waiting: list[_Row]
     waiting_for: list[str]
     following: str
@@ -374,6 +376,7 @@ class _Queue:
     entries: _Entries
     immediate: set[str]
     away: set[str]
+    surplus: set[str]
     prerequisites: dict[str, tuple[str, ...]]
     own: dict[str, dict[assignment.Lane, selection_lanes.OwnLane]]
     groups: list[assignment.Group]
@@ -405,6 +408,7 @@ def _queue(
     prerequisites = {name: names for item in snapshots for name, names in item.readiness.internal_prerequisites}
     checks = {entry[0].name for _snapshot, entry in entries if _is_check(entry)}
     immediate |= checks - prerequisites.keys()
+    surplus = {entry[0].name for _snapshot, entry in entries if parse_source(entry[2]) == SURPLUS_SOURCE} - immediate
     own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id) for item in snapshots}
     targets = [
         assignment.Target(
@@ -416,9 +420,10 @@ def _queue(
                     prerequisites.get(entry[0].name, ()),
                 )
                 for snapshot, entry in entries
-                if snapshot is item and entry[0].name not in immediate | away | checks
+                if snapshot is item and entry[0].name not in immediate | away | checks | surplus
             ),
-            tuple(own[item.repository.key]),
+            # 通常のWIを、枠が尽きるとリセットまで待つ担当へ渡さない。 pyfltr: allow-comment(判断の理由)
+            tuple(lane for lane, registered in own[item.repository.key].items() if not registered.subscription_only),
             selection_lanes.full(item),
         )
         for item in snapshots
@@ -426,7 +431,7 @@ def _queue(
     groups = assignment.queue(targets)
     draining = drain.read(directory) is not None
     following = None if draining else assignment.following(targets, groups)
-    return _Queue(entries, immediate, away, prerequisites, own, groups, following, draining)
+    return _Queue(entries, immediate, away, surplus, prerequisites, own, groups, following, draining)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -477,12 +482,13 @@ def _arrange(
         )
         target = target_name(snapshot) if len(snapshots) > 1 else ""
         rows[name] = _row(entry, wait, record.judged.get(name), now, target)
-    waiting = [row for name, row in rows.items() if name not in {*order, *immediate, *away}]
+    waiting = [row for name, row in rows.items() if name not in {*order, *immediate, *away, *queue.surplus}]
     held = {row.name for row in waiting}
     return _Table(
         [rows[name] for name in order],
         [row for name, row in rows.items() if name in immediate],
         [row for name, row in rows.items() if name in away and name not in immediate],
+        [row for name, row in rows.items() if name in queue.surplus - away],
         waiting,
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
         _following(queue, {item.repository.key: item for item in snapshots}),
@@ -508,7 +514,9 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
     lines = [f"次の割り当て: {target_name(item)}の{len(found.names)}件、{_place(queue, found)}"]
     if lane is not None:
         lines.append(f"足すWI: {'、'.join(found.names)}")
-        if others := [entry.title for key, entry in own[found.target].items() if key != found.lane]:
+        if others := [
+            entry.title for key, entry in own[found.target].items() if key != found.lane and not entry.subscription_only
+        ]:
             lines.append(f"ほかに追加を受けられるレーン: {'、'.join(sorted(others))}")
     return "\n".join([*lines, selection_lanes.command(item.repository, found.names, lane)])
 
@@ -551,12 +559,15 @@ def table(
     if found.entrusted:
         lines += ["", f"## 別の場所に任せたもの（次のキューの再判定まで） {len(found.entrusted)}件"]
         lines += [row.line for row in found.entrusted]
+    if found.surplus:
+        lines += ["", f"## 余った利用枠だけで進めるもの（通常のレーンへ入れない） {len(found.surplus)}件"]
+        lines += [row.line for row in found.surplus]
     if found.waiting:
         lines += ["", f"{WAITING}: {len(found.waiting)}件（先行: {'、'.join(found.waiting_for)}）"]
     if unreleased := sorted({name for item in snapshots for name in item.readiness.release_waits}):
         lines += ["", f"元の実装の公開待ち: {len(unreleased)}件（{'、'.join(unreleased)}）"]
     if current is not None:
-        rows = [*found.queue, *found.immediate, *found.entrusted, *found.waiting]
+        rows = [*found.queue, *found.immediate, *found.entrusted, *found.surplus, *found.waiting]
         judged = {name: row for name, row in record.judged.items() if name in digests}
         entrusted = {name: at for name, at in record.entrusted.items() if name in digests}
         shown = {row.name: row.labels for row in rows}

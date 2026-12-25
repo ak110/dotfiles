@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import lease_owner as _lease_owner
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi.constants import (
+    SURPLUS_SOURCE,
     WI_PRIORITIES,
     WI_PROCESSABLE_STATES,
     WI_STATE_PROCESSING,
@@ -146,18 +147,32 @@ class RepositorySnapshot:
         return bool(self.candidates or self.readiness.actionable_count)
 
     @property
-    def lane_limit(self) -> int:
+    def surplus_wis(self) -> frozenset[str]:
+        marked = {path.name for path, _repo, text, _state, _kind in self.entries if parse_source(text) == SURPLUS_SOURCE}
+        return assignments.surplus_lane_wis() | marked
+
+    def _limit(self, counted: Callable[[str], bool]) -> int:
         return max(
             1,
             _plan_selection.lane_bound(
                 sum(
-                    not is_observation(metadata)
+                    counted(path.name)
+                    and not is_observation(metadata)
                     and not (state == WI_STATE_PROCESSING and _lease_owner.held_elsewhere(metadata))
-                    for _path, _repo, text, state, _kind in self.candidates
+                    for path, _repo, text, state, _kind in self.candidates
                     for metadata, _body in [parse_frontmatter(text) or ({}, "")]
                 )
             ),
         )
+
+    @property
+    def lane_limit(self) -> int:
+        """余り枠のレーンとは別に数え、通常のWIを枠の解除まで待たせない。 pyfltr: allow-comment(判断の理由)"""
+        surplus = self.surplus_wis
+        return self._limit(lambda name: name not in surplus)
+
+    def surplus_lane_limit(self, requested: Collection[str] = ()) -> int:
+        return self._limit((self.surplus_wis | set(requested)).__contains__)
 
     def divisions(
         self,

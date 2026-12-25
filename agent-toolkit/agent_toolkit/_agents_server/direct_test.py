@@ -21,7 +21,8 @@ from agent_toolkit._agents_server import (
     steward,
 )
 from agent_toolkit._atk import usage_control
-from agent_toolkit._common import agents_db, runtime_environment, session_activity, state_paths
+from agent_toolkit._common import agents_db, connection_limit, runtime_environment, session_activity, state_paths
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.runner_support import HAIKU, Place, ended, until
 from agent_toolkit._testing.runner_support import _place as _place
@@ -264,3 +265,25 @@ async def test_one_connection_keeps_the_conversations_of_codex_apart(
         agent_id = (await call(first, "start", **_launch(tmp_path)))["session_id"]
         assert (await call(second, "list"))["sessions"] == []
         assert [row["session_id"] for row in (await call(first, "list"))["sessions"]] == [agent_id]
+
+
+@pytest.mark.asyncio
+async def test_a_descendant_keeps_the_reset_credit_after_its_parent_reconnects(
+    conversation_id: str, tmp_path: pathlib.Path
+) -> None:
+    del conversation_id
+    given = connection_limit.subscription_only("codex", {})
+    async with _tools(tmp_path, **given) as first:
+        await _call(first, "list")
+    launched: list[dict[str, str]] = []
+
+    async def start(*_args: Any, **_options: Any) -> dict[str, Any]:
+        launched.append(dict(runtime_environment.environment()))
+        raise ActionableError("起動の直前で止める", next_action="なし")
+
+    async with _tools(tmp_path) as second:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(runner_client, "start", start)
+            assert "起動の直前" in await _refused(second, "start", **_launch(tmp_path))
+    [environment] = launched
+    assert {name: environment.get(name) for name in given} == given

@@ -340,8 +340,8 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
   - レーンは今いる作業ツリーか`--lane`から決め、先端・枝・割当は登録と作業ツリーから読む。
     WIの扱いは`--adopt`・`--reject`・`--return`・`--continue`・`--leave`で、採用のメモは`--note`・`--note-file`で渡す。
   - 割当のWIを別のセッションが所有していれば拒否する。
-  - 計画は保存しない（理由は[取り込み](design-lanes.md#取り込み)）。
-    割当のWIの計画が作業先に残っていれば、警告して続ける。
+  - WI単独のレビュー指摘管理表を保存する。
+    以前の版で作った計画は保存しない（理由は[取り込み](design-lanes.md#取り込み)）。
   - `--run-verification`はプロジェクトの設定の検証を実行し、コマンドを1つの引数で渡すと、設定の有無によらずそれも実行する。
     枝で渡す時は検証を実行しないため、枝を送る前に断る。
   - 段階・先端・WIごとの扱いと、仕上がりの記録のパスをJSONで返す。
@@ -427,10 +427,11 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
     - WIの区分は、未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ちとする。
     - レーン数は「使用中N/上限M」に、担当が動作中・担当停止・回収待ちの内訳を添える。
       使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値とする。
+      余り枠のレーンがある時は、その使用中と上限を分けて後ろに添える。
     - atk serveのWI一覧とprocess-loop画面は、未着手・待ち・処理中の3つにまとめた件数を示す。
   - `--json`はprocess-loop画面と同じ集計をJSONで書く（`--at`は集計の時刻。`--previous`は旧版との互換のために受け取り、使わない）。
   - `--at`を付けない時は、リポジトリと系統ごとの`repositories`も書く。
-    欄は、区分とレーン数の要約`summary`、atk serveの画面と同じ3つの件数`counts`、レーンの使用中・上限・内訳`lanes`、識別子`repo`・`branch`・`short_name`とする。
+    欄は、区分とレーン数の要約`summary`、atk serveの画面と同じ3つの件数`counts`、レーンの使用中・上限・内訳`lanes`（余り枠のレーンがある時は、その分を`surplus`に分ける）、識別子`repo`・`branch`・`short_name`とする。
   - 場所ごとの稼働は`places`に書く。
     欄は、`place`、このホストかを示す`local`、`state`（`running`・`stopped`・`unanswered`）、別の場所の接続先`remote_host`とする。
   - スーパーバイザーと別のホストで動く`atk serve`は、SSH先のヘルパー経由で`--json --local`を読む。

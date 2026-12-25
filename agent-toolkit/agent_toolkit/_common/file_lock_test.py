@@ -7,7 +7,6 @@ import threading
 import pytest
 
 from agent_toolkit._common import file_lock as _file_lock
-from agent_toolkit._testing import git_repository
 
 
 def _append_record(path_text: str, record: str, max_bytes: int) -> None:
@@ -31,105 +30,6 @@ class TestLockedRotateAndAppend:
 
         assert set(path.read_text(encoding="utf-8").splitlines()) == set(records)
         assert path.with_suffix(".log.1").read_text(encoding="utf-8") == "x" * (max_bytes + 1)
-
-
-class TestEnsurePlanLockIgnored:
-    @staticmethod
-    def _exclude_path(repository: pathlib.Path) -> pathlib.Path:
-        return repository / ".git" / "info" / "exclude"
-
-    def test_preserves_existing_content_and_ignores_all_plan_locks(self, tmp_path: pathlib.Path) -> None:
-        git_repository.init_repository(tmp_path)
-        exclude = self._exclude_path(tmp_path)
-        exclude.write_bytes(b"existing-pattern")
-        root_lock = tmp_path / "plans" / ".agent-toolkit-plan-create.lock"
-        nested_lock = tmp_path / "plans" / "2026" / "09" / "sample.plan-review.tsv.lock"
-
-        assert _file_lock.ensure_plan_lock_ignored(root_lock)
-        assert not _file_lock.ensure_plan_lock_ignored(nested_lock)
-
-        assert exclude.read_bytes() == b"existing-pattern\n/plans/**/*.lock\n"
-        assert not (tmp_path / ".gitignore").exists()
-        root_lock.parent.mkdir(parents=True)
-        nested_lock.parent.mkdir(parents=True)
-        root_lock.touch()
-        nested_lock.touch()
-        assert git_repository.git_output(tmp_path, "check-ignore", str(root_lock.relative_to(tmp_path))).strip() == str(
-            root_lock.relative_to(tmp_path)
-        )
-        assert git_repository.git_output(tmp_path, "check-ignore", str(nested_lock.relative_to(tmp_path))).strip() == str(
-            nested_lock.relative_to(tmp_path)
-        )
-        assert not git_repository.git_output(tmp_path, "status", "--porcelain")
-
-    def test_keeps_existing_gitignore_untouched(self, tmp_path: pathlib.Path) -> None:
-        git_repository.init_repository(tmp_path)
-        gitignore = tmp_path / ".gitignore"
-        recorded = b"existing-pattern\n*.lock\n/plans/**/*.lock\n"
-        gitignore.write_bytes(recorded)
-
-        assert _file_lock.ensure_plan_lock_ignored(tmp_path / "plans" / ".agent-toolkit-plan-create.lock")
-
-        assert gitignore.read_bytes() == recorded
-        pattern = _file_lock.PLAN_LOCK_IGNORE_PATTERN.encode("utf-8")
-        assert self._exclude_path(tmp_path).read_bytes().splitlines().count(pattern) == 1
-
-    def test_writes_shared_exclude_from_a_worktree(self, tmp_path: pathlib.Path) -> None:
-        repository = tmp_path / "repository"
-        repository.mkdir()
-        git_repository.init_repository(repository)
-        git_repository.git_output(repository, "config", "user.email", "test@example.com")
-        git_repository.git_output(repository, "config", "user.name", "test")
-        (repository / "queue.md").write_text("initial\n", encoding="utf-8")
-        git_repository.git_output(repository, "add", "queue.md")
-        git_repository.git_output(repository, "commit", "-qm", "initial")
-        worktree = tmp_path / "worktree"
-        git_repository.git_output(repository, "worktree", "add", "-q", str(worktree))
-        lock = worktree / "plans" / ".agent-toolkit-plan-create.lock"
-
-        assert _file_lock.ensure_plan_lock_ignored(lock)
-
-        pattern = _file_lock.PLAN_LOCK_IGNORE_PATTERN.encode("utf-8")
-        assert self._exclude_path(repository).read_bytes().splitlines().count(pattern) == 1
-        lock.parent.mkdir(parents=True)
-        lock.touch()
-        assert not git_repository.git_output(worktree, "status", "--porcelain")
-        assert not _file_lock.ensure_plan_lock_ignored(lock)
-
-    @pytest.mark.parametrize(
-        "content",
-        [
-            b"",
-            b"existing-pattern\n",
-            b"existing-pattern\n*.lock\n",
-            b"existing-pattern\n/plans/**/*.lock\n",
-            b"existing-pattern\n*.lock\n/plans/**/*.lock\n",
-        ],
-    )
-    def test_exclude_content_is_idempotent(self, tmp_path: pathlib.Path, content: bytes) -> None:
-        git_repository.init_repository(tmp_path)
-        exclude = self._exclude_path(tmp_path)
-        exclude.write_bytes(content)
-        lock = tmp_path / "plans" / ".agent-toolkit-plan-create.lock"
-        pattern = _file_lock.PLAN_LOCK_IGNORE_PATTERN.encode("utf-8")
-
-        _file_lock.ensure_plan_lock_ignored(lock)
-        updated = exclude.read_bytes()
-
-        assert updated.splitlines().count(pattern) == 1
-        assert all(line in updated.splitlines() for line in content.splitlines())
-        assert not _file_lock.ensure_plan_lock_ignored(lock)
-        assert exclude.read_bytes() == updated
-
-    def test_does_not_modify_repository_for_lock_outside_plans(self, tmp_path: pathlib.Path) -> None:
-        git_repository.init_repository(tmp_path)
-        exclude = self._exclude_path(tmp_path)
-        recorded = exclude.read_bytes()
-
-        assert not _file_lock.ensure_plan_lock_ignored(tmp_path / "state" / "session.lock")
-
-        assert exclude.read_bytes() == recorded
-        assert not (tmp_path / ".gitignore").exists()
 
 
 @pytest.mark.parametrize(

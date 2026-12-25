@@ -4,7 +4,7 @@ import logging
 import pathlib
 
 from agent_toolkit._agents_server import caller_credentials, steward
-from agent_toolkit._common import delegated_session, inherited_venv, runtime_environment, storage_locations
+from agent_toolkit._common import connection_limit, delegated_session, inherited_venv, runtime_environment, storage_locations
 lazy from agent_toolkit._atk import usage_control
 
 ROLES = ("allocation-review", "allocation-reset-check")
@@ -24,6 +24,9 @@ def enabled() -> bool:
 
 def after_start(caller: runtime_environment.CallerContext, role: str | None, root: pathlib.Path) -> None:
     if role in {f"{name}.subagent.md" for name in ROLES} or not enabled():
+        return
+    if connection_limit.read(caller.environment) is not None:
+        # 見直しは全部の仕事の配分を決めるため、接続を絞った会話からは始めない。 pyfltr: allow-comment(判断の理由)
         return
     try:
         if not usage_control.review_due():

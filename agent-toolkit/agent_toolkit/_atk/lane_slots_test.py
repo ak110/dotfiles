@@ -73,11 +73,11 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     errors: list[BaseException] = []
 
     def racing_free_slot(
-        repo: pathlib.Path, scope: str | None, occupied: dict[str, str], limit: int
+        repo: pathlib.Path, scope: str | None, occupied: dict[str, str], numbers: range
     ) -> tuple[str, pathlib.Path]:
         with contextlib.suppress(threading.BrokenBarrierError):
             barrier.wait(timeout=2)
-        return original(repo, scope, occupied, limit)
+        return original(repo, scope, occupied, numbers)
 
     monkeypatch.setattr(lane_create, "_free_slot", racing_free_slot)
 

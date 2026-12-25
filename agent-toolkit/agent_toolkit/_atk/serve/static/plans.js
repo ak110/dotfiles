@@ -44,7 +44,7 @@ function updateHostState(host, status) {
     const failures = (hostFailures.get(host) ?? 0) + 1;
     hostFailures.set(host, failures);
     if (failures >= 2) {
-      setUpdateError("plans", `host:${host}`, `${host}の処理対象WI一覧を取得できません。`, () => {
+      setUpdateError("plans", `host:${host}`, `${host}のレビューの記録を取得できません。`, () => {
         void timedFetch("plans", BASE_PATH + "/api/plans/retry-host?" + new URLSearchParams({host}), {
           method: "POST", signal: AbortSignal.timeout(10_000),
         }).catch(() => {});
@@ -118,9 +118,6 @@ function createFileItem(file) {
   const item = document.createElement("a");
   const name = document.createElement("div");
   name.className = "name pane-item-title";
-  const prefix = document.createElement("span");
-  prefix.className = "file-name-prefix";
-  name.append(prefix, document.createElement("span"));
   const meta = document.createElement("div");
   meta.className = "meta pane-item-meta";
   const hostSpan = document.createElement("span");
@@ -147,16 +144,8 @@ function updateFileItem(item, file, duplicate) {
   if (isSelectedFile(file)) item.setAttribute("aria-current", "true");
   else item.removeAttribute("aria-current");
   item.href = filePageUrl(file.host, file.path, fileSource(file));
-  const name = item.querySelector(".name");
   const filename = displayFilename(file);
-  const letters = Array.from(filename);
-  let suffixLength = 0;
-  for (let width = 0; suffixLength < letters.length; suffixLength++) {
-    width += /[\u3000-\u9fff\uff00-\uffef]/u.test(letters.at(-1 - suffixLength)) ? 2 : 1;
-    if (width > 14) break;
-  }
-  name.firstElementChild.textContent = letters.slice(0, -suffixLength).join("");
-  name.lastElementChild.textContent = letters.slice(-suffixLength).join("");
+  item.querySelector(".name").textContent = filename;
   const sourceLabels = {
     "private-notes-plans": "従来の保存先", "claude-plans": "従来の作業先",
     "private-notes-wi-processing-lists": "保存先", "claude-wi-processing-lists": "作業先",
@@ -208,8 +197,8 @@ function renderFiles() {
   const empty = document.getElementById("plans-empty");
   empty.hidden = !listLoaded || visibleFiles.length > 0 || !searchComplete;
   empty.querySelector("p").textContent = files.length === 0
-    ? "処理対象WI一覧はまだありません。"
-    : "一致する処理対象WI一覧はありません。";
+    ? "レビューの記録はまだありません。"
+    : "一致するレビューの記録はありません。";
   empty.querySelector("button").hidden = !document.getElementById("plans-filter").value;
 }
 
@@ -219,7 +208,7 @@ function renderRootWarnings() {
     for (const source of Object.keys(rootStatus[host] || {})) {
       const status = rootStatus[host][source];
       if (status && status.status === "warning" && status.message) {
-        messages.push(diagnostic("処理対象WI一覧", host, planPreview.planTarget(host, source, null), "保存元を利用できません: " + status.message));
+        messages.push(diagnostic("レビューの記録", host, planPreview.planTarget(host, source, null), "保存元を利用できません: " + status.message));
       }
     }
   }
@@ -242,7 +231,7 @@ function setupSentinelObserver() {
 }
 
 const filesRead = createCurrentRead({
-  screen: "plans", key: "list", message: "処理対象WI一覧を取得できません。", target: "files",
+  screen: "plans", key: "list", message: "レビューの記録を取得できません。", target: "files",
   read: async (_target, {signal, options}) => {
     try {
       const response = await timedFetch("plans", BASE_PATH + "/api/plans/files", {fresh: true, signal}, options.timing);
@@ -301,7 +290,7 @@ function scheduleFullTextSearch() {
       if (!response.ok) {
         if (readFailure(response.status) === "temporary") throw new Error();
         setUpdateError("plans", "search");
-        status.textContent = "処理対象WI一覧を検索できません。";
+        status.textContent = "レビューの記録を検索できません。";
         return false;
       }
       const payload = await response.json();
@@ -324,14 +313,14 @@ function scheduleFullTextSearch() {
         lastSearchEntries = matched;
       }
       status.textContent = denied.length ? "検索できない対象があります。" : "";
-      if (targets.length && failures) setUpdateError("plans", "search", "一部の処理対象WI一覧を検索できません。", run);
+      if (targets.length && failures) setUpdateError("plans", "search", "一部のレビューの記録を検索できません。", run);
       else if (!targets.length) setUpdateError("plans", "search");
       renderFiles();
       return targets.length > 0;
     } catch {
       if (signal.aborted) return false;
       status.textContent = "";
-      setUpdateError("plans", "search", "処理対象WI一覧を検索できません。", run);
+      setUpdateError("plans", "search", "レビューの記録を検索できません。", run);
       renderFiles();
       return true;
     } finally {
@@ -343,7 +332,7 @@ function scheduleFullTextSearch() {
 
 function createStateRead(key, show, fallback) {
   return createCurrentRead({
-    screen: "plans", key, message: "処理対象WI一覧の取得元を更新できません。", target: key,
+    screen: "plans", key, message: "レビューの記録の取得元を更新できません。", target: key,
     read: async (_target, {signal}) => {
       const read = path => timedFetch("plans", BASE_PATH + "/api/plans/" + path, {fresh: true, signal});
       let response = await read(key);
