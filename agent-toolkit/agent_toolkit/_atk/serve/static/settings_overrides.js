@@ -119,7 +119,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         if (warning.textContent) warning.dataset.notice = warning.textContent;
       };
       until.addEventListener("input", showWarning);
-      until.addEventListener("keydown", () => until.scrollIntoView({block: "nearest"}));
+      for (const kind of ["keydown", "input"]) until.addEventListener(kind, () => until.scrollIntoView({block: "nearest"}));
       // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
       const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;

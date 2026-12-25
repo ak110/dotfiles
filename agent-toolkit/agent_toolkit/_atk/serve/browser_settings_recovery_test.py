@@ -368,9 +368,10 @@ async def test_failed_refresh_keeps_the_field_being_edited(
 
 
 @routed_responses
+@pytest.mark.parametrize("way", ["key", "picker"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_typing_a_deadline_scrolls_back_to_the_field_pushed_out_by_failures(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path
+async def test_entering_a_deadline_scrolls_back_to_the_field_pushed_out_by_failures(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, way: str
 ) -> None:
     snapshot = config_screen.settings_snapshot(tmp_path)
     broken = False
@@ -395,7 +396,15 @@ async def test_typing_a_deadline_scrolls_back_to_the_field_pushed_out_by_failure
         await page.evaluate(_READ_AGAIN)
         await expect(page.locator('#settings-group-temporary [data-failed-host="remote"]')).to_be_attached()
         await expect(until).not_to_be_in_viewport(ratio=1)
-        await page.keyboard.type("2")
+        if way == "key":
+            await page.keyboard.type("2")
+        else:
+            await until.evaluate(
+                """field => {
+                    field.value = "2099-03-04T05:06:07";
+                    field.dispatchEvent(new Event("input", {bubbles: true}));
+                }"""
+            )
         await expect(until).to_be_in_viewport(ratio=1)
 
 
