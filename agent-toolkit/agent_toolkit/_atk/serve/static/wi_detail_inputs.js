@@ -185,6 +185,7 @@ export function restoreAnswerDraft() {
     return;
   }
   answerDraft.restore(draft, entry, answerDraftDetail(entry, draft, post));
+  syncDetailMutationAvailability();
 }
 
 // 会話形式では、`base`になかった同じ文の自分の投稿があれば保存済みとみなす。
