@@ -91,17 +91,27 @@ def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, 
     assert "〔新〕" in _line(run("candidates", session="second"), same)
 
 
-def test_undecided_wis_are_listed_before_the_next_assignment(notes: pathlib.Path, run: Run) -> None:
-    waiting, claimed = _name(1), _name(2)
-    for name in (waiting, claimed):
+def test_undecided_wis_are_listed_before_the_next_assignment(
+    notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting, interrupted, claimed, far = map(_name, range(1, 5))
+    here = place.current()
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
+    for name in (waiting, interrupted, claimed, far):
         _write_awi_file(notes, name)
         _change(notes, name, "github.com/example/foo", constants.UNDECIDED_REPO)
-    _change(notes, claimed, "state: inbox\n", "state: processing\n")
-    table = run("candidates")
-    head, _, rest = table.partition("## 次の割り当て")
-    assert "## 行き先を決めていないAWI 1件" in head and waiting in head
-    assert claimed not in table, "別の担当が決めている間は、もう一度決めさせない"
-    assert waiting not in rest
+    for name, host, session in ((interrupted, here.host, "sup"), (claimed, here.host, "other"), (far, "elsewhere", "sup")):
+        owner = (
+            f"owner:\n  id: {name}\n  host: {host}\n  user: {here.user}\n  system: {here.system}\n"
+            f"  kind: process_loop\n  session: {session}\n  acquired: '2026-12-20T00:00:00+00:00'\n"
+        )
+        _change(notes, name, "state: inbox\n", f"state: processing\n{owner}")
+    head, _, rest = run("candidates").partition("## 次の割り当て")
+    assert "## 行き先を決めていないAWI 2件" in head
+    assert waiting in head and interrupted in head, "途中で担当が止まった分も、後任に示す"
+    assert claimed not in head + rest and far not in head + rest, "別の担当が決めている間は、もう一度決めさせない"
+    queue = snapshot.scan_queue(notes, time.time(), snapshot.scan_entries(notes))
+    assert queue is not None and queue["undecided"] == [waiting, interrupted]
 
 
 def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -197,11 +197,7 @@ class RepositorySnapshot:
             holder = _lease_owner.holder_of(metadata) if state == WI_STATE_PROCESSING else None
             if path.name in assigned:
                 result[path.name] = IN_LANE
-            elif (
-                holder is not None
-                and (not holder.place.same(here := here or _place.current()) or holder.session != supervisor_id)
-                and not (supervisor_id is not None and _lease.inherited(holder, (supervisor_id,)))
-            ):
+            elif holder is not None and not held_by_supervisor(holder, supervisor_id, here := here or _place.current()):
                 result[path.name] = ELSEWHERE
             elif path.name not in ready:
                 result[path.name] = TOGETHER if path.name in together else WAITING
@@ -239,6 +235,12 @@ class RepositorySnapshot:
             for metadata, _body in [parse_frontmatter(text) or ({}, "")]
             for merge_branch in [_wi_filters.merge_branch(kind, metadata)]
         ]
+
+
+def held_by_supervisor(holder: _lease_owner.Holder, supervisor_id: str | None, here: _place.Place) -> bool:
+    return (holder.place.same(here) and holder.session == supervisor_id) or (
+        supervisor_id is not None and _lease.inherited(holder, (supervisor_id,))
+    )
 
 
 def text_priority(text: str, kind: str | None) -> Priority:

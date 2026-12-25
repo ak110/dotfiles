@@ -576,7 +576,9 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
             assigned,
             datetime.datetime.now().astimezone(),
             show_all=args.show_all,
-            undecided=snapshot.undecided_names(snapshot.scan_entries(notes) or []),
+            undecided=snapshot.undecided_names(
+                snapshot.scan_entries(notes) or [], selection.observer(runner.root()).supervisor_id
+            ),
         )
     )
     unattended_returns.warn(snapshots, assigned)

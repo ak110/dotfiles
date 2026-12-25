@@ -66,18 +66,21 @@
 `target_repo`は`undecided.invalid/atk/undecided`になり、候補の表の「行き先を決めていないAWI」に出る。
 割り当ての前に、オーケストレーターが次の順で決める。
 
-1. `atk wi start-processing <WI>`で着手する（ほかの場所が先に着手していれば、その場所に任せる）。
-2. 本文を読み、`atk config repos list`の登録から行き先を決める。
+1. `atk wi start-processing <WI>`で着手する。
+   前に途中で止まった分は、元のAWIのファイル名を`atk wi grep`で探し、済んだ話を除いて続ける。
+2. 本文を読み、関係のない話や、複数のリポジトリの話が入っていれば、話ごとに分ける。
+   話ごとの行き先は、`atk config repos list`の登録から決める。
    決めきれない時も尋ねず、一番近いリポジトリにする。
-3. 関係のない話や、複数のリポジトリの話が入っていれば、話ごとに分ける。
-   1つ目は元のAWIをそのまま使い、2つ目からは`atk wi add --target-repo=<リポジトリ> --source=process-wi`で足す。
-   足すAWIには、担当する話と、元の本文の全文を「## ユーザー発言の逐語引用」に書き、添付も付ける。
-4. 同じ話の未着手のAWIがあれば、そこへ`atk wi edit <既存のWI> --append`で元の本文の全文を足し、元のAWIは、まとめた先を理由に書いて`atk wi reject`で閉じる。
-5. 残した元のAWIは、本文を変えずに末尾へ「## 行き先の判断」を足し、原稿の先頭のfrontmatterに決めた`target_repo`を書いて、`atk wi edit <WI> --body-file <原稿>`で保存する。
-   この節には、決めたリポジトリと理由を書く。
-   分けた時は、このAWIの担当する話と、分けた先のファイル名も書く。
-   足したAWIとまとめた先にも、同じ節で理由を書く。
-6. 元のAWIを`atk wi return-to-inbox <WI> --next-step "行き先を決めた。通常どおり割り当てる"`で戻す。
+3. 話ごとに、行き先に同じ話の未着手のAWIがあるかを`atk wi grep`で探し、置き場所を決める。
+   - ある: そのAWIへ`atk wi edit <既存のWI> --append`で、`## 追記: <主題>`として足す。
+   - ない: 最初の1つは元のAWIをそのまま使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user`で足す。
+4. 足したAWIと追記には、担当する話の範囲、元のAWIのファイル名、元の本文の全文の逐語引用、「行き先の判断」（リポジトリか、まとめた先を選んだ理由）を書く。
+   元のAWIの`confirm_plan`は全部の先へ、`priority`と添付はその話に関わる先だけへ引き継ぐ。
+   まとめた先の`confirm_plan`と`priority`は、`--append`では変えられないため、`atk wi edit <WI> --body-file <原稿>`で付ける（添付は`atk wi attach`）。
+5. 元のAWIは、本文を変えずに、先頭へ担当する話の題名（`# <題名>`）、末尾へ「## 行き先の判断」を足し、原稿の先頭のfrontmatterに決めた`target_repo`を書いて、`atk wi edit <WI> --body-file <原稿>`で保存する。
+   この節には、決めたリポジトリと理由、このAWIの担当する話、ほかの話の置き場所のファイル名を書く。
+   全部の話をまとめた時は、`target_repo`をまとめた先と同じにし、`atk wi set-dependencies <WI> --add <まとめた先>`で待たせ、まとめた先が終わった後に採用で閉じると書く。
+6. `atk wi return-to-inbox <WI> --next-step <次の一手>`で戻す。
 
 ユーザーは、決めた後も画面の「target_repoを変更」から行き先を変えられる。
 変えられていたら、その行き先を使う。

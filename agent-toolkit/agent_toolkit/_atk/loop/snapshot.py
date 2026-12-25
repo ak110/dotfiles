@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
-from agent_toolkit._atk import config_usage_view, status_resources
+from agent_toolkit._atk import config_usage_view, place, status_resources
 from agent_toolkit._atk.loop import (
     claude_guard,
     neglect,
@@ -194,12 +194,14 @@ def _may_be_neglected(row: entry_index.IndexedEntry, *, published_here: bool) ->
     return published_here
 
 
-def undecided_names(entries: list[entry_index.IndexedEntry]) -> list[str]:
-    return [
-        row.path.name
-        for row in entries
-        if row.state == wi_constants.WI_STATE_INBOX and row.metadata.get("target_repo") == wi_constants.UNDECIDED_REPO
-    ]
+def undecided_names(entries: list[entry_index.IndexedEntry], supervisor_id: str | None) -> list[str]:
+    def waits(row: entry_index.IndexedEntry) -> bool:
+        if row.state != wi_constants.WI_STATE_PROCESSING:
+            return row.state == wi_constants.WI_STATE_INBOX
+        holder = lease_owner.holder_of(row.metadata)
+        return holder is None or listing_candidates.held_by_supervisor(holder, supervisor_id, place.current())
+
+    return [row.path.name for row in entries if row.metadata.get("target_repo") == wi_constants.UNDECIDED_REPO and waits(row)]
 
 
 def scan_queue(
@@ -322,7 +324,7 @@ def scan_queue(
         "cooldown": len(readiness.cooldown_pending),
         "unanswered_uwi": unanswered_uwi,
         "high": high,
-        "undecided": undecided_names(entries),
+        "undecided": undecided_names(entries, here.supervisor_id),
         "neglect_candidates": neglect_candidates,
     }
 
