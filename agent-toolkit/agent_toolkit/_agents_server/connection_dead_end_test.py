@@ -198,7 +198,7 @@ async def test_early_recovery_moves_every_scene_back(
         moves = expected == "subscription"
         selected = connection_plan.connection_for_turn(session, claude_connection.Connection("payg"))
         assert selected.kind == expected, "再開"
-        assert (await backend.connection_change(session) is not None) is moves, "次のturn"
+        assert (await backend.connection_change(session) is not None) is moves, "次のターン"
         restart = AsyncMock()
         monkeypatch.setattr(backend, "restart", restart)
         await owner._advance_child_session_wait(session)

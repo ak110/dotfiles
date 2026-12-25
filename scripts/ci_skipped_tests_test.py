@@ -28,7 +28,7 @@ def _write(directory: pathlib.Path, **cases: list[str]) -> None:
 def test_test_skipped_in_every_job_fails_with_its_name(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     _write(
         tmp_path,
-        root=[_case("a_test", "test_new[x]", _SKIP.format("toolが無い")), _case("a_test", "test_vm", _SKIP.format("pwsh"))],
+        root=[_case("a_test", "test_new[x]", _SKIP.format("ツールが無い")), _case("a_test", "test_vm", _SKIP.format("pwsh"))],
         windows=[_case("a_test", "test_new[x]", _SKIP.format("Linux専用"))],
         vm=[_case("a_test", "test_vm")],
     )
@@ -36,7 +36,7 @@ def test_test_skipped_in_every_job_fails_with_its_name(tmp_path: pathlib.Path, c
     assert ci_skipped_tests.main([str(tmp_path)]) == 1
 
     output = capsys.readouterr().out
-    assert "a_test::test_new[x]: toolが無い" in output
+    assert "a_test::test_new[x]: ツールが無い" in output
     assert "linux_vm" in output
     assert "test_vm" not in output
 

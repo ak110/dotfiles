@@ -108,7 +108,7 @@ def test_public_hook_launches_initial_meta_only_when_allowed(monkeypatch, event,
 
 @pytest.mark.parametrize(
     "state,launched",
-    [("起動中", 1), ("起動の途中のhook", 1), ("別の作業が起動中", 2), ("受付の前に終了", 2), ("受付の後", 2)],
+    [("起動中", 1), ("起動の途中のフック", 1), ("別の作業が起動中", 2), ("受付の前に終了", 2), ("受付の後", 2)],
 )
 @pytest.mark.usefixtures("hosted_review")
 def test_sessions_started_together_launch_review_once(monkeypatch, state, launched):
@@ -127,7 +127,7 @@ def test_sessions_started_together_launch_review_once(monkeypatch, state, launch
     value = {**session_review.read(path), "exited": False, "process": alive.payload()}
     changes = {
         "起動中": {},
-        "起動の途中のhook": {"process": None, "owner": alive.payload()},
+        "起動の途中のフック": {"process": None, "owner": alive.payload()},
         "別の作業が起動中": {"mode": "batch"},
         "受付の前に終了": {"process": {**alive.payload(), "create_time": 1.0, "start_id": "ended"}},
         "受付の後": {"status": "accepted", "manifest_path": "/runs/finished.json"},
@@ -699,7 +699,7 @@ def test_public_cli_skips_batch_when_other_target_cannot_be_prepared(tmp_path, m
 
     def unexpected(args, **kwargs):
         del args, kwargs
-        raise AssertionError("batch記録だけではモデルを起動しない")
+        raise AssertionError("バッチ記録だけではモデルを起動しない")
 
     monkeypatch.setattr("agent_toolkit._atk.run_skill_batch._prepare", prepare)
     monkeypatch.setattr("agent_toolkit._atk.run_skill_batch_failures.fail_batch", failure)

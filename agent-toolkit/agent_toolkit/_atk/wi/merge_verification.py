@@ -30,7 +30,7 @@ _RETRY = (
 )
 
 type MergeInput = tuple[object, object, object, object]
-_PUBLISH_CI = "取り込み先ブランチへのpush後、公開工程のCI成功を確認する"
+_PUBLISH_CI = "取り込み先ブランチへのプッシュ後、公開工程のCI成功を確認する"
 
 
 class PendingCiError(ActionableError):
@@ -267,7 +267,7 @@ def _no_run_verification(
                     f"{target_branch}: {_PUBLISH_CI}",
                 )
         return None
-    raise PendingCiError(f"対象OID {sha} のpush CIが未確認", registered=False)
+    raise PendingCiError(f"対象OID {sha} のプッシュ時のCIが未確認", registered=False)
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
@@ -371,8 +371,8 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
     except wait_ci_forge.RunListError as error:
         raise ActionableError(f"対象OIDのCIを取得できない: {error}", next_action=_RETRY) from error
     push_count = sum(run.get("event") == "push" for run in runs)
-    kind = "push" if push_count == len(runs) else "push・手動起動" if push_count else "手動起動"
-    return Verification(f"対象OID {sha} の{kind} CI成功: {', '.join(str(run['databaseId']) for run in runs)}")
+    kind = "プッシュ時" if push_count == len(runs) else "プッシュ時・手動起動" if push_count else "手動起動"
+    return Verification(f"対象OID {sha} の{kind}のCI成功: {', '.join(str(run['databaseId']) for run in runs)}")
 
 
 def check(text: str, *, head: str) -> Verification:

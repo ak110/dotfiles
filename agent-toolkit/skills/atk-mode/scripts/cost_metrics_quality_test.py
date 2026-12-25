@@ -168,7 +168,7 @@ def test_review_metrics_exclude_rows_written_with_the_documented_self_record_lab
     rows = [
         ["9", "exec-review", f"{label} 実装中の判断（入力境界）", "解釈を記録する", "要件", "", "判断の引き継ぎ"],
         ["9", "exec-review", f"{label} 完成条件3の除外", "条件を外す", "仕様", "", "根拠の所在: メインの技術判断"],
-        ["9", "exec-review", f"{label} 統合rebaseの競合解消", "両方の変更を保つ", "実装", "解消した", ""],
+        ["9", "exec-review", f"{label} 統合リベースの競合解消", "両方の変更を保つ", "実装", "解消した", ""],
         ["1", "exec-review", "file.py", "担当の記録: を引用しただけの通常の指摘", "仕様", "修正", ""],
         ["1", "exec-review", "file.py", "見送り", "詳細", "", "根拠の所在: レビュー担当が撤回"],
     ]

@@ -100,7 +100,7 @@ def test_tell_reaches_the_shared_box_only_from_a_user_conversation(
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "process-loop", "tell", "lane-01を打ち切る"], home=tmp_path)
     assert exc_info.value.code == 0
-    assert "private-notesへpushした" in capsys.readouterr().out
+    assert "private-notesへプッシュした" in capsys.readouterr().out
     assert [raw["text"] for raw in message_box.read_messages(notes).values()] == ["lane-01を打ち切る"]
 
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "supervisor")

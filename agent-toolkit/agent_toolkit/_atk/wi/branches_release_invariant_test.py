@@ -9,7 +9,7 @@ _PUBLISH = pathlib.Path(__file__).resolve().parents[3] / "skills/publish-changes
 
 
 @pytest.mark.cpu_limit(
-    1.5, reason="bare originへ2ブランチをpushし、公開手順の確認コマンドを実Gitで実行する（Linux CPU合計約0.5秒）。"
+    1.5, reason="ベアoriginへ2ブランチをプッシュし、公開手順の確認コマンドを実Gitで実行する（Linux CPU合計約0.5秒）。"
 )
 def test_release_merge_check_detects_unmerged_commits(tmp_path: pathlib.Path) -> None:
     origin = git.init_bare_repository(tmp_path / "origin.git")

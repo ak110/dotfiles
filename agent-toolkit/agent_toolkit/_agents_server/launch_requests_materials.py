@@ -316,7 +316,9 @@ def _check_lane_launch_worktree(launch_cwd: str, record: Mapping[str, object]) -
         except (OSError, ValueError) as error:
             raise _lane_input_error("cwd", str(error)) from error
         if not matches:
-            raise _lane_input_error("cwd", Check.OWNER.explain("起動先のGit共通ディレクトリ・専用branchが所有登録と一致しない"))
+            raise _lane_input_error(
+                "cwd", Check.OWNER.explain("起動先のGit共通ディレクトリ・専用ブランチが所有登録と一致しない")
+            )
 
 
 def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None = None) -> Mapping[str, str]:
@@ -352,7 +354,7 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
                 raise _lane_input_error("統合先worktree", str(error)) from error
             if not matches:
                 raise _lane_input_error(
-                    "統合先worktree", Check.OWNER.explain("所有登録のGit共通ディレクトリ・統合先branchと一致しない")
+                    "統合先worktree", Check.OWNER.explain("所有登録のGit共通ディレクトリ・統合先ブランチと一致しない")
                 )
     return params
 
@@ -379,7 +381,7 @@ def full_review_head(value: str, cwd: str | None, *, undelivered: str) -> str:
     )
     if not value or result.returncode != 0:
         raise LaunchInputError(
-            f"`対象HEAD`を一意なcommitの完全OIDへ解決できない: {value}: {result.stderr.strip()}。{undelivered}",
+            f"`対象HEAD`を一意なコミットの完全OIDへ解決できない: {value}: {result.stderr.strip()}。{undelivered}",
             next_action=next_action,
         )
     return result.stdout.strip()

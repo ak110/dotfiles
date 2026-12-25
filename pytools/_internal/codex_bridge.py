@@ -53,11 +53,11 @@ class RecoveryPhase(enum.Enum):
 
 
 _PHASE_LABELS: dict[RecoveryPhase, str] = {
-    RecoveryPhase.RECONNECTING: "control proxyの再接続",
+    RecoveryPhase.RECONNECTING: "制御用プロキシの再接続",
     RecoveryPhase.INITIALIZING: "初期化",
     RecoveryPhase.RESUMING: "会話の再開",
     RecoveryPhase.RECONNECTING_MCP: "agents_serverの再接続",
-    RecoveryPhase.CHECKING_CONTINUATION: "未完了turnの継続再開",
+    RecoveryPhase.CHECKING_CONTINUATION: "未完了ターンの継続再開",
 }
 
 
@@ -160,17 +160,17 @@ class RecoveryBridge:
             self._generation_error_since = None
             return None
         if not content:
-            # native 0.166はO_CREAT|O_EXCLで空の予約ファイルを作成してから、
+            # ネイティブ0.166はO_CREAT|O_EXCLで空の予約ファイルを作成してから、
             # 完全なJSONを別inodeからrenameする。予約状態は世代として使用しない。 pyfltr: allow-comment(外部制約)
             now = time.monotonic()
             if self._generation_error_since is None:
                 self._generation_error_since = now
             if now - self._generation_error_since >= self.timeout:
-                raise RuntimeError("Codexのdaemon世代を読み取れない。codex doctorで管理daemonを確認する")
+                raise RuntimeError("Codexのデーモン世代を読み取れない。codex doctorで管理デーモンを確認する")
             return None
         self._generation_error_since = None
         value = json.loads(content)
-        # nativeのPidRecordはprocessIdentityを省略可能とし、Linux・macOS以外（Windows）では書かない。
+        # ネイティブのPidRecordはprocessIdentityを省略可能とし、Linux・macOS以外（Windows）では書かない。
         # 全OSで書くprocessStartTimeを、その場合の同じ世代の識別に使う。 pyfltr: allow-comment(外部制約)
         identity = value.get("processIdentity") if isinstance(value, dict) else None
         if identity is None and isinstance(value, dict) and isinstance(value.get("processStartTime"), str):
@@ -181,7 +181,7 @@ class RecoveryBridge:
             or isinstance(value.get("pid"), bool)
             or identity is None
         ):
-            raise ValueError("Codexのdaemon世代を読み取れない。codex doctorで管理daemonを確認する")
+            raise ValueError("Codexのデーモン世代を読み取れない。codex doctorで管理デーモンを確認する")
         return value["pid"], json.dumps(identity, sort_keys=True)
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -193,7 +193,7 @@ class RecoveryBridge:
                 self._authenticated.add(task)
                 async with self._connection_lock:
                     await self._relay(front)
-        except Exception as error:  # noqa: BLE001  # サーバーcallbackの失敗を起動所有者へ返す
+        except Exception as error:  # noqa: BLE001  # サーバーコールバックの失敗を起動所有者へ返す
             if isinstance(error, PermissionError) and task not in self._authenticated:
                 return
             assert self.failure is not None
@@ -325,7 +325,7 @@ class RecoveryBridge:
         self.phase = RecoveryPhase.RESUMING
         turns = await self._request(front, back, "thread/turns/list", {"threadId": self.state.thread_id, "limit": 1})
         if not isinstance(turns, dict) or not isinstance(turns.get("data"), list):
-            raise RuntimeError("Codexの再開前のturnを確認できない。同じ会話をresumeする")
+            raise RuntimeError("Codexの再開前のターンを確認できない。同じ会話をresumeする")
         await self._reconnect_agents_server(front, back)
         self.phase = RecoveryPhase.CHECKING_CONTINUATION
         if original is not None and revision == self._user_turn_revision and self.state.restore_running_turn(original):
@@ -469,7 +469,7 @@ class RecoveryBridge:
                                 "id": identifier,
                                 "error": {
                                     "code": -32000,
-                                    "message": f"daemon再起動で{method}の応答を失い、操作の成否が不明。"
+                                    "message": f"デーモン再起動で{method}の応答を失い、操作の成否が不明。"
                                     "結果を確認するまで同じ操作を再実行しない",
                                 },
                             },
@@ -480,7 +480,7 @@ class RecoveryBridge:
                     self._deferred_mcp.clear()
                     self.phase = RecoveryPhase.RECONNECTING
                     self._reconnect_failures = 0
-                    async with self._stage_timeout("daemon交代後の再接続と復元"):
+                    async with self._stage_timeout("デーモン交代後の再接続と復元"):
                         delay = 0.05
                         while True:
                             try:

@@ -47,7 +47,7 @@ def _extract_queue_operation_notification_ids(
     session_id: str | None = None,
     monitor_task_ids: set[str] | None = None,
 ) -> set[str]:
-    """Claude Codeの多段委譲では、子エージェントの完了通知が最上位transcriptの`queue-operation`へ記録される。
+    """Claude Codeの多段委譲では、子エージェントの完了通知が最上位トランスクリプトの`queue-operation`へ記録される。
     pyfltr: allow-comment(外部制約)
     """
     if entry.get("type") != "queue-operation" or entry.get("operation") not in {"enqueue", "remove"}:
@@ -73,6 +73,10 @@ def _has_queued_task_notification(entries: list[dict]) -> bool:
 
 
 def queued_task_notification_contents(entries: list[dict]) -> list[str]:
+    return [content for content in queued_contents(entries) if "<task-notification>" in content]
+
+
+def queued_contents(entries: list[dict]) -> list[str]:
     scoped = [entry for entry in entries if entry_in_scan_scope(entry, include_sidechain=False)]
     delivered_bodies = _next_delivered_user_bodies(scoped)
     queue: deque[object] = deque()
@@ -87,7 +91,7 @@ def queued_task_notification_contents(entries: list[dict]) -> list[str]:
         elif operation in {"remove", "popAll", "popOne"}:
             with contextlib.suppress(ValueError):
                 queue.remove(entry.get("content"))
-    return [content for content in queue if isinstance(content, str) and "<task-notification>" in content]
+    return [content for content in queue if isinstance(content, str)]
 
 
 def _next_delivered_user_bodies(entries: list[dict]) -> list[str | None]:

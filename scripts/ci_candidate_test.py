@@ -263,7 +263,7 @@ def test_failed_query_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
     assert _branches(origin) == f"refs/heads/{_own_branch()} {sha}"
     output = capsys.readouterr().out
     assert "照会できなかった" in output and "同じ引数で再実行すると、同じrunの待機を再開する" in output
-    assert "失敗を直したcommit" not in output
+    assert "失敗を直したコミット" not in output
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--baseline"]
     assert _branches(origin) == ""
@@ -278,7 +278,7 @@ def test_unregistered_run_is_started_again_by_the_same_command(
     assert _branches(origin) == ""
     output = capsys.readouterr().out
     assert "登録されなかった" in output and "同じ引数で再実行し" in output
-    assert "失敗を直したcommit" not in output
+    assert "失敗を直したコミット" not in output
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--write-baseline", "--baseline"]
 
@@ -329,7 +329,7 @@ def test_commit_that_already_passed_ci_is_not_run_again(tmp_path: pathlib.Path, 
 def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repository, origin, _sha = _candidate(tmp_path, monkeypatch)
     tree = run_git(repository, "write-tree").stdout.strip()
-    unrelated = run_git(repository, "commit-tree", tree, "-m", "別系統").stdout.strip()
+    unrelated = run_git(repository, "commit-tree", tree, "-m", "別ブランチ").stdout.strip()
     calls = _fake_ci(monkeypatch, origin, [])
     assert ci_candidate.main([unrelated]) == ci_candidate.wait_ci.EXIT_USAGE
     assert calls == []
@@ -341,8 +341,8 @@ def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, m
         ([f"src/m{index}.py" for index in range(200)], "200件以上"),
         (".github/workflows/ci.yaml", "CIの設定"),
         ("scripts/ci_owner.py", "CIの設定"),
-        ("agent-toolkit/agent_toolkit/_testing/work_scenarios.py", "性能検査"),
-        ("agent-toolkit/agent_toolkit/perf_regression_test.py", "性能検査"),
+        ("agent-toolkit/agent_toolkit/_testing/work_scenarios.py", "性能回帰のチェック"),
+        ("agent-toolkit/agent_toolkit/perf_regression_test.py", "性能回帰のチェック"),
         ("bin/atk.cmd", "Windows"),
         ("share/setup.ps1", "Windows"),
         (".chezmoi-source/run_setup-windows.ps1.tmpl", "Windows"),
@@ -352,13 +352,13 @@ def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, m
         ("agent-toolkit/agent_toolkit/_agents_server/windows_service_transport_test.py", "Windows"),
         ("libexec/update_stopped_windows_test.py", "Windows"),
         ("pytools/Windows_Setup.py", "Windows"),
-        ("libexec/update_dotfiles.py", "更新経路"),
-        ("libexec/_update_dotfiles_pty_runner.py", "更新経路"),
-        ("bin/update-dotfiles", "更新経路"),
-        ("scripts/check_update_dotfiles_upgrade.py", "更新経路"),
-        (".chezmoi-source/run_after_post-apply.sh.tmpl", "更新経路"),
-        (".chezmoi-source/.chezmoi.toml.tmpl", "更新経路"),
-        (".chezmoiroot", "更新経路"),
+        ("libexec/update_dotfiles.py", "更新の処理"),
+        ("libexec/_update_dotfiles_pty_runner.py", "更新の処理"),
+        ("bin/update-dotfiles", "更新の処理"),
+        ("scripts/check_update_dotfiles_upgrade.py", "更新の処理"),
+        (".chezmoi-source/run_after_post-apply.sh.tmpl", "更新の処理"),
+        (".chezmoi-source/.chezmoi.toml.tmpl", "更新の処理"),
+        (".chezmoiroot", "更新の処理"),
     ],
 )
 def test_required_reasons_match_each_condition(paths: list[str] | str, expected: str) -> None:

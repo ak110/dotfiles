@@ -3,7 +3,7 @@ import type { RuntimeChange } from "./state.d.ts";
 
 export const NOTICE_BODY_CHARS = 3_000;
 export const HOOK_CONTEXT_CHARS = 6_000;
-const OVER_LIMIT = "hookの出力上限を超過。";
+const OVER_LIMIT = "フックの出力上限を超過。";
 
 export function fitsNotice(body: string): boolean {
   return body.length <= NOTICE_BODY_CHARS || Array.from(body).length <= NOTICE_BODY_CHARS;
@@ -109,12 +109,12 @@ export const runtimeNotices = {
 
 export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolean }): string {
   return automatedMessage(listed ? "send-to-user-contract" : "send-to-user-search", "notice",
-    "ツール呼び出しが続く本文は `send_to_user`。質問と承認は本文で聞かず `AskUserQuestion`。最後の回答は通常のテキスト。送達後は新しい結果とユーザーに頼む操作。" +
+    "ツール呼び出しが続く本文は `send_to_user`。質問と承認は本文で聞かず `AskUserQuestion`。最後の回答は通常のテキスト、全作業の完了報告は `kind: completion`。" +
     (listed ? `REPL: \`await tools['${tool}']({message})\`（文字列を返す）。` : `検索対象: \`${tool}\`。`) +
-    "長い報告前は `send_to_user_preflight`。検索は `searchTools`。");
+    "長文の前は `send_to_user_preflight`。検索は `searchTools`。");
 }
 
-// Claude Codeはpluginのpromptを会話がidleになってから実行するため、実行中のターンには届かず、ターンの終了後にこの本文だ
+// Claude Codeはプラグインのプロンプトを会話がアイドルになってから実行するため、実行中のターンには届かず、ターンの終了後にこの本文だ
 // けで新しいターンが始まる。 pyfltr: allow-comment(外部制約)
 function submitNextTurn($: EngineInterface, text: string): Promise<PromptSubmitResult> {
   const bounded = text.length <= HOOK_CONTEXT_CHARS || Array.from(text).length <= HOOK_CONTEXT_CHARS

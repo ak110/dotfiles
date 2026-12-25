@@ -329,7 +329,7 @@ def test_each_agent_but_the_orchestrator_runs_in_its_own_light_scope(
     assert lowered == ([2] if light else [])
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="scopeはLinuxだけで使う")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="スコープはLinuxだけで使う")
 def test_process_inside_an_agent_is_told_from_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
     group = "0::/user.slice/user-1.slice/user@1.service/app.slice/{}/run-u1.scope\n"
     for unit, expected in (("app-atkagents.slice", (False, True)), ("atk-process-loop.service", (True, False))):
@@ -337,7 +337,7 @@ def test_process_inside_an_agent_is_told_from_the_service(monkeypatch: pytest.Mo
         assert (steward.loop_cgroup.in_service(1), steward.loop_cgroup.in_agent_scope(1)) == expected
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="scopeはLinuxだけで使う")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="スコープはLinuxだけで使う")
 def test_scope_is_not_used_where_the_user_manager_is_missing(tmp_path: pathlib.Path) -> None:
     environment = {"PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": str(tmp_path)}
     assert not steward._agent_scopes_work(environment)

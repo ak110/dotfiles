@@ -1,11 +1,11 @@
-"""標準ライブラリだけで起動し、配布root外の依存環境から指定スクリプトを実行する。
+"""標準ライブラリだけで起動し、配布ルート外の依存環境から指定スクリプトを実行する。
 
 `scripts/launch.py`から起動される。実行依存は`scripts/launch.py`のインラインメタデータが宣言する。
-`--prepare`はこの宣言を共有依存環境へ同期する。配布rootにはuvのプロジェクトを置かず、仮想環境を作らない。
+`--prepare`はこの宣言を共有依存環境へ同期する。配布ルートにはuvのプロジェクトを置かず、仮想環境を作らない。
 
 agents_serverのMCPサーバーだけは子プロセスとして起動して終了を待ち、終了状態と標準エラー末尾を
 サーバーが報告した起動単位の終了診断へ追記する。サーバー自身が記録できない終了も観測するためである。
-通常hookは起動準備と本体を有限時間で監視し、終了時に同じ所有回収を使う。
+通常フックは起動準備と本体を有限時間で監視し、終了時に同じ所有回収を使う。
 """
 
 import contextlib
@@ -67,7 +67,7 @@ class _Options:
 
 def _options(arguments: list[str]) -> argparse.Namespace | _Options:
     if arguments and not any(argument.startswith("-") for argument in arguments):
-        # hookの起動は対象と引数だけで、ツール呼び出しのたびに動くため、argparseを読み込まない。
+        # フックの起動は対象と引数だけで、ツール呼び出しのたびに動くため、argparseを読み込まない。
         # pyfltr: allow-comment(判断の理由)
         return _Options(Path(arguments[0]), arguments[1:])
     return _parser().parse_args(arguments)
@@ -75,7 +75,7 @@ def _options(arguments: list[str]) -> argparse.Namespace | _Options:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[2], help="配布rootの絶対パス")
+    parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[2], help="配布ルートの絶対パス")
     parser.add_argument("--persist-claude-env", action="store_true", help="SessionStartのBash環境ファイルへCLIのPATHを追記する")
     parser.add_argument("--prepare", action="store_true", help="共有依存環境を準備して終了する")
     parser.add_argument("--agents-service", action="store_true", help=argparse.SUPPRESS)
@@ -84,7 +84,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="共有依存環境が未準備なら準備してから起動する。呼び出し元が結果を待つCLIの起動部分だけが指定する",
     )
-    parser.add_argument("target", type=Path, help="root内のスクリプトの相対パスまたは絶対パス")
+    parser.add_argument("target", type=Path, help="ルート内のスクリプトの相対パスまたは絶対パス")
     parser.add_argument("arguments", nargs=argparse.REMAINDER, help="対象スクリプトへそのまま渡す引数")
     return parser
 
@@ -96,8 +96,8 @@ def main() -> int:
     if not target.is_relative_to(root) or not target.is_file():
         _parser().error(
             next_action.with_next_action(
-                Check.DATA.explain("targetは指定された配布root内の実在するスクリプトである必要がある"),
-                "配布root内のスクリプトのパスをtargetへ指定して再実行してください。",
+                Check.DATA.explain("targetは指定された配布ルート内の実在するスクリプトである必要がある"),
+                "配布ルート内のスクリプトのパスをtargetへ指定して再実行してください。",
             )
         )
     if any(name in os.environ for name in _COMMAND_LINE_ENVS):
@@ -125,7 +125,7 @@ def main() -> int:
     except OSError as exc:
         next_action.report(
             f"起動環境を準備できないため、agent-toolkitを起動できません: {exc}",
-            next_action="配布rootの読取権限と、CLAUDE_ENV_FILEが指定されていればその書込権限を確かめてください。",
+            next_action="配布ルートの読取権限と、CLAUDE_ENV_FILEが指定されていればその書込権限を確かめてください。",
         )
         return 1
     uv = shutil.which("uv")
@@ -142,7 +142,7 @@ def main() -> int:
     if options.prepare:
         return _prepare(root, uv, caller_environment)
     if python is None and options.prepare_if_missing:
-        # hook・MCPと関数hookから起動する`atk.py`はホストの短い時間上限で起動されるため待たせず、CLIの起動部分だけがこ
+        # フック・MCPと関数フックから起動する`atk.py`はホストの短い時間上限で起動されるため待たせず、CLIの起動部分だけがこ
         # の指定を渡す。 pyfltr: allow-comment(判断の理由)
         print(
             "agent-toolkitの共有依存環境を準備してから起動します（通常は数十秒。並行する準備があれば完了を待ちます）。",
@@ -241,7 +241,7 @@ def _run_hook(
     try:
         decoded = json.loads(payload)
     except (ValueError, UnicodeError) as exc:
-        next_action.report(str(exc), next_action="hookへ有効なJSON入力を渡して再実行してください。")
+        next_action.report(str(exc), next_action="フックへ有効なJSON入力を渡して再実行してください。")
         return 1
     cwd = decoded.get("cwd") if isinstance(decoded, dict) else None
     if arguments[2:3] == ["antigravity"] and isinstance(decoded, dict):
@@ -249,7 +249,7 @@ def _run_hook(
         cwd = next((value for value in workspace if isinstance(value, str)), None) if isinstance(workspace, list) else None
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
         next_action.report(
-            "hookの作業ディレクトリが絶対パスではありません。",
+            "フックの作業ディレクトリが絶対パスではありません。",
             next_action="ホスト入力のcwdまたはworkspacePathsの実在する絶対パスを確認してください。",
         )
         return 1
@@ -282,12 +282,12 @@ def _run_hook(
                         return _relay_server_exit(process.wait(timeout=min(remaining, 0.1)))
         except subprocess.TimeoutExpired:
             next_action.report(
-                f"hookが{_HOOK_TIMEOUT:g}秒以内に終了せず、所有する子孫を回収しました。",
-                next_action="同じイベントの入力とhookの後始末処理を確認してください。",
+                f"フックが{_HOOK_TIMEOUT:g}秒以内に終了せず、所有する子孫を回収しました。",
+                next_action="同じイベントの入力とフックの後始末処理を確認してください。",
             )
             return 124
         except OSError as exc:
-            next_action.report(str(exc), next_action="hook入力のcwdと配布rootの実在・実行権限を確認してください。")
+            next_action.report(str(exc), next_action="フック入力のcwdと配布ルートの実在・実行権限を確認してください。")
             return 1
 
 
@@ -427,7 +427,7 @@ def _parent_monitor() -> Generator[Callable[[], bool]]:
     if sys.platform != "win32":
         yield lambda: 1 < _PARENT_PID == os.getppid()
         return
-    # WindowsのPPIDは親の終了後も変わらないため、親のkernel handleを保持する。 pyfltr: allow-comment(外部制約)
+    # WindowsのPPIDは親の終了後も変わらないため、親のカーネルハンドルを保持する。 pyfltr: allow-comment(外部制約)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.restype = ctypes.wintypes.HANDLE
     kernel.OpenProcess.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.BOOL, ctypes.wintypes.DWORD]
@@ -457,8 +457,8 @@ def _server_lifetime(
     pass_fds: tuple[int, ...] = (),
     fork_site_packages: Path | None = None,
 ) -> Generator[subprocess.Popen[bytes]]:
-    # Popen.__exit__の無期限waitを避け、bootstrap自身の有限なprocess group回収を使う。
-    # 時間上限なし: 起動元（hook、MCP、CLI）へ終了状態を渡す中継であり、上限は起動元が持つ。
+    # Popen.__exit__の無期限waitを避け、ブートストラップ自身の有限なプロセスグループ回収を使う。
+    # 時間上限なし: 起動元（フック、MCP、CLI）へ終了状態を渡す中継であり、上限は起動元が持つ。
     # pyfltr: allow-comment(判断の理由)
     with contextlib.ExitStack() as cleanup:
         job = cleanup.enter_context(windows_job.WindowsJob()) if os.name == "nt" else None

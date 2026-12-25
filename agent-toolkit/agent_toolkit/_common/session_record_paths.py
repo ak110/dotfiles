@@ -271,7 +271,7 @@ def find_codex_rollout_copies(session_id: str, name: str, *, codex_home: pathlib
 
 
 def moved_codex_record(path: pathlib.Path, codex_home: pathlib.Path) -> pathlib.Path | None:
-    """Codexはthreadのアーカイブと解除で記録をファイル名を保ったまま両方の保存先の間で移す。
+    """Codexはスレッドのアーカイブと解除で記録をファイル名を保ったまま両方の保存先の間で移す。
     pyfltr: allow-comment(外部制約)
     """
     found = find_codex_rollout_copies(codex_session_id(path), path.name, codex_home=codex_home)
@@ -304,7 +304,7 @@ def _codex_rollout_name(session_id: str) -> str:
 
 
 def codex_thread_directories(sessions: pathlib.Path, session_id: str) -> tuple[pathlib.Path, ...] | None:
-    """Codexは記録をthread作成時のローカル日付のディレクトリ（`sessions/YYYY/MM/DD`）へ置き、resumeでも同じファ
+    """Codexは記録をスレッド作成時のローカル日付のディレクトリ（`sessions/YYYY/MM/DD`）へ置き、resumeでも同じファ
     イルへ追記する。
     ローカル日付はUTC日付の前後1日に収まるため、3日分ですべてのタイムゾーンを含む。
     pyfltr: allow-comment(外部制約)

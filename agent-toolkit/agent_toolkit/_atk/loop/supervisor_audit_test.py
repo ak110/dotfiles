@@ -42,7 +42,7 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     assert not _audits(ops), "間隔の前は起動しない"
 
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
-    assert _audits(ops) == ["audit:0"], "起動の後のturnがあれば間隔で起動する"
+    assert _audits(ops) == ["audit:0"], "起動の後のターンがあれば間隔で起動する"
     auditor = supervisor.state.audit_session
     assert auditor is not None and auditor != orchestrator
     arguments = supervisor._audit_arguments()  # noqa: SLF001
@@ -51,7 +51,7 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
 
     _audit_end(ops, auditor, "状態: completed\n" + supervisor_records.AUDIT_NOTHING + "\n")
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
-    assert auditor in ops.stopped, "turnが終わった監査役の会話は破棄する"
+    assert auditor in ops.stopped, "ターンが終わった監査役の会話は破棄する"
     assert supervisor.state.audit_session is None
 
     periodic.record(
@@ -124,7 +124,7 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     supervisor.step(received + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
     audited = [text for _, text in ops.sent if "監査役" in text]
     assert len(audited) == 1
-    assert auditor not in audited[0], "監査役のturn終了を担当の終了として送らない"
+    assert auditor not in audited[0], "監査役のターン終了を担当の終了として送らない"
     assert re.search(r"^- \[audit-\d+\] ", audited[0], re.M), "画面が監査の項目を見分ける見出し"
     assert "取り込みレーンを2件ずつに分けた" in audited[0], "結果はオーケストレーターの会話に残す"
     last = tmp_path / "supervisor" / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST
@@ -335,7 +335,7 @@ def test_audit_tries_payg_only_where_the_orchestrator_would(
     assert arguments.get("payg_only_engines") == expected
     assert "excluded_engines" not in arguments, "サブスクリプションの候補の扱いは受付の判定に任せる"
     assert all(model_type == supervisor_audit.AUDIT_MODEL_TYPE for _engine, model_type in calls), "監査役の工程で判定する"
-    assert bool(calls) != rejected_payg, "従量課金も拒否されたengineは可否を照会しない"
+    assert bool(calls) != rejected_payg, "従量課金も拒否されたエンジンは可否を照会しない"
 
 
 def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:

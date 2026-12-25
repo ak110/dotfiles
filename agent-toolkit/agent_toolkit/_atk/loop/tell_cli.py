@@ -235,18 +235,18 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         outcome.report_success(f"{accepted}。{_RELEASED_BEFORE_DELIVERY}。確かめ直しは要らない")
     elif not posted.has_remote:
         outcome.report_warning(
-            f"{accepted}。private-notesにremoteが無いので、このホストのスーパーバイザーにしか届かない{local}",
-            next_action=f"他のホストのprocess-loopへ届けるにはprivate-notesのremoteを設定する。{hint}",
+            f"{accepted}。private-notesにリモートが無いので、このホストのスーパーバイザーにしか届かない{local}",
+            next_action=f"他のホストのprocess-loopへ届けるにはprivate-notesのリモートを設定する。{hint}",
         )
     elif not posted.pushed:
         outcome.report_warning(
-            f"{accepted}。private-notesへpushできていないので、他のホストのスーパーバイザーへはまだ届かない{local}",
-            next_action=f"remoteとの通信を回復した後の同期（atk wi commitなど）でpushされる。{hint}",
+            f"{accepted}。private-notesへプッシュできていないので、他のホストのスーパーバイザーへはまだ届かない{local}",
+            next_action=f"リモートとの通信を回復した後の同期（atk wi commitなど）でプッシュされる。{hint}",
         )
     else:
         outcome.report_success(
-            f"{accepted}。private-notesへpushした。{_receivers(record)}。"
-            f"届けるのはオーケストレーターのturnの区切りで、止まっているスーパーバイザーは起動した後に届ける{local}。{hint}"
+            f"{accepted}。private-notesへプッシュした。{_receivers(record)}。"
+            f"届けるのはオーケストレーターのターンの区切りで、止まっているスーパーバイザーは起動した後に届ける{local}。{hint}"
         )
     if elsewhere:
         _report_destination(args.to, ident)
@@ -299,7 +299,7 @@ def _status_lines(ident: str, seen: message_box.Observation) -> list[str]:
     lines = [f"伝言: {ident}"]
     if not seen.marks:
         settled = _settled_text(seen)
-        text = "未配達（届けるスーパーバイザーが、まだ配達の印をpushしていない）" if settled is None else "。".join(settled)
+        text = "未配達（届けるスーパーバイザーが、まだ配達の印をプッシュしていない）" if settled is None else "。".join(settled)
         lines.append(f"状態: {text}")
         if settled is None and seen.destination is not None:
             lines.append(f"宛先: {seen.destination}")
@@ -307,7 +307,7 @@ def _status_lines(ident: str, seen: message_box.Observation) -> list[str]:
         at = display_time.format_display_time(mark.at) if mark.at is not None else "時刻不明"
         who = f"{mark.where}のスーパーバイザー{mark.owner}"
         if mark.kind == message_box.DELIVERED:
-            lines.append(f"状態: 配達の印あり（{who}、{at}）。そのセッションのオーケストレーターのturnの区切りで届く")
+            lines.append(f"状態: 配達の印あり（{who}、{at}）。そのセッションのオーケストレーターのターンの区切りで届く")
         else:
             lines.append(f"状態: 取り下げ（{who}、{at}）。配達されない")
     if seen.everywhere and seen.outcome is message_box.Outcome.DELIVERED:
@@ -422,7 +422,7 @@ def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
                 if seen.confirmed
                 else (
                     "共有側の履歴を確かめられず、印の有無を判定できない",
-                    "private-notesのupstreamと未送信のcommitを確かめてから同じ--status --waitを再実行する。"
+                    "private-notesのupstreamと未送信のコミットを確かめてから同じ--status --waitを再実行する。"
                     "未配達とは報告しない",
                 )
             )

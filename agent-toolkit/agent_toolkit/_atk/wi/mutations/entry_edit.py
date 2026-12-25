@@ -538,7 +538,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
         if not isinstance(raw_target_repo, str):
             raise WebInputError(
                 Check.MISTAKE.explain("target_repoは文字列で指定してください"),
-                next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを文字列で指定する",
+                next_action="frontmatterのtarget_repoへローカルworktreeのパスかリモートURLを文字列で指定する",
             )
         updates["target_repo"] = resolve_repo_id(raw_target_repo, warn_non_origin=True)
     fixing = _constants.WI_OBSERVES_KEY in updates and not updates[_constants.WI_OBSERVES_KEY]

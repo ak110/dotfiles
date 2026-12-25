@@ -317,8 +317,8 @@ def _withdraw_claim(private_notes: pathlib.Path, before: str, originals: Mapping
 
 
 def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> int | None:
-    """拒否の後にrebaseして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
-    拒否された着手のcommitを残すと、後の別の操作のpushで公開され、失敗を受け取った担当の知らない処理中の項目になる。
+    """拒否の後にリベースして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
+    拒否された着手のコミットを残すと、後の別の操作のプッシュで公開され、失敗を受け取った担当の知らない処理中の項目になる。
     pyfltr: allow-comment(判断の理由)
     """
     if not has_remote(private_notes):
@@ -330,7 +330,7 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
             raise
         _withdraw_claim(private_notes, before, originals)
         _outcome.report_failure(
-            "着手のpushをremoteが拒否したため、今回の着手を取り消した",
+            "着手のプッシュをリモートが拒否したため、今回の着手を取り消した",
             next_action="同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す",
         )
         _atk_git_sync.mark_reported(error)
@@ -349,7 +349,7 @@ def push_pending_commits(private_notes: pathlib.Path) -> int | None:
 
 def notify_unpushed_commits_if_any(private_notes: pathlib.Path) -> bool:
     """件数の取得から報告までを`repo_lock`の排他区間で行う。
-    別プロセスがロック内でcommitしてからpushするまでの一時的な状態を、同期未達として報告しないためである。
+    別プロセスがロック内でコミットしてからプッシュするまでの一時的な状態を、同期未達として報告しないためである。
     pyfltr: allow-comment(判断の理由)
     """
     with repo_lock(private_notes):
@@ -360,8 +360,9 @@ def notify_unpushed_commits_if_any(private_notes: pathlib.Path) -> bool:
             return True
         resolved = private_notes.resolve()
         _outcome.report_warning(
-            f"private-notesに未pushのcommitが{count}件残る。操作自体は完了している。",
-            next_action=f"`git -C {resolved} status`で差分を確認し、cleanにしてから`atk wi commit`でpushする。",
+            f"private-notesに未プッシュのコミットが{count}件残る。操作自体は完了している。",
+            next_action=f"`git -C {resolved} status`で差分を確認し、"
+            "未コミットの変更がない状態にしてから`atk wi commit`でプッシュする。",
         )
         return True
 
@@ -389,7 +390,7 @@ def synchronize(
 
 
 def pulled_recently(private_notes: pathlib.Path) -> bool:
-    """`FETCH_HEAD`のmtimeだけではfetch後の統合失敗を検出できないため、`@{u}`がHEADの祖先であることも確認する。
+    """`FETCH_HEAD`のmtimeだけではフェッチ後の統合失敗を検出できないため、`@{u}`がHEADの祖先であることも確認する。
     pyfltr: allow-comment(判断の理由)
     """
     if not has_remote(private_notes):

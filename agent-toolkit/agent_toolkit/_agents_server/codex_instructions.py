@@ -161,8 +161,8 @@ def _developer_instructions(launch_kind: LaunchKind) -> str:
         f"{launch_prompt(launch_kind, notice_in_base=True)}\n{auto_resume_notice()}{runtime}{web_tools}\n"
         f"{cli_runtime_instructions(plugin_root)}\n\n"
         f"agent-toolkit plugin root: {plugin_root}\n"
-        "担当自身が使うagent-toolkitのskillと実行基盤のplugin内部資源は、この実在する絶対パスを起点に読む。"
-        "`<役割名>.subagent.md`や別hostのキャッシュのバージョンから別のplugin rootを組み立てない。"
+        "担当自身が使うagent-toolkitのスキルと実行基盤のプラグイン内部資源は、この実在する絶対パスを起点に読む。"
+        "`<役割名>.subagent.md`や別ホストのキャッシュのバージョンから別のプラグインルートを組み立てない。"
         "成果物と、その成果物が参照する実装・文書・CLIの存否と挙動は、"
         "受領した絶対パスと対象worktreeまたは保存版から判定する。"
         "保持した配布物にないことを、対象のバージョンにもないことの根拠にしない。"
@@ -225,7 +225,7 @@ class CodexInstructionsMixin:
 
     @staticmethod
     def _base_thread_config(*, lightweight: bool) -> codex_types.ThreadConfig:
-        """`bypass_hook_trust`は、hookの定義が変わった後もcodexが承認済みの記録を要求せずにhookを実行するために渡す。
+        """`bypass_hook_trust`は、フックの定義が変わった後もcodexが承認済みの記録を要求せずにフックを実行するために渡す。
         `agents_server`が開始する委譲先は対話UIを持たず、承認リクエストへ応答する主体が存在しないため、このキーがない
         とプラグインの更新のたびに委譲先が起動しない。
         `bypass_hook_trust`は`codex app-server`のコマンドラインオプションとしても`-c`による設定上書きとしても受理され
@@ -243,7 +243,7 @@ class CodexInstructionsMixin:
     @staticmethod
     def _explore_config(config: codex_types.ThreadConfig) -> codex_types.ThreadConfig:
         root = plugin_roots.SERVER_PLUGIN_ROOT
-        # pluginを無効にする探索にも、出力省略の回収案内をPostToolUse（Bash）から届ける。
+        # プラグインを無効にする探索にも、出力省略の回収案内をPostToolUse（Bash）から届ける。
         # 回収可能な省略を理由に続行不能を返した委譲先に探索担当が含まれていた。 pyfltr: allow-comment(判断の理由)
         groups = json.loads((root / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]
         hooks: codex_types.ExploreHooks = {

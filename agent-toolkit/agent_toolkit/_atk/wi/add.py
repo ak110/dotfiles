@@ -42,6 +42,7 @@ from agent_toolkit._atk.wi.constants import (
     CONFIRM_PLAN_KEY,
     DETAILED_KEY,
     QUESTION_TYPE_REPORT,
+    UNDECIDED_REPO,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_STATE_INBOX,
@@ -50,7 +51,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_UWI,
 )
 from agent_toolkit._atk.wi.repo import resolve_add_target, resolve_head_commit, resolve_repo_id_or_raise
-from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
 from agent_toolkit._common import body_match as _body_match
 from agent_toolkit._common import display_time, markdown_headings, session_review, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
@@ -70,7 +71,8 @@ class AddCommitError(WebInputError):
     def __init__(self, private_notes: pathlib.Path, paths: list[str]) -> None:
         targets = "、".join(f"`{path}`" for path in paths)
         super().__init__(
-            f"Gitの著者設定を解決できず、ローカルcommitに失敗した。作成済みのWIはstageにあり、未commit・未同期: {targets}",
+            f"Gitの著者設定を解決できず、ローカルコミットに失敗した。"
+            f"作成済みのWIはステージ済みで、未コミット・未同期: {targets}",
             next_action=(
                 f"`{private_notes}`でGitの著者設定を直し、`git status --short`で対象を確認して、"
                 '`git commit -m "chore: save existing WI" -- <対象パス>`で上記の対象だけを確定する'
@@ -130,7 +132,7 @@ def _track_batch_report_save(
             status = "wrong-destination"
             raise WebInputError(
                 Check.AUTHORITY.explain("振り返りの報告は起動元と同じprivate-notesへ保存する"),
-                next_action="保存先の上書きを外し、振り返りbatch内で保存し直す",
+                next_action="保存先の上書きを外し、振り返りバッチ内で保存し直す",
             )
         yield
         status = "returned"
@@ -499,6 +501,7 @@ def add_entries(
     draft_sources: list[str] | None = None,
     diagnose_commit_identity: bool = False,
     attachment_changes: _attachments.Changes | None = None,
+    allow_undecided: bool = False,
 ) -> list[str]:
     if confirm_plan and entry_type != WI_TYPE_AWI:
         raise WebInputError(
@@ -531,6 +534,13 @@ def add_entries(
         draft_sources=draft_sources,
         now=now,
     )
+    if not (allow_undecided and entry_type == WI_TYPE_AWI) and any(
+        data.get("target_repo", normalized_target_repo) == UNDECIDED_REPO for data, _body in parsed_messages
+    ):
+        raise MissingTargetRepoError(
+            Check.MISTAKE.explain("行き先が未定のまま追加できるのは、`atk serve`の画面から追加するAWIだけです"),
+            next_action="`--target-repo`か各メッセージのfrontmatterで対象リポジトリを指定する",
+        )
     if dedicated:
         for data, _body in parsed_messages:
             data.pop("source", None)
@@ -663,7 +673,7 @@ def resolve_item_branches(
         if raw_branch is not None and (not isinstance(raw_branch, str) or not raw_branch):
             raise WebInputError(
                 Check.MISTAKE.explain("target_branchは空でない文字列で指定してください"),
-                next_action="frontmatterのtarget_branchへ登録した系統の名前を指定する",
+                next_action="frontmatterのtarget_branchへ登録したブランチの名前を指定する",
             )
         requested = raw_branch if isinstance(raw_branch, str) else target_branch if item_repo == target_repo else None
         assert item_repo is not None

@@ -64,7 +64,7 @@ def test_transfer_commands_select_only_the_listed_repositories(
 
     assert [entry_path(notes, name).exists() for name in (*_MOVED, _LATE)] == [False] * 4
     assert entry_path(notes, _KEPT).exists()
-    # 作業ツリーだけで消えていると、次の同期で戻る。送り先へ渡るcommitに削除が入ることまで確かめる。
+    # 作業ツリーだけで消えていると、次の同期で戻る。送り先へ渡るコミットに削除が入ることまで確かめる。
     # pyfltr: allow-comment(判断の理由)
     assert git_repository.git_output(notes, "status", "--porcelain") == ""
     saved = {path.rsplit("/", 1)[-1] for path in git_repository.git_output(notes, "ls-files").splitlines()}

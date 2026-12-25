@@ -13,7 +13,7 @@ export async function api(path, {timing = {}, ...options} = {}) {
   const operation = {
     '/api/entries': options.method ? '項目登録' : '一覧取得',
     '/api/repos': '対象リポジトリ一覧取得',
-    '/api/branches': '系統の登録取得',
+    '/api/branches': 'ブランチの登録取得',
     '/api/sync': 'Git同期',
     '/api/entries/batch': '一括登録',
     '/api/entries/answer': '回答保存',
@@ -341,7 +341,7 @@ export function deliverOperationFailure(error, {
     return;
   }
   if (error.outcomeUnknown) prefix = '';
-  const text = added => topmostDialog()?.id === 'detail-dialog'
+  const text = added => ['detail-dialog', 'create-dialog'].includes(topmostDialog()?.id)
     ? detailFailureMessage(error, prefix, added)
     : `${prefix}${error.message}${added}`;
   deliverOperationMessage(text(recovery), true, [], {staleMessage: text(staleRecovery), ...failure});

@@ -34,7 +34,7 @@ async def recover_connections(
         return (initial_error,) if initial_error else ()
     report_pending(
         tuple(
-            f"MCP接続を回復中: {name}: {item.get('error') or '初期化でfailed'}。同じsessionのshowで回復結果を確認する"
+            f"MCP接続を回復中: {name}: {item.get('error') or '初期化でfailed'}。同じセッションのshowで回復結果を確認する"
             for name, item in sorted(failed.items())
         )
     )

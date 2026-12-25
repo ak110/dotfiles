@@ -56,5 +56,5 @@ def test_candidates_pull_reports_git_failure_without_traceback(
     assert _candidates(tmp_path) == 1
 
     error = capsys.readouterr().err
-    assert f"private-notesのpullに失敗した: {notes}" in error
+    assert f"private-notesのプルに失敗した: {notes}" in error
     assert "Git操作に失敗した" not in error

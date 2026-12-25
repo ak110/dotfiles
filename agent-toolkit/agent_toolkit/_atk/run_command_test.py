@@ -555,7 +555,7 @@ def test_execute_records_exit_modes_and_streams(tmp_path: pathlib.Path, exit_cod
     assert json.loads(pathlib.Path(metadata["record_path"]).read_text(encoding="utf-8")) == metadata
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX signal終了の契約")
+@pytest.mark.skipif(os.name != "posix", reason="POSIXシグナル終了の契約")
 def test_signal_exit_returns_128_plus_signal(tmp_path: pathlib.Path) -> None:
     metadata, code, _failure = run_command.execute(
         [sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"], tmp_path, 60

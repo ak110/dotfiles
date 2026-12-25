@@ -34,9 +34,9 @@ def merge_release(
     target = target.resolve()
     branch = lane_records.worktrees(target).get(str(target))
     if not branch:
-        raise ValueError(Check.MISTAKE.explain(f"branchをcheckoutした統合先worktreeを指定する: {target}"))
+        raise ValueError(Check.MISTAKE.explain(f"ブランチをチェックアウトした統合先worktreeを指定する: {target}"))
     if git_command.run(["cat-file", "-e", f"{release}^{{commit}}"], target, check=False).returncode:
-        raise ValueError(f"リリースのcommitが手元に無い: {release}（git fetchで取得してから再実行する）")
+        raise ValueError(f"リリースのコミットが手元に無い: {release}（git fetchで取得してから再実行する）")
     upstream = trial_registry.oid(upstream_head) if upstream_head is not None else None
     accepted = trial_registry.oid(accepted_head) if accepted_head is not None else None
     if accepted is not None and upstream is None:
@@ -64,7 +64,7 @@ def merge_release(
         )
         if merged.returncode:
             git_command.run(["merge", "--abort"], target, check=False)
-            raise ValueError(f"リリースのmergeが競合した: {merged.stdout.strip()} {merged.stderr.strip()}")
+            raise ValueError(f"リリースのマージが競合した: {merged.stdout.strip()} {merged.stderr.strip()}")
         return {"merged_head": lane_records.git(target, "rev-parse", "HEAD"), "release_head": release}
 
 
@@ -72,12 +72,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="atk run-script merge-release",
         description=(
-            "公開済みのリリースのcommitを、統合先の排他の中で統合先branchへ取り込む。"
-            "競合したら統合先を変えずに終了2で返す。取り込み済みなら成功する。pushはしない。"
+            "公開済みのリリースのコミットを、統合先の排他の中で統合先ブランチへ取り込む。"
+            "競合したら統合先を変えずに終了2で返す。取り込み済みなら成功する。プッシュはしない。"
         ),
     )
     parser.add_argument("--target-worktree", type=pathlib.Path, metavar="DIR", required=True, help="統合先worktreeの絶対パス。")
-    parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
+    parser.add_argument("--release-head", required=True, help="公開済みのリリースのコミットの完全OID。")
     parser.add_argument(
         "--upstream-head",
         help=(
@@ -88,7 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--accepted-head",
         help=(
-            "省略可。--upstream-headと併用する。委譲元が同じpushに含めてよいと認めた未pushの取り込みを載せた統合先HEADの完全OID。"
+            "省略可。--upstream-headと併用する。委譲元が同じプッシュに含めてよいと認めた未プッシュの取り込みを載せた統合先HEADの完全OID。"
             "HEADがこのOIDと一致し上流がその祖先なら、fast-forwardせずにその上へ取り込む。一致しなければ終了2。"
         ),
     )
@@ -96,7 +96,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         result = merge_release(args.target_worktree, args.release_head, args.upstream_head, args.accepted_head)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        outcome.report_failure(str(error), next_action=for_error(error, hint="統合先の状態とリリースのcommitを確認する"))
+        outcome.report_failure(str(error), next_action=for_error(error, hint="統合先の状態とリリースのコミットを確認する"))
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0

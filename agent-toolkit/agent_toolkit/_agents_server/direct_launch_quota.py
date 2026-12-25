@@ -12,7 +12,7 @@ _CLAUDE_NEXT_ACTION = "枠のリセット後に同じ入口で起動し直す。
 
 def blocked_reason(engine: str, model_type: str = "delegate", *, env: Mapping[str, str] | None = None) -> str | None:
     if engine not in {"claude", "codex"}:
-        raise ValueError(f"未対応のengine: {engine}")
+        raise ValueError(f"未対応のエンジン: {engine}")
     environment = os.environ if env is None else env
     caller = next((value for name in delegated_session.CURRENT_CONVERSATION_ENVS if (value := environment.get(name))), None)
     try:

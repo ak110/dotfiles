@@ -1,8 +1,8 @@
 r"""OWNER RIGHTS（OW）は対象の所有者を指し、昇格したプロセスが作ったファイルの所有者は`BUILTIN\Administrators`になる。
-非昇格のtokenでは`BUILTIN\Administrators`が拒否専用のため、同じユーザーの非昇格のプロセスはそのファイルを読め
+非昇格のトークンでは`BUILTIN\Administrators`が拒否専用のため、同じユーザーの非昇格のプロセスはそのファイルを読め
 ない（2026-11-19、SSHで昇格して実行した`update-dotfiles`が書き直した管理サービスの世代索引を、非昇格の旧世代
 が読めずに停止した）。
-状態を置く`%LOCALAPPDATA%`などのユーザーprofile配下は、継承するACLでユーザー・SYSTEM・Administratorsに限られるため、
+状態を置く`%LOCALAPPDATA%`などのユーザープロファイル配下は、継承するACLでユーザー・SYSTEM・Administratorsに限られるため、
 Windowsでは継承に任せても所有者以外へ公開しない。 pyfltr: allow-comment(外部制約)
 """
 

@@ -36,7 +36,7 @@ def _add_target_branch_filter_arg(parser: argparse.ArgumentParser) -> None:
         "--target-branch",
         metavar="BRANCH",
         default=None,
-        help=("宛先の系統（登録済みのブランチ名）で絞る。autoは、--target-repoの作業ツリーの系統を使う。"),
+        help=("宛先のブランチ（登録済みの名前）で絞る。autoは、--target-repoの作業ツリーのブランチを使う。"),
     )
 
 
@@ -45,12 +45,12 @@ def _add_mq_read_sync_args(parser: argparse.ArgumentParser) -> None:
     sync.add_argument(
         "--skip-pull",
         action="store_true",
-        help="remote同期全体をスキップする（ログイン時など軽量参照用）。",
+        help="リモート同期全体をスキップする（ログイン時など軽量参照用）。",
     )
     sync.add_argument(
         "--pull",
         action="store_true",
-        help="直近の同期省略判定を上書きしてremote同期を必ず実行する。",
+        help="直近の同期省略判定を上書きしてリモート同期を必ず実行する。",
     )
 
 

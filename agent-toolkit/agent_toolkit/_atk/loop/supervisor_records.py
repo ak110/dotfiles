@@ -331,7 +331,7 @@ VACANCY_SECONDS = 10.0
 """1回ごとに全会話の状態を数えるため、点検のたびには確かめない。 pyfltr: allow-comment(判断の理由)"""
 LAUNCH_TIMEOUT_SECONDS = 600
 DELIVERY_DEADLINE_SECONDS = 540
-"""届けるべき項目の最古がこの時間を超えたら、急がない項目だけでも、モデルのturnの途中でも送る。
+"""届けるべき項目の最古がこの時間を超えたら、急がない項目だけでも、モデルのターンの途中でも送る。
 
 到着から10分以内に届けるため、取り込みと点検の間隔（各30秒）の分だけ10分より短くする。
 監査役は600秒を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
@@ -358,7 +358,7 @@ AUDIT_DIRECTORY = "audit"
 AUDIT_LAST = "last.md"
 AUDIT_LINE_FINDINGS = (
     "監査役（スーパーバイザーが1時間ごとに起動する独立したセッション）の伝言。"
-    "各項目を処置するか、処置しない理由をturnの出力に残す（次の監査役が確かめる）。"
+    "各項目を処置するか、処置しない理由をターンの出力に残す（次の監査役が確かめる）。"
 )
 AUDIT_LINE_QUIET = "監査役（スーパーバイザーが1時間ごとに起動する独立したセッション）の結果。伝言は無い。"
 """process-loop画面は`伝言は無い。`の有無で、監査の伝言の有無を見分ける（`static/process_loop.js`）。
@@ -550,7 +550,7 @@ def load(directory: pathlib.Path) -> State:
         note = notice.get("note") or "（無し）"
         text = f"前任 {notice['predecessor']} から交代した（理由: {notice['reason']}）。引き継ぎ: {note}"
         if delivered := notice.get("delivered"):
-            text += f"。前任の最後のturnへ届けた伝言: {delivered}"
+            text += f"。前任の最後のターンへ届けた伝言: {delivered}"
         state.pending.insert(0, {"id": f"rotation-{state.generation}", "note": text})
     for attempt in state.wake_attempts.values():
         # 前の版は、マージ待ちの知らせを含む伝言だけに本文を残した。 pyfltr: allow-comment(判断の理由)

@@ -118,7 +118,7 @@ def describe_pending_background_entries(
                 )
             )
         elif entry_type == "attachment":
-            # Claude Code 2.1系以降、background task完了通知はattachmentエントリ経由で記録される。
+            # Claude Code 2.1系以降、バックグラウンドタスク完了通知はattachmentエントリ経由で記録される。
             # pyfltr: allow-comment(外部制約)
             attachment = entry.get("attachment")
             if not isinstance(attachment, dict):
@@ -154,7 +154,7 @@ def describe_pending_background_entries(
 def _collect_nested_agent_launches(
     transcript_path: str | None,
 ) -> tuple[set[str], dict[str, set[str]]]:
-    """子ごとの結果は、子transcriptとmetadataのサイズ・更新時刻を鍵に保存し、変わった子だけを解析し直す。
+    """子ごとの結果は、子トランスクリプトとメタデータのサイズ・更新時刻を鍵に保存し、変わった子だけを解析し直す。
     Stopごとにすべての子を解析すると、子の多い会話（子149件・207MB）でStop 1回にCPU約1.9秒を使っていた。
     pyfltr: allow-comment(判断の理由)
     """
@@ -236,7 +236,7 @@ def _cached_result(value: object, stamp: list[int]) -> _ChildLaunches | None:
 def _child_agent_launches(
     child_path: pathlib.Path, metadata_path: pathlib.Path
 ) -> tuple[list[str], dict[str, list[str]]] | None:
-    """metadataまたはtranscriptの読取失敗・破損は一時的な失敗の可能性があるため`None`を返し、呼び出し側は保存しない。
+    """メタデータまたはトランスクリプトの読取失敗・破損は一時的な失敗の可能性があるため`None`を返し、呼び出し側は保存しない。
     pyfltr: allow-comment(判断の理由)
     """
     try:

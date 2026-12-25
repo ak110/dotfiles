@@ -215,8 +215,9 @@ def test_eager_imports_are_acyclic() -> None:
     graph = _dependencies(_PACKAGE, scan_files(__file__))
     assert graph, f"検査対象が見つからない。作業ツリーに {_PACKAGE} のPythonファイルがあるか確認する。"
     cycles = _cycles(graph)
-    assert not cycles, "起動時に循環するimportがある。共有する値や型を、双方が参照できる下位モジュールへ移す。\n" + "\n".join(
-        " -> ".join(cycle) for cycle in cycles
+    assert not cycles, (
+        "起動時に循環するインポートがある。"
+        "共有する値や型を、双方が参照できる下位モジュールへ移す。\n" + "\n".join(" -> ".join(cycle) for cycle in cycles)
     )
 
 

@@ -2,7 +2,7 @@
 """画面の良否を判定する担当を評価するため、修正の前後の画面を同じデータ・同じ幅で撮り直す。
 
 題材と正解は`review_eval_materials/screens/cases.json`にあり、画像は保存しない。
-修正の直前と直後のcommitを取り出し、各版の試験用アプリを隔離して起動し、同じ応答を差し込んで撮る。
+修正の直前と直後のコミットを取り出し、各版の試験用アプリを隔離して起動し、同じ応答を差し込んで撮る。
 
 実行例:
     uv run --frozen python scripts/review_eval_screens.py capture --out <managed-tempの絶対パス>

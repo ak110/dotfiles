@@ -89,9 +89,12 @@ _FORMAL_NAME_ALLOWED = (
 
 _RETIRED_TERMS = (
     _RetiredTerm(
-        term="重要経路の台帳",
-        replacement="重要経路の一覧",
-        allowed=(_AllowedLocation("retired_terms_invariant_test.py", 'term="重要経路の台帳"'),),
+        term="重要経路",
+        replacement="主要な流れ",
+        allowed=(
+            *_FORMAL_NAME_ALLOWED,
+            _AllowedLocation("agent-basics/skills/lock-golden-paths/SKILL.md", "主要な流れ（重要経路）を固めて"),
+        ),
     ),
     *(
         _RetiredTerm(
@@ -278,7 +281,7 @@ _RETIRED_TERMS = (
             _AllowedLocation(
                 "docs/development/concepts*.md",
                 line_exact=(
-                    "  対応commitは2026年10月4日"
+                    "  対応コミットは2026年10月4日"
                     "「fix: UWIの本文を利用者が必要とする情報へそろえ取消操作の案内や不要な詳細を減らす」、"
                     "`0d13fbdd0`である"
                 ),
@@ -481,21 +484,32 @@ _RETIRED_TERMS = (
             ("作業用一時領域", "managed-temp"),
             ("管理対象一時ファイル", "「managed-tempの中のファイル」"),
             ("管理対象一時複製", "「managed-tempへの複製」"),
-            ("管理root", "「managed-tempのroot」"),
+            ("管理root", "「managed-tempのルート」"),
+            ("管理ルート", "「managed-tempのルート」"),
             ("セッション領域", "セッションのmanaged-temp"),
             ("子領域", "「managed-temp直下の作業ディレクトリ」"),
             ("書込領域", "「書き込むファイルと節」"),
             ("担当領域", "「書き込むファイルと節」"),
             ("作業root", "`~/.claude/plans`"),
+            ("作業ルート", "`~/.claude/plans`"),
             ("計画作業root", "`~/.claude/plans`"),
+            ("計画作業ルート", "`~/.claude/plans`"),
             ("作業計画root", "`~/.claude/plans`"),
+            ("作業計画ルート", "`~/.claude/plans`"),
             ("保存root", "`private-notes/plans/`"),
-            ("資源root", "「`<役割名>.parent.md`と`<役割名>.subagent.md`を読み込むplugin root」"),
-            ("plugin資源root", "plugin root"),
-            ("候補root", "「plugin rootの候補」"),
+            ("保存ルート", "`private-notes/plans/`"),
+            ("資源root", "「`<役割名>.parent.md`と`<役割名>.subagent.md`を読み込むプラグインルート」"),
+            ("資源ルート", "「`<役割名>.parent.md`と`<役割名>.subagent.md`を読み込むプラグインルート」"),
+            ("plugin資源root", "プラグインルート"),
+            ("プラグイン資源ルート", "プラグインルート"),
+            ("候補root", "「プラグインルートの候補」"),
+            ("候補ルート", "「プラグインルートの候補」"),
             ("専用root", "`agent-toolkit-codex/`"),
+            ("専用ルート", "`agent-toolkit-codex/`"),
             ("Codex専用root", "`agent-toolkit-codex/`"),
-            ("会話root", "ルートsession"),
+            ("Codex専用ルート", "`agent-toolkit-codex/`"),
+            ("会話root", "ルートセッション"),
+            ("会話ルート", "ルートセッション"),
             ("Git共通領域", "「Git共通ディレクトリ（`--git-common-dir`）」"),
             ("Git共通dir", "「Git共通ディレクトリ（`--git-common-dir`）」"),
             ("Git管理領域", "「Gitディレクトリ（`--git-dir`）」"),
@@ -523,7 +537,7 @@ _RETIRED_TERMS = (
             ("タスク指示文書", "`<役割名>.subagent.md`"),
             ("委譲文書", "`<役割名>.parent.md`と`<役割名>.subagent.md`"),
             ("親子文書", "`<役割名>.parent.md`と`<役割名>.subagent.md`"),
-            ("指示文書ルート", "「起点の文書（`SKILL.md`、agent定義または`<役割名>.subagent.md`）」"),
+            ("指示文書ルート", "「起点の文書（`SKILL.md`、エージェント定義または`<役割名>.subagent.md`）」"),
             ("固定タスク契約", "「`<役割名>.subagent.md`が定める権限と入力」"),
             ("タスク文書起動", "`<役割名>.subagent.md`を指定する起動"),
             ("固定集合", "処理対象WI"),
@@ -573,6 +587,7 @@ _RETIRED_TERMS = (
             ("口調の対比集", "ファイル名"),
             ("lint緩和の判定", "`implementation-time.md`「緩和判断のフレーム」"),
             ("直前push OID", "なし（入力`直前にpushしたcommit`ごと撤去）"),
+            ("直前プッシュOID", "なし（入力`直前にpushしたcommit`ごと撤去）"),
             ("managed設定", "説明へ"),
             ("従来の取得と判定", "説明へ"),
         )
@@ -591,10 +606,23 @@ _RETIRED_TERMS = (
             ("公開検収", "公開後の確認"),
             ("反映検収", "公開後の確認"),
             ("関所", "レビュー前チェック"),
+            ("網羅検査", "総当たり試験"),
             ("広域の検証", "全体検証"),
             ("統合の最終検証", "統合時の検証"),
             ("横断同期", "プロジェクト間の同期"),
+            ("裸のリポジトリ", "ベアリポジトリ"),
         )
+    ),
+    _RetiredTerm(
+        term="枝",
+        replacement="ブランチ（Git以外では、分岐・選択肢など指すものの名前）",
+        allowed=(
+            _AllowedLocation("retired_terms_invariant_test.py"),
+            _AllowedLocation("docs/development/design-terminology.md"),
+            _AllowedLocation("docs/development/concepts-document-writing.md", "「枝」と書いてはならない"),
+            _AllowedLocation("agent-basics/skills/writing-standards/SKILL.md", "「枝」のような直訳"),
+            _AllowedLocation("scripts/review_eval_materials/*/*"),
+        ),
     ),
     _RetiredTerm(
         term="needs_escalation",
@@ -762,7 +790,7 @@ _UTTERANCE_CATEGORIES = ("是正", "要望", "質問", "提案", "承認", "回�
 
 
 def _opening_utterance_categories(text: str) -> tuple[str, ...]:
-    _, _, after = text.partition("### 発話を受けた最初の応答\n")
+    _, _, after = text.partition("## 発話を受けた最初の応答\n")
     section, _, _ = after.partition("\n## ")
     declared, _, _ = section.partition("\n\n提案・質問・是正のうち")
     items = re.findall(r"^- ([^:\n]+):", declared, flags=re.MULTILINE)
@@ -775,7 +803,7 @@ def test_current_utterance_categories_are_defined_once() -> None:
 
 
 def test_retired_utterance_category_is_distinguished_from_an_ordinary_request() -> None:
-    text = "### 発話を受けた最初の応答\n\n- 要望: 変更。\n  別の担当への依頼はそのまま記す。\n- 承認・回答: 決定。\n"
+    text = "## 発話を受けた最初の応答\n\n- 要望: 変更。\n  別の担当への依頼はそのまま記す。\n- 承認・回答: 決定。\n"
     assert _opening_utterance_categories(text) == ("要望", "承認", "回答")
     assert _opening_utterance_categories(text.replace("- 要望:", "- 依頼:")) == ("依頼", "承認", "回答")
 

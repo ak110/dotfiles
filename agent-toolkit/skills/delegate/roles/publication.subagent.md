@@ -20,19 +20,19 @@ startup_documents:
 # 公開担当タスク
 
 `cwd`のブランチや追跡設定を変えず、起動の本文に入っている`agent-toolkit:publish-changes/SKILL.md`とプロジェクト固有の公開手順に従う。
-push前の最終検証、採番、`atk run-script publish-candidate`でのpush、CI監視、公開後の操作と反映の確認までを一貫して終える。
-push前に公開先を`git fetch`し、`git rev-parse origin/<branch>`で基点の完全OIDを1回だけ求めて、次の形で実行する（統合先と違うbranchへ送る時だけ`--destination`系を足す）。
+プッシュ前の最終検証、採番、`atk run-script publish-candidate`でのプッシュ、CI監視、公開後の操作と反映の確認までを一貫して終える。
+プッシュ前に公開先を`git fetch`し、`git rev-parse origin/<branch>`で基点の完全OIDを1回だけ求めて、次の形で実行する（統合先と違うブランチへ送る時だけ`--destination`系を足す）。
 `回収するレーン`は各所有登録を`--lane-record`に渡す。
 
 ```sh
-atk run-script publish-candidate -- --work-dir <公開先branchの作業ツリー> --repository <github.com/所有者/名前> --branch <branch> --base <控えた基点の完全OID> --candidate <公開する完全OID> --record <候補ごとに新しい記録の絶対パス>
+atk run-script publish-candidate -- --work-dir <公開先ブランチの作業ツリー> --repository <github.com/所有者/名前> --branch <branch> --base <控えた基点の完全OID> --candidate <公開する完全OID> --record <候補ごとに新しい記録の絶対パス>
 ```
 
 引数か環境の誤りで止まったら、直して同じ引数で1回だけ再実行する。
 CIの待機が時間切れか途中で止まった時は、`次の操作`に従って同じ引数で待機を続け、この回数に数えない。
 検証の不合格、競合、原因を判定できない時、再実行しても止まった時は、コードも競合も直さない。
 即時に通知し、触ったものと出力の所在を添えて、`owner_input`として「公開工程の続行不能からの再開」に従って返す。
-pushの後は`origin/<branch>`が候補へ進むので、`--base`は求め直さず、控えた値を渡す。
+プッシュの後は`origin/<branch>`が候補へ進むので、`--base`は求め直さず、控えた値を渡す。
 CI失敗のコード修正は行わず、即時通知と`CI修正待ち`の返却で委譲元へ戻す。
 
 ## 公開記録の完了
@@ -52,11 +52,11 @@ CI失敗のコード修正は行わず、即時通知と`CI修正待ち`の返�
 ```text
 公開完了
 公開先: <リポジトリ識別子と宛先の完全ref>
-ベースbranchのHEAD: <今回pushした公開単位の完全OID>
-CIで検証したcommit: <CIの対象commitの短縮OID（7文字以上）。CIがない時は、ないことを確かめたcommit>
+ベースbranchのHEAD: <今回プッシュした公開単位の完全OID>
+CIで検証したcommit: <CIの対象コミットの短縮OID（7文字以上）。CIがない時は、ないことを確かめたコミット>
 CIの結果: <CI成功|CI定義なし|CI実行対象外>
 版数: <更新後のバージョン、または「bump不要」>
-実行した公開工程: <手元の検証・push・反映の記録の所在と、プロジェクトの公開規範が求める確認の結果>
+実行した公開工程: <手元の検証・プッシュ・反映の記録の所在と、プロジェクトの公開規範が求める確認の結果>
 残る作業: <他ホストへの反映の見送りなど。なければ「なし」>
 ```
 
@@ -66,10 +66,10 @@ CIの失敗が確定し、委譲元の修正の手配が要る時は、公開完
 続行できない区分: owner_input
 続行できない理由: CIの失敗が確定し、委譲元による修正手配が必要
 CIの結果: CI修正待ち
-CIで検証したcommit: <失敗したCIの対象commitの完全OID>
+CIで検証したcommit: <失敗したCIの対象コミットの完全OID>
 公開先: <リポジトリ識別子と宛先の完全ref>
-ベースbranchのHEAD: <今回pushしたcommitの完全OID>
-診断: <失敗したjob、失敗の内容と分かっている原因、CI記録の所在>
+ベースbranchのHEAD: <今回プッシュしたコミットの完全OID>
+診断: <失敗したジョブ、失敗の内容と分かっている原因、CI記録の所在>
 残る工程: <残る監視と公開後の操作>
 再開位置: agent-toolkit:publish-changes/SKILL.md「CI修正」
 ```
@@ -78,8 +78,8 @@ CIの成功後に反映が中断した時は、「公開工程の続行不能か
 
 ```text
 CIの結果: CI成功
-CIで検証したcommit: <CIの対象commitの短縮OID（7文字以上）>
-ベースbranchのHEAD: <今回pushした公開単位の完全OID>
+CIで検証したcommit: <CIの対象コミットの短縮OID（7文字以上）>
+ベースbranchのHEAD: <今回プッシュした公開単位の完全OID>
 ```
 
 ほかの続行不能も同じ節に従って返す。

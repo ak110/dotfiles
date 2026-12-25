@@ -17,7 +17,7 @@ async def wait_for_shutdown(tasks: Iterable[asyncio.Task[Any]], *, timeout: floa
         if task in pending:
             task.cancel()
             task.add_done_callback(_consume_exception)
-            outcomes.append(TimeoutError("停止taskが期限内に終了しませんでした"))
+            outcomes.append(TimeoutError("停止タスクが期限内に終了しませんでした"))
         elif task.cancelled():
             outcomes.append(asyncio.CancelledError())
         elif (error := task.exception()) is not None:

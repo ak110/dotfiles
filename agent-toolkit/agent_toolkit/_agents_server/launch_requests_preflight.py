@@ -46,7 +46,7 @@ def _run_preflight_command(command: tuple[str, ...], cwd: str) -> tuple[str, str
         return (
             f"command={' '.join(command)} exit_code={completed.returncode} stderr={completed.stderr.strip()}",
             "未trustのmise設定が原因の場合は、委譲元で`mise trust`の要否を判断してから再実行する。"
-            "それ以外はstderrの原因を解消するか、`cwd`を変えて再実行する",
+            "それ以外は標準エラー出力の原因を解消するか、`cwd`を変えて再実行する",
         )
     return None
 

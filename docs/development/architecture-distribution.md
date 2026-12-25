@@ -5,14 +5,14 @@
 
 ## Codex向けの生成物
 
-Codex 0.154.0はプラグイン導入時にsourceをsnapshotするため、`agent-toolkit-codex/`は相対シンボリックリンクを含めず、実行資源を通常ファイルとして含める。
+Codex 0.154.0はプラグイン導入時にsourceをスナップショットするため、`agent-toolkit-codex/`は相対シンボリックリンクを含めず、実行資源を通常ファイルとして含める。
 作業ツリーの`.agents/plugins/marketplace.json`は開発用の`ak110-dotfiles-development`を公開する。
 通常更新が登録する`.local-plugin-marketplace/`は正規の`ak110-dotfiles`を公開し、プラグインIDを分ける。
-作業ツリーを開くだけで正規IDのcacheを置き換えないためである（[公開の設計](design-hosts.md#ローカル導入用marketplaceの公開)）。
+作業ツリーを開くだけで正規IDのキャッシュを置き換えないためである（[公開の設計](design-hosts.md#ローカル導入用マーケットプレイスの公開)）。
 
-Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展開せず、相対の`cwd`だけをplugin rootから解決する。
+Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展開せず、相対の`cwd`だけをプラグインルートから解決する。
 `cwd`のないserverは会話のcwdで起動する（Codex 0.170の`codex-mcp/src/plugin_config.rs`で確認）。
-そのためCodex向け`agents_server`は`cwd`をplugin rootに固定し、Claude Code向けの`${CLAUDE_PLUGIN_ROOT}`展開をCodexの起動契約へ流用しない。
+そのためCodex向け`agents_server`は`cwd`をプラグインルートに固定し、Claude Code向けの`${CLAUDE_PLUGIN_ROOT}`展開をCodexの起動契約へ流用しない。
 
 ## 導入の形態
 
@@ -21,6 +21,6 @@ Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展�
 
 ## OpenCodeの対話ホストへの導入
 
-OpenCodeはフックを登録しないため、`agent-toolkit.md`には最初に読むスキル`agent-toolkit-atk-mode`の案内と、plugin rootとスキル名の対応だけを置く。
-既存のグローバル`AGENTS.md`とClaude互換規範の読み込み順位、provider・permission・mcpなどの値は保ち、MCP登録とTS hook移植は導入の範囲に含めない。
+OpenCodeはフックを登録しないため、`agent-toolkit.md`には最初に読むスキル`agent-toolkit-atk-mode`の案内と、プラグインルートとスキル名の対応だけを置く。
+既存のグローバル`AGENTS.md`とClaude互換規範の読み込み順位、provider・permission・mcpなどの値は保ち、MCP登録とTSフック移植は導入の範囲に含めない。
 ホストが定める検出と読込の契約は[skills](https://opencode.ai/docs/skills/)と[rules](https://opencode.ai/docs/rules/)にある。

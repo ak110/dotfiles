@@ -45,7 +45,7 @@ def test_live_writer_at_recorded_root_avoids_listing_other_roots(
     _write_status_owner(tmp_path, "a-other", heartbeat=datetime.datetime.now(datetime.UTC), session_id="other")
 
     def unexpected_listing(*_args: object) -> list[str]:
-        pytest.fail("有効な書込主体を確認した後に全rootを列挙した")
+        pytest.fail("有効な書込主体を確認した後に全ルートを列挙した")
 
     monkeypatch.setattr(status_descendants, "list_root_session_ids", unexpected_listing)
     assert status_descendants.live_writer_holds_session("recovery-target", tmp_path, recorded_root="z-recorded")

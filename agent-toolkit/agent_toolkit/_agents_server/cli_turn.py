@@ -532,7 +532,7 @@ class CliTurnManager:
                 await self._notify_waiters()
         except asyncio.CancelledError:
             raise
-        except BaseException as exc:  # noqa: BLE001  # turn境界。失敗を起動結果かsessionへ記録する
+        except BaseException as exc:  # noqa: BLE001  # ターン境界。失敗を起動結果かセッションへ記録する
             if not initialized.done() and (session is None or session is continued):
                 initialized.set_exception(exc)
             elif session is not None:
@@ -688,7 +688,7 @@ def _record_failure(session: SessionState, error: BaseException, stderr_text: st
 
 
 def _send_prompt(process: asyncio.subprocess.Process, prompt: str) -> None:
-    """transportは`close`の後も、残りの本文を書き終えてからパイプを閉じる。
+    """トランスポートは`close`の後も、残りの本文を書き終えてからパイプを閉じる。
     書き込みの完了を待つと、CLIが本文を読む前に出力でパイプを埋めた時に互いに止まるため、待たずに標準出力の読
     み取りへ進む。 pyfltr: allow-comment(外部制約)
     """

@@ -9,7 +9,7 @@ on:
 permissions:
   actions: read
   contents: read
-# 呼び出し元のworkflowのenvは引き継がれない。
+# 呼び出し元のワークフローのenvは引き継がれない。
 env:
   # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
   PYTEST_TIMEOUT: "90"
@@ -49,7 +49,7 @@ jobs:
       - name: Python 3.15 pytest以外の検査
         id: pyfltr
         env:
-          # 比較元はcommon-ci-ownerがPRの基点か取得できるpush前のOID、無ければorigin/developとのmerge-baseに決める。
+          # 比較元はcommon-ci-ownerがPRの基点か取得できるプッシュ前のOID、無ければorigin/developとのmerge-baseに決める。
           CLAUDE_SETTINGS_BASE: ${{ inputs.compare_base }}
         # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
         run: pyfltr ci --disable=pytest,gitleaks,claude-plugin-validate,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
@@ -58,12 +58,12 @@ jobs:
         if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
         run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
       - name: 性能回帰の旧版対照と基点比較
-        # 旧版と基点の取り出しに全履歴が要るため、全履歴をcheckoutするこのjobで実行する（設計: docs/development/design-performance-regression.md）。
+        # 旧版と基点の取り出しに全履歴が要るため、全履歴をチェックアウトするこのジョブで実行する（設計: docs/development/design-performance-regression.md）。
         id: perf
         if: ${{ !cancelled() }}
         env:
           AGENT_TOOLKIT_PERF_BASE: ${{ inputs.compare_base }}
-        # container jobではrunner.tempがコンテナー内のパスと異なるため、記録先をstep出力で保存の手順へ渡す。
+        # コンテナージョブではrunner.tempがコンテナー内のパスと異なるため、記録先をステップ出力で保存の手順へ渡す。
         run: |
           set -euo pipefail
           export AGENT_TOOLKIT_WORK_RECORD="$RUNNER_TEMP/perf-work-linux.jsonl"

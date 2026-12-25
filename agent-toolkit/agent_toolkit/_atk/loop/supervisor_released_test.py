@@ -21,7 +21,7 @@ def test_an_orchestrator_released_while_waiting_is_woken_in_the_same_conversatio
     ops.released.add(orchestrator)
     supervisor.step(NOW + 1830, "gen-1")
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped
-    assert supervisor.state.failures == [], "失敗に数えない"
+    assert supervisor.state.failures == [], "失敗として扱わない"
     if shown is None:
         assert [session for session, _ in ops.sent] == [orchestrator], "照会で不明なら契機が無くても送って確かめる"
 

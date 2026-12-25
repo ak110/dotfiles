@@ -281,7 +281,7 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     detail["path"] = path
     detail["omitted_bytes"] = payload.get("omitted_bytes", 0)
     detail["started_at"] = None if detail["omitted_bytes"] else _started_at(engine, records)
-    # Codexのthread名はロールアウトの記録に無く、リモートホストの`session_index.jsonl`をヘルパーが読んで返す。
+    # Codexのスレッド名はロールアウトの記録に無く、リモートホストの`session_index.jsonl`をヘルパーが読んで返す。
     # pyfltr: allow-comment(外部制約)
     thread_name = payload.get("thread_name")
     detail["session_name"] = (

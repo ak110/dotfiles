@@ -1,4 +1,4 @@
-"""担当のプロセスが生きているかは、runnerが保持するOSのロックで判定する。
+"""担当のプロセスが生きているかは、ランナーが保持するOSのロックで判定する。
 プロセスが終わればOSが必ず放すため、PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
 pyfltr: allow-comment(判断の理由)
 """
@@ -54,6 +54,7 @@ from agent_toolkit._common.agents_db_reads import (
     records_conversations,
     result_waiting,
     rows,
+    rows_by_owner,
     runnable,
     same_worker,
     seat,
@@ -154,6 +155,7 @@ __all__ = [
     "records_conversations",
     "result_waiting",
     "rows",
+    "rows_by_owner",
     "runnable",
     "same_worker",
     "seat",

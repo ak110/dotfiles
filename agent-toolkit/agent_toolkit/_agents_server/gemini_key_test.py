@@ -133,7 +133,7 @@ for line in sys.stdin:
                 if billing.get("rejection") == "jsonrpc":
                     emit(id=message["id"],error={{"code":402,"message":"Payment Required"}})
                     continue
-                # 実機のagy acpは402をJSON-RPCのerrorでなく、警告文とend_turnで返す（2026-12-16のACPイベントログ）。
+                # 実機のagy acpは402をJSON-RPCのエラーでなく、警告文とend_turnで返す（2026-12-16のACPイベントログ）。
                 text = (
                     "⚠ agent executor error: generating and executing: Error 402, "
                     "Message: Your prepayment credits are depleted. Status: RESOURCE_EXHAUSTED"
@@ -259,7 +259,7 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
                 while not session.terminal:
                     await asyncio.sleep(0.01)
         assert session.status == "failed" and "HTTP 402" in str(session.error)
-        assert session.turn_seq == 1, "402は形式違反として次のturnで回復しない"
+        assert session.turn_seq == 1, "402は形式違反として次のターンで回復しない"
         assert usage_control.review_due()
         assert "credits" not in _refs()
         if trial == 0:

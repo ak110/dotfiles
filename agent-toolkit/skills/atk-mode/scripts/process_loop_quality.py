@@ -15,7 +15,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="保存済みの品質判定を期間で比較する")
     stages = parser.add_subparsers(dest="stage", required=True, help="候補の抽出、判定結果の保存、期間の集計を選ぶ")
     prepare = stages.add_parser("prepare")
-    prepare.add_argument("--manifest", type=pathlib.Path, metavar="PATH", required=True, help="振り返りbatchの実行記録")
+    prepare.add_argument("--manifest", type=pathlib.Path, metavar="PATH", required=True, help="振り返りバッチの実行記録")
     prepare.add_argument("--since", required=True, help="候補を取得する最も早い時刻。時差付きISO 8601")
     prepare.add_argument("--output", type=pathlib.Path, metavar="PATH", required=True, help="候補と欠測を書き出すJSONファイル")
     finalize = stages.add_parser(

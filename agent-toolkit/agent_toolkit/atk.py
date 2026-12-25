@@ -377,7 +377,7 @@ def _main(
         args.command = _PROCESSING_LIST_COMMAND
     args._saved_show_fields = _saved_show_fields
     if _is_wi_draft_preview(args):
-        # 原文のCRLFがWindowsのstdoutでCRCRLFへ変わるため、原稿表示では改行変換を止める。
+        # 原文のCRLFがWindowsの標準出力でCRCRLFへ変わるため、原稿表示では改行変換を止める。
         # pyfltr: allow-comment(外部制約)
         reconfigure = getattr(sys.stdout, "reconfigure", None)
         if reconfigure is not None:

@@ -34,6 +34,23 @@ UNLAYERED_RULES_SCRIPT = """() => [...document.styleSheets].flatMap(sheet => [..
   .map(rule => rule.cssText.slice(0, 120))"""
 
 
+# 取り消せない操作は名前で見分ける。回答の選択肢はWIの本文の文字がそのまま名前になり、タブは画面を選ぶだけなので除く。
+# 一覧の行のように独自の部品を持つボタンも、中身がデータなので見ない。 pyfltr: allow-comment(判断の理由)
+DANGER_ROLES_SCRIPT = """() => [...document.querySelectorAll('button')]
+  .filter(button => !button.closest('#answer-choices') && button.getAttribute('role') !== 'tab')
+  .filter(button => !button.className || /(^|\\s)button-/.test(button.className))
+  .map(button => ({label: button.textContent.trim() || button.getAttribute('aria-label') || '', part: button.className}))
+  .filter(({label, part}) => /削除|破棄|消去|停止|止め|置き換える|全解除|^解除/.test(label))
+  .filter(({part}) => !/(^|\\s)button-danger(-confirm)?(\\s|$)/.test(part))
+  .map(({label, part}) => `${label}: ${part || '部品なし'}`)"""
+
+# 共用の確認ダイアログのボタンは、次の確認か画面の移動で書き換わるので、開いた時にも見る。 pyfltr: allow-comment(判断の理由)
+DANGER_ROLES_ON_DIALOG_SCRIPT = f"""new MutationObserver(() => {{
+  const misused = ({DANGER_ROLES_SCRIPT})();
+  if (misused.length) window.reportMisusedDangerRoles(misused);
+}}).observe(document, {{subtree: true, attributeFilter: ['open']}});"""
+
+
 ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-actions > .ui-actions)')]
   .filter(group => group.getClientRects().length)
   .map(group => {

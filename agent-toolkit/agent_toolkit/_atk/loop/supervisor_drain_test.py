@@ -42,7 +42,7 @@ def test_drain_finishes_the_running_work_and_then_stops(tmp_path: pathlib.Path, 
     ops.remains = _IDLE
     assert supervisor.step(NOW + 100, "gen-1") == "continue", "担当の結果を届けてから止まる"
     assert "worker" in ops.sent[-1][1] and len(ops.sent) == 2
-    assert supervisor.step(NOW + 200, "gen-1") == "continue", "turnの途中では止まらない"
+    assert supervisor.step(NOW + 200, "gen-1") == "continue", "ターンの途中では止まらない"
 
     ops.status[orchestrator] = "completed"
     assert supervisor.step(NOW + 300, "gen-1") == "stop"
@@ -265,7 +265,7 @@ def test_a_stopping_place_leaves_open_messages_for_other_places(
     (supervisor.directory / "stop.json").write_text("{}", encoding="utf-8")
     message = put(notes, "どこかで行う")
 
-    assert supervisor.step(NOW + 100, "gen-1") == "continue", "turnの途中では止まらない"
+    assert supervisor.step(NOW + 100, "gen-1") == "continue", "ターンの途中では止まらない"
     assert not message_box.status(notes, message).delivered
     ops.status[orchestrator] = "completed"
     assert supervisor.step(NOW + 200, "gen-1") == "stop"

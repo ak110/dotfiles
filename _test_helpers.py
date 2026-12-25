@@ -312,7 +312,7 @@ def load_workflow_file(name: str) -> dict[str, object]:
 
 
 def load_workflow(name: str = "ci.yaml") -> dict[str, object]:
-    """呼び出す再利用workflowのjobも、同じ一覧へ加える。 pyfltr: allow-comment(判断の理由)"""
+    """呼び出す再利用ワークフローのジョブも、同じ一覧へ加える。 pyfltr: allow-comment(判断の理由)"""
     workflow = load_workflow_file(name)
     jobs = dict(workflow_jobs(workflow))
     for job in workflow_jobs(workflow).values():
@@ -478,11 +478,11 @@ public sealed class UpdateStageJob : IDisposable {
     public int ExitCode { get { return process.ExitCode; } }
     public void Stop() {
         if (!process.HasExited) process.Kill(true);
-        if (!process.WaitForExit(5000)) throw new TimeoutException("native Processが残っています");
+        if (!process.WaitForExit(5000)) throw new TimeoutException("ネイティブのProcessが残っています");
     }
     public string ReadOutput() {
         if (output == null) return "";
-        if (!output.Wait(5000)) throw new TimeoutException("native出力を回収できません");
+        if (!output.Wait(5000)) throw new TimeoutException("ネイティブの出力を回収できません");
         return output.Result + error.Result;
     }
     public string ReadDiagnostic() { return error.Result; }

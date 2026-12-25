@@ -1,5 +1,5 @@
-"""WIの共通処理のモジュール（`sync.py`・`entries.py`など）と`uwi_scan.py`の双方が本モジュールをimportする。
-両者は依存関係を持つため、状態集合をどちらかへ置くと循環importになる。 pyfltr: allow-comment(判断の理由)
+"""WIの共通処理のモジュール（`sync.py`・`entries.py`など）と`uwi_scan.py`の双方が本モジュールをインポートする。
+両者は依存関係を持つため、状態集合をどちらかへ置くと循環インポートになる。 pyfltr: allow-comment(判断の理由)
 """
 
 import typing
@@ -19,6 +19,13 @@ from agent_toolkit._common.wi_layout import (
 )
 
 WI_PRIORITY_KEY = "priority"
+UNDECIDED_REPO = "undecided.invalid/atk/undecided"
+"""行き先を決めていないAWIの`target_repo`。
+
+値を省くか新しいキーで表すと、更新前の`atk`が壊れたWIとして扱い、ほかのWIの処理を止める。
+登録されることのない名前（`.invalid`はRFC 2606の予約）にすると、更新前の版でも登録のないリポジトリ宛てとして一覧に残る。
+pyfltr: allow-comment(判断の理由)
+"""
 WI_LEGACY_LOW_KEY = "when_idle"
 type Priority = typing.Literal["high", "normal", "low"]
 WI_PRIORITIES: tuple[Priority, ...] = ("high", "normal", "low")

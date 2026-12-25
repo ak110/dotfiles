@@ -12,18 +12,18 @@ description: >
 
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・`実行レビュー`・取り込み・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
 レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`にある。
-枝で渡されたレーン（`取り込み待ち`）の受領、マージ用AWIの取り込み、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`にある。
+ブランチで渡されたレーン（`取り込み待ち`）の受領、マージ用AWIの取り込み、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`にある。
 
 ## 主な手順
 
 ### 選定とレーン分け
 
-`atk config repos list`の系統ごとに`公開後の確認`まで進める。
+`atk config repos list`のブランチごとに`公開後の確認`まで進める。
 AWIの選び方、割り当ての順、レーンへの分け方と準備は`agent-toolkit:process-wi/references/selection.md`に従う。
 
 ### 取り込み・公開を行える場所
 
-マージキューを使うリポジトリでは、統合先へ取り込むのはマージキュー担当だけで、レーンは枝で渡す。
+マージキューを使うリポジトリでは、統合先へ取り込むのはマージキュー担当だけで、レーンはブランチで渡す。
 ほかのリポジトリでは、マージ用AWIの選定・取り込み・公開は、公開担当の場所が未設定なら行ってよい。
 設定済みの時は、常駐なら自分が公開担当の場所の時、会話から起動したなら担当の常駐の停止を確かめた時に限る（同じ場所でも確かめる。応答なしや照会先なしは停止ではない）。
 公開担当の場所は`atk config repos list`、稼働は`atk wi process-loop status`で確かめる。
@@ -48,20 +48,20 @@ GitHubの単回実行の選定前と常駐の監査通知時は、`agent-toolkit
 
 レーンの`取り込み完了`を受けるたびに、公開を待たずに`agent-toolkit:publish-changes/SKILL.md`「ローカルの開発環境への反映」を始める（省く条件も同じ節にある）。
 単回実行は選定分のレーン完了後に公開する。
-常駐は取り込みのたびに`publication`で統合先（dotfilesでは`origin/develop`）へpushする。
+常駐は取り込みのたびに`publication`で統合先（dotfilesでは`origin/develop`）へプッシュする。
 定時便はプロジェクトの公開規範で自動起動の対象を確認する。
 dotfilesでは`docs/development/design-release.md`「定時便の開始と記録」に従う。
 自動起動の対象なら担当を重ねず、記録から未処理の原因を確認する。
 それ以外のリリースは締切の伝言ごとに未反映分とCI成功を確かめ、プロジェクトの公開規範で決める。
 進行を妨げる不具合の修正が未リリースなら緊急便を判定する。
 
-公開前に`atk run-script check-lane-publication`で未処置WI・未取り込み差分がないことを確かめる（統合先と同じbranchへ送る時は`--destination`系を付けず`--base`だけを渡す）。
+公開前に`atk run-script check-lane-publication`で未処置WI・未取り込み差分がないことを確かめる（統合先と同じブランチへ送る時は`--destination`系を付けず`--base`だけを渡す）。
 担当を移す時は元の場所で公開を終える。
 単回実行でも全件を処置済みで未取り込み差分がなく、使い終えたレーンの検証結果をレーンの外へ残す。
 `publication`の`回収するレーン`（直接公開は`publish-candidate`の`--lane-record`）に渡して送信後に回収し、残りは理由解消と`公開後の確認`の後に`atk lane delete --record <所有登録>`で回収する。
 
 公開担当の手順は`agent-toolkit:publish-changes/SKILL.md`に置き、CIの失敗は同書「CI修正」に従って直してから再投入する。
-公開担当とレーン担当が`ユーザー操作依頼:`を返したら、`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
+公開担当とレーン担当が`ユーザー操作依頼:`を返したら、`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのターンに通知する。
 公開後にしか確かめられない条件が残るAWIは、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を別のAWIに分けて採用する。
 
 ## 注意点
@@ -70,7 +70,7 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 
 - 単回実行では進行中と終了前に`atk wi list --pull`で新着を確かめ、回答・追加指示と、現物で確定した不良を同じ実行へ加える。
   不良は発生未観測や所要増を理由に先送りせず、`agent-toolkit:atk-mode`の先送り条件に当たるものだけ残す。
-  ツールのWI（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）と、直した不具合の残る経路（`agent-toolkit:exec-review/references/fix.md`「残る経路の指摘への対応」）は、直す費用と比べるそれぞれの基準に従う。
+  ツールのWI（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）と、直した不具合の残る箇所（`agent-toolkit:exec-review/references/fix.md`「残る箇所の指摘への対応」）は、直す費用と比べるそれぞれの基準に従う。
   同期失敗は新着なしとせず、担当中のWIは重複配分せず追送する。
 - 単回実行でWIを別の担当へ移す時は、旧担当の終了と、新担当が引き受けたことを確かめるまで移管を終えたと扱わない。
 - 担当が範囲外として報告した不具合は、メインが`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。

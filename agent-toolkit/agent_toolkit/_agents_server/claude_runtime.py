@@ -174,9 +174,9 @@ class ClaudeRuntime:
         self._forget_task(task)
 
     async def _disconnect_client(self, client: Any) -> None:
-        """取り消された実行では、SDKの切断処理が内部のcheckpointで例外を送出し、子プロセスの終了処理へ到達しないまま接続
+        """取り消された実行では、SDKの切断処理が内部のチェックポイントで例外を送出し、子プロセスの終了処理へ到達しないまま接続
         だけを閉じる。
-        このため切断は別taskで実行し、待機の側が取り消されてもそのtaskの実行を継続させる。
+        このため切断は別タスクで実行し、待機の側が取り消されてもそのタスクの実行を継続させる。
         pyfltr: allow-comment(外部制約)
         """
         task: asyncio.Task[None] = asyncio.create_task(self._close_client(client))

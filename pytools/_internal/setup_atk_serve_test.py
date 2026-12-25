@@ -46,7 +46,7 @@ class TestWantedService:
             toolkit_config.save_mutable_settings({"serve_service": saved})
         assert setup_atk_serve._wanted() is wanted
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="systemdのunitはLinuxだけが扱う")
+    @pytest.mark.skipif(sys.platform == "win32", reason="systemdのユニットはLinuxだけが扱う")
     def test_an_unwanted_host_loses_only_the_managed_service(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
@@ -72,7 +72,7 @@ class TestWantedService:
         assert setup_atk_serve.run().failure is None
         assert started
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="systemdのunitはLinuxだけが扱う")
+    @pytest.mark.skipif(sys.platform == "win32", reason="systemdのユニットはLinuxだけが扱う")
     @pytest.mark.parametrize(("by", "starts"), [("user", False), ("update", True)])
     def test_only_a_users_stop_survives_an_update(
         self,
@@ -513,7 +513,7 @@ class TestLegacyPlansViewerUnit:
 
         def unlink(self: pathlib.Path, **kwargs: typing.Any) -> None:
             if self == legacy:
-                raise PermissionError("unitファイルを削除する権限がない")
+                raise PermissionError("ユニットファイルを削除する権限がない")
             original_unlink(self, **kwargs)
 
         monkeypatch.setattr(setup_atk_serve.pathlib.Path, "unlink", unlink)

@@ -14,7 +14,7 @@ def main() -> None:
     outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description="レジストリキーを .reg 形式でエクスポートする")
     parser.add_argument("key", help="例: HKCU\\Software\\MyApp")
-    parser.add_argument("-o", "--output", type=pathlib.Path, help="出力先 (.reg)。未指定なら stdout")
+    parser.add_argument("-o", "--output", type=pathlib.Path, help="出力先 (.reg)。未指定なら標準出力")
     args = parser.parse_args()
     sys.exit(export_key(args.key, args.output))
 

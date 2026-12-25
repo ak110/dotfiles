@@ -22,7 +22,7 @@ from agent_toolkit._testing.wi_entry_files import write_awi
 
 
 @pytest.mark.windows
-@pytest.mark.skipif(sys.platform != "win32", reason="hookを所有するWindows Jobの終了が、所属プロセスを止める条件で確かめる")
+@pytest.mark.skipif(sys.platform != "win32", reason="フックを所有するWindows Jobの終了が、所属プロセスを止める条件で確かめる")
 @pytest.mark.timeout(120)
 def test_sync_started_by_a_hook_finishes_after_the_hook_job_ends(tmp_path, monkeypatch):
     notes = git_repository.init_repository(tmp_path / "notes")
@@ -42,7 +42,7 @@ def test_sync_started_by_a_hook_finishes_after_the_hook_job_ends(tmp_path, monke
         job.terminate()
     deadline = time.monotonic() + 60
     while background_sync.read_status(notes).get("state") != "synced":
-        assert time.monotonic() < deadline, "hookのJobと一緒に同期が止まった"
+        assert time.monotonic() < deadline, "フックのJobと一緒に同期が止まった"
         time.sleep(0.05)
 
 
@@ -70,7 +70,7 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
         git(tmp_path, "clone", str(remote), str(peer))
         git(peer, "config", "user.name", "WI Sync Test")
         git(peer, "config", "user.email", "wi@example.invalid")
-        (peer / "other.md").write_text("別のcloneの更新\n", encoding="utf-8")
+        (peer / "other.md").write_text("別のクローンの更新\n", encoding="utf-8")
         git(peer, "add", "other.md")
         git(peer, "commit", "-m", "peer")
 
@@ -116,7 +116,7 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
     assert ("local during fetch" in subjects) is during_fetch
     assert ("local during push" in subjects) is during_push
     if peer_after_fetch:
-        assert (notes / "other.md").read_text(encoding="utf-8") == "別のcloneの更新\n"
+        assert (notes / "other.md").read_text(encoding="utf-8") == "別のクローンの更新\n"
 
 
 @pytest.mark.parametrize("skip", [True, False])

@@ -109,7 +109,9 @@ class _Publication:
                 raise _Stopped("push") from error
         if not sent:
             if not self.args.skip_ci and (code := self._wait_ci("--write-baseline", *self._ci_target())):
-                report_failure(f"push前のCIの記録を作れない（wait-ciが終了{code}）", next_action=f"上の診断を解消し、{_RERUN}")
+                report_failure(
+                    f"プッシュ前のCIの記録を作れない（wait-ciが終了{code}）", next_action=f"上の診断を解消し、{_RERUN}"
+                )
                 raise _Stopped("baseline")
             self._send()
         self.state["pushed"] = True
@@ -132,7 +134,7 @@ class _Publication:
                 error = str(failure)
             if error:
                 report_failure(
-                    f"候補を送信できない{'（dry-run）' if options else ''}: {error}",
+                    f"候補を送信できない{'（ドライラン）' if options else ''}: {error}",
                     next_action=f"診断を解消し、{_RERUN}。公開先が進んでいたら、取り込んだ候補を検収し直し、新しい記録先で公開する",
                 )
                 raise _Stopped("push")
@@ -207,7 +209,7 @@ def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: 
     except (*_ERRORS, wait_ci_records.RunListError) as error:
         return f"判定不能（CIの状態を照会できない: {error}）"
     if ci.state is commit_ci.State.UNREGISTERED:
-        # マージキューを使うリポジトリは、引き渡しの枝をpushの前に手元で検証し、CIを動かさない場合がある。
+        # マージキューを使うリポジトリは、引き渡しのブランチをプッシュの前に手元で検証し、CIを動かさない場合がある。
         # pyfltr: allow-comment(判断の理由)
         if branch.startswith("handoff/") and merge_queue_settings.settings(work, args.candidate) is not None:
             return None
@@ -228,7 +230,7 @@ def _retention_reason(
     if not all(_records_head(body, head) for _, _, body in group):
         return f"判定不能（先端{head[:12]}がWIの記録と違い、別の作業が使っている場合がある）"
     if not _contains(work, branch, head, args.candidate):
-        return "未取り込み（公開した候補に入っていないcommitがある）"
+        return "未取り込み（公開した候補に入っていないコミットがある）"
     return _ci_in_use(args, work, branch, head) if ci_branch or branch.startswith("handoff/") else None
 
 
@@ -270,7 +272,7 @@ def _remove_published_branches(publication: _Publication) -> None:
             retained.append(f"- {branch}: {reason}")
     if retained:
         report_warning(
-            f"一時branchを{len(retained)}件残した:\n" + "\n".join(retained),
+            f"一時ブランチを{len(retained)}件残した:\n" + "\n".join(retained),
             next_action="「使用中」と「未取り込み」は操作が要らない（次の公開で自動で判定し直す）。"
             "「判定不能」が続くものだけ、理由の示すWIかCIを確かめる",
         )
@@ -286,7 +288,7 @@ def _run(publication: _Publication) -> str | None:
             _remove_published_branches(publication)
         except _ERRORS as error:
             report_warning(
-                f"一時branchを照合できない: {error}",
+                f"一時ブランチを照合できない: {error}",
                 next_action=for_error(error, hint="直さなくても、次の公開が自動で照合し直します"),
             )
     except _Stopped as stopped:
@@ -298,10 +300,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="atk run-script publish-candidate",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="公開前の照合、push、レーンの回収、CIの待機を続けて行い、結果のJSONを1行返す。\n"
+        description="公開前の照合、プッシュ、レーンの回収、CIの待機を続けて行い、結果のJSONを1行返す。\n"
         "終了0は全工程の完了、1は途中の停止（stopped_atが止まった工程を示す）。直した後に同じ引数で再実行すると、続きから進む。\n"
         "結果のci_exitは、0がCIの成功、5がCI定義なし、8がCI実行対象外で、どれも完了として扱う（5と8は手元の検証の成功と組で受理する）。",
-        epilog="実行例（取得済みのorigin/<branch>から、統合先と同じbranchへ送る）:\n"
+        epilog="実行例（取得済みのorigin/<branch>から、統合先と同じブランチへ送る）:\n"
         "  atk run-script publish-candidate -- --work-dir <作業ツリー> --repository <ホスト/所有者/名前> --branch <branch> "
         "--base <origin/<branch>の完全OID> --candidate <公開する完全OID> --record <新しい記録の絶対パス>\n"
         "回収するレーンがあれば--lane-record <所有登録>を足す。",
@@ -326,7 +328,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--pipeline-id",
         type=int,
         metavar="ID",
-        help="push後に自分で起動したGitLabの実行ID。同じ引数に足して再実行する",
+        help="プッシュ後に自分で起動したGitLabの実行ID。同じ引数に足して再実行する",
     )
     parser.add_argument(
         "--skip-ci",

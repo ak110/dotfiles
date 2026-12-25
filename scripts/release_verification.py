@@ -273,4 +273,4 @@ def verify(repo: pathlib.Path, head: str) -> None:
         else:
             source = "、環境を照合できる成功記録なし"
         action = "再利用" if reused else "実行"
-        print(f"{command}: {action}成功 (tree {tree}、pyfltr run {run_id}{source})", file=sys.stderr)
+        print(f"{command}: {action}成功 (ツリー {tree}、pyfltr run {run_id}{source})", file=sys.stderr)

@@ -152,7 +152,7 @@ async def test_reader_fit_does_not_guess_a_version(
 ) -> None:
     repository, base, head = _reader_repository(tmp_path)
     if obstacle == "uncommitted":
-        (repository / "guide.md").write_text("未commitの本文\n", encoding="utf-8")
+        (repository / "guide.md").write_text("未コミットの本文\n", encoding="utf-8")
     comparison = {
         "one-commit": base,
         "unknown-commit": f"{base}..{'f' * 40}",

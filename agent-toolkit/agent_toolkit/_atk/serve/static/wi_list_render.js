@@ -37,7 +37,7 @@ const DISPLAY_REASONS = {
   'rework-elsewhere': 'blocked',
 };
 
-// UWIの回答待ち、公開後の確認の公開待ち、枝を渡した場所の直し待ちも、依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。
+// UWIの回答待ち、公開後の確認の公開待ち、ブランチを渡した場所の直し待ちも、依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。
 // pyfltr: allow-comment(判断の理由)
 function blockedLabel(entry) {
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
@@ -244,7 +244,7 @@ function renderEntry(entry) {
   if (entry.merge_pending === true) appendChip(status, 'mergePending', '取り込み待ち').dataset.state = 'warning';
   const waiting = blockedLabel(entry);
   if (waiting) appendChip(status, 'blocked', waiting).dataset.state = 'warning';
-  if (entry.target_branch) appendChip(status, 'branch', entry.target_branch).title = `系統: ${entry.target_branch}`;
+  if (entry.target_branch) appendChip(status, 'branch', entry.target_branch).title = `ブランチ: ${entry.target_branch}`;
   if (entry.priority) appendChip(status, 'priority', entry.priority);
   if (entry.plan) appendChip(status, 'plan', 'plan');
   if (unanswered) appendChip(status, 'unanswered', 'unanswered').dataset.state = 'warning';
@@ -282,7 +282,7 @@ function hasNonStateFilters() {
   const query = buildQuery();
   return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
     query.has('target_repo') || query.has('target_branch') || query.has('source') ||
-    query.has('merge_pending') || query.has('cooldown');
+    query.has('merge_pending') || query.has('cooldown') || query.has('priority');
 }
 
 let emptyClearable = false;

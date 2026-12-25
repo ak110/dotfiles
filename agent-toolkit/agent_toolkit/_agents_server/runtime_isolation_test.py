@@ -125,7 +125,7 @@ async def test_handoff_path_reaches_both_backends(tmp_path: pathlib.Path, monkey
         setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "managed-state")
         monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", (None,))
         contract = tmp_path / "work-contract.md"
-        contract.write_text("目的: サーバーが用意した記録先を両backendへ渡す\n", encoding="utf-8")
+        contract.write_text("目的: サーバーが用意した記録先を両バックエンドへ渡す\n", encoding="utf-8")
         prompt, path = launch_requests.delegate_request(
             "調査", whole_contract_path=str(contract), launcher_session_id="handoff-test-owner"
         )

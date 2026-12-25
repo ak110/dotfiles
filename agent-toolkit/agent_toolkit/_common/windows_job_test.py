@@ -80,14 +80,14 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
 
 
 @pytest.mark.windows
-@pytest.mark.skipif(sys.platform != "win32", reason="元世代のWindows handleと別の所有プロセスを実物で照合する")
+@pytest.mark.skipif(sys.platform != "win32", reason="元世代のWindowsハンドルと別の所有プロセスを実物で照合する")
 def test_job_rejects_mismatched_handle_and_leaves_unrelated_process_alive(tmp_path):
     command = [sys.executable, "-c", late_descendant.held_source(tmp_path / "suspended.release")]
     with WindowsJob() as job, subprocess.Popen(command, creationflags=CREATE_SUSPENDED) as root:
         try:
             with subprocess.Popen(command, creationflags=CREATE_SUSPENDED) as unrelated:
                 try:
-                    with pytest.raises(OSError, match="handleとPIDが一致"):
+                    with pytest.raises(OSError, match="ハンドルとPIDが一致"):
                         job.assign_suspended(
                             int(cast(Any, unrelated)._handle),  # noqa: SLF001
                             root.pid,

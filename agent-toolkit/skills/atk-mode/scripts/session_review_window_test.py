@@ -65,7 +65,7 @@ def test_window_continuation_and_full_detail(tmp_path: pathlib.Path, capsys: pyt
     assert any(event.get("input", {}).get("command") == command_text for event in details)
 
     support.write_jsonl(transcript, [*entries, support.assistant_text("後から追記した発話")])
-    command = re.search(r"同じbundle・条件の続き: `([^`]+)`", document)
+    command = re.search(r"同じバンドル・条件の続き: `([^`]+)`", document)
     assert command is not None
     command_arguments = shlex.split(command[1])[4:]
     assert _run(command_arguments) == 0

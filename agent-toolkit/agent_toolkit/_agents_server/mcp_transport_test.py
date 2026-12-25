@@ -131,7 +131,7 @@ class _LaunchedServer:
     @staticmethod
     def _join_reader(reader: threading.Thread) -> None:
         reader.join(timeout=_LAUNCH_TIMEOUT)
-        assert not reader.is_alive(), "サーバーの読取threadが終了しませんでした"
+        assert not reader.is_alive(), "サーバーの読取スレッドが終了しませんでした"
 
     def _read_stdout(self) -> None:
         assert self.process.stdout is not None
@@ -234,7 +234,9 @@ def test_mcp_serves_tools_without_a_management_service(tmp_path: pathlib.Path, l
 
 @pytest.mark.cpu_limit(
     2.0,
-    reason=("実launcherの依存確認をwarmupと確認の2起動で比較し、両起動の資源回収まで検証する（Linux CI CPU合計最大0.852秒）。"),
+    reason=(
+        "実ランチャーの依存確認をwarmupと確認の2起動で比較し、両起動の資源回収まで検証する（Linux CI CPU合計最大0.852秒）。"
+    ),
 )
 def test_launcher_check_dependencies_exits_silently(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
 

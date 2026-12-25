@@ -8,14 +8,14 @@ pyfltrとpytilpackのPyPI照会は、タグのコミットにある`pyproject.to
 配布名を読めない、対象外の名前である、または照会に失敗した場合は、要否を確定せず、表示された未確認箇所を調べる。
 安定版タグがない場合も、新旧両方のPyPI配布名と他の公開先に既存成果物がないと確認できた場合に限って初回と表示する。
 
-実施のサブコマンドではdefault branch・未commitを点検し、未pushのcommitがあればpushする。
-固定対象のCIを待ち、 `release.yaml` を起動して同じコミットの結果を検収した後に、上流branchへfast-forwardする。
+実施のサブコマンドでは既定ブランチ・未コミットを点検し、未プッシュのコミットがあればプッシュする。
+固定対象のCIを待ち、 `release.yaml` を起動して同じコミットの結果を検収した後に、上流ブランチへfast-forwardする。
 
 ## Releaseの送受信の実装例
 
 `release.yaml` を使うリポジトリはlc・gv・glatasks・pyfltr・pytilpackである。
 `expected_sha` は必須の文字列入力で、 `EXPECTED_SHA` へ `${{ inputs.expected_sha }}`、 `RELEASE_BRANCH` へ既定ブランチ名を設定する。
-checkoutのrefは `${{ github.sha }}` となる。
+チェックアウトのrefは `${{ github.sha }}` となる。
 
 ```bash
 set -euo pipefail

@@ -99,6 +99,6 @@ async def test_budget_refusal_returns_to_the_same_wait(tmp_path: pathlib.Path, m
         assert (session.turn_seq, session.started_at, session.claude_connection) == (*turn, "subscription")
         assert session.usage_limit is not None and session.usage_limit.resets_at is not None and reset is not None
         assert abs(session.usage_limit.resets_at - reset) <= 1
-        assert "payg" not in connection_plan.failure_details(session), "予算の拒否を接続の失敗と数えない"
+        assert "payg" not in connection_plan.failure_details(session), "予算の拒否を接続の失敗とみなさない"
         assert session.api_error is not None and "週予算を超える" in session.api_error["payg_reason"]
         assert session.api_error["payg_check_at"]

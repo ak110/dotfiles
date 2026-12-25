@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """不具合の記録の`再発防止:`が、直し方の言い換えや今回だけの試験になっていないかを、書式の前後で比べる材料を作る。
 
-標本と判定は`review_eval_materials/prevention-records/samples.json`にあり、WIの本文はprivate-notesの固定のcommitから読む。
+標本と判定は`review_eval_materials/prevention-records/samples.json`にあり、WIの本文はprivate-notesの固定のコミットから読む。
 使い方は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「再発防止の記載の評価」にある。
 
 実行例:

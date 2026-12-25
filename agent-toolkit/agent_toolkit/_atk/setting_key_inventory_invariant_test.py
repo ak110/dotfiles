@@ -11,7 +11,7 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 __all__ = ["_isolate_platformdirs"]
 
 
-_MODEL_CONSUMER = "config.parse_unresolved_model_candidatesとorchestratorの候補解決"
+_MODEL_CONSUMER = "config.parse_unresolved_model_candidatesとオーケストレーターの候補解決"
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {
@@ -22,7 +22,7 @@ _SETTING_USES = {
     "gemini_payg_weekly_budget_usd": ("config_resolution.payg_budget_status", "Geminiの従量課金の上限を決める"),
     "claude_credits_env": ("claude_connectionの共有接続環境", "有限クレジットの認証と接続先を編集する"),
     "claude_payg_env": ("claude_connectionの共有接続環境", "従量課金APIの認証と接続先を編集する"),
-    "weekly_research_x_env": ("research_sources.x_token", "X APIの共有認証を編集する"),
+    "x_api_env": ("research_sources.x_token", "X APIの共有認証を編集する"),
     "protected_env_names": ("secret_values.collect", "環境独自の秘匿値を持つ変数を、会話へ入る前に伏せる対象へ足す"),
     "protected_values": ("secret_values.collect", "変数やファイルにない環境独自の秘匿値を、会話へ入る前に伏せる対象へ足す"),
     "execute_models": (_MODEL_CONSUMER, "実装で使うモデルの品質・料金を変える"),
@@ -54,9 +54,9 @@ _SETTING_USES = {
         "update_claude_settings・agent_launcher・orchestratorのCode Mode制御",
         "仕事環境等でClaude CodeのCode Modeを無効化する",
     ),
-    "codex_payg_provider": ("codex_connectionのprovider解決", "従量課金を許したproviderを指定する"),
+    "codex_payg_provider": ("codex_connectionのプロバイダー解決", "従量課金を許したプロバイダーを指定する"),
     "codex_credits_provider": (
-        "codex_connectionのprovider解決とconfig_resolution.connection_order",
+        "codex_connectionのプロバイダー解決とconfig_resolution.connection_order",
         "Codexの委譲先でクレジットを先に使い、--creditsの起動にも使うAPIプロバイダーを指定する",
     ),
     "repositories": ("config_settings.resolve_configured_repositories", "巡回と選定の対象を構成する"),

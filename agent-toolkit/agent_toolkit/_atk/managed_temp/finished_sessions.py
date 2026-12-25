@@ -343,7 +343,7 @@ class FinishedSessions:
                 except FileNotFoundError:
                     continue
             if not isinstance(raw, dict):
-                raise ValueError(f"登録がJSON objectではない: {session_id}")
+                raise ValueError(f"登録がJSONオブジェクトではない: {session_id}")
             if in_use:
                 texts.extend(_strings(raw))
             for prompt in _extract_prompts(raw):

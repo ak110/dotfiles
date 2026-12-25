@@ -52,7 +52,7 @@ def _check_subagent_kill(payload: dict, command: str) -> str | None:
 
 def _is_subagent(payload: dict) -> bool:
     if is_antigravity_payload(payload):
-        # Antigravityのhookの入力は、サブエージェントでも自身の会話IDだけを示す。 pyfltr: allow-comment(外部制約)
+        # Antigravityのフックの入力は、サブエージェントでも自身の会話IDだけを示す。 pyfltr: allow-comment(外部制約)
         return not managed_interrupt.interactive_antigravity(str(payload.get("session_id") or ""))
     return not _agent_id.is_main_agent_context(payload, {})
 

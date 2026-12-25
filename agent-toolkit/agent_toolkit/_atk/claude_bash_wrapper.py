@@ -1,4 +1,4 @@
-"""Bashツールは`bash -c`の本文を、shell-snapshotの`source`、SessionStartのhookが書いた環境の`export`行、本体の初期化、
+"""Bashツールは`bash -c`の本文を、shell-snapshotの`source`、SessionStartのフックが書いた環境の`export`行、本体の初期化、
 `eval`したユーザーのコマンド、cwdの記録（`pwd -P >|`）の順に組み立てる。
 agent-toolkitの`export`行は`$PATH`などの展開を含むため、本文全体を走査すると参照先を確定できない語になる。
 pyfltr: allow-comment(外部制約)

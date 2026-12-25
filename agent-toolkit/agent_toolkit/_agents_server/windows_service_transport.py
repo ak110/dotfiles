@@ -159,7 +159,7 @@ def _sid(handle: int) -> str:
         try:
             result = value.value
             if result is None:
-                raise OSError("token SIDを文字列へ変換できません")
+                raise OSError("トークンSIDを文字列へ変換できません")
             return result
         finally:
             kernel.LocalFree(ctypes.cast(value, ctypes.c_void_p))

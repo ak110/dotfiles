@@ -89,7 +89,7 @@ def test_stop_ends_an_orchestrator_that_keeps_resuming_its_turn(tmp_path: pathli
     late = NOW + 10 + 2 * supervisor_records.DELIVERY_DEADLINE_SECONDS
     assert supervisor.step(NOW + 10, "gen-1") == "continue"
     assert supervisor.step(late, "gen-1") == "continue"
-    assert not ops.sent and not ops.stopped, "モデルのturnが進む間は、中断も伝言もしない"
+    assert not ops.sent and not ops.stopped, "モデルのターンが進む間は、中断も伝言もしない"
 
     ops.held.add(orchestrator)
     assert supervisor.step(late + 10, "gen-1") == "stop"
@@ -291,7 +291,7 @@ def test_a_crash_after_pushing_the_mark_keeps_one_item(
 
     def claim(*args: Any, **kwargs: Any) -> message_box.View | None:
         real(*args, **kwargs)
-        raise Crash("印のpushの後")
+        raise Crash("印のプッシュの後")
 
     monkeypatch.setattr(message_box, "claim", claim)
     with pytest.raises(Crash):
@@ -504,7 +504,7 @@ def test_items_reach_a_busy_orchestrator_only_after_the_deadline(tmp_path: pathl
     supervisor.step(NOW + 10, "gen-1")
     ops.end("worker-b")
     supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS - 1, "gen-1")
-    assert not ops.sent, "期限前はturnの途中へ割り込まない"
+    assert not ops.sent, "期限前はターンの途中へ割り込まない"
     supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
     assert len(ops.sent) == 1 and "worker-a" in ops.sent[0][1] and "worker-b" in ops.sent[0][1]
     assert not supervisor.state.pending and supervisor.state.orchestrator == orchestrator
@@ -561,7 +561,7 @@ def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
     monkeypatch.setitem(NOTICES, "efficiency", ("変更した題名", "変更した案内"))
     standalone = _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
     supervisor.step(NOW + standalone - 1, "gen-1")
-    assert not ops.sent, "期限前はturnの途中へ割り込まない"
+    assert not ops.sent, "期限前はターンの途中へ割り込まない"
     supervisor.step(NOW + standalone, "gen-1")
     assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
     assert _periodic_keys(ops.sent[0][1]) == ["efficiency"]

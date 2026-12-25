@@ -65,22 +65,22 @@ def _finish() -> dict[str, str | bool]:
     value = os.environ.get(session_review.BATCH_ENV)
     if not value:
         raise next_action.ActionableError(
-            "finishはrun-skillが起動したbatch内で実行する",
+            "finishはrun-skillが起動したバッチ内で実行する",
             next_action="振り返りを始める場合は `atk run-skill agent-toolkit:review-session --args batch` を実行する",
         )
     writer = session_review.BatchWriter(pathlib.Path(value))
     batch = writer.load()
     if batch.status in {session_review.BatchStatus.COMPLETED, session_review.BatchStatus.RESOLVED}:
         raise next_action.ActionableError(
-            "確定済みbatchは更新できない",
+            "確定済みバッチは更新できない",
             next_action="保存済みの実行記録で確定結果を確認する",
         )
     try:
         unfinished = session_review_analysis.unfinished(writer.path, batch)
     except FileNotFoundError as error:
         raise _AnalysisIncomplete(
-            "batchの分析記録が無い",
-            next_action="同じbatch内で `atk run-script session-review-state -- prepare-analysis` を実行する",
+            "バッチの分析記録が無い",
+            next_action="同じバッチ内で `atk run-script session-review-state -- prepare-analysis` を実行する",
         ) from error
     if unfinished:
         raise _AnalysisIncomplete(
@@ -98,9 +98,9 @@ def _finish() -> dict[str, str | bool]:
                 error,
                 known=next_action.recover_from_failure(
                     component="報告用UWIの保存確認",
-                    evidence="batchの実行記録",
+                    evidence="バッチの実行記録",
                     first_step="保存先の読み取り権限とロックの保持状況を確かめる",
-                    retry="保存先を読み取れるようになってから同じbatch内でfinishを再実行する",
+                    retry="保存先を読み取れるようになってから同じバッチ内でfinishを再実行する",
                 ),
             ),
         ) from error
@@ -110,7 +110,7 @@ def _finish() -> dict[str, str | bool]:
     if gap is not None:
         raise next_action.ActionableError(
             gap.reason,
-            next_action="保存先を確認し、同じ実行IDの報告用UWIを保存・commitしてからbatch内でfinishを再実行する",
+            next_action="保存先を確認し、同じ実行IDの報告用UWIを保存・コミットしてからバッチ内でfinishを再実行する",
         )
 
     quality_preparation = next(
@@ -125,8 +125,8 @@ def _finish() -> dict[str, str | bool]:
         notes, batch.run_id, quality_preparation.get("notes_revision")
     ):
         raise _AnalysisIncomplete(
-            "準備した品質判定の添付がcommitされていない",
-            next_action="品質判定を既存の報告用UWIへ添付し、同じbatchでfinishを実行する",
+            "準備した品質判定の添付がコミットされていない",
+            next_action="品質判定を既存の報告用UWIへ添付し、同じバッチでfinishを実行する",
         )
     try:
         manifest = writer.analyze()
@@ -154,11 +154,13 @@ def _decide_lines(prepared: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True, help="待ちの照会、範囲の成功確定、batch分析完了の記録。")
+    commands = parser.add_subparsers(dest="command", required=True, help="待ちの照会、範囲の成功確定、バッチ分析完了の記録。")
     show = commands.add_parser("show")
-    show.add_argument("--target", nargs=2, metavar=("HOST", "ID"), help="指定セッションの処理済み位置とbatchの所有を確認する。")
-    commands.add_parser("prepare-analysis", help="同じbatchの分析記録が無ければ雛形を作る。")
-    commands.add_parser("finish", help="報告の保存を確かめ、batch分析の完了を記録する。範囲の確定は起動元が行う。")
+    show.add_argument(
+        "--target", nargs=2, metavar=("HOST", "ID"), help="指定セッションの処理済み位置とバッチの所有を確認する。"
+    )
+    commands.add_parser("prepare-analysis", help="同じバッチの分析記録が無ければ雛形を作る。")
+    commands.add_parser("finish", help="報告の保存を確かめ、バッチ分析の完了を記録する。範囲の確定は起動元が行う。")
     complete = commands.add_parser("complete")
     complete.add_argument("--prepared", required=True, metavar="PATH", help="成功したprepareの1行JSONを保存したファイル。")
     args = parser.parse_args(argv)
@@ -172,8 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "prepare-analysis":
             if not (value := os.environ.get(session_review.BATCH_ENV)):
                 raise next_action.ActionableError(
-                    "batchのmanifestが未指定",
-                    next_action="同じbatch内でprepare-analysisを実行する",
+                    "バッチのマニフェストが未指定",
+                    next_action="同じバッチ内でprepare-analysisを実行する",
                 )
             writer = session_review.BatchWriter(pathlib.Path(value))
             result = {"batch_analysis": str(session_review_analysis.ensure(writer))}
@@ -197,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if isinstance(error, _AnalysisIncomplete) else 2
     except (OSError, ValueError, KeyError, TypeError) as error:
         recovery = (
-            "batchの実行記録を確認し、読めない場合はログを保全して起動元へ返す"
+            "バッチの実行記録を確認し、読めない場合はログを保全して起動元へ返す"
             if args.command == "finish"
             else "--preparedの準備結果と元記録を確認し、成功した準備結果で再実行する"
         )

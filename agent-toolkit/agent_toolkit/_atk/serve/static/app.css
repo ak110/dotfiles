@@ -126,6 +126,17 @@
 }
 
 
+/* ボタンは、押すと起きることの役割で選ぶ。
+   button-primary: 主な操作。その画面・ダイアログ・フォームで次に行うことの1つ（保存・送信・追加、元に戻せる却下の確定）。
+   button-secondary: 補助の操作。元に戻せる変更（保留、連携や通知の解除、1つの値を入れ直せば戻る解除、外す）、移動、再取得、キャンセル。
+   button-danger: 取り消せない操作の入口。記録・登録・書いた文を消すか、この画面の操作では元に戻せない（WIの削除、受け付けの停止、一時指定の全解除、守る指示の解除）。押したら確認のダイアログを開く。
+   button-danger-confirm: その確認のダイアログで実行する側。confirm_dialog.jsのconfirmActionならdanger: trueで選ぶ。
+   失うものがある時だけ確認のダイアログを開く入口（入力した本文がある時だけ開く「最新の内容を読み込む」）は、button-secondaryにする。確認で実行する側はbutton-danger-confirmのまま。
+   button-text: 一覧の行の中に繰り返し並ぶ軽い操作（button-iconと組み合わせる）。
+   閉じる印は、ダイアログがui-dialog-close、通知がui-notice-dismissとui-toast-close。
+   状態で役割が入れ替わるボタンは、状態を描く処理で部品も選び直す（wi_detail_controls.jsの「送信」と「確認した」、process_loop_drain.jsの停止と再開）。
+   画面の試験は、ダイアログが開いた時と試験の終わりに、名前がserve_layout_guard.pyのDANGER_ROLES_SCRIPTの語に合うボタンだけを確かめる。ほかの言葉で名付けた取り消せない操作は、その語を足す。
+   pyfltr: allow-comment(判断の理由) */
 @layer components {
 .button-primary {
   font-weight: var(--weight-button);

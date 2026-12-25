@@ -139,7 +139,7 @@ def main() -> None:
     reason = "このrunが共通CIを所有します。"
     if os.environ["RELEASE_PULL_REQUEST"] == "true":
         owns = False
-        reason = "release PR: release branchのpushが共通CIを所有します。release branchのCI結果を確認してください。"
+        reason = "リリースPR: リリースブランチのプッシュが共通CIを所有します。リリースブランチのCI結果を確認してください。"
     elif os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] in {
         "refs/heads/master",
         "refs/heads/develop",
@@ -149,7 +149,7 @@ def main() -> None:
             if os.environ["GITHUB_REF"] == "refs/heads/master":
                 if (run := _reusable_release_run(repository, sha)) is not None:
                     owns = False
-                    reason = f"同じ内容を全体検証済み: release branchのCI {run['html_url']} を再利用する。"
+                    reason = f"同じ内容を全体検証済み: リリースブランチのCI {run['html_url']} を再利用する。"
             else:
                 base = ci_scope.compare_base("push", sha)
                 valid = re.fullmatch(r"[0-9a-f]{40}", base) and base.strip("0")

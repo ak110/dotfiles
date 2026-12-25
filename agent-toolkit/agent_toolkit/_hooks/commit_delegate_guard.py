@@ -1,7 +1,7 @@
-"""commitのpre-commit hook（prekなど）は未stageの変更を退避し、hookの間だけ作業ツリーをindexの内容へ戻す。
+"""コミットのpre-commitフック（prekなど）は未ステージの変更を退避し、フックの間だけ作業ツリーをインデックスの内容へ戻す。
 同じ作業ツリーで稼働中の委譲先は、その間に古い内容で試験やアプリを動かし、偽の失敗になる。
-共有状態の全体か一部を読めない時と、commitする会話を識別できないか親子関係へ対応付けられないときは止めずに警告する。
-止めると、委譲先であるレーン担当の自分のcommitまで止まり、元の害より重くなるためである。
+共有状態の全体か一部を読めない時と、コミットする会話を識別できないか親子関係へ対応付けられないときは止めずに警告する。
+止めると、委譲先であるレーン担当の自分のコミットまで止まり、元の害より重くなるためである。
 pyfltr: allow-comment(外部制約)
 """
 
@@ -76,14 +76,15 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
         return Finding(warning=unreadable_warning)
     if own is None:
         return Finding(
-            warning="commitするセッションを識別できないため、同じ作業ツリーで稼働中の委譲先が自分の委譲先かを確かめていません: "
+            warning="コミットするセッションを識別できないため、"
+            "同じ作業ツリーで稼働中の委譲先が自分の委譲先かを確かめていません: "
             + ", ".join(session for session, _label in candidates)
         )
     blocking = tuple((session, label) for session, label in candidates if not own_conversations.isdisjoint(chains[session]))
     if blocking or (directory / f"{own}.json").exists() or agents_db.seat(own) is not None:
         return Finding(blocking=blocking, warning=unreadable_warning)
     return Finding(
-        warning=f"commitするセッション（{own}）を共有状態の親子関係へ対応付けられないため、"
+        warning=f"コミットするセッション（{own}）を共有状態の親子関係へ対応付けられないため、"
         "同じ作業ツリーで稼働中の次のセッションが自分の委譲先かを確かめていません: "
         + ", ".join(session for session, _label in candidates)
     )

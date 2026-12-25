@@ -88,7 +88,7 @@ def _wi_trailers(tree: pathlib.Path, include: str, exclude: str) -> set[str]:
 
 def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, rows: typing.Iterable[lane_treatments.Row]) -> None:
     """一部の成果を外す再レビューは正しい手順で、前回の記録は`previous_integration`へ移して 検証からやり直す。
-    止めるのは、外したcommitの`WI:`が採用を指定したWIを指し、再レビューしたHEADの側に 同じWIのcommitがない場合で、統
+    止めるのは、外したコミットの`WI:`が採用を指定したWIを指し、再レビューしたHEADの側に 同じWIのコミットがない場合で、統
     合先に成果のないWIを採用する誤りを防ぐ。 pyfltr: allow-comment(判断の理由)
     """
     if _lane_records.is_ancestor(tree, previous, reviewed):
@@ -122,13 +122,14 @@ def _check_range(
     ]:
         raise ValueError(
             Check.MISTAKE.explain(
-                "処置を終えていないinbox・holdのWIのcommitが取り込み範囲にある:\n"
+                "処置を終えていないinbox・holdのWIのコミットが取り込み範囲にある:\n"
                 + "\n".join(f"- {wi.describe()}" for wi in idle)
                 + "\n次の操作: この取り込みで扱うWIは`atk wi start-processing`で着手し"
                 "（holdのWIの着手にはユーザーの指示が要る）、"
                 "レーンの割当（`atk lane create --wi`）へ加える"
                 "（公開後の確認だけが残るなら、`atk wi check-after-release <AWI>`で分けてから採用する）。"
-                "扱わないWIのcommitは承認HEADの取り込み範囲から外して再レビューする。いずれも同じ`atk lane submit`を再実行する"
+                "扱わないWIのコミットは承認HEADの取り込み範囲から外して再レビューする。"
+                "いずれも同じ`atk lane submit`を再実行する"
             )
         )
 
@@ -226,7 +227,7 @@ def _changed_while_checking(head: str, current: str) -> ValueError:
 
 
 def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: bool) -> str:
-    """ほかの担当がmergeの前後に足したcommitは、確かめていないため取り込まない。 pyfltr: allow-comment(判断の理由)"""
+    """ほかの担当がマージの前後に足したコミットは、確かめていないため取り込まない。 pyfltr: allow-comment(判断の理由)"""
     try:
         _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
     except ValueError as error:
@@ -234,10 +235,10 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: boo
         if not conflicts:
             raise
         raise ActionableError(
-            f"統合先（{base}）のレーンへのmergeが競合した: {'、'.join(conflicts.splitlines())}。"
+            f"統合先（{base}）のレーンへのマージが競合した: {'、'.join(conflicts.splitlines())}。"
             f"競合はレーンの作業ツリーに残した: {worktree}",
             next_action=(
-                "レーンの作業ツリーで競合を解消してcommitし、"
+                "レーンの作業ツリーで競合を解消してコミットし、"
                 f"{_PREPARE_AFTER_CONFLICT if prepares else _RESUME_AFTER_CONFLICT}{_REVIEW_AFTER_CONFLICT}"
             ),
         ) from error
@@ -316,7 +317,7 @@ def _check_input(
             "指定の検査に合格した。この合格はproject_verificationの検査の合格を含まない。"
             "project_verificationの各argvをレーンの作業ツリーで実行し、成功してから--check-onlyを外す"
             if contained
-            else "指定の検査に合格した。統合先が先に進んでいるため、先に統合先をmergeして検証するか、"
+            else "指定の検査に合格した。統合先が先に進んでいるため、先に統合先をマージして検証するか、"
             "--check-onlyを外してコマンドに取り込みを任せる"
         ),
     }
@@ -450,7 +451,8 @@ def _finalize(
     note = (
         f"統合先を変えずに完了した（レーンの先端 {head[:7]}）"
         if no_merge
-        else f"実行レビューを通し、{record['base_branch']}へ取り込んだ（{state['integrated_head'][:7]}。pushはまだ含まない）"
+        else f"実行レビューを通し、{record['base_branch']}へ取り込んだ（{state['integrated_head'][:7]}。"
+        "プッシュはまだ含まない）"
     )
     operations = {
         row["name"]: (

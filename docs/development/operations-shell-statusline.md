@@ -9,15 +9,15 @@
 ## claude-statusline配布バイナリのビルド来歴を検証する
 
 GitHub Releaseから取得したバイナリが、公開タグのコミットからビルドされたことを検証できる。
-`develop`かrelease branch（`release/<名前>`）へのpushで動く`ci.yaml`が、そのコミットをビルドして来歴を署名する。
+`develop`かリリースブランチ（`release/<名前>`）へのプッシュで動く`ci.yaml`が、そのコミットをビルドして来歴を署名する。
 `release-rust-binaries.yaml`は、成功した同じCI実行からバイナリを取得し、そのコミットに付けたタグのReleaseへ公開する。
 
-ReleaseはクレートのGitツリーごとに試験版と正式版がそれぞれ最大1つあり、`develop`からは`claude-statusline-develop-`で始まる試験版、release branchからは`claude-statusline-`で始まる正式版を、`master`へのマージより前に公開する。
+ReleaseはクレートのGitツリーごとに試験版と正式版がそれぞれ最大1つあり、`develop`からは`claude-statusline-develop-`で始まる試験版、リリースブランチからは`claude-statusline-`で始まる正式版を、`master`へのマージより前に公開する。
 コミットから求める時、タグの末尾のOIDは`git rev-parse <コミット>:rust/claude-statusline`の出力である。
 2026年12月25日までのReleaseのタグは`statusline-v<版>`で、同じ手順で検証できる。
 
 GitHub CLIを `gh auth login` または `GH_TOKEN` で認証する。
-dotfilesのcheckoutで、`tag` に検証するReleaseのタグを指定して実行する（タグは`gh release list --repo ak110/dotfiles`で選ぶ）。
+dotfilesのチェックアウトで、`tag` に検証するReleaseのタグを指定して実行する（タグは`gh release list --repo ak110/dotfiles`で選ぶ）。
 
 ```bash
 (
@@ -34,7 +34,7 @@ dotfilesのcheckoutで、`tag` に検証するReleaseのタグを指定して実
 )
 ```
 
-同じバイナリは複数のコミットの来歴を持つため、`--limit`で全件を取得し、Releaseのコミットの来歴と照合する。
+同じバイナリは複数のコミットの来歴を持つため、`--limit`で全件を取得し、Releaseのコミットの来歴があることを確かめる。
 両方の検証が成功したことを出力で確かめる。
 [リポジトリの証明一覧](https://github.com/ak110/dotfiles/attestations)も参照できる。
 来歴証明の導入前に公開したリリースは対象外である。

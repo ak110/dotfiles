@@ -123,7 +123,7 @@ class ManagerBase:
 
     def _finish_resource_release(self, session_id: str, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and (error := task.exception()) is not None:
-            _LOG.error("保持期限に到達したsessionの資源解放に失敗しました: %s", error, exc_info=error)
+            _LOG.error("保持期限に到達したセッションの資源解放に失敗しました: %s", error, exc_info=error)
         elif self._resource_release_tasks.get(session_id) is task:
             del self._resource_release_tasks[session_id]
 

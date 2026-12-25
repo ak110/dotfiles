@@ -6,14 +6,14 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 
 | 内容 | 置き場所 | 読む契機 |
 | --- | --- | --- |
-| 品質原則、硬い制約、ユーザー方針、用語、手段の選び方 | `agent-toolkit:atk-mode/SKILL.md`（毎回読むので、全場面で使うものだけを置く） | 作業前とセッションの圧縮後 |
+| 2つの原則とその注意、手段の選び方、用語 | `agent-toolkit:atk-mode/SKILL.md`（毎回読むので、全場面で使うものだけを置く） | 作業前とセッションの圧縮後 |
 | 作業場面ごとの目的・主な手順・注意点 | `<スキル名>/SKILL.md`（内部スキルは`user-invocable: false`） | 起動条件成立時 |
 | 特定ホスト・分岐・書式例など条件付き仕様 | `<スキル名>/references/*.md` | `SKILL.md`の読込条件成立時 |
 | 委譲先の共通制約と役割別契約 | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:delegate/roles/<役割名>.{parent,subagent}.md` | 委譲起動時 |
 
 ### 最初に読む規範を届ける方法
 
-- Claude Code・Codex・AntigravityのメインはSessionStart hookと圧縮後通知、OpenCodeは`instructions`設定が`agent-toolkit:atk-mode`の読込を案内する。
+- Claude Code・Codex・AntigravityのメインはSessionStartフックと圧縮後通知、OpenCodeは`instructions`設定が`agent-toolkit:atk-mode`の読込を案内する。
 - `agents_server`委譲先は起動の本文で`agent-toolkit:delegate/references/subagent.md`と`<役割名>.subagent.md`を受け取り、ホスト組み込み委譲先は依頼文の絶対パス指定で読む。
 
 ### 配送範囲表
@@ -30,10 +30,12 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 上の表に加えて、担当の種類ごとに起動時に届く手順書は次のとおりである。
 両方の表にない規範は、担当が自分で開いた時だけ届く。
 レーン担当は、一覧の説明を見てスキルを開くことがほぼない（2026-12-24〜25のcirceの37会話で、ツールの呼び出し3,125回のうち`Skill`は5回）。
+開かせたいスキルは、担当が起動時に受け取る手順書に、開く時とともに名指しする。
+レーンと実装の担当は`agent-toolkit:process-wi/references/lane.md`冒頭の表、実行レビューは`agent-toolkit:exec-review/references/reviewer.md`の手順2に置く。
 
 | 担当 | 起動時に届く規範 | 注意 |
 | --- | --- | --- |
-| レーン担当（`exec`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:process-wi/references/lane.md` | 9つの原則は、`agent-toolkit:process-wi/references/lane.md`冒頭に抜き出した決まりだけが届く |
+| レーン担当（`exec`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:process-wi/references/lane.md` | 2つの原則とその注意は、`agent-toolkit:process-wi/references/lane.md`冒頭に抜き出した決まりだけが届く |
 | 実装担当・レビュー修正担当・CI修正担当（`exec`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:delegate/references/exec-worker.md` | `agent-toolkit:process-wi/references/lane.md`は、`agent-toolkit:delegate/references/exec-worker.md`の読込表の指示で自分で開く |
 | 自由本文の委譲 | `agent-toolkit:delegate/references/subagent.md` | 品質基準は、依頼文が名指しした分だけが届く |
 | オーケストレーター（スーパーバイザーが起動） | `agent-toolkit:process-loop/SKILL.md`と起動の案内 | `atk-mode`は案内に名前が出るだけで、開かれないことが多い |

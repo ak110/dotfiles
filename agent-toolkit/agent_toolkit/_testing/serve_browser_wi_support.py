@@ -413,7 +413,7 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     assert all(labels) and len(required) == len(labels)
     visited = {"detail-close-button"}
     await page.locator("#detail-close-button").focus()
-    for _ in range(len(required) + 4):
+    for _ in range(len(required) + 5):
         await page.keyboard.press("Tab")
         focused = await page.evaluate("""() => {
           const element = document.activeElement;

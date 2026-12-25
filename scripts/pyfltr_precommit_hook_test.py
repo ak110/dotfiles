@@ -269,7 +269,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
     return repo, marker
 
 
-@pytest.mark.skipif(os.name != "posix", reason="期限付きcommitと仮想環境のシンボリックリンクを使用する")
+@pytest.mark.skipif(os.name != "posix", reason="期限付きコミットと仮想環境のシンボリックリンクを使用する")
 @pytest.mark.timeout(60)
 def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     tmp_path: pathlib.Path, occupied_slots: tuple[dict[str, str], Callable[[], None]], monkeypatch: pytest.MonkeyPatch
@@ -290,7 +290,7 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     result = run(static)
     assert result.returncode == 0, result.stdout + result.stderr
     assert (tmp_path / "static.json").is_file()
-    result = run(["git", "commit", "-m", "通常のcommit"])
+    result = run(["git", "commit", "-m", "通常のコミット"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert (tmp_path / "short-ran").is_file()
 
@@ -320,7 +320,7 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
         "20",
         "--",
         "-m",
-        "期限付きcommit",
+        "期限付きコミット",
     ]
     result = run(timed)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -353,7 +353,7 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     assert not heavy.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="実Git hookと仮想環境のシンボリックリンクを使用する")
+@pytest.mark.skipif(os.name != "posix", reason="実Gitフックと仮想環境のシンボリックリンクを使用する")
 @pytest.mark.parametrize("branch", ["lane", "develop", "master", "main", None])
 def test_commit_skips_pytest_and_preserves_unstaged_changes(
     tmp_path: pathlib.Path, occupied_slots: tuple[dict[str, str], Callable[[], None]], branch: str | None

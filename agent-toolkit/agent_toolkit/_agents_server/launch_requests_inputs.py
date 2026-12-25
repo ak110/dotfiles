@@ -133,7 +133,7 @@ def resolve_input_contracts(task_document: pathlib.Path) -> list[tuple[pathlib.P
             next_action=(
                 for_error(
                     error,
-                    hint="指定した役割文書と同じplugin rootで、"
+                    hint="指定した役割文書と同じプラグインルートで、"
                     "役割を`起動対象:`に挙げる契約と入力の節を修復し、入力説明を確認する",
                 )
             ),

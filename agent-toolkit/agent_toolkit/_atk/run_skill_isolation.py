@@ -124,7 +124,7 @@ def validate_queue(notes: pathlib.Path) -> None:
     names = set(_git(notes, "remote").splitlines())
     routes = _git(notes, "config", "--get-regexp", r"^(branch\..*\.(remote|pushremote)|remote\.pushdefault)$", missing=(1,))
     if any(line.partition(" ")[2] not in names | {"."} for line in routes.splitlines()):
-        raise ValueError(Check.DATA.explain("観測用キューの同期先は登録したローカルremoteで指定する"))
+        raise ValueError(Check.DATA.explain("観測用キューの同期先は登録したローカルリモートで指定する"))
     for url in set(_remote_urls(notes)):
         path = _local_remote(url, notes)
         if (
@@ -135,7 +135,7 @@ def validate_queue(notes: pathlib.Path) -> None:
             or (common := _common_dir(path)) is None
             or not _inside(common, root)
         ):
-            raise ValueError(Check.DATA.explain("観測用キューのfetch先とpush先は試行領域内の裸のGitリポジトリに限る"))
+            raise ValueError(Check.DATA.explain("観測用キューのフェッチ先とプッシュ先は試行領域内のベアリポジトリに限る"))
 
 
 def _login_home() -> pathlib.Path:

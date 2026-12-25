@@ -5,7 +5,7 @@ pwsh -NoProfile -NonInteractive -Command 'Import-Module PSScriptAnalyzer -ErrorA
 mapfile -d '' -t scripts < <(git ls-files -z -- '*.ps1')
 mapfile -d '' -t templates < <(git ls-files -z -- '*.ps1.tmpl')
 if [[ ${#scripts[@]} == 0 ]]; then
-    echo "検査するPowerShellスクリプトが見つかりません。checkoutとリポジトリの構成を確認してください。" >&2
+    echo "検査するPowerShellスクリプトが見つかりません。チェックアウトとリポジトリの構成を確認してください。" >&2
     exit 1
 fi
 bash scripts/run-psscriptanalyzer.sh "${scripts[@]}"

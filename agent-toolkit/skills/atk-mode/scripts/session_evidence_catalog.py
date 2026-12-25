@@ -251,14 +251,14 @@ def _catalog_scan(
     boundary: datetime.datetime,
 ) -> _CatalogScan | dict[str, Any]:
     if not root.is_dir():
-        return _error_event(f"カタログrootが実在するディレクトリでない: {root}", next_action=_CATALOG_ROOT_NEXT_ACTION)
+        return _error_event(f"カタログルートが実在するディレクトリでない: {root}", next_action=_CATALOG_ROOT_NEXT_ACTION)
     resolved_root = root.resolve()
     paths = sorted(resolved_root.glob("**/*.jsonl"))
     if runtime == "codex":
         paths = [path for path in paths if path.name.startswith("rollout-")]
     if not paths:
         return _error_event(
-            f"カタログrootから{runtime}記録を判別できない: {resolved_root}", next_action=_CATALOG_ROOT_NEXT_ACTION
+            f"カタログルートから{runtime}記録を判別できない: {resolved_root}", next_action=_CATALOG_ROOT_NEXT_ACTION
         )
     loaded: dict[str, _CollectedRecord] = {}
     path_items: dict[Path, _CollectedRecord] = {}
@@ -283,7 +283,7 @@ def _catalog_scan(
         path_items[path.resolve()] = item
     if not loaded:
         return _error_event(
-            f"カタログrootから{runtime}記録を判別できない: {resolved_root}", next_action=_CATALOG_ROOT_NEXT_ACTION
+            f"カタログルートから{runtime}記録を判別できない: {resolved_root}", next_action=_CATALOG_ROOT_NEXT_ACTION
         )
 
     children: dict[str, list[str]] = {session_id: [] for session_id in loaded}

@@ -71,7 +71,7 @@ def test_non_directory_root_is_reported_as_a_warning(tmp_path: pathlib.Path, ind
     entries, warning = plans_local_scan.scan_files(root, "local-host")
 
     assert not entries
-    assert warning == "rootがディレクトリではありません"
+    assert warning == "ルートがディレクトリではありません"
 
 
 @pytest.mark.asyncio

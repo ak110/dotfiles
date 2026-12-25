@@ -35,7 +35,7 @@ async def server_status(request: Request, thread: str, server: str) -> dict[str,
     """会話とサーバー名を指定して1つのMCPの状態を返す。
 
     Codex 0.170は`serverName`を省くと設定済みの全MCPを、`threadId`を省くと指定したMCPを新しく起動して破棄する。
-    省いていた間は会話の開始・resume・daemon復旧のたびに全MCPが余分に起動した（2026-11-19、sthenoのCodexのログで観測）。
+    省いていた間は会話の開始・resume・デーモン復旧のたびに全MCPが余分に起動した（2026-11-19、sthenoのCodexのログで観測）。
     pyfltr: allow-comment(判断の理由)
     """
     response = await request("mcpServerStatus/list", {"threadId": thread, "serverName": server})

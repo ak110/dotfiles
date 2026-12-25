@@ -56,7 +56,7 @@ _ENDS = Property(
 _REFUSED_NOT_ASKED = Property(
     "断られた起動の結果を尋ねない",
     "終了待ちの間は、満員で断られて受付に記録のない起動の結果を尋ねない",
-    "起動していない監査役を失敗と数え、不要な警告を出す",
+    "起動していない監査役を失敗とみなし、不要な警告を出す",
 )
 _ACCEPTED_COLLECTED = Property(
     "受け付けられた監査役を引き取る",
@@ -107,7 +107,7 @@ class _DrainExplorer(Explorer):
             ):
                 self.violate(_ACCEPTED_COLLECTED.violated("受け付けられた監査役の起動の結果を尋ねずに捨てた"), child)
             if child.world.asked_refused:
-                self.violate(_REFUSED_NOT_ASKED.violated("満員で断られた起動の結果を尋ね、失敗と数えた"), child)
+                self.violate(_REFUSED_NOT_ASKED.violated("満員で断られた起動の結果を尋ね、失敗とみなした"), child)
             orchestrators = [s for s in child.world.sessions.values() if s.role == "orchestrator" and s.status == "running"]
             if outcome != "stop" or not child.world.disabled or drain.read(self.directory) is not None:
                 self.violate(_ENDS.violated("残る仕事がなくなっても、サービスを無効にして止まらなかった"), child)
@@ -579,7 +579,7 @@ MUTANTS = Mutants(
             "引き受けられた起動も取り下げたとみなして、次を起動する。",
             supervisor_explorer_support.OWNED,
             (Swap(sv.Supervisor, "_withdraw_launch", lambda _real: lambda *_args: True),),
-            detail="誰も持たないorchestratorの会話が残った",
+            detail="誰も持たないオーケストレーターの会話が残った",
         ),
         Mutant(
             "handoff-starts-agent",
@@ -658,7 +658,7 @@ MUTANTS = Mutants(
             _REFUSED_NOT_ASKED,
             (Swap(sv.Supervisor, "_audit", _forget_refusal),),
             ("test_draining_place_stops_exactly_when_the_work_is_done",),
-            detail="満員で断られた起動の結果を尋ね、失敗と数えた",
+            detail="満員で断られた起動の結果を尋ね、失敗とみなした",
         ),
         Mutant(
             "drain-drops-accepted-audit",

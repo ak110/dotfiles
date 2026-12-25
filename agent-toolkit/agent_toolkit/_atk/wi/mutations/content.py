@@ -435,7 +435,7 @@ def _cmd_edit(
         previous_commit = before[0].get("target_commit") if before is not None else None
         if previous_commit is not None and details.get("target_commit") is None:
             _outcome.report_info(
-                f"宛先リポジトリか系統の変更で旧target_commit {previous_commit} を除いた。"
+                f"宛先リポジトリかブランチの変更で旧target_commit {previous_commit} を除いた。"
                 "調べ直した基点を記録するには--draft-base BRANCH OIDを指定する"
             )
         _add.print_entry_details(details)

@@ -220,7 +220,7 @@ def test_lane_findings_splits_later_rounds_by_previous_round_categories() -> Non
             _row(2, "区分: 前回の見落とし\nB"),
             _row(2, "区分: 修正に起因\nC"),
             _row(2, "区分: 前回から残存\n元の指摘: 行1\n取り下げ", withdrawn),
-            _row(5, "表だけにあるround"),
+            _row(5, "表だけにあるラウンド"),
         ]
     )
     result = lane_findings(lane, [table])

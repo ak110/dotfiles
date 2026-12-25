@@ -35,7 +35,7 @@ from agent_toolkit._git import remote as _git_remote
 type RepairKind = Literal["frontmatter"]
 
 RELEASE_WAIT_LIMIT = datetime.timedelta(days=7)
-"""別の場所からの公開を取得していない時や、公開の前にcommitを作り直した時は、手元の判定が公開待ちのまま変わらない。
+"""別の場所からの公開を取得していない時や、公開の前にコミットを作り直した時は、手元の判定が公開待ちのまま変わらない。
 pyfltr: allow-comment(判断の理由)
 """
 RELEASE_WAIT = "release-pending"

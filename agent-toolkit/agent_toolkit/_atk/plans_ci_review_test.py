@@ -83,7 +83,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         "2",
         "exec-review",
         "sample.py:2",
-        f"再帰失敗の指摘（原因commit: {second_cause_oid}）",
+        f"再帰失敗の指摘（原因コミット: {second_cause_oid}）",
         "仕様",
     )
     _review_table.record_decision(working, 2, repair_decision())
@@ -92,7 +92,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         "2",
         "exec-review",
         "sample.py:2",
-        f"再帰失敗の指摘（原因commit: {second_cause_oid}）",
+        f"再帰失敗の指摘（原因コミット: {second_cause_oid}）",
         review_bodies.response_body("2回目の修正済み"),
         "",
     )

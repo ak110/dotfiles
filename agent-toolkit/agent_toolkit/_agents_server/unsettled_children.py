@@ -42,7 +42,7 @@ def _without_tracked_agents(result: dict[str, Any]) -> dict[str, Any]:
     error = result.get("error")
     if not isinstance(error, dict) or not isinstance(tracked := error.get(resume_waits.UNOBSERVED_SESSIONS_KEY), list):
         return result
-    # Codexの子threadは担当のDBにないため、欄に残す。 pyfltr: allow-comment(外部制約)
+    # Codexの子スレッドは担当のDBにないため、欄に残す。 pyfltr: allow-comment(外部制約)
     threads = [identifier for identifier in tracked if not agents_db.is_agent_id(identifier)]
     kept = {**error, resume_waits.UNOBSERVED_SESSIONS_KEY: threads}
     if not threads:

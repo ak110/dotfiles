@@ -433,7 +433,7 @@ def _probe_model(orchestrator: str) -> str:
         )
     model = {"claude": "haiku", "codex": "luna"}.get(orchestrator)
     if model is None:
-        raise ValueError(Check.MISTAKE.explain(f"軽量可用性プローブに対応しないengine: {orchestrator}"))
+        raise ValueError(Check.MISTAKE.explain(f"軽量可用性プローブに対応しないエンジン: {orchestrator}"))
     return _config.resolve_catalog([(orchestrator, model, _PROBE_EFFORT)])[0][1]
 
 
@@ -654,10 +654,10 @@ def _probe_candidate_owned(
             _console_title.set_console_title(context.title)
         _notify(
             context,
-            f"モデル候補の可用性判定に失敗しました（engineを起動できません: {error}）: {candidate}",
+            f"モデル候補の可用性判定に失敗しました（エンジンを起動できません: {error}）: {candidate}",
             "次の候補を試す。全候補が失敗した場合は`atk config usage`で工程別の候補と利用許可を確認する",
         )
-        return None, (orchestrator, 1, f"engineを起動できません: {error}")
+        return None, (orchestrator, 1, f"エンジンを起動できません: {error}")
     if context.title is not None:
         _console_title.set_console_title(context.title)
     if result.returncode == 0:
@@ -676,7 +676,7 @@ def _probe_candidate_owned(
             f"{orchestrator}の利用上限（{usage_limit.limit_type or '種類不明'}）。設定に従い解除を待たず次の候補を評価する"
         )
     reason = f"exit code {result.returncode}"
-    reason = f"{reason}; engine診断: {diagnostic}" if diagnostic else f"{reason}; engineの診断出力はありません"
+    reason = f"{reason}; エンジン診断: {diagnostic}" if diagnostic else f"{reason}; エンジンの診断出力はありません"
     _notify(
         context,
         f"モデル候補の可用性判定に失敗しました（{reason}）: {candidate}",

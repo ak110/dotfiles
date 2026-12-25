@@ -23,7 +23,7 @@ function withinLimit(rows: readonly SessionMessage[]): boolean {
   return rows.reduce((sum, row) => sum + size(row), 0) <= KEPT_CHARS;
 }
 
-// `handle`の付いた行を返すと、実行中に届いた入力とhookの通知（行には現れない添付）も本体が一緒に残すため、本文の形を読
+// `handle`の付いた行を返すと、実行中に届いた入力とフックの通知（行には現れない添付）も本体が一緒に残すため、本文の形を読
 // み取らない。 pyfltr: allow-comment(外部制約)
 function unansweredRows(messages: readonly SessionMessage[]): { rows: readonly SessionMessage[]; omitted: boolean } {
   let from = messages.findLastIndex((row) => row.role === "assistant") + 1;
@@ -56,7 +56,7 @@ function schedule($: EngineInterface, state: CompactState): void {
           $.ui.toast(compactionNotices.noTerminal());
           return;
         }
-        // $.session.compact()は自身の呼び出しとして再入扱いになり要約モデルが動くため、置換hookへ届く/compactを使う。
+        // $.session.compact()は自身の呼び出しとして再入扱いになり要約モデルが動くため、置換フックへ届く/compactを使う。
         // pyfltr: allow-comment(外部制約)
         await $.command.run({ command: "compact" });
         compacted = true;

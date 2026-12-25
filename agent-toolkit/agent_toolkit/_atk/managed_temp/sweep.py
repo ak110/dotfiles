@@ -747,7 +747,7 @@ def sweep_managed_temp(
     force: bool = False,
     retry_trials: typing.Callable[[pathlib.Path], list[pathlib.Path]] | None = None,
 ) -> SweepResult:
-    """一時rootを指定しない場合に使う場所は`atk`だけが作成する場所であり、所有の検証なしに回収してもユーザーのディレクト
+    """一時ルートを指定しない場合に使う場所は`atk`だけが作成する場所であり、所有の検証なしに回収してもユーザーのディレクト
     リを巻き込まない（2026年10月2日のユーザーの判断）。 pyfltr: allow-comment(判断の理由)
     """
     now_ns = _now_ns(now)

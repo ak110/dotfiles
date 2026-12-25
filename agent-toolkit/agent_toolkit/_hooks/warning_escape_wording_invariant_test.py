@@ -36,10 +36,10 @@ def test_warnings_do_not_leave_the_decision_to_the_receiver() -> None:
         for number, line in _candidate_lines(path)
         if _ESCAPE.search(line)
     ]
-    assert found == [], "当たらないと判断した時は根拠を`hook通知への対応:`の行に書かせる文面にする"
+    assert found == [], "当たらないと判断した時は根拠を`フック通知への対応:`の行に書かせる文面にする"
 
 
 def test_pattern_detects_known_escape_wording() -> None:
     assert _ESCAPE.search("逸脱の報告に当たるか、行の内容が足りるかは担当が判断せよ。")
     assert _ESCAPE.search("候補と結論の妥当性は担当が判断してください。")
-    assert not _ESCAPE.search("当たらないと判断した時は、根拠を`hook通知への対応:`の行に書け。")
+    assert not _ESCAPE.search("当たらないと判断した時は、根拠を`フック通知への対応:`の行に書け。")

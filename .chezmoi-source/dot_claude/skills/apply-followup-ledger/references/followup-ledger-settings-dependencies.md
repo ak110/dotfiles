@@ -42,7 +42,7 @@
 - 当てはまる条件: pnpmを使い、導入・CI・更新手順にCorepackを前提とする記述がある
 - 適用方法: gv・lcの導入例を基に初回導入とpnpm自身のバージョン管理を分け、setup・hook・CI・監査・更新から同じバージョンを使うように移行する
 - 参照先: `github.com/ak110/gv`と`github.com/ak110/lc`の`mise.toml`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`
-- 適用済みの見分け方: Corepackなしで導入でき、`packageManager`とlock先頭のバージョンの記録が一致し、`pnpm self-update`が両方を更新し、公開待機が維持される
+- 適用済みの見分け方: Corepackなしで導入でき、`packageManager`とロック先頭のバージョンの記録が一致し、`pnpm self-update`が両方を更新し、公開待機が維持される
 
 ## 依存の定期脆弱性監査を加える
 
@@ -51,7 +51,7 @@
 - 内容: 配布物と開発用依存の監査対象、定期実行、結果の確認先をそろえる
 - 理由: 依存を変更しない期間に公表された脆弱性も検出する
 - 当てはまる条件: 外部パッケージに依存し、定期監査に含まれない依存がある
-- 適用方法: 使用するパッケージ管理系ごとに監査対象を列挙し、定期・手動起動のworkflowと方針を用意し、検出と監査自体の失敗を区別する
+- 適用方法: 使用するパッケージ管理系ごとに監査対象を列挙し、定期・手動起動のワークフローと方針を用意し、検出と監査自体の失敗を区別する
 - 参照先: `github.com/ak110/pyfltr`の`docs/guide/recommended.md`「依存の脆弱性監査の有効化（任意）」と、`github.com/ak110/gv`・`github.com/ak110/lc`の`.github/workflows/audit.yaml`
 - 適用済みの見分け方: scheduleと手動起動があり、実行時・開発用の監査対象と結果の確認先が開発文書に記され、未実行や取得失敗を成功にしない
 
@@ -77,15 +77,15 @@
 - 参照先: `github.com/ak110/gv`の`pnpm-workspace.yaml`、`pnpm-lock.yaml`、`patches/braces@3.0.3.patch`
 - 適用済みの見分け方: 該当勧告の修正が全解決先へ適用され、上書き・パッチに理由と撤去条件があり、脆弱性の放置を防ぐため監査除外だけを修正済みの根拠にしていない
 
-## 遅延importの方針をRuffで確かめる
+## 遅延インポートの方針をRuffで確かめる
 
 - 項目ID: ruff-lazy-import-policy
 - 実施日: 2026年10月
-- 内容: Ruff 0.17以降のTID254・TID255を、プロジェクトの遅延import方針へ対応付ける
+- 内容: Ruff 0.17以降のTID254・TID255を、プロジェクトの遅延インポート方針へ対応付ける
 - 理由: 遅延指定の列挙し忘れと即時解決を、方針に応じて検出する
-- 当てはまる条件: Pythonコードで遅延importや`__lazy_modules__`の使い方を定めている
-- 適用方法: TID254と`require-lazy`で列挙方針をチェックし、即時解決も禁止する場合はTID255が抑制されない別設定で調べ、必要な通常importだけに理由付きの例外を置く
-- 参照先: `github.com/ak110/pytilpack`の`pyproject.toml`と、`docs/development/architecture.md`の依存の向きとimportを説明する節
+- 当てはまる条件: Pythonコードで遅延インポートや`__lazy_modules__`の使い方を定めている
+- 適用方法: TID254と`require-lazy`で列挙方針をチェックし、即時解決も禁止する場合はTID255が抑制されない別設定で調べ、必要な通常インポートだけに理由付きの例外を置く
+- 参照先: `github.com/ak110/pytilpack`の`pyproject.toml`と、`docs/development/architecture.md`の依存の向きとインポートを説明する節
 - 適用済みの見分け方: 実際に使うRuffのバージョンと設定が方針に合い、列挙の抜けがある入力を拒否し、即時解決を禁じる方針ならその入力も拒否する
 
 ## Python 3.15に対応する

@@ -40,7 +40,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         logger.warning(
             log_format.format_status(
                 _TAG,
-                f"cacheディレクトリを解決できないためスキップ: {error}。"
+                f"キャッシュディレクトリを解決できないためスキップ: {error}。"
                 f"キャッシュの整理を見送り、処理は継続します。{cache_root}のアクセス権を確認してupdate-dotfilesを再実行してください。",
             )
         )
@@ -104,7 +104,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     with contextlib.suppress(OSError):
         removing_root.rmdir()
     if held:
-        logger.info("plugin cache: 参照中のキャッシュ %d 件を保持。参照終了後の通常更新で自動整理します。", held)
+        logger.info("プラグインキャッシュ: 参照中のキャッシュ %d 件を保持。参照終了後の通常更新で自動整理します。", held)
     return post_apply_outcome.PostApplyOutcome(
         changed=unregistered or removed > 0,
         deferred=held > 0,
@@ -145,7 +145,7 @@ def _unregister_vanished_projects() -> bool:
         if common.write_settings_hybrid(
             _INSTALLED_PLUGINS_PATH, data, data | {"plugins": kept}, source=source, check_source=True
         ):
-            logger.info(log_format.format_status(_TAG, f"存在しない作業ツリーのpluginの登録 {removed} 件を削除"))
+            logger.info(log_format.format_status(_TAG, f"存在しない作業ツリーのプラグインの登録 {removed} 件を削除"))
             return True
     logger.info(
         log_format.format_status(
@@ -183,9 +183,9 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
         logger.warning(
             log_format.format_status(
                 _TAG,
-                f"plugin一覧を読み込めないためキャッシュの整理を見送り、処理は継続します: {error}。"
+                f"プラグイン一覧を読み込めないためキャッシュの整理を見送り、処理は継続します: {error}。"
                 f"{_INSTALLED_PLUGINS_PATH}のJSONと読取権限を確認し、"
-                "Claude Codeでplugin一覧を正常に読み込める状態にしてからupdate-dotfilesを再実行してください。",
+                "Claude Codeでプラグイン一覧を正常に読み込める状態にしてからupdate-dotfilesを再実行してください。",
             )
         )
         return None
@@ -194,7 +194,7 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
         logger.warning(
             log_format.format_status(
                 _TAG,
-                "plugin一覧の構造が想定と異なるためキャッシュの整理を見送り、処理は継続します。"
+                "プラグイン一覧の構造が想定と異なるためキャッシュの整理を見送り、処理は継続します。"
                 f"{_INSTALLED_PLUGINS_PATH}の内容とClaude Codeのバージョンを添えてdotfilesの作者へ報告してください。",
             )
         )

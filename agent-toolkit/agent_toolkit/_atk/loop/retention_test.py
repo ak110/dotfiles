@@ -49,7 +49,7 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
     ops.end("worker-a")
     supervisor.step(NOW + 120, "gen-1")
     pending = [item["body"] for item in supervisor.state.pending]
-    assert len(pending) == 1, "後任のturnの実行中は配達しない"
+    assert len(pending) == 1, "後任のターンの実行中は配達しない"
 
     later = NOW + 8 * DAY
     old = later - 7 * DAY - 1

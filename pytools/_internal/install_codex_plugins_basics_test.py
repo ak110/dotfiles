@@ -23,14 +23,14 @@ if args[:3] == ["plugin", "marketplace", "list"]:
 elif args[:3] == ["plugin", "marketplace", "add"]:
     registered.touch()
 elif args[:2] == ["plugin", "list"]:
-    # marketplaceを指定しない一覧はリモートカタログへ接続するため、不達の経路を模して失敗させる。
+    # マーケットプレイスを指定しない一覧はリモートカタログへ接続するため、不達の経路を模して失敗させる。
     if "--marketplace" not in args:
         print("Warning: failed to list remote marketplace plugins", file=sys.stderr)
         raise SystemExit(1)
     marketplace = args[args.index("--marketplace") + 1]
     print(json.dumps({"installed": [item for item in state.values() if item["marketplaceName"] == marketplace]}))
 elif args[:2] == ["plugin", "add"]:
-    assert registered.exists(), "marketplace登録が必要"
+    assert registered.exists(), "マーケットプレイス登録が必要"
     name = args[2].split("@")[0]
     cache = root / "codex/plugins/cache/ak110-dotfiles" / name
     if cache.exists():

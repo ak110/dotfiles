@@ -19,7 +19,7 @@ SOURCE = "github-submission"
 ACCEPT_CHOICE = "取り込む"
 DECLINE_CHOICE = "取り込まない"
 _REPOSITORY = re.compile(r"github\.com/([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)", re.ASCII | re.IGNORECASE)
-_REGISTRATION_ACTION = "`atk config repos list`で対象リポジトリの登録、GitHub投稿取り込みと系統の設定を確認してください。"
+_REGISTRATION_ACTION = "`atk config repos list`で対象リポジトリの登録、GitHub投稿取り込みとブランチの設定を確認してください。"
 _SAVE_ACTION = (
     "`atk config get private_notes`で保存先を調べ、書き込み権限と、そのディレクトリでの`git status`の出力を確認してください。"
 )
@@ -232,7 +232,7 @@ def check_and_submit(
         )
         if not candidates:
             return ImportResult(enabled=True)
-        with _with_diagnosis("リポジトリの系統設定", _REGISTRATION_ACTION):
+        with _with_diagnosis("リポジトリのブランチ設定", _REGISTRATION_ACTION):
             branch_settings = config_repositories.branch_settings(settings)
             registry = {} if branch_settings is None else {repo_id: branch_settings}
             target_branch = branches.resolve_for_save(repo_id, branch, registry)

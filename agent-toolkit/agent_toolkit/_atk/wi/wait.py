@@ -127,7 +127,7 @@ def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
         while True:
             stamp = index_stamp(index)
             if stamp is None:
-                raise OSError(f"Git indexの変更目印を取得できない: {index}")
+                raise OSError(f"Gitインデックスの変更目印を取得できない: {index}")
             if stamp != previous:
                 matches = _matches(notes, names, args.target_repo, baseline)
                 if matches:

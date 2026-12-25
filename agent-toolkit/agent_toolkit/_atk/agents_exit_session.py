@@ -19,9 +19,6 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import process_identity
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.delegated_session import is_delegated
-lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
-lazy from agent_toolkit._common import completion_exit, transcript
 
 type LaneCleanup = Callable[[pathlib.Path | None], dict[str, Any]]
 
@@ -445,74 +442,9 @@ def main(repo: pathlib.Path | None = None, *, lane_cleanup: LaneCleanup) -> int:
     return 0
 
 
-_COMPLETION_RETRY = (
-    "送信の成功（ok: true）を確かめた後、別のツール呼び出しで atk agents-exit-session --after-completion を実行してください。"
-)
-_COMPLETION_MISSING_NEXT_ACTION: dict[completion_exit.MissingDelivery, str] = {
-    "failed": "このターンの完了報告の送達に失敗しました。送達結果のエラーを解消し、" + _COMPLETION_RETRY,
-    "previous-turn": (
-        "前のターンの完了報告では自動終了できないため、このターンの完了報告が未送信なら送信してください。" + _COMPLETION_RETRY
-    ),
-    "missing-copy": (
-        "完了報告の送達は成功しましたが、この会話の本文のコピーを確認できません。本文は再送しないで、/exitで終了してください。"
-    ),
-    "unconfirmed": (
-        "今の記録では送達の成功を確認できません。送信と終了要求を同じREPLスクリプトに置いた場合は、"
-        "スクリプトの完了を待ってください。送達結果を確認し、未送信と分かったら完了報告を送信してください。" + _COMPLETION_RETRY
-    ),
-}
-
-
-def request_completion_exit() -> int:
-    launch = os.environ.get(completion_exit.LAUNCH_ENV, "")
-    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    path = completion_exit.state_path(launch)
-    if path is None:
-        print("自動終了しない: 対象のランチャーから起動していない")
-        return 0
-    if completion_exit.DISABLE_ENV in os.environ or "AGENT_TOOLKIT_DELEGATED_SESSION" in os.environ:
-        print("自動終了しない: 無効化設定があるか、委譲セッションである")
-        return 0
-    target = identify_current_host()
-    paths = function_hook_paths(session)
-    try:
-        if target is None or target.host != "claude" or paths is None:
-            print("自動終了しない: 対象のClaude Code会話を識別できない")
-            return 0
-        marker, _ = paths
-        if marker.read_text(encoding="utf-8") != "ready" or marker.stat().st_mtime <= target.create_time:
-            print("自動終了しない: 現在の会話にFunction hooksの読込目印がない")
-            return 0
-        record = completion_exit.record_path(session)
-        entries = transcript.read_transcript_entries(str(record)) if record is not None else []
-        delivered = completion_exit.current_reports(entries, session=session)
-        if not delivered:
-            reason = completion_exit.missing_delivery(entries)
-            print(f"自動終了しない: {_COMPLETION_MISSING_NEXT_ACTION[reason]}")
-            return 0
-        if record is not None and not is_delegated(os.environ) and claim_unresolved_correction_hold(session, str(record)):
-            print(
-                f"自動終了しない: {HOLD_REASON}\n次の操作: {HOLD_NEXT_ACTION}"
-                "送達済みの完了報告は再送せず、明示終了だけをやり直してください。"
-            )
-            return 0
-        completion_exit.write_state(path, {"status": "requested", "session": session, "call": next(reversed(delivered))})
-    except OSError as error:
-        print(f"自動終了しない: 読込目印または状態ファイルを処理できない: {error}")
-        return 0
-    print("ターンの終了時に自動終了を判定します。追加のツールを呼ばず、通常どおりターンを終えてください。")
-    return 0
-
-
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    options = parser.add_mutually_exclusive_group()
-    options.add_argument(
-        "--after-completion",
-        action="store_true",
-        help="送達済みの完了報告と結び付けて自動終了を求める。直近の発話の未処理の是正を確認した場合は一度だけ終了しない",
-    )
-    options.add_argument("--repo", type=pathlib.Path, help="登録外資源の回収基準となる、確認済みの統合先worktree")
+    parser.add_argument("--repo", type=pathlib.Path, help="登録外資源の回収基準となる、確認済みの統合先worktree")
 
 
 def dispatch(args: argparse.Namespace, *, lane_cleanup: LaneCleanup) -> int:
-    return request_completion_exit() if args.after_completion else main(args.repo, lane_cleanup=lane_cleanup)
+    return main(args.repo, lane_cleanup=lane_cleanup)

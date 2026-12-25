@@ -70,19 +70,19 @@ class AppServerManager(
     codex_replies.CodexRepliesMixin,
     codex_notifications.CodexNotificationsMixin,
 ):
-    """Codex App Serverと共有session状態を管理する。
+    """Codex App Serverと共有セッション状態を管理する。
 
-    App Serverは委譲sessionごとに起動し、そのsessionの開始・継続・再開・中断を所有する接続へ送る。
-    App Serverはthreadごとのstdio MCPサーバーを子孫として起動し、購読解除の後も猶予の間は生存させる
+    App Serverは委譲セッションごとに起動し、そのセッションの開始・継続・再開・中断を所有する接続へ送る。
+    App Serverはスレッドごとのstdio MCPサーバーを子孫として起動し、購読解除の後も猶予の間は生存させる
     （2026-10-16にCodex CLI 0.163.0で観測）。
-    このためsessionの資源解放は、所有するApp Serverと子孫の終了を確認して完了とする。
+    このためセッションの資源解放は、所有するApp Serverと子孫の終了を確認して完了とする。
     pyfltr: allow-comment(判断の理由)
     """
 
     START_FAILURE_EXCLUDES_CANDIDATE: typing.ClassVar[bool] = False
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = True
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = True
-    """`turn/interrupt`はturnの識別子を要するため、中断の要求はturnの開始を待ってから送る。
+    """`turn/interrupt`はターンの識別子を要するため、中断の要求はターンの開始を待ってから送る。
     pyfltr: allow-comment(外部制約)
     """
 

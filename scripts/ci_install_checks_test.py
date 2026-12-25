@@ -54,7 +54,7 @@ def test_linux_distribution_check(tmp_path: Path, missing: str) -> None:
     assert process.returncode == (1 if missing else 0), process.stderr
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Linux導入jobのGNU timeoutで検証する")
+@pytest.mark.skipif(os.name == "nt", reason="Linux導入ジョブのGNU timeoutで検証する")
 @pytest.mark.parametrize(("command_tail", "expected"), [("sleep 30", 124), ("exit 23", 23), ("exit 0", 0)])
 def test_linux_install_phase_keeps_bounded_redacted_diagnostics(tmp_path: Path, command_tail: str, expected: int) -> None:
     process = subprocess.run(

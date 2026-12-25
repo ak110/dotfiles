@@ -31,7 +31,7 @@ def _select_in_ci(repo: pathlib.Path, output: pathlib.Path, base: str) -> str:
     return output.read_text(encoding="utf-8").strip().removeprefix("names=")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="LinuxのCI jobのbashで検証する")
+@pytest.mark.skipif(os.name == "nt", reason="LinuxのCIジョブのbashで検証する")
 @pytest.mark.parametrize(
     ("changed", "deleted", "expected"),
     [
@@ -56,7 +56,7 @@ def test_ci_selects_the_checks_whose_targets_changed(
     assert _select_in_ci(repo, tmp_path / "output", base) == expected
 
 
-@pytest.mark.skipif(os.name == "nt", reason="LinuxのCI jobのbashで検証する")
+@pytest.mark.skipif(os.name == "nt", reason="LinuxのCIジョブのbashで検証する")
 def test_ci_selects_every_check_when_the_base_is_unavailable(tmp_path: pathlib.Path) -> None:
     repo = init_repository(tmp_path / "repo", files={"README.md": "1\n"}, commit_message="基点")
     assert _select_in_ci(repo, tmp_path / "output", "0" * 40).split() == _NAMES

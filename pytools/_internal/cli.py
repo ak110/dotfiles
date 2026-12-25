@@ -21,7 +21,7 @@ def enable_completion(parser: argparse.ArgumentParser) -> None:
     if "_ARGCOMPLETE" not in os.environ:
         return
     try:
-        import argcomplete  # noqa: PLC0415  # 補完起動時のみ必要なので遅延importする。
+        import argcomplete  # noqa: PLC0415  # 補完起動時のみ必要なので遅延インポートする。
     except ImportError:
         return
     argcomplete.autocomplete(parser)

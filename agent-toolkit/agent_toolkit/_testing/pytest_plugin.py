@@ -1,6 +1,6 @@
-"""起動時に登録する共通fixture。自動の差し替えは元のディレクトリ境界だけへ適用する。
+"""起動時に登録する共通フィクスチャ。自動の差し替えは元のディレクトリ境界だけへ適用する。
 
-package collectorが収集順で再生成されても、fixtureの登録を失わないようにする。
+package collectorが収集順で再生成されても、フィクスチャの登録を失わないようにする。
 上流pytestの修正採用後の撤去条件はdocs/development/design-packages.md「テストの実行環境の隔離」に記す。
 pyfltr: allow-comment(判断の理由)
 """
@@ -274,7 +274,7 @@ def _launch_follows_patched_subprocess_run(monkeypatch: pytest.MonkeyPatch) -> N
 @pytest.fixture(autouse=True)
 def _observer_without_inotify(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """試験が使う`watchdog.observers.Observer`を、inotifyなどOSの通知資源を使わないポーリング監視へ差し替える。
-    watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、その上限は
+    ウォッチドッグが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、その上限は
     OSアカウント全体で並行レーンの検証や常駐の`atk serve`と共有される。
     ポーリング監視は更新時刻とサイズの差で変更を検知する。
     更新時刻が1秒単位のファイルシステム（ext3など）では、同じ秒の中で同じサイズのまま書き換えると検知しないため、変更
@@ -327,8 +327,8 @@ _notify_slot_wait = slot_wait_notice.notifier("pytest", "試験を実行する",
 
 
 def pytest_ignore_collect(collection_path: pathlib.Path, config: pytest.Config) -> bool | None:
-    """選ばれない試験モジュールにはPOSIX専用の値をimport時に使うものがあり、Windowsでは読み込むだけで収集が失敗するた
-    め、markerによる選択の前に、本文にmarkerの記述があるモジュールだけを読み込む。
+    """選ばれない試験モジュールにはPOSIX専用の値をインポート時に使うものがあり、Windowsでは読み込むだけで収集が失敗するた
+    め、マーカーによる選択の前に、本文にマーカーの記述があるモジュールだけを読み込む。
     pyfltr: allow-comment(判断の理由)
     """
     if file_shards.belongs_to_other_shard(collection_path, config):
@@ -451,7 +451,7 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
 
 
 def _fix_time_zone() -> None:
-    """ホストの時刻帯のまま実行すると、日本時間を前提にした期待値が手元では成功し、push後のCIで初めて失敗する。
+    """ホストの時刻帯のまま実行すると、日本時間を前提にした期待値が手元では成功し、プッシュ後のCIで初めて失敗する。
     pyfltr: allow-comment(判断の理由)
     """
     if hasattr(time, "tzset"):
@@ -496,7 +496,7 @@ def _check_lane_targets(config: pytest.Config) -> None:
             raise pytest.UsageError(
                 "画面の試験は、並んだ担当がファイルごと動かすとホストのCPUを使い切るため、手元では直している試験だけを動かします。"
                 f"試験の名前（<ファイル>::<試験>）を{short_pytest.MAX_TARGETS}件まで指定するか、-kで絞ってください。"
-                "ファイル全体は、commitした後に次のコマンドでCIに動かして確かめます: "
+                "ファイル全体は、コミットした後に次のコマンドでCIに動かして確かめます: "
                 "uv run --frozen python scripts/ci_candidate.py"
             )
         raise pytest.UsageError(
@@ -558,8 +558,8 @@ def pytest_configure(config: pytest.Config) -> None:
 
     def release_resources() -> None:
         # multiprocessingのresource_trackerは同じインタープリターが終了まで使う補助プロセスであり、pytestの終了で書込側
-        # のpipeが閉じると自ら終了する。
-        # 先に停止すると、終了時の資源解放がtrackerの死亡を検出して再起動し、未解放の資源を報告する警告（
+        # のパイプが閉じると自ら終了する。
+        # 先に停止すると、終了時の資源解放がトラッカーの死亡を検出して再起動し、未解放の資源を報告する警告（
         # `process died unexpectedly, relaunching`）を出力する。 pyfltr: allow-comment(外部制約)
         tracker = getattr(resource_tracker._resource_tracker, "_pid", None)
         children = [
@@ -634,8 +634,8 @@ def pytest_collection(session: pytest.Session) -> Generator[None, object, object
 
 @pytest.fixture(autouse=True)
 def _reclaim_agents_server_logging(request: pytest.FixtureRequest) -> Iterator[None]:
-    """`configure_logging`の標準エラー向けhandlerは構築時の`sys.stderr`（試験中はpytestの取り込み用stream）を保持する。
-    回収しないと、streamが閉じた後も後続のテストの警告がそのhandlerへ届き、書込に失敗する。
+    """`configure_logging`の標準エラー向けハンドラーは構築時の`sys.stderr`（試験中はpytestの取り込み用ストリーム）を保持する。
+    回収しないと、ストリームが閉じた後も後続のテストの警告がそのハンドラーへ届き、書込に失敗する。
     pyfltr: allow-comment(外部制約)
     """
     if not request.path.is_relative_to(_PACKAGE_ROOT):
@@ -771,7 +771,7 @@ async def _forbidden_backend_process(*args: Any, **_kwargs: Any) -> Any:
 
 
 def _backend_process_forbidden(args: tuple[Any, ...]) -> AssertionError:
-    return AssertionError(f"テストが実backendの子プロセスを起動しようとしました: {args}")
+    return AssertionError(f"テストが実バックエンドの子プロセスを起動しようとしました: {args}")
 
 
 def _forbidden_claude_client(*args: Any, **_kwargs: Any) -> Any:
@@ -785,7 +785,7 @@ def _skip_plugin_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def _forbid_backend_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    """backendを差し替えたengineが候補のengineと一致しないと、実backendが`codex app-server`などを起動する。
+    """バックエンドを差し替えたエンジンが候補のエンジンと一致しないと、実バックエンドが`codex app-server`などを起動する。
     CLIを導入した開発機ではそれが成功して欠陥が隠れ、導入していないCIだけが失敗するため、起動そのものを失敗させて両環
     境の結果をそろえる。 pyfltr: allow-comment(判断の理由)
     """

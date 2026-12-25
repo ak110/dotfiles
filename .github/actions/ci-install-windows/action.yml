@@ -8,7 +8,7 @@ runs:
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        # setup-uvはツールのシムをrunner専用の一時領域へ置く設定を加える。初回導入は通常のユーザー配置
+        # setup-uvはツールのシムをランナー専用の一時領域へ置く設定を加える。初回導入は通常のユーザー配置
         # （`~\.local\bin`）を前提に後処理を起動するため、その配置へ戻してdotfilesユーザーと同じ導入経路を検証する。
         $env:UV_TOOL_BIN_DIR = Join-Path $env:USERPROFILE '.local\bin'
         $existing = '" dotfiles CI: initial configuration' + [Environment]::NewLine
@@ -28,6 +28,6 @@ runs:
       shell: pwsh
       run: '& "$env:DOTFILES_DIR\scripts\ci_verify_windows.ps1"'
     - name: 失敗時の診断ログを保存
-      # 時間上限で止まったjobはcancelledで終わるため、その場合も原因調査用のログを残す。
+      # 時間上限で止まったジョブはcancelledで終わるため、その場合も原因調査用のログを残す。
       if: ${{ failure() || cancelled() }}
       uses: ./dotfiles/.github/actions/upload-diagnostic-logs

@@ -13,7 +13,7 @@
 ## dotfilesの公開後の利用環境への反映
 
 作者の私用ホストでは、dotfiles公開後の環境不整合を防ぐため、当該ホスト自身と`atk`設定`remote_hosts`の全ホストでの公開後`update-dotfiles`実行を恒常認可する。
-別系統の誤更新を防ぐため公開した系統を追跡するホストだけで実行し、検収と再開は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従う（Windows遠隔書込は`ssh-unelevated`を使う）。
+別ブランチの誤更新を防ぐため公開したブランチを追跡するホストだけで実行し、検収と再開は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従う（Windows遠隔書込は`ssh-unelevated`を使う）。
 {{- end }}
 {{- if has $hostname .host_roles.windows_apps }}
 

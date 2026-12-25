@@ -36,7 +36,7 @@ pub(crate) fn render_state_files(
             let usage_limit = api_error.filter(|error| error.error_type == USAGE_LIMIT_ERROR_TYPE);
             let description = if let Some(usage_limit) = usage_limit {
                 format!(
-                    "対応不要: 利用上限の解除待ち {}（解除後に同じsessionを自動再開）",
+                    "対応不要: 利用上限の解除待ち {}（解除後に同じセッションを自動再開）",
                     usage_limit.limit_type.as_deref().unwrap_or("?")
                 )
             } else if let Some(api_error) = api_error {

@@ -67,7 +67,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     notification_body.add_argument("--body-file", type=pathlib.Path, help="委譲元へ送る本文を保持するUTF-8ファイルの絶対パス。")
     list_ = _help.add_command(sub, "list", **_help.HELP["atk agents list"])
     list_.set_defaults(error_parser=list_)
-    list_.add_argument("--include-terminated", action="store_true", help="未回収結果を持たない終了済みsessionも含める。")
+    list_.add_argument("--include-terminated", action="store_true", help="未回収結果を持たない終了済みセッションも含める。")
     list_format = list_.add_mutually_exclusive_group()
     list_format.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する。")
     list_format.add_argument(
@@ -76,7 +76,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=f"人が端末で一覧の変化を追跡するため、約{_WATCH_INTERVAL_SECONDS:g}秒ごとに画面を描き替える。Ctrl-Cで終了する。",
     )
     show = _help.add_command(sub, "show", **_help.HELP["atk agents show"])
-    show.add_argument("session_id", help="表示するsession識別子。")
+    show.add_argument("session_id", help="表示するセッション識別子。")
     show.add_argument("--delivery-id", help="指定した配送IDの配送結果を`delivery`へ含める。")
     effort = _help.add_command(sub, "effort", **_help.HELP["atk agents effort"])
     effort.add_argument("direction", choices=("up", "down"), help="推論量を1段上げるか下げる。")
@@ -85,7 +85,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     logs = _help.add_command(sub, "logs", **_help.HELP["atk agents logs"])
     logs.set_defaults(error_parser=logs)
     logs.add_argument(
-        "session_id", nargs="?", help="記録を表示するsession識別子。担当のID（a2-で始まる）では、交代の前の会話も古い順に出す。"
+        "session_id",
+        nargs="?",
+        help="記録を表示するセッション識別子。担当のID（a2-で始まる）では、交代の前の会話も古い順に出す。",
     )
     scope = logs.add_mutually_exclusive_group()
     scope.add_argument("--all", dest="all_sessions", action="store_true", help="全プロジェクトの記録を選ぶ。")
@@ -94,7 +96,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--since",
         type=logs_since.parse_since,
         metavar="TIME",
-        help="単一sessionのtext標準出力で、指定時刻より後の記録のみ表示する。"
+        help="単一セッションのtext標準出力で、指定時刻より後の記録のみ表示する。"
         "秒と時差を含めて指定（例: 2026-12-19T09:00:00+09:00）。"
         "同時刻・時刻不明の記録は対象外。--followの追記にも適用する。",
     )
@@ -157,7 +159,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     error,
                     known=recover_from_failure(
                         component="effortの変更",
-                        evidence="診断と対象sessionの状態",
+                        evidence="診断と対象セッションの状態",
                         first_step="`atk agents show`で対象と設定済みのeffortを確認してください",
                         retry="二重実行を防ぐため応答を失っただけなら再発行せず、未適用を確認できた場合だけ再試行してください",
                     ),
@@ -207,12 +209,12 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             )
         if args.since is not None and (args.session_id is None or args.format != "text" or args.output_dir is not None):
             args.error_parser.error(
-                with_next_action("--sinceは単一sessionのtext標準出力用", "atk agents logs <ID> --since <時刻>を指定する")
+                with_next_action("--sinceは単一セッションのtext標準出力用", "atk agents logs <ID> --since <時刻>を指定する")
             )
         if args.follow and (args.session_id is None or args.format != "text" or args.output_dir is not None):
             args.error_parser.error(
                 with_next_action(
-                    "--followは単一sessionのtext標準出力でだけ指定できる",
+                    "--followは単一セッションのtext標準出力でだけ指定できる",
                     "session_idを1つ指定し、--format markdownと--output-dirを外して再実行する",
                 )
             )
@@ -269,7 +271,7 @@ def _watch_list(*, include_terminated: bool) -> int:
 def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.datetime) -> str:
     rows = session_listing.tree_rows(groups)
     if not rows:
-        return "sessionはありません"
+        return "セッションはありません"
     session_rows = [row for row in rows if isinstance(row, tuple)]
     if not session_rows:
         return "\n".join(str(row) for row in rows)
@@ -386,7 +388,7 @@ def _show_conversation(
                 time.sleep(0.2)
     except OSError as error:
         report_failure(
-            f"sessionの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
+            f"セッションの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
         )
         return None
     except KeyboardInterrupt:

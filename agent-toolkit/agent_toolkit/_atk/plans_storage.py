@@ -145,7 +145,7 @@ def checkout_conflict_differences(
         if saved.get(name) not in (recorded.get(name), working.get(name)):
             differences.append(f"{name}（保存元が取得時点とも作業側とも異なる）")
         if remote.get(name) not in (recorded.get(name), working.get(name)):
-            differences.append(f"{name}（保存元のremoteが取得時点とも作業側とも異なる）")
+            differences.append(f"{name}（保存元のリモートが取得時点とも作業側とも異なる）")
     return "、".join(differences)
 
 

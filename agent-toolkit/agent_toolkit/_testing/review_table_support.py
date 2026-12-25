@@ -169,4 +169,4 @@ _SERIES_HEAD = "修正系列の開始時のHEAD"
 
 def _assert_guides_series_head_name(text: str) -> None:
     assert f"ci-<{_SERIES_HEAD}" in text
-    assert "原因commit" not in text
+    assert "原因コミット" not in text

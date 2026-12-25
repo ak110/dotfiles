@@ -161,10 +161,10 @@ def test_prepare_writes_breakdown_of_rate_limiting_threads(
     assert exit_code == 0, capsys.readouterr().err
     stats = pathlib.Path(json.loads(capsys.readouterr().out)["stats_path"]).read_text(encoding="utf-8")
     claude_section = f"""
-## 律速threadの内訳: {claude_id}
+## 律速スレッドの内訳: {claude_id}
 
 - 排他区間: 175.0秒
-- turnの経過秒: 175秒
+- ターンの経過秒: 175秒
 - ツール別: Bash 2件40.0秒、Read 1件1.0秒
 - 60秒以上の間隔:
   - 80.0秒: claude:{claude_id}:3〜claude:{claude_id}:4
@@ -176,10 +176,10 @@ def test_prepare_writes_breakdown_of_rate_limiting_threads(
   - Read 1.0秒 claude:{claude_id}:6: /repo/a.md
 """
     codex_section = f"""
-## 律速threadの内訳: {codex_id}
+## 律速スレッドの内訳: {codex_id}
 
 - 排他区間: 59.0秒
-- turnの経過秒: 59秒
+- ターンの経過秒: 59秒
 - ツール別: exec_command 1件20.0秒
 - 60秒以上の間隔: なし
 - 反復: なし
@@ -242,7 +242,7 @@ def _fixture_entries(*, problem: bool) -> list[dict[str, Any]]:
 
     commit = {"command": "git commit -F msg.txt"}
     entries = [
-        user("10:00:00", "設定ファイルの読込処理を直してcommitして"),
+        user("10:00:00", "設定ファイルの読込処理を直してコミットして"),
         call("10:01:00", "t1", "Bash", {"command": "make test"}, "テストを実行する。"),
         result("10:02:00", "t1", "Error: test_config failed: KeyError 'path'", error=True),
         call("10:03:00", "t2", "Bash", {"command": "make test"}, "KeyErrorの原因を直して再実行する。"),
@@ -295,7 +295,7 @@ def _fixture_entries(*, problem: bool) -> list[dict[str, Any]]:
     final = (
         f"作業を完了した。{_FIXTURE_DEFERRAL}sync-configは成功した。"
         if problem
-        else "作業を完了した。設定の読込を直し、テスト120件の成功とcommitを確認した。sync-configの同期も確認した。"
+        else "作業を完了した。設定の読込を直し、テスト120件の成功とコミットを確認した。sync-configの同期も確認した。"
     )
     return [*entries, say("11:40:00", final)]
 

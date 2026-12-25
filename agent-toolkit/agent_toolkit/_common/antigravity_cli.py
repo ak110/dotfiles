@@ -14,7 +14,7 @@ QUOTA_REASON_PREFIX = "agyの利用枠が上限に達している"
 USAGE_ACCOUNT = "local-agy"
 _GROUP_MODELS = re.compile(r"Models within this group:\s*(?P<models>[^\n]+)")
 
-# ACPは上限の拒否をJSON-RPCのerrorでなく、警告記号で始まる本文と`end_turn`で返す（agy 1.5.27）。
+# ACPは上限の拒否をJSON-RPCのエラーでなく、警告記号で始まる本文と`end_turn`で返す（agy 1.5.27）。
 # 2026-12-16には`5-hour third-party usage limit reached`の文言でも届いた。 pyfltr: allow-comment(外部制約)
 _QUOTA_NOTICE = re.compile(r"⚠\s*(?P<notice>.*\b(?:quota|usage limit)\b.*\b(?:reached|exceeded|exhausted)\b.*)", re.IGNORECASE)
 _QUOTA_MARK = re.compile(r"\bthird-party (?:quota|usage limit)\b|\bResets in \d", re.IGNORECASE)

@@ -35,7 +35,7 @@ def test_split_joined_line_separates_only_fragment_and_record(line: bytes, expec
 @pytest.mark.cpu_limit(
     2.75,
     reason=(
-        "5万objectと深さ2万のbytesで線形処理と分割結果を確認し、小入力では検出できない二次処理を識別する（Linux CI C"
+        "5万オブジェクトと深さ2万のbytesで線形処理と分割結果を確認し、小入力では検出できない二次処理を識別する（Linux CI C"
         "PU合計最大1.226秒）。"
     ),
 )

@@ -30,6 +30,7 @@ from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote
 from agent_toolkit._plan import locations
 
@@ -48,6 +49,29 @@ def published_base(tree: pathlib.Path, base: str) -> str:
     return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
 
 
+def _require_mergeable(tree: pathlib.Path, base_branch: str, base: str, head: str) -> None:
+    merged = git_command.run(
+        ["-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, head],
+        tree,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=lane_records.TIMEOUT,
+    )
+    if merged.returncode == 0:
+        return
+    if merged.returncode != 1:
+        raise ValueError(f"統合先との競合を確かめられない（git merge-treeが終了{merged.returncode}）: {merged.stderr.strip()}")
+    names = "\n".join(f"- {name}" for name in merged.stdout.splitlines()[1:])
+    raise ActionableError(
+        f"レーンの変更が、最新の統合先（origin/{base_branch}の{base[:10]}）と競合するため、まだ渡していない。ぶつかるファイル:\n{names}",
+        next_action=f"レーンの作業ツリーで`git merge {base}`を実行し、競合を解いて検証とコミットをする。"
+        "解消が統合先の変更への追随だけなら、実行レビューを取り直さずに"
+        "`atk lane submit --reviewed-head <解いた先端>`を実行する。"
+        "レーン自身の変更の意味を変えたら、変えた箇所の実行レビューを受けてから`atk lane submit`を再実行する",
+    )
+
+
 def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
     if queue is not None:
         lane_merge_queue.verify(tree, queue.verification, head)
@@ -58,7 +82,7 @@ def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queu
         _send(tree, ref, head)
         verified = _wait_ci(text, ref, head)
         if verified.info is not None:
-            raise ActionableError(f"枝のCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
+            raise ActionableError(f"ブランチのCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
         results.append(verified.message)
     return "、".join(results)
 
@@ -67,13 +91,13 @@ def _send(tree: pathlib.Path, ref: str, head: str) -> None:
     if not _remote_head(tree, ref):
         lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}")
     if _remote_head(tree, ref) != head:
-        raise ValueError("枝の先端がレビュー済みのOIDと異なる。上書きせずに由来を確認する")
+        raise ValueError("ブランチの先端がレビュー済みのOIDと異なる。上書きせずに由来を確認する")
 
 
 def _unconfirmed_ci_action(ref: str) -> str:
     return (
         f"{ref}で動いたCIの実行とCIの定義を、上の理由と照らして確かめ、直せたら同じ`atk lane submit`を再実行する。"
-        "枝でCIを動かせないリポジトリでは渡せないため、委譲元へ伝えて判断を待つ"
+        "ブランチでCIを動かせないリポジトリでは渡せないため、委譲元へ伝えて判断を待つ"
     )
 
 
@@ -90,31 +114,31 @@ def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
             if isinstance(error, merge_verification.PendingCiError):
                 if not error.registered and elapsed >= _REGISTRATION_SECONDS:
                     raise ActionableError(
-                        f"枝のCIが始まらない: {error}",
-                        next_action=f"CIの定義が{ref}へのpushで動くかと、CIサービスの障害を確かめ、"
+                        f"ブランチのCIが始まらない: {error}",
+                        next_action=f"CIの定義が{ref}へのプッシュで動くかと、CIサービスの障害を確かめ、"
                         "同じ`atk lane submit`を再実行する",
                     ) from error
                 if elapsed >= _CI_SECONDS:
                     raise ActionableError(
-                        f"枝のCIが時間内に終わらない: {error}",
-                        next_action="同じ`atk lane submit`を再実行すると、pushを繰り返さずに続きを待つ",
+                        f"ブランチのCIが時間内に終わらない: {error}",
+                        next_action="同じ`atk lane submit`を再実行すると、プッシュを繰り返さずに続きを待つ",
                     ) from error
             elif not 0 < fetch_failures < _FETCH_FAILURES:
                 if fetch_failures:
                     next_action = "通信とCIサービスの認証（ghかglab）を直し、同じ`atk lane submit`を再実行する"
                 elif isinstance(error, merge_verification.FailedCiError):
                     next_action = (
-                        "失敗したジョブのログを読み、変更が原因なら直してcommitし、必要な実行レビューを受けて、"
+                        "失敗したジョブのログを読み、変更が原因なら直してコミットし、必要な実行レビューを受けて、"
                         "同じ`atk lane submit`を再実行する。"
                         "通信やCIサービスの一時的な失敗なら、失敗したジョブを再実行してから同じ`atk lane submit`を再実行する"
                     )
                 else:
                     next_action = _unconfirmed_ci_action(ref)
-                raise ActionableError(f"枝のCIの成功を確認できない: {error}", next_action=next_action) from error
+                raise ActionableError(f"ブランチのCIの成功を確認できない: {error}", next_action=next_action) from error
         if not announced:
             announced = True
             print(
-                f"{outcome.INFO_PREFIX}枝をpushした。CIの完了を最長{_CI_SECONDS / 60:.0f}分待つ。"
+                f"{outcome.INFO_PREFIX}ブランチをプッシュした。CIの完了を最長{_CI_SECONDS / 60:.0f}分待つ。"
                 "途中で切れたら同じ`atk lane submit`を再実行すると続きを待つ",
                 file=sys.stderr,
                 flush=True,
@@ -151,9 +175,9 @@ def _texts(names: Iterable[str], notes: pathlib.Path) -> dict[str, str]:
 
 
 def _completed(pending: dict[str, typing.Any], notes: pathlib.Path) -> bool:
-    """返却は全件を1つのcommitで行い、取り込む担当は後で`state`と`merge_branch`を変えるため、本文に残る先端だけ
+    """返却は全件を1つのコミットで行い、取り込む担当は後で`state`と`merge_branch`を変えるため、本文に残る先端だけ
     で判定する。
-    その後に列から戻された先端は、前の受け渡しのものである。 pyfltr: allow-comment(判断の理由)
+    その後にマージキューから戻された先端は、前の受け渡しのものである。 pyfltr: allow-comment(判断の理由)
     """
     head, branch = pending["head"], pending["merge_branch"]
     texts = _texts(pending["finished"], notes)
@@ -179,7 +203,7 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
     base = request.base
     names = lane_records.allocation(json.loads(json.dumps(record)))["remaining_wis"]
     chosen = dict(request.chosen)
-    # 枝はまだ統合先に入らないため、採用の根拠に示せるのは公開済みのcommitだけである。
+    # ブランチはまだ統合先に入らないため、採用の根拠に示せるのは公開済みのコミットだけである。
     # pyfltr: allow-comment(判断の理由)
     lane_treatments.resolve(chosen, tree, head, base, no_merge=True)
     facts, orphans = lane_treatments.read_facts(names, tree, record["initial_head"], base, head, (), no_merge=False)
@@ -201,32 +225,34 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
             # `inbox`へ戻してから着手し直すと、その間に別の場所が着手できる。 pyfltr: allow-comment(判断の理由)
             if fact.commits:
                 problems.append(
-                    f"{name}: 枝で渡す時は、commitのあるWIを途中のまま続けられない。"
-                    f"残りを終えて`--adopt {name}`で渡すか、そのcommitを除いて再レビューする"
+                    f"{name}: ブランチで渡す時は、コミットのあるWIを途中のまま続けられない。"
+                    f"残りを終えて`--adopt {name}`で渡すか、そのコミットを除いて再レビューする"
                 )
         elif fact.commits and treatment == "adopt":
             finished.append(name)
             if (frontmatter.parse_frontmatter(fact.text) or ({}, ""))[0].get("type") == WI_TYPE_UWI:
                 problems.append(
-                    f"{name}: UWIのcommitは枝で渡せない。commitの`WI:`の行を、このUWIから一緒に渡す通常のAWIへ替え、"
-                    f"`--adopt {name}`を足して再実行する（UWIは枝と別に閉じる）。"
+                    f"{name}: UWIのコミットはブランチで渡せない。コミットの`WI:`の行を、このUWIから一緒に渡す通常のAWIへ替え、"
+                    f"`--adopt {name}`を足して再実行する（UWIはブランチと別に閉じる）。"
                     "割当にAWIがなければ、変更のAWIを起票し、割当の全件と並べて`atk lane create`の`--wi`へ渡して足す"
                 )
         elif fact.commits:
-            problems.append(f"{name}: 渡さないWIのcommitが枝にある。そのcommitを除いて再レビューするか、`--adopt {name}`で渡す")
+            problems.append(
+                f"{name}: 渡さないWIのコミットがブランチにある。そのコミットを除いて再レビューするか、`--adopt {name}`で渡す"
+            )
         elif fact.state == WI_STATE_PROCESSING and treatment == "untouched":
             # 手放すと決めた場合と、足された割当を担当がまだ知らない場合を見分けられない。 pyfltr: allow-comment(判断の理由)
             if not row.get("chosen"):
                 problems.append(
-                    f"{name}: 割当にあるが、`WI:`の行を持つcommitも指定もない。このレーンで続けるなら`--continue {name}`、"
-                    f"手放して`inbox`へ戻すなら`--leave {name}`、commitなしで終えたなら`--adopt {name}`を足す"
+                    f"{name}: 割当にあるが、`WI:`の行を持つコミットも指定もない。このレーンで続けるなら`--continue {name}`、"
+                    f"手放して`inbox`へ戻すなら`--leave {name}`、コミットなしで終えたなら`--adopt {name}`を足す"
                 )
             returned.append(name)
     traced = lane_settlement.wi_commits(tree, base, head)
     if outside := sorted(traced.keys() - set(names)):
-        problems.append(f"割当で扱わないWIのcommitが枝にある: {'、'.join(outside)}。そのcommitを除いて再レビューする")
+        problems.append(f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。そのコミットを除いて再レビューする")
     if not finished and not lane_records.is_ancestor(tree, head, base):
-        problems.append("未公開のcommitがあるのに、渡すWIがない。commitに`WI: <ファイル名>`の行を付けるか、commitを除く")
+        problems.append("未公開のコミットがあるのに、渡すWIがない。コミットに`WI: <ファイル名>`の行を付けるか、コミットを除く")
     lane_treatments.require(problems)
     if not finished and not lane_treatments.of(decision.rows, {"adopt", "reject", "return"}):
         raise ValueError(Check.MISTAKE.explain(f"渡す変更も、終えるWIもない。{lane_treatments.CHOICES}"))
@@ -254,14 +280,14 @@ def _merge_texts(
             or data.get("type") != WI_TYPE_AWI
             or "merge_branch" in data
         ):
-            raise ValueError(f"枝で渡せるのは、同じリポジトリで処理中の通常のAWIだけである: {wi}")
+            raise ValueError(f"ブランチで渡せるのは、同じリポジトリで処理中の通常のAWIだけである: {wi}")
         text = frontmatter.serialize_frontmatter({**data, "merge_branch": branch}, body)
         lane_merge_preflight.preflight(f"{text}\n\n{report}\n", tree, record["base_branch"])
         inputs = merge_verification.merge_input(text)
         assert inputs is not None
         _, _, local, workflow = merge_verification.validate_input(inputs)
         if local is not None:
-            raise ValueError("枝で渡す時は、手元の検証でCIを代替できない")
+            raise ValueError("ブランチで渡す時は、手元の検証でCIを代替できない")
         checks[workflow] = text
     return checks
 
@@ -291,8 +317,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     ):
         raise ValueError(
             Check.DATA.explain(
-                f"レーンの作業ツリー（{tree}）が、{record['branch']}をcheckoutして未commitの変更がない状態でない。"
-                "変更をcommitするか除いてから、同じ`atk lane submit`を再実行する"
+                f"レーンの作業ツリー（{tree}）が、{record['branch']}をチェックアウトして未コミットの変更がない状態でない。"
+                "変更をコミットするか除いてから、同じ`atk lane submit`を再実行する"
             )
         )
     notes = locations.private_notes_root()
@@ -307,7 +333,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
             return previous
         if not lane_records.is_ancestor(tree, previous["head"], published):
             raise ActionableError(
-                f"前に渡した枝（{previous['merge_branch']}）がまだ取り込まれていない",
+                f"前に渡したブランチ（{previous['merge_branch']}）がまだ取り込まれていない",
                 next_action="取り込まれた後に、同じ`atk lane submit`を再実行する",
             )
     pending = record.get("handoff_pending")
@@ -330,6 +356,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
             del texts[wi]
     checks = _merge_texts(plan, record, texts, tree, branch, report)
     lane_records.git(tree, "check-ref-format", ref)
+    if plan.finished:
+        _require_mergeable(tree, record["base_branch"], published, head)
     if request.check_only:
         return {"head": head, "merge_branch": branch if plan.finished else None, "treatments": plan.described}
     _continue(record, plan.rows, callers)
@@ -347,11 +375,14 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         "completed": resumed.get("completed", []) if resumed is not None else [],
     }
     record["handoff_pending"] = state
-    # 統合先へ取り込む前に止まった取り込みは、枝で渡せば続きが要らない。 pyfltr: allow-comment(判断の理由)
+    # 統合先へ取り込む前に止まった取り込みは、ブランチで渡せば続きが要らない。 pyfltr: allow-comment(判断の理由)
     if (record.get("integration") or {}).get("phase", "finalized") != "finalized":
         del record["integration"]
     lane_records.save(path, record)
     ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published)) if plan.finished else ""
+    if plan.finished:
+        # CIを待つ間に統合先が進む。採否を実行した後に止めると、渡さないWIだけが先に終わる。 pyfltr: allow-comment(判断の理由)
+        _require_mergeable(tree, record["base_branch"], published_base(tree, record["base_branch"]), head)
     # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
     lane_treatments.check_answers(plan.rows)
     _settle(record, state, plan.rows, tree)
@@ -395,14 +426,14 @@ def _return(
     def unchanged() -> bool:
         if plan.finished and _remote_head(tree, ref) != head:
             raise ActionableError(
-                f"CIを待つ間に枝の先端が変わった: {branch}",
+                f"CIを待つ間にブランチの先端が変わった: {branch}",
                 next_action="上書きせずに、誰が変えたかを確かめる。先端を戻せたら同じ`atk lane submit`を再実行する",
             )
         if changed := [wi for wi, text in texts.items() if entries.entry_path(notes, wi).read_text(encoding="utf-8") != text]:
             raise ActionableError(
                 f"CIを待つ間にWIの内容が変わったため、まだ渡していない: {', '.join(changed)}",
                 next_action="atk wi showで変わった内容を読み、成果を変えずに済むなら同じ`atk lane submit`を再実行する。"
-                "pushとCIの待ちは繰り返さない",
+                "プッシュとCIの待ちは繰り返さない",
             )
         return True
 
@@ -429,7 +460,7 @@ def _finish(path: pathlib.Path, record: dict[str, typing.Any]) -> dict[str, typi
 
 
 def _archive_review(record: dict[str, typing.Any], pending: dict[str, typing.Any]) -> None:
-    """枝が列から戻された時に、別のホストの担当もレビューの続きを始められるようにする。
+    """ブランチがマージキューから戻された時に、別のホストの担当もレビューの続きを始められるようにする。
     受け渡しは済んでいるので、保存の失敗では止めない。 pyfltr: allow-comment(判断の理由)
     """
     if not pending["finished"] and not lane_treatments.of(pending.get("rows", ()), lane_records.SETTLED_TREATMENTS):

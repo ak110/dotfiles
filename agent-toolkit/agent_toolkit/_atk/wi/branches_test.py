@@ -26,7 +26,7 @@ _NOW = datetime.datetime(2026, 11, 18, 9, 0, 0)
 
 pytestmark = pytest.mark.cpu_limit(
     2.0,
-    reason="2ブランチのbare originとclone・worktreeを実Gitで作って系統ごとの動作を確かめる（Linux CPU合計0.6〜1.0秒）。",
+    reason="2ブランチのベアoriginとクローン・worktreeを実Gitで作ってブランチごとの動作を確かめる（Linux CPU合計0.6〜1.0秒）。",
 )
 _LEGACY_JSON_KEYS = {
     "filename",
@@ -145,7 +145,7 @@ def test_unregistered_repository_keeps_current_behavior(
     plain = next(item for item in config.resolve_configured_repositories() if item.repo_id == PLAIN_ID)
     assert (plain.key, plain.branch) == (PLAIN_ID, None)
     assert _add(tmp_path, "--target-repo", str(branch_repo.plain), "--target-branch", "main") == 1
-    assert "系統を登録していない" in capsys.readouterr().err
+    assert "ブランチを登録していない" in capsys.readouterr().err
     assert len(_saved(branch_repo.notes)) == 1
 
 
@@ -161,7 +161,7 @@ def test_add_defaults_to_default_branch_and_rejects_unknown(
     assert f"target_commit: {git.git_output(branch_repo.repo, 'rev-parse', 'origin/release')}" in release
     capsys.readouterr()
     assert _add(tmp_path, "--target-repo", str(branch_repo.repo), "--target-branch", "unknown") == 1
-    assert "登録した系統: release, main" in capsys.readouterr().err
+    assert "登録したブランチ: release, main" in capsys.readouterr().err
     assert len(_saved(branch_repo.notes)) == 2
 
 
@@ -227,8 +227,8 @@ def test_list_filters_and_shows_branches(
     git.run_git(other, "branch", "--quiet", "--set-upstream-to=origin/topic")
     code, _out, err = _list(tmp_path, capsys, f"--target-repo={other}", "--target-branch=auto")
     assert code == 1
-    assert "topicは登録した系統ではない" in err
-    assert "登録した系統: release, main" in err
+    assert "topicは登録したブランチではない" in err
+    assert "登録したブランチ: release, main" in err
 
 
 @pytest.mark.parametrize("read_failure", [False, True])
@@ -242,7 +242,7 @@ def test_unconfirmed_branch_keeps_destination_without_registration_badge(
     if read_failure:
 
         def read_registry_failure() -> None:
-            raise ValueError("系統設定の読取失敗")
+            raise ValueError("ブランチ設定の読取失敗")
 
         monkeypatch.setattr(config, "repository_branch_settings", read_registry_failure)
     repo = REPO_ID if read_failure else PLAIN_ID
@@ -257,7 +257,7 @@ def test_unconfirmed_branch_keeps_destination_without_registration_badge(
     assert rows["explicit.md"]["blocked_reason"] is None
     assert rows["legacy.md"]["ready"] is True
     assert rows["legacy.md"]["blocked_reason"] is None
-    assert ("系統を判定できない" in err) is read_failure
+    assert ("ブランチを判定できない" in err) is read_failure
 
 
 @pytest.mark.usefixtures("branch_repo")
@@ -266,7 +266,7 @@ def test_edit_validates_branch_and_drops_target_commit() -> None:
     moved = targets.invalidate_repo_bound_metadata(original, original.replace("target_branch: main", "target_branch: release"))
     assert "target_branch: release" in moved
     assert "target_commit" not in moved
-    with pytest.raises(WebInputError, match="登録されていない系統"):
+    with pytest.raises(WebInputError, match="登録されていないブランチ"):
         targets.invalidate_repo_bound_metadata(original, original.replace("target_branch: main", "target_branch: x"))
 
 
@@ -354,4 +354,4 @@ def test_ci_failures_are_filed_per_branch(
         )
     assert result.value.code == 0
     assert calls == [("release", False), ("main", True)]
-    assert "系統: release, main" in capsys.readouterr().out
+    assert "ブランチ: release, main" in capsys.readouterr().out

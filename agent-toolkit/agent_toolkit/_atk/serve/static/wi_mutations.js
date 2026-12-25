@@ -17,7 +17,8 @@ import {
 import {
   answerWord, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
-import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {reportAwaitingReply, savedDestination, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
   loadEntriesAfterChange
@@ -231,6 +232,7 @@ export async function saveEntry() {
     return;
   }
   if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
+  const savedText = entry => `${key}の入力は保存済みです。${maskedSentNotice(entry, payload)}`;
   const changesAttachments = editAttachments.changed();
   const draft = editDraft.sent();
   const matchesSaved = draft.confirm(entry => !byId('edit-panel').hidden && byId('edit-content').value === content &&
@@ -239,12 +241,12 @@ export async function saveEntry() {
   try {
     await (runDetailMutation('save', byId('save-entry-button'),
       timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
-    `${key}を保存しました。`, null, matchesSaved));
+    result => `${key}を保存しました。${maskedNotice(result)}`, null, matchesSaved, savedText));
   } catch (error) {
     if (error.payload?.code === 'edit_conflict' || changesAttachments && error.status === 400) {
       const entry = await readCurrentMutationEntry(sent);
       if (entry && matchesSaved(entry)) {
-        await finishDetailMutation(sent, `${key}の入力は保存済みです。`);
+        await finishDetailMutation(sent, savedText(entry));
         return;
       }
       if (entry && entry.content === payload.expected_content && refreshEditAttachments(entry)) {
@@ -321,8 +323,11 @@ export async function saveAnswer() {
       return await request(latest);
     }
   });
-  const showSent = (message, result) => shownInOpenDetail(sent, message,
-    () => displaySentAnswer(result?.entry ?? wiState.currentEntry, message));
+  const showSent = (message, result) => {
+    const entry = result?.entry ?? wiState.currentEntry;
+    const notice = maskedSentNotice(entry, payload);
+    return shownInOpenDetail(sent, message + notice, () => displaySentAnswer(entry, message, notice));
+  };
   try {
     await (runDetailMutation('answer', byId('save-answer-button'), send, result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :
@@ -513,6 +518,33 @@ export async function changePriority() {
     if (!reportUnconfirmedSave(key, error, button, failure)) {
       deliverOperationFailure(error, {
         ...failure, prefix: 'priorityを変更できませんでした。 ', recovery: '', staleRecovery: mutationFailureRecovery(key, error)
+      });
+    }
+  }
+}
+
+export async function changeDestination() {
+  const entry = wiState.currentEntry;
+  if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi' || !['inbox', 'hold'].includes(entry.state)) return;
+  const sent = sentFromDetail();
+  const key = entryKey(entry);
+  const button = byId('destination-button');
+  const destination = byId('destination-select').value;
+  const name = repositoryName(destination, destination, wiState.registeredRepos.names);
+  const payload = {state: entry.state, target_repo: destination, expected_content: entry.content};
+  const path = `/api/entries/${encodeURIComponent(entry.filename)}/target-repo`;
+  try {
+    await runDetailMutation('target-repo', button, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
+    `target_repoを${name}にしました。`, null, latest => savedDestination(latest) === destination,
+    () => `${key}のtarget_repoは、もう${name}です。`);
+  } catch (error) {
+    const failed = `${key}のtarget_repoを変更できませんでした。`;
+    const unanswered = unansweredText(`${key}のtarget_repoを変更できた`, CHECK_STATE);
+    const failure = failureInDetail({sent, operation: 'target-repo', failed, unanswered}, error);
+    if (!failure) return;
+    if (!reportUnconfirmedSave(key, error, button, failure)) {
+      deliverOperationFailure(error, {
+        ...failure, prefix: 'target_repoを変更できませんでした。 ', recovery: '', staleRecovery: mutationFailureRecovery(key, error)
       });
     }
   }

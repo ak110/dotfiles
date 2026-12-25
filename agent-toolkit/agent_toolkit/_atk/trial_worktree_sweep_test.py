@@ -611,7 +611,7 @@ def test_sweep_retains_unintegrated_dirty_or_active_trial(repo, monkeypatch, obs
             (trial.path / "tracked.txt").write_text("未統合\n", encoding="utf-8")
             git_repository.commit_all(trial.path, "未統合コミット")
         elif obstacle == "dirty_tracked":
-            (trial.path / "tracked.txt").write_text("未commit変更\n", encoding="utf-8")
+            (trial.path / "tracked.txt").write_text("未コミット変更\n", encoding="utf-8")
         elif obstacle == "untracked_file":
             (trial.path / "new.txt").write_text("未追跡\n", encoding="utf-8")
         if obstacle == "owner_alive":

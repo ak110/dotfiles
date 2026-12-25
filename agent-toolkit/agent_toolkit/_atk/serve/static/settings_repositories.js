@@ -219,6 +219,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       }
     }
     const ordered = repositoryNames();
+    const first = group.querySelector(":scope > [data-host-failures]") ? 2 : 1;
     for (const [position, repo] of ordered.entries()) {
       const attributes = local[repo];
       let record = repositories.get(repo);
@@ -260,9 +261,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
       record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定への移行: ${notice.detail}`)));
       record.migrationNotes.hidden = notes.length === 0;
-      place(group, record.block, position + 1);
+      place(group, record.block, first + position);
     }
-    place(group, addRepositoryEditor(), repositories.size + 1);
+    place(group, addRepositoryEditor(), first + repositories.size);
   }
 
   let addRepository;

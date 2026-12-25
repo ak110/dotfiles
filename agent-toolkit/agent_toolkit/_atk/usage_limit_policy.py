@@ -10,7 +10,7 @@ type Route = Literal["connection", "candidate", "wait"]
 
 def routes(engine: str, limit_type: str | None) -> tuple[Route, ...]:
     if engine not in {"claude", "codex"}:
-        raise ValueError(f"利用上限の待機方針がないengine: {engine}")
+        raise ValueError(f"利用上限の待機方針がないエンジン: {engine}")
     if engine == "claude" and limit_type not in claude_usage_limit.WAIT_LIMIT_TYPES:
         return ()
     if connection_limit.current() == (engine, "subscription"):

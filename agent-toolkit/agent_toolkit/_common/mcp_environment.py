@@ -867,17 +867,17 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
 
 
 def strip_conversation_context(environment: MutableMapping[str, str]) -> None:
-    """委譲先CLIや最上位の自動起動へ、起動元の会話・端末・プロセスのcontextを継承させない。
+    """委譲先CLIや最上位の自動起動へ、起動元の会話・端末・プロセスのコンテキストを継承させない。
 
     2026-10-16の調査（一次記録はリポジトリ外）で、Claude Code 2.1.301のstdio MCP起動は
     自身の環境と`CLAUDE_CODE_SESSION_ID`を渡し、
     Claude Agent SDK 0.2.165は`os.environ`から`CLAUDECODE`だけを除いて`options.env`を上書きで合成していた。
-    クラウド実行の委譲先ではremote変数の継承と識別子の重複を観測した（`CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2`
+    クラウド実行の委譲先ではリモート変数の継承と識別子の重複を観測した（`CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2`
     単独の切り分けはしていない）。2026-10-18の2.1.302は実MCPへ環境を明示した観測で、ホスト自身のstdio環境の注入は
     再観測していない。再検証は専用の状態ディレクトリで`CLAUDE_CODE_SESSION_ID`（任意のUUID）・`CLAUDE_CODE_REMOTE`
     （`true`）・`CLAUDE_CODE_REMOTE_SESSION_ID`（`cse_`始まり）・`CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2`（`true`）を与え、
     実MCPへClaudeの`start`を2件並行に送り、起動応答の識別子が互いと親で異なることと、`show`・`atk agents wait`の
-    回収件数・終了コードを、除去前の実装（重複して回収1件）と比べる。偽のclientでの再現は`manager_identity_test.py`の
+    回収件数・終了コードを、除去前の実装（重複して回収1件）と比べる。偽のクライアントでの再現は`manager_identity_test.py`の
     `test_parallel_claude_delegates_get_distinct_session_ids`にあり、環境除去の単体の再検証は`mcp_environment_test.py`と
     `_atk/orchestrator_test.py`で行う。 pyfltr: allow-comment(判断の理由)
     """

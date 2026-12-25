@@ -85,14 +85,15 @@ def test_owner_reads_the_names_shown_by_the_workflows() -> None:
         "${{ steps.interleavings.outputs.names == '' && ' interleaving' || '' }}"
         "${{ env.REQUIRED == 'false' && ' required' || '' }}"
     )
-    # 名前を書き足さないと、そのjobを飛ばしたrunの結果が再利用されず、`develop`と`master`へのpushのたびに全部のjobが動く。
-    # Rustとブラウザーのjobは、このstepが動くrunでは飛ばない。 pyfltr: allow-comment(判断の理由)
+    # 名前を書き足さないと、そのジョブを飛ばしたrunの結果が再利用されず、
+    # `develop`と`master`へのプッシュのたびに全部のジョブが動く。
+    # Rustとブラウザーのジョブは、このステップが動くrunでは飛ばない。 pyfltr: allow-comment(判断の理由)
     conditional = {
         job.get("name", key)
         for key, job in _workflow("common-checks.yaml")["jobs"].items()
         if "if" in job and job["if"] not in {"inputs.rust != 'false'", "inputs.browser != 'false'"}
     }
-    assert set(re.findall(r"&& ' ([^']+)' ", declaration)) == conditional, "ci.yamlのstepの「飛ばすjob:」に書く名前を直す"
+    assert set(re.findall(r"&& ' ([^']+)' ", declaration)) == conditional, "ci.yamlのステップの「飛ばすjob:」に書く名前を直す"
 
 
 @pytest.mark.parametrize(("total", "complete"), [(3, True), (4, False)])

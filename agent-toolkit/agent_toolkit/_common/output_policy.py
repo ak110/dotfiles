@@ -44,7 +44,7 @@ GUIDANCE_STATE = "output_guidance_presented"
 def rules() -> OutputPolicy:
     path = pathlib.Path(__file__).with_name("output-policy.ts")
     source = path.read_text(encoding="utf-8").strip()
-    # Claude Function hooksはコードだけをimportできるため、定義はJSON互換のTSとして共有する。
+    # Claude Function hooksはコードだけをインポートできるため、定義はJSON互換のTSとして共有する。
     # pyfltr: allow-comment(外部制約)
     data, _ = json.JSONDecoder().raw_decode(source.removeprefix("const outputPolicy = "))
     return cast(OutputPolicy, data)

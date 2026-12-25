@@ -67,9 +67,9 @@ def own_record(
 
 
 def _child_record(session_id: str, engine: str, parent: pathlib.Path | None, agent_id: str) -> pathlib.Path | None:
-    """Claude Codeのhookの`transcript_path`は子の中の発火でも親の記録を指し、子の記録はその横の
+    """Claude Codeのフックの`transcript_path`は子の中の発火でも親の記録を指し、子の記録はその横の
     `<会話ID>/subagents/agent-<agent_id>.jsonl`にある。
-    Codexの子のhookの`transcript_path`は子自身のロールアウト記録で、`session_id`は親の会話IDである。
+    Codexの子のフックの`transcript_path`は子自身のロールアウト記録で、`session_id`は親の会話IDである。
     pyfltr: allow-comment(外部制約)
     """
     if _AGENT_ID.fullmatch(agent_id) is None:

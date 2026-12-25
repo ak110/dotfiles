@@ -12,7 +12,13 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes, measure_all
+from agent_toolkit._testing.serve_browser_layout_support import (
+    assert_aligned,
+    assert_unmoved,
+    element_boxes,
+    measure,
+    measure_all,
+)
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -253,6 +259,15 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             clear = section.locator(row).get_by_text("一時指定を全解除", exact=True)
             await expect(clear).to_be_hidden()
             await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
+            value, remove, until = [
+                await measure(part, "part => { const box = part.getBoundingClientRect(); return [box.top, box.bottom]; }")
+                for part in (
+                    section.locator(row).get_by_label("value", exact=True),
+                    section.locator(row).get_by_text("選択した1件を解除", exact=True),
+                    section.locator(row).get_by_label("until", exact=True),
+                )
+            ]
+            assert remove[0] - value[1] < until[0] - remove[1]
             watched = section.locator(row).locator(_WATCHED)
             save = section.locator(f"{row} .settings-form-actions button[type=submit]")
             before = await _relative_boxes(section, watched)
@@ -263,6 +278,7 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
             assert_unmoved(save_before, await _relative_boxes(section, save), context=f"一時指定の保存ボタン（幅{width}）")
             await clear.click()
+            await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").click()
             await expect(clear).to_be_hidden()
             assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
             assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
@@ -422,6 +438,7 @@ async def test_claude_reserve_release_shows_its_own_deadline(
     following = section.locator('[data-temporary-host="alpha"]')
     before = await _relative_boxes(section, following)
     await row.get_by_text("一時指定を全解除", exact=True).click()
+    await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").click()
     await expect(row.locator("summary")).to_contain_text("なし")
     await expect(note).to_be_hidden()
     assert_unmoved(before, await _relative_boxes(section, following), context=f"取り置きの解除の全解除（幅{width}）")

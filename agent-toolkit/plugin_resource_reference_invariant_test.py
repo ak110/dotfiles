@@ -47,7 +47,7 @@ def _unresolved_references(root: pathlib.Path) -> list[tuple[str, pathlib.Path]]
 def _resource_problem(root: pathlib.Path, relative: str) -> str:
     target = (root / relative).resolve()
     if not target.is_relative_to(root):
-        return "配布rootの外を指す。配布物に含まれるパスへ置き換える"
+        return "配布ルートの外を指す。配布物に含まれるパスへ置き換える"
     if not target.exists():
         return "参照先が存在しない。配布物の現行パスへ置き換える"
     return ""
@@ -98,7 +98,7 @@ def test_existing_resource_outside_plugin_is_rejected(tmp_path: pathlib.Path) ->
     (root / "references.md").write_text(f"`{_PREFIX}present.md`と`{_PREFIX}../outside.md`を読む。\n", encoding="utf-8")
     unresolved = _unresolved_references(root)
     assert unresolved == [("../outside.md", pathlib.Path("references.md"))]
-    assert "配布rootの外を指す" in _format_unresolved(root, unresolved)
+    assert "配布ルートの外を指す" in _format_unresolved(root, unresolved)
 
 
 def test_test_files_are_excluded_from_references(tmp_path: pathlib.Path) -> None:

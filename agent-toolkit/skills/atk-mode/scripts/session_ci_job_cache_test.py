@@ -104,7 +104,7 @@ def _no_hooks(*_args: object) -> dict[str, Any]:
             "pytest-root",
             "pytest-root-junit",
             "tests/test_app.py::test_app",
-            lambda *_: {"pyfltr": {"missing": "commit時点のpyfltr設定を取得できない"}},
+            lambda *_: {"pyfltr": {"missing": "コミット時点のpyfltr設定を取得できない"}},
         ),
     ],
 )

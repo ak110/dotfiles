@@ -47,8 +47,8 @@ def _project_paths(value: object, target: Path) -> object:
     return value
 
 
-# agyのサブエージェントはtoolsの指定がないとコマンド実行と書き込みができない（2026-12-15）。
-# 道具名の誤りは担当を止めるため、agy 1.5.31で確かめた名前だけを並べる。 pyfltr: allow-comment(外部制約)
+# agyのサブエージェントはツールの指定がないとコマンド実行と書き込みができない（2026-12-15）。
+# ツール名の誤りは担当を止めるため、agy 1.5.31で確かめた名前だけを並べる。 pyfltr: allow-comment(外部制約)
 _AGENT_CAPABILITIES = (
     "tools:\n  - read_file\n  - write_file\n  - edit_file\n  - run_command\n  - send_message\ncommandExecutionPolicy: auto\n"
 )
@@ -213,7 +213,7 @@ def sync(root: Path, plugin_name: str = "agent-toolkit") -> bool:
         if path.is_symlink():
             path.unlink()
         if not common.atomic_write_bytes(path, data, mode=mode, tag="Antigravity plugin"):
-            raise OSError(f"Antigravity pluginの書き込みに失敗: {path}")
+            raise OSError(f"Antigravityプラグインの書き込みに失敗: {path}")
         changed = True
     return changed
 
@@ -223,7 +223,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
         return post_apply_outcome.PostApplyOutcome()
     root = common.find_dotfiles_root()
     if root is None:
-        raise FileNotFoundError("Antigravity pluginの生成元を解決できません")
+        raise FileNotFoundError("Antigravityプラグインの生成元を解決できません")
     changed = False
     for plugin_name in plugins:
         if sync(root, plugin_name):
@@ -232,7 +232,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
     source, value = common.read_settings(registry)
     original = copy.deepcopy(value)
     if not isinstance(value.get("entries", []), list):
-        raise ValueError(f"Antigravity plugin登録の構造が不正です: {registry}")
+        raise ValueError(f"Antigravityプラグイン登録の構造が不正です: {registry}")
     entries = value.setdefault("entries", [])
     selected = [plugin_directory(name) for name in plugins]
     managed = {plugin_directory(name) for name in PLUGIN_NAMES}
@@ -260,7 +260,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
         else:
             entries[entries.index(previous)] = entry
         if not common.write_settings_hybrid(registry, original, value, tag="Antigravity plugins", source=source):
-            raise OSError(f"Antigravity plugin登録の書き込みに失敗: {registry}")
+            raise OSError(f"Antigravityプラグイン登録の書き込みに失敗: {registry}")
         changed = True
     notices = (post_apply_outcome.PostApplyNotice(message=UPDATED_NOTICE, warning=False),) if changed else ()
     return post_apply_outcome.PostApplyOutcome(changed=changed, notices=notices)

@@ -3,14 +3,14 @@
 # requires-python = ">=3.15"
 # dependencies = ["filelock>=3.30", "platformdirs>=4.0", "psutil"]
 # ///
-r"""pull前にルート`mise.lock`の差分を破棄する。
+r"""プル前にルート`mise.lock`の差分を破棄する。
 `mise.lock`はコミット済みの`mise.toml`から再生成でき、更新処理のmise操作が書き戻した差分をユーザーの未コミット内容と
 して保持しないためである。
 dotfilesルートは本ファイルの配置（`libexec/update_dotfiles.py`）から`Path(__file__)`起点で解決する（`Path.home()`起点
 は`$HOME`と実チェックアウト先の不一致を招くため使わない）。
-agent-toolkitの共有依存環境は、dotfiles自身のGit更新の直後に主checkoutの
+agent-toolkitの共有依存環境は、dotfiles自身のGit更新の直後に主チェックアウトの
 `agent-toolkit/scripts/launch.py --prepare`で準備する。
-依存の固定内容（`agent-toolkit/scripts/launch.py.lock`）が変わる更新では、準備までの間に起動した主checkoutの`atk`が依
+依存の固定内容（`agent-toolkit/scripts/launch.py.lock`）が変わる更新では、準備までの間に起動した主チェックアウトの`atk`が依
 存環境の未準備で終了するため、コードを切り替える段の直後に準備して、その間隔を`chezmoi apply`の所要より短くする。
 pyfltr: allow-comment(判断の理由)
 """
@@ -232,9 +232,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--published-head",
         help=(
-            "取得済みの追跡先に含まれる検収済みcommitの完全OIDまでfast-forwardし、それより後のcommitは取り込まない。"
-            "HEADが先行していればHEADを保ち、pluginの配布物をこのOIDの内容から作る。"
-            "公開中の配布物がこのOIDより新しければ作り直さない。pullは行わない。"
+            "取得済みの追跡先に含まれる検収済みコミットの完全OIDまでfast-forwardし、それより後のコミットは取り込まない。"
+            "HEADが先行していればHEADを保ち、プラグインの配布物をこのOIDの内容から作る。"
+            "公開中の配布物がこのOIDより新しければ作り直さない。プルは行わない。"
         ),
     )
     args = parser.parse_args([] if argv is None else argv)
@@ -321,9 +321,9 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
                 if returncode != 0:
                     update_dotfiles_runtime.continue_after_failure(
                         update_dotfiles_runtime.current_stage_title or f"dotfilesプラグイン {plugin.name}: git pull",
-                        "直前のエラー出力で原因を確かめ、接続・認証・上流の未設定・rebaseの競合ならその原因を解消してください。"
-                        f"未commitの変更が原因なら、{plugin}で git status --short を実行し、持ち主がcommit・pushした後"
-                        "（自分の変更ならcommitした後）に update-dotfiles を再実行してください。",
+                        "直前のエラー出力で原因を確かめ、接続・認証・上流の未設定・リベースの競合ならその原因を解消してください。"
+                        f"未コミットの変更が原因なら、{plugin}で git status --short を実行し、持ち主がコミット・プッシュした後"
+                        "（自分の変更ならコミットした後）に update-dotfiles を再実行してください。",
                         update_dotfiles_runtime.last_stderr_tail,
                     )
         return 0
@@ -484,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 git_timeout = update_dotfiles_process.git_timeout()
             except Exception as error:  # noqa: BLE001 -- 不明な設定読取失敗も安全に中断して結果を保存する。
-                update_dotfiles_runtime.logger.error("git timeout設定が不正: %s", error)
+                update_dotfiles_runtime.logger.error("gitのタイムアウト設定が不正: %s", error)
                 print(error, file=sys.stderr)
                 update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(str(error))
                 return update_dotfiles_runtime.finish(2)

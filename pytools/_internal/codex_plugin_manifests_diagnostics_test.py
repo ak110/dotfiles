@@ -22,7 +22,7 @@ def test_missing_root_reports_recovery(monkeypatch, capsys, caplog, entry):
                 raise
         output = capsys.readouterr().err
     else:
-        steps = [step for step in post_apply.DEFAULT_STEPS if step.name == "Codex plugin snapshot の生成"]
+        steps = [step for step in post_apply.DEFAULT_STEPS if step.name == "Codexプラグインスナップショットの生成"]
         assert len(steps) == 1
         results, _recommendations = post_apply.run([(steps[0].name, steps[0].run)])
         assert len(results) == 1 and not results[0].ok

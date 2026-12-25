@@ -13,7 +13,7 @@ _ = _isolate_platformdirs
 _SECRETS = {
     "claude_credits_env": ("ANTHROPIC_API_KEY=fixture-credits-key-31", "ANTHROPIC_BASE_URL=https://credits.example.invalid"),
     "claude_payg_env": ("ANTHROPIC_AUTH_TOKEN=fixture-payg-token-47", "AWS_REGION=fixture-region-59"),
-    "weekly_research_x_env": ("X_BEARER_TOKEN=fixture-x-token-83", "X_ACCOUNT=fixture-account-97"),
+    "x_api_env": ("X_BEARER_TOKEN=fixture-x-token-83",),
 }
 
 
@@ -37,7 +37,7 @@ def test_saved_secret_is_absent_from_file_and_restored_by_readers(tmp_path, caps
 def test_plaintext_secrets_move_without_changing_other_keys(tmp_path):
     original = {
         "claude_payg_env": "\n".join(_SECRETS["claude_payg_env"]),
-        "weekly_research_x_env": "\n".join(_SECRETS["weekly_research_x_env"]),
+        "x_api_env": "\n".join(_SECRETS["x_api_env"]),
         "remote_hosts": "alpha,beta",
         "agents_concurrency": "claude=2",
     }
@@ -51,9 +51,7 @@ def test_plaintext_secrets_move_without_changing_other_keys(tmp_path):
         "agents_concurrency": "claude=2",
     }
     text = path.read_text(encoding="utf-8")
-    assert [
-        value for key in ("claude_payg_env", "weekly_research_x_env") for value in _dummy_values(key) if value in text
-    ] == []
+    assert [value for key in ("claude_payg_env", "x_api_env") for value in _dummy_values(key) if value in text] == []
     assert config_settings.load_config_strict() == original
     assert config_settings.obfuscate_stored_secrets() is False
 

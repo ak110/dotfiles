@@ -57,7 +57,7 @@ def _verify_committed(notes: pathlib.Path, tracked: str, expected: dict[str, str
         committed = None
     if committed != expected or git_command.output(["status", "--porcelain", "--", tracked], notes):
         raise _next_action.ActionableError(
-            f"{notes / tracked}の保存内容をcommitで確認できない", next_action="private-notesの作業ツリーとcommitを確認する"
+            f"{notes / tracked}の保存内容をコミットで確認できない", next_action="private-notesの作業ツリーとコミットを確認する"
         )
 
 
@@ -99,8 +99,8 @@ def update_shared_settings(
                         f"{path}はローカルに保存したが共有先へ同期できていない", next_action=next_action
                     )
                 outcome.report_warning(
-                    f"{path}はローカルにcommitしたが、共有先への送信を保留した",
-                    next_action="private-notesへ接続できる状態で`atk wi commit`を実行し、残ったcommitを送る。",
+                    f"{path}はローカルにコミットしたが、共有先への送信を保留した",
+                    next_action="private-notesへ接続できる状態で`atk wi commit`を実行し、残ったコミットを送る。",
                 )
     except git_sync.RebaseInProgressError as error:
         raise _next_action.ActionableError(str(error), next_action=error.next_action) from error

@@ -146,7 +146,7 @@ def test_missing_worktree_entry_fails_without_using_installed_success(
     assert "次の操作:" in result.stderr
 
 
-# test-copy-contract: cmd.exeが解釈する配布batchのCP932/CRLFという公開ファイル形式を保つ。
+# test-copy-contract: cmd.exeが解釈する配布バッチのCP932/CRLFという公開ファイル形式を保つ。
 def test_windows_entry_preserves_batch_encoding() -> None:
     content = (_ROOT / "bin" / "atk.cmd").read_bytes()
     assert content.decode("cp932").startswith("@echo off\r\n")

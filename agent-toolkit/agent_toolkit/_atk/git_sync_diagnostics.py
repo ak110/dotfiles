@@ -68,7 +68,7 @@ def divergence_details(
         pass
     reason_lines = [
         f"Git履歴が分岐している（{count_text}）: {private_notes}。"
-        "ローカルの未push commitを残した間に、別のcloneからupstreamが更新された状態である",
+        "ローカルの未プッシュのコミットを残した間に、別のクローンからupstreamが更新された状態である",
     ]
     try:
         differences = result_runner(["diff", "--name-status", "HEAD", "@{u}"], private_notes)
@@ -91,7 +91,7 @@ def _recovery_command(private_notes: pathlib.Path, *args: str) -> str:
 def push_deferred_next_action(private_notes: pathlib.Path) -> str:
     return (
         f"{_recovery_command(private_notes, 'status')}で未保存の変更を確認し、残さない変更を取り除いてください。"
-        "残る変更も保存して取り込み、pushするために`atk wi commit`を実行してください。"
+        "残る変更も保存して取り込み、プッシュするために`atk wi commit`を実行してください。"
     )
 
 
@@ -109,7 +109,7 @@ def report_divergence(private_notes: pathlib.Path, *, result_runner: GitResultRu
 def rebase_next_action(private_notes: pathlib.Path) -> str:
     abort = _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--abort")
     return (
-        f"{_recovery_command(private_notes, 'status')}で途中のrebaseを確かめ、直しかけの内容があれば"
+        f"{_recovery_command(private_notes, 'status')}で途中のリベースを確かめ、直しかけの内容があれば"
         f"{private_notes}の外へ控える。{abort}で中止してから、元の`atk`操作を再実行してください。"
         "重なった変更は、同期がWIごとに合成します。"
     )
@@ -121,28 +121,28 @@ def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledPr
     retry = "解消後、失敗した`atk`操作を再実行すると同期を完了できる"
     if any(marker.lower() in text.lower() for marker in network_failures.AUTH_FAILURE_MARKERS):
         return (
-            "remoteの認証に失敗した",
+            "リモートの認証に失敗した",
             f"`git -C {resolved} remote -v`で接続先を確認し、認証情報（SSH鍵または資格情報）を設定する。{retry}。"
             "認証情報を設定できない場合はユーザーへ報告する",
         )
     if network_failures.is_transient_process_failure(error.returncode, text):
         return (
-            "remoteへ接続できなかった",
+            "リモートへ接続できなかった",
             recover_from_failure(
                 component="Gitの接続",
-                evidence="remoteの診断と設定",
+                evidence="リモートの診断と設定",
                 first_step=f"ネットワーク接続と `git -C {resolved} remote -v` の接続先を確認し、誤設定なら認可内で直す",
                 retry="接続を回復し、先行操作の未適用を確認した場合だけ再実行する",
             ),
         )
     if any(marker.lower() in text.lower() for marker in network_failures.NON_FAST_FORWARD_MARKERS):
         return (
-            "upstreamにローカルへ無いcommitがある",
+            "upstreamにローカルへ無いコミットがある",
             f"`git -C {resolved} status`と`git -C {resolved} log --left-right --oneline HEAD...@{{u}}`で差分を確認し、"
             f"`atk wi commit`でロック下の取込と送信を行ってから失敗した`atk`操作を再実行する",
         )
     return (
-        "直前のgitの出力が失敗理由である。認証、ネットワーク接続、remoteの状態のいずれかを解消する",
+        "直前のgitの出力が失敗理由である。認証、ネットワーク接続、リモートの状態のいずれかを解消する",
         f"確認: `git -C {resolved} status`\n{retry}",
     )
 

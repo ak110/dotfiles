@@ -71,7 +71,7 @@ def file_holders(path: pathlib.Path) -> dict[str, Any]:
         }
     finally:
         if not kernel.CloseHandle(handle):
-            raise OSError(ctypes.get_last_error(), "診断用handleを閉じられませんでした")
+            raise OSError(ctypes.get_last_error(), "診断用ハンドルを閉じられませんでした")
 
 
 def report_cleanup_failure(
@@ -84,7 +84,7 @@ def report_cleanup_failure(
     if sys.platform != "win32":
         return
     next_action = (
-        "元の回収例外のtracebackから失敗パス・winerrorを保存し、"
+        "元の回収例外のトレースバックから失敗パス・winerrorを保存し、"
         "同じ実行の終了前後PID記録とCI環境・最終コードを対応付けて原因分析担当へ渡せ"
     )
     try:

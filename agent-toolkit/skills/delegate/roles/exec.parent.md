@@ -27,10 +27,10 @@
 `固有指示`には、その仕事だけの事情（目的、確かめ済みの事実、並行する担当との境目、WIと違えて扱う点）だけを書く。
 担当が読む手順書にあることは書かない。
 `レーン担当`には`agent-toolkit:process-wi/references/lane.md`が届く。
-ほかの担当種別には`agent-toolkit:delegate/references/exec-worker.md`が届き、pushやレビューをしないこと、試験の絞り方、commitの作り方もそこにある。
+ほかの担当種別には`agent-toolkit:delegate/references/exec-worker.md`が届き、プッシュやレビューをしないこと、試験の絞り方、コミットの作り方もそこにある。
 WIごとの扱いなど取り込みの指定はレーン担当が自分で決めるため、委譲元は取り込みの前に追送しない。
 
-`atk lane create`で用意した専用worktreeを`-C`に指定し、`--role exec`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane submit`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
+`atk lane create`で用意した専用worktreeを`-C`に指定し、`--role exec`で起動する（対象リポジトリのプッシュは委譲元が担い、`atk lane submit`の一時ブランチのプッシュとprivate-notesのWI/計画更新はレーン担当が行う）。
 
 ## 起動
 

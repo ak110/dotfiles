@@ -81,7 +81,7 @@ def test_unrelated_edit_during_the_pull_stays_in_the_worktree(
 ) -> None:
     local, seed = _pair(tmp_path, monkeypatch)
     if local_commit != "none":
-        _write(local / ("tracked.txt" if local_commit == "conflicting" else "committed.txt"), "手元のcommit\n")
+        _write(local / ("tracked.txt" if local_commit == "conflicting" else "committed.txt"), "手元のコミット\n")
         _git(local, "add", ".")
         _git(local, "commit", "-m", "local")
     head = _git(local, "rev-parse", "HEAD")
@@ -196,7 +196,7 @@ def test_ignored_file_is_not_overwritten_while_recovering_from_a_conflict(
     _git(seed, "push")
     _write(local / ".git" / "info" / "exclude", "ignored.txt\n")
     _write(local / "ignored.txt", "手元\n")
-    _write(local / "tracked.txt", "手元のcommit\n")
+    _write(local / "tracked.txt", "手元のコミット\n")
     _git(local, "commit", "-am", "local")
     head = _git(local, "rev-parse", "HEAD")
     if dirty:

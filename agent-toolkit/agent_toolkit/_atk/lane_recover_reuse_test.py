@@ -115,7 +115,7 @@ def test_recovered_lane_is_deleted_without_touching_lane_reusing_its_slot(
     new = create(new_lane, _WI_3)
     assert (new["display_lane"], new["worktree"]) == (old["display_lane"], old["worktree"])
     work = pathlib.Path(new["worktree"]) / "wip.txt"
-    work.write_text("未commitの変更\n", encoding="utf-8")
+    work.write_text("未コミットの変更\n", encoding="utf-8")
     code, held, _stderr = _invoke(capsys, "delete", "--lane", old_lane)
     assert code == 0 and held["recovered"] and not held["removed"]
 
@@ -126,7 +126,7 @@ def test_recovered_lane_is_deleted_without_touching_lane_reusing_its_slot(
     assert code == 0 and deleted["removed"] == [old_lane], stderr
     assert not path.exists() and old["branch"] not in lane_records.branches(repo)
     assert pathlib.Path(new["record_path"]).is_file() and new["branch"] in lane_records.branches(repo)
-    assert work.read_text(encoding="utf-8") == "未commitの変更\n" and (external / new_lane).is_file()
+    assert work.read_text(encoding="utf-8") == "未コミットの変更\n" and (external / new_lane).is_file()
 
 
 @pytest.mark.cpu_limit(3.0, reason="実Gitで中断したレーンの番号を借りたレーンの作業ツリーを失い、元のレーンを再開する。")

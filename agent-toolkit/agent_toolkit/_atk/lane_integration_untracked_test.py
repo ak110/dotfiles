@@ -189,7 +189,7 @@ def test_target_tracked_and_staged_changes_are_still_rejected(
 
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--force", "--reason", "誤判定の回避")
 
-    assert code == 2 and f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {repo}" in stderr, stderr
+    assert code == 2 and f"取り込み作業ツリーに未コミットまたは未追跡の変更がある: {repo}" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
 
 
@@ -205,7 +205,7 @@ def test_lane_worktree_untracked_files_are_still_rejected(
 
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
 
-    assert code == 2 and f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {worktree}" in stderr, stderr
+    assert code == 2 and f"取り込み作業ツリーに未コミットまたは未追跡の変更がある: {worktree}" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
 
 
@@ -215,7 +215,7 @@ def test_worktree_status_separates_untracked_and_rename_origin(tmp_path: pathlib
     _put(repo, "new.txt", "未追跡\n")
     assert lane_integration_input.has_worktree_changes(repo)
     lane_integration_input.assert_quiescent_tree(repo, "main", untracked=False)
-    with pytest.raises(ValueError, match="未commitまたは未追跡"):
+    with pytest.raises(ValueError, match="未コミットまたは未追跡"):
         lane_integration_input.assert_quiescent_tree(repo, "main")
     (repo / "new.txt").unlink()
     git_repository.run_git(repo, "mv", "? odd", "renamed")

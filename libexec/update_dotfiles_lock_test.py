@@ -101,7 +101,7 @@ def _release_live_lock(lock: pathlib.Path) -> None:
     2.5,
     reason=(
         "生存中の所有者が待機開始後に解放したロックを、同じ実行で取得して更新を進め"
-        + "る。 実Gitの標準indexと未保存成果、または実排他の所有者寿命を"
+        + "る。 実Gitの標準インデックスと未保存成果、または実排他の所有者寿命を"
         + "確認する最小構成。Linux同群CPU最大0.593秒。"
     ),
 )
@@ -122,7 +122,7 @@ def test_update_waits_for_lock_released_by_live_owner(monkeypatch: pytest.Monkey
     2.5,
     reason=(
         "所有記録の無い残存ロックをGit・更新主体の不在を確認して回収"
-        + "し、更新を進める。 実Gitの標準indexと未保存成果、または実排他"
+        + "し、更新を進める。 実Gitの標準インデックスと未保存成果、または実排他"
         + "の所有者寿命を確認する最小構成。Linux同群CPU最大0.593秒。"
     ),
 )
@@ -140,7 +140,7 @@ def test_update_reclaims_lock_without_owner_record(monkeypatch: pytest.MonkeyPat
     2.5,
     reason=(
         "所有者が終了した記録つきロックを、再観測を待たずに回収する。PIDの再"
-        + "利用も終了とみなす。 実Gitの標準indexと未保存成果、または実排"
+        + "利用も終了とみなす。 実Gitの標準インデックスと未保存成果、または実排"
         + "他の所有者寿命を確認する最小構成。Linux同群CPU最大0.593秒"
         + "。"
     ),
@@ -162,7 +162,7 @@ def test_update_reclaims_lock_of_finished_owner(monkeypatch: pytest.MonkeyPatch,
     2.5,
     reason=(
         "生存中・照会不能・Git操作中・他の更新主体ありのロックは回収せず、期"
-        + "限内に非0で終え、診断を残す。 実Gitの標準indexと未保存成果、"
+        + "限内に非0で終え、診断を残す。 実Gitの標準インデックスと未保存成果、"
         + "または実排他の所有者寿命を確認する最小構成。Linux同群CPU最大0"
         + ".593秒。"
     ),
@@ -249,8 +249,8 @@ class _FakeUpdater:
     2.5,
     reason=(
         "公開入口の実行を指定地点でSIGKILLし、再実行で回復して、"
-        + "stage済み・未stage・未追跡の変更と代替indexを保持する。"
-        + " 実Gitの標準indexと未保存成果、または実排他の所有者寿命を確認"
+        + "stage済み・未stage・未追跡の変更と代替インデックスを保持する。"
+        + " 実Gitの標準インデックスと未保存成果、または実排他の所有者寿命を確認"
         + "する最小構成。Linux同群CPU最大0.593秒。"
     ),
 )
@@ -319,7 +319,7 @@ def test_update_reruns_after_real_forced_stop(
     2.5,
     reason=(
         "ロック作成以外の`FileExistsError`は標準ロックの競合と"
-        + "して扱わない。 実Gitの標準indexと未保存成果、または実排他の所"
+        + "して扱わない。 実Gitの標準インデックスと未保存成果、または実排他の所"
         + "有者寿命を確認する最小構成。Linux同群CPU最大0.593秒。"
     ),
 )
@@ -335,7 +335,7 @@ def test_lock_creation_only_file_exists_error_is_classified_as_lock(
     monkeypatch.setattr(update_dotfiles_git.shutil, "copyfile", fail_copy)
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=5) == 1
     err = capsys.readouterr().err
-    assert "対象indexの管理に失敗" in err
+    assert "対象インデックスの管理に失敗" in err
     assert "update-dotfiles logs" in err
     assert "進行中のGit操作が終了してから" not in err
     assert "回収しませんでした" not in err
@@ -347,7 +347,7 @@ def test_lock_creation_only_file_exists_error_is_classified_as_lock(
     2.5,
     reason=(
         "実gitが`index.lock`を保持している間は待ち、解放後に同じ"
-        + "呼び出しで更新を進める。 実Gitの標準indexと未保存成果、または"
+        + "呼び出しで更新を進める。 実Gitの標準インデックスと未保存成果、または"
         + "実排他の所有者寿命を確認する最小構成。Linux同群CPU最大0."
         + "593秒。"
     ),
@@ -398,7 +398,7 @@ def test_update_waits_for_real_git_holding_index_lock(monkeypatch: pytest.Monkey
     2.5,
     reason=(
         "ロックの待機に使った時間を、更新へ渡す上限から差し引く。 実Gitの標"
-        + "準indexと未保存成果、または実排他の所有者寿命を確認する最小構成。"
+        + "準インデックスと未保存成果、または実排他の所有者寿命を確認する最小構成。"
         + "Linux同群CPU最大0.593秒。"
     ),
 )

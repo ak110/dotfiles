@@ -2,7 +2,7 @@ import { expect, test } from "claude-code/testing";
 import type { On } from "claude-code";
 import { register } from "./register.ts";
 
-test("MCPのtoolイベントにはフックを登録しない", () => {
+test("MCPのツールイベントにはフックを登録しない", () => {
   const events: string[] = [];
   const callMatchers: unknown[] = [];
   const capture = ((name: string, matcher: unknown) => {

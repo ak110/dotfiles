@@ -62,7 +62,7 @@ const toolUse = (id: string) => ({ tool_use_id: id, tool: "Bash", input: { comma
 const toolResult = (id: string, text = "結果") => ({ tool_use_id: id, text, isError: false, result: undefined });
 const answered = [row("user", "依頼1"), row("assistant", "返答1")];
 
-// `handle`は本体が渡した行を指し、その行に付いた添付（実行中に届いた入力とhookの通知）も一緒に残す。
+// `handle`は本体が渡した行を指し、その行に付いた添付（実行中に届いた入力とフックの通知）も一緒に残す。
 // 本体での確認は監査記録の「agent-toolkit/hooks/compact_conversation.ts：未応答の入力を残す圧縮：2026年12月24日」にある。
 // pyfltr: allow-comment(外部制約)
 for (const { name, messages, kept, omitted } of [

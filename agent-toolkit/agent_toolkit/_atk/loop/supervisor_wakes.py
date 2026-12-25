@@ -201,14 +201,14 @@ class Wakes(Inbox):
             lines.insert(
                 0,
                 f"- 交代は未成立: {clock(requested_at)}に求めた交代は、"
-                "このセッションのバックグラウンドの処理が残るため始まっていない。残る処理を止めるか結果を回収し、届いた伝言を処置してからturnを終える。"
+                "このセッションのバックグラウンドの処理が残るため始まっていない。残る処理を止めるか結果を回収し、届いた伝言を処置してからターンを終える。"
                 "引き継ぎを書き直す時は、atk wi process-loop handoffを実行し直す。",
             )
         elif (suspended := st.handoff_suspended) is not None:
             lines.insert(
                 0,
                 f"- 交代の保留: 後任の起動が成立しないため、交代（理由: {suspended['reason']}）を保留し、伝言を引き続き届ける。"
-                "届いた伝言は後任へ回さずに処置し、処置した伝言IDを引き継ぎへ足す。交代はturnの区切りで試し直す。",
+                "届いた伝言は後任へ回さずに処置し、処置した伝言IDを引き継ぎへ足す。交代はターンの区切りで試し直す。",
             )
         lines += [item_line(item, shown) for item in waiting if "audit" not in item] + audits
         attempt = WakeAttempt(
@@ -234,7 +234,7 @@ class Wakes(Inbox):
         return "continue"
 
     def _offer_vacancy(self, now: float) -> None:
-        """turnの途中で確かめると、届くまでの間に空きが他の会話へ渡るため、すぐに起こせる時だけ確かめる。
+        """ターンの途中で確かめると、届くまでの間に空きが他の会話へ渡るため、すぐに起こせる時だけ確かめる。
         pyfltr: allow-comment(判断の理由)
         """
         if now - self._vacancy_checked_at < VACANCY_SECONDS or any("vacancy" in item for item in self.state.pending):

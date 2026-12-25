@@ -79,7 +79,7 @@ def test_exit_removes_only_disposable_orphan_worktrees(
     repo, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     (repo / "integrated-only.txt").write_text("記録された統合先だけへの取込み", encoding="utf-8")
-    git_repository.commit_all(repo, "対象系統へ取込み")
+    git_repository.commit_all(repo, "対象ブランチへ取込み")
     monkeypatch.chdir(repo)
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     deletable = repo.parent / "integrated"
@@ -149,9 +149,9 @@ def test_orphan_list_rechecks_each_worktree_without_repeating_status(
 
     first = list_options()
     assert all(first[name]["removable"] for name in ("clean", "edited", "ignored", "unmerged"))
-    assert not first["configured"]["removable"] and "branch固有" in first["configured"]["reason"]
+    assert not first["configured"]["removable"] and "ブランチ固有" in first["configured"]["reason"]
 
-    (worktrees["edited"] / "tracked.txt").write_text("未commit\n", encoding="utf-8")
+    (worktrees["edited"] / "tracked.txt").write_text("未コミット\n", encoding="utf-8")
     (worktrees["edited"] / "work.txt").write_text("未追跡\n", encoding="utf-8")
     (worktrees["edited"] / "another.local").write_text("無視対象\n", encoding="utf-8")
     note = worktrees["ignored"] / "notes.local"
@@ -459,7 +459,7 @@ def test_delete_recovers_permissions_before_checking_untracked_work(
         )
         if dirty and operation == "recover":
             assert code == 1, stderr
-            assert "未commitまたは未追跡" in result["retained"][0]["reason"]
+            assert "未コミットまたは未追跡" in result["retained"][0]["reason"]
             assert payload.read_text(encoding="utf-8") == "成果"
             assert pathlib.Path(record["record_path"]).exists()
             assert str(worktree) in git_repository.git_output(repo, "worktree", "list", "--porcelain")
@@ -766,7 +766,7 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
     if change == "tracked":
         marker = worktree / "feature.txt"
         git_repository.run_git(worktree, "ls-files", "--error-unmatch", marker.name)
-        marker.write_text(marker.read_text(encoding="utf-8") + "未commitの追記\n", encoding="utf-8")
+        marker.write_text(marker.read_text(encoding="utf-8") + "未コミットの追記\n", encoding="utf-8")
         expected_status = f" M {marker.name}"
     else:
         marker = worktree / "untracked.txt"
@@ -778,7 +778,7 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
     code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
     assert code == 1, stderr
-    assert held["retained"] and "未commitまたは未追跡の変更がある" in held["retained"][0]["reason"]
+    assert held["retained"] and "未コミットまたは未追跡の変更がある" in held["retained"][0]["reason"]
     assert marker.exists()
     assert pathlib.Path(record["record_path"]).exists()
 

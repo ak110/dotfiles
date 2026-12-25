@@ -305,7 +305,7 @@ async def test_evidence_with_disconnected_reader(
 ) -> None:
     monkeypatch.setattr(codex_replies, "REPLY_COMPLETION_READ_INTERVAL", 0.01)
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
-        session_id = (await manager.start("plan", "先のturn", str(tmp_path)))["session_id"]
+        session_id = (await manager.start("plan", "先のターン", str(tmp_path)))["session_id"]
         session = await _wait_terminal(manager, session_id, fake)
         client = backend._clients[session_id]
         request = client.request
@@ -390,7 +390,7 @@ async def test_disconnected_started_reply_separates_setup_read_and_cleanup_timeo
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
-        session_id = (await manager.start("plan", "先のturn", str(tmp_path)))["session_id"]
+        session_id = (await manager.start("plan", "先のターン", str(tmp_path)))["session_id"]
         session = await _wait_terminal(manager, session_id, fake)
         client = backend._clients[session_id]
         request = client.request

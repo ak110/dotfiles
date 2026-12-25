@@ -1,10 +1,10 @@
 name: upload-diagnostic-logs
 description: agent-toolkitの状態領域にある診断ログをartifactへ保存する
-# 管理サービスの標準エラーとupdate-dotfilesの永続ログはrunnerの破棄とともに消え、
-# job出力が示す診断ファイルを後から読めないため、失敗したjobの原因調査用に保存する。
-# 対象はCIのhomeの状態領域と、更新検証（check_update_dotfiles_upgrade.py）がrunner.tempに作る検証homeの状態領域である。
-# Windowsではhome（C:）とrunner.temp（D:）のドライブが異なり、upload-artifactは1回の保存で複数ドライブの
-# パターンを扱えない（共通の親を求められず失敗する）ため、保存元ごとにstepを分ける。
+# 管理サービスの標準エラーとupdate-dotfilesの永続ログはランナーの破棄とともに消え、
+# ジョブ出力が示す診断ファイルを後から読めないため、失敗したジョブの原因調査用に保存する。
+# 対象はCIのホームの状態領域と、更新検証（check_update_dotfiles_upgrade.py）がrunner.tempに作る検証ホームの状態領域である。
+# Windowsではホーム（C:）とrunner.temp（D:）のドライブが異なり、upload-artifactは1回の保存で複数ドライブの
+# パターンを扱えない（共通の親を求められず失敗する）ため、保存元ごとにステップを分ける。
 # pytestなどログを作る前の工程で失敗した場合は対象が無いため、警告を出さずに終える。
 runs:
   using: composite
@@ -96,7 +96,7 @@ runs:
             }
           }
           # miseが照合に失敗した取得物はdownloadsに残る。公開アセットと比較するため、大きさとSHA-256を記録する。
-          # 検証homeはWindowsでも`XDG_DATA_HOME`を`home/.local/share`へ向けるため、両OSとも`.local/share/mise`を使う。
+          # 検証ホームはWindowsでも`XDG_DATA_HOME`を`home/.local/share`へ向けるため、両OSとも`.local/share/mise`を使う。
           # `XDG_DATA_HOME`が無い時のWindowsの既定（`%LOCALAPPDATA%\mise`）も候補にする。
           foreach ($relative in @('home/.local/share/mise/downloads', 'home/AppData/Local/mise/downloads')) {
             $downloads = Join-Path $root.FullName $relative

@@ -70,7 +70,7 @@ def test_dirty_plugin_with_incoming_commits_fails_without_touching_worktree(
 
     assert _snapshot(local) == before
     assert not (local / "upstream.txt").exists()
-    assert "未commitの変更があるため、上流の1件のcommitを取り込みませんでした" in capsys.readouterr().err
+    assert "未コミットの変更があるため、上流の1件のコミットを取り込みませんでした" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("dirty", [False, True])

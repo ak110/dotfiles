@@ -3,7 +3,7 @@
 各ステップは独立して動作し、途中で失敗しても他のステップは継続する。
 ステップ間の順序は先行工程の宣言（`_StepSpec.after`）で表し、互いの成果を使わない
 ステップは同時に実行する。画面には各ステップの出力を列挙順にまとめて表示する。
-同時実行は2026-11-11の測定で維持を決めた（同じcommit・同じホストで交互に実行し、同時実行は17.3〜23.7秒、
+同時実行は2026-11-11の測定で維持を決めた（同じコミット・同じホストで交互に実行し、同時実行は17.3〜23.7秒、
 同時1工程の実行は31.4〜45.5秒で、平均の差16.4秒が同じ条件の回の幅を超えた）。 pyfltr: allow-comment(判断の理由)
 """
 
@@ -202,7 +202,7 @@ class _StepSpec:
 
     `after`は開始前に完了している必要があるステップ名、`after_all_preceding`は列挙順で前にある
     全ステップを先行工程とする指定、`platforms`は実行対象の`sys.platform`値（空なら全OS）を表す。
-    `after`は、同じ資源（設定ファイル、PATH、npmとmiseの管理領域、plugin cache、`agent-toolkit/`、依存環境のデータ領域、
+    `after`は、同じ資源（設定ファイル、PATH、npmとmiseの管理領域、プラグインキャッシュ、`agent-toolkit/`、依存環境のデータ領域、
     systemd、codexプロセスの稼働判定。サービスの再起動などで間接的に書き換えるものを含む）を扱う工程の組と、
     先行工程が導入する実行ファイルを使う工程に宣言する。
     `host_resources`は、HOMEで解決されない実機の共有資源（systemdのユーザーマネージャー、`/dev/shm`など）を
@@ -231,16 +231,16 @@ def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
     if projected.held_commits:
         notices += (
             post_apply_outcome.PostApplyNotice(
-                f"dotfilesのHEADに追跡先へ未pushのcommitが{projected.held_commits}件あるため、"
+                f"dotfilesのHEADに追跡先へ未プッシュのコミットが{projected.held_commits}件あるため、"
                 "ローカル導入用の配布物の更新を見送り、公開中の配布物を残した。"
-                "pushするか上流へ合わせてから`update-dotfiles`を再実行すると更新する。"
+                "プッシュするか上流へ合わせてから`update-dotfiles`を再実行すると更新する。"
             ),
         )
     if projected.uncommitted_files:
         notices += (
             post_apply_outcome.PostApplyNotice(
-                f"agent-toolkitとagent-basicsの未commitの変更{projected.uncommitted_files}件は、配布物に入れていない。"
-                "使うには、commitしてpushしてから`update-dotfiles`を再実行する。"
+                f"agent-toolkitとagent-basicsの未コミットの変更{projected.uncommitted_files}件は、配布物に入れていない。"
+                "使うには、コミットしてプッシュしてから`update-dotfiles`を再実行する。"
             ),
         )
     if projected.kept_reason is not None:
@@ -324,25 +324,25 @@ _CODEX_CLI = "Codex CLI の導入"
 _CODEX_CLI_UPDATE = "Codex CLI の更新"
 _CLAUDE_CLI = "Claude Code CLI の導入"
 _AGY_CLI = "Antigravity CLI の導入"
-_AGY_PLUGIN = "Antigravity plugin の生成と登録"
+_AGY_PLUGIN = "Antigravityプラグインの生成と登録"
 _OPENCODE_CLI = "OpenCode CLI の導入"
 _GEMINI_SETTINGS = "Gemini 設定"
-_CLAUDE_PLUGIN = "Claude Code plugin のインストール"
-_CODEX_PLUGIN = "Codex plugin のインストール"
-_CODEX_DAEMON = "Codex の共有daemonの再起動"
+_CLAUDE_PLUGIN = "Claude Codeプラグインのインストール"
+_CODEX_PLUGIN = "Codexプラグインのインストール"
+_CODEX_DAEMON = "Codex の共有デーモンの再起動"
 _CODEX_LINKS = "Codex リンクの同期"
 _CLEANUP = "旧配布物の削除"
 _NPM_SUPPLY_CHAIN = "npm/pnpm サプライチェーン対策"
 _BIN_PATH = "bin PATH 登録 (Windows)"
-_CODEX_SNAPSHOT = "Codex plugin snapshot の生成"
+_CODEX_SNAPSHOT = "Codexプラグインスナップショットの生成"
 _ATK_SERVE = "atk serve の導入設定"
 _AGENTS_WARMUP = "agents_serverのuv環境ウォームアップ"
 _ATK_ACL = "agent-toolkit 状態ディレクトリのACL修復 (Windows)"
 _DOTFILES_PLUGINS = "dotfilesプラグインの反映"
 _FOREIGN_TOOLS = "mise 管理ツールと重複する導入物の削除"
 
-# 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、plugin cache、Claude
-# Code pluginの複製元である`agent-toolkit/`（`.venv`を含む）、systemd、codexプロセスの稼働判定）を扱うステップの組と、
+# 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、プラグインキャッシュ、Claude
+# Codeプラグインの複製元である`agent-toolkit/`（`.venv`を含む）、systemd、codexプロセスの稼働判定）を扱うステップの組と、
 # 先行ステップが導入する実行ファイルを使うステップへ宣言する。
 # 資源は子プロセスやサービスの再起動を経由して間接的に書き換える場合も含める。 pyfltr: allow-comment(判断の理由)
 DEFAULT_STEPS: list[_StepSpec] = [
@@ -368,7 +368,9 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
     _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
-    _StepSpec("Claude Code plugin cache の旧版削除", prune_claude_plugin_cache.run, after=(_CLAUDE_PLUGIN,), full_only=True),
+    _StepSpec(
+        "Claude Codeプラグインキャッシュの旧版削除", prune_claude_plugin_cache.run, after=(_CLAUDE_PLUGIN,), full_only=True
+    ),
     # 稼働判定の前にCodex CLI工程を終え、後続のwarmupのCodex照会と重ねない。 pyfltr: allow-comment(判断の理由)
     _StepSpec(
         _CODEX_PLUGIN,
@@ -428,7 +430,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
         after=(_CODEX_CLI_UPDATE,),
         full_only=False,
     ),
-    _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE_UPDATE,)),
+    _StepSpec("dotfiles のコミット・プッシュ検査フック", setup_commit_hook.run, after=(_MISE_UPDATE,)),
     _StepSpec(
         _CODEX_DAEMON,
         restart_codex_daemon.run,
@@ -436,7 +438,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
         host_resources=True,
         full_only=True,
     ),
-    # 独立プロセスで動く`codex delete`が共有daemonへの接続と数えられないよう、再起動の後に始める。
+    # 独立プロセスで動く`codex delete`が共有デーモンへの接続とみなされないよう、再起動の後に始める。
     # pyfltr: allow-comment(判断の理由)
     _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_DAEMON,), full_only=True),
     # Gitを使う他の工程が全て終わってから更新する。

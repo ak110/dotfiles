@@ -94,7 +94,7 @@ async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_ha
     1.75,
     reason=(
         "カード・列表示の画面幅で横overflow、固定領域、タッチ寸法、Markdown表示を検証する"
-        "。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.669秒）。"
+        "。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.669秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")

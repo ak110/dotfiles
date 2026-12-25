@@ -123,7 +123,7 @@ def main() -> int:
     parser.add_argument(
         "--base",
         default=os.environ.get("CLAUDE_SETTINGS_BASE") or None,
-        help="比較元commit。CLAUDE_SETTINGS_BASEも無い場合はHEADとorigin/developのmerge-base",
+        help="比較元コミット。CLAUDE_SETTINGS_BASEも無い場合はHEADとorigin/developのmerge-base",
     )
     args = parser.parse_args()
     try:

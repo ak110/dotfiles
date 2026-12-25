@@ -30,7 +30,7 @@ import {
   updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
-  changePriority, confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
+  changeDestination, changePriority, confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
 } from "./wi_mutations.js";
 import {
   moveWaiting
@@ -256,6 +256,8 @@ function bindEvents() {
   byId('priority-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('priority-select').addEventListener('change', syncDetailMutationAvailability);
   byId('priority-button').addEventListener('click', () => { void changePriority(); });
+  byId('destination-select').addEventListener('change', syncDetailMutationAvailability);
+  byId('destination-button').addEventListener('click', () => { void changeDestination(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
     cancelSearchTimer();

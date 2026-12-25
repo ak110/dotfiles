@@ -10,8 +10,8 @@ def _git_succeeds(*arguments: str) -> bool:
 
 
 def compare_base(event: str, current: str, ref: str = "") -> str:
-    """統合候補の一時ブランチは作業ツリーごとに使い回し、push前のOIDは前の候補を指す。
-    developのpushと同じ基点で比べて結果を再利用できるよう、候補では`origin/develop`とのmerge-baseを使う。
+    """統合候補の一時ブランチは作業ツリーごとに使い回し、プッシュ前のOIDは前の候補を指す。
+    developのプッシュと同じ基点で比べて結果を再利用できるよう、候補では`origin/develop`とのmerge-baseを使う。
     pyfltr: allow-comment(判断の理由)
     """
     if event == "pull_request":
@@ -24,9 +24,9 @@ def compare_base(event: str, current: str, ref: str = "") -> str:
     elif before and set(before) != {"0"}:
         if _git_succeeds("cat-file", "-e", f"{before}^{{commit}}"):
             return before
-        print(f"push前のOID {before} を取得できないため、比較元をorigin/developとのmerge-baseにする。")
+        print(f"プッシュ前のOID {before} を取得できないため、比較元をorigin/developとのmerge-baseにする。")
     else:
-        print("初回pushのため、比較元をorigin/developとのmerge-baseにする。")
+        print("初回プッシュのため、比較元をorigin/developとのmerge-baseにする。")
     result = subprocess.run(
         ["git", "merge-base", "refs/remotes/origin/develop", current],
         check=False,
@@ -46,9 +46,9 @@ def main() -> None:
         ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith(("refs/heads/release/", _CANDIDATE_REF_PREFIX))
     )
     if integration:
-        reason = "master・develop・release・統合候補のbranchへのpushは全体を実行する。"
+        reason = "master・develop・リリース・統合候補のブランチへのプッシュは全体を実行する。"
     elif event == "push" and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
-        reason = "初回pushは全体を実行する。"
+        reason = "初回プッシュは全体を実行する。"
     elif event in {"push", "pull_request"}:
         try:
             base = os.environ["PR_BASE_SHA"] if event == "pull_request" else "refs/remotes/origin/develop"

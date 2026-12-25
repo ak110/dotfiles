@@ -84,19 +84,19 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
     if not attributes.default_branch:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchで系統を省略したWIの宛先にする系統を指定する"
+                f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchでブランチを省略したWIの宛先にするブランチを指定する"
             )
         )
     unknown = sorted({attributes.default_branch, *attributes.merge_from, *attributes.merge_from.values()} - set(names))
     if unknown:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"{key}のdefault_branchとmerge_fromはbranchesの名前だけを指定できる: {', '.join(unknown)}"
-                f"（登録した系統: {', '.join(names)}）"
+                f"{key}のdefault_branchとmerge_fromはbranchesにある名前だけを指定できる: {', '.join(unknown)}"
+                f"（登録したブランチ: {', '.join(names)}）"
             )
         )
     if any(target == source for target, source in attributes.merge_from.items()):
-        raise ValueError(Check.MISTAKE.explain(f"{key}のmerge_fromに同じ系統どうしの対応がある"))
+        raise ValueError(Check.MISTAKE.explain(f"{key}のmerge_fromに同じブランチどうしの対応がある"))
     result: _Branches = {"branches": list(names), "default_branch": attributes.default_branch}
     if attributes.merge_from:
         result["merge_from"] = dict(attributes.merge_from)
@@ -166,7 +166,7 @@ def locate(path: pathlib.Path, *, git_options: Sequence[str] = ()) -> Repository
 
 def identifier(value: str) -> tuple[str, str | None]:
     if not value.strip():
-        raise ValueError(Check.MISTAKE.explain("repository識別子または実在するGit作業ツリーを指定する"))
+        raise ValueError(Check.MISTAKE.explain("リポジトリ識別子または実在するGit作業ツリーを指定する"))
     local_path = remote.existing_local_path(value)
     if local_path is not None or pathlib.Path(value).is_absolute() or value.startswith((".", "~")):
         normalized = normalize_path(value)
@@ -177,7 +177,7 @@ def identifier(value: str) -> tuple[str, str | None]:
             raise ValueError(Check.MISTAKE.explain(f"Git作業ツリーを解決できない: {value}"))
         return location.repo_id, str(location.worktree)
     if any(char.isspace() for char in value):
-        raise ValueError(Check.MISTAKE.explain("repository識別子には空白を含められない"))
+        raise ValueError(Check.MISTAKE.explain("リポジトリ識別子には空白を含められない"))
     return remote.normalize_remote_url(value), None
 
 
@@ -262,9 +262,11 @@ def _load_object(value: str) -> dict[str, Any]:
     try:
         data = json.loads(value)
     except ValueError as error:
-        raise ValueError(Check.MISTAKE.explain("repositoriesはrepository識別子をキーとするJSON objectで指定する")) from error
+        raise ValueError(
+            Check.MISTAKE.explain("repositoriesはリポジトリ識別子をキーとするJSONオブジェクトで指定する")
+        ) from error
     if not isinstance(data, dict):
-        raise ValueError(Check.MISTAKE.explain("repositoriesはJSON objectで指定する"))
+        raise ValueError(Check.MISTAKE.explain("repositoriesはJSONオブジェクトで指定する"))
     return data
 
 
@@ -335,7 +337,7 @@ def parse_local(value: str) -> Repositories:
     for key, raw in local_entries(value).items():
         repo_id, item = parse_local_entry(key, raw)
         if repo_id in repositories:
-            raise ValueError(Check.MISTAKE.explain(f"同じrepositoryの登録が重複している: {repo_id}"))
+            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"))
         repositories[repo_id] = item
     return repositories
 
@@ -374,7 +376,7 @@ def parse(value: str, *, check_paths: bool = True) -> Repositories:
     for key, raw in _load_object(value).items():
         repo_id, local = identifier(key)
         if repo_id in repositories:
-            raise ValueError(Check.MISTAKE.explain(f"同じrepositoryの登録が重複している: {repo_id}"))
+            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"))
         repositories[repo_id] = _parse_item(
             key, raw, local, check_paths=check_paths, require_path=not is_shared_id(repo_id), repo_id=repo_id
         )
@@ -394,7 +396,7 @@ def _parse_item(
     try:
         attributes = RepositoryAttributes.model_validate(raw)
     except pydantic.ValidationError as error:
-        raise ValueError(Check.MISTAKE.explain(f"{key}のrepository属性が不正: {error}")) from error
+        raise ValueError(Check.MISTAKE.explain(f"{key}のリポジトリ属性が不正: {error}")) from error
     enabled = attributes.process_loop
     platforms = attributes.platforms
     if len(set(platforms)) != len(platforms):
@@ -422,5 +424,5 @@ def _parse_item(
     if enabled and check_paths:
         location = locate(pathlib.Path(item["path"])) if "path" in item else None
         if location is None or location.repo_id != repo_id:
-            raise ValueError(Check.MISTAKE.explain(f"{key}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要"))
+            raise ValueError(Check.MISTAKE.explain(f"{key}のprocess-loop対象には同じリポジトリの実在するworktreeのpathが必要"))
     return item

@@ -232,7 +232,7 @@ async def recorded(
                     try:
                         for target in (*context.pages, context):
                             await target.unroute_all(behavior="ignoreErrors")
-                    except Exception as error:  # noqa: BLE001  # 差し替えを外せなくても記録し、終了と残りのcontextの後始末を続ける
+                    except Exception as error:  # noqa: BLE001  # 差し替えを外せなくても記録し、終了と残りのコンテキストの後始末を続ける
                         request.node.add_report_section("teardown", "通信の差し替えの解除", str(error))
                     finally:
                         await close(**options)
@@ -312,7 +312,7 @@ def summarize(terminalreporter: TerminalReporter) -> None:
             with pathlib.Path(summary).open("a", encoding="utf-8") as output:
                 output.write(f"### {title}\n\n" + "".join(f"- {line}\n" for line in rows.values()))
         except OSError as error:
-            terminalreporter.write_line(f"ブラウザー試験のjob要約を書けない: {error}")
+            terminalreporter.write_line(f"ブラウザー試験のジョブ要約を書けない: {error}")
 
 
 browser_evidence_root = _browser_evidence_root_fixture

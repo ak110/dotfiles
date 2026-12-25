@@ -49,7 +49,7 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
     shutil.copytree(plugin, source, ignore=shutil.ignore_patterns(".venv", "__pycache__", ".git", "node_modules"))
     (source / "agent_toolkit/_agents_server/plugin_root.py").write_text(_LEGACY_PLUGIN_ROOT_SOURCE, encoding="utf-8")
     (source / "agent_toolkit/agents_server_mcp.py").write_text(
-        '"""旧stdio入口の試験fixture。現行公開bootstrapは対象外。"""\n'
+        '"""旧stdio入口の試験フィクスチャ。現行公開ブートストラップは対象外。"""\n'
         "from agent_toolkit._agents_server import mcp_tools, plugin_root\n"
         "plugin_root.resolve_stable_plugin_root()\n"
         'mcp_tools.mcp.run(transport="stdio")\n',

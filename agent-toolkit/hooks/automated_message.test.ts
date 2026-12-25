@@ -98,7 +98,7 @@ test("通知本文はUnicode文字で数え、超過時にも終了タグと省�
   const text = automatedMessage("fixture", "notice", exact + "余");
   const body = text.slice(text.indexOf("\n") + 1, -"</atk-auto>".length - 1);
   expect(Array.from(body).length <= NOTICE_BODY_CHARS).toBe(true);
-  expect(body).toContain("hookの出力上限を超過");
+  expect(body).toContain("フックの出力上限を超過");
   expect(text.endsWith("\n</atk-auto>")).toBe(true);
 });
 

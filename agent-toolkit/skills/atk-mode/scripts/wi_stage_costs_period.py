@@ -30,14 +30,14 @@ WEEKLY_TARGET = 900
 pyfltr: allow-comment(判断の理由)
 """
 
-FIRST_TURN = "起動した最初のturn"
-"""オーケストレーターの会話の最初のturn。前任の作業を読み直す、交代の立ち上げの費用を示す。
+FIRST_TURN = "起動した最初のターン"
+"""オーケストレーターの会話の最初のターン。前任の作業を読み直す、交代の立ち上げの費用を示す。
 pyfltr: allow-comment(判断の理由)
 """
 
 
 def _wake_of(usage: _Usage, at: datetime.datetime) -> tuple[int, str]:
-    """応答が属するturnの番号と、そのturnを始めた契機。 pyfltr: allow-comment(判断の理由)"""
+    """応答が属するターンの番号と、そのターンを始めた契機。 pyfltr: allow-comment(判断の理由)"""
     number = max((n for n, turn in enumerate(usage.turns) if turn.started_at and turn.started_at <= at), default=0)
     if number == 0:
         return 0, FIRST_TURN
@@ -45,7 +45,7 @@ def _wake_of(usage: _Usage, at: datetime.datetime) -> tuple[int, str]:
 
 
 def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """契機ごとのturn数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答の文脈の平均。
+    """契機ごとのターン数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答の文脈の平均。
     pyfltr: allow-comment(判断の理由)
     """
     ordered = sorted(rows.items(), key=lambda item: -item[1]["known_usd"])
@@ -284,7 +284,7 @@ def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list
 
 
 def _all_adopted(api_cost: dict[str, Any]) -> int | None:
-    """期間内の全ての採用。代表へまとめた分など、レーンを1つに決められない採用も費用の成果に数える。
+    """期間内の全ての採用。代表へまとめた分など、レーンを1つに決められない採用も費用の成果に含める。
     pyfltr: allow-comment(判断の理由)
     """
     return None if api_cost["adopted"] is None else api_cost["adopted"] + len(api_cost["unassigned_adoptions"])
@@ -467,7 +467,7 @@ def cost_table(
         lines.append(f"| {use} | {' | '.join(cells)} |")
     lines += [
         "",
-        "| オーケストレーターを起こした契機 | turn | 応答 | 1応答の平均文脈 | ドル | 割合 |",
+        "| オーケストレーターを起こした契機 | ターン | 応答 | 1応答の平均文脈 | ドル | 割合 |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for kind, row in api_cost["orchestrator_wakes"].items():

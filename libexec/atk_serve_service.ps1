@@ -23,7 +23,7 @@ function Get-AtkServeServiceProcess {
         $found.Add($parent)
         foreach ($child in $Processes) {
             if ($child.ParentProcessId -ne $parent.ProcessId -or $child.CreationDate -lt $parent.CreationDate) { continue }
-            # 週次の作業は`atk serve`を止めても続くため、止める対象に数えない。 pyfltr: allow-comment(判断の理由)
+            # 週次の作業は`atk serve`を止めても続くため、止める対象に含めない。 pyfltr: allow-comment(判断の理由)
             if ($child.CommandLine -match 'atk\.py"?\s+weekly\s+run') { continue }
             $pending.Enqueue($child)
         }

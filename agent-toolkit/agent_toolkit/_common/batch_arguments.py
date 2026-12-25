@@ -112,7 +112,7 @@ def _compact(text: str, removed: str = r'[\s"^\\]') -> str:
 def _scan(text: str, *, batch: bool) -> int | None:
     r"""値の区切りが決まらない`"`があれば断る。
     `batch`では、値の一部かcmd.exeの記号か分からない記号も断り、cmd.exeの記号として書いた最初の語の位置を返す。
-    cmd.exeは`\"`も引用符として数えるため、記号は引用の内外を両方の規則で調べる。 pyfltr: allow-comment(外部制約)
+    cmd.exeは`\"`も引用符として扱うため、記号は引用の内外を両方の規則で調べる。 pyfltr: allow-comment(外部制約)
     """
     quoted = cmd_quoted = False
     word = resume = 0

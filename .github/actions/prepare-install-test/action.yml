@@ -2,7 +2,7 @@ name: prepare-install-test
 description: prepare-install-testの実処理
 inputs:
   place:
-    description: checkoutを$HOME/dotfilesへ複製するか。導入を検証しない試験は"false"で作業ディスクのcheckoutをそのまま使う
+    description: チェックアウトを$HOME/dotfilesへ複製するか。導入を検証しない試験は"false"で作業ディスクのチェックアウトをそのまま使う
     default: 'true'
 runs:
   using: composite

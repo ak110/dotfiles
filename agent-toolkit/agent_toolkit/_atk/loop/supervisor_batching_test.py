@@ -15,7 +15,7 @@ WAIT = supervisor_records.DELIVERY_DEADLINE_SECONDS
 def _with_notice(supervisor: sv.Supervisor, ops: FakeOps) -> None:
     ops.end("worker", text=ROUTINE)
     path = supervisor.directory / "notices.md"
-    path.write_text("後から失敗したjob", encoding="utf-8")
+    path.write_text("後から失敗したジョブ", encoding="utf-8")
     ops.entries[-1]["row"]["notice_path"] = str(path)
 
 

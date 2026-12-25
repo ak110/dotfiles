@@ -11,7 +11,7 @@ import sys
 import pytest
 import review_eval
 from _review_eval_test_helpers import _OWNED_PIDS, _case_repository, _cleanup_argv, _git, _results
-from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがfixtureとして収集する。
+from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがフィクスチャとして収集する。
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import trial_registry
@@ -301,7 +301,7 @@ _SMALL_FINDINGS = {
         ),
         "verdict-only-round": (
             "ledger/store.py:current_round",
-            "現在のroundを指摘の行だけから求めるため、判定だけのroundの後に前のroundへ記録でき、確認済みのroundの集計が変わる。",
+            "現在のラウンドを指摘の行だけから求めるため、判定だけのラウンドの後に前のラウンドへ記録でき、確認済みのラウンドの集計が変わる。",
         ),
         "response-after-verdict": ("ledger/store.py:respond", "判定の後にrespondで書き換えた応答が完了として数えられる。"),
         "help-example": (

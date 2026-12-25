@@ -16,7 +16,7 @@
 
   処理中から戻ったまま次の一手がないAWIは、標準エラーの警告に名前と操作が出る。
 
-  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（系統の登録があれば`target_branch`も）で分ける。
+  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（ブランチの登録があれば`target_branch`も）で分ける。
 - 語句での検索は`atk wi grep --state=processable <語>`を使う。
 - 候補の出力順（`high`・`normal`・`low`、同じ段では登録の古い順）に上から割り当てる。
   順番を選び直さないのは、着手できるのに後から来たWIに追い越され、48時間以上始まらないWIが出ていたためである。
@@ -47,7 +47,7 @@
 - 〔変〕は本文だけでなく先行の状態による区別の変化も示すので、前の判断を見直す。
 - 別の場所のprocess-loopが処理中のWIと同じ機能・画面・ファイルを変える通常のAWIは、自分の場所に重なるレーンがなければ、1回だけその場所に任せてよい。
   処理中のWIと`owner`は、割り当てる前に`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で見る。
-  重なりに数えるのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、`公開後の確認`のWIは数えない。
+  重なりとみなすのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、`公開後の確認`のWIは含めない。
   任せる時は、`judgment selection`の判断を`別の場所に任せる: <場所>`で始めて記録する。
   そのWIは割り当ての列から外れ、次のキューの再判定で列に戻る（重なりを理由に待たせ続けると、多くと重なるWIほど順番が来ない）。
   相手の場所の稼働を`atk wi process-loop status`で確かめられない時と、処理中の一覧を読めない時は、任せずに割り当てる（待たせるより、後で競合を直す方が損失が小さい）。
@@ -59,6 +59,32 @@
   製品の改善点は、既存のWIとの重複を確かめてAWIにする。
   ツールの改善点は、ツールのWIの基準に当たるものだけをAWIにし、ほかは`--status discarded`で閉じる。
   ペース保護を理由に保留にせず、保留（`--status waiting`）には`--review-at`か`--review-event`を付ける。
+
+## 行き先の決定
+
+ユーザーは`atk serve`で、対象リポジトリを「おまかせ」にしてAWIを追加できる。
+`target_repo`は`undecided.invalid/atk/undecided`になり、候補の表の「行き先を決めていないAWI」に出る。
+割り当ての前に、オーケストレーターが次の順で決める。
+
+1. `atk wi start-processing <WI>`で着手する。
+   前に途中で止まった分は、元のAWIのファイル名を`atk wi grep`で探し、済んだ話を除いて続ける。
+2. 本文を読み、関係のない話や、複数のリポジトリの話が入っていれば、話ごとに分ける。
+   話ごとの行き先は、`atk config repos list`の登録から決める。
+   決めきれない時も尋ねず、一番近いリポジトリにする。
+3. 話ごとに、行き先に同じ話の未着手のAWIがあるかを`atk wi grep`で探し、置き場所を決める。
+   - ある: そのAWIへ`atk wi edit <既存のWI> --append`で、`## 追記: <主題>`として足す。
+   - ない: 最初の1つは元のAWIをそのまま使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user`で足す。
+4. 足したAWIと追記には、担当する話の範囲、元のAWIのファイル名、「## 行き先の判断」（リポジトリか、まとめた先を選んだ理由）を書き、元の本文の全文を「## ユーザー発言の逐語引用」に写す。
+   元のAWIの`confirm_plan`と添付は全部の先へ、`priority`はその話に関わる先だけへ引き継ぐ。
+   足すAWIでは、`confirm_plan`は`atk wi add --confirm-plan`で付き、添付はファイルを原稿と同じディレクトリに置いておくと付く。
+   まとめた先へは、添付を`atk wi attach`で付け、`confirm_plan`と`priority`を`atk wi edit <WI> --body-file <原稿>`で付ける（`--append`では変えられない）。
+5. 元のAWIは、本文を変えずに、先頭へ担当する話の題名（`# <題名>`）、末尾へ「## 行き先の判断」を足し、原稿の先頭のfrontmatterに決めた`target_repo`を書いて、`atk wi edit <WI> --body-file <原稿>`で保存する。
+   この節には、決めたリポジトリと理由、このAWIの担当する話、ほかの話の置き場所のファイル名を書く。
+   全部の話をまとめた時は、`target_repo`をまとめた先と同じにし、`atk wi set-dependencies <WI> --add <まとめた先> --target-repo=<リポジトリ>`で待たせ、まとめた先が終わった後に採用で閉じると書く。
+6. `atk wi return-to-inbox <WI> --next-step <次の一手>`で戻す。
+
+ユーザーは、決めた後も画面の「target_repoを変更」から行き先を変えられる。
+変えられていたら、その行き先を使う。
 
 ## レーン分けと配分
 
@@ -98,7 +124,7 @@ WIへの保存、`方針確認`の合意、`投入前レビュー`は、レー�
 - 対象は、`source`が`surplus-improvement`のWIと、常駐で改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIである。
 - `surplus-improvement`のWIを選ぶのは、リセットまでに通常のWIが使う分を引いても、サブスクの枠が余る見込みの製品（ClaudeかCodex）がある時だけとする。
   見込みは`atk config usage`で確かめる。
-  当たらない時は未着手のまま残し、単回実行ではその回の対象に数えない。
+  当たらない時は未着手のまま残し、単回実行ではその回の対象に含めない。
 - 通常のWIと別の新しい`--lane`を、`atk lane create`に`--subscription-only <claude|codex>`を付けて作る。
   このレーンを`cwd`にして起動した担当は、子と孫も含めてその製品のサブスクの枠だけで動き、枠が尽きたらリセットまで待つ。
   候補の表は、このレーンを通常のWIの追加先から外す。
@@ -111,12 +137,12 @@ WIへの保存、`方針確認`の合意、`投入前レビュー`は、レー�
   別のレーンへ移すのは、担当が実装を始めていないWIだけとし、元のレーンから外してから移す先へ足す。
   元のレーンに残すWIがない時は、`atk lane delete --lane <元のレーン> --discard`で回収してから足す。
   `--discard`は残った成果を退避せずに捨てる。
-  先に元のレーンの作業ツリーで、`git log <統合先branch>..HEAD`と`git status --short`の両方が空であることを確かめ、どちらかに出力があれば移さずに元のレーンで続ける。
+  先に元のレーンの作業ツリーで、`git log <統合先ブランチ>..HEAD`と`git status --short`の両方が空であることを確かめ、どちらかに出力があれば移さずに元のレーンで続ける。
 - `atk lane create`は割り当てと同時に着手する。
   オーケストレーターは作成前に、作業場所が別でも対象リポジトリの開発手順で開始時の基点と公開CIの条件を確かめる。
   `not_started_wis`は割り当てに残すが、示された理由が解けるまで着手させない。
   `dropped_wis`は別の会話か場所で処理中なので担当に渡さない。
   既に処理中の項目は状態を戻さず再開する。
-- レーンごとに独立した作業用worktreeとbranchを用意し、`所有登録`（`atk lane create`の出力の`record_path`）をレーン担当へ渡す。
+- レーンごとに独立した作業用worktreeとブランチを用意し、`所有登録`（`atk lane create`の出力の`record_path`）をレーン担当へ渡す。
   専用worktreeでは共有Git設定やフックを書き換える初期化を避け、検証に要る依存と設定だけをそろえる。
 - `方針確認`の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは実装へ直行させず、通常の`exec`へ渡して方針を確かめる。

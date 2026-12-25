@@ -132,7 +132,7 @@ class CodexRepliesMixin:
             yield
 
     async def release_session(self: CodexManager, session: SessionState) -> None:
-        """購読解除はApp Serverがthreadの資源を猶予の後に解放する非同期の要求であり、解放の完了を表さない。
+        """購読解除はApp Serverがスレッドの資源を猶予の後に解放する非同期の要求であり、解放の完了を表さない。
         このため所有するApp Serverそのものを終了させ、App Serverとすべての子孫の終了を確認してから戻る。
         pyfltr: allow-comment(判断の理由)
         """

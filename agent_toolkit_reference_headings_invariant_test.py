@@ -175,7 +175,7 @@ def _unresolved_heading_references(
 
 
 @pytest.mark.cpu_limit(
-    3.75, reason="規範Markdown全量と各参照先の現物を照合する。局所fixtureでは参照撤去を検出できない（Linux CI CPU1.628秒）"
+    3.75, reason="規範Markdown全量と各参照先の現物を照合する。局所フィクスチャでは参照撤去を検出できない（Linux CI CPU1.628秒）"
 )
 def test_normative_heading_references_resolve() -> None:
     root = pathlib.Path(__file__).resolve().parent

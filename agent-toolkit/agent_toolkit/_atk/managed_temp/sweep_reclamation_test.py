@@ -432,7 +432,7 @@ def test_space_pressure_without_reclaimable_target_reports_low_space(monkeypatch
     monkeypatch.setattr(sweep.creation, "find_session_temp", lambda _identifier: in_use)
     monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 900, 50))
     monkeypatch.setattr(sweep, "_inspect_tree", lambda *_args: pytest.fail("保護中の木を削除候補として走査した"))
-    monkeypatch.setattr(sweep, "_tree_bytes", lambda *_args: pytest.fail("警告のために一時rootを再帰計測した"))
+    monkeypatch.setattr(sweep, "_tree_bytes", lambda *_args: pytest.fail("警告のために一時ルートを再帰計測した"))
 
     result = managed_temp.sweep_managed_temp(now=_NOW)
 

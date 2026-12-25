@@ -2,8 +2,8 @@
 
 常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
 
-スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・時刻の契機・判断の要る定期の仕事をオーケストレーターのturnの区切りで1通にまとめて送り
-（結果の保留中はすぐに、モデルのturnが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時か、
+スーパーバイザーは判断をしない。担当のターン終了・ユーザーの伝言・時刻の契機・判断の要る定期の仕事をオーケストレーターのターンの区切りで1通にまとめて送り
+（結果の保留中はすぐに、モデルのターンが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時か、
 定期の仕事が単独で起こす期限（`periodic.due_jobs`）を過ぎたときに送る）、
 オーケストレーターが止まったか交代を求めたときに後任を起動するだけである（設計は`docs/development/design-process-loop.md`）。
 スーパーバイザーの記録（`state.json`）は配送の読み位置とオーケストレーターの会話IDだけで、
@@ -325,13 +325,13 @@ class Supervisor(Commands, Drains):
         if self._take_stop() or self._drained(now, reachable=info.status in ("completed", None)):
             return "stop"
         if st.wake_attempts:
-            # 渡れば次のturnが始まるため、前のturnの終わり方では交代を決めない。 pyfltr: allow-comment(判断の理由)
+            # 渡れば次のターンが始まるため、前のターンの終わり方では交代を決めない。 pyfltr: allow-comment(判断の理由)
             if not self._wake_expired(now):
                 return "continue"
             return self._begin_handoff(now, distribution, "伝言を期限までに受け取らない", failure=True, info=info)
         if st.undelivered >= UNDELIVERED_LIMIT:
             return self._begin_handoff(now, distribution, _REFUSED, failure=True, info=info)
-        # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。
+        # 照会は登録簿しか読めないので、ターンの区切りとして扱い、起こしの送信の結果で交代を決める。
         # pyfltr: allow-comment(判断の理由)
         if info.status not in ("completed", None):
             info = self._judged(now, info)

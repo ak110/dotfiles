@@ -110,7 +110,7 @@ def _sync_through(via: str, notes: pathlib.Path, remote: pathlib.Path) -> None:
                 sync.pull(notes)
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="後始末を通さない終了をforkで作る")
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="後始末を通さない終了をフォークで作る")
 class TestKilledSave:
     def test_next_save_keeps_both_values(self, clones, monkeypatch) -> None:
         remote, notes, _other = clones

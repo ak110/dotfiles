@@ -6,7 +6,7 @@ Claude CodeのBashとPowerShellは、出力が上限を超えると全量を保�
 PostToolUseの`updatedToolOutput`で`stdout`を通知の本文へ置き換えると、ホストはその本文を`Preview`として示し、
 受け取る本文から元の出力の先頭が消える。保存先のファイルは元の全量を保持する。
 
-退避の有無はホストが`tool_response`へ付ける`persistedOutputPath`で判定し、上限値をhook側で再実装しない。
+退避の有無はホストが`tool_response`へ付ける`persistedOutputPath`で判定し、上限値をフック側で再実装しない。
 CodexのPostToolUseは`persistedOutputPath`を持たない（出力は切り詰めて返る）ため発動しない。
 pyfltr: allow-comment(判断の理由)
 """

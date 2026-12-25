@@ -11,7 +11,7 @@ Alpine.jsの選定と実装でDOMずれ・CSP違反・XSS・FOUCを防ぐ基準�
 
 - 表示切替のみなら`x-show`、DOM生成・破棄の制御なら`<template>`上の`x-if`を使う。
 - `x-for`は単一ルート要素を持つ`<template>`に付け、並び替え・加減が起きるループではDOM再利用による入力値ずれを防ぐため一意な`:key`を指定する。
-- scriptに`defer`を付けて登録処理は`alpine:init`内で行い、初期化前のちらつき（FOUC）は`x-cloak`と`[x-cloak] { display: none !important; }`で防ぐ。
+- スクリプトに`defer`を付けて登録処理は`alpine:init`内で行い、初期化前のちらつき（FOUC）は`x-cloak`と`[x-cloak] { display: none !important; }`で防ぐ。
 
 ## CSP対応とセキュリティ
 

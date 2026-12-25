@@ -78,13 +78,13 @@ def _codex_transcript(thread_id: str, codex_home: str | None) -> Path:
     candidates = _record_paths.find_codex_records(thread_id, codex_home=root)
     if not candidates:
         raise ValueError(
-            f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが"
+            f"対象記録を解決できない: CodexスレッドID {thread_id}に一致するrolloutが"
             f"{root / 'sessions'}配下と{root / 'archived_sessions'}直下に無い"
         )
     first, *others = candidates
     if others:
         joined = ", ".join(str(path) for path in candidates)
-        raise ValueError(f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが複数ある: {joined}")
+        raise ValueError(f"対象記録を解決できない: CodexスレッドID {thread_id}に一致するrolloutが複数ある: {joined}")
     return first
 
 
@@ -163,7 +163,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="このディレクトリのCodexの会話を横断する。--sinceと--observation-boundaryが必須",
     )
-    parser.add_argument("--after", metavar="PATH", help="前回のscope JSON。bundleの分析範囲を処理済み位置より後へ限定する。")
+    parser.add_argument("--after", metavar="PATH", help="前回のscope.json。バンドルの分析範囲を処理済み位置より後へ限定する。")
     parser.add_argument(
         "--observation-boundary",
         metavar="TIMESTAMP",
@@ -172,7 +172,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--grep",
         metavar="REGEX",
-        help="本文（hookの通知と委譲先を含む）を正規表現で探す。何も出力しなかったhookは記録に残らないので、0件でも動かなかったとは言えない",
+        help="本文（フックの通知と委譲先を含む）を正規表現で探す。何も出力しなかったフックは記録に残らないので、0件でも動かなかったとは言えない",
     )
     parser.add_argument(
         "--detail",
@@ -207,7 +207,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--hook-notices",
         action="store_true",
-        help="hookの通知を種類ごとに数える。何も出力しなかったhookは記録に残らない",
+        help="フックの通知を種類ごとに数える。何も出力しなかったフックは記録に残らない",
     )
     parser.add_argument(
         "--context-at",

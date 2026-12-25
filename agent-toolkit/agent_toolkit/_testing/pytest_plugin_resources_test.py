@@ -422,7 +422,7 @@ raise SystemExit(code)
         (2, "inherited", "pass"),
         (2, "pyfltr", "pass"),
         (2, "run-command", "pass"),
-        pytest.param(2, "idle-fork", "pass", marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="fork未対応")),
+        pytest.param(2, "idle-fork", "pass", marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="フォーク未対応")),
     ],
 )
 @pytest.mark.timeout(120)

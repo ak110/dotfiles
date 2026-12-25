@@ -334,7 +334,7 @@ class TestMainSmoke:
 
     @pytest.mark.parametrize(
         ("repository", "artifact"),
-        [("lc", "lc-v2.0.0.zip"), ("gv", "gv-v2.0.0.zip"), ("glatasks", "配備イメージのdigest")],
+        [("lc", "lc-v2.0.0.zip"), ("gv", "gv-v2.0.0.zip"), ("glatasks", "配備イメージのダイジェスト")],
     )
     @pytest.mark.parametrize("published", [False, True])
     def test_unreleased_uses_repository_artifacts(

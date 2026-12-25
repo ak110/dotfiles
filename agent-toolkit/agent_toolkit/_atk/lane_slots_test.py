@@ -18,7 +18,7 @@ _LATER = "lane-20261201-110000-001"
 
 
 @pytest.mark.cpu_limit(
-    6.0, reason="実Gitで割当3件の作成・回収・再開を通す最小の状態列。所有thread合計CPUのLinux観測最大2.9秒。"
+    6.0, reason="実Gitで割当3件の作成・回収・再開を通す最小の状態列。所有スレッド合計CPUのLinux観測最大2.9秒。"
 )
 def test_reclaimed_number_goes_to_new_allocation_and_old_allocation_resumes_elsewhere(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -62,7 +62,7 @@ def test_new_allocation_rejects_explicit_worktree(
     assert code != 0 and "--worktree" in stderr
 
 
-@pytest.mark.cpu_limit(4.0, reason="実Gitで2件の同時作成を1回通す。所有thread合計CPUのLinux観測最大1.5秒。")
+@pytest.mark.cpu_limit(4.0, reason="実Gitで2件の同時作成を1回通す。所有スレッド合計CPUのLinux観測最大1.5秒。")
 def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(lane_records.SESSION_ENV, "owner")
     allow_lanes(monkeypatch, 2)
@@ -96,7 +96,7 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
         )
         try:
             results[lane] = lane_create.create(args, frozenset({session}))
-        except BaseException as error:  # noqa: BLE001  # 試験のthread。失敗を集めて主threadで検証する
+        except BaseException as error:  # noqa: BLE001  # 試験のスレッド。失敗を集めて主スレッドで検証する
             errors.append(error)
 
     threads = [threading.Thread(target=run, args=(lane, f"owner-{index}")) for index, lane in enumerate((_NEW, _LATER))]

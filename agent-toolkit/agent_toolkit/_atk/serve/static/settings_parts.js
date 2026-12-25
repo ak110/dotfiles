@@ -32,6 +32,10 @@ export function control(choices, multiline, labels = {}) {
   return input;
 }
 
+export function readFailing(entry) {
+  return Boolean(entry && (entry.state === "error" || entry.retrying));
+}
+
 export function place(parent, node, index) {
   if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
 }

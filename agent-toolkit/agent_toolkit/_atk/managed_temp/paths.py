@@ -15,7 +15,7 @@ from agent_toolkit._common.rejection import Check
 MAX_AGE_DAYS = 7
 
 PLUGIN_ROOT_MAX_AGE_SECONDS = 24 * 60 * 60
-"""保持配布物の複製を、最終使用（完成markerの更新時刻）から日次の掃引で回収するまでの秒数。
+"""保持配布物の複製を、最終使用（完成マーカーの更新時刻）から日次の掃引で回収するまでの秒数。
 
 起動したサーバーの世代の終了では消さない。担当はその世代より長く生き、起動の本文が指す実体を使い続けるためである。
 pyfltr: allow-comment(判断の理由)
@@ -120,7 +120,7 @@ def contained_target(path_arg: pathlib.Path | str) -> pathlib.Path:
     path = pathlib.Path(os.path.abspath(path))
     root = temp_root_path()
     if path == root or not path.is_relative_to(root):
-        raise ManagedTempError(Check.OWNER.explain(f"一時rootの配下ではない: {path}（一時root: {root}）"))
+        raise ManagedTempError(Check.OWNER.explain(f"一時ルートの配下ではない: {path}（一時ルート: {root}）"))
     current = root
     for part in path.relative_to(root).parts:
         current = current / part

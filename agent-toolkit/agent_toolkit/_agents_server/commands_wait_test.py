@@ -272,7 +272,8 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
     line = _summary(capsys.readouterr().out)[1]
     if (error or {}).get("heldResultFinalized"):
         expected = (
-            ' next_action="これは再開したturnの結果ではなく待機表明。`atk agents show`で現在のturnと待機対象の状態を確かめる"'
+            ' next_action="これは再開したターンの結果ではなく待機表明。'
+            '`atk agents show`で現在のターンと待機対象の状態を確かめる"'
         )
         assert expected in line
         line = line.replace(expected, "")

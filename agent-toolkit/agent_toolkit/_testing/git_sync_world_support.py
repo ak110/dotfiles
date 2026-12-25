@@ -276,7 +276,7 @@ class Repositories:
 
 
 def remote_commit(repositories: Repositories, run: Run, update: Update) -> str:
-    run.before(Op(REMOTE, True, "別ホストのcommitとpush"))
+    run.before(Op(REMOTE, True, "別ホストのコミットとプッシュ"))
     clone = repositories.path(update.clone)
     git_repository.run_git(clone, "pull", "--quiet", "--ff-only")
     (clone / update.path).write_text(update.content, encoding="utf-8")

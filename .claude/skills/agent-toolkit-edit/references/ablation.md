@@ -22,12 +22,12 @@
 
 1行に次を書く。
 
-- ファイル（組なら全部）と、確かめた時のcommit、今のバイト数
+- ファイル（組なら全部）と、確かめた時のコミット、今のバイト数
 - 1週間の読み込みのコストと、減らせる見込みの額（コスト×減らす割合）
 - 削れると見込む理由と、使えそうな題材
 - 過去の結果（試した版、合格数、戻した文と理由、判断に使えなかった理由）
 
-引き継いだ表は、`git log <確かめた時のcommit>..HEAD -- <ファイル>`で変わったファイルの行だけを見直す。
+引き継いだ表は、`git log <確かめた時のコミット>..HEAD -- <ファイル>`で変わったファイルの行だけを見直す。
 なくなったファイルの行は消し、文が変わった行は見込みと過去の結果を確かめ直す。
 
 洗い出しでは、直近7日間の次の集計の`api_cost.known_usd_by_document`を使う。
@@ -60,7 +60,7 @@ atk run-script wi-stage-costs -- period --since <開始> --until <終了>
 
 1. 表の上から1ファイル（または1組）を選び、今のままの版と、半分ほどに短くした版を用意する。
    短い版は、品質原則や他のファイルと重なる文、例、言い換えから消す。
-   一時的な作業ツリーで作ったcommitとし、どのブランチにも統合せずpushもしない。
+   一時的な作業ツリーで作ったコミットとし、どのブランチにも統合せずプッシュもしない。
 2. そのファイルを読む主な役割と場面を挙げ、それぞれに小課題を割り当てる（合わせて2件以上）。
    その指示がないと誤りやすい作業を、実際の記録から選び、匿名にする。
    使える課題が`scripts/review_eval_materials/session-behavior/harness/cases.tar.gz`にあれば、それを使う。
@@ -78,13 +78,13 @@ atk run-script wi-stage-costs -- period --since <開始> --until <終了>
    短い指示で足りるかはモデルで変わり、上位のモデルで合格しても、軽いモデルでの合格は分からないためである。
 
    ```sh
-   uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <出力先> --host <claudeかcodex> --model <読む役割のモデル> --effort <読む役割のeffort> --max-turns 60 <課題> <版のcommit> <ラベル>
+   uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <出力先> --host <claudeかcodex> --model <読む役割のモデル> --effort <読む役割のeffort> --max-turns 60 <課題> <版のコミット> <ラベル>
    ```
 
    同じ課題とラベルの記録は次の実行で消えるため、ラベルは版と回ごとに変える。
    採点の担当が版を推測できないよう、`a1`のような版と関係のない名前にし、版との対応表は別に持つ。
    1回ごとに、記録の`.meta.json`の`status`と`exit`を確かめる。
-   `status`が`不成立`の回、`exit`に0でない値がある回、`trial.py`が例外で終わったか`.meta.json`がない回（時間切れなど）は、合格にも不合格にも数えない。
+   `status`が`不成立`の回、`exit`に0でない値がある回、`trial.py`が例外で終わったか`.meta.json`がない回（時間切れなど）は、合格にも不合格にも含めない。
    原因を除き、新しいラベルでその回だけをやり直す。
    利用枠の判定で止まった時（終了3）と、3回そろわない課題がある時は、その課題を判断に使わない。
 

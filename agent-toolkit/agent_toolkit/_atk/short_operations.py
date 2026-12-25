@@ -57,7 +57,7 @@ _WITHOUT_EDITOR = {
 def defers_all_imports(argv: list[str]) -> bool:
     """人の入力か、ほかのプロセスの完了を待つ操作では、待つ間に配布物が置き換わると、後の読み込みが新旧の混在や
     欠落になる。
-    `httpx`は全importの遅延の下で初期化に失敗するため、使う操作（`wi glatasks`）も登録しない。
+    `httpx`は全インポートの遅延の下で初期化に失敗するため、使う操作（`wi glatasks`）も登録しない。
     pyfltr: allow-comment(判断の理由)
     """
     if not argv:

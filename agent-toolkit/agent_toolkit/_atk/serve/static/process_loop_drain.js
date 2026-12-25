@@ -26,6 +26,7 @@ function show() {
   placeText.replaceChildren(...textWithIdentifiers(place.label));
   placeText.className = place.name ? "visually-hidden" : "";
   button.textContent = status.drain ? "受け付けを再開" : "受け付けを止めて、終わったら停止";
+  button.className = status.drain ? "button-secondary" : "button-danger";
 }
 
 function setResult(message, tone) {

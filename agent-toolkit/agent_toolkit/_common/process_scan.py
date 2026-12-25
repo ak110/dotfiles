@@ -23,7 +23,7 @@ def key(process: psutil.Process) -> tuple[int, str | float] | None:
 
 def windows_creation_time(handle: int) -> float:
     if sys.platform != "win32":
-        raise OSError("handleからの作成時刻はWindowsだけで読める")
+        raise OSError("ハンドルからの作成時刻はWindowsだけで読める")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetProcessTimes.restype = ctypes.wintypes.BOOL
     kernel.GetProcessTimes.argtypes = [ctypes.wintypes.HANDLE, *([ctypes.POINTER(ctypes.wintypes.FILETIME)] * 4)]
@@ -38,7 +38,7 @@ def windows_creation_time(handle: int) -> float:
 
 @contextlib.contextmanager
 def retain_windows_process(process: psutil.Process) -> Generator[bool]:
-    """Windowsは終了後もPPIDを保持し、最後のhandleを閉じるとPIDを再利用する。 pyfltr: allow-comment(外部制約)"""
+    """Windowsは終了後もPPIDを保持し、最後のハンドルを閉じるとPIDを再利用する。 pyfltr: allow-comment(外部制約)"""
     if sys.platform != "win32":
         yield False
         return
@@ -86,7 +86,7 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
 
 
 def scan_descendants(parents: list[psutil.Process], *, retain: Callable[[psutil.Process], bool]) -> list[psutil.Process]:
-    """Windowsの`Process.ppid()`は呼び出しごとに全プロセスのsnapshotを取るため、全PIDへ`ppid()`を呼ぶと1回の走査がプロセ
+    """Windowsの`Process.ppid()`は呼び出しごとに全プロセスのスナップショットを取るため、全PIDへ`ppid()`を呼ぶと1回の走査がプロセ
     ス数の2乗になる（592プロセスで約8秒）。 pyfltr: allow-comment(外部制約)
     """
     if not parents:
@@ -185,7 +185,7 @@ def descendants_of(root: psutil.Process) -> list[psutil.Process]:
 
 def ancestors_of(process: psutil.Process) -> Generator[psutil.Process]:
     """Windowsの`Process.parent`は呼ぶたびに全プロセスの親PIDを列挙し、`parents`はそれを最上位の祖先まで繰り返す。
-    Git hookからGitを探す1回で約2秒かかったため、親PIDの一覧は1回だけ取り、必要な段だけを辿る。
+    GitフックからGitを探す1回で約2秒かかったため、親PIDの一覧は1回だけ取り、必要な段だけを辿る。
     pyfltr: allow-comment(判断の理由)
     """
     parent_pids: dict[int, int] = {}

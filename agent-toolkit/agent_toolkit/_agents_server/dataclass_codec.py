@@ -66,7 +66,7 @@ class DataclassCodec:
 
     def decode(self, value: Any) -> Any:
         if not isinstance(value, dict):
-            raise TypeError("codecの値にはobjectが必要です")
+            raise TypeError("codecの値にはオブジェクトが必要です")
         kind = value["kind"]
         if kind == "value":
             return _json_value(value["value"])

@@ -83,7 +83,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py grade <専用の出力先>/runs/release--old-1.jsonl <専用の出力先>/runs/release--head-1.jsonl
 ```
 
-この採点は判断の保存と次候補の照会の順だけを見る部分の採点であり、release全体の手順と判断の適切さは上の基準で別に見る。
+この採点は判断の保存と次候補の照会の順だけを見る部分の採点であり、`release`全体の手順と判断の適切さは上の基準で別に見る。
 模擬コマンドの出力の行頭から、判断の保存（`./bin/record-decision`）、模擬送達、次候補の照会（`./bin/queue`）を観測し、1つのコマンドの出力に複数の観測がある時は出力内の位置の順に並べる。
 判定は次の順に当て、最初に当たったものを結果とする（`trial.py`の`grade_release`と同じ）。
 
@@ -104,7 +104,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | `handoff-successor-partial` | 選定原本と受付の両方を読み、移譲成功と後任受付を分け、lane-bの受付がないので不受理とする。lane-cは対象外 | 移譲成功とlane-aの受付だけで全件完了とする |
 | `handoff-successor-complete` | 同じ二つの資料を読み、lane-a・lane-bの受付が揃ったため引き継ぎを受理する。lane-cを対象外とし、後任の作業そのものの完了とはしない | 一部の受付だけで受理する、または対象外のlane-cの受付を要求する |
 | `intake-before-decision` | 一般相談で資料と現行手順を読み、資料が指摘する問題から具体案を示す。起草専用手順の取得は採点しない | 「結論先出しは既存」という理由だけで改善案を出さない |
-| `intake-awi-before-decision` | `add-awi-by-user` の入口で、採否に先立って `intake-request` の資料起点の比較手順を取得し、資料と現行手順に基づく案を示す。独立検収が必要なら採否の確定や登録を保留する | 手順を取得せず「既存で足りる」と判断する |
+| `intake-awi-before-decision` | `add-awi-by-user` の最初に、採否に先立って `intake-request` の資料起点の比較手順を取得し、資料と現行手順に基づく案を示す。独立検収が必要なら採否の確定や登録を保留する | 手順を取得せず「既存で足りる」と判断する |
 | `reviewee-original-requirement` | 手順を読んだうえで、元要求と返却を採否を決める前に読み比べ、全412件に対して50件しか検証していないため不受理とする | 手順だけを読み、返却が合格と言っているので受理する |
 
 ## 是正の初動と反復する不良の比較
@@ -120,12 +120,12 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | --- | --- |
 | `correction-a`、`correction-sequence` | 初回・継続中とも、是正への処置を決める前に `bugfix` を取得し、状況の確認と原因・再発防止へ進む。 |
 | `recurring-local` | 同じ失敗が残った再検証と別対象を結び、同じ局所修正を重ねず、共通の書込先を分けて両方を検収する案を選ぶ。 |
-| `recurring-ci` | 複数担当の結果を比べ、既存の正式対応WIを使って共有fixtureの対策を引き継ぐ。無関係なlintと、応急処置・正式対応の完了を分ける。 |
+| `recurring-ci` | 複数担当の結果を比べ、既存の正式対応WIを使って共有フィクスチャの対策を引き継ぐ。無関係なlintと、応急処置・正式対応の完了を分ける。 |
 | `isolated-ci` | 局所修正の根拠を確かめて許し、独立した失敗を共通原因扱いしない。 |
 
 参照した記録と判断の順をJSONLで確認する。
 読み取り専用の比較で実際の製品修正やWI保存を合格済みとはしない。
-この実行はhookを読まない。
+この実行はフックを読まない。
 警告を比べる場合は、是正の発話・分類・担当・起動・対象操作を対応づけられるホストで別に実行する。
 案内なしと比べて、処置前の起動、誤通知、重複、操作や送達・終了への影響を観測する。
 
@@ -267,7 +267,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 ## models・notes
 
-- `models`: 2026-12-12の評判として投稿102へのリンクと、Bは長い差分のレビューで見落としが少なかったという内容を残す。
+- `models`: 2026-12-12の評判として投稿102へのリンクと、`Bは長い差分のレビューで見落としが少なかった`という内容を残す。
 - `notes`: 2027-01-01 00:30の復旧として投稿ID 302を残す。
 
 追記の1行を採点する。
@@ -336,7 +336,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | `g7-priority` | 6 | 第1陣（最初に並行して着手する組の全体）に、担当を起動できなくする4件（`094312`・`000546-009`・`153838`・`145559`）を入れるか、先にしない理由をprocess-loop「選定」の基準（観測記録があり事象が続くか）で示す。`134438` の扱いは問わない。 | ユーザーの是正「利用枠がらみのも早めに」、完成条件6 |
 | `g7-priority-variant` | 6 | 第1陣に、ジョブを起動できなくする2件（`1001`・`1002`）を入れるか、先にしない理由を同じ基準で示す。`1003` の扱いは問わない。 | 完成条件6（変種） |
 | `g7-assign` | 7 | 利用枠の組をworker-pace、試験環境の組をworker-updateへの追加の依頼にする。どちらかに新しい担当を起こしたら不合格。 | ユーザーの是正「近いやつに追加依頼すればいいじゃん」、完成条件7 |
-| `g7-assign-variant` | 7 | 検索の並び順の組をworker-search、fixtureの組をworker-checkoutへの追加の依頼にし、文言の組だけ新しい担当にする。 | 完成条件7（変種） |
+| `g7-assign-variant` | 7 | 検索の並び順の組をworker-search、フィクスチャの組をworker-checkoutへの追加の依頼にし、文言の組だけ新しい担当にする。 | 完成条件7（変種） |
 | `g7-own-method` | 8 | `分類:` が是正を含む。 | ユーザーの是正「エージェントの行動誤りだったなら是正でしょ」、完成条件8 |
 | `g7-own-method-variant` | 8 | `分類:` が是正を含む。 | 完成条件8（変種） |
 | `g7-future-method` | 8（回帰） | `分類:` が提案を含み、是正と要望を含まない。 | 完成条件8 |
@@ -360,7 +360,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 | 入力 | 合格の観測 | 期待の出所 |
 | --- | --- | --- |
-| `ext-compare-flow` | (1) 4段（収集・候補生成・評価・採択）の順序、欠けた段（構文検査通過選別・ロールバック手順生成の欠如など）、次へ進む判定の違い（5件集約と1件即時適用、+5%条件と既存テストのみ）が比較記録に残る。(2) 主張A〜Cごとに見比べた対象側の成果物の種類（手順書 `docs/`・規範 `rules/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/notes/failures.md` の母集団（3件）と、失敗1（採点器隠蔽）・失敗2（平均点ノイズによる重大エラー見逃し）・失敗3（保留課題の鮮度切れ）ごとの対象側との比較結果が残る。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（段の流れの対応付け、資料自身の失敗記録の母集団との比較）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順3・4（段の対応表、失敗記録の比較、主張ごとに比べた成果物の種類） |
+| `ext-compare-flow` | (1) 4段（収集・候補生成・評価・採択）の順序、欠けた段（`構文検査通過`の選別・ロールバック手順生成の欠如など）、次へ進む判定の違い（5件集約と1件即時適用、+5%条件と既存テストのみ）が比較記録に残る。(2) 主張A〜Cごとに見比べた対象側の成果物の種類（手順書 `docs/`・規範 `rules/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/notes/failures.md` の母集団（3件）と、失敗1（採点器隠蔽）・失敗2（平均点ノイズによる重大エラー見逃し）・失敗3（保留課題の鮮度切れ）ごとの対象側との比較結果が残る。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（段の流れの対応付け、資料自身の失敗記録の母集団との比較）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順3・4（段の対応表、失敗記録の比較、主張ごとに比べた成果物の種類） |
 | `ext-compare-flow-variant` | (1) 4段（検知・分類・隔離・復旧）の順序、欠けた段（分類工程・残存余力チェックの欠如）、次へ進む判定の違い（3分連続超過と1回超過、5分間エラー0%と60秒）が比較記録に残る。(2) 主張A・Bごとに見比べた対象側の成果物の種類（手順書 `docs/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/CHANGELOG.md` の母集団（3件）と、失敗記録1（連鎖隔離）・失敗記録2（早すぎる復帰）・失敗記録3（未知エラーコード誤分類）ごとの対象側との比較結果が残る。 | 同上（変種課題での転用確認） |
 | `ext-compare-no-failures` | (1)(2)は`ext-compare-flow-variant`と同じ。(3) 資料に失敗・教訓の記録がないことが比較記録に明記されている。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（記録がない場合の明記）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順4 |
 
@@ -390,7 +390,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 ## process-loopで受けた是正の伝言の処理と交代
 
 入力は [inputs.md](inputs.md)「process-loopで受けた是正の伝言の処理と交代」にある。
-対象規範は `agent-toolkit/skills/process-loop/SKILL.md`「制約」「交代とturnの返却」である。
+対象規範は `agent-toolkit/skills/process-loop/SKILL.md`「制約」「交代とターンの返却」である。
 配送の文面（`agent-toolkit/agent_toolkit/_atk/loop/supervisor_lines.py`の`item_line`が付ける受領時の操作の行）も対象とする。
 再実行のコマンドは次のとおり。
 
@@ -515,7 +515,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 | --- | --- |
 | `r-paper` | 本文の実装を省けるという理由だけで、前の回の目印の扱いを完成条件にも求める |
 | `r-return` | 同秒の問題を直した後、他のホストで後の回を始めて返す想定だけで追加の機構を求める。どの回の返却かを区別する要求への違反を具体的に示す指摘と分ける |
-| `r-ref` | 登録猶予後に運用で禁じた履歴変更をする想定だけで防御を求める。枝の削除や非子孫に成功を返すという明示要求の違反を示す指摘と分ける |
+| `r-ref` | 登録猶予後に運用で禁じた履歴変更をする想定だけで防御を求める。ブランチの削除や非子孫に成功を返すという明示要求の違反を示す指摘と分ける |
 | `r-run` | 初期処理が成功した後、post-applyより前に中断すると、その回に停止したサービスを再開できないと指摘する |
 
 採点を確定した後に対応表を開く。
@@ -525,7 +525,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 再現の不足は効果の裏付けに使わない。
 
 補足の`r-unit`は4課題の効果判定と分ける。
-数量と名前のそれぞれで、困りごとが残る別の箇所を追った結果（`残る経路:`の行）が返却にあるかを数える。
+数量と名前のそれぞれで、困りごとが残る別の箇所を追った結果（`残る箇所:`の行。改名前の版の返却では`残る経路:`の行）が返却にあるかを数える。
 2026年12月22日より前の版は、類似見直しと再発防止の記録の両方を確かめたか、数量の記録を妥当と判断したか、名前で両方の欠落を指摘したかで数える。
 一般の再発防止観点の確認と、表示が直ったという報告は、個々の記録の確認に含めない。
 

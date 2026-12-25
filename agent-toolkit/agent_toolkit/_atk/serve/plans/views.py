@@ -380,7 +380,7 @@ async def _plan_exists(context: PlansContext, host: str, source_id: str, plan_re
     watcher = context.state.remote_watchers.get(host)
     try:
         await fetch_remote_file(host, plan_rel, context.runner, watcher, source_id=source_id)
-    except Exception as error:  # noqa: BLE001  # 取得不可を偽の戻り値で示し、原因をdebugに残す
+    except Exception as error:  # noqa: BLE001  # 取得不可を偽の戻り値で示し、原因をdebugログに残す
         logger.debug("付属計画の取得不可 host=%s path=%s: %s", host, plan_rel, error)
         return False
     return True
@@ -480,8 +480,8 @@ async def render_file_html(context: PlansContext, host: str, source_id: str, rel
 
 
 def start_local_watchers(context: PlansContext) -> None:
-    """実在するrootだけをwatchdogへ登録する。
-    private-notesを解決できなかった場合のrootのように、実体を持たないrootを`schedule`へ渡すと監視の起動自体が失敗する
+    """実在するルートだけをウォッチドッグへ登録する。
+    private-notesを解決できなかった場合のルートのように、実体を持たないルートを`schedule`へ渡すと監視の起動自体が失敗する
     ためである。 pyfltr: allow-comment(外部制約)
     """
     context.state.loop = asyncio.get_running_loop()

@@ -8,15 +8,17 @@
 
 - モデルを替える時は`--model <名前>`を付ける
 - 先頭に`--full`を付けると、止めているclaude.aiの自動連携とChromeの連携を有効にして起動する
-- `opus`・`sonnet`・`fable`では、対象の作業を終えると自動で終了する。
-  対象は`/agent-toolkit:atk-mode`の`add-awi-by-user`・`implement`・`process-user-comments`で、完了報告と再開のコマンドが残る
+- `opus`・`sonnet`・`fable`では、頼んだことが全部終わると、完了報告を出して自動で終了し、端末に完了報告と再開のコマンドが残る。
+  対象は、`/atk-mode`（作業名なしの依頼や質問も含む）・`/add-awi-by-user`・`/implement`・`/process-user-comments`・`/intervene`で始めた会話と、普通の依頼からAWIの登録・実装・AWIのユーザーコメントの反映へ進んだ会話である。
+  `/atk-mode process-wi`と`/atk-mode process-loop`は対象外で、終わっても閉じない。
+  質問への答えを待つ間や、裏の作業が動いている間は終了しない
 - セッションを開いたままにする時は、環境変数`AGENT_TOOLKIT_KEEP_SESSION`に何か値を入れて起動する
 
 起動ごとの接続の選び方は[起動ごとに接続を選ぶ](connections.md#起動ごとに接続を選ぶ)にある。
 
 実行中の処理を止めるキーは`Ctrl+X`に続けて`Ctrl+C`である。
 `Esc`の割り当ては、押し間違いで止まるのを防ぐため外してある。
-作業が全部終わると、最後の回答の末尾に`以上で、このセッションの作業は全て終わった。`と出る。
+作業が全部終わると、報告の末尾に`以上で、このセッションの作業は全て終わった。`と出る。
 
 ## 設定を変える
 
@@ -57,7 +59,7 @@ ModはOSの自分の権限で動くため、信頼できるものだけを入れ
 
 組織のOwnerが、claude.aiの「Organization settings」→「Claude Code」→「Managed settings」で設定する（[公式の手順](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods-and-set-the-order)）。
 
-1. `extraKnownMarketplaces`でmarketplaceを宣言する
+1. `extraKnownMarketplaces`でマーケットプレイスを宣言する
 2. `enabledPlugins`で`agent-toolkit@ak110-dotfiles`を`true`にする
 3. `prependPlugins`に`agent-toolkit@ak110-dotfiles`と`sec-default@builtin`を並べる。
    `sec-default@builtin`は、組み込みの保護を残すために要る
@@ -82,6 +84,6 @@ ModはOSの自分の権限で動くため、信頼できるものだけを入れ
 止める時は`atk agents kill <session-id>`を実行する。
 「管理サービスが動いていない」と断られたら、もう動いていないので、`atk agents show`の内容を渡して頼み直す。
 
-### User scopeに古いMCP定義`codex`が残っている
+### Userスコープに古いMCP定義`codex`が残っている
 
 `claude mcp get codex`で確かめ、`claude mcp remove --scope user codex`で消す。

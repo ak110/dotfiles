@@ -104,7 +104,7 @@ def _attached_timeline(data: snapshot.Snapshot, lane_name: str) -> list[str]:
     lane = next(lane for lane in data["recent_integrated_lanes"] if lane["lane"] == lane_name)
     expected = snapshot._timeline_lines(lane["timeline"])  # noqa: SLF001
     text = snapshot.format_text(data)
-    assert all(line in text.splitlines() for line in expected), "同じ入力のsnapshotと同じ工程の行を示す"
+    assert all(line in text.splitlines() for line in expected), "同じ入力のスナップショットと同じ工程の行を示す"
     return [f"  {line}" for line in expected]
 
 

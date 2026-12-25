@@ -687,7 +687,7 @@ def test_public_verification_entries_share_one_execution_interval(
             _release_probe(events)
         for label, process in running.items():
             stdout, stderr = process.communicate(timeout=40)
-            # タプルのreprでは子pytestのtraceback中央が省略されるため、診断は文字列で渡す。
+            # タプルのreprでは子pytestのトレースバック中央が省略されるため、診断は文字列で渡す。
             # pyfltr: allow-comment(外部制約)
             assert process.returncode == 0, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             observed[label] = {"stdout": stdout, "stderr": stderr}

@@ -263,7 +263,7 @@ def test_unregistered_branch_points_to_repository_settings(
         tmp_path, _REPO, now=_NOW, branch="unregistered"
     ) == github_submission.ImportResult(enabled=True, failed=True)
     warning = capsys.readouterr().err
-    assert f"（{_REPO}）: {_REPO}は系統を登録していない" in warning
+    assert f"（{_REPO}）: {_REPO}はブランチを登録していない" in warning
     assert f"`atk config repos set {_REPO} --branches" in warning
     assert "gh auth status" not in warning
     assert git_repository.git_output(tmp_path, "rev-parse", "HEAD") == before

@@ -32,7 +32,7 @@ SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 
 
 NOTICE_HEADING = message_format.DELEGATE_NOTICE_HEADING
-CONSTRAINTS_HEADING = "硬い制約"
+PRINCIPLES_HEADING = "判断の原則"
 IMMEDIATE_NOTICE_HEADING = "確認事項の即時通知"
 CLAUDE_AGENT_NOTICE_HEADING = "Claude CodeのAgentツールで委譲された場合"
 SERVER_NOTICE_HEADING = "agents_serverで委譲された場合"
@@ -146,8 +146,8 @@ def base_instructions() -> str:
     return _body(2, NOTICE_HEADING)
 
 
-def _hard_constraints() -> str:
-    return f"## {CONSTRAINTS_HEADING}\n\n{_body(2, CONSTRAINTS_HEADING)}"
+def _principles() -> str:
+    return f"## {PRINCIPLES_HEADING}\n\n{_body(2, PRINCIPLES_HEADING)}"
 
 
 def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
@@ -170,7 +170,7 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
     if kind == "explore":
         role += f"\n\n{EXPLORE_CAPABILITIES}"
     scope = _body(3, "作業対象と認可", within=_section(2, "委譲時の厳守事項"))
-    sections = [_hard_constraints(), scope, role, result_contract()]
+    sections = [_principles(), scope, role, result_contract()]
     if not notice_in_base:
         sections.insert(0, base_instructions())
     return _normative("\n\n".join(sections), kind=kind)
@@ -191,7 +191,7 @@ ADVICE_REQUEST_NOTICE = _normative(
 PUBLIC_WAIT_NOTICE = _normative(
     "この実行環境では、委譲先の終了後に同じセッションが自動再開される保証は無い。\n"
     "`agents_server`で起動した委譲先の結果は、ターンを終える前に`atk agents wait`で回収する。"
-    "`atk agents wait`は登録済みsessionの終了を待ち、終了したsessionの結果を返す。\n"
+    "`atk agents wait`は登録済みセッションの終了を待ち、終了したセッションの結果を返す。\n"
     "`待機中: <実行識別子>`でターンを終えない。結果が不要な委譲先は`atk agents kill`で破棄してから終える。\n"
     "自分が裏で動かした処理（検証コマンドなど）は、終わると完了の知らせで同じターンが再開する。"
     "その終わりを`manage_task`で繰り返し確かめない。"
@@ -231,7 +231,7 @@ LIGHTWEIGHT_LAUNCH_KINDS = frozenset({"explore", "shell", "write"})
 def python_runtime_instructions() -> str:
     """プロジェクト文書を省くCodex・Claudeの軽量起動へ、実在するPythonの起動部分を渡す。
 
-    固定の`python`やLinuxの名前を使える前提を置かない。alias・パッケージ・wrapperの新設は、ホストの永続状態と管理対象を増やすため採らない。
+    固定の`python`やLinuxの名前を使える前提を置かない。エイリアス・パッケージ・ラッパーの新設は、ホストの永続状態と管理対象を増やすため採らない。
     pyfltr: allow-comment(判断の理由)
     """
     executable = str(pathlib.Path(sys.executable).absolute())
@@ -328,7 +328,7 @@ def _project_skills_notice(project: str) -> str:
     return "\n".join(
         [
             "プロジェクトのスキルは次のSKILL.mdにある。依頼が名指ししたか作業が該当するスキルは、"
-            "プラグインのrootではなくこの絶対パスから読んで従う。",
+            "プラグインのルートではなくこの絶対パスから読んで従う。",
             *(f"{name}: {path}" for name, path in sorted(found.items())),
         ]
     )
@@ -359,9 +359,9 @@ def plugin_resource_instructions(
     focused = f"{FOCUSED_READING_NOTICE}\n\n" if starting and _reads_focused(host, role_document) else ""
     resources = _normative(
         focused + toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root) + "\n"
-        "`agent-basics:`で始まる品質資料はagent-basicsのroot、"
-        "`agent-toolkit:`のスキルと実行基盤の内部資源はagent-toolkitのrootから読んでください。"
-        "それぞれの実在する絶対パスを使い、他方のバージョンからcacheパスを組み立てないでください。" + completion,
+        "`agent-basics:`で始まる品質資料はagent-basicsのルート、"
+        "`agent-toolkit:`のスキルと実行基盤の内部資源はagent-toolkitのルートから読んでください。"
+        "それぞれの実在する絶対パスを使い、他方のバージョンからキャッシュパスを組み立てないでください。" + completion,
         kind="plugin-resources",
     )
     caller = caller_runtime_instructions(toolkit_root)
@@ -404,7 +404,7 @@ def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
         return _normative(
             "委譲元のCLIのバージョンは不明であり、"
             f"この委譲先の配布物（バージョン {server_version or '不明'}、起動部分: {command}）と異なる場合がある。\n"
-            "委譲元がやり直す検査（WI原稿のdry-run、保存時の書式の検査など）は、"
+            "委譲元がやり直す検査（WI原稿のドライラン、保存時の書式の検査など）は、"
             "委譲元がその作業で使うと明示した起動部分で実行するか、委譲元が同じ原稿・引数で実行した結果を使え。"
             "委譲先の起動部分での結果だけで合否を確定したり、原稿を差し戻したりしてはいけない。\n"
             "委譲元のCLIでの結果を得られなければ、CLIの判定は未確認とし、"
@@ -421,7 +421,7 @@ def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
     )
     return _normative(
         f"委譲元のCLIのバージョンは {caller_version}（起動部分: {command}）であり、{comparison}\n"
-        "委譲元がやり直す検査（WI原稿のdry-run、保存時の書式の検査など）の合否は、委譲元の起動部分で実行した結果で決めよ。"
+        "委譲元がやり直す検査（WI原稿のドライラン、保存時の書式の検査など）の合否は、委譲元の起動部分で実行した結果で決めよ。"
         "委譲先の結果は比較にだけ使い、異なった時は両方のバージョンと結果を返せ。"
         "委譲元の起動部分で実行できなければ、CLIの判定は未確認とし、委譲元へ再実行に必要なサブコマンド・引数を返せ。",
         kind="caller-runtime",

@@ -94,7 +94,7 @@ def test_commit_already_in_target_stops_until_treatment_is_chosen(flow: _Flow, m
     head = _implement(flow, lane, following)
     for extra in (("--check-only",), ()):
         code, _, err = _integrate(flow, lane, head, *extra)
-        assert code == 2 and f"- {wi}: `WI:`の行を持つcommitが既に統合先にあり" in err and f"- {following}" not in err, err
+        assert code == 2 and f"- {wi}: `WI:`の行を持つコミットが既に統合先にあり" in err and f"- {following}" not in err, err
     assert _state(flow, wi) == "processing"
     _finalize(flow, lane, head, "--adopt", f"{wi}={landed}")
     assert _published(flow, base, head) == {wi: "adopted", following: "adopted"}
@@ -246,7 +246,7 @@ def test_overlapping_assignments_leave_returned_wi_in_one_lane(
 
 @pytest.mark.cpu_limit(
     4.0,
-    reason="今回は扱わないWIの実装commitが取り込みの範囲にある時は取り込みを拒否し、外せば通ることを正規CLIで確かめる。",
+    reason="今回は扱わないWIの実装コミットが取り込みの範囲にある時は取り込みを拒否し、外せば通ることを正規CLIで確かめる。",
 )
 def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     repo = str(flow.repo)
@@ -262,9 +262,9 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     for extra in (("--check-only",), ()):
         code, _, err = _integrate(flow, lane, reviewed, "--leave", continuing, *extra)
-        assert code == 2 and f"- {continuing}: 扱わないWIのcommitが取り込みの範囲にある" in err and f"- {regular}" not in err, (
-            err
-        )
+        assert (
+            code == 2 and f"- {continuing}: 扱わないWIのコミットが取り込みの範囲にある" in err and f"- {regular}" not in err
+        ), err
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
     git_repository.run_git(worktree, "reset", "--hard", "--quiet", start)
     reviewed = _implement(flow, lane, regular)

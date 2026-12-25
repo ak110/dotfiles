@@ -276,7 +276,7 @@ class World:
     def finish(self, worker: str) -> None:
         turns = len(self.engine("turn-end"))
         (self.faults / f"end-{worker}").touch()
-        until(lambda: len(self.engine("turn-end")) > turns, 30, "turnの終わり")
+        until(lambda: len(self.engine("turn-end")) > turns, 30, "ターンの終わり")
 
     def inside(self, worker: str) -> dict[str, str]:
         latest = self.turns(worker)[-1]

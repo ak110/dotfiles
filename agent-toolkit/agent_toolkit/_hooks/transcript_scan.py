@@ -66,10 +66,10 @@ def _waited_snapshot(path: str) -> _transcript.TranscriptSnapshot | None:
 
 
 def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcript.TranscriptSnapshot | None:
-    """Stop hook起動とClaude Code側transcriptフラッシュとのレース状態に対処する。
+    """Stopフック起動とClaude Code側トランスクリプトフラッシュとのレース状態に対処する。
 
-    Claude Codeはassistant最終メッセージのtranscript書き込みとStop hook起動が
-    並行することがあり、hookが読んだ時点で最終assistantエントリが未到着の場合がある。
+    Claude Codeはassistant最終メッセージのトランスクリプト書き込みとStopフック起動が
+    並行することがあり、フックが読んだ時点で最終assistantエントリが未到着の場合がある。
     末尾走査で最新assistantエントリ（非sidechain）の`stop_reason`が`end_turn`であれば
     フラッシュ完了とみなして即時戻る。未到着なら短時間ポーリングし、`timeout`経過で終了する。終了時に比較した最新の解析結果を返す。
     1回の呼び出しの中では記録のファイル識別、サイズ、更新時刻と末尾`_TAIL_BYTES`バイトの内容を観測し、

@@ -280,7 +280,7 @@ def _npm_global_root(found: Path) -> tuple[Path, Path] | None:
 
 
 def _launcher_package(found: Path, modules: Path) -> str | None:
-    """POSIXのnpmはパッケージ内のファイルへのsymlinkを、Windowsのnpm（cmd-shim）はパッケージ内のファイル（`node_modules`
+    """POSIXのnpmはパッケージ内のファイルへのシンボリックリンクを、Windowsのnpm（cmd-shim）はパッケージ内のファイル（`node_modules`
     配下のキーのディレクトリ）を参照するスクリプトを置く。 pyfltr: allow-comment(外部制約)
     """
     root = common.safe_resolve(modules)
@@ -393,7 +393,7 @@ def _remove_pnpm_standalone(home: Path) -> bool:
         os.environ.pop("PNPM_HOME", None)
     if sys.platform == "win32":
         _remove_windows_pnpm_registration(home)
-    logger.info(log_format.format_status(_TAG, f"dotfiles外で導入したpnpm（standalone）を削除しました: {home}"))
+    logger.info(log_format.format_status(_TAG, f"dotfiles外で導入したpnpm（スタンドアロン）を削除しました: {home}"))
     return True
 
 

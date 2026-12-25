@@ -25,7 +25,7 @@ def _parse_jsonl(text: str, source: str) -> list[dict[str, Any]]:
         try:
             event = json.loads(line)
             if not isinstance(event, dict):
-                raise ValueError("JSON objectではない")
+                raise ValueError("JSONオブジェクトではない")
         except ValueError as error:
             raise ValueError(f"{source}:{number}（物理行）: {error}") from error
         events.append(event)
@@ -54,7 +54,7 @@ def _comparison_document_full(events: list[dict[str, Any]], detail_command: str)
         "各記録の行を記録別に並べる。記録をまたいだ時系列ではない。",
         "explicit-readは明示された対象、opaque-commandは命令文字列だけの観測であり、読了した資料は推定しない。"
         "入力文字数は観測した直接本文だけ、結果文字数は記録の返却本文の量である。"
-        "ファイル参照の本文量、自動配送、現在のファイルサイズ、token量を取得量へ代用しない。",
+        "ファイル参照の本文量、自動配送、現在のファイルサイズ、トークン量を取得量へ代用しない。",
     ]
     previous_record: str | None = None
     for event in events:

@@ -37,7 +37,7 @@ def _leave_content(repo: pathlib.Path, worktree: pathlib.Path, content: str) -> 
         (worktree / "lane.txt").write_text("未取り込みの成果", encoding="utf-8")
         git_repository.commit_all(worktree, "未取り込みの成果")
     elif content == "dirty":
-        (worktree / "unfinished.txt").write_text("未commitの成果", encoding="utf-8")
+        (worktree / "unfinished.txt").write_text("未コミットの成果", encoding="utf-8")
     else:
         with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as exclude:
             exclude.write("\n/build/\n")
@@ -350,7 +350,7 @@ def test_branch_checked_out_elsewhere_is_kept(tmp_path, monkeypatch, capsys, loc
 
     code, result, stderr = _invoke(capsys, *command)
 
-    assert code == 1 and "checkout" in result["retained"][0]["reason"], stderr
+    assert code == 1 and "チェックアウト" in result["retained"][0]["reason"], stderr
     assert git_repository.git_output(user, "rev-parse", "--abbrev-ref", "HEAD") == branch
     assert git_repository.git_output(repo, "rev-parse", f"refs/heads/{branch}") == head
     if location == "main":

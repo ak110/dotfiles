@@ -80,8 +80,8 @@ def _turn(delivery: str | None, final: str | None, effort: str | None = "low") -
         ),
         ("レビュー指摘の対応をせよ", "実装完了\n検証結果: 済", ("レビュー指摘の対応をせよ",), "exec", "declared_stage"),
         ("続きをやって", "古い版の結果行", ("続きをやって",), "exec", "unidentified"),
-        ("あなたが起動した子は終了した。\n終了したsession/thread: x", "作業中", (), "delegate", "after_wait"),
-        ("直前のturnはモデルの過負荷（serverOverloaded）で中断した。", "作業中", (), "delegate", "infra_resume"),
+        ("あなたが起動した子は終了した。\n終了したセッション・スレッド: x", "作業中", (), "delegate", "after_wait"),
+        ("直前のターンはモデルの過負荷（serverOverloaded）で中断した。", "作業中", (), "delegate", "infra_resume"),
         ("出所を示さない入力", "作業中", (), "delegate", "unidentified"),
         ("続けて。" + _FORMAT, "作業の途中経過", ("続けて。" + _FORMAT,), "delegate", "unidentified"),
         (

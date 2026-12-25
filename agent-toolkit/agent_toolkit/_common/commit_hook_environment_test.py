@@ -65,7 +65,7 @@ def test_only_registered_git_scripts_retain_fixed_hooks(tmp_path: pathlib.Path) 
             ["run-script", "commit-with-timeout", "--", "-C", "/repo", "--timeout", "30", "--", "-m", "件名"], environment
         )
         == environment
-    ), "commit先の指定を足しても専用起動と判定する"
+    ), "コミット先の指定を足しても専用起動と判定する"
     for name in ("verification", "session-review-prepare"):
         assert commit_hook_environment.atk_environment(["run-script", name], environment) == {
             "GIT_CONFIG_PARAMETERS": "'color.ui'='never'",
@@ -125,7 +125,7 @@ def test_existing_hooks_are_still_launched_for_forwarding(tmp_path: pathlib.Path
     assert "post-commit " in _launched(log)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIXのshで動くhookで確かめる")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIXのshで動くフックで確かめる")
 @pytest.mark.parametrize("filtered_by", ["atk", "shared-service"])
 def test_session_hooks_are_dropped_with_their_variables(tmp_path: pathlib.Path, filtered_by: str) -> None:
     hooks = commit_hook_environment.claude_directory(pathlib.Path.home())

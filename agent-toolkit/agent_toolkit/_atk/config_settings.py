@@ -3,24 +3,51 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
-import math
 import pathlib
-import re
-import socket
-import sys
 from collections.abc import Generator, Mapping
-from typing import Any, Literal, TypedDict
+from typing import Any
 
-from agent_toolkit._common import (
-    env_values,
-    file_lock,
-    payg_budget,
-    private_notes,
-    runtime_environment,
-    storage_locations,
-    usage_settings,
-    weekly_work,
-)
+from agent_toolkit._atk.config_keys import ACCOUNT_SETTING_ENGINE as ACCOUNT_SETTING_ENGINE
+from agent_toolkit._atk.config_keys import ACCOUNT_SETTING_KEYS as ACCOUNT_SETTING_KEYS
+from agent_toolkit._atk.config_keys import ARRAY_KEYS as ARRAY_KEYS
+from agent_toolkit._atk.config_keys import BUDGET_ENGINES
+from agent_toolkit._atk.config_keys import CLAUDE_ENV_FILENAMES as CLAUDE_ENV_FILENAMES
+from agent_toolkit._atk.config_keys import CONFIG_ENV_PREFIX as CONFIG_ENV_PREFIX
+from agent_toolkit._atk.config_keys import HOST_SETTING_REASONS as HOST_SETTING_REASONS
+from agent_toolkit._atk.config_keys import MODEL_DEFAULTS as MODEL_DEFAULTS
+from agent_toolkit._atk.config_keys import MODEL_TYPES as MODEL_TYPES
+from agent_toolkit._atk.config_keys import MUTABLE_KEY_DEFAULTS as MUTABLE_KEY_DEFAULTS
+from agent_toolkit._atk.config_keys import PAYG_ACCOUNT_KEYS as PAYG_ACCOUNT_KEYS
+from agent_toolkit._atk.config_keys import PAYG_BUDGET_KEYS as PAYG_BUDGET_KEYS
+from agent_toolkit._atk.config_keys import PERMISSION_GUIDANCE as PERMISSION_GUIDANCE
+from agent_toolkit._atk.config_keys import PROCESS_LOOP_SERVICE_SETTING as PROCESS_LOOP_SERVICE_SETTING
+from agent_toolkit._atk.config_keys import PROVIDER_KEYS as PROVIDER_KEYS
+from agent_toolkit._atk.config_keys import RENAMED_KEYS as RENAMED_KEYS
+from agent_toolkit._atk.config_keys import RETIRED_PERMISSIONS as RETIRED_PERMISSIONS
+from agent_toolkit._atk.config_keys import RETIRED_RESET_KEYS as RETIRED_RESET_KEYS
+from agent_toolkit._atk.config_keys import SAVED_ONLY_KEYS as SAVED_ONLY_KEYS
+from agent_toolkit._atk.config_keys import SERVE_HOSTS_KEYS as SERVE_HOSTS_KEYS
+from agent_toolkit._atk.config_keys import SERVE_SERVICE_SETTING as SERVE_SERVICE_SETTING
+from agent_toolkit._atk.config_keys import SETTING_CHOICES as SETTING_CHOICES
+from agent_toolkit._atk.config_keys import SHARED_COPY as SHARED_COPY
+from agent_toolkit._atk.config_keys import SHARED_FILE_KEYS as SHARED_FILE_KEYS
+from agent_toolkit._atk.config_keys import SHARED_SETTING_KEYS as SHARED_SETTING_KEYS
+from agent_toolkit._atk.config_keys import SPLIT_SETTING_KEYS as SPLIT_SETTING_KEYS
+from agent_toolkit._atk.config_keys import STAGE_MODEL_GUIDANCE as STAGE_MODEL_GUIDANCE
+from agent_toolkit._atk.config_keys import X_MAX_POSTS as X_MAX_POSTS
+from agent_toolkit._atk.config_keys import X_MAX_USERS as X_MAX_USERS
+from agent_toolkit._atk.config_keys import serve_default_port as serve_default_port
+from agent_toolkit._atk.config_values import ConcurrencySetting as ConcurrencySetting
+from agent_toolkit._atk.config_values import OpsSource as OpsSource
+from agent_toolkit._atk.config_values import account_identifier as account_identifier
+from agent_toolkit._atk.config_values import parse_account_settings as parse_account_settings
+from agent_toolkit._atk.config_values import parse_agents_concurrency as parse_agents_concurrency
+from agent_toolkit._atk.config_values import parse_ops_sources as parse_ops_sources
+from agent_toolkit._atk.config_values import parse_private_terms
+from agent_toolkit._atk.config_values import parse_remote_hosts as parse_remote_hosts
+from agent_toolkit._atk.config_values import validate_mutable_setting as validate_mutable_setting
+from agent_toolkit._atk.config_values import validate_stage_model_candidates as validate_stage_model_candidates
+from agent_toolkit._common import env_values, file_lock, payg_budget, private_notes, runtime_environment, storage_locations
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import for_error
@@ -29,172 +56,9 @@ lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
 CONFIG_FILENAME = "config.json"
 
-MODEL_TYPES = usage_settings.MODEL_TYPES
-
-MODEL_DEFAULTS = {
-    "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
-    "execute_model": (
-        "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/medium,agy:claude-opus-5-5/medium"
-    ),
-    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium",
-    "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low",
-    "chores_model": (
-        "claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low"
-    ),
-    "chores_fast_model": "codex:luna/medium,agy:gemini-helium/medium,claude:haiku/low,agy:claude-sonnet-5-5/low",
-    "write_model": "agy:gemini-4-neon/medium,agy:gemini-helium/medium,claude:opus[1m]/medium,codex:astra/medium",
-}
-
-STAGE_MODEL_GUIDANCE = (
-    "工程別モデルは通常、期間配分の判断が許可・予算の範囲で選ぶ。"
-    "候補と出所は`atk config usage`で確認し、上書きは`atk serve`の設定画面か"
-    "`atk config set <工程>_models <候補列>`（例: execute_models）で行う"
-)
-
-
-# IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を未指定時の値にすると、
-# Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。 pyfltr: allow-comment(外部制約)
-SERVE_LINUX_DEFAULT_PORT = 28766
-
-SERVE_WINDOWS_DEFAULT_PORT = 28876
-
-
-def serve_default_port(platform: str | None = None) -> int:
-    return SERVE_WINDOWS_DEFAULT_PORT if (platform or sys.platform) == "win32" else SERVE_LINUX_DEFAULT_PORT
-
-
-SERVE_SERVICE_SETTING = "serve_service"
-
-SERVE_KEY_DEFAULTS = {
-    "serve_host": "127.0.0.1",
-    "serve_encrypted_transport": "false",
-    "serve_auth": "false",
-    SERVE_SERVICE_SETTING: "auto",
-    "serve_port": str(serve_default_port()),
-    "remote_hosts": "[]",
-}
-
-SERVE_HOSTS_KEYS = frozenset({"remote_hosts"})
-
-CONNECTION_KINDS = ("subscription", "credits", "payg")
-
-CONNECTION_DEFAULTS = {
-    "codex_payg_provider": "",
-    "codex_credits_provider": "",
-}
-
-ARRAY_KEYS = SERVE_HOSTS_KEYS
-
-PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_credits_provider"})
-
-PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
-PAYG_ACCOUNT_KEYS = frozenset(payg_budget.account_setting_key(engine) for engine in payg_budget.ENGINES)
-PAYG_ROW_ENGINES = {f"{engine}-payg": engine for engine in payg_budget.ENGINES}
-_BUDGET_ENGINES = {payg_budget.budget_setting_key(engine): engine for engine in payg_budget.ENGINES}
 
 SHARED_SETTINGS_FILENAME = "atk-config.json"
 SHARED_SETTINGS_MIGRATION_MESSAGE = "chore: migrate shared agent settings"
-
-WEEKLY_KEY_DEFAULTS = {
-    **{work.setting: str(work.default_enabled).lower() for work in weekly_work.DEFINITIONS.values()},
-    "weekly_research_x_api": "false",
-}
-
-WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS.values()), "weekly_research_x_api"})
-
-
-PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
-SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING, "serve_auth", *env_values.GEMINI_KEYS)
-# 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。
-# pyfltr: allow-comment(判断の理由)
-RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
-
-MUTABLE_KEY_DEFAULTS = {
-    **CONNECTION_DEFAULTS,
-    "codex_payg_weekly_budget_usd": "0",
-    **dict.fromkeys(env_values.GEMINI_KEYS, ""),
-    "gemini_payg_weekly_budget_usd": "0",
-    "gemini_payg_account": "",
-    "claude_credits_env": "",
-    "claude_payg_env": "",
-    "claude_payg_weekly_budget_usd": "0",
-    "claude_payg_account": "",
-    "codex_payg_account": "",
-    "codex_auto_reset": "false",
-    "account_settings": "{}",
-    "claude_code_mode": "true",
-    "weekly_research_x_env": "",
-    env_values.PROTECTED_ENV_NAMES: "",
-    env_values.PROTECTED_VALUES: "",
-    "repositories": "{}",
-    "session_review_auto_start": "true",
-    **WEEKLY_KEY_DEFAULTS,
-    "glatasks_url": "",
-    "glatasks_list_name": "",
-    "private_terms": "[]",
-    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server.md
-    # pyfltr: allow-comment(判断の理由)
-    "agents_concurrency": "1.5x",
-    "ops_sources": "[]",
-    "dotfiles_mode": "full",
-    PROCESS_LOOP_SERVICE_SETTING: "false",
-    **SERVE_KEY_DEFAULTS,
-    **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, ""),
-}
-
-HOST_SETTING_REASONS = {
-    "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
-    **dict.fromkeys(PAYG_BUDGET_KEYS, "アカウント名の無い端末の値を、別のアカウントの端末へ及ぼさないため"),
-    "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
-    "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
-    "dotfiles_mode": "端末の役割に応じた導入範囲のため",
-    PROCESS_LOOP_SERVICE_SETTING: "process-loopを常駐させる端末を1台に選ぶため",
-    "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
-    "serve_encrypted_transport": "画面を開くURLが安全な文脈（HTTPSかlocalhost）かが端末ごとに異なるため",
-    "serve_auth": "パスキーの登録と、他の人も使う環境かが端末ごとに異なるため",
-    SERVE_SERVICE_SETTING: "atk serveを常駐させるかが端末ごとに異なるため",
-    "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
-    "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
-    "weekly_meta_auto_start": "同じキューに対して定時起動する1台を選ぶため",
-    "weekly_architecture_auto_start": "設計点検を実行する端末とその費用を選ぶため",
-    "weekly_ablation_auto_start": "試行のコストを払う端末を1台に選ぶため",
-    "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
-    "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
-    **dict.fromkeys(env_values.GEMINI_KEYS, "環境の請求先を混ぜず、資格情報を共有しないため"),
-    "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
-    "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
-    "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
-    env_values.PROTECTED_VALUES: "秘匿値を共有のリポジトリへ複製しないため",
-    "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
-    "codex_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
-    "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
-    "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
-}
-
-ACCOUNT_SETTING_KEYS = {"codex": ("codex_auto_reset",)}
-RETIRED_PERMISSIONS = frozenset(
-    f"{engine}_{kind}_permitted" for engine in ("claude", "codex") for kind in ("subscription", "credits")
-)
-PERMISSION_GUIDANCE = "サブスクリプションはログイン、クレジットは専用の接続の設定で利用を決める"
-ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
-
-SPLIT_SETTING_KEYS = frozenset({"repositories"})
-
-SHARED_SETTING_KEYS = (frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS) | frozenset(
-    MODEL_DEFAULTS
-)
-
-SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS
-
-CLAUDE_ENV_FILENAMES = {"credits": "claude-credits.env", "payg": "claude-payg.env"}
-X_MAX_POSTS = 100
-X_MAX_USERS = 20
-
-STAGE_MODEL_PATTERN = re.compile(r"^(?:claude|codex|agy):[^/:,，\s]+(?:/[^/:,，\s]+)?$")
-
-OPENCODE_MODEL_PATTERN = re.compile(r"^[^/:,@\s]+/[^/,@\s]+(?:/[^/,@\s]+)*(?:@[^/,@\s]+)?$")
-
-CONFIG_ENV_PREFIX = "AGENT_TOOLKIT_CONFIG_"
 
 
 def config_dir() -> pathlib.Path:
@@ -222,17 +86,21 @@ def load_config() -> dict[str, str]:
     return local_setting_strings(_revealed_secrets(_with_current_names(data)))
 
 
-_RENAMED_KEYS = {"serve_installed": SERVE_SERVICE_SETTING}
+def check_renamed(key: str) -> None:
+    if (renamed := RENAMED_KEYS.get(key)) is not None:
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain(f"{key}は{renamed.name}へ改名した"), next_action=f"{renamed.name}を指定して再実行する"
+        )
 
 
 def _with_current_names(data: dict[str, Any]) -> dict[str, Any]:
     """読む時に読み替え、次の保存で新しい名前だけにする。
     同じ端末で前の版がまだ動く間も、保存するまでは前の名前の値が残る。 pyfltr: allow-comment(判断の理由)
     """
-    if not data.keys() & _RENAMED_KEYS.keys():
+    if not data.keys() & RENAMED_KEYS.keys():
         return data
-    renamed = {new: data[old] for old, new in _RENAMED_KEYS.items() if old in data}
-    return renamed | {key: value for key, value in data.items() if key not in _RENAMED_KEYS}
+    renamed = {new.name: data[old] for old, new in RENAMED_KEYS.items() if old in data}
+    return renamed | {key: value for key, value in data.items() if key not in RENAMED_KEYS}
 
 
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
@@ -248,12 +116,12 @@ def load_config_strict() -> dict[str, Any]:
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise _next_action.ActionableError(
             f"設定ファイル{path}を読めない: {error}",
-            next_action=f"{path}をJSONのobjectとして読める内容へ直して再実行する",
+            next_action=f"{path}をJSONのオブジェクトとして読める内容へ直して再実行する",
         ) from error
     if not isinstance(data, dict):
         raise _next_action.ActionableError(
-            Check.MISTAKE.explain(f"設定ファイル{path}がJSONのobjectではない"),
-            next_action=f"{path}をJSONのobjectへ直して再実行する",
+            Check.MISTAKE.explain(f"設定ファイル{path}がJSONのオブジェクトではない"),
+            next_action=f"{path}をJSONのオブジェクトへ直して再実行する",
         )
     try:
         return _revealed_secrets(_with_current_names(data))
@@ -285,13 +153,13 @@ def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
 def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
     """`fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、最終取得が古
     ければ裏の取得を予約する。
-    同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。 pyfltr: allow-comment(判断の理由)
+    同期で送信する書込の入口は、予約したワーカーの送信と衝突するため指定しない。 pyfltr: allow-comment(判断の理由)
     """
     root = private_notes.default_private_notes(storage_locations.home())
     if not root.is_dir():
         return None
     if fetch_if_stale:
-        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも
+        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延インポートを無効にした実行でも
         # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。 pyfltr: allow-comment(判断の理由)
         from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 
@@ -310,7 +178,7 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
             raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSON objectで指定してください"))
+            raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSONオブジェクトで指定してください"))
         data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
         for key in MODEL_DEFAULTS.keys() & data.keys():
             try:
@@ -389,263 +257,8 @@ def config_environment_variable_names() -> tuple[str, ...]:
     )
 
 
-def validate_stage_model_candidates(value: str) -> None:
-    candidates = value.split(",")
-    if not candidates or any(
-        STAGE_MODEL_PATTERN.fullmatch(candidate) is None
-        and not (candidate.startswith("opencode:") and OPENCODE_MODEL_PATTERN.fullmatch(candidate.removeprefix("opencode:")))
-        for candidate in candidates
-    ):
-        raise ValueError(
-            Check.MISTAKE.explain(
-                "受理可能書式: <claude|codex|agy>:<model>[/<effort>]、"
-                "opencode:<provider>/<model>[@<effort>]（複数候補はASCIIカンマ区切り）"
-            )
-        )
-
-
-type ConcurrencySetting = tuple[Literal["absolute", "factor"], float]
-
-
-def parse_agents_concurrency(value: str) -> ConcurrencySetting | None:
-    text = value.strip()
-    if text == "off":
-        return None
-    if text.endswith("x"):
-        try:
-            factor = float(text[:-1])
-        except ValueError as error:
-            raise ValueError(Check.MISTAKE.explain("係数は正の数で指定する")) from error
-        if not math.isfinite(factor) or factor <= 0:
-            raise ValueError(Check.MISTAKE.explain("係数は正の数で指定する"))
-        return "factor", factor
-    if text.isdecimal():
-        try:
-            absolute = float(int(text))
-        except (ValueError, OverflowError) as error:
-            raise ValueError(Check.MISTAKE.explain("並行数を表せる範囲の整数で指定する")) from error
-        if absolute >= 1:
-            return "absolute", absolute
-    raise ValueError(Check.MISTAKE.explain("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）"))
-
-
-SETTING_CHOICES = {
-    "serve_encrypted_transport": ("true", "false"),
-    "serve_auth": ("true", "false"),
-    SERVE_SERVICE_SETTING: ("auto", "true", "false"),
-    "dotfiles_mode": ("full", "minimal"),
-    PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
-    "codex_auto_reset": ("true", "false"),
-    "claude_code_mode": ("true", "false"),
-    "session_review_auto_start": ("true", "false"),
-    **dict.fromkeys(sorted(WEEKLY_FLAG_KEYS), ("true", "false")),
-}
-
-_SETTING_DESCRIPTIONS = {
-    "ops_sources": "ログの観測元。読み取り専用のコマンドだけを登録し、引数や出力に秘匿値を含めない",
-    "gemini_credits_api_key": env_values.GEMINI_NOTICE,
-    "gemini_payg_api_key": "agyの従量課金用キー",
-    "gemini_payg_weekly_budget_usd": "Geminiの従量課金APIの週次上限（USD）",
-    "gemini_payg_account": "同じ請求先の端末で同じ名前にすると、週次上限を1つの値で共有し、合計使用額をその上限と比べます。",
-    "execute_model": "実装を担当するモデル候補",
-    "review_model": "通常のレビューを担当するモデル候補",
-    "review_fast_model": "一括置換後レビューを担当するモデル候補",
-    "chores_model": "補助作業を担当するモデル候補",
-    "chores_fast_model": "軽量な補助作業を担当するモデル候補",
-    "orchestrate_model": "オーケストレーターとrun-skillを担当するモデル候補",
-    "write_model": "文書執筆を担当するモデル候補",
-    "codex_payg_provider": "Codexの従量課金用provider ID",
-    "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用provider ID",
-    "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD）",
-    "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD）",
-    "claude_payg_account": (
-        "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、週次上限を1つの値で共有し、使用額の合計で判定する"
-    ),
-    "codex_payg_account": (
-        "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、週次上限を1つの値で共有し、使用額の合計で判定する"
-    ),
-    "codex_auto_reset": (
-        "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか（trueの間は週の利用枠の取り置きで止めない）"
-    ),
-    "account_settings": "アカウントごとの設定の表（Codexの自動リセットと従量課金の週次上限）",
-    "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
-    "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
-    "session_review_auto_start": "セッションの終わりに振り返りの候補を自動で処理するか",
-    **{
-        work.setting: f"Claudeの週間上限のリセットから12時間後に{work.title}を自動で起動するか"
-        for work in weekly_work.DEFINITIONS.values()
-    },
-    "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
-    env_values.PROTECTED_ENV_NAMES: (
-        "セッションに入る前に値を伏せる環境変数。名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数は、登録しなくても伏せる。"
-        "値が普通の語・数値・パスの時は、変数名をそのまま書いた場合だけ伏せる"
-    ),
-    env_values.PROTECTED_VALUES: (
-        "セッションに入る前に伏せる値。この端末だけに保存し、セッションでは[伏せた秘匿値: 名前]と表示する。"
-        "保存済みの値は[REDACTED]と表示し、[REDACTED]のまま保存すると元の値を保つ"
-    ),
-    "glatasks_url": "タスクを取り込むGLATasksのベースURL（空欄で無効）",
-    "glatasks_list_name": "GLATasksから取り込み、方針をUWIで確かめる対象のリスト名",
-    "private_terms": "公開先への送信前と投稿後に照合する非公開の語",
-    "agents_concurrency": "委譲先の同時実行数の上限",
-    "dotfiles_mode": "dotfilesの配布範囲",
-    PROCESS_LOOP_SERVICE_SETTING: (
-        "process-loopをsystemdのユーザーサービスとして常駐させるか（Linuxのみ）。"
-        "有効にすると保存時に起動し、PCの再起動後も自動で起動する。端末から既に動いている時は保存できない"
-    ),
-    "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
-    "serve_encrypted_transport": (
-        "ブラウザーとの通信を、HTTPSに重ねてアプリケーション層でも暗号化するか。"
-        "HTTPSか127.0.0.1・localhostで開いた画面でだけ使える"
-    ),
-    "serve_auth": (
-        "登録したパスキーでログインした人だけに、atk serveの画面を使わせるか。パスキーを1つ以上登録してから有効にする"
-    ),
-    SERVE_SERVICE_SETTING: (
-        "atk serveを、画面を出さないサービスとしてこの端末に常駐させるか（LinuxのsystemdとWindows）。"
-        "autoは、dotfilesがサーバーと定めたLinuxの端末だけで常駐させる"
-    ),
-    "serve_port": "ブラウザーから接続するサーバーの待受ポート",
-    "remote_hosts": "設定・レビューの記録・エージェント・セッションのSSH接続先",
-}
-
-
-def setting_format(key: str) -> str:
-    if key in usage_settings.STAGE_MODEL_KEYS:
-        return (
-            "同じprivate-notesを使う全ホストで共有。執筆以外はclaudeとcodexを含め、<engine>:<model>[/<effort>]を"
-            "試す順にカンマで区切る。空欄で期間配分の判断に任せる。一時指定はこのホストだけで、1候補でもよい"
-        )
-    if key in env_values.GEMINI_KEYS:
-        return "空白を含まないキー1つ。空欄で削除"
-    if key in env_values.SETTING_FILES:
-        return "1行1つのKEY=VALUE。行を削除すると変数を削除"
-    if key == env_values.PROTECTED_ENV_NAMES:
-        return "1行1つの環境変数名。MYCORP_.*のように、名前の全体に合う正規表現も書ける"
-    if key == env_values.PROTECTED_VALUES:
-        return (
-            f"1行1つの名前=値（{env_values.PROTECTED_MINIMUM_LENGTH}文字以上）。"
-            "社内キー=/corp_[A-Za-z0-9]{32}/のように/で囲むと正規表現になる。行を削除すると登録を削除"
-        )
-    if key == "glatasks_url":
-        return "http://またはhttps://で始まるURL。空欄で無効"
-    if key == "glatasks_list_name":
-        return "対象のリスト名。空欄で無効"
-    if key == "private_terms":
-        return "語を並べたJSON文字列配列。大小文字を区別せず部分一致で照合。空配列なら未照合"
-    if key in SETTING_CHOICES:
-        return ", ".join(SETTING_CHOICES[key])
-    if key in PAYG_BUDGET_KEYS:
-        return "0以上の数値（0で従量課金禁止）、またはunlimited（無制限）"
-    if key in PAYG_ACCOUNT_KEYS:
-        return f"{payg_budget.ACCOUNT_NAME_MAX_LENGTH}文字以内の名前（空文字列でこの端末だけの枠）"
-    if key in PROVIDER_KEYS:
-        return "config.tomlのprovider ID 1つ、または空文字列"
-    if key in ARRAY_KEYS:
-        return "SSHホスト名のJSON文字列配列"
-    return {
-        "ops_sources": "名前name、起票先repo、読み取り専用の引数配列argvを持つJSONオブジェクトの配列",
-        "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
-        "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
-        "account_settings": "<engine>:<アカウント識別子>か<engine>-payg:<従量課金のアカウント名>をキーとする、設定キーと値の表",
-        "serve_host": "空でないホスト名またはIPアドレス",
-        "serve_port": "1から65535までの整数",
-    }.get(key, "設定値")
-
-
-def setting_description(key: str) -> str:
-    if key in env_values.SETTING_FILES:
-        return (
-            "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"
-            "[REDACTED]のまま保存すると元の値を保つ。"
-        )
-    if key in usage_settings.STAGE_MODEL_KEYS:
-        return _SETTING_DESCRIPTIONS[key.removesuffix("s")]
-    return _SETTING_DESCRIPTIONS.get(key, key)
-
-
-class OpsSource(TypedDict):
-    name: str
-    repo: str
-    argv: list[str]
-
-
-def parse_ops_sources(value: str) -> list[OpsSource]:
-    try:
-        sources = json.loads(value)
-    except ValueError as error:
-        raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources"))) from error
-    if not isinstance(sources, list):
-        raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
-    names = {"process-loop", "serve", "agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json"}
-    for source in sources:
-        if not isinstance(source, dict) or set(source) != {"name", "repo", "argv"}:
-            raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
-        name, repo, argv = source["name"], source["repo"], source["argv"]
-        if not isinstance(name, str) or not name.strip() or name in names or not isinstance(repo, str) or not repo.strip():
-            raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
-        if not isinstance(argv, list) or not argv or any(not isinstance(s, str) or not s or "\0" in s for s in argv):
-            raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
-        names.add(name)
-    return sources
-
-
-def account_identifier(engine: str, raw: object) -> str | None:
-    if not isinstance(raw, str) or not raw.strip() or raw.startswith(("unknown", "local")):
-        return None
-    return f"{engine}:{raw}"
-
-
-def _account_row_keys(engine: str, identifier: str) -> tuple[str, ...] | None:
-    if payg_engine := PAYG_ROW_ENGINES.get(engine):
-        valid = bool(identifier) and payg_budget.parse_account(identifier) == identifier
-        return (payg_budget.budget_setting_key(payg_engine),) if valid else None
-    if engine not in ACCOUNT_SETTING_KEYS or account_identifier(engine, identifier) is None:
-        return None
-    return ACCOUNT_SETTING_KEYS[engine]
-
-
-def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[str, dict[str, str]]:
-    """共有設定は版の異なる端末が読み書きするため、新しい版が足したengineの行とキーを検査せずに保ち、書き戻しても消さな
-    い（共有設定の最上位の未知のキーを読み飛ばすのと同じ扱い）。 pyfltr: allow-comment(判断の理由)
-    """
-    try:
-        table = json.loads(value)
-    except ValueError as error:
-        raise ValueError(Check.MISTAKE.explain(f"JSONとして読めない: {error}")) from error
-    if not isinstance(table, dict):
-        raise ValueError(Check.MISTAKE.explain(setting_format("account_settings")))
-    parsed: dict[str, dict[str, str]] = {}
-    for account, row in table.items():
-        engine, separator, identifier = account.partition(":")
-        if keep_unknown and engine not in ACCOUNT_SETTING_KEYS | PAYG_ROW_ENGINES and separator and isinstance(row, dict):
-            parsed[account] = dict(row)
-            continue
-        if (keys := _account_row_keys(engine, identifier)) is None:
-            raise ValueError(
-                Check.MISTAKE.explain(
-                    f"アカウントの行のキーが不正である: {account}（codex:<識別子>か<engine>-payg:<アカウント名>で指定する）"
-                )
-            )
-        if not isinstance(row, dict):
-            raise ValueError(Check.MISTAKE.explain(f"{account}の行はJSONオブジェクトで指定する"))
-        for key, setting in row.items():
-            if key not in keys:
-                if keep_unknown:
-                    continue
-                raise ValueError(
-                    Check.MISTAKE.explain(f"{account}の行に置けないキーである: {key}（{', '.join(keys)}だけを置ける）")
-                )
-            if not isinstance(setting, str):
-                raise ValueError(Check.MISTAKE.explain(f"{account}の{key}は文字列で指定する"))
-            validate_mutable_setting(key, setting)
-        if row:
-            parsed[account] = dict(row)
-    return parsed
-
-
 def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:
-    engine = _BUDGET_ENGINES.get(key)
+    engine = BUDGET_ENGINES.get(key)
     if engine is None:
         return None
     account_key = payg_budget.account_setting_key(engine)
@@ -662,16 +275,6 @@ def payg_account_budget(
     return row, account_row(row, local=local, shared=shared).get(key) if row else None
 
 
-def parse_private_terms(value: str) -> tuple[str, ...]:
-    try:
-        terms = json.loads(value)
-    except ValueError:
-        terms = None
-    if not isinstance(terms, list) or not all(isinstance(term, str) and term.strip() for term in terms):
-        raise ValueError(Check.MISTAKE.explain("非公開の語は空でない文字列のJSON配列で指定してください"))
-    return tuple(dict.fromkeys(terms))
-
-
 def load_private_terms() -> tuple[str, ...]:
     path = shared_settings_path()
     shared = load_shared_settings(path) if path is not None else {}
@@ -683,77 +286,6 @@ def saved_private_terms() -> tuple[str, ...]:
         return load_private_terms()
     except OSError, ValueError:
         return ()
-
-
-def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
-    if key in env_values.GEMINI_KEYS:
-        if (
-            value == env_values.MASK
-            or value.startswith(env_values.OBFUSCATED_PREFIX)
-            or any(char.isspace() or not char.isprintable() for char in value)
-        ):
-            raise ValueError(Check.MISTAKE.explain("Gemini APIキーは新しいキー1つ、または削除する場合は空欄を指定してください"))
-    elif key in env_values.SETTING_FILES:
-        env_values.parse(value)
-    elif key == env_values.PROTECTED_ENV_NAMES:
-        env_values.parse_names(value)
-    elif key == env_values.PROTECTED_VALUES:
-        env_values.parse_protected(value)
-    elif key in SETTING_CHOICES:
-        if value not in SETTING_CHOICES[key]:
-            raise ValueError(Check.MISTAKE.explain(f"受理可能値: {setting_format(key)}"))
-    elif key in PAYG_BUDGET_KEYS:
-        payg_budget.parse_budget(value)
-    elif key in PAYG_ACCOUNT_KEYS:
-        payg_budget.parse_account(value)
-    elif key == "account_settings":
-        parse_account_settings(value, keep_unknown=stored)
-    elif key in PROVIDER_KEYS:
-        if any(char.isspace() or char == "," for char in value):
-            raise ValueError(
-                Check.MISTAKE.explain("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
-            )
-    elif key == "serve_host":
-        if not value.strip():
-            raise ValueError(Check.MISTAKE.explain("待受ホストを空でない文字列で指定する"))
-    elif key == "serve_port":
-        diagnostic = "1から65535までの整数で指定する"
-        if not value.isdecimal():
-            raise ValueError(Check.MISTAKE.explain(diagnostic))
-        try:
-            number = int(value)
-        except ValueError as error:
-            raise ValueError(Check.MISTAKE.explain(diagnostic)) from error
-        if key == "serve_port" and not 1 <= number <= 65535:
-            raise ValueError(Check.MISTAKE.explain(diagnostic))
-    elif key in SERVE_HOSTS_KEYS:
-        if (own := socket.gethostname()) in parse_remote_hosts(value) and not stored:
-            raise ValueError(Check.MISTAKE.explain(f"このホスト自身（{own}）を除き、ほかのホストだけを指定する"))
-    elif key == "repositories":
-        config_repositories.parse_local(value)
-    elif key == "agents_concurrency":
-        parse_agents_concurrency(value)
-    elif key == "glatasks_url":
-        if value and not re.fullmatch(r"https?://\S+", value.strip()):
-            raise ValueError(Check.MISTAKE.explain("http://またはhttps://で始まるURL、または空欄を指定する"))
-    elif key == "glatasks_list_name":
-        if "\n" in value or "\r" in value:
-            raise ValueError(Check.MISTAKE.explain("改行を含まないリスト名、または空欄を指定する"))
-    elif key == "ops_sources":
-        parse_ops_sources(value)
-    elif key == "private_terms":
-        parse_private_terms(value)
-    elif key in usage_settings.STAGE_MODEL_KEYS:
-        if value:
-            validate_mutable_setting(key.removesuffix("s"), value)
-    elif key in MODEL_DEFAULTS:
-        validate_stage_model_candidates(value)
-        if key == "orchestrate_model" and any(candidate.startswith("opencode:") for candidate in value.split(",")):
-            raise ValueError(
-                Check.MISTAKE.explain(f"受理可能書式: {key}はclaude、codex、agyの候補だけをASCIIカンマ区切りで指定する")
-            )
-    else:
-        validate_stage_model_candidates(value)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -817,9 +349,9 @@ def repository_settings(*, check_paths: bool = True, read_only: bool = False) ->
                 location = config_repositories.locate(pathlib.Path(item["path"]))
                 if location is None or location.repo_id != repo_id:
                     raise _next_action.ActionableError(
-                        f"{repo_id}のcloneが登録したpathにない: {item['path']}",
+                        f"{repo_id}のクローンが登録したpathにない: {item['path']}",
                         next_action=(
-                            f"`atk config repos set {repo_id} --path <cloneのパス>`で今の場所を登録するか、"
+                            f"`atk config repos set {repo_id} --path <クローンのパス>`で今の場所を登録するか、"
                             f"`atk config repos set {repo_id} --no-process-loop`でprocess-loopの対象から外す"
                         ),
                     )
@@ -890,18 +422,6 @@ def repository_branch_settings(
         for repo_id, item in repositories.items()
         if (branch := config_repositories.branch_settings(item)) is not None
     }
-
-
-def parse_remote_hosts(value: str) -> tuple[str, ...]:
-    try:
-        hosts = json.loads(value)
-    except ValueError as error:
-        raise ValueError(
-            Check.MISTAKE.explain('SSH接続先名のJSON文字列配列で指定する（例: ["remote-host"]、空配列も可）')
-        ) from error
-    if not isinstance(hosts, list) or any(not isinstance(host, str) or not host.strip() for host in hosts):
-        raise ValueError(Check.MISTAKE.explain("空でないSSH接続先名のJSON文字列配列で指定する（空配列も可）"))
-    return tuple(hosts)
 
 
 def mutable_setting_default(key: str) -> str:

@@ -12,7 +12,7 @@
    Claudeの接続候補は`claude_connection_attempt`・`claude_connection_selected`・`claude_connection_failed`で確かめる。
    API切替は`claude_api_switch`、MCP再接続の成否は`claude_mcp_recovered`・`claude_mcp_recovery_failed`で確かめる。
    委譲先が初期化へ届かない時は、MCPのツールのプロセス（`mcp_worker.py`）での初期化の受信・取消・応答・未完了を`connection_id`と`request_id`の組で追跡する。
-   Codexの開始・再開では、スキルを配信しないためのplugins設定とPostToolUse hookの設定も確かめる。
+   Codexの開始・再開では、スキルを配信しないための`plugins`設定とPostToolUseフックの設定も確かめる。
 3. 停止の契機を特定するため、中断（`interrupted`）では`diagnostics.next_action`が示す行範囲を`sed -n '<開始行>,<終了行>p' -- <絶対パス>`で読み、受信シグナル、標準入力の切断、終了ステータスの有無を確かめる。
    親側が終了を始めた直接の理由は親側の記録にしか残らないため、`parent_connection_log.path`の親CLI接続ログと、終了イベント（`exited`・`signal_received`・`process_exited`）の時刻（`at`）を比べる。
    `parent_connection_log`が`path`でなく`reason`を返す起動では親の接続ログを特定できないので、別の方法で親側の記録を探す。
@@ -31,14 +31,14 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | 担当のDB（IDが`a2-`で始まる担当） | `agents-runner/state.db`（SQLite）。`atk agents show <担当のID>`で読む | 担当の状態、依頼、結果、持ち主、会話のID |
 | 担当のプロセスの起動のログ | `agents-runner/runner.log`と`agents-runner/steward.log` | 担当のプロセスか、それを始める常駐が起動できなかった理由 |
 | 共通の診断ログ | 診断ログのディレクトリ直下の`agents-server.log`と、存在するバックアップ`agents-server.log.1`〜`.3` | 起動ごとの`engine`・`launch_kind`・`model_type`、初期化の成否とリトライ、状態遷移（`session_transition`） |
-| 起動単位の終了診断 | `agents-server-instances/<server_instance>.jsonl`。中断を返す`show`・`atk agents show`・`atk agents wait`の`error.diagnostics.path`や`interrupted_turns[].diagnostics.path`が同じファイルを指す | 起動時の`pid`・`cwd`・`parent_connection_log`、受信シグナル、標準入力の終端、停止で中断したturn、正常・例外終了、ランチャーが観測した終了コードと標準エラー末尾。`diagnostics.status`の`incomplete`はサーバーとランチャーの双方が記録を終えられずに終了したこと、`not_collected`は記録の開始前に中断したことを示す。転送側の要求単位の失敗と異常終了は名前に`-forwarder-`を含むファイル（`writer`は`forwarder`）にある |
+| 起動単位の終了診断 | `agents-server-instances/<server_instance>.jsonl`。中断を返す`show`・`atk agents show`・`atk agents wait`の`error.diagnostics.path`や`interrupted_turns[].diagnostics.path`が同じファイルを指す | 起動時の`pid`・`cwd`・`parent_connection_log`、受信シグナル、標準入力の終端、停止で中断したターン、正常・例外終了、ランチャーが観測した終了コードと標準エラー末尾。`diagnostics.status`の`incomplete`はサーバーとランチャーの双方が記録を終えられずに終了したこと、`not_collected`は記録の開始前に中断したことを示す。転送側の要求単位の失敗と異常終了は名前に`-forwarder-`を含むファイル（`writer`は`forwarder`）にある |
 | 古い版の管理サービスの起動診断 | `state_dir/services/agents-server/<generation>.stderr.log`と世代ごとのready JSON。受付世代は同じ領域の`generations.json`の`current`。Windowsでは昇格状態に応じて`agents-server-standard`（非昇格）か`agents-server-elevated`（昇格） | 新しい受付世代の起動の成否。診断supervisorがserviceの終了状態と標準エラー末尾（16KiB）を残す |
-| 委譲先CLIの診断ログ | `delegate-debug/<UTC時刻>-<セッション識別子>-<launch_kind>.log`（初期化に失敗した起動はセッション識別子を含まない） | SessionStartフックの完了、MCPサーバーへの接続、機能フラグの取得、skillsの送信、`[engine] turn 1 start`への到達、セッション間メッセージの保留 |
+| 委譲先CLIの診断ログ | `delegate-debug/<UTC時刻>-<セッション識別子>-<launch_kind>.log`（初期化に失敗した起動はセッション識別子を含まない） | SessionStartフックの完了、MCPサーバーへの接続、機能フラグの取得、スキルの送信、`[engine] turn 1 start`への到達、セッション間メッセージの保留 |
 | Claude CodeのMCPサーバー接続ログ | Claude CLIのキャッシュディレクトリ配下の`<スラッグ>/mcp-logs-<サーバー名>/<起動時刻>.jsonl`（Windowsは`%LOCALAPPDATA%\claude-cli-nodejs\Cache`） | MCPサーバーごとの接続完了の時刻と接続失敗 |
-| 委譲先のセッション記録 | `~/.claude/projects/<スラッグ>/<session識別子>.jsonl`。IDが`a2-`で始まる担当では会話のIDの名前で、交代のたびに1つ増える。`atk agents logs <担当のID>`は全部を古い順に出す | 委譲先が受けた指示と返した応答。初期化を終えなかった委譲先は作らないため、不在が初期化未到達の証拠になる |
-| Antigravity・OpenCodeの公開イベントログ | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/logs/<session_id>.jsonl`（Antigravity）、`logs/opencode/<session_id>.jsonl`（OpenCode）。IDが`a2-`で始まる担当では`agents-runner/logs/`の下の、会話のIDの名前のファイル。`atk agents logs`で読む | 開始、本文、ツール呼び出し、トークン使用量、エラー。OpenCodeの`agent_toolkit_input`は渡した入力と要求モデルの記録で、実モデルの観測ではない。書き込み失敗はbackendの警告ログ、処理の最終状態はセッション状態で判断する |
+| 委譲先のセッション記録 | `~/.claude/projects/<スラッグ>/<セッション識別子>.jsonl`。IDが`a2-`で始まる担当では会話のIDの名前で、交代のたびに1つ増える。`atk agents logs <担当のID>`は全部を古い順に出す | 委譲先が受けた指示と返した応答。初期化を終えなかった委譲先は作らないため、不在が初期化未到達の証拠になる |
+| Antigravity・OpenCodeの公開イベントログ | 状態ディレクトリ配下の`agents-server/<ルートセッション識別子>/logs/<session_id>.jsonl`（Antigravity）、`logs/opencode/<session_id>.jsonl`（OpenCode）。IDが`a2-`で始まる担当では`agents-runner/logs/`の下の、会話のIDの名前のファイル。`atk agents logs`で読む | 開始、本文、ツール呼び出し、トークン使用量、エラー。OpenCodeの`agent_toolkit_input`は渡した入力と要求モデルの記録で、実モデルの観測ではない。書き込み失敗はバックエンドの警告ログ、処理の最終状態はセッション状態で判断する |
 | Claude CodeのMCP接続失敗 | 設定ディレクトリ直下の`mcp-needs-auth-cache.json` | プラグインのstdioサーバーへの接続失敗と時刻。新規起動・再開ごとに公開再接続APIを1回試し、回復しなかったものだけが`start`・`show`の警告になる |
-| `atk agents wait`の案内済みの鍵 | `agents-server/<待ち行列のルートsession識別子>/wait-journal/journal.jsonl`。終了コード8の標準エラーが所在を示す | 委譲の木のrootで案内した行（`seq`・`keys`・`recipient`・`row`）。案内済みでもエージェントが読み終えたとは限らない。本文は末尾の行の`row`の`agent_message_path`が指すファイルから読む |
+| `atk agents wait`の案内済みの鍵 | `agents-server/<待ち行列のルートセッション識別子>/wait-journal/journal.jsonl`。終了コード8の標準エラーが所在を示す | 委譲の木のルートで案内した行（`seq`・`keys`・`recipient`・`row`）。案内済みでもエージェントが読み終えたとは限らない。本文は末尾の行の`row`の`agent_message_path`が指すファイルから読む |
 | セッション登録簿（古い版の管理サービスが動かした担当） | 状態ディレクトリの`agents-server/sessions/<session_id>.json`（会話の所有元、`server_instance`、`released_reason`）と、実行ホストの`~/.claude/sessions/<プロセス識別子>.json`（`sessionId`・`cwd`・`kind`・`entrypoint`） | 会話の所有元と起動単位、委譲先プロセスの登録 |
 
 ## 診断ログの読み方
@@ -70,9 +70,9 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
   各PIDの`created_at`と`ppid`で起動時刻と親子関係を確かめ、終了後の`unavailable: NoSuchProcess`を保持PID不在の照会結果と区別する。
 - pytestの回収失敗では、標準エラーの`resource-diagnostics:`にある失敗パス・Windowsエラー番号・`before`・`after`を読む。
   `ownership.state`は`success`だけが保持PID照会の成功で、`unavailable`は採取不能、`unsupported`は対象外OSである。
-  診断handleの自己PIDは外部の保持者と分けて記録され、同じPIDの別handleの有無は判別できない。
-  CIの開始・終了行と試験開始の記録から、パッチまで含むPythonのバージョンと実行ファイル、runner image、Codex・pytest・xdistのバージョン、並列度、最終終了コードも比べる。
-- 診断を採取できなかった場合も`next_action`に従い、元の回収例外のtracebackから失敗パス・winerrorを保存し、同じ実行の終了前後のPID記録・CI環境・最終コードを原因分析の担当へ渡す。
+  診断ハンドルの自己PIDは外部の保持者と分けて記録され、同じPIDの別ハンドルの有無は判別できない。
+  CIの開始・終了行と試験開始の記録から、パッチまで含むPythonのバージョンと実行ファイル、ランナーイメージ、Codex・pytest・xdistのバージョン、並列度、最終終了コードも比べる。
+- 診断を採取できなかった場合も`next_action`に従い、元の回収例外のトレースバックから失敗パス・winerrorを保存し、同じ実行の終了前後のPID記録・CI環境・最終コードを原因分析の担当へ渡す。
 
 ## 外部プロセスでの再現
 
@@ -83,17 +83,17 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 
 ## 調査で誤りやすい前提
 
-- 担当は自分のプロセス（runner）で動くため、MCPの接続の終わりを担当の終わりと判断しない。
+- 担当は自分のプロセス（ランナー）で動くため、MCPの接続の終わりを担当の終わりと判断しない。
   担当の状態、起動元、結果の届け先は担当のDBで確かめる。
   更新の前から動いている管理サービスの担当だけは、登録簿と世代ごとの記録で確かめる（[design-agents-server.md](design-agents-server.md)）。
-- 状態ファイルの`heartbeat_at`や、世代を集約した状態ファイル（`aggregate_projection: true`）の更新は、書き手が応答できることと表示が生きていることだけを示し、個々のturnの所有が生きている証拠ではない。
+- 状態ファイルの`heartbeat_at`や、世代を集約した状態ファイル（`aggregate_projection: true`）の更新は、書き手が応答できることと表示が生きていることだけを示し、個々のターンの所有が生きている証拠ではない。
   管理サービスの担当の終了と所有は、登録簿に記録したプロセスの実在で判断する。
   所有サーバーの生存印のロックが保持されている間、いずれかのルートの状態ファイルを読めない間、失効していない直接の書き手を識別できない間は、所有の消失を確定しない。
 - `atk agents start`の応答の`persistence_warnings`は永続化の失敗を示す。
   正常に開始したセッションなら同じ`session_id`で`atk agents show`・`atk agents send-message`・`atk agents wait`を続け、保存失敗の原因は診断ログで調べる。
   保存失敗だけを理由に新しい委譲先を起動しない。
 - Claudeの委譲先が実際に動いた根拠は、診断ログの`engine`で確かめる。
-  工程別のモデル設定でCodexが選ばれることがあるため、`start`時の`explore`の成功ログは別のbackendの動作を含みうる。
+  工程別のモデル設定でCodexが選ばれることがあるため、`start`時の`explore`の成功ログは別のバックエンドの動作を含みうる。
 - プロセス起動が「委譲先の作業ディレクトリでプラグインの起動コマンドが失敗した」で拒否されたら、主な原因は委譲先の作業ディレクトリで`uv`や`uvx`を実行できないことである。
   例外情報の`cwd`と標準エラーを確かめ、miseの設定が未信頼なら隔離worktreeの準備手順に従って`mise trust`などを行う。
   準備手順は、dotfilesでは`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」、他のリポジトリではそのリポジトリの開発スキルにある。
@@ -103,4 +103,4 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 
 ## 担当を持つ古い版の管理サービスを止める
 
-実行中のturnか自動再開待ちの担当を持つ管理サービスを止めるには、担当の終了を待つか、その担当を起動した会話から`atk agents kill`で中断してからSIGTERMを送る。
+実行中のターンか自動再開待ちの担当を持つ管理サービスを止めるには、担当の終了を待つか、その担当を起動した会話から`atk agents kill`で中断してからSIGTERMを送る。

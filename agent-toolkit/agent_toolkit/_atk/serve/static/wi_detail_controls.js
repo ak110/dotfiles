@@ -7,10 +7,12 @@ const DETAIL_ACTION_IDS = [
   'edit-button', 'user-comment-button', 'delete-button',
   'save-entry-button', 'save-answer-button', 'save-user-comment-button',
   'confirm-report-button',
-  'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'priority-button',
+  'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'priority-button', 'destination-button',
   'confirm-adopt-button', 'confirm-reject-button'
 ];
 let busyButton;
+
+export const savedDestination = entry => entry?.target_repo_id || entry?.target_repo || '';
 
 export function syncDetailMutationAvailability() {
   const pending = pendingDetailButton();
@@ -29,7 +31,8 @@ export function syncDetailMutationAvailability() {
     const button = byId(id);
     const userCommentUnavailable = id === 'save-user-comment-button' && wiState.currentEntry?.user_comment_editable !== true;
     const confirmUnavailable = id === 'confirm-report-button' && reportAwaitingReply(wiState.currentEntry);
-    const unchanged = id === 'priority-button' && byId('priority-select').value === (wiState.currentEntry?.priority || 'normal');
+    const unchanged = id === 'priority-button' && byId('priority-select').value === (wiState.currentEntry?.priority || 'normal') ||
+      id === 'destination-button' && byId('destination-select').value === savedDestination(wiState.currentEntry);
     button.disabled = !button.hidden && (wiState.waitingMovePending || wiState.detailRefreshRequired || userCommentUnavailable ||
       confirmUnavailable || unchanged);
   }

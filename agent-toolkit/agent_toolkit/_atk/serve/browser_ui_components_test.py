@@ -7,7 +7,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
 )
-from agent_toolkit._testing.serve_layout_guard import ACTION_GAPS_SCRIPT
+from agent_toolkit._testing.serve_layout_guard import ACTION_GAPS_SCRIPT, DANGER_ROLES_SCRIPT
 
 pytestmark = [pytest.mark.browser]
 
@@ -123,3 +123,30 @@ async def test_dialog_is_centered_and_notice_wraps_without_scroll(browser: playw
             await page.keyboard.press("Escape")
             await playwright.async_api.expect(page.locator("#dialog")).to_be_hidden()
             await playwright.async_api.expect(opener).to_be_focused()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_irreversible_actions_require_the_danger_part(browser: playwright.async_api.Browser) -> None:
+    page = await (await browser.new_context()).new_page()
+    await page.set_content("""
+      <button class="button-secondary">WIを削除</button>
+      <button class="button-primary wide" hidden>受け付けを止めて、終わったら停止</button>
+      <button class="button-secondary">受け付けを止める</button>
+      <button aria-label="登録を削除"></button>
+      <button class="button-secondary">一時指定を全解除</button><button class="button-secondary">解除</button>
+      <button class="button-secondary">保留を解除</button>
+      <button class="button-danger">削除</button>
+      <button class="button-danger-confirm">本文を置き換える</button>
+      <button class="button-primary">確認した</button><button class="button-secondary">確認した</button>
+      <button role="tab">介入・停止</button>
+      <button class="subagent-item ui-bar">古い記録を削除する担当</button>
+      <div id="answer-choices"><button class="button-secondary">削除する</button></div>
+    """)
+    assert await page.evaluate(DANGER_ROLES_SCRIPT) == [
+        "WIを削除: button-secondary",
+        "受け付けを止めて、終わったら停止: button-primary wide",
+        "受け付けを止める: button-secondary",
+        "登録を削除: 部品なし",
+        "一時指定を全解除: button-secondary",
+        "解除: button-secondary",
+    ]

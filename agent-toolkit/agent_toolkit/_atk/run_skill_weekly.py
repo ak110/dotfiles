@@ -23,7 +23,7 @@ lazy from agent_toolkit._atk import (
     weekly_account,
     weekly_schedule,
 )
-lazy from agent_toolkit._atk.wi import add, repo
+lazy from agent_toolkit._atk.wi import add, repo, sync
 lazy from agent_toolkit._atk.wi.constants import (
     WI_TYPE_UWI,
 )
@@ -33,6 +33,7 @@ lazy from agent_toolkit._common import (
     weekly_work,
 )
 lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
+lazy from agent_toolkit._common.next_action import for_error
 
 _LOG = logging.getLogger(__name__)
 
@@ -57,6 +58,20 @@ def weekly_auto_start_due(work: str, *, now: float) -> bool:
     return not run_skill_batch_failures.failure_blocks(key, same_version=record.get("failure_version") == version)
 
 
+def _receive_latest() -> bool:
+    notes = private_notes.default_private_notes()
+    try:
+        if notes.is_dir() and sync.has_remote(notes):
+            with sync.repo_lock(notes):
+                sync.pull_remote(notes)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        outcome.report_warning(
+            f"ほかの端末での変更を取り込めないため、この端末にある内容で週次の作業を始める: {redact_secrets(str(error))}",
+            next_action=for_error(error, hint="続く時は`atk wi pull`で原因を確かめる"),
+        )
+    return True
+
+
 class _WeeklyRun(TypedDict):
     slot: str
     started_at: str
@@ -79,6 +94,7 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
         if (
             not weekly_auto_start_due(work, now=time.time())
             or not (confirmed := weekly_account.confirm_current_account())
+            or not _receive_latest()
             or not weekly_auto_start_due(work, now=time.time())
         ):
             session_review.launch_result()

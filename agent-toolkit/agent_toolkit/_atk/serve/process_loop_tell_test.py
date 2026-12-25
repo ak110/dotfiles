@@ -11,7 +11,7 @@ from agent_toolkit._atk.serve import process_loop_tell, shell_routes
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.message_box_support import NOW, clone
 
-pytestmark = [pytest.mark.cpu_limit(1.0, reason="実Gitの複製とbareのremoteで、伝言の保存・push・印の取得を確かめる")]
+pytestmark = [pytest.mark.cpu_limit(1.0, reason="実Gitの複製とベアのリモートで、伝言の保存・プッシュ・印の取得を確かめる")]
 
 _REQUEST = 'PR #365を確認してマージして\n理由: "急ぎ" & $HOME `x` %PATH%'
 

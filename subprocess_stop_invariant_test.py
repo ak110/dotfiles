@@ -27,15 +27,15 @@ _ALLOWED: dict[tuple[str, str], str] = {
     (
         "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py",
         "_stop_server_process",
-    ): "stdlibだけのbootstrapで、独立sessionとして起動した子のprocess groupを有限時間で回収する",
+    ): "stdlibだけのブートストラップで、独立セッションとして起動した子のプロセスグループを有限時間で回収する",
     (
         "agent-toolkit/agent_toolkit/_agents_server/runner_requests.py",
         "_interrupt",
-    ): "プロセスでなく担当のturnを中断するmanagerの操作で、CLIの停止はbackendが共通関数で行う",
+    ): "プロセスでなく担当のターンを中断するmanagerの操作で、CLIの停止はバックエンドが共通関数で行う",
     (
         "agent-toolkit/agent_toolkit/_agents_server/runner_requests.py",
         "_give_way",
-    ): "プロセスでなく担当のturnを中断するmanagerの操作で、CLIの停止はbackendが共通関数で行う",
+    ): "プロセスでなく担当のターンを中断するmanagerの操作で、CLIの停止はバックエンドが共通関数で行う",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "reclaim_processes"): "子孫回収の共通実装",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "_stop_owned_tree"): "生成を止めてから子孫を回収する共通実装",
     (
@@ -51,19 +51,19 @@ _ALLOWED: dict[tuple[str, str], str] = {
     (
         "agent-toolkit/agent_toolkit/_common/process_tree.py",
         "stop_owned_process",
-    ): "zombie表示の所有Popenも強制終了して回収する共通実装",
+    ): "ゾンビ表示の所有Popenも強制終了して回収する共通実装",
     (
         "agent-toolkit/agent_toolkit/_common/process_tree.py",
         "_reap_owned_child",
-    ): "zombie表示の所有Popenも強制終了して回収する共通実装",
+    ): "ゾンビ表示の所有Popenも強制終了して回収する共通実装",
     (
         "agent-toolkit/agent_toolkit/_common/process_tree.py",
         "reclaim_unreaped",
-    ): "回収待ちの直接の子をzombie表示でも強制終了し、PID世代の消滅を待つ共通実装",
+    ): "回収待ちの直接の子をゾンビ表示でも強制終了し、PID世代の消滅を待つ共通実装",
     (
         "scripts/check_update_dotfiles_upgrade.py",
         "stop_selected_services",
-    ): "独立起動した検証用管理サービスを検証rootとプロセスの世代で特定してから有限時間で停止する",
+    ): "独立起動した検証用管理サービスを検証ルートとプロセスの世代で特定してから有限時間で停止する",
     (
         "agent-toolkit/agent_toolkit/_agents_server/agent_operations.py",
         "kill",
@@ -88,11 +88,11 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "agent-toolkit/agent_toolkit/_atk/agents_exit_session.py",
         "request_termination",
     ): "登録済み所有セッションへの終了要求であり起動した子の打ち切りではない",
-    ("agent-toolkit/agent_toolkit/_atk/ssh/remote.py", "_terminate"): "ローカルのsshだけを停止し、remoteはEOFで終了する",
+    ("agent-toolkit/agent_toolkit/_atk/ssh/remote.py", "_terminate"): "ローカルのsshだけを停止し、リモートはEOFで終了する",
     (
         "agent-toolkit/agent_toolkit/_atk/ssh/remote.py",
         "stop_resident_helper",
-    ): "ローカルのsshだけを停止し、remoteはEOFで終了する",
+    ): "ローカルのsshだけを停止し、リモートはEOFで終了する",
     (
         "agent-toolkit/agent_toolkit/_atk/ssh/ssh_mux.py",
         "communicate",
@@ -113,11 +113,11 @@ _ALLOWED: dict[tuple[str, str], str] = {
     (
         "libexec/update_dotfiles_job.py",
         "_stop_tree",
-    ): "uv外のstdlib専用workerで、taskkillまたはpsで子孫を列挙・停止し、subreaperの終了状態も回収する",
+    ): "uv外のstdlib専用ワーカーで、taskkillまたはpsで子孫を列挙・停止し、subreaperの終了状態も回収する",
     (
         "libexec/update_dotfiles.py",
         "_run_codex_daemon_command",
-    ): "管理daemonの起動・停止要求。daemonは呼出元と独立した寿命を持つ",
+    ): "管理デーモンの起動・停止要求。デーモンは呼出元と独立した寿命を持つ",
     ("pytools/_internal/setup_media_remote.py", "_stop_running"): "実行ファイルで特定した常駐プロセスの停止",
     ("pytools/_internal/systemd_user_unit.py", "setup"): "固定のsystemd-catへ文字列を送る単一プロセス",
     ("pytools/releaser.py", "_run_gh_json_read"): "ghのAPI読取",

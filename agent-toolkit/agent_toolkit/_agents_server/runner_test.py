@@ -342,7 +342,7 @@ class _CompletingBackend(FakeBackend):
 class _UnclosableBackend(_CompletingBackend):
     async def close(self) -> None:
         await super().close()
-        raise TimeoutError("停止taskが期限内に終了しませんでした")
+        raise TimeoutError("停止タスクが期限内に終了しませんでした")
 
 
 @pytest.mark.parametrize("stoppable", [True, False])

@@ -175,7 +175,7 @@ def test_prepare_aggregates_targets_across_owners_without_promoting_cost_to_cand
     assert "反復: Read 12回" in stats
     assert "結果量上位: Read 1字・3バイト、入力=claude:parent:" in stats
     assert "結果量上位: Read 2字・6バイト、入力=claude:parent/agent-child:1、結果=claude:parent/agent-child:2" in stats
-    prefix = "- メインのtoken上位: "
+    prefix = "- メインのトークン上位: "
     peaks = [json.loads(line.removeprefix(prefix)) for line in stats.splitlines() if line.startswith(prefix)]
     assert any(peak["input_tokens"] == 12 and peak["output_tokens"] == 2 and peak["line"] == 24 for peak in peaks)
     for key in ("candidate_total", "candidate_counts", "excluded_counts"):
@@ -194,7 +194,7 @@ def test_prepare_aggregates_targets_across_owners_without_promoting_cost_to_cand
                 pytest.mark.timeout(120),
                 pytest.mark.cpu_limit(
                     12.0,
-                    reason="64担当×40読取と長いshell入力で文書予算と全証拠を同時に検査する最小の大規模ケース。"
+                    reason="64担当×40読取と長いシェル入力で文書予算と全証拠を同時に検査する最小の大規模ケース。"
                     "二次regex処理を除去後のLinux CPU合計5.095秒を基にし、小規模ケースには特例を適用しない。",
                 ),
             ],

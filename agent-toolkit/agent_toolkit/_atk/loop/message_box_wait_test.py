@@ -15,7 +15,7 @@ from agent_toolkit._testing import git_repository
 
 pytestmark = [
     pytest.mark.cpu_limit(
-        2.0, reason="実Gitの複製とbareのremoteで、送り手とスーパーバイザーの取得・commit・pushを順に確かめる"
+        2.0, reason="実Gitの複製とベアのリモートで、送り手とスーパーバイザーの取得・コミット・プッシュを順に確かめる"
     ),
 ]
 
@@ -82,13 +82,13 @@ def test_a_failed_sync_is_unconfirmed_not_undelivered(hosts, monkeypatch: pytest
     sent = message_id(sender.tell("lane-04を見直す")[1])
 
     def fail(*_args: object, **_kwargs: object) -> message_box.Observation:
-        raise OSError("remoteへ接続できない")
+        raise OSError("リモートへ接続できない")
 
     monkeypatch.setattr(message_box, "observe", fail)
     code, out = sender.tell("--status", sent, "--wait", "0.2")
 
     assert code == tell_cli.WAIT_UNCONFIRMED
-    assert out.splitlines()[0] == "結果: 確認不能" and "remoteへ接続できない" in out
+    assert out.splitlines()[0] == "結果: 確認不能" and "リモートへ接続できない" in out
     assert "失敗: " in out and "未配達とは報告しない" in out
 
 
@@ -104,7 +104,7 @@ def test_unpushed_local_history_is_unconfirmed_and_waiting_does_not_push_it(host
 
     assert code == tell_cli.WAIT_UNCONFIRMED
     assert out.splitlines()[0] == "結果: 確認不能"
-    assert _ahead(sender.notes) == 1, "待つための照会は未送信のcommitをpushしない"
+    assert _ahead(sender.notes) == 1, "待つための照会は未送信のコミットをプッシュしない"
 
 
 def test_unknown_id_and_wait_without_status_keep_the_usage_error(hosts) -> None:
@@ -206,7 +206,7 @@ def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts
     assert code == tell_cli.WAIT_UNCONFIRMED and "共有の受付に無い" not in out, "共有側を確かめずに不在と断定しない"
 
     git_repository.run_git(sender.notes, "remote", "remove", "origin")
-    assert sender.tell("--status", unknown, "--wait", "1")[0] == tell_cli.USAGE_ERROR, "remoteが無ければ手元で確かめる"
+    assert sender.tell("--status", unknown, "--wait", "1")[0] == tell_cli.USAGE_ERROR, "リモートが無ければ手元で確かめる"
 
 
 def test_the_wait_limit_counts_from_the_command_entry(hosts, monkeypatch: pytest.MonkeyPatch) -> None:

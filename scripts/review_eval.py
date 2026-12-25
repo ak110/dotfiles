@@ -34,7 +34,7 @@ _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュ�
 
 起動は`uv run --frozen python scripts/review_eval.py <prepare|score|store|changes> ...`とする。
 レビュー担当は起動せず、`atk agents start`へ渡す入力の準備と、レビュー結果の採点と、消費済み評価worktreeの回収を担う。
-事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
+事例の入力は、private-notesに保存した過去の計画と対象リポジトリのコミットから再構成するか、
 `review_eval_materials/`の合成素材（差分・計画・WIのファイル）から小さいリポジトリを作って用意する。
 手順は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「評価の手順」にある。
 """
@@ -192,7 +192,7 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
             if not isinstance(case.wi_revisions, dict) or any(
                 not isinstance(name, str) or not isinstance(revision, str) for name, revision in case.wi_revisions.items()
             ):
-                raise _invalid_input(f"{case.id}: wi_revisionsにはWI名と保存revisionの辞書が必要")
+                raise _invalid_input(f"{case.id}: wi_revisionsにはWI名と保存リビジョンの辞書が必要")
             if (
                 not isinstance(case.fixtures, dict)
                 or (case.fixtures and set(case.fixtures) != {"revision", "plan"})
@@ -275,7 +275,7 @@ def _commit_range(commits_path: pathlib.Path) -> tuple[str, str]:
             record = json.loads(line)
         except ValueError as error:
             raise ActionableError(
-                f"commitの対応記録を読み込めない: {commits_path}: {error}",
+                f"コミットの対応記録を読み込めない: {commits_path}: {error}",
                 next_action=f"{commits_path.name}の該当行を確認する",
             ) from error
         if "commits" in record:
@@ -283,7 +283,7 @@ def _commit_range(commits_path: pathlib.Path) -> tuple[str, str]:
         for old, new in record.get("rewrite", {}).items():
             order = [new if value == old else value for value in order]
     if not order:
-        raise _invalid_input(f"commitの記録が無い: {commits_path}。評価セットの`plan`を確認する")
+        raise _invalid_input(f"コミットの記録が無い: {commits_path}。評価セットの`plan`を確認する")
     return f"{order[0]}^", order[-1]
 
 
@@ -302,7 +302,7 @@ def _git(repo: pathlib.Path, *args: str) -> str:
 
 def _saved_text(notes: pathlib.Path, revision: str, path: str) -> str:
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
-        raise _invalid_input(f"保存revisionが不正: {revision!r}。評価セットのrevisionを完全なcommit OIDへ直す")
+        raise _invalid_input(f"保存リビジョンが不正: {revision!r}。評価セットのrevisionを完全なコミットのOIDへ直す")
     try:
         _git(notes, "rev-parse", "--verify", f"{revision}^{{commit}}")
 
@@ -323,7 +323,7 @@ def _saved_wis(case: _Case, notes: pathlib.Path, names: set[str]) -> dict[str, s
     for name in sorted(names):
         revision = case.wi_revisions.get(name, case.revision)
         if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
-            raise _invalid_input(f"{name}: 保存revisionが不正。評価セットのwi_revisionsを完全なcommit OIDへ直す")
+            raise _invalid_input(f"{name}: 保存リビジョンが不正。評価セットのwi_revisionsを完全なコミットのOIDへ直す")
         if revision not in trees:
             try:
                 trees[revision] = _git(notes, "ls-tree", "-r", "--name-only", revision).splitlines()
@@ -331,7 +331,7 @@ def _saved_wis(case: _Case, notes: pathlib.Path, names: set[str]) -> dict[str, s
                 raise ActionableError(
                     f"{name}: 保存WI一覧を取得できない: {revision}: {error}",
                     next_action=(
-                        f"--private-notesの指定先{str(notes)!r}に保存commitを取得するか、"
+                        f"--private-notesの指定先{str(notes)!r}に保存コミットを取得するか、"
                         f"評価セットのwi_revisions[{name!r}]・revisionを取得可能な完全OIDへ直してprepareを再実行する"
                     ),
                 ) from error

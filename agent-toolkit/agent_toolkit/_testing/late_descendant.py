@@ -31,7 +31,7 @@ def hold():
         time.sleep(0.01)
 
 def launch(child_role):
-    # 起動元の標準入出力（App Serverのpipeなど）を引き継がせず、起動の失敗は診断ファイルへ残す。
+    # 起動元の標準入出力（App Serverのパイプなど）を引き継がせず、起動の失敗は診断ファイルへ残す。
     with open(directory / (child_role + ".err"), "ab") as error:
         subprocess.Popen(
             [sys.executable, __file__, child_role, str(directory)],
@@ -59,7 +59,7 @@ if role == "spawner":
     while not (directory / "holder.pid").exists():
         time.sleep(0.01)
     if os.name == "nt":
-        # snapshotと親の終了を別の同期点にする試験だけが、このgateを作る。
+        # スナップショットと親の終了を別の同期点にする試験だけが、このgateを作る。
         while (directory / "retain-spawner").exists() and not (directory / "exit-spawner").exists():
             time.sleep(0.01)
         sys.exit(0)

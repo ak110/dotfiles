@@ -1,7 +1,7 @@
-"""pullとpushの失敗も呼び出し元の実行主体が次の操作を決められる必要があるため、失敗理由を示すgitの出力に続けて、本モジュ
+"""プルとプッシュの失敗も呼び出し元の実行主体が次の操作を決められる必要があるため、失敗理由を示すgitの出力に続けて、本モジュ
 ールが確認コマンドと再実行の手順を出力する。
 前提条件の確認と失敗時の復元は、その操作が書き込む対象パスへ限定する。
-共有Git作業コピーへ複数の実行主体が並行して書き込むため、repo全体を対象とする前提と復元は他の主体の成果を壊すか、その
+共有Git作業コピーへ複数の実行主体が並行して書き込むため、リポジトリ全体を対象とする前提と復元は他の主体の成果を壊すか、その
 操作を恒常的に成立させなくする。 pyfltr: allow-comment(判断の理由)
 """
 
@@ -70,7 +70,9 @@ class DivergenceError(subprocess.CalledProcessError):
     pass
 
 
-PUSH_DEFERRED_MESSAGE = "commitは完了したが、共有先で変わったファイルに未commitの変更があるため、取り込みとpushを保留した"
+PUSH_DEFERRED_MESSAGE = (
+    "コミットは完了したが、共有先で変わったファイルに未コミットの変更があるため、取り込みとプッシュを保留した"
+)
 
 
 class _GitRunner(Protocol):
@@ -109,10 +111,10 @@ def _report_missing_upstream(private_notes: pathlib.Path) -> None:
     remotes = _run_git_result(["remote"], private_notes)
     if remotes.returncode == 0 and remotes.stdout.strip():
         _next_action.report(
-            "注記: private-notesのupstreamが無いため、remoteと同期していない。ローカルの操作は継続する。",
+            "注記: private-notesのupstreamが無いため、リモートと同期していない。ローカルの操作は継続する。",
             next_action=(
                 f"`git -C {private_notes} branch --set-upstream-to=<remote>/<branch>`でupstreamを設定するか、"
-                f"`git -C {private_notes} push -u <remote> <branch>`でbranchを送信してから同期する"
+                f"`git -C {private_notes} push -u <remote> <branch>`でブランチを送信してから同期する"
             ),
         )
 
@@ -157,11 +159,11 @@ def is_rebase_in_progress(
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
-    """同期は`git rebase`を使わないため、途中のrebaseは旧版か人の操作が残したもので、直しかけの内容があり得る。
+    """同期は`git rebase`を使わないため、途中のリベースは旧版か人の操作が残したもので、直しかけの内容があり得る。
     pyfltr: allow-comment(判断の理由)
     """
     if is_rebase_in_progress(private_notes):
-        raise RebaseInProgressError("rebase中のため新しい更新を開始できない", private_notes)
+        raise RebaseInProgressError("リベース中のため新しい更新を開始できない", private_notes)
     _interrupted_save.settle(private_notes)
 
 
@@ -181,11 +183,11 @@ def pull(
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
-            _report_sync_failure(private_notes, "pull", error)
+            _report_sync_failure(private_notes, "プル", error)
             mark_reported(error)
         raise
     except subprocess.TimeoutExpired as error:
-        _diagnostics.report_sync_timeout(private_notes, "pull", error)
+        _diagnostics.report_sync_timeout(private_notes, "プル", error)
         raise
 
 
@@ -202,7 +204,7 @@ def _pull_impl(
         _report_missing_upstream(private_notes)
         return
     if is_human_terminal():
-        print(f"remoteから取得・統合して同期中: {private_notes}", file=sys.stderr, flush=True)
+        print(f"リモートから取得・統合して同期中: {private_notes}", file=sys.stderr, flush=True)
     run_git(["fetch"], private_notes)
     if before_update is not None:
         before_update()
@@ -302,7 +304,7 @@ def unsaved_paths(
     paths: Iterable[str] | None = None,
     result_runner: _GitResultRunner = _run_git_result,
 ) -> list[str]:
-    """`atk`が書かない場所の未追跡のファイルは、同期を妨げず、commitもしない。 pyfltr: allow-comment(判断の理由)"""
+    """`atk`が書かない場所の未追跡のファイルは、同期を妨げず、コミットもしない。 pyfltr: allow-comment(判断の理由)"""
     args = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]
     if paths is not None:
         args.extend(("--", *paths))
@@ -359,11 +361,11 @@ def push_pending_commits(
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
-            _report_sync_failure(private_notes, "push", error)
+            _report_sync_failure(private_notes, "プッシュ", error)
             mark_reported(error)
         raise
     except subprocess.TimeoutExpired as error:
-        _diagnostics.report_sync_timeout(private_notes, "push", error)
+        _diagnostics.report_sync_timeout(private_notes, "プッシュ", error)
         raise
 
 
@@ -475,7 +477,7 @@ def _push_pending_commits_impl(
         _report_missing_upstream(private_notes)
         return 0
     if is_human_terminal():
-        print(f"remoteへ送信して同期中: {private_notes}", file=sys.stderr, flush=True)
+        print(f"リモートへ送信して同期中: {private_notes}", file=sys.stderr, flush=True)
     count = pending_commit_count(private_notes, result_runner=result_runner)
     _SYNC_ATTEMPT.sync_attempted = True
 
@@ -504,7 +506,7 @@ def _report_deferred_push(private_notes: pathlib.Path, *, result_runner: _GitRes
     count = pending_commit_count(private_notes, result_runner=result_runner)
     count_text = "取得できない" if count is None else f"{count}件"
     _outcome.report_warning(
-        f"{PUSH_DEFERRED_MESSAGE}。未push commit: {count_text}\n"
+        f"{PUSH_DEFERRED_MESSAGE}。未プッシュのコミット: {count_text}\n"
         + _diagnostics.divergence_details(private_notes, result_runner=result_runner),
         next_action=_diagnostics.push_deferred_next_action(private_notes),
     )

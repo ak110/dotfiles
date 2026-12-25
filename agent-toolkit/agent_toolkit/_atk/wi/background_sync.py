@@ -51,7 +51,7 @@ def _report(path: pathlib.Path, state: str, *, last_fetch: float | None, reason:
 
 
 def _syncable(notes: pathlib.Path) -> bool:
-    # rebase中はHEADがbranchから離れ、送受信先を解決できない。 pyfltr: allow-comment(外部制約)
+    # リベース中はHEADがブランチから離れ、送受信先を解決できない。 pyfltr: allow-comment(外部制約)
     return sync.has_remote(notes) or git_sync.is_rebase_in_progress(notes)
 
 
@@ -89,7 +89,7 @@ def _run_worker(notes: pathlib.Path, lock: filelock.BaseFileLock, path: pathlib.
 
 
 def _sleep_unlocked(lock: filelock.BaseFileLock, seconds: float) -> None:
-    """workerの所有は保ち、待つ間の明示の同期を妨げない。 pyfltr: allow-comment(判断の理由)"""
+    """ワーカーの所有は保ち、待つ間の明示の同期を妨げない。 pyfltr: allow-comment(判断の理由)"""
     lock.release()
     time.sleep(seconds)
     lock.acquire(timeout=-1)
@@ -121,8 +121,8 @@ class _BranchChangedError(Exception):
 
 
 class _Transfer:
-    """送信中にHEADが進んでも、ロックの中で確定したcommitだけを送る。
-    ロックの外で見たHEADは、取り消される着手のcommitを含みうる。 pyfltr: allow-comment(判断の理由)
+    """送信中にHEADが進んでも、ロックの中で確定したコミットだけを送る。
+    ロックの外で見たHEADは、取り消される着手のコミットを含みうる。 pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self, notes: pathlib.Path, last_fetch: float | None) -> None:
@@ -290,9 +290,9 @@ def last_fetch_time(notes: pathlib.Path) -> float | None:
 
 @contextlib.contextmanager
 def exclusive(notes: pathlib.Path, *, timeout: float = 120.0) -> Generator[None]:
-    """workerは作業ツリーのロックの外で送信するため、同期で送信する操作がworkerと重なると、互いの送信が共有先の参照の更
+    """ワーカーは作業ツリーのロックの外で送信するため、同期で送信する操作がワーカーと重なると、互いの送信が共有先の参照の更
     新で衝突して失敗する。
-    ロックの順序はworkerと同じく、この排他を作業ツリーのロックより先に取る。 pyfltr: allow-comment(判断の理由)
+    ロックの順序はワーカーと同じく、この排他を作業ツリーのロックより先に取る。 pyfltr: allow-comment(判断の理由)
     """
     lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)

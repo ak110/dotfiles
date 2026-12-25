@@ -193,7 +193,7 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
     assert "git statusとupdate-dotfiles logs" in captured.err
     log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
     assert "退避操作開始" in log
-    assert "退避操作timeout" in log
+    assert "退避操作タイムアウト" in log
     if not always_timeout:
         assert "partial stdout" in log
         assert "partial stderr" in report["stderr_tail"]
@@ -234,7 +234,7 @@ class TestGitConflictRecovery:
         )
         recovery_branch = recovery_ref.removeprefix("refs/heads/")
         guidance = capsys.readouterr().err
-        commit_line = next(line for line in guidance.splitlines() if "手元のcommitが更新と競合した" in line)
+        commit_line = next(line for line in guidance.splitlines() if "手元のコミットが更新と競合した" in line)
         assert f"{_git(local, 'log', '-1', '--format=%h %s', recovery_branch)}" in commit_line
         assert "競合したファイル: tracked.txt。" in commit_line
         assert f"`git cherry-pick --no-merges origin/master..{recovery_branch}`" in commit_line
@@ -325,8 +325,8 @@ class TestGitConflictRecovery:
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30) == 0
 
         guidance = capsys.readouterr().err
-        assert "手元のcommitが更新と競合" not in guidance
-        assert ("手元のcommitも" in guidance) == (local_commits != "none")
+        assert "手元のコミットが更新と競合" not in guidance
+        assert ("手元のコミットも" in guidance) == (local_commits != "none")
         commands = re.findall(r"`git ([^`]+)`", guidance)
         if local_commits != "none":
             _git(local, *next(command for command in commands if command.startswith("cherry-pick")).split())
@@ -730,7 +730,7 @@ def test_published_head_guides_fetch_of_missing_commit(
 
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 1
     guidance = capsys.readouterr().err
-    assert f"対象checkoutで公開OID（{published}）が未解決" in guidance
+    assert f"対象チェックアウトで公開OID（{published}）が未解決" in guidance
     assert "git fetch" in guidance
     trace_text = trace.read_text(encoding="utf-8")
     assert "rev-list" in trace_text
@@ -795,12 +795,12 @@ def test_published_head_keeps_head_ahead_of_published(tmp_path: pathlib.Path, mo
     _git(local, "fetch", "origin")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
-    (local / "tracked.txt").write_text("push前の統合\n", encoding="utf-8")
-    ahead = git_repository.commit_all(local, "push前の統合")
+    (local / "tracked.txt").write_text("プッシュ前の統合\n", encoding="utf-8")
+    ahead = git_repository.commit_all(local, "プッシュ前の統合")
 
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
     assert _git(local, "rev-parse", "HEAD") == ahead
-    assert (local / "tracked.txt").read_text(encoding="utf-8") == "push前の統合\n"
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "プッシュ前の統合\n"
     assert _git(local, "status", "--porcelain") == ""
 
     (seed / "tracked.txt").write_text("公開B\n", encoding="utf-8")

@@ -1,4 +1,5 @@
 import {formatCliTime} from "./common.js";
+import {confirmAction} from "./confirm_dialog.js";
 import {createDraftOffer, draftInField, focusRestored, hasRestorableValues, leaveField, readDraft, restoreValues, storeValues} from "./drafts.js";
 import {button, control, createRowSummary, element, hostLabel, onItemClose, setValue} from "./settings_parts.js";
 
@@ -51,7 +52,6 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     if (previous?.classList.contains("settings-long-result")) output.classList.add("settings-long-result");
     if (keys.length) {
       const form = element("form", "", "settings-temporary-form ui-stack");
-      form.dataset.density = "compact";
       form.addEventListener("input", () => {
         if (output.getAttribute("role") === "status") output.textContent = "";
       });
@@ -120,6 +120,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         if (warning.textContent) warning.dataset.notice = warning.textContent;
       };
       until.addEventListener("input", showWarning);
+      for (const kind of ["keydown", "input"]) until.addEventListener(kind, () => until.scrollIntoView({block: "nearest"}));
       // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
       const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;
@@ -128,14 +129,20 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       submit.type = "submit";
       const footer = element("div", "", "form-actions settings-form-actions");
       footer.append(output, submit);
-      const clear = button("一時指定を全解除", () => {
-        if (Object.keys(values).length) void actions.run(host, {action: "temporary-clear"}, output);
-      }, "button-secondary settings-form-start form-actions-start");
+      const clear = button("一時指定を全解除", async () => {
+        const size = Object.keys(values).length;
+        if (!size) return;
+        if (await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
+          action: "全解除する", danger: true})) void actions.run(host, {action: "temporary-clear"}, output);
+      }, "button-danger settings-form-start form-actions-start");
       const showClear = () => clear.classList.toggle("settings-reserved", !Object.keys(values).length);
       showClear();
       const removal = element("div", "", "form-actions settings-form-actions");
       removal.append(remove);
-      form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
+      const target = element("div", "", "ui-stack");
+      target.dataset.density = "compact";
+      target.append(keyWrapper, valueWrapper, removal);
+      form.append(target, untilWrapper, warning, footer, clear);
       const draftKey = `temporary:${host}`;
       const dirty = () => [valueField, until].some(input => input.value !== input.dataset.initialValue);
       const offer = createDraftOffer(keyWrapper, () => {

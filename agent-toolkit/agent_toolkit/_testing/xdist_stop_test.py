@@ -83,7 +83,7 @@ def _run_probe(root: pathlib.Path, *, fail: bool) -> dict:
         for line in events.read_text(encoding="utf-8").splitlines():
             kind, _, name = line.partition(" ")
             (starts if kind == "start" else ends).append(name)
-    assert sorted(starts) == sorted(ends), "開始済み試験のfixture teardownが欠落した"
+    assert sorted(starts) == sorted(ends), "開始済み試験のフィクスチャの後始末が欠落した"
     return {"fail": fail, "executed": len(starts), "seconds": elapsed, "code": result.returncode}
 
 

@@ -1,4 +1,4 @@
-"""Claude Codeはplugin経由で配布したMCPサーバーのツール名を`mcp__plugin_<plugin-name>_<server-key>__`で、Codexは
+"""Claude Codeはプラグイン経由で配布したMCPサーバーのツール名を`mcp__plugin_<plugin-name>_<server-key>__`で、Codexは
 `mcp__<server-key>__`で修飾する。 pyfltr: allow-comment(外部制約)
 """
 

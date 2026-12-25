@@ -188,7 +188,7 @@ def _blank_line(masked: list[str], start: int, end: int, *, separator: bool = Fa
 
 
 def mask_heredoc_bodies(command: str) -> str:
-    """heredocの本文と終端行を空白に置き換える。
+    """ヒアドキュメントの本文と終端行を空白に置き換える。
 
     本文の文書の文字列（`pkill`などの禁止語）を実行するコマンドとみなして誤って遮断しないためである。
     pyfltr: allow-comment(判断の理由)

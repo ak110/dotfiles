@@ -191,13 +191,27 @@ def _lock_path(name: str, state_root: pathlib.Path | None) -> pathlib.Path:
 
 
 @contextlib.contextmanager
+def _one_try_at_a_time(state_root: pathlib.Path | None) -> Generator[None]:
+    """`held`は一瞬だけロックを取って確かめるため、同時に取ろうとした側が、持ち主がいるとみなして止まる。
+
+    取る操作と確かめる操作を1つずつ通し、断られるのは本当の持ち主がいる時だけにする。 pyfltr: allow-comment(判断の理由)
+    """
+    with _lock_path("one-try-at-a-time", state_root).open("a+b") as door:
+        file_lock.acquire_lock(door)
+        try:
+            yield
+        finally:
+            file_lock.release_lock(door)
+
+
+@contextlib.contextmanager
 def hold(name: str, state_root: pathlib.Path | None = None) -> Generator[BinaryIO | None]:
     path = _lock_path(name, state_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
-        try:
-            file_lock.acquire_lock(handle, blocking=False)
-        except OSError:
+        with _one_try_at_a_time(state_root):
+            taken = _try(handle)
+        if not taken:
             yield None
             return
         try:
@@ -207,10 +221,22 @@ def hold(name: str, state_root: pathlib.Path | None = None) -> Generator[BinaryI
 
 
 def held(name: str, state_root: pathlib.Path | None = None) -> bool:
-    if not _lock_path(name, state_root).exists():
+    path = _lock_path(name, state_root)
+    if not path.exists():
         return False
-    with hold(name, state_root) as handle:
-        return handle is None
+    with path.open("a+b") as handle, _one_try_at_a_time(state_root):
+        if not _try(handle):
+            return True
+        file_lock.release_lock(handle)
+        return False
+
+
+def _try(handle: BinaryIO) -> bool:
+    try:
+        file_lock.acquire_lock(handle, blocking=False)
+    except OSError:
+        return False
+    return True
 
 
 def setting(connection: sqlite3.Connection, key: str) -> str | None:

@@ -103,7 +103,7 @@ class TestGithubCiConfiguration:
         monkeypatch.setattr(
             wait_ci_polling,
             "github_ci_configured",
-            lambda *_args: (_ for _ in ()).throw(AssertionError("GitHub treeを照会しないこと")),
+            lambda *_args: (_ for _ in ()).throw(AssertionError("GitHubツリーを照会しないこと")),
         )
         monkeypatch.setattr(
             subprocess,

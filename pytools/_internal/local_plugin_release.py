@@ -1,7 +1,7 @@
-"""ローカル導入用marketplaceの配布物を公開ごとの不変ディレクトリへ置き、旧版を回収する。
+"""ローカル導入用マーケットプレイスの配布物を公開ごとの不変ディレクトリへ置き、旧版を回収する。
 
-commitのGitオブジェクトからの配布物の原本の読み取りと、追跡先との関係の判定も持つ。
-設計は`docs/development/design-hosts.md`「ローカル導入用marketplaceの公開」にある。
+コミットのGitオブジェクトからの配布物の原本の読み取りと、追跡先との関係の判定も持つ。
+設計は`docs/development/design-hosts.md`「ローカル導入用マーケットプレイスの公開」にある。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -70,8 +70,9 @@ def local_release(root: Path) -> Path | None:
 
 
 def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit: str) -> bool:
-    """Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
-    公開済みのディレクトリを書き換えると、更新の途中で起動したhookが新旧の混ざったモジュールを読む。
+    """Claude Codeはディレクトリ型マーケットプレイスのプラグインをキャッシュへ複製せず、
+    sourceのディレクトリからフックとMCPを起動する。
+    公開済みのディレクトリを書き換えると、更新の途中で起動したフックが新旧の混ざったモジュールを読む。
     pyfltr: allow-comment(外部制約)
     """
     local = root / LOCAL_MARKETPLACE
@@ -95,12 +96,12 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
                 continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if not common.atomic_write_bytes(target, content, mode=mode, tag="local plugin marketplace"):
-            raise OSError(f"ローカル導入用marketplaceの書き込みに失敗: {path}")
+            raise OSError(f"ローカル導入用マーケットプレイスの書き込みに失敗: {path}")
         changed = True
     if published_distribution.published_source(root) != source_commit:
         content = (json.dumps({"commit": source_commit}, ensure_ascii=False, indent=2) + "\n").encode()
         if not common.atomic_write_bytes(local / _PUBLISHED_SOURCE, content, mode=0o644, tag="local plugin source"):
-            raise OSError(f"配布物の元commitの記録の書き込みに失敗: {local / _PUBLISHED_SOURCE}")
+            raise OSError(f"配布物の元コミットの記録の書き込みに失敗: {local / _PUBLISHED_SOURCE}")
     _remove_unused_releases(local, release)
     return changed
 
@@ -296,12 +297,12 @@ def newer_release_reason(root: Path, commit: str) -> str | None:
     source = published_distribution.published_source(root)
     if source is not None and _is_commit(root, source):
         if source != commit and _is_ancestor(root, commit, source):
-            return f"公開中の配布物の元commit（{source}）が公開OID（{commit}）より新しい"
+            return f"公開中の配布物の元コミット（{source}）が公開OID（{commit}）より新しい"
         return None
     upstream = _upstream_head(root)
     if upstream == commit:
         return None
-    return f"公開中の配布物の元commitを読めず、追跡先（{upstream or '不明'}）が公開OID（{commit}）と異なる"
+    return f"公開中の配布物の元コミットを読めず、追跡先（{upstream or '不明'}）が公開OID（{commit}）と異なる"
 
 
 def _upstream_head(root: Path) -> str | None:
@@ -335,10 +336,10 @@ def _is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
 
 def committed_files(root: Path, commit: str) -> dict[Path, tuple[bytes, int]]:
     """ファイルへ書き出すと、Windowsでは変更のない更新でも毎回約18秒かかるため、メモリー上に置く。
-    `git archive`は`commit`の`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく
+    `git archive`は`commit`の`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのチェックアウトと同じく
     適用する。
     試験のファイルは、配布先で動かず、Windowsでは複製と初回の読み取りの時間の約半分を占めるため除く。
-    tarのmodeは`tar.umask`に依存するため、実行ビットの有無から0755か0644に決め、同じcommitなら同じ
+    tarのmodeは`tar.umask`に依存するため、実行ビットの有無から0755か0644に決め、同じコミットなら同じ
     `release_id`にする。 pyfltr: allow-comment(判断の理由)
     """
     archive = subprocess.run(  # noqa: S603

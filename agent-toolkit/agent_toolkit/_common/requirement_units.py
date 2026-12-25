@@ -77,7 +77,7 @@ def sentences(text: str) -> list[str]:
 
 def requirement_units(content: list[str]) -> list[str]:
     """補足のフェンス付きコードブロック（ログ、設定断片、コマンド出力など）は分割の前に除く。
-    句点やピリオドを含むログの断片を要求として数えないためである。 pyfltr: allow-comment(判断の理由)
+    句点やピリオドを含むログの断片を要求に含めないためである。 pyfltr: allow-comment(判断の理由)
     """
     units: list[str] = []
     paragraph: list[str] = []

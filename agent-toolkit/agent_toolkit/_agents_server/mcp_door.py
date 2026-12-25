@@ -126,7 +126,7 @@ class Door:
             self._answer(None, -32700, f"MCPメッセージをJSONとして解釈できません: {error}")
             return
         if not isinstance(message, dict):
-            self._answer(None, -32600, "MCPメッセージはJSON objectで指定する")
+            self._answer(None, -32600, "MCPメッセージはJSONオブジェクトで指定する")
             return
         identifier, method = message.get("id"), message.get("method")
         params = message.get("params")

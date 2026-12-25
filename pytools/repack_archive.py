@@ -208,7 +208,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             backup_root = _backup_root(target, args.backup_dir)
             try:
                 _trash_backup(backup_root / target.name, entry_failures)
-            except Exception as error:  # noqa: BLE001  # 対象ごとの失敗を記録し、失敗一覧へ数える
+            except Exception as error:  # noqa: BLE001  # 対象ごとの失敗を記録し、失敗一覧へ加える
                 _log_target_failure(target)
                 failed_targets.append((target, str(error)))
                 continue

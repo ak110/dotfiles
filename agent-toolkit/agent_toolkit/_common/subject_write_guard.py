@@ -154,7 +154,7 @@ def _roots(values: Iterable[str | os.PathLike[str]]) -> list[pathlib.Path]:
 
 
 def _session_temps(session_ids: Iterable[object]) -> list[pathlib.Path]:
-    """agent-toolkitのhookが、一時ファイルの置き場所として会話へ案内する領域。ほかの会話の領域は含めない。
+    """agent-toolkitのフックが、一時ファイルの置き場所として会話へ案内する領域。ほかの会話の領域は含めない。
     pyfltr: allow-comment(判断の理由)
     """
     names = {storage_locations.session_temp_name(value) for value in session_ids if isinstance(value, str) and value}
@@ -440,7 +440,7 @@ def describe(findings: Sequence[Mapping[str, Any]]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "被験のPreToolUse hook。作業領域の外を指す編集と担当の起動・追送・停止を拒否し、"
+            "被験のPreToolUseフック。作業領域の外を指す編集と担当の起動・追送・停止を拒否し、"
             "Bashを試行の名前空間の中で実行させる。"
         )
     )
@@ -452,7 +452,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         payload = json.load(sys.stdin)
     except ValueError:
-        print("hookの入力をJSONとして読めないため拒否する", file=sys.stderr)
+        print("フックの入力をJSONとして読めないため拒否する", file=sys.stderr)
         return 2
     sandbox = subject_sandbox.Sandbox(pid=args.sandbox_pid, unavailable=args.no_sandbox or "")
     try:

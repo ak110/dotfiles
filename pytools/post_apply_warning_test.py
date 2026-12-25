@@ -105,8 +105,8 @@ def test_statusline_preserves_specific_notice(
         ("uv", "uv CLI 未検出"),
         ("manifest", "marketplace.json の読み込みに失敗"),
         ("uninstall", "アンインストールに失敗"),
-        ("install", "install に失敗"),
-        ("update", "update に失敗"),
+        ("install", "インストールに失敗"),
+        ("update", "更新に失敗"),
         ("node", "出力 JSON を解析できず"),
     ],
 )

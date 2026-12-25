@@ -308,14 +308,14 @@ def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathl
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 5, "gen-1")
-    assert not ops.sent, "オーケストレーターのturnの実行中は送らない"
+    assert not ops.sent, "オーケストレーターのターンの実行中は送らない"
 
     ops.status[orchestrator] = "completed"
     ops.end(orchestrator)
     supervisor.step(NOW + 10, "gen-1")
     assert len(ops.sent) == 1
     assert "worker-a" in ops.sent[0][1]
-    assert orchestrator not in ops.sent[0][1], "オーケストレーター自身のturn終了は伝言にしない"
+    assert orchestrator not in ops.sent[0][1], "オーケストレーター自身のターン終了は伝言にしない"
 
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
@@ -357,14 +357,14 @@ def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_pa
 
 def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    text = "CIのjobが失敗した: run 123 job pytest (3.15, 2/3)、失敗した試験 pkg/x_test.py::test_a、ログ /tmp/job-9.log"
+    text = "CIのジョブが失敗した: run 123 job pytest (3.15, 2/3)、失敗した試験 pkg/x_test.py::test_a、ログ /tmp/job-9.log"
     ops.notice("publisher", text=text)
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 10, "gen-1")
     assert len(ops.sent) == 1
     sent = ops.sent[0][1]
     assert _ids(sent) == ["notice-1"]
-    assert "担当 publisher がturnの途中で通知を送った" in sent
+    assert "担当 publisher がターンの途中で通知を送った" in sent
     path = re.search(r"本文 (\S+)", sent)
     assert path is not None and pathlib.Path(path[1]).read_text(encoding="utf-8") == text
     assert not any(item.get("session") == "publisher" and "status" in item for item in supervisor.state.pending)
@@ -373,7 +373,7 @@ def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tm
 def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     notice = tmp_path / "publisher.notices.md"
-    notice.write_text("後発のjob lint が失敗した", encoding="utf-8")
+    notice.write_text("後発のジョブlint が失敗した", encoding="utf-8")
     report = tmp_path / "publisher.md"
     report.write_text("CI修正待ち", encoding="utf-8")
     ops.seq = 1
@@ -395,10 +395,10 @@ def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_pa
     assert len(ops.sent) == 1
     sent = ops.sent[0][1]
     assert _ids(sent) == ["end-1"], "終了と通知を別の項目に重ねない"
-    assert "返却に無い事項" in sent and "後発のjob lint が失敗した" in sent, "全文を載せた通知は開かせずに処置させる"
+    assert "返却に無い事項" in sent and "後発のジョブlint が失敗した" in sent, "全文を載せた通知は開かせずに処置させる"
     assert "通知のファイルも読み" not in sent
     paths = re.findall(r"(?:本文|同じ回収で届いた通知（返却の本文とは別）:) (\S+)", sent)
-    assert [pathlib.Path(path).read_text(encoding="utf-8") for path in paths] == ["CI修正待ち", "後発のjob lint が失敗した"]
+    assert [pathlib.Path(path).read_text(encoding="utf-8") for path in paths] == ["CI修正待ち", "後発のジョブlint が失敗した"]
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
     assert len(ops.sent) == 1
@@ -514,7 +514,7 @@ def test_handoff_request_rotates_at_the_turn_boundary(tmp_path: pathlib.Path, op
         json.dumps({"session_id": orchestrator, "note": str(note)}), encoding="utf-8"
     )
     supervisor.step(NOW + 5, "gen-1")
-    assert not ops.stopped, "turnの実行中は交代しない"
+    assert not ops.stopped, "ターンの実行中は交代しない"
 
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 10, "gen-1")
@@ -626,7 +626,7 @@ def test_distribution_updates_that_never_settle_rotate_after_the_limit(tmp_path:
     latest = f"gen-{index}"
     ops.status[orchestrator] = "running"
     supervisor.step(now, latest)
-    assert not ops.stopped, "上限を過ぎてもturnを中断しない"
+    assert not ops.stopped, "上限を過ぎてもターンを中断しない"
     _boundary(supervisor, ops, now + 60, latest)
     assert supervisor.state.generation == 2 and supervisor.state.distribution == latest
     _boundary(supervisor, ops, now + 120, f"gen-{index + 1}")

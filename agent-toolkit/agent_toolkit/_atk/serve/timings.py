@@ -93,7 +93,7 @@ class RequestTiming:
 
 
 CURRENT: contextvars.ContextVar[RequestTiming | None] = contextvars.ContextVar("atk_serve_request_timing", default=None)
-"""`asyncio.to_thread`はcontextをコピーして実行するため、実行枠のスレッドからも参照できる。
+"""`asyncio.to_thread`はコンテキストをコピーして実行するため、実行枠のスレッドからも参照できる。
 pyfltr: allow-comment(外部制約)
 """
 

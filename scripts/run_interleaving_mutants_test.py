@@ -20,7 +20,7 @@ _APPLIED_LINE = f"{APPLIED}: {_MUTANT.name}\n"
     [
         (1, _APPLIED_LINE + _MUTANT.violation + "\n1 failed", runner.Verdict.DETECTED, ""),
         (1, _APPLIED_LINE + "AttributeError\n1 failed", runner.Verdict.INCONCLUSIVE, "期待する性質の違反"),
-        (0, _APPLIED_LINE + "6 passed", runner.Verdict.MISSED, "検査が通った"),
+        (0, _APPLIED_LINE + "6 passed", runner.Verdict.MISSED, "試験が通った"),
         (1, "1 failed", runner.Verdict.INCONCLUSIVE, "適用されなかった"),
         (1, "MissingTarget: 差し替え先がない", runner.Verdict.INCONCLUSIVE, "見つからない"),
         (2, _APPLIED_LINE + "Interrupted", runner.Verdict.INCONCLUSIVE, "終了コード2"),
@@ -149,11 +149,11 @@ def test_cli_separates_timeout_and_launch_failure_from_undetected_mutant(
     assert runner.main([case.mutant.name for case in (expired, missed, unavailable)]) == 1
     output = capsys.readouterr().out
     assert (
-        f"title=網羅検査の結果を判定できない::{expired.path}の変異{expired.mutant.name}: 600秒以内に検査が終わらなかった"
+        f"title=総当たり試験の結果を判定できない::{expired.path}の変異{expired.mutant.name}: 600秒以内に試験が終わらなかった"
         in output
     )
-    assert f"title=網羅検査が変異を検出できない::{missed.path}の変異{missed.mutant.name}" in output
-    assert "検査を起動できなかった: 試験用の起動エラー" in output
+    assert f"title=総当たり試験が変異を検出できない::{missed.path}の変異{missed.mutant.name}" in output
+    assert "試験を起動できなかった: 試験用の起動エラー" in output
     assert "未検出1件、判定不能2件" in output
 
 

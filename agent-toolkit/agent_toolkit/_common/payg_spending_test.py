@@ -422,7 +422,7 @@ def test_delegate_leaves_room_for_recent_orchestrator_on_a_different_model(spend
 @pytest.mark.parametrize(
     ("engine", "used", "exhausted"),
     [("codex", 84.0, False), ("codex", 86.0, True), ("codex", 96.0, True), ("claude", 74.0, False), ("claude", 76.0, True)],
-    ids=["次のturnが収まる", "収まらない", "余裕に届いた", "取り置きも収まる", "取り置きが収まらない"],
+    ids=["次のターンが収まる", "収まらない", "余裕に届いた", "取り置きも収まる", "取り置きが収まらない"],
 )
 def test_budget_is_exhausted_when_the_next_turn_no_longer_fits(
     spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch, engine: str, used: float, exhausted: bool

@@ -25,7 +25,9 @@ SAVED_BUNDLE_CONFLICT_NEXT_ACTION = (
 
 PLAN_PATH_NEXT_ACTION = _plan_file.PLAN_INPUT_NEXT_ACTION
 
-UNPUSHED_NEXT_ACTION = "commitはローカルに残っている。`atk wi commit`でpushしてから、同じコマンドを再実行して到達を確認する"
+UNPUSHED_NEXT_ACTION = (
+    "コミットはローカルに残っている。`atk wi commit`でプッシュしてから、同じコマンドを再実行して到達を確認する"
+)
 
 REPORT_BUG_NEXT_ACTION = recover_from_failure(
     component="レビューの記録",
@@ -42,7 +44,7 @@ READBACK_NEXT_ACTION = recover_from_failure(
 )
 
 CHANGED_DURING_SAVE_NEXT_ACTION = (
-    "保存先への書き込みとcommitは完了している。"
+    "保存先への書き込みとコミットは完了している。"
     "作業ファイルの変更内容を確認し、反映する場合は同じ`atk wi-processing-lists commit`を再実行する"
 )
 
@@ -98,12 +100,12 @@ def as_relative_notes_path(path: pathlib.Path, private_notes: pathlib.Path) -> s
         relative = path.resolve(strict=False).relative_to(private_notes.resolve(strict=False))
     except (OSError, ValueError) as error:
         raise _wi_web_input.WebInputError(
-            f"private-notes外のパスをcommit対象にできません: {path}",
+            f"private-notes外のパスをコミット対象にできません: {path}",
             next_action=for_error(error, known=REPORT_BUG_NEXT_ACTION),
         ) from error
     if any(part in ("", ".", "..") for part in relative.parts):
         raise _wi_web_input.WebInputError(
-            f"commit対象の相対パスが不正です: {path}",
+            f"コミット対象の相対パスが不正です: {path}",
             next_action=REPORT_BUG_NEXT_ACTION,
         )
     return relative.as_posix()

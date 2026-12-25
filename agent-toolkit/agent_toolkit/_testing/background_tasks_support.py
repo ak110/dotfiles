@@ -17,7 +17,7 @@ def _describe_pending_background_tasks(transcript_path: str, session_id: str) ->
 
 
 def _host_mcp_notice(task_id: str, tool_name: str = "mcp__agents_server__wait") -> str:
-    """Claude Code 2.1.292のtranscriptで観測した形（テキストの先頭から始まる単独の本文）をコピーする。
+    """Claude Code 2.1.292のトランスクリプトで観測した形（テキストの先頭から始まる単独の本文）をコピーする。
     pyfltr: allow-comment(外部制約)
     """
     return (

@@ -107,7 +107,7 @@ def test_remove_rejects_changed_and_unreadable_expected_content(
     pull_changed.write_text(original, encoding="utf-8")
 
     def update_during_pull(_path: pathlib.Path) -> None:
-        pull_changed.write_text(original.replace("確認時", "pull後"), encoding="utf-8")
+        pull_changed.write_text(original.replace("確認時", "プル後"), encoding="utf-8")
 
     monkeypatch.setattr(_wi_sync, "pull", update_during_pull)
     with pytest.raises(RuntimeError, match="編集中に他プロセスが対象を変更しました"):
@@ -119,7 +119,7 @@ def test_remove_rejects_changed_and_unreadable_expected_content(
             state="inbox",
             expected_content=original,
         )
-    assert pull_changed.read_text(encoding="utf-8").endswith("pull後本文\n")
+    assert pull_changed.read_text(encoding="utf-8").endswith("プル後本文\n")
 
     unreadable = notes / "2026/10/unreadable.md"
     unreadable.write_bytes(b"\xff")
@@ -248,13 +248,13 @@ class _RealSyncEnvironment:
         return self.workers[started:]
 
     def wait_for_sync(self, launched: list[subprocess.Popen], *, timeout: float | None = None) -> None:
-        assert len(launched) == 1, f"同期workerが起動していない: {len(launched)}件"
+        assert len(launched) == 1, f"同期ワーカーが起動していない: {len(launched)}件"
         try:
             returncode = launched[0].wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             residual = process_tree.stop_process_tree(launched[0])
-            pytest.fail(f"同期workerが完了しなかった（回収後の残存: {residual}）: {background_sync.read_status(self.notes)}")
-        assert returncode == 0, f"同期workerが異常終了した: {returncode}"
+            pytest.fail(f"同期ワーカーが完了しなかった（回収後の残存: {residual}）: {background_sync.read_status(self.notes)}")
+        assert returncode == 0, f"同期ワーカーが異常終了した: {returncode}"
         status = background_sync.read_status(self.notes)
         assert status.get("state") == "synced", f"同期後の状態が不正: {status}"
         assert self.local_head() == self.remote_head(), f"同期完了後もrefが不一致: {status}"
@@ -368,7 +368,7 @@ class TestSkipPush:
         assert local_head == remote_head
         output = capsys.readouterr().out
         assert "外部編集の差分は無い" in output
-        assert "1件のcommitをpushした" in output
+        assert "1件のコミットをプッシュした" in output
 
     @pytest.mark.usefixtures("leaf_git_commands")
     @pytest.mark.cpu_limit(
@@ -420,7 +420,7 @@ class TestSkipPush:
     @pytest.mark.usefixtures("leaf_git_commands")
     @pytest.mark.cpu_limit(
         2.5,
-        reason=("実Gitの状態・履歴を使う結合境界。同期workerの停止点を排他ロックで制御する。"),
+        reason=("実Gitの状態・履歴を使う結合境界。同期ワーカーの停止点を排他ロックで制御する。"),
     )
     def test_sync_wait_requires_worker_completion_even_when_refs_match(
         self,
@@ -439,7 +439,7 @@ class TestSkipPush:
             git_repository.run_git(notes, "push", "origin", "HEAD:main")
             assert env.local_head() == env.remote_head()
             assert launched[0].poll() is None
-            with pytest.raises(pytest.fail.Exception, match="同期workerが完了しなかった"):
+            with pytest.raises(pytest.fail.Exception, match="同期ワーカーが完了しなかった"):
                 env.wait_for_sync(launched, timeout=0.2)
             assert launched[0].poll() is not None
         finally:
@@ -471,7 +471,7 @@ class TestSkipPush:
 
         assert exc_info.value.code == 0
         assert ["git", "push"] not in [call["cmd"] for call in git_calls]
-        assert "未pushのcommit" not in capsys.readouterr().err
+        assert "未プッシュのコミット" not in capsys.readouterr().err
 
 
 def test_edit_cli_rejects_removed_plan_file_option_without_changes(

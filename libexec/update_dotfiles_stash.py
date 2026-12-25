@@ -1,4 +1,4 @@
-"""更新元checkoutの退避実装を、update-dotfilesと同じPython環境で実行する。
+"""更新元チェックアウトの退避実装を、update-dotfilesと同じPython環境で実行する。
 
 退避操作に必要な依存はupdate-dotfilesが既に持つ。更新前の保護処理でuvの依存同期と
 atk全体の起動前処理を繰り返すことを避け、Gitの退避ロックと共有GC保護は共通実装へ委ねる。
@@ -100,13 +100,13 @@ def _notice(kept: list[Backup], first_notice: datetime.datetime | None) -> str:
         actions.append(
             f"未コミット変更の写しは git stash show -p --include-untracked {stash} で確認し、"
             f"作業ツリーにない内容があれば git stash apply {stash} で取り出し"
-            f'（未commitの変更があって断られた時は git show "{stash}:<ファイル名>"、'
+            f'（未コミットの変更があって断られた時は git show "{stash}:<ファイル名>"、'
             f'未追跡だったファイルは git show "{stash}^3:<ファイル名>" で内容を見て合わせる）、'
             f"なければ atk worktree-stash drop {stash} で削除する"
         )
     if branch is not None:
         actions.append(
-            f"更新前のcommitは git log {branch} で確認し、不要なら git branch -D {branch} で削除する（自動では消えない）"
+            f"更新前のコミットは git log {branch} で確認し、不要なら git branch -D {branch} で削除する（自動では消えない）"
         )
     deadline = (
         f"（写しは最初の通知 {first_notice.astimezone():%Y-%m-%d}から{RETENTION.days}日で自動削除）"

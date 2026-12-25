@@ -123,7 +123,7 @@ def setup(
     if needs_restart:
         reasons = []
         if changed:
-            reasons.append("unit更新")
+            reasons.append("ユニット更新")
         if restart_needed:
             reasons.append(restart_reason)
         if resumed:
@@ -147,7 +147,7 @@ def setup(
                 logger.info(
                     log_format.format_status(
                         log_tag,
-                        f"再起動理由をjournalへ記録できません: {error}。対応不要（再起動処理は継続した）",
+                        f"再起動理由をジャーナルへ記録できません: {error}。対応不要（再起動処理は継続した）",
                     ),
                 )
             else:
@@ -155,7 +155,7 @@ def setup(
                     logger.info(
                         log_format.format_status(
                             log_tag,
-                            "再起動理由をjournalへ記録できません。対応不要（再起動処理は継続した）",
+                            "再起動理由をジャーナルへ記録できません。対応不要（再起動処理は継続した）",
                         ),
                     )
         commands.append((["systemctl", "--user", "restart", service_name], 30.0, "restart"))

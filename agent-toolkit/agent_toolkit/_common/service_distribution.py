@@ -36,7 +36,7 @@ CONTENT_EXCLUDED = frozenset(
         plugin_environment.LAUNCH_UV_CACHE,
     }
 )
-"""内容の指紋に数えない名前。保持配布物の複製も同じ名前を写さず、複製の内容を指紋と一致させる。
+"""内容の指紋に含めない名前。保持配布物の複製も同じ名前を写さず、複製の内容を指紋と一致させる。
 pyfltr: allow-comment(判断の理由)
 """
 

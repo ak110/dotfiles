@@ -48,7 +48,7 @@ atk config set execute_models claude:sonnet/low,codex:astra/medium
 `claude`・`codex`・`agy`は`<engine>:<model>[/<effort>]`、OpenCodeは`opencode:<provider>/<model>[@<effort>]`の書式で書く。
 effortを省くと`medium`になる。
 
-エージェントに任せる状態へ戻すには「設定を削除」を押して保存するか、`atk config set execute_models --clear`を実行する。
+エージェントに任せる状態へ戻すには「入力を空にする」を押して保存するか、`atk config set execute_models --clear`を実行する。
 `write_models`のほかは、エージェントも利用枠に合わせて候補を変える。
 
 1回だけモデルを変えたい時は、依頼の中でモデルを指定する。

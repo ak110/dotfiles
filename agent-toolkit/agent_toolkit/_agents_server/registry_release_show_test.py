@@ -100,7 +100,7 @@ def test_show_does_not_report_the_previous_error_while_running() -> None:
         engine="claude",
         cwd="/worktree",
         turn_seq=3,
-        launch_info=session_registry.LaunchInfo(label="lane", terminal_error='{"message": "前のturnの失敗"}'),
+        launch_info=session_registry.LaunchInfo(label="lane", terminal_error='{"message": "前のターンの失敗"}'),
     )
     row = session_listing.registry_session(RELEASED, "root-session")
     assert row is not None and "error" not in row

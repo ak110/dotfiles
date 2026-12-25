@@ -4,7 +4,7 @@
 導入済みの場合、LinuxではAntigravity CLI自身が実行中に自動で更新するため何もしない。
 Windowsではagent-toolkitが起動するagyの自動更新を止めている（更新確認の窓がWindows Terminalを前面に出すため）ので、
 代わりに`update`が`agy update`で更新する。
-導入の失敗は`post_apply_outcome.PostApplyOutcome`の分類に従い、警告1行を出力してスキップと数える。
+導入の失敗は`post_apply_outcome.PostApplyOutcome`の分類に従い、警告1行を出力してスキップとみなす。
 公式インストーラーは本体を`*.run.app`から取得するため、そのホストを遮断するネットワークでは導入できず、
 例外で終えると`update-dotfiles`が毎回終了コード1になって他のステップの失敗が埋もれるためである。
 pyfltr: allow-comment(判断の理由)

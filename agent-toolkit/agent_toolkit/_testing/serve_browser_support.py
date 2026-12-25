@@ -28,7 +28,7 @@ from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing import browser_evidence, pytest_cpu_budget, serve_browser_transport
+from agent_toolkit._testing import browser_evidence, pytest_cpu_budget, serve_browser_transport, serve_layout_guard
 
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
@@ -432,7 +432,7 @@ async def _browser_fixture(
     if request.node.get_closest_marker("real_payg_week") is None:
         _fix_payg_week(monkeypatch)
     if os.name != "posix":
-        pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
+        pytest.skip("ブラウザー試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
@@ -553,10 +553,22 @@ async def _serve(
             await _wait_for_server(port)
             context = await browser.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
+            misused: list[str] = []
+
+            def record_misused(found: list[str]) -> None:
+                misused.extend(found)
+
+            await context.expose_function("reportMisusedDangerRoles", record_misused)
+            await context.add_init_script(serve_layout_guard.DANGER_ROLES_ON_DIALOG_SCRIPT)
             if app.config["SERVE_CONFIG"].encrypted_transport:
                 await _start_transport(context, port, base_path)
             page = await context.new_page()
             yield context, page, port
+            for shown in context.pages:
+                misused += await shown.evaluate(serve_layout_guard.DANGER_ROLES_SCRIPT)
+            assert not misused, (
+                f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {sorted(set(misused))}"
+            )
         finally:
             try:
                 if context is not None:

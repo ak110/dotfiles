@@ -33,7 +33,7 @@ from agent_toolkit._testing.serve_sessions_support import (
 )
 
 _RESTRICTED_RUNNER = """
-# 接続元が uv run の --with で用意する依存だけを、ヘルパーから import できるようにする。
+# 接続元が uv run の --with で用意する依存だけを、ヘルパーからインポートできるようにする。
 import importlib.abc
 import sys
 
@@ -671,7 +671,7 @@ async def test_remote_detail_session_name_follows_local_rules(tmp_path: pathlib.
         [
             {
                 "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-                "thread_name": "リモートのthread",
+                "thread_name": "リモートのスレッド",
                 "updated_at": "2026-09-05T00:00:00Z",
             }
         ],
@@ -686,7 +686,7 @@ async def test_remote_detail_session_name_follows_local_rules(tmp_path: pathlib.
     unnamed_detail = await sessions.session_detail(context, "codex", "remote", str(unnamed))
 
     assert claude_detail["session_name"] == "リモートの名前"
-    assert codex_detail["session_name"] == "リモートのthread"
+    assert codex_detail["session_name"] == "リモートのスレッド"
     assert unnamed_detail["session_name"] is None
     assert "project" not in codex_detail
 

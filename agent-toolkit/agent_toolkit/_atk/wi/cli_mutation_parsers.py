@@ -184,14 +184,14 @@ def _add_wi_add_parser(sub: Any) -> None:
     )
     _arguments.add_target_repo_arg(
         add,
-        help_extra=("通常は対象の作業ツリーのパスを渡し、URLはローカルにcloneが無い時だけ使う。"),
+        help_extra=("通常は対象の作業ツリーのパスを渡し、URLはローカルにクローンが無い時だけ使う。"),
         resolved_by_consumer=True,
     )
     add.add_argument(
         "--target-branch",
         metavar="BRANCH",
         default=None,
-        help=("宛先の系統（登録済みのブランチ名）。省略時は登録のdefault_branch。"),
+        help=("宛先のブランチ（登録済みの名前）。省略時は登録のdefault_branch。"),
     )
     add.set_defaults(subparser=add)
     _add_opening_output_arg(add)
@@ -256,8 +256,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         metavar="SHA",
         default=None,
         help=(
-            "ローカルworktreeとrevisionを検証し、一意な長さの短縮OIDと件名を記録する。短縮OIDと完全OIDのどちらも受理する。"
-            "worktreeまたはrevisionを解決できない場合は終了コード2で状態変更前に停止する。"
+            "ローカルworktreeとリビジョンを検証し、一意な長さの短縮OIDと件名を記録する。短縮OIDと完全OIDのどちらも受理する。"
+            "worktreeまたはリビジョンを解決できない場合は終了コード2で状態変更前に停止する。"
             "対象worktreeの絶対パスを--target-repoへ指定して再実行する。"
             "--commit=VALUE形式で渡すことを推奨。"
         ),
@@ -265,13 +265,13 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     reject.add_argument(
         "--skip-push",
         action="store_true",
-        help="管理リポジトリへのpushを省略する。",
+        help="管理リポジトリへのプッシュを省略する。",
     )
     reject.add_argument(
         "--if-inbox",
         action="store_true",
         help=(
-            "pull後も全対象がinboxにある場合だけ不採用とし、processingへ移った対象があれば全体を変更しない。"
+            "プル後も全対象がinboxにある場合だけ不採用とし、processingへ移った対象があれば全体を変更しない。"
             "--allとは併用できない。"
         ),
     )
@@ -376,7 +376,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     check.add_argument(
         "--branch",
         metavar="NAME",
-        help="元の実装がこの系統へ公開されるまで選定しない。既定は元のAWIの系統（リリースを待つ時は`master`など）。",
+        help="元の実装がこのブランチへ公開されるまで選定しない。既定は元のAWIのブランチ（リリースを待つ時は`master`など）。",
     )
     check.set_defaults(subparser=check)
 

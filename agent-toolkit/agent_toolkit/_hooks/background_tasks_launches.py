@@ -140,7 +140,7 @@ def collect_background_task_id_tool_use_ids(
 
 def _collect_monitor_task_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
     """`toolUseResult.taskId`キーは、Monitorに加えて他のツール（`success`・`updatedFields`・`statusChange`キーを伴う形で
-    観測）も同じキー名で使う（実transcript調査で確認済み）。
+    観測）も同じキー名で使う（実トランスクリプト調査で確認済み）。
     そのため`taskId`キーの存在だけでMonitor由来と判定せず、対応する`tool_use_id`（`extract_tool_result_id`で解決）が
     assistant側`tool_use`ブロックの`name == "Monitor"`と一致する場合に限りMonitor由来として収集する。
     pyfltr: allow-comment(外部制約)

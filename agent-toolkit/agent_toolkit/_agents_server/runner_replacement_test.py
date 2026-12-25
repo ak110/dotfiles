@@ -47,7 +47,7 @@ async def test_replacement_before_its_conversation_opens_is_shown_as_unfinished_
             assert [(agent.active, agent.row["status"]) for agent in progress_agents.read()] == [(True, "starting")]
             assert session_registry.resolve(agent_id).phase is session_registry.Phase.RUNNING
             code, _out = await asyncio.to_thread(_wait, capsys)
-            assert code != 10, "始まる前の交代を、待機の対象に数えていない"
+            assert code != 10, "始まる前の交代を、待機の対象に含めていない"
             with pytest.raises(ActionableError, match="新しい会話が始まるのを待っています") as refused:
                 await agent_operations.start(handoff_from=agent_id)
             assert refused.value.next_action is not None and "`atk agents wait`" in refused.value.next_action

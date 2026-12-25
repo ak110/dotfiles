@@ -4,7 +4,7 @@ import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose, place,
-  offerRowDraft, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
+  offerRowDraft, readFailing, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
 } from "./settings_parts.js";
 import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
 import {confirmPublisher, createRepositorySection} from "./settings_repositories.js";
@@ -169,8 +169,9 @@ export function createSettingsView({content, navigation, actions}) {
 
   async function refreshGlatasksStatus() {
     if (!glatasksCard) return;
+    let response;
     try {
-      const response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
+      response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
       if (!response.ok) throw new Error();
       const info = await response.json();
       glatasksCard.retryButton.hidden = true;
@@ -201,6 +202,13 @@ export function createSettingsView({content, navigation, actions}) {
       }
       if (!glatasksBusy) glatasksCard.connectButton.disabled = glatasksCard.connectDisabled;
     } catch {
+      if (!response || readFailing(state.entries.get(""))) {
+        if (glatasksCard.retryButton.hidden) return;
+        glatasksCard.summaryValue.textContent = "確認中…";
+        glatasksCard.statusText.textContent = "連携状態を確認中…";
+        glatasksCard.retryButton.hidden = true;
+        return;
+      }
       glatasksCard.summaryValue.textContent = "取得失敗";
       glatasksCard.statusText.textContent = "連携状態を取得できませんでした。「再取得」を押してください。";
       glatasksCard.retryButton.hidden = false;
@@ -270,7 +278,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function ready(host) {
-    return state.entries.get(host)?.state !== "error" && Boolean(data(host)?.settings);
+    return Boolean(data(host)?.settings);
   }
 
   function sharedWith(key, host) {
@@ -326,7 +334,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function budgetHosts(key, host) {
     const rowOf = name => {
-      const row = ready(name) && data(name).settings[key]?.account_row;
+      const row = state.entries.get(name)?.state !== "error" && data(name)?.settings?.[key]?.account_row;
       return row && data(name).shared_identity ? JSON.stringify([data(name).shared_identity, row.key]) : null;
     };
     const wanted = rowOf(host);
@@ -396,7 +404,7 @@ export function createSettingsView({content, navigation, actions}) {
           if (picker.value) edit([input.value, picker.value].filter(Boolean).join(","));
           picker.value = "";
         });
-        const clear = button("設定を削除", () => edit(""), "button-secondary");
+        const clear = button("入力を空にする", () => edit(""), "button-secondary");
         value.append(picker, clear);
         row.stageControls = {picker, clear};
       }
@@ -777,13 +785,13 @@ export function createSettingsView({content, navigation, actions}) {
   function renderWarnings() {
     const group = sections.get("connections");
     for (const old of group.querySelectorAll("[data-provider-warning]")) old.remove();
-    const heading = group.querySelector(".settings-section-heading");
+    const above = banner.parentNode === group ? banner : group.querySelector(".settings-section-heading");
     for (const host of [...state.names].reverse()) {
       for (const warning of data(host)?.provider_warnings ?? []) {
         const line = element("p", `${hostLabel(host)}: ${warning.message}`, "ui-notice");
         line.dataset.tone = "warning";
         line.dataset.providerWarning = host;
-        heading.after(line);
+        above.after(line);
       }
     }
   }
@@ -813,10 +821,8 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
   function renderHostFailures() {
-    const failures = state.names.filter(host => {
-      const entry = host && state.entries.get(host);
-      return entry && (entry.state === "error" || entry.retrying);
-    });
+    const failures = readFailing(state.entries.get("")) ? [] :
+      state.names.filter(host => host && readFailing(state.entries.get(host)));
     const stale = [...failureLines].filter(([host]) => !failures.includes(host));
     if (!failures.length) {
       leaveFailures(stale.map(([, line]) => line));

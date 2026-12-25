@@ -65,7 +65,11 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
             )
             update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(f"{stdout}\n{stderr}\n{message}")
             update_dotfiles_runtime.logger.error(
-                "退避操作timeout: %s duration=%.3f stdout=%s stderr=%s", title, time.monotonic() - started_at, stdout, stderr
+                "退避操作タイムアウト: %s duration=%.3f stdout=%s stderr=%s",
+                title,
+                time.monotonic() - started_at,
+                stdout,
+                stderr,
             )
             if stdout:
                 sys.stdout.write(stdout)

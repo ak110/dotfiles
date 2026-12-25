@@ -10,7 +10,7 @@ _LOG = logging.getLogger(__name__)
 
 
 def stop_recorded_executor(identity: session_registry.ProcessIdentity) -> str | None:
-    """回収を確認できなかった直接の子は、zombie表示でも同じPID世代が残る間は回収待ちとして理由を返す。
+    """回収を確認できなかった直接の子は、ゾンビ表示でも同じPID世代が残る間は回収待ちとして理由を返す。
     一時停止や列挙をすり抜けた子孫は親の終了後に起点から辿れず、残した対象の再停止では回収を確かめられないた
     めである。 pyfltr: allow-comment(判断の理由)
     """

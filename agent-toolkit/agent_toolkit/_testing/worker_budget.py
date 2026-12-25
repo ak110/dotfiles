@@ -1,6 +1,6 @@
-"""最外側のpytestが起動するxdistのworker数を、ホストの論理CPU数と共有の実行枠の数から決める。
-共有の実行枠の数だけpytestが同時に動き、それぞれが`-n`の固定値のworkerを起動すると、論理CPU数の少ないホストでは検証だ
-けでCPUが飽和する（2026年12月7日のeuryale、6CPUで枠2×worker 4）。 pyfltr: allow-comment(判断の理由)
+"""最外側のpytestが起動するxdistのワーカー数を、ホストの論理CPU数と共有の実行枠の数から決める。
+共有の実行枠の数だけpytestが同時に動き、それぞれが`-n`の固定値のワーカーを起動すると、論理CPU数の少ないホストでは検証だ
+けでCPUが飽和する（2026年12月7日のeuryale、6CPUで枠2×ワーカー4）。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -19,9 +19,9 @@ from agent_toolkit._common import short_pytest
 RESERVED_CPUS = 2
 
 HALVED = 2
-"""画面の試験と、CPUが足りない間の試験は、workerをこの数で割る。
-画面の試験のworkerは1つで、Python・Playwrightのドライバー・Chromiumの3種類が動く。
-CPUが足りない間は、workerを増やしても待つプロセスが増える分が大きい。
+"""画面の試験と、CPUが足りない間の試験は、ワーカーをこの数で割る。
+画面の試験のワーカーは1つで、Python・Playwrightのドライバー・Chromiumの3種類が動く。
+CPUが足りない間は、ワーカーを増やしても待つプロセスが増える分が大きい。
 値はdocs/development/design-packages.md「テストの実行環境の隔離」の測定から決めた。
 pyfltr: allow-comment(判断の理由)
 """

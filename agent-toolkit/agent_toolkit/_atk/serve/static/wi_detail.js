@@ -81,10 +81,11 @@ function showThreadEnd() {
   }
 }
 
-export function displaySentAnswer(entry, message) {
+export function displaySentAnswer(entry, message, notice = '') {
   wiState.editingPostId = '';
   resetAnswerInput();
   displayEntry(entry);
+  setTextMessage('detail-status', notice);
   showThreadEnd();
   announceDetail(message);
   byId('answer-input').focus();
@@ -138,6 +139,7 @@ export function displayEntry(entry) {
   if (!byId('detail-view')) {
     const template = byId('detail-view-template');
     template.after(template.content.cloneNode(true));
+    byId('detail-metadata').after(byId('destination-setting'));
   }
   if (keepTypedAnswer) {
     byId('answer-input').dataset.initialValue = openingAnswer(entry);

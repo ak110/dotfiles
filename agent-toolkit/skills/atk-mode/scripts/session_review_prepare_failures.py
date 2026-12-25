@@ -28,13 +28,13 @@ class _FailureLedger:
             try:
                 item = json.loads(line)
                 if not isinstance(item, dict):
-                    raise ValueError("記録がobjectではない")
+                    raise ValueError("記録がオブジェクトではない")
                 fields = (item["failure_signature"], item["session_id"], item["observed_at"], item["failure_summary"])
                 if not all(isinstance(value, str) and value for value in fields):
                     raise ValueError("記録欄が不正")
                 timestamp = datetime.datetime.fromisoformat(item["observed_at"].replace("Z", "+00:00"))
                 if timestamp.tzinfo is None:
-                    raise ValueError("時刻のtimezoneが無い")
+                    raise ValueError("時刻のタイムゾーンが無い")
                 item["observed_at"] = timestamp.astimezone().isoformat()
                 if timestamp >= cutoff and (judged := _rejudge_failure_record(item)) is not None:
                     self.records.setdefault((judged["failure_signature"], item["session_id"]), (timestamp, judged))

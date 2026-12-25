@@ -9,17 +9,17 @@ description: >
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、マージキューの変更の喪失や二重の採用が起きないかを確かめる時に起動する。
 ---
 
-# レーンの割当・取り込み・回収の網羅検査
+# レーンの割当・取り込み・回収の総当たり試験
 
-このスキルが扱う網羅検査は、process-loopと単回実行のprocess-wiが並行してレーンを作り、取り込み、回収しても、どの実行順序でもレーンの枠とWIの割当の約束が破れないことを確かめるためにある。
+このスキルが扱う総当たり試験は、process-loopと単回実行のprocess-wiが並行してレーンを作り、取り込み、回収しても、どの実行順序でもレーンの枠とWIの割当の約束が破れないことを確かめるためにある。
 
-`agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py`は有界の網羅検査である。
+`agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py`は有界の総当たり試験である。
 実際の`lane_create.create`・`lane_submit.submit`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
 準備と手順の止め方は`agent-toolkit/agent_toolkit/_testing/lane_allocation_world_support.py`にある。
 並行する順序の性質と判定は同じ場所の`lane_allocation_judgment_support.py`、公開担当と組の性質は試験ファイルにある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-重要経路の一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+主要な流れの一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
 
 ## 実行
 
@@ -41,7 +41,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
     割当ごとの排他は、取得の前に使用者を確かめる手順と、解放の手順も置く（解放を置かないと、保持中に断られる順序が列挙から省かれる）。
     回収が使う非待機の取得（`blocking=False`）は保持中なら、作成と取り込みの取得は`atk lane submit`の保持中なら、取得せずに失敗する。
   - 登録の一覧（`lane_records.list_resources`）、保存（`lane_records.save`）、登録の移動（`lane_records.retire_record`）、残った記録の掃除（`lane_records.sweep`）。
-  - 取り込み済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回の書き込み（未commitの変更）と1回のcommit。
+  - 取り込み済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回の書き込み（未コミットの変更）と1回のコミット。
   - 仕上がりの記録の保存（`lane_submit._save`）。
   - 公開する主体による、候補にする統合先の先端の読み取りと、その候補が公開できるかの確認（それぞれ1手順）。
   - 割り当てるWIの状態と所有の読み取り（`lane_claims._plan`）、着手か返却（`transition_entries`）、別の場所の会話による着手（それぞれ1手順）。
@@ -59,7 +59,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
     同じ会話が`--discard`と同じWIの作成を同時に行うと、WIが割り当てに入ったまま`inbox`へ戻る順序がある。
     この順序は範囲の外で、レーンの担当の着手で`processing`へ戻る。
   - 作業ツリーを使うプロセスの確認（`worktree_usage.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
-  - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力のないレーンである。
+  - 範囲は主体2つ、割当2つ、WI2件、統合先ブランチ1つ、手順・フック・準備の出力のないレーンである。
   - 早期回収では送信の成立を前提とする。
 
 ### 公開担当と組の境界
@@ -81,15 +81,15 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 常に全範囲を通常の試験で動かす（1秒ほど）。
 
 - 主体は、同じ`develop`から別々の候補を作った担当AとB（公開担当の交代や、2か所のスーパーバイザーで二重に起動した場合に当たる）と、WIを保留にするユーザーUである。
-- 1手順は、統合先の取得、列の読み取り（統合先とWIで2手順）、検証の終わり、push、WIの採用、WIの保留である。
-- pushの直前の読み直しより後の取り消しは間に合わない。
+- 1手順は、統合先の取得、マージキューの読み取り（統合先とWIで2手順）、検証の終わり、プッシュ、WIの採用、WIの保留である。
+- プッシュの直前の読み直しより後の取り消しは間に合わない。
   変更は入り、WIは保留のまま残って、保留を解いた後に採用になる。
-- 範囲の外: 候補の形と中身の検査、枝の先端の更新、実Gitでのpushの拒否、スーパーバイザーが担当を1人だけ起こすこと。
-  列の操作を、Gitの現物を使わずに組み立てているためである。
+- 範囲の外: 候補の形と中身のチェック、ブランチの先端の更新、実Gitでのプッシュの拒否、スーパーバイザーが担当を1人だけ起こすこと。
+  マージキューの操作を、Gitの現物を使わずに組み立てているためである。
 
-## 性質と害、検査が働く証拠
+## 性質と害、試験が働く証拠
 
-検査ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
+試験ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
 
 ```bash
 uv run --frozen python scripts/run_interleaving_mutants.py --list --file lane_allocation_interleaving_test.py --file lane_merge_queue_interleaving_test.py
@@ -110,23 +110,23 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file lane_al
 
 次は、値を固定するか単純な操作へ替えたため、範囲の外である。
 
-- 上限の算出と系統の解決（`lane_records.registered_branch`）: 上限は固定値へ差し替える。
+- 上限の算出とブランチの解決（`lane_records.registered_branch`）: 上限は固定値へ差し替える。
 - 着手時刻の履歴の読み取り: `returned-reuse-vs-delete`で取得を差し替える（返却時刻との比較は実行する）。
 - WIの採用に伴うprivate-notesの同期: 採用は状態の書き換えだけで表す。
 
 次はどのシナリオも通らず、対象の関数の試験が直接確かめる。
 
-- 取り込みで指定した扱い、扱いを決められないWIと今回は扱わないWIのcommitの拒否、処置の区分（`lane_settlement.disposition`）。
-- 差し戻しと途中成果の記録から照合まで、差し戻したWIの着手し直し、待ちのあるWI、準備の失敗と縮小での返却。
-- 公開済みの系統を複数持つ構成、残ったCLIを持つ構成、終わった担当が持つWI。
-- 確かめている間にほかの担当がレーンへ足すcommit（mergeの前・mergeの後・検証中）、統合先が進んだ時の取り込み直し、取り込みの強制終了、必須検査の再実行の範囲、以前の版で作った計画があるレーンの取り込み。
-- 枝で渡す経路、枝で渡した時のレビューの表の保存と、渡した後のレーンへ割り当て直しても渡したWIに着手しないこと。
-- 別の場所の所有の区別と、他会話の所有の縮小・回収・取り込み・手動取り込み後の照合。
+- 取り込みで指定した扱い、扱いを決められないWIと今回は扱わないWIのコミットの拒否、処置の区分（`lane_settlement.disposition`）。
+- 差し戻しと途中成果の記録から、公開前にその記録を確かめるまで、差し戻したWIの着手し直し、待ちのあるWI、準備の失敗と縮小での返却。
+- 公開済みのブランチを複数持つ構成、残ったCLIを持つ構成、終わった担当が持つWI。
+- 確かめている間にほかの担当がレーンへ足すコミット（マージの前・マージの後・検証中）、統合先が進んだ時の取り込み直し、取り込みの強制終了、必須のチェックの再実行の範囲、以前の版で作った計画があるレーンの取り込み。
+- ブランチで渡す処理、ブランチで渡した時のレビューの表の保存と、渡した後のレーンへ割り当て直しても渡したWIに着手しないこと。
+- 別の場所の所有の区別と、他会話の所有の縮小・回収・取り込み・手動取り込み後の確認。
 - 後続のレーンが取り込んだ後の手前の候補の公開、公開のコマンドの工程の順と再開。
 - 中断したレーンの番号の再利用、旧登録の回収、未送信のレーンの強制回収、早期回収の除去直前の書き込み。
 - 作業ツリーの使用と担当の終了の判定（`worktree_usage.worktree_activity`・`_exited_and_collected`）。
 - 回収した登録の集計（取り込みの組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）。
-- 終了待ちの間の拒否: 検査の場所には終了待ちの記録がない。
+- 終了待ちの間の拒否: 総当たり試験を動かす場所には終了待ちの記録がない。
 
 ## 追従
 

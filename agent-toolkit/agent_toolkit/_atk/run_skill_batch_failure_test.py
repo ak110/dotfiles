@@ -261,7 +261,7 @@ def test_failure_body_survives_manifest_and_log_removal(tmp_path, phase):
         snapshot = details["targets"][0]
         for field in ("host", "session_id", "target_repo", "review_batch", "started_at", "updated_at", "generation"):
             assert snapshot.get(field) == target.get(field)
-        assert snapshot["record_location"] == "hookが報告した記録の場所"
+        assert snapshot["record_location"] == "フックが報告した記録の場所"
         assert snapshot["record_state"]["kind"] == "ディレクトリ"
         assert "previous_scope" in snapshot
         assert "prepareが終了2" in details["error"] and "不足: transcript_path" in details["error"]

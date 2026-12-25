@@ -52,7 +52,7 @@ def test_delivery_payload_rejects_invalid_boundary(opening: str, closing: str) -
     "source,kind", [("agent-toolkit", "plugin-resources"), ("wrong", "plugin-resources"), ("agent-toolkit", "wrong")]
 )
 def test_delivery_payload_separates_only_known_resource_notice(source: str, kind: str) -> None:
-    notice = f'<atk-auto source="{source}" kind="{kind}">\nroot案内\n</atk-auto>'
+    notice = f'<atk-auto source="{source}" kind="{kind}">\nルート案内\n</atk-auto>'
     delivered = notice + '\n\n<atk-auto source="agents-server" kind="delivery">\n続行\n</atk-auto>'
     if (source, kind) == ("agent-toolkit", "plugin-resources"):
         assert delivery_payload(delivered) == "続行"

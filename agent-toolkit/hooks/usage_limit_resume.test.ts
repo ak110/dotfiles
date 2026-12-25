@@ -109,7 +109,7 @@ for (const resetsAt of [undefined, "1970-01-01T00:00:00Z", "invalid"]) {
   });
 }
 
-test("解除時刻後に始まったメインturnへ重複投入しない", async ($, on) => {
+test("解除時刻後に始まったメインターンへ重複投入しない", async ($, on) => {
   const now = { value: 0 };
   const { clock, prompts, statuses } = await engine($, on, [{ kind: "five_hour", percentUsed: 100, resetsAt: "1970-01-01T00:00:01Z" }], {}, now);
   await $.turn.complete(TURN);
@@ -125,7 +125,7 @@ const MANAGED_ENVS: Record<string, string>[] = [
   { AGENT_TOOLKIT_RUN_SKILL_ID: "run-test" },
 ];
 
-test("StopFailureコマンドhookの要求は使用率未反映でも予約し一度消費する", async ($, on) => {
+test("StopFailureコマンドフックの要求は使用率未反映でも予約し一度消費する", async ($, on) => {
   const request = { value: "requested" };
   const { clock, prompts } = await engine($, on, [], { HOME: "/home/tester" }, undefined, request);
   await $.turn.complete(TURN);

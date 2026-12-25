@@ -191,7 +191,7 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
     results = state.setdefault("results", {})
     results[key] = {
         **results.get(key, {}),
-        "recovered": "WIが既に目的の状態にあるため、状態の変更を完了として扱い、push待ちのcommitを送った",
+        "recovered": "WIが既に目的の状態にあるため、状態の変更を完了として扱い、プッシュ待ちのコミットを送った",
     }
     state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)

@@ -96,7 +96,7 @@ async def test_saved_mutation_commit_failure_with_watcher(
     1.75,
     reason=(
         "400%拡大相当の高さでも保存後の通知全文と操作を重ねず、スクロールとTabで到達できる。実ブラ"
-        "ウザーの観測とtrace回収が必要（CPU最大実測0.717秒）。"
+        "ウザーの観測とトレース回収が必要（CPU最大実測0.717秒）。"
     ),
 )
 @pytest.mark.parametrize("operation", ["save", "adopt", "hold"])
@@ -460,7 +460,7 @@ async def test_answer_rebase_in_progress_shows_recovery(
 
     def answer_unless_rebasing(*args: Any, **kwargs: Any) -> bool:
         if rebasing[0]:
-            raise git_sync.RebaseInProgressError("rebase中のため新しい更新を開始できない", harness.root)
+            raise git_sync.RebaseInProgressError("リベース中のため新しい更新を開始できない", harness.root)
         return answer_uwi(*args, **kwargs)
 
     monkeypatch.setattr(harness.operations, "answer_uwi", answer_unless_rebasing)
@@ -472,7 +472,7 @@ async def test_answer_rebase_in_progress_shows_recovery(
 
     await detail.get_by_role("button", name="回答を保存", exact=True).click()
 
-    alert = detail.get_by_role("alert").filter(has_text="rebase中")
+    alert = detail.get_by_role("alert").filter(has_text="リベース中")
     await alert.wait_for(state="visible")
     alert_text = await alert.inner_text()
     notes_path = str(harness.root)

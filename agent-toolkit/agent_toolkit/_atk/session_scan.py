@@ -85,8 +85,8 @@ class _SummaryScan:
         is_meta = record.get("type") == "session_meta"
         if is_meta and not self.meta_seen:
             self.meta_seen = True
-            # 親threadはCodex自身のサブエージェントの記録だけが持ち、最初の`session_meta`行の値を使う。
-            # 2行目以降の`session_meta`行は親thread側のメタデータのコピーであり、記録自身を表さないためである。
+            # 親スレッドはCodex自身のサブエージェントの記録だけが持ち、最初の`session_meta`行の値を使う。
+            # 2行目以降の`session_meta`行は親スレッド側のメタデータのコピーであり、記録自身を表さないためである。
             # pyfltr: allow-comment(外部制約)
             self.parent_thread_id = _codex_parent_thread_id(payload)
         if self.started_at is None and is_meta and isinstance(payload.get("timestamp"), str):

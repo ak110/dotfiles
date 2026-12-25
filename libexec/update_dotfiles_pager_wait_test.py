@@ -224,7 +224,7 @@ def test_update_keeps_skipping_for_other_paged_git(
     head = _git(local, "rev-parse", "HEAD")
     _push_upstream_change(local, seed)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("pull開始"))
+    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("プル開始"))
     monkeypatch.setattr(update_dotfiles_git, "time", _PacedTime())
     with _paged_git(tmp_path, local, arguments, pager_reads=pager_reads, extra_env={"GIT_EDITOR": "true"}) as process:
         if pager_reads:
@@ -245,7 +245,7 @@ def test_update_keeps_skipping_when_other_git_runs_beside_listing(
     head = _git(local, "rev-parse", "HEAD")
     _push_upstream_change(local, seed)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("pull開始"))
+    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("プル開始"))
     monkeypatch.setattr(update_dotfiles_git, "time", _PacedTime())
     with _paged_git(tmp_path, local, ["b"]) as process, _other_git(tmp_path, local):
         _wait_listing_finished(process, tmp_path)

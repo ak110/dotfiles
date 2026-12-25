@@ -5,7 +5,7 @@ import datetime
 import json
 import pathlib
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import Any, Literal
 
 from agent_toolkit._common import session_layout
@@ -125,8 +125,8 @@ def no_live_writer(
 
 def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> EndStatus | None:
     """投影の稼働行は書込主体が消えると更新されずに残るため、行ごとに登録簿の記録と突き合わせる。
-    再開予約中、終了の推定（記録プロセスの不在）、読めない・未登録の記録、前のturnの終端は終端と判定しない。
-    稼働中の担当と正当な後続turnを稼働中のまま残すためである。 pyfltr: allow-comment(判断の理由)
+    再開予約中、終了の推定（記録プロセスの不在）、読めない・未登録の記録、前のターンの終端は終端と判定しない。
+    稼働中の担当と正当な後続ターンを稼働中のまま残すためである。 pyfltr: allow-comment(判断の理由)
     """
     try:
         resolution = session_registry.resolve(session_id, state_root=state_root)
@@ -180,8 +180,10 @@ def load_root(
     reconcile_registry: bool = True,
     owner_status_file: str | None = None,
     agents: Collection[str] | None = None,
+    agent_rows: Sequence[dict[str, Any]] | None = None,
 ) -> SessionSnapshot:
     """`agents`は、担当のDBから読む担当のID。待つ処理のように繰り返し読む側が、使う担当だけを指定する。
+    `agent_rows`は、多くの会話を続けて読む側が、担当のDBから先に読んだこの会話の行。
     pyfltr: allow-comment(判断の理由)
     """
     snapshot = SessionSnapshot()
@@ -226,10 +228,9 @@ def load_root(
                 session.get("updated_at")
             ):
                 snapshot.sessions[session_id] = session
-    snapshot.sessions.update(
-        (row["session_id"], row)
-        for row in agents_db.rows(root_session_id, state_root, owner_writer=owner_status_file, only=agents)
-    )
+    if agent_rows is None:
+        agent_rows = agents_db.rows(root_session_id, state_root, owner_writer=owner_status_file, only=agents)
+    snapshot.sessions.update((row["session_id"], row) for row in agent_rows)
     if reconcile_registry:
         for session_id, session in snapshot.sessions.items():
             if session.get("status") in _ACTIVE_STATUSES and (

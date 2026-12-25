@@ -32,11 +32,11 @@ def test_mcp_servers_absent_when_source_missing(manifest_root: Path) -> None:
         ({"command": 1}, "MCP commandは文字列"),
         ({"command": ""}, "MCP commandは空文字列"),
         ({"command": "uvx", "args": "mcp"}, "MCP argsは文字列の配列"),
-        ({"command": "uvx", "env": {"MODE": 1}}, "MCP envは文字列を値に持つJSON object"),
+        ({"command": "uvx", "env": {"MODE": 1}}, "MCP envは文字列を値に持つJSONオブジェクト"),
         ({"command": "uvx", "env": {"PLUGIN_ROOT": "./root"}}, "MCP envにAgent Pluginsの予約名"),
         ({"command": "uvx", "env": {"PLUGIN_DATA": "./data"}}, "MCP envにAgent Pluginsの予約名"),
         ({"command": "uvx", "cwd": 1}, "MCP cwdは文字列"),
-        ({"command": "uvx", "cwd": "workspace"}, "MCP cwdはAgent Plugins schemaのpattern"),
+        ({"command": "uvx", "cwd": "workspace"}, "MCP cwdはAgent Pluginsスキーマのpattern"),
     ],
 )
 def test_rejects_unportable_mcp_server(manifest_root: Path, server: dict[str, Any], message: str) -> None:
@@ -186,7 +186,7 @@ def test_rejects_missing_shared_allowlisted_handler(manifest_root: Path, event: 
     hooks = json.loads((manifest_root / subject.HOOKS_SOURCE).read_text(encoding="utf-8"))
     del hooks["hooks"][event]
     (manifest_root / subject.HOOKS_SOURCE).write_text(json.dumps(hooks), encoding="utf-8")
-    with pytest.raises(ValueError, match="未知のCodex hookイベント"):
+    with pytest.raises(ValueError, match="未知のCodexフックイベント"):
         subject.sync(manifest_root)
 
 
@@ -196,7 +196,7 @@ def test_rejects_unknown_allowlisted_event(manifest_root: Path, monkeypatch: pyt
         "CODEX_HOOK_ALLOWLIST",
         {"UnknownEvent": subject.CodexHookProjection(("command",))},
     )
-    with pytest.raises(ValueError, match="未知のCodex hookイベント"):
+    with pytest.raises(ValueError, match="未知のCodexフックイベント"):
         subject.sync(manifest_root)
 
 

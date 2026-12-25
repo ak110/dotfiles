@@ -107,7 +107,7 @@ def configure(config: pytest.Config, record: pathlib.Path) -> None:
         idle = frozenset(key for key, path in files.items() if _deselected(path, markexpr))
         assignments = assign(files, seconds, count, idle)
     config.stash[_ASSIGNMENTS] = (index, assignments)
-    # xdistのworkerは元の起動引数を受け取るため、controllerとworkerのそれぞれで外す。 pyfltr: allow-comment(外部制約)
+    # xdistのワーカーは元の起動引数を受け取るため、コントローラーとワーカーのそれぞれで外す。 pyfltr: allow-comment(外部制約)
     config.args[:] = [
         argument
         for argument in config.args

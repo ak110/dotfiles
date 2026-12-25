@@ -14,9 +14,9 @@
 - tmux上の対話会話（同じ窓）: 自動圧縮11回がすべて置き換えで終わり、`source=compact`はなかった。
 - いずれも`routing through reactive`で、先行要約へ進んだ記録は出なかった。
 - 2.1.318の非対話の会話では、直接の`session.compact`がHooksErrorになり、`command.run({command:"compact"})`は圧縮と背景タスクの結果の回収に成功した（2026年11月4日）。
-- 予約の実行方法: 同じpluginからの`$.session.compact()`は、対話会話の2回と、置き換えだけを返す検証用pluginのどちらでも同じ結果になった。
+- 予約の実行方法: 同じプラグインからの`$.session.compact()`は、対話会話の2回と、置き換えだけを返す検証用プラグインのどちらでも同じ結果になった。
   結果は`session.compact skipped: re-entry (the plugin's own code raised it; origin …)`と`source=compact`の要約要求である。
-  同じpluginの`command.run({command:"compact"})`は、そのpluginのhookへ`trigger=manual`で届き、`core never ran`で終わった。
+  同じプラグインの`command.run({command:"compact"})`は、そのプラグインのフックへ`trigger=manual`で届き、`core never ran`で終わった。
   実会話には`$.session.compact()`の直後の圧縮が原本参照になった例もあるが、再入除外を免れた条件は特定していない。
 - 再検証: 使い捨てのディレクトリに大きな文書を置き、上の起動方法で順に読ませて文脈を窓まで増やす。
   デバッグログを`core never ran`、`source=compact`、`precompute`で検索し、メインの置き換えと子の要約要求を数える。
@@ -53,12 +53,12 @@
 - ツールの実行中に届いた入力とPostToolUseの`additionalContext`は、`messages`の行に現れない。
   直前のツール呼び出しと結果の行を`handle`の付いたまま返すと、この2つも次の要求に残った。
   結果の行を組み直して返すと、2つとも消えた。
-- 圧縮の後のSessionStartのhookが動く時点で、会話の記録には、ツールの実行中に届いた入力の`queued_command`の行がまだなかった。
+- 圧縮の後のSessionStartのフックが動く時点で、会話の記録には、ツールの実行中に届いた入力の`queued_command`の行がまだなかった。
   このため、記録から未応答の入力を拾う方式は採らない。
 - 残した行は、会話の記録の`compact_boundary`の後にも、種類・時刻・本文を保って書かれた。
   書き直した行は`uuid`が新しくなり、元の行の`uuid`を示す`copyOf`が加わる。
   応答の行では、`message.id`が元の行と同じまま、使用量が0になる。
-  同じIDの最後の行を採る費用の集計では、元の使用量が消えるため、書き直した行を使用量に数えない。
+  同じIDの最後の行を採る費用の集計では、元の使用量が消えるため、書き直した行を使用量に含めない。
   `copyOf`は、2.1.355と2.1.357の記録で、書き直した行の全部に付き、ほかの行には付かなかった。
 - 圧縮した会話を`--resume <ID> --fork-session`で分岐すると、新しい記録は`compact_boundary`から始まった。
   書き直した行は`copyOf`の付いたまま入り、元の行は入らなかった（2.1.357）。

@@ -8,7 +8,7 @@
 
 - 外部依存は最新の安定バージョン（LTS制度がある製品は最新LTS、公開待機設定がある環境は待機期間経過後の最新）を既定とし、更新で動かなくなったときは関連依存も含めて直す。
 - 系列は配布先環境との互換性・上流の保守状況・移行費用で選び、保守中の旧系列の選択や最新で動かず即時修正できない一時据え置きでは指定箇所のコメントへ理由（一時据え置きは解除条件も）を残して移行作業を作業項目へ登録する。
-- ロックファイル・digest・commit SHAによる固定は更新ツール（Renovate・Dependabot・pinactなど）か定期手順でのメジャー更新と組にし、組み合わせて動く処理系とパッケージマネージャーは同じ更新の仕組みへ載せる。
+- ロックファイル・ダイジェスト・コミットSHAによる固定は更新ツール（Renovate・Dependabot・pinactなど）か定期手順でのメジャー更新と組にし、組み合わせて動く処理系とパッケージマネージャーは同じ更新の仕組みへ載せる。
   更新の仕組みを置けないリポジトリでは`lts`・`stable`等の浮動参照と定期CIを比べ、配布再現性が要る場面では固定して更新時期を決める。
 
 ## バージョン指定と更新
@@ -44,7 +44,7 @@
 
 ## pnpm
 
-- pnpm 12以降は初回に`npm install -g pnpm@<バージョン>`かstandaloneで導入して`packageManager`を固定し、更新は`pnpm self-update <バージョン>`で行う。
+- pnpm 12以降は初回に`npm install -g pnpm@<バージョン>`かスタンドアロンで導入して`packageManager`を固定し、更新は`pnpm self-update <バージョン>`で行う。
   更新時は`packageManager`と`pnpm-lock.yaml`先頭のboot文書（`packageManagerDependencies`と`integrity`）を同時更新し、CIは`pnpm install --frozen-lockfile`で検証する。
 - `minimumReleaseAge`（既定1440分）は`self-update`にも適用されるため、待機変更はグローバル設定・`PNPM_CONFIG_MINIMUM_RELEASE_AGE`・CLI指定で行い、初回導入時は公開後の経過時間を別に確かめる。
   pnpm 12.22.0は`NPM_CONFIG_*`を読まず`PNPM_CONFIG_<KEY>`を優先するため`pnpm config get`で確認し、pnpm 10以前はCorepackを使う。

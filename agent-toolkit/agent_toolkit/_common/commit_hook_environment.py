@@ -113,7 +113,7 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
 
 
 def without_unrunnable_session_hooks(environment: Mapping[str, str]) -> dict[str, str]:
-    """環境を選別する処理が`AGENT_TOOLKIT_COMMIT_CLAUDE_*`だけを外して`GIT_CONFIG_PARAMETERS`を残すと、子のGitがhookの起
+    """環境を選別する処理が`AGENT_TOOLKIT_COMMIT_CLAUDE_*`だけを外して`GIT_CONFIG_PARAMETERS`を残すと、子のGitがフックの起
     動で失敗し、private-notesの同期などのref更新が止まる。 pyfltr: allow-comment(判断の理由)
     """
     result = dict(environment)
@@ -203,15 +203,15 @@ def install(directory: pathlib.Path, root: pathlib.Path) -> bool:
 
 def _validate_installation(directory: pathlib.Path, root: pathlib.Path) -> None:
     if not directory.is_absolute() or not root.is_absolute():
-        raise ValueError("Git hookの固定配置と配布先は絶対パスで指定する")
+        raise ValueError("Gitフックの固定配置と配布先は絶対パスで指定する")
     if not (root / _LAUNCHER).is_file() or not (root / _TARGET).is_file():
-        raise FileNotFoundError(f"Git hookの配布先が揃っていない: {root}")
+        raise FileNotFoundError(f"Gitフックの配布先が揃っていない: {root}")
 
 
 def _uv_path() -> pathlib.Path:
     if uv := shutil.which("uv"):
         return pathlib.Path(uv).absolute()
-    raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
+    raise FileNotFoundError("Gitフックの起動に必要なuvが見つからない")
 
 
 _CHECKED_HOOKS = frozenset({"commit-msg", "pre-push"})

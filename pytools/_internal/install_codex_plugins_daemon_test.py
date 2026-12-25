@@ -174,8 +174,8 @@ def test_hook_trust_notice_for_each_install_state(
                     {
                         "cwd": "/second",
                         "hooks": [None, _hook_entry(trustStatus="modified")],
-                        "warnings": ["別hookの警告"],
-                        "errors": ["別hookの登録エラー"],
+                        "warnings": ["別フックの警告"],
+                        "errors": ["別フックの登録エラー"],
                     },
                 ]
             },

@@ -97,5 +97,5 @@ def send(peer: connection.Connection, payload: Mapping[str, Any]) -> None:
 def receive(peer: connection.Connection) -> dict[str, Any]:
     payload = json.loads(peer.recv_bytes())
     if not isinstance(payload, dict):
-        raise ValueError("管理サービスのメッセージはJSON objectで指定する")
+        raise ValueError("管理サービスのメッセージはJSONオブジェクトで指定する")
     return payload

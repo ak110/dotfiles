@@ -93,7 +93,7 @@ class _FakeMutation:
         if self.failure == "uwi-commit" and self.run.failure_left and _actor() in _REQUESTERS:
             self.run.failure_left = False
             self.run.failed.add(_actor())
-            raise RuntimeError("注入したcommitの失敗")
+            raise RuntimeError("注入したコミットの失敗")
         if _actor() in _REQUESTERS:
             self.run.committed.add(_actor())
 
@@ -272,7 +272,7 @@ _VALID_ACCEPTED = Property(
 )
 _RECORDED = Property(
     "保存してから許可する",
-    "直接回答は、消費と実行記録のセッション状態への保存が成功してから許可する。構造化UWIは、消費のUWIへの保存・commitと、実行記録のセッション状態への保存の両方が成功してから許可する。必要な保存のどれかに失敗した要求は許可しない。失敗のときに保存済みの消費を戻すことは求めない",
+    "直接回答は、消費と実行記録のセッション状態への保存が成功してから許可する。構造化UWIは、消費のUWIへの保存・コミットと、実行記録のセッション状態への保存の両方が成功してから許可する。必要な保存のどれかに失敗した要求は許可しない。失敗のときに保存済みの消費を戻すことは求めない",
     "記録のない許可が残り、取消や回数の管理が機能しない",
 )
 
@@ -303,7 +303,7 @@ def _violations(
     if any(allowed[actor] and actor not in recorded for actor in _REQUESTERS):
         found.append(_RECORDED.violated("実行記録をセッション状態へ保存していない要求を許可した"))
     if scenario.source == "uwi" and any(allowed[actor] and actor not in run.committed for actor in _REQUESTERS):
-        found.append(_RECORDED.violated("消費をUWIへcommitしていない要求を許可した"))
+        found.append(_RECORDED.violated("消費をUWIへコミットしていない要求を許可した"))
     return found
 
 

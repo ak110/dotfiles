@@ -35,7 +35,7 @@ def plugin_source_root(root: Path) -> Path:
 
 
 def _plugin_root_is_versioned(plugin_root: Path) -> bool:
-    """Codexホストの配布物rootは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新でそのバージョンのディレク
+    """Codexホストの配布物ルートは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新でそのバージョンのディレク
     トリが除去される。 pyfltr: allow-comment(外部制約)
     """
     version = plugin_manifest.text(plugin_manifest.load(plugin_root), "version")
@@ -57,9 +57,9 @@ def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: 
     except (OSError, ValueError, _managed_temp.ManagedTempError) as exc:
         if independent:
             raise
-        _LOG.warning("配布物rootを複製できないため解決したrootを使います: root=%s error=%s", root, exc)
+        _LOG.warning("配布物ルートを複製できないため解決したルートを使います: root=%s error=%s", root, exc)
         return root
-    _LOG.info("保持する配布物rootを解決しました: source=%s destination=%s", root, destination)
+    _LOG.info("保持する配布物ルートを解決しました: source=%s destination=%s", root, destination)
     if not independent:
         _stable_plugin_roots[root] = destination
     return destination
@@ -77,7 +77,7 @@ def _resolve_shared_root(root: Path) -> Path:
             area = root.parent
             managed_root = _managed_temp.temp_root_path()
             if managed_root.is_symlink() or managed_root.is_junction():
-                raise _managed_temp.ManagedTempError(f"一時rootがリンクであるため使用しない: {managed_root}")
+                raise _managed_temp.ManagedTempError(f"一時ルートがリンクであるため使用しない: {managed_root}")
             try:
                 if area.parent.samefile(managed_root):
                     area = managed_root / area.name

@@ -7,7 +7,7 @@ set -euo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "${SELF}")/.." && pwd)"
 UV="$HOME/.local/bin/uv"
-# uv 0.14以降は、呼び出し元から継承したUV_FROZEN・UV_LOCKEDでlockfileのない単独スクリプトの起動を拒否する。
+# uv 0.14以降は、呼び出し元から継承したUV_FROZEN・UV_LOCKEDでロックファイルのない単独スクリプトの起動を拒否する。
 unset UV_FROZEN UV_LOCKED
 python_path=''
 help_requested=0
@@ -63,7 +63,7 @@ run_exit=0
         if [[ -n "$python_path" ]]; then
             entry=("$python_path" "${SCRIPT_DIR}/libexec/update_script_run.py")
         else
-            # process-loopはbootstrapを省く。中継用のuvは本体と同じキャッシュをロックしない。
+            # process-loopはブートストラップを省く。中継用のuvは本体と同じキャッシュをロックしない。
             entry=("$UV" run --no-cache --quiet --no-project --script "${SCRIPT_DIR}/libexec/update_script_run.py")
         fi
         trap 'finish_bootstrap_handoff; exit 130' INT

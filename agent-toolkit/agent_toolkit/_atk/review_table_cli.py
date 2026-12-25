@@ -150,7 +150,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     add_command_parser.add_argument(
         "--round",
         required=True,
-        help="指摘を登録するレビューのラウンド番号。1以上で、同じtrackの指摘の行と有効な判定の最大のround以上の整数を指定する。",
+        help="指摘を登録するレビューのラウンド番号。1以上で、同じtrackの指摘の行と有効な判定の最大のラウンド以上の整数を指定する。",
     )
     add_command_parser.add_argument(
         "--track",
@@ -225,7 +225,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     recheck_parser.add_argument(
         "--round",
         required=True,
-        help="現在の再レビューのラウンド番号。2以上で、同じtrackの指摘の行と有効な判定の最大のround以上の整数を指定する。",
+        help="現在の再レビューのラウンド番号。2以上で、同じtrackの指摘の行と有効な判定の最大のラウンド以上の整数を指定する。",
     )
     recheck_parser.add_argument(
         "--verdict",
@@ -233,7 +233,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         choices=RECHECK_VERDICTS,
         help="レビューイーの応答を確かめた判定。完了、対応不十分または未対応を指定する。",
     )
-    _add_cell_options(recheck_parser, "issue", "対応不十分・未対応で必須の、今回のroundへ登録する残る問題の指摘内容")
+    _add_cell_options(recheck_parser, "issue", "対応不十分・未対応で必須の、今回のラウンドへ登録する残る問題の指摘内容")
     show_parser = _atk_help.add_command(sub, "show", **_atk_help.HELP["atk review-table show"])
     show_parser.add_argument("path", help=path_help)
     show_parser.add_argument(
@@ -252,7 +252,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     show_parser.add_argument(
         "--round",
         type=int,
-        help="表示対象を指定したラウンドに限定する。省略時は全ラウンドを表示し、summaryでは現在と次のroundだけを返す。",
+        help="表示対象を指定したラウンドに限定する。省略時は全ラウンドを表示し、summaryでは現在と次のラウンドだけを返す。",
     )
     show_parser.add_argument(
         "--format",
@@ -260,11 +260,11 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         choices=("tsv", "jsonl", "summary"),
         default="tsv",
         help="出力形式。tsvは先頭にrow-idを付けたTSV、jsonlはrow-idとデコード済み各列のJSON Lines。"
-        "summaryは現在と次のroundを1件のJSONで返す。--roundを指定すると、そのラウンドの登録数・未応答数・応答済み数も返す。"
+        "summaryは現在と次のラウンドを1件のJSONで返す。--roundを指定すると、そのラウンドの登録数・未応答数・応答済み数も返す。"
         "summaryのtrack省略時はexec-review。現在と過去の同じtrackに指摘がある場合は、"
-        "previous_findings（過去roundとrow_ids）、history_command（全roundを読む操作）、"
+        "previous_findings（過去ラウンドとrow_ids）、history_command（全ラウンドを読む操作）、"
         "repetition_guidance（反復原因の判定先）も返す。"
-        "同じtrackの過去roundに指摘がある場合は、直前の指摘roundのrecheck_round、再確認の無い行のrecheck_pending_row_ids・"
+        "同じtrackの過去ラウンドに指摘がある場合は、直前の指摘ラウンドのrecheck_round、再確認の無い行のrecheck_pending_row_ids・"
         "recheck_pending_count、判定別のrecheck_countsも返す。",
     )
     validate_parser = _atk_help.add_command(sub, "validate", **_atk_help.HELP["atk review-table validate"])
@@ -369,6 +369,6 @@ def _require_writable_exec_review(raw_path: str) -> None:
         raw_track = _decode_cell(raw_line.rstrip("\r\n").split("\t")[1], line=line_number, column=2)
         if raw_track != "exec-review":
             raise _ActionableError(
-                Check.MISTAKE.explain(f"{_row_position(line_number)}の旧review typeは読み取り専用です: {raw_track}"),
+                Check.MISTAKE.explain(f"{_row_position(line_number)}の旧いレビューの種類は読み取り専用です: {raw_track}"),
                 next_action="更新にはexec-reviewの行だけを持つ.exec-review.tsvを指定する",
             )

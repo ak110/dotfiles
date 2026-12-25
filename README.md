@@ -81,7 +81,7 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 | --- | --- | --- |
 | Git・uv・chezmoi・mise、fzf・gh・glab・glow・jq・ripgrep、tmuxプラグイン、pytools | 導入 | 導入 |
 | Claude Code・Codex・Antigravity・OpenCode・Gemini CLI・Herdr、プラグイン・MCP・statusline | 導入 | 導入を省く |
-| dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
+| dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用リンター・フォーマッター | 導入 | 導入を省く |
 
 Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、使えるgcloudが導入済みなら残す。
 見送ったかどうかは、画面ではなく更新のログ（`update-dotfiles logs`）で確かめる。
@@ -108,7 +108,7 @@ minimalでは対象外の導入済みツールに加え、共有ランタイム�
 どちらのモードでもClaude CodeとCodexの設定・会話履歴は保持し、使用中のエージェントや旧Python環境は削除しない。
 
 dotfiles外で導入したコマンドと同名のコマンドをmiseが解決できる場合、`update-dotfiles`は導入元の手順で削除する。
-対象はWinGetのportable導入、npmのグローバル導入、pnpmのstandalone導入（`PNPM_HOME`とその環境変数・PATHの登録）である。
+対象はWinGetのportable導入、npmのグローバル導入、pnpmのスタンドアロン導入（`PNPM_HOME`とその環境変数・PATHの登録）である。
 管理者権限が要る導入（Program Filesなど）は削除せず、Windowsでmise管理の同名コマンドより先にPATHにある場合に削除を案内する。
 
 ## 使い方

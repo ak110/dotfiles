@@ -55,7 +55,7 @@ APP_SERVER_COMMAND = ("codex", "app-server", "--stdio", "-c", "thread_unload_del
 
 
 # Codexホストでは親の作業ディレクトリがバージョンごとのプラグインキャッシュとなり、
-# plugin更新で消失すると生存中のApp Serverが設定を読み込めないため継承しない。 pyfltr: allow-comment(判断の理由)
+# プラグイン更新で消失すると生存中のApp Serverが設定を読み込めないため継承しない。 pyfltr: allow-comment(判断の理由)
 def app_server_working_directory() -> str:
     return str(storage_locations.home())
 
@@ -64,7 +64,7 @@ APP_SERVER_STREAM_LIMIT_BYTES = 8 * 1024 * 1024
 APP_SERVER_STDERR_LIMIT_CHARS = 4000
 APP_SERVER_EXIT_DIAGNOSTIC_TIMEOUT = 1.0
 RESPONSE_TIMEOUT = 120.0
-"""App Serverはturnの完了を待たずに答えるため、この時間を超えたら動かなくなったとみなす。 pyfltr: allow-comment(外部制約)"""
+"""App Serverはターンの完了を待たずに答えるため、この時間を超えたら動かなくなったとみなす。 pyfltr: allow-comment(外部制約)"""
 
 
 class JsonRpcProcess:
@@ -213,7 +213,7 @@ class JsonRpcProcess:
                 _LOG.info("Codex App Server初期化完了: %s", self.initialization_diagnostic())
         except TimeoutError as exc:
             diagnostic = self.initialization_diagnostic()
-            _LOG.error("Codex App Server初期化timeout: diagnostic=%s", diagnostic)
+            _LOG.error("Codex App Server初期化タイムアウト: diagnostic=%s", diagnostic)
             await self.close()
             raise SessionInitializationTimeoutError(
                 f"Codex App Server did not complete initialize within {shared_state.SESSION_INITIALIZATION_TIMEOUT:.0f}s: "
@@ -410,7 +410,7 @@ class JsonRpcProcess:
                     await self._dispatch_stdout_line(raw_line)
         except asyncio.CancelledError:
             raise
-        except BaseException as exc:  # noqa: BLE001  # 読取taskの境界。失敗を保持して停止処理へ渡す
+        except BaseException as exc:  # noqa: BLE001  # 読取タスクの境界。失敗を保持して停止処理へ渡す
             self._reader_failure = exc
             self._failure_task = asyncio.create_task(self._finish_read_failure(exc))
 
@@ -484,7 +484,7 @@ class JsonRpcProcess:
                     flush=True,
                 )
         except OSError as exc:
-            _LOG.debug("Codex App Server stderrの読取を終了しました: %s", exc)
+            _LOG.debug("Codex App Server標準エラー出力の読取を終了しました: %s", exc)
 
     async def _stdout_closed_error(self) -> AppServerError:
         return AppServerError(f"Codex App Server stdout closed: {await self._exit_diagnostic()}")

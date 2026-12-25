@@ -120,7 +120,7 @@ class RequestHandler:
 
     def save(self, *, force: bool = False) -> None:
         """会話のIDを初めて残す時は同期する。
-        失うと、始まった会話を次のrunnerが続けられない。 pyfltr: allow-comment(判断の理由)
+        失うと、始まった会話を次のランナーが続けられない。 pyfltr: allow-comment(判断の理由)
         """
         session = self.session
         if session is None or not force and (not self._dirty or time.monotonic() - self._saved_at < SAVE_SECONDS):
@@ -300,7 +300,7 @@ class RequestHandler:
         self._opened(message_id, response, cwd)
 
     async def _give_way(self, message_id: int) -> None:
-        """次のrunnerは頼んだ側の版と環境で始まるため、新しい会話はここでは始めない。
+        """次のランナーは頼んだ側の版と環境で始まるため、新しい会話はここでは始めない。
         pyfltr: allow-comment(判断の理由)
         """
         session = self.session

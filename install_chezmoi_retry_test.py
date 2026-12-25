@@ -53,10 +53,10 @@ def test_ci_action_installs_verified_release(tmp_path: Path, monkeypatch: pytest
 @pytest.mark.parametrize(
     ("failure", "diagnostic", "next_check"),
     [
-        ("runner", "対応していないrunner", "workflowのruns-on"),
-        ("download", "取得できません", "このstepのcurl出力"),
+        ("runner", "対応していないランナー", "ワークフローのruns-on"),
+        ("download", "取得できません", "このステップのcurl出力"),
         ("digest", "SHA-256", "公式Releaseのチェックサム一覧"),
-        ("extract", "展開できません", "このstepのtarのエラー"),
+        ("extract", "展開できません", "このステップのtarのエラー"),
     ],
 )
 def test_ci_action_stops_before_publishing_path(

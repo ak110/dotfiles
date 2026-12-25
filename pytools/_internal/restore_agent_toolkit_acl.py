@@ -1,4 +1,4 @@
-r"""昇格した実行で管理サービスの準備物を保護付きの一時rootの配下へ作らないよう、`post_apply.py`はwarmupを本工程の
+r"""昇格した実行で管理サービスの準備物を保護付きの一時ルートの配下へ作らないよう、`post_apply.py`はwarmupを本工程の
 後に実行する。 pyfltr: allow-comment(連動先)
 """
 

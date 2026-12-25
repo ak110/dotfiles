@@ -39,7 +39,7 @@ def _settings() -> dict[str, object]:
     except FileNotFoundError:
         return {}
     if not isinstance(value, dict):
-        raise ValueError(f"設定JSONはobjectで保存してください: {configuration_path()}")
+        raise ValueError(f"設定JSONはオブジェクトで保存してください: {configuration_path()}")
     return value
 
 

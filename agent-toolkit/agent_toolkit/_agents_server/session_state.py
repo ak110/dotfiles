@@ -108,7 +108,7 @@ class SessionState:
     agents_wait_background_outputs: set[str] = dataclasses.field(default_factory=set)
     agents_wait_tool_uses: set[str] = dataclasses.field(default_factory=set, repr=False)
     child_tool_uses: dict[str, tuple[str, dict[str, Any]]] = dataclasses.field(default_factory=dict, repr=False)
-    # `child_tool_uses`は`agents_server`のツール呼び出しの引数を孫session追跡のために保持する別の責務を持つため
+    # `child_tool_uses`は`agents_server`のツール呼び出しの引数を孫セッション追跡のために保持する別の責務を持つため
     # 統合しない。 pyfltr: allow-comment(判断の理由)
     pending_tool_uses: dict[str, tuple[str, str, str]] = dataclasses.field(default_factory=dict, repr=False)
 

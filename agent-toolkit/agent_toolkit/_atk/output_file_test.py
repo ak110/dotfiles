@@ -221,7 +221,7 @@ def test_long_agents_logs_failure_keeps_full_body_and_action(
     code, stdout, stderr = run_atk(["agents", "logs", session_id, "--format", "markdown"], capsys)
     assert code == 2
     assert stdout == ""
-    reason = f"sessionの記録が見つかりません: {session_id}"
+    reason = f"セッションの記録が見つかりません: {session_id}"
     action = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
     body = next_action.with_next_action(reason, action) + "\n"
     if not agent:
@@ -230,7 +230,7 @@ def test_long_agents_logs_failure_keeps_full_body_and_action(
     saved, *summary = stderr.splitlines()
     assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == body.encode("utf-8")
     assert len(stderr.encode("utf-8")) <= output_file.AUTO_SAVE_THRESHOLD_BYTES
-    assert summary[-2].startswith("失敗: sessionの記録が見つかりません: invalid:")
+    assert summary[-2].startswith("失敗: セッションの記録が見つかりません: invalid:")
     assert summary[-1] == next_action.next_action_line(action)
 
 
@@ -353,7 +353,8 @@ def run_atk(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[object
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
-        "改行混在2000断片を公開add/edit dry-runへ渡し、agent有無と保存前後の全bytesを照合する（Linux CI CPU合計最大0.573秒）。"
+        "改行混在2000断片を公開add/edit dry-runへ渡し、"
+        "エージェント有無と保存前後の全bytesを照合する（Linux CI CPU合計最大0.573秒）。"
     ),
 )
 def test_main_draft_output_preserves_large_raw_text(

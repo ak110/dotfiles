@@ -209,7 +209,7 @@ def test_record_only_handoff_keeps_original_and_references_without_accumulating_
     session.followup_prompts = ()
     second = session_handoff.prepare_prompt(session, record_only=True)
     assert "codex-first" not in second and str(followups) not in second
-    assert "前任session: codex-second" in second
+    assert "前任セッション: codex-second" in second
     assert second.count("## 前任からの引き継ぎ") == 1
     assert len(second) < len(first)
 
@@ -264,7 +264,7 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
             label="担当",
         )
         predecessor = manager.sessions[started["session_id"]]
-        _complete(predecessor, message="第1turnの最終応答")
+        _complete(predecessor, message="第1ターンの最終応答")
         await manager.send_message(predecessor.session_id, "追送全文")
         error = {"codexErrorInfo": "usageLimitExceeded"} if quota else _codex_model_rejected_error()
         _complete(predecessor, message="中断までの進捗", error=error)
@@ -288,7 +288,7 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
         assert len(first.start_calls) == (2 if quota else 1)
         assert len(second.start_calls) == (0 if quota else 1)
         assert "追送全文" in successor.prompt
-        assert "第1turnの最終応答" in successor.prompt
+        assert "第1ターンの最終応答" in successor.prompt
         assert "中断までの進捗" in successor.prompt
         assert (("codex", "first", "medium") in successor.excluded_candidates) is not quota
 
@@ -488,8 +488,8 @@ def test_prompt_delivers_full_history_and_record_paths(
         error={"message": "終了理由"},
         turn_seq=2,
         followup_prompts=("追送全文" * 2000,),
-        final_responses=((1, "第1turn全文" * 2000),),
-        agent_message="第2turn全文" * 2000,
+        final_responses=((1, "第1ターン全文" * 2000),),
+        agent_message="第2ターン全文" * 2000,
     )
     conversation = tmp_path / "conversation.md"
     records = (tmp_path / "record.jsonl",)
@@ -505,7 +505,7 @@ def test_prompt_delivers_full_history_and_record_paths(
         "前任へ配送した原文",
         "引き継ぎ節を現在の開始条件として扱い",
         "既存の記録を読む",
-        "会話の流れ・追送・各turnの最終応答を読み",
+        "会話の流れ・追送・各ターンの最終応答を読み",
         "その記述とも比べ",
         "現在の確定事項と残工程を復元する",
         "完了済みの操作と作成済みの成果物を現物で確かめ",
@@ -580,7 +580,7 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
     )
     predecessor.status = "completed"
     predecessor.record_turn_completed()
-    predecessor.agent_message = "第1turnの応答全文"
+    predecessor.agent_message = "第1ターンの応答全文"
     resume_waits.begin_auto_resume_wait(
         predecessor,
         {
@@ -593,7 +593,7 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
     state.begin_reply(predecessor)
     predecessor.status = "failed"
     predecessor.record_turn_completed()
-    predecessor.agent_message = "第2turnの応答全文"
+    predecessor.agent_message = "第2ターンの応答全文"
     predecessor.error = {"codexErrorInfo": "usageLimitExceeded"}
     predecessor.touch()
     legacy_registry.publish(
@@ -615,7 +615,7 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
     restored = resolution.handoff_info
     assert restored is not None
     assert restored.launch_info == session_registry.LaunchInfo.of(predecessor)
-    assert restored.launch_info.final_responses == ((1, "第1turnの応答全文"), (2, "第2turnの応答全文"))
+    assert restored.launch_info.final_responses == ((1, "第1ターンの応答全文"), (2, "第2ターンの応答全文"))
     assert restored.launch_info.launch_preference == predecessor.launch_preference
     assert restored.launch_info.last_model_response_at is not None
     assert json.loads(restored.launch_info.terminal_error or "null") == predecessor.error

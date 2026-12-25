@@ -26,6 +26,7 @@ async def _press_through_failures(
     button: playwright.async_api.Locator,
     result: playwright.async_api.Locator,
     action: str,
+    confirm: str = "",
 ) -> None:
     async def expired(route: playwright.async_api.Route) -> None:
         await route.fulfill(status=401, json={"error": _LOGIN})
@@ -36,6 +37,8 @@ async def _press_through_failures(
     for answer, message in ((expired, _LOGIN), (lost, f"{action}たか確かめられません。")):
         await page.route(url, answer, times=1)
         await button.click()
+        if confirm:
+            await page.locator("#confirm-dialog").get_by_role("button", name=confirm).click()
         await _expect(result).to_contain_text(message)
         await _expect(result).to_contain_text("もう一度" if answer is lost else "ログインすると続けられます")
         await _expect(result).not_to_contain_text("fetch")
@@ -95,6 +98,7 @@ async def test_process_loop_buttons_explain_a_refusal_and_a_lost_answer(
             page.get_by_role("button", name="解除: msg-9-x-12"),
             page.locator("#process-loop-directives-result"),
             "指示 msg-9-x-12 の解除を送れ",
+            confirm="解除する",
         )
 
 

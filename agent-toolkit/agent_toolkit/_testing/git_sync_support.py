@@ -11,7 +11,7 @@ from agent_toolkit._testing import git_repository
 REAL_GIT_CPU = pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "実Gitのindex・分岐・ローカルremoteへの保存/同"
+        "実Gitのインデックス・分岐・ローカルリモートへの保存/同"
         + "期を確認し、Git応答の模擬群は通常区分へ残す。同群Linu"
         + "x CI所有CPU最大0.442秒。"
     ),
@@ -142,7 +142,7 @@ sys.exit(code)
 
 
 def interfere_with_fetch(repo: pathlib.Path, commit: str, interference: str) -> pathlib.Path:
-    """Gitのfetchは、送り手のプロセスの終わりを待ってからrefを更新する。 pyfltr: allow-comment(外部制約)"""
+    """Gitのフェッチは、送り手のプロセスの終わりを待ってからrefを更新する。 pyfltr: allow-comment(外部制約)"""
     script, log = repo.with_name(f"{repo.name}-upload-pack.py"), repo.with_name(f"{repo.name}-fetches.log")
     script.write_text(_INTERFERED_UPLOAD_PACK, encoding="utf-8")
     python = pathlib.Path(sys.executable).as_posix()

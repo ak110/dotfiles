@@ -13,7 +13,7 @@ type Run = dict[str, Any]
 
 CONCLUSIVE = frozenset({State.SUCCESS, State.FAILURE, State.HELD, State.UNKNOWN})
 
-# GitHubは、commitのpushと関係なく起動したこれらの実行にも、既定の枝の先端のcommitを付ける。
+# GitHubは、コミットのプッシュと関係なく起動したこれらの実行にも、既定ブランチの先端のコミットを付ける。
 # pyfltr: allow-comment(外部制約)
 _UNRELATED_GITHUB_EVENTS = frozenset(
     {
@@ -84,7 +84,7 @@ def counted(runs: Sequence[Run], *, later_commits: bool = False) -> list[Run]:
 
 
 def _superseded_on_commit(runs: Sequence[Run]) -> set[int]:
-    """GitHubは同じworkflow・同じcommitへ複数のrunを登録することがあり、workflowの`concurrency`設定により先に登録された
+    """GitHubは同じワークフロー・同じコミットへ複数のrunを登録することがあり、ワークフローの`concurrency`設定により先に登録された
     runが`cancelled`で打ち切られる。
     GitHubの`databaseId`は登録順に増加するため、登録時刻を別途取得せずに先行・後続を決められる。
     pyfltr: allow-comment(外部制約)

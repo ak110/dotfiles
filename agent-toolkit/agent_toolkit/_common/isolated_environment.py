@@ -48,7 +48,7 @@ INHERITED_ENVIRONMENT_NAMES = frozenset(
 _CREDENTIAL_NAME = re.compile(r"(?:TOKEN|API_?KEY|SECRET|PASSWORD|CREDENTIALS?)$")
 
 _INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT)?")
-"""各網羅検査は既定でskipし、スキルの手順がこの変数を付けて起動するため、除くと検査が実行されなくなる。
+"""各総当たり試験は既定でスキップし、スキルの手順がこの変数を付けて起動するため、除くと試験が実行されなくなる。
 pyfltr: allow-comment(判断の理由)
 """
 

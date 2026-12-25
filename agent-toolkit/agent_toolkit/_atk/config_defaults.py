@@ -24,7 +24,7 @@ def partition_default_values(updates: dict[str, str]) -> tuple[dict[str, str], f
     """既定値と同じ値を書くと既定値を固定し、後で既定値を変えてもそのホストだけ古い値で動くため、キーを消して既
     定値に従わせる。 pyfltr: allow-comment(判断の理由)
     """
-    defaults = frozenset(key for key, value in updates.items() if is_default_value(key, value))
+    defaults = frozenset(key for key, value in updates.items() if unsaved_default(key, value))
     return {key: value for key, value in updates.items() if key not in defaults}, defaults
 
 
@@ -53,6 +53,10 @@ def default_value(key: str) -> str:
 
 def is_default_value(key: str, value: str) -> bool:
     return follows_default(key) and _meaning(key, value) == _meaning(key, default_value(key))
+
+
+def unsaved_default(key: str, value: str) -> bool:
+    return key not in config_settings.SHARED_COPY.keys and is_default_value(key, value)
 
 
 def _meaning(key: str, value: str) -> object:

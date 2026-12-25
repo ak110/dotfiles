@@ -42,12 +42,12 @@ STOP_COMPACTION = "compaction"
 STOP_UNKNOWN = "unknown"
 
 # `userMessage`はモデル呼び出しより前に届く入力の記録で、利用上限の失敗はその後に起こり得る。
-# codex-cli 0.157.0の通常のturnでは`userMessage`の後に`reasoning`が届いた（2026年9月26日の実行で確認）。
+# codex-cli 0.157.0の通常のターンでは`userMessage`の後に`reasoning`が届いた（2026年9月26日の実行で確認）。
 # pyfltr: allow-comment(外部制約)
 _NON_MODEL_OUTPUT_ITEM_TYPES = frozenset({"userMessage", "hookPrompt", "contextCompaction"})
 
 
-# Codex CLI 0.148.0のServerRequest schemaで確認した全server-initiated request: item/commandExecution/requestApproval・
+# Codex CLI 0.148.0のServerRequestスキーマで確認した全server-initiated request: item/commandExecution/requestApproval・
 # item/fileChange/requestApproval・item/tool/requestUserInput・mcpServer/elicitation/request・
 # item/permissions/requestApproval・item/tool/call・account/chatgptAuthTokens/refresh・attestation/generate・
 # applyPatchApproval・execCommandApproval。 pyfltr: allow-comment(外部制約)
@@ -92,9 +92,9 @@ def _classify_stop(
     if (stop_text := evidence.get("precompact_stop")) is not None and status in {"failed", "interrupted"}:
         return "failed", {
             **base,
-            "message": base.get("message") or "Codexの圧縮前フックがturnを止めた",
+            "message": base.get("message") or "Codexの圧縮前フックがターンを止めた",
             STOP_REASON_KEY: STOP_PRECOMPACT_HOOK,
-            STOP_EVIDENCE_KEY: "同じturnのhook/completedがeventName=preCompact・status=stoppedを通知した"
+            STOP_EVIDENCE_KEY: "同じターンのhook/completedがeventName=preCompact・status=stoppedを通知した"
             + (f": {stop_text}" if stop_text else ""),
         }
     if status != "failed" or STOP_REASON_KEY in base:
@@ -102,19 +102,19 @@ def _classify_stop(
     if compaction_in_progress:
         return status, {
             **base,
-            "message": base.get("message") or "Codexの圧縮の途中でturnが失敗した",
+            "message": base.get("message") or "Codexの圧縮の途中でターンが失敗した",
             STOP_REASON_KEY: STOP_COMPACTION,
             STOP_EVIDENCE_KEY: ("contextCompactionのitem/startedに対応するitem/completedより先にturn/completedが届いた"),
         }
     if base:
         return status, error
     return status, {
-        "message": "Codexがturnを失敗で終えたが、理由を通知しなかった",
+        "message": "Codexがターンを失敗で終えたが、理由を通知しなかった",
         STOP_REASON_KEY: STOP_UNKNOWN,
         STOP_EVIDENCE_KEY: (
-            "同じturnで圧縮が完了した後に失敗したが、因果関係を示す通知は無い（時間の前後だけ）"
+            "同じターンで圧縮が完了した後に失敗したが、因果関係を示す通知は無い（時間の前後だけ）"
             if "compacted" in evidence
-            else "turn/completedにerrorが無く、同じturnに圧縮・フックの停止の通知も無い"
+            else "turn/completedにerrorが無く、同じターンに圧縮・フックの停止の通知も無い"
         ),
     }
 
@@ -127,7 +127,7 @@ class CodexNotificationsMixin:
         client: Any = None,
         replaying_reply: turn_state.CodexReplyStart | None = None,
     ) -> set[str]:
-        """App Server通知をsession状態へ反映する。
+        """App Server通知をセッション状態へ反映する。
 
         Codex CLI 0.153.4では``contextCompaction``の``item/started``と
         ``item/completed``がそれぞれミリ秒単位の必須時刻を持つ。
@@ -330,10 +330,11 @@ class CodexNotificationsMixin:
             elif resume_waits.has_pending_auto_resume_targets(session) or (
                 session.codex_self_message_observed and not session.codex_self_message_repair_consumed
             ):
-                # 未観測の孫sessionが残るturnは、待機表明を完了報告として公開せずに結果を保留する。
+                # 未観測の孫セッションが残るターンは、待機表明を完了報告として公開せずに結果を保留する。
                 # 監査記録は`docs/development/audit-records-agents-server.md`の
-                # 「agent-toolkit/agent_toolkit/_agents_server/codex.py：孫sessionの待機表明と自動再開：2026年10月1日」にある。
-                # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じsessionを再開する。
+                # 「agent-toolkit/agent_toolkit/_agents_server/codex.py：孫セッションの待機表明と自動再開：2026年10月1日」
+                # にある。
+                # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じセッションを再開する。
                 # pyfltr: allow-comment(判断の理由)
                 resume_waits.begin_auto_resume_wait(
                     session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
@@ -697,7 +698,7 @@ class CodexNotificationsMixin:
                 await client.request("thread/archive", {"threadId": identifier})
             except (AppServerError, OSError, TimeoutError) as error:
                 detail = redact_diagnostic(str(error)) or type(error).__name__
-                _LOG.warning("Codexのthreadをアーカイブできません: session_id=%s %s", identifier, detail)
+                _LOG.warning("Codexのスレッドをアーカイブできません: session_id=%s %s", identifier, detail)
 
         task = asyncio.create_task(archive())
         self._archive_tasks[identifier] = task

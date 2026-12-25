@@ -208,7 +208,7 @@ def test_only_short_name_is_saved_while_repository_changes_are_blocked(clones, m
     local_before = local_file.read_bytes() if local_file.is_file() else None
 
     def unavailable(*_args, **_kwargs) -> None:
-        raise ActionableError("fixture: 登録変更を保留", next_action="互換受付の回復後に再実行する")
+        raise ActionableError("フィクスチャ: 登録変更を保留", next_action="互換受付の回復後に再実行する")
 
     monkeypatch.setattr(config_repository_readers, "require_compatible_readers", unavailable)
     unchanged = {"edit": "awi", "process_loop": False} if resend else {}
@@ -259,7 +259,7 @@ def test_cli_reports_short_name_instead_of_repository_registration(clones, monke
         atk.main(["config", "repos", "set", repo, "--short-name", "表示"])
     captured = capsys.readouterr()
     assert "短縮名を保存した" in captured.out
-    assert "repository登録を更新した" not in captured.out
+    assert "リポジトリ登録を更新した" not in captured.out
 
 
 def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -384,7 +384,7 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
     before = (_shared(remote), git_repository.git_output(notes, "rev-parse", "HEAD"))
     writer.start()
     try:
-        assert contended.wait(), "共有設定の書き込みがworkerとの排他を取りに来なかった"
+        assert contended.wait(), "共有設定の書き込みがワーカーとの排他を取りに来なかった"
         assert writer.is_alive() and not events
         assert (_shared(remote), git_repository.git_output(notes, "rev-parse", "HEAD")) == before
     finally:

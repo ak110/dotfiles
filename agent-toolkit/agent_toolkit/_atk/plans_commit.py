@@ -173,7 +173,7 @@ def _require_regular(private_notes: pathlib.Path, saved_files: tuple[pathlib.Pat
                 f"保存先の記録が通常ファイルではありません: {saved_file}",
                 next_action=recover_from_failure(
                     component="記録の保存先",
-                    evidence="診断と管理repoの状態",
+                    evidence="診断と管理リポジトリの状態",
                     first_step=f"`git -C {private_notes} status`で保存先の状態を確認する",
                     retry="保存済みの内容を確認し、未反映の処理だけを再実行する",
                 ),

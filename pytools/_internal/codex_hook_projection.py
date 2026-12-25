@@ -3,9 +3,9 @@ import shlex
 from pathlib import Path
 from typing import Any, NamedTuple
 
-# hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、ホストはPreToolUse・
+# フックの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、ホストはPreToolUse・
 # UserPromptSubmit・Stopの終了コード2を遮断として扱う。
-# 起動の失敗で全操作が止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。
+# 起動の失敗で全操作が止まらないよう、非0を非遮断のフックエラー（終了コード1）へ変換する。
 # pyfltr: allow-comment(外部制約)
 HOOK_FAILURE_SUFFIX = " || exit 1"
 CODEX_HOOK_FAILURE_POLICY = {"onFailure": "continue"}
@@ -35,12 +35,12 @@ def local_codex_hook_manifest(content: str, launcher: Path | None = None) -> str
                 command = hook["command"]
                 if not isinstance(command, str) or " agent_toolkit/hook.py " not in command:
                     raise ValueError(
-                        f"Codex hookの起動コマンドをlocal用へ変換できません: {command!r}。"
+                        f"Codexフックの起動コマンドをlocal用へ変換できません: {command!r}。"
                         "agent-toolkit/hooks/hooks.jsonのcommandを確認し、"
                         "scripts/sync_codex_plugin_manifests.pyを再実行してください"
                     )
                 # local用はWindowsのCodexが使うシェルを公開文書で確かめられず、
-                # PowerShell 5.1では` || `が構文エラーになり全hookが常に失敗するため、
+                # PowerShell 5.1では` || `が構文エラーになり全フックが常に失敗するため、
                 # 末尾の変換を付けない。 pyfltr: allow-comment(判断の理由)
                 subcommand = command.removesuffix(HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1]
                 if launcher is None:
@@ -88,7 +88,7 @@ CODEX_INTERRUPT_TIMEOUT_SECONDS = 3
 
 
 class CodexHookProjection(NamedTuple):
-    """Claude向けの空matcher（全ツール対象）をそのまま配布すると、入力契約を確認していないCodexのツールでもhandlerが起動
+    """Claude向けの空matcher（全ツール対象）をそのまま配布すると、入力契約を確認していないCodexのツールでもハンドラーが起動
     するため、ツール名を限定する場合は明示する。
     Codexは上限を指定しない場合、およそ2,500トークンを超える`additionalContext`を退避する。
     pyfltr: allow-comment(外部制約)

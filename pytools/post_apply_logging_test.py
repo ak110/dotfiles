@@ -34,7 +34,7 @@ def test_persistent_log_redacts_plugin_output_only(capsys: pytest.CaptureFixture
         try:
             raise RuntimeError("Authorization: Basic fake-plugin-basic")
         except RuntimeError:
-            plugin_logger.exception("plugin失敗")
+            plugin_logger.exception("プラグイン失敗")
         return post_apply.run(steps=[])
 
     with pytest.raises(SystemExit) as result:

@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 import stat
+import sys
 import zlib
 from collections.abc import Generator, Iterable, Iterator
 
@@ -13,6 +14,7 @@ from agent_toolkit._atk import outcome, secret_values
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import message_format
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
@@ -183,6 +185,7 @@ def previewable(private_notes: pathlib.Path, filename: str, name: str) -> bool:
 
 
 def _contains_secret(data: bytes, catalog: secret_values.Catalog) -> bool:
+    """文字でないデータにだけ使う。 pyfltr: allow-comment(判断の理由)"""
     # 秘匿値の名前はASCIIなので、NULのないデータはUTF-16・32の秘匿値を含まない。
     # 大きな添付では検査の間に画面の応答も止まるため、結果の変わらない文字コードを省く。
     # pyfltr: allow-comment(判断の理由)
@@ -196,9 +199,45 @@ def _contains_secret(data: bytes, catalog: secret_values.Catalog) -> bool:
             text = data.decode(encoding)
         except UnicodeError:
             continue
-        if secret_values.contains(text, catalog):
+        if secret_values.redact_for_storage(text, catalog) != text:
             return True
     return False
+
+
+_NOT_TEXT = re.compile(r"[\0-\x07\x0b\x0e-\x1a\x1c-\x1f]")
+
+
+def mask(data: bytes, catalog: secret_values.Catalog) -> bytes:
+    """画像や書庫の中身を書き換えると壊れるため、文字のデータだけを伏せる。 pyfltr: allow-comment(判断の理由)"""
+    if raster_type(data) is not None:
+        return data
+    if b"\0" not in data:
+        # 文字コードを決めずに伏せるため、UTF-8として読めないバイトはそのまま残す。 pyfltr: allow-comment(判断の理由)
+        text = data.decode("utf-8", errors="surrogateescape")
+        masked = secret_values.redact_for_storage(text, catalog)
+        return data if masked == text else masked.encode("utf-8", errors="surrogateescape")
+    for encoding in ("utf-32-le", "utf-32-be", "utf-16-le", "utf-16-be"):
+        try:
+            text = data.decode(encoding)
+        except UnicodeError:
+            continue
+        if _NOT_TEXT.search(text):
+            continue
+        masked = secret_values.redact_for_storage(text, catalog)
+        if masked != text:
+            return masked.encode(encoding)
+    return data
+
+
+def has_marker(data: bytes) -> bool:
+    encodings = ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+    return any(message_format.SECRET_MARKER_PREFIX.encode(encoding) in data for encoding in encodings)
+
+
+def _report_masked(names: Iterable[str]) -> None:
+    if names := list(names):
+        # 値を標準出力へ返すコマンドの途中でも保存するため、標準エラーへ書く。 pyfltr: allow-comment(判断の理由)
+        print(f"{outcome.INFO_PREFIX}秘匿値を伏せて保存した: {'、'.join(names)}", file=sys.stderr)
 
 
 def _stored(root: pathlib.Path) -> int:
@@ -213,7 +252,9 @@ def _rejected(reason: str, *, next_action: str, check: Check = Check.MISTAKE) ->
 class Changes:
     added: Iterable[tuple[str, bytes]] = ()
     removed: Iterable[str] = ()
+    reports: bool = True
     paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
+    masked: list[str] = dataclasses.field(default_factory=list, init=False)
 
     @contextlib.contextmanager
     def applied(self, private_notes: pathlib.Path, filename: str) -> Generator[None]:
@@ -222,7 +263,7 @@ class Changes:
         removed = [_removable(existing, name) for name in self.removed]
         kept = [item for item in existing.values() if item not in removed]
         stored = _stored(folder.parent) - sum(path.stat().st_size for path in removed)
-        pending = _checked_additions(folder, kept, self.added, stored=stored)
+        pending, self.masked = _checked_additions(folder, kept, self.added, stored=stored)
         self.paths = [*pending, *removed]
         originals = {path: path.read_bytes() for path in removed}
         try:
@@ -237,6 +278,8 @@ class Changes:
             for path, data in originals.items():
                 atomic_write(path, data)
             raise
+        if self.reports:
+            _report_masked(self.masked)
 
     def relative_paths(self, private_notes: pathlib.Path) -> list[str]:
         return [path.relative_to(private_notes).as_posix() for path in self.paths]
@@ -261,11 +304,12 @@ def _removable(existing: dict[str, pathlib.Path], name: str) -> pathlib.Path:
 
 def _checked_additions(
     folder: pathlib.Path, existing: list[pathlib.Path], added: Iterable[tuple[str, bytes]], *, stored: int
-) -> dict[pathlib.Path, bytes]:
+) -> tuple[dict[pathlib.Path, bytes], list[str]]:
     total = stored
     current = sum(item.stat().st_size for item in existing)
     names = {item.name.casefold() for item in existing}
     pending: dict[pathlib.Path, bytes] = {}
+    masked: list[str] = []
     rename = "別の名前にして添付し直す"
     catalog: secret_values.Catalog | None = None
     for name, data in added:
@@ -275,6 +319,10 @@ def _checked_additions(
         if name.casefold() in names:
             raise _rejected(f"同名の添付がある: {name}", next_action=rename, check=Check.DATA)
         names.add(name.casefold())
+        catalog = catalog or secret_values.collect()
+        original = data
+        if len(data) <= _limit("file") and (data := mask(data, catalog)) != original:
+            masked.append(name)
         current += len(data)
         total += len(data)
         for kind, size in (("file", len(data)), ("item", current), ("total", total)):
@@ -283,15 +331,14 @@ def _checked_additions(
                     f"{name}を添付できない。現在の全WIの合計: {stored}バイト。{_limit_reason(kind, size, _limit(kind))}",
                     next_action=_LIMIT_ACTIONS[kind].format(name=name),
                 )
-        catalog = catalog or secret_values.collect()
-        if _contains_secret(data, catalog):
+        if (b"\0" in data or raster_type(data) is not None) and _contains_secret(data, catalog):
             raise _rejected(
-                f"添付に秘匿値が含まれる: {name}",
+                f"文字でない添付に秘匿値が含まれ、伏せられない: {name}",
                 next_action=f"{name}を外すか、秘匿値を除いたファイルを添付し直す",
                 check=Check.SECRET,
             )
         pending[folder / name] = data
-    return pending
+    return pending, masked
 
 
 def read_source(source: pathlib.Path) -> bytes:
@@ -353,6 +400,7 @@ def write_histories(
     dry_run: bool = False,
 ) -> list[str]:
     pending: dict[pathlib.Path, bytes] = {}
+    masked: list[str] = []
     catalog: secret_values.Catalog | None = None
     growth = 0
     stamp = now.astimezone(datetime.UTC).isoformat(timespec="seconds")
@@ -368,10 +416,11 @@ def write_histories(
         added = "".join(f"<!-- atk:history:{stamp} -->\n{section}\n" for section in sections).encode()
         if any(HISTORY_MARKER.search(section) for section in sections):
             raise ValueError(Check.MISTAKE.explain("経緯の区切り行が本文にあるため、行頭に空白を入れて再実行する"))
-        growth += len(added)
         catalog = catalog or secret_values.collect()
-        if _contains_secret(added, catalog):
-            raise ValueError(Check.SECRET.explain(f"添付に秘匿値が含まれる: {path.name}"))
+        if (hidden := mask(added, catalog)) != added:
+            added = hidden
+            masked.append(f"{filename}の経緯")
+        growth += len(added)
         pending[path] = previous + added
         for kind, size in (("file", len(pending[path])), ("item", sum(p.stat().st_size for p in existing) + len(added))):
             if size > _limit(kind):
@@ -397,4 +446,5 @@ def write_histories(
             else:
                 atomic_write(path, saved)
         raise
+    _report_masked(masked)
     return [path.relative_to(private_notes).as_posix() for path in pending]

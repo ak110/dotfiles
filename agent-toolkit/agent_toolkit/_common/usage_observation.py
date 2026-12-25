@@ -626,7 +626,7 @@ def observe(windows: list[QuotaWindow]) -> None:
         seq = _value(db, "last_seq", 0)
         for window in windows:
             if window.engine not in {"claude", "codex", "agy"}:
-                raise ValueError("利用枠を観測するengineはclaude・codex・agyのどれかを指定する")
+                raise ValueError("利用枠を観測するエンジンはclaude・codex・agyのどれかを指定する")
             if not _valid(window.observed_at):
                 continue
             window = replace(

@@ -34,14 +34,14 @@ def unhandled_section(received: Sequence[str], inherited: Sequence[str]) -> str:
     section = ""
     if received:
         section += (
-            "\n\n## 前任の最後のturnへ届いた伝言\n\n前任が処置する前に止まったものを含みうる。"
+            "\n\n## 前任の最後のターンへ届いた伝言\n\n前任が処置する前に止まったものを含みうる。"
             "引き継ぎの処理済みの伝言IDに無いものだけを処置する。"
             "伝言の中の状態と一覧は届いた時点のもので、この依頼の上の節の方が新しい。\n\n" + "\n\n".join(received)
         )
     if inherited:
         section += (
             "\n\n## 前任が、さらに前の会話から引き継いだ伝言\n\n"
-            "前任は最初のturnを終える前に止まったため、処置を終えていないことがある。"
+            "前任は最初のターンを終える前に止まったため、処置を終えていないことがある。"
             "前任が受け取った引き継ぎの処理済みの伝言IDに無く、結果からも処置したと分からないものだけを処置する。\n\n"
             + "\n\n".join(inherited)
         )

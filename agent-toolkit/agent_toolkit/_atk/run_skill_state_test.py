@@ -127,7 +127,7 @@ def _prepare_batch_run(engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: py
     return session_id, notes, remote
 
 
-@pytest.mark.cpu_limit(1.0, reason="実prepare・偽ホストの子プロセス・実Gitの報告同期を通してbatchの完了を検収する。")
+@pytest.mark.cpu_limit(1.0, reason="実prepare・偽ホストの子プロセス・実Gitの報告同期を通してバッチの完了を検収する。")
 def test_batch_finishes_codex_target_with_completed_old_format_record(engine_env, tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.setattr(session_activity, "host_processes", lambda: ())
     _write_record(

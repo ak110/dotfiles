@@ -76,7 +76,7 @@ def skip(reason: str) -> None:
                     f"理由: {reason}\n\n"
                     f"次の操作（{place.current()}で行う）: {_REFRESH}。取得できれば、次の判定から自動で始まります。\n"
                     "取得できない時は、`claude auth status`でログインの状態を確かめてください。\n"
-                    "この端末で週次の作業を使わない時は、有効な`weekly_*_auto_start`を`false`にすると止まります"
+                    "週次の作業を使わない時は、有効な`weekly_*_auto_start`を`false`にすると、全部の端末で止まります"
                     "（例: `atk config set weekly_meta_auto_start false`）。\n\n"
                     f"同じ見送りが続く間は、この報告を1回だけ出します。\n\n{marker}\n"
                 ],

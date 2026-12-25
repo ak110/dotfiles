@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(
     3.5,
-    reason=("実App Server/MCPの停止とregistryの整合を実プロセスで確認する。所有thread合計CPUのLinux観測最大1.864秒。"),
+    reason=("実App Server/MCPの停止とレジストリの整合を実プロセスで確認する。所有スレッド合計CPUのLinux観測最大1.864秒。"),
 )
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_close_reclaims_app_server_and_mcp_when_reader_and_term_stall(
@@ -90,7 +90,8 @@ async def test_close_reclaims_app_server_and_mcp_when_reader_and_term_stall(
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(
     2.0,
-    reason="実App Serverと短命な親から生じた子の所属回収を、snapshotの子の有無で確認する代表2状態。Windows CPU合計0.672秒。",
+    reason="実App Serverと短命な親から生じた子の所属回収を、"
+    "スナップショットの子の有無で確認する代表2状態。Windows CPU合計0.672秒。",
 )
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_stop_reclaims_late_descendant_with_short_lived_parent(
@@ -133,7 +134,7 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
                 except psutil.Error:
                     return False
 
-            # Windowsのvenvランチャーがholderの中間に入る場合も、snapshot上の直接の子を確認する。
+            # Windowsのvenvランチャーがholderの中間に入る場合も、スナップショット上の直接の子を確認する。
             # pyfltr: allow-comment(外部制約)
             snapshot_children = [pid for pid, ppid in snapshot.items() if ppid == spawner.pid and started_child(pid)]
             assert bool(snapshot_children) is snapshot_has_child

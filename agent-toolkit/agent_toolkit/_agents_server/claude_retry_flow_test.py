@@ -142,7 +142,7 @@ class _RetryCLI:
 
 
 def _retry(status: int = 429) -> Any:
-    # Claude Code 2.1.309のsystem/api_error→api_retry変換が返す形を実SDK parserへ渡す。 pyfltr: allow-comment(外部制約)
+    # Claude Code 2.1.309のsystem/api_error→api_retry変換が返す形を実SDKパーサーへ渡す。 pyfltr: allow-comment(外部制約)
     return parse_message(
         {
             "type": "system",

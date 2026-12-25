@@ -57,7 +57,7 @@ def test_alert_body_keeps_failure_diagnostics_and_trigger(monkeypatch: pytest.Mo
             "headSha": "old",
         }
         result = alerts.collect_github_ci_failures("github.com/owner/repo", "main", run_list_fn=lambda *_args: [run_record])
-        expected = ["起動契機: schedule", "失敗したstep: Run tests"]
+        expected = ["起動契機: schedule", "失敗したステップ: Run tests"]
     else:
         pipeline = {"id": 24, "status": "failed", "source": "push", "sha": "old"}
         result = alerts.collect_gitlab_ci_failures(

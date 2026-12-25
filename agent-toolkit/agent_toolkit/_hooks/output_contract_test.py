@@ -120,7 +120,9 @@ def _assert_context_fits_without_fallback(output: dict) -> None:
 )
 @pytest.mark.cpu_limit(
     1.5,
-    reason=("登録hook子を1回起動しイベントfixtureと公開Schemaを照合する最小起動（Linux限定再確認のCPU合計最大0.520秒）。"),
+    reason=(
+        "登録フック子を1回起動しイベントフィクスチャと公開Schemaを照合する最小起動（Linux限定再確認のCPU合計最大0.520秒）。"
+    ),
 )
 def test_registered_hook_output_matches_event_contract(
     host: str,
@@ -382,7 +384,7 @@ def test_codex_pretooluse_rejects_unsupported_universal_fields(output: dict[str,
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "実hook子を1回起動し各hostの公開応答Schemaを検証する。親の資料準備と子の回収を含む（Linux限定再確認の"
+        "実フック子を1回起動し各ホストの公開応答Schemaを検証する。親の資料準備と子の回収を含む（Linux限定再確認の"
         "CPU合計最大0.791秒）。"
     ),
 )

@@ -36,8 +36,8 @@ def test_check_junit_fails_only_on_skipped_path_tests(tmp_path: pathlib.Path) ->
     )
     problems = golden_paths.check_junit(_LEDGER, junit)
     assert len(problems) == 2
-    assert "経路wiの試験wi/add_test.pyがskipされた" in problems[0]
-    assert "経路wiの試験wi/sync_test.py::Sync::test_pushがskipされた" in problems[1]
+    assert "流れwiの試験wi/add_test.pyがスキップされた" in problems[0]
+    assert "流れwiの試験wi/sync_test.py::Sync::test_pushがスキップされた" in problems[1]
 
 
 def test_check_junit_command_reports_the_path_and_exits_1(tmp_path: pathlib.Path) -> None:
@@ -56,7 +56,7 @@ def test_check_junit_command_reports_the_path_and_exits_1(tmp_path: pathlib.Path
     )
 
     assert completed.returncode == 1
-    assert "経路loopの試験loop/run_test.py::test_runがskipされた" in completed.stderr
+    assert "流れloopの試験loop/run_test.py::test_runがスキップされた" in completed.stderr
 
 
 @pytest.mark.parametrize(

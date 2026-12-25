@@ -363,7 +363,7 @@ def test_cpu_report_preserves_outcomes_and_records_total(
     for recorded in (times, {}):
         item = cast(pytest.Item, Item())
         item.stash[pytest_cpu_budget._CPU_TIMES] = recorded
-        original = "元の診断" if outcome == "failed" else ("cpu_test.py", 1, "skip理由") if outcome == "skipped" else None
+        original = "元の診断" if outcome == "failed" else ("cpu_test.py", 1, "スキップ理由") if outcome == "skipped" else None
         report = pytest.TestReport(item.nodeid, ("cpu_test.py", 0, "test_cpu"), {}, outcome, original, "teardown")
         hook = pytest_plugin.pytest_runtest_makereport(item, cast(Any, None))
         next(hook)
@@ -534,7 +534,7 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
     automatic = gc.isenabled()
 
     gc.disable()
-    # snapshotは全スレッドの自動GCを数えるため、止めてから基準を取り、
+    # スナップショットは全スレッドの自動GCを数えるため、止めてから基準を取り、
     # 他のスレッドの実時間の自動GCを差分へ入れない。 pyfltr: allow-comment(外部制約)
     before = cpu_accounting.snapshot()
     try:
@@ -555,7 +555,7 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
         sys.modules.pop(name, None)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのsignal方式はPOSIXだけで使われる")
+@pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのシグナル方式はPOSIXだけで使われる")
 def test_timeout_during_gc_accounting_still_stops_test(tmp_path: pathlib.Path) -> None:
     (tmp_path / "gc_timeout_test.py").write_text(
         "import time\n"

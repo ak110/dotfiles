@@ -112,7 +112,7 @@ def build_notice(session_id: str) -> QueueNotice | None:
             current = live.get(_STATE_KEY, {})
             same_index = current.get("notes") == str(notes) and stamp == current.get("stamp")
             if same_index:
-                # 投入元の終了・受領はindexを変更しないため、前回保留した回答の宛先だけ判定し直す。
+                # 投入元の終了・受領はインデックスを変更しないため、前回保留した回答の宛先だけ判定し直す。
                 # pyfltr: allow-comment(判断の理由)
                 result: dict[str, list[str]] = {}
                 answers = current.get("pending_answers", {})

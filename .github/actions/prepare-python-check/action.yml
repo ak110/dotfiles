@@ -11,7 +11,7 @@ runs:
   using: composite
   steps:
     - name: safe.directory の設定
-      # containerのrootとcheckoutの所有者が異なるため、後続のGit呼び出しを許可する。
+      # コンテナーのrootユーザーとチェックアウトの所有者が異なるため、後続のGit呼び出しを許可する。
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       shell: bash
     - name: ネイティブ依存インストール

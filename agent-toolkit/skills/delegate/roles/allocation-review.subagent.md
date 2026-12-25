@@ -18,7 +18,7 @@ skills: []
 - agyはモデルの系統ごとに判断し、Gemini Modelsの枠は日本語の執筆に残す。
   ほかの用途では別の系統を先に並べる。
   Gemini Heliumは、その工程の既定にあり、使えて、執筆の分を残しても余裕があるときだけ、ほかの用途にも少量使ってよい。
-- 工程の`candidates`は、その工程の既定のモデル系列（配布版の`agent_toolkit/_atk/config_settings.py`の`MODEL_DEFAULTS`）から選ぶ。
+- 工程の`candidates`は、その工程の既定のモデル系列（配布版の`agent_toolkit/_atk/config_keys.py`の`MODEL_DEFAULTS`）から選ぶ。
   系列の比べ方は`config_resolution.py`の`model_family`が決め、agyはモデル名の一致で選ぶ。
   一覧にあるだけのモデルは配分できない。
 - `execute`の`claude:sonnet[1m]`は、オーケストレーターが対象のレーンを選んで名指しする候補なので、判断の`candidates`には入れない（省いた既定の系列は末尾へ補われる）。

@@ -301,7 +301,7 @@ def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
 
 async def _start_and_record(tmp_path, monkeypatch, record_body, engine: str, name: str, **start_args: Any) -> None:
     assert plugin_root.SERVER_PLUGIN_ROOT.resolve() == PLUGIN_ROOTS["agent-toolkit"].resolve(), (
-        f"agents_serverの配布物rootが検証対象のworktreeでない: {plugin_root.SERVER_PLUGIN_ROOT}"
+        f"agents_serverの配布物ルートが検証対象のworktreeでない: {plugin_root.SERVER_PLUGIN_ROOT}"
     )
     project = tmp_path / "project"
     project.mkdir()

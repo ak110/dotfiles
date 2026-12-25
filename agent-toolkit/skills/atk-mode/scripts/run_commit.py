@@ -1,4 +1,4 @@
-"""POSIXのgit commitを有限実行し、中断時はhookの復元と所有子孫の回収を待つ。"""
+"""POSIXのgit commitを有限実行し、中断時はフックの復元と所有子孫の回収を待つ。"""
 
 from __future__ import annotations
 
@@ -244,7 +244,7 @@ def _term_as_interrupt(_number: int, _frame: object) -> None:
 
 
 _USAGE_EXAMPLE = (
-    "atk run-script commit-with-timeout -- -C <commit先の作業ツリーの絶対パス> --timeout <秒> -- <git commitの引数>"
+    "atk run-script commit-with-timeout -- -C <コミット先の作業ツリーの絶対パス> --timeout <秒> -- <git commitの引数>"
 )
 
 
@@ -255,13 +255,13 @@ def _describe_target(repository: pathlib.Path) -> str | None:
     branch = git_command.run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repository, capture_output=True, text=True)
     head = git_command.run(["log", "-1", "--format=%h %s"], cwd=repository, capture_output=True, text=True)
     branch_text = branch.stdout.strip() if branch.returncode == 0 else "なし（detached HEAD）"
-    head_text = head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else "なし（最初のcommit）"
-    return f"commit先: {top.stdout.strip()}（branch: {branch_text}、HEAD: {head_text}）"
+    head_text = head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else "なし（最初のコミット）"
+    return f"コミット先: {top.stdout.strip()}（ブランチ: {branch_text}、HEAD: {head_text}）"
 
 
 def _resolve_repository(value: str | None) -> tuple[pathlib.Path, str] | str:
     if value is None:
-        return "commit先の作業ツリーが指定されていない。作業ディレクトリの取り違えを防ぐため`-C`が必須"
+        return "コミット先の作業ツリーが指定されていない。作業ディレクトリの取り違えを防ぐため`-C`が必須"
     repository = pathlib.Path(value)
     if not repository.is_absolute():
         return f"`-C`の値（{value}）が絶対パスでない"
@@ -279,12 +279,12 @@ def _parser() -> argparse.ArgumentParser:
         "-C",
         dest="repository",
         metavar="PATH",
-        help="commit先の作業ツリーの絶対パス（必須。作業ディレクトリには依存しない）",
+        help="コミット先の作業ツリーの絶対パス（必須。作業ディレクトリには依存しない）",
     )
     parser.add_argument(
         "--timeout",
         required=True,
-        help=f"commit先の確認と実行枠の順番待ちを含むcommit全体の時間上限（正の有限秒数）。到達後に退避の復元を最大{_SESSION_HANG_SECONDS:.0f}秒待つ",
+        help=f"コミット先の確認と実行枠の順番待ちを含むコミット全体の時間上限（正の有限秒数）。到達後に退避の復元を最大{_SESSION_HANG_SECONDS:.0f}秒待つ",
     )
     parser.add_argument("commit_args", nargs=argparse.REMAINDER, help="--の後にgit commitの引数を指定する")
     return parser
@@ -294,12 +294,12 @@ def main(argv: list[str] | None = None) -> int:
     arguments_in = sys.argv[1:] if argv is None else argv
     parser = _parser()
     parser.parse_args(arguments_in)
-    # argparseが受け付ける省略形や重複のうち、hookがcommitと読まない形を実行しないよう、
-    # hookと同じ関数で分け直す。 pyfltr: allow-comment(判断の理由)
+    # argparseが受け付ける省略形や重複のうち、フックがコミットと読まない形を実行しないよう、
+    # フックと同じ関数で分け直す。 pyfltr: allow-comment(判断の理由)
     parsed = git_invocation.parse_commit_with_timeout(arguments_in)
     if parsed is None:
         parser.error(
-            f"引数は`-C <パス>`と`--timeout <秒>`を1回ずつ並べ、`--`の後にcommitの引数を続ける。実行例: {_USAGE_EXAMPLE}"
+            f"引数は`-C <パス>`と`--timeout <秒>`を1回ずつ並べ、`--`の後にコミットの引数を続ける。実行例: {_USAGE_EXAMPLE}"
         )
     try:
         timeout = float(parsed.timeout)
@@ -316,9 +316,9 @@ def main(argv: list[str] | None = None) -> int:
             resolved = _resolve_repository(parsed.repository)
     except subprocess.TimeoutExpired:
         next_action.report_failure(
-            f"commit先（{parsed.repository}）の確認中に時間上限（{timeout:g}秒）に達した。commitは開始していない",
+            f"コミット先（{parsed.repository}）の確認中に時間上限（{timeout:g}秒）に達した。コミットは開始していない",
             next_action=(
-                "commit先の作業ツリーで`git rev-parse --show-toplevel`が応答するかを確かめてから、同じcommitを再実行する"
+                "コミット先の作業ツリーで`git rev-parse --show-toplevel`が応答するかを確かめてから、同じコミットを再実行する"
             ),
         )
         return 124
@@ -326,8 +326,8 @@ def main(argv: list[str] | None = None) -> int:
         resolved = f"`-C`の値（{parsed.repository}）の作業ツリーを確かめられない: {error}"
     if isinstance(resolved, str):
         next_action.report_failure(
-            f"{resolved}。commitは開始していない",
-            next_action=f"commit先を絶対パスで指定して再実行する: {_USAGE_EXAMPLE}",
+            f"{resolved}。コミットは開始していない",
+            next_action=f"コミット先を絶対パスで指定して再実行する: {_USAGE_EXAMPLE}",
         )
         return 2
     repository, target_line = resolved
@@ -347,8 +347,8 @@ def main(argv: list[str] | None = None) -> int:
             skip_outer_slot = False
         if time.monotonic() >= deadline:
             next_action.report_failure(
-                "Gitの起動前に時間上限に達した。commitは開始していない",
-                next_action="hookの確認にかかる時間を確かめてから、同じcommitを再実行する",
+                "Gitの起動前に時間上限に達した。コミットは開始していない",
+                next_action="フックの確認にかかる時間を確かめてから、同じコミットを再実行する",
             )
             return 124
         slot = (
@@ -359,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
                 should_abort=lambda: time.monotonic() >= deadline,
                 priority=delegated_session.slot_priority(os.environ),
                 on_wait=slot_wait_notice.notifier(
-                    "atk run-script commit-with-timeout", "commitを開始する", "待機時間は`--timeout`の上限に含まれる"
+                    "atk run-script commit-with-timeout", "コミットを開始する", "待機時間は`--timeout`の上限に含まれる"
                 ),
             )
         )
@@ -379,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
                 _interrupt(process)
                 next_action.report_failure(
                     f"Gitの起動後に時間上限（{timeout:.0f}秒）に達した",
-                    next_action="hookの実行枠待ちと処理の出力、未ステージ差分が復元されたことを確認してから再実行する",
+                    next_action="フックの実行枠待ちと処理の出力、未ステージ差分が復元されたことを確認してから再実行する",
                 )
                 return 124
             except KeyboardInterrupt:
@@ -393,13 +393,13 @@ def main(argv: list[str] | None = None) -> int:
             raise
 
         next_action.report_failure(
-            f"実行枠の順番待ちのまま時間上限（{timeout:.0f}秒）に達した。commitは開始していない",
-            next_action="実行枠を保持している検証の終了を待つか、上限を延ばして同じcommitを再実行する",
+            f"実行枠の順番待ちのまま時間上限（{timeout:.0f}秒）に達した。コミットは開始していない",
+            next_action="実行枠を保持している検証の終了を待つか、上限を延ばして同じコミットを再実行する",
         )
         return 124
     except (OSError, process_tree.ReclaimError) as error:
         next_action.report_failure(
-            str(error), next_action="表示された所有プロセスとhookの退避を確認し、回収・復元後に同じcommitを再実行する"
+            str(error), next_action="表示された所有プロセスとフックの退避を確認し、回収・復元後に同じコミットを再実行する"
         )
         return 125
     finally:

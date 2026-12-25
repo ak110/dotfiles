@@ -108,16 +108,16 @@ def _git_value(repo: pathlib.Path, *arguments: str, runner: Runner = subprocess.
     value = run_command(("git", "-C", repo, *arguments), runner=runner).stdout.strip()
     if not value:
         raise UpgradeCheckError(
-            f"Gitが値を返さなかった: {arguments!r}。git logで対象commitと履歴を確認し、"
-            "浅いcloneならgit fetch --unshallowで履歴を取得して検証を再実行する。"
+            f"Gitが値を返さなかった: {arguments!r}。git logで対象コミットと履歴を確認し、"
+            "浅いクローンならgit fetch --unshallowで履歴を取得して検証を再実行する。"
         )
     return value
 
 
 def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> str:
-    """更新元にする旧版の公開commitを、公開履歴の第一親から選ぶ。
+    """更新元にする旧版の公開コミットを、公開履歴の第一親から選ぶ。
 
-    第一親だけをたどるのは、配布されなかった取り込み前のcommitを旧版の候補から除くためである。
+    第一親だけをたどるのは、配布されなかった取り込み前のコミットを旧版の候補から除くためである。
     pyfltr: allow-comment(判断の理由)
     """
     timestamp = int(_git_value(repo, "show", "-s", "--format=%ct", current_oid, runner=runner))
@@ -133,9 +133,9 @@ def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner =
 
 
 def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
-    """Windowsの検証で更新元にする旧版の公開commitを選ぶ。
+    """Windowsの検証で更新元にする旧版の公開コミットを選ぶ。
 
-    作業ブランチのpushでは、現在のcommitの祖先にある公開版から選ぶ。
+    作業ブランチのプッシュでは、現在のコミットの祖先にある公開版から選ぶ。
     分岐後の公開を取り込んでいない作業ブランチでも検証できるようにするためである。
     pyfltr: allow-comment(判断の理由)
     """
@@ -174,15 +174,15 @@ def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runn
         raise UpgradeCheckError(
             Check.MISTAKE.explain(
                 f"更新元{old_oid}が更新先{current_oid}の祖先ではない。"
-                "masterのリリースが更新先のbranchへ取り込まれていないと、配布物のバージョンが更新元より下がる。"
+                "masterのリリースが更新先のブランチへ取り込まれていないと、配布物のバージョンが更新元より下がる。"
                 "リリースの取り込み漏れなら統合先のworktreeで"
                 f"atk run-script merge-release -- --target-worktree <統合先> --release-head {old_oid}を実行し、"
-                "取り込んだcommitで検証を再実行する。意図した更新元なら更新先の祖先を--old-refへ指定する"
+                "取り込んだコミットで検証を再実行する。意図した更新元なら更新先の祖先を--old-refへ指定する"
             )
         )
     raise UpgradeCheckError(
         f"更新元と更新先の関係を判定できなかった（終了コード{result.returncode}）: {command!r}: {result.stderr.strip()}。"
-        "git logで両commitが手元にあるかを確かめ、浅いcloneならgit fetch --unshallowで履歴を取得して検証を再実行する。"
+        "git logで両コミットが手元にあるかを確かめ、浅いクローンならgit fetch --unshallowで履歴を取得して検証を再実行する。"
     )
 
 
@@ -206,7 +206,7 @@ def verify_updated_oid(actual_oid: str, expected_oid: str) -> None:
         raise UpgradeCheckError(
             Check.MISTAKE.explain(
                 f"更新後HEADが現行HEADと一致しない: expected={expected_oid} actual={actual_oid}。"
-                "成功として扱わず、git pull工程のログと両commit IDを添えてdotfilesの作者へ報告する。"
+                "成功として扱わず、git pull工程のログと両コミットIDを添えてdotfilesの作者へ報告する。"
             )
         )
 
@@ -232,8 +232,8 @@ def run_upgrade_check(
     keep_verification_root: bool = False,
     old_ref: str | None = None,
 ) -> None:
-    r"""`keep_verification_root`は、job終了時に破棄される使い捨てのCI runnerで検証rootの削除を省く。
-    Windowsでは導入物を含む検証rootの削除だけで約1分を要するためである。 pyfltr: allow-comment(判断の理由)
+    r"""`keep_verification_root`は、ジョブ終了時に破棄される使い捨てのCIランナーで検証ルートの削除を省く。
+    Windowsでは導入物を含む検証ルートの削除だけで約1分を要するためである。 pyfltr: allow-comment(判断の理由)
     """
     if (platform_name == "windows" or sys.platform == "win32") and not (
         os.environ.get("GITHUB_ACTIONS") == "true"
@@ -263,7 +263,7 @@ def run_upgrade_check(
     if old_oid == current_oid:
         raise UpgradeCheckError(
             Check.MISTAKE.explain(
-                "更新元と更新先が同じcommitのため更新を検証できない。更新先より前のコミットを指定してください。"
+                "更新元と更新先が同じコミットのため更新を検証できない。更新先より前のコミットを指定してください。"
             )
         )
     require_ancestor(source_repo, old_oid, current_oid, runner=runner)
@@ -325,10 +325,10 @@ def verify_upgrade_inputs(
         registered = json.loads(settings["repositories"])["github.com/ak110/dotfiles"]["path"]
     except (KeyError, OSError, ValueError, TypeError) as error:
         raise UpgradeCheckError(
-            Check.DATA.explain(f"検証用のcheckout登録を確認できない: {config}。更新を起動しない。")
+            Check.DATA.explain(f"検証用のチェックアウト登録を確認できない: {config}。更新を起動しない。")
         ) from error
-    if require_inside(root, "checkout登録", registered) != checkout:
-        raise UpgradeCheckError(Check.DATA.explain(f"検証用のcheckoutと登録が一致しない: {config}。更新を起動しない。"))
+    if require_inside(root, "チェックアウト登録", registered) != checkout:
+        raise UpgradeCheckError(Check.DATA.explain(f"検証用のチェックアウトと登録が一致しない: {config}。更新を起動しない。"))
     branch = run_command(("git", "symbolic-ref", "HEAD"), cwd=checkout, env=env, runner=runner).stdout.strip()
     if branch != f"refs/heads/{_BRANCH}":
         raise UpgradeCheckError(Check.DATA.explain(f"検証用でないGitのブランチ: {branch}。更新を起動しない。"))
@@ -363,7 +363,7 @@ def verify_upgrade_inputs(
     env["UV_PYTHON"] = str(require_inside(install_dir, "Python", python))
 
 
-# 単独起動で`agent_toolkit`をimportせず、`_common/service_distribution.py`の`NAMESPACE_NAME`をコピーする。
+# 単独起動で`agent_toolkit`をインポートせず、`_common/service_distribution.py`の`NAMESPACE_NAME`をコピーする。
 # pyfltr: allow-comment(連動先)
 _SERVICE_NAMESPACE = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
 
@@ -430,7 +430,7 @@ def _run_isolated_upgrade(
 ) -> None:
     with tempfile.TemporaryDirectory(prefix="update-dotfiles-upgrade-", delete=False) as temp_name:
         if keep_verification_root:
-            print(f"検証rootを削除せずに残す: {temp_name}")
+            print(f"検証ルートを削除せずに残す: {temp_name}")
         try:
             _perform_isolated_upgrade(
                 source_repo,
@@ -449,7 +449,7 @@ def _run_isolated_upgrade(
             except (UpgradeCheckError, OSError, psutil.Error) as error:
                 original = f"。元の診断: {original_error}" if original_error is not None else ""
                 raise UpgradeCheckError(
-                    f"管理サービスの回収に失敗したため検証rootを保持: {temp_name}: {error}{original}"
+                    f"管理サービスの回収に失敗したため検証ルートを保持: {temp_name}: {error}{original}"
                 ) from error
             if not keep_verification_root:
                 shutil.rmtree(temp_name)
@@ -475,7 +475,7 @@ def _perform_isolated_upgrade(
     run_command(("git", "clone", "--branch", _BRANCH, bare_repo, checkout), runner=runner)
     env = isolated_environment(home, pathlib.Path(uv_path), platform_name, temp_root)
     verify_upgrade_environment(temp_root.resolve(), env, platform_name)
-    # 更新元のlockに対応するwheelがないPythonをuvが選ばないよう、初期適用だけ固定する。
+    # 更新元のロックに対応するwheelがないPythonをuvが選ばないよう、初期適用だけ固定する。
     # pyfltr: allow-comment(判断の理由)
     initial_env = dict(env)
     if (pin := old_python_pin(source_repo, old_oid, runner=runner)) is not None:
@@ -505,7 +505,7 @@ def _perform_isolated_upgrade(
     try:
         apply_old_version(1)
     except UpgradeCheckError as first_error:
-        # 更新元の並行起動の競合は検証対象で直せないため、同じ検証homeで1回だけ再試行する。
+        # 更新元の並行起動の競合は検証対象で直せないため、同じ検証ホームで1回だけ再試行する。
         # pyfltr: allow-comment(判断の理由)
         print(
             redact_secrets(
@@ -546,7 +546,7 @@ def _perform_isolated_upgrade(
 
 
 def release_tags(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> frozenset[str]:
-    """検証対象のcommitのランチャーとstatusLineに対応する配布タグを返す。
+    """検証対象のコミットのランチャーとstatusLineに対応する配布タグを返す。
 
     配布物はCIの成功後にリリースのワークフローが公開するため、同じCIの検証の時点では存在しない場合がある。
     このタグだけを探して見つからない案内に限り、更新の失敗と区別する。 pyfltr: allow-comment(判断の理由)
@@ -563,11 +563,11 @@ def main() -> int:
     parser.add_argument("--repo", type=pathlib.Path, default=pathlib.Path.cwd())
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--windows-ci", nargs=2, metavar=("EVENT", "BRANCH"), help="WindowsのCIで更新元を選ぶ")
-    source.add_argument("--old-ref", help="更新元のcommit。省略時は更新先の72時間前までにmasterで公開した最新のcommit")
+    source.add_argument("--old-ref", help="更新元のコミット。省略時は更新先の72時間前までにmasterで公開した最新のコミット")
     parser.add_argument(
         "--keep-verification-root",
         action="store_true",
-        help="検証rootを削除せずに終了する。job終了時に破棄される使い捨てのCI runnerだけで指定する",
+        help="検証ルートを削除せずに終了する。ジョブ終了時に破棄される使い捨てのCIランナーだけで指定する",
     )
     args = parser.parse_args()
     try:

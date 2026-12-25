@@ -304,7 +304,7 @@ async def test_windows_daemon_record_without_process_identity_keeps_recovery(pee
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
-        "proxyの終了後もpipeが開いている間に終了しても、pipeのtransportを閉じてから終える。"
+        "プロキシの終了後もパイプが開いている間に終了しても、パイプのトランスポートを閉じてから終える。"
         + " 実CLIのプロセス境界で世代交代を含む終了経路を確認する。"
     ),
 )
@@ -339,7 +339,7 @@ async def test_tui_connection_reset_on_exit_keeps_exit_status(peer: _Peer) -> No
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
-        "--cdを省いた起動でも、管理daemonのcwdではなく起動したディ"
+        "--cdを省いた起動でも、管理デーモンのcwdではなく起動したディ"
         + "レクトリで会話を始める。 実CLIのプロセス境界で引数/入力/終了状態"
         + "と同じ仕事の再開を確認する。Windows同群CPU最大1.313秒。"
     ),
@@ -360,7 +360,7 @@ async def test_public_launcher_passes_launch_directory_without_cd(peer: _Peer) -
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
-        "委譲の印を持つ親から起動した管理daemonの子環境を、実CLIのプロセス境界で確かめる。" + "Windows同群CPU最大1.313秒。"
+        "委譲の印を持つ親から起動した管理デーモンの子環境を、実CLIのプロセス境界で確かめる。" + "Windows同群CPU最大1.313秒。"
     ),
 )
 @pytest.mark.asyncio

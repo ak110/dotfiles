@@ -104,7 +104,7 @@ def _normalized_link_path(path: Path) -> str:
 
 def _create_link(dest: Path, target: Path) -> None:
     if sys.platform == "win32":
-        import _winapi  # noqa: PLC0415 -- Windows専用、Linux環境では import 不可
+        import _winapi  # noqa: PLC0415 -- Windows専用、Linux環境ではインポート不可
 
         _winapi.CreateJunction(str(target), str(dest))
     else:

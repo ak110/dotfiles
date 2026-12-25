@@ -97,7 +97,7 @@ async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harnes
     1.5,
     reason=(
         "初期接続または初期取得を保留している間は測定へ進まず、解放後の可視化更新を検証できる。実ブラウザ"
-        "ーの観測とtrace回収が必要（CPU最大実測0.600秒）。"
+        "ーの観測とトレース回収が必要（CPU最大実測0.600秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -134,7 +134,7 @@ async def test_initial_screen_acquisition_is_consumed_before_observation(
     1.5,
     reason=(
         "対象画面の可視化経路を無効にすると、別画面や初期取得の成功だけでは更新を受理しない。実ブラウザー"
-        "の観測とtrace回収が必要（CPU最大実測0.509秒）。"
+        "の観測とトレース回収が必要（CPU最大実測0.509秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -282,8 +282,8 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
-        "通知もheartbeatも届かない時間が閾値を超えると、3画面とも再接続して一覧を取り直す。実ブ"
-        "ラウザーの観測とtrace回収が必要（CPU最大実測0.521秒）。"
+        "通知もハートビートも届かない時間が閾値を超えると、3画面とも再接続して一覧を取り直す。実ブ"
+        "ラウザーの観測とトレース回収が必要（CPU最大実測0.521秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -548,9 +548,12 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
             break
     assert failed >= before + 3
     offline = False
-    async with page.expect_response(lambda response: read in response.url and response.ok):
-        # 一度に進めると、失敗を受け取る前に時計が進み終わり、やり直しが始まらないことがある。 pyfltr: allow-comment(判断の理由)
-        for _ in range(25):
+    async with page.expect_response(lambda response: read in response.url and response.ok) as answer:
+        # 失敗の知らせが遅れて届く環境では、その間に時計が進み、やり直しの間隔が12秒以上へ延びていることがある。
+        # 回数を決めて進めると、やり直しの前に時計が止まるため、応答が届くまで進める。 pyfltr: allow-comment(判断の理由)
+        for _ in range(120):
             await page.clock.run_for(300)
+            if answer.is_done():
+                break
     await page.clock.run_for(8_000)
     await expect(status).to_be_hidden()

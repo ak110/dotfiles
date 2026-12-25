@@ -1,10 +1,10 @@
-"""重要経路の一覧（`scripts/golden_paths.json`）を読み、経路の試験がCIでskipされていないかを確かめる。
+"""主要な流れの一覧（`scripts/golden_paths.json`）を読み、流れの試験がCIでスキップされていないかを確かめる。
 
-一覧の各経路は、持ち主のファイルのglob（`owners`）と経路を確かめる試験のpytest node ID（`tests`）を持つ。
-複数の経路が使うファイルは`shared`に置く。
+一覧のそれぞれの流れは、持ち主のファイルのglob（`owners`）と流れを確かめる試験のpytest node ID（`tests`）を持つ。
+複数の流れが使うファイルは`shared`に置く。
 
-`check-junit`はpytestのJUnit XMLから経路の試験の結果を読み、skipされた試験があれば、
-経路の識別子と直し方を示して終了1で失敗する。CIは試験を分割するため、1つのJUnitに現れない試験は問わない。
+`check-junit`はpytestのJUnit XMLから流れの試験の結果を読み、スキップされた試験があれば、
+流れの識別子と直し方を示して終了1で失敗する。CIは試験を分割するため、1つのJUnitに現れない試験は問わない。
 一覧が指す試験の不在は、`golden_paths_invariant_test.py`が失敗にする。
 """
 
@@ -25,8 +25,8 @@ else:
 
 LEDGER_PATH = "scripts/golden_paths.json"
 _FIX = (
-    "直し方: 一覧（scripts/golden_paths.json）の経路の`tests`が実在する試験を指すように直すか、"
-    "試験のskipの条件を外してCIのLinuxで実行されるようにする。"
+    "直し方: 一覧（scripts/golden_paths.json）の流れの`tests`が実在する試験を指すように直すか、"
+    "試験のスキップの条件を外してCIのLinuxで実行されるようにする。"
 )
 
 
@@ -54,11 +54,11 @@ def load(root: pathlib.Path) -> Ledger | None:
     paths = []
     for identifier, entry in data["paths"].items():
         if not isinstance(entry, dict):
-            raise ValueError(Check.MISTAKE.explain(f"{LEDGER_PATH}: 経路{identifier}が対応表でない"))
+            raise ValueError(Check.MISTAKE.explain(f"{LEDGER_PATH}: 流れ{identifier}が対応表でない"))
         owners, tests = entry.get("owners"), entry.get("tests")
         if not _strings(owners) or not _strings(tests):
             raise ValueError(
-                Check.MISTAKE.explain(f"{LEDGER_PATH}: 経路{identifier}の`owners`と`tests`は空でない文字列の配列にする")
+                Check.MISTAKE.explain(f"{LEDGER_PATH}: 流れ{identifier}の`owners`と`tests`は空でない文字列の配列にする")
             )
         paths.append(GoldenPath(identifier, tuple(owners), tuple(tests)))
     shared = data.get("shared", [])
@@ -116,21 +116,21 @@ def check_junit(ledger: Ledger, junit: pathlib.Path) -> list[str]:
         for spec in golden.tests:
             skipped = [case.name for case in cases if case.skipped and _case_matches(spec, case)]
             if skipped:
-                problems.append(f"経路{golden.identifier}の試験{spec}がskipされた（{', '.join(skipped)}）。{_FIX}")
+                problems.append(f"流れ{golden.identifier}の試験{spec}がスキップされた（{', '.join(skipped)}）。{_FIX}")
     return problems
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    check = sub.add_parser("check-junit", help="経路の試験がJUnit XMLでskipされていないか確かめる")
+    check = sub.add_parser("check-junit", help="流れの試験がJUnit XMLでスキップされていないか確かめる")
     check.add_argument("junit", type=pathlib.Path, help="pytestのJUnit XML")
     args = parser.parse_args()
     root = pathlib.Path.cwd()
     try:
         ledger = load(root)
     except ValueError as error:
-        print(f"重要経路の一覧を読めない: {error}", file=sys.stderr)
+        print(f"主要な流れの一覧を読めない: {error}", file=sys.stderr)
         return 1
     if ledger is None:
         return 0
@@ -140,7 +140,7 @@ def main() -> int:
     if problems:
         print(Check.MISTAKE, file=sys.stderr)
         return 1
-    print(f"重要経路の試験: {len(ledger.paths)}経路の結果を確かめた", file=sys.stderr)
+    print(f"主要な流れの試験: {len(ledger.paths)}つの流れの結果を確かめた", file=sys.stderr)
     return 0
 
 

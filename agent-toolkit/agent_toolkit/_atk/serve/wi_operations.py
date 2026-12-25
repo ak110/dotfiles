@@ -48,13 +48,14 @@ from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
+from agent_toolkit._atk.wi.mutations.destination import set_destination
 from agent_toolkit._atk.wi.mutations.priority import set_priority
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import listing as wi_listing
 
 _WEB_LOCK_TIMEOUT = 30.0
-"""定期同期のfetch・pushや他の`atk`プロセスが保持する区間は、低速な環境では数秒から十数秒に及ぶ。
+"""定期同期のフェッチ・プッシュや他の`atk`プロセスが保持する区間は、低速な環境では数秒から十数秒に及ぶ。
 待機を短くすると、競合しただけの保存が「別の操作が進行中です」で失敗するため長めに取る。
 pyfltr: allow-comment(判断の理由)
 """
@@ -101,9 +102,9 @@ def saved_commit_failure_message(root: pathlib.Path, operation: str) -> str:
     else:
         saved = "変更はこのホストのファイルへ保存済み"
     return (
-        f"{saved}。commitに失敗したため他ホストへは反映していない。"
+        f"{saved}。コミットに失敗したため他ホストへは反映していない。"
         f"`{_git_status_command(root.resolve())}`で差分を確認し、"
-        "失敗原因を解消してから`atk wi commit`でcommitとpushを完了してください。"
+        "失敗原因を解消してから`atk wi commit`でコミットとプッシュを完了してください。"
     )
 
 
@@ -412,6 +413,9 @@ class Operations:
     def set_priority(self, state: str, filename: str, priority: str, expected_content: str) -> bool:
         return set_priority(self.private_notes, state, filename, priority, expected_content, storage=self._storage)
 
+    def set_destination(self, state: str, filename: str, target_repo: str, expected_content: str) -> bool:
+        return set_destination(self.private_notes, state, filename, target_repo, expected_content, storage=self._storage)
+
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         if state not in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}:
             raise WebApiInputError("ユーザーコメントを編集できる状態はinboxまたはholdだけです")
@@ -493,6 +497,7 @@ class Operations:
             confirm_plan=confirm_plan,
             resolve_draft_links=False,
             attachment_changes=attachment_changes,
+            allow_undecided=True,
         )
 
     def add_batch(self, text: str) -> BatchResult:

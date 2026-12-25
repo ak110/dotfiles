@@ -10,7 +10,7 @@
 
 - モデルを替える時は`--model <名前>`か`-m <名前>`を付ける
 - 先頭に`--full`を付けると、止めているApps・リモートプラグイン・画像生成などを有効にして起動する
-- ランチャーと`codex-medium`・`codex-xhigh`・`dotfiles-codex`で始めた会話は、Codexのdaemonが再起動しても続きから再開する
+- ランチャーと`codex-medium`・`codex-xhigh`・`dotfiles-codex`で始めた会話は、Codexのデーモンが再起動しても続きから再開する
 
 起動ごとの接続の選び方は[起動ごとに接続を選ぶ](connections.md#起動ごとに接続を選ぶ)にある。
 
@@ -46,13 +46,13 @@ process-loopが動いていれば、[止めて再開する](process-loop.md#止�
 ## 更新を反映する
 
 `update-dotfiles`を実行した後、新しいセッションを開く。
-古いプラグインを使うdaemonは、Codexの会話と作業がない時に`update-dotfiles`が再起動する。
+古いプラグインを使うデーモンは、Codexの会話と作業がない時に`update-dotfiles`が再起動する。
 すぐ切り替えたい時は、Codexの会話を終えてからCodex以外の端末で`codex-daemon-restart`を実行する。
 会話か作業が残っていると、相手を示して見送る。
 
 ## 困った時
 
-### `codex-daemon-restart`が失敗してdaemonが止まった
+### `codex-daemon-restart`が失敗してデーモンが止まった
 
 `codex app-server daemon start`で起動し、`codex app-server daemon version`で動いていることを確かめる。
 

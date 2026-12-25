@@ -5,12 +5,12 @@ on:
       - '*'
     branches:
       - '**'
-      # 引き渡しの枝は、pushの前とマージキューの候補で検証する。
+      # 引き渡しのブランチは、プッシュの前とマージキューの候補で検証する。
       - '!handoff/**'
   pull_request:
     branches:
       - master
-# リポジトリの既定は書き込みの権限のため、jobごとの指定が無いjobへ読み取りだけを与える。
+# リポジトリの既定は書き込みの権限のため、ジョブごとの指定が無いジョブへ読み取りだけを与える。
 # actions: readは、過去のCIの結果の照会と、同じrunの試験の結果（artifact）の取得に使う。
 permissions:
   actions: read
@@ -27,12 +27,12 @@ jobs:
       actions: read
       contents: read
     env:
-      # 結果のまとめは、masterの必須checkに要るrunだけで動かす。
+      # 結果のまとめは、masterの必須チェックに要るrunだけで動かす。
       REQUIRED: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/') }}
     outputs:
       required: ${{ env.REQUIRED }}
       owns: ${{ steps.owner.outputs.owns }}
-      # 共通の検査を再利用しても、候補の比較元が違う時に、比較元に依存する検査だけをやり直すための比較元。
+      # 共通の検証を再利用しても、候補の比較元が違う時に、比較元に依存するチェックだけをやり直すための比較元。
       lint_base: ${{ steps.owner.outputs.lint_base }}
       rust: ${{ steps.scope.outputs.rust }}
       browser: ${{ steps.scope.outputs.browser }}
@@ -48,7 +48,7 @@ jobs:
           # 判定に使うのは履歴とファイルの一覧だけのため、過去のファイルの中身を取得しない。
           filter: blob:none
       - name: 取得していないGitの内容を後から取り寄せない
-        # 取り寄せると、force pushで消えたpush前のcommitも手元にあることになり、比較元の判定が変わる。
+        # 取り寄せると、強制プッシュで消えたプッシュ前のコミットも手元にあることになり、比較元の判定が変わる。
         shell: bash
         run: echo 'GIT_NO_LAZY_FETCH=1' >> "$GITHUB_ENV"
       - name: 共通CI所有の判定
@@ -71,8 +71,8 @@ jobs:
           CURRENT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: python3 scripts/ci_scope.py
-      - name: 変更に当たる網羅検査を選ぶ
-        # masterとrelease branchの内容は、developへ入る前の候補かdevelopへのpushで検査を終えている。
+      - name: 変更に当たる総当たり試験を選ぶ
+        # masterとリリースブランチの内容は、developへ入る前の候補かdevelopへのプッシュで検査を終えている。
         id: interleavings
         if: steps.owner.outputs.owns == 'true' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/release/')
         env:
@@ -81,9 +81,9 @@ jobs:
         run: |
           set -euo pipefail
           names=$(python3 scripts/interleaving_checks.py select "$BASE")
-          echo "選んだ網羅検査: ${names:-なし}"
+          echo "選んだ総当たり試験: ${names:-なし}"
           echo "names=$names" >> "$GITHUB_OUTPUT"
-      # 結果を再利用する側（scripts/ci_owner.py）は、このstepの成功と名前から、検査を省いていないrunと、飛ばしてよいjobを知る。
+      # 結果を再利用する側（scripts/ci_owner.py）は、このステップの成功と名前から、検査を省いていないrunと、飛ばしてよいジョブを知る。
       - name: '全部の検査を実行する。飛ばすjob:${{ steps.interleavings.outputs.names == '''' && '' interleaving'' || '''' }}${{ env.REQUIRED == ''false'' && '' required'' || '''' }}'
         if: steps.owner.outputs.owns == 'true' && steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true'
         shell: bash
@@ -96,7 +96,7 @@ jobs:
         shell: bash
         run: python3 scripts/rust_releases.py needed --ref "$GITHUB_REF"
   common-checks:
-    # 所有しないrunでは、この呼び出しごと飛ばす。飛ばした時に出るcheckは`common-checks`だけで、必須checkの`common-checks / required / result`は出ない。
+    # 所有しないrunでは、この呼び出しごと飛ばす。飛ばした時に出るチェックは`common-checks`だけで、必須チェックの`common-checks / required / result`は出ない。
     needs: common-ci-owner
     if: needs.common-ci-owner.outputs.owns == 'true'
     name: common-checks
@@ -118,8 +118,8 @@ jobs:
   statusline-build:
     name: statusline-build (${{ matrix.os }})
     needs: common-ci-owner
-    # 配布物は、同じソースのReleaseが無い時だけ、release branchとdevelopのpushで作る。
-    # 来歴を発行する書き込みの権限は、検証のjobへ渡さず、配布物を作るjobだけに与える。
+    # 配布物は、同じソースのReleaseが無い時だけ、リリースブランチとdevelopのプッシュで作る。
+    # 来歴を発行する書き込みの権限は、検証のジョブへ渡さず、配布物を作るジョブだけに与える。
     if: needs.common-ci-owner.outputs.statusline_release == 'true'
     strategy:
       fail-fast: false
@@ -154,7 +154,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: Copy-Item rust/claude-statusline/target/release/claude-statusline.exe "${{ matrix.asset }}"
-      # push CIでcheckoutしたcommitが、署名時のOIDCクレームにも入る。
+      # プッシュ時のCIでチェックアウトしたコミットが、署名時のOIDCクレームにも入る。
       - uses: ./.github/actions/attest-release-file
         with:
           subject-path: ${{ matrix.asset }}
@@ -215,7 +215,7 @@ jobs:
 
   plugin-version:
     name: plugin-version
-    # masterの必須check。飛ばしたcheckは合格に数えられるため、PRの検査が登録される前に満たされないよう、release branchのpushでも検査する。
+    # masterの必須チェック。飛ばしたチェックは合格として扱われるため、PRの検査が登録される前に満たされないよう、リリースブランチのプッシュでも検査する。
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'master') ||
       (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')))
@@ -228,7 +228,7 @@ jobs:
       - name: 配布プラグインのバージョン据置きを検査
         working-directory: ${{ github.workspace }}
         env:
-          # release branchのpushでは空にし、スクリプトが取得した公開済みのmasterと比べる。
+          # リリースブランチのプッシュでは空にし、スクリプトが取得した公開済みのmasterと比べる。
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}
           CURRENT_SHA: ${{ github.sha }}
         run: python3 scripts/check_plugin_version.py

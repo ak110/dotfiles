@@ -5,13 +5,14 @@ pyfltr: allow-comment(判断の理由)
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import os
 import pathlib
 import re
 import subprocess
 import typing
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 
 from agent_toolkit._atk import lane_merge_preflight, lane_records, lane_settlement
 from agent_toolkit._atk.merge_queue_settings import settings
@@ -37,7 +38,7 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import delegated_session, display_time, inherited_venv, process_tree
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -46,7 +47,9 @@ from agent_toolkit._plan import locations
 _HEAD_LINE = re.compile(r"^先端: ([0-9a-f]{40})\s*$", re.MULTILINE)
 _REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE)
 _RETURN_HEADING = "## 列から戻した変更"
-_CONTINUED = "続きの枝: `{branch}`"
+_CONTINUED = "続きのブランチ: `{branch}`"
+# 2026年12月25日までに戻したWIの本文に残る行。 pyfltr: allow-comment(外部制約)
+_CONTINUED_BEFORE_RENAME = "続きの\u679d: `{branch}`"
 _VERIFY_SECONDS = 3600
 _OUTPUT_LENGTH = 3000
 _ERROR_LENGTH = 1000
@@ -131,7 +134,7 @@ def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
 
 
 def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
-    """同じ枝で一緒に入る先行は、変更を入れるのを待つ理由ではない。 pyfltr: allow-comment(判断の理由)"""
+    """同じブランチで一緒に入る先行は、変更を入れるのを待つ理由ではない。 pyfltr: allow-comment(判断の理由)"""
     names = [name for rows in groups.values() for name, _, _ in rows]
     branch_names = [frozenset(name for name, _, _ in rows) for rows in groups.values()]
     notes = locations.private_notes_root()
@@ -165,7 +168,7 @@ def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str
         if recorded is None:
             return f"{name}: レビューを通した先端（`先端: <完全OID>`の行）が本文にない"
         if recorded != tip:
-            return f"{name}: 枝の先端{tip or '（枝がない）'}が、レビューを通した{recorded}と違う"
+            return f"{name}: ブランチの先端{tip or '（ブランチがない）'}が、レビューを通した{recorded}と違う"
     return None
 
 
@@ -227,6 +230,24 @@ def _contains(tree: pathlib.Path, branch: str, head: str, base: str, tips: dict[
     return lane_records.is_ancestor(tree, head, base)
 
 
+@contextlib.contextmanager
+def _checking_place(tree: pathlib.Path, *, suspect: typing.Callable[[], bool] = lambda: True) -> Generator[None]:
+    """場所を取り違えた担当は、断られた理由だけを見ると正しい候補を作り直す。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        yield
+    except ValueError as error:
+        if not suspect():
+            raise
+        head = git_command.optional_stdout(["rev-parse", "--verify", "HEAD"], tree)
+        checked = f"候補として調べたHEAD: {head.strip()}\n" if head else ""
+        raise ActionableError(
+            f"{error}\n{checked}候補として調べた場所: {tree}",
+            next_action="調べた場所が候補の作業ツリーでなければ、候補は作り直さず、"
+            "候補の作業ツリーを`--worktree`に指定して実行し直す。"
+            f"候補の作業ツリーであれば、{for_error(error)}",
+        ) from error
+
+
 def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str]) -> None:
     current = candidate
     while current != base:
@@ -234,32 +255,32 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
             break
         parents = lane_records.git(tree, "show", "-s", "--format=%P", current).split()
         if len(parents) != 2 or parents[1] not in heads:
-            raise ValueError(
-                Check.AUTHORITY.explain(
-                    f"候補に、渡された枝のmergeでないcommitがある: {current}。"
-                    "最新の統合先から、渡された枝を1本ずつ`git merge --no-ff`して作り直す"
-                )
+            raise ActionableError(
+                Check.AUTHORITY.explain(f"候補に、渡されたブランチのマージでないコミットがある: {current}"),
+                next_action="最新の統合先から、渡されたブランチを1本ずつ"
+                f"`git -C {tree} merge --no-ff`でマージして候補を作り直す",
             )
         merged = git_command.run(["merge-tree", "--write-tree", *parents], tree, capture_output=True, text=True, check=False)
         expected = merged.stdout.partition("\n")[0]
         if merged.returncode or expected != lane_records.git(tree, "rev-parse", f"{current}^{{tree}}"):
-            raise ValueError(
-                Check.AUTHORITY.explain(
-                    f"候補のmerge {current}の中身が、Gitの自動のmergeと違う。競合を直した変更は入れず、担当へ戻す"
-                )
+            raise ActionableError(
+                Check.AUTHORITY.explain(f"候補のマージ {current}の中身が、Gitの自動のマージと違う"),
+                next_action="競合を直した変更は入れず、担当へ戻す",
             )
         current = parents[0]
     if left := [head for head in sorted(heads) if not lane_records.is_ancestor(tree, head, candidate)]:
-        raise ValueError(Check.MISTAKE.explain(f"入れると指定した枝の先端が候補にない: {'、'.join(left)}"))
+        raise ActionableError(
+            Check.MISTAKE.explain(f"入れると指定したブランチの先端が候補にない: {'、'.join(left)}"),
+            next_action="指定したブランチを全部マージして候補を作り直すか、候補に入れたブランチだけを`--branch`に指定する",
+        )
 
 
 def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) -> None:
     traced = lane_settlement.wi_commits(tree, base, candidate)
     if extra := sorted(traced.keys() - names):
-        raise ValueError(
-            Check.AUTHORITY.explain(
-                f"入れると指定していないWIのcommitが候補にある: {'、'.join(extra)}。そのcommitを含む枝も候補から外す"
-            )
+        raise ActionableError(
+            Check.AUTHORITY.explain(f"入れると指定していないWIのコミットが候補にある: {'、'.join(extra)}"),
+            next_action="そのコミットを含むブランチを外して候補を作り直す",
         )
 
 
@@ -299,12 +320,19 @@ def verify(tree: pathlib.Path, argv: list[str], candidate: str, *, priority: boo
 
 
 def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[str]) -> dict[str, typing.Any]:
-    repository = _repository(tree)
+    with _checking_place(tree):
+        repository = _repository(tree)
     _require_publisher(repository)
-    candidate = lane_records.git(tree, "rev-parse", "HEAD")
-    if lane_records.git(tree, "status", "--porcelain"):
-        raise ValueError(Check.MISTAKE.explain("候補の作業ツリーに未commitの変更がある"))
-    items = _chosen(queue(tree, base_branch), chosen)
+    with _checking_place(tree):
+        candidate = lane_records.git(tree, "rev-parse", "HEAD")
+        if lane_records.git(tree, "status", "--porcelain"):
+            raise ActionableError(
+                Check.MISTAKE.explain("候補の作業ツリーに未コミットの変更がある"),
+                next_action=f"`git -C {tree} status`で変更の出所を確かめ、なくしてから同じ引数で再実行する",
+            )
+    # 通信の失敗や待ちは、このリポジトリのブランチなら場所と関係がない。 pyfltr: allow-comment(判断の理由)
+    with _checking_place(tree, suspect=lambda: not set(chosen) <= _read(repository, base_branch).keys()):
+        items = _chosen(queue(tree, base_branch), chosen)
     pushed = False
     if any(not item["landed"] for item in items):
         tip = _fetch_base(tree, base_branch)
@@ -314,16 +342,19 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
                 next_action=f"{tip}から候補を作り直し、検証からやり直す",
             )
         if (config := settings(tree, base)) is None:
-            raise ValueError(Check.AUTHORITY.explain("このリポジトリは列を使う設定がない（[tool.agent-toolkit.merge-queue]）"))
-        _verify_merges(tree, base, candidate, {item["head"] for item in items})
-        _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
-        # 列は1本ずつ進み、枠を待つ遅れが後ろの全部の枝に及ぶ。 pyfltr: allow-comment(判断の理由)
+            raise ValueError(
+                Check.AUTHORITY.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
+            )
+        with _checking_place(tree):
+            _verify_merges(tree, base, candidate, {item["head"] for item in items})
+            _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
+        # マージキューは1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
         verify(tree, config.verification, candidate, priority=True)
-        # 検証を待つ間に、取り消し・コメント・枝の更新があった変更は入れない。 pyfltr: allow-comment(判断の理由)
+        # 検証を待つ間に、取り消し・コメント・ブランチの更新があった変更は入れない。 pyfltr: allow-comment(判断の理由)
         if _chosen(queue(tree, base_branch), chosen) != items:
             raise ActionableError(
-                "検証の間に、入れる変更のWIか枝が変わった。入れていない",
-                next_action="列の一覧を読み直し、残る変更で候補を作り直す",
+                "検証の間に、入れる変更のWIかブランチが変わった。入れていない",
+                next_action="マージキューの一覧を読み直し、残る変更で候補を作り直す",
             )
         ref = f"refs/heads/{base_branch}"
         lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{base}", "origin", f"{candidate}:{ref}")
@@ -363,14 +394,15 @@ def _advance_checkout(tree: pathlib.Path, base_branch: str) -> str | None:
 def _chosen(current: Queue, chosen: Sequence[str]) -> list[Entry]:
     known = {item["branch"]: item for item in current["entries"]}
     if not chosen or len(set(chosen)) != len(chosen):
-        raise ValueError(Check.MISTAKE.explain("入れる枝を重複なく1本以上指定する"))
+        raise ValueError(Check.MISTAKE.explain("入れるブランチを重複なく1本以上指定する"))
     if missing := [branch for branch in chosen if branch not in known]:
         reasons = {item["branch"]: item["reason"] for item in (*current["unfit"], *current["waiting"])}
-        raise ValueError(
+        raise ActionableError(
             Check.AUTHORITY.explain(
-                "マージキューにない枝は取り込まない: "
+                "マージキューにないブランチは取り込まない: "
                 + "、".join(f"{branch}（{reasons.get(branch, 'マージキューにない')}）" for branch in missing)
-            )
+            ),
+            next_action="マージキューの一覧を読み直し、入れられるブランチだけで候補を作り直す",
         )
     return [known[branch] for branch in chosen]
 
@@ -379,7 +411,7 @@ def _settle(tree: pathlib.Path, repository: str, base_branch: str, items: Sequen
     notes = locations.private_notes_root()
     integrated = _fetch_base(tree, base_branch)
     if outside := [item["branch"] for item in items if not lane_records.is_ancestor(tree, item["head"], integrated)]:
-        raise ValueError(f"統合先に入っていない枝がある: {'、'.join(outside)}")
+        raise ValueError(f"統合先に入っていないブランチがある: {'、'.join(outside)}")
     names = [name for item in items for name in item["wis"]]
     now = datetime.datetime.now().astimezone()
     with sync.local_save(False):
@@ -398,7 +430,7 @@ def _settle(tree: pathlib.Path, repository: str, base_branch: str, items: Sequen
 
 
 def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: str) -> dict[str, typing.Any]:
-    """戻した変更は次のレーンが同じ枝から続けるため、枝は消さない。 pyfltr: allow-comment(判断の理由)"""
+    """戻した変更は次のレーンが同じブランチから続けるため、ブランチは消さない。 pyfltr: allow-comment(判断の理由)"""
     if not reason.strip():
         raise ValueError(Check.MISTAKE.explain("戻す理由を書く"))
     _require_publisher(_repository(tree))
@@ -408,14 +440,14 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         raise ValueError(Check.AUTHORITY.explain(f"{branch}は統合先に入っている。戻さず、landで採用を終える"))
     found: dict[str, list[str]] = {item["branch"]: item["wis"] for item in (*current["entries"], *current["unfit"])}
     if branch not in found:
-        raise ValueError(Check.MISTAKE.explain(f"マージキューにない枝は戻せない: {branch}"))
+        raise ValueError(Check.MISTAKE.explain(f"マージキューにないブランチは戻せない: {branch}"))
     now = datetime.datetime.now().astimezone()
     stamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
 
     def update(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:
         section = (
             f"{_RETURN_HEADING}（{stamp}）\n\n{reason.strip()}\n\n"
-            f"{_CONTINUED.format(branch=branch)}（`origin`に残してある。この枝から直し、レビューと検証を受けて渡し直す）\n"
+            f"{_CONTINUED.format(branch=branch)}（`origin`に残してある。このブランチから直し、レビューと検証を受けて渡し直す）\n"
         )
         # ユーザーコメントは本文の最後の節でなければ読めない。 pyfltr: allow-comment(外部制約)
         before, comment = user_comment.split_before_user_comment(body)
@@ -423,7 +455,7 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         return updated, f"{before.rstrip()}\n\n{section}{comment and f'\n{comment}'}"
 
     with sync.local_save(False):
-        _edit(found[branch], f"chore: {len(found[branch])}件を列から担当へ戻す", update, branch=branch)
+        _edit(found[branch], f"chore: {len(found[branch])}件をマージキューから担当へ戻す", update, branch=branch)
     return {"returned": found[branch], "returns": (entry["returns"] if entry else 0) + 1}
 
 
@@ -441,7 +473,7 @@ def _edit(
             path = entries.entry_path(notes, name)
             data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
             if data.get("state") != WI_STATE_INBOX or data.get("merge_branch") != branch:
-                raise ActionableError(f"{name}の状態か枝が変わった", next_action="列の一覧を読み直してやり直す")
+                raise ActionableError(f"{name}の状態かブランチが変わった", next_action="マージキューの一覧を読み直してやり直す")
             data, body = update(dict(data), body)
             for key in WI_MERGE_KEYS:
                 data.pop(key, None)
@@ -453,6 +485,5 @@ def _edit(
 
 
 def was_returned(text: str, branch: str, head: str) -> bool:
-    return text.rfind(_CONTINUED.format(branch=branch)) > max(
-        (m.start() for m in _HEAD_LINE.finditer(text) if m[1] == head), default=-1
-    )
+    returned = max(text.rfind(line.format(branch=branch)) for line in (_CONTINUED, _CONTINUED_BEFORE_RENAME))
+    return returned > max((m.start() for m in _HEAD_LINE.finditer(text) if m[1] == head), default=-1)

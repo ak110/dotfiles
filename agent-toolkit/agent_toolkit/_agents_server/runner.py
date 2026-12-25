@@ -78,7 +78,7 @@ def _ensure_stopped(run_id: str | None) -> None:
 class Runner(RequestHandler):
     def _accept(self) -> None:
         requests = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.tasks]
-        # 終えた切り替えを開始中と数えると、後の追送を止める印が残る。 pyfltr: allow-comment(判断の理由)
+        # 終えた切り替えを開始中とみなすと、後の追送を止める印が残る。 pyfltr: allow-comment(判断の理由)
         switching = self.switching is not None and not self.switching.done()
         starting = switching or any(
             row["kind"] in agents_db.OPENINGS for row in agents_db.open_requests(self.connection, self.agent_id)
@@ -317,11 +317,11 @@ class Runner(RequestHandler):
         if session is not None and not session.result_available:
             return False
         if session is not None and self.unread:
-            # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。
+            # 記録を書き終え、残った追送で勝手に次のターンを始めないよう、先にエンジンを止める。
             # pyfltr: allow-comment(判断の理由)
             before = await unread_sends.outcomes(session, self.unread)
             stopped_itself = await self._stop_engine()
-            # 停止が長引く間に始まった次のturnは途中で止めたので、その応答を読んだ証拠にしない。
+            # 停止が長引く間に始まった次のターンは途中で止めたので、その応答を読んだ証拠にしない。
             # pyfltr: allow-comment(判断の理由)
             await self._confirm_read(session, None if stopped_itself else before)
             return True
@@ -378,7 +378,7 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
             run_id = f"{agents_db.FRESH_RUN}{uuid.uuid4().hex}"
             runner: Runner | None = None
             try:
-                # 残りが止まったと確かめるまで前の印を保ち、次のrunnerも調べられるようにする。
+                # 残りが止まったと確かめるまで前の印を保ち、次のランナーも調べられるようにする。
                 # pyfltr: allow-comment(判断の理由)
                 _ensure_stopped(agent["run_id"])
                 agent = agents_db.begin_run(connection, agent_id, run_id, reruns=reruns)

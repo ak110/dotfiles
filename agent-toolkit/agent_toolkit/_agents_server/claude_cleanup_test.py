@@ -100,7 +100,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
         late_descendant.held_process(tmp_path) as foreign,
     ):
         while not runtime_ready.exists():
-            assert process.poll() is None, "runtimeが子生成の準備前に終了した"
+            assert process.poll() is None, "ランタイムが子生成の準備前に終了した"
             await asyncio.sleep(0.005)
 
         class DisconnectClient(QueueClaudeClient):

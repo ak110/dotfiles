@@ -1,12 +1,12 @@
 name: ci-test-linux
 description: Linuxの旧版からの更新と新規導入を検証し、コンテナーで動かせない試験を実行する
-# 旧版の更新は隔離した検証homeで動くため、同じrunnerで先に実行しても、続く新規導入は導入前のhomeから始まる。
+# 旧版の更新は隔離した検証ホームで動くため、同じランナーで先に実行しても、続く新規導入は導入前のホームから始まる。
 # 一方の失敗や時間切れでもう一方の結果を失わないよう、工程ごとに上限を持ち、更新が失敗しても新規導入を実行する。
 runs:
   using: composite
   steps:
     - name: 検証の準備
-      # Ubuntu runnerの/tmpはquota付きtmpfsのため、大容量の導入・更新検証を作業ディスクへ置く。
+      # Ubuntuランナーの/tmpはquota付きtmpfsのため、大容量の導入・更新検証を作業ディスクへ置く。
       run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       shell: bash
     - uses: ./dotfiles/.github/actions/prepare-install-test
@@ -30,7 +30,7 @@ runs:
       run: bash scripts/ci_linux_phase.sh verify-install 45s bash scripts/ci_verify_linux.sh
       shell: bash
     - name: PowerShellスクリプトの静的検査
-      # 静的検査のjobのコンテナーにはpwshが無く、同じスクリプトが検査を省いて成功するため、pwshを持つこのjobで検査する。
+      # 静的検査のジョブのコンテナーにはpwshが無く、同じスクリプトが検査を省いて成功するため、pwshを持つこのジョブで検査する。
       if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
       working-directory: ${{ env.DOTFILES_DIR }}
       run: bash scripts/ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh
@@ -41,8 +41,8 @@ runs:
       run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       shell: bash
     - name: コンテナーで動かせない試験
-      # コンテナーのpytestに無い道具（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要る試験を、このVMで動かす。
-      # 試験の状態が導入前のhomeへ混ざらないよう、導入の確認の後に置く。どのjobでも動かない試験はcommon-checks.yamlのskip-checkのjobが検出する。
+      # コンテナーのpytestに無いコマンド（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要る試験を、このVMで動かす。
+      # 試験の状態が導入前のホームへ混ざらないよう、導入の確認の後に置く。どのジョブでも動かない試験はcommon-checks.yamlのskip-checkのジョブが検出する。
       id: vm-tests
       if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
       working-directory: ${{ github.workspace }}/dotfiles

@@ -1,4 +1,4 @@
-r"""UACの非昇格のtokenと同じく、Administrators宛てのACEとOWNER RIGHTS（所有者がAdministratorsの場合）がアクセスを
+r"""UACの非昇格のトークンと同じく、Administrators宛てのACEとOWNER RIGHTS（所有者がAdministratorsの場合）がアクセスを
 許可しない。 pyfltr: allow-comment(外部制約)
 """
 

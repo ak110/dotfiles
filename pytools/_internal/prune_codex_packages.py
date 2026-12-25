@@ -91,7 +91,7 @@ def _prune_package(root: pathlib.Path, result: PruneResult, *, windows: bool, dr
     retained = _selected_releases(root)
     processes = codex_processes.codex_processes()
     identified = [process for process in processes if process.identified]
-    # 常駐する管理daemonと更新ループで延期するとWindowsでは整理が実行されないため、これらのパッケージは使用中として保持する。
+    # 常駐する管理デーモンと更新ループで延期するとWindowsでは整理が実行されないため、これらのパッケージは使用中として保持する。
     # デスクトップアプリに同梱された実行体のように、整理先の外と確認できるものは延期の理由にしない。
     # pyfltr: allow-comment(判断の理由)
     if windows and any(process.role == "session" and not _runs_outside(process, releases) for process in identified):
@@ -292,7 +292,7 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
             error = ctypes.get_last_error()  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
             if error == 32:  # CreateFileWのERROR_SHARING_VIOLATION。 pyfltr: allow-comment(判断の理由)
                 raise _DeferredError("公式install.lockが使用中")
-            raise OSError(f"公式install.lockを取得できない (Windows error {error})")
+            raise OSError(f"公式install.lockを取得できない (Windowsエラー {error})")
         close = kernel32.CloseHandle
         close.argtypes = [ctypes.c_void_p]
         close.restype = ctypes.c_int

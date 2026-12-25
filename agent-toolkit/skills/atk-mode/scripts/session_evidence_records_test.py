@@ -40,7 +40,7 @@ def test_main_resolves_codex_transcript_from_thread_id(
         [
             {
                 "type": "response_item",
-                "payload": {"type": "message", "role": "user", "content": "thread IDから解決した記録"},
+                "payload": {"type": "message", "role": "user", "content": "スレッドIDから解決した記録"},
             }
         ],
     )
@@ -50,7 +50,7 @@ def test_main_resolves_codex_transcript_from_thread_id(
     assert read_jsonl(capsys) == [
         {
             "kind": "user",
-            "text": "thread IDから解決した記録",
+            "text": "スレッドIDから解決した記録",
             "runtime_inserted": False,
             "line": 1,
             "timestamp": None,
@@ -71,7 +71,7 @@ def test_main_rejects_ambiguous_or_missing_codex_thread_id(
     assert missing == [
         {
             "kind": "error",
-            "text": f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが"
+            "text": f"対象記録を解決できない: CodexスレッドID {thread_id}に一致するrolloutが"
             f"{codex_home / 'sessions'}配下と{codex_home / 'archived_sessions'}直下に無い",
         }
     ]
@@ -88,7 +88,7 @@ def test_main_rejects_ambiguous_or_missing_codex_thread_id(
     assert ambiguous == [
         {
             "kind": "error",
-            "text": f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが複数ある: "
+            "text": f"対象記録を解決できない: CodexスレッドID {thread_id}に一致するrolloutが複数ある: "
             + ", ".join(str(path) for path in sorted(candidates)),
         }
     ]
@@ -655,7 +655,7 @@ def test_backup_only_thread_id_is_evidence_insufficient(
     assert parent_events == [
         {
             "kind": "error",
-            "text": f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが"
+            "text": f"対象記録を解決できない: CodexスレッドID {thread_id}に一致するrolloutが"
             f"{codex_home / 'sessions'}配下と{codex_home / 'archived_sessions'}直下に無い",
         }
     ]
@@ -858,7 +858,7 @@ def test_archived_codex_record_matches_by_thread_id_and_transcript_and_distingui
     assert missing == [
         {
             "kind": "error",
-            "text": f"対象記録を解決できない: Codex thread ID {missing_id}に一致するrolloutが"
+            "text": f"対象記録を解決できない: CodexスレッドID {missing_id}に一致するrolloutが"
             f"{codex_home / 'sessions'}配下と{codex_home / 'archived_sessions'}直下に無い",
         }
     ]

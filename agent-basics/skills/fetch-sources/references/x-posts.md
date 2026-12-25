@@ -49,7 +49,7 @@ jq -e 'select(.code == 200 and (.status | type == "object")) | .status |
 `agent-basics:fetch-sources/SKILL.md`「投稿者のスレッドの既定取得」に従い、前節の保存手順でURLパスを`/2/thread/`に替えて別ファイルへ保存し、HTTP 200確認後に次を実行する。
 
 ```sh
-response_file='<thread応答JSONの絶対パス>'
+response_file='<スレッド応答JSONの絶対パス>'
 jq -es --arg post_id "$post_id" '
   def valid_id: type == "string" and test("^[0-9]+$");
   def author_id: if (.author | type) == "object" then .author.id else null end;

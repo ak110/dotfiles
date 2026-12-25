@@ -178,7 +178,7 @@ def _record_is_live(record: typing.Any) -> bool:
         or not isinstance(record.get("created_at"), (float, int))
         or isinstance(record["created_at"], bool)
     ):
-        raise ValueError("使用記録のprocess identityが不正")
+        raise ValueError("使用記録のプロセスの識別情報が不正")
     try:
         snapshot = _process_snapshot.get()
         process = None if snapshot is None else _observed_processes().get(record["pid"])

@@ -185,8 +185,8 @@ START = (
         hidden=True,
         flags=("--claude-quota-override",),
     ),
-    Argument("excluded_engines", list[str] | None, f"新規起動で試さないengine。{_INTERNAL}", hidden=True),
-    Argument("payg_only_engines", list[str] | None, f"従量課金の接続だけを試すengine。{_INTERNAL}", hidden=True),
+    Argument("excluded_engines", list[str] | None, f"新規起動で試さないエンジン。{_INTERNAL}", hidden=True),
+    Argument("payg_only_engines", list[str] | None, f"従量課金の接続だけを試すエンジン。{_INTERNAL}", hidden=True),
 )
 
 SESSION_ID = Argument(

@@ -34,7 +34,7 @@ from agent_toolkit._common import (
     work_holder,
 )
 from agent_toolkit._common.session_registry import Phase, Resolution
-from agent_toolkit._hooks import commit_delegate_guard, stop, work_contract
+from agent_toolkit._hooks import commit_delegate_guard, completion_waits, work_contract
 from agent_toolkit._testing.agents_server_support import exited_process_identity
 
 _ID = "child-session"
@@ -204,8 +204,9 @@ def _lane_state(scene: _Scene) -> object:
 
 
 def _lane_collected(scene: _Scene) -> object:
-    scene.set(registry_index, "result_collected", lambda *_a, **_kw: True)
-    return worktree_usage._exited_and_collected(_ID, scene.root)
+    results = registry_index.CollectedResults(scene.root)
+    scene.set(results, "collected", lambda *_a: True)
+    return worktree_usage._exited_and_collected(_ID, scene.root, results)
 
 
 def _release_request(scene: _Scene) -> object:
@@ -226,7 +227,7 @@ def _release_request(scene: _Scene) -> object:
 def _stop_bell(scene: _Scene) -> object:
     scene.set(work_contract, "owned_delegations", lambda _id: {_ID})
     try:
-        return stop._has_running_delegations("own")
+        return completion_waits.has_running_delegations("own")
     except ValueError:
         return "不明"
 
@@ -244,7 +245,7 @@ _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
     "待機: 返却済みの待機表明を続ける": (_continuation, (False, False, True, True, False, False, False, False)),
     "待機: 登録だけの対象を外す": (_wait_target, (False, False, True, True, True, True, True, False)),
     "待機: 引き取った子を待つ": (_transferred, (True, True, False, False, False, False, False, False)),
-    "待機: 初回turnの回収を反映する": (_first_turn_collected, (True, False, True, True, True, True, True, False)),
+    "待機: 初回ターンの回収を反映する": (_first_turn_collected, (True, False, True, True, True, True, True, False)),
     "進捗: 割当の状態": (_assignment, ("稼働", "不明", "終了", "不明", "不明", "不明", "不明", "不明")),
     "一覧: 担当の行": (
         _listed,
@@ -267,7 +268,7 @@ _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
         lambda s: status_reader.owner_processes_exited(_ID, s.resolution, s.root),
         (False, False, False, True, False, False, False, False),
     ),
-    "状態の投影: turnのない旧形式の行": (
+    "状態の投影: ターンのない旧形式の行": (
         lambda s: status_reader.registry_end_status(_ID, None, s.root),
         (None, None, None, None, "completed", "completed", None, None),
     ),
@@ -322,8 +323,8 @@ _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
     ),
     "レーン: 回収で保持の理由から外す": (_lane_collected, (False, False, True, True, False, False, False, False)),
     "解放: 所有側へ要求する": (_release_request, (False, False, True, True, False, False, False, False)),
-    "hook: 稼働中の委譲先": (_stop_bell, (True, True, False, False, False, False, False, "不明")),
-    "hook: commitの前の確認": (_commit_guard, (True, True, False, False, False, False, False, "不明")),
+    "フック: 稼働中の委譲先": (_stop_bell, (True, True, False, False, False, False, False, "不明")),
+    "フック: コミットの前の確認": (_commit_guard, (True, True, False, False, False, False, False, "不明")),
 }
 
 

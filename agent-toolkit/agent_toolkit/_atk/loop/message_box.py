@@ -1,9 +1,9 @@
 """`atk wi process-loop tell`の伝言を、private-notesの共有の受付で場所をまたいで届ける。
 
-伝言（取り消しと置き換えを含む）は1件1ファイルで`process-loop/messages/<stem>.json`へ書き、commitしてpushする。
-配達するスーパーバイザーは、配達の前に印（`process-loop/marks/<stem>/<種類>-<スーパーバイザーの会話ID>.json`）をpushする。
-1回限りの伝言は、push済みの直線の履歴で最初に現れた印だけを有効とし、1つのスーパーバイザーだけが届ける。
-private-notesのリモートはfast-forwardのpushだけを受け付けるので、最初の印は全ホストで同じ1つに決まる。
+伝言（取り消しと置き換えを含む）は1件1ファイルで`process-loop/messages/<stem>.json`へ書き、コミットしてプッシュする。
+配達するスーパーバイザーは、配達の前に印（`process-loop/marks/<stem>/<種類>-<スーパーバイザーの会話ID>.json`）をプッシュする。
+1回限りの伝言は、プッシュ済みの直線の履歴で最初に現れた印だけを有効とし、1つのスーパーバイザーだけが届ける。
+private-notesのリモートはfast-forwardのプッシュだけを受け付けるので、最初の印は全ホストで同じ1つに決まる。
 続けて守る指示（`keep`）は、スーパーバイザーがそれぞれ自分の印を付けて1回ずつ届ける。
 取り消しと置き換えは対象と同じ扱いになり、宛先（`to`）も対象から引き継ぐ。
 1回限りの伝言の取り消しと置き換えは、対象を受け取ったスーパーバイザーがあればそこへ届く。
@@ -328,7 +328,7 @@ def claim(
     here: place.Place | None = None,
     draining: bool = False,
 ) -> View | None:
-    """手元の履歴がpush済みと確かめられなければNoneを返す（自分の印が最初かを決められないので、次の点検で確かめ直す）。
+    """手元の履歴がプッシュ済みと確かめられなければNoneを返す（自分の印が最初かを決められないので、次の点検で確かめ直す）。
     pyfltr: allow-comment(判断の理由)
     """
     here = here or place.current()

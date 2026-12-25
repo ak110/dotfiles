@@ -171,7 +171,7 @@ def _reader_inputs(repository: pathlib.Path, base: str, target: str, directory: 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "2つのrevision間で変更したエージェント向け文書のリポジトリ相対パスを、"
+            "2つのリビジョン間で変更したエージェント向け文書のリポジトリ相対パスを、"
             "重複の無い昇順のJSON文字列配列として標準出力へ1行で書く。該当が無い場合は`[]`を書く。"
         )
     )
@@ -182,8 +182,8 @@ def main(argv: list[str] | None = None) -> int:
         default=pathlib.Path.cwd(),
         help="対象リポジトリのパス（省略すると現在のディレクトリを使う）",
     )
-    parser.add_argument("base", help="比較の基準とするrevision")
-    parser.add_argument("target", help="比較の対象とするrevision")
+    parser.add_argument("base", help="比較の基準とするリビジョン")
+    parser.add_argument("target", help="比較の対象とするリビジョン")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--review-risk", action="store_true", help="全変更パスから低リスクまたは通常を1行で返す")
     modes.add_argument(

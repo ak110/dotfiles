@@ -150,7 +150,7 @@ def _verify_entry(record: registry.Record, repo: pathlib.Path) -> worktrees.Work
         path = entry.path.resolve()
         if path == target:
             if index == 0 or entry.bare or entry.prunable:
-                raise ValueError(Check.DATA.explain("主・bare・所在不明のworktreeは回収しない"))
+                raise ValueError(Check.DATA.explain("主・ベア・所在不明のworktreeは回収しない"))
             matching.append(entry)
         elif path.is_relative_to(target) or (ref is not None and entry.head_ref == ref):
             raise _Retained(Check.DATA.explain("別のworktreeを内包しているか専用refが別のworktreeで使用されている"))
@@ -346,9 +346,9 @@ def _unprepared(repo: pathlib.Path, trial: registry.Trial) -> str | None:
     reasons = []
     try:
         if worktree_hooks.configured(repo):
-            reasons.append("WorktreeCreate hookの設定がある")
+            reasons.append("WorktreeCreateフックの設定がある")
     except (OSError, ValueError) as error:
-        reasons.append(f"WorktreeCreate hookの設定を読めない（{error}）")
+        reasons.append(f"WorktreeCreateフックの設定を読めない（{error}）")
     if (trial.path / _COMMANDS_FILE).is_file():
         reasons.append(f"{_COMMANDS_FILE}がある")
     return "、".join(reasons) or None
@@ -510,7 +510,7 @@ def _snapshot(
             child = parent / name
             is_dir = name in subdir_set
             if is_dir and child.is_junction():
-                raise ValueError(Check.DATA.explain("試行の中にjunctionがある"))
+                raise ValueError(Check.DATA.explain("試行の中にジャンクションがある"))
             if child in submodule_paths:
                 continue
             if child in tracked_dirs:
@@ -597,7 +597,7 @@ def _require_private_ref(
         raise ValueError(Check.DATA.explain("専用refが試行のHEADと一致しない"))
     branch = ref.removeprefix("refs/heads/")
     if _git(repo, "config", "--get-regexp", rf"^branch\.{re.escape(branch)}\.", allowed=(0, 1)).returncode == 0:
-        raise ValueError(Check.DATA.explain("専用refにbranch設定があるため回収しない"))
+        raise ValueError(Check.DATA.explain("専用refにブランチ設定があるため回収しない"))
 
 
 def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
@@ -915,7 +915,7 @@ def dispatch(args: argparse.Namespace) -> int:
             if not argv and (reason := _unprepared(repo, trial)):
                 outcome.report_warning(
                     f"プロジェクトの作成後の準備は実行していない: {reason}",
-                    next_action="準備のコマンド（WorktreeCreate hookが呼ぶスクリプトなど）を試行worktreeへ実行するか、"
+                    next_action="準備のコマンド（WorktreeCreateフックが呼ぶスクリプトなど）を試行worktreeへ実行するか、"
                     "finishで回収してから、prepare手順を持つ手順ファイルを--commands-fileに指定して作り直す",
                 )
             return 0

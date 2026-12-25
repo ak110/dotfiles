@@ -30,6 +30,7 @@ lazy from agent_toolkit._common.delegated_session import (
 )
 lazy from agent_toolkit._common.runtime_inserted import is_subagent_hand_back
 lazy from agent_toolkit._common.session_state import (  # noqa: E402
+    COMPLETION_DIALOGUE_KEY,
     set_process_wi_invoked,
     update_state,
 )
@@ -61,7 +62,7 @@ def _is_machine_injected(payload: dict, prompt: str) -> bool:
 
     判定入力は次の4系統とし、いずれかが成立したターンを機械注入とする。
 
-    1. payloadの`source`が存在し、値が`user`以外であること
+    1. ペイロードの`source`が存在し、値が`user`以外であること
     2. 委譲先として起動されていること
     3. `prompt`がハーネスの挿入する包みで始まること
     4. `prompt`の1行目が機械生成の本文を示す`atk-auto`（旧形式を含む）の開始タグを含むこと
@@ -193,6 +194,8 @@ def main(payload_text: str) -> int:
         if not is_codex:
             session_title.observe_skill(session_id, full_name, arguments)
 
+        if is_normal_prompt and (dialogue := skill_modes.ends_with_report(typed_name, full_name)) is not None:
+            update_state(session_id, lambda state: {**state, COMPLETION_DIALOGUE_KEY: dialogue})
         if named_work in skill_modes.AUTONOMOUS_WORKS:
             update_state(session_id, set_process_wi_invoked)
 

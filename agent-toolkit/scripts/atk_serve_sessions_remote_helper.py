@@ -211,7 +211,7 @@ def _read_payload(path_b64: str, *, compress: str | None = None, prices_b64: str
         raise ValueError("invalid record path")
     path = pathlib.Path(raw)
     codex_home = host_homes.codex_home()
-    # Codexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。 pyfltr: allow-comment(外部制約)
+    # Codexがスレッドをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。 pyfltr: allow-comment(外部制約)
     path, (data, omitted) = read_codex_record(path, codex_home, sessions_models.read_record_tail)
     records, broken = session_record_format.parse_records(data)
     engine = (

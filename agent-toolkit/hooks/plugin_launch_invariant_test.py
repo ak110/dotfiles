@@ -63,7 +63,8 @@ def test_legacy_shim_exception_keeps_other_calls_in_scope(tmp_path: pathlib.Path
 @pytest.mark.cpu_limit(
     3.75,
     reason=(
-        "本体Pythonとhooks/scripts/skillの全候補を走査し、実行層をまたぐ旧起動形式を検出する（Linux CI CPU合計最大1.660秒）。"
+        "本体Pythonとフック・スクリプト・スキルの全候補を走査し、"
+        "実行層をまたぐ旧起動形式を検出する（Linux CI CPU合計最大1.660秒）。"
     ),
 )
 def test_runtime_sources_do_not_launch_plugin_scripts_with_project_uv() -> None:

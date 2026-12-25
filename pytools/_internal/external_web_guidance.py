@@ -16,7 +16,7 @@ from pytools._internal import claude_common, common, post_apply_cache
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
 SOURCE = "GoogleChrome/modern-web-guidance"
-# 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してcloneに失敗するため、動作を確かめた版に固定する。
+# 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してクローンに失敗するため、動作を確かめた版に固定する。
 # pyfltr: allow-comment(外部制約)
 SKILLS_CLI = "skills@1.10.1"
 _AGY_SKILL = ".gemini/config/skills/modern-web-guidance"
@@ -41,7 +41,7 @@ def _restore_claude_registration(path: Path, previous: dict) -> None:
     else:
         plugins.pop(PLUGIN, None)
     if not common.atomic_write_json(path, current, tag="web-guidance"):
-        raise OSError(f"検証済みpluginの登録を復元できません: {path}")
+        raise OSError(f"検証済みプラグインの登録を復元できません: {path}")
 
 
 def _home(host: str) -> Path:
@@ -50,7 +50,7 @@ def _home(host: str) -> Path:
 
 
 def _is_installed(host: str, listing: claude_common.PluginListing | None) -> bool:
-    """登録を外してもcacheの実体は残るため、実体だけでは判定しない。 pyfltr: allow-comment(外部制約)"""
+    """登録を外してもキャッシュの実体は残るため、実体だけでは判定しない。 pyfltr: allow-comment(外部制約)"""
     if host == "antigravity":
         return (Path.home() / _AGY_SKILL / "SKILL.md").is_file()
     cache = _home(host) / "plugins/cache/googlechrome/modern-web-guidance"
@@ -76,10 +76,10 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
     if host == "claude" and registry.exists():
         previous = json.loads(registry.read_text(encoding="utf-8"))
         if not isinstance(previous, dict) or not isinstance(previous.get("plugins"), dict):
-            raise ValueError("Claude plugin登録を復元できる形式で取得できないため更新を保留します")
+            raise ValueError("Claudeプラグイン登録を復元できる形式で取得できないため更新を保留します")
         entries = previous["plugins"].get(PLUGIN, [])
         if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
-            raise ValueError("Claude対象pluginの登録形式が不正なため更新を保留します")
+            raise ValueError("Claude対象プラグインの登録形式が不正なため更新を保留します")
     root = home / "plugins/cache/googlechrome/modern-web-guidance"
     paths = (
         [path for path in root.iterdir() if path.is_dir() and not path.is_symlink()]
@@ -110,7 +110,9 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
         if not success and host == "claude":
             _restore_claude_registration(registry, previous)
     except OSError as error:
-        logger.warning("旧plugin cacheの復旧用実体を保持: %s (%s)。このパスを保持してdotfiles作者へ報告する", saved, error)
+        logger.warning(
+            "旧プラグインキャッシュの復旧用実体を保持: %s (%s)。このパスを保持してdotfiles作者へ報告する", saved, error
+        )
         raise
     else:
         if saved is not None:
@@ -166,7 +168,7 @@ def _run_agy(executable: Path) -> bool:
         if result is None or result.returncode:
             raise ValueError(f"skills CLIの取得に失敗しました: {common.format_cli_error(result)}")
         if not (source / "SKILL.md").is_file():
-            raise ValueError("導入後のskill実体を確認できません")
+            raise ValueError("導入後のスキル実体を確認できません")
         backup = staging / "previous"
         had_previous = destination.exists() or destination.is_symlink()
         if had_previous:
@@ -265,11 +267,11 @@ def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.
             if markets is None:
                 result = execute(["plugin", "marketplace", "list", "--json"])
                 if result is None or result.returncode != 0:
-                    raise ValueError(f"marketplace一覧を取得できません: {common.format_cli_error(result)}")
+                    raise ValueError(f"マーケットプレイス一覧を取得できません: {common.format_cli_error(result)}")
                 data = json.loads(result.stdout)
                 markets = data.get("marketplaces") if isinstance(data, dict) else data
             if not isinstance(markets, list):
-                raise ValueError("marketplace一覧の形式が不正です")
+                raise ValueError("マーケットプレイス一覧の形式が不正です")
             registered = any(isinstance(entry, dict) and entry.get("name") == "googlechrome" for entry in markets)
             operation = ["upgrade" if host == "codex" else "update", "googlechrome"] if registered else ["add", SOURCE]
             args = (
@@ -279,7 +281,7 @@ def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.
             )
             if host == "claude" and installed and registered:
                 if not command(["plugin", "marketplace", *operation]):
-                    raise ValueError("marketplaceを更新できません")
+                    raise ValueError("マーケットプレイスを更新できません")
                 latest = claude_common.advertised_version(markets, "googlechrome", PLUGIN.partition("@")[0])
                 if latest is not None and all(entry.get("version") == latest for entry in installed):
                     post_apply_cache.mark_external_refreshed(refresh_record)

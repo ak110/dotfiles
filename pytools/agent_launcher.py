@@ -204,7 +204,7 @@ def _run_selected_model(
         elif not codex_connection.independent_api_auth(
             codex_connection.provider_definition(provider, environment), environment
         ):
-            raise ValueError(f"{selection.kind} 用providerの専用API認証を確認できません。")
+            raise ValueError(f"{selection.kind} 用プロバイダーの専用API認証を確認できません。")
         environment[connection_limit.ENV] = selection.to_environment()
         assert family is not None
         provider_args = codex_connection.provider_arguments(provider)

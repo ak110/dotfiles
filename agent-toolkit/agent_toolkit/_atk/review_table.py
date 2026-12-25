@@ -192,10 +192,10 @@ def _require_current_round(rows: list[list[str]], track: str, round_number: int)
     current = _current_round(rows, track)
     if round_number < current:
         raise _ActionableError(
-            Check.MISTAKE.explain(f"同じtrackの現在のroundは{current}で、ラウンド{round_number}へは記録できない"),
+            Check.MISTAKE.explain(f"同じtrackの現在のラウンドは{current}で、ラウンド{round_number}へは記録できない"),
             next_action=(
                 f"--roundへ現在のレビューのラウンド番号（{current}以上）を指定する。"
-                "現在のroundは指摘の行と有効な判定の最大のroundで、前のroundの記録は変えない"
+                "現在のラウンドは指摘の行と有効な判定の最大のラウンドで、前のラウンドの記録は変えない"
             ),
         )
 
@@ -342,7 +342,7 @@ def respond(
         decision = decision_content(row)
         column = 5 if replacement else 6
         if _valid_verdicts(rows, position):
-            # 変えると、古い判定のまま完了として数えられるため。 pyfltr: allow-comment(判断の理由)
+            # 変えると、古い判定のまま完了として扱われるため。 pyfltr: allow-comment(判断の理由)
             if response_content(row[column]).strip() != (replacement or reason) or (
                 corrected_decision is not None and corrected_decision.strip() != decision
             ):
@@ -367,7 +367,7 @@ def respond(
                 and int(_normalized(row[0])) < _current_round(rows, row[1])
             ):
                 raise _ActionableError(
-                    Check.MISTAKE.explain(f"{_row_position(position)}は前のroundで採否を記録済みのため、採否を変更できない"),
+                    Check.MISTAKE.explain(f"{_row_position(position)}は前のラウンドで採否を記録済みのため、採否を変更できない"),
                     next_action="記録済みの採否に合う応答だけを、--decisionも--decision-fileも付けずに記録する",
                 )
             decision = corrected_decision.strip()
@@ -445,14 +445,14 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
             if row_round < current:
                 raise _ActionableError(
                     Check.MISTAKE.explain(
-                        f"{_row_position(row_id)}はラウンド{row_round}の採否を記録済みで、同じtrackの現在のroundは{current}のため、"
+                        f"{_row_position(row_id)}はラウンド{row_round}の採否を記録済みで、同じtrackの現在のラウンドは{current}のため、"
                         "採否を変更できない"
                     ),
                     next_action=(
                         "記録済みの採否のまま、`atk review-table respond <表の絶対パス> "
                         f"--row-id {row_id} --response-file <応答本文>`"
                         "（不採用・移管は--no-response-reason-file）で応答を記録する。"
-                        "前のroundの採否は変えない"
+                        "前のラウンドの採否は変えない"
                     ),
                 )
         disposition = require_decision(row_id, body)
@@ -485,7 +485,7 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
     normalized_round = _normalized(round_value)
     if _ROUND_RE.match(normalized_round) is None or int(normalized_round) < 2:
         raise _ActionableError(
-            Check.MISTAKE.explain("再確認のroundは2以上の整数が必要である"),
+            Check.MISTAKE.explain("再確認のラウンドは2以上の整数が必要である"),
             next_action="--roundへ現在の再レビューのラウンド番号を指定する",
         )
     if verdict not in RECHECK_VERDICTS:
@@ -502,7 +502,7 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
             Check.MISTAKE.explain(f"判定{verdict}には残る問題の本文が必要である"),
             next_action=(
                 "--issue-fileへ残る問題を書いて再実行する。"
-                f"今回のroundへ`{REREGISTERED_CLASSIFICATION}`の指摘行をこのコマンドが登録する"
+                f"今回のラウンドへ`{REREGISTERED_CLASSIFICATION}`の指摘行をこのコマンドが登録する"
             ),
         )
     round_number = int(normalized_round)
@@ -538,7 +538,7 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
                     Check.MISTAKE.explain(
                         f"{_row_position(carried_id)}は応答済みのため、ラウンド{round_number}の判定を記録し直せない"
                     ),
-                    next_action="次のroundの再確認で、応答済みの行の判定を記録する",
+                    next_action="次のラウンドの再確認で、応答済みの行の判定を記録する",
                 )
         block = f"{RECHECK_LABEL} ラウンド{round_number} {verdict}"
         if verdict == RECHECK_DONE:
@@ -609,7 +609,7 @@ def _round_numbers(rows: list[list[str]], track: str) -> _RoundNumbers:
 def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -> _Summary:
     if round_value < 1:
         raise _ActionableError(
-            Check.MISTAKE.explain("roundは1以上の整数で指定する"), next_action="現在のレビューの--roundを指定して再実行する"
+            Check.MISTAKE.explain("ラウンドは1以上の整数で指定する"), next_action="現在のレビューの--roundを指定して再実行する"
         )
     rows = _summary_rows(path)
     track = _normalize_track(track)

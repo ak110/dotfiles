@@ -17,7 +17,7 @@
     }, true);
   </script>
   <div id="update-status" class="update-status ui-notice" data-tone="warning" hidden>
-    <div class="ui-split"><div><span role="status"><span data-update-message></span><span class="visually-hidden" data-update-retrying></span></span> <span data-update-advice aria-live="polite"></span></div><button type="button">再取得</button></div>
+    <div class="ui-split"><div><span role="status"><span data-update-message></span><span class="visually-hidden" data-update-retrying></span></span> <span data-update-advice aria-live="polite"></span></div><button class="button-secondary" type="button">再取得</button></div>
   </div>
   <section id="screen-wi" class="screen wi-screen" __WI_HIDDEN__>
   <header class="app-header">
@@ -146,7 +146,7 @@
               <label id="target-branch-filter-label" for="target-branch-filter" hidden>target_branch</label>
               <select id="target-branch-filter" hidden><option value="">all</option></select>
             </div>
-            <button id="clear-filters-button" class="button-text wi-clear-filters" type="button" hidden>条件をクリア</button>
+            <button id="clear-filters-button" class="button-secondary wi-clear-filters" type="button" hidden>条件をクリア</button>
           </div>
         </div>
       </div>
@@ -208,6 +208,13 @@
             </div>
           </section>
         </template>
+        <details id="destination-setting" hidden>
+          <summary class="ui-summary">target_repoを変更</summary>
+          <div class="ui-actions" data-together>
+            <select id="destination-select" aria-label="変更先のtarget_repo" data-view-only></select>
+            <button id="destination-button" class="button-secondary" type="button" aria-label="target_repoを変更">変更</button>
+          </div>
+        </details>
         <section id="edit-panel" class="edit-panel ui-stack ui-divided" data-density="compact" hidden>
           <h3>ファイル全体を編集</h3>
           <div class="ui-split">
@@ -296,7 +303,7 @@
           <button id="save-entry-button" class="button-primary" type="button" hidden>保存</button>
           <button id="cancel-decision-button" class="button-secondary" type="button" hidden>キャンセル</button>
           <button id="confirm-adopt-button" class="button-primary" type="button" hidden>採用を確定</button>
-          <button id="confirm-reject-button" class="button-danger-confirm" type="button" hidden>却下を確定</button>
+          <button id="confirm-reject-button" class="button-primary" type="button" hidden>却下を確定</button>
         </div>
         <div class="detail-footer-left ui-actions">
           <button id="adopt-button" class="button-secondary" type="button" hidden>採用</button>
@@ -334,11 +341,11 @@
           </div>
           <div id="create-repo-fields" class="dialog-field ui-field">
             <label for="create-target">対象リポジトリ</label>
-            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">選択してください</option></select>
+            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">おまかせ</option></select>
             <p id="create-target-error" class="inline-error" hidden></p>
           </div>
           <div id="create-branch-fields" class="dialog-field ui-field" hidden>
-            <label for="create-branch">系統</label>
+            <label for="create-branch">ブランチ</label>
             <select id="create-branch" name="target_branch"></select>
           </div>
           <div id="awi-fields" class="dialog-field ui-field">

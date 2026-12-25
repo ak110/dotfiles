@@ -67,6 +67,7 @@ _ABSTRACT = "abstract"
 _CONTRAST = "contrast"
 _VERSION = "version"
 _ORIGINAL = "original"
+_COUNTING = "counting"
 _VERSION_SUBJECT = (
     r"(?:ソフトウェア|プラグイン|パッケージ|配布物|実行ファイル|CLI|SDK|API|ツール|ファイルの内容"
     r"|Claude Code|Codex|agent-toolkit|agent-basics|pyfltr|pytilpack|pnpm|Python|Node\.js|mise)"
@@ -88,7 +89,15 @@ _PREVIOUS_SOFTWARE_FALLBACK = re.compile(
     rf"{_VERSION_SUBJECT}`? *(?:を|の) *{_VERSION_OPERATION}[^。！？\n]*(?:できな|できず|失敗|見送)"
     r"[^。！？\n]*[、,] *既存版で(?:続行|起動|実行)"
 )
+_COUNTED_QUANTITY = "".join(
+    f"(?<!{word})"
+    for word in (
+        *("ごと", "別", "別々", "二重", "ず", "数", "上限", "件", "つ", "回", "倍", "先", "後", "週", "日"),
+        *("実際", "正確", "単純", "一度", "同時", "新た", "よう", "ため"),
+    )
+)
 _CAUTION_PATTERNS = {
+    "に数える": (rf"{_COUNTED_QUANTITY}(?:に|へ|と(?:して)?)(?:は|も)?数え(?!方)", _COUNTING),
     "原本": (r"原本(?!文)", _ORIGINAL),
     "道具": (r"道具", _NAMING),
     "置き場": (r"置き場(?!所)", _NAMING),
@@ -130,6 +139,7 @@ _CAUTION_PATTERNS = {
 }
 _CAUTION_MESSAGES = {
     _ORIGINAL: f"{_NAME_THE_OBJECT}。引用、過去の記録、取得した資料そのものを指す時は残す",
+    _COUNTING: ("件数の話でなければ「〜に含める」「〜として扱う」「〜とみなす」などに直す。実際に件数を数える文は残す"),
     _NAMING: (
         "`agent-basics:writing-standards/references/naming.md`「名前の出所」に従い、"
         "画面・設定の名前か、分野で通じる名称（ツール、保存先、基準、仮説、バッジなど）に直す"
@@ -154,7 +164,7 @@ _CAUTION_TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, (pattern, _
 _VERSION_TERM_PATTERNS = tuple(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _VERSION)
 _ORIGINAL_TERM_PATTERNS = (
     *(pattern for pattern in _TERM_PATTERNS if _DENIED_MESSAGES.get(pattern[0]) == _NAME_THE_OBJECT),
-    *(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _ORIGINAL),
+    *(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] in {_ORIGINAL, _COUNTING}),
 )
 
 # 周辺の説明も判定する。
@@ -775,7 +785,7 @@ def main(argv: list[str] | None = None) -> int:
         type=pathlib.Path,
         action="append",
         default=[],
-        help="バージョンの表記だけを調べる対象のうち、編集するファイルを抽象語で呼ぶ書き方の警告も加えるディレクトリ。",
+        help="バージョンの表記だけを調べる対象のうち、編集するファイルを抽象語で呼ぶ書き方と、件数の話でない「数える」の警告も加えるディレクトリ。",
     )
     args = parser.parse_args(argv)
 

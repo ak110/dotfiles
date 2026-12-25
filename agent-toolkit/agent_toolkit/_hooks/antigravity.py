@@ -221,10 +221,10 @@ def _latest_steps(path: object) -> tuple[dict[str, Any] | None, str]:
     except OSError as error:
         shown_path = str(record.absolute())
         next_action.report(
-            f"Antigravityのセッション記録を読めない: {error}。復旧後のPreInvocationまたはStopでhookが再読する。",
+            f"Antigravityのセッション記録を読めない: {error}。復旧後のPreInvocationまたはStopでフックが再読する。",
             next_action=recover_from_failure(
-                component="transcriptの取得",
-                evidence="診断と元のtranscript",
+                component="トランスクリプトの取得",
+                evidence="診断と元のトランスクリプト",
                 first_step=(
                     f"`{shown_path}` の所在と読取権限を確認してください。権限拒否でなければ許可済みの代替手段を試してください"
                 ),
@@ -372,13 +372,13 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
                 "reason": response.diagnostic.strip()
                 or (reason if isinstance(reason, str) and reason.strip() else "")
                 or (
-                    "内部のpretooluse hookが理由を返さずに操作を拒否した。"
-                    "本題は認可の範囲内の別の手段で続け、hookの不具合は、直せる範囲ならその場で直し、"
+                    "内部のpretooluseフックが理由を返さずに操作を拒否した。"
+                    "本題は認可の範囲内の別の手段で続け、フックの不具合は、直せる範囲ならその場で直し、"
                     "直せなければ`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従ってください。"
                 ),
             }
         overwrite = _native_subagent_context(payload)
-        # 公開契約でdecisionは必須。省略した空objectは実ホストで理由のないdenyになる。 pyfltr: allow-comment(外部制約)
+        # 公開契約でdecisionは必須。省略した空オブジェクトは実ホストで理由のないdenyになる。 pyfltr: allow-comment(外部制約)
         return {"decision": "allow", "overwrite": overwrite} if overwrite else {"decision": "allow"}
     if event == "PostToolUse":
         if payload.get("error"):
@@ -416,7 +416,7 @@ def main(payload_text: str, *, event: str) -> int:
         raise ValueError(Check.MISTAKE.explain(f"未対応のAntigravityイベント: {event}"))
     payload = json.loads(payload_text)
     if not isinstance(payload, dict):
-        raise ValueError(Check.MISTAKE.explain("Antigravityのhook入力はJSON objectで指定する"))
+        raise ValueError(Check.MISTAKE.explain("Antigravityのフック入力はJSONオブジェクトで指定する"))
     notice.begin_delivery()
     response = _dispatch(payload, event)
     notice.emit_response(response)

@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 import review_eval
 from _review_eval_test_helpers import _case_repository, _cleanup_argv, _git, _results
-from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがfixtureとして収集する。
+from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがフィクスチャとして収集する。
 from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._atk import review_table
 from agent_toolkit._atk.managed_temp import paths as trial_paths
@@ -63,7 +63,7 @@ def test_score_counts_detected_false_and_unclassified(tmp_path, monkeypatch, cap
     monkeypatch.setattr(review_eval, "CASES_PATH", _write_cases(tmp_path / "cases.json"))
     table = _prepared_table(
         tmp_path / "case.exec-review.tsv",
-        ["hookが本文を追加コンテキストへ配送しており方針に反する", "バックスラッシュの戻り先", "無関係な指摘"],
+        ["フックが本文を追加コンテキストへ配送しており方針に反する", "バックスラッシュの戻り先", "無関係な指摘"],
         capsys,
     )
 

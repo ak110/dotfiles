@@ -10,7 +10,7 @@ ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 BATCH_PLAYBOOK = "review-session/references/batch.md"
 REPORT_PLAYBOOK = "report-to-user/SKILL.md"
 AGGREGATES = {"review-adoption": "採否集計", "review-second-round": "2回目の合格率"}
-AGGREGATE_ROWS = (*AGGREGATES.values(), "CI履歴", "MCP", "hookの所要")
+AGGREGATE_ROWS = (*AGGREGATES.values(), "CI履歴", "MCP", "フックの所要")
 AGGREGATE_STATES = {
     "未着手": (True, "まだ集計していない"),
     "起動済み": (True, "`起動済み（<実行識別子>）`。複数回は実行ごとに記録し、終了を確かめて結果を回収する"),

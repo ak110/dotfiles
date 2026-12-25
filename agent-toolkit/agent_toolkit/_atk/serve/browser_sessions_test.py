@@ -347,7 +347,7 @@ async def test_session_details_open_run_skill_goal(screen_harness: _ScreenHarnes
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "両engineの保存会話を実ブラウザーで一覧から表示する代表。"
+        "両エンジンの保存会話を実ブラウザーで一覧から表示する代表。"
         "単独起動では共有Chromium準備と回収も同じ試験に計上する（Linux CPU実測0.811秒）。"
     ),
 )
@@ -481,7 +481,7 @@ async def test_session_details_use_exclusive_default_closed_sections(screen_harn
 
 @pytest.mark.cpu_limit(
     1.5,
-    reason=("挿入本文だけを閉じ、一覧の検索値と通常発話を保つ。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.612秒）。"),
+    reason=("挿入本文だけを閉じ、一覧の検索値と通常発話を保つ。実ブラウザーの観測とトレース回収が必要（CPU最大実測0.612秒）。"),
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_runtime_inserted_accordion(screen_harness: _ScreenHarness) -> None:

@@ -29,7 +29,7 @@ def registry(*, strict: bool = False) -> Registry:
         if strict:
             raise
         _outcome.report_warning(
-            f"repository登録を読めないため系統を判定できない: {error}",
+            f"リポジトリ登録を読めないためブランチを判定できない: {error}",
             next_action=for_error(error, hint="登録は`atk config repos list`で確かめる"),
         )
         return _UNREADABLE_REGISTRY
@@ -72,10 +72,10 @@ def resolve_for_save(repo_id: str, requested: str | None, branches: Registry) ->
         if requested is None:
             return None
         raise WebInputError(
-            Check.MISTAKE.explain(f"{repo_id}は系統を登録していないため、target_branchを指定できない: {requested}"),
+            Check.MISTAKE.explain(f"{repo_id}はブランチを登録していないため、target_branchを指定できない: {requested}"),
             next_action=(
                 f"target_branchを外すか、`atk config repos set {repo_id} --branches <名前,名前> "
-                "--default-branch <名前>`で系統を登録してから再実行する"
+                "--default-branch <名前>`でブランチを登録してから再実行する"
             ),
         )
     if requested is None:
@@ -83,9 +83,9 @@ def resolve_for_save(repo_id: str, requested: str | None, branches: Registry) ->
     if requested not in settings.branches:
         raise WebInputError(
             Check.MISTAKE.explain(
-                f"{repo_id}に登録されていない系統: {requested}（登録した系統: {', '.join(settings.branches)}）"
+                f"{repo_id}に登録されていないブランチ: {requested}（登録したブランチ: {', '.join(settings.branches)}）"
             ),
-            next_action="登録した系統のいずれかを指定するか、`atk config repos set`で系統を登録してから再実行する",
+            next_action="登録したブランチのいずれかを指定するか、`atk config repos set`でブランチを登録してから再実行する",
         )
     return requested
 
@@ -114,12 +114,12 @@ def resolve_filter(value: str | None, repo_id: str | None, worktree: pathlib.Pat
         return current
     raise WebInputError(
         Check.MISTAKE.explain(
-            f"{repo_id}の作業ツリーが追跡するブランチ{current or '（解決不能）'}は登録した系統ではない"
-            f"（登録した系統: {', '.join(settings.branches)}）"
+            f"{repo_id}の作業ツリーが追跡するブランチ{current or '（解決不能）'}は登録したブランチではない"
+            f"（登録したブランチ: {', '.join(settings.branches)}）"
         ),
         next_action=(
-            "登録した系統のブランチを追跡する作業ツリー（`git worktree add <パス> -b <名前> --track origin/<系統>`など）で"
-            "起動し直すか、`--target-branch <系統>`で系統を指定する"
+            "登録したブランチを追跡する作業ツリー（`git worktree add <パス> -b <名前> --track origin/<ブランチ>`など）で"
+            "起動し直すか、`--target-branch <ブランチ>`でブランチを指定する"
         ),
     )
 
@@ -130,8 +130,8 @@ def requested_filter(args: argparse.Namespace, repo_ids: tuple[str, ...], branch
         return value
     if len(repo_ids) != 1:
         raise WebInputError(
-            Check.MISTAKE.explain("--target-branch autoは対象repositoryが1つの場合だけ使える"),
-            next_action="--target-repoへ作業ツリーのパスを1つ指定するか、--target-branchへ系統の名前を指定する",
+            Check.MISTAKE.explain("--target-branch autoは対象リポジトリが1つの場合だけ使える"),
+            next_action="--target-repoへ作業ツリーのパスを1つ指定するか、--target-branchへブランチの名前を指定する",
         )
     raw = args.target_repo[0] if isinstance(args.target_repo, list) and args.target_repo else args.target_repo
     worktree: pathlib.Path | None = None

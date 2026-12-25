@@ -223,7 +223,7 @@ def _notes_with_remote(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Pa
 
 @pytest.mark.parametrize("previous_attempt", [True, False])
 @pytest.mark.cpu_limit(
-    3.0, reason="実Gitの取り込みと、bare remoteを持つprivate-notesへの採用の保存から、公開CLIで再開する状態列を通す。"
+    3.0, reason="実Gitの取り込みと、ベアリモートを持つprivate-notesへの採用の保存から、公開CLIで再開する状態列を通す。"
 )
 def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous_attempt: bool
@@ -236,7 +236,9 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     if previous_attempt:
         _, status = background_sync._files(notes)
         status.parent.mkdir(parents=True, exist_ok=True)
-        status.write_text(json.dumps({"state": "failed", "at": 0, "last_fetch": None, "reason": "push拒否"}), encoding="utf-8")
+        status.write_text(
+            json.dumps({"state": "failed", "at": 0, "last_fetch": None, "reason": "プッシュ拒否"}), encoding="utf-8"
+        )
         code, stopped, stderr = _invoke(capsys, *args)
         assert code == 0 and stopped["phase"] == "finalized", stderr
         assert "state: adopted" in (notes / item).read_text(encoding="utf-8")

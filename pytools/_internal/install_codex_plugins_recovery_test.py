@@ -126,7 +126,7 @@ def test_cache_restore_failure_is_reported_and_recovered_by_next_run(
         outcome = install_codex_plugins.run()
 
     assert outcome.changed is False
-    assert "plugin addと旧cacheの復旧に失敗" in caplog.text
+    assert "plugin addと旧キャッシュの復旧に失敗" in caplog.text
     assert "injected restore failure" in caplog.text
     assert "update-dotfiles logs" in caplog.text
     assert "表示された内容とパスをdotfilesの作者へ報告してください" in caplog.text
@@ -296,7 +296,7 @@ def test_interrupted_rollback_keeps_saved_version_for_next_run(
     monkeypatch.setattr(install_codex_plugins, "_command", command)
     with caplog.at_level("WARNING"):
         install_codex_plugins.run()
-    assert "plugin addと旧cacheの復旧に失敗" in caplog.text
+    assert "plugin addと旧キャッシュの復旧に失敗" in caplog.text
     assert not (previous / "marker").exists()
 
     monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", original_rmtree)
@@ -394,7 +394,7 @@ def test_interrupted_completion_is_finished_by_next_run(
     monkeypatch.setattr(install_codex_plugins.shutil, "copy2", copy2)
     with caplog.at_level("WARNING"):
         locked = _update_with_partially_removed_copy(plugin_env, monkeypatch, add_succeeds=True)
-    assert "旧cache復旧に失敗" in caplog.text
+    assert "旧キャッシュ復旧に失敗" in caplog.text
     assert not (locked / "skills/coding/SKILL.md").exists()
 
     monkeypatch.setattr(install_codex_plugins.shutil, "copy2", original_copy2)
@@ -685,7 +685,7 @@ def test_continues_when_unused_plugin_remove_fails(
     assert outcome.changed is False
     assert [notice.command for notice in outcome.notices] == ["/hooks"]
     assert ["plugin", "remove", "compact-plus@compact-plus"] in calls
-    assert "plugin除去に失敗したため続行" in caplog.text
+    assert "プラグイン除去に失敗したため続行" in caplog.text
     assert "原因の解消後にupdate-dotfilesを再実行" in caplog.text
     assert "codex plugin remove" not in caplog.text
 

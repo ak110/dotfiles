@@ -41,7 +41,9 @@ def _values(items: object, *, field: str) -> tuple[str, ...]:
 
 def parse(data: object) -> Subscriptions:
     if not isinstance(data, dict) or data.keys() - set(FIELDS):
-        raise ValueError(Check.MISTAKE.explain(f"{FILENAME}はaccountsとqueriesを持つJSON objectで指定する（各キーは省略可）"))
+        raise ValueError(
+            Check.MISTAKE.explain(f"{FILENAME}はaccountsとqueriesを持つJSONオブジェクトで指定する（各キーは省略可）")
+        )
     return {key: _values(items, field=key) for key, items in data.items()}
 
 

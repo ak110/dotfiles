@@ -86,6 +86,7 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     await mark.click()
     await expect(detail).to_be_hidden()
     await expect(minor_row).to_have_count(0)
+    await expect(page.locator("#empty-state-message")).to_have_text("条件に一致する項目はありません。")
     assert "priority: high" in minor.read_text(encoding="utf-8")
     await _open_filters(page)
     await page.locator("#priority-filter").select_option("all")

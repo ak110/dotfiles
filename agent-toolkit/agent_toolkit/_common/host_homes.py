@@ -11,7 +11,7 @@ CODEX_HOME_ENV = "CODEX_HOME"
 
 
 def claude_config_dir(environ: Mapping[str, str] | None = None, *, home: pathlib.Path | None = None) -> pathlib.Path:
-    """Function hooks module（`agent-toolkit/hooks/session_exit.ts`）の`exitStatePath`も同じ規則で解決する。
+    """Function hooksモジュール（`agent-toolkit/hooks/session_exit.ts`）の`exitStatePath`も同じ規則で解決する。
     pyfltr: allow-comment(連動先)
     """
     value = (runtime_environment.environment() if environ is None else environ).get(CLAUDE_CONFIG_DIR_ENV)

@@ -116,7 +116,7 @@ def _describe_background_tasks(background_tasks: object) -> tuple[int, int, bool
 
 
 def is_pending_async_work_from_payload(payload: dict, session_id: str, *, session_state: object) -> bool:
-    """Stop入力のtranscriptパスを正規化し、入力と保存状態から非同期待機を判定する。
+    """Stop入力のトランスクリプトパスを正規化し、入力と保存状態から非同期待機を判定する。
 
     Codexの入力では常に偽を返す。Codexの最上位には背景の完了通知で同じ会話を再開する待機がなく、
     待機を理由に終了を許すと対話のオーケストレーターが入力待ちで止まるためである（結果は同じターンの中で回収する）。
@@ -161,7 +161,7 @@ def pending_async_status(
     session_state: object,
     owner_agent_id: str = "main",
 ) -> str:
-    """MCPツールのバックグラウンドタスクへの移行はStop入力へ現れないため、transcriptから復元した残差を独立した根
+    """MCPツールのバックグラウンドタスクへの移行はStop入力へ現れないため、トランスクリプトから復元した残差を独立した根
     拠とする。 pyfltr: allow-comment(外部制約)
     """
     pending_observation = owner_agent_id == "main" and bool(_agents_server_observations.pending_agents(session_id))

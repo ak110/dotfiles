@@ -48,7 +48,7 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
         for process in known:
             with contextlib.suppress(psutil.NoSuchProcess):
                 if sys.platform == "win32":
-                    # Windowsのpsutilは終了直後を実行中と報告するため、handleの待機で確かめる。
+                    # Windowsのpsutilは終了直後を実行中と報告するため、ハンドルの待機で確かめる。
                     # pyfltr: allow-comment(外部制約)
                     process.wait()
                 else:
@@ -324,7 +324,7 @@ def _python_without_launcher() -> str:
 
 
 def _observe_exited_parent_like_windows(monkeypatch: pytest.MonkeyPatch, pids: pathlib.Path) -> None:
-    """Windowsは保持したhandleで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。
+    """Windowsは保持したハンドルで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。
     pyfltr: allow-comment(外部制約)
     """
     parent_pids = process_scan._parent_pids

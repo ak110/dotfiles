@@ -191,14 +191,14 @@ def test_local_mutations_do_not_report_existing_pending_commit(
         atk.main(argv, home=tmp_path)
     monkeypatch.undo()
     assert exc_info.value.code == 0
-    assert "未pushのcommit" not in capsys.readouterr().err
+    assert "未プッシュのコミット" not in capsys.readouterr().err
 
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
     monkeypatch.setattr(_wi_listing, "cmd_list", lambda *_args: None)
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "list", "--skip-pull"], home=tmp_path)
     assert exc_info.value.code == 0
-    assert "未pushのcommit" not in capsys.readouterr().err
+    assert "未プッシュのコミット" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("entry", _NON_SAVING_ENTRIES)
@@ -222,7 +222,7 @@ def test_main_does_not_report_pending_commit_for_operations_without_commit(
 
     output = capsys.readouterr()
     assert exc_info.value.code == 0, output.err
-    assert "未pushのcommit" not in output.err
+    assert "未プッシュのコミット" not in output.err
     if entry == "add --dry-run":
         assert _DRY_RUN_SUCCESS in output.out
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == pending
@@ -256,8 +256,8 @@ def test_main_does_not_report_commit_pushed_by_concurrent_process(
     with subprocess.Popen([sys.executable, str(script), str(notes), str(ready), str(release)], env=environ) as writer:
         deadline = time.monotonic() + 30
         while not ready.exists():
-            assert writer.poll() is None, "別プロセスがcommit前に終了した"
-            assert time.monotonic() < deadline, "別プロセスのcommitを観測できない"
+            assert writer.poll() is None, "別プロセスがコミット前に終了した"
+            assert time.monotonic() < deadline, "別プロセスのコミットを観測できない"
             time.sleep(0.05)
 
         with pytest.raises(SystemExit) as exc_info:
@@ -266,7 +266,7 @@ def test_main_does_not_report_commit_pushed_by_concurrent_process(
         assert writer.wait(timeout=30) == 0
 
     assert exc_info.value.code == 0
-    assert "未pushのcommit" not in capsys.readouterr().err
+    assert "未プッシュのコミット" not in capsys.readouterr().err
 
 
 class TestMainFailureNextAction:
@@ -312,7 +312,7 @@ class TestMainFailureNextAction:
     def test_rebase_in_progress_error_is_reported_without_traceback(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        error = _git_sync.RebaseInProgressError("rebase中", tmp_path)
+        error = _git_sync.RebaseInProgressError("リベース中", tmp_path)
         lines = self._run_wi_commit(tmp_path, monkeypatch, capsys, error)
         assert str(tmp_path) in self._next_action_after_failure(lines)
         assert "rebase --abort" in self._next_action_after_failure(lines)
@@ -341,7 +341,7 @@ class TestMainFailureNextAction:
 
         assert exc_info.value.code == 1
         lines = capsys.readouterr().err.splitlines()
-        assert "rebase中" in next(line for line in lines if line.startswith("失敗: "))
+        assert "リベース中" in next(line for line in lines if line.startswith("失敗: "))
         assert str(notes) in self._next_action_after_failure(lines)
         assert "rebase --abort" in self._next_action_after_failure(lines)
         assert entry.read_text(encoding="utf-8") == original

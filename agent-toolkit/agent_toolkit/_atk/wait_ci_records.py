@@ -108,7 +108,7 @@ _NEXT_ACTION_FORGE_ERROR = (
 
 
 _NEXT_ACTION_NO_RUNS = (
-    "push先のrefとCI定義のトリガー条件（対象のブランチ・パス）を確かめる。"
+    "プッシュ先のrefとCI定義のトリガー条件（対象のブランチ・パス）を確かめる。"
     "登録が遅いだけの場合は`--registration-grace`を延ばして再実行する"
 )
 
@@ -131,15 +131,15 @@ _NEXT_ACTION_CI_EXCLUDED = "ローカル検証の成功を確認し、CI実行�
 
 
 _NEXT_ACTION_FOLLOW_DIVERGED = (
-    "push先のブランチが対象SHAを含まなくなった（force pushでの置き換えかブランチの削除）。"
-    "置き換えた主体と理由を確かめ、対象SHAのCI結果が必要なら改めてpushして待機する"
+    "プッシュ先のブランチが対象SHAを含まなくなった（強制プッシュでの置き換えかブランチの削除）。"
+    "置き換えた主体と理由を確かめ、対象SHAのCI結果が必要なら改めてプッシュして待機する"
 )
 
 _NEXT_ACTION_INTERRUPTED = "同じ引数で再実行すると待機を再開できる"
 
 
 _NEXT_ACTION_SHA_RESOLUTION = (
-    "revisionの綴りを確かめる。remoteにだけあるcommitなら`git fetch`してから、"
+    "リビジョンの綴りを確かめる。リモートにだけあるコミットなら`git fetch`してから、"
     "作業ディレクトリが対象リポジトリであることを確かめて再実行する"
 )
 
@@ -312,7 +312,8 @@ def emit_failures(failures: list[Failure], forge: str) -> frozenset[int]:
 # エージェント環境のatkは標準出力を終了後にまとめて出す。
 # 次の操作（標準エラー）が失敗の一覧より先に届くため、一覧の位置を参照しない。 pyfltr: allow-comment(判断の理由)
 _NEXT_ACTION_SAVED_LOGS = (
-    "失敗jobの一覧で各jobの`ログ:`に示した保存済みの全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
+    "失敗ジョブの一覧で各ジョブの`ログ:`に示した保存済みの全ジョブログの失敗箇所を読んで原因を調べる"
+    "（取得済みのため取り直さない）"
 )
 
 
@@ -383,9 +384,9 @@ def report_new_failures(
             return finish(EXIT_GH_ERROR, "待機記録の保存先が書き込めることを確かめ、同じ引数で再実行する")
     saved_logs = emit_failures(new, forge)
     resume = EARLY_FAILURE_GUIDANCE.get() or (
-        "同じ引数で呼び直すと残りのjobの終了まで待てる"
+        "同じ引数で呼び直すと残りのジョブの終了まで待てる"
         if save is not None
-        else "`--failure-record <記録ファイル>`を付けて呼び直し、以降は同じ引数で残りのjobの終了まで待つ"
+        else "`--failure-record <記録ファイル>`を付けて呼び直し、以降は同じ引数で残りのジョブの終了まで待つ"
     )
     actions = logs_next_action(new, saved_logs, repository, forge, known_jobs=find_failures(runs, jobs))
     return finish(EXIT_NEW_FAILURE, "。".join([*actions, resume]))

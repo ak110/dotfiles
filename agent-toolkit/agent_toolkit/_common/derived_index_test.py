@@ -33,7 +33,7 @@ def test_code_version_follows_every_form_of_import(tmp_path: pathlib.Path, monke
         {
             "agent_toolkit/__init__.py": "",
             "agent_toolkit/top.py": (
-                '"""from agent_toolkit import unrelated は説明の文であり、importではない。"""\n'
+                '"""from agent_toolkit import unrelated は説明の文であり、インポートではない。"""\n'
                 "from agent_toolkit import (  # 括弧の後の注記\n"
                 "    direct,\n"
                 ")\n"
