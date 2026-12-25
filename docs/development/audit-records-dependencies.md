@@ -7,14 +7,14 @@
 - 観測日: 2026年11月6日。
 - 観測したバージョン: pnpm 12.16.1、切替先12.15.0・12.18.0、Node.js 24.22.2、Linux x64。
   HOME・XDG設定とキャッシュ・npm prefix・PNPM_HOMEを隔離し、Corepackを経由せずnpmで初回導入した。
-- 再検証手段: [導入](https://pnpm.io/installation)、[lockfile](https://pnpm.io/lockfile)、[self-update](https://pnpm.io/cli/self-update)の公式仕様を対象バージョンと照合する。
+- 再検証手段: [導入](https://pnpm.io/installation)、[lockfile](https://pnpm.io/lockfile)、[self-update](https://pnpm.io/cli/self-update)の公式仕様を対象バージョンと見比べる。
   隔離環境で`npm install -g pnpm@12.16.1`を実行し、`packageManager`を固定したプロジェクトでinstallと`pnpm self-update <バージョン>`によるpin・boot文書の同時更新を確認する。
   取得済みの切替先キャッシュを除き、boot文書の対象pnpmパッケージの`integrity`を改ざんして`pnpm install --frozen-lockfile`を実行すると、`ERR_PNPM_PNPM_ENGINE_IDENTITY_MISMATCH`で終了コード1になる。
   通常の`pnpm --version`は検証できないバージョンを実行せず導入済みのバージョンへ戻るため、改ざんの拒否はfrozen installで確認する。
   正しいlockfileを戻して同じ初期状態で成功する対照も確認する。
   公開から4000分未満のバージョンに`pnpm --config.minimum-release-age=4000 self-update <バージョン>`を非対話で実行すると、`ERR_PNPM_NO_MATURE_MATCHING_VERSION`で終了コード1になる。
   再検証時は待機条件内の公開済みのバージョンを選ぶ。
-  `packageManager`の`+sha512.<hash>`を除去する挙動は[pnpm 12.18.0のパーサー](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/cli_args/package_manager.rs)と[pin処理](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/engine_pm/pin.rs)を照合する。
+  `packageManager`の`+sha512.<hash>`を除去する挙動は[pnpm 12.18.0のパーサー](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/cli_args/package_manager.rs)と[pin処理](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/engine_pm/pin.rs)を見比べて確かめる。
   pnpmのバージョン管理・署名検証・公開待機の仕様が変わったときに再検証する。
 
 ## agent-basics/skills/coding-standards/references/dependencies.md：対応するPythonバージョンの追加：2026年10月10日
@@ -46,13 +46,13 @@ SQLiteだけは`uv.lock`になく、プロジェクトのPython 3.15.3に付属�
 
 | 仕組みと版 | 主な使用箇所 | 公式ガイド | 推奨・既定の制限と、違いの扱い |
 | --- | --- | --- | --- |
-| Quart 0.23.1（更新通知のSSE） | `_atk/serve/shell_routes.py`の`event_stream` | [Streaming responses](https://quart.palletsprojects.com/en/latest/how_to_guides/streaming_response/)、[Detecting disconnection](https://quart.palletsprojects.com/en/latest/how_to_guides/disconnections/) | 続く応答は既定で時間切れになり、その応答だけ`timeout = None`にするよう勧める。そのとおりにし、切断は生成器の`finally`で片付ける。全体の時限は外さない |
+| Quart 0.23.1（更新通知のSSE） | `_atk/serve/shell_routes.py`の`event_stream` | [Streaming responses](https://quart.palletsprojects.com/en/latest/how_to_guides/streaming_response/)、[Detecting disconnection](https://quart.palletsprojects.com/en/latest/how_to_guides/disconnections/) | 続く応答は初期設定のままでは時間切れになり、その応答だけ`timeout = None`にするよう勧める。そのとおりにし、切断は生成器の`finally`で片付ける。全体の時限は外さない |
 | Hypercorn 0.18.0 | `_atk/serve/cli.py` | [Configuring](https://hypercorn.readthedocs.io/en/latest/how_to_guides/configuring.html) | `graceful_timeout`の既定は3秒。更新通知は自分では終わらないので、停止の合図で通知を閉じ、残りは1秒で打ち切る。`keep_alive_timeout`の既定5秒は、使っていない接続だけに当たる |
 | watchdog 7.1.1 | `_common/watch_observer.py` | [Installation](https://python-watchdog.readthedocs.io/en/stable/installation.html) | inotifyの監視数はOSユーザーごとに上限がある。上限を上げる設定は求めず、開始に失敗したらポーリングへ切り替えて警告する |
 | SQLite 3.55.0（WAL） | `_common/agents_db.py` | [Write-Ahead Logging](https://www.sqlite.org/wal.html)、[Pythonのsqlite3](https://docs.python.org/3/library/sqlite3.html) | WALはネットワークのファイルシステムで動かず、WALでも`SQLITE_BUSY`は起こる。DBは同じホストの状態の保存先に置き、書き込みは20秒待つ。WALへの切り替えは、最初の1プロセスが排他して済ませる。接続は`with`では閉じないため、必ず`close`する |
 | filelock 4.3.2 | `_atk/git_sync_lock.py`、`_common/session_review.py`など | [filelock](https://py-filelock.readthedocs.io/en/latest/) | 既定は無期限に待つ。待つ秒数を呼び出しごとに決め、超えたら保持者を示して失敗する。同じホストの中だけで使う |
 | httpx 0.29.0 | `_atk/glatasks.py`、`pytools/_internal/http_retry.py` | [Timeouts](https://www.python-httpx.org/advanced/timeouts/) | 既定は5秒の無通信で失敗する。GLATasksは応答が遅いことがあるため30秒を明示する |
-| Requests 2.34.2 | `_atk/public_model_prices.py`、`_atk/serve/usage_exchange.py` | [Advanced Usage](https://requests.readthedocs.io/en/latest/user/advanced/#timeouts) | 既定では時間切れにならず、外部への要求には時限を付けるよう勧める。接続と読み取りの時限を全ての呼び出しで明示する |
+| Requests 2.34.2 | `_atk/public_model_prices.py`、`_atk/serve/usage_exchange.py` | [Advanced Usage](https://requests.readthedocs.io/en/latest/user/advanced/#timeouts) | 何も指定しなければ時間切れにならず、外部への要求には時限を付けるよう勧める。接続と読み取りの時限を全ての呼び出しで明示する |
 | pywebpush 2.5.0 | `_atk/serve/web_push.py` | [pywebpush](https://pypi.org/project/pywebpush/) | `timeout`の既定は無期限、`ttl`の既定は0（端末が接続していなければ捨てる）。5秒と3600秒を明示する |
 | fido2 2.3.0 | `_atk/serve/auth.py` | [WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/) | challengeはサーバーが作り、応答と一致させるよう求める。サーバーの側に期限付きで持ち、1回だけ使わせる |
 

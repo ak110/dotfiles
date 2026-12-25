@@ -13,7 +13,11 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+    press_usage_refresh,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -74,9 +78,8 @@ async def test_claude_report_and_sdk_windows_render_once(
         await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "80")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
 async def test_antigravity_distinguishes_missing_from_expired_usage(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = int(time.time())
     buckets = [
@@ -91,32 +94,32 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    expect = playwright.async_api.expect
-    card = page.get_by_role("region", name="Antigravity", exact=True)
-    rows = card.locator("article.metric-row")
-    await expect(rows).to_have_count(4)
-    short = rows.filter(has=page.get_by_role("heading", name="5時間", exact=True))
-    await expect(short.locator(".metric-tick")).to_have_count(4)
-    await expect(short.locator(".metric-marker")).to_contain_text("期間の経過")
-    weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
-    await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "60")
-    await expect(card.locator("summary")).to_have_count(0)
-    await expect(card).not_to_contain_text("観測")
-    for title in ("Missing", "Expired"):
-        row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
-        await expect(row.get_by_role("progressbar")).to_have_count(0)
-        await expect(row).not_to_contain_text("使用率")
-    async with page.expect_response("**/api/usage/refresh"):
-        await page.get_by_role("button", name="再取得").evaluate("node => node.click()")
-    await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
+    for width in [1440, 390]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage")
+            expect = playwright.async_api.expect
+            card = page.get_by_role("region", name="Antigravity", exact=True)
+            rows = card.locator("article.metric-row")
+            await expect(rows).to_have_count(4)
+            short = rows.filter(has=page.get_by_role("heading", name="5時間", exact=True))
+            await expect(short.locator(".metric-tick")).to_have_count(4)
+            await expect(short.locator(".metric-marker")).to_contain_text("期間の経過")
+            weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
+            await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "60")
+            await expect(card.locator("summary")).to_have_count(0)
+            await expect(card).not_to_contain_text("観測")
+            for title in ("Missing", "Expired"):
+                row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
+                await expect(row.get_by_role("progressbar")).to_have_count(0)
+                await expect(row).not_to_contain_text("使用率")
+            async with page.expect_response("**/api/usage/refresh"):
+                await page.get_by_role("button", name="再取得").evaluate("node => node.click()")
+            await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 async def test_antigravity_shows_forecast_and_reached_like_other_engines(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = int(time.time())
     day = 86400
@@ -131,23 +134,24 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    expect = playwright.async_api.expect
-    card = page.get_by_role("region", name="Antigravity", exact=True)
-    rows = card.locator("article.metric-row")
-    await expect(rows).to_have_count(3)
-    weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
-    await expect(weekly.locator("p.metric-warning")).to_contain_text("上限に達する見込み: ")
-    await expect(weekly.get_by_role("progressbar")).to_have_attribute("data-warning", "")
-    short = rows.filter(has=page.get_by_role("heading", name="5時間", exact=True))
-    await expect(short.locator("p.metric-warning")).to_have_text("上限に到達")
-    await expect(short.get_by_role("progressbar")).to_have_attribute("data-warning", "")
-    unknown = rows.filter(has=page.get_by_role("heading", name="Daily Requests", exact=True))
-    await expect(unknown.locator(".metric-percent")).to_have_text("100%")
-    await expect(unknown.locator("p.metric-warning")).to_have_count(0)
-    await expect(unknown.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage")
+            expect = playwright.async_api.expect
+            card = page.get_by_role("region", name="Antigravity", exact=True)
+            rows = card.locator("article.metric-row")
+            await expect(rows).to_have_count(3)
+            weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
+            await expect(weekly.locator("p.metric-warning")).to_contain_text("上限に達する見込み: ")
+            await expect(weekly.get_by_role("progressbar")).to_have_attribute("data-warning", "")
+            short = rows.filter(has=page.get_by_role("heading", name="5時間", exact=True))
+            await expect(short.locator("p.metric-warning")).to_have_text("上限に到達")
+            await expect(short.get_by_role("progressbar")).to_have_attribute("data-warning", "")
+            unknown = rows.filter(has=page.get_by_role("heading", name="Daily Requests", exact=True))
+            await expect(unknown.locator(".metric-percent")).to_have_text("100%")
+            await expect(unknown.locator("p.metric-warning")).to_have_count(0)
+            await expect(unknown.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
 
 
 @routed_responses

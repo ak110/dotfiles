@@ -1,4 +1,4 @@
-# プラグインの定義元と配布経路
+# プラグインの定義元と配布の流れ
 
 守る結果: 定義元の単一情報源から各ホスト向けのマニフェストとキャッシュを整合させ、正しいバージョンで配布・稼働確認できるようにする。
 
@@ -22,7 +22,7 @@ Claude CodeとCodexはそこから導入し、新しく起動したagents_server
 `*_test.py`だけの差分は除く。
 コメント、docstring、文書、誤字、入出力を変えない内部整理の差分も対象とする。
 `.chezmoi-source/`のchezmoi配布物、`bin/`のCLIラッパー、`scripts/`の補助スクリプトだけの変更は対象外とし、バージョンを据え置く。
-この条件は`scripts/check_plugin_version.py`がmaster向けPRとmasterへのpushの`plugin-version` job、および手元で明示実行するpyfltrの`plugin-version`で検査し、据え置いた差分を失敗にする。
+この条件は`scripts/check_plugin_version.py`がmaster向けPRとmasterへのpushの`plugin-version` job、および手元で明示実行するpyfltrの`plugin-version`で確かめ、据え置いた差分を失敗にする。
 
 - PATCH（`+0.0.1`）: 不具合修正、hookの改善、検出の調整、文言の修正、既存の見出しの中での規範の補強などの軽微な変更。
 - MINOR（`+0.1.0`）: 機能の追加、検出範囲の大幅な拡大、`description`の変更、節の新設などの規模の大きい変更。
@@ -31,7 +31,7 @@ Claude CodeとCodexはそこから導入し、新しく起動したagents_server
 
 ## worktreeでの編集時の注意
 
-作業ツリーで編集した配布物は、commitとpush、配布、再起動の後に稼働中のhookや検査へ反映される（配布経路は冒頭を参照）。
+作業ツリーで編集した配布物は、commitとpush、配布、再起動の後に稼働中のhookやチェックへ反映される（配布の仕組みは冒頭を参照）。
 hookが新たに操作を止めた時と、修正の後も同じ事象が出るときは、修正が無効と判断する前に次を確かめる。
 
 1. 操作を止めたホストで、実行時のplugin rootを確かめる。

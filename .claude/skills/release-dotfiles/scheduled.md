@@ -35,12 +35,12 @@ CI修正の反映待ちならwait_forにorigin/developで待つ修正の完全OI
 
 次のどれかに当たれば、`merge-pr`手順5の2の停止と同じく、取り込みとpushをせずに返す。
 
-- 照合が終了0でないか、`commits_without_wi` が1以上である（処置を終えていないWIか、WIのないcommitを含む）。
-- 統合先が上流と分岐しているか、照合から取り込みまでの間に上流か統合先HEADが変わった（`atk run-script merge-release` の終了2を含む）。
+- `check-lane-publication`が終了0でないか、`commits_without_wi` が1以上である（処置を終えていないWIか、WIのないcommitを含む）。
+- 統合先が上流と分岐しているか、この確認から取り込みまでの間に上流か統合先HEADが変わった（`atk run-script merge-release` の終了2を含む）。
 
-再開は、原因を解消した後に1から照合し直すか、委譲元が指定外のcommitを確かめて含めると決めた時に、そのHEADの完全OIDを追送で受けて `--accepted-head` に渡す。
-取り込みの後に止まった時は、統合先に採番のcommit（WIがない）が入っているため照合はやり直さず、記録した `merged_head` の未完了の工程から進める。
-未pushの取り込みを載せてpushした時は、報告の公開工程に、含めた範囲（上流のOIDから統合先HEADのOIDまで）と照合が示したWIを書く。
+再開は、原因を解消した後に手順1から確認し直すか、委譲元が指定外のcommitを確かめて含めると決めた時に、そのHEADの完全OIDを追送で受けて `--accepted-head` に渡す。
+取り込みの後に止まった時は、統合先に採番のcommit（WIがない）が入っているため`check-lane-publication`はやり直さず、記録した `merged_head` の未完了の工程から進める。
+未pushの取り込みを載せてpushした時は、報告の公開工程に、含めた範囲（上流のOIDから統合先HEADのOIDまで）と`check-lane-publication`が示したWIを書く。
 
 ## 結末の記録
 

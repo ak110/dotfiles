@@ -17,7 +17,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
+    _browser_fixture,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -102,10 +105,9 @@ class _OneAccountRemotes(_FakeRemotes):
         return data, warning
 
 
-@pytest.mark.parametrize("width", (1280, 390, 320))
 @pytest.mark.asyncio(loop_scope="session")
 async def test_shared_budget_field_shows_every_host_name(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     names = ["developer@workstation-euryale", "administrator@very-long-windows-workstation-stheno"]
     config_settings.save_config({"remote_hosts": json.dumps(names), "claude_payg_account": "team", _KEY: "5"})
@@ -114,14 +116,18 @@ async def test_shared_budget_field_shows_every_host_name(
     _OneAccountRemotes(config_screen.settings_snapshot(tmp_path), {name: {_KEY: "30"} for name in names}).install(monkeypatch)
     page = screen_harness.page
     await screen_harness.prepare_values()
-    item = await _open_usage(page, screen_harness.base_url, width)
-    await _open_setting(item)
-    field = item.get_by_label("・".join(["browser-test", *names]), exact=True)
-    await playwright.async_api.expect(field).to_have_value("5")
-    clipped = await field.evaluate("input => { const [label] = input.labels; return label.scrollWidth - label.clientWidth; }")
-    assert clipped <= 1
-    assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    await _screenshot(page, f"budget-names-{width}")
+    for width in (1280, 390, 320):
+        async with _at_viewport(page, width, 900):
+            item = await _open_usage(page, screen_harness.base_url, width)
+            await _open_setting(item)
+            field = item.get_by_label("・".join(["browser-test", *names]), exact=True)
+            await playwright.async_api.expect(field).to_have_value("5")
+            clipped = await field.evaluate(
+                "input => { const [label] = input.labels; return label.scrollWidth - label.clientWidth; }"
+            )
+            assert clipped <= 1
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            await _screenshot(page, f"budget-names-{width}")
 
 
 @routed_responses
@@ -158,40 +164,42 @@ async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
     await expect(item.get_by_role("button", name="保存", exact=True)).to_be_enabled()
 
 
-@pytest.mark.parametrize("width", (1280, 390, 320))
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_rows_align_their_values_in_every_category(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/settings")
-    expect = playwright.async_api.expect
-    await expect(page.locator("#settings-glatasks-oauth .settings-current-values")).to_have_text("未設定")
-    checked = 0
-    for group in ("connections", "usage", "models", "automation", "serve", "other", "temporary"):
-        if width < 600:
-            await page.locator("#settings-group-picker").select_option(group)
-        else:
-            await page.locator(f'[data-group="{group}"]').click()
-        edges = await page.locator("#settings-content .settings-row:visible > summary > .settings-current-values").evaluate_all(
-            """values => values.filter(value => value.textContent).map(value => {
-                const summary = value.parentElement.getBoundingClientRect();
-                const marker = value.parentElement.querySelector(".settings-draft-state").getBoundingClientRect();
-                return innerWidth > 600
-                    ? [Math.round(marker.width), Math.round(summary.right - value.getBoundingClientRect().right)]
-                    : [Math.round(marker.width), Math.round(summary.right - marker.right),
-                       Math.round(value.getBoundingClientRect().left - summary.left)];
-            })"""
-        )
-        checked += len(edges)
-        assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
-        if width > 600 and group == "usage":
-            row = page.locator('[data-setting="claude_payg_account"]')
-            await row.locator("summary").first.click()
-            field = await row.locator(".settings-host-value > input").first.bounding_box()
-            summary = await row.locator("summary").first.bounding_box()
-            assert field is not None and summary is not None
-            assert summary["x"] + summary["width"] - field["x"] - field["width"] == pytest.approx(edges[0][1], abs=1)
-    assert checked > 20
+    for width in (1280, 390, 320):
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/settings")
+            expect = playwright.async_api.expect
+            await expect(page.locator("#settings-glatasks-oauth .settings-current-values")).to_have_text("未設定")
+            checked = 0
+            for group in ("connections", "usage", "models", "automation", "serve", "other", "temporary"):
+                if width < 600:
+                    await page.locator("#settings-group-picker").select_option(group)
+                else:
+                    await page.locator(f'[data-group="{group}"]').click()
+                edges = await page.locator(
+                    "#settings-content .settings-row:visible > summary > .settings-current-values"
+                ).evaluate_all(
+                    """values => values.filter(value => value.textContent).map(value => {
+                        const summary = value.parentElement.getBoundingClientRect();
+                        const marker = value.parentElement.querySelector(".settings-draft-state").getBoundingClientRect();
+                        return innerWidth > 600
+                            ? [Math.round(marker.width), Math.round(summary.right - value.getBoundingClientRect().right)]
+                            : [Math.round(marker.width), Math.round(summary.right - marker.right),
+                               Math.round(value.getBoundingClientRect().left - summary.left)];
+                    })"""
+                )
+                checked += len(edges)
+                assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
+                if width > 600 and group == "usage":
+                    row = page.locator('[data-setting="claude_payg_account"]')
+                    await row.locator("summary").first.click()
+                    field = await row.locator(".settings-host-value > input").first.bounding_box()
+                    summary = await row.locator("summary").first.bounding_box()
+                    assert field is not None and summary is not None
+                    assert summary["x"] + summary["width"] - field["x"] - field["width"] == pytest.approx(edges[0][1], abs=1)
+            assert checked > 20

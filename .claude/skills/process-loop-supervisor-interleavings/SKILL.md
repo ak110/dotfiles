@@ -75,7 +75,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     代用の結果は理由と対象（`subject`）を持たないため、同じ内容を24時間渡さない判定（`_hands_over`）は範囲の外である。
   - キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
-  - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`World`に持たせる。
+  - 実施の記録（`periodic.json`）は状態の外にあり、そのままでは枝の間で共有されるため、`World`に持たせる。
   - 状態の照会は代用の外にある。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定したときに残っている項目を除くことだけを確かめる。
@@ -144,6 +144,6 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 - `periodic_notices.py`の題名・操作説明だけの変更は、配送と案内の試験で確かめる。
   差分と試験から、仕事のキー・順序、期日、組み立て、配送の動作が変わらないと示せる場合だけ、手元の網羅検査は不要とする。
   期日計算、状態遷移、網羅検査を移すときは移動先も`scripts/interleaving_checks.py`の`targets`に含める。
-- 起こらない手順がある時に疑う検査の枠組みは、`World`と`events`である。
+- 起こらない手順がある時に見直す試験の枠組みは、`World`と`events`である。
 - 新しい外部の操作か待ちを足したときは、`World`の結果の選択肢か`events`へ加える。
-  点検の間隔を空ける値を`State`の外に持たせたときは、枝の間で混ざらないよう`Explorer.step`で初期値へ戻す。
+  点検の間隔を空ける値を`State`の外に持たせたときは、別の枝へ残らないよう`Explorer.step`で初期値へ戻す。

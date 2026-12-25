@@ -7,8 +7,8 @@ export UV_PROJECT_ENVIRONMENT := $(CURDIR)/.venv
 # 個別テストの合否の根拠に使えるようにする。`-o addopts=''`はpyproject.tomlの並列実行などの設定を外す。
 PYTEST_RUN = env --unset=UV_PYTHON UV_NO_SYNC=true uv run pytest -v -o addopts='' -p no:cacheprovider
 
-# CIのpython-lint jobが使うcontainer image、`ネイティブ依存インストール`stepの導入パッケージとmatrixのPython版。
-# `ci-deps-check`がこの値でCIの依存導入を再現し、ci_workflow_test.pyがci.yamlとの一致を確かめる。
+# CIのpython-lint-other jobが使うcontainer image、`ネイティブ依存インストール`stepの導入パッケージとPython版。
+# `ci-deps-check`がこの値でCIの依存導入を再現し、ci_workflow_test.pyが.github/workflows/の定義との一致を確かめる。
 CI_CONTAINER_IMAGE := ghcr.io/ak110/pyfltr:latest
 CI_NATIVE_PACKAGES := poppler-utils libarchive13
 CI_PYTHON_VERSIONS := 3.15

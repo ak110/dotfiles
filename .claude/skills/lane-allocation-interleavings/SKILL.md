@@ -34,7 +34,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ## 対応と前提
 
-- 主体は、作成（`lane_create.create`）、取り込み（`lane_submit.submit`が統合先へ取り込む経路）、回収（`lane_cleanup.cleanup`）、公開前の照合（`lane_publication.check`）を呼ぶ会話A・B・Cである。
+- 主体は、作成（`lane_create.create`）、取り込み（`lane_submit.submit`が統合先へ取り込む処理）、回収（`lane_cleanup.cleanup`）、公開前の確認（`lane_publication.check`）を呼ぶ会話A・B・Cである。
   会話は呼び出しの`callers`で区別し、プロセスの環境変数は使わない。
 - 1手順は次のどれかである。
   - 排他の取得: 割当ごとの`lane_records.lane_locked`、統合先と配置の`lane_records._keyed_locked`（`target_locked`・`placement_locked`）。
@@ -42,11 +42,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 登録の一覧（`lane_records.list_resources`）、保存（`lane_records.save`）、登録の移動（`lane_records.retire_record`）。
   - 取り込み済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回の書き込み（未commitの変更）と1回のcommit。
   - 仕上がりの記録の保存（`lane_submit._save`）。
-  - 公開する主体による、候補にする統合先の先端の読み取りと、その候補の照合（それぞれ1手順）。
+  - 公開する主体による、候補にする統合先の先端の読み取りと、その候補が公開できるかの確認（それぞれ1手順）。
   - 割り当てるWIの状態と所有の読み取り（`lane_claims._plan`）、着手か返却（`transition_entries`）、別の場所の会話による着手（それぞれ1手順）。
 - 前提:
-  - 実際のファイルロックは検査の排他の内側で取るため、主体はファイルロックで待たない。
-    非待機の取得は、検査の保持表を読んだ後に排他を取るまでの間に他の主体が先に取ると、失敗せずに待つ。
+  - 実際のファイルロックは試験側が管理する排他の内側で取るため、主体はファイルロックで待たない。
+    非待機の取得は、試験側の保持表を読んだ後に排他を取るまでの間に他の主体が先に取ると、失敗せずに待つ。
     この順序は「他の主体が解放した後に取得した」順序と同じ結果になる。
   - 割当のWIの所有（`wi.lease.current_leases`）と上限（`lane_records.lane_limit`）は、シナリオごとの固定値へ差し替える。
     着手と返却を手順に含むシナリオ（`start-vs-elsewhere`・`discard-vs-create`）では、所有をWIのファイルから読む。
@@ -55,22 +55,22 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 1つの会話は操作を1つずつ行う。
     同じ会話が`--discard`と同じWIの作成を同時に行うと、WIが割り当てに入ったまま`inbox`へ戻る順序がある。
     この順序は範囲の外で、レーンの担当の着手で`processing`へ戻る。
-  - 作業ツリーを使うプロセスの検査（`worktree_usage.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
+  - 作業ツリーを使うプロセスの確認（`worktree_usage.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
   - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力のないレーンである。
   - 早期回収では送信の成立を前提とする。
 
 ### 公開担当と組の境界
 
 `test_publisher_order`は次の3シナリオ（計15通り）を追加で列挙する。
-初回登録の主体は別々のGit複製を使い、移転と組の検査は共有記録の更新と判定をそれぞれ1手順とする。
-判定を終えた後の変更は次の判定から効くものとし、判定と統合先の更新の間に起きる通信障害やGitの競合は扱わない。
+初回登録の主体は別々のGit複製を使い、移転と組のシナリオでは共有記録の更新と判定をそれぞれ1手順とする。
+判定を終えた後の変更は次の判定から反映されるものとし、判定と統合先の更新の間に起きる通信障害やGitの競合は扱わない。
 
 - `claim`: ホスト・ユーザーが同じでOSが異なる2か所で、実際の`publisher._save`から隔離した共通のoriginへ登録する。
   各主体の取得と候補作成から送信・再取得までを2手順に分けて`ThreadExplorer`で列挙し、先に確定した担当を読めた側は送信しない（6通り）。
 - `move`: 担当の移転、旧担当と新担当の常駐での取り込み直前の判定（`publisher_gate.require_publisher`）の全順列を調べる（6通り）。
   場所と担当の照会結果を差し替え、統合先への書き込みは行わない。
-- `group`: 同じ一時ブランチを指す2件に3件目が加わる時点を、割当の照合（`lane_claims._snapshot`）の前、割当と取り込みの照合（`lane_merge_groups.require_complete`）の間、取り込みの照合後に置く（3通り）。
-  不足があれば最初の照合で止め、足りない名前も確かめる。
+- `group`: 同じ一時ブランチを指す2件に3件目が加わる時点を、割当時の確認（`lane_claims._snapshot`）の前、割当と取り込みの確認（`lane_merge_groups.require_complete`）の間、取り込みの確認後に置く（3通り）。
+  不足があれば最初の確認で止め、足りない名前も確かめる。
 
 ### マージキュー
 
@@ -102,7 +102,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file lane_al
 
 - 中断した登録（`atk lane delete --suspend`の後）を、回収と並行させる順序。
 - CI修正の印（`mark_ci_fix`）、返却の記録（`record_returns`）、WIの採否・差し戻し・着手を、回収と並行させる順序。
-- 途中成果の記録の追記（`atk wi edit`）を、照合と並行させる順序。
+- 途中成果の記録の追記（`atk wi edit`）を、公開前の確認と並行させる順序。
 - 担当の終了の判定のうち、`released_delegate_leftovers`と`_orphaned_executors`の区分。
 
 次は、値を固定するか単純な操作へ替えたため、範囲の外である。
@@ -128,7 +128,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file lane_al
 ## 追従
 
 - 反例の各行は、主体と、その主体が止まった手順の名前である。
-  起こらない手順がある時に疑う検査の枠組みは、`instrument_lanes`の差し替え、`restore_world`の作り直し、前提である。
-- 登録・排他・Gitの状態へ新しい読み書きの経路を足したときは、`instrument_lanes`で手順として止める。
-  止めない経路の順序は列挙されない。
-- 新しい回収・作成の経路（`atk lane delete --suspend`の後の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオと、それを破る変異を足す。
+  起こらない手順がある時に見直す試験の枠組みは、`instrument_lanes`の差し替え、`restore_world`の作り直し、前提である。
+- 登録・排他・Gitの状態へ新しい読み書きの処理を足したときは、`instrument_lanes`で手順として止める。
+  止めない処理の順序は列挙されない。
+- 新しい回収・作成の処理（`atk lane delete --suspend`の後の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオと、それを破る変異を足す。

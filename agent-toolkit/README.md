@@ -15,7 +15,7 @@ agent-toolkitはローカルではdotfilesと一緒に使う。
 
 | ホスト | 利用できる機能と導入方法 |
 | --- | --- |
-| ローカルClaude Code・Claude DesktopのCode | dotfilesの導入でスキル・フック・MCP・CLIを設定する。dotfilesを入れない端末へagent-toolkitだけを導入する経路はない |
+| ローカルClaude Code・Claude DesktopのCode | dotfilesの導入でスキル・フック・MCP・CLIを設定する。dotfilesを入れない端末へagent-toolkitだけを導入する方法はない |
 | Codex | dotfilesの導入でプラグインと共有MCP・CLIを設定する。フックはユーザーによる信頼確認が必要 |
 | claude.aiのChat・Claude DesktopのChat | マーケットプレイスまたはZIPからスキルを利用する。CLI・hook・local MCPは使えない |
 | Claude DesktopのCowork | プラグインを追加する。hook・local MCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
@@ -40,7 +40,7 @@ dotfilesがClaude CodeとCodexを導入し、両方へプラグインを設定�
 
 ローカルのClaude CodeとCodexへは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
 `update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
-入口のスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
+最初に起動するスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
 Codexの既存`~/.codex/AGENTS.md`は保持する。
 配置とホスト固有の注意は[Codex利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md)を参照。
 
@@ -91,7 +91,7 @@ atk serve
 
 ## 構成と機能
 
-- [skills/atk-mode/](skills/atk-mode/): 作業の前に起動する入口スキル。
+- [skills/atk-mode/](skills/atk-mode/): 作業の前に最初に起動するスキル。
   WI起草・処理、委譲、commit、振り返り、会話の出力などの作業を扱い、部分的な変更はユーザー・プロジェクトの規範やプロンプトで指定できる
 - [フックの構成](https://github.com/ak110/dotfiles/tree/master/agent-toolkit/hooks): 操作前の警告・遮断、セッション開始時と圧縮後の規範案内、日本語での応答・完了報告の確認など。
   対応範囲はホストごとに異なる

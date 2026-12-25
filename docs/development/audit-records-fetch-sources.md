@@ -25,11 +25,11 @@
 
 再検証では上記のURLを同じコマンドで取得し、終了コードと本文の有無を比べる。
 実行される版は、同じ`--from`の指定で`python -c`から`pytilpack2`の版を表示して確かめる。
-結果に差が出たときは観測として記録し、その差だけから原因を断定しない。
+結果に差が出たときは観測として記録し、その差だけから原因を決めつけない。
 
 ## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年11月30日
 
-[FxEmbedのOpenAPI 2.0.0](https://github.com/FxEmbed/FxEmbed/blob/main/docs/specs/fxtwitter-openapi.json)と、Linuxで認証情報を付けないHTTPS通信を照合した。
+[FxEmbedのOpenAPI 2.0.0](https://github.com/FxEmbed/FxEmbed/blob/main/docs/specs/fxtwitter-openapi.json)の仕様と、Linuxから認証情報なしで送ったHTTPS通信の結果を見比べた。
 `/2/status/2111056183385833515` と `/2/status/2116278013398557171` は最終HTTP 200、JSONの数値 `code` 200だった。
 記事は `status.article.content.blocks[].text` の連結、記事日時は `status.article.created_at`、投稿日時は `status.created_at` から取得した。
 記事に埋め込み一覧 `content.entityMap` と画像情報 `media_entities` があり、通常投稿には写真URL `status.media.photos[0].url` が1件あった。
@@ -43,7 +43,7 @@
 写真URLは同じJSONから、スレッドと返信は`/2/thread`と`/2/conversation`の応答を別に保存して取り出す。
 写真の実体の確認では[添付写真の保存例](../../agent-basics/skills/fetch-sources/references/x-posts.md#添付写真の保存例)を使う。
 一覧では成功時の `results[]` と、未取得時の診断を区別する。
-HTTP 429やブロックの応答を受けたら、同じ会話では再試行せず、他経路にも切り替えない。
+HTTP 429やブロックの応答を受けたら、同じ会話では再試行せず、別の取得方法にも切り替えない。
 
 ## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年11月10日
 

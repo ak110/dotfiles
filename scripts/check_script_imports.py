@@ -49,7 +49,7 @@ _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
 class _ImportBoundary:
     """`importers`から`internals`への静的importを、`allowed_edges`の既存の辺を除いて失敗にする境界。
 
-    境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存の検査と段階計画」が示す。
+    境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存のチェックと段階計画」が示す。
     pyfltr: allow-comment(判断の理由)
     """
 
@@ -484,8 +484,8 @@ def _check_atk_foundation() -> list[str]:
             for match in _ATK_UPPER_STRING_RE.finditer(line)
         }
         problems.extend(
-            f"{_display_path(path)}:{lineno}: `_atk`の土台から、上に載る`{upper}`を呼んでいる。"
-            "次の操作: 両方が使う処理を土台へ移すか、呼ぶ側の処理を上へ移す"
+            f"{_display_path(path)}:{lineno}: `_atk`の下層から、上層の`{upper}`を呼んでいる。"
+            "次の操作: 両方が使う処理を下層へ移すか、呼ぶ側の処理を上層へ移す"
             "（関数の中のimportや遅延読み込みに変えても向きは残る）"
             for lineno, upper in sorted(found)
         )

@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     retry_pressed,
     watch_retry_presses,
@@ -364,16 +365,14 @@ async def test_one_retry_per_failed_host(
 
 
 @routed_responses
-@pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_host_retry_keeps_focus_and_size_while_reading(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _remotes(tmp_path, monkeypatch, ("alpha",))
     await screen_harness.prepare_values()
     screen_harness.observations.app.config["PLANS_CONTEXT"].remote_hosts[:] = ["alpha"]
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 640})
     expect = playwright.async_api.expect
     held = asyncio.Event()
     held.set()
@@ -393,32 +392,35 @@ async def test_host_retry_keeps_focus_and_size_while_reading(
             await route.continue_()
 
     await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
-    await page.goto(screen_harness.base_url + "/settings")
-    line = page.locator('[data-failed-host="alpha"]')
-    retry = line.get_by_role("button", name="alphaの設定を再取得")
-    await expect(retry).to_be_visible()
-    before = await retry.bounding_box()
-    await retry.focus()
-    for broken in (True, False):
-        state["broken"] = broken
-        held.clear()
-        retries = state["retries"]
-        await retry.press("Enter")
-        await expect(retry).to_have_attribute("aria-busy", "true")
-        await expect(retry).to_have_attribute("aria-disabled", "true")
-        await expect(retry).to_be_focused()
-        assert await retry.bounding_box() == before
-        await _screenshot(page, f"settings-retry-busy-{width}")
-        await retry.press("Enter")
-        held.set()
-        if broken:
-            await expect(retry).not_to_have_attribute("aria-busy", "true")
-            await expect(retry).to_be_focused()
-            assert await retry.bounding_box() == before
-        else:
-            await expect(line).to_have_count(0)
-        assert state["retries"] == retries + 1
-    await expect(page.locator("#settings-content section:not([hidden]) .settings-section-heading h3")).to_be_focused()
+    for width in [320, 1280]:
+        async with _at_viewport(page, width, 640):
+            state["broken"] = True
+            await page.goto(screen_harness.base_url + "/settings")
+            line = page.locator('[data-failed-host="alpha"]')
+            retry = line.get_by_role("button", name="alphaの設定を再取得")
+            await expect(retry).to_be_visible()
+            before = await retry.bounding_box()
+            await retry.focus()
+            for broken in (True, False):
+                state["broken"] = broken
+                held.clear()
+                retries = state["retries"]
+                await retry.press("Enter")
+                await expect(retry).to_have_attribute("aria-busy", "true")
+                await expect(retry).to_have_attribute("aria-disabled", "true")
+                await expect(retry).to_be_focused()
+                assert await retry.bounding_box() == before
+                await _screenshot(page, f"settings-retry-busy-{width}")
+                await retry.press("Enter")
+                held.set()
+                if broken:
+                    await expect(retry).not_to_have_attribute("aria-busy", "true")
+                    await expect(retry).to_be_focused()
+                    assert await retry.bounding_box() == before
+                else:
+                    await expect(line).to_have_count(0)
+                assert state["retries"] == retries + 1
+            await expect(page.locator("#settings-content section:not([hidden]) .settings-section-heading h3")).to_be_focused()
 
 
 @routed_responses

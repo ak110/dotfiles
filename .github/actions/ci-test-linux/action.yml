@@ -42,7 +42,7 @@ runs:
       shell: bash
     - name: コンテナーで動かせない試験
       # コンテナーのpytestに無い道具（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要る試験を、このVMで動かす。
-      # 試験の状態が導入前のhomeへ混ざらないよう、導入の確認の後に置く。どのjobでも動かない試験はskip-checkのjobが検出する。
+      # 試験の状態が導入前のhomeへ混ざらないよう、導入の確認の後に置く。どのjobでも動かない試験はcommon-checks.yamlのskip-checkのjobが検出する。
       id: vm-tests
       if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
       working-directory: ${{ github.workspace }}/dotfiles

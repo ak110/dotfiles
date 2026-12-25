@@ -16,7 +16,7 @@ description: >
 このスキルが扱う網羅検査は、private-notesの同期を並行して動かしても、どの実行順序でも更新が失われないことを確かめるためにある。
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の網羅検査である。
-スレッドの停止・再開と順序の列挙は `pytilpack.modelcheck.ThreadExplorer` が担い、この検査はGit操作の分類と性質の判定を渡す。
+スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担い、試験側はGit操作の分類と性質の判定を渡す。
 主体と操作の再現は`agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py`、性質と判定は同じ場所の`git_sync_judgment_support.py`にある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
@@ -40,7 +40,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
-  変数がなければ、通常のテスト（`make test`、CIのpytest）はこの検査を省いて進み、このファイルだけの起動は収集0件の終了5になる。
+  変数がなければ、通常のテスト（`make test`、CIのpytest）はこの網羅検査を省いて進み、このファイルだけの起動は収集0件の終了5になる。
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 全シナリオで約50分かかるため、通常のテストから外している。
   網羅検査はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
@@ -71,7 +71,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   明示同期も同じ取り込み・送り直し・排他の関数を使う。
 - 対象の関数は次のとおりである。
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`ensure_not_rebasing`。
-  - 上流の取り込みを全ての経路で担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`。
+  - どの同期処理からも共通して上流の取り込みを担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`。
   - 共有先と分かれた手元のcommitを載せ直す`notes_merge.replay`と、残す版を選ぶ`wi/conflict_copy.py`の`choose`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
@@ -83,7 +83,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   参照のロックの競合による失敗、通信・認証の失敗と時間切れ、ロックの待機上限、操作の途中のプロセスの停止は範囲外とする。
   更新回数の上限を超える継続的な書き込みと、Windowsでのプロセス起動の違いも範囲外とする。
   後続の同期は他の主体が動かない状態で1回だけ行う。
-  直前のpushの処理中にremoteが返す一時的な拒否はこの列挙に含めず、「pushの送り直しの有界検査」で確かめる。
+  直前のpushの処理中にremoteが返す一時的な拒否はこの列挙に含めず、「pushの送り直しを範囲を限って確かめる試験」で確かめる。
 
 ## 性質と害、検査が働く証拠
 
@@ -135,14 +135,14 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   上限で打ち切った照会と上限後に終えた照会は数えず、上限の時刻まで印が無いことは確かめない。
 - 使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で、手元の履歴を確かめられ、かつ作業ツリーから読んだ受付に伝言が無い時だけである。
   履歴を確かめられたとは、remoteがあれば手元がupstreamと一致し、remoteが無ければ手元が唯一の履歴であることを指す。
-  履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
+  履歴の上に伝言が無いこと自体は確かめない（未commitの削除などは区別しない）。
 - 同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は、確認不能とする。
 
 旧版の印と混在する順序、後から動かし始める場所、終了待ちの場所の受け取りは列挙しない。
 
-## pushの送り直しの有界検査
+## pushの送り直しを範囲を限って確かめる試験
 
-`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常の経路と上流の照合付きの経路で、pushの拒否からの回復を列挙する。
+`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常のpushと上流の状態を確かめてから送るpushの2通りで、pushの拒否からの回復を列挙する。
 対象は、remoteが直前のpushの処理中に返す一時的な拒否と、remoteが手元のHEADを既に持つときの拒否である。
 通常のテストに含まれる。
 `git_sync.push_with_retry`とその呼び出し元を変えるときは、範囲・性質・負の対照・実行コマンドを`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`で読んで再実行する。
@@ -150,12 +150,12 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 ## 追従
 
 - 反例の各行は、主体と、その主体が実行したGitのコマンドである。
-  起こらない手順がある時に疑う検査の枠組みは、`_git_op`の分類、`atk_update`の流れ、前提である。
+  起こらない手順がある時に見直す試験の枠組みは、`_git_op`の分類、`atk_update`の流れ、前提である。
 - 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避と再開の重なりは上のシナリオで列挙する。
   返信・追記・削除・再退避と重なる形、退避のpushの前後の割り込み、途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は、対象の関数の試験が確かめる。
-- 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
+- 一括操作の取得・適用直前の受信、排他、候補が変わっていないことの確認は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
   `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定を渡す方法を変えるときは、同期境界の変更として検証する。

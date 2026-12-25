@@ -1,0 +1,368 @@
+# 共通の検査。ci.yamlが、同じ内容を検証済みでないrunでだけ呼ぶ。
+# jobを足す時は、requiredのneedsへも加える（ci_workflow_test.pyが漏れを検出する）。
+# 条件（if）つきのjobを足す時は、ci.yamlのstep「全部の検査を実行する。飛ばすjob:」に書く名前も直す（scripts/ci_result_test.pyが漏れを検出する）。
+name: common-checks
+on:
+  workflow_call:
+    inputs:
+      # rustとbrowserは、検査を省く時だけ`false`になる。空や想定外の値では検査する。
+      rust:
+        type: string
+        required: true
+      browser:
+        type: string
+        required: true
+      scope_reason:
+        type: string
+        required: true
+      # masterの必須checkになる結果のまとめ（required）を動かすか。空や想定外の値では動かす。
+      required:
+        type: string
+        required: true
+      # 次の2つは、比較元を決められない時と、当たる網羅検査がない時に空になる。
+      compare_base:
+        type: string
+      interleavings:
+        type: string
+permissions:
+  actions: read
+  contents: read
+# 呼び出し元のworkflowのenvは引き継がれない。
+env:
+  # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
+  PYTEST_TIMEOUT: "90"
+  # コンテナーのイメージはバイトコードの保存を止めている。試験は多数のPythonを起動するため、
+  # 保存しないと起動のたびに全モジュールをコンパイルし直し、toolkitの1分割のCPU時間が約1.8倍になる。空の値で保存を有効にする。
+  PYTHONDONTWRITEBYTECODE: ""
+jobs:
+  test-linux:
+    name: test-linux
+    runs-on: ubuntu-latest
+    # 旧版の更新（上限6分）、新規導入・確認（上限2分45秒）、PowerShellの静的検査（上限2分）、コンテナーで動かせない試験（上限5分）を順に実行する。
+    timeout-minutes: 19
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: dotfiles
+      - name: Linuxの旧版更新と新規導入
+        uses: ./dotfiles/.github/actions/ci-test-linux
+  update-dotfiles-upgrade-windows:
+    name: update-dotfiles-upgrade (windows)
+    runs-on: windows-latest
+    timeout-minutes: 19
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: dotfiles
+      - uses: ./dotfiles/.github/actions/ci-update-dotfiles-upgrade-windows
+  test-windows-tests:
+    name: test-windows (tests, ${{ matrix.shard }})
+    runs-on: windows-latest
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/2
+          - 2/2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: dotfiles
+      - uses: ./dotfiles/.github/actions/ci-test-windows
+        with:
+          shard: ${{ matrix.shard }}
+  test-windows-codex:
+    name: test-windows (codex, atk-launcher)
+    runs-on: windows-latest
+    timeout-minutes: 11
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: dotfiles
+      - uses: ./dotfiles/.github/actions/ci-codex-windows
+      # Codexの検査が失敗しても、どちらの失敗かを分けて示すために実行する。
+      - name: atk-launcherの検証
+        uses: ./dotfiles/.github/actions/ci-atk-launcher
+        if: ${{ !cancelled() && inputs.rust != 'false' }}
+        with:
+          source: dotfiles
+          target: x86_64-pc-windows-msvc
+          binary: atk-launcher.exe
+      # ホストのPowerShellとcmd.exeの更新で値が欠け始めても気付けるよう、ビルドした実物へ値を渡す。
+      - name: atk.exeの検証
+        if: inputs.rust != 'false'
+        shell: pwsh
+        working-directory: ${{ github.workspace }}/dotfiles
+        env:
+          ATK_LAUNCHER_BINARY: ${{ github.workspace }}/dotfiles/rust/atk-launcher/target/x86_64-pc-windows-msvc/release/atk-launcher.exe
+        run: uv run --frozen --python 3.15 pytest -v -p no:cacheprovider agent-toolkit/agent_toolkit/_common/batch_arguments_test.py
+          bin/atk_launcher_test.py
+  test-windows-install:
+    name: test-windows (install)
+    runs-on: windows-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: dotfiles
+      - uses: ./dotfiles/.github/actions/ci-install-windows
+  browser-e2e-shards:
+    if: inputs.browser != 'false'
+    name: browser-e2e (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/3
+          - 2/3
+          - 3/3
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDEVMODE: '1'
+      UV_FROZEN: '1'
+      UV_PYTHON: '3.15'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: ブラウザーE2Eの実行
+        timeout-minutes: 16
+        uses: ./.github/actions/ci-browser-e2e
+        with:
+          shard: ${{ matrix.shard }}
+  rust-lint:
+    if: inputs.rust != 'false'
+    name: rust-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Rust検証の実行
+        uses: ./.github/actions/ci-rust-lint
+      # statuslineの検証が失敗しても、どちらの失敗かを分けて示すために実行する。
+      - name: atk-launcherの検証
+        uses: ./.github/actions/ci-atk-launcher
+        if: ${{ !cancelled() }}
+        with:
+          target: x86_64-unknown-linux-musl
+          binary: atk-launcher
+  pytest-root:
+    name: pytest (3.15, ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/2
+          - 2/2
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDEVMODE: '1'
+      UV_FROZEN: '1'
+      UV_PYTHON: '3.15'
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 直下の仮想環境をメモリーに置く
+        run: ln -s /opt/pytest-env .venv
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          native: 'true'
+      - name: Python 3.15 pytest 直下
+        id: pytest
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          git ls-files -z -- '*_test.py' 'test_*.py' \
+            ':!:agent-toolkit/**' ':!:agent-toolkit-codex/**' ':!:pytools/dirsize_browser_test.py' \
+            > "$RUNNER_TEMP/pytest-root-targets"
+          mapfile -d '' -t targets < "$RUNNER_TEMP/pytest-root-targets"
+          test "${#targets[@]}" -gt 0
+          # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
+          # jobの準備と終了処理はActionsのstep時刻で別に観測する。
+          # container jobではrunner.tempがコンテナー内のパスと異なるため、保存先をstep出力で後続へ渡す。
+          shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
+          junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"
+          {
+            echo "junit=$junit"
+            echo "artifact=pytest-root-junit-$shard"
+          } >> "$GITHUB_OUTPUT"
+          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}"
+          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
+      - name: 失敗した試験を注釈に出す
+        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
+        env:
+          JUNIT: ${{ steps.pytest.outputs.junit }}
+        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
+      - name: pytest 直下のJUnit XMLを保存
+        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
+        if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.pytest.outputs.artifact }}
+          path: ${{ steps.pytest.outputs.junit }}
+          if-no-files-found: error
+      - name: Prune uv cache for CI
+        run: uv cache prune --ci
+  pytest-toolkit:
+    name: pytest-toolkit (3.15, ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDEVMODE: '1'
+      UV_FROZEN: '1'
+      UV_PYTHON: '3.15'
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          native: 'true'
+      - name: Python 3.15 pytest toolkit
+        id: pytest
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
+          # jobの準備と終了処理はActionsのstep時刻で別に観測する。
+          # container jobではrunner.tempがコンテナー内のパスと異なるため、保存先をstep出力で後続へ渡す。
+          shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
+          junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"
+          {
+            echo "junit=$junit"
+            echo "artifact=pytest-toolkit-junit-$shard"
+          } >> "$GITHUB_OUTPUT"
+          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担う。
+          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit
+          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
+      - name: 失敗した試験を注釈に出す
+        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
+        env:
+          JUNIT: ${{ steps.pytest.outputs.junit }}
+        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
+      - name: pytest toolkitのJUnit XMLを保存
+        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
+        if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.pytest.outputs.artifact }}
+          path: ${{ steps.pytest.outputs.junit }}
+          if-no-files-found: error
+      - name: Prune uv cache for CI
+        run: uv cache prune --ci
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/5
+          - 2/5
+          - 3/5
+          - 4/5
+          - 5/5
+  interleaving:
+    # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
+    if: inputs.interleavings != ''
+    name: interleaving
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    defaults:
+      run:
+        shell: bash
+    env:
+      UV_FROZEN: '1'
+      UV_PYTHON: '3.15'
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          native: 'false'
+      - name: 変更に当たる網羅検査の実行
+        env:
+          NAMES: ${{ inputs.interleavings }}
+        run: |
+          set -euo pipefail
+          read -r -a names <<< "$NAMES"
+          uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
+  python-lint:
+    uses: ./.github/workflows/python-lint.yaml
+    with:
+      compare_base: ${{ inputs.compare_base }}
+  skip-check:
+    # 全件を動かすjobの全部でskipだった試験を失敗にする。待つ相手のjobはブラウザーE2Eより先に終わる。
+    # 名前に`test`を入れない。入れると、枝のCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす。
+    needs:
+      - test-linux
+      - test-windows-tests
+      - pytest-root
+      - pytest-toolkit
+    name: skip-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: どのjobでも動かなかった試験の検出
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --pattern 'pytest-*-junit-*' --pattern linux-vm-junit --dir "$RUNNER_TEMP/junit"
+          python3 scripts/ci_skipped_tests.py "$RUNNER_TEMP/junit"
+  required:
+    # 必須checkに要るrunだけで動かし、ほかのrunでは最後に実行枠の列へ並び直さない。
+    # 飛ばしたcheckは合格に数えられるため、再利用workflowにして呼び出しごと飛ばす。
+    # 飛ばした時に出るcheckは`common-checks / required`で、必須checkの`common-checks / required / result`は出ない。
+    needs:
+      - test-linux
+      - update-dotfiles-upgrade-windows
+      - test-windows-tests
+      - test-windows-codex
+      - test-windows-install
+      - browser-e2e-shards
+      - rust-lint
+      - pytest-root
+      - pytest-toolkit
+      - interleaving
+      - python-lint
+      - skip-check
+    if: ${{ always() && inputs.required != 'false' }}
+    uses: ./.github/workflows/required-result.yaml
+    with:
+      needs: ${{ toJSON(needs) }}
+      rust: ${{ inputs.rust }}
+      browser: ${{ inputs.browser }}
+      interleavings: ${{ inputs.interleavings }}
+      scope_reason: ${{ inputs.scope_reason }}

@@ -457,6 +457,27 @@ def test_exclusions_do_not_hide_budget_or_gross_overrun(
     assert any(name == "CPU警告" for name, _ in report.sections) is warned
 
 
+def test_limits_grow_with_the_screen_sizes_checked_in_one_test(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pytest_cpu_budget, "_checked_sizes", {"count": 0})
+    assert request.node.parent is not None
+    for sizes, limits in ((0, (0.5, 10.0)), (1, (0.5, 10.0)), (3, (1.5, 30.0)), (0, (0.5, 10.0))):
+        item = pytest.Function.from_parent(request.node.parent, name="cpu_probe", callobj=lambda: None)
+        for phase in ("setup", "call"):
+            measured = pytest_cpu_budget.measure(item, phase)
+            next(measured)
+            if phase == "call":
+                for _ in range(sizes):
+                    pytest_cpu_budget.count_checked_size()
+            with pytest.raises(StopIteration):
+                measured.send(None)
+        report = pytest.TestReport(item.nodeid, ("cpu_test.py", 0, "test_cpu"), {}, "passed", None, "teardown")
+        pytest_cpu_budget.apply_report(item, report)
+        properties = dict(report.user_properties)
+        assert (properties["cpu_limit_seconds"], properties["cpu_gross_limit_seconds"]) == limits
+
+
 @pytest.mark.parametrize(
     ("mode", "expected"),
     [

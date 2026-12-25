@@ -13,7 +13,7 @@ description: >
 このスキルが扱う網羅検査は、強制終了と依頼がどこで重なっても、依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないことを確かめるためにある。
 
 担当1人について、DBの各書き込みの直前と直後でrunnerを止め、依頼か待機が届く位置と組み合わせて全部実行する。
-検査は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`で、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
+この試験は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`にあり、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
 設計は`docs/development/design-agents-server.md`「runnerで動く担当」にある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
@@ -53,7 +53,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
   追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、試験が直接確かめる。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
-  状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
+  状態を変える書き込みを、この関数を通さずに足すと網羅検査が止めない。
 - 模擬のエンジンは、渡された依頼をセッション記録へ書いてから実行する。
   実行中のturnへ足した追送だけは、受け取った後、記録へ書く前に止まる場合と、書いたが応答する前に止まる場合も表す。
   `send-unread`・`send-unread-left`・`send-unclosed`の3場面は、追送が実行中のturnへ届くまでturnを続け、届いた回数が0に近ければ失敗する。
@@ -62,7 +62,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   セッション記録もClaudeの形だけである。
   ほかのエンジンの照合に、この検査の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
-  ディスクへの同期は検査では省くため、電源断は扱わない。
+  ディスクへの同期はこの網羅検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序と、停止が期限を過ぎて残りも止まらない時の扱いは、範囲の外である。
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`・`settle_unstarted`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外で、試験が両方の順を確かめる。
@@ -92,7 +92,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file runner_
 
 ## 追従
 
-書き込みの順序か照合の判定を変えたら、上の全範囲を実行する。
+書き込みの順序か、セッション記録と比べる判定を変えたら、上の全範囲を実行する。
 候補のCIは通常の範囲だけを、毎日のAuditは全範囲を動かす。
 反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。
