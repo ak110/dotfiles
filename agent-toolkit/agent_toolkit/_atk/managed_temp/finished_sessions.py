@@ -228,8 +228,6 @@ class FinishedSessions:
         self._registry_ok = False
         self._entries: dict[str, registry_index.Entry] = {}
         self._registered: dict[pathlib.Path, str] = {}
-        self._handed: dict[str, bool] = {}
-        self._supervisor: work_holder.Supervisor | None = None
         self._leased: set[pathlib.Path] | None = None
         self._protected_ids: set[str] | None = None
         self._protected_areas: set[pathlib.Path] | None = None
@@ -239,13 +237,6 @@ class FinishedSessions:
         self._finished_contracts: set[pathlib.Path] = set()
         self._review_batches_loaded = False
         self._reclaimable_batches: set[pathlib.Path] | None = None
-
-    def _handed_on(self, session_id: str) -> bool:
-        if (found := self._handed.get(session_id)) is None:
-            if self._supervisor is None:
-                self._supervisor = state_file.supervisor_state()
-            found = self._handed[session_id] = _handed_on(session_id, self._supervisor)
-        return found
 
     def registered(self) -> dict[pathlib.Path, str]:
         self._load()
@@ -311,7 +302,10 @@ class FinishedSessions:
         session_id = self._registered.get(area) or self._recorded().get(area) or self._known_sessions.get(area)
         if session_id is not None and session_id in self._protected_ids:
             return None, False
-        if not finished or (session_id is not None and session_id in self._entries and self._handed_on(session_id)):
+        # 掃除の間に起動元が再開しうるため、答えを保存せずに毎回読む。 pyfltr: allow-comment(判断の理由)
+        if not finished or (
+            session_id is not None and session_id in self._entries and _handed_on(session_id, state_file.supervisor_state())
+        ):
             return None, False
         if self._is_automated_session(area, session_id):
             return paths.AUTOMATED_SESSION_MAX_AGE_SECONDS, by_registry
@@ -324,6 +318,7 @@ class FinishedSessions:
     def _requests(
         self, temp_root: pathlib.Path, protected_ids: set[str], protected_areas: set[pathlib.Path]
     ) -> tuple[list[str], set[pathlib.Path]]:
+        supervisor = state_file.supervisor_state()
         pending_ids = registry_index.pending_conversations()
         registry_dir = session_registry.registry_directory()
         runner = registry_index.runner_conversations()
@@ -337,7 +332,7 @@ class FinishedSessions:
                 or session_id in protected_ids
                 or creation.session_temp_path(session_id) in protected_areas
                 or session_registry.resolve_conversation(session_id).phase not in _FINISHED
-                or self._handed_on(session_id)
+                or _handed_on(session_id, supervisor)
             )
             raw: object
             if session_id in runner:

@@ -160,6 +160,16 @@ def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monke
     assert (area / "work" / "copy.bin").is_file()
 
 
+def test_a_launcher_resumed_during_the_sweep_keeps_the_area(dead_token: str) -> None:
+    area = _session("child", owner=dead_token)
+    _register("child", state="terminal", launcher="parent")
+    _register("parent", state="terminal", launcher="ended-parent")
+    found = finished_sessions.FinishedSessions(dict)
+    assert found.reclaimable(area)[0]
+    _register("parent", state="running", launcher="ended-parent")
+    assert not found.reclaimable(area)[0]
+
+
 def test_undetermined_session_is_reclaimed_after_seven_days() -> None:
     area = _session("undetermined", owner=None)
     _age(area, 8)
