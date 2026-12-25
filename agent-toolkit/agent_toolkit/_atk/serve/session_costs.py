@@ -14,7 +14,7 @@ import time
 import typing
 
 from agent_toolkit._atk import public_model_prices
-from agent_toolkit._common import inherited_venv, windows_job
+from agent_toolkit._common import inherited_venv, launch_tree, windows_job
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.model_pricing import PRICE_TABLE_ID
@@ -27,7 +27,7 @@ _MAX_FAMILIES = 4000
 
 _FLUSH_INTERVAL_SEC = 30.0
 
-_CACHE_VERSION = 2
+_CACHE_VERSION = 3
 """同じ記録から出る費用が変わる時に上げ、前の版の結果を算出し直す。 pyfltr: allow-comment(判断の理由)"""
 
 _Stamp = tuple[str, int, int] | tuple[str, None, None]
@@ -49,9 +49,14 @@ def family_stamps(members: typing.Iterable[pathlib.Path]) -> list[_Stamp]:
     return stamps
 
 
+def _listed(values: typing.Sequence[str] | None) -> list[str] | None:
+    return None if values is None else list(values)
+
+
 class FamilyCostCache:
-    def __init__(self, path: pathlib.Path | None) -> None:
+    def __init__(self, path: pathlib.Path | None, *, state_root: pathlib.Path | None = None) -> None:
         self._path = path
+        self._state_root = state_root
         self._lock = threading.Lock()
         self._families: collections.OrderedDict[str, dict[str, typing.Any]] = collections.OrderedDict()
         self._dirty = False
@@ -95,6 +100,12 @@ class FamilyCostCache:
             return None
         if [list(stamp) for stamp in family_stamps(pathlib.Path(item[0]) for item in entry["stamps"][::2])] != entry["stamps"]:
             return None
+        # 起動した担当は、家族の記録が変わらないまま増えることも、別の会話へ移ることもある。
+        # pyfltr: allow-comment(判断の理由)
+        if (conversations := entry["conversations"]) and entry["launched"] != _listed(
+            launch_tree.launched_conversations(launch_tree.current(self._state_root), conversations)
+        ):
+            return None
         self.request_prices(entry["cost"])
         return entry["cost"]
 
@@ -112,13 +123,21 @@ class FamilyCostCache:
         started_ns: int,
         *,
         prices: str = "",
+        conversations: typing.Sequence[str] = (),
+        launched: typing.Sequence[str] | None = None,
         save: bool = True,
     ) -> None:
         stamps = family_stamps(members)
         if any(mtime is not None and started_ns - mtime < _TRUSTED_AGE_NS for _, mtime, _ in stamps):
             return
         with self._lock:
-            self._families[str(root)] = {"stamps": [list(stamp) for stamp in stamps], "cost": cost, "prices": prices}
+            self._families[str(root)] = {
+                "stamps": [list(stamp) for stamp in stamps],
+                "cost": cost,
+                "prices": prices,
+                "conversations": list(conversations),
+                "launched": _listed(launched),
+            }
             self._families.move_to_end(str(root))
             while len(self._families) > _MAX_FAMILIES:
                 self._families.popitem(last=False)
@@ -235,6 +254,8 @@ class FamilyCostWarmer:
                     result["cost"],
                     result["started_ns"],
                     prices=result["prices"],
+                    conversations=result["conversations"],
+                    launched=result["launched"],
                     save=False,
                 )
 
