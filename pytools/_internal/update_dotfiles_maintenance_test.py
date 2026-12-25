@@ -314,7 +314,7 @@ def test_claude_content_match_skips_install_but_reflects_source_edits(tmp_path: 
     assert (cache / "skill.md").is_file()
 
 
-def test_warmup_rechecks_code_and_dependencies(tmp_path: Path, monkeypatch) -> None:
+def test_warmup_always_checks_startup_after_dependencies(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(
         warmup_agents_server.config_settings,
@@ -347,17 +347,12 @@ def test_warmup_rechecks_code_and_dependencies(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setattr(plugin_warmup, "check_command", dependency)
     monkeypatch.setattr(warmup_agents_server, "_check_startup", check)
     assert warmup_agents_server.run().failure is None
-    monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "next-update")
     assert warmup_agents_server.run().failure is None
-    assert len(startup) == 1
-    script.write_text("# changed", encoding="utf-8")
-    assert warmup_agents_server.run().failure is None
-    assert len(startup) == 2
+    assert startup == commands * 2
     dependency_ok = False
-    post_apply_cache.record_path("agents-server-startup").unlink()
     outcome = warmup_agents_server.run()
     assert outcome.failure and "--check-dependencies" in outcome.failure and "exit 1" in outcome.failure
-    assert not post_apply_cache.record_path("agents-server-startup").exists()
+    assert startup == commands * 2
 
 
 def test_untrusted_codex_hook_explains_user_operations(tmp_path: Path, monkeypatch) -> None:
