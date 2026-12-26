@@ -32,12 +32,12 @@ def _add_mq_read_parsers(sub: Any) -> None:
     wait = _atk_help.add_command(sub, "wait", allow_abbrev=False, **_atk_help.HELP["atk wi wait"])
     wait.add_argument("--uwi", action="append", default=[], metavar="FILENAME", help="回答を待つUWIの正式名。反復可。")
     wait.add_argument("--new-since", type=pathlib.Path, metavar="PATH", help="新着AWIと比較する開始時集合のJSON。")
-    wait.add_argument("--target-repo", metavar="ID", help="新着AWIを待つ対象リポジトリ。")
+    wait.add_argument(*_arguments.READ_TARGET_REPO_OPTIONS, metavar="ID", help="新着AWIを待つ対象リポジトリ。")
     wait.add_argument("--timeout", type=float, required=True, metavar="SECONDS", help="待機上限（秒）。0は開始時の照会のみ。")
     wait.set_defaults(subparser=wait)
 
     list_ = _atk_help.add_command(sub, "list", allow_abbrev=False, **_atk_help.HELP["atk wi list"])
-    _arguments.add_target_repo_arg(list_, multiple=True, allow_all=True)
+    _arguments.add_target_repo_arg(list_, multiple=True, allow_all=True, read_only=True)
     list_.add_argument(
         "--configured-repos",
         action="store_true",
@@ -75,6 +75,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
             "省略時はactive（期間を指定した時は採用・不採用）。"
         ),
     )
+    _arguments.add_all_states_arg(list_)
     list_.add_argument(
         "--answered",
         choices=("all", "yes", "no"),
@@ -162,6 +163,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         show,
         multiple=True,
         allow_all=True,
+        read_only=True,
         help_extra="FILENAME指定時は明示的照会として扱い、省略時の限定を適用しない。",
     )
     show_output = show.add_mutually_exclusive_group()
@@ -250,7 +252,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
             "検索パターンを反復指定し、いずれかに一致する行を1回だけ計上する。例: -e alpha -e beta。位置引数とは併用できない。"
         ),
     )
-    grep.add_argument("--all", action="store_true", dest="all_states", help="--state=allと同じ（--stateが優先）。")
+    _arguments.add_all_states_arg(grep)
     grep.add_argument("-i", "--ignore-case", action="store_true", help="大文字小文字を無視して検索する。")
     mode = grep.add_mutually_exclusive_group()
     mode.add_argument("-E", action="store_true", dest="regex", help="省略時と同じPythonの正規表現で検索する。")
@@ -315,7 +317,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
     )
     _add_closed_range_args(grep, "検索")
     _add_target_branch_filter_arg(grep)
-    _arguments.add_target_repo_arg(grep, allow_all=True)
+    _arguments.add_target_repo_arg(grep, allow_all=True, read_only=True)
     _add_mq_read_sync_args(grep)
     grep.set_defaults(subparser=grep)
 

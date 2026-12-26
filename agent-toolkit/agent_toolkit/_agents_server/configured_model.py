@@ -4,6 +4,7 @@ import datetime
 import functools
 import logging
 import shutil
+import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
@@ -12,13 +13,15 @@ from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import (
     candidate_exclusions,
     claude_connection,
+    claude_usage_refresh,
     codex_connection,
     config,
     config_resolution,
     config_settings,
+    launch_refresh,
     payg_launch,
 )
-from agent_toolkit._common import claude_quota_guard, codex_models, connection_limit, usage_forecast
+from agent_toolkit._common import claude_quota_guard, codex_models, connection_limit, usage_forecast, usage_settings
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 
@@ -126,9 +129,13 @@ def claude_quota_block(
     if not config.claude_weekly_guard_enabled():
         return None
     window, prediction = claude_quota_guard.observed()
-    if refresh is not None and claude_quota_guard.stale(window) and refresh():
-        window, prediction = claude_quota_guard.observed()
     decision = claude_quota_guard.evaluate(prediction, window=window)
+    if refresh is not None and claude_quota_guard.stale(window):
+        if window is not None and not decision.blocked and _usable_without_waiting(window):
+            claude_usage_refresh.refresh_claude_later()
+        elif refresh():
+            window, prediction = claude_quota_guard.observed()
+            decision = claude_quota_guard.evaluate(prediction, window=window)
     if window is None or not decision.blocked:
         return None
     if decision.reason == "pace" and (
@@ -143,6 +150,16 @@ def claude_quota_block(
         )
         return None
     return window, prediction, decision
+
+
+def _usable_without_waiting(window: Mapping[str, Any]) -> bool:
+    resets_at = usage_forecast.finite_number(window.get("resets_at"))
+    return (
+        resets_at is not None
+        and resets_at > time.time()
+        and launch_refresh.usable_without_waiting(window.get("observed_at"))
+        and claude_usage_refresh.same_login(usage_settings.read_metadata("claude"))
+    )
 
 
 def session_new_work(session: SessionState) -> bool:

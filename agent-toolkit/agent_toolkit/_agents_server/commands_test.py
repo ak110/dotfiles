@@ -125,7 +125,7 @@ def test_agents_show_finds_uncollected_result_after_status_expires(
     (results / "nested.json").unlink()
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "show", "nested"])
-    assert capsys.readouterr().err.startswith(f"unknown session: nested\n{Check.MISTAKE}\n{NEXT_ACTION_PREFIX}")
+    assert capsys.readouterr().err.startswith(f"失敗: unknown session: nested\n{Check.MISTAKE}\n{NEXT_ACTION_PREFIX}")
 
 
 @pytest.mark.asyncio
@@ -201,5 +201,5 @@ def test_agents_show_rejects_unknown_session(capsys: pytest.CaptureFixture[str])
         atk.main(["agents", "show", "missing"])
 
     error = capsys.readouterr().err
-    assert error.startswith(f"unknown session: missing\n{Check.MISTAKE}\n{NEXT_ACTION_PREFIX}")
+    assert error.startswith(f"失敗: unknown session: missing\n{Check.MISTAKE}\n{NEXT_ACTION_PREFIX}")
     assert "atk agents list" in error

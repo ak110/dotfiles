@@ -99,6 +99,10 @@ def test_every_sending_operation_follows_the_same_rule(
     monkeypatch.setattr(background_sync, "time", clock)
 
     if operation == "claim":
+        if failure == "held":
+            _claim(notes)
+            assert _MINE in git_repository.git_output(remote, "ls-tree", "--name-only", "main").splitlines()
+            return
         # 着手は、拒否の後に根拠を確かめ直せないため送り直さない。 pyfltr: allow-comment(判断の理由)
         with pytest.raises(subprocess.CalledProcessError):
             _claim(notes)

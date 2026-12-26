@@ -19,7 +19,6 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._common import agents_db
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._common.next_action import report_failure
 from agent_toolkit._common.rejection import Check
 
 
@@ -30,7 +29,7 @@ def send_notification(
     state_root: pathlib.Path | None = None,
 ) -> int:
     if not body.strip():
-        report_failure(
+        outcome.report_failure(
             Check.MISTAKE.explain("通知本文は空文字列または空白だけにできません"),
             next_action="空でない本文を`--body`か`--body-file`で渡して再実行してください",
         )
@@ -41,7 +40,7 @@ def send_notification(
         with agents_db.connect(state_root) as connection:
             message_id = agents_db.post(connection, agent_id, "notice", {"sent_at": agents_db.now(), "body": delivery})
         if message_id is None:
-            report_failure(
+            outcome.report_failure(
                 "この担当は破棄済みか記録がないため、委譲元へ通知を届けられない",
                 next_action="再送せず、同じ本文を完了報告へ含める",
             )
@@ -51,7 +50,7 @@ def send_notification(
 
     identity = shared_roots.resolve_status_file_identity(os.environ if environment is None else environment)
     if identity is None or identity.host_session_id is None:
-        report_failure(
+        outcome.report_failure(
             "委譲先のセッション識別子またはルートセッションを解決できません",
             next_action=(
                 "`atk agents notify`はagents_serverが起動した委譲先の中でだけ使える。"

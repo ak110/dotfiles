@@ -27,7 +27,6 @@ from agent_toolkit._atk.worktree_usage import session_activity as _session_activ
 from agent_toolkit._atk.worktree_usage import worktree_activity as _worktree_activity
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 
 __all__ = [
@@ -39,7 +38,6 @@ __all__ = [
     "_session_activity",
     "_worktree_activity",
     "current_session_id",
-    "get_wait_timeout",
     "list_resources",
     "psutil",
     "run_command",
@@ -132,7 +130,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--session-id", help="操作するセッション。割当のWIの所有者と照合する。省略すると実行環境から解決する。"
     )
     delete_parser.add_argument(
-        "--lane", help="回収する1つの割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全ての割当の登録を判定して回収する。"
+        "--lane",
+        help="回収する1つの割当識別子（lane-<先頭WIのID>）か表示番号（lane-NN）。省略すると全ての割当の登録を判定して回収する。",
     )
     delete_parser.add_argument(
         "--record",

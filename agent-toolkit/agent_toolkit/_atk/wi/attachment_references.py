@@ -1,3 +1,4 @@
+import dataclasses
 import pathlib
 import re
 import tempfile
@@ -51,21 +52,27 @@ def post_text(post: uwi_thread.Post) -> str:
 
 
 def entry_text(body: str) -> str:
-    if not uwi_thread.is_thread(body):
-        return body
-    return "\n\n".join(post_text(post) for post in uwi_thread.parse(body).posts)
+    thread = uwi_thread.parse_or_none(body)
+    return body if thread is None else "\n\n".join(post_text(post) for post in thread.posts)
 
 
 def _saved_as(saved: bytes, source: bytes) -> bool:
     return saved in (source, attachments.mask(source, secret_values.collect()))
 
 
-def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | None = None) -> attachments.Changes | None:
+def changes(
+    text: str,
+    directory: pathlib.Path,
+    *,
+    saved: list[pathlib.Path] | None = None,
+    inherited: list[pathlib.Path] | None = None,
+) -> attachments.Changes | None:
     kept = {path.name: path for path in saved or []}
+    originals = {path.name: path for path in inherited or []}
     added: list[tuple[str, bytes]] = []
     missing: list[str] = []
     for name, required in _names(text).items():
-        source = directory / name
+        source = originals.get(name, directory / name)
         if not source.is_file():
             if required and name not in kept:
                 missing.append(name)
@@ -84,3 +91,12 @@ def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | N
     with tempfile.TemporaryDirectory() as scratch, checked.applied(pathlib.Path(scratch), "check.md"):
         pass
     return attachments.Changes(added=added)
+
+
+@dataclasses.dataclass(frozen=True)
+class Draft:
+    text: str
+    directory: pathlib.Path
+
+    def changes(self, private_notes: pathlib.Path, filename: str) -> attachments.Changes | None:
+        return changes(entry_text(self.text), self.directory, saved=attachments.paths(private_notes, filename))

@@ -179,6 +179,7 @@ def test_plan_saved_beside_a_concurrent_edit_keeps_both_versions(
 def test_commit_recovers_checkout_record_without_working_bundle(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
@@ -195,6 +196,8 @@ def test_commit_recovers_checkout_record_without_working_bundle(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["plans", "commit", saved_main.name], home=home)
 
+    output = capsys.readouterr().out
+    assert "取得記録だけを回収した" in output and "移動" not in output
     assert {path.name: path.read_bytes() for path in (saved_main, saved_detail)} == saved_before
     assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout == head_before
     assert _plans_checkout.read_checkout_record(pathlib.Path(saved_main.name)) is None

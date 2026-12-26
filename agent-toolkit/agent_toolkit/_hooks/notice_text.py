@@ -1,6 +1,7 @@
 from agent_toolkit._common import user_utterance
 from agent_toolkit._hooks.notice import NoticeText
 
+APPROVED_SETTING_CHANGE = "接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。"
 LANGUAGE_FINAL_REPLY = NoticeText(
     "最後の本文を日本語の説明として判定できない。",
     "次の回答は通常のテキストで日本語で書いてください。"
@@ -38,7 +39,7 @@ SUBAGENT_EMPTY_RESULT = NoticeText(
 )
 
 VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:atk-mode/SKILL.md`「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
+    "応答の前に、`agent-toolkit:atk-mode/SKILL.md`「原文の保持と取り込み」に従い、現物との比較の要否を判定してください。"
 )
 _UNDERSTAND_UTTERANCE_BODY = (
     "調査より先に「発話の理解」を伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。"
@@ -166,6 +167,11 @@ PROCESS_SEARCH_MATCHES_SELF = NoticeText(
     "自身が起動したプロセスは起動時のPID（`$!`）か、"
     "ホストのバックグラウンド実行・`atk agents wait`の識別子で待ってください。"
     "プロセスの一覧が必要なら、`[p]ytest`のように先頭の1文字を文字クラスで書き、パターンが本文に一致しない形にしてください。",
+)
+NEWEST_OUTPUT_IS_OWN = NoticeText(
+    "一番新しい`tasks/*.output`を選んで待つと、このコマンド自身の出力が選ばれ、待つ処理が終わっても待ちが終わらない。",
+    "バックグラウンド実行の完了はホストが知らせるため、待たずに別の作業を進めるかターンを終えてください。"
+    "途中の出力を見る時は、起動の結果に出たパスを指定してください。",
 )
 REPOSITORY_AUTHORIZATION_UNAVAILABLE = NoticeText(
     "リポジトリの編集可否を確認できない。",
@@ -361,10 +367,10 @@ ASSEMBLY: dict[str, str] = {
     "CODEX_NOTICE_UNAVAILABLE_BODY": "{cause} 詳細は未配送。",
     "CODEX_NOTICE_UNAVAILABLE_FIX": "`agent-toolkit:run-commands/references/managed-temp.md` を読み、{check}を確認してくださ"
     "い。{retry}",
-    "SKILL_REPORT_UNSAVED_BODY": "`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存（コミットと必要なプッ"
-    "シュ）を確認できない。\n作業の完了・未完了は判定していない。",
-    "SKILL_REPORT_UNSAVED_FIX": "残る工程を進めた上で、完了報告の手順書`{playbook}`を全文読み、その手順で報告用UWIを保存して"
-    "コミット・プッシュしてください。前提不足などで完了できない場合も、未完了の内容を報告用UWIへ保存してから終えてください。",
+    "SKILL_REPORT_UNSAVED_BODY": "`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存を"
+    "確認できない。\n作業の完了・未完了は判定していない。",
+    "SKILL_REPORT_UNSAVED_FIX": "残る工程を進めた上で、完了報告の手順書`{playbook}`を全文読み、その手順で報告用UWIを保存"
+    "してください。前提不足などで完了できない場合も、未完了の内容を報告用UWIへ保存してから終えてください。",
     "QUEUED_TASK_RESULTS_LISTED": "- task-id: {task_id} 出力ファイル: {path}",
     "QUEUED_TASK_RESULTS_BODY": "完了済みの`Agent`または`Task`の返却通知が未配送である。\n{listed}",
     "QUEUED_TASK_RESULTS_FIX": "返却通知が配送されたら、その本文を結果として扱ってください。再取得は不要です。",

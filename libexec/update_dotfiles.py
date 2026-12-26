@@ -296,7 +296,6 @@ class _Context:
     args: argparse.Namespace
     total: int
     git_timeout: int | None
-    diff_output: str = ""
 
 
 def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
@@ -362,7 +361,6 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
             show_heading=False,
             timeout=stage.timeout_sec,
         )
-        context.diff_output = diff_output
         update_dotfiles_runtime.logger.info("chezmoi diffの出力:\n%s", diff_output)
         if returncode != 0:
             update_dotfiles_runtime.continue_after_failure(

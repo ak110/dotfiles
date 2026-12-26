@@ -252,7 +252,10 @@ def selection_candidates(
         path, repo, text, state, kind = entry
         if state not in WI_PROCESSABLE_STATES or path.name not in names:
             continue
-        if kind == WI_TYPE_UWI and not _wi_uwi_scan.has_pending_user_post(text):
+        if kind == WI_TYPE_UWI and not (
+            _wi_uwi_scan.has_pending_user_post(text)
+            or _wi_uwi_scan.reply_unfinished(state, (parse_frontmatter(text) or ({}, ""))[0], text)
+        ):
             continue
         unique.setdefault((repo, path.name), entry)
     return tuple(
@@ -279,7 +282,9 @@ def configured_repo_snapshot(
     targets = _config.resolve_configured_repositories() if repositories is None else repositories
     if not targets:
         return ()
-    snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None)) if entries is None else entries
+    snapshot = (
+        tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, archive_states=())) if entries is None else entries
+    )
 
     if branch_settings is None:
         branch_settings = _wi_branches.registry() if any(repository.branch is not None for repository in targets) else {}

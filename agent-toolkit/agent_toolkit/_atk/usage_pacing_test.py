@@ -3,7 +3,7 @@ import time
 import pytest
 
 from agent_toolkit._atk import usage_control
-from agent_toolkit._common import usage_observation
+from agent_toolkit._common import usage_observation, usage_pacing
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 
 __all__ = ["_isolate_platformdirs"]
@@ -93,3 +93,22 @@ def test_weekly_exhaustion_time_is_the_first_full_reading_of_the_current_window(
     )
     (row,) = usage_control.read_snapshot()["pacing"]
     assert row["weekly_exhausted_at"] == pytest.approx(now - 3600)
+
+
+@pytest.mark.parametrize("limited", [{"used_percent": 103, "rejected": False}, {"used_percent": 100}])
+def test_short_window_over_the_limit_counts_as_exhausted(limited):
+    now = 1_800_000_000.0
+
+    def row(window_id, reset, observed, **values):
+        return {"window_id": window_id, "resets_at": reset, "observed_at": observed, **values}
+
+    reset = now + 180000
+    pace = usage_pacing.estimate(
+        [
+            row("seven_day", reset, now - 18000, used_percent=36),
+            row("seven_day", reset, now - 300, used_percent=40),
+            row("five_hour", now, now - 300, **limited),
+        ],
+        now,
+    )
+    assert pace["S"] == 4

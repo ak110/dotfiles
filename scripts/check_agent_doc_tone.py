@@ -141,27 +141,22 @@ _ORIGINAL_TERM_PATTERNS = (
     *(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] in {_ORIGINAL, _COUNTING}),
 )
 
-# 周辺の説明も判定する。
-# 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前であるため、この完全一致だけを除く。
-# pyfltr: allow-comment(判断の理由)
-_STRUCTURAL_LABELS = (
-    "消費主体と入口",
-    "利用者と入口",
-    "起動経路",
-    "書込対象の検査",
-    "選択肢と帰結",
-    "前提を疑う観点",
-)
+type _TermPatterns = tuple[tuple[str, re.Pattern[str]], ...]
 
-_TERMINAL_ORDER_VALUE_PATTERN = re.compile(
-    r'((?:プロジェクト固有の公開後の操作の順序|terminal_order)[^\n]*?)(?:`既定`|「既定」|"既定")'
-)
+_REQUIRED_TEXTS = {
+    _VERSION_TERM: "版",
+    _ATTRIBUTION_TERM: "ユーザーの",
+    "に数える": "数え",
+    "拾う": "拾",
+    "引く": "引",
+    "響く": "響",
+    "焼く": "焼",
+    "崩す": "崩",
+}
 
 
-def _without_structural_labels(text: str) -> str:
-    for label in _STRUCTURAL_LABELS:
-        text = text.replace(label, " " * len(label))
-    return _TERMINAL_ORDER_VALUE_PATTERN.sub(lambda match: match.group(1), text)
+def _patterns_for(text: str, patterns: _TermPatterns) -> _TermPatterns:
+    return tuple(item for item in patterns if _REQUIRED_TEXTS.get(item[0], item[0]) in text)
 
 
 def _example_lines(text: str, start: int) -> Iterator[tuple[int, str]]:
@@ -337,7 +332,7 @@ def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tup
     if detector_data:
         for node in tree.body:
             if isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id in {"_DENIED_PATTERNS", "_CAUTION_PATTERNS"}
+                isinstance(target, ast.Name) and target.id in {"_DENIED_PATTERNS", "_CAUTION_PATTERNS", "_REQUIRED_TEXTS"}
                 for target in node.targets
             ):
                 consumed.update(id(child) for child in ast.walk(node.value))
@@ -436,10 +431,10 @@ def _term_fragments(path: pathlib.Path, text: str) -> list[tuple[int, str]]:
         fragments = _toml_fragments(text)
     else:
         fragments = ((index, line) for index, line in enumerate(text.splitlines(), start=1))
-    return [(line, _without_structural_labels(fragment)) for line, fragment in fragments]
+    return list(fragments)
 
 
-def _term_matches(fragments: list[tuple[int, str]], patterns: tuple[tuple[str, re.Pattern[str]], ...]) -> list[tuple[int, str]]:
+def _term_matches(fragments: list[tuple[int, str]], patterns: _TermPatterns) -> list[tuple[int, str]]:
     return sorted(
         {
             (line, name)
@@ -770,13 +765,17 @@ def main(argv: list[str] | None = None) -> int:
     for path, text in contents:
         try:
             if path in version_only or path in version_warnings or path in full_terms:
-                fragments = _term_fragments(path, text)
-                for line, term in _term_matches(fragments, _TERM_PATTERNS if path in full_terms else _VERSION_TERM_PATTERNS):
-                    message = _DENIED_MESSAGES.get(term, "対象と動作が分かる文へ書き直す")
-                    diagnostics.emit(path, line, Severity.ERROR, f"「{term}」を説明に使用している。{message}。")
+                denied = _TERM_PATTERNS if path in full_terms else _VERSION_TERM_PATTERNS
                 cautions = _CAUTION_TERM_PATTERNS if path in full_terms else ()
                 if path not in full_terms and any(path.resolve().is_relative_to(root) for root in original_roots):
                     cautions += _ORIGINAL_TERM_PATTERNS
+                denied, cautions = _patterns_for(text, denied), _patterns_for(text, cautions)
+                if not denied and not cautions:
+                    continue
+                fragments = _term_fragments(path, text)
+                for line, term in _term_matches(fragments, denied):
+                    message = _DENIED_MESSAGES.get(term, "対象と動作が分かる文へ書き直す")
+                    diagnostics.emit(path, line, Severity.ERROR, f"「{term}」を説明に使用している。{message}。")
                 for line, term in _term_matches(fragments, cautions):
                     diagnostics.emit(path, line, Severity.WARNING, _caution_text(term))
         except (SyntaxError, tokenize.TokenError, json.JSONDecodeError, tomllib.TOMLDecodeError) as error:

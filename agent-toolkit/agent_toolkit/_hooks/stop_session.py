@@ -21,6 +21,9 @@ def parse_stop_session(raw_stdin: str, approve: collections.abc.Callable[[], Non
     except json.JSONDecodeError, ValueError:
         approve()
         return None
+    if not isinstance(payload, dict):
+        approve()
+        return None
 
     session_id = payload.get("session_id", "")
     if not isinstance(session_id, str) or not session_id:

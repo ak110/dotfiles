@@ -43,7 +43,7 @@ def _add_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Cal
 def test_add_dry_run_warns_once_about_placeholder_in_prose(add: Callable[..., int], capsys: pytest.CaptureFixture[str]) -> None:
     assert add(_awi(_PROSE)) == 0
     err = capsys.readouterr().err
-    assert err.count(_WARNED) == 1 and "行目の{{REVIEW}}" in err
+    assert err.count(_WARNED) == 1 and "がある: {{REVIEW}}\n" in err and "投入前なら原稿を" in err
 
 
 @pytest.mark.parametrize(
@@ -113,7 +113,7 @@ def test_append_warns_only_about_the_appended_body(
         with pytest.raises(SystemExit) as result:
             atk.main(_edit_body_args(tmp_path, "append.md", message, append=True), home=tmp_path)
         assert result.value.code == 0
-        assert (f"追記する本文に{_WARNED}: 1行目の{{{{REVIEW}}}}" in capsys.readouterr().err) == warned
+        assert (f"追記する本文に{_WARNED}: {{{{REVIEW}}}}" in capsys.readouterr().err) == warned
         assert path.read_text(encoding="utf-8").endswith(message)
 
 
@@ -136,3 +136,47 @@ def test_append_accepts_any_requirement_heading(stored: pathlib.Path, tmp_path: 
 
     assert accepted.value.code == 0
     assert path.read_text(encoding="utf-8").endswith(appendix)
+
+
+_TEMPORARY = "/home/user/.cache/agent-toolkit/managed-temp/session-1/draft.html"
+_EXPIRES = "7日で消える一時領域のパスがある"
+
+
+@pytest.mark.parametrize(
+    ("extra", "path"),
+    [
+        (f"試作は{_TEMPORARY}を読む。", _TEMPORARY),
+        (f"試作は`{_TEMPORARY}`。", _TEMPORARY),
+        ("試作は`managed-temp/session-1/dir/`にある。", "managed-temp/session-1/dir"),
+        (r"`C:\Users\user\AppData\managed-temp\session-1\draft.html`", r"managed-temp\session-1\draft.html"),
+        (f"{_TEMPORARY}を読む。\n\n再び{_TEMPORARY}を読む。", f"{_TEMPORARY}（2か所）"),
+        ("一時ファイルはmanaged-tempへ置き、`managed-temp/session-1`を消す。", None),
+        (f"```sh\ncat {_TEMPORARY}\n```", None),
+        (f"## ユーザー発言の逐語引用\n\n> {_TEMPORARY}を見て", None),
+    ],
+)
+def test_agent_add_warns_about_expiring_paths(
+    add: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra: str,
+    path: str | None,
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    assert add(_awi("", sections=f"\n{extra}\n")) == 0
+    err = capsys.readouterr().err
+    assert err.count(_EXPIRES) == (path is not None)
+    assert path is None or (path in err and "原稿と同じディレクトリ" in err)
+
+
+def test_edit_warns_only_about_newly_written_expiring_paths(
+    stored: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write_awi_file(stored, "edit.md", body=f"{AGENT_AWI_BODY}\n\n保存済み: {_TEMPORARY}", source="agent")
+    other = _TEMPORARY.replace("draft", "other")
+    for message, append in ((f"{AGENT_AWI_BODY}\n\n{_TEMPORARY}と{other}", False), (f"続き: {_TEMPORARY}2", True)):
+        with pytest.raises(SystemExit) as result:
+            atk.main(_edit_body_args(tmp_path, "edit.md", message, append=append), home=tmp_path)
+        assert result.value.code == 0
+        (line,) = [line for line in capsys.readouterr().err.splitlines() if _EXPIRES in line]
+        assert (f"{_TEMPORARY}2" if append else other) in line and f"{_TEMPORARY}、" not in line

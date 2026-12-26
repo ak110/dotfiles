@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 
@@ -33,3 +33,18 @@ async def finish_task[T](task: asyncio.Future[T], *, on_success: Callable[[T], N
     if cancelled:
         raise asyncio.CancelledError
     return result
+
+
+async def cancel_all(tasks: Iterable[asyncio.Task[Any]]) -> list[BaseException]:
+    pending = list(tasks)
+    for task in pending:
+        task.cancel()
+    return failures(await asyncio.gather(*pending, return_exceptions=True))
+
+
+def failures(outcomes: Iterable[object]) -> list[BaseException]:
+    return [
+        outcome
+        for outcome in outcomes
+        if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError)
+    ]

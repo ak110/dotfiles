@@ -3,7 +3,7 @@ import logging
 import os
 import pathlib
 
-from pytools._internal import common, log_format, post_apply_outcome
+from pytools._internal import log_format, post_apply_outcome, windows_shortcut
 
 logger = logging.getLogger(__name__)
 
@@ -49,13 +49,12 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 extra=log_format.SHOW,
             )
             continue
-        if _is_up_to_date(lnk, target):
-            continue
-        if _create_shortcut(lnk, target):
-            logger.info(log_format.format_status("SendTo", f"ショートカット配置: {lnk}"))
-            changed = True
-        else:
-            failures.append(f"ショートカット生成に失敗: {lnk}")
+        try:
+            if windows_shortcut.ensure(lnk, str(target), tag="SendTo"):
+                logger.info(log_format.format_status("SendTo", f"ショートカット配置: {lnk}"))
+                changed = True
+        except OSError as error:
+            failures.append(str(error))
     return post_apply_outcome.PostApplyOutcome(
         changed=changed,
         failure=" / ".join(failures) or None,
@@ -67,47 +66,3 @@ def _sendto_dir() -> pathlib.Path:
     appdata = os.environ.get("APPDATA")
     base = pathlib.Path(appdata) if appdata else pathlib.Path.home() / "AppData" / "Roaming"
     return base / "Microsoft" / "Windows" / "SendTo"
-
-
-def _is_up_to_date(lnk: pathlib.Path, target: pathlib.Path) -> bool:
-    if not lnk.is_file():
-        return False
-    actual = _read_shortcut_target(lnk)
-    if actual is None:
-        return False
-    return actual.lower() == str(target).lower()
-
-
-def _read_shortcut_target(lnk: pathlib.Path) -> str | None:
-    script = (
-        "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut('{_ps_escape(str(lnk))}'); "
-        "[Console]::Out.Write($s.TargetPath)"
-    )
-    result = common.run_subprocess(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        timeout=30.0,
-        tag="SendTo",
-    )
-    if result is None or result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
-
-
-def _create_shortcut(lnk: pathlib.Path, target: pathlib.Path) -> bool:
-    script = (
-        "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut('{_ps_escape(str(lnk))}'); "
-        f"$s.TargetPath = '{_ps_escape(str(target))}'; "
-        "$s.Save()"
-    )
-    result = common.run_subprocess(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        timeout=30.0,
-        tag="SendTo",
-    )
-    return result is not None and result.returncode == 0
-
-
-def _ps_escape(value: str) -> str:
-    return value.replace("'", "''")

@@ -466,7 +466,7 @@ def _amend(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=_HELP_DESCRIPTION)
+    parser = argparse.ArgumentParser(prog="atk run-script history-compare", description=_HELP_DESCRIPTION)
     parser.add_argument("--operation", choices=("rebase", "autosquash", "amend"), required=True, help="検収する履歴操作")
     parser.add_argument(
         "--work-dir", type=pathlib.Path, metavar="DIR", required=True, help="Git比較を実行するworktreeの絶対パス"

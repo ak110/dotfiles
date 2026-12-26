@@ -236,7 +236,7 @@ def _confirmed_release_base(reader: PublicationReader, tags: list[tuple[str, str
 
 def _show_unreleased(parser: argparse.ArgumentParser) -> None:
     parser.print_help()
-    if not _is_git_repo():
+    if _find_git_root() is None:
         return
     print()
     if _read_release_history("rev-parse", "--is-shallow-repository") == "true":
@@ -268,7 +268,7 @@ def _show_unreleased(parser: argparse.ArgumentParser) -> None:
     print(output or "（未リリースコミット無し）")
 
 
-def _is_git_repo() -> bool:
+def _find_git_root() -> Path | None:
     result = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         capture_output=True,
@@ -277,21 +277,13 @@ def _is_git_repo() -> bool:
         errors="replace",
         check=False,
     )
-    return result.returncode == 0
+    return Path(result.stdout.strip()) if result.returncode == 0 else None
 
 
 def _get_git_root() -> Path:
-    result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
+    if (root := _find_git_root()) is None:
         raise _ReleaserError("gitリポジトリ内で実行してください。")
-    return Path(result.stdout.strip())
+    return root
 
 
 def _ensure_default_branch() -> str:

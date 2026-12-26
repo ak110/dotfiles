@@ -385,6 +385,8 @@ class PendingItem(TypedDict, total=False):
     notices: str
     unsaved_improvements: int
     uwi_answered: str
+    choice_only: bool
+    held: bool
     target_repo: str
     text: str
     note: str

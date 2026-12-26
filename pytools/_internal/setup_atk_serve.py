@@ -40,8 +40,8 @@ _STALE_NEXT_ACTION = (
 # pyfltr: allow-comment(判断の理由)
 _LAUNCHER_TEMPLATE = """#!/bin/sh
 set -eu
-exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
-  "{dotfiles}/agent-toolkit/scripts/launch.py" --prepare-if-missing agent_toolkit/atk.py serve "$@"
+exec {uv} run --no-cache --no-config --no-project --python 3.15 python \\
+  {dotfiles}/agent-toolkit/scripts/launch.py --prepare-if-missing agent_toolkit/atk.py serve "$@"
 """
 
 _UNIT_CONTENT = f"""[Unit]
@@ -87,15 +87,17 @@ def _remove_linux_service() -> post_apply_outcome.PostApplyOutcome:
     if not _unit_path().exists():
         return post_apply_outcome.PostApplyOutcome()
     with service.operation():
-        failure = _remove_unit(_unit_path(), _SERVICE_UNIT)
-        if failure is not None:
+        removed, failure = _remove_unit(_unit_path(), _SERVICE_UNIT)
+        if not removed:
             return post_apply_outcome.PostApplyOutcome(
-                failure=failure, next_action="`update-dotfiles`を再実行して、サービスの撤去をやり直す。"
+                failure=failure, next_action="`update-dotfiles`を再実行して、サービスの撤去をやり直す。" if failure else None
             )
         # 残すと、再び常駐させる時に、止めてあると見てユニットを作らない。 pyfltr: allow-comment(判断の理由)
         service_state.clear_stopped()
     _launcher_path().unlink(missing_ok=True)
-    return post_apply_outcome.PostApplyOutcome(changed=True)
+    return post_apply_outcome.PostApplyOutcome(
+        changed=True, failure=failure, next_action="`systemctl --user daemon-reload`を再実行する。" if failure else None
+    )
 
 
 def _left_alone(config: serve_config.ServeConfig, *, after_stop: str) -> bool:
@@ -173,12 +175,12 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
         )
         return post_apply_outcome.PostApplyOutcome()
 
-    legacy_failure = _remove_legacy_unit()
+    legacy_removed, legacy_failure = _remove_legacy_unit()
 
     launcher = _launcher_path()
     native = plugin_environment.native_launcher()
     if native is None:
-        content = _LAUNCHER_TEMPLATE.format(uv=uv, dotfiles=dotfiles)
+        content = _LAUNCHER_TEMPLATE.format(uv=shlex.quote(str(uv)), dotfiles=shlex.quote(str(dotfiles)))
     else:
         command = shlex.join(
             [str(native), str(dotfiles / "agent-toolkit"), "--prepare-if-missing", "agent_toolkit/atk.py", "serve"]
@@ -188,11 +190,16 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
     launcher_changed = _read_text(launcher) != content
     if launcher_changed and not common.atomic_write_text(launcher, content, mode=0o755, tag="atk-serve"):
         raise OSError(f"{launcher} の書き込みに失敗")
-    launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    current_mode = launcher.stat().st_mode
+    executable_mode = current_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+    if current_mode != executable_mode:
+        launcher.chmod(executable_mode)
+        launcher_changed = True
+    changed = launcher_changed or legacy_removed
 
     if service_state.stopped_by() == "user":
         logger.info(log_format.format_status("atk-serve", "`atk serve stop`で止めてあるため、起動しない"))
-        return _linux_outcome(launcher_changed, legacy_failure, None)
+        return _linux_outcome(changed, legacy_failure, None)
 
     # 文書やほかのツールだけの更新で画面を止めないよう、コミットでなく中身の世代を比べる。
     # 世代を返さないサービスは、作業ツリーから直接動く古いバージョンなので起動し直す。
@@ -202,7 +209,7 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
     )
     address = _serve_address()
     if address is not None and _left_alone(serve_config.ServeConfig(*address), after_stop="`update-dotfiles`"):
-        return _linux_outcome(launcher_changed, legacy_failure, None)
+        return _linux_outcome(changed, legacy_failure, None)
     running = service_versions.serve_identity(*address) if address is not None else None
     code_changed = running is not None and running.generation != generation
     reasons = [
@@ -215,18 +222,19 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
     ]
     stale = None
     try:
-        changed = _apply_unit(launcher, reasons)
-        if changed and address is not None:
+        unit_changed = _apply_unit(launcher, reasons)
+        changed |= unit_changed
+        if address is not None and (unit_changed or running is None):
             running = _wait_for_generation(address, generation, accept_other=not reasons)
             if not reasons and running is not None and running.generation != generation:
                 # 起動の途中で上の照会に答えなかったサーバーが、公開前のバージョンだった。 pyfltr: allow-comment(判断の理由)
-                _apply_unit(launcher, ["コード更新"])
+                changed |= _apply_unit(launcher, ["コード更新"])
                 running = _wait_for_generation(address, generation)
             if running is None or running.generation != generation:
                 stale = _stale_message(running, generation)
     except systemd_user_unit.UserManagerUnavailableError as error:
         failure = str(error) if legacy_failure is None else f"{legacy_failure} / {error}"
-        return post_apply_outcome.PostApplyOutcome(failure=failure, next_action=error.next_action)
+        return post_apply_outcome.PostApplyOutcome(changed=changed, failure=failure, next_action=error.next_action)
     return _linux_outcome(changed, legacy_failure, stale)
 
 
@@ -234,7 +242,7 @@ def _linux_outcome(changed: bool, legacy_failure: str | None, stale: str | None)
     failures = [failure for failure in (legacy_failure, stale) if failure is not None]
     next_actions = []
     if legacy_failure is not None:
-        next_actions.append("`update-dotfiles`を再実行して旧ユニットの撤去とサービス設定をやり直す。")
+        next_actions.append("`systemctl --user daemon-reload`の後に`update-dotfiles`を再実行する。")
     if stale is not None:
         next_actions.append(_STALE_NEXT_ACTION)
     return post_apply_outcome.PostApplyOutcome(
@@ -284,27 +292,29 @@ def _stale_message(running: service_versions.ServeIdentity | None, generation: s
     )
 
 
-def _remove_legacy_unit() -> str | None:
+def _remove_legacy_unit() -> tuple[bool, str | None]:
     """停止と無効化を済ませてから削除する本工程で扱い、`post_apply`の一括削除の対象に含めない。
     pyfltr: allow-comment(判断の理由)
     """
     return _remove_unit(_legacy_unit_path(), _LEGACY_SERVICE_UNIT)
 
 
-def _remove_unit(unit_path: pathlib.Path, name: str) -> str | None:
+def _remove_unit(unit_path: pathlib.Path, name: str) -> tuple[bool, str | None]:
     """先にユニットファイルを消すと、稼働中のサービスを停止も無効化もできないまま残す。 pyfltr: allow-comment(外部制約)"""
     if not unit_path.exists():
-        return None
+        return False, None
     result = common.run_subprocess(["systemctl", "--user", "disable", "--now", name], timeout=30.0, tag="atk-serve")
     if result is None or result.returncode != 0:
-        return f"{name}を停止できないためユニットを残した: {common.format_cli_error(result)}"
+        return False, f"{name}を停止できないためユニットを残した: {common.format_cli_error(result)}"
     try:
         unit_path.unlink(missing_ok=True)
     except OSError as error:
-        return f"{name}のユニットファイルを削除できないため残した: {error}"
-    common.run_subprocess(["systemctl", "--user", "daemon-reload"], timeout=30.0, tag="atk-serve")
+        return False, f"{name}のユニットファイルを削除できないため残した: {error}"
+    result = common.run_subprocess(["systemctl", "--user", "daemon-reload"], timeout=30.0, tag="atk-serve")
+    if result is None or result.returncode != 0:
+        return True, f"{name}の削除後に`systemctl --user daemon-reload`が失敗: {common.format_cli_error(result)}"
     logger.info(log_format.format_status("atk-serve", f"{name}を停止して削除した"))
-    return None
+    return True, None
 
 
 def _read_text(path: pathlib.Path) -> str | None:

@@ -147,7 +147,7 @@ def mark(
     with sync.DEFAULT_STORAGE.mutation(notes) as mutation:
         require_current()
         rows: dict[str, list[entries.EntryRecord]] = {name: [] for name in requested}
-        for row in entries.iter_entries(notes, WI_STATES, None):
+        for row in entries.iter_entries(notes, WI_STATES, None, archive_states=()):
             if row[0].name in rows:
                 rows[row[0].name].append(row)
         for filename, expected in requested.items():

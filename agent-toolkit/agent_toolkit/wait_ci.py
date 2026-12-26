@@ -167,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _main(argv: list[str] | None) -> int:
     parser = _UsageErrorParser(
+        prog="atk run-script wait-ci",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="指定したコミットのCI（GitHub ActionsかGitLab CI）が終わるまで待つ。\n"
         "終了0は成功、1は失敗、6は失敗を見つけたがまだ動いている検査がある（同じ引数で再実行すると残りを待つ）、8はCIの対象外。",

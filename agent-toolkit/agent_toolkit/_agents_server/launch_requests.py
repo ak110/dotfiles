@@ -66,7 +66,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.agents_server_tools import LIGHT_ROLES, StartMode
 from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_headings
-from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
+from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import plugin_root
@@ -382,6 +382,9 @@ def _task_document_declaration(
     return declaration
 
 
+_FRONTMATTER_START = "---\n"
+
+
 def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
     if session.explicit_role_model is not None:
         return session.explicit_role_model
@@ -393,9 +396,11 @@ def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
     if original is None:
         return False
     _, _, document = session.prompt.partition(task_documents.TASK_PROMPT_REFERENCES)
-    launcher_tag = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "agents-server", "kind": "launcher-record"})
-    if document.startswith(launcher_tag + "\n"):
-        _, _, document = document.partition(f"\n</{AUTO_INSERTED_ELEMENT}>\n\n")
+    if not document.startswith(_FRONTMATTER_START):
+        # `with_startup_documents`と`with_launcher_record`は、役割文書の前へ自動挿入の要素を並べる。
+        # pyfltr: allow-comment(連動先)
+        inserted_end = f"\n</{AUTO_INSERTED_ELEMENT}>\n\n{_FRONTMATTER_START}"
+        document = _FRONTMATTER_START + document.partition(inserted_end)[2]
     declared = task_documents.read_declaration_unchecked(original, document)
     return (
         isinstance(declared, task_documents.TaskDocumentDeclaration)
@@ -573,6 +578,16 @@ def _default_handoff_path(launcher_session_id: str | None = None) -> pathlib.Pat
             return candidate
 
 
+def _new_handoff_path(launcher_session_id: str | None) -> pathlib.Path:
+    path = _default_handoff_path(launcher_session_id)
+    if path is None:
+        raise ActionableError(
+            "担当の作業記録先を用意できません。委譲先は起動していない。",
+            next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
+        )
+    return path
+
+
 def delegate_request(
     prompt: str,
     *,
@@ -586,12 +601,7 @@ def delegate_request(
             Check.MISTAKE.explain("引き継ぎ記録先を絶対パスとして読めません。委譲先は起動していない。"),
             next_action="引き継ぎ記録先の行を絶対パスへ直すか、行を削ってstartを再発行する",
         )
-    path = pathlib.Path(explicit) if explicit is not None else _default_handoff_path(launcher_session_id)
-    if path is None:
-        raise ActionableError(
-            "通常委譲の作業記録先を用意できません。委譲先は起動していない。",
-            next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
-        )
+    path = pathlib.Path(explicit) if explicit is not None else _new_handoff_path(launcher_session_id)
     suffix = f"\n\n{whole_contract}" if whole_contract is not None else ""
     return prompt + "\n\n" + handoff_notice(None if present else path) + suffix, path
 
@@ -796,22 +806,15 @@ def task_document_request(
         else None
     )
     handoff_path: pathlib.Path | None = None
-    if _HANDOFF_INPUT_NAME in declaration.required and _HANDOFF_INPUT_NAME not in extra_params:
-        handoff_path = _default_handoff_path(launcher_session_id)
-        if handoff_path is not None:
+    handoff_required = _HANDOFF_INPUT_NAME in declaration.required
+    if _HANDOFF_INPUT_NAME not in extra_params and (handoff_required or launch_kind == "delegate"):
+        handoff_path = _new_handoff_path(launcher_session_id)
+        if handoff_required:
             extra_params = {**extra_params, _HANDOFF_INPUT_NAME: f"{handoff_path}（新規）"}
     extra_params = prepare_lane_owner_inputs(task_document, extra_params)
     if task_document.name == "reader-fit-review.subagent.md" and "成果物" in extra_params:
         extra_params = {**extra_params, "成果物": path_lines_to_json(extra_params["成果物"])}
     check_declared_inputs(task_document, declaration, extra_params)
-
-    if launch_kind == "delegate" and _HANDOFF_INPUT_NAME not in extra_params:
-        handoff_path = _default_handoff_path(launcher_session_id)
-        if handoff_path is None:
-            raise ActionableError(
-                "通常委譲の作業記録先を用意できません。委譲先は起動していない。",
-                next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
-            )
     inputs = dict(
         prepare_reader_materials(extra_params)
         if task_document.name == "reader-fit-review.subagent.md" and "成果物" in extra_params

@@ -18,7 +18,13 @@ _PLACEHOLDER_VAR_ORDER: tuple[str, ...] = ("LOCALAPPDATA", "APPDATA", "USERPROFI
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    user_value, reg_type = winutils.read_user_env_var("Path")
+    try:
+        user_value, reg_type = winutils.read_user_env_var("Path")
+    except OSError as e:
+        return post_apply_outcome.PostApplyOutcome(
+            failure=f"ユーザー側 PATH の読み込みに失敗: {e}",
+            next_action="問題を解消した後に`update-dotfiles`を再実行する。",
+        )
     if not user_value:
         return post_apply_outcome.PostApplyOutcome()
     try:

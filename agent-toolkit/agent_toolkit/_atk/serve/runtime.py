@@ -16,7 +16,7 @@ from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.ssh import ssh_transport
 from agent_toolkit._atk.wi import archive_writer
-from agent_toolkit._common.async_operations import finish_task
+from agent_toolkit._common.async_operations import failures, finish_task
 
 logger = logging.getLogger(__name__)
 
@@ -364,8 +364,18 @@ def register_lifecycle(
         # systemdがcgroup全体へSIGTERMを送る停止では常駐SSHが同時に終わるため、停止要求の時点で停止を始める。
         # pyfltr: allow-comment(判断の理由)
         await runtime.state.shutdown_requested.wait()
-        await serve_sessions.stop_remote_clients(sessions)
-        await serve_plans.stop_remote_watchers(plans)
+        await stop_remote_connections()
+
+    async def stop_remote_connections() -> None:
+        errors = failures(
+            await asyncio.gather(
+                serve_sessions.stop_remote_clients(sessions),
+                serve_plans.stop_remote_watchers(plans),
+                return_exceptions=True,
+            )
+        )
+        if errors:
+            raise BaseExceptionGroup("リモート監視の停止に失敗した", errors)
 
     @app.after_serving
     async def stop_background_tasks() -> None:
@@ -374,11 +384,16 @@ def register_lifecycle(
     async def stop_all() -> None:
         runtime.state.stop_requested.set()
         background: list[asyncio.Task[typing.Any]] = []
-        if runtime.remote_stop_task is not None:
-            if not runtime.remote_stop_task.done():
+        # 始まった停止を取り消すと、先に終わった監視の失敗が失われるため、その完了を待つ。
+        # pyfltr: allow-comment(判断の理由)
+        if runtime.remote_stop_task is not None and runtime.state.shutdown_requested.is_set():
+            remote_stop = runtime.remote_stop_task
+        else:
+            if runtime.remote_stop_task is not None:
                 runtime.remote_stop_task.cancel()
-            background.append(runtime.remote_stop_task)
-            runtime.remote_stop_task = None
+                background.append(runtime.remote_stop_task)
+            remote_stop = asyncio.create_task(stop_remote_connections())
+        runtime.remote_stop_task = None
         if runtime.background_task is not None:
             runtime.background_task.cancel()
             background.append(runtime.background_task)
@@ -390,15 +405,16 @@ def register_lifecycle(
         previous = asyncio.gather(*background, return_exceptions=True)
         try:
             outcomes = await asyncio.gather(
-                serve_sessions.stop_remote_clients(sessions),
+                remote_stop,
                 serve_sessions.stop_local_watch_async(sessions),
-                serve_plans.stop_remote_watchers(plans),
                 serve_plans.stop_local_watchers_async(plans),
                 remote_reads.stop(app),
                 return_exceptions=True,
             )
         finally:
             await asyncio.to_thread(ssh_transport.close, app)
-        for outcome in (*await previous, *outcomes):
-            if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
-                raise outcome
+        errors = failures((*await previous, *outcomes))
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("停止処理に失敗した", errors)

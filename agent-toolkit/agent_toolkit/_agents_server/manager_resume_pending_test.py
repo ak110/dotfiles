@@ -318,9 +318,7 @@ async def test_claude_resume_owns_saved_session(
         monkeypatch.setattr(claude_backend, "_build_options", build_options)
         prompt = state.ResumePrompt("続行")
         session = await manager.resume("claude-saved", prompt, str(tmp_path), "model", "high")
-        for _ in range(20):
-            if session.result_available:
-                break
+        while not session.result_available:
             await asyncio.sleep(0.01)
         assert captured == {"session_id": "claude-saved"}
         assert session.session_id == "claude-saved"

@@ -50,6 +50,7 @@ _COMMONMARK = markdown_it.MarkdownIt("commonmark")
 
 def main() -> int:
     parser = argparse.ArgumentParser(
+        prog="atk run-script writing-check-dash",
         description="Markdownの地の文・見出しに禁止されたダッシュ文字があるか確かめる。",
     )
     parser.add_argument(
@@ -67,14 +68,14 @@ def main() -> int:
         for path in targets:
             all_violations.extend(_check_file(path))
     except OSError as exc:
-        _next_action.report_failure(
+        _next_action.report_unprefixed_failure(
             f"error: 対象ファイルを読み取れない: {exc}",
             next_action="対象パスの存在、読取権限とUTF-8の文字コードを確認して再実行する",
         )
         return 2
 
     if all_violations:
-        _next_action.report_failure(
+        _next_action.report_unprefixed_failure(
             Check.MISTAKE.explain("\n".join(all_violations)),
             preview_reason=f"ダッシュの規定違反が{len(all_violations)}件ある",
             next_action=(

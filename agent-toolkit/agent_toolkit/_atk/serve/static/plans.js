@@ -6,6 +6,7 @@ import {
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {createPlanPreview} from "./plans_preview.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
+import {isPlainPrimaryClick} from "./wi_state.js";
 
 let ROOT_DIRS = {};
 
@@ -61,7 +62,7 @@ function fileSource(file) { return file.source_id || file.source || ""; }
 
 function fileKey(file) {
   const source = fileSource(file);
-  return source ? file.host + "\\u0000" + source + "\\u0000" + file.path : file.host + "\\u0000" + file.path;
+  return source ? file.host + "\u0000" + source + "\u0000" + file.path : file.host + "\u0000" + file.path;
 }
 
 function fileQuery(host, path, source) {
@@ -92,10 +93,6 @@ function fileSelectionFromUrl() {
   const path = query.get("path");
   if (!host || !path) return null;
   return {host, path, source: query.get("source") || ""};
-}
-
-function isPlainPrimaryClick(event) {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
 function isSelectedFile(file) {
@@ -354,6 +351,7 @@ const rootInfoRead = createStateRead("root-info", info => {
   }
   Object.assign(ROOT_DIRS, info);
   if (planPreview.selection.host) planPreview.updateCopyPathButton(planPreview.selection.host, planPreview.selection.source);
+  renderFiles();
 }, "host-info");
 
 const rootStatusRead = createStateRead("root-status", info => {
@@ -423,11 +421,18 @@ function subscribeEvents() {
   });
 }
 
-async function forceResync() {
+// 同じ接続先への同時接続は6本までで、3本を更新通知が使う。3件を同時に取得すると、一覧と本文が接続の空きを待つ。
+// pyfltr: allow-comment(外部制約)
+async function refreshSourceStates() {
   await hostStatusRead.refresh();
   await rootInfoRead.refresh();
   await rootStatusRead.refresh();
-  await (resyncFromServer());
+}
+
+async function forceResync() {
+  const listed = resyncFromServer();
+  void refreshSourceStates();
+  await listed;
 }
 
 function bindScreenEvents() {
@@ -495,10 +500,9 @@ async function init() {
       planPreview.showLoading();
     }
   }
-  await hostStatusRead.refresh();
-  await rootInfoRead.refresh();
-  await rootStatusRead.refresh();
-  await (refreshFiles());
+  const listed = refreshFiles();
+  void refreshSourceStates();
+  await listed;
   setupSentinelObserver();
   if (explicitPreview || planPreview.used) {
     await explicitPreview;

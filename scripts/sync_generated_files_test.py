@@ -415,3 +415,30 @@ def test_context_settings_follow_policy_without_changing_other_values(monkeypatc
     subject.sync_context_settings(tmp_path)
     for relative, original, generated in paths:
         assert (tmp_path / relative).read_text(encoding="utf-8") == originals[relative].replace(original, generated)
+
+
+def test_unwritable_generated_file_fails_the_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "agent-toolkit/hooks").mkdir(parents=True)
+    sync = subject.sync_secret_patterns
+    monkeypatch.setattr(subject, "sync_quality_principles", lambda: None)
+    monkeypatch.setattr(subject, "sync_input_contracts", lambda: None)
+    monkeypatch.setattr(subject, "sync_context_settings", lambda: None)
+    monkeypatch.setattr(subject, "sync_secret_patterns", lambda: sync(tmp_path))
+    monkeypatch.setattr(subject, "atomic_write_text", lambda *_args: False)
+    assert subject.main([]) == 1
+    assert "secret_patterns.json" in capsys.readouterr().err
+
+
+def test_reversed_quality_boundary_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / subject.QUALITY_SKILL
+    source.parent.mkdir(parents=True)
+    source.write_text("## 節\n\n本文\n", encoding="utf-8")
+    marker = subject.quality_marker("result")
+    text = f"<!-- {marker}:result:end -->\n<!-- {marker}:result:start -->\n"
+    (tmp_path / "target.md").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(subject, "QUALITY_TARGETS", (("target.md", "result", "節", 2),))
+    with pytest.raises(ValueError, match="生成境界"):
+        subject.sync_quality_principles(tmp_path)
+    assert (tmp_path / "target.md").read_text(encoding="utf-8") == text

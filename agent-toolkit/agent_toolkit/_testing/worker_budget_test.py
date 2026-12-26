@@ -35,7 +35,7 @@ def test_browser_workers_count_the_processes_each_one_runs(cpus: int, expected: 
 
 @pytest.mark.parametrize(
     ("load", "browser", "expected"),
-    [((17.9, 12), False, 4), ((18.0, 12), False, 2), ((60.0, 12), True, 2), (None, False, 4)],
+    [((11.9, 12), False, 4), ((12.0, 12), False, 2), ((60.0, 12), True, 2), (None, False, 4)],
 )
 def test_workers_are_halved_once_while_the_host_lacks_cpu(load: tuple[float, int] | None, browser: bool, expected: int) -> None:
     assert worker_budget.worker_limit({}, 12, 2, browser=browser, load=load) == expected

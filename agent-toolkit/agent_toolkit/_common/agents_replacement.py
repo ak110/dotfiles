@@ -49,25 +49,31 @@ def request_replacement(
         if caller is not None:
             saved = json.loads(selected["caller"])["environment"]
             caller = {**caller, "environment": connection_limit.preserve(saved, caller["environment"])}
+        place = agents_db.hand_over(
+            connection,
+            selected,
+            {
+                "owner_root": owner_root,
+                "owner_writer": owner_writer,
+                "launcher": launcher,
+                "parent_id": parent_id,
+                "plugin_root": plugin_root,
+            },
+        )
         connection.execute(
-            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=?, caller=?, plugin_root=?, retry_at=?"
-            " WHERE id=?",
-            (
-                owner_root,
-                owner_writer,
-                launcher,
-                parent_id,
-                selected["caller"] if caller is None else json.dumps(caller, ensure_ascii=False),
-                plugin_root,
-                steward_after,
-                agent_id,
-            ),
+            "UPDATE agents SET caller=?, retry_at=? WHERE id=?",
+            (selected["caller"] if caller is None else json.dumps(caller, ensure_ascii=False), steward_after, agent_id),
         )
         return agents_db.insert_message(
             connection,
             agent_id,
             "replace",
-            {"options": body, "previous": _conversation(selected, json.loads(selected["caller"])), "fresh": fresh},
+            {
+                "options": body,
+                "previous": _conversation(selected, json.loads(selected["caller"])),
+                "place": place,
+                "fresh": fresh,
+            },
             turn_seq=json.loads(selected["row"])["turn_seq"],
             dedup_key=None if request_id is None else agents_db.submission_key(request_id),
         )

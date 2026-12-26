@@ -165,3 +165,35 @@ def test_generic_launch_is_allowed_where_agents_server_is_not_the_route(tmp_path
     tool_input = {"prompt": "調べる。", "subagent_type": "general-purpose"}
     assert not _launch(tmp_path, tool_input, runtime="agy")
     assert not _launch(tmp_path, tool_input, AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND="explore")
+
+
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        ("atk agents kill --arguments-file kill.json", True),
+        ("cd nested && atk agents kill --arguments-file ../kill.json", True),
+        ("cd nested && atk agents kill --arguments-file kill.json", False),
+        ('cd "$WORK" && atk agents kill --arguments-file kill.json', False),
+    ],
+)
+def test_subagent_kill_reads_arguments_from_the_command_directory(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str, allowed: bool
+) -> None:
+    work, launch_directory = tmp_path / "work", tmp_path / "hook"
+    (work / "nested").mkdir(parents=True)
+    launch_directory.mkdir()
+    (work / "kill.json").write_text('{"session_id": "own-child"}', encoding="utf-8")
+    monkeypatch.chdir(launch_directory)
+    result = _run(
+        {
+            "session_id": "subagent-kill",
+            "agent_id": "child",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": str(work),
+        },
+        env_overrides=_plan_file_state_env(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr
+    specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
+    assert (specific.get("permissionDecision") != "deny") is allowed

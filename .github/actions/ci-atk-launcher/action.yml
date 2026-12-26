@@ -1,6 +1,9 @@
 name: ci-atk-launcher
-description: atk-launcherを検査し、配布と同じ形でビルドする
+description: atk-launcherを配布と同じ形でビルドする
 inputs:
+  verify:
+    description: ビルド前に整形・lint・試験を実行する
+    default: 'true'
   source:
     description: リポジトリのチェックアウト先（作業ディレクトリからの相対パス）
     default: '.'
@@ -35,12 +38,15 @@ runs:
       shell: bash
       working-directory: ${{ inputs.source }}/rust/atk-launcher
       env:
+        VERIFY: ${{ inputs.verify }}
         TARGET: ${{ inputs.target }}
         BINARY: ${{ inputs.binary }}
       run: |
         set -euo pipefail
-        mise exec -- cargo fmt --check
-        mise exec -- cargo clippy --locked --target "$TARGET" --all-targets --all-features -- -D warnings
-        mise exec -- cargo test --locked --target "$TARGET"
+        if [[ "$VERIFY" != 'false' ]]; then
+          mise exec -- cargo fmt --check
+          mise exec -- cargo clippy --locked --target "$TARGET" --all-targets --all-features -- -D warnings
+          mise exec -- cargo test --locked --target "$TARGET"
+        fi
         mise exec -- cargo build --release --locked --target "$TARGET"
         "./target/$TARGET/release/$BINARY" --version

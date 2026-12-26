@@ -6,7 +6,6 @@ import re
 import subprocess
 import time
 from collections.abc import AsyncIterator, Callable
-from typing import cast
 
 from agent_toolkit._agents_server import api_credits, backends, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
@@ -31,10 +30,10 @@ _VERSION = re.compile(r"([a-z-]+)-(\d+)(?:\.(\d+))?(-[a-z-]+)?")
 def connection(engine: str, stage: str) -> claude_connection.ConnectionKind:
     if limit := connection_limit.current():
         return limit.kind
-    if engine == "agy":
-        return cast(connection_limit.ConnectionKind, config_resolution.agy_payment())
     if config_resolution.PAYG_MODE.get() == "only":
         return "payg"
+    if engine == "agy":
+        return "subscription"
     role = codex_connection.role_of(stage)
     if engine == "codex" and codex_connection.managed() and (entries := codex_connection.provider_entries(role)):
         if role == "delegate":
@@ -158,8 +157,7 @@ class LaunchModels:
             if original in skipped:
                 continue
             engine = original[0]
-            choice = None if self.explicit or connection_limit.current() is not None else (self.stage, original)
-            with config_resolution.payg_mode_scope(mode, choice):
+            with config_resolution.payg_mode_scope(mode):
                 kind = await run_file_operation(connection, engine, self.stage)
                 scope = await run_file_operation(config_stage_models.connection_scope, engine, kind)
                 catalog = await self.catalog(original, kind, scope, backend)

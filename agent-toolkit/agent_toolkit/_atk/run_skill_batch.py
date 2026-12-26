@@ -243,7 +243,7 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
     diagnostics: run_skill_batch_failures.FailureDiagnostics | None = None
     try:
         notes = session_review.resolve_report_notes(manifest.get("report_notes"))
-        gap = add.check_run_report_sync(notes, run_id=manifest["run_id"], sync_report=True, local_only=True)
+        gap = add.check_run_report_sync(notes, run_id=manifest["run_id"], sync_report=True)
         session_review.BatchWriter(path).record_report_step(
             "batch-finish",
             {"notes": str(notes), "status": "report-committed" if gap is None else gap.reason},

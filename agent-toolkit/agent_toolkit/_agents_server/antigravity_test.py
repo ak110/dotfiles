@@ -209,9 +209,7 @@ def test_delegate_prompt_carries_language_condition(tmp_path: pathlib.Path, monk
     async def scenario() -> None:
         async with antigravity.AntigravityManager() as manager:
             session = await manager.start("原稿を推敲して", str(tmp_path), "gemini-3.8-flash", "medium")
-            for _ in range(200):
-                if session.terminal:
-                    break
+            while not session.terminal:
                 await asyncio.sleep(0.02)
             await manager.close()
 
@@ -231,14 +229,10 @@ def test_send_message_starts_a_new_turn_on_the_same_conversation(
     async def scenario() -> tuple[engine_types.CliReply, shared_state.SessionState]:
         async with antigravity.AntigravityManager() as manager:
             session = await manager.start("原稿を推敲して", str(tmp_path))
-            for _ in range(200):
-                if session.terminal:
-                    break
+            while not session.terminal:
                 await asyncio.sleep(0.02)
             delivery = await manager.send_message(session, "続けて短くして")
-            for _ in range(200):
-                if session.terminal:
-                    break
+            while not session.terminal:
                 await asyncio.sleep(0.02)
             await manager.close()
             return delivery, session
@@ -304,15 +298,11 @@ while not (gates / str(os.getpid())).exists():
     async def scenario() -> tuple[object, object]:
         async with antigravity.AntigravityManager() as manager:
             session = await manager.start("原稿を推敲して", str(tmp_path))
-            for _ in range(200):
-                if session.terminal:
-                    break
+            while not session.terminal:
                 await asyncio.sleep(0.02)
             first = session.executor_process
             await manager.send_message(session, "続けて短くして")
-            for _ in range(200):
-                if session.terminal:
-                    break
+            while not session.terminal:
                 await asyncio.sleep(0.02)
             await manager.close()
             return first, session.executor_process

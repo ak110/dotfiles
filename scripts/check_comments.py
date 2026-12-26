@@ -1,12 +1,13 @@
 import argparse
 import ast
 import dataclasses
+import gc
 import pathlib
 import re
 import subprocess
 import sys
 import tokenize
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 from agent_toolkit._git import command as git_command
 from check_rejection import Check
@@ -91,10 +92,20 @@ def _shows_module_docstring(tree: ast.Module) -> bool:
     return any(isinstance(node, ast.Name) and node.id == "__doc__" for node in ast.walk(tree))
 
 
+def _statements(tree: ast.Module) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        yield node
+        for _, value in ast.iter_fields(node):
+            if isinstance(value, list) and value and isinstance(value[0], ast.stmt | ast.ExceptHandler | ast.match_case):
+                pending.extend(value)
+
+
 def _test_docstrings(tree: ast.Module) -> set[int]:
     return {
         node.body[0].lineno
-        for node in ast.walk(tree)
+        for node in _statements(tree)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         and node.name.startswith("test_")
         and ast.get_docstring(node, clean=False) is not None
@@ -123,15 +134,16 @@ def _blocks(source: str, comments: Iterable[Comment]) -> list[Comment]:
 def diagnose(relative: str, source: str, links: Links) -> list[tuple[Comment, str]]:
     suffix = pathlib.PurePosixPath(relative).suffix.lower()
     hidden = source.replace(MARK, _HIDDEN_MARK)
+    blocks = _blocks(source, _candidates(hidden, suffix))
     tests: set[int] = set()
     shown = 0
-    if suffix in {".py", ".pyi"} and ("def test_" in source or "__doc__" in source):
+    if ("def test_" in source or "__doc__" in source) and any(block.docstring for block in blocks):
         tree = ast.parse(source)
         tests = _test_docstrings(tree)
-        if _shows_module_docstring(tree) and ast.get_docstring(tree, clean=False) is not None:
+        if "__doc__" in source and _shows_module_docstring(tree) and ast.get_docstring(tree, clean=False) is not None:
             shown = tree.body[0].lineno
     problems = []
-    for comment in _blocks(source, _candidates(hidden, suffix)):
+    for comment in blocks:
         if comment.docstring and comment.line == shown:
             continue
         marks = _MARKED.findall(comment.body)
@@ -182,4 +194,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    gc.disable()
     raise SystemExit(main())

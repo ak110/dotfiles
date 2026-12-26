@@ -145,6 +145,11 @@ def continuation_prompt(
             + json.dumps({"instruction": contract.instruction, "params": minimal}, ensure_ascii=False)
             + guidance,
         )
+    review_round = (
+        _review_round(params["round"])
+        if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md"
+        else None
+    )
     for name in contract.path_lists:
         if name not in params:
             continue
@@ -169,8 +174,8 @@ def continuation_prompt(
             material_paths(name, params[name])
     for name in contract.references:
         check_shown_paths(name, params.get(name, ""))
-    if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md":
-        _check_review_responses(launch_prompt, documents[0], params["round"], cwd)
+    if review_round is not None:
+        _check_review_responses(launch_prompt, documents[0], review_round, cwd)
         if params.get("対象HEAD", "").strip():
             params["対象HEAD"] = full_review_head(
                 params["対象HEAD"], cwd if isinstance(cwd, str) else None, undelivered="再レビューは未配送。"
@@ -184,7 +189,20 @@ def continuation_prompt(
     return body if supplement is None else f"{body}{_SUPPLEMENT_BOUNDARY}{supplement}"
 
 
-def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_input: str | None, cwd: object) -> None:
+def _review_round(value: str) -> int:
+    try:
+        review_round = int(value)
+        if review_round < 1:
+            raise ValueError
+    except ValueError as error:
+        raise LaunchInputError(
+            Check.MISTAKE.explain("roundは1以上の整数で指定する。再レビューは未配送"),
+            next_action=for_error(error, known="今回のラウンド番号をroundに指定して再レビューを送り直す"),
+        ) from error
+    return review_round
+
+
+def _check_review_responses(launch_prompt: str, document: pathlib.Path, review_round: int | None, cwd: object) -> None:
     first_line, _, remainder = launch_prompt.partition("\n")
     if task_documents.is_builtin_task_prompt_header(first_line, document) and "\n入力:\n" not in launch_prompt:
         inputs = task_documents.parse_named_inputs(remainder.splitlines())
@@ -211,19 +229,7 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
             return
     else:
         return
-    if round_input is None:
-        table_inputs.require_recheck_responses(table, None)
-        return
-    try:
-        round_value = int(round_input)
-        if round_value < 1:
-            raise ValueError
-    except ValueError as error:
-        raise LaunchInputError(
-            Check.MISTAKE.explain("roundは1以上の整数で指定する。再レビューは未配送"),
-            next_action=for_error(error, known="今回のラウンド番号をroundに指定して再レビューを送り直す"),
-        ) from error
-    table_inputs.require_recheck_responses(table, round_value)
+    table_inputs.require_recheck_responses(table, review_round)
 
 
 def _starts_with_task_heading(first_line: str, document: pathlib.Path) -> bool:

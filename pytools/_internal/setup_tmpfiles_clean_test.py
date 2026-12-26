@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 
 from pytools import post_apply
-from pytools._internal import common, host_roles, setup_tmpfiles_clean, systemd_user_unit
+from pytools._internal import common, host_roles, setup_tmpfiles_clean
 
 
 @pytest.fixture(autouse=True)
@@ -153,8 +153,11 @@ def test_removal_retries_after_only_timer_was_removed(monkeypatch: pytest.Monkey
         unlink(path, missing_ok=missing_ok)
 
     monkeypatch.setattr(pathlib.Path, "unlink", fail_service)
-    assert setup_tmpfiles_clean.run().failure is not None
+    outcome = setup_tmpfiles_clean.run()
+    assert outcome.failure and outcome.changed
     assert not timer.exists() and service.exists()
+    retry = setup_tmpfiles_clean.run()
+    assert retry.failure and not retry.changed
     monkeypatch.setattr(pathlib.Path, "unlink", unlink)
     calls.clear()
     assert setup_tmpfiles_clean.run().failure is None
@@ -163,10 +166,17 @@ def test_removal_retries_after_only_timer_was_removed(monkeypatch: pytest.Monkey
     assert any(command[2] == "daemon-reload" for command in calls)
 
 
-def test_tmpfiles_enable_failure_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("old_state", [False, True])
+def test_tmpfiles_enable_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, old_state: bool) -> None:
+    state = tmp_path / "state/auto-update"
+    if old_state:
+        state.mkdir(parents=True)
     _stub_systemctl(monkeypatch, {"is-enabled": 1, "enable": 1})
-    with pytest.raises(systemd_user_unit.SetupError, match="systemctl diagnostic"):
-        setup_tmpfiles_clean.run()
+    outcome = setup_tmpfiles_clean.run()
+    assert not state.exists()
+    assert outcome.changed is old_state
+    assert outcome.failure and "systemctl diagnostic" in outcome.failure
+    assert outcome.next_action and "systemctl --user status" in outcome.next_action
 
 
 @pytest.mark.parametrize("reason", ["no-systemctl", "no-user-manager"])

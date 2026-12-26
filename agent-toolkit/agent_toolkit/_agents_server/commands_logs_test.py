@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 
 import pytest
@@ -206,16 +207,17 @@ def test_agents_logs_rejects_incompatible_scopes(argv: list[str], capsys: pytest
     assert f"\n{NEXT_ACTION_PREFIX}" in error
 
 
+@pytest.mark.parametrize("name", ["sample", "under_score 1.0", "日本語"])
 def test_agents_logs_bulk_export_filters_projects_and_preserves_existing_files(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
-    project = tmp_path / "work" / "sample"
-    encoded = str(project).replace("/", "-").replace(".", "-")
+    project = tmp_path / "work" / name
+    encoded = "".join(char if char.isascii() and char.isalnum() else "-" for char in str(project))
     claude_root = tmp_path / "claude" / "projects" / encoded
-    for name in ("claude-a", "claude-b"):
+    for session in ("claude-a", "claude-b"):
         _write_jsonl(
-            claude_root / f"{name}.jsonl",
-            [{"type": "user", "timestamp": "2026-09-24T00:00:00Z", "cwd": str(project), "message": {"content": name}}],
+            claude_root / f"{session}.jsonl",
+            [{"type": "user", "timestamp": "2026-09-24T00:00:00Z", "cwd": str(project), "message": {"content": session}}],
         )
     for day, cwd in (("25", str(project)), ("26", "/other")):
         thread_id = f"55555555-5555-4555-8555-5555555555{day}"
@@ -247,6 +249,11 @@ def test_agents_logs_bulk_export_filters_projects_and_preserves_existing_files(
     assert "2026-09-25" in selected
     assert "2026-09-26" not in selected
     assert "claude-a" not in selected
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "logs", "--project-dir", str(project)])
+    selected = capsys.readouterr().out
+    assert "claude-a" in selected and "claude-b" in selected
 
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "logs", "--all", "--format", "markdown", "--output-dir", str(output_dir)])
@@ -427,3 +434,51 @@ def test_logs_verbose_rejects_markdown(capsys: pytest.CaptureFixture[str]) -> No
         atk.main(["agents", "logs", "session-1", "--format", "markdown", "--verbose"])
     error = capsys.readouterr().err
     assert "--verboseはtext形式でだけ使える" in error
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsの実パスは一括出力の試験が使う")
+def test_agents_logs_finds_a_project_named_with_windows_separators(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    monkeypatch.chdir("/")
+    _write_jsonl(
+        tmp_path / "claude" / "projects" / "-C--work-my-app" / "session-1.jsonl",
+        [{"type": "user", "timestamp": "2026-09-24T00:00:00Z", "message": {"content": "Windowsの依頼"}}],
+    )
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "logs", "--project-dir", r"C:\work\my_app"])
+    assert "Windowsの依頼" in capsys.readouterr().out
+
+
+def test_agents_logs_shows_the_last_line_without_a_newline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "projects" / "sample" / "session-1.jsonl"
+    _write_jsonl(
+        path,
+        [
+            {"type": "user", "timestamp": f"2026-09-24T00:00:0{index}Z", "message": {"content": text}}
+            for index, text in enumerate(("最初の依頼", "最後の依頼"))
+        ],
+    )
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "logs", "session-1"])
+    output = capsys.readouterr().out
+    assert output.count("最初の依頼") == 1 and output.count("最後の依頼") == 1
+
+    path.write_bytes(path.read_bytes()[:-5])
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "logs", "session-1"])
+    captured = capsys.readouterr()
+    assert "最初の依頼" in captured.out and "最後の依頼" not in captured.out
+    assert "解析できない行" not in captured.err, "書きかけの行を壊れた記録として案内しない"
+    for argv in (["session-1", "--format", "markdown"], ["--all"]):
+        with pytest.raises(SystemExit, match="0"):
+            atk.main(["agents", "logs", *argv])
+        captured = capsys.readouterr()
+        assert "最初の依頼" in captured.out and "解析できない行" not in captured.err

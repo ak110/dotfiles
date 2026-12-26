@@ -22,6 +22,19 @@ def is_agy_entry(entry: dict[str, Any]) -> bool:
     )
 
 
+def recorded_at(entry: dict[str, Any]) -> Any:
+    body = entry.get("step_update")
+    inner = body.get("created_at") if isinstance(body, dict) else None
+    return entry.get("created_at", entry.get("timestamp", inner))
+
+
+def response_model(entry: dict[str, Any]) -> str | None:
+    entry = entry.get("_agy_original", entry)
+    body = entry.get("step_update")
+    model = body.get("model", entry.get("model")) if isinstance(body, dict) else entry.get("model")
+    return model if isinstance(model, str) else None
+
+
 def decoded(value: Any) -> Any:
     if isinstance(value, str):
         try:
@@ -76,7 +89,8 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
         content: list[dict[str, Any]] = []
         normalized: dict[str, Any] = {
             "_agy_original": original,
-            "timestamp": entry.get("created_at", entry.get("timestamp", body.get("created_at"))),
+            "timestamp": recorded_at(entry),
+            **_position(entry),
         }
         if record_rows.is_sidechain(entry):
             normalized[record_rows.SIDECHAIN] = True
@@ -161,6 +175,10 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
     return [_hook_entry(entry) for entry in result] if hook_view else result
 
 
+def _position(entry: dict[str, Any]) -> dict[str, Any]:
+    return {"_serve_line": entry["_serve_line"]} if "_serve_line" in entry else {}
+
+
 def _normalize_acp_entry(entry: dict[str, Any], index: int) -> dict[str, Any] | None:
     role, content = "user", entry.get("prompt")
     kind = "text"
@@ -185,6 +203,7 @@ def _normalize_acp_entry(entry: dict[str, Any], index: int) -> dict[str, Any] | 
     return {
         "_agy_original": entry,
         "timestamp": entry.get("timestamp"),
+        **_position(entry),
         "type": role,
         "message": {"id": f"agy-{index}", "role": role, "content": [{"type": kind, kind: content}]},
     }

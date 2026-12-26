@@ -54,16 +54,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             continue
         try:
             previous, _reg_type = winutils.read_user_env_var(name)
-            if previous == former:
-                wr = winutils.import_winreg()
-                with wr.OpenKey(wr.HKEY_CURRENT_USER, "Environment", 0, wr.KEY_SET_VALUE) as key:
-                    try:
-                        wr.DeleteValue(key, name)
-                    except FileNotFoundError:
-                        pass
-                    else:
-                        changed = True
-                        logger.info(log_format.format_status("user.env", f"旧{name}設定を削除"))
+            if previous == former and winutils.delete_user_env_var(name):
+                changed = True
+                logger.info(log_format.format_status("user.env", f"旧{name}設定を削除"))
         except OSError as error:
             failures.append(f"{name} の旧設定削除に失敗: {error}")
     for key, value in entries:

@@ -114,7 +114,9 @@ def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str,
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
     notes = locations.private_notes_root()
-    for path, repo, text, state, _ in entries.iter_entries(notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True):
+    for path, repo, text, state, _ in entries.iter_entries(
+        notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True, archive_states=()
+    ):
         data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
         branch = str(data.get("merge_branch") or "").strip()
         if branch and branches.effective(text, repo, registry) in {None, base_branch}:
@@ -163,10 +165,8 @@ def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str
         if copies := conflict_copy.pending(notes, name):
             kept = "、".join(copies)
             return f"{name}: 別の場所での変更と重なったバージョンが添付に残る（{kept}）。{conflict_copy.next_action(name)}"
-        try:
-            lane_merge_preflight.preflight(text, tree, base_branch)
-        except ValueError as error:
-            return f"{name}: {error}"
+        if (problem := lane_merge_preflight.problem(name, text, tree, base_branch)) is not None:
+            return problem.reason
         recorded = _recorded_head(text)
         if recorded is None:
             return f"{name}: レビューを通した先端（`先端: <完全OID>`の行）が本文にない"

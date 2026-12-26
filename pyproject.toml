@@ -96,7 +96,6 @@ exclude = ["pytools/**/*_test.py", "pytools/**/*_test_helpers.py", "agent-toolki
 
 [dependency-groups]
 dev = [
-    "filelock>=3.30",
     "hypothesis>=6.168.3",
     "jsonschema>=4.26",
     "playwright>=1.61.0",
@@ -167,12 +166,15 @@ textlint-subproject-aware = false
 lychee-subproject-aware = false
 sync-generated-files-subproject-aware = false
 dotfiles-test-copies-subproject-aware = false
+check-script-imports-subproject-aware = false
+check-entry-imports-subproject-aware = false
 check-cmd-encoding-subproject-aware = false
 check-templates-subproject-aware = false
 require-ps1-bom-subproject-aware = false
 powershell-analyzer-subproject-aware = false
 claude-plugin-validate-subproject-aware = false
 function-hooks-types-subproject-aware = false
+managed-claude-settings-removals-subproject-aware = false
 agent-doc-tone-subproject-aware = false
 writing-check-dash-subproject-aware = false
 dotfiles-markdown-structure-subproject-aware = false
@@ -368,7 +370,6 @@ targets = ["*.py", "pyproject.toml"]
 # インポートの依存先と層の制約をリポジトリ全体で調べる。
 fast = false
 pass-filenames = false
-subproject-aware = false
 
 [tool.pyfltr.custom-commands.check-entry-imports]
 type = "linter"
@@ -378,7 +379,6 @@ targets = ["*.py", "pyproject.toml"]
 # 入口ごとの環境で、遅延インポートが隠す外部依存の不足と循環インポートを調べる。
 fast = false
 pass-filenames = false
-subproject-aware = false
 
 [tool.pyfltr.custom-commands.check-cmd-encoding]
 type = "linter"
@@ -412,7 +412,6 @@ fast = false
 type = "linter"
 path = "scripts/validate-claude-plugins.sh"
 targets = [
-    ".claude-plugin/plugin.json",
     ".claude-plugin/marketplace.json",
     "**/.claude-plugin/plugin.json",
     "**/.claude-plugin/marketplace.json",
@@ -517,8 +516,6 @@ targets = [
     "libexec/*.sh",
     "install*.sh",
     "install.ps1",
-    "install-claude.sh",
-    "install-claude-cloud.sh",
     "install-claude.ps1",
     ".chezmoi-source/dot_claude/*/*.md",
     ".chezmoi-source/dot_claude/*/*/*.md",
@@ -618,8 +615,6 @@ ba = "ba"
 intervall = "intervall"
 # gitエイリアス名（aci = add-commit-in-one）
 aci = "aci"
-# 人名（Antony Stubbs）
-Stubbs = "Stubbs"
 # IPythonの正当な用語（設定項目の複数形）
 configurables = "configurables"
 # pylintが使う抽象構文木ライブラリの正式名

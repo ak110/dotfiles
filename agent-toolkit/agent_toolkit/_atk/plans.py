@@ -85,9 +85,12 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
         subject = {"ci-review": "CI対応レビュー指摘管理表", "wi-review": "WI単独のレビュー指摘管理表"}.get(
             result["kind"], "処理対象WI一覧と付属記録"
         )
-        paths = result.get("paths")
+        paths = result["paths"]
+        if not paths:
+            _outcome.report_success(f"作業ファイルがないため、取得記録だけを回収した: {result['plan_file']}")
+            return 0
         directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
-        if isinstance(paths, tuple) and paths and str(paths[0]).startswith(f"{_plan_file.WI_PROCESSING_LISTS_DIRECTORY}/"):
+        if paths[0].startswith(f"{_plan_file.WI_PROCESSING_LISTS_DIRECTORY}/"):
             directory = _plan_file.WI_PROCESSING_LISTS_DIRECTORY
         _outcome.report_success(f"{subject}を`private-notes/{directory}/`へ移動して{action}: {result['plan_file']}")
         sync_code = result.get("sync_code")

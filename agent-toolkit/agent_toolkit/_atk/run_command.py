@@ -30,11 +30,11 @@ _EXIT_TIMEOUT = 124
 _EXIT_WRAPPER_FAILURE = 125
 _EXIT_SLOT_WAIT_TIMEOUT = 75
 
-_notify_slot_wait = slot_wait_notice.notifier(
-    "atk run-script verify-command", "検証を実行する", "待機時間は`--timeout`の処理時間に含まれない"
-)
+_PROG = "atk run-script verify-command"
+_notify_slot_wait = slot_wait_notice.notifier(_PROG, "検証を実行する", "待機時間は`--timeout`の処理時間に含まれない")
 
 _GIT_STATE_TIMEOUT_SECONDS = 30.0
+_WRAPPER_MARKERS = (delegated_session.RERUN_CALLER, short_pytest.LAUNCH_ENV)
 # 成功記録の再利用判定で値を比べない環境変数。
 # エージェントの会話・ツール呼び出し・委譲・process-loopの識別子と引き継ぎ記録の場所、
 # ホストとのメッセージング、端末・SSH・D-Busのセッション、シェルの作業ディレクトリと階層、
@@ -375,7 +375,7 @@ def execute(
         short_static, refusal = _short_static_request(argv, cwd, child_env)
         if refusal is not None:
             print(
-                f"atk run-command: --short-staticを指定したが、{refusal}ため、pyfltrは共有実行枠を待って実行する",
+                f"{_PROG}: --short-staticを指定したが、{refusal}ため、pyfltrは共有実行枠を待って実行する",
                 file=sys.stderr,
                 flush=True,
             )
@@ -384,7 +384,7 @@ def execute(
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
             if short_pytest.uses_exhaustive_slot(short_pytest.launches_exhaustive_run(argv, child_env)):
                 ownership = short_pytest.hold(
-                    label="atk run-command",
+                    label=_PROG,
                     on_wait=_notify_slot_wait,
                     should_abort=wait_expired,
                     on_wait_interval=record_wait,
@@ -393,7 +393,7 @@ def execute(
                 )
             elif short_pytest.uses_short_slot(short_pytest_run):
                 ownership = short_pytest.hold(
-                    label="atk run-command",
+                    label=_PROG,
                     on_wait=_notify_slot_wait,
                     should_abort=wait_expired,
                     on_wait_interval=record_wait,
@@ -403,7 +403,7 @@ def execute(
                     extra_env = {**(extra_env or {}), short_pytest.LAUNCH_ENV: "1"}
             else:
                 ownership = execution_slot.hold(
-                    label="atk run-command",
+                    label=_PROG,
                     on_wait=_notify_slot_wait,
                     should_abort=wait_expired,
                     on_wait_interval=record_wait,
@@ -510,7 +510,8 @@ def execution_conditions(environment: dict[str, str] | None = None) -> Execution
     environment = dict(os.environ if environment is None else environment)
     strip_inherited_venv(environment)
     strip_distribution_pythonpath(environment)
-    environment.pop(delegated_session.RERUN_CALLER, None)
+    for name in _WRAPPER_MARKERS:
+        environment.pop(name, None)
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
         environment[name] = ""
     return {
@@ -584,7 +585,7 @@ def _reusable_success(
             return None
         conditions = execution_conditions()
         previous = observed.get("execution_conditions")
-        if previous != conditions or not isinstance(previous, dict) or isinstance(previous.get("version"), bool):
+        if previous != conditions:
             reasons = []
             if not isinstance(previous, dict) or previous.get("version") != conditions["version"]:
                 reasons.append("実行条件の項目別内訳がない、または形式が異なる")
@@ -843,18 +844,17 @@ def _execute(
         metadata["running"] = running
     if pyfltr_evidence is not None:
         metadata["pyfltr_run"] = pyfltr_evidence
-    if directory is not None:
-        record_path = (directory / "record.json").resolve()
-        metadata["record_path"] = str(record_path)
-        try:
-            with record_path.open("x", encoding="utf-8") as stream:
-                stream.write(json.dumps(metadata, ensure_ascii=False, sort_keys=True) + "\n")
-        except OSError as error:
-            metadata["record_path"] = None
-            wrapper_exit_code = _EXIT_WRAPPER_FAILURE
-            failure = f"実行結果JSONを保存できない: {error}"
-            metadata["wrapper_exit_code"] = wrapper_exit_code
-            metadata["failure"] = failure
+    record_path = (directory / "record.json").resolve()
+    metadata["record_path"] = str(record_path)
+    try:
+        with record_path.open("x", encoding="utf-8") as stream:
+            stream.write(json.dumps(metadata, ensure_ascii=False, sort_keys=True) + "\n")
+    except OSError as error:
+        metadata["record_path"] = None
+        wrapper_exit_code = _EXIT_WRAPPER_FAILURE
+        failure = f"実行結果JSONを保存できない: {error}"
+        metadata["wrapper_exit_code"] = wrapper_exit_code
+        metadata["failure"] = failure
     return metadata, wrapper_exit_code, failure
 
 
@@ -867,7 +867,7 @@ def is_git_diff_check(argv: list[str]) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="検証を実行し、終了状態と出力の保存先をJSONで返す。")
+    parser = argparse.ArgumentParser(prog=_PROG, description="検証を実行し、終了状態と出力の保存先をJSONで返す。")
     parser.add_argument("--timeout", type=float, default=600, help="実行枠を取得した後の時間上限（秒）。")
     parser.add_argument(
         "--slot-wait-timeout",

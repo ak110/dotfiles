@@ -170,10 +170,11 @@ def _reader_inputs(repository: pathlib.Path, base: str, target: str, directory: 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        prog="atk run-script agent-doc-changes",
         description=(
             "2つのリビジョン間で変更したエージェント向け文書のリポジトリ相対パスを、"
             "重複の無い昇順のJSON文字列配列として標準出力へ1行で書く。該当が無い場合は`[]`を書く。"
-        )
+        ),
     )
     parser.add_argument(
         "--repo",
@@ -199,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         paths = _changed_paths(args.repo, args.base, args.target)
     except (OSError, RuntimeError, ValueError) as error:
-        _next_action.report_failure(
+        _next_action.report_unprefixed_failure(
             f"失敗: {error}",
             next_action=for_error(error, hint="読者別探索の保存先には、空のディレクトリを指定する"),
         )

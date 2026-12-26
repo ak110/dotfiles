@@ -10,6 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import plugin_root
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_root_leases, state_paths
+from agent_toolkit._testing.plugin_root_support import forget_own_use
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -108,9 +109,9 @@ def test_released_root_is_reused_and_kept_until_expiry(tmp_path, monkeypatch):
     source = _source(tmp_path)
     monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
     first = plugin_root.resolve_stable_plugin_root(source, independent=True)
-    plugin_root.release_stable_plugin_root(first)
+    forget_own_use(first)
     assert plugin_root.resolve_stable_plugin_root(source, independent=True) == first
-    plugin_root.release_stable_plugin_root(first)
+    forget_own_use(first)
     assert (first / "content.py").is_file()
     now = datetime.datetime.now(datetime.UTC)
     assert not managed_temp.sweep_managed_temp(now=now + datetime.timedelta(hours=23), force=True).deleted
@@ -130,7 +131,7 @@ def test_cli_launch_from_copy_counts_as_last_use(tmp_path, monkeypatch, used):
     source = _source(tmp_path)
     monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
     copy = plugin_root.resolve_stable_plugin_root(source, independent=True)
-    plugin_root.release_stable_plugin_root(copy)
+    forget_own_use(copy)
     _age_tree(copy.parent, 2 * 24 * 60 * 60)
     if used:
         atk.mark_plugin_copy_use(copy)
@@ -187,9 +188,8 @@ def test_independent_copy_leaves_the_launch_uv_cache_behind(tmp_path):
     assert not (copied / plugin_environment.LAUNCH_UV_CACHE).exists()
 
 
-@pytest.mark.parametrize("reclaim", ["release", "sweep"])
 @pytest.mark.parametrize("entry", ["launcher", "service"])
-def test_unregistered_service_start_protects_shared_root(tmp_path, monkeypatch, reclaim, entry):
+def test_unregistered_service_start_protects_shared_root(tmp_path, monkeypatch, entry):
     root = plugin_root.resolve_stable_plugin_root(_source(tmp_path), independent=True)
     own = plugin_root_leases.psutil.Process()
 
@@ -217,18 +217,15 @@ def test_unregistered_service_start_protects_shared_root(tmp_path, monkeypatch, 
 
     monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [StartingService()])
     monkeypatch.setattr(plugin_root_leases.process_identity, "start_id", lambda _process: None)
-    if reclaim == "release":
-        plugin_root.release_stable_plugin_root(root)
-    else:
-        plugin_root_leases.release_plugin_root_use(root.parent)
-        future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
-        managed_temp.sweep_managed_temp(now=future)
+    forget_own_use(root)
+    future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
+    managed_temp.sweep_managed_temp(now=future)
     assert root.is_dir()
 
 
 def test_daily_sweep_reclaims_shared_root_despite_processes_of_unreadable_owner(tmp_path, monkeypatch):
     root = plugin_root.resolve_stable_plugin_root(_source(tmp_path), independent=True)
-    plugin_root_leases.release_plugin_root_use(root.parent)
+    forget_own_use(root)
 
     class SystemProcess:
         pid = 123
@@ -253,14 +250,14 @@ def test_lease_keeps_expired_shared_root_until_its_process_releases_it(tmp_path)
     future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
     managed_temp.sweep_managed_temp(now=future)
     assert root.is_dir()
-    plugin_root_leases.release_plugin_root_use(root.parent)
+    forget_own_use(root)
     managed_temp.sweep_managed_temp(now=future + datetime.timedelta(days=2))
     assert not root.parent.exists()
 
 
 def test_service_start_reservation_keeps_shared_root_until_the_child_registers(tmp_path, monkeypatch):
     root = plugin_root.resolve_stable_plugin_root(_source(tmp_path), independent=True)
-    plugin_root_leases.release_plugin_root_use(root.parent)
+    forget_own_use(root)
 
     class ElevatedChild:
         pid = 123

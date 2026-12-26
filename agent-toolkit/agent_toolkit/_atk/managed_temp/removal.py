@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import os
 import pathlib
 import shutil
@@ -12,7 +11,6 @@ from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import plugin_root_leases
 from agent_toolkit._common.rejection import Check
 
-_LOG = logging.getLogger(__name__)
 PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
 
 
@@ -121,20 +119,3 @@ def cleanup_managed_temp(path_arg: pathlib.Path | str) -> None:
         remove_tree(path)
     except OSError as error:
         raise ManagedTempError(f"管理対象を回収できない: {path}: {error}") from error
-
-
-def release_stable_plugin_root(root: pathlib.Path) -> None:
-    """実体は消さず、最終使用から期限を過ぎた後に掃引が回収する。
-    起動した担当はサーバーの世代より長く生き、起動の本文が指す実体を使い続けるためである。
-    pyfltr: allow-comment(判断の理由)
-    """
-    area = root.parent
-    if area.parent != paths.temp_root_path() or plugin_root_leases.completed_plugin_copy(area) != root:
-        return
-    try:
-        validate_managed_temp(area)
-        plugin_root_leases.release_plugin_root_use(area)
-    except ManagedTempError as exc:
-        _LOG.debug("配布物ルートを保持します: root=%s error=%s", root, exc)
-    except (OSError, ValueError) as exc:
-        _LOG.warning("配布物ルートの解放に失敗しました: root=%s error=%s", root, exc)

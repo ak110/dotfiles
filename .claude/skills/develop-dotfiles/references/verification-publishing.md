@@ -231,12 +231,13 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 フックは作業ツリーではなくGitが渡す各行の新旧OIDを使い、送信先ごとに次を確かめる。
 
 - `refs/heads/master`（非削除行）: 配布物に差分があるプラグインのバージョンが上がっていることを確かめ、比較基点が無いときは失敗にする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`・`tmp/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のrefは`--review-static`の成功記録を求める対象から外す。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`・`tmp/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のrefは`--review-static`の成功記録を求める対象から外す。
   `ci-candidate/*`は、`scripts/ci_candidate.py`がプッシュの前に同じ条件の成功記録があるかを確かめ、なければチェックを動かす（マージキューの検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
   `handoff/*`は、`atk lane submit`がプッシュの前に`scripts/merge_queue_verify.py`で先端を確かめる。
   取り消しの手順が直接プッシュする`handoff/revert-*`は確かめる仕組みがないため、手順どおり先に`--review-static`を通す。
+  `tmp/*`は、わざと落とす変更でCIの失敗の出方を確かめるなど、取り込まない確認にだけ使い、取り込む変更には使わない。
 
 ## CIで持つ検証
 

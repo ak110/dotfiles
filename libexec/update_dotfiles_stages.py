@@ -23,7 +23,6 @@ class Stage:
     timeout_sec: int | None = None
     retries: int = 0
     retry_wait_sec: float = 0.0
-    platforms: tuple[str, ...] = ("linux", "win32")
 
     def __post_init__(self) -> None:
         if self.abort and not self.reason:

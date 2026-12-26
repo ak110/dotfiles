@@ -6,6 +6,7 @@ import pathlib
 import sqlite3
 import typing
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -42,6 +43,27 @@ def _state(agent_id: str) -> sqlite3.Row:
         selected = agents_db.agent(connection, agent_id)
     assert selected is not None
     return selected
+
+
+_PLACE = ("owner_root", "owner_writer", "launcher", "parent_id", "plugin_root", "cwd", "caller")
+
+
+def _place_of(agent_id: str) -> dict[str, typing.Any]:
+    return {name: _state(agent_id)[name] for name in _PLACE}
+
+
+@pytest.fixture(name="other_requester")
+def _other_requester(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """交代だけを別の会話と別のバージョンから頼んだことにする。 pyfltr: allow-comment(判断の理由)"""
+    changed = {"owner_root": "other", "owner_writer": "other.json", "launcher": "other"}
+    request = agents_replacement.request_replacement
+
+    def requested(*args: typing.Any, **values: typing.Any) -> int | None:
+        values.update(changed)
+        return request(*args, **values)
+
+    monkeypatch.setattr(agents_replacement, "request_replacement", requested)
+    return changed
 
 
 async def _delivered(place: Place, agent_id: str) -> None:
@@ -102,13 +124,20 @@ async def test_an_ended_conversation_with_a_waiting_message_is_replaced_before_i
 
 @pytest.mark.asyncio
 async def test_a_failed_replacement_returns_to_the_previous_conversation_with_its_messages(
-    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    other_requester: dict[str, str],
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
+        before = _place_of(agent_id)
         place.start_error = RuntimeError("始められない")
         with pytest.raises(ActionableError, match="始められない"):
             await _replace(asker, agent_id, caller)
+        assert _place_of(agent_id) == before
+        assert len(agents_db.awaited_agents("other", "other.json", "other", parent=None)) == 1, other_requester
         place.start_error = None
         place.release.set()
         await _send(agent_id, "失敗の後の伝言")
@@ -119,6 +148,7 @@ async def test_a_failed_replacement_returns_to_the_previous_conversation_with_it
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("other_requester")
 async def test_a_withdrawn_replacement_neither_starts_nor_can_be_requested_again(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,7 +156,7 @@ async def test_a_withdrawn_replacement_neither_starts_nor_can_be_requested_again
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
-        before = _state(agent_id)["caller"]
+        before = _place_of(agent_id)
         monkeypatch.setattr(runner_client, "_spawn_directly", lambda *_args: None)
         place.takes = False
         requested, lost = str(uuid.uuid4()), str(uuid.uuid4())
@@ -138,7 +168,7 @@ async def test_a_withdrawn_replacement_neither_starts_nor_can_be_requested_again
             assert agents_db.settle_unstarted(connection, lost, {"message": "受付がない"})
         with pytest.raises(ActionableError, match="遅い"):
             await waiting
-        assert _state(agent_id)["caller"] == before
+        assert _place_of(agent_id) == before
         for request_id in (requested, lost):
             with pytest.raises(ActionableError):
                 await _replace(asker, agent_id, caller, request_id)
@@ -214,6 +244,27 @@ async def test_a_replacement_cannot_be_withdrawn_once_the_predecessor_is_being_s
 
 
 @pytest.mark.asyncio
+async def test_a_predecessor_that_cannot_be_stopped_keeps_its_owner(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    other_requester: dict[str, str],
+) -> None:
+    del other_requester
+    monkeypatch.setattr(runner_manager.RunnerManager, "kill", AsyncMock(side_effect=RuntimeError("止まらない")))
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        before = _place_of(agent_id)
+        with pytest.raises(ActionableError, match="止まらない"):
+            await _replace(asker, agent_id, caller)
+        assert _place_of(agent_id) == before
+        place.release.set()
+        await ended(agent_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("other_requester")
 async def test_a_stop_after_a_crash_also_cancels_the_waiting_replacement(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -224,7 +275,7 @@ async def test_a_stop_after_a_crash_also_cancels_the_waiting_replacement(
         place.crashes = True
         await ended(agent_id)
         place.crashes = False
-        before = _state(agent_id)["caller"]
+        before = _place_of(agent_id)
         replacing = asyncio.create_task(_replace(asker, agent_id, caller))
         await until(lambda: _rows("replace"))
         stopping = asyncio.create_task(agent_operations.kill(agent_id))
@@ -237,7 +288,7 @@ async def test_a_stop_after_a_crash_also_cancels_the_waiting_replacement(
             await replacing
         await ended(agent_id)
     assert not any(_SUCCESSOR in prompt for prompt in place.prompts)
-    assert (_state(agent_id)["state"], _state(agent_id)["caller"]) == ("done", before)
+    assert (_state(agent_id)["state"], _place_of(agent_id)) == ("done", before)
 
 
 @pytest.mark.parametrize("ended", [False, True])

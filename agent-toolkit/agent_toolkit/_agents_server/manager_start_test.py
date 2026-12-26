@@ -378,6 +378,27 @@ async def test_explore_uses_first_available_agy_candidate(tmp_path: pathlib.Path
         await manager.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.timeout(20)
+async def test_agy_start_responds_before_a_slow_first_output(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 60.0)
+    monkeypatch.setattr(state, "AGY_START_AVAILABILITY_TIMEOUT", 0.05)
+    async with _manager_with_fake("claude") as (manager, _claude):
+        _install_backend(manager, "agy", FakeBackend(manager.sessions, "agy"))
+        started = await manager.start("agy:gemini-3.8-flash/medium", "探索", str(tmp_path), launch_kind="explore")
+        assert started["status"] == "running"
+        session = manager.sessions[started["session_id"]]
+        deadline = session.start_outcome_deadline
+        assert deadline is not None
+        await manager._await_start_outcome(session)
+        assert session.start_outcome_deadline == deadline, "接続を確かめる待ちと起動の待ちを足し合わせない"
+
+
+# test-copy-contract: 最も遅い利用上限の失敗（5.1秒）とCLIの終了（0.74秒）を、起動の応答の中で待てることを守る。
+def test_agy_start_wait_covers_the_slowest_observed_limit_failure() -> None:
+    assert 5.1 + 0.74 < state.AGY_START_AVAILABILITY_TIMEOUT < state.START_AVAILABILITY_TIMEOUT
+
+
 # test-copy-contract: 初期化の試行予算と可用性待機の合計が、ホストの背景移行期限より短いことを守る。
 def test_initialization_failure_resolves_before_host_moves_call_to_background() -> None:
     failure_path = (

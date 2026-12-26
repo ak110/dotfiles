@@ -5,17 +5,18 @@ import pathlib
 import sys
 from asyncio.subprocess import Process
 from textwrap import indent
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import antigravity, cli_turn, opencode, session_errors
+from agent_toolkit._agents_server import antigravity, cli_turn, opencode, session_errors, state
+from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.cli_turn import CliTurnManager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import helpers, late_descendant
 
 _ACP_OPEN = """
 import json, sys
@@ -123,7 +124,10 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         "directory = pathlib.Path(sys.argv[1])\n"
         "leaf = len(sys.argv) > 2\n"
-        "(directory / ('leaf.pid' if leaf else 'runtime.pid')).write_text(str(os.getpid()))\n"
+        "ready = directory / ('leaf.pid' if leaf else 'runtime.pid')\n"
+        "pending = ready.with_suffix('.tmp')\n"
+        "pending.write_text(str(os.getpid()))\n"
+        "pending.replace(ready)\n"
         "if not leaf:\n"
         "    subprocess.Popen([sys.executable, __file__, str(directory), 'leaf'],\n"
         "        stdout=subprocess.DEVNULL, start_new_session=True)\n"
@@ -142,13 +146,16 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
         try:
             await manager.start("停止試験", str(tmp_path), "test-model", "low")
 
-            async def ready() -> None:
-                while not (tmp_path / "leaf.pid").exists():
+            async def read_pid(name: str) -> int:
+                while (published := helpers.read_published(tmp_path / name)) is None:
                     await asyncio.sleep(0.01)
+                return int(published)
 
-            await ready()
-            runtime_pid = int((tmp_path / "runtime.pid").read_text())
+            async with asyncio.timeout(30):
+                runtime_pid = await read_pid("runtime.pid")
+                leaf_pid = await read_pid("leaf.pid")
             targets = [psutil.Process(runtime_pid), *process_tree.collect_descendants(runtime_pid)]
+            assert leaf_pid in {target.pid for target in targets}
             wait = Process.wait
             calls: list[int] = []
 
@@ -317,3 +324,90 @@ if TYPE_CHECKING:
         cli_turn.finalize_turn(session, {"status": "interrupted", "agent_message": "", "error": None})
         cli_turn.finalize_turn(session, {"status": "completed", "agent_message": ""})  # ty: ignore[invalid-argument-type, missing-typed-dict-key]
         cli_turn.finalize_turn(session, {"status": "unknown", "agent_message": "", "error": None})  # ty: ignore[invalid-argument-type]
+
+
+def _held_session(manager: Any, engine: str | None = None) -> SessionState:
+    session = SessionState(session_id="conv-1", cwd=".", engine=engine or manager.ENGINE, status="completed", turn_seq=1)
+    session.live_child_session_ids.add("child")
+    session.agent_message = "待機中: child"
+    cli_turn.hold_for_children(session)
+    assert session.awaiting_auto_resume and not session.terminal
+    manager.sessions[session.session_id] = session
+    return session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manager_type", [antigravity.AntigravityManager, opencode.OpenCodeManager], ids=["agy", "opencode"])
+async def test_overlapping_followup_leaves_the_turn_started_by_the_first_one(manager_type: type[CliTurnManager]) -> None:
+    async with manager_type() as manager:
+        session = _held_session(manager)
+        async with session.turn_control_lock:
+            late = asyncio.create_task(manager.send_message(session, "重なった追送"))
+            while not session.turn_control_lock._waiters:
+                await asyncio.sleep(0)
+            assert session.awaiting_auto_resume, "ロックを得る前に保留を確定しない"
+            session.clear_hold()
+            session.turn_seq = 2
+            state.initialize_turn(session)
+            session.status = "running"
+        with pytest.raises(ValueError, match="has not finished"):
+            await late
+        assert (session.turn_seq, session.status, session.awaiting_auto_resume) == (2, "running", False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("started", [False, True], ids=["before-turn", "after-turn"])
+async def test_failed_followup_restores_the_hold_only_before_the_next_turn(
+    monkeypatch: pytest.MonkeyPatch, started: bool
+) -> None:
+    async with antigravity.AntigravityManager() as manager:
+        session = _held_session(manager)
+        session.record_child_completion("ended")
+
+        async def fail(*_args: object, turn_seq: int, **_kwargs: object) -> SessionState:
+            if started:
+                session.turn_seq = turn_seq
+                state.initialize_turn(session)
+                session.status = "failed"
+            raise RuntimeError("開始の失敗")
+
+        monkeypatch.setattr(manager, "_start_turn", fail)
+        with pytest.raises(RuntimeError, match="開始の失敗"):
+            await manager.send_message(session, "追送")
+        expected = (2, "failed", False) if started else (1, "running", True)
+        assert (session.turn_seq, session.status, session.awaiting_auto_resume) == expected
+        assert started or (session.live_child_session_ids, session.terminal_child_session_ids) == ({"child"}, {"ended"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["agy", "opencode", "codex"])
+@pytest.mark.parametrize("taken_by", ["followup", "interrupt"])
+async def test_auto_resume_leaves_a_turn_changed_while_it_waited(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, taken_by: str, engine: str
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = manager._backend(engine)
+        session = _held_session(backend, engine)
+        session.cwd = str(tmp_path)
+        session.live_child_session_ids.clear()
+        session.record_child_completion("child")
+
+        async def unexpected(*_args: object, **_kwargs: object) -> SessionState:
+            raise AssertionError("別の操作が決めた後に自動再開した")
+
+        monkeypatch.setattr(backend, "_start_reply_locked" if engine == "codex" else "_start_turn", unexpected)
+        async with session.turn_control_lock:
+            resume = asyncio.create_task(manager._advance_child_session_wait(session))
+            while not session.turn_control_lock._waiters:
+                assert not resume.done()
+                await asyncio.sleep(0.01)
+            session.clear_hold()
+            if taken_by == "followup":
+                session.turn_seq = 2
+                state.initialize_turn(session)
+                session.status = "running"
+            else:
+                session.status = "interrupted"
+        await resume
+        expected = (2, "running") if taken_by == "followup" else (1, "interrupted")
+        assert (session.turn_seq, session.status, session.error) == (*expected, None)

@@ -468,6 +468,9 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
         await page.goto(screen_harness.base_url + path)
     status = page.locator("#update-status")
     await page.evaluate(_SET_VISIBILITY, "hidden")
+    # 遮断は開いている接続を切らないため、観測の知らせが届くと、無通信の時間が画面の上限に達しない。
+    # pyfltr: allow-comment(外部制約)
+    await screen_harness.observations.stop()
     offline = True
     for _ in range(12):
         await page.clock.run_for(5_000)

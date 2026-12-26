@@ -4,6 +4,7 @@ import pathlib
 import typing
 from collections.abc import Callable
 
+from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import attachments, restore
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -49,17 +50,23 @@ def apply_confirmed_candidates(
 ) -> list[str]:
     confirmed = _snapshot(candidates)
     confirmed_keys = set(confirmed)
-    with _wi_sync.repo_lock(private_notes):
-        _wi_sync.ensure_mutation_allowed(private_notes)
-        restore.save_interrupted(private_notes)
-        _wi_sync.pull_remote(private_notes)
-        current = select()
-        current_keys = {_candidate_key(entry) for entry in current}
-        applicable = [entry for entry in current if _candidate_key(entry) in confirmed_keys]
-        changed = [key.name for key in confirmed if key not in current_keys]
-        if changed:
-            report_changed(changed)
-        return apply_fn(private_notes, applicable) if applicable else []
+    reported: set[str] = set()
+
+    def apply() -> list[str]:
+        with _wi_sync.repo_lock(private_notes):
+            _wi_sync.ensure_mutation_allowed(private_notes)
+            restore.save_interrupted(private_notes)
+            _wi_sync.pull_remote(private_notes)
+            current = select()
+            current_keys = {_candidate_key(entry) for entry in current}
+            applicable = [entry for entry in current if _candidate_key(entry) in confirmed_keys]
+            changed = [key.name for key in confirmed if key not in current_keys and key.name not in reported]
+            if changed:
+                report_changed(changed)
+                reported.update(changed)
+            return apply_fn(private_notes, applicable) if applicable else []
+
+    return git_sync.retry_claim(apply)
 
 
 def remove_candidates(

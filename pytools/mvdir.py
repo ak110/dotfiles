@@ -27,8 +27,11 @@ def main() -> None:
 def move_dir(src_dir: pathlib.Path, dest_dir: pathlib.Path) -> int:
     failures = file_ops.Failures()
     with failures.keep_going(src_dir):
+        entries = file_ops.scan(src_dir, failures, recursive=False)
+        if failures.count and not entries:
+            return failures.count
         dest_dir.mkdir(parents=True, exist_ok=True)
-        for p in file_ops.scan(src_dir, failures, recursive=False):
+        for p in entries:
             with failures.keep_going(p):
                 if p.is_dir() and not common.is_link_like(p):
                     failures.count += move_dir(p, dest_dir / p.name)

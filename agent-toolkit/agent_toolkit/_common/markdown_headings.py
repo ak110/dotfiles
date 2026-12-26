@@ -6,6 +6,7 @@ from markdown_it.rules_inline import backtick, escape, image, link
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
+from agent_toolkit._common.frontmatter import normalize_newlines
 from agent_toolkit._common.quotation_heading import current_heading
 
 _MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
@@ -34,10 +35,6 @@ _INLINE_MARKDOWN.inline.ruler.at("backticks", _preserve_inline_text(backtick))
 _INLINE_MARKDOWN.inline.ruler.at("escape", _preserve_inline_text(escape))
 _INLINE_MARKDOWN.inline.ruler.at("link", _preserve_inline_text(link))
 _INLINE_MARKDOWN.inline.ruler.at("image", _preserve_inline_text(image))
-
-
-def normalize_newlines(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class _VisibleHtmlLines(HTMLParser):

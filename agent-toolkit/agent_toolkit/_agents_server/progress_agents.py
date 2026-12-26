@@ -27,10 +27,11 @@ class RunnerAgent:
     row: dict[str, Any]
     conversation: str | None = None
     info: ResumeInfo | None = None
+    discarded: bool = False
 
     @property
     def result_waiting(self) -> bool:
-        return self.row["result_available"]
+        return self.row["result_available"] and not self.discarded
 
 
 def read() -> list[RunnerAgent]:
@@ -113,6 +114,7 @@ def _agent(connection: sqlite3.Connection, selected: sqlite3.Row, body: _Body, a
         selected["updated_at"],
         row,
         selected["conv_id"],
+        discarded=selected["state"] == "closed",
     )
     if not needed:
         return agent

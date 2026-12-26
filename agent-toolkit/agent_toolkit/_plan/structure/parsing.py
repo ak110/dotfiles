@@ -3,13 +3,13 @@ from __future__ import annotations
 import pathlib
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._plan.structure.constants import (
     _PLAN_METADATA_CANONICAL_BY_FIELD_ALIAS,
     PLAN_H2_OVERVIEW,
     PLAN_METADATA_BUG_FIELD,
-    PLAN_METADATA_CURRENT_FIELDS,
     PLAN_METADATA_DETAIL_FIELD,
     PLAN_METADATA_FALLBACK_H2,
     PLAN_METADATA_H3,
@@ -61,22 +61,23 @@ def metadata_parent_label(parent: str) -> str:
     return "H1直下" if parent == PLAN_METADATA_TOP_PARENT else f"`## {parent}`直下"
 
 
+def _awi_plan_header(content: str) -> dict[str, Any] | None:
+    parsed = parse_frontmatter(normalize_newlines(content.lstrip(BOM)))
+    if parsed is None or not any(key in parsed[0] for key in ("launch_route", "related_wis", "work_kind")):
+        return None
+    return parsed[0]
+
+
 def is_awi_plan(content: str) -> bool:
-    parsed = parse_frontmatter(normalize_newlines(content.lstrip("\ufeff")))
-    return parsed is not None and any(key in parsed[0] for key in ("launch_route", "related_wis", "work_kind"))
+    return _awi_plan_header(content) is not None
 
 
 def is_wi_list_plan(content: str) -> bool:
-    if not is_awi_plan(content):
-        return False
-    parsed = parse_frontmatter(normalize_newlines(content.lstrip(BOM)))
-    return parsed is not None and "work_kind" not in parsed[0]
+    header = _awi_plan_header(content)
+    return header is not None and "work_kind" not in header
 
 
-def _awi_plan_metadata(content: str, *, any_os_repo: bool = False) -> tuple[PlanMetadata | None, list[str]]:
-    parsed = parse_frontmatter(normalize_newlines(content.lstrip("\ufeff")))
-    assert parsed is not None
-    header = parsed[0]
+def _awi_plan_metadata(header: dict[str, Any], *, any_os_repo: bool = False) -> tuple[PlanMetadata | None, list[str]]:
     route, repo, wis, kind = (header.get(key) for key in ("launch_route", "target_repo", "related_wis", "work_kind"))
     errors = []
     if not isinstance(route, str) or not route.strip():
@@ -105,10 +106,11 @@ def parse_plan_metadata(content: str, *, any_os_repo: bool = False) -> tuple[Pla
     """`any_os_repo`は、別のOSのホストで保存した記録を表示する時に指定する。
     費用の集計は、過去の期間の値を変えないように指定しない。 pyfltr: allow-comment(判断の理由)
     """
-    if is_awi_plan(content):
-        return _awi_plan_metadata(content, any_os_repo=any_os_repo)
+    header = _awi_plan_header(content)
+    if header is not None:
+        return _awi_plan_metadata(header, any_os_repo=any_os_repo)
     body = list(iter_markdown_body_lines(content))
-    headings = extract_headings(content)
+    headings = extract_headings(body)
     sections: dict[str, list[int]] = {}
     for index, heading in enumerate(headings):
         if heading.level != 3 or heading.text != PLAN_METADATA_H3:
@@ -164,7 +166,6 @@ def parse_plan_metadata(content: str, *, any_os_repo: bool = False) -> tuple[Pla
         canonical_field = canonical_metadata_field(field)
         if canonical_field not in (
             *PLAN_METADATA_MAIN_FIELDS,
-            *PLAN_METADATA_CURRENT_FIELDS,
             PLAN_METADATA_DETAIL_FIELD,
             PLAN_METADATA_BUG_FIELD,
         ):
@@ -196,6 +197,7 @@ AGENT_DOC_TARGET_PATTERNS: tuple[re.Pattern[str], ...] = (
     # pyfltr: allow-comment(判断の理由)
     re.compile(r"(^|/)\.chezmoi-source/dot_claude/rules/.+\.md(\.tmpl)?$"),
     re.compile(r"(^|/)\.chezmoi-source/dot_claude/skills/.+\.md(\.tmpl)?$"),
+    re.compile(r"(^|/)\.chezmoi-source/dot_gemini/(.+/)?skills/.+\.md(\.tmpl)?$"),
     # ユーザーのプロジェクトが直接持つエージェント向け文書。
     # 配布元固有パスだけを対象にすると、プラグインとして配布された先のプロジェクトで改訂を判定できなくなる。
     # pyfltr: allow-comment(判断の理由)
@@ -206,11 +208,11 @@ AGENT_DOC_TARGET_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
-AGENT_DOC_TARGET_BASENAMES: frozenset[str] = frozenset({"AGENTS.md", "CLAUDE.md"})
+AGENT_DOC_TARGET_BASENAMES: frozenset[str] = frozenset({"AGENTS.md", "CLAUDE.md", "GEMINI.md"})
 
 
 def is_agent_doc_target_file(file_path: str | pathlib.Path) -> bool:
-    """対象集合は`agent-basics:writing-standards`の成果物種別表が定めるエージェント向け文書（`AGENTS.md`・`CLAUDE.md`・
+    """対象集合は`agent-basics:writing-standards`の成果物種別表が定めるエージェント向け文書（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・
     ルール・`SKILL.md`・サブエージェント定義・`references/`）とスキルの`roles/`にある役割文書とし、chezmoiの配布元に
     あるルールとスキルも含む。 pyfltr: allow-comment(連動先)
     """

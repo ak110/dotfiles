@@ -50,8 +50,7 @@
   .process-loop-status-tools > .process-loop-summary { align-self: center; }
   .process-loop-summary dd { font-size: inherit; }
 }
-.process-loop-panel { overflow-wrap: anywhere; }
-.process-loop-panel { min-block-size: 0; }
+.process-loop-panel { overflow-wrap: anywhere; min-block-size: 0; }
 .process-loop-intervene label { font-weight: var(--weight-label); }
 .process-loop-intervene-option { flex-wrap: nowrap; }
 .process-loop-intervene-option > input { flex: none; }

@@ -3,10 +3,12 @@ import typing
 from collections.abc import Mapping
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.wi import partial_record as _partial_record
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import markdown_headings as _markdown_headings
+from agent_toolkit._common.frontmatter import normalize_newlines
 from agent_toolkit._common.rejection import Check
 
 ANSWER_MARKER = "<!-- ユーザーはこの行以降に回答を追記する -->"
@@ -40,9 +42,17 @@ ANSWER_HEADING = "## 回答"
 PROGRESS_HEADING = "## 経過"
 
 
-def append_progress(previous: str, message: str) -> tuple[str, str]:
+def append_progress(previous: str, message: str, *, filename: str) -> tuple[str, str]:
     if _uwi_thread.is_thread(_uwi_thread.body_of(previous)):
-        return _uwi_thread.add_agent_post(previous, _uwi_thread.agent_post(message, kind=_uwi_thread.KIND_REPLY))
+        if _partial_record.is_record(message):
+            return _uwi_thread.add_record(previous, message)
+        raise WebInputError(
+            Check.MISTAKE.explain(f"UWIのやりとりには追記できない: {filename}"),
+            next_action=(
+                f"ユーザーへの返事なら`atk wi show {filename}`で最後の投稿を読み、"
+                f"`atk wi reply {filename} --body-file <原稿>`で投稿する。作業の記録なら、元のAWIへ追記する"
+            ),
+        )
 
     def headings(text: str) -> list[tuple[int, str]]:
         return [
@@ -79,7 +89,7 @@ def append_progress(previous: str, message: str) -> tuple[str, str]:
     position = sections[names.index(progress) + 1 if existing else end][0]
     before, after = "".join(lines[:position]), "".join(lines[position:])
     newline = "\r\n" if before.endswith("\r\n") else "\n"
-    body = _markdown_headings.normalize_newlines(message).strip("\n").replace("\n", newline)
+    body = normalize_newlines(message).strip("\n").replace("\n", newline)
     heading = "" if existing else PROGRESS_HEADING + newline * 2
     separator = "" if before.endswith(newline * 2) else newline
     insertion = separator + heading + body + newline * 2

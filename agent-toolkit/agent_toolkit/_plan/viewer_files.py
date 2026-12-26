@@ -219,7 +219,7 @@ def scan_root(
     resolved_root = root.resolve()
     current_only = source_id in (LEGACY_SOURCE_ID, WI_LISTS_WORKING_SOURCE_ID)
     try:
-        for path, is_symlink in _iter_files(root, on_unreadable):
+        for path, is_symlink in _iter_files(root, None if on_unreadable is None else lambda _error: on_unreadable()):
             if check_stop is not None:
                 check_stop()
             try:
@@ -247,17 +247,19 @@ def scan_root(
     return [{**item, "ctime_epoch": resolved[item["path"]]} for item in scanned], warning
 
 
-def _iter_files(root: pathlib.Path, on_unreadable: Callable[[], None] | None = None) -> Iterator[tuple[pathlib.Path, bool]]:
+def _iter_files(
+    root: pathlib.Path, on_unreadable: Callable[[OSError], None] | None = None
+) -> Iterator[tuple[pathlib.Path, bool]]:
     pending = [root]
     while pending:
         directory = pending.pop()
         try:
             iterator = os.scandir(directory)
-        except OSError:
+        except OSError as error:
             if directory == root:
                 raise
             if on_unreadable is not None:
-                on_unreadable()
+                on_unreadable(error)
             continue
         with iterator as entries:
             for entry in entries:
@@ -274,14 +276,6 @@ def _iter_files(root: pathlib.Path, on_unreadable: Callable[[], None] | None = N
 def _raise_unless_deleted(error: OSError) -> None:
     if not isinstance(error, FileNotFoundError):
         raise error
-
-
-def _search_paths(root: pathlib.Path, *, strict_io: bool) -> Iterator[pathlib.Path]:
-    if strict_io:
-        for directory, _, names in root.walk(on_error=_raise_unless_deleted):
-            yield from (directory / name for name in names)
-    else:
-        yield from root.rglob("*")
 
 
 def search_root(
@@ -304,7 +298,7 @@ def search_root(
     matched: set[str] = set()
     resolved_root = root.resolve()
     try:
-        for path in _search_paths(root, strict_io=strict_io):
+        for path, _is_symlink in _iter_files(root, _raise_unless_deleted if strict_io else None):
             if check_stop is not None:
                 check_stop()
             try:
@@ -326,9 +320,10 @@ def search_root(
                 continue
             if needle in text.casefold():
                 matched.add(path.relative_to(root).as_posix())
-    except OSError:
+    except OSError as error:
         if strict_io:
-            raise
+            _raise_unless_deleted(error)
+            return matched
         # 空の検索語は全件の一致を返すため、走査の失敗では途中までの結果を返さない。 pyfltr: allow-comment(判断の理由)
         return matched if needle else set()
     return matched

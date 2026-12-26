@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import dataclasses
 import pathlib
 import subprocess
@@ -32,6 +33,7 @@ def _isolate_repo_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(check_script_imports, "_REPO_ROOT", tmp_path)
     monkeypatch.setattr(check_script_imports, "_PYPROJECT_PATH", tmp_path / "pyproject.toml")
     monkeypatch.setattr(check_script_imports, "_IMPORT_BOUNDARIES", ())
+    monkeypatch.setattr(check_script_imports, "_DYNAMIC_LAYER_EDGES", {})
     return tmp_path
 
 
@@ -96,6 +98,39 @@ def test_nested_layer_import_rules(
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(f"{import_line}\n", encoding="utf-8")
     assert check_script_imports.main() == expected
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "call", "expected"),
+    [
+        ("_atk/x.py", 'importlib.import_module("agent_toolkit._agents_server.runner")', 1),
+        ("_common/x.py", 'import_module("agent_toolkit._atk")', 1),
+        ("_atk/x.py", 'importlib.import_module(name="agent_toolkit._hooks.stop")', 1),
+        ("_atk/x.py", 'importlib.import_module(f"agent_toolkit._hooks.{name}")', 1),
+        ("_hooks/x.py", 'importlib.import_module("agent_toolkit._atk.wi")', 0),
+        ("_atk/x.py", 'importlib.import_module("winreg")', 0),
+    ],
+)
+def test_dynamic_import_follows_the_layer_order(
+    _isolate_repo_root: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    relative_path: str,
+    call: str,
+    expected: int,
+) -> None:
+    path = _write_toolkit_module(_isolate_repo_root, relative_path, f"def load(name):\n    return {call}.run(name)\n")
+    assert check_script_imports.main() == expected
+    if not expected:
+        return
+    assert "_DYNAMIC_LAYER_EDGES" in capsys.readouterr().err
+    source = path.relative_to(_isolate_repo_root).as_posix()
+    (name,) = check_script_imports._dynamic_import_names(ast.parse(path.read_text("utf-8")), "import_module")  # noqa: SLF001
+    monkeypatch.setattr(check_script_imports, "_DYNAMIC_LAYER_EDGES", {(source, name): "理由"})
+    assert check_script_imports.main() == 0
+    path.write_text("", encoding="utf-8")
+    assert check_script_imports.main() == 1
+    assert "現物に無い" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -614,6 +649,7 @@ def _use_boundary(monkeypatch: pytest.MonkeyPatch, root: pathlib.Path) -> None:
         "import agent_toolkit._atk.table\n",
         "def run():\n    from agent_toolkit._atk.table import parse\n    return parse\n",
         "try:\n    from agent_toolkit._atk import table\nexcept ImportError:\n    table = None\n",
+        'import importlib\n\n\ndef run():\n    return importlib.import_module("agent_toolkit._atk.table").parse\n',
     ],
 )
 def test_import_boundary_rejects_new_private_import(

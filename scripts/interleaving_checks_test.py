@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -74,6 +75,18 @@ def test_every_target_exists_and_every_check_is_listed() -> None:
         test.partition("::")[0] for check in checks.CHECKS for run in (check.audit or check.candidate) for test in run.tests
     }
     assert listed >= {case.path for case in run_interleaving_mutants.collect()}
+
+
+@pytest.mark.parametrize("check", checks.CHECKS, ids=_NAMES)
+def test_skill_description_lists_production_targets(check: checks.Check) -> None:
+    skill = checks.ROOT / ".claude" / "skills" / f"{check.name}-interleavings" / "SKILL.md"
+    metadata = yaml.safe_load(skill.read_text(encoding="utf-8").split("---", 2)[1])
+    listed = set(re.findall(r"`([^`]+\.py)`", metadata["description"]))
+    assert listed == {
+        target.removeprefix("agent-toolkit/agent_toolkit/")
+        for target in check.targets
+        if not target.endswith("_test.py") and "_testing" not in pathlib.PurePosixPath(target).parts
+    }
 
 
 def test_range_variables_are_read_by_the_tests() -> None:
@@ -156,9 +169,11 @@ _HEAVY = ["a_test.py::test_a[one]", "a_test.py::test_a[two]"]
 def test_full_run_starts_each_heavy_scenario_alone_and_then_the_rest(
     monkeypatch: pytest.MonkeyPatch, failing: str | None, code: int, passed: bool
 ) -> None:
-    calls = _fake_pytest(monkeypatch, _HEAVY, lambda arguments: code if failing and arguments[-1].endswith(failing) else 0)
+    calls = _fake_pytest(monkeypatch, _HEAVY, lambda arguments: code if failing and failing in " ".join(arguments) else 0)
     assert (checks.main(["run", "--full", "process-loop-supervisor"]) == 0) is passed
-    rest = ["-m", "not heavy_scenario", "agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py"]
+    loop = "agent-toolkit/agent_toolkit/_atk/loop"
+    files = [f"{loop}/supervisor_interleaving_test.py", f"{loop}/scheduled_release_interleaving_test.py"]
+    rest = ["-m", "not heavy_scenario", *files]
     assert [arguments for arguments, _ in calls] == [[_HEAVY[0]], [_HEAVY[1]], rest]
 
 

@@ -144,3 +144,63 @@ def test_open_state_and_metadata_only_are_read_only_spellings(
     assert code == 0 and parsed is not None
     assert "state: hold" in shown and f"target_repo: {repo}" in shown
     assert parsed[1].strip() not in shown
+
+
+def test_read_commands_accept_guessed_repository_and_all_states(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="init")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    repo, other = "github.com/example/repo", "github.com/example/other"
+    wi_entry_files.write_awi(notes, "20261201-000000-001.md", state="inbox", target_repo=repo)
+    wi_entry_files.write_awi(notes, "20261201-000000-002.md", state="adopted", target_repo=repo)
+    wi_entry_files.write_awi(notes, "20261201-000000-003.md", state="inbox", target_repo=other)
+    git_repository.commit_all(notes, "seed")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("[]", encoding="utf-8")
+
+    def run(*arguments: str) -> tuple[int | str | None, str]:
+        with pytest.raises(SystemExit) as result:
+            atk.main([*arguments], home=tmp_path)
+        return result.value.code, capsys.readouterr().out
+
+    for command in (
+        ("wi", "list", "--jsonl", "--skip-pull"),
+        ("wi", "show", "--all", "--skip-pull"),
+        ("wi", "grep", ".", "--summary-only", "--skip-pull"),
+        ("wi", "wait", f"--new-since={baseline}", "--timeout=0"),
+    ):
+        expected = run(*command, "--target-repo", repo)
+        assert expected[0] == 0 and "20261201-000000-003.md" not in expected[1], command
+        for guessed in (("--repo", repo), (f"--repo={repo}",), ("--repository", repo), (f"--repository={repo}",)):
+            assert run(*command, *guessed) == expected, (command, guessed)
+    both = run("wi", "list", "--jsonl", "--skip-pull", f"--repo={repo}", f"--repository={other}")
+    assert both[0] == 0 and "20261201-000000-001.md" in both[1] and "20261201-000000-003.md" in both[1]
+
+    listed = ("wi", "list", "--jsonl", "--skip-pull", f"--repo={repo}")
+    assert "20261201-000000-002.md" in run(*listed, "--all")[1]
+    assert run(*listed, "--all") == run(*listed, "--state=all")
+    for option in ("--state=inbox", "--status=inbox"):
+        assert run(*listed, "--all", option) == run(*listed, "--state=inbox")
+
+
+@pytest.mark.parametrize("option", ["--repo", "--repository"])
+def test_guessed_repository_is_accepted_only_by_read_commands(option: str) -> None:
+    parser = atk._build_parser()
+    name, repo = "20261201-000000-001.md", "github.com/example/repo"
+    assert parser.parse_args(["status", option, repo]).target_repo == repo
+    for command in (
+        ("add", "--body-file=x.md"),
+        ("edit", name),
+        ("rm", name, "--yes"),
+        ("adopt", name),
+        ("reject", name),
+        ("hold", name),
+        ("start-processing", name),
+        ("return-to-inbox", name),
+        ("set-dependencies", name),
+    ):
+        parser.parse_args(["wi", *command, "--target-repo", repo])
+        with pytest.raises(SystemExit) as rejected:
+            parser.parse_args(["wi", *command, option, repo])
+        assert rejected.value.code == 2, command

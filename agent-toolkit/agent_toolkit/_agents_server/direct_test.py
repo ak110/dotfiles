@@ -35,7 +35,6 @@ def _conversation_id(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) ->
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(usage_control, "review_due", lambda: False)
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [])
     monkeypatch.setattr(legacy_service, "directory", lambda _caller: tmp_path / "state" / "services" / "agents-server")
     identifier = str(uuid.uuid4())

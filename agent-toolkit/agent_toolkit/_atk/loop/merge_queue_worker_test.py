@@ -136,7 +136,7 @@ def test_worker_that_leaves_the_queue_unchanged_backs_off_and_is_reported(world:
 
 def test_stall_is_reported_once_until_progress(world: _World) -> None:
     world.advance()
-    world.advance(29 * 60)
+    world.advance(59 * 60)
     assert not world.notes
     world.advance(2 * 60)
     world.advance()
@@ -145,7 +145,7 @@ def test_stall_is_reported_once_until_progress(world: _World) -> None:
     progress.write_text("CI合格\n", encoding="utf-8")
     os.utime(progress, (world.now, world.now))
     world.advance()
-    world.advance(31 * 60)
+    world.advance(61 * 60)
     assert len(world.notes) == 2 and world.started == 1
 
 

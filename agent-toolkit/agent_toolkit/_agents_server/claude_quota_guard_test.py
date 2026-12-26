@@ -511,15 +511,8 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
             )
         ),
     )
-    monkeypatch.setattr(
-        config_resolution,
-        "connection_order",
-        lambda engine, role: (
-            ("subscription", "credits")
-            if engine == "claude" and config_resolution._LAUNCH_CHOICE.get() is not None
-            else ("credits", "subscription")
-        ),
-    )
+    order = ["subscription", "credits"]
+    monkeypatch.setattr(config_resolution, "connection_order", lambda _engine, _role: tuple(order))
     candidates = [("claude", "sonnet[1m]", "medium"), ("agy", "gemini-4-neon", "medium")]
     monkeypatch.setattr(
         atk_config,
@@ -567,6 +560,7 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         assert successor.explicit_role_model is True
         assert not claude_backend.start_calls
 
+        order.reverse()
         direct = await agent_operations.start(
             str(tmp_path),
             mode="delegate",

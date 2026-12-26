@@ -41,7 +41,7 @@ def held_in_namespace(directory: pathlib.Path, identity: str) -> bool:
 
 
 def owner_held(state_root: pathlib.Path, pid: int, start_id: str | None) -> bool:
-    if not isinstance(start_id, str) or not start_id.startswith("linux:"):
+    if os.name == "nt" or not isinstance(start_id, str) or not start_id.startswith("linux:"):
         return False
     return _held_in(service_directories(state_root), f"{pid}:{start_id.rsplit(':', 1)[-1]}")
 

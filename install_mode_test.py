@@ -155,7 +155,6 @@ def test_global_mise_template_contains_mode_target_set(mode, config_exists, tmp_
     development = {
         "actionlint",
         "github:editorconfig-checker/editorconfig-checker",
-        "git-cliff",
         "pinact",
         "shellcheck",
         "shfmt",

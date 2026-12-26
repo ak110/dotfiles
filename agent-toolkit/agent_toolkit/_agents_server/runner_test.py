@@ -1,19 +1,24 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import json
+import logging
 import os
 import pathlib
 import threading
+import time
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
+import psutil
 import pytest
 
 from agent_toolkit._agents_server import claude, configured_model, manager, runner, runner_manager, runner_requests
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit
-from agent_toolkit._atk import config
-from agent_toolkit._common import agents_db, agents_replacement, session_record_paths
+from agent_toolkit._atk import config, operations
+from agent_toolkit._common import agents_db, agents_replacement, connection_limit, session_record_paths
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
 from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend, FakeBackend
@@ -25,11 +30,11 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 _AGENT = "a2-one"
 
 
-def _create(cwd: pathlib.Path, *, model_type: str = "claude:haiku/low", **columns: Any) -> int:
+def _create(cwd: pathlib.Path, *, agent_id: str = _AGENT, model_type: str = "claude:haiku/low", **columns: Any) -> int:
     with agents_db.connect() as connection:
         message_id = agents_db.create(
             connection,
-            agent_id=_AGENT,
+            agent_id=agent_id,
             owner_root="root",
             owner_writer="root.json",
             launcher=None,
@@ -59,6 +64,35 @@ def _state() -> Any:
         return agents_db.agent(connection, _AGENT)
 
 
+@pytest.mark.parametrize("restricted", [True, False])
+def test_start_alerts_only_for_unexpected_failures(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, restricted: bool
+) -> None:
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    if restricted:
+        monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    else:
+        monkeypatch.setattr(runner_manager.RunnerManager, "start", AsyncMock(side_effect=RuntimeError("unexpected")))
+    logger = logging.getLogger("agent-toolkit.agents-server.runner")
+    with contextlib.closing(logging.FileHandler(tmp_path / "agents-server.log", encoding="utf-8")) as handler:
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        logger.addHandler(handler)
+        try:
+            for index in range(3):
+                agent = f"a2-{index}"
+                message = _create(tmp_path, agent_id=agent)
+                assert runner.run(agent) == 0
+                with agents_db.connect() as connection:
+                    error = json.loads(agents_db.message(connection, message)["response"])["error"]
+                assert ("一致する起動候補がありません" if restricted else "unexpected") in error["message"]
+        finally:
+            logger.removeHandler(handler)
+    row = next(row for row in operations.check(tmp_path, [], time.time()) if row["name"] == "agents-server.log")
+    assert row["status"] == "ok"
+    assert [item["count"] for item in row["candidates"]] == ([] if restricted else [3])
+
+
 def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     residual = ["pid 1"]
     checked: list[str | None] = []
@@ -82,7 +116,7 @@ def test_leftovers_started_while_stopping_are_stopped(monkeypatch: pytest.Monkey
     running = [Mock(pid=-1)]
     reclaimed: list[int] = []
 
-    def reclaim(targets: list[Mock]) -> list[Mock]:
+    def reclaim(targets: list[Mock], **_options: Any) -> list[Mock]:
         reclaimed.extend(target.pid for target in targets)
         running[:] = [Mock(pid=-1 - len(reclaimed))] if endless or len(reclaimed) == 1 else []
         return []
@@ -376,6 +410,34 @@ def test_finished_turn_survives_an_engine_that_is_slow_to_stop(
     assert reclaimed[0][1:] == (0, False)
     if not stoppable:
         assert agent["run_id"] == reclaimed[0][0]
+
+
+@pytest.mark.parametrize("status", [psutil.STATUS_DISK_SLEEP, psutil.STATUS_RUNNING])
+def test_finished_turn_is_not_repeated_while_the_killed_engine_waits_in_the_kernel(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    engine = Mock(pid=-1)
+    engine.name.return_value = "claude"
+    engine.is_running.return_value = True
+    engine.status.return_value = status
+    monkeypatch.setattr(runner, "_marked_processes", lambda _run_id: [engine])
+    reclaim = functools.partial(runner.process_tree.reclaim_processes, timeout=0.1)
+    monkeypatch.setattr(runner.process_tree, "reclaim_processes", reclaim)
+    monkeypatch.setattr(runner.process_tree, "KERNEL_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(
+        runner_manager.RunnerManager,
+        "_backend",
+        lambda self, engine: self._backends.setdefault(engine, _UnclosableBackend(self.sessions, engine)),
+    )
+    _create(tmp_path)
+    stopped = status == psutil.STATUS_DISK_SLEEP
+    assert runner.run(_AGENT) == (0 if stopped else 1)
+    engine.kill.assert_called()
+    with agents_db.connect() as connection:
+        reports = agents_db.pending_reports(connection, [_AGENT])
+        remaining = agents_db.runnable(connection, float("inf"))
+    agent = _state()
+    assert (agent["state"], len(reports), len(remaining)) == (("done", 1, 0) if stopped else ("active", 0, 1))
 
 
 def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -282,8 +282,8 @@ def _tree_sessions(sessions: list[ListingRow]) -> list[BranchRow]:
     return rows
 
 
-def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
-    groups = list_groups(human=True, root_session_id=None, include_terminated=include_terminated)
+def serve_agent_listing() -> list[RootRow]:
+    groups = list_groups(human=True, root_session_id=None, include_terminated=False)
     now = datetime.datetime.now(datetime.UTC)
     roots: list[RootRow] = []
     supervisor = orchestrator_identity.supervisor()
@@ -513,7 +513,7 @@ def retained_session(root_session_id: str, session_id: str, *, owner_status_file
     return row
 
 
-RELEASED_ACTION = "解放済み（`atk agents send-message`で同じ会話を継続できる）"
+RELEASED_ACTION = "解放済み"
 RELEASED_NEXT_ACTION = "結果は保持していない。続けるなら`atk agents send-message`で同じsession_idへ指示を送る"
 
 
@@ -557,6 +557,15 @@ def with_released(
         for root_id, sessions in groups
     ]
     return merged, omitted
+
+
+def drop_oldest_released(groups: Groups, count: int) -> tuple[Groups, int]:
+    released = sorted(
+        (cast(RegistryRow, row) for _, sessions in groups for row in sessions if "released" in row),
+        key=lambda row: display_time.iso_sort_key(row["released"].get("at") or row.get("started_at", "")),
+    )
+    dropped = {row["session_id"] for row in released[: max(count, 0)]}
+    return [(root, [row for row in rows if row["session_id"] not in dropped]) for root, rows in groups], len(dropped)
 
 
 def registry_session(session_id: str, root_session_id: str | None, *, physical_root: str | None = None) -> RegistryRow | None:

@@ -150,7 +150,6 @@
   .event:is(.kind-user, .kind-assistant) > summary .event-kind { flex: 0 1 auto; }
   .event > summary :is(.event-name, .event-input-summary):has(a) {
     flex-grow: 1;
-    min-inline-size: 2rem;
   }
   .event > summary .event-reference-text { display: none; }
   .event > summary a[data-wi-reference-name] {

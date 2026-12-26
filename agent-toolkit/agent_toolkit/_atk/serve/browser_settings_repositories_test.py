@@ -25,6 +25,8 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
+_WIDTH_AND_LEFT = "node => { const box = node.getBoundingClientRect(); return [box.width, box.left]; }"
+
 
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -209,6 +211,71 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await page.goto(screen_harness.base_url + "/")
     await expect(page.locator(".entry-row:has(a[data-key='repo-boundary.md']) .target-repo-cell")).to_have_text("業務")
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_adding_a_missing_path_keeps_the_input_and_shows_what_to_enter(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path
+) -> None:
+    missing = str(tmp_path / "missing")
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    async with _at_viewport(page, 320, 640):
+        await page.goto(screen_harness.base_url + "/settings")
+        await page.get_by_label("分類", exact=True).select_option("repos")
+        adding = page.locator("[data-repository-add]")
+        await adding.get_by_text("リポジトリを追加", exact=True).click()
+        repo = adding.get_by_label("repo", exact=True)
+        await repo.fill(missing)
+        await repo.press("Enter")
+        alert = adding.get_by_role("alert")
+        await expect(alert).to_contain_text("repoに指定したパスが存在しない")
+        for element in (alert, repo):
+            await expect(element).to_be_in_viewport(ratio=1)
+        await expect(repo).to_have_value(missing)
+        await expect(repo).to_be_focused()
+        await repo.fill("github.com/example/added")
+        await repo.press("Enter")
+        await expect(page.locator('[data-repository="github.com/example/added"]')).to_have_count(1)
+        heading = adding.locator("summary")
+        await expect(heading).to_be_focused()
+        await heading.press("Enter")
+        await expect(repo).to_be_visible()
+        await expect(repo).to_have_value("")
+        await expect(adding.locator(".settings-item-result")).to_have_text("")
+    assert list(config_settings.repository_settings(check_paths=False)) == ["github.com/example/added"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_repository_change_is_shown_beside_the_field_being_edited(screen_harness: _ScreenHarness) -> None:
+    repo = "github.com/example/project"
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    for width, height in ((1280, 800), (320, 640)):
+        async with _at_viewport(page, width, height):
+            item = await _open_repository(page, screen_harness.base_url, repo)
+            alert = item.get_by_role("alert")
+            save = item.get_by_role("button", name="保存", exact=True)
+            for name, value, reason in (
+                ("default_branch", "missing", "default_branch"),
+                ("browser-test path", "/nope", "/nope"),
+            ):
+                field = item.get_by_label(name, exact=True)
+                before = await measure(field, _WIDTH_AND_LEFT)
+                await field.fill(value)
+                await field.press("Enter")
+                await expect(alert).to_contain_text(reason)
+                for element in (alert, field):
+                    await expect(element).to_be_in_viewport(ratio=1)
+                await expect(field).to_be_focused()
+                assert await measure(field, _WIDTH_AND_LEFT) == before
+                assert abs((await measure(alert, _WIDTH_AND_LEFT))[1] - before[1]) <= 1
+                await field.fill("")
+                await item.get_by_label("short_name", exact=True).fill(f"{width} {name}")
+                await save.click()
+                await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+                await expect(alert).to_have_count(0)
 
 
 async def _open_repository(page: playwright.async_api.Page, base_url: str, repo: str) -> playwright.async_api.Locator:

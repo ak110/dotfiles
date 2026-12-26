@@ -35,6 +35,19 @@ _DEPENDENCY_IMPORT_NAMES = {
     "pyyaml": "yaml",
 }
 _LAYER_ORDER = ("_common", "_git", "_plan", "_atk", "_agents_server", "_hooks")
+# `importlib.import_module`で後の層を読み込んでよい箇所。新しく足す前に、双方が使う処理を前の層へ移せないかを確かめる。
+# pyfltr: allow-comment(判断の理由)
+_DYNAMIC_LAYER_EDGES: dict[tuple[str, str], str] = {
+    ("agent-toolkit/agent_toolkit/_atk/launch_admission_port.py", "agent_toolkit._agents_server.launch_admission"): (
+        "起動の可否の判定は起動の層にあり、`atk.py`を通らない定時の仕事からも使う"
+    ),
+    ("agent-toolkit/agent_toolkit/_atk/runner_records_port.py", "agent_toolkit._agents_server.peer_sessions"): (
+        "会話の起動の記録は起動の層が書く"
+    ),
+    ("agent-toolkit/agent_toolkit/_atk/runner_records_port.py", "agent_toolkit._agents_server.admission"): (
+        "担当の枠の空きは起動の層が数える"
+    ),
+}
 _ATK_UPPER = r"(?:lane(?:_\w+)?|loop|serve)"
 _ATK_UPPER_MODULE_RE = re.compile(rf"agent_toolkit\._atk\.({_ATK_UPPER})(?:\.|$)")
 _ATK_UPPER_STRING_RE = re.compile(rf"[\"']agent_toolkit\._atk\.({_ATK_UPPER})(?=[.:\"'])")
@@ -47,7 +60,7 @@ _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
 
 @dataclasses.dataclass(frozen=True)
 class _ImportBoundary:
-    """`importers`から`internals`への静的インポートを、`allowed_edges`の既存の辺を除いて失敗にする境界。
+    """`importers`から`internals`へのインポート（文字列で指定する読み込みを含む）を、`allowed_edges`の既存の辺を除いて失敗にする境界。
 
     境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存のチェックと段階計画」が示す。
     pyfltr: allow-comment(判断の理由)
@@ -195,6 +208,23 @@ def _extract_imports(tree: ast.Module, *, include_optional: bool = False) -> tup
     visitor = _ImportVisitor(include_optional=include_optional)
     visitor.visit(tree)
     return tuple(visitor.references)
+
+
+def _dynamic_import_names(tree: ast.Module, text: str) -> tuple[str, ...]:
+    if "import_module" not in text:
+        return ()
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
+        arguments = [*node.args[:1], *(keyword.value for keyword in node.keywords if keyword.arg == "name")]
+        if called != "import_module" or not arguments:
+            continue
+        value = arguments[0].values[0] if isinstance(arguments[0], ast.JoinedStr) and arguments[0].values else arguments[0]
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            names.append(value.value.rstrip("."))
+    return tuple(names)
 
 
 def _top_level_assignments(tree: ast.Module) -> dict[str, ast.expr]:
@@ -429,6 +459,7 @@ def _check_agent_toolkit_layers() -> list[str]:
     scripts_root = _REPO_ROOT / "agent-toolkit/agent_toolkit"
     order = {name: index for index, name in enumerate(_LAYER_ORDER)}
     problems: list[str] = []
+    dynamic_edges: set[tuple[str, str]] = set()
     for layer in (*_LAYER_ORDER, "_testing"):
         layer_root = scripts_root / layer
         if not layer_root.is_dir():
@@ -460,6 +491,20 @@ def _check_agent_toolkit_layers() -> list[str]:
                         f"{_display_path(source_path)}: 層の順序に反して`{imported_layer}`をインポートしている。"
                         "双方が使う部品を前の層へ移し、呼出側のインポートを移動先へそろえる。",
                     )
+            for name in _dynamic_import_names(tree, text):
+                if _within(name, tuple(f"agent_toolkit.{later}" for later in higher)) is not None:
+                    dynamic_edges.add((_display_path(source_path).as_posix(), name))
+    problems.extend(
+        f"{path}: 層の順序に反して`{name}`を`import_module`で読み込んでいる。"
+        "次の操作: 双方が使う部品を前の層へ移す。移せない時は、`scripts/check_script_imports.py`の"
+        "`_DYNAMIC_LAYER_EDGES`へ理由と一緒に加える"
+        for path, name in sorted(dynamic_edges - _DYNAMIC_LAYER_EDGES.keys())
+    )
+    problems.extend(
+        f"scripts/check_script_imports.py: 許容した読み込み`{path}` -> `{name}`が現物に無い。"
+        "次の操作: `_DYNAMIC_LAYER_EDGES`から除く"
+        for path, name in sorted(_DYNAMIC_LAYER_EDGES.keys() - dynamic_edges)
+    )
     return problems
 
 
@@ -845,7 +890,8 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
             text = path.read_text(encoding="utf-8")
             if named.search(text) is None:
                 continue
-            for name in _static_import_names(_parse(path, text)):
+            tree = _parse(path, text)
+            for name in (*_static_import_names(tree), *_dynamic_import_names(tree, text)):
                 internal = _within(name, boundary.internals)
                 if internal is not None:
                     observed.add((_display_path(path).as_posix(), internal))

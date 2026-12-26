@@ -12,6 +12,7 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import add_validation as _add_validation
+from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -279,8 +280,12 @@ def edit_entry_content(
     allow_terminal: bool = False,
     check_request_body: bool = True,
     content_transformer: Callable[[str, str], str] = invalidate_repo_bound_metadata,
+    draft: _attachment_references.Draft | None,
     attachment_changes: _attachments.Changes | None = None,
 ) -> bool:
+    """draftを省けると、新しい入口が添付の参照を確かめ忘れるため、本文を変えない操作と画面の保存にもNoneを書かせる。
+    pyfltr: allow-comment(判断の理由)
+    """
     editable_states = (
         (*WI_EDITABLE_STATES, _constants.WI_STATE_ADOPTED, _constants.WI_STATE_REJECTED)
         if allow_terminal
@@ -319,6 +324,7 @@ def edit_entry_content(
         content_validator=validate,
         content_transformer=transform,
         finalized_content=finalized_content,
+        draft=draft,
         attachment_changes=attachment_changes,
     )
 
@@ -335,6 +341,7 @@ def append_entry_content(
     finalized_content: dict[str, str] | None = None,
     dry_run: bool = False,
     history: list[str] | None = None,
+    draft: _attachment_references.Draft | None,
 ) -> bool:
     if state not in WI_EDITABLE_STATES:
         raise WebInputError(
@@ -354,6 +361,7 @@ def append_entry_content(
         finalized_content=finalized_content,
         dry_run=dry_run,
         history=history,
+        draft=draft,
     )
 
 

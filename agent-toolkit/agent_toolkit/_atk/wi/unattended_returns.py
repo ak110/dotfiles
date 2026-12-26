@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi.constants import WI_NEXT_STEP_MISSING_KEY, WI_STATE_INBOX
+from agent_toolkit._atk.wi.constants import WI_NEXT_STEP_MISSING_KEY, WI_STATE_INBOX, WI_TYPE_AWI
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch, parse_frontmatter
 lazy from agent_toolkit._atk.wi import listing_candidates
 
@@ -16,8 +16,13 @@ RECORD_NEXT_STEP = (
 def warn(snapshots: Iterable[listing_candidates.RepositorySnapshot], assigned: Collection[str]) -> None:
     unattended = set()
     for snapshot in snapshots:
-        for path, _repo, text, state, _kind in snapshot.candidates:
-            if state != WI_STATE_INBOX or path.name in assigned or path.name not in snapshot.readiness.ready:
+        for path, _repo, text, state, kind in snapshot.candidates:
+            if (
+                kind != WI_TYPE_AWI
+                or state != WI_STATE_INBOX
+                or path.name in assigned
+                or path.name not in snapshot.readiness.ready
+            ):
                 continue
             parsed = parse_frontmatter(text)
             if parsed is not None and parsed[0].get(WI_NEXT_STEP_MISSING_KEY) and not has_merge_branch(parsed[0]):

@@ -1,13 +1,12 @@
 import pathlib
 import subprocess
-from collections.abc import Callable
+from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -200,34 +199,10 @@ class TestEditBodyFile:
         path = _write_awi_file(notes, "fb-001.md", body="編集前")
         original_edit = mutation_content.edit_entry_content
 
-        def conflict(
-            private_notes: pathlib.Path,
-            *,
-            state: str,
-            filename: str,
-            content: str,
-            target_repo: str | None = None,
-            storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
-            expected_content: str | None = None,
-            finalized_content: dict[str, str] | None = None,
-            allow_terminal: bool = False,
-            check_request_body: bool = True,
-            content_transformer: Callable[[str, str], str] = mutation_content.invalidate_repo_bound_metadata,
-        ) -> bool:
-            assert not allow_terminal
+        def conflict(private_notes: pathlib.Path, **options: Any) -> bool:
+            assert not options["allow_terminal"]
             path.write_text(path.read_text(encoding="utf-8").replace("編集前", "競合側の変更"), encoding="utf-8")
-            return original_edit(
-                private_notes,
-                state=state,
-                filename=filename,
-                content=content,
-                target_repo=target_repo,
-                storage=storage,
-                expected_content=expected_content,
-                finalized_content=finalized_content,
-                check_request_body=check_request_body,
-                content_transformer=content_transformer,
-            )
+            return original_edit(private_notes, **options)
 
         monkeypatch.setattr(mutation_content, "edit_entry_content", conflict)
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))

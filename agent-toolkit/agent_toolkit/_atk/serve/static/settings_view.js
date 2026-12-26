@@ -83,6 +83,7 @@ export function createSettingsView({content, navigation, actions}) {
   let categoryOptions = [];
   let glatasksCard = null;
   let glatasksBusy = false;
+  let glatasksRead = null;
 
   function setGlatasksMessage(text, kind) {
     if (!glatasksCard) return;
@@ -101,6 +102,12 @@ export function createSettingsView({content, navigation, actions}) {
     for (const control of [connectButton, disconnectButton, retryButton]) {
       setBusy(control, control === pressed);
       control.disabled = glatasksBusy ? control !== pressed : control === connectButton && connectDisabled;
+    }
+  }
+
+  function keepGlatasksFocus(control) {
+    if (control.hidden && [document.body, control].includes(document.activeElement)) {
+      glatasksCard.card.querySelector("summary").focus();
     }
   }
 
@@ -149,7 +156,8 @@ export function createSettingsView({content, navigation, actions}) {
       if (state === "done") setGlatasksMessage("GLATasksとの連携を解除しました。", "success");
       else setGlatasksMessage(failure, "error");
       setGlatasksBusy(null);
-      void refreshGlatasksStatus();
+      await refreshGlatasksStatus();
+      keepGlatasksFocus(disconnectButton);
     }, "button-secondary");
     disconnectButton.hidden = true;
     const retryButton = button("再取得", async () => {
@@ -157,7 +165,7 @@ export function createSettingsView({content, navigation, actions}) {
       setGlatasksBusy(retryButton);
       await refreshGlatasksStatus();
       setGlatasksBusy(null);
-      if (retryButton.hidden && [document.body, retryButton].includes(document.activeElement)) summary.focus();
+      keepGlatasksFocus(retryButton);
     }, "button-secondary");
     retryButton.hidden = true;
     actionsRow.append(connectButton, disconnectButton, retryButton);
@@ -167,14 +175,23 @@ export function createSettingsView({content, navigation, actions}) {
     glatasksCard = {card, summaryValue, statusText, message, connectButton, disconnectButton, retryButton, connectDisabled: true};
   }
 
+  function syncGlatasksStatus({fresh = false} = {}) {
+    if (fresh) glatasksRead = null;
+    if (!glatasksCard || document.hidden || document.body.dataset.screen !== "settings") return;
+    if (glatasksRead && glatasksRead.url === data("").settings.glatasks_url?.effective) return;
+    void refreshGlatasksStatus();
+  }
+
   async function refreshGlatasksStatus() {
-    if (!glatasksCard) return;
+    const read = glatasksRead = {url: data("").settings.glatasks_url?.effective};
     let response;
     try {
       response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
       if (!response.ok) throw new Error();
       const info = await response.json();
+      if (glatasksRead !== read) return;
       glatasksCard.retryButton.hidden = true;
+      if (info.connected && glatasksCard.message.dataset.tone === "success") setGlatasksMessage("", "");
       if (!info.url) {
         glatasksCard.summaryValue.textContent = "未設定";
         glatasksCard.statusText.textContent = "未設定（glatasks_url を設定して保存してください）";
@@ -202,6 +219,8 @@ export function createSettingsView({content, navigation, actions}) {
       }
       if (!glatasksBusy) glatasksCard.connectButton.disabled = glatasksCard.connectDisabled;
     } catch {
+      if (glatasksRead !== read) return;
+      glatasksRead = null;
       if (!response || readFailing(state.entries.get(""))) {
         if (glatasksCard.retryButton.hidden) return;
         glatasksCard.summaryValue.textContent = "確認中…";
@@ -359,12 +378,12 @@ export function createSettingsView({content, navigation, actions}) {
   function budgetNotes(row, key) {
     const items = row.peers.map(host => [host, data(host).settings[key]]);
     return items.filter(([, item]) => overridden(item) || item.error).map(([host, item]) =>
-      item.error ? `${hostLabel(host)}: ${item.error}` : `${hostLabel(host)}の実効値: ${valueLabel(key, item, item.effective)}（${publicSource(item.source)}）`);
+      item.error ? `${hostLabel(host)}: ${item.error}` : `${hostLabel(host)}の実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
   }
 
   function settingRowValues(key, item) {
     const field = item.array ? arrayText(item.saved) : item.saved ?? "";
-    return {raw: item.saved, fields: [field], label: valueLabel(key, item, item.saved)};
+    return {raw: item.saved, fields: [field], label: valueLabel(item.saved)};
   }
 
   function fillSettingRow(row, key) {
@@ -377,7 +396,7 @@ export function createSettingsView({content, navigation, actions}) {
     } else if (item.invalid_local) {
       value.append(element("span", "この端末のconfig.jsonに無効な値があります。端末の設定ファイルを修正してください。", "settings-host-error"));
     } else if (item.read_only) {
-      value.append(element("span", valueLabel(key, item, item.effective)));
+      value.append(element("span", valueLabel(item.effective)));
       if (!item.stage) notes.push(...valueNotes(row, key, item));
     } else {
       const multiline = item.stage || item.environment || item.multiline || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
@@ -448,11 +467,11 @@ export function createSettingsView({content, navigation, actions}) {
     const notes = [];
     const running = row.host ? undefined : data("")?.listen?.[key];
     const hasRunning = running?.[0] != null;
-    if (hasRunning && valueLabel(key, item, running[0]) !== valueLabel(key, item, item.effective ?? item.saved)) notes.push(`実行中: ${valueLabel(key, item, running[0])}`);
+    if (hasRunning && valueLabel(running[0]) !== valueLabel(item.effective ?? item.saved)) notes.push(`実行中: ${valueLabel(running[0])}`);
     if (item.effective == null) {
       notes.push("実効値: 不明");
     } else if (item.saved != null && item.saved !== item.effective || overridden(item)) {
-      notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${publicSource(item.source)}）`);
+      notes.push(`実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
     }
     if (item.error) notes.push(item.error);
     return notes;
@@ -509,7 +528,7 @@ export function createSettingsView({content, navigation, actions}) {
         if (peer.stage || peer.secret) continue;
         const source = publicSource(peer.source);
         if (peer.effective === local.effective && source === publicSource(local.source)) continue;
-        const effective = peer.effective == null ? "不明" : `${valueLabel(key, peer, peer.effective)}（${source}）`;
+        const effective = peer.effective == null ? "不明" : `${valueLabel(peer.effective)}（${source}）`;
         rows.push(element("li", `${hostLabel(host)}の実効値: ${effective}`));
       }
     }
@@ -541,9 +560,9 @@ export function createSettingsView({content, navigation, actions}) {
       const item = hosts.length > 1 ? budgetItem(key, hosts, "effective") : data(host).settings[key];
       if (!item) continue;
       const running = host ? undefined : data("").listen?.[key];
-      let text = (item.stage && item.saved) || (item.stage?.candidates ?? valueLabel(key, item, item.effective));
+      let text = (item.stage && item.saved) || (item.stage?.candidates ?? valueLabel(item.effective));
       if (running && String(running[0]) !== item.effective) text = `${running[0]}（次回起動: ${text}）`;
-      parts.push([label, text, text === valueLabel(key, item, item.default)]);
+      parts.push([label, text, text === valueLabel(item.default)]);
     }
     return hostSummary(parts);
   }
@@ -606,7 +625,7 @@ export function createSettingsView({content, navigation, actions}) {
   function showDefaultValue(record, key, item) {
     const baseline = record.defaultValue;
     baseline.hidden = Boolean(isProtectionSetting(key) || item.stage || item.secret || item.default == null || item.default === "");
-    baseline.textContent = baseline.hidden ? "" : `既定値: ${valueLabel(key, item, item.default)}`;
+    baseline.textContent = baseline.hidden ? "" : `既定値: ${valueLabel(item.default)}`;
   }
 
   function protectedNames() {
@@ -889,7 +908,7 @@ export function createSettingsView({content, navigation, actions}) {
     reconcileRepositories();
     if (items.has("serve_auth")) passkeyCard.render(items.get("serve_auth").block);
     ensureGlatasksCard();
-    void refreshGlatasksStatus();
+    syncGlatasksStatus();
     renderWarnings();
     renderPaths();
     for (const host of state.names) renderTemporary(host);
@@ -944,7 +963,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   return {
-    render, showGroup, allRows, closeItems,
+    render, showGroup, allRows, closeItems, syncGlatasksStatus,
     records: () => [...items.values(), ...accounts.values(), ...repositories.values()],
     setActiveGroup(id) {
       if (GROUPS.some(([group]) => group === id)) selectGroup(id);

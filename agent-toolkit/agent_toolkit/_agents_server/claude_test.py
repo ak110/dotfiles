@@ -226,10 +226,7 @@ async def test_claude_task_exception_disconnects_and_retains_failure(
     async with claude.ClaudeServerManager(sessions, client_factory=lambda _options: client) as manager:
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
         session = await manager.start("調査", str(tmp_path))
-        for _ in range(20):
-            if client.disconnected:
-                break
-            await asyncio.sleep(0.01)
+        await _until(lambda: client.disconnected)
         assert client.disconnected is True
         assert sessions[session.session_id] is session
         assert session.status == "failed"
@@ -284,10 +281,7 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
         ) as backend:
             monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
             session = await backend.start("調査", str(tmp_path))
-            for _ in range(20):
-                if client.disconnected and session.session_id not in sessions:
-                    break
-                await asyncio.sleep(0.01)
+            await _until(lambda: client.disconnected and session.session_id not in sessions)
             assert client.disconnected is True
             assert session.session_id not in sessions
             assert session.last_model_response_at is not None

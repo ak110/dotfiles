@@ -460,7 +460,38 @@ def test_report_history_keeps_names_that_are_not_utf8(tmp_path: pathlib.Path, mo
     target.mkdir()
     named = target / os.fsdecode(b"\x93\xfa.txt")
     named.write_bytes(b"1")
-    run_report(monkeypatch, target, tmp_path / "out")
+    output = tmp_path / "out"
+    run_report(monkeypatch, target, output)
+    other = tmp_path / r"target-\udcff"
+    other.mkdir()
+    assert not run_report(monkeypatch, other, output)["previous"]
     named.write_bytes(b"123")
-    second = run_report(monkeypatch, target, tmp_path / "out")
+    second = run_report(monkeypatch, target, output)
     assert next(node for node in second["nodes"] if node["path"] == str(named))["delta"] == 2
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="UTF-8でない名前と改行を含む名前を作る")
+def test_report_history_distinguishes_file_names(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    output = tmp_path / "out"
+    raw = target / os.fsdecode(b"\xff")
+    sizes = {raw: 3, target / r"\udcff": 7, target / "a\rb": 5, target / "a\nb": 9}
+    for path, size in sizes.items():
+        path.write_bytes(b"x" * size)
+    run_report(monkeypatch, target, output)
+    history = output / "history.csv"
+    first = history.read_bytes()
+    for change in (0, 2):
+        raw.write_bytes(b"x" * (sizes[raw] + change))
+        data = run_report(monkeypatch, target, output)
+        deltas = {node["path"]: node["delta"] for node in data["nodes"] if node["kind"] == "file"}
+        assert deltas == {str(path): change if path == raw else 0 for path in sizes}
+        assert history.read_bytes().startswith(first)
+    with history.open(encoding="utf-8-sig", newline="") as stream:
+        rows = [row for row in csv.DictReader(stream) if row["kind"] == "file"]
+    recorded: dict[str, list[int]] = {}
+    for row in rows:
+        path = row["path"]
+        recorded.setdefault(json.loads(path) if path.startswith('"') else path, []).append(int(row["size"]))
+    assert recorded == {str(path): [size, size, size + 2 if path == raw else size] for path, size in sizes.items()}

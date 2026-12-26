@@ -19,7 +19,8 @@ SUBSCRIPTION_PROVIDER = "openai"
 API_KEY_SUBSCRIPTION_DIAGNOSTIC = (
     "Codexの有効なアカウントがChatGPTログインではないため、subscription候補から除いた。"
     "APIキーのアカウントを従量課金で使う場合は`atk config set codex_payg_provider openai`、"
-    "APIクレジットとして使う場合は`atk config set codex_credits_provider openai`を設定する"
+    "APIクレジットとして使う場合は`config.toml`へ専用プロバイダーを定義し、"
+    "`atk config set codex_credits_provider <プロバイダーID>`を設定する"
 )
 
 _PROVIDER_KEYS: dict[ConnectionKind, str] = {"credits": "codex_credits_provider", "payg": "codex_payg_provider"}

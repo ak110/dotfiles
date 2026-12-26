@@ -182,7 +182,9 @@ def check(private_notes: Path, now: datetime.datetime) -> bool:
             if receipts is None:
                 receipts = {
                     key
-                    for _, _, body, _, _ in entries.iter_entries(private_notes, WI_STATES, repo_id, WI_TYPE_UWI)
+                    for _, _, body, _, _ in entries.iter_entries(
+                        private_notes, WI_STATES, repo_id, WI_TYPE_UWI, archive_states=WI_STATES
+                    )
                     for key in re.findall(r"<!-- public-post:[a-f0-9]{64} -->", body)
                 }
             if text.splitlines()[-1] in receipts:

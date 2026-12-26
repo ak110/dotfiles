@@ -35,7 +35,7 @@
   - 同じ所を変えている別の場所に任せる（1件につき1回だけ）。
 - 回答済みのUWI、マージ用AWI、`公開後の確認`のAWI、担当がいない処理中のWI（表の「すぐ処置するもの」）は、列を待たずに処置する。
   `公開後の確認`のAWIはレーンに割り当てず、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」でまとめて1つの担当に渡す。
-  自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
+  自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で専用の担当に任せるかを決める。
   GLATasksの承認か資料を求めたUWI（`source: process-loop`で、末尾に`GLATasks:`の行がある）は、レーンに割り当てず、`agent-toolkit:process-loop/references/upkeep.md`「GLATasksの取り込み」に従って続ける。
 - `high`のAWIは、着手できるようになってから1時間以内に担当が動き始めるようにする。
   `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」の条件に当たらなければ、`atk wi edit`で`normal`に戻す。

@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _set_entry_state,
     _wait_for_detail_reload_deferred,
+    append_agent_post,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -46,7 +47,7 @@ def _write(root: pathlib.Path, number: int, *own: str, state: str = "inbox") -> 
 def _agent_posts(path: pathlib.Path, body: str, *choices: str) -> None:
     kind = uwi_thread.KIND_QUESTION if choices else uwi_thread.KIND_REPLY
     post = uwi_thread.agent_post(body, kind=kind, question=_question(*choices) if choices else None)
-    path.write_text(uwi_thread.add_agent_post(path.read_text(encoding="utf-8"), post)[0], encoding="utf-8")
+    append_agent_post(path, post)
 
 
 def _own(path: pathlib.Path) -> list[str]:

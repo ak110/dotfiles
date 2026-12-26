@@ -387,7 +387,7 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
   - 本文frontmatterからの同キーの変更は受理しない。
   - `--append`は`--body-file`の本文を追記する。
   - AWIの追記原稿の先頭にfrontmatterがあるときは、`merge_branch`・`merge_ci_workflow`・`merge_local_verification`だけを受け付け、本文には含めずに保存する。
-  - 旧形式のUWIへの追記は経過節（`## 経過`）へ入り、スレッド形式のUWIへの追記はエージェントの返事の投稿になる。
+  - 旧形式のUWIへの追記は経過節（`## 経過`）へ入り、スレッド形式のUWIへの追記は断り、`atk wi reply`を案内する（途中成果の統合記録だけは、やりとりの外に残す）。
   - AWIの経緯（`## 経緯: <主題>`・見送り・延期・着手の解放の節）は添付に保存し、`## 追記:`の節は本文に残し、`atk wi show <WI> --history`で読める。
   - 公開後の確認は`atk wi check-after-release`で別のAWIに分ける。
   - AWIへの追記が本文の既存のH2（処理結果・経緯・追記を除く）と同じ見出しで始まるときは保存せず、`## 追記:`の見出しか本文の置換へ案内する。

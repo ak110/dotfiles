@@ -120,7 +120,7 @@ def test_cache_restore_failure_is_reported_and_recovered_by_next_run(
 
     monkeypatch.setattr(install_codex_plugins, "_command", command)
     monkeypatch.setattr(Path, "rename", rename)
-    monkeypatch.setattr(install_codex_plugins.shutil, "copytree", copytree)
+    monkeypatch.setattr(shutil, "copytree", copytree)
 
     with caplog.at_level("WARNING"):
         outcome = install_codex_plugins.run()
@@ -133,7 +133,7 @@ def test_cache_restore_failure_is_reported_and_recovered_by_next_run(
     assert not previous.exists()
 
     monkeypatch.setattr(Path, "rename", original_rename)
-    monkeypatch.setattr(install_codex_plugins.shutil, "copytree", original_copytree)
+    monkeypatch.setattr(shutil, "copytree", original_copytree)
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
     install_codex_plugins.run()
 
@@ -208,7 +208,7 @@ def _update_with_locked_version(
         return True
 
     monkeypatch.setattr(Path, "rename", rename)
-    monkeypatch.setattr(install_codex_plugins.shutil, "copytree", copytree)
+    monkeypatch.setattr(shutil, "copytree", copytree)
     monkeypatch.setattr(install_codex_plugins, "_codex_json", codex_json)
     monkeypatch.setattr(install_codex_plugins, "_command", command)
     install_codex_plugins.run()
@@ -292,14 +292,14 @@ def test_interrupted_rollback_keeps_saved_version_for_next_run(
         return True
 
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2")])
-    monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
     monkeypatch.setattr(install_codex_plugins, "_command", command)
     with caplog.at_level("WARNING"):
         install_codex_plugins.run()
     assert "plugin addと旧キャッシュの復旧に失敗" in caplog.text
     assert not (previous / "marker").exists()
 
-    monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", original_rmtree)
+    monkeypatch.setattr(shutil, "rmtree", original_rmtree)
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success([]))
     install_codex_plugins.run()
@@ -355,7 +355,7 @@ def _update_with_partially_removed_copy(plugin_env: Path, monkeypatch: pytest.Mo
         return add_succeeds
 
     monkeypatch.setattr(Path, "rename", rename)
-    monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
     monkeypatch.setattr(
         install_codex_plugins,
         "_codex_json",
@@ -391,13 +391,13 @@ def test_interrupted_completion_is_finished_by_next_run(
             raise OSError("injected copy failure")
         return original_copy2(source, destination, follow_symlinks=follow_symlinks)
 
-    monkeypatch.setattr(install_codex_plugins.shutil, "copy2", copy2)
+    monkeypatch.setattr(shutil, "copy2", copy2)
     with caplog.at_level("WARNING"):
         locked = _update_with_partially_removed_copy(plugin_env, monkeypatch, add_succeeds=True)
     assert "旧キャッシュ復旧に失敗" in caplog.text
     assert not (locked / "skills/coding/SKILL.md").exists()
 
-    monkeypatch.setattr(install_codex_plugins.shutil, "copy2", original_copy2)
+    monkeypatch.setattr(shutil, "copy2", original_copy2)
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success([]))
     install_codex_plugins.run()

@@ -5,7 +5,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, shared_layout, shared_roots
-from agent_toolkit._common import state_paths, wait_schedule
+from agent_toolkit._common import state_paths
 
 
 def test_foreground_wait_returns_at_540_seconds_and_next_wait_collects(tmp_path, monkeypatch, capsys):
@@ -39,7 +39,6 @@ def test_foreground_wait_returns_at_540_seconds_and_next_wait_collects(tmp_path,
     running = json.loads(capsys.readouterr().out)
     assert running["status"] == "running"
     assert "atk agents wait" in running["next_action"]
-    assert wait_schedule.get_wait_timeout("main") == 1740.0
     results.mkdir(parents=True, exist_ok=True)
     (results / "foreground-child.json").write_text(json.dumps({"status": "completed"}), encoding="utf-8")
     with pytest.raises(SystemExit) as finished:

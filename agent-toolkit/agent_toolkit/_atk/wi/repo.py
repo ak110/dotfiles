@@ -1,3 +1,4 @@
+import contextlib
 import datetime
 import pathlib
 import re
@@ -12,7 +13,7 @@ from agent_toolkit._common.next_action import for_error, recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
-lazy from agent_toolkit._atk.wi import attachments, lease, restore
+lazy from agent_toolkit._atk.wi import attachment_references, attachments, lease, restore
 lazy from agent_toolkit._atk.wi import entries as _wi_entries
 lazy from agent_toolkit._atk.wi import filenames as _wi_filenames
 lazy from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -300,6 +301,7 @@ def edit_entry(
     content_validator: typing.Callable[[str, str], None] | None = None,
     content_transformer: typing.Callable[[str, str], str] | None = None,
     finalized_content: dict[str, str] | None = None,
+    draft: attachment_references.Draft | None = None,
     attachment_changes: attachments.Changes | None = None,
 ) -> bool:
     with (
@@ -323,6 +325,8 @@ def edit_entry(
             content_validator(previous, content)
         if finalized_content is not None:
             finalized_content["content"] = content
+        if draft is not None:
+            attachment_changes = draft.changes(private_notes, path.name)
         if previous == content and attachment_changes is None:
             return False
         lease.check_expired_owner(private_notes, filename)
@@ -397,6 +401,7 @@ def append_entry(
     finalized_content: dict[str, str] | None = None,
     dry_run: bool = False,
     history: list[str] | None = None,
+    draft: attachment_references.Draft | None = None,
 ) -> bool:
     def check(path: pathlib.Path) -> bool:
         if not path.is_file():
@@ -431,9 +436,16 @@ def append_entry(
 
     if dry_run:
         save(_entry_in_directory(private_notes, directory, filename))
+        if draft is not None:
+            draft.changes(private_notes, filename)
         return False
     with storage.mutation(private_notes) as mutation:
-        changed = save(_entry_in_directory(private_notes, directory, filename))
+        path = _entry_in_directory(private_notes, directory, filename)
+        attached = draft.changes(private_notes, filename) if draft is not None else None
+        with attached.applied(private_notes, filename) if attached is not None else contextlib.nullcontext():
+            changed = save(path)
+        if attached is not None:
+            changed += attached.relative_paths(private_notes)
         if not changed:
             return False
         mutation.commit(commit_message, changed)

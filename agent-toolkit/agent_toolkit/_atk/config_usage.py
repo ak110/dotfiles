@@ -457,7 +457,7 @@ def dispatch(
                 )
             else:
                 print(f"{label}: 禁止（0）")
-            if budget.reason:
+            if budget.reason and not (budget.budget_usd == 0 and payg_budget.is_record_notice(budget)):
                 print(f"  {budget.reason}")
             for line in payg_share_lines(budget):
                 print(f"  {line}")

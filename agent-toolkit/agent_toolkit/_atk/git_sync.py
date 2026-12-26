@@ -177,6 +177,7 @@ def pull(
     run_git: _GitRunner = _run_git,
     result_runner: _GitResultRunner = _run_git_result,
     before_update: Callable[[], None] | None = None,
+    fetch_timeout: float | None = None,
 ) -> None:
     try:
         _pull_impl(
@@ -184,6 +185,7 @@ def pull(
             run_git=run_git,
             result_runner=result_runner,
             before_update=before_update,
+            fetch_timeout=fetch_timeout,
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
@@ -201,6 +203,7 @@ def _pull_impl(
     run_git: _GitRunner,
     result_runner: _GitResultRunner,
     before_update: Callable[[], None] | None = None,
+    fetch_timeout: float | None = None,
 ) -> None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
@@ -209,7 +212,9 @@ def _pull_impl(
         return
     if is_human_terminal():
         print(f"リモートから取得・統合して同期中: {private_notes}", file=sys.stderr, flush=True)
-    run_git(["fetch"], private_notes)
+    # 取り込みまで短い期限に含めると、作業ツリーを書き換える途中で止まりうる。 pyfltr: allow-comment(判断の理由)
+    with contextlib.nullcontext() if fetch_timeout is None else _git_command.timeout_scope(fetch_timeout):
+        run_git(["fetch"], private_notes)
     if before_update is not None:
         before_update()
     try:
@@ -470,6 +475,30 @@ def _retry_push(
     return False
 
 
+@contextlib.contextmanager
+def rollback_reserved() -> Generator[None]:
+    remaining = _git_command.remaining_timeout()
+    if remaining is None:
+        yield
+        return
+    with _git_command.timeout_scope(max(remaining - _ROLLBACK_RESERVE_SECONDS, 0.001)):
+        yield
+
+
+def retry_claim[T](claim: Callable[[], T]) -> T:
+    """`claim`は、同期と着手できるかの判定から毎回やり直す。
+    取り消した着手のコミットを送り直すと、別の場所の変更で崩れた判定のまま着手するためである。
+    待つ間に他の操作を止めないよう、ロックの外で呼ぶ。 pyfltr: allow-comment(判断の理由)
+    """
+    for delay in _REMOTE_PUSH_RETRY_DELAYS:
+        try:
+            return claim()
+        except ClaimRefusedError as error:
+            if _remote_refused(error):
+                time.sleep(delay)
+    return claim()
+
+
 def _push_pending_commits_impl(
     private_notes: pathlib.Path,
     *,
@@ -594,11 +623,20 @@ def commit_and_push(
             return push_fn(private_notes)
         return 0
     stage_paths = _usable_pathspecs(private_notes, paths, result_runner=result_runner)
+    # 前回のコミットが失敗すると、消したファイルはインデックスにも残らず、`git add`の対象にならない。
+    # pyfltr: allow-comment(判断の理由)
+    removed = [
+        path
+        for path in paths
+        if path not in stage_paths and _target_has_staged_changes(private_notes, [path], result_runner=result_runner)
+    ]
+    if stage_paths:
+        run_git(["add", "--all", "--", *stage_paths], private_notes)
+    stage_paths += removed
     if not stage_paths:
         if not skip_push:
             return push_fn(private_notes)
         return 0
-    run_git(["add", "--all", "--", *stage_paths], private_notes)
     staged = _target_has_staged_changes(private_notes, stage_paths, result_runner=result_runner)
     if staged is False:
         if not skip_push:

@@ -23,19 +23,6 @@ from agent_toolkit._testing.agents_server_support import FakeCodexClient, instal
 from agent_toolkit._testing.lane_support import _create_args, settle
 
 
-class _ThreadStartClient:
-    def __init__(self) -> None:
-        self.params: dict[str, Any] | None = None
-
-    async def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        assert method == "thread/start"
-        self.params = params
-        return {"thread": {"id": "inner-thread"}}
-
-    async def close(self) -> list[str]:
-        return []
-
-
 class _TierClient(FakeCodexClient):
     closed = False
     reader_failure = None
@@ -243,7 +230,6 @@ def _create_integrated_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> pathlib.Path:
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
-    monkeypatch.setattr(lane, "get_wait_timeout", lambda _bucket: 5.0)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     code, record, stderr = _invoke_lane(capsys, *_create_args(repo))
     assert code == 0, stderr

@@ -33,7 +33,6 @@ from agent_toolkit._atk.wi.add_reports import (
 from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_ERROR,
     _EMPTY_AWI_NEXT_ACTION,
-    _validate_add_entries,
     parse_entry_message,
 )
 from agent_toolkit._atk.wi.constants import (
@@ -204,26 +203,28 @@ def _hold_notices(
     target_repo: str | None,
     sources: list[str],
     now: datetime.datetime,
+    home: pathlib.Path,
     attachment_changes: _attachments.Changes | None,
 ) -> None:
-    parsed, repo, _ = _validate_add_entries(
+    prepared = add.prepare_entries(
+        private_notes,
         messages=messages,
         target_repo=target_repo,
         entry_type=args.type,
         question_type=args.question_type,
-        choices=None,
-        target_commit=None,
         scope=args.scope,
         source=args.source,
+        target_branch=getattr(args, "target_branch", None),
         agent_cli=True,
+        home=home,
         draft_sources=sources,
         now=now,
     )
     notices.hold(
         private_notes,
         [
-            (str(data.get("target_repo", repo)), parse_entry_message(message, entry_type=args.type)[1])
-            for (data, _), message in zip(parsed, messages, strict=True)
+            (str(data.get("target_repo", prepared.target_repo)), parse_entry_message(message, entry_type=args.type)[1])
+            for (data, _), message in zip(prepared.messages, messages, strict=True)
         ],
         kind=args.notice or NOTICE_CHANGE,
         now=now,
@@ -410,7 +411,8 @@ def _cmd_add(
     sources = _draft_sources(body_files) if body_files else ["エディター入力"]
     try:
         if args.dry_run:
-            parsed_messages, normalized_target_repo, cooldown = _validate_add_entries(
+            _, parsed_messages, normalized_target_repo, cooldown, item_branches, resolved_branch = add.prepare_entries(
+                private_notes,
                 messages=messages,
                 target_repo=target_repo,
                 entry_type=args.type,
@@ -418,24 +420,25 @@ def _cmd_add(
                 choices=choices,
                 scope=args.scope,
                 target_commit=target_commit,
-                source=add.resolve_run_skill_source(args.type, args.source),
+                source=args.source,
                 cooldown_until=getattr(args, "cooldown_until", None),
                 cooldown_reason=getattr(args, "cooldown_reason", None),
+                target_branch=target_branch,
+                draft_basis=draft_basis,
                 agent_cli=is_agent_environment(),
+                home=home,
                 recheck=recheck,
                 wait_releases=wait_releases,
                 detailed=detailed,
+                confirm_plan=confirm_plan,
                 draft_sources=sources,
                 now=now,
             )
-            item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
-            if draft_basis is not None:
-                _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, resolved_branch)
-                if basis_mismatch is None:
-                    try:
-                        draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
-                    except _add_drafts.BasisMismatch as error:
-                        basis_mismatch = _warn_basis_mismatch(error)
+            if draft_basis is not None and basis_mismatch is None:
+                try:
+                    draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
+                except _add_drafts.BasisMismatch as error:
+                    basis_mismatch = _warn_basis_mismatch(error)
             preview_retries = (
                 namespace is not None
                 and args.type == WI_TYPE_AWI
@@ -501,6 +504,7 @@ def _cmd_add(
                 target_repo=target_repo,
                 sources=sources,
                 now=now,
+                home=home,
                 attachment_changes=attachment_changes,
             )
             return

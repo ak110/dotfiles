@@ -21,6 +21,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _config
+from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import antigravity_cli, windows_job
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
@@ -157,7 +158,7 @@ def resolve_specs(
         message = f"{model_type}のモデル設定を読めません。{error}"
         if raise_error:
             raise _next_action.ActionableError(message, next_action=error.next_action) from error
-        _next_action.report_failure(message, next_action=error.next_action)
+        _outcome.report_failure(message, next_action=error.next_action)
         sys.exit(2)
     resolved, excluded = _config.resolve_available_catalog(candidates)
     if resolved:
@@ -170,7 +171,7 @@ def resolve_specs(
     next_action = f"`codex`へのログインと`atk config usage`の工程別の候補を確認してから{rerun_action}"
     if raise_error:
         raise _next_action.ActionableError(message, next_action=next_action)
-    _next_action.report_failure(message, next_action=next_action)
+    _outcome.report_failure(message, next_action=next_action)
     sys.exit(2)
 
 

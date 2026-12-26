@@ -19,9 +19,13 @@ from agent_toolkit._plan import related_wis, wi_originals
 lazy from agent_toolkit._atk import managed_temp
 
 
+def _sentence(reason: str) -> str:
+    return reason if reason.endswith("。") else f"{reason}。"
+
+
 def _material_error(name: str, reason: str, *, next_action: str | None = None) -> LaunchInputError:
     return LaunchInputError(
-        f"入力が不成立です: {name}: {reason}。委譲先へは配送していない。",
+        f"入力が不成立です: {name}: {_sentence(reason)}委譲先へは配送していない。",
         next_action=next_action or f"`{name}`へ、UTF-8で読める実在のファイルの絶対パスを渡して再発行する",
     )
 
@@ -29,6 +33,12 @@ def _material_error(name: str, reason: str, *, next_action: str | None = None) -
 _PATH_START = r"(?:(?<![!-~])|(?<=[\"'`(<\[=:,;|]))"
 _PATH_TOKEN = re.compile(rf"`(/[^`\n]+)`|{_PATH_START}(/[^\s`\"'（）()「」、。，,；;]+)")
 _PROSE = re.compile(r"[`（）「」、。，；;]|\s/")
+_NAME_REST = re.compile(r"\s*[^\s/`]+\.[A-Za-z][A-Za-z0-9]*")
+_BRACKETED_NAME_REST = re.compile(r"[(（\[][^\s/`()（）\[\]]*[)）\]]\.[A-Za-z][A-Za-z0-9]*")
+_ATTACHED_NAME_REST = re.compile(r"[^\W\d_][^\s/`、。，；：,;:（(]*\.[A-Za-z]")
+_TRAILING_PUNCTUATION = re.compile(r"[.,:;!?)\]}>|*'\"]+")
+_AFTER_NAME = frozenset("`:#,;!?()[]{}<>|*='\"")
+_LISTED_AFTER_NAME = frozenset(":#、，,；;とや")
 _PATH_PLACEHOLDER = re.compile(r"[*?<>{}\[\]$|…]")
 
 
@@ -51,19 +61,39 @@ def _decoded_strings(value: str) -> list[str]:
     return strings
 
 
-def _existing_path(token: str, text: str) -> pathlib.Path:
+def _ends_name(path: pathlib.Path, rest: str) -> bool:
+    if not rest or _TRAILING_PUNCTUATION.fullmatch(rest):
+        return True
+    if rest[0].isascii() and not rest[0].isspace() and rest[0] not in _AFTER_NAME:
+        return False
+    if _BRACKETED_NAME_REST.match(rest):
+        return False
+    if not path.suffix and not path.is_dir() and _ATTACHED_NAME_REST.match(rest):
+        return False
+    if not _NAME_REST.fullmatch(rest):
+        return True
+    if path.is_dir():
+        return not rest[0].isascii() and rest[0].isalnum()
+    return bool(path.suffix) and rest[0] in _LISTED_AFTER_NAME
+
+
+def _existing_path(token: str, line: str) -> pathlib.Path:
     path = pathlib.Path(token)
-    if path.exists():
+    if token.endswith("/"):
         return path
-    name = path.name
-    for end in range(len(name) - 1, 0, -1):
-        if not re.match(r"[A-Za-z0-9_\-]", name[end]) and (shorter := path.with_name(name[:end])).exists():
-            return shorter
-    with contextlib.suppress(OSError):
-        for sibling in path.parent.iterdir():
-            if sibling.name.startswith(name + " ") and str(sibling) in text:
-                return sibling
-    return path
+    base = token.removesuffix(path.name)
+    try:
+        names = [entry.name for entry in path.parent.iterdir() if line.startswith(base + entry.name)]
+    except OSError:
+        return path
+    if not names:
+        return path
+    longest = path.with_name(max(names, key=len))
+    rest = line[len(base + longest.name) :]
+    if _ends_name(longest, rest):
+        return longest
+    continued = _BRACKETED_NAME_REST.match(rest) or _NAME_REST.fullmatch(rest)
+    return pathlib.Path(f"{base}{longest.name}{continued[0]}") if continued else path
 
 
 def _shown_paths(value: str) -> list[pathlib.Path]:
@@ -73,7 +103,10 @@ def _shown_paths(value: str) -> list[pathlib.Path]:
         if whole.is_absolute() and (whole.exists() or whole.drive):
             paths.append(whole)
         else:
-            shown = [_existing_path(quoted or bare, text) for quoted, bare in _PATH_TOKEN.findall(text)]
+            shown = [
+                _existing_path(match[1], match[1]) if match[1] else _existing_path(match[2], text[match.start(2) :])
+                for match in _PATH_TOKEN.finditer(text)
+            ]
             cut = whole.is_absolute() and not _PROSE.search(text) and not any(p.exists() for p in shown)
             paths.extend([whole] if cut else shown)
     return list(dict.fromkeys(paths))
@@ -287,13 +320,10 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
         material_paths("差分ファイル", params["差分ファイル"])
 
 
-def _lane_input_error(name: str, reason: str) -> LaunchInputError:
+def _lane_input_error(name: str, reason: str, *, fix: str) -> LaunchInputError:
     return LaunchInputError(
-        f"レーン担当の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
-        next_action=(
-            "`atk lane create`の出力（record_path、base_branch、"
-            "lane）と所有登録を確かめ、同じ入力で`atk agents start`を再発行する"
-        ),
+        f"レーン担当の入力が不成立です: {name}: {_sentence(reason)}委譲先は起動していない。",
+        next_action=f"{fix}、`atk agents start`を再実行する",
     )
 
 
@@ -306,18 +336,30 @@ def _check_lane_launch_worktree(launch_cwd: str, record: Mapping[str, object]) -
         or not cwd.is_absolute()
         or cwd.resolve() != pathlib.Path(registered_worktree).resolve()
     ):
-        raise _lane_input_error("cwd", Check.OWNER.explain("起動先が所有登録のレーンworktreeと一致しない"))
+        raise _lane_input_error(
+            "cwd",
+            Check.OWNER.explain(f"起動先が所有登録のレーンworktreeと一致しない: {launch_cwd}"),
+            fix=f"`cwd`（`atk agents start`では`-C`）へ{registered_worktree}を渡すか、"
+            "`所有登録`へ起動先のレーンの`record_path`を渡して",
+        )
     if "common_dir" in record:
         if record.get("ready") is not True:
-            raise _lane_input_error("cwd", Check.OWNER.explain("起動先の所有登録が準備済みではない"))
+            raise _lane_input_error(
+                "cwd",
+                Check.OWNER.explain("起動先の所有登録が準備済みではない"),
+                fix="レーンを作った時と同じ引数で`atk lane create`を実行し、出力の`ready`が`true`になってから",
+            )
         try:
             actual = lane_records.worktrees(cwd).get(str(cwd.resolve()))
             matches = bool(actual) and actual == record.get("branch") and lane_records.common(cwd) == record["common_dir"]
         except (OSError, ValueError) as error:
-            raise _lane_input_error("cwd", str(error)) from error
+            raise _lane_input_error("cwd", str(error), fix="起動先でGitが応答することを確かめて") from error
         if not matches:
             raise _lane_input_error(
-                "cwd", Check.OWNER.explain("起動先のGit共通ディレクトリ・専用ブランチが所有登録と一致しない")
+                "cwd",
+                Check.OWNER.explain("起動先のGit共通ディレクトリ・専用ブランチが所有登録と一致しない"),
+                fix=f"起動先のブランチを所有登録の`branch`（{record.get('branch')}）に合わせるか、"
+                "`所有登録`へ起動先のレーンの`record_path`を渡して",
             )
 
 
@@ -331,30 +373,51 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
             record = None
         if not isinstance(record, dict):
             raise _lane_input_error(
-                "所有登録", Check.OWNER.explain(f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}")
+                "所有登録",
+                Check.OWNER.explain(f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}"),
+                fix="`所有登録`へ、`atk lane create`か`atk lane delete --list`の出力の`record_path`を渡して",
             )
         if launch_cwd is not None:
             _check_lane_launch_worktree(launch_cwd, record)
-        for name, key in (("レーン識別子", "lane"), ("統合先branch", "base_branch")):
-            if name in params and params[name] != record.get(key):
+        other_record = "別のレーンを始めるなら`所有登録`へそのレーンの`record_path`を渡して"
+        if (lane := params.get("レーン識別子")) is not None:
+            if not lane_records.is_named(record, lane):
+                names = "か".join(dict.fromkeys(f"`{name}`" for key in ("display_lane", "lane") if (name := record.get(key))))
                 raise _lane_input_error(
-                    name, Check.OWNER.explain(f"所有登録の`{key}`（{record.get(key)}）と一致しない: {params[name]}")
+                    "レーン識別子",
+                    Check.OWNER.explain(f"所有登録のレーン（{names}）と一致しない: {lane}"),
+                    fix=f"`レーン識別子`へ{names}を渡すか、{other_record}",
                 )
+            params = {**params, "レーン識別子": str(record["lane"])}
+        if "統合先branch" in params and params["統合先branch"] != (base := record.get("base_branch")):
+            raise _lane_input_error(
+                "統合先branch",
+                Check.OWNER.explain(f"所有登録の`base_branch`（{base}）と一致しない: {params['統合先branch']}"),
+                fix=f"`統合先branch`へ`{base}`を渡すか、{other_record}",
+            )
     if "統合先worktree" in params:
+        integration = "`統合先worktree`へ、レーンと同じリポジトリで統合先ブランチを開いている作業ツリーの絶対パスを渡して"
         target = pathlib.Path(params["統合先worktree"])
         if not target.is_absolute() or not target.is_dir():
             raise _lane_input_error(
-                "統合先worktree", Check.MISTAKE.explain(f"実在するディレクトリの絶対パスではない: {target}")
+                "統合先worktree",
+                Check.MISTAKE.explain(f"実在するディレクトリの絶対パスではない: {target}"),
+                fix=integration,
             )
         if record is not None and "common_dir" in record:
             try:
                 registered = lane_records.worktrees(target).get(str(target.resolve()))
                 matches = registered == record.get("base_branch") and lane_records.common(target) == record["common_dir"]
             except (OSError, ValueError) as error:
-                raise _lane_input_error("統合先worktree", str(error)) from error
+                raise _lane_input_error("統合先worktree", str(error), fix=integration) from error
             if not matches:
                 raise _lane_input_error(
-                    "統合先worktree", Check.OWNER.explain("所有登録のGit共通ディレクトリ・統合先ブランチと一致しない")
+                    "統合先worktree",
+                    Check.OWNER.explain(
+                        f"所有登録のGit共通ディレクトリ・統合先ブランチと一致しない: {target}"
+                        f"（統合先ブランチ: {record.get('base_branch')}）"
+                    ),
+                    fix=integration,
                 )
     return params
 
@@ -365,21 +428,31 @@ def prepare_lane_owner_inputs(
     role = params.get("担当種別")
     if document.name == "exec.subagent.md" and (role == "レーン担当" or (role == "レビュー修正担当" and "所有登録" in params)):
         return check_lane_owner_inputs(params, launch_cwd=launch_cwd)
+    if document.name == "exec.subagent.md" and "所有登録" in params:
+        return check_lane_owner_inputs(params)
     return params
 
 
 def full_review_head(value: str, cwd: str | None, *, undelivered: str) -> str:
     value = value.strip()
     next_action = f"対象の作業ツリーで`git rev-parse {value or '<対象HEAD>'}`を実行し、`対象HEAD`へ完全OIDを渡して再発行する"
-    result = git_command.run(
-        ["rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}"],
-        cwd=cwd or None,
-        capture_output=True,
-        text=True,
-        timeout=PREFLIGHT_TIMEOUT,
-        check=False,
-    )
-    if not value or result.returncode != 0:
+    if not value:
+        raise LaunchInputError(Check.MISTAKE.explain(f"`対象HEAD`が空です。{undelivered}"), next_action=next_action)
+    try:
+        result = git_command.run(
+            ["rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}"],
+            cwd=cwd or None,
+            capture_output=True,
+            text=True,
+            timeout=PREFLIGHT_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ActionableError(
+            f"`対象HEAD`を解決するGitを実行できない: {value}: {error}。{undelivered}",
+            next_action=f"作業ディレクトリ（{cwd or 'カレントディレクトリ'}）の実在とGitの応答を確かめる。{next_action}",
+        ) from error
+    if result.returncode != 0:
         raise LaunchInputError(
             f"`対象HEAD`を一意なコミットの完全OIDへ解決できない: {value}: {result.stderr.strip()}。{undelivered}",
             next_action=next_action,
@@ -412,7 +485,7 @@ def _review_bases(value: str) -> tuple[str, ...]:
 
 def _review_basis_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
-        f"exec-reviewの起動入力が不成立です: {reason}。委譲先は起動していない。",
+        f"exec-reviewの起動入力が不成立です: {_sentence(reason)}委譲先は起動していない。",
         next_action=(
             "`レビュー基準`には`計画`・`CI記録`・`WI`の基準名だけを読点（`、`または`,`）で区切って書き、"
             "資料は基準ごとの別入力へ渡して`atk agents start`を再発行する。"
@@ -445,7 +518,7 @@ def _check_review_bases(params: Mapping[str, str]) -> None:
 
 def _review_wi_record_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
-        f"exec-reviewの起動入力が不成立です: `WI記録`: {reason}。委譲先は起動していない。",
+        f"exec-reviewの起動入力が不成立です: `WI記録`: {_sentence(reason)}委譲先は起動していない。",
         next_action="`WI記録`へ、対象のWIのファイル名を書いて`atk agents start`を再発行する。"
         "対象のWIがなければ`記録なし`と書く",
     )

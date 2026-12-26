@@ -3,6 +3,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._common.shell_cwd import CwdResolution
 from agent_toolkit._hooks.pretooluse import agent_checks, file_reads, gh_content, shell_checks_backup, shell_checks_git
 
 
@@ -39,7 +40,8 @@ def test_endless_files_are_not_opened(path: str, cwd: pathlib.Path) -> None:
         assert notice is not None, command
     assert not list(shell_checks_git._git_commit_messages(f"git commit -F {path}", cwd=str(cwd)))
     assert shell_checks_backup._warn_backup_copy_outside_temp(f"ssh h bash -s < {path}", str(cwd)) is None
-    assert agent_checks._kill_arguments(["--arguments-file", str(cwd / path)]) is None
+    position = CwdResolution(str(cwd), True)
+    assert agent_checks._kill_arguments(["--arguments-file", str(cwd / path)], position) is None
 
 
 @pytest.mark.parametrize(

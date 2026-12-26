@@ -29,6 +29,7 @@ from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
+from agent_toolkit._atk.wi.uwi_scan import reply_unfinished as _reply_unfinished
 from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._git import remote as _git_remote
 
@@ -135,7 +136,11 @@ def _queue_entry(
         text=text,
         kind=entry_type,
         target_repo=entry_repo,
-        uwi_answered=_is_uwi_answered(text) if entry_type == WI_TYPE_UWI else None,
+        uwi_answered=(
+            _is_uwi_answered(text) or _reply_unfinished(str(data.get("state")), data, text)
+            if entry_type == WI_TYPE_UWI
+            else None
+        ),
         frontmatter_broken=frontmatter_broken,
         cooldown_present="cooldown_until" in data,
         cooldown_until=cooldown,
@@ -455,7 +460,7 @@ def calculate_readiness(
     if now.tzinfo is None:
         raise ValueError("nowはタイムゾーン付き日時で指定してください")
     if snapshot is None:
-        snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts))
+        snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts, archive_states=()))
     now_utc = now.astimezone(datetime.UTC)
     resolver_cache = {} if resolver_cache is None else resolver_cache
     canonical_target = _normalized_repo_or_none(target_repo, resolver_cache)

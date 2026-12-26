@@ -53,6 +53,11 @@ GENERATORS = (
 )
 
 
+def _write(path: Path, text: str) -> None:
+    if not atomic_write_text(path, text):
+        raise OSError(f"生成物を書き込めない: {path}")
+
+
 def sync_input_contracts(root: Path = REPO_ROOT) -> None:
     plugin = root / "agent-toolkit"
     updated: dict[Path, str] = {}
@@ -73,7 +78,7 @@ def sync_input_contracts(root: Path = REPO_ROOT) -> None:
         )
     for path, text in updated.items():
         if path.read_text(encoding="utf-8") != text:
-            atomic_write_text(path, text)
+            _write(path, text)
 
 
 def quality_source_path(key: str) -> str:
@@ -113,14 +118,14 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
         )
         start = f"<!-- {quality_marker(key)}:{key}:start -->"
         end = f"<!-- {quality_marker(key)}:{key}:end -->"
-        if text.count(start) != 1 or text.count(end) != 1:
+        if text.count(start) != 1 or text.count(end) != 1 or text.index(start) >= text.index(end):
             raise ValueError(Check.MISTAKE.explain(f"{relative}: {key}の生成境界が一意でない"))
         before, rest = text.split(start)
         _, after = rest.split(end)
         updated[path] = f"{before}{start}\n<!-- 生成元: {source_path}「{title}」。手動編集しない。 -->\n{body}\n{end}{after}"
     for path, text in updated.items():
         if path.read_text(encoding="utf-8") != text:
-            atomic_write_text(path, text)
+            _write(path, text)
 
 
 def sync_context_settings(root: Path = REPO_ROOT) -> None:
@@ -143,14 +148,14 @@ def sync_context_settings(root: Path = REPO_ROOT) -> None:
         if target != source:
             updates[path] = target
     for path, target in updates.items():
-        atomic_write_text(path, target)
+        _write(path, target)
 
 
 def sync_secret_patterns(root: Path = REPO_ROOT) -> None:
     path = root / "agent-toolkit/hooks/secret_patterns.json"
     text = json.dumps(secret_values.general_rules(), ensure_ascii=False, indent=2) + "\n"
     if not path.is_file() or path.read_text(encoding="utf-8") != text:
-        atomic_write_text(path, text)
+        _write(path, text)
 
 
 def run_generator(path: str) -> int:

@@ -188,9 +188,50 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     args[args.index("--reviewed-head") + 1] = successor = git_repository.commit_all(tree, f"feat: 続き\n\nWI: {following}")
     code, _, err = flow.atk(*args)
     assert code == 2 and "まだ取り込まれていない" in err, err
+    checked = json.loads(flow.ok(*args, "--check-only"))
+    assert "まだ取り込まれていない" in checked["waiting"] and "report" not in checked
+    assert [row.partition(":")[0] for row in checked["treatments"]] == [following]
+    _advance_base(flow, bare, "elsewhere", message="feat: 別のレーン\n\nWI: 20261001-000000-009.md")
+    git_repository.git_output(tree, "fetch", "--quiet", str(bare), "main")
+    git_repository.git_output(tree, "merge", "--quiet", "--no-edit", "FETCH_HEAD")
+    merged = _submit(flow, git_repository.git_output(tree, "rev-parse", "HEAD"))
+    assert json.loads(flow.ok(*merged, "--check-only"))["treatments"] == checked["treatments"]
+    landed = git_repository.git_output(bare, "rev-parse", "refs/heads/main")
+    elsewhere = _add_awi(flow, "third")
+    flow.ok("wi", "start-processing", elsewhere, "--target-repo", str(flow.repo))
+    path.write_text(
+        json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"wis": [following, elsewhere]}), encoding="utf-8"
+    )
+    adopted = json.loads(flow.ok(*merged, "--check-only", "--adopt", f"{elsewhere}={landed}"))["treatments"]
+    assert any(row.startswith(f"{elsewhere}: 採用") for row in adopted)
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"wis": [following]}), encoding="utf-8")
+    git_repository.run_git(tree, "reset", "--quiet", "--hard", successor)
     git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
     assert json.loads(flow.ok(*args))["branch"] == f"handoff/lane-01-{successor}"
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
+
+
+def test_check_shows_mistakes_while_the_previous_branch_waits(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    flow.ok(*_submit(flow, _implement(flow, record, first), "--continue", second))
+    tree = pathlib.Path(record["worktree"])
+    malformed = "空行がない\n空行がない\n\nCo-Authored-By: テスト用モデル <noreply@example.com>"
+    base = record["initial_head"]
+    published = git_repository.git_output(tree, "commit-tree", f"{base}^{{tree}}", "-p", base, "-m", malformed)
+    git_repository.run_git(tree, "push", "--quiet", str(bare), f"{published}:refs/heads/main")
+    git_repository.run_git(tree, "merge", "--quiet", "--no-edit", published)
+    (tree / "clash").write_text("続き", encoding="utf-8")
+    head = git_repository.commit_all(tree, f"feat: WIの行がない続き\n{malformed}")
+    _advance_base(flow, bare, "clash")
+    saved = pathlib.Path(record["record_path"]).read_text(encoding="utf-8")
+    code, _, err = flow.atk(*_submit(flow, head), "--check-only")
+    assert code == 2 and all(text in err for text in ("`WI:`の行がない", "- clash", "まだ取り込まれていない")), err
+    assert second in err and first not in err
+    assert head[:12] in err and published[:12] not in err
+    assert pathlib.Path(record["record_path"]).read_text(encoding="utf-8") == saved
 
 
 @pytest.mark.parametrize("label", ["続きのブランチ", "続きの\u679d"], ids=["今の行", "2026年12月25日までの行"])
@@ -358,12 +399,12 @@ def test_a_wi_changed_while_waiting_for_ci_is_named_and_the_rerun_finishes(
     assert "補足を足した。" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
 
 
-def _advance_base(flow: _Flow, bare: pathlib.Path, name: str) -> None:
+def _advance_base(flow: _Flow, bare: pathlib.Path, name: str, message: str = "feat: elsewhere") -> None:
     clone = flow.tmp / "elsewhere"
     git_repository.git_output(flow.tmp, "clone", "--quiet", "--branch", "main", str(bare), str(clone))
     (clone / name).parent.mkdir(parents=True, exist_ok=True)
     (clone / name).write_text("別の担当の変更\n", encoding="utf-8")
-    git_repository.commit_all(clone, "feat: elsewhere")
+    git_repository.commit_all(clone, message)
     git_repository.git_output(clone, "push", "--quiet", "origin", "HEAD:refs/heads/main")
 
 
@@ -407,6 +448,46 @@ def test_a_conflict_with_the_latest_base_stops_before_anything_is_handed_off(
     resolved = git_repository.git_output(tree, "rev-parse", "HEAD")
     flow.ok(*_submit(flow, resolved, "--reject", f"{dropped}=不要"))
     assert _states(flow, [wi, dropped]) == ["inbox", "rejected"]
+
+
+def test_every_malformed_commit_is_named_before_anything_is_handed_off(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    stamp = "Co-Authored-By: テスト用モデル <noreply@example.com>"
+    wi = _add_awi(flow, "first")
+    record = _create_lane(flow, "lane-01", wi)
+    tree = pathlib.Path(record["worktree"])
+    bare = _bare_origin(flow, monkeypatch)
+
+    def commit(name: str, message: str) -> str:
+        (tree / name).write_text(name, encoding="utf-8")
+        return git_repository.commit_all(tree, message)
+
+    published = commit("published", f"feat: 公開済み\n空行がない\n\n{stamp}")
+    git_repository.run_git(tree, "push", "--quiet", str(bare), f"{published}:refs/heads/main")
+    imported = commit("imported", f"feat: 別のリポジトリの公開済みの履歴\n空行がない\n\n{stamp}")
+    git_repository.run_git(tree, "update-ref", "refs/remotes/upstream/main", imported)
+    named = commit("named", f"feat: 名前\n\n{wi}の続き。\n\nWI: {wi}\n{stamp}")
+    apart = commit("apart", f"feat: 離れた行\n\nWI: {wi}\n\n本文\n\n{stamp}")
+    git_repository.run_git(tree, "update-ref", "refs/remotes/origin/ci-candidate/lane", apart)
+    checked: list[str] = []
+
+    def check(_text: str, *, head: str) -> merge_verification.Verification:
+        checked.append(head)
+        return merge_verification.Verification(f"CI成功: {head}")
+
+    monkeypatch.setattr(merge_verification, "check", check)
+    args = _submit(flow, apart)
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk(*args, *options)
+        assert code == 2 and named[:12] in err and apart[:12] in err, err
+        assert "ファイル名" in err and "トレーラーとして読まれない" in err
+        assert published[:12] not in err and imported[:12] not in err
+    assert not checked and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    assert _states(flow, [wi]) == ["processing"]
+
+    git_repository.run_git(tree, "reset", "--quiet", "--soft", imported)
+    fixed = git_repository.commit_all(tree, f"feat: 直した\n\nWI: {wi}\n{stamp}")
+    flow.ok(*_submit(flow, fixed))
+    assert checked == [fixed] and _finished(record) == [wi]
 
 
 def test_handoff_of_a_missing_worktree_names_the_command_that_lets_the_rerun_finish(
@@ -636,3 +717,23 @@ def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.M
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     code, deleted = _delete(flow, record)
     assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
+def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
+    record = _create_lane(flow, "lane-01", *wis)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = [_implement(flow, record, wi) for wi in wis][-1]
+    for wi in wis[:2]:
+        path = entries.entry_path(locations.private_notes_root(), wi)
+        path.write_text(path.read_text(encoding="utf-8").replace("\nstate:", "\nkind: bug\nstate:", 1), encoding="utf-8")
+    git_repository.commit_all(locations.private_notes_root(), "test: kind")
+    code, _, err = flow.atk(*_submit(flow, head), "--check-only")
+    assert code == 2, err
+    failure, _, action = err.partition("次の操作:")
+    for wi in wis[:2]:
+        assert f"{wi}: 不具合の記録の行がない" in failure
+        assert f"`atk wi edit {wi} --append" in action and "再発防止:" in action
+    assert f"{wis[2]}: 不具合" not in failure
+    assert _states(flow, wis) == ["processing"] * 3

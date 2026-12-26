@@ -2,10 +2,12 @@ import json
 import pathlib
 import re
 
+from agent_toolkit._hooks.pretooluse import dispatch
+
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 
-def test_pretooluse_matcher_covers_the_tools_that_deliver_to_the_user() -> None:
+def test_pretooluse_matcher_covers_the_tools_only_the_main_conversation_may_use() -> None:
     claude_matcher = json.loads((_PLUGIN_ROOT / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0][
         "matcher"
     ]
@@ -13,7 +15,9 @@ def test_pretooluse_matcher_covers_the_tools_that_deliver_to_the_user() -> None:
         "matcher"
     ]
     assert claude_matcher == "*"
-    assert re.fullmatch(codex_matcher, "mcp__agents_server__send_to_user")
+    codex_tools = {name for name in dispatch._MAIN_ONLY_MCP_TOOLS if name.startswith("mcp__agents_server__")}  # noqa: SLF001
+    assert "mcp__agents_server__send_to_user" in codex_tools
+    assert not {name for name in codex_tools if not re.fullmatch(codex_matcher, name)}
 
 
 def test_codex_posttooluse_receives_every_tool_result_to_hide_secrets() -> None:

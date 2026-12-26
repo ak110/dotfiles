@@ -141,7 +141,7 @@ def _active_dependency_graph(
 ) -> dict[str, set[str]]:
     del processing_dir
     states = (WI_STATE_INBOX, WI_STATE_PROCESSING) if hold_dir is None else (WI_STATE_INBOX, WI_STATE_HOLD, WI_STATE_PROCESSING)
-    entries = {entry[0].name: entry[0] for entry in _wi_entries.iter_entries(inbox_dir.parent, states, None)}
+    entries = {entry[0].name: entry[0] for entry in _wi_entries.iter_entries(inbox_dir.parent, states, None, archive_states=())}
     graph: dict[str, set[str]] = {}
     for name, entry_path in entries.items():
         entry_text = entry_path.read_text(encoding="utf-8")

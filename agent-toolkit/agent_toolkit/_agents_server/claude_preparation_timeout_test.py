@@ -36,13 +36,20 @@ def _single_turn_client(session_id: str) -> type[QueueClaudeClient]:
 async def test_slow_plugin_prepare_does_not_trigger_init_timeout_for_start_and_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 0.15)
-    monkeypatch.setattr(claude_plugins, "PLUGIN_PREPARATION_TIMEOUT", 2.0)
+    loop = asyncio.get_running_loop()
+    clock = loop.time
+    offset = 0.0
+    monkeypatch.setattr(loop, "time", lambda: clock() + offset)
+    monkeypatch.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 15.0)
+    monkeypatch.setattr(claude_plugins, "PLUGIN_PREPARATION_TIMEOUT", 60.0)
 
     class SlowPrepareReloader(claude_plugins.ClaudePluginReloader):
         async def prepare(self) -> None:
+            nonlocal offset
             self.prepare_stage = "plugin_list"
-            await asyncio.sleep(0.3)
+            offset += 20
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
             self.prepare_stage = "done"
             self._prepared = True
 
@@ -63,8 +70,10 @@ async def test_slow_plugin_prepare_does_not_trigger_init_timeout_for_start_and_r
             super().__init__([[]])
 
         async def connect(self, prompt: Any = None) -> None:
+            nonlocal offset
             del prompt
-            await asyncio.sleep(1.0)
+            offset += 20
+            await asyncio.Event().wait()
 
     async with claude.ClaudeServerManager(sessions, condition, client_factory=HangingInitClient) as backend:
         with pytest.raises(SessionInitializationTimeoutError):

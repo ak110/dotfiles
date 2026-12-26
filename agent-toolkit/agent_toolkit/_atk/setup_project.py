@@ -102,7 +102,10 @@ def _is_link(path: Path) -> bool:
 def _is_managed_skills_link(link: Path, source: Path) -> bool:
     if os.readlink(link) == _SKILLS_LINK_TARGET:
         return True
-    return sys.platform == "win32" and link.exists() and link.resolve() == source.resolve()
+    if sys.platform != "win32":
+        return False
+    # ジャンクションの読み取りは絶対パスを返し、`\\?\`で始まることがある。 pyfltr: allow-comment(外部制約)
+    return (link.parent / os.readlink(link).removeprefix("\\\\?\\")).resolve() == source.resolve()
 
 
 def _ensure_skills_link(target: Path) -> None:

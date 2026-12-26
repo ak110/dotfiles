@@ -376,7 +376,7 @@ def _consume_uwi(
     if root is None:
         return None
     try:
-        candidates = list(entries.iter_entries(root, WI_ACTIVE_STATES, operation["target_repo"], "uwi"))
+        candidates = list(entries.iter_entries(root, WI_ACTIVE_STATES, operation["target_repo"], "uwi", archive_states=()))
         for path, _repo, text, _state, _kind in candidates:
             parsed = frontmatter.parse_frontmatter(text)
             parts = uwi_body.approval_parts(parsed[1]) if parsed is not None else None
@@ -614,7 +614,9 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> Perm
     if root is not None:
         try:
             for repo in {request["target_repo"] for request in requests.values()}:
-                for path, _repo, text, _state, _kind in entries.iter_entries(root, WI_ACTIVE_STATES, repo, "uwi"):
+                for path, _repo, text, _state, _kind in entries.iter_entries(
+                    root, WI_ACTIVE_STATES, repo, "uwi", archive_states=()
+                ):
                     parsed = frontmatter.parse_frontmatter(text)
                     parts = uwi_body.approval_parts(parsed[1]) if parsed is not None else None
                     if parsed is None or parts is None:
@@ -743,7 +745,9 @@ def revoke_permission(session_id: str, request_id: str) -> dict[str, bool]:
             with sync.DEFAULT_STORAGE.mutation(root) as mutation:
                 paths: list[str] = []
                 for repo in {request["target_repo"] for request in known}:
-                    for path, _repo, text, _state, _kind in entries.iter_entries(root, WI_ACTIVE_STATES, repo, "uwi"):
+                    for path, _repo, text, _state, _kind in entries.iter_entries(
+                        root, WI_ACTIVE_STATES, repo, "uwi", archive_states=()
+                    ):
                         parsed = frontmatter.parse_frontmatter(text)
                         if parsed is None:
                             continue

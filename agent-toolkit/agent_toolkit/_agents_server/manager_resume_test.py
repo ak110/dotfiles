@@ -98,6 +98,7 @@ async def test_expired_multi_turn_session_resumes_and_agents_wait_observes_resul
     engine: str,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     writer = legacy_status_files.StatusFile(
         {},
@@ -125,6 +126,16 @@ async def test_expired_multi_turn_session_resumes_and_agents_wait_observes_resul
         assert "saved-session" not in manager.expired_sessions
 
         writer.flush()
+        polling = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def poll_seconds(_elapsed: float) -> float:
+            loop.call_soon_threadsafe(polling.set)
+            return 0.01
+
+        monkeypatch.setattr(agents_wait, "_poll_seconds", poll_seconds)
+        monkeypatch.setattr(agents_wait, "_POLL_MAX_SECONDS", 0.01)
+        monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 30)
         wait_task = asyncio.create_task(
             asyncio.to_thread(
                 agents_wait.wait_for_result,
@@ -132,7 +143,7 @@ async def test_expired_multi_turn_session_resumes_and_agents_wait_observes_resul
                 state_root=tmp_path,
             )
         )
-        await asyncio.sleep(0.02)
+        await asyncio.wait_for(polling.wait(), 15)
         assert not wait_task.done()
 
         resumed = manager.sessions[session.session_id]

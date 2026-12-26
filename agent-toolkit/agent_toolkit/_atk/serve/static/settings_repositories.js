@@ -1,7 +1,7 @@
 import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
-import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, onItemClose, place, rowDirty, setValue, nextFieldId} from "./settings_parts.js";
+import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, onItemClose, place, rowDirty, setValue, nextFieldId, returnResult} from "./settings_parts.js";
 
 // 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。 pyfltr: allow-comment(判断の理由)
 const REPOSITORY_SHARED = [
@@ -174,6 +174,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
 
   function fillRepositoryHostRow(row, repo) {
     const fields = row.element.querySelector(".settings-repository-host-fields");
+    returnResult(row.result);
     fields.replaceChildren();
     row.inputs = [];
     const entry = getState().entries.get(row.host);
@@ -323,6 +324,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         if (!saved) return;
         for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
         draft.store();
+        if (!output.classList.contains("settings-long-result")) output.textContent = "";
+        if (form.contains(document.activeElement)) addRepository.querySelector("summary").focus();
         addRepository.open = false;
       });
     });

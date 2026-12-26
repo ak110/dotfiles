@@ -192,7 +192,6 @@ def committed_result(work: str, slot: str, *, run_id: str | None = None) -> bool
         add_reports.check_run_report_sync(
             private_notes.default_private_notes(),
             run_id=run_id,
-            local_only=True,
             weekly_slot=slot,
         )
         is None

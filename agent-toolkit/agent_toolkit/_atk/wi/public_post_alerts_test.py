@@ -49,7 +49,9 @@ def test_patrol_all_pages_and_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         posts.config_settings, "repository_settings", lambda **_kwargs: {posts.model_price_alerts.DOTFILES_REPO: {}}
     )
     monkeypatch.setattr(posts.state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(posts.entries, "iter_entries", lambda *_args: ((None, None, msg, None, None) for msg in saved))
+    monkeypatch.setattr(
+        posts.entries, "iter_entries", lambda *_args, **_kwargs: ((None, None, msg, None, None) for msg in saved)
+    )
     monkeypatch.setattr(posts.add, "add_entries", save)
     assert not posts.check(tmp_path, now)
     assert visited == {"dotfiles", "pyfltr", "pytilpack", "GLATasks", "lc", "gv", ".github"}
@@ -115,7 +117,9 @@ def test_resume_notifications(failure: str, tmp_path: Path, monkeypatch: pytest.
         write(path, data)
 
     monkeypatch.setattr(posts, "atomic_write", save)
-    monkeypatch.setattr(posts.entries, "iter_entries", lambda *_args: ((None, None, msg, None, None) for msg in saved))
+    monkeypatch.setattr(
+        posts.entries, "iter_entries", lambda *_args, **_kwargs: ((None, None, msg, None, None) for msg in saved)
+    )
     monkeypatch.setattr(posts.github_submission, "_github_api", api)
     monkeypatch.setattr(posts.config_settings, "load_private_terms", lambda: ("qz",))
     monkeypatch.setattr(

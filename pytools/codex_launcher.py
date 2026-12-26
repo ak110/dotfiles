@@ -15,110 +15,49 @@ lazy import psutil
 lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._common import process_identity, process_tree, startup_features
 
-from pytools._internal import codex_runtime
+from pytools._internal import codex_arguments, codex_runtime
 lazy from pytools._internal import common
 lazy from pytools._internal.codex_bridge import RecoveryBridge
 lazy from pytools._internal.codex_recovery import RunningTurn
 
-_VALUE_OPTIONS = frozenset(
-    {
-        "-c",
-        "--config",
-        "--enable",
-        "--disable",
-        "--remote",
-        "--remote-auth-token-env",
-        "-i",
-        "--image",
-        "-m",
-        "--model",
-        "--local-provider",
-        "-p",
-        "--profile",
-        "-s",
-        "--sandbox",
-        "-a",
-        "--ask-for-approval",
-        "-C",
-        "--cd",
-        "--add-dir",
-    }
-)
-_COMMANDS = frozenset(
-    {
-        "agents",
-        "exec",
-        "e",
-        "review",
-        "login",
-        "logout",
-        "mcp",
-        "plugin",
-        "app-server",
-        "remote-control",
-        "completion",
-        "update",
-        "doctor",
-        "sandbox",
-        "debug",
-        "apply",
-        "a",
-        "resume",
-        "queue",
-        "archive",
-        "delete",
-        "migrate-rollouts",
-        "migrate-nfs-db",
-        "unarchive",
-        "fork",
-        "cloud",
-        "exec-server",
-        "features",
-        "help",
-    }
-)
 _INTERRUPTED = frozenset({130, 143, -2, -15, 0xC000013A, -1073741510})
 _TOKEN_ENV = "DOTFILES_CODEX_RECOVERY_TOKEN"
 
 
-def is_interactive(arguments: Sequence[str]) -> bool:
-    options = arguments[: arguments.index("--")] if "--" in arguments else arguments
-    if any(token.split("=", 1)[0] in {"--remote", "--no-daemon", "--help", "-h", "--version", "-V"} for token in options):
-        return False
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        name = token.split("=", 1)[0]
-        if name in {"--remote", "--no-daemon", "--help", "-h", "--version", "-V"}:
-            return False
-        if token == "--":
-            return True
-        if name in _VALUE_OPTIONS:
-            index += 1 if "=" in token else 2
-            continue
-        if token.startswith("-"):
-            index += 1
-            continue
-        return token not in _COMMANDS or token in {"resume", "fork"}
-    return True
-
-
-def uses_startup_features(arguments: Sequence[str]) -> bool:
+def _options_and_positionals(arguments: Sequence[str]) -> tuple[set[str], list[str]]:
+    options: set[str] = set()
+    positionals: list[str] = []
     tokens = iter(arguments)
-    command = None
     for token in tokens:
         if token == "--":
             break
-        option, equal, _value = token.partition("=")
-        if option in {"--help", "-h", "--version", "-V"}:
-            return False
-        if option in _VALUE_OPTIONS and not equal:
+        if not token.startswith("-"):
+            positionals.append(token)
+            continue
+        name, equal, _value = token.partition("=")
+        options.add(name)
+        if name in codex_arguments.VALUE_OPTIONS and not equal:
             next(tokens, None)
-        elif command is None and not token.startswith("-"):
-            command = token
-        elif command in {"exec", "e"} and token == "help":
-            return False
-    return command not in _COMMANDS or command in {"exec", "e", "review", "resume", "fork"}
+    return options, positionals
+
+
+def is_interactive(arguments: Sequence[str]) -> bool:
+    options, positionals = _options_and_positionals(arguments)
+    if options & (codex_arguments.HELP_OPTIONS | {"--remote", "--no-daemon"}):
+        return False
+    return (
+        not positionals or positionals[0] not in codex_arguments.NONINTERACTIVE_COMMANDS | codex_arguments.MANAGEMENT_COMMANDS
+    )
+
+
+def uses_startup_features(arguments: Sequence[str]) -> bool:
+    options, positionals = _options_and_positionals(arguments)
+    if options & codex_arguments.HELP_OPTIONS:
+        return False
+    if not positionals:
+        return True
+    command, *rest = positionals
+    return command not in codex_arguments.MANAGEMENT_COMMANDS and not (command in {"exec", "e"} and "help" in rest)
 
 
 def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
@@ -146,7 +85,7 @@ def _resume_arguments(arguments: Sequence[str], identifier: str, cwd: str) -> li
             index += 1
             continue
         name = token.split("=", 1)[0]
-        if name in _VALUE_OPTIONS:
+        if name in codex_arguments.VALUE_OPTIONS:
             pair = [token] if "=" in token else list(arguments[index : index + 2])
             if name not in {"-i", "--image", "-C", "--cd"}:
                 result.extend(pair)
@@ -211,7 +150,7 @@ async def _run(binary: pathlib.Path, arguments: list[str], *, timeout: float, fu
                     except TimeoutError as error:
                         raise TimeoutError("TUIプロセスの終了待機") from error
             conversation = bridge.state.conversation
-            if code == 0 or code in _INTERRUPTED or not isinstance(conversation, RunningTurn):
+            if not isinstance(conversation, RunningTurn):
                 return code if code >= 0 else 128 - code
             current = bridge.daemon_generation()
             generation = bridge.connected_generation
@@ -266,7 +205,7 @@ def _safe_error(error: BaseException) -> str:
         if detail:
             return f"復旧の応答待機が設定した期限に達した（{detail}）"
         return "復旧の応答待機が設定した期限に達した"
-    return str(error) if isinstance(error, (OSError, RuntimeError, TimeoutError)) else type(error).__name__
+    return str(error) if isinstance(error, (OSError, RuntimeError)) else type(error).__name__
 
 
 if __name__ == "__main__":

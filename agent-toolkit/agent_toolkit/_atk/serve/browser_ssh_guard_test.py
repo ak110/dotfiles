@@ -19,17 +19,16 @@ pytestmark = [pytest.mark.browser]
 
 
 async def _remote_runner(_host: str, op: str, _args: list[str]) -> str:
-    if op in {"agents-list", "agents-list-all"}:
+    if op == "agents-list":
         return json.dumps({"roots": [], "records": {}})
     return json.dumps({"ok": True, "entries": []})
 
 
 async def _wait_for_calls(log: pathlib.Path, host: str) -> list[str]:
-    for _ in range(200):
+    while True:
         if log.exists() and (calls := [line for line in log.read_text(encoding="utf-8").splitlines() if host in line]):
             return calls
         await asyncio.sleep(0.05)
-    raise AssertionError(f"{host}へのSSHの起動が遮断の記録に届かない")
 
 
 @pytest.mark.cpu_limit(0.6, reason="リモートホストを持つ試験用アプリを起動し、常駐接続のSSHの起動を観測する")
@@ -37,7 +36,7 @@ async def _wait_for_calls(log: pathlib.Path, host: str) -> list[str]:
 async def test_browser_fixture_blocks_real_ssh(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda *, force=False: {})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
     guard = shutil.which("ssh")
     assert guard is not None
     log = pathlib.Path(guard).parent / "calls.log"

@@ -87,6 +87,7 @@ def _isolate(monkeypatch, tmp_path: Path, platform: str) -> None:
     original_which = setup_codex_cli.shutil.which
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_codex_cli, "sys", types.SimpleNamespace(platform=platform))
+    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "sys", types.SimpleNamespace(platform=platform))
     monkeypatch.setattr(codex_runtime, "sys", types.SimpleNamespace(platform=platform))
     monkeypatch.setenv("PATH", str(tmp_path / "path"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
@@ -482,7 +483,9 @@ def test_run_removes_temporary_file_when_write_fails(monkeypatch, tmp_path: Path
             del content
             raise OSError("書き込み失敗")
 
-    monkeypatch.setattr(setup_codex_cli.tempfile, "NamedTemporaryFile", lambda **kwargs: FailingTemporaryFile())
+    monkeypatch.setattr(
+        setup_codex_cli.setup_cli_common.tempfile, "NamedTemporaryFile", lambda **kwargs: FailingTemporaryFile()
+    )
     with _make_client() as client:
         assert setup_codex_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 

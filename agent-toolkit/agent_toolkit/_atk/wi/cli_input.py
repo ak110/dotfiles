@@ -53,6 +53,14 @@ def is_existing_dir(path: pathlib.Path) -> bool:
         return False
 
 
+def legacy_repo_path(value: str) -> str | None:
+    """旧形式の`atk wi add <対象の作業ツリー>`の値なら、そのパスを返す。
+    空文字列はカレントディレクトリへ解決されるため、対象の指定とみなさない。 pyfltr: allow-comment(判断の理由)
+    """
+    path = pathlib.Path(value).expanduser()
+    return str(path) if value and is_existing_dir(path) else None
+
+
 def copy_to_tempfile(content: bytes) -> pathlib.Path:
     path: pathlib.Path | None = None
     try:

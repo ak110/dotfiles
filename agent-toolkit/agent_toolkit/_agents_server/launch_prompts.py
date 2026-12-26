@@ -210,6 +210,12 @@ ADVICE_REQUEST_NOTICE = _normative(
 )
 
 
+WRITE_UNAVAILABLE_NOTICE = (
+    "この担当は使える接続が限られていて、`write`の担当を起動できない。"
+    "`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」の対象の文章も、起動を試さず自分で起草する。"
+)
+
+
 PUBLIC_WAIT_NOTICE = _normative(
     "この実行環境では、委譲先の終了後に同じセッションが自動再開される保証は無い。\n"
     "`agents_server`で起動した委譲先の結果は、ターンを終える前に`atk agents wait`で回収する。"

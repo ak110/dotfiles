@@ -528,11 +528,13 @@ def _wait_session(
                 return USAGE_LIMIT_PAUSE_EXIT_CODE
             _log_line(log, f"終了状態: exit code {returncode}")
             if orchestrator == "codex" and returncode != 0:
-                output.usage_limit = _codex_usage_limit.from_thread(output.thread_id, codex_home=codex_home)
+                output.usage_limit = _codex_usage_limit.from_thread(
+                    output.thread_id, codex_home=codex_home, written_since=output.unannounced_since
+                )
             if (
                 output.usage_limit is not None
                 and not allow_connection_switch
-                and "wait" not in usage_limit_policy.routes(orchestrator, output.usage_limit.limit_type)
+                and not usage_limit_policy.routes(orchestrator, output.usage_limit.limit_type)
             ):
                 output.usage_limit = None
             if output.usage_limit is not None:

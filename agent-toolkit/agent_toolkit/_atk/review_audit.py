@@ -286,7 +286,12 @@ def _waiting_alert_keys(repository: str) -> set[str]:
     if not notes.is_dir():
         return set()
     entries = _wi_entries.iter_entries(
-        notes, _wi_constants.WI_ACTIVE_STATES, f"github.com/{repository}", _wi_constants.WI_TYPE_AWI, indexed=True
+        notes,
+        _wi_constants.WI_ACTIVE_STATES,
+        f"github.com/{repository}",
+        _wi_constants.WI_TYPE_AWI,
+        indexed=True,
+        archive_states=(),
     )
     return {key for _, _, text, _, _ in entries for key in _wi_formatters.parse_alert_keys(text)}
 

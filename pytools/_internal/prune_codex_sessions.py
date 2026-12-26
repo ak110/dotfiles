@@ -151,7 +151,10 @@ def _read_record() -> _Record | None:
         return None
     if not isinstance(data, dict) or set(data) != {field.name for field in dataclasses.fields(_Record)}:
         raise ValueError("記録の項目が想定と異なります")
-    return _Record(Result(data["result"]), str(data["finished_at"]), int(data["deleted"]), str(data["detail"]))
+    deleted = data["deleted"]
+    if not isinstance(deleted, int) or isinstance(deleted, bool) or deleted < 0:
+        raise ValueError("記録の削除件数が0以上の整数ではありません")
+    return _Record(Result(data["result"]), str(data["finished_at"]), deleted, str(data["detail"]))
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:

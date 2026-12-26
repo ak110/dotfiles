@@ -110,6 +110,24 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_refused_value_shows_its_reason_when_saved_with_enter(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.locator("#settings-group-picker").select_option(label="atk serve")
+    port = page.locator('[data-setting="serve_port"]')
+    await _open_setting(port)
+    field = port.locator(".settings-item-form").get_by_role("textbox").first
+    await field.fill("70000")
+    await field.evaluate("node => node.scrollIntoView({block: 'end'})")
+    await field.press("Enter")
+    for element in (port.get_by_role("alert"), field):
+        await expect(element).to_be_in_viewport(ratio=1)
+    await expect(field).to_be_focused()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [1280, 390])
 async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int) -> None:
     monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "agy" else None)

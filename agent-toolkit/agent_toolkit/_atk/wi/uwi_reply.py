@@ -65,7 +65,7 @@ def reply_uwi(
                         "問いが残るなら新しいUWIを`atk wi add --question-file`で出す"
                     ),
                 )
-            content, _inserted = _uwi_body.append_progress(text, body)
+            content, _inserted = _uwi_body.append_progress(text, body, filename=path.name)
             kind = _uwi_thread.KIND_REPLY
             posted = body
         else:
@@ -86,7 +86,7 @@ def reply_uwi(
                 )
                 if review is not None:
                     text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
-            content, _inserted = _uwi_thread.add_agent_post(text, post)
+            content, _inserted = _uwi_thread.add_agent_post(text, post, read_post=read_post)
             kind = post.kind
             posted = _attachment_references.post_text(post)
         attached = (

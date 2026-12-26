@@ -16,7 +16,10 @@ from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
-_STALL_SECONDS = 30 * 60
+_STALL_SECONDS = 60 * 60
+"""1回の`atk lane land`の間は記録が進まないため、検証の上限（1時間）より前に止まりとみなさない。
+pyfltr: allow-comment(判断の理由)
+"""
 _RETRY_SECONDS = 120
 _RETRY_MAX_SECONDS = 1800
 _NOTICE_FAILURES = 3

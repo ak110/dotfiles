@@ -99,7 +99,7 @@ def _unresolved_audit_body_references(content: str) -> list[str]:
 )
 def test_audit_record_headings_are_referenced() -> None:
     root = pathlib.Path(__file__).resolve().parent
-    unreferenced = _unreferenced_audit_headings(root, _tracked_source_paths(root, _SOURCE_SUFFIXES | {".ts", ".tsx"}))
+    unreferenced = _unreferenced_audit_headings(root, _tracked_source_paths(root, _SOURCE_SUFFIXES | {".tsx"}))
     assert not unreferenced, (
         "参照元を持たない監査記録の見出し（agent-toolkitのスキルの規範とagent-basicsの配布物を指す見出しは条文へ索引の文を置かず、見出しのファイルと節名を条文の現在の所在へ直す。"
         "それ以外は索引元へ索引の1文を置くか、索引先の無い記録を削除する）:\n" + "\n".join(unreferenced)

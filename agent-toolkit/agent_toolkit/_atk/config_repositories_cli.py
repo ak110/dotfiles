@@ -96,6 +96,11 @@ def update_repositories(
     if args.repos_subcommand == "add" and exists:
         change = "一覧にあるこのリポジトリの登録で" if settings_form else "`atk config repos set`で"
         raise ValueError(Check.MISTAKE.explain(f"登録済み: {repo_id}。{change}属性を変更する"))
+    if args.repos_subcommand == "add" and located is None and pathlib.Path(repo_id).is_absolute():
+        raise ActionableError(
+            Check.MISTAKE.explain(f"repoに指定したパスが存在しない: {repo_id}"),
+            next_action="実在するGit作業ツリーのパスか、リポジトリのURLを指定する",
+        )
     if args.repos_subcommand != "add" and not exists:
         raise ValueError(Check.MISTAKE.explain(f"未登録: {repo_id}。現在の登録: {', '.join(repositories) or 'なし'}"))
     if (destination := getattr(args, "publisher", None)) is not None:
@@ -161,7 +166,7 @@ def update_repositories(
         return _ShortNameSaved(repo_id)
 
     if item is not None:
-        if args.repos_subcommand == "add" or args.path is not None or args.process_loop:
+        if args.repos_subcommand == "add" or (shareable and (args.path is not None or args.process_loop)):
             _require_matching_origin(repo_id, item.get("path"))
         if args.branches is not None:
             _require_remote_branches(repo_id, item)
@@ -294,14 +299,16 @@ def _with_shared_entry(
 
 
 def _require_matching_origin(repo_id: str, path: str | None) -> None:
-    if not path or not config_repositories.is_shared_id(repo_id):
+    if not path:
         return
     location = config_repositories.locate(pathlib.Path(path))
     if location is None or location.repo_id != repo_id:
         found = "Git作業ツリーではない" if location is None else f"originは{location.repo_id}"
-        raise ValueError(
-            Check.MISTAKE.explain(f"{path}は{repo_id}のクローンではない（{found}）。同じoriginのクローンを指定する")
-        )
+        wanted = "同じoriginのクローン"
+        if not config_repositories.is_shared_id(repo_id):
+            found = "Git作業ツリーではない" if location is None else f"{location.repo_id}のもの"
+            wanted = "同じリポジトリの作業ツリー"
+        raise ValueError(Check.MISTAKE.explain(f"{path}は{repo_id}のクローンではない（{found}）。{wanted}を指定する"))
 
 
 def dispatch(args: argparse.Namespace) -> None:

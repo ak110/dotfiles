@@ -8,14 +8,6 @@ from agent_toolkit._common.record_rows import decode_row
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
 
 
-def _first_line(value: typing.Any) -> str | None:
-    text = as_text(value)
-    if text is None:
-        return None
-    lines = text.splitlines()
-    return lines[0] if lines else None
-
-
 def _is_user_record(record: dict[str, typing.Any], engine: str) -> bool:
     if engine == "claude":
         return record.get("type") == "user"
@@ -54,7 +46,8 @@ class _SummaryScan:
 
     @property
     def done(self) -> bool:
-        return self.first_visible_user_seen and self._identified()
+        user_seen = self.first_visible_user_seen if self.include_message else self.first_user_seen
+        return user_seen and self._identified()
 
     def wants(self, line: bytes) -> bool:
         if self.done:
@@ -73,11 +66,8 @@ class _SummaryScan:
                 self.first_user_seen = True
                 message = record.get("message")
                 content = message.get("content") if isinstance(message, dict) else None
-                text = as_text(content)
-                if not is_runtime_generated(record) and not (text and is_runtime_inserted_text(text)):
-                    self.first_visible_user_seen = True
-                    if self.include_message:
-                        self.first_user_message = _first_line(content)
+                if not is_runtime_generated(record):
+                    self._feed_user_text(content)
             return
         payload = record.get("payload")
         if not isinstance(payload, dict):
@@ -95,12 +85,14 @@ class _SummaryScan:
             self.cwd = payload["cwd"]
         if not self.first_visible_user_seen and _is_user_record(record, self.engine):
             self.first_user_seen = True
-            content = payload.get("content")
-            text = as_text(content)
-            if not (text and is_runtime_inserted_text(text)):
-                self.first_visible_user_seen = True
-                if self.include_message:
-                    self.first_user_message = _first_line(content)
+            self._feed_user_text(payload.get("content"))
+
+    def _feed_user_text(self, content: typing.Any) -> None:
+        text = as_text(content)
+        if text and not is_runtime_inserted_text(text):
+            self.first_visible_user_seen = True
+            if self.include_message:
+                self.first_user_message = text.splitlines()[0]
 
     def fields(self, *, readable: bool) -> SummaryFields:
         has_user = self.first_user_seen if readable else None

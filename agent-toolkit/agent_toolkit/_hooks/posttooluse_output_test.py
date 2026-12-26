@@ -79,7 +79,8 @@ def test_writing_long_contract_returns_error(
 
 @pytest.mark.parametrize("envelope", ["ending-row", "child-body"])
 @pytest.mark.parametrize("host", [{}, {"agent_id": "reviewee-child"}, {"runtime": "agy"}])
-def test_review_receipt_names_documents_from_wait_envelope(tmp_path, capsys, envelope, host):
+@pytest.mark.parametrize(("shell", "field"), [("Bash", "command"), ("exec_command", "cmd"), ("functions.exec_command", "cmd")])
+def test_review_receipt_names_documents_from_wait_envelope(tmp_path, capsys, envelope, host, shell, field):
     root = tmp_path / "agent-basics"
     subject = root / "skills/reviewee-standards/SKILL.md"
     subject.parent.mkdir(parents=True)
@@ -96,12 +97,12 @@ def test_review_receipt_names_documents_from_wait_envelope(tmp_path, capsys, env
         assert posttooluse.main(json.dumps(payload)) == 0
         return capsys.readouterr().out
 
-    early = observe("Bash", {"command": "atk agents wait"}, {"stdout": end})
+    early = observe(shell, {field: "atk agents wait"}, {"stdout": end})
     assert ("採否を判断する前に" in early) is (envelope == "ending-row" and bool(host))
     observe("Skill", {"skill": "agent-basics:review-standards"}, "起動")
     observe("Read", {"file_path": str(subject)}, {"file": {"content": "レビューの本文\n"}})
     subject.write_text("レビューの本文\n補足\n", encoding="utf-8")
-    assert "採否を判断する前に" not in observe("Bash", {"command": "atk agents wait"}, {"stdout": end})
+    assert "採否を判断する前に" not in observe(shell, {field: "atk agents wait"}, {"stdout": end})
 
 
 @pytest.mark.parametrize(

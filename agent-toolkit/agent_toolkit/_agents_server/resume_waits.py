@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import datetime
 import logging
@@ -65,7 +66,7 @@ WAITING_CHECK_SECONDS = 60.0
 
 
 CONNECTION_FAILURE_NOTICE = (
-    "直前のターンはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
+    "直前のターンは接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
     "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
     "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
     "接続の切替と最初からの実行は想定外事象として報告しないでください。"
@@ -228,6 +229,19 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
         and not session.codex_terminal_subagent_thread_ids
         and not (session.codex_self_message_observed and not session.codex_self_message_repair_consumed)
     )
+
+
+AUTO_RESUME_RESULT: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("auto_resume_result", default=None)
+
+
+class HeldResultTakenError(RuntimeError):
+    pass
+
+
+def require_unchanged_hold(session: SessionState) -> None:
+    expected = AUTO_RESUME_RESULT.get()
+    if expected is not None and session.pending_result is not expected:
+        raise HeldResultTakenError(session.session_id)
 
 
 def finalize_pending_result(

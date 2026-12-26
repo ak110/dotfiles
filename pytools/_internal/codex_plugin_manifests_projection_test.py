@@ -55,13 +55,29 @@ def test_codex_projection_records_final_content(manifest_root: Path) -> None:
     assert not subject.check_diagnostics(manifest_root)
 
 
+def test_codex_projection_omits_tests_and_ignores_runtime_caches(manifest_root: Path) -> None:
+    package = manifest_root / "agent-toolkit/agent_toolkit"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (package / "sample_test.py").write_text("# 配布しない試験\n", encoding="utf-8")
+    subject.sync(manifest_root)
+    projected = manifest_root / subject.CODEX_PLUGIN_ROOT_TARGET / "agent_toolkit"
+    assert (projected / "sample.py").is_file()
+    assert not (projected / "sample_test.py").exists()
+
+    cache = projected / "__pycache__/sample.cpython-315.pyc"
+    cache.parent.mkdir()
+    cache.write_bytes(b"runtime cache")
+    assert not subject.check_diagnostics(manifest_root)
+    assert not subject.sync(manifest_root)
+
+
 def test_codex_projection_limits_matchers_and_timeout(manifest_root: Path) -> None:
     subject.sync(manifest_root)
     generated = json.loads((manifest_root / subject.HOOKS_TARGET).read_text(encoding="utf-8"))["hooks"]
 
     assert generated["PreToolUse"][0]["matcher"] == subject.CODEX_HOOK_ALLOWLIST["PreToolUse"].matcher
     assert "spawn_agent" in generated["PreToolUse"][0]["matcher"].split("|")
-    assert "mcp__agents_server__send_to_user" in generated["PreToolUse"][0]["matcher"].split("|")
     assert generated["PostToolUse"][0]["matcher"] == subject.CODEX_HOOK_ALLOWLIST["PostToolUse"].matcher
     assert generated["SessionEnd"][0]["hooks"][0]["timeout"] <= 3
     assert "matcher" not in generated["SubagentStop"][0]

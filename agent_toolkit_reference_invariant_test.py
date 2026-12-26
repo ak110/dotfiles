@@ -12,7 +12,8 @@ from agent_toolkit._common import skill_modes
 from _test_helpers import _PLUGIN_PREFIX, _tracked_source_paths
 
 _BOUNDARY = r"(?<![A-Za-z0-9_:-])"
-_SKILL_INVOCATION_PATTERN = re.compile(rf"{_BOUNDARY}{_PLUGIN_PREFIX}:([A-Za-z0-9][A-Za-z0-9_-]*)")
+_PLUGINS = (_PLUGIN_PREFIX, "agent-basics")
+_SKILL_INVOCATION_PATTERN = re.compile(rf"{_BOUNDARY}(?:{'|'.join(_PLUGINS)}):[A-Za-z0-9][A-Za-z0-9_-]*")
 _SKILL_PATH_PATTERN = re.compile(rf"{_BOUNDARY}{_PLUGIN_PREFIX}/skills/[A-Za-z0-9][A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*/?")
 _QUALIFIED_RESOURCE_PATTERN = re.compile(
     rf"{_BOUNDARY}{_PLUGIN_PREFIX}:(/?[A-Za-z0-9_-]+/[A-Za-z0-9_./-]+\.md)(?![A-Za-z0-9_./-])"
@@ -80,10 +81,9 @@ def _allowed_unresolved_references() -> set[tuple[str, pathlib.Path]]:
 
 
 def _reference_exists(root: pathlib.Path, reference: str) -> bool:
-    invocation_prefix = f"{_PLUGIN_PREFIX}:"
-    if reference.startswith(invocation_prefix):
-        skill_name = reference.removeprefix(invocation_prefix)
-        return (root / _PLUGIN_PREFIX / "skills" / skill_name / "SKILL.md").is_file()
+    plugin, separator, skill_name = reference.partition(":")
+    if separator:
+        return (root / plugin / "skills" / skill_name / "SKILL.md").is_file()
     return (root / reference).exists()
 
 
@@ -186,6 +186,15 @@ def test_existing_references_resolve(tmp_path: pathlib.Path) -> None:
     assert _unresolved_references(tmp_path, [source]) == [(f"{_PLUGIN_PREFIX}/skills/contract_test.py", source)]
 
 
+def test_missing_skill_of_either_plugin_is_reported(tmp_path: pathlib.Path) -> None:
+    present = tmp_path / "agent-basics/skills/bugfix/SKILL.md"
+    present.parent.mkdir(parents=True)
+    present.write_text("# 不具合\n", encoding="utf-8")
+    source = pathlib.Path("policy.ts")
+    (tmp_path / source).write_text("`agent-basics:bugfix` `agent-basics:gone` `agent-toolkit:gone`\n", encoding="utf-8")
+    assert _unresolved_references(tmp_path, [source]) == [("agent-basics:gone", source), ("agent-toolkit:gone", source)]
+
+
 def test_entry_work_names_resolve_only_outside_documents(tmp_path: pathlib.Path) -> None:
     reference = f"{_PLUGIN_PREFIX}:review-session"
     code = pathlib.Path("scope.py")
@@ -277,10 +286,11 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
             continue
         content = (root / relative).read_text(encoding="utf-8")
         if _is_test_code(relative):
-            if _PLUGIN_PREFIX not in content.replace("\\\n", "") and _ESCAPE_PATTERN.search(content) is None:
+            joined = content.replace("\\\n", "")
+            if not any(plugin in joined for plugin in _PLUGINS) and _ESCAPE_PATTERN.search(content) is None:
                 continue
             content = _docstrings(content)
-        if _PLUGIN_PREFIX not in content:
+        if not any(plugin in content for plugin in _PLUGINS):
             continue
         references.extend((match.group(), relative) for match in _SKILL_INVOCATION_PATTERN.finditer(content))
         paths = [match.group().rstrip("/") for match in _SKILL_PATH_PATTERN.finditer(content)]

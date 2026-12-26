@@ -92,7 +92,7 @@ atk lane submit --check-only
 
 ```sh
 atk agents start --role exec-review -C '<作業ツリー>' \
-  --param レビュー基準=WI --param WI記録='<WIのファイル名（複数は「、」区切り）>' \
+  --param レビュー基準=WI --param WI記録='<WIのファイル名（複数は`,`区切り）>' \
   --param 開始時のHEAD='<完全OID>' --param 対象HEAD='<完全OID>' \
   --param 検証結果のファイル='<検証結果の絶対パス>'
 atk agents wait
@@ -142,7 +142,7 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 
 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
 
-レーンの作業ツリーで次を実行すると、割当のWIごとの扱いの決定から仕上がりの引き渡しまでが進む（数分から30分かかるため、バックグラウンドで実行する）。
+レーンの作業ツリーで次を実行すると、割当のWIごとの扱いの決定から仕上がりの引き渡しまでが進む（数分から45分かかるため、バックグラウンドで実行し、Claude CodeのBashツールでは`timeout`を`4500000`にする。既定の30分では途中で止められる）。
 
 ```sh
 atk lane submit
@@ -189,6 +189,7 @@ atk lane submit
 - 回答済みのUWIを閉じる: 出力に出た投稿を読み、示された形の`--answer-dispositions`に、反映先か保存対象外の理由を書いて足す。
 - 統合先を取り込んだ先端を検証していない: 検証して、示された形で再実行する。
   `--run-verification`を足せば、コマンドが検証も行う。
+  任せる時にプロジェクトの設定（`[tool.agent-toolkit.lane-integration]`の`verification`）がなければ、実行する検証のコマンドを`--run-verification '<コマンド>'`の形で渡す。
 - 競合した: レーンの作業ツリーで解いて検証する。
   解消が統合先の変更への追随だけなら、`実行レビュー`を取り直さず、解いた先端を`--reviewed-head`へ渡して再実行する。
   レーンの変更の意味を変えたら、変えた箇所の`実行レビュー`を受けてから再実行する。

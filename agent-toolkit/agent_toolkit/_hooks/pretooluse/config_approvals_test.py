@@ -133,7 +133,9 @@ def test_approved_change_is_saved_once(
     assert not usage_settings.read_settings().get("values")
     _answer(notes, filename, config_approvals.ALLOW_CHOICE)
     if host.endswith("claude"):
-        assert _decide(capsys, _command(*_ARGUMENTS)).get("permissionDecision") == "allow"
+        decision = _decide(capsys, _command(*_ARGUMENTS))
+        assert decision["permissionDecision"] == "allow"
+        assert '<atk-auto source="pretooluse" kind="notice">' in decision["additionalContext"]
         for chained in (" && echo hi", " > saved.txt"):
             assert "permissionDecision" not in _decide(capsys, _command(*_ARGUMENTS) + chained)
 

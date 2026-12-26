@@ -48,6 +48,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     user_output_invalid_reference,
 )
 lazy from agent_toolkit._hooks.notice_text import (
+    APPROVED_SETTING_CHANGE,
     SHELL_BLOCK_NOT_EXECUTED_NOTICE,
     USER_OUTPUT_CONFLICTING_BODY,
     USER_OUTPUT_MAIN_ONLY,
@@ -70,6 +71,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_process_kill_by_pattern,
     _check_bash_self_matching_pgrep,
     _check_bash_unquoted_heredoc_substitution,
+    _check_bash_waits_on_newest_output,
     _git_commit_messages,
     _git_commit_warning,
     _warn_container_root_bind_mount,
@@ -275,7 +277,7 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
         return dataclasses.replace(
             shell,
             allow=not powershell and setting_changes.is_plain(command),
-            context="接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。",
+            context=_llm_notice(APPROVED_SETTING_CHANGE),
         )
     # Antigravityのフックは確認を出す応答を持たない。確認に答える人がいない実行は、`atk config`が断る。
     # pyfltr: allow-comment(外部制約)
@@ -315,6 +317,7 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         warnings.append(output_loss)
     for check in (
         _check_bash_self_matching_pgrep,
+        _check_bash_waits_on_newest_output,
         _warn_container_root_bind_mount,
     ):
         if message := check(command):

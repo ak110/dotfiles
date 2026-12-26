@@ -1,8 +1,10 @@
+import ctypes
 import os
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -143,3 +145,15 @@ def test_describe_tree_users_reports_items_it_cannot_check(tmp_path: Path, monke
         described = winutils.describe_tree_users(tmp_path)
     assert "項目（4件中）: 1件（busy.txt）、確認できない項目: 1件（denied.txtはエラー5）" in described
     assert "列挙できないディレクトリ: 1件（[Errno 13] 読めない: 'closed'）" in described
+
+
+@pytest.mark.windows
+def test_environment_broadcast_uses_pointer_sized_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    windll = Mock()
+    monkeypatch.setattr(ctypes, "windll", windll, raising=False)
+    winutils.broadcast_environment_change()
+    send = windll.user32.SendMessageTimeoutW
+    assert send.call_args.args[3] == "Environment"
+    assert send.argtypes[-1] == ctypes.POINTER(ctypes.c_size_t)
+    assert send.restype == ctypes.c_ssize_t
+    assert ctypes.sizeof(send.call_args.args[-1]._obj) == ctypes.sizeof(ctypes.c_void_p)

@@ -43,7 +43,6 @@ class _Worker:
     def __init__(self, command: Sequence[str]) -> None:
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.replayed: set[str] = set()
-        self.answered = False
         self.answering: str | int | None = None
         self.handshake_free: bool | None = None
 
@@ -208,7 +207,6 @@ class Door:
         assert worker.process.stdout is not None
         with contextlib.suppress(OSError, ValueError), worker.process.stdout:
             for line in worker.process.stdout:
-                worker.answered = True
                 answer = _answered(line)
                 identifier = answer.get("id")
                 if identifier in worker.replayed:
@@ -236,16 +234,12 @@ class Door:
             if self._closed:
                 return
         for identifier, request in lost.items():
-            label = request.label
-            if not worker.answered:
-                self._answer(identifier, -32000, _not_executed(label, f"終了コード{code}"))
-                continue
             self._answer(
                 identifier,
                 -32000,
-                f"MCPのツールを動かすプロセスが応答の前に終わり（終了コード{code}）、{label}の成否を確定できません。\n"
+                f"MCPのツールを動かすプロセスが応答の前に終わり（終了コード{code}）、{request.label}の成否を確定できません。\n"
                 "次の操作: 再送せず、`atk agents list`と`atk agents show <session_id>`で状態を確かめる。"
-                "動いている担当と結果は失われない",
+                "動いている担当と結果は失われない。更新で古い配布物が消えた後も続く時は、新しい会話を開くと直る",
             )
 
     def _stop_when_idle(self) -> None:

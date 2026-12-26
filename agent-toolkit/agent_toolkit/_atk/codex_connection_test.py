@@ -1,4 +1,5 @@
 import pathlib
+import re
 import subprocess
 import tomllib
 from typing import Any
@@ -6,6 +7,13 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import codex_connection
+
+
+def test_api_key_diagnostic_suggests_an_accepted_credits_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    suggested = re.search(r"codex_credits_provider ([^`]+)`", codex_connection.API_KEY_SUBSCRIPTION_DIAGNOSTIC)
+    assert suggested is not None
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", suggested[1])
+    assert codex_connection.configured_provider("credits") == suggested[1]
 
 
 def test_probe_definition_arguments_reproduce_config_toml_definition(tmp_path: pathlib.Path) -> None:

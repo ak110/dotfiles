@@ -4,8 +4,8 @@ import pathlib
 from collections.abc import Iterable, Mapping
 from typing import NamedTuple
 
-from agent_toolkit._atk.wi import uwi_scan, uwi_thread
-from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATE_ADOPTED, WI_STATE_REJECTED
+from agent_toolkit._atk.wi import lease_owner, uwi_scan, uwi_thread
+from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metadata
 from agent_toolkit._common import uwi_watch
@@ -54,6 +54,24 @@ def settled(root: pathlib.Path, filename: str, state: Mapping[str, object] | Non
     if key is None or (thread and delivered(state or {}, key)):
         return pending
     return Settled(not thread, target_repo, (key,))
+
+
+def only_choices_pending(root: pathlib.Path, filename: str) -> bool:
+    try:
+        return uwi_scan.only_choices_pending(entry_path(root, filename).read_text(encoding="utf-8"))
+    except ActionableError, OSError, UnicodeDecodeError:
+        return False
+
+
+def held_by_delegate(root: pathlib.Path, filename: str) -> bool:
+    try:
+        parsed = parse_frontmatter(entry_path(root, filename).read_text(encoding="utf-8"))
+    except ActionableError, OSError, UnicodeDecodeError:
+        return False
+    if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING:
+        return False
+    holder = lease_owner.holder_of(parsed[0])
+    return isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE
 
 
 def find_settled(

@@ -1,6 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setBusy, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
+import {writeRequest} from "./write_request.js";
 
 const hosts = document.getElementById("agents-hosts");
 const rootStatuses = {"稼働中": "running", "終了": "terminated", "不明": "unknown"};
@@ -8,8 +9,8 @@ const waitingLabel = "利用上限の解除待ち";
 const retryLabel = "API再試行";
 const LIST_FAILURE = "エージェント一覧を取得できません。";
 
-async function fetchJson(url, preload = false) {
-  const response = await recoverRead("agents", BASE_PATH + url, preload ? {headers: {"X-Atk-Preload": "1"}} : {});
+async function fetchJson(url, signal, preload = false) {
+  const response = await recoverRead("agents", BASE_PATH + url, {signal, ...(preload ? {headers: {"X-Atk-Preload": "1"}} : {})});
   if (!response.ok) {
     const kind = response.headers.get("X-Atk-Read-Failure");
     const body = kind ? await response.json().catch(() => null) : null;
@@ -266,13 +267,13 @@ function watchHost(content, host, heading, signal) {
   let snapshot;
   async function refresh() {
     clearTimeout(timer);
-    if (pending) return;
+    if (pending || signal.aborted) return;
     pending = true;
-    if (!failure.hidden) setBusy(button, true);
-    const params = new URLSearchParams({terminated: "0"});
-    if (host !== null) params.set("host", host);
+    const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
     try {
-      const payload = await fetchJson("/api/agents/list?" + params, host === null && !failed && lastSuccess === undefined);
+      const payload = await fetchJson(url, signal, host === null && !failed && lastSuccess === undefined);
+      if (signal.aborted) return;
+      if (payload.pending) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
       const next = withoutElapsed(payload.roots);
@@ -288,35 +289,55 @@ function watchHost(content, host, heading, signal) {
       message.textContent = "";
       recordUpdateSuccess("agents", key);
     } catch (error) {
+      if (signal.aborted) return;
       failed = true;
-      if (lastSuccess === undefined) content.replaceChildren();
       if (host === null) {
+        if (lastSuccess === undefined) content.replaceChildren();
         setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
         return;
       }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
+      if (temporary && !error?.kind) {
+        if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
+        failure.hidden = true;
+        message.textContent = "";
+        retryDisplayedRead("agents", key, refresh);
+        return;
+      }
+      if (lastSuccess === undefined) content.replaceChildren();
       const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
-      const text = temporary ? summary : `${summary} ${error.message}`;
+      const text = `${summary} ${error.message}` + (temporary ? ` ${hostCheck(host)}` : "");
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
-      if (temporary) {
-        button.onclick = retryDisplayedRead("agents", key, refresh);
-      } else {
-        stopDisplayedRetry("agents", key);
-        button.onclick = refresh;
-      }
+      if (temporary) retryDisplayedRead("agents", key, refresh);
+      else stopDisplayedRetry("agents", key);
     } finally {
       pending = false;
-      setBusy(button, false);
       if (!failed && !signal.aborted) {
         const foreground = document.body.dataset.screen === "agents" && !document.hidden;
         timer = setTimeout(refresh, foreground ? 2000 : 30_000);
       }
     }
   }
+  function showLatest() {
+    retryReadsNow("agents");
+    void refresh();
+  }
+  button.addEventListener("click", async () => {
+    if (button.getAttribute("aria-busy")) return;
+    setBusy(button, true);
+    try {
+      await writeRequest(`${BASE_PATH}/api/agents/refresh?${new URLSearchParams({host})}`, {method: "POST"});
+    } catch {
+      // 届かない時は、続く読み直しが理由を示す。 pyfltr: allow-comment(判断の理由)
+    } finally {
+      setBusy(button, false);
+      if (!signal.aborted) showLatest();
+    }
+  });
   if (host !== null) {
     document.addEventListener("atk-observation", ({detail}) => {
-      if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) void refresh();
+      if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) showLatest();
     }, {signal});
   }
   document.addEventListener("atk-screen-change", ({detail}) => {
@@ -364,17 +385,18 @@ async function init() {
   }
   const signal = listening.signal;
   try {
-    const data = await fetchJson("/api/agents/hosts");
+    const data = await fetchJson("/api/agents/hosts", signal);
     if (signal.aborted) return;
     recordUpdateSuccess("agents", "hosts");
     for (const hostname of orderedHosts(data.remote, null)) {
       if (hostname !== null) addHost(hostname, signal);
     }
   } catch {
+    if (signal.aborted) return;
     setDisplayedReadError("agents", "hosts", LIST_FAILURE, init);
     delete hosts.dataset.initialized;
   } finally {
-    hosts.querySelector(":scope > .loading-state")?.remove();
+    if (!signal.aborted) hosts.querySelector(":scope > .loading-state")?.remove();
   }
 }
 registerScreen("agents", {init});

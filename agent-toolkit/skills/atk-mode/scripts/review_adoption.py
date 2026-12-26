@@ -73,7 +73,7 @@ def _period_events(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="atk run-script review-adoption", description=__doc__)
     parser.add_argument("--since", required=True, metavar="DATE", help="今回の期間の開始日時（必須）。時差なしはローカル時刻。")
     parser.add_argument(
         "--until",

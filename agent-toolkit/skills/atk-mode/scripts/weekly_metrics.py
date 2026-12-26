@@ -231,7 +231,9 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="atk run-script weekly-metrics", description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     for name, boundary in (("previous", "前週の開始"), ("start", "対象週の開始"), ("end", "対象週の終了")):
         parser.add_argument(
             f"--{name}", required=True, type=filters.parse_closed_timestamp, help=f"{boundary}（時差付きISO 8601）"

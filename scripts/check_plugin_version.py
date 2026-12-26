@@ -28,8 +28,9 @@ _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
 # `ci-candidate/`は、scripts/ci_candidate.pyが同じ照合をし、記録がなければその場で検査を動かす。
 # `handoff/`は、引き渡しのコマンドがプッシュの前にscripts/merge_queue_verify.pyで先端を確かめる
 # （取り消しのブランチは手順が確かめる）。
+# `tmp/`は、わざと落とす変更でCIの失敗の出方を確かめる、取り込まないブランチである。
 # pyfltr: allow-comment(判断の理由)
-_REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "handoff/")
+_REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "handoff/", "tmp/")
 
 
 class CheckError(Exception):

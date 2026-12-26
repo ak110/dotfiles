@@ -12,7 +12,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment
 from agent_toolkit._atk.wi import uwi as wi_uwi
 from agent_toolkit._testing import wi_entry_files as wi_files
-from agent_toolkit._testing.serve_support import _disable_wi_git, _patch_comment_edit_dependencies, _session_review_awi
+from agent_toolkit._testing.serve_support import _disable_wi_git, _session_review_awi
 
 
 @pytest.mark.asyncio
@@ -178,7 +178,7 @@ async def test_user_comment_api_appends_and_replaces_inbox_and_hold_session_revi
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_comment_edit_dependencies(monkeypatch)
+    _disable_wi_git(monkeypatch)
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     original = _session_review_awi("通常本文\n")

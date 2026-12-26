@@ -126,9 +126,13 @@ def _result_timestamp(body: str, state: str) -> datetime.datetime | None:
     lines = [item.partition("\n")[0] for item in headings.last_h2_section_items(body, "処理結果")]
     outcome_prefix = "- 採否:"
     time_prefix = "- 処理日時:"
-    outcomes = [line.removeprefix(outcome_prefix).strip() for line in lines if line.startswith(outcome_prefix)]
-    times = [line.removeprefix(time_prefix).strip() for line in lines if line.startswith(time_prefix)]
-    return _closed_timestamp(times[0]) if outcomes == [state] and len(times) == 1 else None
+    # 閉じたUWIへの返信（`uwi.py`の`_post_user_answer`）は前の回の採否を残して開き直すため、最後の採否から後ろだけを読む。
+    # pyfltr: allow-comment(連動先)
+    last = max((index for index, line in enumerate(lines) if line.startswith(outcome_prefix)), default=None)
+    if last is None or lines[last].removeprefix(outcome_prefix).strip() != state:
+        return None
+    times = [line.removeprefix(time_prefix).strip() for line in lines[last:] if line.startswith(time_prefix)]
+    return _closed_timestamp(times[0]) if len(times) == 1 else None
 
 
 def answered_matches(entry_type: str | None, text: str, answered_filters: str | Iterable[str]) -> bool:

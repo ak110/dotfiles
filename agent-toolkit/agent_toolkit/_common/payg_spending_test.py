@@ -650,6 +650,10 @@ def test_a_shared_turn_that_ends_while_being_confirmed_is_not_reopened_without_i
     assert asked == [5_000_000, 0]
 
 
+def test_observed_budget_equals_the_amount_judged_on_a_single_host(spending: payg_spending.Spending) -> None:
+    assert spending.observe(_status(budget=2.01), "a", _MEMBERS).budget == 2_010_000
+
+
 def test_start_is_allowed_exactly_while_the_shown_room_covers_it(
     tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

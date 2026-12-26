@@ -38,7 +38,7 @@ from agent_toolkit._atk.serve.plans.roots import (
 )
 from agent_toolkit._atk.ssh.remote import read_failure_payload
 from agent_toolkit._common import watch_observer as _watch_observer
-from agent_toolkit._common.async_operations import run_sync_operation
+from agent_toolkit._common.async_operations import cancel_all, run_sync_operation
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan.creation_times import cleanup_creation_time_temporaries
@@ -539,13 +539,8 @@ def start_remote_watchers(context: PlansContext) -> None:
 
 
 async def stop_remote_watchers(context: PlansContext) -> None:
-    for task in context.state.remote_tasks:
-        task.cancel()
-    results = await asyncio.gather(*context.state.remote_tasks, return_exceptions=True)
+    errors = await cancel_all(context.state.remote_tasks)
     context.state.remote_tasks.clear()
     context.state.remote_watchers.clear()
-    errors = [
-        result for result in results if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
-    ]
     if errors:
         raise BaseExceptionGroup("リモート計画監視の停止に失敗した", errors)

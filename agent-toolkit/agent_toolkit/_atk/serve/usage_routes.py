@@ -191,14 +191,17 @@ def register_usage_routes(app: quart.Quart) -> None:
     agy_reclaim: process_tree.ReclaimError | None = None
     manual = False
     refreshing = False
+    agy_manual = False
     agy_refreshing = False
 
     async def refresh_antigravity(_host: str) -> _Antigravity:
-        nonlocal agy_refreshing
+        nonlocal agy_manual, agy_refreshing
+        force, agy_manual = agy_manual, False
         try:
             return await read_antigravity(_host)
         finally:
-            agy_refreshing = False
+            if force:
+                agy_refreshing = agy_manual
 
     async def read_antigravity(_host: str) -> _Antigravity:
         nonlocal agy_reclaim
@@ -223,10 +226,11 @@ def register_usage_routes(app: quart.Quart) -> None:
         nonlocal manual, refreshing
         force, manual = manual, False
         try:
-            state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=force)
-            if state.get("refresh_failures") and not force:
+            # Antigravityは`antigravity`の取得が、画面の表示と観測の記録の両方に使う。 pyfltr: allow-comment(判断の理由)
+            state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=force, antigravity=False)
+            if usage_refresh.split_failures(state.get("refresh_failures", []))[0] and not force:
                 await asyncio.sleep(1.5)
-                state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=False)
+                state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=False, antigravity=False)
             return {**await read_thread.run(_display_data, state), "manual": force}
         finally:
             if force:
@@ -285,11 +289,15 @@ def register_usage_routes(app: quart.Quart) -> None:
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
         local = store.get("local-usage")
-        display = dict(local.value or await read_thread.run(_display_data))
+        display: dict[str, Any] = dict(local.value or await read_thread.run(_display_data))
         display["refreshing"] = refreshing
         display["antigravity_refreshing"] = agy_refreshing
         if local.error:
             display["refresh_failures"] = ["利用枠を取得できません。"]
+        else:
+            # 取り直しに成功した後も、前の`local-usage`の値には古い失敗が残る。 pyfltr: allow-comment(判断の理由)
+            failures = usage_refresh.split_failures(display.get("refresh_failures", []))[0]
+            display["refresh_failures"] = [*failures, "agy: 取得失敗"] if store.get("antigravity").error else failures
         hosts = await read_thread.run(_payg_remote_hosts)
         display["payg_remote_hosts"] = hosts
         display["remote_usage"] = {host: cached_remote(host) for host in hosts or ()}
@@ -325,10 +333,11 @@ def register_usage_routes(app: quart.Quart) -> None:
         payload = await quart.request.get_json(silent=True)
         if not isinstance(payload, dict) or not isinstance(payload.get("force"), bool):
             raise WebInputError("取得方法を指定してください", next_action="利用枠画面を開き直して再取得する")
-        nonlocal manual, refreshing, agy_refreshing
+        nonlocal manual, refreshing, agy_manual, agy_refreshing
         if payload["force"] and not refreshing:
-            manual = refreshing = agy_refreshing = True
             await store.configure()
+        if payload["force"] and not refreshing and store.started:
+            manual = refreshing = agy_manual = agy_refreshing = True
             for source in ("local-usage", "usage", "budget", "antigravity", "settings", "rate"):
                 store.request(source)
         return await usage_view()

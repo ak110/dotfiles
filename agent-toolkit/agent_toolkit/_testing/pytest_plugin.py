@@ -11,7 +11,6 @@ import datetime
 import functools
 import os
 import pathlib
-import re
 import shutil
 import signal
 import subprocess
@@ -28,7 +27,6 @@ import watchdog.observers
 import watchdog.observers.polling
 from _pytest.mark.expression import Expression
 from _pytest.terminal import TerminalReporter
-from pyfltr.colloquial import check as _colloquial_check
 from pyfltr.command import execution_slot
 
 import agent_toolkit
@@ -47,7 +45,6 @@ from agent_toolkit._common import (
     short_pytest,
     slot_wait_notice,
 )
-from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
@@ -799,11 +796,6 @@ def _short_start_availability_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def _immediate_wait_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_wait_schedule, "get_wait_timeout", lambda request_bucket: 0.0)
-
-
-@pytest.fixture
 def _owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in isolation.inherited_session_names():
         monkeypatch.delenv(name, raising=False)
@@ -816,7 +808,6 @@ def agents_server_isolation(
     _forbid_backend_process: None,
     _restore_session_listeners: None,
     _short_start_availability_timeout: None,
-    _immediate_wait_timeout: None,
 ) -> None:
     agents_server_fixtures.supply_backend_credentials(monkeypatch)
 
@@ -849,22 +840,6 @@ def _index_path(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: path)
     monkeypatch.setattr(plan_creation_times, "observed_creation_epoch", lambda st: float(st.st_mtime))
     return path
-
-
-@pytest.fixture(name="deny_substring")
-def _deny_substring_fixture() -> str:
-    deny_patterns = [pattern for pattern, _ in _colloquial_check.load_patterns(_colloquial_check.DENY_PATH)]
-    for raw in _colloquial_check.ALLOW_PATH.read_text(encoding="utf-8").splitlines():
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        sample = re.sub(r"\[([^\]]+)\]", lambda m: m.group(1)[0], stripped)
-        for pattern in deny_patterns:
-            match = pattern.search(sample)
-            if match:
-                return match.group(0)
-    pytest.skip("no overlap between denylist and allowlist; cannot generate test sample")
-    return ""
 
 
 @pytest.fixture(name="make_clean_repo")

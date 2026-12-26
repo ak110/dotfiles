@@ -11,7 +11,6 @@ from agent_toolkit._atk import plans_storage as _plans_storage
 from agent_toolkit._atk import plans_wi_review
 from agent_toolkit._atk.wi import background_sync as _background_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_file
 
@@ -80,7 +79,7 @@ def commit_plan(
         saved = _plan_file.saved_plan_path(private_notes, directory, relative)
         saved_files = tuple(saved.with_name(name) for name in sorted(names))
         _atk_git_sync.ensure_not_rebasing(private_notes)
-        _require_regular(private_notes, saved_files)
+        _plans_storage.require_regular(private_notes, saved_files)
         saved_contents = {member.name: member.read_bytes() for member in saved_files if member.is_file()}
         if recorded is not None:
             _require_same_origin(
@@ -107,7 +106,10 @@ def commit_plan(
         )
         subject = "CI review" if kind == "ci-review" else "plan"
         message = f"chore: update {subject} {working.stem}"
-        _atk_git_sync.commit_and_push(private_notes, message, relative_paths, skip_push=True)
+        # 前回の保存がコミットの前に止まると、消した付属はどちらにも残らないため、対象は両方にないものも渡す。
+        # pyfltr: allow-comment(判断の理由)
+        targets = [_plans_bundle.as_relative_notes_path(member, private_notes) for member in saved_files]
+        _atk_git_sync.commit_and_push(private_notes, message, targets, skip_push=True)
         _plans_storage.remove_checked_out_working_bundle(working_files, snapshots, pathlib.Path(working.name))
         _release(requested, working, directory)
     sync_code = _background_sync.finish_local_save(private_notes, 0, skip=skip_push)
@@ -164,20 +166,6 @@ def _commit_directory(
             f"同名の作業中の記録があります: {relative}", next_action="作業ファイルの絶対パスを指定してください"
         )
     return candidates[0] if candidates else _plan_file.NEW_PLANS_DIRECTORY
-
-
-def _require_regular(private_notes: pathlib.Path, saved_files: tuple[pathlib.Path, ...]) -> None:
-    for saved_file in saved_files:
-        if os.path.lexists(saved_file) and (saved_file.is_symlink() or not saved_file.is_file()):
-            raise _wi_web_input.WebInputError(
-                f"保存先の記録が通常ファイルではありません: {saved_file}",
-                next_action=recover_from_failure(
-                    component="記録の保存先",
-                    evidence="診断と管理リポジトリの状態",
-                    first_step=f"`git -C {private_notes} status`で保存先の状態を確認する",
-                    retry="保存済みの内容を確認し、未反映の処理だけを再実行する",
-                ),
-            )
 
 
 def _require_same_origin(

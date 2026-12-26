@@ -496,7 +496,7 @@ def collect(
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
     entries = scan_entries(resolved_notes, cache_path=cache_path)
     base = _summarize(resolved_dir, resolved_notes, state, entries, resolved_now)
-    lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now, resolved_dir)
+    lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now, resolved_dir, entries or ())
     return {
         "at": resolved_now,
         "neglect": base["neglect"],

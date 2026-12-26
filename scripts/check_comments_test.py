@@ -73,7 +73,19 @@ def test_link_requires_an_existing_path_or_name(tmp_path: pathlib.Path, target: 
     assert _messages(tmp_path, "a.py", source) == ([] if accepted else [check_comments.MISSING_LINK])
 
 
-@pytest.mark.parametrize("definition", ["def test_x():", "async def test_x():", "class T:\n  def test_x(self):"])
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "def test_x():",
+        "async def test_x():",
+        "class T:\n  def test_x(self):",
+        "if x:\n  pass\nelse:\n  def test_x():",
+        "with x:\n  def test_x():",
+        "try:\n  pass\nexcept E:\n  def test_x():",
+        "match x:\n case 1:\n  def test_x():",
+        "def outer():\n  def test_x():",
+    ],
+)
 def test_docstring_of_a_test_never_passes(tmp_path: pathlib.Path, definition: str) -> None:
     source = f'{definition}\n    """npmの制約。 {MARK}(外部制約)"""\n    assert True\n'
     assert _messages(tmp_path, "a_test.py", source) == [check_comments.TEST_DOCSTRING]

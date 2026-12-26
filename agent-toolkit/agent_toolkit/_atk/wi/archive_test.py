@@ -7,7 +7,17 @@ import pytest
 
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import add_drafts, alerts, entries, filenames, frontmatter, listing, readiness
+from agent_toolkit._atk.wi import (
+    add_drafts,
+    alerts,
+    entries,
+    filenames,
+    frontmatter,
+    listing,
+    public_post_alerts,
+    readiness,
+    wait,
+)
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.entry_index import EntryIndex
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -154,6 +164,47 @@ def test_submission_history(tmp_path: Path, state: str, kind: str) -> None:
         assert alerts.existing_github_sources(notes, _REPO, entry_type="awi") == ({"issue:10"} if kind == "awi" else set())
         assert not alerts.existing_github_sources(notes, _REPO + "2")
         assert not alerts.existing_alert_keys(notes, _REPO + "2")
+
+
+def test_public_post_is_reported_once_after_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    posts = public_post_alerts
+    saved: list[str] = []
+
+    def save(_root: Path, *, messages: list[str], **_kwargs: object) -> None:
+        saved.extend(messages)
+
+    monkeypatch.setattr(posts, "_REPOS", ("repo",))
+    monkeypatch.setattr(posts, "_posts", lambda _repo: iter([("releases/1", {"body": "Qz"})]))
+    monkeypatch.setattr(posts.github_submission, "_github_api", lambda _endpoint: {"private": False})
+    monkeypatch.setattr(posts.config_settings, "load_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(
+        posts.config_settings, "repository_settings", lambda **_kwargs: {posts.model_price_alerts.DOTFILES_REPO: {}}
+    )
+    monkeypatch.setattr(posts.add, "add_entries", save)
+    now = datetime.datetime.fromisoformat(_DATE)
+    history = tmp_path / "state" / "public-posts" / "repo.json"
+    monkeypatch.setattr(posts.state_paths, "state_dir", lambda: tmp_path / "state")
+    assert posts.check(notes, now)
+    (report,) = saved
+
+    metadata: dict[str, object] = {"target_repo": "github.com/ak110/repo", "type": "uwi", "state": "adopted"}
+    path = _store(notes, _ID, metadata, report)
+    for archived in (False, True):
+        if archived:
+            _archive(notes, path, metadata)
+        history.unlink()
+        assert posts.check(notes, now)
+        assert saved == [report]
+
+
+def test_archived_report_is_refused_as_wait_target(tmp_path: Path) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    metadata: dict[str, object] = {"target_repo": _REPO, "type": "uwi", "state": "adopted", "question_type": "report"}
+    path = _store(notes, _ID, metadata, "# 報告: 完了\n")
+    before = wait._reports(notes, {_ID})
+    _archive(notes, path, metadata)
+    assert wait._reports(notes, {_ID}) == before == [_ID]
 
 
 def test_screen_lists_wi_archived_after_the_last_scan(tmp_path: Path) -> None:

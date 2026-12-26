@@ -1,8 +1,17 @@
 import pathlib
 import typing
+from collections.abc import Mapping
 
 from agent_toolkit._atk.wi import uwi_thread
-from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_PROCESSABLE_STATES, WI_TYPE_UWI, normalized_wi_type
+from agent_toolkit._atk.wi.constants import (
+    QUESTION_TYPE_REPORT,
+    WI_NEXT_STEP_KEY,
+    WI_NEXT_STEP_MISSING_KEY,
+    WI_PROCESSABLE_STATES,
+    WI_STATE_PROCESSING,
+    WI_TYPE_UWI,
+    normalized_wi_type,
+)
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._common import private_notes as _private_notes
@@ -52,6 +61,24 @@ def has_pending_user_post(text: str) -> bool:
         thread = uwi_thread.parse_or_none(body)
         return thread is not None and bool(thread.pending_user_posts())
     return _legacy_answered(text)
+
+
+def reply_unfinished(state: str, metadata: Mapping[str, object], text: str) -> bool:
+    """受け取りだけを返して担当が止まると、最後の投稿では答え終えたように見えるため、着手の状態と、担当が
+    止まって戻した印で判定する。伝言やWIへの受け取りの報告には、ユーザーの投稿がない。 pyfltr: allow-comment(判断の理由)
+    """
+    returned = WI_NEXT_STEP_MISSING_KEY in metadata or WI_NEXT_STEP_KEY in metadata
+    return (state == WI_STATE_PROCESSING or returned) and (is_report(text) or is_uwi_answered(text))
+
+
+def only_choices_pending(text: str) -> bool:
+    body = _thread_body(text)
+    thread = uwi_thread.parse_or_none(body) if body is not None else None
+    if thread is None or not (pending := thread.pending_user_posts()):
+        return False
+    index = thread.latest_question_index()
+    choices = () if index is None else thread.posts[index].choices
+    return {post.body.strip() for post in pending} <= {choice.label for choice in choices}
 
 
 def is_thread_text(text: str) -> bool:

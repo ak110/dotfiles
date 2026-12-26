@@ -21,21 +21,21 @@ def test_parse_bootstrap_failure_sources_without_io() -> None:
 def test_advance_state_builds_unique_candidates_and_resets_when_failures_stop() -> None:
     first, candidates = report.advance_state({}, [("実行", "code 3")])
     (key,) = first
-    assert first == {key: {"count": 1, "saved": False}}
+    assert first == {key: {"count": 1}}
     assert candidates == []
 
     second, candidates = report.advance_state(first, [("実行", "code 8"), ("実行", "code 10")])
-    assert second == {key: {"count": 2, "saved": False}}
+    assert second == {key: {"count": 2}}
     assert candidates == []
     assert report.advance_state(second, []) == ({}, [])
 
     third, candidates = report.advance_state(second, [("実行", "code 11"), ("実行", "code 9")])
-    assert third == {key: {"count": 3, "saved": False}}
+    assert third == {key: {"count": 3}}
     assert candidates == [(key, "実行", "code <number>")]
 
     saved = {key: {"count": 3, "saved": True}, "recovering-key": {"count": 5, "saved": True}}
     assert report.advance_state(saved, [("実行", "code 7")]) == (
-        {key: {"count": 4, "saved": True}},
+        {key: {"count": 4}},
         [(key, "実行", "code <number>")],
     )
     assert saved == {key: {"count": 3, "saved": True}, "recovering-key": {"count": 5, "saved": True}}

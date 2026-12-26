@@ -17,7 +17,7 @@ from agent_toolkit._common import display_time, message_format, user_utterance
 
 NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない。依頼の採否はオーケストレーターが決める）"
 RECEIPT_LINE = (
-    f"\n  - 受領時の操作: 指摘の原文と対応済みの範囲を確かめる。{user_utterance.CORRECTION_GUIDANCE}"
+    "\n  - 受領時の操作: 指摘の原文と対応済みの範囲を確かめる。{guidance}"
     "このIDの正式対応の結果か、残る工程・担当・再開条件を残してから処理済みにする"
     "（`agent-toolkit:process-loop`「交代とターンの返却」）。"
 )
@@ -73,10 +73,15 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
     if "uwi_answered" in item:
+        if item.get("held"):
+            guidance = "着手した担当がこの投稿にも返事を書くため、返事も担当の起動もしない（担当が止まれば、候補の表に出る）。"
+        else:
+            guidance = "" if item.get("choice_only") else user_utterance.launch_for_uwi(item["uwi_answered"])
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
-            f"atk wi show {item['uwi_answered']}で回答を読む。{user_utterance.CORRECTION_GUIDANCE}"
-            "そのうえで、回答を待っていた作業へ反映する。"
+            f"atk wi show {item['uwi_answered']}で回答を読む。"
+            + guidance
+            + "回答を待っていた作業への反映は、答えが決まってから行う。"
         )
     if "release" in item and "note" in item:
         return (
@@ -97,9 +102,9 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
                 line += f"外す条件: {item['until']}"
         if item.get("note"):
             line += f"\n  - {NOTE_HEADING}: {item['note']}"
-        return line + RECEIPT_LINE
+        return line + RECEIPT_LINE.format(guidance=user_utterance.launch_for_message(item["id"]))
     if "note" in item:
-        return f"{head} {NOTE_HEADING}: {item['note']}" + RECEIPT_LINE
+        return f"{head} {NOTE_HEADING}: {item['note']}" + RECEIPT_LINE.format(guidance=user_utterance.CORRECTION_GUIDANCE)
     if "audit" in item:
         return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
     if "notice" in item:

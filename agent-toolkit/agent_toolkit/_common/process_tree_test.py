@@ -333,6 +333,60 @@ def _fake_process(pid, ppid):
     return process
 
 
+def _unkillable_process(status, *, kill_error=None):
+    process = _fake_process(900001, 0)
+    process.status.return_value = status
+    process.terminate.side_effect = None
+    process.kill.side_effect = kill_error
+    process.name.return_value = "claude"
+    return process
+
+
+@pytest.mark.parametrize(
+    ("status", "kill_error", "allowed", "stopped"),
+    [
+        (psutil.STATUS_DISK_SLEEP, None, True, True),
+        (psutil.STATUS_DISK_SLEEP, None, False, False),
+        (psutil.STATUS_DISK_SLEEP, psutil.AccessDenied(900001), True, False),
+        (psutil.STATUS_RUNNING, None, True, False),
+    ],
+    ids=["kernel-wait", "not-allowed", "kill-refused", "running"],
+)
+def test_only_killed_processes_waiting_in_the_kernel_count_as_stopped(monkeypatch, status, kill_error, allowed, stopped):
+    monkeypatch.setattr(process_tree, "KERNEL_WAIT_SECONDS", 0.05)
+    process = _unkillable_process(status, kill_error=kill_error)
+    _mock_process_snapshot(monkeypatch, [])
+    pins = mock.Mock(retain=mock.Mock(return_value=True))
+    expected = [] if stopped else [process]
+    assert process_tree.stop_tree(process, pins=pins, timeout=0.2, allow_kernel_wait=allowed).residual == expected
+    assert process_tree.reclaim_processes([process], timeout=0.2, allow_kernel_wait=allowed) == expected
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsの停止に終了要求の猶予はない")
+@pytest.mark.parametrize(
+    ("status", "is_graced", "shortened"),
+    [(psutil.STATUS_DISK_SLEEP, True, True), (psutil.STATUS_DISK_SLEEP, False, False), (psutil.STATUS_SLEEPING, True, False)],
+    ids=["graced", "descendant", "sleeping"],
+)
+def test_grace_is_shortened_only_while_the_graced_process_waits_in_the_kernel(monkeypatch, status, is_graced, shortened):
+    clock = [0.0]
+    killed: list[float] = []
+    monkeypatch.setattr(process_tree.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(process_tree.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    process = _unkillable_process(status)
+
+    def kill() -> None:
+        killed.append(clock[0])
+        process.is_running.return_value = False
+
+    process.kill.side_effect = kill
+    _mock_process_snapshot(monkeypatch, [])
+    pins = mock.Mock(retain=mock.Mock(return_value=True))
+    graced = process if is_graced else _fake_process(900002, 0)
+    assert not process_tree.stop_tree(process, pins=pins, timeout=5, graced=graced).residual
+    assert (killed[0] < 2) is shortened
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="終了済み親のWindowsのカーネルハンドルを検証する")
 @pytest.mark.cpu_limit(
     4.75,

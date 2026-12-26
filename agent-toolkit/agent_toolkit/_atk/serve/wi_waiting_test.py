@@ -140,6 +140,39 @@ async def test_unconfirmed_replies_stay_waiting_until_user_confirms(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("final", ["reply", "note"])
+async def test_the_final_answer_in_a_report_without_user_posts_waits_for_the_user(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, final: str
+) -> None:
+    _disable_wi_git(monkeypatch)
+    name = "1-report.md"
+    path = wi_entry_files.entry_path(tmp_path, name)
+    thread = uwi_thread.new_report_thread("# 報告: 受け取りました\n\n調べます。\n\n発話の元: 伝言 msg-1")
+    data = {"state": "processing", "type": "uwi", "target_repo": "github.com/example/a", "question_type": "report"}
+    path.write_text(frontmatter.serialize_frontmatter(data, thread.render()), encoding="utf-8")
+    transitions.transition_entries(
+        tmp_path,
+        action="adopt",
+        filenames=[name],
+        now=datetime.datetime.now(datetime.UTC),
+        actor_is_agent=True,
+        closing_reply="原因は設定の誤りです。" if final == "reply" else None,
+        note="別のホストの担当が先に返事をした" if final == "note" else None,
+    )
+    client = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path)).test_client()
+
+    async def waiting() -> list[str]:
+        return [item["filename"] for item in (await (await client.get("/api/entries?view=waiting")).get_json())["entries"]]
+
+    assert await waiting() == ([name] if final == "reply" else [])
+    if final == "reply":
+        content = path.read_text(encoding="utf-8")
+        response = await client.post("/api/entries/confirm-reply", json={"filename": name, "expected_content": content})
+        assert await response.get_json() == {"changed": True}
+        assert await waiting() == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("answer", "waiting"), [("Aにすると何が変わりますか？", ["1-q.md"]), ("A", [])])
 async def test_closing_without_reply_keeps_only_free_text_posts_waiting(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answer: str, waiting: list[str]

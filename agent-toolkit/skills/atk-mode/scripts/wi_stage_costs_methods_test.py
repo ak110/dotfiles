@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import pathlib
+import typing
 from typing import Any
 
 import pytest
+from agent_toolkit._atk.lane_result import LaneResult
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 from wi_stage_costs_test import (
@@ -16,6 +18,7 @@ from wi_stage_costs_test import (
     WI_1,
     WI_2,
     _finalized,
+    _output,
     _register,
     _rollout,
     _run,
@@ -110,3 +113,104 @@ def test_period_table_shows_methods_whose_total_matches_roles(
     assert total("進め方", 2) == pytest.approx(total("役割", 1), abs=0.05)
     assert total("進め方", 2) > 0
     assert any(text.startswith("週900件の総額の見込み: ") for text in sections)
+
+
+def _submitted(at: str, phase: str, lane: str, branch: str | None, *treatments: str) -> dict[str, Any]:
+    return _output(
+        at,
+        {
+            "lane_id": lane,
+            "phase": phase,
+            "head": "a" * 40,
+            "branch": branch,
+            "treatments": list(treatments),
+            "report": f"/r/{lane}-{at}-{phase}.json",
+        },
+    )
+
+
+def _hand_over(homes: dict[str, pathlib.Path], *events: dict[str, Any], branch: str) -> None:
+    used = _usage(_at(2), 1_000_000, 1_000_001)
+    model = {"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}, "timestamp": _at(1)}
+    _rollout(homes["codex"], OTHER_LANE, [_started(_at(1)), model, used, *events])
+    path = homes["notes"] / "2026" / "12" / WI_2
+    path.write_text(path.read_text(encoding="utf-8").replace("feat/x", branch), encoding="utf-8")
+
+
+@pytest.mark.parametrize("entered", ["handoff/new", "handoff/other"])
+def test_handed_lane_is_counted_once_after_its_branch_enters(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], entered: str
+) -> None:
+    label = f"{WI_2}: 採用（`WI:`の行を持つコミット1件、状態 processing）"
+    returned = _submitted(_at(3), "submitted", "lane-b", "handoff/old", label)
+    again = _submitted(_at(4), "submitted", "lane-b", "handoff/new", label)
+    elsewhere = "20261206-000000-009.md"
+    _wi(homes["notes"], elsewhere, "adopted", _at(8))
+    mention = _output(_at(3), {"触れただけのWI": elsewhere})
+    _hand_over(homes, returned, mention, again, branch=entered)
+    report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+    counted = entered == "handoff/new"
+    lanes = {lane["lane_sessions"][0]: lane for lane in report["lanes"]}
+    assert set(lanes) == ({LANE, OTHER_LANE} if counted else {LANE})
+    assert report["api_cost"]["adopted"] == (2 if counted else 1)
+    methods = report["api_cost"]["methods"]["by_method"]
+    assert (methods["exec"]["adopted"], methods["merge"]["adopted"]) == ((3, 0) if counted else (2, 1))
+    assert report["api_cost"]["unassigned_adoptions"] == sorted([elsewhere] if counted else [elsewhere, WI_2])
+    if counted:
+        lane = lanes[OTHER_LANE]
+        assert (lane["wis"], lane["wi_count"], len(lane["integrations"])) == ([WI_2], 1, 1)
+        assert lane["total_tokens"] > 0
+        assert sum(mode["lanes"] for mode in report["modes"].values()) == 2
+
+
+def test_table_reads_handed_lanes_from_history(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
+    label = f"{WI_2}: 採用（`WI:`の行を持つコミット1件、状態 processing）"
+    _hand_over(homes, _submitted(_at(3), "submitted", "lane-b", "handoff/new", label), branch="handoff/new")
+    path = homes["notes"] / "2026" / "12" / WI_2
+    path.write_text(path.read_text(encoding="utf-8").replace(_at(8), "2026-12-07T08:00:00Z"), encoding="utf-8")
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    following = ("--since", "2026-12-07T00:00:00Z", "--until", "2026-12-08T00:00:00Z")
+    assert main(["period", *paths, "--wi-dir", str(homes["notes"]), *following, "--table"]) == 0
+    row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("| execの担当 |"))
+    assert row.split(" | ")[1] == "1"
+
+
+@pytest.mark.parametrize("phase", typing.get_args(LaneResult.model_fields["phase"].annotation))
+def test_every_lane_result_can_complete_a_lane(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], phase: str
+) -> None:
+    _hand_over(homes, _submitted(_at(3), phase, "lane-b", "handoff/new", f"{WI_2}: 採用"), branch="handoff/new")
+    report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+    assert OTHER_LANE in {session for lane in report["lanes"] for session in lane["lane_sessions"]}
+
+
+def test_unknown_adoption_of_handed_lanes_is_warned(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
+    _hand_over(homes, _submitted(_at(3), "submitted", "lane-b", "handoff/new", f"{WI_2}: 採用"), branch="handoff/new")
+    report = _run(homes, capsys, "period", *PERIOD)
+    assert any("渡したレーンを取り込みの集計から外した" in warning for warning in report["warnings"])
+
+
+def test_handoff_adopted_before_the_period_still_separates_lanes(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    earlier = "20261201-000000-001.md"
+    _wi(homes["notes"], earlier, "adopted", "2026-12-01T08:00:00Z")
+    path = homes["notes"] / "2026" / "12" / earlier
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("state:", "merge_branch: handoff/old\nstate:", 1), encoding="utf-8"
+    )
+    first = "30000000-0000-4000-8000-000000000001"
+    prompt = "所有登録: /state/lanes/x/lane-b.json\n"
+    role: dict[str, Any] = {"task_role": "exec.subagent.md", "launcher_session_id": ORCHESTRATOR, "prompt": prompt}
+    _register(homes["state"], first, created_at="2026-12-01T00:00:00+00:00", **role)
+    _register(homes["state"], OTHER_LANE, created_at="2026-12-06T00:00:00+00:00", **role)
+    old = "2026-12-01T01:00:00Z"
+    events = [
+        _started(old),
+        _usage(old, 1_000, 1_001),
+        _submitted(old, "submitted", "lane-b", "handoff/old", f"{earlier}: 採用"),
+    ]
+    _rollout(homes["codex"], first, events)
+    _hand_over(homes, _submitted(_at(3), "submitted", "lane-b", "handoff/new", f"{WI_2}: 採用"), branch="handoff/new")
+    report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+    assert [OTHER_LANE] in [lane["lane_sessions"] for lane in report["lanes"]]

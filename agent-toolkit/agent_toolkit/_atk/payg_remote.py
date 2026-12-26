@@ -82,18 +82,33 @@ def reserve(status: payg_budget.PaygBudgetStatus, amount: int, margin: int) -> s
         raise payg_spending.Refused(Check.AUTHORITY.explain("登録済み代表で共有財布の未計上の見込みを確認できない")) from exc
 
 
-def _issue(message: _Message) -> dict[str, Any]:
+def _own_status(message: _Message) -> payg_budget.PaygBudgetStatus:
+    engine = message.engine
+    account = payg_budget.parse_account(config_resolution.resolve_mutable_setting(payg_budget.account_setting_key(engine)))
+    budget = config_resolution.resolve_mutable_setting(payg_budget.budget_setting_key(engine))
+    if not account or account != message.account or payg_budget.parse_budget(budget) == 0:
+        raise ValueError(Check.AUTHORITY.explain("共有財布を許可していない"))
+    return payg_budget.check_payg_budget(engine, budget, account=account, now=datetime.datetime.now(datetime.UTC))
+
+
+def _issue(message: _Message, hosts: tuple[str, ...]) -> dict[str, Any]:
     spending = payg_spending.default()
-    if _id(spending.host) != message.members[0]:
+    own = _id(spending.host)
+    if own != message.members[0]:
         raise ValueError(Check.AUTHORITY.explain("共有財布の代表ではない"))
     path = state_paths.lock_dir() / "payg-issue.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
         acquire_lock(handle)
         try:
+            if _hosts() != hosts:
+                raise ValueError(Check.AUTHORITY.explain("共有財布の登録先が確認中に変わった"))
             query = message.model_copy(update={"op": "inspect"})
             observations = []
             for host in message.members:
+                if host == own:
+                    observations.append(spending.observe(_own_status(message), own, message.members))
+                    continue
                 item = payg_spending.Observation.model_validate_json(json.dumps(_call(host, query)))
                 if item.host != host or item.members != message.members or item.week != payg_budget.week_start_jst().date():
                     raise ValueError(Check.AUTHORITY.explain("登録先と共有財布の構成が一致しない"))
@@ -107,15 +122,11 @@ def _issue(message: _Message) -> dict[str, Any]:
 
 def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
     message = _Message.model_validate_json(json.dumps(payload))
-    engine = message.engine
-    account = payg_budget.parse_account(config_resolution.resolve_mutable_setting(payg_budget.account_setting_key(engine)))
-    budget = config_resolution.resolve_mutable_setting(payg_budget.budget_setting_key(engine))
-    if not account or account != message.account or payg_budget.parse_budget(budget) == 0:
-        raise ValueError(Check.AUTHORITY.explain("共有財布を許可していない"))
-    own = payg_budget.check_payg_budget(engine, budget, account=account, now=datetime.datetime.now(datetime.UTC))
-    if _members(payg_peers.shared_status(own, _hosts(), refresh=True)) != message.members:
+    own = _own_status(message)
+    hosts = _hosts()
+    if _members(payg_peers.shared_status(own, hosts, refresh=True)) != message.members:
         raise ValueError(Check.AUTHORITY.explain("共有財布の登録先が違う"))
     if message.op == "reserve":
-        return _issue(message)
+        return _issue(message, hosts)
     spending = payg_spending.default()
     return spending.observe(own, _id(spending.host), message.members).model_dump(mode="json")

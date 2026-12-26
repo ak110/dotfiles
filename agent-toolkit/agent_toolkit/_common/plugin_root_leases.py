@@ -158,15 +158,13 @@ def leased_areas() -> set[Path]:
     for path in _directory().glob("*.json"):
         if path.name.startswith("capability-"):
             continue
-        record = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
         if isinstance(record, dict) and isinstance(record.get("path"), str):
             areas.add(Path(record["path"]))
     return areas
-
-
-def release_plugin_root_use(area: Path) -> None:
-    with plugin_root_lock(area):
-        (_directory() / f"{_key(area)}-{os.getpid()}.json").unlink(missing_ok=True)
 
 
 def _record_is_live(record: typing.Any) -> bool:

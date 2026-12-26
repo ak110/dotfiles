@@ -164,7 +164,7 @@ def iter_entries(
     texts: EntryTexts | None = None,
     indexed: bool = False,
     on_undecodable: Callable[[pathlib.Path], None] | None = None,
-    archive_states: Iterable[str] = (),
+    archive_states: Iterable[str],
     archive_filter: Callable[[str, wi_archive.Record], bool] | None = None,
     since: datetime.datetime | None = None,
     until: datetime.datetime | None = None,

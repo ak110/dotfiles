@@ -181,32 +181,27 @@ def test_unconfirmed_subscription_status_uses_five_minute_ttl(
 
 
 @pytest.mark.parametrize(
-    ("environment", "expected_wait", "expected_cli_wait"),
+    ("environment", "expected"),
     [
-        ({"CLAUDECODE": "1", _MAIN_ENV: "1h"}, 1740.0, 1740.0),
-        ({"CLAUDECODE": "1", _MAIN_ENV: "5m"}, 270.0, 270.0),
-        ({_MAIN_ENV: "1h"}, 270.0, 270.0),
-        ({"CLAUDECODE": "1", _MAIN_ENV: "1h", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 240.0, 1740.0),
-        ({"CLAUDECODE": "1", _MAIN_ENV: "1h", "AGENT_TOOLKIT_OWNER_SESSION": "owner"}, 240.0, 1740.0),
-        ({"CLAUDECODE": "1", _MAIN_ENV: "5m", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 240.0, 270.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "1h"}, 1740.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "5m"}, 270.0),
+        ({_MAIN_ENV: "1h"}, 270.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "1h", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 1740.0),
     ],
-    ids=["1h", "5m", "unknown-host", "delegated-1h", "owner-1h", "delegated-5m"],
+    ids=["1h", "5m", "unknown-host", "delegated-1h"],
 )
-def test_wait_timeouts_follow_ttl_host_and_delegation(
-    monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], expected_wait: float, expected_cli_wait: float
+def test_wait_timeout_follows_ttl_and_host(
+    monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], expected: float
 ) -> None:
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     _forbid_auth_status(monkeypatch)
-    assert _wait_schedule.get_wait_timeout("main") == expected_wait
-    assert _wait_schedule.get_cli_wait_timeout("main") == expected_cli_wait
+    assert _wait_schedule.get_cli_wait_timeout("main") == expected
 
 
 def test_rejects_unknown_request_bucket() -> None:
     with pytest.raises(ValueError, match="未対応のrequest bucket"):
         _wait_schedule.get_prompt_cache_ttl("worker")
-    with pytest.raises(ValueError, match="未対応のrequest bucket"):
-        _wait_schedule.get_wait_timeout("worker")
 
 
 # test-copy-contract: 待機値が独立したホスト上限1800秒とTTL3600秒を下回り、ホスト先行打切りとキャッシュ満了を防ぐ制約を見る。

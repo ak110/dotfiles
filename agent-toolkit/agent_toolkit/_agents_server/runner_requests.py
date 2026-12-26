@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     effort_control,
     manager_start,
     opening_guard,
+    operation_results,
     peer_sessions,
     result_projection,
     runner_answers,
@@ -134,6 +135,7 @@ class RequestHandler:
             conv_id=self.conv_id,
             opening=self.opening,
             row=self.row(session),
+            cwd=session.cwd,
             resume=_CODEC.encode(SessionResumeState.from_session(session)),
             engine_pid=None if executor is None else executor.pid,
             engine_start=None if executor is None else executor.create_time,
@@ -233,7 +235,11 @@ class RequestHandler:
         try:
             response = await self._launch(message_id, launch)
         except Exception as error:  # noqa: BLE001 -- 失敗は起動した側へ返す
-            _LOG.warning("runner_start_failed agent=%s error=%s", self.agent_id, type(error).__name__)
+            if not isinstance(error, ActionableError) or operation_results.failure_result(error) not in {
+                "invalid_input",
+                "authorization_denied",
+            }:
+                _LOG.warning("runner_start_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._close({message_id: {"error": runner_answers.error_payload(error)}})
             return
         self._opened(message_id, response, self.agent["cwd"])
@@ -315,9 +321,7 @@ class RequestHandler:
                 if session.result_available:
                     self.yields = True
                     return
-                previous = json.loads(agents_db.message(self.connection, message_id)["body"])["previous"]
-                answers = {message_id: {"error": runner_answers.error_payload(error)}}
-                agents_db.update(self.connection, self.agent_id, caller=previous["caller"], answers=answers)
+                agents_db.answer(self.connection, message_id, {"error": runner_answers.error_payload(error)})
                 return
         self.yields = True
 

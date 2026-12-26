@@ -47,6 +47,9 @@
     "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "5",
     "CLAUDE_CODE_NO_FLICKER": "1",
     "CLAUDE_CODE_SCROLL_SPEED": "3",
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "grep.patternType",
+    "GIT_CONFIG_VALUE_0": "basic",
     "MCP_TIMEOUT": "120000",
     "PLAYWRIGHT_MCP_OUTPUT_DIR": "__HOME__/.cache/playwright-mcp"
   },

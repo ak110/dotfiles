@@ -31,6 +31,10 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
         record.update(values)
         (records / f"{label}.json").write_text(json.dumps(record), encoding="utf-8")
 
+    normal, late = (f"20261215-000000-{index:03d}.md" for index in (6, 7))
+    slow, slower = (f"20261215-000000-{index:03d}.md" for index in (8, 9))
+    write("lane-16", [normal, late])
+    write("lane-17", [slow, slower])
     write("lane-01", [held])
     write("lane-02", [running])
     write("lane-03", [vacant], common_dir=str(tmp_path / "foreign"))
@@ -78,12 +82,16 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     assigned = progress_evidence.Assignments(
         complete=True,
         lane_records={
+            (repo.key, "batch"): progress_evidence.LaneEvidence("lane-16", frozenset({normal, late})),
+            (repo.key, "long"): progress_evidence.LaneEvidence("lane-17", frozenset({slow, slower})),
             (repo.key, "running-session"): progress_evidence.LaneEvidence("lane-02", frozenset({running})),
             (repo.key, "wrong-session"): progress_evidence.LaneEvidence("lane-04", frozenset({foreign_live})),
             (repo.key, "old-processed-session"): progress_evidence.LaneEvidence("lane-05", frozenset({released})),
             (repo.key, "old-recovered-session"): progress_evidence.LaneEvidence("lane-06", frozenset({released})),
         },
         lane_worktrees={
+            (repo.key, "batch"): tmp_path / "lane-16",
+            (repo.key, "long"): tmp_path / "lane-17",
             (repo.key, "running-session"): tmp_path / "lane-02",
             (repo.key, "wrong-session"): tmp_path / "lane-04",
             (repo.key, "old-processed-session"): tmp_path / "lane-05",
@@ -93,9 +101,18 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     observed = progress_findings.ScopeEvidence(
         ready=set(),
         unassigned=set(),
-        live_lanes={"running-session", "wrong-session", "old-processed-session", "old-recovered-session"},
+        live_lanes={"batch", "long", "running-session", "wrong-session", "old-processed-session", "old-recovered-session"},
         unattended=(),
-        overruns=(tuple((wi, 50, 10, 3) for wi in (held, vacant, running, released, foreign_live)), ()),
+        overruns=(
+            (
+                *((wi, 50, 10, 3) for wi in (held, vacant, running, released, foreign_live)),
+                (normal, 11, 10, 3),
+                (late, 20, 10, 3),
+                (slow, 21, 10, 3),
+                (slower, 29, 10, 3),
+            ),
+            (),
+        ),
     )
     monkeypatch.setattr(assignments, "lanes_root", lambda: root)
     monkeypatch.setattr(progress_status.listing, "status_snapshot", lambda *_args, **_kwargs: queue)
@@ -117,6 +134,8 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
 
     snapshot = json.loads(status_as_agent(True))
     rows = {row["wi"]: row for row in snapshot["attention"] if row["kind"] == "time_overrun"}
+    longest = rows.pop(slower)
+    assert (longest["batch_size"], longest["elapsed_seconds"]) == (2, 29)
     assert rows.keys() == {held, vacant, running, released, foreign_live}
     assert rows[held]["lanes"] == [{"lane": "lane-01", "session_id": "fixture-owner", "state": "retained"}]
     assert rows[running]["lanes"] == [{"lane": "lane-02", "session_id": "running-session", "state": "active"}]
@@ -126,6 +145,7 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     assert {(row["elapsed_seconds"], row["median_seconds"]) for row in rows.values()} == {(50, 10)}
 
     text = status_as_agent(False)
+    assert f"{slower}（経過29秒、中央値10秒×2件、lane-17）" in text
     assert f"{held}（経過50秒、中央値10秒、lane-01（保持登録・稼働未確認））" in text
     assert f"{running}（経過50秒、中央値10秒、lane-02）" in text
     expected = "レーン未確認" if broken else "レーンなし"

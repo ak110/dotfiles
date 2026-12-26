@@ -138,6 +138,17 @@ def _run(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], *
     return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
+def test_claude_config_dir_selects_projects(dataset, monkeypatch, capsys):
+    claude, codex, repo = dataset
+    projects = claude.rename(claude.parent / "projects")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(projects.parent))
+    args = ["--codex-sessions-dir", str(codex), "--private-notes", str(repo), "--since", "2026-10-05", "--until", "2026-10-12"]
+    assert run_script.dispatch(argparse.Namespace(script_name="cost-metrics", script_args=args)) == 0
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert events[-1]["scan_roots"]["claude"] == str(projects)
+    assert events[0]["root_session_count"]["process-wi"] == 1
+
+
 def test_weekly_metrics(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
     events = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-13")
     first, second = [event for event in events if event["kind"] == "cost-metrics-week"]

@@ -161,10 +161,15 @@ def candidates(
             warnings.append(warning)
     if effective_mode != "exclude" and "payg" in api_files and "payg" not in order:
         budget = payg_budget_status("claude")
-        if budget.budget_usd is not None and budget.budget_usd > 0:
-            diagnostics.append(
-                f"payg: 今週の推定使用額(${budget.used_usd:.2f})が上限(${budget.budget_usd:.2f})に達しているため除外"
-            )
+        committed = budget.used_usd + budget.reserved_usd + budget.margin_usd
+        if not budget.allowed and budget.budget_usd:
+            if committed >= budget.budget_usd:
+                diagnostics.append(
+                    f"payg: 今週の推定使用額(実行中の見込みを含めて${committed:.2f})が"
+                    f"上限(${budget.budget_usd:.2f})に達しているため除外"
+                )
+            elif budget.requires_shared_authority:
+                diagnostics.append("payg: 予算を共有する端末の使用額を確認できないため除外")
     isolation = isolation_env_files()
     connections: list[Connection] = []
     for kind in order:

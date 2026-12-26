@@ -57,20 +57,29 @@ def archive_review(
     if not match or table.is_symlink() or not table.is_file():
         raise ValueError(Check.DATA.explain(f"レビュー表は通常ファイルにしてください: {table}"))
     sources = plans_bundle.member_files(table)
+    snapshots = plans_storage.working_snapshots(sources)
+    contents = {source.name: snapshots[source][1] for source in sources}
     with git_sync.repo_lock(notes, timeout=lock_timeout):
         sync = not skip_push and git_sync.has_remote(notes)
         if sync:
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
+        git_sync.ensure_not_rebasing(notes)
         relative = _saved_relative(notes, directory, table)
-        destination = locations.saved_plan_path(notes, directory, relative).parent
-        present = tuple(path for source in sources if (path := destination / source.name).is_file() and not path.is_symlink())
-        pathspecs = [plans_bundle.as_relative_notes_path(path, notes) for path in present]
-        if present and not git.output(["--literal-pathspecs", "status", "--porcelain", "--", *pathspecs], notes):
-            plans_storage.update_saved_bundle(destination, present, plans_storage.bundle_contents(sources))
-        saved, snapshots = plans_storage.copy_working_bundle(notes, relative, sources, directory=directory)
-        paths = tuple(plans_bundle.as_relative_notes_path(path, notes) for path in saved)
-        git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", paths, skip_push=skip_push)
+        saved_table = locations.saved_plan_path(notes, directory, relative)
+        members = tuple(saved_table.with_name(name) for name in plans_bundle.member_names(table.name))
+        plans_storage.require_regular(notes, members)
+        present = tuple(path for path in members if path.is_file())
+        _require_committed(notes, [path for path in present if contents.get(path.name) != path.read_bytes()])
+        saved_table.parent.mkdir(parents=True, exist_ok=True)
+        plans_storage.update_saved_bundle(saved_table.parent, present, contents)
+        paths = tuple(
+            plans_bundle.as_relative_notes_path(path, notes) for path in members if path in present or path.name in contents
+        )
+        # 前回の保存がコミットの前に止まると、消した付属はどちらにも残らないため、対象は両方にないものも渡す。
+        # pyfltr: allow-comment(判断の理由)
+        targets = [plans_bundle.as_relative_notes_path(path, notes) for path in members]
+        git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", targets, skip_push=skip_push)
         if sync and not git_sync.remote_contains_head(notes):
             raise WebInputError(
                 Check.MISTAKE.explain("レビュー表のコミットがリモートブランチへ到達していません"),
@@ -82,6 +91,16 @@ def archive_review(
             pathlib.Path(table.name),
         )
     return {"kind": "wi-review", "plan_file": relative.as_posix(), "paths": paths, "synced": sync}
+
+
+def _require_committed(notes: pathlib.Path, replaced: list[pathlib.Path]) -> None:
+    for path in replaced:
+        pathspec = plans_bundle.as_relative_notes_path(path, notes)
+        if git.output(["--literal-pathspecs", "status", "--porcelain", "--", pathspec], notes):
+            raise WebInputError(
+                plans_bundle.SAVED_BUNDLE_CONFLICT_MESSAGE.format(destination=path),
+                next_action=plans_bundle.SAVED_BUNDLE_CONFLICT_NEXT_ACTION,
+            )
 
 
 def _saved_relative(notes: pathlib.Path, directory: locations.PlanDirectory, table: pathlib.Path) -> pathlib.Path:

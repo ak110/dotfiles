@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import pathlib
 import time
 
@@ -54,6 +55,18 @@ def test_public_form_round_trips_without_bodies(monkeypatch: pytest.MonkeyPatch,
     assert quota_failure.from_public(public) == failure
     text = repr(public)
     assert samples.WEEKLY_LIMIT_MESSAGE not in text and "credit balance" not in text.casefold(), "本文を含めない"
+
+
+def test_earliest_reset_is_chosen_across_time_zones() -> None:
+    earliest = "2026-12-26T10:00:00+09:00"
+    details = {
+        name: {"reason": quota_failure.USAGE_LIMIT, "waits": True, "resetsAt": stamp}
+        for name, stamp in (("subscription", "2026-12-26T02:00:00Z"), ("credits", earliest))
+    }
+    failure = quota_failure.classify({quota_failure.CONNECTION_DETAILS_KEY: details})
+    assert failure is not None
+    assert failure.resets_at == earliest
+    assert failure.resets() == datetime.datetime.fromisoformat(earliest).timestamp()
 
 
 def test_waiting_connection_decides_waiting_until_its_reset(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

@@ -70,7 +70,6 @@ pyfltr: allow-comment(判断の理由)
 class Admission:
     candidate: ModelCandidate
     blocked: backends.StartCandidateUnavailable | None
-    agy_subscription_exhausted: bool = False
     review_at: datetime.datetime | None = None
     cause: Literal["pace", "reached"] | None = None
     payment: _config_resolution.PaygMode | Literal["recorded"] = "all"
@@ -183,16 +182,13 @@ def _claude_block(candidate: ModelCandidate, model_type: str, *, new_work: bool,
     return Admission(candidate, blocked, review_at=review_at, cause="reached" if decision.reason == "reached" else "pace")
 
 
-def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
-    if _config_resolution.agy_payment(model) != "subscription":
-        return False
+def check_antigravity_quota(model: str | None) -> None:
+    if _config_resolution.agy_payments(model) != ("subscription",):
+        return
     now = datetime.datetime.now(datetime.UTC)
     resets_at = antigravity_usage.antigravity_exhausted_until(model, now=now.timestamp())
-    credits = _config_resolution.agy_credits_ready(model)
     if resets_at is None:
-        return credits and recorded is not None and candidate_exclusions.quota_exclusion("agy", recorded)
-    if credits:
-        return True
+        return
     until = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
     raise backends.StartCandidateUnavailable(antigravity_cli.describe_quota("観測残量0%", until), retain_until=until)
 
@@ -201,7 +197,6 @@ def judge(
     candidate: ModelCandidate,
     model_type: str,
     *,
-    launch_kind: LaunchKind = "delegate",
     new_work: bool,
     entry: Entry = "start",
     env: Mapping[str, str] | None = None,
@@ -228,9 +223,7 @@ def judge(
             review_at = None if blocked is None else _timestamp(codex_weekly_reserve.block_reset())
             return Admission(candidate, blocked, review_at=review_at)
         if engine == "agy":
-            now = datetime.datetime.now(datetime.UTC)
-            recorded = candidate_exclusions.current_reasons(model_type, launch_kind, now=now).get(candidate)
-            return Admission(candidate, None, agy_subscription_exhausted=check_antigravity_quota(candidate[1], recorded))
+            check_antigravity_quota(candidate[1])
     except backends.StartCandidateUnavailable as error:
         return Admission(candidate, error)
     return Admission(candidate, None)
@@ -248,22 +241,20 @@ async def check(
     candidate: ModelCandidate,
     model_type: str,
     *,
-    launch_kind: LaunchKind = "delegate",
     new_work: bool,
     entry: Entry = "start",
     env: Mapping[str, str] | None = None,
-) -> bool:
+) -> None:
     if candidate[0] == "claude":
         await run_file_operation(check_claude_quota, model_type, new_work=new_work, entry=entry, env=env)
-        return False
+        return
     if candidate[0] == "codex" and not (entry == "direct" and env is not None and codex_connection.api_key_login(env)):
         await codex_weekly_reserve.check_start(model_type, direct=entry == "direct")
-        return False
+        return
     admission = await run_file_operation(
         judge,
         candidate,
         model_type,
-        launch_kind=launch_kind,
         new_work=new_work,
         entry=entry,
         env=env,
@@ -272,7 +263,6 @@ async def check(
     )
     if admission.blocked is not None:
         raise admission.blocked
-    return admission.agy_subscription_exhausted
 
 
 def claude_subscription_block(model_type: str, *, new_work: bool) -> backends.StartCandidateUnavailable | None:
@@ -304,7 +294,11 @@ type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list
 
 def payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
     engines = {engine for engine in {candidate[0] for candidate in candidates} if payg_launch.available(engine, model_type)}
-    return [candidate for candidate in candidates if candidate[0] in engines]
+    return [
+        candidate
+        for candidate in candidates
+        if candidate[0] in engines or candidate[0] == "agy" and _config_resolution.agy_payg_ready(candidate[1])
+    ]
 
 
 def trial_passes(
@@ -424,9 +418,8 @@ def evaluate(
             if (stopped := _connection_refusal(candidate, model_type, payment, held)) is not None:
                 refused.setdefault(candidate, stopped)
                 continue
-            choice = None if connection_limit.current() is not None else (model_type, candidate)
-            with _config_resolution.payg_mode_scope(mode, choice):
-                result = judge(candidate, model_type, launch_kind=launch_kind, new_work=new_work)
+            with _config_resolution.payg_mode_scope(mode):
+                result = judge(candidate, model_type, new_work=new_work)
             result = dataclasses.replace(result, payment=payment)
             if result.blocked is None:
                 admitted[candidate] = result

@@ -160,6 +160,76 @@ def test_old_checkout_and_recovery(
     assert _read(capsys.readouterr().out)["先行適用"][_PATH]["rule"] == "集計時刻を書く"
 
 
+@pytest.mark.parametrize("overlap", ["saved-while-matching", "matched-by-another", "withdrawn"])
+def test_saves_by_other_processes_are_not_reported_as_a_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], overlap: str
+) -> None:
+    other = "2026/12/20261213-111111-002.md"
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
+    notes = git_repository.init_repository(tmp_path / "notes", files={_PATH: body}, commit_message="原稿")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    payload = json.dumps({"session_id": overlap, "tool_name": "Read", "tool_input": {"file_path": "README.md"}})
+
+    def observe() -> str:
+        dispatch.main(payload)
+        return capsys.readouterr().out
+
+    def save(text: str) -> None:
+        (notes / other).write_text(text, encoding="utf-8")
+        git_repository.commit_all(notes, "別の担当の保存")
+
+    assert _PATH in _read(observe())["先行適用"]
+    if overlap == "withdrawn":
+        save(body.replace("集計日", "締め日"))
+        provisional.current(notes, "")
+        git_repository.run_git(notes, "reset", "--keep", "HEAD^")
+        assert "AWIの先行適用" not in observe()
+        return
+    read = provisional._head  # noqa: SLF001
+    reads: list[str] = []
+
+    def head(root: pathlib.Path) -> str:
+        value = read(root)
+        reads.append(value)
+        if len(reads) == 1:
+            save(body.replace("集計日", "締め日"))
+            if overlap == "matched-by-another":
+                provisional.current(notes, "")
+        return value
+
+    monkeypatch.setattr(provisional, "_head", head)
+    delivered = observe()
+    assert "照合できません" not in delivered
+    assert list(_read(delivered)["先行適用"]) == [other]
+    assert "AWIの先行適用" not in observe()
+
+
+def test_endless_saves_keep_the_delivered_policies_and_unreadable_notes_are_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
+    notes = git_repository.init_repository(tmp_path / "notes", files={_PATH: body}, commit_message="原稿")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    payload = json.dumps({"session_id": "endless", "tool_name": "Read", "tool_input": {"file_path": "README.md"}})
+    dispatch.main(payload)
+    assert _PATH in _read(capsys.readouterr().out)["先行適用"]
+    git_repository.run_git(notes, "commit", "--quiet", "--allow-empty", "-m", "別の保存")
+    read = provisional._head  # noqa: SLF001
+
+    def head(root: pathlib.Path) -> str:
+        value = read(root)
+        git_repository.run_git(notes, "commit", "--quiet", "--allow-empty", "-m", "続く保存")
+        return value
+
+    with monkeypatch.context() as patched:
+        patched.setattr(provisional, "_head", head)
+        dispatch.main(payload)
+    assert "AWIの先行適用" not in capsys.readouterr().out
+    (notes / ".git" / "HEAD").write_text("壊れた参照\n", encoding="utf-8")
+    dispatch.main(payload)
+    assert "照合できません" in capsys.readouterr().out
+
+
 def test_unchanged_head_is_checked_without_git(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
     notes = git_repository.init_repository(tmp_path / "notes", files={_PATH: body}, commit_message="原稿")

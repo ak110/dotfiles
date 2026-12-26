@@ -17,6 +17,7 @@ from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, send_delivery_ids
 from agent_toolkit._common.next_action import with_next_action
 lazy from agent_toolkit._agents_server import agent_operations, direct, operation_results
+lazy from agent_toolkit._atk import launch_refresh
 
 TOOLS = {
     "start": "start",
@@ -56,7 +57,8 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     call = tool_call_metrics.Call.start(None, tool)
     outcome: tool_call_metrics.Result = "unexpected_error"
     try:
-        result = asyncio.run(_until_terminated(_perform(operation_results.OperationRequest(tool, arguments), environment)))
+        with launch_refresh.waiting("leave"):
+            result = asyncio.run(_until_terminated(_perform(operation_results.OperationRequest(tool, arguments), environment)))
         outcome = result.result
     except asyncio.CancelledError:
         outcome = "cancelled"
@@ -100,10 +102,12 @@ def _load_arguments(args: argparse.Namespace, tool: str) -> dict[str, Any]:
             args.error_parser.error(
                 with_next_action(f"--prompt-fileをUTF-8で読めません: {error}", "UTF-8で保存した本文のファイルを指定する")
             )
+    written = _json_arguments(args)
+    if (broken := tool_arguments.check_text({**written, **given}, tool_arguments.OPERATIONS[tool])) is not None:
+        args.error_parser.error(broken)
     if tool == "start_submit":
         identifier = given.pop("request_id", None)
         given = {**({"request_id": identifier} if identifier else {}), **({"arguments": given} if given else {})}
-    written = _json_arguments(args)
     if not (merged := {**written, **given}):
         args.error_parser.error(with_next_action("引数がない", "`--help`で引数を確かめて指定する"))
     return merged

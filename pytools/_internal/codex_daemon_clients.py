@@ -155,7 +155,9 @@ def _mark_executor(clients: tuple[Client, ...]) -> tuple[Client, ...]:
 
 def _linux_clients(daemon_pid: int) -> tuple[Client, ...]:
     inodes = _socket_inodes(daemon_pid)
-    rows = [line.split() for line in _PROC_NET_UNIX.read_text(encoding="ascii").splitlines()[1:]]
+    rows = [
+        line.split(maxsplit=7) for line in _PROC_NET_UNIX.read_text(encoding="utf-8", errors="surrogateescape").splitlines()[1:]
+    ]
     listening = {row[7] for row in rows if len(row) >= 8 and row[5] == _UNIX_LISTEN and row[6] in inodes}
     if not listening:
         raise ValueError(f"デーモンの待ち受けソケットが見つからない: pid={daemon_pid}")
@@ -205,7 +207,7 @@ def _process_clients() -> tuple[Client, ...]:
     for process in codex_processes.codex_processes():
         # `codex-medium`などのラッパーは実体の`codex`を子として起動し、デスクトップアプリの
         # `codex-windows-sandbox-service`は接続しないため、実体の実行名だけを数える。 pyfltr: allow-comment(外部制約)
-        if process.role != "session" or process.label.split(" ", 1)[0] not in _CLIENT_EXECUTABLES:
+        if process.role != "session" or process.label.split(" ", 1)[0].lower() not in _CLIENT_EXECUTABLES:
             continue
         try:
             arguments = psutil.Process(process.pid).cmdline()

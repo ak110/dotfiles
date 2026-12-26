@@ -32,7 +32,13 @@ lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 
 def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
-    if delegated_session.is_delegated(os.environ) or payload.get("agent_id"):
+    # 評価の被験は実在しない場所をprivate-notesとして受け取るため、実際の振り返りを始めると必ず失敗する。
+    # pyfltr: allow-comment(判断の理由)
+    if (
+        delegated_session.is_delegated(os.environ)
+        or delegated_session.is_evaluation_subject(os.environ)
+        or payload.get("agent_id")
+    ):
         return None
     event = payload.get("hook_event_name")
     target_repo = None

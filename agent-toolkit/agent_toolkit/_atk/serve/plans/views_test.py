@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import os
 import pathlib
 import types
 import typing
@@ -491,21 +492,41 @@ def test_search_keeps_real_matches_when_a_candidate_disappears(monkeypatch, tmp_
     root = tmp_path
     (root / "wanted.md").write_text("match", encoding="utf-8")
     (root / "vanished.md").write_text("match", encoding="utf-8")
-    original = types.SimpleNamespace(read=pathlib.Path.read_text, walk=pathlib.Path.walk)
+    (root / "child").mkdir()
+    original = types.SimpleNamespace(read=pathlib.Path.read_text, scan=os.scandir)
 
     def read(path, **kwargs):
         if deleted == "file" and path.name == "vanished.md":
             raise FileNotFoundError("after stat")
         return original.read(path, **kwargs)
 
-    def walk_with_race(path, *, on_error=None, **kwargs):
-        if deleted == "directory" and path == root and on_error is not None:
-            on_error(FileNotFoundError("deleted child"))
-        yield from original.walk(path, on_error=on_error, **kwargs)
+    def scan_with_race(path):
+        if deleted == "directory" and pathlib.Path(path).name == "child":
+            raise FileNotFoundError("deleted child")
+        return original.scan(path)
 
     monkeypatch.setattr(pathlib.Path, "read_text", read)
-    monkeypatch.setattr(pathlib.Path, "walk", walk_with_race)
+    monkeypatch.setattr(plan_viewer_files.os, "scandir", scan_with_race)
     result = plan_viewer_files.search_root(root, "match", strict_io=True)
     assert "wanted.md" in result
     if deleted == "file":
         assert "vanished.md" not in result
+
+
+def test_strict_search_does_not_enter_dot_directories(monkeypatch, tmp_path):
+    (tmp_path / "wanted.md").write_text("match", encoding="utf-8")
+    for name in (".git", "unreadable"):
+        (tmp_path / name).mkdir()
+    refused = {".git"}
+    scan = os.scandir
+
+    def scan_with_refusal(path):
+        if pathlib.Path(path).name in refused:
+            raise PermissionError("denied")
+        return scan(path)
+
+    monkeypatch.setattr(plan_viewer_files.os, "scandir", scan_with_refusal)
+    assert plan_viewer_files.search_root(tmp_path, "match", strict_io=True) == {"wanted.md"}
+    refused.add("unreadable")
+    with pytest.raises(PermissionError):
+        plan_viewer_files.search_root(tmp_path, "match", strict_io=True)

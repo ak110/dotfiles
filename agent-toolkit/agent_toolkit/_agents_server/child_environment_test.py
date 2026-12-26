@@ -164,6 +164,33 @@ def test_slot_priority_requires_exec_role_and_ci_fix_input_line() -> None:
     assert delegated_session.launch_environment("役割: レーン実行タスク（exec）\n- `担当種別: CI修正担当`の時\n") == {}
 
 
+@pytest.mark.parametrize(("user", "expected"), [(None, "2"), ("8", "8")], ids=["user-unset", "user-set"])
+@pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
+@pytest.mark.asyncio
+async def test_agents_limit_the_threads_of_their_static_checks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, user: str | None, expected: str
+) -> None:
+    captured: dict[str, str] = {}
+
+    async def spawn(*_args: Any, **kwargs: Any) -> Any:
+        captured.update(kwargs["env"])
+        raise OSError("起動境界で停止")
+
+    if user is None:
+        monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+    else:
+        monkeypatch.setenv("RAYON_NUM_THREADS", user)
+    if engine == "claude":
+        captured = {**os.environ, **claude._build_options(str(tmp_path), "model", "high").env}
+    elif engine == "agy":
+        captured = cli_turn._child_env(None, "作業")
+    else:
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+        with pytest.raises(codex.AppServerError, match="failed to start"):
+            await codex.JsonRpcProcess(_ignore_message, _ignore_message).start()
+    assert captured["RAYON_NUM_THREADS"] == expected
+
+
 def test_inherited_drops_a_distribution_pythonpath_from_the_caller(tmp_path: pathlib.Path) -> None:
     distribution = tmp_path / "agents-server-plugin-root" / "agent-toolkit"
     (distribution / "agent_toolkit").mkdir(parents=True)

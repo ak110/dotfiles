@@ -4,7 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import filelock
 import psutil
@@ -131,7 +131,7 @@ def uses_shared_tools() -> bool:
             args = proc.cmdline()
         except psutil.NoSuchProcess, psutil.AccessDenied:
             continue
-        if Path(proc.info["exe"] or "").is_relative_to(root):
+        if PureWindowsPath(proc.info["exe"] or "").is_relative_to(PureWindowsPath(root)):
             continue
         if any("pytools.desktop_commander_mcp" in arg or "supergateway" in arg or "run_bridge.pyw" in arg for arg in args):
             return True
@@ -140,13 +140,18 @@ def uses_shared_tools() -> bool:
 
 def collect(pythonw: Path | None) -> None:
     root = runtime_root()
-    live = {pythonw.parent} if pythonw else set()
+    if not root.is_dir():
+        return
+    live = {PureWindowsPath(pythonw).parent} if pythonw else set()
     for proc in psutil.process_iter(["exe"]):
         if proc.info["exe"]:
-            live.add(Path(proc.info["exe"]).parent)
+            live.add(PureWindowsPath(proc.info["exe"]).parent)
     for path in root.iterdir():
-        if path in live or not re.fullmatch("[0-9a-f]{20}", path.name) or path.is_junction() or path.is_symlink():
+        if PureWindowsPath(path) in live or not re.fullmatch("[0-9a-f]{20}", path.name) or common.is_link_like(path):
             continue
         if (path / "Lib/site-packages/pytools/desktop_commander_mcp/_launch.py").is_file():
             with private_directory.temporary(root, ".mcp-") as temporary:
-                path.rename(temporary / "unused")
+                try:
+                    path.rename(temporary / "unused")
+                except OSError:
+                    continue

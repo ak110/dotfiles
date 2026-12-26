@@ -121,7 +121,7 @@ def test_setup_does_not_rewrite_matching_unit(tmp_path: pathlib.Path, monkeypatc
 
     monkeypatch.setattr(common, "run_subprocess", _recording(commands, stable=True))
     monkeypatch.setattr(common, "atomic_write_text", unexpected_write)
-    assert systemd_user_unit.setup(
+    assert not systemd_user_unit.setup(
         unit_path=unit,
         executable_path=executable,
         unit_content="unit\n",

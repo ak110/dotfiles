@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import logging
 import subprocess
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass, field
+from typing import Literal
 
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._common.async_operations import finish_task
@@ -20,6 +23,12 @@ LAUNCH_RETRY_SECONDS = 120.0
 LAUNCH_REFRESH_ERRORS = (OSError, RuntimeError, ValueError, StopIteration, subprocess.TimeoutExpired)
 _LAUNCH_PRODUCTS = {"claude": "Claude", "codex": "Codex", "agy": "agy"}
 type _LaunchKey = tuple[str, str, str]
+
+# 観測が古いほど、その間に使った分を見落として止めるべき起動を通すため、待たずに使う観測の古さを限る。
+# 5時間の枠より十分短く、起動の続く間の観測の間隔より長い値にした。 pyfltr: allow-comment(判断の理由)
+RECENT_SECONDS = 3600.0
+type Waiting = Literal["wait", "leave", "background"]
+_WAITING: contextvars.ContextVar[Waiting] = contextvars.ContextVar("launch_refresh_waiting", default="wait")
 
 
 @dataclass
@@ -37,8 +46,53 @@ class _AsyncLaunchFlight:
 _LAUNCH_GUARD = threading.Lock()
 _LAUNCH_FAILED_AT: dict[_LaunchKey, float] = {}
 _LAUNCH_SKIP_LOGGED: set[_LaunchKey] = set()
+_LATER: set[tuple[str, _LaunchKey | None]] = set()
 _LAUNCH_FLIGHTS: dict[_LaunchKey, _LaunchFlight] = {}
 _ASYNC_LAUNCH_FLIGHTS: dict[tuple[asyncio.AbstractEventLoop, _LaunchKey], _AsyncLaunchFlight] = {}
+
+
+@contextlib.contextmanager
+def waiting(mode: Waiting) -> Generator[None]:
+    """起動してよいと直近の観測で決められる時に、取り直しをどうするかを決める。
+
+    `leave`は、判定の後すぐに終わり、続けて担当のプロセスが同じ判定をする呼び出し元が使う。
+    `background`は、ターンの間動き続ける担当のプロセスが使う。 pyfltr: allow-comment(判断の理由)
+    """
+    token = _WAITING.set(mode)
+    try:
+        yield
+    finally:
+        _WAITING.reset(token)
+
+
+def usable_without_waiting(observed_at: object) -> bool:
+    return (
+        _WAITING.get() != "wait"
+        and not usage_refresh.refresh_disabled()
+        and isinstance(observed_at, (int, float))
+        and 0 <= time.time() - observed_at <= RECENT_SECONDS
+    )
+
+
+def refresh_later(product: str, fetch: Callable[[], object]) -> None:
+    if _WAITING.get() != "background" or usage_refresh.refresh_disabled():
+        return
+    key = _launch_key(product)
+    with _LAUNCH_GUARD:
+        if (product, key) in _LATER or key is not None and (_retrying(key) or key in _LAUNCH_FLIGHTS):
+            return
+        _LATER.add((product, key))
+
+    def run() -> None:
+        try:
+            refresh_for_launch(product, fetch)
+        finally:
+            with _LAUNCH_GUARD:
+                _LATER.discard((product, key))
+
+    # 担当の終了を取得の終わりまで待たせないよう、daemonにする。 pyfltr: allow-comment(判断の理由)
+    context = contextvars.copy_context()
+    threading.Thread(target=context.run, args=(run,), name="usage-refresh", daemon=True).start()
 
 
 def _launch_key(product: str) -> _LaunchKey | None:

@@ -177,7 +177,7 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="atk run-script improvement-intake", description=__doc__)
     operations = parser.add_subparsers(dest="operation", required=True, help="保存・照会・処置から操作を選ぶ")
     capture = operations.add_parser("capture", help="観測を保存する")
     capture.add_argument("--body-file", required=True, type=Path, metavar="PATH", help="観測原稿のJSONファイル")

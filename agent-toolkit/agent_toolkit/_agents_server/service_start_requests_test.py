@@ -135,6 +135,50 @@ async def test_closed_admission_keeps_an_accepted_request_but_does_not_reserve_a
         await requests.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["unsaved", "cancelled"])
+async def test_receipt_is_answered_when_the_start_ends_without_a_saved_result(tmp_path, monkeypatch, ending):
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "process")
+    requests = service_start_requests.StartRequests(tmp_path, "process")
+    entered = asyncio.Event()
+    count = 0
+    save = service_start_requests.atomic_write
+
+    def fail_after_reserve(path, content):
+        if json.loads(content)["state"] != "pending":
+            raise OSError("保存先に書けません")
+        save(path, content)
+
+    monkeypatch.setattr(service_start_requests, "atomic_write", fail_after_reserve)
+
+    async def start(_params):
+        nonlocal count
+        count += 1
+        entered.set()
+        if ending == "cancelled":
+            await asyncio.Event().wait()
+        return OperationResult({"session_id": "child"})
+
+    request_id = str(uuid.uuid4())
+    submit = OperationRequest("start_submit", {"request_id": request_id, "arguments": {"cwd": str(tmp_path)}})
+    query = OperationRequest("start_status", {"request_id": request_id})
+    receipt = asyncio.create_task(requests.call("owner", submit, start))
+    try:
+        await entered.wait()
+        if ending == "cancelled":
+            await requests.close()
+        answer = (await receipt).value or {}
+        if ending == "unsaved":
+            assert (answer["request_status"], answer["session_id"]) == ("started", "child")
+        else:
+            assert answer["request_status"] == "unknown" and "同じ要求ID" in answer["next_action"]
+        for request in (query, submit):
+            assert ((await requests.call("owner", request, start)).value or {})["request_status"] == "pending"
+        assert count == 1
+    finally:
+        await requests.close()
+
+
 _PREDECESSOR, _CANDIDATE = "01a253c4-0f6e-7c1a-9d2b-3e4f5a6b7c8d", "01a253f8-4643-7810-9350-4fe38dfab698"
 
 

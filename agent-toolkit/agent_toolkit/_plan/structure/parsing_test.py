@@ -105,6 +105,16 @@ def test_agent_document_target_covers_every_layer_and_kind(layer: str, kind_path
     assert plan_parsing.is_agent_doc_target_file(f"{layer}/{kind_path}")
 
 
-@pytest.mark.parametrize("path", ("AGENTS.md", "CLAUDE.md", "project/AGENTS.md", "project/CLAUDE.md"))
+@pytest.mark.parametrize(
+    "path",
+    (
+        "AGENTS.md",
+        "CLAUDE.md",
+        "project/AGENTS.md",
+        "project/CLAUDE.md",
+        ".chezmoi-source/dot_gemini/GEMINI.md",
+        ".chezmoi-source/dot_gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md",
+    ),
+)
 def test_agent_document_target_includes_project_instruction_files(path: str) -> None:
     assert plan_parsing.is_agent_doc_target_file(path)

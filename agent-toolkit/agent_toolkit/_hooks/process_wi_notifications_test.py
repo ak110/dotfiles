@@ -39,7 +39,7 @@ def _commit(notes: pathlib.Path) -> None:
 
 def _record_start(notes: pathlib.Path) -> None:
     _commit(notes)
-    initial = tuple(entries.iter_entries(notes, WI_STATES, None))
+    initial = tuple(entries.iter_entries(notes, WI_STATES, None, archive_states=()))
     assert snapshot.record_list_start(
         notes,
         initial,
@@ -178,7 +178,7 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
     assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
     isolation.allow_owned_background_sync(monkeypatch, tmp_path)
-    initial = tuple(entries.iter_entries(notes, WI_STATES, None))
+    initial = tuple(entries.iter_entries(notes, WI_STATES, None, archive_states=()))
     assert snapshot.record_list_start(
         notes,
         initial,

@@ -29,7 +29,8 @@ from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
 from agent_toolkit._atk.loop import lane_presence, runner, selection, surplus
-from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
+from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, sync, waits
+from agent_toolkit._atk.wi.arguments import READ_TARGET_REPO_OPTIONS
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import (
     display_time,
@@ -469,6 +470,7 @@ def _registered_overrun_lanes(
                 matches[target, wi].append((worktree, indication))
 
     by_target = {repo.key: repo for repo in repositories}
+    batches: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     for row in rows:
         target = row["target"]
         repo = by_target.get(target)
@@ -477,6 +479,8 @@ def _registered_overrun_lanes(
             for lane in row["lanes"]
             if repo is None or _active_lane_matches_scope(repo, row["wi"], lane["session_id"], assigned, worktrees)
         ]
+        if len(active) == 1:
+            batches[target, active[0]["session_id"]].append(row)
         shown = {lane["lane"] for lane in active}
         live_worktrees = {assigned.lane_worktrees.get((target, lane["session_id"])) for lane in active}
         for worktree, lane in sorted(matches[target, row["wi"]], key=lambda item: str(item[1]["lane"])):
@@ -487,6 +491,19 @@ def _registered_overrun_lanes(
         row["lane_assignment"] = (
             "assigned" if active else "unknown" if incomplete or target in uncertain or repo is None else "unassigned"
         )
+
+    grouped = set()
+    for batch in batches.values():
+        if len(batch) < 2:
+            continue
+        longest = max(batch, key=lambda row: row["elapsed_seconds"])
+        grouped.update((row["target"], row["wi"]) for row in batch)
+        if longest["elapsed_seconds"] > longest["median_seconds"] * len(batch):
+            longest["batch_size"] = len(batch)
+            grouped.remove((longest["target"], longest["wi"]))
+    report.attention[:] = [
+        row for row in report.attention if row["kind"] != "time_overrun" or (row["target"], row["wi"]) not in grouped
+    ]
 
 
 def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
@@ -587,10 +604,7 @@ def collect(
         )
     else:
         report.freshness["wi_queue"] = "pulled" if pull else "local"
-    try:
-        fetched = (private_notes / ".git/FETCH_HEAD").stat().st_mtime
-    except OSError:
-        fetched = None
+    fetched = sync.last_pull_time(private_notes)
     report.freshness["wi_fetch_at"] = (
         datetime.datetime.fromtimestamp(fetched).astimezone().isoformat() if fetched is not None else None
     )
@@ -680,7 +694,8 @@ def format_text(report: Report) -> str:
             )
             if not lanes:
                 lanes = "レーンなし" if item.get("lane_assignment") == "unassigned" else "レーン未確認"
-            detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
+            batch = f"×{item['batch_size']}件" if "batch_size" in item else ""
+            detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒{batch}、{lanes}）"
         elif item["kind"] == "next_assignment":
             detail += f"の{len(item['wis'])}件、{item['place']}（コマンドは`atk wi process-loop candidates`の「次の割り当て」）"
         elif item["kind"] in {"processing_long", "processing_unknown"}:
@@ -693,7 +708,8 @@ def format_text(report: Report) -> str:
         lines.append(f"WIキュー: 共有ロック中のため、ローカルの確定記録 {report.freshness['wi_queue_revision']} を参考表示。")
         if fetched := report.freshness.get("wi_fetch_at"):
             lines.append(
-                f"Gitの最終フェッチ: {display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
+                "共有先から最後に取り込んだ時刻: "
+                f"{display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
             )
     lines.append("リポジトリ・ブランチ:")
     for row in report.repositories:
@@ -733,7 +749,11 @@ def _local_queue_lock_details(error: RepoLockTimeoutError) -> tuple[str, dict[st
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはリモートURL。既定は全登録対象")
+    parser.add_argument(
+        *READ_TARGET_REPO_OPTIONS,
+        metavar="REPO",
+        help="照会するリポジトリのローカルパスまたはリモートURL。既定は全登録対象",
+    )
     parser.add_argument("--pull", action="store_true", help="候補の取得前にprivate-notesを同期する")
     parser.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する")
 

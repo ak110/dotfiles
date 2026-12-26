@@ -135,15 +135,22 @@ async def test_kill_while_app_server_stops_waits_for_failure(tmp_path: Path, mon
         session = await backend.start("作業", str(tmp_path))
         await _until_idle(backend, session)
         release = clients[0].close_release = asyncio.Event()
+        waiting = asyncio.Event()
+        wait_failure = backend._wait_failure_published
+
+        async def observe_wait(current: state.SessionState) -> None:
+            waiting.set()
+            await wait_failure(current)
+
+        monkeypatch.setattr(backend, "_wait_failure_published", observe_wait)
         try:
             failing.set()
             _stream_final_answer(clients[0], session)
             while not clients[0].closed:
                 await asyncio.sleep(0.01)
-            kill = asyncio.create_task(owner.kill(session.session_id, timeout=5))
-            while not session.interrupt_requested and not kill.done():
-                await asyncio.sleep(0.01)
-            await asyncio.sleep(0.1)
+            kill = asyncio.create_task(owner.kill(session.session_id, timeout=30))
+            await asyncio.wait_for(waiting.wait(), 15)
+            assert session.interrupt_requested
             assert not kill.done()
             assert not session.terminal
         finally:
@@ -234,11 +241,21 @@ async def test_undetermined_kill_records_stage_and_connection(
                 await stalled.wait()
             else:
                 clients[0].silent.add("turn/interrupt")
+            loop = asyncio.get_running_loop()
+            clock = loop.time
+            send = clients[0]._send
+
+            async def expire_after_send(message: dict[str, Any], **kwargs: Any) -> None:
+                await send(message, **kwargs)
+                if message.get("method") == "turn/interrupt":
+                    monkeypatch.setattr(loop, "time", lambda: clock() + 20)
+
+            monkeypatch.setattr(clients[0], "_send", expire_after_send)
             with (
                 caplog.at_level(logging.WARNING, logger="agent-toolkit.agents-server.codex"),
                 pytest.raises(ActionableTimeoutError, match="interrupt delivery is undetermined"),
             ):
-                await owner.kill(session.session_id, timeout=1)
+                await owner.kill(session.session_id, timeout=15)
         finally:
             release.set()
     [record] = [record for record in caplog.records if "turn/interrupt" in record.getMessage()]

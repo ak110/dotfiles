@@ -42,7 +42,7 @@ repos:
       - id: check-yaml
         exclude: '\.tmpl$|^pnpm-lock\.yaml$'
       - id: check-json
-        exclude: '(^|/)modify_|environment\.json$'
+        exclude: '(^|/)modify_'
       - id: check-toml
         exclude: '(^|/)modify_|\.tmpl$'
       - id: check-ast

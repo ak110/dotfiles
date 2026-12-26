@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import managed_interrupt, tool_arguments
 lazy from agent_toolkit._common import delegated_session, session_launchers
-lazy from agent_toolkit._common.bash_invocations import bash_commands
+lazy from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload
@@ -40,12 +40,14 @@ def _check_subagent_kill(payload: dict, command: str) -> str | None:
     """
     if "kill" not in command or delegated_session.is_delegated(os.environ) or not _is_subagent(payload):
         return None
-    for tokens in bash_commands(command):
+    cwd = payload.get("cwd")
+    for invocation, position in bash_invocation_cwds(command, cwd if isinstance(cwd, str) else "", effects=True):
+        tokens = invocation.variable_tokens
         if not is_atk_command(tokens) or tokens[1:3] != ("agents", "kill"):
             continue
         if "--schema" in tokens or {"-h", "--help"} & set(tokens):
             continue
-        arguments = _kill_arguments(tokens[3:])
+        arguments = _kill_arguments(tokens[3:], position)
         if arguments is None or managed_interrupt.covers(arguments):
             return _block_notice(SUBAGENT_KILL_MAIN_ONLY, check=Check.AUTHORITY)
     return None
@@ -58,16 +60,20 @@ def _is_subagent(payload: dict) -> bool:
     return not _agent_id.is_main_agent_context(payload, {})
 
 
-def _kill_arguments(tokens: Sequence[str]) -> dict | None:
+def _kill_arguments(tokens: Sequence[str], position: CwdResolution) -> dict | None:
     parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
     tool_arguments.add_flags(parser, tool_arguments.KILL)
     parser.add_argument("--arguments")
     parser.add_argument("--arguments-file", type=pathlib.Path)
     try:
         args, unknown = parser.parse_known_args(list(tokens))
-        text = args.arguments if args.arguments_file is None else read_regular_text(args.arguments_file)
-        if text is None and args.arguments_file is not None:
-            return None
+        text = args.arguments
+        if args.arguments_file is not None:
+            if not args.arguments_file.is_absolute() and not position.resolved:
+                return None
+            text = read_regular_text(pathlib.Path(position.path, args.arguments_file))
+            if text is None:
+                return None
         written = {} if text is None else json.loads(text)
     except argparse.ArgumentError, OSError, ValueError, SystemExit:
         return None

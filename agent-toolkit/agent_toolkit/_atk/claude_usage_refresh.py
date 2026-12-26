@@ -12,9 +12,17 @@ from typing import Any
 
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import claude_connection as claude_settings
-from agent_toolkit._common import host_homes, json_lines, process_tree, storage_locations, usage_observation, usage_settings
+from agent_toolkit._common import (
+    host_homes,
+    json_lines,
+    process_tree,
+    runtime_environment,
+    storage_locations,
+    usage_observation,
+    usage_settings,
+)
 from agent_toolkit._common.file_lock import acquire_lock, acquire_with_deadline, release_lock
-lazy from agent_toolkit._atk import usage_refresh
+lazy from agent_toolkit._atk import launch_refresh, usage_refresh
 
 _CLAUDE_PROXY_ENV = ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY")
 _CLAUDE_TRANSPORT_ENV = ("CLAUDE_CODE_CERT_STORE", "NODE_TLS_REJECT_UNAUTHORIZED")
@@ -63,6 +71,25 @@ def claude_account_key(profile: Mapping[str, Any]) -> str:
     return hashlib.sha256(
         json.dumps(["claude-account", profile.get("email"), profile.get("organization")]).encode()
     ).hexdigest()
+
+
+def same_login(profile: Mapping[str, object]) -> bool:
+    """`claude auth status`は1秒ほどかかり、起動を待たせるため、Claude Codeの設定ファイルで比べる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    environment = runtime_environment.environment()
+    configured = environment.get(host_homes.CLAUDE_CONFIG_DIR_ENV)
+    directory = host_homes.claude_config_dir(environment) if configured else storage_locations.home()
+    try:
+        login = json.loads((directory / ".claude.json").read_text(encoding="utf-8"))["oauthAccount"]
+        email = login["emailAddress"]
+    except OSError, ValueError, KeyError, TypeError:
+        return False
+    return bool(email) and profile.get("account_key") == claude_account_key({"email": email})
+
+
+def refresh_claude_later() -> None:
+    launch_refresh.refresh_later("claude", lambda: refresh_claude(claude_connection.observation_connection(), None))
 
 
 def claude_account_matches(selected: claude_connection.Connection, environment: Mapping[str, str] | None) -> bool:

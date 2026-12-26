@@ -9,7 +9,7 @@ from scripts.verification_scan_rules import scan_files
 _GAP = r"(?:\s|#[^\n]*\n)*"
 _LIMIT = rf"{_GAP}(?!None\b)(?:\d|\.\d|_?[A-Z]|[a-z_]*(?:timeout|limit|seconds|delay))"
 _CANDIDATE = re.compile(
-    rf"wait_for\s*\(|fail_after|asyncio\.timeout|timeout\s*={_LIMIT}|"
+    rf"wait_for\s*\(|fail_after|asyncio\.timeout|timeout\s*={_LIMIT}|\b(?:sleep|wait_for_timeout)\s*\(|"
     rf"\.\s*(?:wait|join|poll|result)\s*\({_LIMIT}|\.\s*get\s*\({_GAP}(?:True|False)\b|"
     rf"(?:monotonic|perf_counter|time)\(\)\s*\+|\+\s*[\w.()]{{0,60}}(?:monotonic|perf_counter|time)\(\)"
 )
@@ -157,6 +157,31 @@ class _Source:
         following = body[body.index(parent) + 1 :][:1] if parent in body else []
         return any("is_alive()" in ast.unparse(statement) for statement in following)
 
+    def range_limit(self, node: ast.For) -> float | None:
+        iterator = node.iter
+        if not isinstance(iterator, ast.Call) or not isinstance(iterator.func, ast.Name) or iterator.func.id != "range":
+            return None
+        count = self.number(iterator.args[0]) if len(iterator.args) == 1 else None
+        if count is None:
+            return None
+        exits = False
+        delay = 0.0
+        pending: list[ast.AST] = list(node.body)
+        while pending:
+            item = pending.pop()
+            if isinstance(item, ast.For | ast.AsyncFor | ast.While | ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+                continue
+            if isinstance(item, ast.Break | ast.Return):
+                exits = True
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name | ast.Attribute):
+                name = item.func.id if isinstance(item.func, ast.Name) else item.func.attr
+                if name == "sleep":
+                    delay += self.number(_argument(item, "delay", 0)) or 0
+                elif name == "wait_for_timeout":
+                    delay += (self.number(_argument(item, "timeout", 0)) or 0) / 1000
+            pending.extend(ast.iter_child_nodes(item))
+        return count * delay if exits else None
+
     def deadline_limit(self, node: ast.Assign) -> float | None:
         value, target = node.value, node.targets[0]
         if not isinstance(value, ast.BinOp) or not isinstance(value.op, ast.Add) or not isinstance(target, ast.Name):
@@ -195,8 +220,8 @@ def _violations(source: str) -> list[tuple[int, float]]:
     parsed = _Source(source)
     found: list[tuple[int, float]] = []
     for node in ast.walk(parsed.tree):
-        if isinstance(node, ast.Assign):
-            limit = parsed.deadline_limit(node)
+        if isinstance(node, ast.Assign | ast.For):
+            limit = parsed.deadline_limit(node) if isinstance(node, ast.Assign) else parsed.range_limit(node)
             if limit is not None and 0 < limit <= _LIMIT_SECONDS:
                 found.append((node.lineno, limit))
         elif isinstance(node, ast.Call):
@@ -272,6 +297,13 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("def t():\n    psutil.wait_procs(children, timeout=5)\n", [(2, 5.0)]),
         ("def t():\n    now = loop.time() + 0.1\n    clock.setattr(loop, 'time', lambda: now)\n", []),
         ("def t():\n    product.call(deadline=time.monotonic() + 5)\n", []),
+        ("for _ in range(200):\n    if ready: break\n    time.sleep(0.05)", [(1, 10.0)]),
+        ("async def t():\n    for _ in range(20):\n        if ready: return\n        await asyncio.sleep(0.01)", [(2, 0.2)]),
+        ("for _ in range(10):\n    if ready: break\n    page.wait_for_timeout(100)", [(1, 1.0)]),
+        ("for _ in range(101):\n    if ready: break\n    page.wait_for_timeout(100)", []),
+        ("for _ in range(4):\n    page.clock.run_for(100)\n    sleep(0.05)", []),
+        ("for _ in range(4):\n    if ready: break\n    asyncio.sleep(0)", []),
+        ("for _ in range(4):\n    def f(): return True\n    sleep(0.05)", []),
     ],
 )
 def test_detection_rules(source: str, expected: list[tuple[int, float]]) -> None:

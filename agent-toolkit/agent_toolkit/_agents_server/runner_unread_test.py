@@ -5,6 +5,7 @@ import json
 import pathlib
 from typing import Any
 
+import psutil
 import pytest
 
 from agent_toolkit._agents_server import agent_operations, claude, runner, runner_manager
@@ -153,6 +154,30 @@ async def _crash(place: Place, agent_id: str) -> None:
     place.crashes = True
     await ended(agent_id)
     place.crashes = False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("since_boot", "warned"), [(-60.0, True), (60.0, False)], ids=["host-rebooted", "process-only"])
+@pytest.mark.usefixtures("record")
+async def test_only_an_agent_resumed_after_a_reboot_is_told_to_check_what_it_was_running(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    since_boot: float,
+    warned: bool,
+) -> None:
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        await _crash(place, agent_id)
+        with agents_db.connect() as connection:
+            agents_db.update(connection, agent_id, engine_start=psutil.boot_time() + since_boot)
+        place.release.set()
+        place.ensure()
+        await until(lambda: len(place.prompts) == 2)
+        await ended(agent_id)
+    assert runner._CONTINUE in place.prompts[-1]
+    assert ("ホストが再起動した" in place.prompts[-1]) is warned
 
 
 @pytest.mark.asyncio

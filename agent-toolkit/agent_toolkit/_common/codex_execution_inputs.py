@@ -1,5 +1,3 @@
-import ast
-import json
 import re
 
 _JS_TOKEN = re.compile(
@@ -8,20 +6,36 @@ _JS_TOKEN = re.compile(
 )
 
 
+_JS_ESCAPE = re.compile(
+    r"\\(?:u\{(?P<point>[0-9A-Fa-f]+)\}|u(?P<unit>[0-9A-Fa-f]{4})|x(?P<byte>[0-9A-Fa-f]{2})|(?P<nul>0(?!\d))|(?P<char>[^ux\d]))"
+    r"|(?P<invalid>\\)",
+    re.DOTALL,
+)
+_JS_CONTROL = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\n": ""}
+
+
+def _unescape(match: re.Match[str]) -> str:
+    if match["invalid"]:
+        raise ValueError("JavaScriptのエスケープが不正")
+    if digits := match["point"] or match["unit"] or match["byte"]:
+        return chr(int(digits, 16))
+    return "\0" if match["nul"] else _JS_CONTROL.get(match["char"], match["char"])
+
+
 def javascript_tokens(text: str) -> list[re.Match[str]]:
     return [match for match in _JS_TOKEN.finditer(text) if not match[0].startswith(("//", "/*"))]
 
 
 def javascript_string(token: str) -> str | None:
-    if token.startswith("`"):
-        if "${" in token:
-            return None
-        token = '"' + token[1:-1].replace('"', '\\"').replace("\n", "\\n") + '"'
-    try:
-        value = json.loads(token) if token.startswith('"') else ast.literal_eval(token)
-    except ValueError, SyntaxError:
+    if len(token) < 2 or token[0] not in "\"'`" or token[-1] != token[0]:
         return None
-    return value if isinstance(value, str) else None
+    body = token[1:-1].replace("\r\n", "\n").replace("\r", "\n")
+    if ("${" if token[0] == "`" else "\n") in re.sub(r"\\.", "", body, flags=re.DOTALL):
+        return None
+    try:
+        return _JS_ESCAPE.sub(_unescape, body).encode("utf-16", "surrogatepass").decode("utf-16")
+    except ValueError, OverflowError:
+        return None
 
 
 def command_inputs(tool: str, text: str) -> list[str]:
@@ -87,8 +101,6 @@ def command_input_observations(tool: str, text: str) -> list[dict[str, str | Non
                     observation["command"] = value
                     observation["reason"] = None
             cursor += 1
-        if cursor < len(tokens):
-            observation["input"] = text[matches[index].start() : matches[cursor].end()]
         if depth or ambiguous:
             observation["command"] = None
             observation["reason"] = "実行引数の閉じ位置または上書きを静的に確定できない"

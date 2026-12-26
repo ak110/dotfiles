@@ -10,7 +10,7 @@ from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import wi_entry_files as wi_files
-from agent_toolkit._testing.serve_support import _disable_wi_git, _patch_comment_edit_dependencies
+from agent_toolkit._testing.serve_support import _disable_wi_git
 
 
 @pytest.mark.asyncio
@@ -181,7 +181,7 @@ async def test_remove_api_accepts_terminal_states_and_preserves_protected_states
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_comment_edit_dependencies(monkeypatch)
+    _disable_wi_git(monkeypatch)
     contents: dict[str, str] = {}
     for state_name in ("adopted", "rejected", "hold", "processing"):
         path = wi_files.write_awi(tmp_path, f"{state_name}.md", state=state_name)

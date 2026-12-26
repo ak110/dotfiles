@@ -15,7 +15,6 @@ from agent_toolkit._testing.serve_support import (
     _BATCH_TEXT,
     _disable_wi_git,
     _patch_batch_repo_operations,
-    _patch_comment_edit_dependencies,
     _session_review_awi,
 )
 
@@ -253,7 +252,7 @@ async def test_user_comment_api_matches_agent_source_classification(
     source: str | None,
     editable: bool,
 ) -> None:
-    _patch_comment_edit_dependencies(monkeypatch)
+    _disable_wi_git(monkeypatch)
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     original = _session_review_awi("本文\n", source=source)
@@ -289,7 +288,7 @@ async def test_user_comment_api_requires_expected_content_and_rejects_comment_h2
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_comment_edit_dependencies(monkeypatch)
+    _disable_wi_git(monkeypatch)
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     original = _session_review_awi("本文\n")

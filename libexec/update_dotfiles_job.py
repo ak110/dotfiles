@@ -416,10 +416,11 @@ def main(argv: list[str] | None = None) -> int:
                 for path in state_root().glob("*/input.json"):
                     try:
                         metadata = json.loads(path.read_text(encoding="utf-8"))
-                    except PermissionError:
+                        if metadata["thread_id"] == thread:
+                            started = datetime.datetime.fromisoformat(metadata["started_at"]).timestamp()
+                            matches.append((started, _job_path(path.parent.name)))
+                    except ValueError, KeyError, TypeError, OSError:
                         continue
-                    if metadata.get("thread_id") == thread:
-                        matches.append((metadata["started_at"], _job_path(path.parent.name)))
                 if not matches:
                     raise ValueError("同じスレッドの更新ジョブがありません")
                 job = max(matches)[1]

@@ -1,6 +1,7 @@
 import contextlib
 import dataclasses
 import json
+import ntpath
 import os
 import pathlib
 import sys
@@ -9,6 +10,8 @@ import typing
 import filelock
 import psutil
 from agent_toolkit._common import atomic_file, delegated_session, process_identity
+
+from pytools._internal import common
 
 _ACCESS_DENIED = object()
 
@@ -81,7 +84,7 @@ def _referencing_process(pid: int, info: dict[str, typing.Any]) -> ReferencingPr
     complete = all(value is not _ACCESS_DENIED for value in (cwd_value, exe_value, cmdline_value, environ_value))
     identified = bool(name or exe or cmdline)
     claude = not identified or _is_claude(name, exe, cmdline)
-    label = _executable_name(name or exe or (cmdline[0] if cmdline else "")) or "不明"
+    label = common.executable_name(name or exe or (cmdline[0] if cmdline else "")) or "不明"
     return ReferencingProcess(pid, f"{label} (pid {pid})", claude, values, complete and identified)
 
 
@@ -176,6 +179,8 @@ def _path_strings(directory: pathlib.Path) -> tuple[str, ...]:
 
 
 def _refers(value: str, target: str) -> bool:
+    if sys.platform == "win32":
+        value, target = ntpath.normcase(value), ntpath.normcase(target)
     start = value.find(target)
     while start >= 0:
         end = start + len(target)
@@ -186,13 +191,7 @@ def _refers(value: str, target: str) -> bool:
 
 
 def _is_claude(name: str, exe: str, cmdline: list[str]) -> bool:
-    if any(_executable_name(value).lower() == "claude" for value in (name, exe, cmdline[0] if cmdline else "")):
+    if any(common.executable_name(value).lower() == "claude" for value in (name, exe, cmdline[0] if cmdline else "")):
         return True
-    is_node = any(_executable_name(value).lower() in _NODE_EXECUTABLE_NAMES for value in (name, exe))
+    is_node = any(common.executable_name(value).lower() in _NODE_EXECUTABLE_NAMES for value in (name, exe))
     return is_node and len(cmdline) >= 2 and "@anthropic-ai/claude-code" in cmdline[1].replace("\\", "/").lower()
-
-
-def _executable_name(value: str) -> str:
-    if not value:
-        return ""
-    return pathlib.PurePosixPath(value.replace("\\", "/")).name.removesuffix(".exe")

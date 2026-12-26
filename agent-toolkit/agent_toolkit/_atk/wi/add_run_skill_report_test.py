@@ -102,7 +102,7 @@ def test_unmarked_report_is_found_by_launcher_check(notes, monkeypatch, capsys):
 
     assert len(names) == 1 and list(_saved(notes)) == names
     assert _saved(notes)[names[0]]["run_skill_run_id"] == _RUN_ID
-    assert add.check_run_report_sync(notes, run_id=_RUN_ID, local_only=True) is None
+    assert add.check_run_report_sync(notes, run_id=_RUN_ID) is None
     add.print_entry_details(saved_details[names[0]])
     assert "run_skill_report: 本文に無いため、run-skillの実行中の報告として自動で付けた" in capsys.readouterr().out
 

@@ -58,7 +58,8 @@ def test_plugin_update_reclaims_hook_process_after_reader_start_failure(
         with pytest.raises(KeyboardInterrupt):
             install_codex_plugins.run()
     else:
-        assert not install_codex_plugins.run().changed
+        assert install_codex_plugins.run().changed
+        assert calls == 2
     assert len(children) == 1
     child = children[0]
     assert child.poll() is not None

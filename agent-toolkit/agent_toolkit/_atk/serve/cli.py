@@ -91,13 +91,14 @@ async def _serve(
     *,
     weekly: bool = False,
     stop_by_marker: bool = False,
+    bind: str | None = None,
 ) -> None:
     """hypercornが標準で行うシグナル処理はSIGHUPを含まないため、プロセス監視ツール等からのSIGHUP到達時も購読中のSSE接続
     を片付けてから終了できるようにする。 pyfltr: allow-comment(判断の理由)
     """
     async with _atk_serve_state.ServeState(private_notes) as state:
         await _serve_with_state(
-            private_notes, config, state, agent_listing=agent_listing, weekly=weekly, stop_by_marker=stop_by_marker
+            private_notes, config, state, agent_listing=agent_listing, weekly=weekly, stop_by_marker=stop_by_marker, bind=bind
         )
 
 
@@ -109,6 +110,7 @@ async def _serve_with_state(
     agent_listing: AgentListing | None = None,
     weekly: bool = False,
     stop_by_marker: bool = False,
+    bind: str | None = None,
 ) -> None:
     repo = versions.package_checkout()
     running = await asyncio.to_thread(versions.RunningCode, child_atk.PLUGIN_ROOT) if repo is not None else None
@@ -116,7 +118,7 @@ async def _serve_with_state(
     if repo is not None and running is not None:
         _atk_serve_app.register_version_routes(app, repo, running)
     hypercorn_config = hypercorn.config.Config()
-    hypercorn_config.bind = [f"{config.host}:{config.port}"]
+    hypercorn_config.bind = [bind or f"{config.host}:{config.port}"]
 
     hypercorn_config.accesslog = None
     hypercorn_config.errorlog = logging.getLogger("hypercorn.error")

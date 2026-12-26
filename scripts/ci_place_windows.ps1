@@ -1,4 +1,5 @@
-﻿Set-StrictMode -Version Latest
+﻿#Requires -Version 7.0
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $src = "$env:GITHUB_WORKSPACE\dotfiles"
 $dst = "$env:USERPROFILE\dotfiles"

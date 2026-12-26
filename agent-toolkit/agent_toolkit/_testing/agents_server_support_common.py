@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
-import pathlib
 import typing
 from collections.abc import AsyncGenerator
 from types import TracebackType
@@ -63,12 +61,6 @@ def _default_identity_fields(engine: str = "codex") -> dict[str, object]:
         },
         "observed_identity": None,
     }
-
-
-def _write_notice(directory: pathlib.Path, session_id: str, sequence: int, sent_at: str, body: str) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
-    payload = {"version": 1, "session_id": session_id, "sent_at": sent_at, "body": body}
-    (directory / f"{session_id}.{sequence}.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
 class ManualObserver:
@@ -252,12 +244,6 @@ class FakeBackend:
                 for failure in failures[1:]:
                     failures[0].add_note(f"背景処理の別の失敗: {failure!r}")
                 raise failures[0]
-
-
-def _without_body_path(result: dict[str, Any]) -> dict[str, Any]:
-    body = dict(result)
-    assert pathlib.Path(body.pop("agent_message_path")).read_text(encoding="utf-8") == body["agent_message"]
-    return body
 
 
 @contextlib.asynccontextmanager

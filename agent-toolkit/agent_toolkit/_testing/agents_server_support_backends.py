@@ -142,17 +142,6 @@ class ConcurrentOwnerGoneBackend(FakeBackend):
         return await super().send_message(session, prompt)
 
 
-_LAUNCHER_ENVIRONMENT_NAMES = (
-    "CLAUDE_CODE_SESSION_ID",
-    "AGENT_TOOLKIT_OWNER_SESSION",
-    "AGENT_TOOLKIT_DELEGATED_SESSION",
-    "AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND",
-    "AGENT_TOOLKIT_STATUS_HOST_SESSION",
-    "CODEX_THREAD_ID",
-    "ANTIGRAVITY_CONVERSATION_ID",
-)
-
-
 _OVERLOAD_ERROR = {
     "message": "Selected model is at capacity. Please try a different model.",
     "codexErrorInfo": "serverOverloaded",

@@ -77,6 +77,8 @@
      pyfltr: allow-comment(判断の理由) */
   .ui-sidebar {
     overflow: auto;
+    /* キーボードで選んだ行を、留めた検索の帯の下に隠さない。 pyfltr: allow-comment(判断の理由) */
+    scroll-padding-block-start: calc(var(--field-height) + 2 * var(--space-2));
     background: var(--color-background);
   }
   .ui-sidebar > :is(.loading-state, .empty-state) { padding: var(--space-row) var(--space-3); }
@@ -100,6 +102,7 @@
   }
   /* 高さの低いウィンドウでは検索欄の下に一覧を隠したまま固定しない。 pyfltr: allow-comment(判断の理由) */
   @media (height <= 24rem) {
+    .ui-sidebar { scroll-padding-block-start: 0; }
     .ui-sidebar-bar { position: static; }
   }
   /* 一覧や本文の上に置く1行の帯（選択の状態など）。 pyfltr: allow-comment(判断の理由) */

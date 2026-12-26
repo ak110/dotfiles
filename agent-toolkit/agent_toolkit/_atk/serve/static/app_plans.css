@@ -35,8 +35,6 @@
   box-sizing: border-box;
 }
 .browse-masthead { overflow-wrap: anywhere; }
-.browse-masthead > h2 { flex: 1 1 14ch; }
-.browse-masthead > h2,
 .plan-heading > h2 {
   min-inline-size: 0;
   font-size: var(--font-size-heading);
@@ -51,7 +49,6 @@
   .browse-workspace.two-pane { grid-template-columns: minmax(0, 1fr); }
   .browse-workspace[data-view="list"] > .browse-detail,
   .browse-workspace[data-view="detail"] > .pane-sidebar { display: none; }
-  .browse-masthead > h2 { flex-basis: 100%; }
   .browse-masthead h2 { font-size: var(--font-size-body); }
 }
 .plan-heading { flex: 1 1 14ch; min-inline-size: 0; }

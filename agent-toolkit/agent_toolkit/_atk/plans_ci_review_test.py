@@ -6,6 +6,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import git_sync
 from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_commit as _plans_commit
 from agent_toolkit._atk import review_table as _review_table
@@ -327,3 +328,32 @@ def test_wi_review_saved_in_an_earlier_month_is_updated_in_place(tmp_path: pathl
     _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
     assert saved.read_bytes() == b"edited"
     assert list(notes.glob(f"plans/*/*/{saved.name}")) == [saved]
+
+
+def test_removed_sibling_is_committed_when_the_previous_save_stopped_before_the_commit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    notes = tmp_path / "private-notes"
+    _init_local_notes(notes)
+    working = home / ".claude" / "plans" / "ci-0123456.exec-review.tsv"
+    sibling = working.with_name("ci-0123456.similar-review.md")
+    working.parent.mkdir(parents=True)
+    _review_table.init(working)
+    sibling.write_text("類似", encoding="utf-8")
+    _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
+    saved = notes / "plans" / "ci" / working.name
+    assert set(_plans_checkout.checkout_plan(notes, str(saved), home=home)) == {working, sibling}
+    sibling.unlink()
+
+    def stop(*_args: object, **_options: object) -> None:
+        raise RuntimeError("止まった")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(git_sync, "commit_and_push", stop)
+        with pytest.raises(RuntimeError, match="止まった"):
+            _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
+    _plans_commit.commit_plan(notes, str(working), home=home, skip_push=True)
+
+    assert not git_repository.git_output(notes, "status", "--porcelain")
+    assert git_repository.git_output(notes, "ls-files", "plans/ci").splitlines() == [f"plans/ci/{working.name}"]

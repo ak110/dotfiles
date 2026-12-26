@@ -81,7 +81,6 @@ with open(helper_path, encoding="utf-8") as file:
         ["list"],
         ["serve"],
         ["agents-list"],
-        ["agents-list-all"],
         ["process-loop-running"],
         ["process-loop-reports"],
         ["process-loop-directives"],
@@ -106,7 +105,7 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
     assert "read_failure" not in payload, payload
     if operation == ["list"]:
         assert payload["entries"] == []
-    elif operation[0].startswith("agents-list"):
+    elif operation == ["agents-list"]:
         assert payload["roots"] == []
     elif operation[0] == "process-loop-running":
         assert payload == {"running": False, "place": str(here := place.current()), "system": here.system}
@@ -523,7 +522,7 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
         return None, None
 
     monkeypatch.setattr(helper, "_start_watch", no_watch)
-    monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n{"id": 2, "op": "list"}\n'))
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n[]\nnull\n{"id": 2, "op": "list"}\n'))
     output = io.StringIO()
     monkeypatch.setattr(sys, "stdout", output)
     opened = _count_record_opens(monkeypatch)
@@ -531,6 +530,8 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
     assert helper._serve() == 0
 
     responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
+    assert [response["ok"] for response in responses if response["id"] == -1] == [False, False]
+    responses = [response for response in responses if response["id"] != -1]
     assert [response["id"] for response in responses] == [1, 2]
     assert responses[0]["entries"] == responses[1]["entries"]
     assert [entry["path"] for entry in responses[1]["entries"]] == [str(record)]
@@ -553,9 +554,9 @@ def test_remote_helper_gives_root_rows_the_first_message_as_title(
     assert spec is not None and spec.loader is not None
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    monkeypatch.setattr(helper, "_agent_listing", lambda _all: [{"id": "root-session", "engine": "claude", "children": []}])
+    monkeypatch.setattr(helper, "_agent_listing", lambda: [{"id": "root-session", "engine": "claude", "children": []}])
 
-    payload = helper._agents_payload("agents-list")
+    payload = helper._agents_payload()
 
     assert payload["roots"][0]["title"] == "リモートの依頼"
     assert [item["engine"] for item in payload["records"]["root-session"]] == ["claude"]

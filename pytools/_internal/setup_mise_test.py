@@ -147,7 +147,30 @@ class TestRunMiseInstallation:
         assert mise_stub.calls_for("install")
 
 
+def test_gcloud_code_invalidates_maintenance_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub
+) -> None:
+    mise_stub.handlers[("config", "ls", "--json")] = _ls_response([])
+    mise_stub.handlers[("ls", "--json")] = _ls_response({})
+    module = tmp_path / "setup_mise_gcloud.py"
+    monkeypatch.setattr(_setup_mise.setup_mise_gcloud, "__file__", str(module))
+    module.write_text("a", encoding="utf-8")
+    binary = tmp_path / "mise"
+    before = _setup_mise._maintenance_key(binary)
+    assert before is not None and before == _setup_mise._maintenance_key(binary)
+    module.write_text("b", encoding="utf-8")
+    after = _setup_mise._maintenance_key(binary)
+    assert after is not None and before != after
+
+
 class TestEnsureMiseUpToDate:
+    @pytest.mark.parametrize(("version", "changed"), [("2026.10.19", False), ("2026.10.22", True)])
+    def test_compares_versions(self, mise_stub: _MiseSubprocessStub, version: str, changed: bool) -> None:
+        versions = iter(["2026.10.19", version])
+        mise_stub.handlers[("--version",)] = lambda _cmd: _version_response(next(versions))
+        assert setup_mise_binary.ensure_mise_up_to_date(Path("/fake/mise")) is changed
+        assert mise_stub.calls_for("self-update", "-y")
+
     def test_self_update_invoked(self, mise_stub: _MiseSubprocessStub):
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{"version": "24"}]})
 

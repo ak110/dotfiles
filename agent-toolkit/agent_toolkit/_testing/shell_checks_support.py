@@ -20,10 +20,6 @@ def _existing_work_contract(tmp_path, monkeypatch):
     monkeypatch.setattr(work_contract, "record_path", lambda *_args, **_kwargs: path)
 
 
-def _run_in_ready_context(payload: dict, env_overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return _run(payload, env_overrides=env_overrides)
-
-
 def _denial_reason(result: subprocess.CompletedProcess[str]) -> str:
     assert result.returncode == 0
     assert not result.stderr

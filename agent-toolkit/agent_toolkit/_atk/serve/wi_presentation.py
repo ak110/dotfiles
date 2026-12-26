@@ -26,7 +26,8 @@ from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._common import display_time, wi_archive
-from agent_toolkit._common.markdown_headings import normalize_newlines, top_level_atx_headings
+from agent_toolkit._common.frontmatter import normalize_newlines
+from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 lazy from agent_toolkit._atk.wi import listing as wi_listing
@@ -118,6 +119,7 @@ class _Entry(_Notifications):
     answered: bool | None
     report: bool
     unconfirmed_reply: typing.NotRequired[bool]
+    reply_unfinished: typing.NotRequired[bool]
     awaiting_observation: bool
     cooldown_until: str | None
     plan: bool
@@ -223,6 +225,7 @@ def _entry(
         "answered": answered,
         "report": report,
         **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
+        **({"reply_unfinished": True} if report and wi_uwi_scan.reply_unfinished(state, metadata, text) else {}),
         "awaiting_observation": frontmatter.awaiting_observation(kind, state, metadata),
         "cooldown_until": _local_isoformat(cooldown) if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),

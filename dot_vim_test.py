@@ -27,6 +27,52 @@ def _vim(tmp_path: pathlib.Path, *arguments: str, path: str | None = None) -> su
     )
 
 
+@pytest.mark.parametrize("extension", ["c", "cpp"])
+def test_vimrc_loads_c_settings_with_windows_runtimepath(tmp_path: pathlib.Path, extension: str) -> None:
+    shutil.copytree(SOURCE / "dot_vim", tmp_path / ".vim")
+    shutil.copyfile(SOURCE / "dot_vimrc", tmp_path / ".vimrc")
+    result = _vim(
+        tmp_path,
+        ".vimrc",
+        "-V1",
+        "--cmd",
+        "let $HOME = getcwd()",
+        "--cmd",
+        "set runtimepath=~/vimfiles,$VIMRUNTIME",
+        "-c",
+        f"edit sample.{extension}",
+        "-c",
+        "call writefile([string(&expandtab), string(&tabstop), string(&cindent)], 'options')",
+        "-c",
+        "qall!",
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "options").read_text(encoding="utf-8").splitlines() == ["0", "4", "1"]
+
+
+@pytest.mark.parametrize("extension", ["cs", "java", "php", "rb"])
+def test_filetype_plugin_indentation(tmp_path: pathlib.Path, extension: str) -> None:
+    shutil.copytree(SOURCE / "dot_vim/ftplugin", tmp_path / "ftplugin")
+    result = _vim(
+        tmp_path,
+        "NONE",
+        "-V1",
+        "-c",
+        "set runtimepath=.,$VIMRUNTIME expandtab tabstop=8 nocindent",
+        "-c",
+        "filetype plugin on",
+        "-c",
+        f"edit sample.{extension}",
+        "-c",
+        "call writefile([string(&expandtab), string(&tabstop), string(&cindent)], 'options')",
+        "-c",
+        "qall!",
+    )
+    assert result.returncode == 0, result.stderr
+    expandtab = "0" if extension == "cs" else "1"
+    assert (tmp_path / "options").read_text(encoding="utf-8").splitlines() == [expandtab, "4", "1"]
+
+
 @pytest.mark.parametrize(("sudo_exit", "modified"), [(0, "0"), (1, "1")])
 def test_failed_sudo_write_keeps_buffer_modified(tmp_path: pathlib.Path, sudo_exit: int, modified: str) -> None:
     stub = tmp_path / "bin/sudo"

@@ -21,7 +21,7 @@ from collections.abc import Iterable
 from concurrent import futures
 from pathlib import Path
 
-from agent_toolkit._common import private_directory, published_distribution
+from agent_toolkit._common import plugin_root_leases, private_directory, published_distribution, service_distribution
 
 from pytools._internal import claude_plugin_references, common, log_format, winutils
 
@@ -239,9 +239,34 @@ def _remove_unused_releases(local: Path, current: Path) -> None:
     if not replaced:
         return
     processes = claude_plugin_references.scan()
-    for path in replaced:
-        if not claude_plugin_references.holding_reasons(processes, path, retired=True):
-            _discard(path, releases)
+    unused = [path for path in replaced if not claude_plugin_references.holding_reasons(processes, path, retired=True)]
+    for path in _without_copy_users(unused):
+        _discard(path, releases)
+
+
+def _without_copy_users(candidates: list[Path]) -> list[Path]:
+    """管理サービスと担当は`agent-toolkit`の複製から動き、複製元の隣の`agent-basics`を新しい担当へ案内する。
+    担当の引数と環境変数には複製のパスだけが現れるので、複製の使用記録から複製元の使用を判定する。
+    使用を確かめられない時は残し、次の更新で判定し直す。 pyfltr: allow-comment(判断の理由)
+    """
+    if not candidates:
+        return []
+    roots = {path: path.resolve() for path in candidates}
+    used: set[Path] = set()
+    try:
+        with plugin_root_leases.reuse_process_observation():
+            for area in plugin_root_leases.leased_areas():
+                copy = plugin_root_leases.completed_plugin_copy(area)
+                if copy is None:
+                    continue
+                source = service_distribution.source_root(copy)
+                sources = {path for path, root in roots.items() if source.is_relative_to(root)}
+                if sources - used and plugin_root_leases.plugin_root_in_use(area):
+                    used |= sources
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        logger.warning("古い配布物を使う担当を確かめられないため、削除を次の更新に回す: %s", error, extra=log_format.LOG_ONLY)
+        return []
+    return [path for path in candidates if path not in used]
 
 
 def _discard(path: Path, releases: Path) -> bool:

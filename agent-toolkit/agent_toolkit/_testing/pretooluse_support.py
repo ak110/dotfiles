@@ -15,9 +15,6 @@ from agent_toolkit._common.session_state import state_path
 _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
 
 
-_PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
-
-
 def _run_hook_in_process(
     subcommand: str,
     payload: object,
@@ -71,39 +68,6 @@ def run_hook_with_notice_details(
     return subprocess.CompletedProcess(
         result.args, result.returncode, json.dumps(response, ensure_ascii=False) + "\n", result.stderr
     )
-
-
-def codex_execution_payload(payload: dict, directory: pathlib.Path, *, exit_code: int) -> dict:
-    payload = {"tool_use_id": "native-read", **payload}
-    transcript = pathlib.Path(payload.get("transcript_path", directory / "native-read.jsonl"))
-    turn = payload["turn_id"]
-    records = [
-        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": turn, "model_context_window": 1000000}},
-        {"type": "token_usage_record", "payload": {"usage": {"input_tokens": 0, "output_tokens": 0}}},
-        {
-            "type": "turn_context",
-            "payload": {"turn_id": turn, "cwd": str(directory), "permission_profile": {"type": "disabled"}},
-        },
-        {
-            "type": "event_msg",
-            "payload": {
-                "type": "item_completed",
-                "turn_id": turn,
-                "thread_id": payload["session_id"],
-                "item": {
-                    "type": "CommandExecution",
-                    "id": payload["tool_use_id"],
-                    "status": "completed" if exit_code == 0 else "failed",
-                    "exit_code": exit_code,
-                    "cwd": directory.as_uri(),
-                    "command": ["/bin/bash", "-lc", payload["tool_input"]["command"]],
-                },
-            },
-        },
-    ]
-    with transcript.open("a", encoding="utf-8") as stream:
-        stream.writelines(json.dumps(record) + "\n" for record in records)
-    return {**payload, "transcript_path": str(transcript)}
 
 
 def _additional_context(result: subprocess.CompletedProcess[str]) -> str:

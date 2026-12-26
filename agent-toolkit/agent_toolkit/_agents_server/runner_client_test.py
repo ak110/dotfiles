@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import pathlib
+import sqlite3
+import threading
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -211,13 +213,30 @@ async def test_kill_result_survives_a_runner_that_stops_before_the_end(
 async def test_agent_survives_a_long_write_of_another_process(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.05)
+    writing = threading.Event()
+    run = runner.Runner.run
+    timeouts: list[int] = []
+
+    async def observe_writes(self: runner.Runner) -> None:
+        def trace(sql: str) -> None:
+            if place.release.is_set() and sql == "BEGIN IMMEDIATE":
+                writing.set()
+
+        timeouts.append(self.connection.execute("PRAGMA busy_timeout").fetchone()[0])
+        self.connection.set_trace_callback(trace)
+        await run(self)
+
+    monkeypatch.setattr(runner.Runner, "run", observe_writes)
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         with agents_db.connect() as writer:
             writer.execute("BEGIN IMMEDIATE")
             place.release.set()
-            await asyncio.sleep(1.0)
+            assert await asyncio.to_thread(writing.wait, 15)
+            with agents_db.connect() as contender, pytest.raises(sqlite3.OperationalError, match="database is locked"):
+                contender.execute("BEGIN IMMEDIATE")
+            assert timeouts[0] > 1000
             writer.execute("ROLLBACK")
         await ended(agent_id)
         with agents_db.connect() as connection:
@@ -325,6 +344,20 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     place.waits_for_child = True
+    tracked = threading.Event()
+    waiting = threading.Event()
+    step = runner.Runner._step
+
+    async def observe_parent(self: runner.Runner) -> bool:
+        done = await step(self)
+        session = self.session
+        if session is not None and "a2-child" in session.live_child_session_ids:
+            tracked.set()
+            if session.awaiting_auto_resume:
+                waiting.set()
+        return done
+
+    monkeypatch.setattr(runner.Runner, "_step", observe_parent)
     async with conversation(tmp_path, monkeypatch) as asker:
         parent = (await start_explore(asker, caller, "opencode:test/model"))["session_id"]
         child: dict[str, Any] = {
@@ -342,9 +375,9 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
         with agents_db.connect() as connection:
             place.takes = False
             request = agents_db.create(connection, **child)
-            await asyncio.sleep(0.1)
+            assert await asyncio.to_thread(tracked.wait, 15)
             place.release.set()
-            await asyncio.sleep(0.1)
+            assert await asyncio.to_thread(waiting.wait, 15)
             assert agents_db.read(parent)["status"] == "running" and agents_db.pending_reports(connection, [parent]) == []  # ty: ignore[not-subscriptable]
             assert runner_wait.targets("root-session", "root.json", None, parent=parent) == ["a2-child"]
             agents_db.answer(connection, request, {})
@@ -482,6 +515,34 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
     assert code == 0 and "続けて" in place.prompts[-1] and f"依頼{len(place.prompts)}件" in out, out
+
+
+@pytest.mark.asyncio
+async def test_a_handoff_to_another_directory_moves_the_agent_only_when_it_starts(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    place.release.set()
+    moved = tmp_path / "moved"
+    moved.mkdir()
+    async with conversation(tmp_path, monkeypatch):
+        started = await agent_operations.start(
+            str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
+        )
+        agent_id = started["session_id"]
+        await ended(agent_id)
+        place.start_error = RuntimeError("起動を拒否した")
+        with pytest.raises(ActionableError):
+            await agent_operations.start(cwd=str(moved), handoff_from=agent_id)
+        await ended(agent_id)
+        assert [agent.cwd for agent in agents_db.launched()] == [str(caller)]
+        place.start_error = None
+        assert (await agent_operations.start(cwd=str(moved), handoff_from=agent_id))["cwd"] == str(moved)
+        await ended(agent_id)
+        await agent_operations.send_message(agent_id, "追加の指示")
+        await ended(agent_id)
+    (agent,) = agents_db.launched()
+    assert agent.cwd == agents_db.rows()[0]["cwd"] == str(moved)
 
 
 @pytest.mark.asyncio

@@ -77,3 +77,11 @@ def test_late_finish_does_not_replace_the_next_running_update() -> None:
     sync_report.write_finish("A", status="succeeded", exit_code=0, failed_stage=None, stderr_tail=None, finished_at="t2")
 
     assert (sync_report.read()["run_id"], sync_report.read()["status"]) == ("B", "running")
+
+
+def test_late_post_apply_preserves_running_update(running: dict[str, object]) -> None:
+    report = sync_report.PostApplyReport(updated=1, skipped=0, failed=0, failed_steps=[], notices=[])
+    sync_report.write_post_apply("B", report)
+    assert sync_report.read() == running
+    sync_report.write_post_apply("A", report)
+    assert sync_report.read() == {**running, "post_apply": report}

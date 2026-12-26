@@ -8,7 +8,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import display_time, model_pricing
-from agent_toolkit._common.agy_records import usage_tokens
+from agent_toolkit._common.agy_records import recorded_at, response_model, usage_tokens
 from agent_toolkit._common.record_operations import token_count
 from agent_toolkit._common.record_rows import is_codex_event, original_id
 
@@ -194,10 +194,7 @@ def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[_UsageSamp
         if engine in ("agy", "gemini"):
             usage = usage_tokens(entry)
             if usage is not None:
-                original = entry.get("_agy_original", entry)
-                body = original.get("step_update", original)
-                model = body.get("model")
-                samples.append((line, entry, model if isinstance(model, str) else None, usage))
+                samples.append((line, entry, response_model(entry), usage))
             continue
         body = entry.get("part")
         if not isinstance(body, dict):
@@ -245,12 +242,16 @@ def _weekly_charge_identity(
     return (*key, occurrences[key])
 
 
+def _moment(engine: str, entry: dict[str, Any]) -> datetime.datetime | None:
+    return display_time.parse_or_utc(recorded_at(entry) if engine in ("agy", "gemini") else entry.get("timestamp"))
+
+
 def _identified_samples(
     engine: str, samples: Sequence[_UsageSample]
 ) -> Iterator[tuple[int, datetime.datetime | None, str | None, Mapping[str, Any] | None, _ChargeIdentity]]:
     occurrences: collections.Counter[_ChargeIdentity] = collections.Counter()
     for line, entry, model, usage in samples:
-        moment = display_time.parse_or_utc(entry.get("timestamp"))
+        moment = _moment(engine, entry)
         yield line, moment, model, usage, _weekly_charge_identity(engine, entry, moment, model, usage, occurrences)
 
 
@@ -270,7 +271,7 @@ def estimate_record(record: CostRecord, *, covered_by: _Snapshot | None = None) 
         if snapshot is not None and line <= snapshot.line:
             continue
         if covered_by is not None:
-            moment = display_time.parse_or_utc(entry.get("timestamp"))
+            moment = _moment(record.engine, entry)
             if moment is None or covered_by.timestamp is None:
                 result.incomplete = True
                 continue

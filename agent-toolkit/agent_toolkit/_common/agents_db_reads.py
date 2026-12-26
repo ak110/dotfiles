@@ -58,21 +58,47 @@ def launched_by(
     """`successor`は引き取る側の担当で、自身とその親は、親子の対応が輪にならないよう除く。
     pyfltr: allow-comment(判断の理由)
     """
-    names = sorted(set(launchers))
-    parents = [name for name in names if is_agent_id(name)]
-    parents += [row["id"] for name in names if (row := agent_of_conversation(connection, name)) is not None]
+    names, parents = _former_launchers(connection, launchers)
     marks = ",".join("?" * len(names))
     found = connection.execute(
         f"SELECT {_PLACE} FROM agents WHERE (launcher IN ({marks}) AND parent_id IS NULL"  # noqa: S608
         f" OR parent_id IN ({','.join('?' * len(parents))})) AND {_LEFT} ORDER BY created_at",
         (*names, *parents),
     ).fetchall()
+    lineage = _lineage(connection, successor)
+    return [row for row in found if row["id"] not in lineage and agent_id in {None, row["id"]}]
+
+
+def requested_away(
+    connection: sqlite3.Connection, launchers: Iterable[str], agent_id: str | None = None, *, successor: str | None = None
+) -> list[str]:
+    """交代の受付で持ち主が替わり、始まらなければ`launchers`へ戻る担当。 pyfltr: allow-comment(判断の理由)"""
+    names, parents = _former_launchers(connection, launchers)
+    lineage = _lineage(connection, successor)
+    found = []
+    for request in connection.execute("SELECT agent_id, body FROM messages WHERE kind='replace' AND consumed_at IS NULL"):
+        place = json.loads(request["body"]).get("place")
+        if place is None or request["agent_id"] in lineage or agent_id not in {None, request["agent_id"]}:
+            continue
+        if place["parent_id"] in parents or place["parent_id"] is None and place["launcher"] in names:
+            found.append(request["agent_id"])
+    return found
+
+
+def _former_launchers(connection: sqlite3.Connection, launchers: Iterable[str]) -> tuple[list[str], list[str]]:
+    names = sorted(set(launchers))
+    parents = [name for name in names if is_agent_id(name)]
+    parents += [row["id"] for name in names if (row := agent_of_conversation(connection, name)) is not None]
+    return names, parents
+
+
+def _lineage(connection: sqlite3.Connection, successor: str | None) -> set[str]:
     lineage: set[str] = set()
     while successor is not None and successor not in lineage:
         lineage.add(successor)
         selected = agent(connection, successor)
         successor = None if selected is None else selected["parent_id"]
-    return [row for row in found if row["id"] not in lineage and agent_id in {None, row["id"]}]
+    return lineage
 
 
 def stop_requested(connection: sqlite3.Connection, agent_id: str) -> bool:

@@ -185,11 +185,8 @@ async def test_run_does_not_reconnect_when_cancelled_during_cleanup(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     context = _context(tmp_path, remote_hosts=["remote-host"])
     plans.start_remote_watchers(context)
-    for _ in range(500):
-        if context.state.host_status.get("remote-host") == "disconnected":
-            break
+    while context.state.host_status.get("remote-host") != "disconnected":
         await asyncio.sleep(0.01)
-    assert context.state.host_status.get("remote-host") == "disconnected"
 
     while not (tmp_path / "cleanup.ready").exists():
         await asyncio.sleep(0.01)

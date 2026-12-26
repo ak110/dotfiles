@@ -59,7 +59,7 @@ def prepare_args(args: argparse.Namespace) -> None:
 def _matches(
     notes: Path, names: set[str], target_repo: str | None, baseline: frozenset[snapshot.Identifier]
 ) -> list[tuple[str, str]]:
-    rows = tuple(entries.iter_entries(notes, WI_STATES, None))
+    rows = tuple(entries.iter_entries(notes, WI_STATES, None, archive_states=()))
     matches = {
         (WI_TYPE_UWI, path.name)
         for path, _, body, _, kind in rows
@@ -78,7 +78,9 @@ def _matches(
 def _reports(notes: Path, names: set[str]) -> list[str]:
     return sorted(
         path.name
-        for path, _, body, _, kind in entries.iter_entries(notes, WI_STATES, None)
+        for path, _, body, _, kind in entries.iter_entries(
+            notes, WI_STATES, None, archive_states=WI_STATES, archive_filter=lambda name, _: name in names
+        )
         if kind == WI_TYPE_UWI and path.name in names and uwi_scan.is_report(body)
     )
 

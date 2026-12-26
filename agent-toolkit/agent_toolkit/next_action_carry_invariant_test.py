@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import re
 
 import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _BROAD = {"ValueError", "RuntimeError", "Exception"}
 _MIXED = {"OSError", "SubprocessError", "CalledProcessError", "Exception"}
+_EXCEPT_CLAUSE = re.compile(r"\bexcept\b((?:#[^\n]*|[^:#])*):")
 _EXEMPT_REASONS = {
     "agent_toolkit/_agents_server/direct.py": "送ったか分からない要求の再送を止める案内を、原因より優先する",
     "agent_toolkit/_common/delivery_class.py": "次の操作を持つ例外は、前の節で受けている",
@@ -23,7 +25,13 @@ def _names(node: ast.expr | None) -> set[str]:
     return set()
 
 
+def _mixes(clause: str) -> bool:
+    return any(name in clause for name in _BROAD) and any(name in clause for name in _MIXED)
+
+
 def _overwrites(source: str) -> list[int]:
+    if "next_action" not in source or not any(_mixes(clause) for clause in _EXCEPT_CLAUSE.findall(source)):
+        return []
     lines = []
     for handler in ast.walk(ast.parse(source)):
         if not isinstance(handler, ast.ExceptHandler):
@@ -69,6 +77,7 @@ def test_handlers_of_mixed_causes_never_replace_the_action_of_the_lower_layer() 
         ("(OSError, ValueError)", "print(with_next_action('理由', '固定'))", [4]),
         ("(OSError, ValueError)", "report('理由', next_action=for_error(error, hint='手掛かり'))", []),
         ("(OSError, ValueError)", "print({'next_action': next_action_line(for_error(error))})", []),
+        ("(\n    OSError,  # 注記: 通信\n    ValueError,\n)", "report('理由', next_action='固定')", [7]),
         ("ValueError", "report('理由', next_action='原因が1つの案内')", []),
     ],
 )

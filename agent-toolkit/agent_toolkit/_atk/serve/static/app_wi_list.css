@@ -15,7 +15,7 @@
   overflow: auto;
 }
 .wi-screen-scroll > main { flex: none; }
-.wi-screen :is(.connection-status, .secondary-text, .field-hint) {
+.wi-screen :is(.connection-status, .field-hint) {
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
 }
@@ -94,7 +94,6 @@
 }
 
 @media (width <= 38rem) {
-  .wi-screen .entry-columns { flex-wrap: wrap; }
   .wi-screen .wi-table-scroll { overflow-x: visible; }
   .wi-screen :is(.wi-entry-table, .entry-list) { display: block; }
   .wi-screen .wi-entry-head {

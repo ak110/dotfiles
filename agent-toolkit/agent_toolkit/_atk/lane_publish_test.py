@@ -8,8 +8,17 @@ from typing import Any
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_publication, lane_publish, lane_records, merge_queue_settings, wait_ci_forge, worktree_usage
+from agent_toolkit._atk import (
+    lane_publication,
+    lane_publish,
+    lane_records,
+    merge_queue_settings,
+    publication_mark,
+    wait_ci_forge,
+    worktree_usage,
+)
 from agent_toolkit._atk.wait_ci_records import RunListError
+from agent_toolkit._common import agents_db
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository
@@ -159,8 +168,9 @@ def test_publication_returns_once_and_resumes_without_repeating(site: _Site) -> 
 
 @pytest.mark.cpu_limit(6.0, reason="実Gitで取り込んだ候補を、送信前に止まる条件ごとに公開し、解消後に続ける。")
 @pytest.mark.parametrize("stage", ["check", "baseline", "push"])
-def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
+def test_publication_stops_before_sending(site: _Site, stage: str, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = site.flow.repo
+    monkeypatch.setenv(agents_db.AGENT_ENV, "publisher")
     if stage == "check":
         git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", site.candidate)
     elif stage == "baseline":
@@ -174,12 +184,14 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
     assert "次の操作: " in err
     assert site.published() == before and not site.pushes and site.lane.exists()
+    assert publication_mark.repository("publisher") == repo.resolve()
 
     git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", site.base)
     git_repository.run_git(site.bare, "update-ref", "refs/heads/main", site.base)
     site.ci_down = False
     code, result, err = site.publish()
     assert code == 0 and site.published() == site.candidate, err
+    assert publication_mark.repository("publisher") is None
 
 
 @pytest.mark.cpu_limit(6.0, reason="実Gitで取り込んだ候補を、統合先の前進の後に公開する（送信前に一時的に失敗した時を含む）。")
@@ -474,3 +486,18 @@ def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> 
     assert code == 0 and _remaining(site) == {unpublished, unrecorded}, err
     assert f"{unpublished}: 判定不能（対応するWIがない" in err
     assert f"{unrecorded}: 判定不能（対応するWIがない" in err
+
+
+@pytest.mark.parametrize("agent", ["", "publisher"])
+def test_publication_outside_a_repository_explains_the_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], agent: str
+) -> None:
+    monkeypatch.setenv(agents_db.AGENT_ENV, agent)
+    oid = "1" * 40
+    code = lane_publish.main(
+        [
+            *("--work-dir", str(tmp_path), "--repository", _REPOSITORY, "--branch", "main"),
+            *("--base", oid, "--candidate", oid, "--record", str(tmp_path / "record.json")),
+        ]
+    )
+    assert code == 1 and "次の操作: " in capsys.readouterr().err

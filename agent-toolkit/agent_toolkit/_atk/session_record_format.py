@@ -28,6 +28,7 @@ OMISSION_MARK = "…[省略]"
 def is_question_tool(name: str) -> bool:
     return name.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1] in {
         "askuserquestion",
+        "ask_question",
         "request_user_input",
         "request_user_input_async",
     }
@@ -452,6 +453,11 @@ def parse_records(
             row.entry["_serve_line"] = row.number
         records.append(row.entry)
     return records, record_rows.lost(skipped)
+
+
+def split_unfinished_line(data: bytes) -> tuple[bytes, bytes]:
+    complete, _, last = data.rpartition(b"\n")
+    return (complete, last) if parse_records(last)[1] else (data, b"")
 
 
 def is_subagent_record(path: pathlib.Path) -> bool:

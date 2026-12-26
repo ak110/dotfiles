@@ -166,12 +166,12 @@ def test_uses_directory_mtime_when_manifest_is_missing(plugins_root: Path) -> No
     assert current.is_dir()
 
 
-@pytest.mark.parametrize("content", [None, "{broken", json.dumps({"version": 2, "plugins": []})])
-def test_does_nothing_when_installed_list_is_unavailable(plugins_root: Path, content: str | None) -> None:
+@pytest.mark.parametrize("content", [None, b"\xff", b"{broken", b'{"version": 2, "plugins": []}'])
+def test_does_nothing_when_installed_list_is_unavailable(plugins_root: Path, content: bytes | None) -> None:
     old = _make_version(plugins_root, "mkt", "tool", "1.0.0", 30)
     _make_version(plugins_root, "mkt", "tool", "2.0.0", 20)
     if content is not None:
-        (plugins_root / "installed_plugins.json").write_text(content, encoding="utf-8")
+        (plugins_root / "installed_plugins.json").write_bytes(content)
 
     assert prune_claude_plugin_cache.run().changed is False
 
@@ -586,4 +586,24 @@ def test_version_in_use_is_left_for_the_next_run(plugins_root: Path, monkeypatch
     assert (old / ".claude-plugin" / "plugin.json").is_file()
 
     assert prune_claude_plugin_cache.run().changed
+    assert not old.exists()
+
+
+def test_unresolvable_plugin_keeps_cache_and_continues(plugins_root, monkeypatch, caplog):
+    blocked = _make_version(plugins_root, "mkt", "blocked", "1", 6)
+    current = _make_version(plugins_root, "mkt", "tool", "4", 0)
+    old = _make_version(plugins_root, "mkt", "tool", "1", 6)
+    _fill_recent_versions(plugins_root)
+    _write_installed(plugins_root, {"blocked@mkt": [blocked], "tool@mkt": [current]})
+    resolve = Path.resolve
+
+    def deny_plugin(path, *args, **kwargs):
+        if path == blocked.parent:
+            raise PermissionError("plugin denied")
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", deny_plugin)
+    assert prune_claude_plugin_cache.run().changed
+    assert "plugin denied" in caplog.text
+    assert blocked.is_dir()
     assert not old.exists()

@@ -5,7 +5,10 @@ from agent_toolkit._hooks.host import is_codex_payload
 
 
 def main(payload_text: str) -> int:
-    payload = json.loads(payload_text)
+    try:
+        payload = json.loads(payload_text)
+    except ValueError:
+        return 0
     if not isinstance(payload, dict) or payload.get("agent_id") is not None or is_codex_payload(payload):
         return 0
     session_id = payload.get("session_id")

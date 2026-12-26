@@ -10,6 +10,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     backends,
     engine_availability,
+    gemini,
     launch_models,
     launcher_records,
     manager_types,
@@ -253,7 +254,7 @@ class ManagerBase:
 
 def _record_carried_over(session: SessionState, candidate: ModelCandidate, reason: str) -> None:
     assert session.model_type is not None
-    if session.gemini_connection == "credits" and "HTTP 402" in reason:
+    if gemini.credits_depleted(session.gemini_connection, reason):
         return
     now = datetime.datetime.now(datetime.UTC)
     stop_reasons.record(

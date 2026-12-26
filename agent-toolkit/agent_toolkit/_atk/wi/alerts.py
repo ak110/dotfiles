@@ -604,7 +604,7 @@ def _gitlab_promotion_alert(request: dict, pipeline: dict, job: dict, repo: str,
 
 
 def _submission_entries(private_notes: pathlib.Path, target_repo: str, entry_type: str) -> Iterator[str]:
-    for _, _, text, _, _ in _wi_entries.iter_entries(private_notes, WI_STATES, target_repo, entry_type):
+    for _, _, text, _, _ in _wi_entries.iter_entries(private_notes, WI_STATES, target_repo, entry_type, archive_states=()):
         yield text
     matcher = filters.TargetRepoMatcher(target_repo)
     for item in wi_archive.records(private_notes).values():

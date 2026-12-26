@@ -519,7 +519,7 @@ def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_pat
         assert len(ops.sent) == 1
         text = ops.sent[-1][1]
         assert supervisor.state.orchestrator == orchestrator
-    assert text.count(supervisor_lines.RECEIPT_LINE.strip()) == 2
+    assert text.count("受領時の操作: ") == 2
     blocks = text.split("\n- [")
     end_block = next(block for block in blocks if "worker-a" in block)
     assert "受領時の操作" not in end_block

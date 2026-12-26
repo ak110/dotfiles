@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_COOLDOWN_RECHECK_KEY,
     WI_NEXT_STEP_MISSING_KEY,
     WI_TYPE_AWI,
+    WI_TYPE_UWI,
     WI_UPSTREAM_RELEASES_KEY,
     normalized_wi_type,
 )
@@ -251,12 +252,16 @@ def basis_line(data: Mapping[str, object]) -> str | None:
 
 
 def flag_missing_next_step(data: MutableMapping[str, object], private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    """次の一手を渡さずに処理中から戻すAWIへ印を付ける。
+    """次の一手を渡さずに処理中から戻すWIへ印を付ける。
 
+    UWIの印は、受け取りだけを返して止まった返事を候補に残すために使う。
     前の回の次の一手、済んだ依存、過ぎた期限はfrontmatterに残るが、今回の続きを示さないため数えない。
     pyfltr: allow-comment(判断の理由)
     """
     data.pop(WI_NEXT_STEP_MISSING_KEY, None)
+    if normalized_wi_type(data.get("type")) == WI_TYPE_UWI:
+        data[WI_NEXT_STEP_MISSING_KEY] = True
+        return
     if normalized_wi_type(data.get("type")) != WI_TYPE_AWI or has_merge_branch(data):
         return
     deadline = display_time.parse_aware(data.get("cooldown_until"))

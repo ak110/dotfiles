@@ -31,3 +31,9 @@ def test_compaction_guidance_requires_claude_record(
     if guided:
         for item in ("取り下げた手段と理由", "検証の結果", "次の一手と完了の条件"):
             assert item in text
+
+
+@pytest.mark.parametrize("text", ["", "not json", "null", "[]", "1"])
+def test_unreadable_input_keeps_host_default(capsys: pytest.CaptureFixture[str], text: str) -> None:
+    assert precompact.main(text) == 0
+    assert not capsys.readouterr().out

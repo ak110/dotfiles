@@ -2,12 +2,14 @@ import dataclasses
 import datetime
 import os
 import pathlib
+import time
+import types
 import typing
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import place
+from agent_toolkit._atk import git_sync, place
 from agent_toolkit._atk.wi import lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._common import session_activity, work_holder
@@ -529,7 +531,8 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
     other.write_text("対象外のステージ済み\n", encoding="utf-8")
     git_repository.run_git(host_a, "add", "notes.txt")
     other.write_text("対象外の書きかけ\n", encoding="utf-8")
-    reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
+    monkeypatch.setattr(git_sync, "time", types.SimpleNamespace(time=time.time, sleep=lambda _seconds: None))
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'", times=len(git_sync._REMOTE_PUSH_RETRY_DELAYS) + 1)
     argv = ("start-processing", "--all", "--yes") if bulk else ("start-processing",)
 
     def claim() -> int:

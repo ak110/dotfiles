@@ -12,7 +12,9 @@ from agent_toolkit._common import atomic_file, review_quality, session_review
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="保存済みの品質判定を期間で比較する")
+    parser = argparse.ArgumentParser(
+        prog="atk run-script process-loop-quality", description="保存済みの品質判定を期間で比較する"
+    )
     stages = parser.add_subparsers(dest="stage", required=True, help="候補の抽出、判定結果の保存、期間の集計を選ぶ")
     prepare = stages.add_parser("prepare")
     prepare.add_argument("--manifest", type=pathlib.Path, metavar="PATH", required=True, help="振り返りバッチの実行記録")
