@@ -27,7 +27,30 @@ def _vim(tmp_path: pathlib.Path, *arguments: str, path: str | None = None) -> su
     )
 
 
-@pytest.mark.parametrize("extension", ["c", "cpp", "cs", "java", "php", "rb"])
+@pytest.mark.parametrize("extension", ["c", "cpp"])
+def test_vimrc_loads_c_settings_with_windows_runtimepath(tmp_path: pathlib.Path, extension: str) -> None:
+    shutil.copytree(SOURCE / "dot_vim", tmp_path / ".vim")
+    shutil.copyfile(SOURCE / "dot_vimrc", tmp_path / ".vimrc")
+    result = _vim(
+        tmp_path,
+        ".vimrc",
+        "-V1",
+        "--cmd",
+        "let $HOME = getcwd()",
+        "--cmd",
+        "set runtimepath=~/vimfiles,$VIMRUNTIME",
+        "-c",
+        f"edit sample.{extension}",
+        "-c",
+        "call writefile([string(&expandtab), string(&tabstop), string(&cindent)], 'options')",
+        "-c",
+        "qall!",
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "options").read_text(encoding="utf-8").splitlines() == ["0", "4", "1"]
+
+
+@pytest.mark.parametrize("extension", ["cs", "java", "php", "rb"])
 def test_filetype_plugin_indentation(tmp_path: pathlib.Path, extension: str) -> None:
     shutil.copytree(SOURCE / "dot_vim/ftplugin", tmp_path / "ftplugin")
     result = _vim(
@@ -46,7 +69,7 @@ def test_filetype_plugin_indentation(tmp_path: pathlib.Path, extension: str) -> 
         "qall!",
     )
     assert result.returncode == 0, result.stderr
-    expandtab = "0" if extension in {"c", "cpp", "cs"} else "1"
+    expandtab = "0" if extension == "cs" else "1"
     assert (tmp_path / "options").read_text(encoding="utf-8").splitlines() == [expandtab, "4", "1"]
 
 
