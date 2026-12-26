@@ -30,7 +30,7 @@ from _pytest.terminal import TerminalReporter
 from pyfltr.command import execution_slot
 
 import agent_toolkit
-from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests
+from agent_toolkit._agents_server import api_credits, child_environment, claude, claude_stream, launch_requests
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
@@ -797,7 +797,7 @@ def _short_start_availability_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def _owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in isolation.inherited_session_names():
+    for name in (*isolation.inherited_session_names(), child_environment.CHECK_THREADS[0]):
         monkeypatch.delenv(name, raising=False)
 
 
