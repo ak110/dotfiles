@@ -13,9 +13,11 @@ pytestmark = [
 ]
 
 
-def _vim(tmp_path: pathlib.Path, *arguments: str, path: str | None = None) -> subprocess.CompletedProcess[str]:
+def _vim(
+    tmp_path: pathlib.Path, *arguments: str, path: str | None = None, screen: bool = False
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["vim", "-e", "-s", "-N", "-i", "NONE", "-u", *arguments],
+        ["vim", *(["-T", "dumb", "--not-a-term"] if screen else ["-e", "-s"]), "-N", "-i", "NONE", "-u", *arguments],
         check=False,
         capture_output=True,
         text=True,
@@ -77,7 +79,7 @@ def test_filetype_plugin_indentation(tmp_path: pathlib.Path, extension: str) -> 
 def test_failed_sudo_write_keeps_buffer_modified(tmp_path: pathlib.Path, sudo_exit: int, modified: str) -> None:
     stub = tmp_path / "bin/sudo"
     stub.parent.mkdir()
-    stub.write_text(f'#!/bin/sh\n[ "$1" = cat ] && exec "$@"\n[ {sudo_exit} = 0 ] || exit 1\nexec "$@"\n', encoding="utf-8")
+    stub.write_text(f'#!/bin/sh\n[ "$1" = tee ] || exec "$@"\n[ {sudo_exit} = 0 ] || exit 1\nexec "$@"\n', encoding="utf-8")
     stub.chmod(0o755)
     target = tmp_path / "target.conf"
     target.write_text("before\n", encoding="utf-8")
@@ -100,6 +102,82 @@ def test_failed_sudo_write_keeps_buffer_modified(tmp_path: pathlib.Path, sudo_ex
     )
     assert (tmp_path / "modified").read_text(encoding="utf-8").strip() == modified
     assert target.read_text(encoding="utf-8") == ("before\n" if sudo_exit else "after\n")
+
+
+def _edit_with_sudo(
+    tmp_path: pathlib.Path, target: pathlib.Path, *commands: str, script: str = "", screen: bool = False
+) -> subprocess.CompletedProcess[str]:
+    stub = tmp_path / "bin/sudo"
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text(f'#!/bin/sh\n{script}\nexec "$@"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    return _vim(
+        tmp_path,
+        str(SOURCE / "dot_vimrc"),
+        *([] if screen else ["-V1"]),
+        "--cmd",
+        f"set runtimepath^={SOURCE / 'dot_vim'}",
+        *(argument for command in (f"edit sudo:{target}", *commands, "qall!") for argument in ("-c", command)),
+        path=f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
+        screen=screen,
+    )
+
+
+_JAPANESE = "設定の一覧\n値は二つ\n"
+
+
+@pytest.mark.parametrize("screen", [False, True], ids=["ex", "screen"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"first\nsecond\n",
+        b"first\r\nsecond\r\n",
+        b"",
+        b"\n\n",
+        _JAPANESE.encode(),
+        _JAPANESE.encode("utf-8-sig"),
+        _JAPANESE.encode("cp932"),
+        _JAPANESE.replace("\n", "\r\n").encode("cp932"),
+        _JAPANESE.encode("euc-jp"),
+    ],
+    ids=["lf", "crlf", "empty", "blank-lines", "utf-8", "bom", "cp932", "cp932-crlf", "euc-jp"],
+)
+def test_sudo_changes_only_the_edited_line(tmp_path: pathlib.Path, content: bytes, screen: bool) -> None:
+    target = tmp_path / "a 'b' %#.conf"
+    target.write_bytes(content)
+    link = tmp_path / "target.conf"
+    link.symlink_to(target)
+    warning = "echo 'sudo: unable to resolve host' >&2"
+    _edit_with_sudo(tmp_path, link, "write", script=warning, screen=screen)
+    assert target.read_bytes() == content
+    if content:
+        _edit_with_sudo(tmp_path, link, "call setline(2, 'edited')", "write", script=warning, screen=screen)
+        lines = content.splitlines(keepends=True)
+        assert target.read_bytes() == lines[0] + b"edited" + (b"\r\n" if b"\r\n" in content else b"\n")
+
+
+def test_sudo_opens_names_with_shell_characters(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / "a'b$c.conf"
+    target.write_bytes(b"before\n")
+    _edit_with_sudo(tmp_path, target, "call setline(1, 'after')", "write")
+    assert target.read_bytes() == b"after\n"
+
+
+def test_file_that_sudo_could_not_read_is_not_overwritten(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / "target.conf"
+    target.write_bytes(b"first\nsecond\n")
+    failure = "[ \"$1\" = tee ] || { echo 'sudo: 3 incorrect password attempts' >&2; exit 1; }"
+    result = _edit_with_sudo(tmp_path, target, "write", "call setline(1, 'typed')", "write", script=failure)
+    assert "読み込みに失敗しました" in result.stderr and "3 incorrect password attempts" in result.stderr
+    assert target.read_bytes() == b"first\nsecond\n"
+
+
+def test_missing_file_can_be_created_with_sudo(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / "new.conf"
+    _edit_with_sudo(tmp_path, target, "write")
+    assert target.read_bytes() == b""
+    _edit_with_sudo(tmp_path, target, "call setline(1, 'created')", "write")
+    assert target.read_bytes() == b"created\n"
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "cp932", "euc-jp", "iso-2022-jp"])
