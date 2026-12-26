@@ -233,7 +233,7 @@ def add_failed_start(agent_id: str, parent_id: str | None, *, label: str, owner_
             plugin_root="/",
             launch={"reply_awaited": False},
             row={"turn_seq": 1, "status": "starting", "label": label, "prompt": "", "engine": "claude"},
-            steward_after=float("inf"),
+            steward_delay=float("inf"),
         )
         assert agents_db.withdraw(connection, agent_id, {"message": "起動を拒否した"})
 
@@ -253,7 +253,7 @@ def add_child(agent_id: str, parent_id: str | None, *, status: str, label: str, 
             plugin_root="/",
             launch={},
             row=row,
-            steward_after=float("inf"),
+            steward_delay=float("inf"),
         )
         if status == "running":
             return

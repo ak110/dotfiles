@@ -387,7 +387,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
                 parent_id=place.parent_id,
                 caller=payload,
                 plugin_root=root,
-                steward_after=_steward_after(withheld, payload) or time.time() + DIRECT_SECONDS,
+                steward_delay=_steward_delay(withheld, payload) or DIRECT_SECONDS,
                 request_id=submitted,
             )
             if message_id is None:
@@ -444,7 +444,7 @@ def _taken(message_id: int) -> bool:
 def _create(asker: admission.Asker, new_work: bool, withheld: Mapping[str, str], **values: Any) -> int:
     model_type = values["launch"]["model_type"]
     with _saving(), admission.seat(asker, model_type=model_type, new_work=new_work), agents_db.connect() as connection:
-        message_id = agents_db.create(connection, **values, steward_after=_steward_after(withheld, values["caller"]))
+        message_id = agents_db.create(connection, **values, steward_delay=_steward_delay(withheld, values["caller"]))
     _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
     return message_id
 
@@ -459,7 +459,7 @@ def _create_conversation(withheld: Mapping[str, str], **values: Any) -> int:
             values["launch"],
             **place,
             plugin_root=plugin_root,
-            steward_after=_steward_after(withheld, values["caller"]) or time.time() + DIRECT_SECONDS,
+            steward_delay=_steward_delay(withheld, values["caller"]) or DIRECT_SECONDS,
             request_id=REQUEST_ID.get(),
             fresh=True,
         )
@@ -469,11 +469,11 @@ def _create_conversation(withheld: Mapping[str, str], **values: Any) -> int:
     return message_id
 
 
-def _steward_after(withheld: Mapping[str, str], caller: Mapping[str, Any] | None) -> float | None:
+def _steward_delay(withheld: Mapping[str, str], caller: Mapping[str, Any] | None) -> float | None:
     if not withheld:
         return None
     required = caller_credentials.required(caller or {}).intersection(withheld)
-    return time.time() + (REQUIRED_DIRECT_SECONDS if required else DIRECT_SECONDS)
+    return REQUIRED_DIRECT_SECONDS if required else DIRECT_SECONDS
 
 
 def _spawn_runner(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
@@ -495,7 +495,12 @@ def _withdraw(agent_id: str, refused: ActionableError) -> bool:
 
 
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
-    with _saving(), agents_db.connect() as connection:
+    with _saving():
+        return _save(agent_id, kind, body, dedup_key)
+
+
+def _save(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None) -> int:
+    with agents_db.connect() as connection:
         agent = agents_db.agent(connection, agent_id)
         withheld = _resupplied(agent, runtime_environment.environment()) if agent is not None and kind == "send" else {}
         saved = {} if agent is None else json.loads(agent["caller"])
@@ -516,7 +521,7 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
             kind,
             body,
             dedup_key=dedup_key,
-            steward_after=_steward_after(withheld, saved),
+            steward_delay=_steward_delay(withheld, saved),
             plugin_root=root,
             resend=agent is not None and dedup_key is not None and _lost(connection, agent, dedup_key),
         )
@@ -703,7 +708,7 @@ def deliver(agent_id: str, delivery_id: str, prompt: str | None, caller: runtime
             return "not_delivered"
         try:
             with runtime_environment.bind(caller):
-                message_id = _post(agent_id, "send", {"prompt": _compose(agent_id, {"prompt": prompt}), "watched": True}, key)
+                message_id = _save(agent_id, "send", {"prompt": _compose(agent_id, {"prompt": prompt}), "watched": True}, key)
         except (ActionableError, ValueError) as error:
             _LOG.warning("wake_refused agent=%s error=%s", agent_id, error)
             return "gone"
@@ -762,7 +767,7 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
                 "effort",
                 body,
                 plugin_root=root,
-                steward_after=time.time() + DIRECT_SECONDS if ended else None,
+                steward_delay=DIRECT_SECONDS if ended else None,
             )
         if root is not None and message_id is not None:
             _spawn_directly(agent_id, root, withheld)

@@ -234,7 +234,7 @@ def create(
     plugin_root: str,
     launch: Mapping[str, Any],
     row: Mapping[str, Any],
-    steward_after: float | None = None,
+    steward_delay: float | None = None,
 ) -> int:
     with transaction(connection):
         moment = now()
@@ -251,7 +251,7 @@ def create(
                 json.dumps(caller, ensure_ascii=False),
                 plugin_root,
                 json.dumps(row, ensure_ascii=False),
-                steward_after,
+                None if steward_delay is None else time.time() + steward_delay,
                 moment,
                 moment,
             ),
@@ -315,7 +315,7 @@ def post(
     body: Mapping[str, Any],
     *,
     dedup_key: str | None = None,
-    steward_after: float | None = None,
+    steward_delay: float | None = None,
     plugin_root: str | None = None,
     resend: bool = False,
 ) -> int | None:
@@ -330,8 +330,8 @@ def post(
                 if agents_replies.sent_mark(previous) not in undelivered:
                     return previous["id"]
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
-        if steward_after is not None and selected["state"] == "done":
-            after = max(steward_after, selected["retry_at"] or 0.0)
+        if steward_delay is not None and selected["state"] == "done":
+            after = max(time.time() + steward_delay, selected["retry_at"] or 0.0)
             connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (after, agent_id))
         if plugin_root is not None and selected["state"] == "done":
             _place(connection, agent_id, {"plugin_root": plugin_root})
