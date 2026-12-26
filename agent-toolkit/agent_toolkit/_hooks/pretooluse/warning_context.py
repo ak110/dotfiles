@@ -12,7 +12,7 @@ lazy from agent_toolkit._hooks import notice, notice_render, output_budget
 lazy from agent_toolkit._hooks.message_format import llm_notice
 
 _COUNT_HEADER_RE = re.compile(r"\A警告: \d+件\n\n")
-_NOTICE_PREFIX_RE = re.compile(rf'(?m)^<(?:{_message_format.AUTO_ELEMENT_NAME_PATTERN})\b[^>]*\bkind="warn"[^>]*>')
+_NOTICE_PREFIX_RE = re.compile(rf'(?m)^<(?:{_message_format.AUTO_ELEMENT_NAME_PATTERN})\b[^>]*\bkind="warn"[^>]*>', re.ASCII)
 # Codexのデフォルト約2,500トークンに対し、byte単位まで分割される入力と標識の余裕を見込む。
 # 通知全体のUTF-8バイト数で保守的に抑え、モデルごとのtokenizerへ依存しない。 pyfltr: allow-comment(判断の理由)
 CODEX_CONTEXT_BYTES = 2000

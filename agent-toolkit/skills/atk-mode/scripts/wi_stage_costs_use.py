@@ -36,10 +36,10 @@ UNSPLIT = "分けられなかった分"
 USES = (DOCUMENT, HELP, WAIT, TOOL, OUTPUT, BASE, UNSPLIT)
 
 _JS_STRING = r"(`(?:[^`\\]|\\.)*`|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')"
-_EXEC_CELL_COMMAND = re.compile(rf"\bcmd\s*:\s*{_JS_STRING}", re.DOTALL)
+_EXEC_CELL_COMMAND = re.compile(rf"\bcmd\s*:\s*{_JS_STRING}", re.DOTALL | re.ASCII)
 _CELL_STRING = re.compile(_JS_STRING, re.DOTALL)
-_CELL_TOOL = re.compile(r"\btools(?:\.(\w+)|\[\s*[\"'`]([^\"'`]+))")
-_CELL_FILE = re.compile(r"\bfile\(((?:[^()]|\([^()]*\))*)\)")
+_CELL_TOOL = re.compile(r"\btools(?:\.(\w+)|\[\s*[\"'`]([^\"'`]+))", re.ASCII)
+_CELL_FILE = re.compile(r"\bfile\(((?:[^()]|\([^()]*\))*)\)", re.ASCII)
 _DOCUMENT_PATH = re.compile(
     r"(?:(?:^|/)(?:SKILL|AGENTS|CLAUDE)|(?:^|/)(?:skills|references|roles|rules)/(?:.*/)?[^/]*)\.md(?:\.tmpl)?$"
 )
@@ -47,15 +47,16 @@ _DOCUMENT_PATH = re.compile(
 _SKILL_FILE = re.compile(r"[^/${}]+/(?:SKILL\.md|(?:references|roles)/.+)$")
 _DOCUMENT_SEPARATOR = "\0"
 MANY_DOCUMENTS = "分けられない複数の手順書"
-_FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])")
+_FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])", re.ASCII)
 _HELP_OPTION = re.compile(r"(?:^|\s)--help(?=\s|$)")
 _SILENT = frozenset({"[", "[[", "cd", "echo", "export", "mkdir", "printf", "set", "test", "true"})
 """結果の本文をほとんど増やさない文。区分の判定に使わない。 pyfltr: allow-comment(判断の理由)"""
 _WAIT_COMMAND = re.compile(
     r"^(?:(?:sleep|wait|ps|pgrep|jobs)\b|kill\s+-0\b|gh\s+(?:run\s+(?:watch|view|list)|pr\s+checks)\b"
-    r"|[\"']?(?:\S*/|\$\{?)?atk[}\"']*\s+(?:agents\s+(?:wait|list|show)|(?:\S+\s+)*status)\b)"
+    r"|[\"']?(?:\S*/|\$\{?)?atk[}\"']*\s+(?:agents\s+(?:wait|list|show)|(?:\S+\s+)*status)\b)",
+    re.ASCII,
 )
-_TASK_OUTPUT = re.compile(r"^(?:cat|head|tail)\s.*/tasks/\S+\.output\b")
+_TASK_OUTPUT = re.compile(r"^(?:cat|head|tail)\s.*/tasks/\S+\.output\b", re.ASCII)
 _DISPATCHED = re.compile(r"\(dispatched #(\d+)\)")
 _EVENT = re.compile(r"<event nonce=[^>]*>")
 _EVENT_CELL = re.compile(r' eval="(\d+)"')
@@ -181,7 +182,7 @@ def _cell_call(source: str) -> tuple[str, bool]:
     names = "\n".join(text for text in literals if not re.search(r"\s", text))
     uses |= _path_uses([_cell_path(argument) for argument in _CELL_FILE.findall(source)], names)
     tools = [first or second for first, second in _CELL_TOOL.findall(source)]
-    typed = re.search(r"\bchars\s*:\s*(?!\"\"|''|``)", source) is not None
+    typed = re.search(r"\bchars\s*:\s*(?!\"\"|''|``)", source, re.ASCII) is not None
     others = [name for name in tools if name != "exec_command"]
     tools_wait = all(_tool_waits(name, {"chars": typed}) for name in others)
     runs = any(True for command in commands for _ in _statements(command)) or "exec_command" in tools

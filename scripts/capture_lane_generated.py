@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         worktree = pathlib.Path.cwd().resolve()
         target = worktree / _DESTINATIONS[args.kind]
         if not target.parent.is_dir() or target.parent.resolve() != target.parent:
-            raise ValueError(Check.DATA.explain(f"生成先の親はリポジトリ内の実ディレクトリを指定する: {target.parent}"))
+            raise ValueError(Check.MISTAKE.explain(f"生成先の親はリポジトリ内の実ディレクトリを指定する: {target.parent}"))
         if os.path.lexists(target):
             raise ValueError(Check.DATA.explain(f"既存の出力を保持した: {target}。別のレーンか出力先を空にした後に再実行する"))
         root = managed_temp.temp_root_path()

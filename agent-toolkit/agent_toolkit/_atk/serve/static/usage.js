@@ -1,5 +1,6 @@
-import {orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry} from "./common.js";
+import {hiddenScreenHeaders, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
+import {holdFocus} from "./focus_keeper.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {renderPayg, usePaygSnapshot, updateRemotePaygHosts} from "./usage_payg.js";
@@ -271,14 +272,7 @@ function render(payload, reportFailure = lastReportFailure) {
       for (const [heading, hosts] of headings) heading.append(`（${hosts.join("・")}）`);
     }
   }
-  const active = document.activeElement;
-  let focusTarget;
-  if (view.contains(active) && active.id) {
-    focusTarget = [...body.querySelectorAll("[id]")].find(node => node.id === active.id);
-  }
-  if (!focusTarget && view.contains(active) && active.tagName === "A") {
-    focusTarget = [...body.querySelectorAll("a")].find(link => link.href === active.href);
-  }
+  const restoreFocus = holdFocus(view, {fallback: () => refreshButton});
   const existing = new Map([...view.children].filter(child => child !== antigravity)
     .map(child => [child.getAttribute("aria-labelledby") || child.querySelector("h3")?.textContent || child.className, child]));
   let cursor = view.firstElementChild;
@@ -292,15 +286,13 @@ function render(payload, reportFailure = lastReportFailure) {
     cursor = node.nextElementSibling;
   }
   for (const child of existing.values()) child.remove();
-  if (focusTarget?.isConnected) {
-    focusTarget.focus({preventScroll: true});
-  }
+  restoreFocus();
 }
 
 async function request(path, body) {
   const response = await fetch(BASE_PATH + path, {signal: AbortSignal.timeout(90_000), ...(body ? {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
-  } : {})});
+  } : {headers: hiddenScreenHeaders("usage")})});
   const result = await response.json();
   if (!response.ok) throw new Error([result.error, result.next_action].filter(Boolean).join(" "));
   return result;
@@ -402,14 +394,10 @@ function renderAntigravity(result) {
     if (content.childElementCount) group.classList.add("ui-divided");
     content.append(group);
   }
-  const active = document.activeElement;
-  const activeId = antigravityWindows.contains(active) ? active.id : "";
+  const restoreFocus = holdFocus(antigravityWindows, {fallback: () => refreshButton});
   antigravityWindows.replaceChildren(content);
-  if (activeId) {
-    const target = document.getElementById(activeId);
-    target?.focus({preventScroll: true});
-  }
   antigravity.hidden = !groups.size;
+  restoreFocus();
 }
 
 function retryFromNotice() {

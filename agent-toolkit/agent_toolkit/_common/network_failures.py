@@ -53,7 +53,12 @@ _NETWORK_ERRNOS = frozenset(
     {errno.ECONNABORTED, errno.ECONNREFUSED, errno.ECONNRESET, errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT}
 )
 TRANSIENT_HTTP_STATUS_CODES = (408, 429, 500, 502, 503, 504, 529)
-_HTTP_STATUS = re.compile(r"\b(?:http(?:/\d(?:\.\d)?)? |the requested url returned error: )(\d{3})\b")
+_HTTP_STATUS = re.compile(r"\b(?:http(?:/\d(?:\.\d)?)? |the requested url returned error: )(\d{3})\b", re.ASCII)
+
+
+def has_permanent_marker(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker.lower() in lowered for marker in _PERMANENT_MARKERS)
 
 
 def is_transient_process_failure(returncode: int, stderr: str | bytes | None, *, ssh: bool = False) -> bool:
@@ -62,7 +67,7 @@ def is_transient_process_failure(returncode: int, stderr: str | bytes | None, *,
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf-8", errors="replace")
     text = (stderr or "").lower()
-    if ".lock" in text or any(marker.lower() in text for marker in _PERMANENT_MARKERS):
+    if ".lock" in text or has_permanent_marker(text):
         return False
     if ssh:
         return returncode == 255

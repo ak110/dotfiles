@@ -241,7 +241,7 @@ def test_agent_rejects_individual_entry_from_forbidden_state(
 
     next_actions = [line for line in err.splitlines() if line.startswith("次の操作: ")]
     assert len(next_actions) == 1
-    assert "ユーザーへ依頼する" in next_actions[0]
+    assert "記録として残す" in next_actions[0]
     assert "atk wi reject" in next_actions[0]
     assert target.is_file()
 

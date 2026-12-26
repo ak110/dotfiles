@@ -28,7 +28,7 @@ def here() -> Publisher:
     current = place.current()
     if not current.host or not current.user or not current.system:
         raise ActionableError(
-            Check.DATA.explain("この場所のホスト名・ユーザー・OSを確かめられない"),
+            Check.MISTAKE.explain("この場所のホスト名・ユーザー・OSを確かめられない"),
             next_action="公開担当を`ユーザー@ホスト`の形で指定する",
         )
     return Publisher(current.host, current.user, current.system)

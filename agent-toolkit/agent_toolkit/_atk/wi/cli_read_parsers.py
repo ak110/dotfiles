@@ -18,6 +18,17 @@ _SUMMARY_OUTCOME_HELP = "採用・不採用ならoutcomeにメモの先頭行を
 _CLOSED_TIME_HELP = "日時はISO 8601拡張形式で、Tで区切り、時差はZか±hh:mmを指定する（秒と小数6桁までは省略可）。"
 
 
+def _add_created_since_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--since",
+        "--created-since",
+        dest="created_since",
+        type=datetime.date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="この日以後に投入した項目に絞る（ファイル名の日付で決め、日付のない旧名は含めない）。",
+    )
+
+
 def _add_closed_range_args(parser: argparse.ArgumentParser, verb: str) -> None:
     for option, bound in (("--closed-since", "以降"), ("--closed-until", "より前")):
         parser.add_argument(
@@ -83,12 +94,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         default=None,
         help="UWIの回答の有無で絞る。",
     )
-    list_.add_argument(
-        "--created-since",
-        type=datetime.date.fromisoformat,
-        metavar="YYYY-MM-DD",
-        help="この日以後に投入した項目に絞る。",
-    )
+    _add_created_since_arg(list_)
     _add_closed_range_args(list_, "表示")
     _arguments.add_source_arg(list_, multiple=True)
     _add_target_branch_filter_arg(list_)
@@ -279,7 +285,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         "--summary-only",
         action="store_true",
         help="一致した項目ごとに`filename`・`summary`・`match_count`・`state`を持つ1件1行のJSON Linesを出力する。"
-        + _SUMMARY_OUTCOME_HELP,
+        "-eで複数の語を渡すと、当たった語の`patterns`も加える。" + _SUMMARY_OUTCOME_HELP,
     )
     grep.add_argument(
         "--type",
@@ -309,12 +315,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         help="UWIの回答状況で限定する（反復で複数指定可）。省略時は全ての回答状況を含める。`yes`・`no`指定時はAWIを除外する。",
     )
     _arguments.add_source_arg(grep, multiple=True)
-    grep.add_argument(
-        "--since",
-        type=datetime.date.fromisoformat,
-        metavar="YYYY-MM-DD",
-        help="ファイル名の投入日が指定日以後のWIだけを検索する。投入日を持たない旧名は含めない。",
-    )
+    _add_created_since_arg(grep)
     _add_closed_range_args(grep, "検索")
     _add_target_branch_filter_arg(grep)
     _arguments.add_target_repo_arg(grep, allow_all=True, read_only=True)

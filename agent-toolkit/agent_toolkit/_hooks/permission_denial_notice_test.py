@@ -96,7 +96,7 @@ def test_stop_handles_denial_once_and_ignores_ordinary_output(
     stopped = _hook("stop", tmp_path, hook_event_name="Stop")
     assert "decision" not in stopped and _SOURCE in stopped["systemMessage"]
     if delegated:
-        assert "委譲元へ報告してください" in stopped["systemMessage"] and "AskUserQuestion" not in stopped["systemMessage"]
+        assert "委譲元へ報告し" in stopped["systemMessage"] and "AskUserQuestion" not in stopped["systemMessage"]
     else:
         assert "偽陽性と判断できる拒否への対応" in stopped["systemMessage"]
     assert _SOURCE not in str(_hook("stop", tmp_path, hook_event_name="Stop", stop_hook_active=True))
@@ -107,7 +107,7 @@ def test_subagent_denial_is_not_consumed_by_main(tmp_path: pathlib.Path) -> None
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}}
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
     warning = _hook("pretooluse", tmp_path, agent_id="worker", **payload)["hookSpecificOutput"]["additionalContext"]
-    assert "委譲元へ報告してください" in warning and "AskUserQuestion" not in warning
+    assert "委譲元へ報告し" in warning and "AskUserQuestion" not in warning
 
 
 @pytest.mark.parametrize("delegated", [False, True])
@@ -127,9 +127,7 @@ def test_cancelled_classifier_review_guides_a_single_isolated_retry(tmp_path, mo
     assert "この呼び出しへの拒否ではない" in warning
     assert "単独の応答で1回だけ" in warning
     assert "既に出し直した場合は追加の操作は不要" in warning
-    assert not any(
-        text in warning for text in ("偽陽性と判断できる拒否への対応", "委譲元へ報告してください", "AskUserQuestion")
-    )
+    assert not any(text in warning for text in ("偽陽性と判断できる拒否への対応", "委譲元へ報告し", "AskUserQuestion"))
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
 
 

@@ -30,7 +30,9 @@ def validate_filename(filename: str, base_dir: pathlib.Path) -> pathlib.Path:
         or pathlib.PurePath(filename).is_absolute()
     ):
         _outcome.report_failure(
-            f"不正なファイル名: {filename}", next_action="パス区切りを含まないファイル名を指定して再実行する", check=Check.DATA
+            f"不正なファイル名: {filename}",
+            next_action="パス区切りを含まないファイル名を指定して再実行する",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     filename = normalize_md_filename(filename)
@@ -42,7 +44,7 @@ def validate_filename(filename: str, base_dir: pathlib.Path) -> pathlib.Path:
         _outcome.report_failure(
             f"ファイル名が基準ディレクトリ外を指す: {filename}",
             next_action=for_error(error, known="基準ディレクトリ内のファイル名を指定して再実行する"),
-            check=Check.DATA,
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     return path

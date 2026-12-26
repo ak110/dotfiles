@@ -38,20 +38,20 @@ def viewer(environment: Mapping[str, str]) -> Viewer:
     )
 
 
-def groups(selected: Viewer, *, human: bool, include_terminated: bool) -> tuple[session_listing.Groups, int]:
+def groups(selected: Viewer, *, human: bool, include_terminated: bool) -> session_listing.Groups:
     found = session_listing.list_groups(
         human=human,
         root_session_id=selected.root,
         include_terminated=include_terminated,
         logical_owner=selected.logical_owner,
     )
-    return session_listing.with_released(found) if include_terminated else (found, 0)
+    return session_listing.with_released(found) if include_terminated else found
 
 
-def listing(found: session_listing.Groups, omitted: int) -> dict[str, Any]:
+def listing(found: session_listing.Groups, omitted: int = 0) -> dict[str, Any]:
     result: dict[str, Any] = {"sessions": [public_session(session) for _, sessions in found for session in sessions]}
     if omitted:
-        result["released_omitted"] = {"count": omitted, "next_action": session_listing.RELEASED_OMITTED_NEXT_ACTION}
+        result["ended_omitted"] = {"count": omitted, "next_action": session_listing.ENDED_OMITTED_NEXT_ACTION}
     return result
 
 
@@ -88,6 +88,7 @@ def public_session(session: Mapping[str, Any], *, detailed: bool = False, human:
         "session_id",
         "status",
         "label",
+        "cwd",
         "engine",
         "model",
         "effort",
@@ -102,7 +103,7 @@ def public_session(session: Mapping[str, Any], *, detailed: bool = False, human:
         "released",
     )
     if detailed:
-        fields += ("cwd", "model_type", "launch_kind", "prompt", "progress", "agent_message", "turn_start", "turn_id_known")
+        fields += ("model_type", "launch_kind", "prompt", "progress", "agent_message", "turn_start", "turn_id_known")
         fields += ("result_held",)
     result = {key: session[key] for key in fields if key in session}
     if idle := session_listing.idle_status(session):

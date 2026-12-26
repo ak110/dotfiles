@@ -12,18 +12,12 @@ import typing
 from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi.layout import entry_state_from_metadata, iter_entry_paths
+from agent_toolkit._common import file_times, wi_archive
 from agent_toolkit._common import state_paths as _state_paths
-from agent_toolkit._common import wi_archive
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
 _RESCAN_SECONDS = 30.0
-
-_TRUSTED_AGE_NS = 2_000_000_000
-"""更新時刻の精度が1秒または2秒（FAT）のファイルシステムでも書き換えを区別できる値とする。
-pyfltr: allow-comment(判断の理由)
-"""
-
 
 _CACHE_VERSION = 3
 
@@ -498,7 +492,7 @@ class EntryIndex:
                 mtime_ns=file_stat.st_mtime_ns,
                 size=file_stat.st_size,
                 parsed=parsed,
-                trusted=scan_started_ns - file_stat.st_mtime_ns >= _TRUSTED_AGE_NS,
+                trusted=file_times.settled(file_stat.st_mtime_ns, read_started_ns=scan_started_ns),
                 updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
                 digest=digest,
                 ctime_ns=file_stat.st_ctime_ns,

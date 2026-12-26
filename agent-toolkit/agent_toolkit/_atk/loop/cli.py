@@ -469,12 +469,15 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
         help="その場所の段取り（lane-reason）、点検報告（report）、割り当てなかったWIごとの判断（selection）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
-    value.add_argument("--text", help="本文。lane-reasonでは記録を置き換える")
+    value.add_argument("--text", help="本文。lane-reasonでは、--partの部分か、省くと記録の全体を置き換える")
+    parser.add_argument(
+        "--part", metavar="NAME", help="lane-reasonのうち、書き直すか--clearで消す部分の名前。ほかの部分は変えない"
+    )
     parser.add_argument("--checked-at", help="reportの点検時刻（ISO 8601。時差を省くとこのホストの時刻）。省くと現在の時刻")
     value.add_argument(
         "--file", type=pathlib.Path, help="本文のファイル（UTF-8）。reportはMarkdown（8000文字以内）、selectionはJSON"
     )
-    value.add_argument("--clear", action="store_true", help="lane-reasonの記録を取り消す")
+    value.add_argument("--clear", action="store_true", help="lane-reasonの記録の全体か、--partの部分を取り消す")
 
 
 def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
@@ -484,6 +487,8 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         raise ValueError(Check.MISTAKE.explain("--checked-atはreportだけに使う"))
     if args.clear and args.field != "lane-reason":
         raise ValueError(Check.MISTAKE.explain("--clearはlane-reasonだけに使う"))
+    if args.part is not None and args.field != "lane-reason":
+        raise ValueError(Check.MISTAKE.explain("--partはlane-reasonだけに使う"))
     if args.field == "report":
         now = datetime.datetime.now(datetime.UTC)
         checked = datetime.datetime.fromisoformat(args.checked_at) if args.checked_at else now
@@ -530,8 +535,19 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         return 0
     if not text and not args.clear:
         raise ValueError(Check.MISTAKE.explain("判断の本文を指定するか、--clearで記録を取り消す"))
-    judgment.update_lane_reason(runner.root(), _own_session(), text)
-    outcome.report_success("段取りの記録を更新した。交代の後の後任の契約に載る" if text else "段取りの記録を取り消した")
+    part = None if args.part is None else " ".join(args.part.split())
+    parts = judgment.update_lane_reason(runner.root(), _own_session(), text, part=part)
+    if not parts:
+        outcome.report_success("段取りの記録を取り消した")
+        return 0
+    names = "、".join(name or "名前なし" for name in parts)
+    outcome.report_success(f"段取りの記録を更新した。交代の後の後任の契約に載る（記録にある部分: {names}）")
+    if "" in parts and len(parts) > 1:
+        outcome.report_warning(
+            "名前のない段取りが残り、部分ごとの記録と重なるおそれがある",
+            next_action="今も当てはまる内容を--partの部分へ移し、--clear --part ''で名前のない段取りを消す",
+            source="process-loop-lane-reason",
+        )
     return 0
 
 

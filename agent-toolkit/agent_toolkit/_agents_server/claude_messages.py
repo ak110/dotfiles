@@ -75,7 +75,7 @@ def consume_assistant_message(session: SessionState, message: Any) -> None:
     error = getattr(message, "error", None)
     if error is not None:
         detail = _assistant_text(message)
-        status_match = re.search(r"\bAPI Error:\s*(\d{3})\b", detail)
+        status_match = re.search(r"\bAPI Error:\s*(\d{3})\b", detail, re.ASCII)
         status = int(status_match.group(1)) if status_match is not None else None
         if status is None and error == "rate_limit":
             status = 429

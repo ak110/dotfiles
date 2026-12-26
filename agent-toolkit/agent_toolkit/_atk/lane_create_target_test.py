@@ -6,6 +6,8 @@ import pytest
 
 from agent_toolkit._atk import config_repositories, config_settings, lane
 from agent_toolkit._atk.wi import listing
+from agent_toolkit._common import process_tree
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_support import _invoke, allow_lanes, lane_wi
 
@@ -88,7 +90,7 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     saved = record_path.read_bytes()
     for session_args in ((), ("--session-id", "replacement")):
         code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(moved), *fixed, *session_args)
-        assert code == 2 and "既存レーンのリポジトリまたは統合先が入力と異なる" in stderr
+        assert code == 2 and "既存レーンのリポジトリか統合先が入力と異なる" in stderr
         assert record_path.read_bytes() == saved
         assert git_repository.git_output(record["worktree"], "rev-parse", "HEAD") == target_head
     git_repository.run_git(repo, "worktree", "move", str(moved), str(target))
@@ -246,3 +248,14 @@ def test_bare_repository_with_explicit_worktree_is_accepted(tmp_path, monkeypatc
     )
 
     assert code == 0 and created["worktree"] == str(destination.resolve()) and destination.is_dir(), stderr
+
+
+def test_create_does_not_blame_the_integration_worktree_when_git_times_out(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-target-timeout")
+
+    def stalled(command, **_kwargs):
+        raise process_tree.CommandTimeoutError(command, 30)
+
+    monkeypatch.setattr(git_command, "_launch", stalled)
+    code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(tmp_path), "--lane", "lane-01", "--wi", _REPO_WI)
+    assert code == 2 and "timed out after 30" in stderr and "ブランチを確定できない" not in stderr

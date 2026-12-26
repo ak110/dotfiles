@@ -455,6 +455,7 @@ class CliTurnManager:
                         gemini.acquire,
                         resources,
                         model,
+                        effort,
                         conversation_id,
                         session.gemini_connection if session else None,
                         turn_seq,
@@ -591,6 +592,8 @@ class CliTurnManager:
             elif not initialized.done() and (session is None or session is continued):
                 if stderr_text and type(exc) is session_errors.DelegateBackendError and stderr_text not in str(exc):
                     exc.args = (f"{exc}: stderr={stderr_text}",)
+                if self.ENGINE == "agy":
+                    session_errors.mark_connection(exc, connection.kind if connection else "subscription")
                 initialized.set_exception(exc)
             elif session is not None:
                 if not finalized:

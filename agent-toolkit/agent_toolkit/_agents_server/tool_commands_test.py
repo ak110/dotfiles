@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
+import subprocess
+import sys
+import types
+import typing
 import uuid
 from typing import Any
 
@@ -18,16 +24,20 @@ from agent_toolkit._agents_server import (
     launch_requests,
     launch_requests_preflight,
     legacy_service,
+    operation_results,
     runner_answers,
     runner_client,
     service_owner_lookup,
     service_rpc,
+    service_start_requests,
     service_transport,
+    session_errors,
     tool_call_metrics,
     tool_commands,
 )
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted, StartInputError
+from agent_toolkit._atk.loop import children, launches, supervisor_records
 from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -113,7 +123,8 @@ def test_cli_returns_error_status_for_rejected_tool_result(
     with pytest.raises(SystemExit, match="1"):
         atk.main(["agents", "kill", "--arguments-file", str(arguments)])
 
-    assert "拒否\n次の操作: 確かめる" in capsys.readouterr().out
+    printed = capsys.readouterr()
+    assert "拒否\n次の操作: 確かめる" in printed.err and not printed.out
     assert sent[0][2] == 1260, "操作の待ち時間より先に応答を諦めない"
 
 
@@ -127,7 +138,7 @@ def test_unsent_operation_is_reported_as_not_executed(
     _serve(monkeypatch, refuse)
     assert _run(command, {"session_id": _SESSION, **extra}) == 1
     expected = delivery_class.RESENDABLE if command == "send-message" else None
-    assert delivery_class.parse(capsys.readouterr().out) == expected
+    assert delivery_class.parse(capsys.readouterr().err) == expected
 
 
 def test_cli_does_not_resend_when_response_is_lost(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -139,7 +150,7 @@ def test_cli_does_not_resend_when_response_is_lost(monkeypatch: pytest.MonkeyPat
     assert _run("send-message", {"session_id": _SESSION, "prompt": "m"}) == 1
 
     assert len(sent) == 1
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "成否を確定できません" in output and "同じ配送ID" in output
 
 
@@ -161,7 +172,7 @@ def test_an_agent_without_its_old_service_is_refused_with_the_next_step(
         )
     extra = {"prompt": "m"} if command == "send-message" else {}
     assert _run(command, {"session_id": _SESSION, **extra}) == 1
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "次の操作: " in output
     assert ("管理サービスが動いていない" in output) is registered
     if command == "send-message":
@@ -239,7 +250,7 @@ def test_a_service_that_cannot_be_reached_is_reported_as_not_sent(
 ) -> None:
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [{**_TARGET, "endpoint": "missing"}])
     assert _run("send-message", {"session_id": _SESSION, "prompt": "m"}) == 1
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "未配送" in output and "確定できません" not in output
 
 
@@ -372,3 +383,46 @@ def test_undecodable_values_are_refused_before_the_operation(
     assert name in error and "UTF-8として読めない" in error
     assert "証拠" not in error and "不具合" not in error
     assert not caplog.records
+
+
+@pytest.mark.parametrize("command", ["start", "send-message"])
+@pytest.mark.parametrize("option", ["--prompt-file", "--body-file"])
+def test_body_file_options_deliver_the_same_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, command: str, option: str
+) -> None:
+    body = tmp_path / "body.md"
+    body.write_text("続きを頼む\n", encoding="utf-8")
+    received: list[Any] = []
+
+    async def perform(request: Any, _environment: Any) -> Any:
+        received.append(request.arguments["prompt"])
+        return types.SimpleNamespace(result="success", text="", is_error=False)
+
+    monkeypatch.setattr(tool_commands, "_perform", perform)
+    target = [_SESSION] if command == "send-message" else ["--role", "exec"]
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", command, *target, option, str(body)])
+    assert received == ["続きを頼む\n"]
+
+
+def test_supervisor_reads_the_full_refusal_the_command_prints(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    refusal = operation_results.OperationResult(
+        {session_errors.START_NOT_CREATED_NEXT_ACTION_KEY: "空きを待つ"}, "同時に動く担当の上限に達した"
+    )
+    response = service_start_requests._Full(refusal).response(launches.request_id("supervisor", "key"))
+
+    async def refuse(*_args: object) -> operation_results.OperationResult:
+        return response
+
+    def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), pytest.raises(SystemExit) as ended:
+            print("警告: 別の行", file=sys.stderr)
+            atk.main(args)
+        return subprocess.CompletedProcess(args, int(ended.value.code or 0), out.getvalue(), err.getvalue())
+
+    monkeypatch.setattr(tool_commands, "_perform", refuse)
+    monkeypatch.setattr(children, "atk", run)
+    arguments = typing.cast("supervisor_records.LaunchArguments", {})
+    for _attempt in range(2):
+        assert launches.ensure("supervisor", "key", lambda _replaced: arguments, tmp_path).state == "full"

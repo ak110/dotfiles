@@ -64,7 +64,7 @@ def sweep_stale_shared_state(
             _LOG.warning(
                 "古いルートの状態を回収できませんでした: path=%s error=%s。"
                 "次の操作: ルート状態の使用状況と書込権限を確認し、使用中なら保持する。"
-                "解消できない場合はこのログを添えて管理者へ報告する。",
+                "次の掃引でも再試行するため、解消できなくても作業を続けてよい。",
                 directory,
                 exc,
             )
@@ -82,7 +82,7 @@ def sweep_stale_shared_state(
             _LOG.warning(
                 "期限切れ登録簿を回収できませんでした: path=%s error=%s。"
                 "次の操作: 対象の使用状況と書込権限を確認し、使用中なら保持する。"
-                "解消できない場合はこのログを添えて管理者へ報告する。",
+                "次の掃引でも再試行するため、解消できなくても作業を続けてよい。",
                 path,
                 exc,
             )
@@ -179,7 +179,7 @@ def _log_unremovable_lock(lock: pathlib.Path, exc: OSError) -> None:
     _LOG.warning(
         "使い終えたロックを回収できませんでした: path=%s error=%s。"
         "次の操作: ロックの使用状況と書込権限を確認し、使用中なら保持する。"
-        "解消できない場合はこのログを添えて管理者へ報告する。",
+        "次の掃引でも再試行するため、解消できなくても作業を続けてよい。",
         lock,
         exc,
     )
@@ -246,7 +246,7 @@ def _sweep_stale_files(directory: pathlib.Path, cutoff: float, *, keep: Callable
             _LOG.warning(
                 "期限切れ共有状態を回収できませんでした: path=%s error=%s。"
                 "次の操作: 共有状態ファイルの使用状況と書込権限を確認し、使用中なら保持する。"
-                "解消できない場合はこのログを添えて管理者へ報告する。",
+                "次の掃引でも再試行するため、解消できなくても作業を続けてよい。",
                 path,
                 exc,
             )
@@ -273,7 +273,7 @@ def _sweep_stale_compaction(directory: pathlib.Path, cutoff: float) -> None:
             _LOG.warning(
                 "期限切れコンパクション記録を回収できませんでした: path=%s error=%s。"
                 "次の操作: コンパクション記録と対応するロックの使用状況と書込権限を確認し、使用中なら保持する。"
-                "解消できない場合はこのログを添えて管理者へ報告する。",
+                "次の掃引でも再試行するため、解消できなくても作業を続けてよい。",
                 record,
                 exc,
             )

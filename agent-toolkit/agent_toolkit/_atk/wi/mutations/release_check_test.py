@@ -9,6 +9,7 @@ from agent_toolkit._atk.wi import attachments, frontmatter, readiness
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.entry_index import EntryIndex
 from agent_toolkit._atk.wi.mutations import release_check
+from agent_toolkit._common import markdown_headings
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
 
 _NOW = datetime.datetime(2026, 12, 23, 14, 0, 0)
@@ -182,9 +183,7 @@ def test_retry_after_an_unfinished_save_points_to_the_save(
     assert len(list(notes.rglob("20261223-*.md"))) == 1
 
 
-@pytest.mark.parametrize(
-    ("procedure", "at"), [("  \n", _DUE), ("## 見出し\n\n条件", _DUE), (_PROCEDURE, "2099-01-06T09:00:00")]
-)
+@pytest.mark.parametrize(("procedure", "at"), [("  \n", _DUE), (_PROCEDURE, "2099-01-06T09:00:00")])
 def test_unusable_input_saves_nothing(notes: pathlib.Path, tmp_path: pathlib.Path, procedure: str, at: str) -> None:
     before = {path: path.read_bytes() for path in notes.rglob("*.md")}
     assert _split(tmp_path, procedure=procedure, at=at) != 0
@@ -219,6 +218,21 @@ def test_unknown_branch_is_refused_and_a_known_one_is_saved(
     assert not list(notes.rglob(_NEW))
     assert _run(tmp_path, *command, "master") == 0
     assert _read(_find(notes, _NEW))[0]["observes_branch"] == "master"
+
+
+def test_headings_in_the_procedure_stay_inside_its_section(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    _entry(notes, "plain.md", "## 完成条件\n\n更新が終わる", kind="bug")
+    _entry(notes, "headed.md", "## 完成条件\n\n更新が終わる", kind="bug")
+    fence = "```md\n## 例\n```"
+    headed = f"## 条件\n\n終わる\n\n### 見る場所\n\n{fence}\n\n操作\n---\n\n更新する"
+    assert _split(tmp_path, name="plain.md") == 0
+    assert _split(tmp_path, name="headed.md", procedure=headed) == 0
+
+    plain, nested = (_read(_find(notes, name))[1] for name in (_NEW, _NEXT))
+    names = [name for name, _ in markdown_headings.h2_sections(plain)]
+    assert [name for name, _ in markdown_headings.h2_sections(nested)] == names
+    section = "\n".join(markdown_headings.last_h2_section_lines(nested, "再確認の手順") or [])
+    assert section.strip() == f"### 条件\n\n終わる\n\n#### 見る場所\n\n{fence}\n\n### 操作\n\n更新する"
 
 
 def test_quoted_attachments_are_copied_to_the_check(

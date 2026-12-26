@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
-use serde_json::Value;
 
 use crate::render::format_tokens;
 use crate::render::{display_width, format_elapsed, normalize_description, render_line};
@@ -60,33 +59,29 @@ pub(crate) fn render_state_files(
                 item.session.context_window.as_ref(),
             );
             if let Some(usage_limit) = usage_limit {
-                let now_value = Value::String(now.to_rfc3339());
                 let remaining = usage_limit
                     .resets_at
                     .as_deref()
                     .and_then(|resets_at| DateTime::parse_from_rfc3339(resets_at).ok())
-                    .and_then(|resets_at| {
-                        format_elapsed(Some(&now_value), resets_at.with_timezone(&Utc))
-                    });
+                    .and_then(|resets_at| format_elapsed(now, resets_at.with_timezone(&Utc)));
                 right_parts.push(remaining.map_or_else(
                     || "解除時刻確認中".to_string(),
                     |value| format!("解除まで{value}"),
                 ));
-                let first_at = Value::String(usage_limit.first_at.clone());
-                right_parts
-                    .push(format_elapsed(Some(&first_at), now).unwrap_or_else(|| "?".to_string()));
+                right_parts.push(
+                    format_elapsed(usage_limit.first_at, now).unwrap_or_else(|| "?".to_string()),
+                );
             } else if let Some(api_error) = api_error {
                 let status = api_error
                     .http_status
                     .map_or_else(|| "?".to_string(), |value| value.to_string());
                 right_parts.push(format!("HTTP {status}"));
-                let first_at = Value::String(api_error.first_at.clone());
-                right_parts
-                    .push(format_elapsed(Some(&first_at), now).unwrap_or_else(|| "?".to_string()));
+                right_parts.push(
+                    format_elapsed(api_error.first_at, now).unwrap_or_else(|| "?".to_string()),
+                );
                 right_parts.push(format!("{}回", api_error.count));
             } else {
-                let started_at = Value::String(item.session.started_at.clone());
-                if let Some(elapsed) = format_elapsed(Some(&started_at), now) {
+                if let Some(elapsed) = format_elapsed(item.session.started_at, now) {
                     right_parts.push(elapsed);
                 }
                 if let Some(tokens) = tokens.as_ref() {
@@ -178,7 +173,7 @@ fn append_file_sessions<'a>(
     }
     used[file_index] = true;
     let mut sessions = files[file_index].sessions.iter().collect::<Vec<_>>();
-    sessions.sort_by(|left, right| left.started_at.cmp(&right.started_at));
+    sessions.sort_by_key(|session| session.started_at);
     for session in sessions {
         if !attached.insert(session.session_id.clone()) {
             continue;

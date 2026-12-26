@@ -327,12 +327,12 @@ def _unlocked_tracking(real: Callable[..., None]) -> Callable[..., None]:
     return fetch
 
 
-def _shared_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..., dict[pathlib.Path, bytes]]:
-    def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> dict[pathlib.Path, bytes]:
-        return {
-            **real(folder, *args, **kwargs),
-            folder.parent / "cumulative-bytes": f"{getattr(ACTING, 'name', '')}\n".encode(),
-        }
+def _shared_total(
+    real: Callable[..., tuple[dict[pathlib.Path, bytes], list[str]]],
+) -> Callable[..., tuple[dict[pathlib.Path, bytes], list[str]]]:
+    def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> tuple[dict[pathlib.Path, bytes], list[str]]:
+        pending, masked = real(folder, *args, **kwargs)
+        return {**pending, folder.parent / "cumulative-bytes": f"{getattr(ACTING, 'name', '')}\n".encode()}, masked
 
     return checked
 

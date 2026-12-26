@@ -17,8 +17,8 @@ import pytest
 
 from agent_toolkit._agents_server import antigravity, backends
 from agent_toolkit._common import storage_locations
-from agent_toolkit._testing import browser_evidence, late_descendant, pytest_plugin
-from agent_toolkit._testing.pytest_plugin_support import _config
+from agent_toolkit._testing import browser_evidence, late_descendant, network_isolation, pytest_plugin
+from agent_toolkit._testing.pytest_plugin_support import _config, _run_child_pytest
 
 
 @pytest.mark.windows
@@ -131,7 +131,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                 storage_locations.account_home = lambda: account_home
                 storage_locations.real_user_locations.cache_clear()
                 original = Path.write_text
-                checks = iter(range(22))
+                checks = iter(range(24))
 
                 def write(path, body, *args, **kwargs):
                     if path.name == "failure.txt" and "[call-save-error]" in body:
@@ -152,12 +152,18 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             @pytest.mark.asyncio(loop_scope="session")
             @pytest.mark.parametrize("mode", [
                 "no-directory", "setup", "call", "teardown", "both", "call-save-error", "save-only", "tracker", "closed-early",
+                "closed-by-failure",
             ])
             async def test_probe(browser, prepared, mode):
                 if mode in ("closed-early", "save-only"):
                     await browser.contexts[1].close()
                 if mode == "closed-early":
                     raise RuntimeError("after close")
+                if mode == "closed-by-failure":
+                    try:
+                        raise RuntimeError("browser operation")
+                    finally:
+                        await browser.contexts[1].close()
                 if mode in ("call", "call-save-error"):
                     raise RuntimeError("browser operation")
 
@@ -236,7 +242,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
     assert result.returncode == 1, result.stdout + result.stderr
     assert "PASSED probe_test.py::test_probe[save-only]" in result.stdout
     rows = [line.removeprefix("- ") for line in summary.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
-    assert len(rows) == 10
+    assert len(rows) == 11
     separate = next(line for line in rows if "test_separate_browser" in line)
     assert "trace: 1/1, PNG: 1" in separate and (pathlib.Path(separate.split(" / ")[2]) / "failure.txt").is_file()
     assert "証拠なし" in next(line for line in rows if "test_unrecorded_browser" in line)
@@ -249,7 +255,8 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
         "both": ("準備・後始末", "trace: 2/2, PNG: 2"),
         "call-save-error": ("試験中", "failure.txt: なし, trace: 1/2, PNG: 1"),
         "tracker": ("後始末", "failure.txt: あり, trace: 0/2, PNG: 0"),
-        "closed-early": ("試験中", "trace: 2/2, PNG: 2"),
+        "closed-early": ("試験中", "trace: 2/2, PNG: 1"),
+        "closed-by-failure": ("試験中", "trace: 2/2, PNG: 2"),
     }
     for mode, (phases, evidence) in cases.items():
         row = next(line for line in rows if f"[{mode}]" in line)
@@ -276,7 +283,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             if mode == "tracker":
                 assert "resource_tracker生存検査" in details
     evidence_root = runner_temp if location == "ci" else os_temp
-    assert len(list(evidence_root.rglob("browser-failure-*"))) == 8
+    assert len(list(evidence_root.rglob("browser-failure-*"))) == 9
     assert not list((account / ".cache" / "agent-toolkit" / "managed-temp").rglob("browser-failure-*"))
     if retained is not None:
         assert {entry.name for entry in retained.glob("run-[0-9]*")} == {"run-0", "run-3", "run-4", "run-5"}
@@ -289,9 +296,14 @@ def test_browser_evidence_does_not_require_access_to_the_users_managed_temp(tmp_
     (tmp_path / "conftest.py").write_text(
         textwrap.dedent(f"""\
             import pathlib
+            import pytest
             from agent_toolkit._common import storage_locations
 
             storage_locations.account_home = lambda: pathlib.Path({str(home)!r})
+
+            @pytest.fixture
+            def _isolate_development_state():
+                pass
             """),
         encoding="utf-8",
     )
@@ -609,14 +621,13 @@ def test_collection_order_preserves_isolation_and_overrides(tmp_path: pathlib.Pa
 
             def unchanged_subdirectories():
                 assert registry._state_root_path is original_state
-                assert os.environ["AI_AGENT"] == "outside"
-                assert pathlib.Path(os.environ["XDG_STATE_HOME"]).name == "outside-state"
+                assert "AI_AGENT" not in os.environ
+                assert pathlib.Path(os.environ["XDG_STATE_HOME"]).name != "outside-state"
 
             def managed(tmp_path):
                 common()
                 assert registry._state_root_path() == tmp_path / "external-state"
                 assert registry._temp_root_path() == tmp_path / "managed-temp"
-                assert os.environ["AI_AGENT"] == "outside"
 
             def mutations(tmp_path):
                 common()
@@ -764,6 +775,7 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     expected_maxprocesses: int,
 ) -> None:
     monkeypatch.setattr(pytest_plugin, "_is_short_run", lambda config: short)
+    monkeypatch.setattr(pytest_plugin, "_select_named_screen_tests", lambda config: None)
     monkeypatch.setattr(pytest_plugin, "_isolate_browser_run", lambda config: None)
     monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda *, browser: 1 if browser else 3)
     monkeypatch.delenv(pytest_plugin.short_pytest.LAUNCH_ENV, raising=False)
@@ -868,3 +880,61 @@ def test_lane_runs_only_named_browser_tests_that_ci_also_runs(
     expected = pytest.raises(pytest.UsageError, match="画面の試験.*scripts/ci_candidate.py")
     with expected if reject else contextlib.nullcontext():
         pytest_plugin._check_lane_targets(config)
+
+
+@pytest.mark.parametrize(
+    ("workers", "arguments", "outcome", "command"),
+    [
+        (True, ["screen_test.py::test_first"], "1 passed", None),
+        (True, ["plain_test.py", "screen_test.py"], "1 passed", "pytest -m browser screen_test.py"),
+        (False, ["screen_test.py"], "2 passed", None),
+        (False, ["mixed_test.py"], "1 passed", "pytest -m browser mixed_test.py"),
+        (False, ["slow_test.py"], "1 deselected", "pytest -m perf_controls slow_test.py"),
+        (False, ["-k", "first or plain", "plain_test.py", "screen_test.py"], "1 passed", "-k 'first or plain' screen_test.py"),
+        (False, ["."], "2 passed", None),
+    ],
+    ids=["one-xdist", "mixed-xdist", "file", "marked", "perf", "keyword", "directory"],
+)
+def test_named_tests_excluded_by_default_run_or_are_announced(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workers: bool,
+    arguments: list[str],
+    outcome: str,
+    command: str | None,
+) -> None:
+    screens = "def test_first():\n    pass\n\n\ndef test_second():\n    pass\n"
+    contents = {
+        "screen_test.py": f"import pytest\n\npytestmark = [pytest.mark.browser]\n\n\n{screens}",
+        "plain_test.py": "def test_plain():\n    pass\n",
+        "mixed_test.py": "import pytest\n\n\n@pytest.mark.browser\ndef test_marked():\n    pass\n\n\n"
+        "def test_other():\n    pass\n",
+        "slow_test.py": "import pytest\n\n\n@pytest.mark.perf_controls\ndef test_slow():\n    pass\n",
+    }
+    for name, content in contents.items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
+    monkeypatch.delenv("_PYFLTR_PYTEST_MARK_REPORT", raising=False)
+    result = _run_child_pytest(
+        tmp_path,
+        "-o",
+        "addopts=-m 'not browser and not perf_controls' -n 1 --dist=worksteal",
+        *(["-p", "xdist.plugin"] if workers else []),
+        *["-q", *arguments],
+    )
+    *_, before, last = result.stdout.splitlines()
+    assert outcome in (before if command else last), result.stdout + result.stderr
+    assert command is None or command in last
+    assert "動いていません" not in (before if command else result.stdout)
+
+
+def test_named_file_with_syntax_error_is_reported_by_collection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "broken_test.py").write_text("import os\n\ndef test_a(:\n    pass\n", encoding="utf-8")
+    (tmp_path / "plain_test.py").write_text("def test_plain():\n    pass\n", encoding="utf-8")
+    monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
+    monkeypatch.delenv("_PYFLTR_PYTEST_MARK_REPORT", raising=False)
+    result = _run_child_pytest(tmp_path, "-o", "addopts=-m 'not browser'", "broken_test.py", "plain_test.py")
+    assert result.returncode == pytest.ExitCode.INTERRUPTED, result.stdout + result.stderr
+    assert "ERROR collecting broken_test.py" in result.stdout and 'broken_test.py", line 3' in result.stdout

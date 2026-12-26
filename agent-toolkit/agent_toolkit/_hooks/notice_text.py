@@ -383,7 +383,8 @@ ASSEMBLY: dict[str, str] = {
     "してください。",
     "PERMISSION_DENIAL_GUIDANCE": " 必須の検査・レビュー・監視を省く承認はユーザーへ求めず、検査を保つ方法を選んでください。"
     "誤拒否の疑いは、同書「偽陽性と判断できる拒否への対応」に従ってください。",
-    "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。"
+    "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告し、"
+    "拒否に依存しない作業は続けてください。"
     "権限境界の逸脱と重複確認を防ぐため、自分では質問や再試行をしないでください。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",
     "PERMISSION_DENIAL_BODY_WITH_TOOL": "前の`{tool_name}`の呼び出しをホストが拒否した（この呼び出しへの拒否ではない）。",

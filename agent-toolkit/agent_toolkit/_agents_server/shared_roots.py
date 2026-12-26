@@ -201,7 +201,7 @@ def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None
                 component="共有ルート索引",
                 evidence="診断と索引ディレクトリ",
                 first_step="索引ディレクトリの権限を確かめる",
-                retry="許可された設定の修復後に再実行する",
+                retry="権限を直してから再実行する",
             ),
         ) from error
 
@@ -324,7 +324,7 @@ def resolve_wait_identity(
         confirmed_root = inferred.root_session_id
     if confirmed_root is not None and confirmed_root != explicit_root_session_id:
         raise ActionableError(
-            Check.OWNER.explain(
+            Check.MISTAKE.explain(
                 "確認済みのルートセッションと指定したroot_session_idが一致しません: "
                 f"conversation={confirmed_root}, explicit={explicit_root_session_id}"
             ),

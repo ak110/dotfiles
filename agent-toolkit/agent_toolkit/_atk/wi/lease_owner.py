@@ -330,7 +330,7 @@ _OTHER_HOST_GUIDANCE = (
 )
 _LOCAL_GUIDANCE = (
     "`atk wi list`で所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を確かめる。"
-    "aliveは動かせない制約（他者の作業の保護）で、閉じる決定があっても強制せず、AWIは`atk wi edit --append`で所有者に伝える。"
+    "aliveは他の担当の作業を守る検査なので、閉じる決定があっても強制せず、AWIは`atk wi edit --append`で所有者に伝える。"
     "endedなら、うっかり防止の検査なので`--force-lease <理由>`で自分で進める。"
     "unknownは稼働中とみなし、AWIには追記して所有者かオーケストレーターへ照会する。"
     "ユーザーがそのWIを閉じると決めている時だけ、`--force-lease`の理由に決定の所在を書いて自分で閉じる。"

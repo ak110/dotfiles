@@ -26,6 +26,7 @@ from agent_toolkit._atk.wi import add
 from agent_toolkit._common import (
     diagnostic_process,
     mcp_environment,
+    module_launch,
     private_notes,
     session_activity,
     session_review,
@@ -63,16 +64,11 @@ def hosted_review(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _capture_batch_launches(monkeypatch, *, mode="batch"):
     requests = []
-    expected = [
-        sys.executable,
-        str(pathlib.Path(run_skill.__file__).resolve().parents[1] / "atk.py"),
-        "run-skill",
-        "--args",
-        mode,
-        "agent-toolkit:review-session",
-    ]
+    script = pathlib.Path(run_skill.__file__).resolve().parents[1] / "atk.py"
+    arguments = ("run-skill", "--args", mode, "agent-toolkit:review-session")
+    expected = [sys.executable, str(script), *arguments]
 
-    wrapped = diagnostic_process.command(expected)
+    wrapped = diagnostic_process.command(module_launch.command(script.parents[1], script, *arguments))
 
     def spawn(argv, **kwargs):
         assert list(argv) == wrapped
@@ -389,7 +385,8 @@ def test_meta_resaves_original_evidence_after_version_and_log_change(monkeypatch
         args.log_path = log
         args.batch_failure = "save-report: 報告保存に失敗した"
         log.write_text(
-            f"スキルへ渡す引数: 会話本文を出さない\n[stderr] 診断: {tmp_path} token=fixture-only\n"
+            f"スキルへ渡す引数: 会話本文を出さない\n[stderr] 診断: {tmp_path} token=fixture-only "
+            f"入力/出力の保存先は{tmp_path}\n"
             '[stdout] {"type":"assistant","message":"普通の会話行"}\n',
             encoding="utf-8",
         )
@@ -415,7 +412,7 @@ def test_meta_resaves_original_evidence_after_version_and_log_change(monkeypatch
     assert result.value.code == 0
     assert len(report_attempts) == 2 and report_attempts[0] == report_attempts[1]
     report = report_attempts[0][1]
-    for value in ("0.0.1", "a" * 40, "報告保存に失敗した", "診断: <ローカルパス>"):
+    for value in ("0.0.1", "a" * 40, "報告保存に失敗した", "診断: <ローカルパス>", "入力/出力の保存先は<ローカルパス>"):
         assert value in report
     for value in ("0.0.2", "b" * 40, str(tmp_path), "fixture-only", "普通の会話行", "会話本文を出さない"):
         assert value not in report

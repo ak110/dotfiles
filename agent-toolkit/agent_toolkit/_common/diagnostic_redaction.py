@@ -17,7 +17,7 @@ _VALUE = r"""(?:\\"(?:\\.|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;
 
 _SEPARATOR = r"""(?:[ \t]*:\s*(?=\\?["'])|[ \t]*[:=][ \t]*)"""
 _AUTHORIZATION = re.compile(
-    r"""(\b(?:proxy[-_])?authorization(?:\\?["'])?""" + _SEPARATOR + r""")"""
+    r"""((?<![A-Za-z0-9_])(?:proxy[-_])?authorization(?:\\?["'])?""" + _SEPARATOR + r""")"""
     r"""(?:\\"(?:\\.|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"""
     r"""(?:(?:Bearer|Basic|Digest|Negotiate)[ \t]+)?[^\s,;}\]&]+)""",
     re.IGNORECASE,
@@ -29,9 +29,9 @@ _NAMED_SECRET = re.compile(
 _SECRET_NAME = re.compile(
     r"(?:(?:proxy[-_])?authorization|[\w.-]*(?:api[ _-]?key|token|secret|password|passwd)[\w.-]*)", re.IGNORECASE
 )
-_SCHEME_CREDENTIAL = re.compile(r"(\b(?:Bearer|Basic)[ \t]+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_SCHEME_CREDENTIAL = re.compile(r"((?<![A-Za-z0-9_])(?:Bearer|Basic)[ \t]+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
 
-_URL_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^\s/@:]*(?::[^\s/@]*)?@", re.IGNORECASE)
+_URL_USERINFO = re.compile(r"((?<![A-Za-z0-9_])[a-z][a-z0-9+.-]*://)[^\s/@:]*(?::[^\s/@]*)?@", re.IGNORECASE)
 _QUERY_CREDENTIAL = re.compile(
     r"([?&](?:jwt|[\w.-]*(?:token|key|secret|password|passwd|signature|sig|auth|credential)[\w.-]*)=)[^&#\s\"']+",
     re.IGNORECASE,

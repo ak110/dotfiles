@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.browser]
 
 @pytest.fixture(autouse=True)
 def isolate_settings(monkeypatch, tmp_path):
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 @pytest.mark.asyncio(loop_scope="session")

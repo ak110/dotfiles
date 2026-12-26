@@ -228,7 +228,9 @@ def register_usage_routes(app: quart.Quart) -> None:
         try:
             # Antigravityは`antigravity`の取得が、画面の表示と観測の記録の両方に使う。 pyfltr: allow-comment(判断の理由)
             state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=force, antigravity=False)
-            if usage_refresh.split_failures(state.get("refresh_failures", []))[0] and not force:
+            failed = usage_refresh.split_failures(state.get("refresh_failures", []))[0]
+            # 時間切れは混んだホストで起き、すぐ取り直すと負荷を足してまた時間切れになる。 pyfltr: allow-comment(判断の理由)
+            if failed and not force and not state.get("refresh_timed_out"):
                 await asyncio.sleep(1.5)
                 state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=False, antigravity=False)
             return {**await read_thread.run(_display_data, state), "manual": force}
@@ -288,6 +290,7 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
+        await store.hold_hidden_screen()
         local = store.get("local-usage")
         display: dict[str, Any] = dict(local.value or await read_thread.run(_display_data))
         display["refreshing"] = refreshing

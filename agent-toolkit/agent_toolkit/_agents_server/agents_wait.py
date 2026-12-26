@@ -234,22 +234,30 @@ def wait_for_result(
     lock_directory = shared_layout.status_directory(route.root_session_id, state_root) / "wait-locks"
     lock_directory.mkdir(parents=True, exist_ok=True)
     with ExitStack() as resources, (lock_directory / f"{route.writer}.lock").open("a+b") as lock_file:
+        contended_at: float | None = None
         while True:
             try:
                 acquire_lock(lock_file, blocking=False)
                 break
             except OSError:
-                remaining = deadline - time.monotonic()
+                now = time.monotonic()
+                if contended_at is None:
+                    contended_at = now
+                    _LOG.info("wait_lock_wait_start %s", route.diagnostic)
+                remaining = deadline - now
                 if remaining <= 0:
+                    _LOG.info("wait_lock_wait_end result=expired waited_seconds=%.3f %s", now - contended_at, route.diagnostic)
                     return fail(
                         f"同じ宛先の先行する待機が待機期限まで続いています: owner={route.writer}, "
                         f"targets={','.join(ordered_ids) or 'none'}",
                         WaitExit.PRECEDING_WAIT,
                         next_action=_preceding_wait_next_action(wait_journal.journal_path(route.root_session_id, state_root)),
                     )
-                _LOG.info("wait_lock_failed owner=%s", route.writer)
                 time.sleep(min(1.0, remaining))
         try:
+            if contended_at is not None:
+                waited = time.monotonic() - contended_at
+                _LOG.info("wait_lock_wait_end result=acquired waited_seconds=%.3f %s", waited, route.diagnostic)
             wait_targets.retain_wait_targets(route.root_session_id, route.writer, ordered_ids, state_root)
             wakeup = resources.enter_context(route.observe(ordered_ids)) if deadline > started else None
             return route.wait(ordered_ids, released_interruptions, wakeup, started=started, deadline=deadline)

@@ -11,7 +11,7 @@ import threading
 from agent_toolkit._atk import outcome, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, sweep
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import environment_usage, inherited_venv, plugin_environment
+from agent_toolkit._common import environment_usage, module_launch, plugin_environment
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.windows_job import start_detached_process
 
@@ -43,9 +43,8 @@ def schedule(now: datetime.datetime) -> None:
 
 def _start_worker() -> None:
     worker, _ = start_detached_process(
-        [sys.executable, "-P", "-m", "agent_toolkit._atk.managed_temp.auto_sweep"],
+        module_launch.command(pathlib.Path(__file__).resolve().parents[3], "agent_toolkit._atk.managed_temp.auto_sweep"),
         windows=os.name == "nt",
-        env=inherited_venv.worker_environment(),
     )
     threading.Thread(target=worker.wait, daemon=True).start()
 

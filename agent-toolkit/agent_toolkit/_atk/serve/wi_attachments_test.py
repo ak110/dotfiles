@@ -141,7 +141,7 @@ async def test_rejected_edit_keeps_body_and_attachments(
     payload = await response.get_json()
     assert response.status_code == status, payload
     assert reason in payload["error"]
-    assert "動かせない制約" not in payload["error"] and "うっかり防止" not in payload["error"]
+    assert "迂回せず" not in payload["error"] and "うっかり防止" not in payload["error"]
     assert status == 409 or payload["next_action"]
     assert _snapshot(notes) == before
 

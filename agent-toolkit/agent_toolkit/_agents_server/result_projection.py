@@ -231,7 +231,7 @@ def visible_result_lines(message: str) -> list[str]:
 
 
 RESULT_MARKER = re.compile(
-    r"状態[:：][ \t]*`?completed\b"
+    r"状態[:：][ \t]*`?completed(?![A-Za-z0-9_])"
     r"|(?:判定|続行できない区分|続行できない理由)[:：][ \t]*[^\s<]"
     r"|待機中?[:：][^\n]*[0-9A-Za-z]"
     r"|\A\s*(?:完了[:：]|不?合格\s*$)",

@@ -208,7 +208,7 @@ def verify_updated_oid(actual_oid: str, expected_oid: str) -> None:
         raise UpgradeCheckError(
             Check.MISTAKE.explain(
                 f"更新後HEADが現行HEADと一致しない: expected={expected_oid} actual={actual_oid}。"
-                "成功として扱わず、git pull工程のログと両コミットIDを添えてdotfilesの作者へ報告する。"
+                "成功として扱わず、git pull工程のログと両コミットIDから原因を調べて直す。"
             )
         )
 
@@ -587,7 +587,7 @@ def main() -> int:
             f"update-dotfilesの更新経路の検証に失敗した: {redact_secrets(str(error)).removesuffix('。')}。上記の対処を行い、"
             "uv run --no-cache --script scripts/check_update_dotfiles_upgrade.py "
             f'--platform {args.platform} --repo "{args.repo}"{old_argument}'
-            "を再実行してください。解消しない場合はこの失敗ログをdotfilesの作者へ報告してください。",
+            "を再実行してください。解消しない場合は、この失敗ログから原因を調べて直してください。",
             file=sys.stderr,
         )
         return 1

@@ -52,12 +52,13 @@ from agent_toolkit._agents_server.session_errors import (
     SessionInitializationTimeoutError,
     attach_start_failure,
     confirm_before_creation,
+    failed_connection,
     mark_start_not_created,
     start_not_created_evidence,
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
-from agent_toolkit._atk import candidate_exclusions
+from agent_toolkit._atk import candidate_exclusions, config_stage_models
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._common import (
@@ -392,8 +393,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             creation.possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = dict(exc.origin) if exc.origin is not None else None
+                        quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
                         if exc.scope == "launch_engine":
-                            quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
                             engine_items = {
                                 item: exc.reason
                                 for item in candidates
@@ -412,7 +413,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                 excluded_resets[candidate] = exc.retain_until
                             if exc.next_action:
                                 candidate_actions[candidate] = exc.next_action
-                            if not candidate_exclusions.quota_exclusion(engine, exc.reason):
+                            if not quota:
                                 await run_file_operation(
                                     stop_reasons.record,
                                     model_type,
@@ -422,7 +423,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                     now=datetime.datetime.now(datetime.UTC),
                                     retain_until=exc.retain_until,
                                 )
-                        _LOG.warning(
+                        # 警告は、定期の運用監視が障害の候補として拾う。 pyfltr: allow-comment(判断の理由)
+                        _LOG.log(
+                            logging.INFO if quota else logging.WARNING,
                             "モデル開始前の起動環境が成立しません: engine=%s model_type=%s launch_kind=%s reason=%s",
                             engine,
                             model_type,
@@ -446,6 +449,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         reason = str(exc) or type(exc).__name__
                         if engine == "agy" and engine_availability.model_rejection({"message": reason}):
                             reason = engine_availability.ENGINE_MODEL_REJECTED_REASON
+                            if (kind := failed_connection(exc)) is not None:
+                                scope = await run_file_operation(config_stage_models.connection_scope, engine, kind)
                             await run_file_operation(launch_models.record_rejection, model_type, launch_kind, candidate, scope)
                         elif start_not_created_evidence(exc) is None:
                             uncertain_start = True

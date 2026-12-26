@@ -134,7 +134,7 @@ def orphan_candidates(
         elif branch in upstream:
             reason = "upstreamを設定したブランチを回収しない"
         elif origin == "unknown":
-            reason = "作成者を確認できない。ユーザー確認なしに削除しない"
+            reason = "作成者を確認できないため残す"
         return {"worktree": path, "branch": branch, "origin": origin, "reason": reason}
 
     return [

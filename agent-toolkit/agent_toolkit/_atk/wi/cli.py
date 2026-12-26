@@ -67,8 +67,9 @@ def build_parser(
         parser.add_argument("filename", help="保存済みWIのファイル名")
         if name == "attach":
             parser.add_argument("paths", type=pathlib.Path, nargs="+", help="添付するファイルのパス")
+            parser.add_argument("--replace", action="store_true", help="同名の添付を新しい中身に差し替える")
         elif name == "detach":
-            parser.add_argument("name", help="削除する添付名")
+            parser.add_argument("names", metavar="name", nargs="+", help="削除する添付名")
     merge = _atk_help.add_command(sub, "verify-merge", **_atk_help.HELP["atk wi verify-merge"])
     merge.add_argument("filename", metavar="FILENAME", help="確認するマージ用WIのファイル名")
     merge.add_argument("--head", required=True, metavar="OID", help="取込み候補の取得済み完全OID")
@@ -247,6 +248,8 @@ def _validate_add_args(args: argparse.Namespace) -> None:
                 ("--target-repo", args.target_repo),
                 ("--target-branch", args.target_branch),
                 ("--source", args.source),
+                ("--kind", args.kind),
+                ("--priority", args.priority),
                 ("--process-wi-timing", args.process_wi_timing),
                 ("REPO_PATH", args.repo_path_override),
             )
@@ -263,6 +266,8 @@ def _validate_add_args(args: argparse.Namespace) -> None:
             args.subparser.error("--confirm-planは--type=awiの通常の投入でのみ指定できます。--batch・UWIとは併用できません。")
         if getattr(args, "detailed", False):
             args.subparser.error("--confirm-planは--detailedと併用できません。")
+    if args.type != _wi_constants.WI_TYPE_AWI and (args.kind or args.priority):
+        args.subparser.error("--kindと--priorityは--type=awiでのみ指定できます。UWIでは外して投入してください。")
     if args.hold and args.type != _wi_constants.WI_TYPE_AWI:
         args.subparser.error("--holdは--type=awiでのみ指定できます。UWIは--holdを外して投入してください。")
     if args.hold and args.process_wi_timing is not None:

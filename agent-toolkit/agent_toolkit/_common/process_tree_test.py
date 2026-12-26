@@ -848,12 +848,15 @@ def test_run_with_timeout_stops_descendants(monkeypatch, tmp_path):
     child = late_descendant.held_source(marker.with_suffix(".release"))
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     try:
-        with pytest.raises(subprocess.TimeoutExpired):
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
             process_tree.run_with_timeout(
                 [sys.executable, "-c", _parent_source(child, tmp_path / "parent.release")],
                 timeout=0.05,
                 capture_output=True,
             )
+        error = raised.value
+        assert isinstance(error, OSError) and not isinstance(error, TimeoutError)
+        assert error.cmd[0] == sys.executable and error.timeout == 0.05 and isinstance(error.stdout, bytes)
         assert started and not _still_holding_resources(started)
     finally:
         process_tree.reclaim_descendants(started, timeout=0.1)
@@ -913,6 +916,23 @@ def test_unconfirmed_final_wait_keeps_reclaim_error(monkeypatch, failing_call, f
         process_tree.run_with_timeout(["child"], timeout=1)
     assert raised.value.processes == [owned]
     assert raised.value.residual == ["1234: child"]
+
+
+@pytest.mark.parametrize(
+    ("status", "kill_error", "unresolved", "expected"),
+    [
+        (psutil.STATUS_DISK_SLEEP, None, [], True),
+        (psutil.STATUS_ZOMBIE, None, [], True),
+        (psutil.STATUS_RUNNING, None, [], False),
+        (psutil.STATUS_DISK_SLEEP, psutil.AccessDenied(900001), [], False),
+        (psutil.STATUS_DISK_SLEEP, None, ["一時停止できない"], False),
+    ],
+    ids=["kernel-wait", "zombie-leader", "running", "kill-refused", "unresolved"],
+)
+def test_reclaim_error_tells_a_late_exit_from_a_process_that_keeps_running(status, kill_error, unresolved, expected):
+    process = _unkillable_process(status, kill_error=kill_error)
+    error = process_tree.ReclaimError(["900001: 回収未確認"], [process], context="fixture", unresolved=unresolved)
+    assert error.only_waits_in_kernel() is expected
 
 
 def test_retry_keeps_unconfirmed_generation_stop(monkeypatch):

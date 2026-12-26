@@ -419,7 +419,8 @@ def test_bootstrap_does_not_reinstall_resolvable_exact_python(
     assert result.stdout.strip() == str(last_path)
     operations = calls.read_text(encoding="utf-8-sig").splitlines()
     assert operations[-1] == "python find --no-cache 3.15"
-    assert "python list cpython-3.15 --only-installed --managed-python --output-format json" in operations
+    for source in ("--only-downloads", "--only-installed"):
+        assert f"python list cpython-3.15 {source} --managed-python --no-cache --output-format json" in operations
     assert not any(operation.startswith("python find") and "3.15.2" in operation for operation in operations)
     assert ("python install cpython-3.15.2" in operations) == (probe != "ready")
     if probe == "ready":
@@ -727,10 +728,7 @@ function Start-OwnedUpdateStageProcess {
         "#!/bin/sh\n"
         "for last; do :; done\n"
         "stub='function Invoke-RestMethod { $env:INSTALLER }'\n"
-        'case " $* " in\n'
-        f'*" -File "*) exec "{_PS}" -NoProfile -Command "$stub; & \'$UPDATE_UV\' \'$last\'";;\n'
-        f'*) exec "{_PS}" -NoProfile -Command "$stub; $last";;\n'
-        "esac\n",
+        f"exec \"{_PS}\" -NoProfile -Command \"$stub; & '$UPDATE_UV' '$last'\"\n",
         encoding="utf-8",
     )
     program.chmod(0o755)

@@ -85,7 +85,7 @@ def _git(
             or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() not in _HARMLESS_KEYS for index in range(int(count)))
         )
     ):
-        raise ValueError(Check.DATA.explain("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する"))
+        raise ValueError(Check.MISTAKE.explain("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する"))
     result = command.run(
         ["--no-optional-locks", "-c", "core.longpaths=true", *args],
         repo,
@@ -295,7 +295,7 @@ def create(
     root, state = paths.temp_root(), paths.state_root()
     path = paths.contained_target(path)
     if path.relative_to(root).parts[0] in {".sweep", ".sessions", ".sweep-schedule"}:
-        raise ValueError(Check.DATA.explain("試行パスがmanaged-tempの状態領域と重なる"))
+        raise ValueError(Check.MISTAKE.explain("試行パスがmanaged-tempの状態領域と重なる"))
     owner = owner if owner is not None else process_identity.ProcessIdentity.of(os.getpid())
     if owner is None or not owner.exists():
         raise ValueError(Check.OWNER.explain("作成時の所有プロセスを確認できない"))
@@ -950,7 +950,7 @@ def _default_owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
         host = session_activity.host_process()
         owner = host.identity if host is not None else None
     if owner is None:
-        raise ValueError(Check.OWNER.explain("所有プロセスを確認できない。試行を使い続けるプロセスを--owner-pidで指定する"))
+        raise ValueError(Check.MISTAKE.explain("所有プロセスを確認できない。試行を使い続けるプロセスを--owner-pidで指定する"))
     return owner
 
 

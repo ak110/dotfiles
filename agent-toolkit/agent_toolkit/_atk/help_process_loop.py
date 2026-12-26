@@ -1,5 +1,3 @@
-# ruff: noqa: E501
-
 PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
     "atk wi glatasks": {
         "summary": "GLATasksの対象リストの未完了タスク照会と状態更新を行う",
@@ -207,7 +205,8 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
             "利用場面: 点検を終えたとき、段取りを決めたとき、候補を割り当てなかったとき。"
             "1件のWIに結び付く判断はそのWIへ追記する。\n"
             "対象と出力: reportは直近20件を残す。"
-            "lane-reasonは1件だけを持ち、後任へ引き継ぐ。"
+            "lane-reasonは、--partで名付けた部分ごとに書き直せ、ほかの部分は変わらない。"
+            "--partを省くと全体を置き換える。全部の部分を後任へ引き継ぐ。"
             "selectionは、WI名をキー、判断を値とするJSONで複数件を一度に書く（表に出すのは60文字まで。"
             "最後に出したcandidatesの表にないWIがあれば何も書かない）。"
             "判断を「別の場所に任せる」で始めたWIは、次のキューの再判定まで割り当ての列から外れる（1件1回。"
@@ -218,7 +217,7 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
         "epilog": (
             "実行例:\n\n"
             "  atk wi process-loop judgment report --file <本文の絶対パス>\n"
-            "  atk wi process-loop judgment lane-reason --text '<段取り（外す条件: <条件>）>'\n"
+            "  atk wi process-loop judgment lane-reason --part 割り当て --text '<段取り（外す条件: <条件>）>'\n"
             "  atk wi process-loop judgment selection --file <JSONの絶対パス>"
         ),
     },

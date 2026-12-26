@@ -127,15 +127,16 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
     monkeypatch.setattr(runner.Runner, "__init__", record)
     place.skips_backoff = False
     place.crashes = True
-    place.skips_backoff = False
     async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as asker:
-        agent_id = (await start_explore(asker, caller))["session_id"]
+        starting = asyncio.create_task(start_explore(asker, caller))
+        await until(lambda: seen)
+        await asyncio.to_thread(place.threads[0].join)
+        place.skips_backoff = True
+        agent_id = (await starting)["session_id"]
         assert agents_db.is_agent_id(agent_id)
         await ended(agent_id)
         place.crashes = False
         place.release.set()
-        place.skips_backoff = True
-        place.ensure()
         await until(lambda: (agents_db.read(agent_id) or {})["status"] == "failed")
         await ended(agent_id)
         place.skips_backoff = False

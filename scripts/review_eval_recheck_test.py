@@ -1,10 +1,9 @@
 import json
 import pathlib
-import subprocess
 
 import pytest
 import review_eval
-from _review_eval_test_helpers import _cleanup_argv, _results
+from _review_eval_test_helpers import _cleanup, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401
 from agent_toolkit._agents_server import launch_requests_continuation
 from agent_toolkit._atk.managed_temp import paths as trial_paths
@@ -47,7 +46,7 @@ def test_prepare_recheck_delivery(name, capsys) -> None:
             results = [line for line in response.splitlines() if line.startswith("検収結果:")]
             assert len(set(results)) == (1 if name == "crossed" else 2)
     finally:
-        subprocess.run(_cleanup_argv(prepared), check=True)
+        assert _cleanup(prepared) == 0
 
 
 _DEFERRED = "未実施（原要求の判定で不合格）"

@@ -21,6 +21,7 @@ from agent_toolkit._common import (
     background_priority,
     loop_cgroup,
     mcp_environment,
+    module_launch,
     plugin_environment,
     plugin_manifest,
     plugin_root_leases,
@@ -29,6 +30,8 @@ from agent_toolkit._common import (
     storage_locations,
     windows_job,
 )
+lazy from agent_toolkit._agents_server import plugin_root as plugin_roots
+lazy from agent_toolkit._atk import managed_temp
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.steward")
 
@@ -44,6 +47,7 @@ _RELEASE_NUMBERS = 4
 SUCCESSOR_POLL_SECONDS = 0.05
 
 _OWN_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_MODULE = f"{__package__}.steward"
 
 
 def _environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -71,8 +75,10 @@ def spawn(
 ) -> windows_job.IndependentProcess:
     extra = {agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {}
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else _OWN_ROOT
-    environment = {**(_environment() if environment is None else environment), **extra, "PYTHONPATH": str(root)}
-    command = [_python(root, environment) or sys.executable, "-m", f"agent_toolkit._agents_server.{module}", *arguments]
+    environment = {**(_environment() if environment is None else environment), **extra}
+    command = module_launch.command(
+        root, f"agent_toolkit._agents_server.{module}", *arguments, python=_python(root, environment)
+    )
     yields = module == "runner" and _yields_cpu(arguments[0])
     if yields and _agent_scopes_work(environment):
         command = [*loop_cgroup.AGENT_SCOPE, *command]
@@ -107,23 +113,24 @@ def _agent_scopes_work(environment: Mapping[str, str]) -> bool:
     if not sys.platform.startswith("linux"):
         return False
     keys = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "PATH", "HOME", "XDG_CONFIG_HOME")
-    return _probe_scope(tuple((name, environment[name]) for name in keys if name in environment))
-
-
-@functools.lru_cache(maxsize=8)
-def _probe_scope(environment: tuple[tuple[str, str], ...]) -> bool:
     with contextlib.suppress(OSError, subprocess.SubprocessError, process_tree.ReclaimError):
-        process_tree.run_with_timeout(
-            [*loop_cgroup.AGENT_SCOPE, "true"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-            check=True,
-            env=dict(environment),
-        )
+        _probe_scope(tuple((name, environment[name]) for name in keys if name in environment))
         return True
     return False
+
+
+# 例外は保存されないため、一時の失敗は次の起動で確かめ直す。 pyfltr: allow-comment(判断の理由)
+@functools.lru_cache(maxsize=8)
+def _probe_scope(environment: tuple[tuple[str, str], ...]) -> None:
+    process_tree.run_with_timeout(
+        [*loop_cgroup.AGENT_SCOPE, "true"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+        check=True,
+        env=dict(environment),
+    )
 
 
 def _yields_cpu(agent_id: str) -> bool:
@@ -137,9 +144,27 @@ def _yields_cpu(agent_id: str) -> bool:
         return False
 
 
+@functools.cache
+def _copied_root() -> pathlib.Path:
+    try:
+        return plugin_roots.resolve_stable_plugin_root(_OWN_ROOT, independent=True)
+    except (OSError, ValueError, managed_temp.ManagedTempError) as error:
+        _LOG.warning("runner_root_not_retained error=%s", error)
+        return _OWN_ROOT
+
+
+def retained_root() -> pathlib.Path:
+    """ホストのプラグインの置き場所は更新で消えるため、保持する複製を使う。
+    起動の引数に配布ルートが載るので、作業ツリーから直接始めた常駐は、その作業ツリーの削除を妨げる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    root = _copied_root()
+    return root if root.is_dir() else _OWN_ROOT
+
+
 def ensure() -> None:
     if agents_db.exists() and not agents_db.held(LOCK):
-        spawn("steward")
+        spawn("steward", plugin_root=retained_root())
 
 
 def ensure_for_open_agents(connection: sqlite3.Connection) -> None:
@@ -147,7 +172,7 @@ def ensure_for_open_agents(connection: sqlite3.Connection) -> None:
         return
     waiting = [row["id"] for row in agents_db.runnable(connection, float("inf"))]
     if any(not agents_db.held(agents_db.lock_name(agent_id)) for agent_id in waiting):
-        spawn("steward")
+        spawn("steward", plugin_root=retained_root())
 
 
 @contextlib.contextmanager
@@ -244,9 +269,13 @@ def _running_before(version: tuple[int, ...]) -> list[psutil.Process]:
     for process in psutil.process_iter():
         with contextlib.suppress(psutil.Error, OSError):
             if (
-                f"{__package__}.steward" in process.cmdline()
+                _MODULE in (argv := process.cmdline())
                 and pathlib.Path(process.cwd()).samefile(agents_db.directory())
-                and _version(pathlib.Path(process.environ().get("PYTHONPATH", ""))) < version
+                # 旧いバージョンの常駐は、配布ルートを`PYTHONPATH`で受け取っている。 pyfltr: allow-comment(判断の理由)
+                and _version(
+                    module_launch.launched_root(argv, _MODULE) or pathlib.Path(process.environ().get("PYTHONPATH", ""))
+                )
+                < version
             ):
                 found.append(process)
     return found

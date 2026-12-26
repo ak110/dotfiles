@@ -399,7 +399,7 @@ def _assert_guidance_order(err: str) -> None:
         steps[1:1] = ["`atk wi start-processing`"]
     else:
         steps[1:1] = [
-            "aliveは動かせない制約",
+            "aliveは他の担当の作業を守る検査",
             "endedなら、うっかり防止",
             "`--force-lease <理由>`",
             "unknownは稼働中とみなし",

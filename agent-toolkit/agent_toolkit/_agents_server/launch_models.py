@@ -7,7 +7,7 @@ import subprocess
 import time
 from collections.abc import AsyncIterator, Callable
 
-from agent_toolkit._agents_server import api_credits, backends, engine_availability
+from agent_toolkit._agents_server import api_credits, backends, engine_availability, gemini
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
@@ -27,13 +27,13 @@ _REJECTED = engine_availability.ENGINE_MODEL_REJECTED_REASON
 _VERSION = re.compile(r"([a-z-]+)-(\d+)(?:\.(\d+))?(-[a-z-]+)?")
 
 
-def connection(engine: str, stage: str) -> claude_connection.ConnectionKind:
+def connection(engine: str, stage: str, model: str, effort: str | None) -> claude_connection.ConnectionKind:
+    if engine == "agy" and (kinds := gemini.start_order(model, effort)):
+        return kinds[0]
     if limit := connection_limit.current():
         return limit.kind
     if config_resolution.PAYG_MODE.get() == "only":
         return "payg"
-    if engine == "agy":
-        return "subscription"
     role = codex_connection.role_of(stage)
     if engine == "codex" and codex_connection.managed() and (entries := codex_connection.provider_entries(role)):
         if role == "delegate":
@@ -158,9 +158,15 @@ class LaunchModels:
                 continue
             engine = original[0]
             with config_resolution.payg_mode_scope(mode):
-                kind = await run_file_operation(connection, engine, self.stage)
-                scope = await run_file_operation(config_stage_models.connection_scope, engine, kind)
-                catalog = await self.catalog(original, kind, scope, backend)
+                kind = await run_file_operation(connection, engine, self.stage, *original[1:])
+                while True:
+                    scope = await run_file_operation(config_stage_models.connection_scope, engine, kind)
+                    catalog = await self.catalog(original, kind, scope, backend)
+                    # 一覧を今取り直して候補がないと分かれば、次の接続へ移る。 pyfltr: allow-comment(判断の理由)
+                    listed = await run_file_operation(connection, engine, self.stage, *original[1:])
+                    if engine != "agy" or listed == kind:
+                        break
+                    kind = listed
                 rejected = await run_file_operation(stop_reasons.rejected_models, scope)
                 if engine == "agy" and kind == "payg" and catalog is not None:
                     measured, _ = await run_file_operation(payg_budget.gemini_models)

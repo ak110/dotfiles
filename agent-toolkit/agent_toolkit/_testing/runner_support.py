@@ -145,6 +145,7 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(runner_client, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(runner_client, "STEWARD_CHECK_SECONDS", 0.05)
     monkeypatch.setattr(usage_control, "review_due", lambda: False)
     monkeypatch.setattr(steward, "ensure", place.ensure)
     monkeypatch.setattr(steward, "ensure_for_open_agents", lambda _connection: place.ensure())
@@ -232,7 +233,7 @@ def add_failed_start(agent_id: str, parent_id: str | None, *, label: str, owner_
             plugin_root="/",
             launch={"reply_awaited": False},
             row={"turn_seq": 1, "status": "starting", "label": label, "prompt": "", "engine": "claude"},
-            steward_after=float("inf"),
+            steward_delay=float("inf"),
         )
         assert agents_db.withdraw(connection, agent_id, {"message": "起動を拒否した"})
 
@@ -252,7 +253,7 @@ def add_child(agent_id: str, parent_id: str | None, *, status: str, label: str, 
             plugin_root="/",
             launch={},
             row=row,
-            steward_after=float("inf"),
+            steward_delay=float("inf"),
         )
         if status == "running":
             return

@@ -63,7 +63,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--answer-dispositions",
         metavar="JSON",
         help=(
-            "回答済みのUWIを--adoptか--rejectで閉じる時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）と、"
+            "回答済みのUWIを--adoptか--rejectで閉じる時に、ファイル名ごとに反映先（artifact。AWI名だけでは断り、反映箇所と判断も1行で書く）か保存対象外の理由（reason）と、"
             "読んだ最後のユーザーの投稿のID（post）を指定する。足りなければ、何も変える前に投稿と再実行の形を示す。"
         ),
     )
@@ -252,10 +252,10 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         reason=(args.reason or "").strip() or None,
     )
     target = f"refs/heads/{record['base_branch']}"
-    if not args.check_only and lane_integration.in_progress(record, tree):
+    if lane_integration.in_progress(record, tree):
         result = lane_integration.integrate(request, callers, head)
         if lane_records.is_ancestor(tree, head, target):
-            return _integrated(path, record, result)
+            return _checked(result, None) if args.check_only else _integrated(path, record, result)
         record = json.loads(path.read_text(encoding="utf-8"))
     pushes = _pushes(args, record, tree)
     if pushes and args.run_verification is not None:

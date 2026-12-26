@@ -69,6 +69,14 @@ def add_target_repo_arg(
         required=required,
         help="対象リポジトリ（パスまたは正規化リモートURL）でフィルターまたは検証する。" + default_note + all_note + help_extra,
     )
+    if read_only and allow_all:
+        parser.add_argument(
+            "--all-repos",
+            dest="target_repo",
+            action="append_const" if multiple else "store_const",
+            const=_wi_repo.TARGET_REPO_ALL,
+            help=f"--target-repo={_wi_repo.TARGET_REPO_ALL}と同じ。",
+        )
     parser.set_defaults(
         _target_repo_multiple=multiple,
         _target_repo_allow_all=allow_all,
@@ -127,7 +135,7 @@ def add_answer_dispositions_arg(parser: argparse.ArgumentParser) -> None:
         "--answer-dispositions",
         metavar="JSON",
         help=(
-            "回答済みの通常UWIをエージェントが終える時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）を指定する。"
+            "回答済みの通常UWIをエージェントが終える時に、ファイル名ごとに反映先（artifact。AWI名だけでは断り、反映箇所と判断も1行で書く）か保存対象外の理由（reason）を指定する。"
             "スレッド形式では、読んだ最後のユーザーの投稿のID（post。`atk wi show`が示す）も添える。"
         ),
     )

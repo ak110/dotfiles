@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from collections.abc import Mapping
 from typing import Any, TypedDict
 
@@ -36,7 +37,7 @@ def request_replacement(
     parent_id: str | None,
     caller: Mapping[str, Any] | None,
     plugin_root: str,
-    steward_after: float | None = None,
+    steward_delay: float | None = None,
     request_id: str | None = None,
     fresh: bool = False,
 ) -> int | None:
@@ -62,7 +63,11 @@ def request_replacement(
         )
         connection.execute(
             "UPDATE agents SET caller=?, retry_at=? WHERE id=?",
-            (selected["caller"] if caller is None else json.dumps(caller, ensure_ascii=False), steward_after, agent_id),
+            (
+                selected["caller"] if caller is None else json.dumps(caller, ensure_ascii=False),
+                None if steward_delay is None else time.time() + steward_delay,
+                agent_id,
+            ),
         )
         return agents_db.insert_message(
             connection,

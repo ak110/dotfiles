@@ -45,9 +45,12 @@ _INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT
 変数を付けた実行は記録で測れず、専用の枠を長く占有するため少数と判定しない。 pyfltr: allow-comment(判断の理由)
 """
 _EXHAUSTIVE_COMMAND = re.compile(
-    rf"(?:^|\s)(?:{_INTERLEAVINGS_NAME.pattern}=|(?:\S*[\\/])?python[\d.]*(?:\.exe)?\s+(?:\S*[\\/])?run_interleaving_mutants\.py\b)"
+    rf"(?:^|\s)(?:{_INTERLEAVINGS_NAME.pattern}=|(?:\S*[\\/])?python[\d.]*(?:\.exe)?\s+(?:\S*[\\/])?run_interleaving_mutants\.py\b)",
+    re.ASCII,
 )
-_SECTIONED_COMMAND = re.compile(r"(?:^|\s)(?:\S*[\\/])?python[\d.]*(?:\.exe)?\s+(?:\S*[\\/])?interleaving_checks\.py\b")
+_SECTIONED_COMMAND = re.compile(
+    r"(?:^|\s)(?:\S*[\\/])?python[\d.]*(?:\.exe)?\s+(?:\S*[\\/])?interleaving_checks\.py\b", re.ASCII
+)
 _VALUE_OPTIONS = frozenset(
     {"-n", "--numprocesses", "--timeout", "-k", "--maxfail", "--tb", "-r", "--durations", "--durations-min", "--deselect"}
 )

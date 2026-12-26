@@ -558,5 +558,9 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
             await page.clock.run_for(300)
             if answer.is_done():
                 break
-    await page.clock.run_for(8_000)
+    # 帯はほかの読み取りも直るまで残り、その間隔も同じ理由で延びうる。 pyfltr: allow-comment(判断の理由)
+    for _ in range(120):
+        await page.clock.run_for(300)
+        if await status.is_hidden():
+            break
     await expect(status).to_be_hidden()

@@ -13,7 +13,9 @@ from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._atk import antigravity_usage, config_resolution, usage_materials
 from agent_toolkit._common import file_lock, payg_budget, payg_spending, session_registry, state_paths
 
-_PAYMENT_REQUIRED = re.compile(r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 Payment Required|\bError 402\b)", re.I)
+_PAYMENT_REQUIRED = re.compile(
+    r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 Payment Required|\bError 402\b)", re.I | re.ASCII
+)
 
 
 def payment_required(message: str) -> bool:
@@ -66,8 +68,24 @@ class Connection:
             raise DelegateBackendError(message.replace(self.key, "[REDACTED]")) from None
 
 
+def start_order(model: str | None, effort: str | None) -> tuple[config_resolution.ConnectionKind, ...]:
+    kinds = _without_exhausted_subscription(model, config_resolution.agy_payments(model))
+    return tuple(kind for kind in kinds if config_resolution.agy_offers(kind, model, effort)) or kinds
+
+
+def _without_exhausted_subscription[K: str](model: str | None, kinds: tuple[K, ...]) -> tuple[K, ...]:
+    if len(kinds) > 1 and antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
+        return tuple(kind for kind in kinds if kind != "subscription")
+    return kinds
+
+
 def acquire(
-    resources: contextlib.AsyncExitStack, model: str | None, conversation_id: str | None, previous: str | None, seq: int
+    resources: contextlib.AsyncExitStack,
+    model: str | None,
+    effort: str | None,
+    conversation_id: str | None,
+    previous: str | None,
+    seq: int,
 ) -> Connection | None:
     if conversation_id:
         if previous is None:
@@ -75,11 +93,11 @@ def acquire(
             previous = info.gemini_connection if info else None
         if previous is None:
             return None
-        kinds = (previous, *(kind for kind in config_resolution.agy_payments(model) if kind != previous))
+        kinds = _without_exhausted_subscription(
+            model, (previous, *(kind for kind in config_resolution.agy_payments(model) if kind != previous))
+        )
     else:
-        kinds = config_resolution.agy_payments(model)
-    if len(kinds) > 1 and antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
-        kinds = tuple(kind for kind in kinds if kind != "subscription")
+        kinds = start_order(model, effort)
     refusal = StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_engine")
     for kind in kinds:
         if kind == "subscription":

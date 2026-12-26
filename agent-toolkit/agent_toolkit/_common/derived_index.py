@@ -13,10 +13,10 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from agent_toolkit._common import file_times
 from agent_toolkit._common.atomic_file import atomic_write
 
 _INDEX_VERSION = 2
-RECENT_NS = 2_000_000_000
 _PROGRESS_SECONDS = 10
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _IMPORT_PREFIXES = tuple(f"{lazy}{keyword} agent_toolkit" for lazy in ("", "lazy ") for keyword in ("from", "import"))
@@ -169,7 +169,7 @@ def refreshed[T](
     existing = checkpoint is not None and index_path.is_file()
     if checkpoint is not None and existing:
         checkpoint.bytes_saved = index_path.stat().st_size
-    recent = time.time_ns() - RECENT_NS
+    read_ns = time.time_ns()
     values: dict[str, T] = {}
     kept: dict[str, list[Any]] = {}
     changed = existing and loaded is None
@@ -188,7 +188,7 @@ def refreshed[T](
             checkpoint.reused += 1
         if value is not None:
             values[key] = value
-            if current[1] < recent:
+            if file_times.settled(current[1], read_started_ns=read_ns):
                 kept[key] = [*current, *encode(value)]
         if checkpoint is None and changed and time.monotonic() - stored_at >= _PROGRESS_SECONDS:
             _store(index_path, code, saved | kept, None)

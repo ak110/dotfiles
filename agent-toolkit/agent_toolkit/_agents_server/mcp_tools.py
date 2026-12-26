@@ -417,7 +417,7 @@ async def compact_conversation(
     description=(
         "メイン専用。プラグインの再読込とMCPの再接続を予約し、会話を終えずに変更したフック・MCPを同じ会話へ反映する。"
         "受理されたら別の作業を始めず、すぐに現在のターンを終える。反映後の通知で同じ会話の作業に戻る。"
-        "受付は反映完了ではない。agents_server再接続で中断した子は既存の復旧経路で再開する。"
+        "受付は反映完了ではない。"
     ),
     annotations=ToolAnnotations(destructive_hint=False),
 )
@@ -451,7 +451,6 @@ async def atk_agents(
 ) -> dict[str, Any]:
     if not pathlib.Path(cwd).is_absolute() or not pathlib.Path(cwd).is_dir():
         raise ValueError(Check.MISTAKE.explain(f"cwdは実在するディレクトリの絶対パスで指定する: {cwd}"))
-    environment = {**runtime_environment.environment(), "PYTHONPATH": str(child_atk.PLUGIN_ROOT)}
     cancelled = threading.Event()
     with tempfile.TemporaryDirectory(prefix="atk-agents-", ignore_cleanup_errors=True) as directory:
         receipt = pathlib.Path(directory) / "receipt.json"
@@ -460,7 +459,7 @@ async def atk_agents(
                 process_tree.run_with_timeout,
                 child_atk.argv(["agents", *args, *(("--receipt-file", str(receipt)) if args[0] == "wait" else ())]),
                 cwd=cwd,
-                env=environment,
+                env=dict(runtime_environment.environment()),
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 encoding="utf-8",

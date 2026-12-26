@@ -13,7 +13,7 @@ from agent_toolkit._atk import (
     usage_refresh,
 )
 from agent_toolkit._common import usage_settings
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import claude_usage, isolation
 from agent_toolkit._testing.config_support import zero_credit_cap
 
 
@@ -124,19 +124,19 @@ def test_initial_claude_read_never_sends_a_turn(monkeypatch, enabled, expected):
     isolation.allow_usage_refresh(monkeypatch)
     calls = []
 
-    def run(argv, **_kwargs):
+    def run(argv, **kwargs):
         calls.append(argv[-1])
         if argv[-1] == "status":
-            response = {"email": "test@example.test", "subscriptionType": "plan"}
+            content = json.dumps({"email": "test@example.test", "subscriptionType": "plan"})
         else:
-            assert argv[-1] == "/usage"
-            response = {"usage_report": {"rate_limits": {"limits": [], "extra_usage": {"is_enabled": enabled}}}}
-        return SimpleNamespace(returncode=0, stdout=json.dumps(response))
+            assert json.loads(kwargs["input"])["request"]["subtype"] == "get_usage"
+            content = claude_usage.usage_output({"limits": [], "extra_usage": {"is_enabled": enabled}})
+        return SimpleNamespace(returncode=0, stdout=content)
 
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
     for role in ("cli", "orchestrate", "delegate"):
         assert bool(claude_connection.candidates(role).connections) is expected
-    assert calls == ["status", "/usage"]
+    assert calls == ["status", "stream-json"]
 
 
 @pytest.mark.parametrize(

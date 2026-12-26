@@ -525,6 +525,37 @@ def test_launcher_runs_cleanup_after_continued_failures_only(tmp_path: pathlib.P
 
 
 @_LINUX_ONLY
+@pytest.mark.parametrize(
+    ("body_end", "cleanup", "expected"),
+    [("exit 0", "exit 7", 7), ("exit 1", None, 1), ("kill -INT $PPID; exit 1", None, 130)],
+    ids=["cleanup-fails", "cleanup-missing", "interrupted"],
+)
+def test_launcher_leaves_no_ready_mark_when_cleanup_does_not_remove_it(
+    tmp_path: pathlib.Path, body_end: str, cleanup: str | None, expected: int
+) -> None:
+    home = tmp_path / "home"
+    created = tmp_path / "created"
+    commands = {"uv": f'mkdir -p "$XDG_STATE_HOME/agent-toolkit"\ntouch "$DOTFILES_PRUNE_READY_FILE" "{created}"\n{body_end}'}
+    if cleanup is not None:
+        commands["dotfiles-post-apply"] = cleanup
+    for name, body in commands.items():
+        path = home / ".local/bin" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+        path.chmod(0o755)
+    environment = {
+        "HOME": str(home),
+        "PATH": os.environ["PATH"],
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+    }
+    result = subprocess.run([_LAUNCHER], env=environment, capture_output=True, encoding="utf-8", timeout=30, check=False)
+    assert result.returncode == expected, result.stdout + result.stderr
+    assert created.exists()
+    assert not list((tmp_path / "state/agent-toolkit").iterdir())
+
+
+@_LINUX_ONLY
 @pytest.mark.skipif(os.name == "nt", reason="Bashランチャーの異常終了と診断受渡しを検査する")
 @pytest.mark.parametrize("acknowledged", [False, True])
 @pytest.mark.parametrize("job", [False, True])
@@ -697,6 +728,7 @@ def _published_post_apply_probe(lock: pathlib.Path, marker: pathlib.Path) -> str
         (0, 0, ["--mode", "minimal"]),
         (0, 0, ["--help", "--prune"]),
         (0, 0, ["--prune", "-h"]),
+        (0, 0, ["logs", "--prune"]),
     ],
 )
 def test_public_launcher_prune_boundary_with_real_uv(
@@ -720,6 +752,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
         "assert os.environ.get('DOTFILES_PRUNE_OUTSIDE_UV') == '1'\n"
         f"{_LOCK_WAIT_ASSERTION}\n"
         "parser = argparse.ArgumentParser()\n"
+        "parser.add_argument('action', nargs='?')\n"
         "parser.add_argument('--prune', action='store_true')\n"
         "parser.add_argument('--mode', choices=['minimal', 'full'])\n"
         "parser.add_argument('--published-head')\n"
@@ -790,18 +823,19 @@ def test_public_launcher_prune_boundary_with_real_uv(
     result = subprocess.run(command, env=environment, capture_output=True, timeout=45, check=False)
 
     help_requested = "--help" in arguments or "-h" in arguments
-    prune = ("--prune" in arguments or "minimal" in arguments) and not help_requested
+    update_only = help_requested or arguments[0:1] == ["logs"]
+    prune = ("--prune" in arguments or "minimal" in arguments) and not update_only
     assert result.returncode == (run_exit or (prune_exit if prune else 0)), result.stdout + result.stderr
     observed = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
     expected = [] if help_requested else ["update"]
-    if not help_requested and not run_exit:
+    if not update_only and not run_exit:
         expected.append("post-apply")
         if prune:
             expected.append("prune")
     assert observed == expected
     assert (b"Installed 29 packages in 123ms" in result.stderr) is not help_requested
     notice = "更新本体の起動: uvキャッシュの整理中は待つ場合があります。Ctrl+Cで中断できます。"
-    assert (notice.encode() in result.stderr) is not help_requested
+    assert (notice.encode() in result.stderr) is not update_only
 
 
 @pytest.mark.parametrize("run_exit", [0, 23])

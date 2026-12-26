@@ -295,6 +295,7 @@ def test_every_backend_delivers_the_same_launch_body(
         if engine != "codex":
             assert prompt.count(body) == 1, engine
             assert "WebFetch・WebSearch" not in prompt
+        assert prompt.count(antigravity.SCRIPT_INPUT_NOTICE) == (engine == "agy"), engine
     assert codex["baseInstructions"] == _MARKERS["notice"]
     developer = codex["developerInstructions"]
     assert _MARKERS["notice"] not in developer

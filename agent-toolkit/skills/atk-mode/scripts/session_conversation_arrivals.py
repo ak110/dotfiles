@@ -15,7 +15,7 @@ ARRIVAL_KIND = "arrival"
 
 _AGENT_HANDBACK_PREFIX = "Another Claude session sent a message:"
 _REPORT_FOLLOWS = "The report follows:"
-_FROM_ATTRIBUTE = re.compile(r"""\bfrom=["']([^"']+)["']""")
+_FROM_ATTRIBUTE = re.compile(r"""\bfrom=["']([^"']+)["']""", re.ASCII)
 
 
 def runtime_arrival(text: str) -> dict[str, str] | None:

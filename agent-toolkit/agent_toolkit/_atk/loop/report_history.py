@@ -7,7 +7,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from agent_toolkit._atk.loop_state import state_file
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import display_time, file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
@@ -96,6 +96,7 @@ def scheduled(directory: pathlib.Path) -> list[str]:
         rows = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(rows, dict):
             raise ValueError("定時便の記録が不正")
-        return [f"{row['slot']}便（締切 {row['cutoff']}）: {row['status']}" for row in reversed(rows.values())]
-    except KeyError, OSError, TypeError, ValueError:
+        show = display_time.format_display_iso
+        return [f"{show(row['slot'])}便（締切 {show(row['cutoff'])}）: {row['status']}" for row in reversed(rows.values())]
+    except AttributeError, KeyError, OSError, TypeError, ValueError:
         return ["定時便の記録を読み取れない"]

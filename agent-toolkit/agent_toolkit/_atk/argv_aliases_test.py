@@ -34,6 +34,8 @@ from agent_toolkit._testing import git_repository
         (["config", "repositories"], ["config", "get", "repositories"]),
         (["config", "show"], ["config", "show"]),
         (["config", "set", "remote_hosts", "a"], ["config", "set", "remote_hosts", "a"]),
+        (["wi", "attach", "WI", "b.png", "--replace", "a.png"], ["wi", "attach", "--replace", "WI", "b.png", "a.png"]),
+        (["wi", "attach", "WI", "a.png"], ["wi", "attach", "WI", "a.png"]),
         ([], []),
     ],
 )

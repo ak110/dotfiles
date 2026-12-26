@@ -10,8 +10,8 @@ import pytest
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state as serve_state
-from agent_toolkit._atk.serve import wi_operations, wi_presentation
-from agent_toolkit._atk.wi import entry_index
+from agent_toolkit._atk.serve import wi_operations
+from agent_toolkit._atk.wi import entry_index, filters
 
 
 def _write_entry(root: pathlib.Path, state: str, filename: str, body: str) -> pathlib.Path:
@@ -230,7 +230,7 @@ def test_index_trusts_parsed_result_after_mtime_precision_window(
 ) -> None:
     path = _write_entry(tmp_path, "inbox", "entry.md", "本文")
     mtime_ns = path.stat().st_mtime_ns
-    now_ns = mtime_ns + 1_000_000_000
+    now_ns = mtime_ns
 
     def time_ns() -> int:
         return now_ns
@@ -248,7 +248,7 @@ def test_index_trusts_parsed_result_after_mtime_precision_window(
 
     assert reads_during_scan() == 1
     assert reads_during_scan() == 1
-    now_ns = mtime_ns + 2_000_000_000
+    now_ns = mtime_ns + 1_000_000_000
     assert reads_during_scan() == 1
     assert reads_during_scan() == 0
 
@@ -307,30 +307,30 @@ def test_target_repos_does_not_reparse_terminal_entries(
         tmp_path,
         "adopted",
         "recent.md",
-        f"本文\n\n## 処理結果\n\n- 処理日時: {(now - datetime.timedelta(days=1)).isoformat()}\n",
+        f"本文\n\n## 処理結果\n\n- 採否: adopted\n- 処理日時: {(now - datetime.timedelta(days=1)).isoformat()}\n",
     )
     _age(recent)
     old = _write_entry(
         tmp_path,
         "rejected",
         "old.md",
-        f"本文\n\n## 処理結果\n\n- 処理日時: {(now - datetime.timedelta(days=30)).isoformat()}\n",
+        f"本文\n\n## 処理結果\n\n- 採否: rejected\n- 処理日時: {(now - datetime.timedelta(days=30)).isoformat()}\n",
     )
     old_ns = time.time_ns() - 30 * 24 * 3600 * 1_000_000_000
     os.utime(old, ns=(old_ns, old_ns))
     operations = wi_operations.Operations(tmp_path)
-    heading_calls: list[str] = []
-    original_headings = wi_presentation.top_level_atx_headings
+    reads: list[str] = []
+    original = filters.closed_timestamp
 
-    def counting_headings(text: str, level: int) -> typing.Any:
-        heading_calls.append(text)
-        return original_headings(text, level)
+    def counting(text: str, *args: typing.Any) -> datetime.datetime | None:
+        reads.append(text)
+        return original(text, *args)
 
-    monkeypatch.setattr(wi_presentation, "top_level_atx_headings", counting_headings)
+    monkeypatch.setattr(filters, "closed_timestamp", counting)
 
     assert operations.target_repos("active") == ["example/recent.md"]
     assert operations.target_repos("active") == ["example/recent.md"]
-    assert len(heading_calls) == 1
+    assert len(reads) == 1
 
 
 def test_warnings_report_unknown_state_for_unreadable_fixed_entry(tmp_path: pathlib.Path) -> None:

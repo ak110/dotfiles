@@ -1,4 +1,5 @@
 import {createCurrentRead} from "./current_read.js";
+import {holdFocus} from "./focus_keeper.js";
 import {reloadFromExternalChange} from "./wi.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
@@ -140,6 +141,8 @@ export function displayEntry(entry) {
     const template = byId('detail-view-template');
     template.after(template.content.cloneNode(true));
   }
+  const body = byId('detail-dialog-body');
+  const restoreFocus = sameEntry ? holdFocus(body, {fallback: () => body}) : () => {};
   if (keepTypedAnswer) {
     byId('answer-input').dataset.initialValue = openingAnswer(entry);
     answerAttachments.refresh(entry);
@@ -153,6 +156,7 @@ export function displayEntry(entry) {
   detailRead.displayed(entry);
   refreshCooldownDisplays();
   setDetailMode('view');
+  restoreFocus();
   if (!keepTypedAnswer) offerAnswerDraft();
   updateCurrentRowSelection();
   if (entrySelectionFromUrl()) writeListUrl(entry.filename);

@@ -56,8 +56,18 @@ START_FAILURE_KINDS = ("no_candidates", "quota_exhausted", "unavailable")
 
 START_NOT_CREATED_KEY = "start_not_created"
 FULL_STAGE = "full"
+_CONNECTION_KEY = "connection_kind"
 START_NOT_CREATED_EXCEPTION_KEY = "start_not_created_exception"
 START_NOT_CREATED_NEXT_ACTION_KEY = "start_not_created_next_action"
+
+
+def mark_connection(error: BaseException, kind: str) -> None:
+    setattr(error, _CONNECTION_KEY, kind)
+
+
+def failed_connection(error: BaseException) -> str | None:
+    """残高不足での切り替えで、起動の前に調べた接続とは変わることがある。 pyfltr: allow-comment(判断の理由)"""
+    return getattr(error, _CONNECTION_KEY, None)
 
 
 def mark_start_not_created(error: BaseException, stage: str) -> None:

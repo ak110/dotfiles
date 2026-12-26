@@ -1,11 +1,14 @@
 import {BASE_PATH, setBusy, textWithIdentifiers} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
+import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 const section = document.getElementById("process-loop-drain");
 const placeText = document.getElementById("process-loop-drain-place");
 const button = document.getElementById("process-loop-drain-button");
 const result = document.getElementById("process-loop-drain-result");
+const waiting = document.getElementById("process-loop-drain-waiting");
+const reasons = document.getElementById("process-loop-drain-reasons");
 const dialog = document.getElementById("process-loop-drain-dialog");
 const form = document.getElementById("process-loop-drain-form");
 const target = document.getElementById("process-loop-drain-target");
@@ -27,6 +30,23 @@ function show() {
   placeText.className = place.name ? "visually-hidden" : "";
   button.textContent = status.drain ? "受け付けを再開" : "受け付けを止めて、終わったら停止";
   button.className = status.drain ? "button-secondary" : "button-danger";
+  showReasons(status.drain?.waiting ?? []);
+}
+
+// 全部の行を作り直す案は、理由が減るたびにキーボードの位置を失うため採らない。 pyfltr: allow-comment(判断の理由)
+function showReasons(texts) {
+  waiting.hidden = !texts.length;
+  for (const item of [...reasons.children]) if (!texts.includes(item.dataset.reason)) item.remove();
+  texts.forEach((text, index) => {
+    const next = reasons.children[index];
+    if (next?.dataset.reason === text) return;
+    const item = document.createElement("li");
+    item.dataset.reason = text;
+    item.append(...textWithIdentifiers(text));
+    reasons.insertBefore(item, next ?? null);
+    decorateWiReferences(item);
+  });
+  while (reasons.children.length > texts.length) reasons.lastElementChild.remove();
 }
 
 function setResult(message, tone) {

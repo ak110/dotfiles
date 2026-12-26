@@ -199,36 +199,36 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
 async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_harness: _ScreenHarness) -> None:
     # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
     page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
+    rows = page.locator("#detail > details.event")
+    await playwright.async_api.expect(page.locator("#detail > details.kind-tool_call").first).to_be_visible()
+    row_metrics = """rows => rows.map(row => {
+      const summary = row.querySelector(":scope > summary");
+      const after = getComputedStyle(summary, "::after");
+      const texts = [...summary.children]
+        .filter(child => !child.matches(".event-link") && child.getClientRects().length);
+      const link = summary.querySelector(".event-link");
+      const style = getComputedStyle(summary);
+      const end = link ? link.getBoundingClientRect().left :
+        summary.getBoundingClientRect().right - parseFloat(style.paddingRight);
+      const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
+      return {
+        kind: row.className,
+        before: getComputedStyle(summary, "::before").content,
+        after: after.content,
+        size: parseFloat(after.width),
+        linkOverflow: link ? link.getBoundingClientRect().right - summary.getBoundingClientRect().right : 0,
+        room: end - Math.max(...texts.map(child => child.getBoundingClientRect().right)) - mark,
+      };
+    })"""
+    calls = page.locator("#detail > details.kind-tool_call")
+    names = calls.locator(".event-name bdi")
+    linked = calls.last.locator(".event-input-summary")
+    await linked.evaluate("node => { node.innerHTML = `<a href='#'>${'20261222-215459-201.md '.repeat(5)}</a>`; }")
     for width in [320, 360, 390, 520, 900, 1280]:
         async with _at_viewport(page, width, 900):
-            await page.goto(screen_harness.base_url + "/sessions")
-            await page.locator('#sessions .session-item[data-engine="claude"]').click()
-            await _show_all_events(page)
-            rows = page.locator("#detail > details.event")
-            await playwright.async_api.expect(page.locator("#detail > details.kind-tool_call").first).to_be_visible()
-            row_metrics = """rows => rows.map(row => {
-              const summary = row.querySelector(":scope > summary");
-              const after = getComputedStyle(summary, "::after");
-              const texts = [...summary.children]
-                .filter(child => !child.matches(".event-link") && child.getClientRects().length);
-              const link = summary.querySelector(".event-link");
-              const style = getComputedStyle(summary);
-              const end = link ? link.getBoundingClientRect().left :
-                summary.getBoundingClientRect().right - parseFloat(style.paddingRight);
-              const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
-              return {
-                kind: row.className,
-                before: getComputedStyle(summary, "::before").content,
-                after: after.content,
-                size: parseFloat(after.width),
-                linkOverflow: link ? link.getBoundingClientRect().right - summary.getBoundingClientRect().right : 0,
-                room: end - Math.max(...texts.map(child => child.getBoundingClientRect().right)) - mark,
-              };
-            })"""
-            calls = page.locator("#detail > details.kind-tool_call")
-            names = calls.locator(".event-name bdi")
-            linked = calls.last.locator(".event-input-summary")
-            await linked.evaluate("node => { node.innerHTML = `<a href='#'>${'20261222-215459-201.md '.repeat(5)}</a>`; }")
             for name in ("Bash", "WebSearch", "mcp__plugin_agent-toolkit_agents_server__start"):
                 await names.evaluate_all("(nodes, name) => nodes.forEach(node => { node.textContent = name; })", name)
                 for metric in await measure_all(rows, row_metrics):

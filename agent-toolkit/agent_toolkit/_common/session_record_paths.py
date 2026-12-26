@@ -25,10 +25,29 @@ def codex_record_roots(codex_home: pathlib.Path) -> tuple[pathlib.Path, pathlib.
     return codex_home / "sessions", codex_home / "archived_sessions"
 
 
+def record_files(directory: pathlib.Path, prefix: str = "") -> list[pathlib.Path]:
+    """記録は数万件になり、1件ずつ種類を調べるとそのたびにGILを手放す。`atk serve`の起動の直後は、取り戻す待ちだけで10秒を
+    超えたため、ディレクトリの列挙が返す種類を使う。 pyfltr: allow-comment(判断の理由)
+    """
+    try:
+        with os.scandir(directory) as entries:
+            return [
+                directory / entry.name
+                for entry in entries
+                if entry.name.startswith(prefix) and entry.name.endswith(RECORD_SUFFIX) and entry.is_file()
+            ]
+    except OSError:
+        return []
+
+
 def codex_rollouts(codex_home: pathlib.Path) -> Iterable[pathlib.Path]:
     sessions, archive = codex_record_roots(codex_home)
-    name = f"{CODEX_ROLLOUT_PREFIX}*{RECORD_SUFFIX}"
-    return (path for paths in (sessions.glob(f"*/*/*/{name}"), archive.glob(name)) for path in paths if path.is_file())
+    return (
+        path
+        for directories in (sessions.glob("*/*/*"), (archive,))
+        for directory in directories
+        for path in record_files(directory, CODEX_ROLLOUT_PREFIX)
+    )
 
 
 SUBAGENT_DIRECTORY = "subagents"

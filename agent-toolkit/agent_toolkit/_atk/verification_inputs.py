@@ -8,6 +8,7 @@ import stat
 import subprocess
 import time
 
+from agent_toolkit._common import file_times
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._git import command as _git_command
 
@@ -42,8 +43,8 @@ def _attributes(value: os.stat_result) -> _Attributes:
     return value.st_dev, value.st_ino, value.st_mode, value.st_size, value.st_mtime_ns, value.st_ctime_ns
 
 
-def _stable_attributes(value: os.stat_result, second: int) -> _Attributes:
-    if any(stamp % 1_000_000_000 == 0 and stamp // 1_000_000_000 >= second for stamp in (value.st_mtime_ns, value.st_ctime_ns)):
+def _stable_attributes(value: os.stat_result, read_ns: int) -> _Attributes:
+    if not file_times.settled(value.st_mtime_ns, value.st_ctime_ns, read_started_ns=read_ns):
         raise OSError("検証入力の時刻を同定できない")
     return _attributes(value)
 
@@ -53,21 +54,21 @@ def _is_reference(value: os.stat_result) -> bool:
 
 
 def _file_attributes(
-    path: pathlib.Path, entry: os.stat_result, second: int, *, root: pathlib.Path | None = None
+    path: pathlib.Path, entry: os.stat_result, read_ns: int, *, root: pathlib.Path | None = None
 ) -> tuple[_Attributes, ...]:
     if not _is_reference(entry):
         if not stat.S_ISREG(entry.st_mode):
             raise OSError("通常のファイルでない入力を同定できない")
-        return (_stable_attributes(entry, second),)
+        return (_stable_attributes(entry, read_ns),)
 
     target = path.stat()
     if stat.S_ISDIR(target.st_mode) and root is not None:
         relative = path.resolve(strict=True).relative_to(root)
         if root.name not in _LEGACY_CACHE_ROOTS or not _CACHE_NAMES.intersection(relative.parts):
-            return (_stable_attributes(entry, second), _stable_attributes(target, second))
+            return (_stable_attributes(entry, read_ns), _stable_attributes(target, read_ns))
     if not stat.S_ISREG(target.st_mode):
         raise OSError("参照先の検証入力を同定できない")
-    return (_stable_attributes(entry, second), _stable_attributes(target, second))
+    return (_stable_attributes(entry, read_ns), _stable_attributes(target, read_ns))
 
 
 # `uv run`は`pyproject.toml`の時刻が変わるとeditableの配布物を導入し直し、起動スクリプトを書き換える。
@@ -90,7 +91,7 @@ def _virtual_environment(root: pathlib.Path, budget: _ScanBudget) -> str:
     return "venv:" + fingerprint.hexdigest()
 
 
-def _tree(root: pathlib.Path, second: int, budget: _ScanBudget) -> str:
+def _tree(root: pathlib.Path, read_ns: int, budget: _ScanBudget) -> str:
     fingerprint = hashlib.blake2b(digest_size=16)
     pending = [root]
     while pending:
@@ -114,7 +115,7 @@ def _tree(root: pathlib.Path, second: int, budget: _ScanBudget) -> str:
                 pending.append(path)
                 identity = ("dir", entry_stat.st_dev, entry_stat.st_ino, entry_stat.st_mode)
             else:
-                identity = ("file", _file_attributes(path, entry_stat, second, root=root))
+                identity = ("file", _file_attributes(path, entry_stat, read_ns, root=root))
             fingerprint.update(os.fsencode(path.relative_to(root)) + b"\0")
             fingerprint.update(repr(identity).encode("ascii") + b"\0")
         if _attributes(directory.lstat()) != _attributes(before):
@@ -149,7 +150,7 @@ def identify(argv: list[str], cwd: pathlib.Path) -> tuple[Attributes | None, str
         )
         if ignored.returncode:
             return None, f"Gitの無視対象の一覧を取得できない（終了{ignored.returncode}）"
-        second = time.time_ns() // 1_000_000_000
+        read_ns = time.time_ns()
         result: Attributes = {}
         for name in ignored.stdout.split(b"\0"):
             if not name:
@@ -162,11 +163,11 @@ def identify(argv: list[str], cwd: pathlib.Path) -> tuple[Attributes | None, str
             if stat.S_ISDIR(entry.st_mode) and not _is_reference(entry) and (path / "pyvenv.cfg").is_file():
                 result[str(path)] = _virtual_environment(path, budget)
             elif stat.S_ISDIR(entry.st_mode) and not _is_reference(entry):
-                result[str(path)] = _tree(path, second, budget)
+                result[str(path)] = _tree(path, read_ns, budget)
             else:
-                result[str(path)] = [list(value) for value in _file_attributes(path, entry, second)]
+                result[str(path)] = [list(value) for value in _file_attributes(path, entry, read_ns)]
         path = cwd / executable
-        result[str(path)] = [list(value) for value in _file_attributes(path, path.lstat(), second)]
+        result[str(path)] = [list(value) for value in _file_attributes(path, path.lstat(), read_ns)]
         budget.check()
         return result, None
     except (OSError, ValueError, subprocess.SubprocessError) as error:

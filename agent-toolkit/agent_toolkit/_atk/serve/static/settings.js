@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hiddenScreenHeaders, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -26,12 +26,12 @@ function render() {
   view.render({names, entries});
 }
 
-async function send(host, payload) {
+async function send(host, payload, operation = "保存") {
   const query = host ? "?" + new URLSearchParams({host}) : "";
   const {state, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
     timeoutMs: 400_000,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  }), {action: "保存でき", check: "入力は残っています。もう一度保存してください。"});
+  }), {action: `${operation}でき`, check: `${operation === "保存" ? "入力は残っています。" : ""}もう一度${operation}してください。`});
   if (state === "done") return data;
   if (state === "unknown") throw Object.assign(new Error(message), {outcomeUnknown: true});
   throw new Error(reason);
@@ -49,7 +49,7 @@ async function request(host, {selection, preload = false, wait = false, retry = 
   };
   const url = BASE_PATH + "/api/settings" + query;
   const response = await fetch(url, {
-    headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
+    headers: {...(preload ? {"X-Atk-Preload": "1"} : {}), ...hiddenScreenHeaders("settings")}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
   }).then(requireAnswer).catch(unanswered);
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {
@@ -279,17 +279,17 @@ function saveRows(rows) {
   updateUnsaved();
 }
 
-async function runAction(host, payload, output, successMessage = "保存しました。") {
+async function runAction(host, payload, output, operation = "保存") {
   const field = focusedField(output.closest(".settings-add-repository"));
   returnResult(output);
   output.setAttribute("role", "status");
-  output.replaceChildren(progressText("保存中"));
+  output.replaceChildren(progressText(`${operation}中`));
   return enqueue(host, async () => {
     let result;
     try {
-      result = await send(host, payload);
+      result = await send(host, payload, operation);
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      output.textContent = successMessage + (result.warning ?? "");
+      output.textContent = `${operation}しました。` + (result.warning ?? "");
       output.classList.toggle("settings-long-result", Boolean(result.warning));
     } catch (error) {
       output.classList.add("settings-long-result");

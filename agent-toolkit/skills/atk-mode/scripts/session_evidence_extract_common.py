@@ -57,14 +57,14 @@ _HOOK_NOTICE_MARKER = re.compile(
 # UUIDは英字を含み数値の置換だけでは1件ごとに別の種別へ分かれるため、数値より先に置換する。
 # pyfltr: allow-comment(判断の理由)
 _CANDIDATE_VARIABLE = re.compile(
-    r"""(?<![^\s(\[<'"`])~?/[^\s`'"]+|\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b|\d+"""
+    r"""(?<![^\s(\[<'"`])~?/[^\s`'"]+|(?<![A-Za-z0-9_])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![A-Za-z0-9_])|\d+"""
 )
 
 
 _CANDIDATE_VARIABLE_PLACEHOLDER = "<var>"
 
 
-_HOOK_FAILURE_PREFIX = re.compile(r"^[^\r\n]*?\bhook error:\s*(?:\[[^\r\n]*?\]:\s*)?", re.IGNORECASE)
+_HOOK_FAILURE_PREFIX = re.compile(r"^[^\r\n]*?\bhook error:\s*(?:\[[^\r\n]*?\]:\s*)?", re.IGNORECASE | re.ASCII)
 
 
 _FALLBACK_TEXT = (

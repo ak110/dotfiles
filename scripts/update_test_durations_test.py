@@ -143,3 +143,32 @@ def test_file_record_separates_windows_and_requires_every_shard(
     with pytest.raises(SystemExit):
         update_test_durations.main()
     assert "全分割のJUnit" in capsys.readouterr().err
+
+
+def test_long_record_keeps_each_platform_and_requires_every_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths: list[Path] = []
+    for job, module, seconds in (
+        ("pytest-toolkit", "a", 6.0),
+        ("pytest-root", "b", 4.9),
+        ("browser-e2e", "c", 1.0),
+        ("perf-controls", "d", 35.0),
+        ("pytest-windows", "a", 30.0),
+    ):
+        path = tmp_path / f"{job}-junit-1-of-1.xml"
+        path.write_text(
+            f'<testsuite><testcase classname="{module}_test" name="test_x" time="{seconds}"/></testsuite>', encoding="utf-8"
+        )
+        paths.append(path)
+    output = tmp_path / "long.json"
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--long-output", str(output)])
+    assert update_test_durations.main() == 0
+    assert json.loads(output.read_text(encoding="utf-8")) == {
+        "linux": {"a_test.py::test_x": 6.0, "d_test.py::test_x": 35.0},
+        "windows": {"a_test.py::test_x": 30.0},
+    }
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths[:-1]), "--long-output", str(output)])
+    with pytest.raises(SystemExit):
+        update_test_durations.main()
+    assert "Windowsを合わせて" in capsys.readouterr().err

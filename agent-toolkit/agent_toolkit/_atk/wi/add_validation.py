@@ -73,7 +73,7 @@ _LITERAL_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify"
 
 
 _TEMPORARY_PATH = re.compile(
-    r"[A-Za-z0-9_.~:@%+/\\-]*\bmanaged-temp[/\\][A-Za-z0-9_.~@%+-]+[/\\][A-Za-z0-9_.~@%+/\\-]*[A-Za-z0-9_~@%+-]"
+    r"[A-Za-z0-9_.~:@%+/\\-]*\bmanaged-temp[/\\][A-Za-z0-9_.~@%+-]+[/\\][A-Za-z0-9_.~@%+/\\-]*[A-Za-z0-9_~@%+-]", re.ASCII
 )
 
 

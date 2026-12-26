@@ -168,11 +168,11 @@ def remaining_processes(scratch: pathlib.Path) -> list[psutil.Process]:
 
 def setup(scratch: pathlib.Path, evidence: pathlib.Path) -> int:
     if not scratch.is_absolute() or not scratch.is_dir() or any(scratch.iterdir()):
-        raise SandboxError(Check.DATA.explain(f"作業領域には空のディレクトリの絶対パスを指定する: {scratch}"))
+        raise SandboxError(Check.MISTAKE.explain(f"作業領域には空のディレクトリの絶対パスを指定する: {scratch}"))
     scratch = pathlib.Path(os.path.realpath(scratch))
     evidence = _require_absolute_directory(evidence, "証拠の置き場所")
     if evidence.is_relative_to(scratch):
-        raise SandboxError(Check.DATA.explain("証拠の置き場所は、後始末が消す作業領域の外に置く"))
+        raise SandboxError(Check.MISTAKE.explain("証拠の置き場所は、後始末が消す作業領域の外に置く"))
     repository = _repository()
     scripts = _atk_scripts(repository)
     if not (scripts / ("atk.cmd" if sys.platform == "win32" else "atk")).is_file():

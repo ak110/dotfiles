@@ -1,10 +1,12 @@
 import os
 import pathlib
 import subprocess
+import time
+import types
 
 import pytest
 
-from agent_toolkit._atk import config_shared_migration
+from agent_toolkit._atk import config_shared_migration, git_sync
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common.next_action import ActionableError
@@ -31,15 +33,20 @@ class TestCommitAndPushRetry:
         assert git_repository.git_output(remote, "show", "main:queue.md") == "updated"
         assert git_repository.git_output(local, "status", "--porcelain") == ""
 
-    def test_reraises_when_push_keeps_failing(self, tmp_path: pathlib.Path) -> None:
+    def test_reraises_when_push_keeps_failing(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        waited: list[float] = []
+        monkeypatch.setattr(git_sync, "time", types.SimpleNamespace(time=time.time, sleep=waited.append))
         remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         hook = remote / "hooks" / "pre-receive"
-        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.write_text("#!/bin/sh\necho >> attempts\nexit 1\n", encoding="utf-8")
         hook.chmod(0o755)
         before_remote = git_repository.git_output(remote, "rev-parse", "main")
         (local / "local.md").write_text("ローカル成果\n", encoding="utf-8")
-        with pytest.raises(subprocess.CalledProcessError), _wi_sync.repo_lock(local):
+        with pytest.raises(subprocess.CalledProcessError, match="push") as caught, _wi_sync.repo_lock(local):
             _wi_sync.commit_and_push(local, "local result", ["local.md"])
+        assert "(fetch first)" in caught.value.stderr
+        assert waited == [4.0, 8.0]
+        assert len((remote / "attempts").read_text(encoding="utf-8").splitlines()) == 3
         assert git_repository.git_output(remote, "rev-parse", "main") == before_remote
         assert git_repository.git_output(local, "show", "HEAD:local.md") == "ローカル成果"
 

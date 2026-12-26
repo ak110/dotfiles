@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import mcp
 import mcp.client.stdio
 import pytest
+from agent_toolkit._common import process_tree
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 
 from pytools._internal import common as _common
@@ -140,3 +142,12 @@ def test_primary_detection_does_not_require_upstream_service_url(tmp_path):
     git_repository.init_repository(primary)
     git_repository.run_git(primary, "remote", "add", "origin", str(tmp_path / "local.git"))
     assert _warmup._is_primary_checkout(primary)
+
+
+def test_checkout_check_continues_when_git_times_out(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def stalled(command: list[str], **_kwargs: object) -> None:
+        raise process_tree.CommandTimeoutError(command, 30)
+
+    monkeypatch.setattr(git_command, "_launch", stalled)
+    reason = _warmup._checkout_skip(tmp_path, None)
+    assert reason is not None and "timed out after 30" in reason

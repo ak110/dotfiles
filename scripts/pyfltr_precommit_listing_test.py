@@ -4,11 +4,11 @@ import pathlib
 import subprocess
 import sys
 
+import pyfltr_precommit
 import pytest
 import verification_records
+from _pyfltr_precommit_test_support import slot_events as slot_events
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
-
-_SCRIPT = pathlib.Path(__file__).with_name("pyfltr_precommit.py")
 
 
 def _repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
@@ -22,16 +22,41 @@ def _repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
     return repo, commit_all(repo, "init")
 
 
-def _integration(repo: pathlib.Path, base: str, *options: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(_SCRIPT), "--integration", base, *options],
+class _Integration:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+        self.monkeypatch = monkeypatch
+        self.capfd = capfd
+
+    def __call__(self, repo: pathlib.Path, base: str, *options: str) -> tuple[int, str, str]:
+        self.capfd.readouterr()
+        with self.monkeypatch.context() as patch:
+            patch.chdir(repo)
+            patch.setenv("PATH", os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ["PATH"]]))
+            code = pyfltr_precommit.main(["--integration", base, *options])
+        captured = self.capfd.readouterr()
+        return code, captured.out, captured.err
+
+
+@pytest.fixture(name="integration")
+def _integration(monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], slot_events: list[str]) -> _Integration:
+    del slot_events
+    return _Integration(monkeypatch, capfd)
+
+
+def test_list_checks_command_prints_only_the_names(tmp_path: pathlib.Path) -> None:
+    repo, base = _repository(tmp_path)
+    (repo / "feature.txt").write_text("x\n", encoding="utf-8")
+    commit_all(repo, "change")
+    script = pathlib.Path(__file__).with_name("pyfltr_precommit.py")
+    result = subprocess.run(
+        [sys.executable, str(script), "--integration", base, "--list-checks"],
         cwd=repo,
         env={**os.environ, "PATH": os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ["PATH"]])},
         capture_output=True,
-        text=True,
         encoding="utf-8",
-        check=False,
+        check=True,
     )
+    assert "prose" in json.loads(result.stdout)
 
 
 def _merge_advanced_target(repo: pathlib.Path, base: str) -> str:
@@ -45,7 +70,9 @@ def _merge_advanced_target(repo: pathlib.Path, base: str) -> str:
 
 
 @pytest.mark.parametrize("state", ["exact", "not-recorded", "target-advanced", "merged-after-ci", "untracked"])
-def test_only_the_exact_head_that_passed_ci_skips_the_checks(tmp_path: pathlib.Path, state: str) -> None:
+def test_only_the_exact_head_that_passed_ci_skips_the_checks(
+    tmp_path: pathlib.Path, integration: _Integration, state: str
+) -> None:
     repo, base = _repository(tmp_path)
     (repo / "feature.txt").write_text("x\n", encoding="utf-8")
     head = commit_all(repo, "change")
@@ -60,18 +87,18 @@ def test_only_the_exact_head_that_passed_ci_skips_the_checks(tmp_path: pathlib.P
     elif state == "untracked":
         (repo / "forgotten.txt").write_text("x\n", encoding="utf-8")
 
-    listed = _integration(repo, base, "--list-checks")
-    result = _integration(repo, base)
+    listed_code, listed, listed_error = integration(repo, base, "--list-checks")
+    code, output, error = integration(repo, base)
 
-    assert listed.returncode == 0, listed.stderr
+    assert listed_code == 0, listed_error
     if state == "exact":
-        assert json.loads(listed.stdout) == []
-        assert result.returncode == 0, result.stderr
-        [line] = result.stdout.splitlines()
+        assert json.loads(listed) == []
+        assert code == 0, error
+        [line] = output.splitlines()
         assert "impact.json" in line
         assert not list(tmp_path.glob("ran-*"))
         return
-    assert "prose" in json.loads(listed.stdout)
+    assert "prose" in json.loads(listed)
     assert (tmp_path / "ran-prose").exists()
 
 
@@ -84,19 +111,19 @@ def test_only_the_exact_head_that_passed_ci_skips_the_checks(tmp_path: pathlib.P
     ],
 )
 def test_listed_checks_match_the_checks_integration_runs(
-    tmp_path: pathlib.Path, changed: str, expected: str, preconditions: set[str]
+    tmp_path: pathlib.Path, integration: _Integration, changed: str, expected: str, preconditions: set[str]
 ) -> None:
     repo, base = _repository(tmp_path)
     (repo / changed).write_text("def test_feature():\n    pass\n", encoding="utf-8")
     verification_records.record_impact_success(repo, commit_all(repo, "change"))
     base = _merge_advanced_target(repo, base)
 
-    listed = _integration(repo, base, "--list-checks")
+    listed_code, listed, listed_error = integration(repo, base, "--list-checks")
 
-    assert listed.returncode == 0, listed.stderr
-    names = set(json.loads(listed.stdout))
+    assert listed_code == 0, listed_error
+    names = set(json.loads(listed))
     assert not list(tmp_path.glob("ran-*"))
     assert names & {"pytest", "ci-candidate-record"} == preconditions
-    _integration(repo, base)
+    integration(repo, base)
     ran = {path.name.removeprefix("ran-") for path in tmp_path.glob("ran-*")}
     assert ran == {expected} == names & {"unused-definitions", "prose"}

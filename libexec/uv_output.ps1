@@ -14,6 +14,7 @@ public sealed class UvOutputRecord : TextWriter {
     public string Summary, Cause, MatchText;
     public bool SavedLog;
     public bool PrivateKey, Matched;
+    public bool Classified { get { return routine != null; } }
     readonly Regex sensitive, actionable, routine;
     bool continuation;
     public UvOutputRecord(string[] rules) {
@@ -71,7 +72,7 @@ function New-UvOutput {
 }
 function Complete-UvOutput {
     param([string]$Stage, [UvOutputRecord]$Record, [int]$Code, [switch]$DeferSummary)
-    if (-not $Record.Saved.Count -and $Code -eq 0) { return }
+    if (-not $Record.Classified -or (-not $Record.Saved.Count -and $Code -eq 0)) { return }
     $temp = $null
     $log = $null
     try {

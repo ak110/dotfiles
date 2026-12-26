@@ -1,9 +1,12 @@
 import argparse
+import collections
+import itertools
 import json
 import pathlib
 import re
 import sys
-from typing import NotRequired
+from collections.abc import Mapping, Sequence
+from typing import Any, NotRequired
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import output_file
@@ -19,6 +22,7 @@ from agent_toolkit._common import next_action as _next_action
 
 class _MatchSummary(SummaryRecord):
     match_count: int
+    patterns: NotRequired[list[str]]
     target_branch: NotRequired[str]
     state: str
 
@@ -72,12 +76,14 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         _next_action.record_failure("検索の正規表現が不正です", next_action=next_action)
         args.subparser.error(_next_action.with_next_action(f"正規表現が不正です: {error}", next_action))
         raise AssertionError("unreachable") from error  # pragma: no cover - args.subparser.error()はSystemExitを送出する
+    per_pattern = args.summary_only and len(set(patterns)) > 1
     lines_only = not (args.count or args.files_with_matches or args.summary_only)
     default_lines = _DefaultLines() if lines_only and args.status is None else None
     omitted = "all" if args.all_states else (WI_STATE_ADOPTED, WI_STATE_REJECTED) if ranged else "active"
     status = args.status or omitted
     matched_files = 0
     matched_lines = 0
+    held_records: list[_MatchSummary] = []
     for path, entry_repo, text, state, entry_type in _wi_entries.select_entries(
         private_notes,
         status=status,
@@ -88,15 +94,20 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         target_branch=target_branch,
         branch_settings=branch_settings,
         indexed=True,
-        submitted_since=getattr(args, "since", None),
+        submitted_since=getattr(args, "created_since", None),
     ):
-        if not _wi_filters.submitted_matches(path.name, getattr(args, "since", None)):
+        if not _wi_filters.submitted_matches(path.name, getattr(args, "created_since", None)):
             continue
         if ranged and not _wi_filters.closed_matches(text, state, entry_type, closed_since, closed_until):
             continue
         match_count = 0
+        hits: set[str] = set()
         for line_no, line in enumerate(text.splitlines(), start=1):
-            if any(pattern.search(line) for pattern in compiled):
+            if per_pattern:
+                line_hits = [pattern for pattern, regex in zip(patterns, compiled, strict=True) if regex.search(line)]
+                hits.update(line_hits)
+                match_count += bool(line_hits)
+            elif any(regex.search(line) for regex in compiled):
                 match_count += 1
                 if default_lines is not None:
                     default_lines.add(path.name, line_no, line)
@@ -116,25 +127,101 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
             record: _MatchSummary = {
                 **summary,
                 "match_count": match_count,
+                **({"patterns": [pattern for pattern in dict.fromkeys(patterns) if pattern in hits]} if per_pattern else {}),
                 **({"target_branch": branch} if branch is not None else {}),
                 "state": state,
             }
-            print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+            if per_pattern:
+                held_records.append(record)
+            else:
+                print(_json_text(record))
     if matched_files == 0:
         _outcome.report_no_match("検索条件に一致する行は無い。検索は正常に完了した")
         return 0
     if default_lines is not None:
         default_lines.write(matched_files, matched_lines)
+    if per_pattern:
+        _write_by_rarest_pattern(patterns, held_records)
     return 0
 
 
-def report_saved_active(path: pathlib.Path, remaining: int) -> None:
+def _json_text(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _rarity_keys(records: Sequence[Mapping[str, Any]]) -> list[tuple[int, str]]:
+    counts = collections.Counter(pattern for record in records for pattern in record["patterns"])
+    return [min((counts[pattern], pattern) for pattern in record["patterns"]) for record in records]
+
+
+def _write_by_rarest_pattern(patterns: list[str], records: list[_MatchSummary]) -> None:
+    totals = {pattern: sum(pattern in record.get("patterns", []) for record in records) for pattern in patterns}
+    output_file.write_progress(f"語ごとの該当WI数: {_json_text(totals)}")
+    for _key, record in sorted(zip(_rarity_keys(records), records, strict=True), key=lambda pair: pair[0]):
+        print(_json_text(record))
+
+
+_ACTIVE_STATES = frozenset({"inbox", "processing", "hold"})
+
+
+def report_saved_summary(path: pathlib.Path, remaining: int) -> None:
+    with path.open(encoding="utf-8") as stream:
+        first = stream.readline()
+    if first and "patterns" in json.loads(first):
+        _report_saved_patterns(path, remaining)
+    else:
+        _report_saved_active(path, remaining)
+
+
+def _report_saved_patterns(path: pathlib.Path, remaining: int) -> None:
+    with path.open(encoding="utf-8") as stream:
+        records = [json.loads(line) for line in stream]
+    rows = [
+        f"{record['filename']} [{record['state']}] {record['summary']} {_json_text(record['patterns'])}\n" for record in records
+    ]
+    sizes = [len(row.encode()) for row in rows]
+    active = [index for index, record in enumerate(records) if record["state"] in _ACTIVE_STATES]
+    remaining -= len(_saved_patterns_header(records, set()).encode())
+    if remaining < 0:
+        return
+    shown: set[int] = set()
+    half = remaining // 2
+    keys = _rarity_keys(records)
+    for _key, group in itertools.groupby(range(len(rows)), key=keys.__getitem__):
+        indexes = list(group)
+        size = sum(sizes[index] for index in indexes)
+        waiting_active = sum(sizes[index] for index in active if index not in shown and index not in indexes)
+        if remaining - size < min(waiting_active, half):
+            continue
+        remaining -= size
+        shown.update(indexes)
+    for index in active:
+        if index in shown:
+            continue
+        if remaining < sizes[index]:
+            break
+        remaining -= sizes[index]
+        shown.add(index)
+    print(_saved_patterns_header(records, shown) + "".join(rows[index] for index in sorted(shown)), end="")
+
+
+def _saved_patterns_header(records: list[dict[str, Any]], shown: set[int]) -> str:
+    omitted = [record for index, record in enumerate(records) if index not in shown]
+    header = f"該当の少ない語から: {len(records)}件"
+    if not omitted:
+        return header + "\n"
+    active = sum(record["state"] in _ACTIVE_STATES for record in omitted)
+    by_pattern = collections.Counter(pattern for record in omitted for pattern in record["patterns"])
+    return f"{header}（ほか{len(omitted)}件は保存先。うち未終了{active}件。語ごとの省略数: {_json_text(by_pattern)}）\n"
+
+
+def _report_saved_active(path: pathlib.Path, remaining: int) -> None:
     rows: list[str] = []
     count = 0
     with path.open(encoding="utf-8") as stream:
         for line in stream:
             record = json.loads(line)
-            if record["state"] not in {"inbox", "processing", "hold"}:
+            if record["state"] not in _ACTIVE_STATES:
                 continue
             count += 1
             if remaining >= 0:

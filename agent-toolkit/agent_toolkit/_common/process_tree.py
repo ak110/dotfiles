@@ -95,6 +95,17 @@ class ReclaimError(RuntimeError):
         self.residual = residual + [f"生成の停止を確認できない: {reason}" for reason in self.unresolved]
         return self.residual
 
+    def only_waits_in_kernel(self) -> bool:
+        """残るものが全て、強制終了を受けて消えるのを待つだけなら真。
+        多スレッドの対象では、代表のスレッドがゾンビになった後もほかのスレッドがカーネル内の待ちで残る。
+        pyfltr: allow-comment(外部制約)
+        """
+        return (
+            bool(self.processes)
+            and not self.unresolved
+            and all(not _holds_resources(process) or _killed_in_kernel(process) for process in self.processes)
+        )
+
     def _child_pid(self) -> int | None:
         return None if self.child is None else self.child.pid
 
@@ -435,6 +446,12 @@ class ProcessCancelled(Exception):
     pass
 
 
+class CommandTimeoutError(subprocess.TimeoutExpired, OSError):
+    """`TimeoutError`は継がない。待つ側の`except TimeoutError`が、自分の待ち時間の期限切れと取り違えるためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+
 _CANCELLED: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("process_tree_cancelled", default=None)
 
 
@@ -650,9 +667,12 @@ def run_with_timeout(
             except subprocess.TimeoutExpired:
                 stdout = stderr = None
             encoding = kwargs.get("encoding") or "utf-8"
-            error.output = stdout.encode(encoding, "replace") if isinstance(stdout, str) else stdout
-            error.stderr = stderr.encode(encoding, "replace") if isinstance(stderr, str) else stderr
-            raise
+            raise CommandTimeoutError(
+                error.cmd,
+                error.timeout,
+                output=stdout.encode(encoding, "replace") if isinstance(stdout, str) else stdout,
+                stderr=stderr.encode(encoding, "replace") if isinstance(stderr, str) else stderr,
+            ) from None
     returncode = process.returncode
     assert returncode is not None
     if check and returncode:

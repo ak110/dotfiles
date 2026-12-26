@@ -10,7 +10,7 @@ import pathlib
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from agent_toolkit._common import display_time, host_homes, record_operations, record_rows, session_record_paths
+from agent_toolkit._common import display_time, file_times, host_homes, record_operations, record_rows, session_record_paths
 from agent_toolkit._common.claude_usage_limit import RECHECK_SECONDS
 from agent_toolkit._common.json_lines import split_lines
 
@@ -163,7 +163,6 @@ def from_thread(
         sessions.glob("*/*/*/rollout-*.jsonl"),
     )
     found = next((path for path in candidates if path.name.endswith(f"-{thread_id}.jsonl")), None)
-    # 更新時刻を1秒単位でしか残さないファイルシステム（ext3など）がある。 pyfltr: allow-comment(外部制約)
-    if found is None or (written_since is not None and found.stat().st_mtime < math.floor(written_since)):
+    if found is None or (written_since is not None and not file_times.maybe_written_after(found.stat(), written_since)):
         return None
     return from_rollout(found)

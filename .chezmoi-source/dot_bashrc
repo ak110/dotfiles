@@ -70,30 +70,19 @@ fi
 
 # ~/.env があれば単純な KEY=VALUE 行だけを読み込む
 if [ -e ~/.env ]; then
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-        "" | \#*) continue ;;
-        export\ *) line="${line#export }" ;;
-        esac
-        case "$line" in
-        *[!A-Za-z0-9_]*=*)
-            key="${line%%=*}"
-            value="${line#*=}"
-            ;;
-        *=*)
-            key="${line%%=*}"
-            value="${line#*=}"
-            ;;
+    while IFS= read -r _dotfiles_env_line || [ -n "$_dotfiles_env_line" ]; do
+        _dotfiles_env_line="${_dotfiles_env_line#export }"
+        case "$_dotfiles_env_line" in
+        \#* | *[[:space:]]*) continue ;;
+        *=*) ;;
         *) continue ;;
         esac
-        case "$key" in
-        "" | [0-9]* | *[!A-Za-z0-9_]* | *[[:space:]]*) continue ;;
+        case "${_dotfiles_env_line%%=*}" in
+        "" | [0-9]* | *[!A-Za-z0-9_]*) continue ;;
         esac
-        case "$value" in
-        *[[:space:]]*) continue ;;
-        esac
-        export "$key=$value"
+        export "${_dotfiles_env_line?}"
     done <~/.env
+    unset _dotfiles_env_line
 fi
 
 # ~/dotfiles/share/user.env を読み込む
@@ -338,9 +327,9 @@ function _show_status() {
     # 異常終了したTUIが残したマウス追跡と報告形式だけを解除する。
     if [[ -t 0 && -t 1 && -n $TERM && $TERM != dumb ]]; then
         printf '\e[?9l\e[?1000l\e[?1001l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?1015l\e[?1016l'
+        # ウィンドウタイトルをホスト名にする(念のため毎回)
+        printf '\e]2;%s\a' "$HOSTNAME"
     fi
-    # ウィンドウタイトルをホスト名にする(念のため毎回)
-    echo -en "\\e]2;$(hostname)\\a"
 }
 PROMPT_COMMAND=${PROMPT_COMMAND//history -a;/}
 PROMPT_COMMAND=${PROMPT_COMMAND//_show_status;/}
@@ -375,7 +364,8 @@ if [ -n "$TMUX" ] && [ -n "$TMUX_PANE" ] && _dotfiles_tmux_executable >/dev/null
     }
     trap '_tmux_cmd_start' DEBUG
     PROMPT_COMMAND=${PROMPT_COMMAND//_tmux_cmd_idle;/}
-    PROMPT_COMMAND="${PROMPT_COMMAND}_tmux_cmd_idle;"
+    [[ $PROMPT_COMMAND =~ [\;\&$'\n'][[:space:]]*$ ]] || PROMPT_COMMAND+=";"
+    PROMPT_COMMAND+="_tmux_cmd_idle;"
 fi
 
 # pyenv
@@ -402,7 +392,7 @@ if command -v mise >/dev/null 2>&1; then
 fi
 
 # VSCode
-if [ -e "$(which code)" ]; then
+if command -v code >/dev/null 2>&1; then
     # EDITOR は vim を使用するため、VISUAL のみ設定する
     export VISUAL="code --wait"
 fi

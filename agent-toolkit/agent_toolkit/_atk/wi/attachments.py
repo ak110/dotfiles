@@ -271,7 +271,8 @@ class Changes:
         originals = {path: path.read_bytes() for path in removed}
         try:
             for path in removed:
-                path.unlink()
+                if path not in pending:
+                    path.unlink()
             for path, data in pending.items():
                 atomic_write(path, data)
             yield
@@ -318,9 +319,9 @@ def _checked_additions(
     for name, data in added:
         validate_name(name)
         if name.casefold() == HISTORY_NAME:
-            raise _rejected("history.mdは経緯の記録に使うため、別の添付名を指定する", next_action=rename, check=Check.DATA)
+            raise _rejected("history.mdは経緯の記録に使うため、別の添付名を指定する", next_action=rename, check=Check.MISTAKE)
         if name.casefold() in names:
-            raise _rejected(f"同名の添付がある: {name}", next_action=rename, check=Check.DATA)
+            raise _rejected(f"同名の添付がある: {name}", next_action=rename, check=Check.MISTAKE)
         names.add(name.casefold())
         catalog = catalog or secret_values.collect()
         original = data
@@ -360,8 +361,27 @@ def _read_sources(sources: list[pathlib.Path]) -> Iterator[tuple[str, bytes]]:
         yield source.name, read_source(source)
 
 
-def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]) -> list[pathlib.Path]:
-    changes = Changes(added=_read_sources(sources))
+def saved_as(saved: bytes, source: bytes) -> bool:
+    return saved in (source, mask(source, secret_values.collect()))
+
+
+def _add(
+    private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path], *, replace: bool = False
+) -> list[pathlib.Path]:
+    saved = {path.name: path for path in paths(private_notes, filename) if path.name.casefold() != HISTORY_NAME}
+    added = [
+        (name, data)
+        for name, data in _read_sources(sources)
+        if name not in saved or not saved_as(saved[name].read_bytes(), data)
+    ]
+    added_names = {name.casefold() for name, _ in added}
+    replaced = [name for name in saved if name.casefold() in added_names]
+    if replaced and not replace:
+        raise _rejected(
+            f"中身の違う同名の添付がある: {'、'.join(replaced)}",
+            next_action="新しい中身に差し替える時は`--replace`を付けて再実行する。両方を残す時は別の名前にして添付し直す",
+        )
+    changes = Changes(added=added, removed=replaced)
     with changes.applied(private_notes, filename):
         pass
     return changes.paths
@@ -381,9 +401,9 @@ def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> No
                 print(path.relative_to(private_notes).as_posix())
             return
         if args.wi_subcommand == "attach":
-            changed = _add(private_notes, filename, args.paths)
+            changed = _add(private_notes, filename, args.paths, replace=args.replace)
         else:
-            changes = Changes(removed=[args.name])
+            changes = Changes(removed=dict.fromkeys(args.names))
             with changes.applied(private_notes, filename):
                 changed = changes.paths
         sync.commit_and_push(
@@ -391,7 +411,10 @@ def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> No
             f"chore: {args.wi_subcommand} WI files",
             [path.relative_to(private_notes).as_posix() for path in changed],
         )
-        outcome.report_success(f"{filename}の添付を更新した")
+        if changed:
+            outcome.report_success(f"{filename}の添付を更新した")
+        else:
+            outcome.report_success(f"{filename}に同じ中身で添付済みのため、変更はない")
 
 
 def write_histories(

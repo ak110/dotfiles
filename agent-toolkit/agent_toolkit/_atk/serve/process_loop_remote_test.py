@@ -22,6 +22,7 @@ from agent_toolkit._atk.serve import (
     resident_client,
     retained,
     sessions,
+    sessions_models,
     shell_routes,
 )
 from agent_toolkit._common import host_homes
@@ -173,10 +174,14 @@ async def test_transcript_pages_are_read_through_the_resident_helper(
     monkeypatch.setattr(resident_client.remote, "start_resident_helper", start)
     context = _context(tmp_path, remote_hosts=["busy"])
     client = _transcript_app(context, _supervisor(tmp_path / "local", running=False))
+    store = retained.for_app(client.app)
+    locate, _, _ = store.sources["loop-host"]
+    store.register("loop-host", locate, None)
+    monkeypatch.setitem(sessions_models.OPERATION_TIMEOUT_SEC, process_loop_remote.RUNNING, 60.0)
     sessions.start_remote_clients(context)
     try:
         async with serving(client.app):
-            await _until(lambda: retained.for_app(client.app).get("loop-log", "busy").value)
+            await _until(lambda: store.get("loop-log", "busy").value)
             latest = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
             older = await (await client.get(f"/api/process-loop/transcript?limit=2&before={latest['before']}")).get_json()
     finally:
@@ -204,11 +209,14 @@ async def test_unrelated_record_change_does_not_reread_the_transcript(
         return result
 
     context = _context(tmp_path, remote_hosts=["busy"])
-    context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
+    peer = _Peer(running=True, answer=answer)
+    context.state.clients["busy"] = typing.cast(typing.Any, peer)
     client = _transcript_app(context, local)
+    store = retained.for_app(client.app)
+    locate, _, _ = store.sources["loop-host"]
+    store.register("loop-host", locate, None)
 
     async with serving(client.app):
-        store = retained.for_app(client.app)
         await _until(lambda: store.get("loop-log", "busy").value)
         assert context.state.record_changed is not None
         context.state.record_changed("busy")
@@ -225,6 +233,42 @@ async def test_unrelated_record_change_does_not_reread_the_transcript(
         context.state.record_changed("busy")
         await _until(lambda: len(returned) == 4)
         await _until(lambda: [event["text"] for event in (store.get("loop-log", "busy").value or {})["events"]] == texts)
+        assert peer.ops.count(process_loop_remote.RUNNING) == 1
+
+
+@pytest.mark.usefixtures("no_repository_counts")
+@pytest.mark.asyncio
+async def test_returning_host_is_read_at_once_after_failures(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    local = _supervisor(tmp_path / "local", running=False)
+    remote = _supervisor(tmp_path / "remote", running=True)
+    monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
+    monkeypatch.setattr(retained, "BACKOFF_INITIAL_SEC", 3600.0)
+    lost = True
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if lost:
+            raise ConnectionError("常駐接続を失った")
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        if op == process_loop_remote.REPOSITORIES:
+            return {"repositories": []}
+        return process_loop_remote.payload(op, args, directory=remote)
+
+    async def ssh(host: str, _op: str, _argv: list[str]) -> str:
+        raise OSError(f"ssh: connect to host {host} port 22: Connection timed out")
+
+    context = _context(tmp_path / "local", remote_hosts=["busy"], ssh_runner=ssh)
+    context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
+    client = _transcript_app(context, local)
+    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
+    kinds = ("loop-status", "loop-reports", "loop-directives", "loop-repositories", "loop-log")
+    async with serving(client.app):
+        store = retained.for_app(client.app)
+        await _until(lambda: all(store.get(kind, "busy").error for kind in kinds))
+        lost = False
+        assert context.state.host_connected is not None
+        context.state.host_connected("busy")
+        await _until(lambda: all(store.get(kind, "busy").value is not None for kind in kinds))
 
 
 @pytest.mark.asyncio

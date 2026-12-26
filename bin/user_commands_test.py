@@ -88,6 +88,8 @@ def test_ipy_passes_arguments(tmp_path: pathlib.Path) -> None:
         "https://github.com/o/r.git",
         "https://user@github.com/o/r.git",
         "https://user:t@github.com:443/o/r.git",
+        "https://GitHub.com/o/r.git",
+        "git@GITHUB.COM:o/r.git",
     ],
 )
 def test_open_repo_recognizes_host(tmp_path: pathlib.Path, url: str) -> None:
@@ -95,6 +97,14 @@ def test_open_repo_recognizes_host(tmp_path: pathlib.Path, url: str) -> None:
     _stub(tmp_path, "gh", 3)
     result = _run("open-repo", "a b", cwd=tmp_path)
     assert (result.returncode, result.stdout) == (3, "browse\na b\n"), result.stderr
+
+
+@_POSIX
+def test_open_repo_guides_when_origin_is_missing(tmp_path: pathlib.Path) -> None:
+    git_repository.init_repository(tmp_path)
+    result = _run("open-repo", cwd=tmp_path)
+    assert result.returncode == 1
+    assert "次の操作" in result.stderr and "git remote add origin" in result.stderr
 
 
 @pytest.mark.windows
