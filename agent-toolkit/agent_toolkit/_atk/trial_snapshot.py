@@ -46,9 +46,12 @@ class Snapshot:
     changed: bool = False
     has_submodules: bool = False
     submodule_dirty: bool = False
+    detached: tuple[str, ...] = ()
 
 
-def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool) -> tuple[bytes, bool]:
+def _inspect_submodule(
+    record: registry.Record, sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool
+) -> tuple[bytes, bool]:
     if not registry.exists(sub_path):
         if not allow_dirty:
             raise trial_git.Retained(
@@ -84,7 +87,15 @@ def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty
         "--ignore-submodules=none",
         "--no-renames",
     ).stdout
-    sub_dirty = sub_head != expected_oid or bool(sub_status)
+    lost = trial_git.submodule_commits(record, sub_path)
+    if lost and not allow_dirty:
+        raise trial_git.Retained(
+            Check.DATA.explain(
+                f"サブモジュール{sub_path}の中のコミット{', '.join(lost)}が、サブモジュールの取得元にない。"
+                "残すなら取得元へプッシュし、要らなければ`--discard`を付けて回収する（控えには入らない）"
+            )
+        )
+    sub_dirty = sub_head != expected_oid or bool(sub_status) or bool(lost)
     if sub_dirty and not allow_dirty:
         raise trial_git.Retained(
             Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
@@ -92,6 +103,8 @@ def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty
     digest = hashlib.sha256()
     digest.update(sub_head.encode("ascii") + b"\0")
     digest.update(sub_status + b"\0")
+    for oid in lost:
+        digest.update(oid.encode("ascii") + b"\0")
     if sub_dirty:
         digest.update(trial_git.git(sub_path, "diff", "HEAD").stdout + b"\0")
         for entry in filter(None, sub_status.split(b"\0")):
@@ -159,10 +172,18 @@ def take(
         raise trial_git.Retained(
             Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
         )
+    detached = trial_git.detached_commits(record, admin.name, head)
+    if detached and not allow_dirty:
+        raise trial_git.Retained(
+            Check.DATA.explain(
+                f"試行の中のコミット{', '.join(detached)}がHEADから外れ、どのrefからもたどれない。"
+                "残すなら`git branch <名前> <OID>`でブランチを付け、要らなければ`--discard`を付けて回収する"
+            )
+        )
     submodule_digests: list[bytes] = []
     submodule_dirty = False
     for sub_path, expected_oid in submodules:
-        sub_digest, sub_is_dirty = _inspect_submodule(sub_path, expected_oid, allow_dirty=allow_dirty)
+        sub_digest, sub_is_dirty = _inspect_submodule(record, sub_path, expected_oid, allow_dirty=allow_dirty)
         submodule_digests.append(os.fsencode(sub_path.relative_to(path)) + b"\0" + sub_digest)
         submodule_dirty = submodule_dirty or sub_is_dirty
     tracked_paths = set(tracked)
@@ -222,4 +243,5 @@ def take(
         changed or bool(untracked),
         bool(submodules),
         submodule_dirty,
+        detached,
     )

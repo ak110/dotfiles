@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import json
 import os
@@ -13,8 +14,9 @@ import uuid
 import psutil
 
 from agent_toolkit._atk import trial_archive, trial_git, trial_snapshot
-from agent_toolkit._atk.managed_temp import paths, sweep_lock
+from agent_toolkit._atk.managed_temp import paths, permissions, removal, sweep_lock
 from agent_toolkit._atk.managed_temp import trial_registry as registry
+from agent_toolkit._atk.managed_temp.errors import ManagedTempPermissionError
 from agent_toolkit._common import atomic_file, process_identity, session_activity, worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, worktrees
@@ -108,10 +110,14 @@ def _external_references(path: pathlib.Path) -> str | None:
     return None
 
 
-def _ensure_unused(record: registry.Record) -> None:
-    path = record.trial.path
+def _ensure_caller_outside(path: pathlib.Path) -> None:
     if pathlib.Path.cwd().resolve().is_relative_to(path.resolve()):
         raise ValueError(Check.DATA.explain("呼出元が試行worktree内にいる"))
+
+
+def _ensure_unused(record: registry.Record) -> None:
+    path = record.trial.path
+    _ensure_caller_outside(path)
     resources = assignments.list_resources()
     if resources["errors"]:
         raise ValueError(Check.DATA.explain("レーンの所有登録を確認できない"))
@@ -231,6 +237,18 @@ def _proof_matches(admin: pathlib.Path, trial: registry.Trial) -> bool:
     return registry.exists(proof) and registry.regular(proof) and proof.read_text(encoding="ascii") == trial.id
 
 
+def _directory_id(path: pathlib.Path) -> tuple[int, int]:
+    metadata = path.lstat()
+    return metadata.st_dev, metadata.st_ino
+
+
+def _restore_permissions(path: pathlib.Path) -> None:
+    # 所有者の違うファイルがあっても、親のディレクトリに書ければ消せるため、可否はGitの削除に任せる。
+    # pyfltr: allow-comment(外部制約)
+    with contextlib.suppress(ManagedTempPermissionError):
+        permissions.prepare_tree(path)
+
+
 def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.Path) -> Result:
     trial = record.trial
     entry = _verify_entry(record, repo, allow_missing=True)
@@ -242,7 +260,9 @@ def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.
         tip = trial_git.registered_head(repo, trial.path) if entry is not None else None
     archive = None
     if tip is not None and (record.snapshot is None or record.snapshot[0] != tip):
-        archive = trial_archive.archive_tip(file, record, tip)
+        name = trial_git.registered_name(repo, trial.path) if entry is not None else None
+        detached = trial_git.detached_commits(record, name, tip) if name is not None else ()
+        archive = trial_archive.archive_tip(file, record, tip, detached)
     if entry is not None:
         force = ("--force", "--force") if entry.locked else ("--force",)
         trial_git.git(repo, "worktree", "remove", *force, "--", str(trial.path))
@@ -263,6 +283,9 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         record = dataclasses.replace(record, inactive_since=int(time.time()))
         registry.save(file, record)
     expired = record.inactive_since is not None and time.time() - record.inactive_since >= paths.MAX_AGE_DAYS * 86400
+    if missing and record.directory is not None:
+        record = dataclasses.replace(record, directory=None)
+        registry.save(file, record)
     repo = _repo(record)
     if missing and (expired or discard):
         return _recover_missing(file, record, repo)
@@ -287,9 +310,11 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise ValueError(Check.OWNER.explain("試行の作成完了を確認できない"))
         head_oid = registry.oid(trial_git.line(trial.path, "rev-parse", "--verify", "HEAD"))
         integrated = trial_git.is_integrated(repo, head_oid)
-        if expired and not (discard or record.discard):
+        declared = discard or record.discard
+        if expired or (not record.hold and (declared or record.snapshot is not None)):
+            _restore_permissions(trial.path)
             snap = trial_snapshot.take(record, admin, allow_dirty=True)
-            if snap.submodule_dirty:
+            if expired and not declared and snap.submodule_dirty:
                 raise trial_git.Retained(Check.DATA.explain("サブモジュールに変更がある"))
         elif record.hold:
             if not integrated:
@@ -300,46 +325,76 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
                 raise trial_git.Retained(Check.MISTAKE.explain("試行の消費完了が明示されていない")) from error
             record = dataclasses.replace(record, hold=False)
         else:
-            allow_dirty = discard or record.discard or record.snapshot is not None
-            snap = trial_snapshot.take(record, admin, allow_dirty=allow_dirty, allow_integrated_head=integrated)
+            snap = trial_snapshot.take(record, admin, allow_dirty=False, allow_integrated_head=integrated)
         snapshot, dirty = snap.state, snap.dirty
         if record.snapshot is not None and record.snapshot != snapshot:
             raise trial_git.Retained(Check.DATA.explain("試行が記録した処分状態から変化した"))
+        if (
+            record.snapshot is not None
+            and not record.discard
+            and (unsaved_commits := trial_archive.missing(record, snap.detached))
+        ):
+            raise trial_git.Retained(
+                Check.DATA.explain(
+                    f"処分を決めた後に、試行の中のコミット{', '.join(unsaved_commits)}がどのrefからもたどれなくなった。"
+                    "`git branch <名前> <OID>`でブランチを付けてから、同じfinishを再実行する"
+                )
+            )
         if trial.ref is not None:
             trial_git.require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
         # 明示の処分は、打ち間違いや失敗の見落としから戻せるよう控えを残す。
         # 作成時の使い捨ての宣言だけなら、壊した差分が溜まらないよう残さない。
         # pyfltr: allow-comment(判断の理由)
-        unsaved = discard and (snap.changed or (snapshot[0] != record.initial and not integrated))
-        if unsaved or (expired and not (discard or record.discard)):
+        unsaved = discard and (
+            snap.changed or snap.detached or snap.submodule_dirty or (snapshot[0] != record.initial and not integrated)
+        )
+        if unsaved or (expired and not declared):
             try:
-                archive = trial_archive.archive(file, record, snapshot[0])
+                archive = trial_archive.archive(file, record, snapshot[0], snap.detached)
             except trial_git.RECOVERY_ERRORS as error:
                 raise trial_git.Retained(Check.DATA.explain("試行の控えを保存できない")) from error
             if snap.submodule_dirty:
                 archive["omitted"] = "サブモジュール内の変更は控えに含まれない"
         if entry.locked:
-            if record.snapshot is None and (discard or record.discard):
+            if record.snapshot is None and declared:
                 registry.save(file, dataclasses.replace(record, snapshot=snapshot))
             raise trial_git.Retained(Check.DATA.explain("Gitでロック中"))
-        if record.phase != "removing":
-            record = dataclasses.replace(record, phase="removing", owner=None, hold=False, snapshot=snapshot)
+        directory = _directory_id(trial.path)
+        if record.phase != "removing" or record.directory != directory:
+            record = dataclasses.replace(
+                record, phase="removing", owner=None, hold=False, snapshot=snapshot, directory=directory
+            )
             registry.save(file, record)
         _ensure_available(record)
         current = _verify_entry(record, repo)
         if current != entry or trial_git.admin_directory(record) != admin or not _proof_matches(admin, trial):
             raise ValueError(Check.DATA.explain("処分前に試行のGit登録が変化した"))
         _ensure_unused(record)
-        if trial_snapshot.take(record, admin, allow_dirty=True).state != record.snapshot:
+        latest = trial_snapshot.take(record, admin, allow_dirty=True)
+        if (latest.state, latest.detached) != (snapshot, snap.detached):
             raise ValueError(Check.DATA.explain("処分直前に試行の状態が変化した"))
         if trial.ref is not None and trial_git.ref_oid(repo, trial.ref) != snapshot[0]:
             raise ValueError(Check.DATA.explain("処分直前に専用refが変化した"))
+        _restore_permissions(trial.path)
         force = ("--force", "--force") if snap.has_submodules else (("--force",) if dirty else ())
         trial_git.git(repo, "worktree", "remove", *force, "--", str(trial.path))
     elif reason := _external_references(trial.path):
         raise ValueError(Check.DATA.explain(reason))
+    elif not missing and record.phase == "removing" and record.directory == _directory_id(trial.path):
+        _ensure_caller_outside(trial.path)
+        removal.remove_tree(trial.path)
+    elif not missing and record.phase == "removing":
+        raise trial_git.Retained(
+            Check.DATA.explain(
+                f"試行のGit登録は消えたが、残ったディレクトリが試行のものかを確かめられない: {trial.path}。"
+                "中身を確かめ、要らなければディレクトリを消してから、同じfinishを再実行する"
+            )
+        )
     if registry.exists(trial.path) or _verify_entry(record, repo) is not None:
         raise trial_git.Retained(Check.DATA.explain("試行のパスまたはGit登録が残っている"))
+    if record.directory is not None and trial.ref is not None:
+        record = dataclasses.replace(record, directory=None)
+        registry.save(file, record)
     if record.phase == "ready":
         if trial.ref is not None and trial_git.ref_oid(repo, trial.ref) is not None:
             raise trial_git.Retained(Check.DATA.explain("Git登録がなく専用refの帰属を確認できない"))

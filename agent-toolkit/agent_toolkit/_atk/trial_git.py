@@ -15,6 +15,7 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, worktrees
 from agent_toolkit._git.environment import REPOSITORY_NAMES
 
+ARCHIVE_PREFIX = "refs/atk-trial-archive/"
 RECOVERY_ERRORS = (ManagedTempError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, psutil.Error)
 
 _HARMLESS_KEYS = frozenset({"safe.directory", "grep.patterntype"})
@@ -35,7 +36,11 @@ def _only_hooks_path(parameters: str | None) -> bool:
 
 
 def git(
-    repo: pathlib.Path, *args: str, index: pathlib.Path | None = None, allowed: tuple[int, ...] = (0,)
+    repo: pathlib.Path,
+    *args: str,
+    index: pathlib.Path | None = None,
+    allowed: tuple[int, ...] = (0,),
+    stdin: bytes | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     count = os.environ.get("GIT_CONFIG_COUNT", "0")
     if (
@@ -51,6 +56,7 @@ def git(
         ["--no-optional-locks", "-c", "core.longpaths=true", *args],
         repo,
         capture_output=True,
+        input=stdin,
         recover_stale_lock=False,
         env=command.repository_environment(GIT_INDEX_FILE=str(index)) if index else None,
     )
@@ -190,3 +196,34 @@ def registered_head(repo: pathlib.Path, path: pathlib.Path) -> str:
         if pathlib.Path(fields["worktree"]).resolve() == path.resolve():
             return registry.oid(fields["HEAD"])
     raise ValueError(Check.DATA.explain("試行のGit登録のHEADを確認できない"))
+
+
+def registered_name(repo: pathlib.Path, path: pathlib.Path) -> str:
+    for admin in (repo / "worktrees").iterdir():
+        backlink = (admin / "gitdir").read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
+        if (admin / backlink).parent.resolve() == path.resolve():
+            return admin.name
+    raise ValueError(Check.DATA.explain("試行のGit登録を確認できない"))
+
+
+def _lost(repo: pathlib.Path, head_ref: str, *selection: str) -> tuple[str, ...]:
+    # HEADの履歴は、refの保存形式によってはファイルに無いため、Gitに尋ねる。 pyfltr: allow-comment(外部制約)
+    history = git(repo, "rev-list", "--walk-reflogs", head_ref).stdout
+    raw = git(repo, "rev-list", "--parents", "--stdin", *selection, stdin=history).stdout.decode("ascii")
+    commits = [entry.split() for entry in raw.splitlines()]
+    covered = {parent for _oid, *parents in commits for parent in parents}
+    return tuple(sorted(registry.oid(oid) for oid, *_parents in commits if oid not in covered))
+
+
+def detached_commits(record: registry.Record, name: str, head: str) -> tuple[str, ...]:
+    own_archive = f"--exclude={ARCHIVE_PREFIX}{record.trial.id}"
+    return _lost(record.common, f"worktrees/{name}/HEAD", "--not", own_archive, "--all", head, record.initial)
+
+
+def submodule_commits(record: registry.Record, path: pathlib.Path) -> tuple[str, ...]:
+    # サブモジュールのブランチとstashは、worktreeの削除と一緒に消える。 pyfltr: allow-comment(外部制約)
+    local = ("--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all")
+    relative = path.relative_to(record.trial.path).as_posix()
+    entry = git(record.common, "ls-tree", "-z", record.initial, "--", relative).stdout.split(b"\t")[0].split()
+    initial = (entry[2].decode("ascii"),) if entry and entry[0] == b"160000" else ()
+    return _lost(path, "HEAD", *local, "--ignore-missing", "--not", "--remotes", *initial)
