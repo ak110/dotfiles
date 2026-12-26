@@ -456,6 +456,9 @@ def test_tracked_index_rereads_only_pending_entries_after_write(
 ) -> None:
     _age(_write_entry(tmp_path, "inbox", "old.md", "本文1"))
     fresh = _write_entry(tmp_path, "inbox", "new.md", "書込直後")
+    written_ns = fresh.stat().st_mtime_ns
+    clock = types.SimpleNamespace(time_ns=lambda: written_ns, monotonic=time.monotonic)
+    monkeypatch.setattr(entry_index, "time", clock)
     index = entry_index.EntryIndex(tmp_path)
     index.enable_change_tracking()
     walks = 0
