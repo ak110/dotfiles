@@ -278,7 +278,7 @@ async def test_waiting_reasons_leave_the_status_as_low_as_a_single_reason(
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
-    monkeypatch.setattr(drain, "view", lambda *_args: {"at": 1.0, "workers": 4, "waiting": waiting} if waiting else None)
+    monkeypatch.setattr(drain, "view", lambda *_args: {"at": 1.0, "workers": 4, "waiting": list(waiting)} if waiting else None)
     many = ["動いている担当: lane-51-exec、lane-52-exec、lane-53-exec、監査役"]
     many += [f"処理中のWI: 20261226-1924{number:02}-{number:03}.md" for number in range(25)]
     expect = playwright.async_api.expect
