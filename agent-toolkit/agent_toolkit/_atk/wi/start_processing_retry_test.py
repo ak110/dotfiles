@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import pathlib
+import time
+import types
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk import git_sync
+from agent_toolkit._atk.wi import sync
+from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, reject_pushes
+from agent_toolkit._testing.wi_entry_files import entry_path, write_awi
+from agent_toolkit._testing.wi_mutations_transitions_support import _set_agent_environment
+
+pytestmark = REAL_GIT_CPU
+
+_TARGET = "20261226-100000-001.md"
+_OTHER = "20261226-100000-002.md"
+_ALL = ("--all", "--yes")
+_PEER_OWNER = (
+    "state: processing\nowner:\n  id: 0123456789abcdef0123456789abcdef\n  host: elsewhere\n  user: other\n"
+    "  system: Linux\n  kind: delegate\n  session: other-session\n  acquired: '2026-12-26T00:00:00+00:00'\n"
+)
+
+
+@pytest.fixture(name="places")
+def _places(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(tmp_path / "private-notes", initial_branch="main", origin=str(remote))
+    write_awi(notes, _TARGET)
+    git_repository.commit_all(notes, "inbox")
+    git_repository.run_git(notes, "push", "--quiet", "-u", "origin", "main")
+    peer = tmp_path / "peer"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), str(peer))
+    return remote, notes, peer
+
+
+@pytest.fixture(name="waited")
+def _waited(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waited: list[float] = []
+    monkeypatch.setattr(git_sync, "time", types.SimpleNamespace(time=time.time, sleep=waited.append))
+    return waited
+
+
+def _start(notes: pathlib.Path, *targets: str) -> Any:
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "start-processing", *targets, "--target-repo=github.com/example/repo"], home=notes.parent)
+    return result.value.code
+
+
+def _before_first_push(monkeypatch: pytest.MonkeyPatch, peer: pathlib.Path, change: Callable[[], object]) -> None:
+    push = sync._push_claim
+    pending = [change]
+
+    def raced(notes: pathlib.Path, **kwargs: Any) -> int | None:
+        if pending:
+            pending.pop()()
+            git_repository.commit_all(peer, "別の場所の保存")
+            git_repository.run_git(peer, "push", "--quiet")
+        return push(notes, **kwargs)
+
+    monkeypatch.setattr(sync, "_push_claim", raced)
+
+
+def _shared(remote: pathlib.Path) -> dict[str, Any]:
+    parsed = parse_frontmatter(git_repository.git_output(remote, "show", f"main:2026/12/{_TARGET}") + "\n")
+    assert parsed is not None
+    return dict(parsed[0])
+
+
+def _assert_nothing_left(notes: pathlib.Path) -> None:
+    assert git_repository.git_output(notes, "rev-list", "@{u}..HEAD") == ""
+    assert git_repository.git_output(notes, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("agent", [True, False])
+@pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
+def test_start_succeeds_once_when_another_place_saved_an_unrelated_wi(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    waited: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    agent: bool,
+    targets: tuple[str, ...],
+) -> None:
+    remote, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=agent)
+    _before_first_push(monkeypatch, peer, lambda: write_awi(peer, _OTHER))
+
+    assert _start(notes, *targets) == 0
+
+    captured = capsys.readouterr()
+    assert f"1件をprocessingへ移した: {_TARGET}" in captured.out
+    assert "失敗:" not in captured.err and "rejected" not in captured.err
+    assert _shared(remote)["state"] == "processing" and waited == []
+    assert entry_path(notes, _OTHER).is_file()
+    _assert_nothing_left(notes)
+
+
+@pytest.mark.parametrize("agent", [True, False])
+@pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
+def test_start_never_takes_a_wi_that_another_place_started_first(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    waited: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    agent: bool,
+    targets: tuple[str, ...],
+) -> None:
+    remote, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=agent)
+
+    def start_elsewhere() -> None:
+        path = entry_path(peer, _TARGET)
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox\n", _PEER_OWNER), encoding="utf-8")
+
+    _before_first_push(monkeypatch, peer, start_elsewhere)
+
+    code = _start(notes, *targets)
+
+    captured = capsys.readouterr()
+    if targets == _ALL:
+        assert code == 0 and captured.out.count("確認後に変更されたため処理開始しない") == 1
+    else:
+        assert code == 1 and "別の着手" in captured.err and "elsewhere" in captured.err
+    assert "移した" not in captured.out and waited == []
+    assert _shared(remote)["owner"]["session"] == "other-session"
+    _assert_nothing_left(notes)
+
+
+@pytest.mark.parametrize(("refusals", "waits"), [(1, [2.0]), (99, [2.0, 4.0, 8.0])])
+@pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
+def test_remote_refusal_is_reported_only_after_the_last_attempt(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    waited: list[float],
+    capsys: pytest.CaptureFixture[str],
+    refusals: int,
+    waits: list[float],
+    targets: tuple[str, ...],
+) -> None:
+    remote, notes, _peer = places
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'", times=refusals)
+
+    code = _start(notes, *targets)
+
+    err = capsys.readouterr().err
+    assert waited == waits
+    if refusals == 1:
+        assert code == 0 and "失敗:" not in err and _shared(remote)["state"] == "processing"
+    else:
+        assert code == 1 and err.count("失敗:") == 1 and "今回の着手を取り消した" in err and "同じ操作を再実行する" in err
+        assert _shared(remote)["state"] == "inbox"
+    _assert_nothing_left(notes)

@@ -7,6 +7,7 @@ import shlex
 import sys
 import typing
 
+from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop_state import drain as _drain
@@ -187,16 +188,19 @@ def _transition(
     else:
         args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, action)
         inbox_with_commit: list[str] = []
-        filenames = transition_entries(
-            private_notes,
-            action=action,
-            actor_is_agent=is_agent_environment(),
-            filenames=args.filenames,
-            now=now,
-            target_repo=args.target_repo,
-            lease=lease,
-            inbox_with_commit=inbox_with_commit if action == "adopt" else None,
-            **named_options(),
+        options = named_options()
+        filenames = _git_sync.retry_claim(
+            lambda: transition_entries(
+                private_notes,
+                action=action,
+                actor_is_agent=is_agent_environment(),
+                filenames=args.filenames,
+                now=now,
+                target_repo=args.target_repo,
+                lease=lease,
+                inbox_with_commit=inbox_with_commit if action == "adopt" else None,
+                **options,
+            )
         )
         _warn_skipped_processing(inbox_with_commit)
     if lease is not None:
@@ -254,8 +258,17 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
     if args.all and _drain.refusing() is not None:
         raise ValueError(Check.AUTHORITY.explain("process-loopの終了待ちの間は、着手済みのWIだけを名前で指定する"))
 
+    observed: list[dict[str, str]] = []
+
     def startable() -> bool:
         _drain.require_startable(private_notes, args.filenames)
+        names = [_wi_filenames.normalize_md_filename(name) for name in args.filenames]
+        owners = {name: holder.id for name, holder in _lease.current_leases(private_notes, names).items()}
+        observed.append(owners)
+        # 端末からの着手は処理中の項目も引き取れるため、やり直す間に着手した担当から奪わないようにする。
+        # pyfltr: allow-comment(判断の理由)
+        taken = [_wi_entries.entry_path(private_notes, name) for name in owners if owners[name] != observed[0].get(name)]
+        _lease.guard(private_notes, taken, claiming=True)
         return True
 
     _transition(
