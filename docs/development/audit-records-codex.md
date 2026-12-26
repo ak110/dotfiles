@@ -19,6 +19,16 @@ WI原本の2026年10月22日の観測（Codex CLI 0.163.0）では、起動直�
 再検証は同じ設定のCodex CLIで、起動直後と20秒後の別の`exec`から`text(ALL_TOOLS.map(x => x.name).filter(n => n.startsWith("mcp__")))`を実行する。
 引数は該当要素の`description`のexec tool declarationから読み、同じ`exec`から`tools.mcp__agents_server__list({})`を呼ぶ。
 
+## agent-toolkit/skills/host-codex/SKILL.md：Codex固有の入出力：2026年12月27日
+
+2026年12月24日から27日のeuryaleのCodex（12月27日の時点で0.180.0）の会話記録の時刻を、ランナーのDBにある追送の時刻と比べた。
+外側の指定なしで内側だけを60秒以上にしたセルは、32件中31件が31秒で、終了を待たずに戻った。
+外側を910,000ミリ秒にし、300,000ミリ秒の`write_stdin`を3回繰り返したセルは、900秒を1回の応答で待てた。
+セルの実行中に追送が届いた29件は、どれも5秒以内に`cell_id`を返して戻った。
+開始から20秒を超えていた15件では0.5秒以内に戻り、1.1秒以内に追送の本文が会話へ入ったため、1つのセルで待つ長さは制限しない。
+
+再検証は、会話記録の`custom_tool_call`と`custom_tool_call_output`の時刻を、`state.db`の`messages`の`created_at`（`kind='send'`）と比べる。
+
 ## agent-toolkit/skills/host-codex/SKILL.md：agents_serverの二層待機：2026年11月15日
 
 2026年11月15日、Codex CLI 0.169.0で、外側の`functions.exec`のpragma・`functions.wait`・空入力の`write_stdin`が180,000msを受理し、先に終わったコマンドは指定時間を待たずに回収できた。
