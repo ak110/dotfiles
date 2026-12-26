@@ -101,3 +101,60 @@ async def test_long_result_is_saved_for_the_successor(tmp_path: pathlib.Path, mo
         assert f"agent_message_path={path}" in prompt and path.read_text(encoding="utf-8") == body
         assert not agents_db.pending_reports(connection, ["a2-child"])
         await manager.close()
+
+
+@pytest.mark.parametrize("order", ["together", "during", "separate", "silent"])
+@pytest.mark.asyncio
+async def test_notice_and_completion_order(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str) -> None:
+    add_child("a2-parent", None, status="running", label="親")
+    session = state.SessionState("parent-session", str(tmp_path), engine="codex")
+    for child in ("a2-a", "a2-b"):
+        add_child(child, "a2-parent", status="running", label="調査")
+        session.record_child_activity(child)
+    pending = {"status": "completed", "agent_message": "待機中: a2-a, a2-b", "error": None}
+    resume_waits.begin_auto_resume_wait(session, pending)
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, "a2-parent")
+        assert agent is not None
+        manager = runner_manager.RunnerManager(agent, connection)
+        sent = AsyncMock(return_value={"delivery": "reply_started"})
+        monkeypatch.setattr(manager, "_send_with_resources", sent)
+
+        def finish(child: str) -> None:
+            agents_db.answer(connection, agents_db.opening_request(connection, child) or 0, {})
+            row = {"turn_seq": 1, "status": "completed", "finalized_at": "t"}
+            agents_db.finish_turn(connection, child, turn_seq=1, row=row, result={**row, "agent_message": f"結果{child}"})
+
+        if order != "silent":
+            agents_db.post(connection, "a2-a", "notice", {"body": "途中の確認", "sent_at": agents_db.now()})
+        if order == "during":
+            finish("a2-b")
+            detect = manager._pending_child_notices
+
+            def detect_then_finish(current: state.SessionState) -> set[str]:
+                notices = detect(current)
+                finish("a2-a")
+                return notices
+
+            with monkeypatch.context() as patch:
+                patch.setattr(manager, "_pending_child_notices", detect_then_finish)
+                await manager._advance_child_session_wait(session)
+        else:
+            if order == "separate":
+                await manager._advance_child_session_wait(session)
+                sent.assert_awaited_once()
+                resume_waits.begin_auto_resume_wait(session, pending)
+            finish("a2-a")
+            await manager._advance_child_session_wait(session)
+            assert sent.await_count == int(order != "silent")
+            assert session.live_child_session_ids == {"a2-b"}
+            finish("a2-b")
+            resume_waits.begin_auto_resume_wait(session, pending)
+        await manager._advance_child_session_wait(session)
+        prompts = [call.args[1] for call in sent.await_args_list]
+        assert "".join(prompts).count("途中の確認") == int(order != "silent")
+        assert all("".join(prompts).count(f"結果{child}") == 1 for child in ("a2-a", "a2-b"))
+        assert "残りの子を待って" not in prompts[-1]
+        assert not session.live_child_session_ids
+        assert not agents_db.pending_reports(connection, ["a2-a", "a2-b"])
+        await manager.close()

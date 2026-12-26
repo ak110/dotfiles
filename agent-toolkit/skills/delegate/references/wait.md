@@ -66,5 +66,5 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 ## 後任の起動と子の回収
 
 - 前任へ未達となった`reply_handoff_required`の指示は候補適合を確認して後任へ1回送り、終了済み担当から別作業を引き継ぐ時だけ、`atk agents send-message`へ`--new-assignment`を付ける。
-- `--handoff-from`で引き継いだ子と自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完成条件を満たしていれば再起動せず引き取る。
+- `--handoff-from`で引き継いだ子は`atk agents wait`で回収し、停止担当の成果が既に完成条件を満たしていれば再起動せず引き取る。
   別の会話として始まった後任に前任の子が見えない時は、`atk agents transfer-ownership --predecessor-session-id <前任のID>`で引き取り、`atk agents wait`で受け取る。

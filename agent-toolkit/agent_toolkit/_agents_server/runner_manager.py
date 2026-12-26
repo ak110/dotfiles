@@ -127,7 +127,9 @@ class RunnerManager(AgentsServerManager):
             return set()
         return {
             report["agent_id"]
-            for report in agents_db.pending_reports(self._connection, session.live_child_session_ids)
+            for report in agents_db.pending_reports(
+                self._connection, session.live_child_session_ids | session.terminal_child_session_ids
+            )
             if report["kind"] == "notice"
         }
 
@@ -172,6 +174,12 @@ class RunnerManager(AgentsServerManager):
                 if summary:
                     await self._deliver_child_results(session, identifiers, unobserved, summary)
                 return
+            # 通知を見つけてから本文を読むまでに子が終わったら、次の巡回で終了も反映してから送る。
+            # pyfltr: allow-comment(判断の理由)
+            for child in notices.difference(identifiers):
+                row = agents_db.agent(self._connection, child)
+                if row is not None and not agents_db.working(self._connection, row):
+                    return
             if not summary and not identifiers:
                 return
             if await self._deliver_child_results(session, identifiers, unobserved, summary):
