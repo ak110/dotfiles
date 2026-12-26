@@ -59,6 +59,4 @@
   .plan-heading > h2 { flex: 1 1 0; }
   .plan-source-identity:not(:empty) { display: block; order: 1; flex-basis: 100%; overflow-wrap: anywhere; }
 }
-#plans-loading-indicator:not([hidden]) { margin-inline-start: auto; }
-#plans-loading-indicator:not([hidden]) + [data-end] { margin-inline-start: 0; }
 }

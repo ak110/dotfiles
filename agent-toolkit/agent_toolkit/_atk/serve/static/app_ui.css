@@ -156,7 +156,9 @@
   .ui-actions[data-align="end"] { justify-content: flex-end; }
   .ui-actions[data-align="center"] { justify-content: center; }
   /* この操作から後ろを行末へ寄せる。 pyfltr: allow-comment(判断の理由) */
-  .ui-actions > [data-end] { margin-inline-start: auto; }
+  .ui-actions > [data-end],
+  .ui-actions > .inline-loading:not([hidden]):has(+ [data-end]) { margin-inline-start: auto; }
+  .ui-actions > .inline-loading:not([hidden]) + [data-end] { margin-inline-start: 0; }
   /* 読む内容と操作の組。最初の子が残りの幅を使い、最後の子を行末へ寄せる。 pyfltr: allow-comment(判断の理由) */
   .ui-split {
     display: flex;
