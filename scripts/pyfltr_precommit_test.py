@@ -620,3 +620,10 @@ def test_whole_tree_linters_enable_filename_omission_override_on_windows(
     assert command_setting(reloaded.values, "ty", "pass-filenames", True) is False
     assert command_setting(reloaded.values, "arid", "pass-filenames", True) is False
     assert reloaded.values["arid-args"] == []
+
+
+def test_comment_check_rejects_listing_checks(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        pyfltr_precommit.main(["--comment-check", "--list-checks", __file__])
+    assert exc_info.value.code == 2
+    assert "--comment-check" in capsys.readouterr().err

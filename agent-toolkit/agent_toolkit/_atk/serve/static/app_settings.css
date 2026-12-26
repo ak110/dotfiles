@@ -12,11 +12,6 @@
   border-radius: 50%;
 }
 
-.settings-status {
-  box-sizing: border-box;
-  background: var(--color-primary-quiet);
-}
-.settings-status:empty,
 .settings-content [role="alert"]:empty {
   display: none;
 }

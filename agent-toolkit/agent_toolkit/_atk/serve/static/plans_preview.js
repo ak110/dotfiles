@@ -302,14 +302,7 @@ export function createPlanPreview({
   function selectedAbsolutePath() {
     const info = rootInfo(selection.host, selection.source);
     if (!info) throw new Error("保存元の情報がありません");
-    if (info.portable_root) return info.portable_root + "/" + selection.path;
-    if (info.os_type === "nt") {
-      const winRoot = info.root.split("/").join("\\\\");
-      const winHome = info.home.split("/").join("\\\\");
-      const winRelative = selection.path.split("/").join("\\\\");
-      return (winRoot + "\\\\" + winRelative).replace(winHome, "%USERPROFILE%");
-    }
-    return (info.root + "/" + selection.path).replace(info.home, "~");
+    return info.portable_root + "/" + selection.path;
   }
 
   function bindCopyButtons() {

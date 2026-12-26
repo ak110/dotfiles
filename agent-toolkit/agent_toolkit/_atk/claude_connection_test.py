@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit._atk import claude_connection as connection
 from agent_toolkit._atk import config, config_env, orchestrator
 from agent_toolkit._common import claude_connection as settings
+from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 
@@ -82,6 +83,27 @@ def test_payg_is_used_only_when_budget_allows(monkeypatch: pytest.MonkeyPatch, r
         choices.require_first()
     with pytest.raises(ValueError, match="claude_payg_weekly_budget_usd"):
         choices.require_first()
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ({"used_usd": 1.0, "allowed": True}, ""),
+        ({"used_usd": 1.0, "allowed": False, "shared_unresolved": True}, "共有する端末"),
+        ({"used_usd": 20.0, "allowed": False}, "上限($20.00)に達している"),
+        ({"used_usd": 15.0, "reserved_usd": 5.0, "allowed": False}, "上限($20.00)に達している"),
+    ],
+)
+def test_payg_exclusion_names_the_budget_only_when_it_is_spent(
+    monkeypatch: pytest.MonkeyPatch, status: dict[str, Any], expected: str
+) -> None:
+    _configure(monkeypatch, payg_env="ANTHROPIC_API_KEY=test-key\n", payg_budget="20")
+    budget = payg_budget.PaygBudgetStatus("claude", "20", 20.0, False, week_start=payg_budget.week_start_jst(), **status)
+    monkeypatch.setattr(connection, "payg_budget_status", lambda _engine: budget)
+    monkeypatch.setattr(connection, "connection_order", lambda *_args, **_kwargs: ("subscription",))
+    text = "".join(connection.candidates("delegate").diagnostics)
+    assert expected in text
+    assert ("上限" in text) == ("上限" in expected)
 
 
 def test_orchestrator_excludes_credits(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -81,8 +81,6 @@ def released_leftovers(state_root: pathlib.Path | None = None) -> list[Leftover]
 def _derive(_session_id: str, path: pathlib.Path) -> _Record | None:
     try:
         payload: Any = json.loads(path.read_bytes())
-    except FileNotFoundError:
-        return None
     except OSError, ValueError, RecursionError:
         return None
     if not isinstance(payload, dict):

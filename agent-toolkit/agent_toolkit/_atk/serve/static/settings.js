@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -390,8 +390,10 @@ async function refreshSettings() {
 
 function init() {
   document.addEventListener("atk-screen-change", ({detail}) => {
-    if (detail !== "settings") view.closeItems();
+    if (detail === "settings") view.syncGlatasksStatus({fresh: true});
+    else view.closeItems();
   });
+  resyncWhenVisible(() => view.syncGlatasksStatus({fresh: true}));
   document.addEventListener("atk-observation", ({detail}) => {
     if (detail.kind === "settings") void loadHost(detail.host, {background: true, fresh: true});
     if (detail.kind === "hosts" || detail.kind === "resync") void refreshSettings();

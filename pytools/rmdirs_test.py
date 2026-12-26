@@ -45,6 +45,13 @@ def test_exit_code_zero_without_failure(tmp_path: pathlib.Path, monkeypatch: pyt
     assert (tmp_path / "keep").exists()
 
 
+def test_help_describes_what_is_matched(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _run_main(monkeypatch, "--help") == 0
+    text = capsys.readouterr().out
+    assert "--verbose" not in text
+    assert "replace" not in text
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="シンボリックリンクの作成に権限が要る")
 def test_links_to_directories_are_left(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = tmp_path / "target"
