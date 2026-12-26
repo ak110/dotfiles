@@ -575,7 +575,7 @@ def cmd_append(
             )
             sys.exit(1)
         result_boundary = b"" if result_heading_offset(before_user_comment) is not None else "\n\n## 処理結果".encode()
-        if _message_starts_result_heading(message):
+        if _message_starts_result_heading(draft.decode("utf-8")):
             result_boundary = b""
         insertion = result_boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
         content = before_user_comment.encode("utf-8") + insertion + saved_user_comment.encode("utf-8")

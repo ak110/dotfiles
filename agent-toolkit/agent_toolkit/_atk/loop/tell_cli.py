@@ -148,6 +148,10 @@ def tell_record(
     return record
 
 
+_UNKNOWN_IDENT = (
+    "IDを確かめる。ここで調べられるのは、tellで送った伝言と、監査役の「別の場所への依頼」だけ。"
+    "監査役の伝言（audit-<番号>）などスーパーバイザーが直接届けたものは、オーケストレーターのセッション記録で確かめる"
+)
 _STATUS_HINT = "atk wi process-loop tell --status {ident}で配達の印を確かめられる"
 
 
@@ -307,7 +311,7 @@ def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
         outcome.report_failure(f"private-notesを取得できない: {error}", next_action=for_error(error))
         return 1
     if seen.record is None:
-        outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる", check=Check.MISTAKE)
+        outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action=_UNKNOWN_IDENT, check=Check.MISTAKE)
         return USAGE_ERROR
     print("\n".join(_status_lines(ident, seen)))
     return 0
@@ -419,9 +423,7 @@ def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
             if time.monotonic() > deadline:
                 break
             if seen.record is None and seen.confirmed:
-                outcome.report_failure(
-                    f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる", check=Check.MISTAKE
-                )
+                outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action=_UNKNOWN_IDENT, check=Check.MISTAKE)
                 return USAGE_ERROR
             if seen.outcome is not message_box.Outcome.PENDING:
                 word, code = _WAIT_RESULTS[seen.outcome]

@@ -105,7 +105,7 @@ def confirmed_evidence(receipt: pathlib.Path, cutoff: datetime.datetime) -> dict
     return row.get("evidence")
 
 
-def _busy(supervisor_id: str, repo: pathlib.Path, key: str) -> bool:
+def _busy(supervisor_id: str, repo: pathlib.Path, key: str) -> list[str]:
     """起動の受付と保存の間で常駐が止まると、始まった自分の担当を記録していない。
     それをほかの公開担当と数えると、終わるまで引き取れない。 pyfltr: allow-comment(判断の理由)
     """
@@ -114,7 +114,7 @@ def _busy(supervisor_id: str, repo: pathlib.Path, key: str) -> bool:
         raise ValueError("公開担当を照会できない")
     own = launches.session_id(supervisor_id, key)
     rows = [row for row in children.json_output(response)["sessions"] if row.get("session_id") != own]
-    return publication_workers.covers(publication_workers.running(rows), repo)
+    return [item.name for item in publication_workers.covering(publication_workers.running(rows), repo)]
 
 
 def _published(repo: pathlib.Path, slot: str) -> str | None:
@@ -248,8 +248,8 @@ def _advance_one(
         row["done"] = True
         row["status"] = f"公開済み {head}（別の担当が公開した）"
         return
-    if "since" not in row and _busy(supervisor_id, repo, key):
-        row["status"] = "未処理（公開担当の終了待ち）"
+    if "since" not in row and (names := _busy(supervisor_id, repo, key)):
+        row["status"] = f"未処理（公開担当の終了待ち: {'、'.join(names)}）"
         return
     base.mkdir(exist_ok=True)
     guide = repo / ".claude/skills/release-dotfiles/scheduled.md"

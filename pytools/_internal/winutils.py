@@ -3,6 +3,7 @@
 う方針とする。 pyfltr: allow-comment(外部制約)
 """
 
+import contextlib
 import logging
 import ntpath
 import os
@@ -64,13 +65,14 @@ def write_user_env_var(name: str, value: str, reg_type: int) -> None:
         wr.SetValueEx(key, name, 0, reg_type, value)
 
 
-def delete_user_env_var(name: str) -> None:
+def delete_user_env_var(name: str) -> bool:
     wr = import_winreg()
     with wr.OpenKey(wr.HKEY_CURRENT_USER, "Environment", 0, wr.KEY_SET_VALUE) as key:
         try:
             wr.DeleteValue(key, name)
         except FileNotFoundError:
-            return
+            return False
+    return True
 
 
 def broadcast_environment_change() -> None:
@@ -80,9 +82,20 @@ def broadcast_environment_change() -> None:
         hwnd_broadcast = 0xFFFF
         wm_settingchange = 0x001A
         smto_abortifhung = 0x0002
-        result = ctypes.c_long(0)
+        result = ctypes.c_size_t()
         windll = getattr(ctypes, "windll")  # noqa: B009
-        windll.user32.SendMessageTimeoutW(
+        send = windll.user32.SendMessageTimeoutW
+        send.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint,
+            ctypes.c_size_t,
+            ctypes.c_wchar_p,
+            ctypes.c_uint,
+            ctypes.c_uint,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        send.restype = ctypes.c_ssize_t
+        send(
             hwnd_broadcast,
             wm_settingchange,
             0,
@@ -101,10 +114,39 @@ def _load_kernel32(ctypes_module: typing.Any) -> typing.Any:
     return ctypes_module.WinDLL("kernel32", use_last_error=True)
 
 
-def _open_without_following(kernel32: typing.Any, path: str, *, access: int, share: int) -> int | None:
+@contextlib.contextmanager
+def exclusive_file_lock(path: Path) -> typing.Generator[bool]:
+    import ctypes  # noqa: PLC0415
+
+    kernel32 = _load_kernel32(ctypes)
+    handle = _open_file(kernel32, str(path), access=0xC0000000, share=0, create=True)
+    if handle is None:
+        windows_ctypes = typing.cast(typing.Any, ctypes)
+        error = windows_ctypes.get_last_error()
+        if error != 32:
+            raise OSError(f"{path}を取得できない (Windowsエラー {error})")
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        _close_handle(kernel32, handle)
+
+
+def _close_handle(kernel32: typing.Any, handle: int) -> None:
+    import ctypes  # noqa: PLC0415
+
+    close = kernel32.CloseHandle
+    close.argtypes = [ctypes.c_void_p]
+    close.restype = ctypes.c_int
+    close(handle)
+
+
+def _open_file(kernel32: typing.Any, path: str, *, access: int, share: int, create: bool = False) -> int | None:
     import ctypes  # noqa: PLC0415
 
     open_existing = 3
+    open_always = 4
     file_flag_backup_semantics = 0x02000000
     file_flag_open_reparse_point = 0x00200000
     create_file = kernel32.CreateFileW
@@ -119,7 +161,13 @@ def _open_without_following(kernel32: typing.Any, path: str, *, access: int, sha
     ]
     create_file.restype = ctypes.c_void_p
     handle = create_file(
-        path, access, share, None, open_existing, file_flag_backup_semantics | file_flag_open_reparse_point, None
+        path,
+        access,
+        share,
+        None,
+        open_always if create else open_existing,
+        0x80 if create else file_flag_backup_semantics | file_flag_open_reparse_point,
+        None,
     )
     return None if handle == ctypes.c_void_p(-1).value else handle
 
@@ -140,7 +188,7 @@ def set_link_times(path: str, timestamp: float) -> None:
     file_share_delete = 0x00000004
 
     kernel32 = _load_kernel32(ctypes)
-    handle = _open_without_following(
+    handle = _open_file(
         kernel32, path, access=file_write_attributes, share=file_share_read | file_share_write | file_share_delete
     )
     if handle is None:
@@ -149,14 +197,11 @@ def set_link_times(path: str, timestamp: float) -> None:
     set_file_time = kernel32.SetFileTime
     set_file_time.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
     set_file_time.restype = ctypes.c_int
-    close_handle = kernel32.CloseHandle
-    close_handle.argtypes = [ctypes.c_void_p]
-    close_handle.restype = ctypes.c_int
     try:
         if not set_file_time(handle, None, ctypes.byref(filetime), ctypes.byref(filetime)):
             raise windows_ctypes.WinError(windows_ctypes.get_last_error())
     finally:
-        close_handle(handle)
+        _close_handle(kernel32, handle)
 
 
 def path_key(entry: str) -> str:
@@ -303,11 +348,8 @@ def _exclusive_open_error(path: Path) -> int | None:
     file_read_data = 0x00000001
     delete = 0x00010000
     kernel32 = _load_kernel32(ctypes)
-    handle = _open_without_following(kernel32, str(path), access=file_read_data | delete, share=0)
+    handle = _open_file(kernel32, str(path), access=file_read_data | delete, share=0)
     if handle is None:
         return windows_ctypes.get_last_error()
-    close_handle = kernel32.CloseHandle
-    close_handle.argtypes = [ctypes.c_void_p]
-    close_handle.restype = ctypes.c_int
-    close_handle(handle)
+    _close_handle(kernel32, handle)
     return None

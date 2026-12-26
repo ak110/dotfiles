@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 from collections.abc import Callable, Generator, Iterable
+from typing import NamedTuple
 
 from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk import outcome as _outcome
@@ -480,42 +481,43 @@ def add_entries_locked(
     return generated
 
 
-def add_entries(
+class PreparedEntries(NamedTuple):
+    source: str | None
+    messages: list[tuple[dict[str, object], str]]
+    target_repo: str | None
+    cooldown_until: str | None
+    item_branches: list[str | None]
+    target_commit_branch: str | None
+
+
+def prepare_entries(
     private_notes: pathlib.Path,
     *,
     messages: list[str],
     target_repo: str | None,
     source: str | None,
     now: datetime.datetime,
-    entry_type: str = WI_TYPE_AWI,
+    entry_type: str,
     scope: str | None = None,
     question_type: str | None = None,
-    choices: str | list[str] | None = None,
+    choices: tuple[str, ...] | None = None,
     target_commit: str | None = None,
-    depends_on: tuple[str, ...] = (),
     cooldown_until: str | None = None,
     cooldown_reason: str | None = None,
-    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
-    saved_details: dict[str, dict[str, object | None]] | None = None,
-    submitter_session: str | None = None,
     target_branch: str | None = None,
-    initial_state: str = WI_STATE_INBOX,
     draft_basis: _add_drafts.DraftBasis | None = None,
-    draft_namespace: str | None = None,
-    resolve_draft_links: bool = True,
     detailed: bool = False,
     confirm_plan: bool = False,
     agent_cli: bool = False,
-    prepare_storage: Callable[[], pathlib.Path] | None = None,
     home: pathlib.Path | None = None,
     recheck: bool = False,
     wait_releases: tuple[str, ...] = (),
-    owner: _lease.Owner | None = None,
     draft_sources: list[str] | None = None,
-    diagnose_commit_identity: bool = False,
-    attachment_changes: _attachments.Changes | None = None,
     allow_undecided: bool = False,
-) -> list[str]:
+) -> PreparedEntries:
+    """保存と`--dry-run`で同じ入力を同じ理由で断るため、保存先を変える前の検証を全てここで行う。
+    pyfltr: allow-comment(判断の理由)
+    """
     if confirm_plan and entry_type != WI_TYPE_AWI:
         raise WebInputError(
             Check.MISTAKE.explain("confirm_planはAWIでのみ指定できます"), next_action="--confirm-planを外して再実行する"
@@ -525,16 +527,14 @@ def add_entries(
             Check.MISTAKE.explain("confirm_planはdetailedと併用できません"),
             next_action="--confirm-planと--detailedのどちらか一方だけを指定して再実行する",
         )
-    auto_marked: set[str] = set()
     dedicated = entry_type == WI_TYPE_UWI and _runs_for_one_report()
     source = resolve_run_skill_source(entry_type, source)
-    normalized_choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
         messages=messages,
         target_repo=target_repo,
         entry_type=entry_type,
         question_type=question_type,
-        choices=normalized_choices,
+        choices=choices,
         scope=scope,
         target_commit=target_commit,
         source=source,
@@ -574,6 +574,74 @@ def add_entries(
                 Check.MISTAKE.explain("起草の基点が保存対象と一致しない"), next_action=_add_drafts.DRAFT_BASIS_NEXT
             )
         _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, target_commit_branch)
+    return PreparedEntries(
+        source, parsed_messages, normalized_target_repo, normalized_cooldown, item_branches, target_commit_branch
+    )
+
+
+def add_entries(
+    private_notes: pathlib.Path,
+    *,
+    messages: list[str],
+    target_repo: str | None,
+    source: str | None,
+    now: datetime.datetime,
+    entry_type: str = WI_TYPE_AWI,
+    scope: str | None = None,
+    question_type: str | None = None,
+    choices: str | list[str] | None = None,
+    target_commit: str | None = None,
+    depends_on: tuple[str, ...] = (),
+    cooldown_until: str | None = None,
+    cooldown_reason: str | None = None,
+    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+    saved_details: dict[str, dict[str, object | None]] | None = None,
+    submitter_session: str | None = None,
+    target_branch: str | None = None,
+    initial_state: str = WI_STATE_INBOX,
+    draft_basis: _add_drafts.DraftBasis | None = None,
+    draft_namespace: str | None = None,
+    resolve_draft_links: bool = True,
+    detailed: bool = False,
+    confirm_plan: bool = False,
+    agent_cli: bool = False,
+    prepare_storage: Callable[[], pathlib.Path] | None = None,
+    home: pathlib.Path | None = None,
+    recheck: bool = False,
+    wait_releases: tuple[str, ...] = (),
+    owner: _lease.Owner | None = None,
+    draft_sources: list[str] | None = None,
+    diagnose_commit_identity: bool = False,
+    attachment_changes: _attachments.Changes | None = None,
+    allow_undecided: bool = False,
+) -> list[str]:
+    auto_marked: set[str] = set()
+    normalized_choices = normalize_choices(choices)
+    prepared = prepare_entries(
+        private_notes,
+        messages=messages,
+        target_repo=target_repo,
+        source=source,
+        now=now,
+        entry_type=entry_type,
+        scope=scope,
+        question_type=question_type,
+        choices=normalized_choices,
+        target_commit=target_commit,
+        cooldown_until=cooldown_until,
+        cooldown_reason=cooldown_reason,
+        target_branch=target_branch,
+        draft_basis=draft_basis,
+        detailed=detailed,
+        confirm_plan=confirm_plan,
+        agent_cli=agent_cli,
+        home=home,
+        recheck=recheck,
+        wait_releases=wait_releases,
+        draft_sources=draft_sources,
+        allow_undecided=allow_undecided,
+    )
+    source, parsed_messages, normalized_target_repo, normalized_cooldown, item_branches, target_commit_branch = prepared
     if prepare_storage is not None:
         private_notes = prepare_storage()
     with (

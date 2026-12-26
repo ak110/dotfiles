@@ -661,3 +661,15 @@ def test_create_reports_preparation_only_when_the_project_defines_one(repo, caps
         assert not error
     else:
         assert reason in error and "--commands-file" in error
+
+
+@pytest.mark.parametrize(("key", "accepted"), [("grep.patternType", True), ("core.worktree", False)])
+def test_git_accepts_only_settings_that_keep_the_repository(repo, monkeypatch, key, accepted):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
+    monkeypatch.setenv("GIT_CONFIG_KEY_1", key)
+    monkeypatch.setenv("GIT_CONFIG_VALUE_1", "basic")
+    if accepted:
+        assert trial_worktree._git(repo, "rev-parse", "HEAD").returncode == 0
+    else:
+        with pytest.raises(ValueError, match="環境変数を解除"):
+            trial_worktree._git(repo, "rev-parse", "HEAD")

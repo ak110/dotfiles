@@ -528,7 +528,16 @@ async def test_antigravity_disconnect_keeps_ownership_of_the_active_read(usage_c
 
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
     store = retained.for_app(usage_client.app)
-    store.sources = {"antigravity": store.sources["antigravity"]}
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_options: {})
+    store.sources = {name: store.sources[name] for name in ("local-usage", "antigravity")}
+    requested: list[str] = []
+    request = store.request
+
+    def observe(kind: str, host: str | None = None, *, invalidate: bool = False) -> None:
+        requested.append(kind)
+        request(kind, host, invalidate=invalidate)
+
+    monkeypatch.setattr(store, "request", observe)
     await store.start()
     second = None
     try:
@@ -539,8 +548,13 @@ async def test_antigravity_disconnect_keeps_ownership_of_the_active_read(usage_c
             await first.send_complete()
             assert await asyncio.to_thread(started.wait, 2)
             await first.disconnect()
+        while (await (await usage_client.get("/api/usage")).get_json())["refreshing"]:
+            await asyncio.sleep(0.01)
+        requested.clear()
         second = asyncio.create_task(usage_client.post("/api/usage/refresh", json={"force": True}))
         assert (await usage_client.get("/api/usage")).status_code == 200
+        while "antigravity" not in requested:
+            await asyncio.sleep(0.01)
         assert not await asyncio.to_thread(overlap.wait, 0.3)
     finally:
         release.set()

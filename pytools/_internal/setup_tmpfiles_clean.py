@@ -48,7 +48,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             )
         try:
             for path in units:
-                path.unlink(missing_ok=True)
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    continue
                 changed = True
         except OSError as error:
             remaining = [str(path) for path in units if path.exists() or path.is_symlink()]
@@ -79,7 +82,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             failure=f"旧自動更新の状態削除に失敗: {error}。残存対象: {state}",
             next_action="表示された状態ディレクトリの権限を確認して`update-dotfiles`を再実行する",
         )
-    return post_apply_outcome.PostApplyOutcome(changed=_enable_tmpfiles_clean_timer() or changed)
+    try:
+        changed |= _enable_tmpfiles_clean_timer()
+    except systemd_user_unit.SetupError as error:
+        return post_apply_outcome.PostApplyOutcome(
+            changed=changed,
+            failure=str(error),
+            next_action=f"`systemctl --user status {_TMPFILES_CLEAN_TIMER_NAME}`で状態を確認し、"
+            "原因を直してから`update-dotfiles`を再実行する",
+        )
+    return post_apply_outcome.PostApplyOutcome(changed=changed)
 
 
 def _enable_tmpfiles_clean_timer() -> bool:
@@ -113,9 +125,7 @@ def _enable_tmpfiles_clean_timer() -> bool:
     if result is None or result.returncode != 0:
         return_code = result.returncode if result is not None else "N/A"
         raise systemd_user_unit.SetupError(
-            f"{_TMPFILES_CLEAN_TIMER_NAME}のenableに失敗しました (exit {return_code}): {common.format_cli_error(result)}。"
-            f"`systemctl --user status {_TMPFILES_CLEAN_TIMER_NAME}`で状態を確認し、"
-            "原因を直してから`update-dotfiles`を再実行する"
+            f"{_TMPFILES_CLEAN_TIMER_NAME}のenableに失敗しました (exit {return_code}): {common.format_cli_error(result)}"
         )
     logger.info(log_format.format_status(tag, f"有効化: {_TMPFILES_CLEAN_TIMER_NAME}"))
     return True

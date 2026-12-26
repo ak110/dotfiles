@@ -360,7 +360,8 @@ class TestRun:
         monkeypatch.setattr(cleanup_user_path.winutils, "read_system_env_var", _fail)
         assert cleanup_user_path.run().changed is False
 
-    def test_system_read_failure_is_reported_as_failure(self, monkeypatch: pytest.MonkeyPatch):
+    @pytest.mark.parametrize(("reader", "side"), [("read_system_env_var", "システム側"), ("read_user_env_var", "ユーザー側")])
+    def test_read_failure_is_reported_as_failure(self, monkeypatch: pytest.MonkeyPatch, reader, side):
         write_calls: list[tuple[str, str, int]] = []
 
         def _raise(name: str) -> tuple[str | None, int]:
@@ -371,7 +372,7 @@ class TestRun:
             "read_user_env_var",
             lambda name: (r"C:\Users\test\bin", _REG_EXPAND_SZ),
         )
-        monkeypatch.setattr(cleanup_user_path.winutils, "read_system_env_var", _raise)
+        monkeypatch.setattr(cleanup_user_path.winutils, reader, _raise)
         monkeypatch.setattr(
             cleanup_user_path.winutils,
             "write_user_env_var",
@@ -381,7 +382,7 @@ class TestRun:
         outcome = cleanup_user_path.run()
         assert outcome.changed is False
         assert outcome.failure is not None
-        assert "システム側 PATH の読み込みに失敗" in outcome.failure
+        assert f"{side} PATH の読み込みに失敗" in outcome.failure
         assert not write_calls
 
     def test_placeholder_replacement_and_dedup_together(self, monkeypatch: pytest.MonkeyPatch):

@@ -43,6 +43,7 @@ from wi_stage_costs_records import (
     _STAGES,
     _TOKEN_KEYS,
     _WI_NAME,
+    Adoptions,
     _add,
     _cached,
     _children,
@@ -55,8 +56,8 @@ from wi_stage_costs_records import (
     _Turn,
     _Usage,
     lane_chain,
+    load_records,
     load_registry,
-    load_table_records,
 )
 
 _ORCHESTRATOR_STAGE = "オーケストレーター"
@@ -94,6 +95,7 @@ def lane_instances(
     homes: _RecordSources,
     cache: dict[str, _Usage],
     only: str | None = None,
+    adoptions: Adoptions | None = None,
 ) -> list[dict[str, Any]]:
     """レーン担当を所有登録（なければ交代の列）ごとにまとめ、取り込みを区切りとしてレーンの1回分に分ける。
 
@@ -117,8 +119,9 @@ def lane_instances(
         current: list[str] = []
         for item in sorted(items, key=_created_key):
             current.append(item.session_id)
-            events = _cached(cache, item.session_id, homes).integrations
-            if events:
+            usage = _cached(cache, item.session_id, homes)
+            usage.settle_handoffs(adoptions or {})
+            if events := usage.integrations:
                 instances.append({"registration": key, "sessions": current, "integrations": events})
                 current = []
         if current:
@@ -126,8 +129,16 @@ def lane_instances(
     return instances
 
 
-def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetime.datetime) -> list[dict[str, Any]]:
+def processed_wis(
+    wi_dir: pathlib.Path,
+    since: datetime.datetime,
+    until: datetime.datetime,
+    adoptions: Adoptions | None = None,
+) -> list[dict[str, Any]]:
     """採用か不採用にした作業項目。束ねた代表は、費用を取り込みへ分けるために残し、`counted`で採用の件数から外す。
+
+    `adoptions`には、期間によらず、渡したブランチを持つ採用を入れる。
+    期間より前の取り込みも、同じ登録を使うレーンの1回分を分ける区切りになるためである。
     pyfltr: allow-comment(判断の理由)
     """
     found = []
@@ -144,15 +155,28 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
         at = display_time.parse_or_utc(stamps[-1]) if stamps else None
         if state is None or state[1] not in {"adopted", "rejected"} or at is None:
             continue
+        if adoptions is not None and state[1] == "adopted" and "\nmerge_branch:" in text:
+            handed = wi_frontmatter.parse_frontmatter(text)
+            if handed is not None and wi_frontmatter.has_merge_branch(handed[0]):
+                adoptions[path.name] = (handed[0]["merge_branch"], at)
         if since - _ATTRIBUTION_BEFORE <= at <= until + _ATTRIBUTION_BEFORE:
             repo = re.search(r"^target_repo: (\S+)$", text, re.MULTILINE)
             parsed = wi_frontmatter.parse_frontmatter(text)
             if parsed is not None and wi_frontmatter.is_observation(parsed[0]):
                 continue
-            merge = parsed is not None and wi_frontmatter.has_merge_branch(parsed[0])
+            branch = parsed[0]["merge_branch"] if parsed and wi_frontmatter.has_merge_branch(parsed[0]) else None
             if state[1] == "adopted":
                 adopted[path.name] = parsed[0] if parsed is not None else {}
-            found.append({"name": path.name, "state": state[1], "at": at, "repo": repo[1] if repo else None, "merge": merge})
+            found.append(
+                {
+                    "name": path.name,
+                    "state": state[1],
+                    "at": at,
+                    "repo": repo[1] if repo else None,
+                    "branch": branch,
+                    "merge": branch is not None,
+                }
+            )
     counted = wi_frontmatter.counted_adoptions(adopted, bundle_origins.read(wi_dir, adopted))
     for wi in found:
         wi["counted"] = wi["name"] in counted
@@ -169,6 +193,7 @@ def assign_wis(
 
     取り込みの出力の`processed_wis`にあるWIは、そのレーンへ付ける（複数のレーンにあれば最後に取り込んだレーン）。
     残りは、会話でそのWIに触れ、処理日時から取り込みまでの差が最も小さいレーンへ付ける。
+    ブランチで渡したレーンは渡したWIが確かなので、触れただけのWIを付けない。
     割り当てられないWIは返り値に残す。 pyfltr: allow-comment(判断の理由)
     """
     owner: dict[str, tuple[datetime.datetime, int]] = {}
@@ -196,7 +221,9 @@ def assign_wis(
             for index, instance in enumerate(instances)
             if wi["name"] in mentioned[index]
             for event in instance["integrations"]
-            if event["at"] is not None and -_ATTRIBUTION_AFTER <= event["at"] - wi["at"] <= _ATTRIBUTION_BEFORE
+            if "handed" not in event
+            and event["at"] is not None
+            and -_ATTRIBUTION_AFTER <= event["at"] - wi["at"] <= _ATTRIBUTION_BEFORE
         ]
         if candidates:
             owner[wi["name"]] = (wi["at"], min(candidates)[1])
@@ -401,7 +428,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             current = homes.record_layout()
             if current is None:
                 break
-            if current == layout or homes.table_since and homes.same_records(layout, current):
+            if homes.same_records(layout, current):
                 return result
     return _period_costs(args, _homes(args))
 
@@ -445,14 +472,24 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         homes.table_since = args.since
         homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
         homes.orchestrators = {sid for sid, _ in orchestrator_rows}
-        load_table_records(homes, cache, homes.lanes)
-    instances = lane_instances(sessions, homes, cache)
+    load_records(homes, cache, {sid for sid, item in sessions.items() if item.role == _LANE_ROLE})
+    adoptions: Adoptions = {}
+    processed = processed_wis(args.wi_dir, *period, adoptions) if args.wi_dir else []
+    instances = lane_instances(sessions, homes, cache, adoptions=adoptions)
+    if args.wi_dir is None and any(usage.handoffs for usage in cache.values()):
+        warnings.append(
+            "ブランチで渡した変更が統合先に入ったかを確かめられないため、渡したレーンを取り込みの集計から外した。"
+            "次の操作: --wi-dirにWIの保存先（private-notes）を指定する"
+        )
+    handed = {name for instance in instances for event in instance["integrations"] for name in event.get("handed", ())}
+    for wi in processed:
+        # `merge_branch`は、レーンが自分で実装して渡したWIにも付く。 pyfltr: allow-comment(判断の理由)
+        wi["merge"] = wi["merge"] and wi["name"] not in handed
     population = [
         instance
         for instance in instances
         if any(event["at"] is not None and period[0] <= event["at"] <= period[1] for event in instance["integrations"])
     ]
-    processed = processed_wis(args.wi_dir, *period) if args.wi_dir else []
     price_instances = [instance.copy() for instance in instances]
     price_unassigned = assign_wis(price_instances, processed, sessions, cache)
     api_cost_result = period_price(

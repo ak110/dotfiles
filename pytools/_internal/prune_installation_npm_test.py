@@ -347,3 +347,11 @@ def test_minimal_keeps_user_launchers_when_local_is_npm_prefix_without_npm(tmp_p
     assert prune_installation.run().failure is None
     assert user_bin / "opencode" not in removed
     assert not [command for command in calls if "uninstall" in command and "legacy-codex" in command]
+
+
+def test_npm_only_removal_counts_as_change(tmp_path, monkeypatch):
+    _, calls = prepare(tmp_path, monkeypatch, "minimal", installed={})
+    result = prune_installation.run()
+    assert result.failure is None
+    assert any("uninstall" in command and "--global" in command for command in calls)
+    assert result.changed

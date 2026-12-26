@@ -19,6 +19,18 @@ def test_launch_environment_follows_the_running_platform() -> None:
     assert ("AGY_CLI_DISABLE_AUTO_UPDATE" in environment) is (sys.platform == "win32")
 
 
+def test_launch_environment_adds_basic_grep_to_inherited_git_config_once() -> None:
+    inherited = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
+    launched = antigravity_cli.launch_environment(inherited, windows=False)
+    assert launched == {
+        **inherited,
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_1": "grep.patternType",
+        "GIT_CONFIG_VALUE_1": "basic",
+    }
+    assert antigravity_cli.launch_environment(launched, windows=False) == launched
+
+
 def test_captured_launch_hides_the_console_only_on_windows() -> None:
     expected = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     assert expected == antigravity_cli.CAPTURED_CREATIONFLAGS

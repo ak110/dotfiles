@@ -2,7 +2,6 @@
 
 import collections.abc
 import contextlib
-import ctypes
 import dataclasses
 import errno
 import json
@@ -15,7 +14,7 @@ import sys
 
 import psutil
 
-from pytools._internal import codex_processes, codex_runtime, post_apply_outcome
+from pytools._internal import codex_processes, codex_runtime, common, post_apply_outcome, winutils
 
 logger = logging.getLogger(__name__)
 _PACKAGES = ("standalone", "app-server-daemon")
@@ -56,10 +55,10 @@ def prune(*, home: pathlib.Path | None = None, windows: bool | None = None, dry_
             try:
                 root.stat()
             except FileNotFoundError:
-                if root.is_symlink():
+                if common.is_link_like(root):
                     raise ValueError("パッケージのリンク先が不在") from None
                 continue
-            if any(path.is_symlink() or path.is_junction() for path in (packages, root, root / "releases")):
+            if any(common.is_link_like(path) for path in (packages, root, root / "releases")):
                 raise ValueError("パッケージ配置が外部へのリンク")
             # CODEX_HOME自体がリンクの場合も、列挙と選択先を同じ実体パスで比較する。 pyfltr: allow-comment(判断の理由)
             root = root.resolve(strict=True)
@@ -167,7 +166,7 @@ def _retain_running_bundled_executables(
         if not executable:
             continue
         try:
-            relative = pathlib.Path(executable.removesuffix(" (deleted)")).relative_to(resolved_releases)
+            relative = pathlib.Path(executable.removesuffix(" (deleted)")).resolve().relative_to(resolved_releases)
         except ValueError:
             continue
         if len(relative.parts) > 1:
@@ -202,7 +201,7 @@ def _selected_releases(root: pathlib.Path) -> dict[pathlib.Path, list[str]]:
     for value in filter(None, recorded):
         if pathlib.PurePath(value).name != value or "\\" in value or value in {".", ".."}:
             raise ValueError("selection-historyの記録が不正")
-        if (releases / value).is_symlink() or (releases / value).is_junction():
+        if common.is_link_like(releases / value):
             raise ValueError("selection-historyの記録がリンク")
     if recorded and recorded[0] != (root / "current").resolve(strict=True).name:
         for release in releases.iterdir():
@@ -217,7 +216,7 @@ def _selected_releases(root: pathlib.Path) -> dict[pathlib.Path, list[str]]:
     if not value or pathlib.PurePath(value).name != value or "\\" in value or value in {".", ".."}:
         raise ValueError("auto-update-versionの選択先が不正")
     target = releases / value
-    if not target.is_dir() or target.is_symlink():
+    if not target.is_dir() or common.is_link_like(target):
         raise ValueError("auto-update-versionの選択先が不在またはリンク")
     if not _complete_release(target, package=root.name):
         raise ValueError("auto-update-versionの選択先が不完全。update-dotfilesで公式導入を修復する")
@@ -227,7 +226,7 @@ def _selected_releases(root: pathlib.Path) -> dict[pathlib.Path, list[str]]:
 
 def _complete_release(release: pathlib.Path, *, package: str) -> bool:
 
-    if release.is_symlink() or release.is_junction() or not release.is_dir() or not _RELEASE_NAME.fullmatch(release.name):
+    if common.is_link_like(release) or not release.is_dir() or not _RELEASE_NAME.fullmatch(release.name):
         return False
     if release.name.startswith("local-") and package != "app-server-daemon":
         return False
@@ -266,40 +265,15 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
     """公式install.lockを共有不可オープンまたはflockで保持する。 pyfltr: allow-comment(判断の理由)"""
     path = root / "install.lock"
     directory_lock = root / "install.lock.d"
-    if any(candidate.is_symlink() or candidate.is_junction() for candidate in (path, directory_lock)):
+    if any(common.is_link_like(candidate) for candidate in (path, directory_lock)):
         raise ValueError("公式install.lockまたはinstall.lock.dがリンク")
     if directory_lock.exists():
         raise _DeferredError("公式install.lock.dが使用中")
     if windows:
-        # 公式install.ps1のFileShare.Noneと同じ共有モードを指定する。
-        # Linuxのctypes型情報にないWindows専用APIは、このOS分岐内で使用する。 pyfltr: allow-comment(判断の理由)
-        kernel32 = ctypes.WinDLL(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
-            "kernel32", use_last_error=True
-        )
-        create = kernel32.CreateFileW
-        create.argtypes = [
-            ctypes.c_wchar_p,
-            ctypes.c_uint32,
-            ctypes.c_uint32,
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-            ctypes.c_uint32,
-            ctypes.c_void_p,
-        ]
-        create.restype = ctypes.c_void_p
-        handle = create(str(path), 0xC0000000, 0, None, 4, 0x80, None)
-        if handle == ctypes.c_void_p(-1).value:
-            error = ctypes.get_last_error()  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
-            if error == 32:  # CreateFileWのERROR_SHARING_VIOLATION。 pyfltr: allow-comment(判断の理由)
+        with winutils.exclusive_file_lock(path) as acquired:
+            if not acquired:
                 raise _DeferredError("公式install.lockが使用中")
-            raise OSError(f"公式install.lockを取得できない (Windowsエラー {error})")
-        close = kernel32.CloseHandle
-        close.argtypes = [ctypes.c_void_p]
-        close.restype = ctypes.c_int
-        try:
             yield
-        finally:
-            close(handle)
     else:
         import fcntl  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
 

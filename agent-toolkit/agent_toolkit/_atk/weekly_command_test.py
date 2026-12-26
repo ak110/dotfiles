@@ -165,6 +165,8 @@ async def test_serve_loop_retries_on_next_check_after_launch_failure(monkeypatch
     calls = []
 
     def submit(command, **_kwargs):
+        if command[0] == "systemctl":
+            return subprocess.CompletedProcess(command, 0, "inactive\n", "")
         calls.append(command)
         if len(calls) == 1:
             return subprocess.CompletedProcess(command, 1, "", "synthetic submission failure")
@@ -178,6 +180,30 @@ async def test_serve_loop_retries_on_next_check_after_launch_failure(monkeypatch
     assert len(calls) == 2
     assert calls[0] == calls[1]
     assert not (tmp_path / "weekly" / "serve-run.log").exists()
+
+
+@_linux
+@pytest.mark.parametrize("state", ["active", "activating", "inactive", "failed", None])
+def test_serve_skips_only_while_the_previous_weekly_run_is_alive(monkeypatch, tmp_path, state):
+    from agent_toolkit._common import session_review  # noqa: PLC0415
+
+    def run(command, **_kwargs):
+        if command[0] == "systemd-run":
+            error = "Failed to start transient service unit: Unit atk-serve-weekly.service was already loaded"
+            return subprocess.CompletedProcess(command, 1, "", error)
+        assert "atk-serve-weekly.service" in command
+        if state is None:
+            raise subprocess.TimeoutExpired(command, 3)
+        return subprocess.CompletedProcess(command, 0, f"{state}\n", "")
+
+    monkeypatch.setattr(session_review, "directory", lambda: tmp_path)
+    monkeypatch.setattr(weekly_command, "run_with_timeout", run)
+    launcher = weekly_command.ServeLauncher()
+    if state in {"active", "activating"}:
+        assert launcher.launch() is False
+    else:
+        with pytest.raises(OSError, match="already loaded"):
+            launcher.launch()
 
 
 @pytest.mark.asyncio

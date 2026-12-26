@@ -4,6 +4,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import types
 from typing import Any
 
 import pytest
@@ -522,7 +523,9 @@ def test_main_injected_production_boundary(
     elif operation == "validation":
         monkeypatch.setattr(update_dotfiles_process, "git_timeout", fail)
     elif operation == "lock":
-        monkeypatch.setattr(update_dotfiles.filelock, "FileLock", fail)
+        monkeypatch.setattr(
+            update_dotfiles, "filelock", types.SimpleNamespace(FileLock=fail, Timeout=update_dotfiles.filelock.Timeout)
+        )
     elif operation == "prepare":
         monkeypatch.setattr(update_dotfiles, "_prepare_agent_toolkit_environment", fail)
     elif operation == "plugins":

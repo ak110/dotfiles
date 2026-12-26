@@ -24,7 +24,13 @@ _PNPM_TIMEOUT = 60.0
 
 def run(npmrc_path: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
     path = npmrc_path if npmrc_path is not None else Path.home() / ".npmrc"
-    return post_apply_outcome.PostApplyOutcome(changed=_update_npmrc(path))
+    try:
+        return post_apply_outcome.PostApplyOutcome(changed=_update_npmrc(path))
+    except OSError as error:
+        return post_apply_outcome.PostApplyOutcome(
+            failure=f"{log_format.home_short(path)} の更新に失敗: {error}",
+            next_action="ファイルの権限を確認して`update-dotfiles`を再実行する。",
+        )
 
 
 def configure_pnpm() -> post_apply_outcome.PostApplyOutcome:
@@ -81,7 +87,7 @@ def _update_pnpm_global() -> bool:
         [pnpm, "config", "get", "--location", "global", _PNPM_KEY], timeout=_PNPM_TIMEOUT, tag="pnpm"
     )
     if current is None or current.returncode != 0:
-        detail = "" if current is None else current.stderr.strip()
+        detail = common.format_cli_error(current)
         if "No version is set for shim: pnpm" in detail:
             logger.info(
                 log_format.format_status(
@@ -89,7 +95,7 @@ def _update_pnpm_global() -> bool:
                 )
             )
             return False
-        raise _PnpmConfigError(f"pnpmの{_PNPM_KEY} の取得に失敗しました" + (f": {detail}" if detail else ""))
+        raise _PnpmConfigError(f"pnpmの{_PNPM_KEY} の取得に失敗しました: {detail}")
 
     lines = current.stdout.strip().splitlines()
     if lines and lines[-1].strip() == _PNPM_VALUE:
@@ -99,8 +105,7 @@ def _update_pnpm_global() -> bool:
         [pnpm, "config", "set", "--location", "global", _PNPM_KEY, _PNPM_VALUE], timeout=_PNPM_TIMEOUT, tag="pnpm"
     )
     if result is None or result.returncode != 0:
-        detail = "" if result is None else f": {result.stderr.strip()}"
-        raise _PnpmConfigError(f"pnpmの{_PNPM_KEY} の設定に失敗しました{detail}")
+        raise _PnpmConfigError(f"pnpmの{_PNPM_KEY} の設定に失敗しました: {common.format_cli_error(result)}")
     logger.info(
         log_format.format_status("pnpm", f"グローバル設定へ {_PNPM_KEY}={_PNPM_VALUE} を設定しました"),
     )

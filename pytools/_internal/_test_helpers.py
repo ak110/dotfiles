@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import json
 import ntpath
@@ -202,8 +203,8 @@ def make_branching_fake(
     ) -> subprocess.CompletedProcess[str] | None:
         del timeout, cwd, tag, kwargs
         calls.append(list(cmd))
-        script = " ".join(cmd)
-        return create_result if "Save()" in script else read_result
+        script = base64.b64decode(cmd[-1]).decode("utf-16le")
+        return create_result if "$s.Save()" in script else read_result
 
     return fake
 

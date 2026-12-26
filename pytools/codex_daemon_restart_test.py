@@ -21,7 +21,7 @@ def _judge(monkeypatch: pytest.MonkeyPatch, verdict: str) -> None:
 
 
 def _restart_result(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]], result: tuple[int, str] | None) -> None:
-    monkeypatch.setattr(restart_codex_daemon.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(restart_codex_daemon.common, "resolve_executable", lambda name: f"/bin/{name}")
 
     def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
         calls.append(args)

@@ -43,7 +43,23 @@ def launch_environment(environment: Mapping[str, str], *, windows: bool = sys.pl
     result = {key: value for key, value in environment.items() if key.upper() not in {"GEMINI_API_KEY", "GOOGLE_API_KEY"}}
     if windows:
         result[AUTO_UPDATE_ENV] = "true"
+    _use_basic_grep(result)
     return result
+
+
+def _use_basic_grep(environment: dict[str, str]) -> None:
+    """エージェントは`git grep "a\\|b"`を「aかb」のつもりで書くため、ユーザーのGit設定に関わらず標準の解釈にする。
+    呼び出し元の`GIT_CONFIG_COUNT`の設定は残して足す。 pyfltr: allow-comment(判断の理由)
+    """
+    count = environment.get("GIT_CONFIG_COUNT") or "0"
+    if not (count.isascii() and count.isdecimal()):
+        return
+    keys = (environment.get(f"GIT_CONFIG_KEY_{index}", "").lower() for index in range(int(count)))
+    if "grep.patterntype" in keys:
+        return
+    environment[f"GIT_CONFIG_KEY_{count}"] = "grep.patternType"
+    environment[f"GIT_CONFIG_VALUE_{count}"] = "basic"
+    environment["GIT_CONFIG_COUNT"] = str(int(count) + 1)
 
 
 def build_command(

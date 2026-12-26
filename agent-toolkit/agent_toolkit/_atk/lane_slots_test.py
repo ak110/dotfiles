@@ -54,6 +54,41 @@ def test_reclaimed_number_goes_to_new_allocation_and_old_allocation_resumes_else
     assert json.loads(pathlib.Path(reused["record_path"]).read_text(encoding="utf-8"))["worktree"] == reused["worktree"]
 
 
+@pytest.mark.cpu_limit(6.0, reason="実Gitで2つのリポジトリに割当を作り、表示番号で1件を回収する。")
+def test_display_number_names_one_lane_and_stops_when_ambiguous(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    created = []
+    for name, lane_id in (("first", _NEW), ("second", _LATER)):
+        repo = git_repository.init_repository(tmp_path / name, initial_branch="main", commit_message="初期状態")
+        code, record, stderr = _create_in(capsys, monkeypatch, "owner", repo, lane_id=lane_id)
+        assert code == 0 and record["display_lane"] == "lane-01", stderr
+        settle(record)
+        created.append((repo, record))
+    (first_repo, first), (_, second) = created
+
+    code, _, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+    assert code == 2 and first["record_path"] in stderr and second["record_path"] in stderr
+    assert all(pathlib.Path(record["record_path"]).is_file() for _, record in created)
+
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--repo", str(first_repo))
+    assert code == 0 and deleted["removed"] == [_NEW], stderr
+    assert pathlib.Path(second["record_path"]).is_file()
+
+
+def test_allocation_id_wins_over_the_same_display_number(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_records, "lanes_root", lambda: tmp_path)
+    monkeypatch.setattr("agent_toolkit._atk.wi.assignments.lanes_root", lambda: tmp_path)
+    directory = tmp_path / "target"
+    directory.mkdir()
+    for lane_id, display in (("lane-01", "lane-02"), (_NEW, "lane-01")):
+        (directory / f"{lane_id}.json").write_text(json.dumps({"lane": lane_id, "display_lane": display}), encoding="utf-8")
+    assert lane_records.find_lane("lane-01", None) == directory / "lane-01.json"
+    assert lane_records.find_lane("lane-02", None) == directory / "lane-01.json"
+    with pytest.raises(ValueError, match="登録が無い"):
+        lane_records.find_lane("lane-03", None)
+
+
 def test_new_allocation_rejects_explicit_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

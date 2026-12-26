@@ -180,6 +180,10 @@ def parse_input(text: str) -> dict[str, str]:
     return {name: " ".join(item.split()) for name, item in value.items()}
 
 
+_RELIST = "表にないWIは、atk wi process-loop candidatesを出し直し、それでも表にない時（割り当て済みなど）は--fileから除く。"
+_KEEP_HERE = "任せられないWIは、この場所で扱う。判断を、割り当てるレーンか処置する担当、待つならその理由に書き直す。"
+
+
 def judge(
     directory: pathlib.Path, session_id: str | None, values: Mapping[str, str], *, private_notes: pathlib.Path | None = None
 ) -> tuple[int, int, dict[str, str]]:
@@ -191,18 +195,17 @@ def judge(
             next_action="private-notesの同期を確認し、atk wi process-loop candidatesで結果を確かめてから判断する",
         )
     record = read(directory)
-    problems = []
+    problems: list[tuple[str, str]] = []
     for name, text in values.items():
         if name not in record.shown:
-            problems.append(f"{name}: 最後に出した候補の表にない")
+            problems.append((f"{name}: 最後に出した候補の表にない", _RELIST))
         repeated = name in record.judged and record.judged[name].text == text
         if text.startswith(ENTRUST) and not repeated and (reason := record.kept.get(name)):
-            problems.append(f"{name}: {reason}ため、別の場所に任せられない")
+            problems.append((f"{name}: {reason}ため、別の場所に任せられない", _KEEP_HERE))
     if problems:
         raise InvalidInput(
-            "判断を1件も記録していない。" + "、".join(problems),
-            next_action="表にないWIは、atk wi process-loop candidatesを出し直し、"
-            "それでも表にない時（割り当て済みなど）は--fileから除く。直したら再実行する",
+            "判断を1件も記録していない。" + "、".join(reason for reason, _ in problems),
+            next_action="".join(dict.fromkeys(action for _, action in problems)) + "--fileを直したら再実行する",
         )
     now = time.time()
     judged = {name: row for name, row in record.judged.items() if name not in values}

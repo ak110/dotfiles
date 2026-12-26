@@ -64,3 +64,16 @@ def test_destination_inside_source_is_rejected(tmp_path: pathlib.Path, monkeypat
     assert _run(monkeypatch, source, source / nested) == 2
 
     assert [path.name for path in source.iterdir()] == ["keep"]
+
+
+@pytest.mark.parametrize("kind", ["missing", "file"])
+def test_source_that_is_not_a_directory_leaves_no_destination(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "new" / "destination"
+    if kind == "file":
+        source.write_text("keep", encoding="utf-8")
+
+    assert _run(monkeypatch, source, destination) == 1
+
+    assert [path.name for path in tmp_path.iterdir()] == (["source"] if kind == "file" else [])

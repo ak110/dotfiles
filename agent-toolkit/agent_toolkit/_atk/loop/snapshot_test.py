@@ -370,6 +370,64 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
     assert "起動から取り込みまで 未記録" in text
 
 
+_WI = "20261207-100700-001.md"
+_BRANCH = f"handoff/lane-09-{'a' * 40}"
+
+
+@pytest.mark.parametrize(("registered", "reused"), [(True, False), (True, True), (False, False)])
+@pytest.mark.parametrize(
+    ("state", "branch", "adopted_ago", "counted"),
+    [
+        ("adopted", _BRANCH, 600, True),
+        ("adopted", _BRANCH, 20_000, False),
+        ("adopted", f"handoff/lane-09-extra-{'a' * 40}", 600, False),
+        ("inbox", _BRANCH, 600, False),
+    ],
+)
+def test_handed_lane_is_listed_only_after_its_branch_enters(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    branch: str,
+    adopted_ago: int,
+    counted: bool,
+    registered: bool,
+    reused: bool,
+) -> None:
+    now = 1_796_640_000
+    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    notes = tmp_path / "handed-notes"
+    adopted_at = datetime.datetime.fromtimestamp(now - adopted_ago, datetime.UTC).isoformat()
+    write_wi(
+        notes / "2026" / "12" / _WI,
+        frontmatter=f"target_repo: r\ntype: awi\nstate: {state}\nmerge_branch: {branch}\nadopted_at: '{adopted_at}'",
+        body="# 渡した変更",
+    )
+    lane_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    reports = lane_dir / "reports"
+    names = [f"lane-09-{(now - age) * 1_000_000_000}-submitted.json" for age in (21_000, 20_500)]
+    if registered:
+        record = json.loads((lane_dir / "lane-01.json").read_text(encoding="utf-8"))
+        record |= {"lane": "lane-09", "display_lane": "lane-09", "handoff": {"head": "a" * 40, "merge_branch": _BRANCH}}
+        record["selection"] = {"lane_wis": [_WI], "processed_wis": []}
+        record.pop("integration", None)
+        record["lane_started_at"] = now - (30 if reused else 25_000)
+        (lane_dir / "lane-09.json").write_text(json.dumps(record), encoding="utf-8")
+    else:
+        event = sup_dir / "events" / "2.md"
+        event.write_text("".join(f"取り込み待ち\n報告: {reports / name}\n" for name in names), encoding="utf-8")
+        os.utime(event, (now - 20_000, now - 20_000))
+
+    data = snapshot.collect(sup_dir, notes, now=now)
+
+    assert data["recent_integrated_lanes"] is not None
+    rows = [lane for lane in data["recent_integrated_lanes"] if lane["lane"] == "lane-09"]
+    assert [row["timeline"]["integrated_at"] for row in rows] == ([now - 600] if counted and not reused else [])
+    assert all(row["wi_count"] == 1 for row in rows)
+
+
 def test_retired_lane_without_metrics_shows_unrecorded_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)

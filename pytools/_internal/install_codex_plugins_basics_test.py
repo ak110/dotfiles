@@ -36,7 +36,7 @@ elif args[:2] == ["plugin", "add"]:
     if cache.exists():
         shutil.rmtree(cache)
     fault = (root / "fault").read_text() if (root / "fault").exists() else ""
-    if name == "agent-basics" and fault == "add":
+    if (name, fault) in {("agent-basics", "add"), ("agent-toolkit", "toolkit-add")}:
         raise SystemExit(9)
     version = "1.0.0" if name == "agent-basics" else "1.2.3"
     installed_version = "9.9.9" if name == "agent-basics" and fault == "version" else version
@@ -134,10 +134,40 @@ def test_plugin_list_queries_are_limited_to_marketplace(codex_fixture: pathlib.P
 
 
 @pytest.mark.parametrize("fault", ["add", "version", "enabled", "skills"])
-def test_run_stops_after_invalid_basics_and_keeps_previous_cache(codex_fixture: pathlib.Path, fault: str) -> None:
+@pytest.mark.parametrize("registered", [False, True])
+def test_run_stops_after_invalid_basics_and_keeps_previous_cache(
+    codex_fixture: pathlib.Path, fault: str, registered: bool
+) -> None:
+    if registered:
+        (codex_fixture / "registered").touch()
     (codex_fixture / "fault").write_text(fault)
     outcome = install_codex_plugins.run()
-    assert not outcome.changed
+    assert (codex_fixture / "registered").exists()
+    assert outcome.changed is (not registered or fault != "add")
+    assert (
+        codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/1.0.0/skills/writing-standards/SKILL.md"
+    ).is_file() is (fault in {"version", "enabled"})
     calls = [json.loads(line) for line in (codex_fixture / "calls").read_text().splitlines()]
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] not in calls
     assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/0.9.0/marker").read_text() == "旧バージョン"
+
+
+@pytest.mark.parametrize("install_basics,missing_wrapper", [(True, False), (False, True), (False, False)])
+def test_toolkit_failure_reports_completed_changes(
+    codex_fixture: pathlib.Path, monkeypatch: pytest.MonkeyPatch, install_basics: bool, missing_wrapper: bool
+) -> None:
+    (codex_fixture / "registered").touch()
+    (codex_fixture / "fault").write_text("toolkit-add")
+    if not install_basics:
+        monkeypatch.setattr(install_codex_plugins, "_MANAGED_PLUGINS", ("agent-toolkit",))
+    if not missing_wrapper:
+        install_codex_plugins._install_hook_wrapper(codex_fixture / "source")
+
+    outcome = install_codex_plugins.run()
+
+    assert (codex_fixture / "bin/atk-hook").read_bytes() == b"# hook wrapper"
+    assert (
+        codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/1.0.0/skills/writing-standards/SKILL.md"
+    ).is_file() is install_basics
+    assert not (codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3").exists()
+    assert outcome.changed is (install_basics or missing_wrapper)

@@ -129,3 +129,13 @@ def test_append_ignores_result_heading_inside_nested_fence(
     assert quoted in saved
     before, _, after = saved.partition(quoted)[2].partition("## 処理結果")
     assert "足した内容" in (after if agent else before)
+
+
+def test_append_with_history_and_result_keeps_one_result_heading(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_BODY, source="process-wi")
+    draft = tmp_path / "append.md"
+    draft.write_text("## 経緯: 調査\n\n調べた順序。\n\n## 処理結果\n\n直した。\n", encoding="utf-8")
+    assert _run(["entry.md", "--append", "--body-file", str(draft)], tmp_path) == 0
+    body = _body(path)
+    assert body.count("## 処理結果") == 1
+    assert "## 処理結果\n\n直した。" in body

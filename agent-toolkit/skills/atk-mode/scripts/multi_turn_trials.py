@@ -542,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--list", action="store_true", help="課題名と開示条件をJSONで表示")
     commands = parser.add_subparsers(dest="command", help="公開素材を準備するprepare、被験を起動するrun、提出物を採点するgrade")
-    prepare = commands.add_parser("prepare", help="公開依頼とtask.pyだけを新しい領域へ複製")
+    prepare = commands.add_parser("prepare", help="課題の公開素材（public/の全ファイル）を新しい領域へ複製")
     prepare.add_argument("--case", choices=CASES, required=True, help="--listで表示した固定課題名")
     prepare.add_argument(
         "--output", type=pathlib.Path, metavar="DIR", required=True, help="公開素材を複製する新規ディレクトリのパス"

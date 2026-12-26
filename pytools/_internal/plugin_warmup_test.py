@@ -28,10 +28,18 @@ def _target(tmp_path: pathlib.Path) -> pathlib.Path:
     return entry
 
 
+@pytest.fixture(name="python")
+def _python(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    python = tmp_path / "host" / "python"
+    monkeypatch.setattr(_common, "resolve_uv_path", lambda: pathlib.Path("uv"))
+    monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: python)
+    return python
+
+
 @pytest.mark.parametrize("new_distribution", [False, True])
 @pytest.mark.parametrize("nested_entry", [False, True])
 def test_warmup_uses_current_launcher_for_each_installed_distribution(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, new_distribution: bool, nested_entry: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, new_distribution: bool, nested_entry: bool, python: pathlib.Path
 ) -> None:
     path = _target(tmp_path)
     root = path.parents[1]
@@ -50,13 +58,9 @@ def test_warmup_uses_current_launcher_for_each_installed_distribution(
         return _FakeResult(returncode=0)
 
     monkeypatch.setattr(_common, "run_subprocess", run)
-    python = tmp_path / "host" / "python"
-    assert _plugin_warmup.warmup(path, python, tag="warmup", arguments=("--check-dependencies",))
-    args, options = calls[0]
-    assert len(calls) == 2
-    assert options["timeout"] == 660.0
-    assert args[-2:] == ["--prepare", str(path)]
-    assert calls[1][0][-2:] == [str(path), "--check-dependencies"]
+    prepared = _plugin_warmup.prepare_targets(lambda: [path], tag="warmup")
+    [(args, options)] = calls
+    assert 0 < options["timeout"] <= 660.0
     current_launcher = pathlib.Path(_plugin_warmup.plugin_environment.__file__).resolve().parents[2] / "scripts/launch.py"
     bootstrap = [
         str(python),
@@ -65,11 +69,12 @@ def test_warmup_uses_current_launcher_for_each_installed_distribution(
         str(root),
     ]
     assert args == [*bootstrap, "--prepare", str(path)]
-    assert calls[1][0] == [*bootstrap, str(path), "--check-dependencies"]
+    assert prepared.commands == [[*bootstrap, str(path)]]
 
 
 def test_nonzero_exit_reports_captured_output(
     tmp_path: pathlib.Path,
+    python: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -81,7 +86,7 @@ def test_nonzero_exit_reports_captured_output(
     path = _target(tmp_path)
 
     with caplog.at_level(logging.WARNING):
-        assert _plugin_warmup.warmup(path, pathlib.Path("python"), tag="warmup") is False
+        assert _plugin_warmup.prepare_targets(lambda: [path], tag="warmup").failures
 
     assert f"stderr: {_STDERR_BODY}" in caplog.text
     assert f"stdout: {_STDOUT_BODY}" in caplog.text
@@ -90,6 +95,7 @@ def test_nonzero_exit_reports_captured_output(
 
 def test_missing_result_reports_execution_failure(
     tmp_path: pathlib.Path,
+    python: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -98,7 +104,7 @@ def test_missing_result_reports_execution_failure(
     expected = _common.format_cli_error(None)
 
     with caplog.at_level(logging.WARNING):
-        assert _plugin_warmup.warmup(path, pathlib.Path("python"), tag="warmup") is False
+        assert _plugin_warmup.prepare_targets(lambda: [path], tag="warmup").failures
 
     assert expected in caplog.text
     assert "exit codeなし" in caplog.text
@@ -106,6 +112,7 @@ def test_missing_result_reports_execution_failure(
 
 def test_success_does_not_report_captured_output(
     tmp_path: pathlib.Path,
+    python: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -117,42 +124,9 @@ def test_success_does_not_report_captured_output(
     path = _target(tmp_path)
 
     with caplog.at_level(logging.WARNING):
-        assert _plugin_warmup.warmup(path, pathlib.Path("python"), tag="warmup") is True
+        assert _plugin_warmup.prepare_targets(lambda: [path], tag="warmup").commands
 
     assert caplog.text == ""
-
-
-def test_run_prepares_shared_dependency_environment_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    first = _target(tmp_path / "first")
-    second = _target(tmp_path / "second")
-    calls: list[list[str]] = []
-    bootstraps: list[tuple[pathlib.Path, pathlib.Path]] = []
-
-    monkeypatch.setattr(_plugin_warmup.common, "resolve_executable", lambda *_args, **_kwargs: pathlib.Path("/host/uv"))
-    monkeypatch.setattr(_plugin_warmup, "_resolve_python", lambda *_args: pathlib.Path("/host/python"))
-    monkeypatch.setattr(
-        _plugin_warmup.plugin_environment, "project_environment", lambda *_args, **_kwargs: pathlib.Path("/shared/environment")
-    )
-    original_bootstrap = _plugin_warmup._bootstrap
-
-    def record_bootstrap(path: pathlib.Path, python: pathlib.Path) -> list[str]:
-        bootstraps.append((path, python))
-        return original_bootstrap(path, python)
-
-    def run_subprocess(command: list[str], **_kwargs: object) -> _FakeResult:
-        calls.append(command)
-        return _FakeResult(returncode=0)
-
-    monkeypatch.setattr(_plugin_warmup, "_bootstrap", record_bootstrap)
-    monkeypatch.setattr(_plugin_warmup.common, "run_subprocess", run_subprocess)
-    result = _plugin_warmup.run(lambda: [first, second], tag="warmup")
-
-    assert result.failure is None
-    prepare_count = sum("--prepare" in command for command in calls)
-    check_count = sum("--prepare" not in command for command in calls)
-    assert bootstraps == [(first, pathlib.Path("/host/python")), (second, pathlib.Path("/host/python"))]
-    assert prepare_count == 1
-    assert check_count == 2
 
 
 @pytest.mark.parametrize("count", [0, 1, 3])
@@ -318,6 +292,42 @@ def test_prepare_targets_skips_legacy_root_without_lock_and_prepares_others(tmp_
     assert not prepared.failures
     assert [command[-1] for command in calls] == [str(current)]
     assert "旧形式の配布ルート" in caplog.text
+
+
+def test_reclaim_failure_waits_for_output_cancellation(monkeypatch):
+    tree = _plugin_warmup.process_tree
+    monkeypatch.setattr(tree, "collect_descendants", lambda *_args, **_kwargs: [object()])
+    monkeypatch.setattr(tree, "reclaim_processes", lambda processes: processes)
+    monkeypatch.setattr(tree, "describe", lambda _process: "residual")
+
+    async def check():
+        started = asyncio.Event()
+        finished = asyncio.Event()
+
+        class Process:
+            pid = 1
+            returncode = None
+
+            async def communicate(self):
+                started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    await asyncio.sleep(0)
+                    finished.set()
+
+        async def spawn(*_args, **_kwargs):
+            return Process()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+        task = asyncio.create_task(_plugin_warmup.check_command(["python"]))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(tree.ReclaimError, match="residual"):
+            await task
+        assert finished.is_set()
+
+    asyncio.run(check())
 
 
 @pytest.mark.parametrize("codex_home", ["", "custom"])

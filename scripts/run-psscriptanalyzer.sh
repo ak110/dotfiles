@@ -4,6 +4,11 @@
 # pyfltr: allow-comment(外部制約)
 set -eu
 
+if (($# == 0)); then
+    echo "使い方: scripts/run-psscriptanalyzer.sh <検査する.ps1ファイル> ..." >&2
+    exit 2
+fi
+
 if ! command -v pwsh >/dev/null 2>&1; then
     echo "pwshが見つからないためPSScriptAnalyzerを省略します。次の操作: Ubuntu/Debianではmake setup-pwshで導入し、scripts/run-psscriptanalyzer.shを同じ対象へ再実行してください。" >&2
     exit 0

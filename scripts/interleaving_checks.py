@@ -170,6 +170,7 @@ CHECKS = (
             f"{_ATK}/loop/neglect.py",
             f"{_ATK}/loop/periodic.py",
             f"{_ATK}/loop/publication_workers.py",
+            f"{_ATK}/publication_mark.py",
             f"{_ATK}/loop/scheduled_release.py",
             f"{_ATK}/loop/scheduled_release_interleaving_test.py",
             f"{_ATK}/loop/supervisor.py",

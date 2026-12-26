@@ -1,4 +1,5 @@
-﻿Set-StrictMode -Version Latest
+﻿#Requires -Version 7.0
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $npmVersion = npm.cmd --version
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

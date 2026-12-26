@@ -10,6 +10,8 @@ import pytest
 import release_dotfiles
 import release_verification
 import rust_releases
+from agent_toolkit._atk import publication_mark
+from agent_toolkit._common import agents_db
 from agent_toolkit._testing import git_repository
 
 _JST = datetime.timezone(datetime.timedelta(hours=9))
@@ -590,7 +592,9 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
     stale.parent.mkdir()
     assert release_dotfiles.main(["candidate", "--cutoff", cutoff, "--receipt", str(stale)]) == 2
     assert not stale.exists()
+    monkeypatch.setenv(agents_db.AGENT_ENV, "publisher")
     code = release_dotfiles.main(["candidate", "--cutoff", cutoff, "--receipt", str(receipt)])
+    assert publication_mark.repository("publisher") == (repo.resolve() if available else None)
     evidence = json.loads(receipt.read_text(encoding="utf-8"))
     assert evidence["cutoff"] == cutoff
     assert code == evidence["exit"] == (0 if available else 1)
@@ -652,6 +656,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     replies = [CompletedProcess([], 1, "", ""), listing([{"session_id": "busy", "label": "公開", "status": "running"}])]
     monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: replies.pop(0) if replies else listing([]))
     monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda session: Mock(resume_info=None))
+    monkeypatch.setattr(schedule.publication_workers.publication_mark, "repository", lambda session: tmp_path)
     ops = Mock()
     ops.start.side_effect = [
         supervisor_records.Launch("pending"),

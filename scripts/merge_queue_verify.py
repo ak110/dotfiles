@@ -18,8 +18,10 @@ from agent_toolkit._git import command as git
 
 PASSED, FAILED, UNKNOWN, PENDING = 0, 1, 3, 75
 _PREFIX = "ci-candidate/"
-_CI_SECONDS = 1200.0
-"""マージキュー担当がこの間隔で進みを記録できるようにする。 pyfltr: allow-comment(判断の理由)"""
+_CI_SECONDS = 2400.0
+"""候補のCIの成功88件（2026年12月26日まで）は中央値11分・最長32分で、1回の起動で待ち切れる長さにする。
+延ばす時は、常駐が止まりとみなす時間（`merge_queue_worker.py`）も合わせる。 pyfltr: allow-comment(判断の理由)
+"""
 _CI_RESULTS = {
     wait_ci.EXIT_SUCCESS: PASSED,
     wait_ci.EXIT_CI_FAILED: FAILED,

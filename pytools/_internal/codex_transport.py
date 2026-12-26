@@ -39,6 +39,7 @@ class RpcChannel:
         self.codec = WSConnection(ConnectionType.CLIENT if client else ConnectionType.SERVER)
         self._messages: deque[RpcMessage] = deque()
         self._fragments: list[str] = []
+        self._closed = False
 
     async def send(self, value: RpcMessage) -> None:
         self.writer.write(self.codec.send(TextMessage(data=json.dumps(value, ensure_ascii=False))))
@@ -46,15 +47,19 @@ class RpcChannel:
 
     async def receive(self) -> RpcMessage:
         while not self._messages:
+            if self._closed:
+                raise EOFError("CodexのWebSocket接続が終了した")
             data = await self.reader.read(65536)
             if not data:
                 raise EOFError("CodexのIPC接続が終了した")
             self.codec.receive_data(data)
             for event in self.codec.events():
                 if isinstance(event, CloseConnection):
-                    self.writer.write(self.codec.send(event.response()))
-                    await self.writer.drain()
-                    raise EOFError("CodexのWebSocket接続が終了した")
+                    self._closed = True
+                    with contextlib.suppress(ConnectionError):
+                        self.writer.write(self.codec.send(event.response()))
+                        await self.writer.drain()
+                    break
                 if isinstance(event, Ping):
                     self.writer.write(self.codec.send(event.response()))
                     await self.writer.drain()

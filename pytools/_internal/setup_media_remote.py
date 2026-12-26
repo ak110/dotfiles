@@ -3,21 +3,20 @@ r"""役割media_remoteのホストでは、再導入しない回に配置に続�
 pyfltr: allow-comment(判断の理由)
 """
 
-import base64
 import datetime
 import json
 import logging
 import os
 import pathlib
 import re
-import subprocess
 import uuid
 
 from agent_toolkit._common import process_tree
 lazy import filelock
 lazy import psutil
 
-from pytools._internal import common, host_roles, log_format, post_apply_outcome
+from pytools._internal import common, host_roles, log_format, post_apply_outcome, windows_shortcut
+from pytools._internal.windows_shortcut import ps_escape
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +47,20 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome()
     lnk = startup_dir / LNK_NAME
     vbs = _vbs_path()
+    changed = False
 
     try:
         if not host_roles.has_role(host_roles.MEDIA_REMOTE):
-            return post_apply_outcome.PostApplyOutcome(changed=_ensure_absent(lnk, vbs))
+            for path in (lnk, vbs):
+                if not path.is_file():
+                    continue
+                try:
+                    path.unlink()
+                except OSError as error:
+                    raise OSError(f"{path} の削除に失敗: {error}") from error
+                changed = True
+                logger.info(log_format.format_status("media-remote", f"対象外ホストのため削除: {path}"))
+            return post_apply_outcome.PostApplyOutcome(changed=changed)
 
         exe = _find_media_remote_exe()
         if exe is None:
@@ -63,15 +72,25 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 extra=log_format.SHOW,
             )
             return post_apply_outcome.PostApplyOutcome()
-        vbs_changed = _ensure_vbs(vbs, exe)
-        lnk_changed = _ensure_shortcut(lnk, vbs)
+        changed = _ensure_vbs(vbs, exe)
+        if windows_shortcut.ensure(
+            lnk,
+            WSCRIPT_PATH,
+            tag="media-remote",
+            arguments=_shortcut_arguments(vbs),
+            working_directory=pathlib.Path.home(),
+            window_style=7,
+        ):
+            logger.info(log_format.format_status("media-remote", f"ショートカット配置: {lnk}"))
+            changed = True
         _restart(vbs, exe)
     except OSError as error:
         return post_apply_outcome.PostApplyOutcome(
+            changed=changed,
             failure=str(error),
             next_action="問題を解消した後に`update-dotfiles`を再実行する。",
         )
-    return post_apply_outcome.PostApplyOutcome(changed=vbs_changed or lnk_changed)
+    return post_apply_outcome.PostApplyOutcome(changed=changed)
 
 
 def stopped_marker() -> pathlib.Path:
@@ -159,7 +178,6 @@ def _start(vbs: pathlib.Path, exe: pathlib.Path) -> None:
     script = rf"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $sessions = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForEach-Object {{
     $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
@@ -168,7 +186,7 @@ $sessions = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForE
 if (-not $sessions.Count) {{ throw '同じユーザーの対話セッションがありません。Windowsへログオンして再実行してください。' }}
 function Get-MediaRemotePid {{
     Get-CimInstance Win32_Process -Filter "Name='dotfiles-media-remote.exe'" | Where-Object {{
-        $_.ExecutablePath -eq '{_ps_escape(str(exe))}' -and $_.SessionId -in $sessions -and
+        $_.ExecutablePath -eq '{ps_escape(str(exe))}' -and $_.SessionId -in $sessions -and
             $_.CommandLine -match '\s"?serve"?\s*$'
     }} | ForEach-Object {{
         $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
@@ -185,7 +203,7 @@ try {{
         if ($running | Where-Object {{ $_ -in $previous }}) {{ break }}
         $previous = $running
         if (-not $running.Count -and -not $registered) {{
-            $action = New-ScheduledTaskAction -Execute '{_ps_escape(WSCRIPT_PATH)}' -Argument '{_ps_escape(arguments)}'
+            $action = New-ScheduledTaskAction -Execute '{ps_escape(WSCRIPT_PATH)}' -Argument '{ps_escape(arguments)}'
             $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
             $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
                 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -202,7 +220,7 @@ try {{
 }}
 """
     logger.info(log_format.format_status("media-remote", "対話セッションでの稼働を確認し、未起動なら起動"))
-    result = _run_powershell(script, timeout=60.0)
+    result = windows_shortcut.run_powershell(script, tag="media-remote", timeout=60.0)
     if result is None or result.returncode != 0:
         raise OSError(f"対話セッションでmedia-remoteを起動できない: {common.format_cli_error(result)}")
 
@@ -227,7 +245,6 @@ def _list_temp_tasks() -> list[tuple[str, str, datetime.datetime | None]] | None
     script = f"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $items = @(Get-ScheduledTask -TaskPath '\\' -TaskName '{_TEMP_TASK_PREFIX}*' -ErrorAction SilentlyContinue | ForEach-Object {{
     $info = Get-ScheduledTaskInfo -InputObject $_
     $lastRun = $null
@@ -236,7 +253,7 @@ $items = @(Get-ScheduledTask -TaskPath '\\' -TaskName '{_TEMP_TASK_PREFIX}*' -Er
 }})
 ConvertTo-Json -InputObject $items -Compress
 """
-    result = _run_powershell(script, timeout=30.0)
+    result = windows_shortcut.run_powershell(script, tag="media-remote", timeout=30.0)
     if result is None or result.returncode != 0:
         logger.warning(
             log_format.format_status("media-remote", f"一時タスクの残留を確認できない: {common.format_cli_error(result)}")
@@ -271,10 +288,9 @@ def _cleanup_stale_tasks(now: datetime.datetime) -> None:
     stale = [name for name, state, last_run in tasks if _is_stale_task(name, state, last_run, now)]
     if not stale:
         return
-    names = ", ".join(f"'{_ps_escape(name)}'" for name in stale)
+    names = ", ".join(f"'{ps_escape(name)}'" for name in stale)
     script = f"""
 $ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 foreach ($name in @({names})) {{
     try {{
         Unregister-ScheduledTask -TaskName $name -TaskPath '\\' -Confirm:$false -ErrorAction Stop
@@ -283,7 +299,7 @@ foreach ($name in @({names})) {{
     }}
 }}
 """
-    result = _run_powershell(script, timeout=30.0)
+    result = windows_shortcut.run_powershell(script, tag="media-remote", timeout=30.0)
     if result is None or result.returncode != 0:
         failed = stale
     else:
@@ -299,20 +315,6 @@ foreach ($name in @({names})) {{
                 "タスクスケジューラで権限と状態を確かめて手動で削除する",
             )
         )
-
-
-def _run_powershell(script: str, *, timeout: float) -> subprocess.CompletedProcess[str] | None:
-    return common.run_subprocess(
-        [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-EncodedCommand",
-            base64.b64encode(script.encode("utf-16le")).decode("ascii"),
-        ],
-        timeout=timeout,
-        tag="media-remote",
-    )
 
 
 def _startup_dir() -> pathlib.Path:
@@ -334,20 +336,6 @@ def _find_media_remote_exe() -> pathlib.Path | None:
     return None
 
 
-def _ensure_absent(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
-    changed = False
-    for path in (lnk, vbs):
-        if not path.is_file():
-            continue
-        try:
-            path.unlink()
-            logger.info(log_format.format_status("media-remote", f"対象外ホストのため削除: {path}"))
-            changed = True
-        except OSError as e:
-            raise OSError(f"{path} の削除に失敗: {e}") from e
-    return changed
-
-
 def _build_vbs_content(exe: pathlib.Path) -> str:
     exe_str = str(exe).replace('"', '""')
     return f'CreateObject("WScript.Shell").Run """{exe_str}"" serve", 0, False\n'
@@ -355,79 +343,16 @@ def _build_vbs_content(exe: pathlib.Path) -> str:
 
 def _ensure_vbs(vbs: pathlib.Path, exe: pathlib.Path) -> bool:
     desired = _build_vbs_content(exe)
-    if vbs.is_file() and vbs.read_text(encoding="utf-8") == desired:
-        return False
-    vbs.parent.mkdir(parents=True, exist_ok=True)
-    vbs.write_text(desired, encoding="utf-8")
+    try:
+        if vbs.read_text(encoding="utf-8") == desired:
+            return False
+    except FileNotFoundError, UnicodeDecodeError:
+        pass
+    if not common.atomic_write_text(vbs, desired, tag="media-remote"):
+        raise OSError(f"{vbs} の書き込みに失敗")
     logger.info(log_format.format_status("media-remote", f"VBSラッパー配置: {vbs}"))
-    return True
-
-
-def _ensure_shortcut(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
-    if _is_up_to_date(lnk, vbs):
-        return False
-    if not _create_shortcut(lnk, vbs):
-        raise OSError(f"ショートカット生成に失敗: {lnk}")
-    logger.info(log_format.format_status("media-remote", f"ショートカット配置: {lnk}"))
     return True
 
 
 def _shortcut_arguments(vbs: pathlib.Path) -> str:
     return f'"{vbs}"'
-
-
-def _is_up_to_date(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
-    if not lnk.is_file():
-        return False
-    actual = _read_shortcut(lnk)
-    if actual is None:
-        return False
-    actual_target, actual_args = actual
-    expected_args = _shortcut_arguments(vbs)
-    return actual_target.lower() == WSCRIPT_PATH.lower() and actual_args.lower() == expected_args.lower()
-
-
-def _read_shortcut(lnk: pathlib.Path) -> tuple[str, str] | None:
-    sep = "\t"
-    script = (
-        "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut('{_ps_escape(str(lnk))}'); "
-        "[Console]::Out.Write($s.TargetPath); "
-        "[Console]::Out.Write([char]9); "
-        "[Console]::Out.Write($s.Arguments)"
-    )
-    result = common.run_subprocess(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        timeout=30.0,
-        tag="media-remote",
-    )
-    if result is None or result.returncode != 0:
-        return None
-    parts = result.stdout.split(sep, 1)
-    if len(parts) != 2:
-        return None
-    return parts[0].strip(), parts[1].strip()
-
-
-def _create_shortcut(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
-    home = str(pathlib.Path.home())
-    arguments = _shortcut_arguments(vbs)
-    script = (
-        "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut('{_ps_escape(str(lnk))}'); "
-        f"$s.TargetPath = '{_ps_escape(WSCRIPT_PATH)}'; "
-        f"$s.Arguments = '{_ps_escape(arguments)}'; "
-        f"$s.WorkingDirectory = '{_ps_escape(home)}'; "
-        "$s.WindowStyle = 7; "
-        "$s.Save()"
-    )
-    result = common.run_subprocess(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        timeout=30.0,
-        tag="media-remote",
-    )
-    return result is not None and result.returncode == 0
-
-
-def _ps_escape(value: str) -> str:
-    return value.replace("'", "''")

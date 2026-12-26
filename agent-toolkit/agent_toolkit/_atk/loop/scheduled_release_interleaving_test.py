@@ -389,6 +389,7 @@ def _world(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(repo)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda _name: schedule.publisher.here())
     monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda _session: Mock(resume_info=None))
+    monkeypatch.setattr(schedule.publication_workers.publication_mark, "repository", lambda _session: repo)
     monkeypatch.setattr(schedule.children, "atk", world.listing)
     monkeypatch.setattr(schedule.git, "run", world.git)
     monkeypatch.setattr(schedule, "atomic_write", lambda path, text: path.write_text(text, encoding="utf-8"))
@@ -441,7 +442,7 @@ MUTANTS = Mutants(
             "ignore-publisher",
             "ほかの公開担当を確かめずに起動する。",
             _SINGLE,
-            (Swap(schedule, "_busy", lambda _real: lambda *_values: False),),
+            (Swap(schedule, "_busy", lambda _real: lambda *_values: []),),
         ),
         Mutant(
             "own-worker-blocks",

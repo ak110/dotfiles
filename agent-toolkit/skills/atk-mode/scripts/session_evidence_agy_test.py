@@ -69,6 +69,32 @@ def test_native_user_answers_tools_and_stats(tmp_path: Path, capsys: pytest.Capt
     assert events_by_kind(stats, "stats-tool")[0]["count"] == 1
 
 
+def test_bundle_keeps_the_whole_question(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "brain/conversation/.system_generated/logs/transcript_full.jsonl"
+    question = "長い問い" * 600
+
+    def call(step: int, name: str, args: dict) -> dict:
+        created = f"2026-10-22T00:00:0{step}Z"
+        calls = [{"name": name, "args": args}]
+        return {"step_index": step, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": created, "tool_calls": calls}
+
+    write_jsonl(
+        path,
+        [
+            call(1, "ask_question", {"questions": json.dumps([{"question": question}])}),
+            call(2, "run_command", {"CommandLine": json.dumps("echo " + "a" * 3000)}),
+        ],
+    )
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    assert evidence.main([str(path), "--bundle", str(bundle)]) == 0
+    capsys.readouterr()
+    rows = [json.loads(line) for line in (bundle / "conversation.jsonl").read_text(encoding="utf-8").splitlines()]
+    calls = {row["tool"]: row for row in rows if row["kind"] == "tool-call"}
+    assert question in calls["ask_question"]["text"]
+    assert calls["run_command"]["text_truncated"] is True
+
+
 def test_native_delegates_cost_discovery_and_quote_import(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

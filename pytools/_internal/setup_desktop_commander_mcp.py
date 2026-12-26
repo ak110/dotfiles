@@ -38,15 +38,18 @@ def marker_path(name: str) -> pathlib.Path:
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
+    changed = False
+    errors: list[str] = []
     try:
         if not host_roles.has_role(host_roles.DESKTOP_COMMANDER_MCP):
             if desktop_commander_runtime.runtime_root().is_dir():
                 with desktop_commander_runtime.update_lock():
-                    removed = _ensure_absent()
-                    desktop_commander_runtime.collect(None)
+                    changed = _ensure_absent(errors)
+                    if not errors:
+                        desktop_commander_runtime.collect(None)
             else:
-                removed = _ensure_absent()
-            return post_apply_outcome.PostApplyOutcome(changed=removed)
+                changed = _ensure_absent(errors)
+            return _outcome(changed, errors)
         launch = _prerequisites()
         if isinstance(launch, str):
             return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(launch),))
@@ -56,11 +59,18 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             if notice:
                 return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(notice),))
             pythonw, node, gateway, commander = desktop_commander_runtime.prepare(*launch)
-            changed = _ensure_registered(current, _desired_tasks(node, gateway, commander, pythonw))
-            desktop_commander_runtime.collect(pythonw)
+            changed = _ensure_registered(current, _desired_tasks(node, gateway, commander, pythonw), errors)
+            if not errors:
+                desktop_commander_runtime.collect(pythonw)
     except OSError as error:
-        return post_apply_outcome.PostApplyOutcome(failure=str(error), next_action=_NEXT_ACTION)
-    return post_apply_outcome.PostApplyOutcome(changed=changed)
+        errors.append(str(error) or type(error).__name__)
+    return _outcome(changed, errors)
+
+
+def _outcome(changed: bool, errors: list[str]) -> post_apply_outcome.PostApplyOutcome:
+    return post_apply_outcome.PostApplyOutcome(
+        changed=changed, failure="; ".join(errors) or None, next_action=_NEXT_ACTION if errors else None
+    )
 
 
 def _prerequisites() -> str | tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
@@ -173,16 +183,15 @@ def _definition(pythonw: pathlib.Path, arguments: list[str]) -> dict[str, object
     }
 
 
-def _ensure_registered(current: dict[str, dict[str, object]], desired: dict[str, dict[str, object]]) -> bool:
+def _ensure_registered(current: dict[str, dict[str, object]], desired: dict[str, dict[str, object]], errors: list[str]) -> bool:
     changed = False
-    errors: list[str] = []
     for name in TASK_NAMES:
         try:
             changed |= _ensure_task(name, current.get(name), desired[name])
+            if name not in current:
+                marker_path(name).touch()
         except OSError as error:
             errors.append(f"{name}: {error}")
-    if errors:
-        raise OSError("; ".join(errors))
     return changed
 
 
@@ -199,8 +208,6 @@ def _ensure_task(name: str, current: dict[str, object] | None, desired: dict[str
     if current is None:
         marker.parent.mkdir(parents=True, exist_ok=True)
     _register(name, desired)
-    if current is None:
-        marker.touch()
     logger.info(log_format.format_status(_TAG, f"タスクを登録: {name}"))
     return True
 
@@ -312,12 +319,11 @@ Register-ScheduledTask -TaskName '{name}' -TaskPath '\\' -Action $action -Trigge
     _run_powershell(script, f"タスク{name}を登録できない")
 
 
-def _ensure_absent() -> bool:
+def _ensure_absent(errors: list[str]) -> bool:
     for name in (*TASK_NAMES, "desktop-commander-mcp"):
         marker_path(name).unlink(missing_ok=True)
     current = _read_tasks()
     removed = False
-    errors: list[str] = []
     for name, item in current.items():
         if not _managed(name, item):
             continue
@@ -327,8 +333,6 @@ def _ensure_absent() -> bool:
             logger.info(log_format.format_status(_TAG, f"対象外ホストのためタスクを削除: {name}"))
         except OSError as error:
             errors.append(f"{name}: {error}")
-    if errors:
-        raise OSError("; ".join(errors))
     return removed
 
 

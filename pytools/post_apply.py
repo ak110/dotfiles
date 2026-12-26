@@ -257,16 +257,14 @@ def _install_antigravity_web_guidance() -> post_apply_outcome.PostApplyOutcome:
     return post_apply_outcome.PostApplyOutcome(changed=external_web_guidance.run("antigravity"))
 
 
-_STAGE_DEADLINE_ENV = "UPDATE_DOTFILES_STAGE_DEADLINE"
-
 _AFTER_UPDATES_SECONDS = 120.0
 
 
 def _update_deadline() -> float | None:
-    value = os.environ.get(_STAGE_DEADLINE_ENV)
+    value = common.update_stage_deadline()
     if value is None:
         return None
-    return time.monotonic() + float(value) - time.time() - _AFTER_UPDATES_SECONDS
+    return time.monotonic() + value - time.time() - _AFTER_UPDATES_SECONDS
 
 
 def _no_notices() -> tuple[post_apply_outcome.PostApplyNotice, ...]:

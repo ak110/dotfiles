@@ -112,3 +112,31 @@ async def test_turn_that_ends_after_the_interrupt_request_is_not_held():
         session.agent_message = "待機中: child"
         await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
         assert session.terminal and not session.awaiting_auto_resume and not session.interrupt_requested
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("force", [False, True])
+async def test_kill_after_the_result_keeps_the_completed_turn(tmp_path, monkeypatch, force):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    answered = tmp_path / "answered"
+    with fake.open("a", encoding="utf-8") as script:
+        script.write(f"import pathlib, time\npathlib.Path({str(answered)!r}).touch()\ntime.sleep(600)\n")
+    async with server_manager.AgentsServerManager() as manager:
+        session = await manager._backend("agy").start("完了する作業", str(tmp_path))
+        while not answered.exists():
+            await asyncio.sleep(0.01)
+        assert not session.terminal
+        killed = await manager.kill(session.session_id, force=force)
+        assert killed["status"] == "completed", killed
+        assert session.status == "completed" and session.agent_message.endswith("完了する作業")
+
+
+@pytest.mark.asyncio
+async def test_force_kill_before_the_result_interrupts_the_turn(tmp_path, monkeypatch):
+    _install_fake_agy(tmp_path, monkeypatch)
+    async with server_manager.AgentsServerManager() as manager:
+        session = await manager._backend("agy").start("中断する作業", str(tmp_path))
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        killed = await manager.kill(session.session_id, force=True)
+        assert killed["status"] == "interrupted", killed

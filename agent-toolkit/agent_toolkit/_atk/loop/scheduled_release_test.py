@@ -7,9 +7,10 @@ from unittest.mock import Mock
 
 import pytest
 
+from agent_toolkit._atk import publication_mark
 from agent_toolkit._atk.loop import launches, retention, supervisor_records
 from agent_toolkit._atk.loop import scheduled_release as schedule
-from agent_toolkit._common import antigravity_cli
+from agent_toolkit._common import agents_db, antigravity_cli
 from agent_toolkit._testing import git_repository
 
 
@@ -35,7 +36,7 @@ def test_publication_retries_after_busy_and_failure(tmp_path: Path, monkeypatch:
     marker.touch()
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
-    monkeypatch.setattr(schedule, "_busy", Mock(side_effect=[True, False, False]))
+    monkeypatch.setattr(schedule, "_busy", Mock(side_effect=[["task"], [], []]))
     monkeypatch.setattr(schedule, "_published", lambda *_args: None)
     ops = Mock()
     ops.start.side_effect = [supervisor_records.Launch("failed"), supervisor_records.Launch("started", "publication")]
@@ -200,16 +201,41 @@ def test_slot_published_by_another_worker_is_not_launched(tmp_path: Path, repo: 
     assert bool(_rows(tmp_path)[0].get("done")) is done
 
 
-def test_publisher_started_by_the_orchestrator_blocks_the_launch(
-    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("label", "publishes", "elapsed", "launched"),
+    [
+        pytest.param("post-release-844", None, 0, True, id="公開後の確認の担当"),
+        pytest.param("task", "repo", 0, False, id="同じリポジトリを公開中"),
+        pytest.param("release-0300", "other", 0, True, id="別のリポジトリを公開中"),
+        pytest.param("task", "repo", 24 * 3600, True, id="公開の途中で止まったまま続く担当"),
+    ],
+)
+def test_only_a_worker_publishing_the_same_repository_blocks_the_launch(
+    tmp_path: Path,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    label: str,
+    publishes: str | None,
+    elapsed: float,
+    launched: bool,
 ) -> None:
-    del repo
-    rows = [{"session_id": "child", "label": "release-0300", "status": "running"}]
+    info = Mock(cwd=str(repo), launch_info=Mock(task_role=None, prompt=""))
+    monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda _session: Mock(resume_info=info))
+    rows = [{"session_id": "child", "label": label, "status": "running"}]
     monkeypatch.setattr(schedule.children, "atk", lambda *_a, **_kw: _listing(rows))
-    monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda _session: Mock(resume_info=None))
+    if publishes:
+        other = git_repository.init_repository(tmp_path / "other", files={"a": "b"}, commit_message="初回")
+        tree = tmp_path / "release-tree"
+        _git({"repo": repo, "other": other}[publishes], "worktree", "add", "--detach", str(tree))
+        with monkeypatch.context() as child:
+            child.setenv(agents_db.AGENT_ENV, "child")
+            publication_mark.begin(tree)
+    now = time.time()
+    monkeypatch.setattr(publication_mark.time, "time", lambda: now + elapsed)
     ops = _Submitted(tmp_path, supervisor_records.Launch("started", "publication"))
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
-    assert not ops.keys and "公開担当の終了待ち" in schedule.history(tmp_path)[0]
+    assert bool(ops.keys) is launched
+    assert (f"公開担当の終了待ち: {label}" in schedule.history(tmp_path)[0]) is not launched
 
 
 def test_older_slot_is_left_to_the_next_one(tmp_path: Path, repo: Path) -> None:
@@ -281,11 +307,11 @@ def test_a_launch_refused_while_full_yields_to_a_publication_started_meanwhile(
     del repo
     ops = _Submitted(tmp_path, supervisor_records.Launch("full"))
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
-    monkeypatch.setattr(schedule, "_busy", lambda *_args: True)
+    monkeypatch.setattr(schedule, "_busy", lambda *_args: ["task"])
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 61)
     (row,) = _rows(tmp_path)
     assert len(ops.keys) == 1 and "終了待ち" in str(row["status"]) and row["attempt"] == 0
-    monkeypatch.setattr(schedule, "_busy", lambda *_args: False)
+    monkeypatch.setattr(schedule, "_busy", lambda *_args: [])
     ops.launch = supervisor_records.Launch("started", "publication")
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 122)
     assert _rows(tmp_path)[0]["session"] == "publication" and len(set(ops.keys)) == 1

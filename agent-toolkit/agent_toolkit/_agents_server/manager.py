@@ -102,7 +102,8 @@ class AgentsServerManager(manager_send.ManagerSend):
                 session = self.sessions.get(session_id)
                 if session is not None and session is not owned:
                     await self._release_force_target(session)
-                if requested and session is not None:
+                finished = not operations and session is not None and session.status == "completed" and session.turn_completed
+                if requested and session is not None and not finished:
                     session.clear_hold()
                     resume_waits.clear_usage_limit_wait(session)
                     session.status = "interrupted"

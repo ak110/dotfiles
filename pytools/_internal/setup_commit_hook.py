@@ -58,7 +58,7 @@ def _install_pre_commit(root: Path, prek: str) -> tuple[bool, post_apply_outcome
     )
     if result is not None and result.returncode == 0 and hook.exists():
         return True, None
-    detail = result.stderr.strip() if result is not None else "起動に失敗した"
+    detail = common.format_cli_error(result)
     return False, _notice(root, hook, detail, f"prek install -c {_CONFIG}")
 
 

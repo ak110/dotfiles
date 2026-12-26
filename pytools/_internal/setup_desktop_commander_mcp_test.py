@@ -176,6 +176,7 @@ def test_registration_failure_keeps_stop_marker_and_installs_other_task(monkeypa
     monkeypatch.setattr(setup, "_register", register)
     outcome = setup.run()
     assert outcome.failure and setup.BRIDGE_TASK in outcome.failure
+    assert outcome.changed
     assert setup.PROXY_TASK in host.tasks
     for name in setup.TASK_NAMES:
         assert setup.marker_path(name).exists()
@@ -309,6 +310,23 @@ def test_other_host_removes_only_tasks_registered_by_dotfiles(monkeypatch: pytes
     ]
 
 
+@pytest.mark.usefixtures("stheno")
+@pytest.mark.parametrize("remove", [True, False])
+def test_collect_failure_preserves_task_changes(monkeypatch: pytest.MonkeyPatch, remove: bool) -> None:
+    if remove:
+        monkeypatch.setattr(setup.host_roles.socket, "gethostname", lambda: "euryale")
+        setup.desktop_commander_runtime.runtime_root().mkdir(parents=True, exist_ok=True)
+    host = _Host(monkeypatch, _desired() if remove else {})
+
+    def fail_collect(_path: pathlib.Path | None) -> None:
+        raise OSError("collect failed")
+
+    monkeypatch.setattr(setup.desktop_commander_runtime, "collect", fail_collect)
+    outcome = setup.run()
+    assert host.operations
+    assert outcome.changed and outcome.failure == "collect failed"
+
+
 def test_other_host_without_tasks_does_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(setup.host_roles.socket, "gethostname", lambda: "euryale")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -401,5 +419,5 @@ def test_other_user_is_not_managed(monkeypatch: pytest.MonkeyPatch, stheno: path
         item["Owned"] = False
     host = _Host(monkeypatch, tasks)
     assert setup.run().failure
-    assert not setup._ensure_absent()
+    assert not setup._ensure_absent([])
     assert not host.operations
