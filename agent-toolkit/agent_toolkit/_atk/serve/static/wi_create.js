@@ -223,8 +223,8 @@ function createResultMessage(isBatch, result, filenames, skipped) {
   const autoBatch = !isBatch && result.batch === true;
   const ignored = Array.isArray(result.ignored_fields) ? result.ignored_fields : [];
   const summary = isBatch || autoBatch
-    ? (autoBatch ? 'show形式の本文のため一括登録として取り込みました。' : '') +
-      `${filenames.length}件を取り込みました。` +
+    ? (autoBatch ? 'show形式のため一括登録: ' : '') +
+      `取り込み${filenames.length}件。` +
       (skipped.length ? `${skipped.length}件スキップ（同名の既存項目と保存内容が一致）: ${skipped.join('、')}。` : '') +
       (renamed.length ? `改名: ${renamed.map(([original, saved]) => `${original} -> ${saved}`).join('、')}` : '') +
       (ignored.length

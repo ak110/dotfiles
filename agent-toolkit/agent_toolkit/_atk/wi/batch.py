@@ -487,7 +487,9 @@ def add_batch_entries(
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     entries = _parse_batch_entries(private_notes, texts)
     mapping, skipped, warnings = _save_batch_entries(private_notes, entries, now, storage, resolutions=resolutions or {})
-    warnings.extend(with_next_action(reason, action) for reason, action in _import_warnings(entries, mapping))
+    warnings.extend(
+        with_next_action(reason, action) for reason, action in _import_warnings(entries, mapping, group_attachments=True)
+    )
     return mapping, skipped, warnings
 
 
@@ -699,17 +701,22 @@ def cmd_add_batch(
         print(f"  {_SKIPPED_AS_DISTINCT_HINT}")
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)
-    for reason, action in _import_warnings(entries, mapping):
+    for reason, action in _import_warnings(entries, mapping, group_attachments=False):
         _outcome.report_warning(reason, next_action=action)
 
 
-def _import_warnings(entries: list[BatchEntry], mapping: list[tuple[str, str]]) -> typing.Iterator[tuple[str, str]]:
+def _import_warnings(
+    entries: list[BatchEntry], mapping: list[tuple[str, str]], *, group_attachments: bool
+) -> typing.Iterator[tuple[str, str]]:
     saved_names = dict(mapping)
+    missing = []
     for entry in entries:
         if entry.original_name not in saved_names:
             continue
         saved = saved_names[entry.original_name]
-        if entry.attachment_count:
+        if entry.attachment_count and group_attachments:
+            missing.append(f"{saved}（{entry.attachment_count}件）")
+        elif entry.attachment_count:
             yield (
                 f"{saved}は本文だけを取り込んだ。元のWIには添付が{entry.attachment_count}件ある",
                 f"添付を移す元から受け取り、`atk wi attach {saved} <ファイル>...`で付ける",
@@ -719,3 +726,8 @@ def _import_warnings(entries: list[BatchEntry], mapping: list[tuple[str, str]]) 
                 f"{saved}の`### 先行適用`は、要る項目が欠けているか2つ以上あるため、どの担当にも配られない",
                 _provisional.FORMAT_GUIDANCE,
             )
+    if missing:
+        yield (
+            "未取り込みの添付: " + "、".join(missing) + "。",
+            "移す元から添付を受け取り、WIごとに`atk wi attach <WI名> <ファイル>...`で付ける",
+        )
