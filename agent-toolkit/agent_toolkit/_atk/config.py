@@ -71,7 +71,7 @@ from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import auth_store, config_accounts, config_local_migration, git_sync
 lazy from agent_toolkit._atk.loop_state import service as _loop_service
-lazy from agent_toolkit._atk.wi import background_sync
+lazy from agent_toolkit._atk.wi import background_sync, sync
 
 __all__ = [
     "CONNECTION_KINDS",
@@ -350,7 +350,7 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
     notes = shared_path.parent
     if not git_sync.has_remote(notes):
         return
-    observed = display_time.format_display_time(background_sync.last_fetch_time(notes), unknown="未取得")
+    observed = display_time.format_display_time(sync.last_pull_time(notes), unknown="未取得")
     print(f"共有設定の最終取得: {observed}", file=sys.stderr)
     background_sync.warn_if_unhealthy(notes)
 

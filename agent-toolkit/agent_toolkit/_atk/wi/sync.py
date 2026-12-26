@@ -2,6 +2,7 @@ import contextlib
 import contextvars
 import dataclasses
 import functools
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -15,6 +16,7 @@ from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._common import state_paths
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import locations as _plan_locations
@@ -192,6 +194,26 @@ def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None
         run_git=run_git,
         before_update=before_update,
     )
+    if has_remote(private_notes):
+        record_pull(private_notes)
+
+
+def sync_path(notes: pathlib.Path) -> pathlib.Path:
+    key = hashlib.sha256(os.fsencode(notes.resolve())).hexdigest()
+    return state_paths.state_dir() / "wi-sync" / key
+
+
+def record_pull(notes: pathlib.Path) -> None:
+    path = sync_path(notes).with_suffix(".received")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+
+
+def last_pull_time(notes: pathlib.Path) -> float | None:
+    try:
+        return sync_path(notes).with_suffix(".received").stat().st_mtime
+    except OSError:
+        return None
 
 
 def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = False) -> None:
@@ -390,17 +412,10 @@ def synchronize(
 
 
 def pulled_recently(private_notes: pathlib.Path) -> bool:
-    """`FETCH_HEAD`のmtimeだけではフェッチ後の統合失敗を検出できないため、`@{u}`がHEADの祖先であることも確認する。
-    pyfltr: allow-comment(判断の理由)
-    """
     if not has_remote(private_notes):
         return False
-    fetch_head = private_notes / ".git" / "FETCH_HEAD"
-    try:
-        elapsed = time.time() - fetch_head.stat().st_mtime
-    except OSError:
-        return False
-    if elapsed >= PULL_MIN_INTERVAL_SECONDS:
+    received = last_pull_time(private_notes)
+    if received is None or not 0 <= time.time() - received < PULL_MIN_INTERVAL_SECONDS:
         return False
     try:
         run_git(["merge-base", "--is-ancestor", "@{u}", "HEAD"], cwd=private_notes)

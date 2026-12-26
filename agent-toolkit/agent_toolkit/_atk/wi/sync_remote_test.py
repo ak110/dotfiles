@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
@@ -133,6 +134,24 @@ class TestExplicitUpstreamIntegration:
             _wi_sync.pull(old_copy)  # noqa: SLF001
         assert git_repository.git_output(old_copy, "rev-parse", "HEAD") == original
 
+    @pytest.mark.parametrize("failed", [True, False])
+    def test_fetch_without_integration_keeps_notice(self, tmp_path, capsys, failed):
+        remote, local, _peer = self._make_remote_and_clones(tmp_path)
+        if failed:
+            git_repository.run_git(local, "remote", "set-url", "origin", str(tmp_path / "absent"))
+        result = git_repository.run_git(local, "fetch", check=False)
+        assert (result.returncode != 0) is failed
+        assert not _wi_sync.pulled_recently(local)
+        background_sync.prepare_read(local, skip=True, force=False)
+        assert "未同期の内容" in capsys.readouterr().err
+        if failed:
+            git_repository.run_git(local, "remote", "set-url", "origin", str(remote))
+        background_sync.prepare_read(local, skip=False, force=True)
+        assert (local / "queue.md").read_text(encoding="utf-8") == "updated\n"
+        assert _wi_sync.pulled_recently(local)
+        background_sync.prepare_read(local, skip=True, force=False)
+        assert "未同期の内容" not in capsys.readouterr().err
+
     def test_recent_predicate_requires_upstream_ancestor_in_addition_to_time(
         self,
         tmp_path: pathlib.Path,
@@ -147,9 +166,8 @@ class TestExplicitUpstreamIntegration:
         git_repository.run_git(ahead, "commit", "-m", "local")
 
         for repo in (behind, ahead):
-            fetch_head = repo / ".git" / "FETCH_HEAD"
-            fetch_head.touch()
-            os.utime(fetch_head, (1000.0, 1000.0))
+            _wi_sync.record_pull(repo)
+            os.utime(_wi_sync.sync_path(repo).with_suffix(".received"), (1000.0, 1000.0))
         monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
 
         assert _wi_sync.pulled_recently(behind) is False  # noqa: SLF001
@@ -215,10 +233,7 @@ class TestPullIfStale:
         tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fetched_at: float | None, now: float
     ) -> list[list[str]]:
         if fetched_at is not None:
-            fetch_head = tmp_path / ".git" / "FETCH_HEAD"
-            fetch_head.parent.mkdir()
-            fetch_head.touch()
-            os.utime(fetch_head, (fetched_at, fetched_at))
+            monkeypatch.setattr(_wi_sync, "last_pull_time", lambda _notes: fetched_at)
         monkeypatch.setattr(_wi_sync.time, "time", lambda: now)
         calls: list[list[str]] = []
         monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
@@ -257,7 +272,8 @@ class TestPullWithRecentNotice:
         with _wi_sync.repo_lock(local):
             _wi_sync.pull(local)
         before = git_repository.git_output(local, "rev-parse", "HEAD")
-        fetch_mtime = (local / ".git/FETCH_HEAD").stat().st_mtime
+        fetch_mtime = _wi_sync.last_pull_time(local)
+        assert fetch_mtime is not None
         git_repository.run_git(peer, "pull", "--ff-only")
         (peer / "new.md").write_text("新しい本文\n", encoding="utf-8")
         latest = git_repository.commit_all(peer, "new remote body")
