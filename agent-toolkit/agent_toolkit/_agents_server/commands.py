@@ -389,7 +389,9 @@ def _show_conversation(
                 data = stream.read()
                 if data:
                     pending += data
-                    complete, _, pending = pending.rpartition(b"\n") if follow else (pending, b"", b"")
+                    complete, _, pending = pending.rpartition(b"\n")
+                    if not follow and not session_record_format.parse_records(pending)[1]:
+                        complete, pending = b"\n".join((complete, pending)), b""
                     if complete:
                         records, broken = session_record_format.parse_records(complete, history=history)
                         for item in logs_export.text_items(engine, records, path, verbose=verbose, since=since):

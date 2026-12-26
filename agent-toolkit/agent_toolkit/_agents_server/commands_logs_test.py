@@ -470,3 +470,10 @@ def test_agents_logs_shows_the_last_line_without_a_newline(
         atk.main(["agents", "logs", "session-1"])
     output = capsys.readouterr().out
     assert output.count("最初の依頼") == 1 and output.count("最後の依頼") == 1
+
+    path.write_bytes(path.read_bytes()[:-5])
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "logs", "session-1"])
+    captured = capsys.readouterr()
+    assert "最初の依頼" in captured.out and "最後の依頼" not in captured.out
+    assert "解析できない行" not in captured.err, "書きかけの行を壊れた記録として案内しない"

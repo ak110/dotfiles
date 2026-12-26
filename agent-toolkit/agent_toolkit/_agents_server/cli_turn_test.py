@@ -11,6 +11,7 @@ import psutil
 import pytest
 
 from agent_toolkit._agents_server import antigravity, cli_turn, opencode, session_errors, state
+from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.cli_turn import CliTurnManager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import process_tree
@@ -355,6 +356,7 @@ async def test_failed_followup_restores_the_hold_only_before_the_next_turn(
 ) -> None:
     async with antigravity.AntigravityManager() as manager:
         session = _held_session(manager)
+        session.record_child_completion("ended")
 
         async def fail(*_args: object, turn_seq: int, **_kwargs: object) -> SessionState:
             if started:
@@ -368,3 +370,38 @@ async def test_failed_followup_restores_the_hold_only_before_the_next_turn(
             await manager.send_message(session, "追送")
         expected = (2, "failed", False) if started else (1, "running", True)
         assert (session.turn_seq, session.status, session.awaiting_auto_resume) == expected
+        assert started or (session.live_child_session_ids, session.terminal_child_session_ids) == ({"child"}, {"ended"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("taken_by", ["followup", "interrupt"])
+async def test_auto_resume_leaves_a_turn_changed_while_it_waited(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, taken_by: str
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = manager._backend("agy")
+        assert isinstance(backend, CliTurnManager)
+        session = _held_session(backend)
+        session.cwd = str(tmp_path)
+        session.live_child_session_ids.clear()
+        session.record_child_completion("child")
+
+        async def unexpected(*_args: object, **_kwargs: object) -> SessionState:
+            raise AssertionError("別の操作が決めた後に自動再開した")
+
+        monkeypatch.setattr(backend, "_start_turn", unexpected)
+        async with session.turn_control_lock:
+            resume = asyncio.create_task(manager._advance_child_session_wait(session))
+            while not session.turn_control_lock._waiters:
+                assert not resume.done()
+                await asyncio.sleep(0.01)
+            session.clear_hold()
+            if taken_by == "followup":
+                session.turn_seq = 2
+                state.initialize_turn(session)
+                session.status = "running"
+            else:
+                session.status = "interrupted"
+        await resume
+        expected = (2, "running") if taken_by == "followup" else (1, "interrupted")
+        assert (session.turn_seq, session.status, session.error) == (*expected, None)

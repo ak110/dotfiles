@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import hashlib
 import json
 import logging
@@ -52,6 +53,11 @@ from agent_toolkit._common.rejection import Check
 _LOG = logging.getLogger("agent-toolkit.agents-server.cli-turn")
 _STDERR_LIMIT_CHARS = 4000
 _STOP_TIMEOUT = 5.0
+AUTO_RESUME_RESULT: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("auto_resume_result", default=None)
+
+
+class HeldResultTakenError(RuntimeError):
+    pass
 
 
 def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
@@ -241,9 +247,13 @@ class CliTurnManager:
                 if not session.result_contract_recovery_pending or not session.result_contract_recovery_consumed:
                     raise RuntimeError("返却形式の回復を予約した保留結果がありません")
             else:
+                expected = AUTO_RESUME_RESULT.get()
+                if expected is not None and session.pending_result is not expected:
+                    raise HeldResultTakenError(session.session_id)
                 held = resume_waits.HeldTurn.capture(session)
                 if held is None and not session.terminal:
                     raise result_projection.resend_after_wait(f"the active {self.NAME} turn has not finished")
+            live, ended = set(session.live_child_session_ids), set(session.terminal_child_session_ids)
             try:
                 if held is not None:
                     resume_waits.finalize_pending_result(session, touch=False)
@@ -265,6 +275,8 @@ class CliTurnManager:
                 )
             except BaseException:
                 if held is not None and session.turn_seq == held.turn_seq:
+                    session.terminal_child_session_ids |= ended
+                    session.live_child_session_ids |= live - session.terminal_child_session_ids
                     held.restore(session)
                 raise
         return {"delivery": "reply_started", "previous_result": previous_result}
