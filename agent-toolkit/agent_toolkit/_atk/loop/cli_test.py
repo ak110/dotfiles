@@ -31,7 +31,7 @@ def _status(
 ) -> list[tuple[str, ...]]:
     asked: list[tuple[str, ...]] = []
 
-    def query(hosts: tuple[str, ...]) -> dict[str, place_status.Answer]:
+    def query(hosts: tuple[str, ...], **_options: float) -> dict[str, place_status.Answer]:
         asked.append(tuple(hosts))
         given = {host: None if answers[host] is None else (names or {}).get(host, host) for host in hosts}
         return {host: place_status.Answer(answers[host], name) for host, name in given.items()}

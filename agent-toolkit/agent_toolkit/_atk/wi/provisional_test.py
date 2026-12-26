@@ -102,9 +102,10 @@ def test_ineligible_entries_are_checked_once_they_become_eligible() -> None:
         _VALID,
         _APPENDED,
         f"{_VALID}\n続きの説明。\n",
+        _VALID.replace("### 先行適用", "###  先行適用"),
         f"{_PLAIN}\n### 先行適用\n- 解除: 3.0.0\n* **指示**: 集計日を\n  書く\n根拠：誤報を防ぐ\n- 対象: `agent-toolkit`\n",
     ],
-    ids=["last-in-first-section", "appendix", "followed", "free-order"],
+    ids=["last-in-first-section", "appendix", "followed", "two-spaces", "free-order"],
 )
 def test_policy_is_delivered_wherever_it_is_written(tmp_path: pathlib.Path, body: str) -> None:
     metadata = {"target_repo": _REPO, "type": "awi", "state": "processing", "source": "process-wi"}
@@ -117,5 +118,6 @@ def test_policy_is_delivered_wherever_it_is_written(tmp_path: pathlib.Path, body
         },
         commit_message="投入",
     )
+    assert not provisional.undeliverable(metadata, body)
     (policy,) = provisional.current(notes, "").values()
     assert (policy.basis, policy.rule, policy.release) == ("誤報を防ぐ", "集計日を書く", "3.0.0")

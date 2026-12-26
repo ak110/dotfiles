@@ -5,7 +5,7 @@ import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
 import {showGlatasks} from "./process_loop_glatasks.js";
 import "./process_loop_intervene.js";
-import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
+import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, placeFailure, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
 import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
 import {followHost, keepTail, loadIfEmpty, loadOlderNearTop, refresh} from "./process_loop_transcript.js";
@@ -64,6 +64,7 @@ function showPlaces(places, host, switched) {
   if (key === announcedKey && !switched) return;
   announcedKey = key;
   const shown = places.find(place => place.host === host) ?? null;
+  placeSelect.toggleAttribute("data-silent", shown !== null && !shown.answered);
   announcePlace(shown && {host, address: shown.place, name: view.names.get(host) ?? null, label: placeName(shown)});
 }
 
@@ -141,8 +142,9 @@ function endSwitching() {
 
 function restorePlace() {
   endSwitching();
-  placeSelect.value = view.wanted;
+  placeSelect.value = view.wanted ?? announcedPlace?.host;
   if (lastStatus) displayStatus(lastStatus);
+  else statusSummary.replaceChildren();
   showSampleTime(sampleUnavailable);
   announcePlace(announcedPlace);
 }
@@ -252,7 +254,7 @@ function applyStatus(data, switched) {
   showSampleTime(data.stale);
   const previous = view.wanted;
   view.wanted = host;
-  followHost(host, previous);
+  followHost(host, previous, switched);
   refreshReports(host);
   refreshDirectives(host);
   refreshRepositories(host);
@@ -263,7 +265,11 @@ const statusRead = createCurrentRead({
   screen: SCREEN, key: "status", message: error => error.message, target: null,
   read: async (_target, {signal, opening}) => {
     const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
-    if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      if (view.wanted === null && !view.switching && body?.places) showPlaces(body.places, body.host, false);
+      throw placeFailure(response, view.selected ?? view.wanted, `オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
+    }
     return response.json();
   },
   show: data => {
@@ -279,14 +285,15 @@ const statusRead = createCurrentRead({
     writePlaceUrl();
     const name = view.names.get(requested);
     restorePlace();
-    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
+    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested), error.check);
   },
   beforeNotice: () => {
     showSampleTime(true);
+    const host = view.selected ?? view.wanted;
     if (!view.names.size) view.wanted = null;
     failReports();
     failDirectives();
-    repositoriesUnavailable("");
+    repositoriesUnavailable(host);
     loadIfEmpty();
   },
 });

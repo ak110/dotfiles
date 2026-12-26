@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import re
 
 import pytest
 
@@ -24,6 +25,8 @@ _NOTES = {
 
 
 def _callers(source: str) -> set[str]:
+    if "next_action" not in source or not re.search(r"\breport(_unprefixed_failure)?\b", source):
+        return set()
     tree = ast.parse(source)
     functions: dict[str, str] = {}
     modules: set[str] = set()
