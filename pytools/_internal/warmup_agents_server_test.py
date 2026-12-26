@@ -327,12 +327,14 @@ class TestFailureHandling:
 
         monkeypatch.setattr(_common, "run_subprocess", run)
         monkeypatch.setattr("time.sleep", lambda _seconds: None)
-        assert _warmup.run().failure is None
+        with caplog.at_level("INFO"):
+            assert _warmup.run().failure is None
         assert len(downloads) == 2
         assert 0 < downloads[1] < downloads[0] <= 660
         assert len([command for command in calls if command_matches(command, ["uv", "python", "find"])]) == 1
         assert len(_warmed(calls)) == 1
-        assert "通信を再試行する（1/2回" in caplog.text
+        (retried,) = [record for record in caplog.records if "通信を再試行する（1/2回" in record.getMessage()]
+        assert retried.levelname == "INFO", "回復した工程を、警告が出た工程に数えない"
 
     def test_continues_after_nonzero_exit(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         calls = _setup(monkeypatch, tmp_path, warmup_returncode=1)

@@ -4,11 +4,13 @@ import errno
 import logging
 import os
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
-from agent_toolkit._common import dotfiles_mode
+from agent_toolkit._common import dotfiles_mode, network_retry
 lazy import httpx
 
 from pytools._internal import common, log_format, post_apply_outcome, setup_cli_common
@@ -22,6 +24,9 @@ _WINDOWS_INSTALLER_URL = "https://herdr.dev/install.ps1"
 _DETACHED_UPDATE_MARKER = "outside herdr after detaching from the session"
 
 _NOT_UPDATED_MARKER = "Herdr was not updated."
+
+_MANIFEST_FAILURE_MARKER = "failed to fetch update manifest"
+_MANIFEST_RETRIES = 2
 
 
 def _launcher_path() -> Path:
@@ -114,9 +119,7 @@ def _run(client: httpx.Client | None, env_overrides: dict[str, str] | None) -> p
     update_deferred = False
     restart_deferred = False
     if launcher is not None:
-        result = common.run_subprocess(
-            [str(launcher), "update"], timeout=_COMMAND_TIMEOUT, tag=_TAG, env_overrides=env_overrides
-        )
+        result = _run_update(launcher, env_overrides)
         update_error = result.stderr if result is not None and isinstance(result.stderr, str) else ""
         update_deferred = (
             result is not None
@@ -164,6 +167,39 @@ def _run(client: httpx.Client | None, env_overrides: dict[str, str] | None) -> p
             notices=(_deferred_notice(inside_session=update_deferred),),
         )
     return post_apply_outcome.PostApplyOutcome(changed=True)
+
+
+def _run_update(launcher: Path, env_overrides: dict[str, str] | None) -> subprocess.CompletedProcess[str] | None:
+    """`herdr update`は更新情報をcurlの`--retry 3`で取るが、curlは名前解決や接続の失敗を取り直さない。
+    失敗の理由は出力に残らないため、この文だけで取り直す（herdr 0.9.5で観測）。 pyfltr: allow-comment(外部制約)
+    """
+    result: subprocess.CompletedProcess[str] | None = None
+
+    def attempt(remaining: float) -> None:
+        nonlocal result
+        result = common.run_subprocess([str(launcher), "update"], timeout=remaining, tag=_TAG, env_overrides=env_overrides)
+        if result is not None and result.returncode != 0:
+            raise subprocess.CalledProcessError(result.returncode, _TAG, stderr=result.stderr)
+
+    common.check_deadline()
+    deadline = time.monotonic() + _COMMAND_TIMEOUT
+    if (limit := common.current_deadline()) is not None:
+        deadline = min(deadline, limit)
+    with contextlib.suppress(subprocess.CalledProcessError):
+        network_retry.retry_call(
+            attempt,
+            deadline=deadline,
+            max_retries=_MANIFEST_RETRIES,
+            initial_delay=2.0,
+            retry_if=_manifest_unavailable,
+            logger=logger,
+            loglevel=logging.INFO,
+        )
+    return result
+
+
+def _manifest_unavailable(error: Exception) -> bool:
+    return isinstance(error, subprocess.CalledProcessError) and _MANIFEST_FAILURE_MARKER in (error.stderr or "")
 
 
 def _deferred_notice(*, inside_session: bool) -> post_apply_outcome.PostApplyNotice:

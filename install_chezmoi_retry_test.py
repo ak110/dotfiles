@@ -130,6 +130,31 @@ def test_ci_action_bounds_release_retries(
         assert not (bin_dir / "chezmoi").exists()
 
 
+@pytest.mark.parametrize(
+    ("curl_exit", "http_status", "failures", "attempts"),
+    [(6, "000", 1, 2), (6, "000", 9, 3), (7, "000", 1, 2), (35, "000", 1, 2), (56, "200", 1, 2), (22, "404", 9, 1)],
+    ids=["dns-recovers", "dns-keeps-failing", "refused", "tls", "cut-off", "not-found"],
+)
+def test_ci_action_retries_broken_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, curl_exit: int, http_status: str, failures: int, attempts: int
+) -> None:
+    archive = tmp_path / "official.tar.gz"
+    _write_release_archive(archive)
+    monkeypatch.setenv("CURL_FAILURE", f"{curl_exit} {http_status}")
+    monkeypatch.setenv("CURL_FAILURES", str(failures))
+
+    result, bin_dir, github_path = _run_ci_action(tmp_path, monkeypatch, _action_script_with_fixture_digest(archive), 200)
+
+    assert len((tmp_path / "curl_args").read_text(encoding="utf-8").splitlines()) == attempts
+    if attempts > failures:
+        assert result.returncode == 0, result.stderr
+        assert (bin_dir / "chezmoi").exists()
+    else:
+        assert result.returncode != 0
+        assert f"curl {curl_exit}" in result.stderr
+        assert not github_path.exists()
+
+
 def _write_release_archive(archive: Path) -> None:
     executable = b"#!/bin/sh\necho chezmoi fixture\n"
     with tarfile.open(archive, "w:gz") as tar:
@@ -148,6 +173,10 @@ def _run_ci_action(
         fake_bin / "curl",
         """#!/bin/sh
 printf '%s\\n' "$*" >>"$CURL_ARGS"
+if [ "$(wc -l <"$CURL_ARGS")" -le "${CURL_FAILURES:-0}" ]; then
+    printf %s "${CURL_FAILURE#* }"
+    exit "${CURL_FAILURE% *}"
+fi
 for arg do
     case "$arg" in
         get.chezmoi.io*)

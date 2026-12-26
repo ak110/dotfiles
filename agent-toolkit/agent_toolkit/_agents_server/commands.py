@@ -111,6 +111,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "秒と時差を含めて指定（例: 2026-12-19T09:00:00+09:00）。"
         "同時刻・時刻不明の記録は対象外。--followの追記にも適用する。",
     )
+    logs.add_argument(
+        "--until",
+        type=logs_since.parse_since,
+        metavar="TIME",
+        help="単一セッションのtext標準出力で、指定時刻までの記録のみ表示する。指定の形は--sinceと同じ。時刻不明の記録は対象外。",
+    )
     logs.add_argument("--latest", type=int, help="一括対象を開始日時の新しい順にN件へ限る。")
     logs.add_argument("--format", choices=("text", "markdown"), default="text", help="出力形式。省略時はtextで出力する。")
     logs.add_argument("--output-dir", type=pathlib.Path, help="記録を1件1ファイルで保存するディレクトリ。")
@@ -120,7 +126,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     logs.add_argument(
         "--follow", action="store_true", help="最新の会話だけを対象に、新着の記録を表示し続ける。Ctrl-Cで終了する。"
     )
-    logs.add_argument(
+    logs_detail = logs.add_mutually_exclusive_group()
+    logs_detail.add_argument(
+        "--responses",
+        action="store_true",
+        help="単一セッションのtext標準出力で、エージェントの応答だけを全文で表示する。"
+        "届いた伝言・スキルの本文・ツールの操作と結果は出さない。",
+    )
+    logs_detail.add_argument(
         "--verbose",
         action="store_true",
         help="text表示でツール呼び出し・ツール結果・思考を含む全イベントを全文で表示する。省略時は会話の流れを要約する。",
@@ -223,10 +236,17 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             args.error_parser.error(
                 with_next_action("--latestの指定が不正", "--latestには一括対象（--allか--project-dir）と1以上の件数を指定する")
             )
-        if args.since is not None and (args.session_id is None or args.format != "text" or args.output_dir is not None):
-            args.error_parser.error(
-                with_next_action("--sinceは単一セッションのtext標準出力用", "atk agents logs <ID> --since <時刻>を指定する")
-            )
+        for option, given, example in (
+            ("--since", args.since is not None, "--since <時刻>"),
+            ("--until", args.until is not None, "--until <時刻>"),
+            ("--responses", args.responses, "--responses"),
+        ):
+            if given and (args.session_id is None or args.format != "text" or args.output_dir is not None):
+                args.error_parser.error(
+                    with_next_action(f"{option}は単一セッションのtext標準出力用", f"atk agents logs <ID> {example}を指定する")
+                )
+        if args.follow and args.until is not None:
+            args.error_parser.error(with_next_action("--untilは--followと併用できない", "--untilか--followを外して再実行する"))
         if args.follow and (args.session_id is None or args.format != "text" or args.output_dir is not None):
             args.error_parser.error(
                 with_next_action(
@@ -245,7 +265,11 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                 )
             )
         if args.session_id is not None and args.format == "text" and args.output_dir is None:
-            return _show_logs(args.session_id, follow=args.follow, verbose=args.verbose, since=args.since)
+            return _show_logs(
+                args.session_id,
+                follow=args.follow,
+                view=logs_export.TextView(verbose=args.verbose, responses=args.responses, since=args.since, until=args.until),
+            )
         return logs_export.export_logs(
             session_id=args.session_id,
             project_dir=args.project_dir,
@@ -391,13 +415,13 @@ def _truncate(text: str, budget: int) -> str:
     return "".join(kept) + _ELLIPSIS
 
 
-def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_since.Instant | None) -> int:
+def _show_logs(session_id: str, *, follow: bool, view: logs_export.TextView) -> int:
     conversations = logs_export.conversations_of(agents_db.current_conversation(session_id) if follow else session_id)
     if not conversations:
         return 2
     shown: str | None = None
     for conversation in conversations:
-        printed = _show_conversation(conversation, shown, follow=follow, verbose=verbose, since=since)
+        printed = _show_conversation(conversation, shown, follow=follow, view=view)
         if printed is None:
             return 2
         if printed:
@@ -410,8 +434,7 @@ def _show_conversation(
     shown: str | None,
     *,
     follow: bool,
-    verbose: bool,
-    since: logs_since.Instant | None,
+    view: logs_export.TextView,
 ) -> bool | None:
     session_id, engine, path = conversation.session_id, conversation.record.engine, conversation.record.paths[0]
     printed = False
@@ -429,7 +452,7 @@ def _show_conversation(
                         complete, pending = session_record_format.split_unfinished_line(pending)
                     if complete:
                         records, broken = session_record_format.parse_records(complete, history=history)
-                        for item in logs_export.text_items(engine, records, path, verbose=verbose, since=since):
+                        for item in logs_export.text_items(engine, records, path, view):
                             if shown is not None and not printed:
                                 print(f"{logs_export.replaced_line(shown, session_id)}\n")
                             print(f"{item}\n", flush=True)
