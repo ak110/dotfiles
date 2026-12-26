@@ -71,7 +71,9 @@ def init_bare_repository(path: pathlib.Path, *, initial_branch: str = "main") ->
 
 def commit_all(repository: pathlib.Path, message: str, *, env: Mapping[str, str] | None = None) -> str:
     run_git(repository, "add", "-A", env=env)
-    run_git(repository, "commit", "--quiet", "--allow-empty", "-m", message, env=env)
+    # コミットの後に切り離されて動く保守は、試験がリポジトリを写す間に`.git`のロックを作って消す。
+    # pyfltr: allow-comment(外部制約)
+    run_git(repository, "-c", "maintenance.auto=false", "commit", "--quiet", "--allow-empty", "-m", message, env=env)
     return git_output(repository, "rev-parse", "HEAD")
 
 

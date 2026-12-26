@@ -277,10 +277,12 @@ def test_run_with_timeout_reclaims_output_holder_left_by_exited_root(tmp_path, m
 def test_run_with_timeout_returns_while_unobserved_holder_keeps_output(tmp_path, monkeypatch):
     holder_pid = tmp_path / "holder.pid"
     holder = (
-        f"import os, pathlib, time; pathlib.Path({str(holder_pid)!r} + '.tmp').write_text(str(os.getpid())); "
+        "import os, pathlib, sys, time\n"
+        "while os.getppid() == int(sys.argv[1]): time.sleep(0.01)\n"
+        f"pathlib.Path({str(holder_pid)!r} + '.tmp').write_text(str(os.getpid())); "
         f"os.replace({str(holder_pid)!r} + '.tmp', {str(holder_pid)!r}); time.sleep(60)"
     )
-    intermediate = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {holder!r}])"
+    intermediate = f"import os, subprocess, sys; subprocess.Popen([sys.executable, '-c', {holder!r}, str(os.getpid())])"
     root = f"import subprocess, sys, time; subprocess.run([sys.executable, '-c', {intermediate!r}], check=True); time.sleep(60)"
     holders: list[psutil.Process] = []
 

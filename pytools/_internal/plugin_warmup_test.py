@@ -210,9 +210,18 @@ def test_async_command_timeout_or_cancellation_reclaims_child_tree(tmp_path, mon
         return deadlines[-1]
 
     monkeypatch.setattr(_plugin_warmup.asyncio, "timeout", hold_deadline)
+    waiting = asyncio.Event()
+    real_wait = asyncio.wait
+
+    async def wait_for_output(tasks):
+        waiting.set()
+        return await real_wait(tasks)
+
+    monkeypatch.setattr(_plugin_warmup.asyncio, "wait", wait_for_output)
 
     async def check():
         task = asyncio.create_task(_plugin_warmup.check_command([sys.executable, str(script)]))
+        await waiting.wait()
         while helpers.read_published(pid_file) is None:
             await asyncio.sleep(0.01)
         if cancel:

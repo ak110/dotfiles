@@ -15,6 +15,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import worktree_usage
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._testing import isolation
+from agent_toolkit._testing.git_repository import commit_all
 
 _OWNED_PIDS = "REVIEW_EVAL_TEST_OWNED_PIDS"
 
@@ -107,4 +108,4 @@ def _create_case_repository(repo: pathlib.Path) -> None:
     repo.mkdir()
     _git(repo, "init", "-q")
     for message in ("base", "old", "new"):
-        _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", message)
+        commit_all(repo, message)
