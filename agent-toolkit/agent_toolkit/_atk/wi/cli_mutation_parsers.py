@@ -201,6 +201,8 @@ def _add_wi_add_parser(sub: Any) -> None:
             "人が投入する時とrun-skillの報告では省く。"
         ),
     )
+    add.add_argument("--kind", choices=_wi_constants.WI_KINDS, help="AWIの分類。原稿のfrontmatterのkindと同じ。")
+    add.add_argument("--priority", choices=_wi_constants.WI_PRIORITIES, help="AWIの優先度。原稿のfrontmatterのpriorityと同じ。")
     add.add_argument(
         "--process-wi-timing",
         choices=("this-run", "next-run"),

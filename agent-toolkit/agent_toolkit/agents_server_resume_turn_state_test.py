@@ -238,7 +238,7 @@ async def test_child_then_stream_end_then_child_done(
             client.emit(_session_state("running"))
             await _await_state(lambda: session.cli_turn_state == "running")
         client.end_stream()
-        await asyncio.sleep(0.3)
+        await _await_state(lambda: session.status != "running")
         legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         result = await manager_conversation.wait(manager)
         assert result["status"] != "running", "期限も解除契機も無い保留が残った"
@@ -255,7 +255,7 @@ async def test_child_only_then_stream_end_then_child_done(monkeypatch: pytest.Mo
         client.finish_turn(ResultMessage(f"待機中: {child}"))
         await _await_state(lambda: session.awaiting_auto_resume and session.cli_turn_state == "idle")
         client.end_stream()
-        await asyncio.sleep(0.3)
+        await _await_state(lambda: session.status != "running")
 
         async def dead_query(_prompt: str) -> None:
             client.end_stream()
