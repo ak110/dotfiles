@@ -221,7 +221,7 @@ def test_convert_directory_save_failure_is_error(tmp_path: pathlib.Path, monkeyp
 
     monkeypatch.setattr(PIL.Image.Image, "save", fake_save)
     result = imageconverter.convert_directory(tmp_path, output_type="jpeg", remove_failed=True)
-    assert not (tmp_path / "a.png").exists(), "remove_failed=True で元ファイルは削除される"
+    assert (tmp_path / "a.png").exists(), "読めた画像は、保存に失敗しても削除されない"
     assert not (tmp_path / "a.jpg").exists()
     assert result.success_count == 0
     assert len(result.events) == 1
@@ -467,6 +467,7 @@ def test_repack_png_without_imagemagick_changes_nothing(tmp_path: pathlib.Path, 
         (wand.exceptions.StreamError("stream failure"), True),
         (wand.exceptions.ResourceLimitError("cache resources exhausted"), True),
         (wand.exceptions.CacheError("no space left on device"), True),
+        (wand.exceptions.WandRuntimeError("a delegate is missing"), True),
         (wand.exceptions.CorruptImageError("improper image header"), False),
         (wand.exceptions.CoderError("IDAT: CRC error"), False),
     ],
@@ -520,3 +521,157 @@ def test_extremely_thin_image_is_converted(tmp_path: pathlib.Path, size: tuple[i
     assert result.success_count == 1
     with PIL.Image.open(tmp_path / "thin.jpg") as image:
         assert image.size == expected
+
+
+def _truncated(path: pathlib.Path, image_format: str) -> None:
+    buf = io.BytesIO()
+    PIL.Image.effect_noise((64, 48), 60).save(buf, format=image_format)
+    path.write_bytes(buf.getvalue()[:40] if image_format == "PNG" else buf.getvalue()[:100])
+
+
+@pytest.mark.parametrize("remove_failed", [True, False])
+@pytest.mark.parametrize(("name", "image_format"), [("a.png", "PNG"), ("a.jpg", "JPEG")])
+def test_corrupt_image_is_removed_unless_told_to_keep(
+    tmp_path: pathlib.Path, name: str, image_format: str, remove_failed: bool
+) -> None:
+    source = tmp_path / name
+    _truncated(source, image_format)
+
+    result = imageconverter.convert_directory(tmp_path, remove_failed=remove_failed)
+
+    assert [path.name for path in tmp_path.iterdir()] == ([] if remove_failed else [name])
+    assert [(path, severity) for path, severity, _ in result.events] == [(source, "error")]
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("data.h5", b"\x89HDF\r\n\x1a\n" + bytes(64)),
+        ("data.grib", b"GRIB" + bytes(3) + b"\x01" + bytes(64)),
+        ("data.bufr", b"BUFR" + bytes(64)),
+    ],
+    ids=["hdf5", "grib", "bufr"],
+)
+def test_format_without_a_reader_is_kept_with_the_reason(tmp_path: pathlib.Path, name: str, content: bytes) -> None:
+    source = tmp_path / name
+    source.write_bytes(content)
+
+    result = imageconverter.convert_directory(tmp_path, remove_failed=True)
+
+    assert source.read_bytes() == content
+    [(path, severity, message)] = result.events
+    assert (path, severity) == (source, "warning")
+    assert "cannot find loader" in message
+    assert "原本を保持します" in message
+
+
+def test_eps_without_ghostscript_is_kept(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "a.eps"
+    PIL.Image.new("RGB", (8, 8)).save(source, format="EPS")
+    monkeypatch.setattr("PIL.EpsImagePlugin.gs_binary", False)
+    monkeypatch.setattr("PIL.EpsImagePlugin.gs_windows_binary", False)
+
+    result = imageconverter.convert_directory(tmp_path, remove_failed=True)
+
+    assert source.exists()
+    assert ["Ghostscript" in message for _, _, message in result.events] == [True]
+
+
+def test_image_over_the_pixel_limit_is_kept(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "a.png"
+    _make_png(source)
+    monkeypatch.setattr(PIL.Image, "MAX_IMAGE_PIXELS", 100)
+
+    result = imageconverter.convert_directory(tmp_path, remove_failed=True)
+
+    assert source.exists()
+    assert [severity for _, severity, _ in result.events] == ["warning"]
+
+
+@pytest.mark.parametrize("error", [MemoryError(), OSError("out of memory when reading image file")], ids=["python", "decoder"])
+def test_memory_shortage_while_reading_keeps_image(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    source = tmp_path / "a.png"
+    _make_png(source)
+    original, load = source.read_bytes(), PIL.ImageFile.ImageFile.load
+
+    def fail_unless_truncation_is_allowed(image: PIL.ImageFile.ImageFile) -> typing.Any:
+        if not PIL.ImageFile.LOAD_TRUNCATED_IMAGES:
+            raise error
+        return load(image)
+
+    monkeypatch.setattr(PIL.ImageFile.ImageFile, "load", fail_unless_truncation_is_allowed)
+
+    result = imageconverter.convert_directory(tmp_path, remove_failed=True)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["a.png"]
+    assert source.read_bytes() == original
+    assert result.success_count == 0
+
+
+def _save_frames(path: pathlib.Path, image_format: str) -> None:
+    red, green, blue = (PIL.Image.new("RGB", (16, 12), color=color) for color in ("red", "green", "blue"))
+    red.save(path, format=image_format, save_all=True, append_images=[green, blue])
+
+
+@pytest.mark.parametrize(("name", "image_format"), [("a.gif", "GIF"), ("a.png", "PNG"), ("a.webp", "WEBP"), ("a.tif", "TIFF")])
+def test_first_frame_is_converted_and_the_original_is_kept(tmp_path: pathlib.Path, name: str, image_format: str) -> None:
+    source = tmp_path / name
+    _save_frames(source, image_format)
+    original = source.read_bytes()
+
+    result = imageconverter.convert_directory(tmp_path)
+
+    assert {path.name for path in tmp_path.iterdir()} == {name, "a.jpg"}
+    assert source.read_bytes() == original
+    with PIL.Image.open(tmp_path / "a.jpg") as image:
+        _assert_color_preserved(_rgb_pixel(image), (255, 0, 0), _LOSSY_COLOR_TOLERANCE)
+    assert result.success_count == 1
+    [(_, severity, message)] = result.events
+    assert severity == "warning"
+    assert name in message
+
+
+@pytest.mark.parametrize("repack_png", [False, True])
+def test_frames_are_kept_when_the_result_has_the_same_name(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repack_png: bool
+) -> None:
+    source = tmp_path / "a.png"
+    _save_frames(source, "PNG")
+    original = source.read_bytes()
+    monkeypatch.setattr(imageconverter, "_require_wand", lambda: None)
+
+    result = imageconverter.convert_directory(tmp_path, output_type="png", repack_png=repack_png)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["a.png"]
+    assert source.read_bytes() == original
+    assert [(path, severity) for path, severity, _ in result.events] == [(source, "warning")]
+
+
+def test_frames_are_not_repacked_before_the_first_one_is_converted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "a.png"
+    _save_frames(source, "PNG")
+    original = source.read_bytes()
+    monkeypatch.setattr(imageconverter, "_require_wand", lambda: None)
+    monkeypatch.setattr(imageconverter, "_repack_png", lambda _source, output: _make_png(output))
+
+    result = imageconverter.convert_directory(tmp_path, repack_png=True)
+
+    assert {path.name for path in tmp_path.iterdir()} == {"a.png", "a.jpg"}
+    assert source.read_bytes() == original
+    assert [severity for _, severity, _ in result.events] == ["warning"]
+
+
+def test_camera_jpeg_with_auxiliary_images_is_converted_in_place(tmp_path: pathlib.Path) -> None:
+    source = tmp_path / "a.jpg"
+    _save_frames(source, "MPO")
+
+    result = imageconverter.convert_directory(tmp_path)
+
+    assert not result.events
+    assert result.success_count == 1
+    with PIL.Image.open(source) as image:
+        assert image.format == "JPEG"

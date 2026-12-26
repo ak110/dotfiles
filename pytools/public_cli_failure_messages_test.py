@@ -3,6 +3,7 @@ import pathlib
 import sys
 from typing import Any
 
+import PIL.Image
 import pytest
 
 from pytools import (
@@ -84,13 +85,8 @@ def test_image_failure_reports_actual_removal_and_safe_retry(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     source = tmp_path / "image.png"
-    source.write_bytes(b"input")
-
-    def fail_read(*args: Any, **kwargs: Any) -> Any:
-        del args, kwargs
-        raise OSError("read failed")
-
-    monkeypatch.setattr(imageconverter, "open_image_with_exif", fail_read)
+    PIL.Image.new("RGB", (8, 8)).save(source)
+    source.write_bytes(source.read_bytes()[:40])
     arguments = ["py-imageconverter", str(source)]
     if not remove_failed:
         arguments.append("--no-remove-failed")
@@ -101,7 +97,7 @@ def test_image_failure_reports_actual_removal_and_safe_retry(
     assert source.exists() is not remove_failed
     output = capsys.readouterr().out
     assert ("原本を削除" if remove_failed else "原本を保持") in output
-    assert "--no-remove-failed" in output
+    assert not remove_failed or "--no-remove-failed" in output
 
 
 @pytest.mark.parametrize("failure", ["decode", "import", "execution"])
