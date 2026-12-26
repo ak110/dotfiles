@@ -24,7 +24,6 @@ class TestReadiness:
         result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
 
         assert result.ready == ("awi.md",)
-        assert result.actionable_count == 1
 
     def test_startable_together_requires_every_prerequisite_in_inbox(self, tmp_path: pathlib.Path) -> None:
         repo = "github.com/example/repo"
@@ -68,7 +67,6 @@ class TestReadiness:
 
         assert before.cooldown_pending == ("cooldown.md",)
         assert before.ready == ("ready.md",)
-        assert before.actionable_count == 1
         assert boundary.ready == ("cooldown.md", "ready.md")
 
     @pytest.mark.parametrize("value", ["", "not-a-date", "2026-08-12T00:00:00", 123])
@@ -87,7 +85,6 @@ class TestReadiness:
 
         assert result.invalid_cooldowns == ("awi.md",)
         assert result.blocked == ("awi.md",)
-        assert result.actionable_count == 1
 
     def test_uwi_cooldown_is_invalid_instead_of_suppressing_user_decision(self, tmp_path: pathlib.Path) -> None:
         write_uwi(tmp_path, "uwi.md")
@@ -108,7 +105,6 @@ class TestReadiness:
 
         assert result.invalid_cooldowns == ("uwi.md",)
         assert not result.cooldown_pending
-        assert result.actionable_count == 1
 
     def test_readiness_and_serve_api_share_cooldown_applicability(self, tmp_path: pathlib.Path) -> None:
         deadline = "2099-01-02T00:00:10+00:00"
@@ -178,7 +174,6 @@ class TestReadiness:
             now=now + datetime.timedelta(days=3),
         )
 
-        assert pending.actionable_count == 0
         assert not pending.invalid_dependencies
         assert not pending.missing_dependencies
         assert not pending.self_dependencies
@@ -187,7 +182,6 @@ class TestReadiness:
         assert expired.missing_dependencies == ("missing.md",)
         assert expired.self_dependencies == ("self.md",)
         assert expired.cyclic_dependencies == ("cycle.md", "self.md")
-        assert expired.actionable_count == 4
 
     def test_legacy_confirmation_preserves_cooldown_and_dependency_checks(self, tmp_path: pathlib.Path) -> None:
         now = datetime.datetime(2026, 8, 12, tzinfo=datetime.UTC)
@@ -213,7 +207,6 @@ class TestReadiness:
         assert result.cooldown_pending == ("confirmed-cooldown.md",)
         assert result.invalid_cooldowns == ("required-broken.md",)
         assert result.missing_dependencies == ("required-broken.md",)
-        assert result.actionable_count == 4
         assert later.ready == ("confirmed-cooldown.md", "confirmed.md", "required.md", "typo.md")
         assert not warnings
         assert all("confirmation" not in entry for entry in entries)
@@ -227,8 +220,6 @@ class TestReadiness:
         result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
 
         assert result.frontmatter_broken == ("broken.md",)
-        assert result.frontmatter_broken_needs_uwi == ("broken.md",)
-        assert result.actionable_count == 1
         assert "other.md" not in (*result.ready, *result.blocked)
 
     def test_unanswered_uwi_blocks_explicit_dependency(self, tmp_path: pathlib.Path) -> None:
@@ -238,7 +229,6 @@ class TestReadiness:
         result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
 
         assert result.blocked == ("answer.md", "awi.md")
-        assert result.actionable_count == 0
 
     @pytest.mark.parametrize("multiple", [False, True])
     def test_uwi_answer_releases_candidates_in_same_snapshot(self, tmp_path: pathlib.Path, multiple: bool) -> None:
@@ -296,7 +286,6 @@ class TestReadiness:
 
         assert result.ready == ("approval.md", "report.md")
         assert result.internal_dependency_waits == ("approval-dependent.md", "report-dependent.md", "transitive-report.md")
-        assert result.actionable_count == 2
 
     def test_answered_uwi_does_not_satisfy_explicit_dependency_while_active(self, tmp_path: pathlib.Path) -> None:
         write_uwi(tmp_path, "answer.md", answer="回答済み")
@@ -306,13 +295,16 @@ class TestReadiness:
 
         assert result.ready == ("answer.md",)
         assert result.blocked == ("awi.md",)
-        assert result.actionable_count == 1
 
-    @pytest.mark.parametrize("relation", ["missing", "self", "cycle"])
+    @pytest.mark.parametrize(
+        ("relation", "reason"),
+        [("missing", "missing-dependency"), ("self", "self-dependency"), ("cycle", "cyclic-dependency")],
+    )
     def test_invalid_dependency_relationship_is_actionable_for_repair(
         self,
         tmp_path: pathlib.Path,
         relation: str,
+        reason: str,
     ) -> None:
         if relation == "missing":
             write_awi(tmp_path, "first.md", depends_on=("absent.md",))
@@ -324,7 +316,7 @@ class TestReadiness:
 
         result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
 
-        assert result.actionable_count >= 1
+        assert result.blocked_reasons["first.md"] == reason
         assert not result.ready
 
     def test_legacy_entry_dependency_remains_readable(self, tmp_path: pathlib.Path) -> None:
@@ -537,7 +529,6 @@ class TestReadiness:
         result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
 
         assert result.invalid_dependencies == ("awi.md",)
-        assert result.actionable_count == 1
         assert not result.ready
 
     def test_cross_repo_cycle_is_actionable_for_each_target_repo(self, tmp_path: pathlib.Path) -> None:
@@ -549,7 +540,6 @@ class TestReadiness:
 
         assert first.cyclic_dependencies == ("first.md",)
         assert second.cyclic_dependencies == ("second.md",)
-        assert first.actionable_count == second.actionable_count == 1
 
     def test_readiness_reads_each_fixed_entry_once(
         self,
@@ -591,7 +581,7 @@ def test_readiness_reuses_parsed_dependencies_and_terminal_metadata(
 ) -> None:
     notes = readiness_with_dependencies
     with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
+        acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None, archive_states=())) if snapshot else None
         _wi_readiness.calculate_readiness(
             notes, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
         )
@@ -603,7 +593,7 @@ def test_readiness_preserves_dependencies_and_cooldown_with_or_without_snapshot(
     readiness_with_dependencies: pathlib.Path, snapshot: bool
 ) -> None:
     notes = readiness_with_dependencies
-    acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
+    acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None, archive_states=())) if snapshot else None
     result = _wi_readiness.calculate_readiness(
         notes, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
     )

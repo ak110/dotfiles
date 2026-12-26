@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import os
 import pathlib
 import types
 import typing
@@ -71,7 +72,7 @@ def test_absent_root_keeps_the_recorded_creation_times(tmp_path: pathlib.Path, i
     root = tmp_path / "plans"
     root.mkdir()
     _plan(root, "plan.md", mtime=1_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     stored = json.loads(index_path.read_text(encoding="utf-8"))
     (root / "plan.md").unlink()
     root.rmdir()
@@ -89,7 +90,7 @@ def test_unreadable_index_is_not_overwritten(
     root = tmp_path / "plans"
     root.mkdir()
     _plan(root, "plan.md", mtime=1_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     stored = index_path.read_text(encoding="utf-8")
     _plan(root, "added.md", mtime=2_000.0)
     read_text = pathlib.Path.read_text
@@ -101,7 +102,7 @@ def test_unreadable_index_is_not_overwritten(
 
     with monkeypatch.context() as patch:
         patch.setattr(pathlib.Path, "read_text", denied)
-        assert len(plans_local_scan.list_files(root, "local-host")) == 2
+        assert len(plans_local_scan.scan_files(root, "local-host")[0]) == 2
 
     assert index_path.read_text(encoding="utf-8") == stored
 
@@ -112,7 +113,7 @@ def test_unchanged_rescan_does_not_rewrite_creation_time_index(
     root = tmp_path / "plans"
     root.mkdir()
     _plan(root, "plan.md", mtime=1_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     stored = index_path.read_text(encoding="utf-8")
     writes: list[object] = []
     original = plan_creation_times._write_index
@@ -123,12 +124,12 @@ def test_unchanged_rescan_does_not_rewrite_creation_time_index(
 
     monkeypatch.setattr(plan_creation_times, "_write_index", recording)
 
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     assert not writes
     assert index_path.read_text(encoding="utf-8") == stored
 
     _plan(root, "added.md", mtime=2_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     assert len(writes) == 1
 
 
@@ -491,21 +492,41 @@ def test_search_keeps_real_matches_when_a_candidate_disappears(monkeypatch, tmp_
     root = tmp_path
     (root / "wanted.md").write_text("match", encoding="utf-8")
     (root / "vanished.md").write_text("match", encoding="utf-8")
-    original = types.SimpleNamespace(read=pathlib.Path.read_text, walk=pathlib.Path.walk)
+    (root / "child").mkdir()
+    original = types.SimpleNamespace(read=pathlib.Path.read_text, scan=os.scandir)
 
     def read(path, **kwargs):
         if deleted == "file" and path.name == "vanished.md":
             raise FileNotFoundError("after stat")
         return original.read(path, **kwargs)
 
-    def walk_with_race(path, *, on_error=None, **kwargs):
-        if deleted == "directory" and path == root and on_error is not None:
-            on_error(FileNotFoundError("deleted child"))
-        yield from original.walk(path, on_error=on_error, **kwargs)
+    def scan_with_race(path):
+        if deleted == "directory" and pathlib.Path(path).name == "child":
+            raise FileNotFoundError("deleted child")
+        return original.scan(path)
 
     monkeypatch.setattr(pathlib.Path, "read_text", read)
-    monkeypatch.setattr(pathlib.Path, "walk", walk_with_race)
+    monkeypatch.setattr(plan_viewer_files.os, "scandir", scan_with_race)
     result = plan_viewer_files.search_root(root, "match", strict_io=True)
     assert "wanted.md" in result
     if deleted == "file":
         assert "vanished.md" not in result
+
+
+def test_strict_search_does_not_enter_dot_directories(monkeypatch, tmp_path):
+    (tmp_path / "wanted.md").write_text("match", encoding="utf-8")
+    for name in (".git", "unreadable"):
+        (tmp_path / name).mkdir()
+    refused = {".git"}
+    scan = os.scandir
+
+    def scan_with_refusal(path):
+        if pathlib.Path(path).name in refused:
+            raise PermissionError("denied")
+        return scan(path)
+
+    monkeypatch.setattr(plan_viewer_files.os, "scandir", scan_with_refusal)
+    assert plan_viewer_files.search_root(tmp_path, "match", strict_io=True) == {"wanted.md"}
+    refused.add("unreadable")
+    with pytest.raises(PermissionError):
+        plan_viewer_files.search_root(tmp_path, "match", strict_io=True)

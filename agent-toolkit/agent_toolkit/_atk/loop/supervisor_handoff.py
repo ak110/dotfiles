@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from agent_toolkit._atk import candidate_exclusions, launch_admission_port
 from agent_toolkit._atk.loop import (
     judgment,
+    merge_queue_worker,
     retention,
     scheduled_release,
     supervisor_limits,
@@ -566,6 +567,7 @@ class Handoffs(Wakes):
         if received := self._received_note():
             kept.append(pathlib.Path(received))
         kept += scheduled_release.open_records(self.directory)
+        kept += merge_queue_worker.open_records(self.directory)
         handoffs = self.directory / "handoffs"
         recent = orchestrator_identity.generations({"orchestrators": st.orchestrators[-2:]}, self.directory.parent.parent)
         kept += [handoffs / f"{name}.md" for row, names in recent for name in (row["session_id"], *names)]

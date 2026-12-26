@@ -151,6 +151,14 @@ def _runs_for_one_report() -> bool:
     )
 
 
+def resolve_run_skill_source(entry_type: str, source: str | None) -> str | None:
+    if entry_type == WI_TYPE_UWI and (
+        _runs_for_one_report() or (source is None and os.environ.get(run_skill_state.RUN_ID_ENV))
+    ):
+        return "run-skill"
+    return source
+
+
 def _result_scope(data: dict[str, object], scope: str | None, *, source: str | None) -> str | None:
     explicit = item_scope(data, scope)
     if explicit is not None or not os.environ.get(run_skill_state.RUN_ID_ENV) or item_source(data, source) != "run-skill":
@@ -519,8 +527,7 @@ def add_entries(
         )
     auto_marked: set[str] = set()
     dedicated = entry_type == WI_TYPE_UWI and _runs_for_one_report()
-    if dedicated or (entry_type == WI_TYPE_UWI and source is None and os.environ.get(run_skill_state.RUN_ID_ENV)):
-        source = "run-skill"
+    source = resolve_run_skill_source(entry_type, source)
     normalized_choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
         messages=messages,

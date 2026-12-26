@@ -41,6 +41,13 @@ def _enable() -> None:
     config.save_mutable_settings({"serve_auth": "true"})
 
 
+def test_service_change_still_requires_a_passkey(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config._loop_service, "saving", lambda _: pytest.fail("認証の確認前にサービスを変更した"))
+    with pytest.raises(ActionableError, match="登録されていない"):
+        config.save_mutable_settings({"process_loop_service": "true", "serve_auth": "true"})
+    assert not auth_store.enabled()
+
+
 def test_enabling_needs_a_passkey() -> None:
     with pytest.raises(ActionableError, match="登録されていない"):
         _enable()

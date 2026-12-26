@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import subprocess
@@ -10,19 +11,52 @@ import pytest
 
 from agent_toolkit._atk import lane_records, lane_worktree_cleanup, worktree_usage
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import (
-    _finalize_lane_for_cleanup,
-    _integration_args,
-    _integration_setup,
-)
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_template import LaneTemplate, _lane_tmp_path
+
+__all__ = ["_lane_tmp_path"]
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
-@pytest.fixture(name="idle_lane")
-def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
+@dataclasses.dataclass(frozen=True)
+class _Settled:
+    repo: pathlib.Path
+    path: pathlib.Path
+    worktree: pathlib.Path
+    branch: str
+    head: str
+
+
+@pytest.fixture(name="lane_template", scope="module")
+def _lane_template(tmp_path_factory: pytest.TempPathFactory) -> LaneTemplate[_Settled]:
+    return LaneTemplate(tmp_path_factory.mktemp("cleanup"))
+
+
+@pytest.fixture(name="settled")
+def _settled(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    lane_template: LaneTemplate[_Settled],
+) -> _Settled:
     monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setenv(lane_records.SESSION_ENV, "lane-test-session")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
+
+    def build() -> _Settled:
+        repo, record = _create(tmp_path, monkeypatch, capsys)
+        _integration_setup(tmp_path, monkeypatch, repo)
+        worktree = pathlib.Path(record["worktree"])
+        (worktree / ".gitignore").write_text("/generated/\n", encoding="utf-8")
+        (worktree / "feature.txt").write_text("取り込み済み", encoding="utf-8")
+        head = git_repository.commit_all(worktree, "統合対象")
+        code, result, err = _invoke(capsys, *_integration_args(record, repo, head))
+        assert code == 0 and result["phase"] == "finalized", err
+        return _Settled(repo, pathlib.Path(record["record_path"]), worktree, record["branch"], head)
+
+    return lane_template.prepare(build)
 
 
 @pytest.mark.parametrize("case", ["ignored", "late-ignored", "link", "pending", "live"])
@@ -30,21 +64,13 @@ def test_early_delete_discards_ignored_outputs_of_settled_lane(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    idle_lane: None,
+    settled: _Settled,
     case: str,
 ) -> None:
-    repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
-    worktree = pathlib.Path(record["worktree"])
-    (worktree / ".gitignore").write_text("/generated/\n", encoding="utf-8")
-    (worktree / "feature.txt").write_text("取り込み済み\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合対象")
-    code, result, err = _invoke(capsys, *_integration_args(record, repo, head))
-    assert code == 0 and result["phase"] == "finalized", err
+    worktree, path = settled.worktree, settled.path
     generated = worktree / "generated"
     (generated / "nested").mkdir(parents=True)
     (generated / "nested" / "output").write_bytes(b"generated")
-    path = pathlib.Path(record["record_path"])
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "keep.txt").write_bytes(b"outside")
@@ -84,18 +110,14 @@ def test_early_delete_discards_ignored_outputs_of_settled_lane(
 @pytest.mark.parametrize("name", ["feature.txt", "new.txt"])
 @pytest.mark.parametrize("at_git", [False, True])
 def test_early_delete_preserves_late_changes(
-    tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    idle_lane: None,
+    settled: _Settled,
     name: str,
     at_git: bool,
 ) -> None:
-    _repo, record, worktree, _head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み"
-    )
+    worktree, path = settled.worktree, settled.path
     marker = worktree / name
-    path = pathlib.Path(record["record_path"])
     remove = lane_worktree_cleanup.remove_registered_worktree
     eligibility = lane_worktree_cleanup.eligibility
     checks = 0
@@ -144,12 +166,9 @@ def test_early_delete_rejects_overrides(
 
 @pytest.mark.parametrize("guard", ["共有", "利用中", "削除手順", "フック", "照会失敗"])
 def test_early_delete_requires_exclusive_and_inspectable_worktree(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, guard: str
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settled: _Settled, guard: str
 ) -> None:
-    _repo, record, worktree, _head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み"
-    )
-    path = pathlib.Path(record["record_path"])
+    worktree, path = settled.worktree, settled.path
     saved = json.loads(path.read_text(encoding="utf-8"))
     if guard == "共有":
         lane_records.save(path.with_name("lane-02.json"), dict(saved, lane="lane-02"))
@@ -175,13 +194,10 @@ def test_early_delete_requires_exclusive_and_inspectable_worktree(
 
 @pytest.mark.parametrize("failure", ["ref", "retire"])
 def test_retry_early_delete_only_finishes_the_original_resources(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, failure: str
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settled: _Settled, failure: str
 ) -> None:
-    repo, record, worktree, head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み"
-    )
-    path = pathlib.Path(record["record_path"])
-    ref = f"refs/heads/{record['branch']}"
+    repo, worktree, path = settled.repo, settled.worktree, settled.path
+    ref = f"refs/heads/{settled.branch}"
     args = ("delete", "--early", "--record", str(path))
     git = lane_records.git
 
@@ -214,10 +230,10 @@ def test_retry_early_delete_only_finishes_the_original_resources(
     assert _invoke(capsys, *args)[0] == 1
     assert git_repository.git_output(repo, "rev-parse", ref) == replacement
     if failure == "ref":
-        git_repository.run_git(repo, "update-ref", ref, head, replacement)
+        git_repository.run_git(repo, "update-ref", ref, settled.head, replacement)
     else:
         git_repository.run_git(repo, "update-ref", "-d", ref, replacement)
     code, deleted, stderr = _invoke(capsys, *args)
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not path.exists() and not worktree.exists()
-    assert record["branch"] not in lane_records.branches(repo)
+    assert settled.branch not in lane_records.branches(repo)

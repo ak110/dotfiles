@@ -52,6 +52,7 @@ from agent_toolkit._common.agents_db_reads import (
     read,
     receivable,
     records_conversations,
+    requested_away,
     result_waiting,
     rows,
     rows_by_owner,
@@ -125,6 +126,7 @@ __all__ = [
     "event_log_path",
     "exists",
     "finish_turn",
+    "hand_over",
     "has_work",
     "held",
     "hold",
@@ -325,9 +327,11 @@ def post(
                     return previous["id"]
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
         if steward_after is not None and selected["state"] == "done":
-            connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
+            after = max(steward_after, selected["retry_at"] or 0.0)
+            connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (after, agent_id))
         if plugin_root is not None and selected["state"] == "done":
-            connection.execute("UPDATE agents SET plugin_root=? WHERE id=?", (plugin_root, agent_id))
+            _place(connection, agent_id, {"plugin_root": plugin_root})
+            _return_to(connection, agent_id, {"plugin_root": plugin_root})
         return insert_message(
             connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key
         )
@@ -357,11 +361,6 @@ def settle_unstarted(connection: sqlite3.Connection, request_id: str, error: Map
             body = json.loads(replacement["body"])
             if replacement["taken_by"] is not None or replacement["consumed_at"] is not None or body.get("stopping"):
                 return False
-            previous = body["previous"]
-            connection.execute(
-                "UPDATE agents SET caller=? WHERE id=?",
-                (json.dumps(previous["caller"], ensure_ascii=False), replacement["agent_id"]),
-            )
             _answer(connection, {replacement["id"]: {"error": error}})
             return True
         if agent(connection, agent_id) is None:
@@ -391,10 +390,12 @@ def take_over(
         parents = [agent(connection, parent) for parent in {row["parent_id"] for row in taken} - {None}]
         if any(parent is not None and working(connection, parent) for parent in parents):
             return None
-        connection.executemany(
-            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=? WHERE id=?",
-            [(owner_root, owner_writer, launcher, parent_id, row["id"]) for row in taken],
-        )
+        owner = {"owner_root": owner_root, "owner_writer": owner_writer, "launcher": launcher, "parent_id": parent_id}
+        away = requested_away(connection, launchers, agent_id, successor=parent_id)
+        for row in taken:
+            _place(connection, row["id"], owner)
+        for returning in {*away, *(row["id"] for row in taken)}:
+            _return_to(connection, returning, owner)
     return [row["id"] for row in taken]
 
 
@@ -511,7 +512,51 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
     return True
 
 
-def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any] | None) -> None:
+_OWNER = ("owner_root", "owner_writer", "launcher", "parent_id")
+
+
+def hand_over(connection: sqlite3.Connection, selected: sqlite3.Row, after: dict[str, str | None]) -> dict[str, str | None]:
+    """交代の受付で替えた列と元の値を依頼に残し、始まらなかった時に`_take_back_place`が同じ列を戻す。
+    pyfltr: allow-comment(連動先)
+    """
+    _place(connection, selected["id"], after)
+    return {name: selected[name] for name in (*after, "cwd")}
+
+
+def _return_to(connection: sqlite3.Connection, agent_id: str, columns: Mapping[str, str | None]) -> None:
+    """交代の受付の後に別の操作が替えた列は、交代が始まらなくても、その値に保つ。 pyfltr: allow-comment(判断の理由)"""
+    for request in open_requests(connection, agent_id):
+        body = json.loads(request["body"])
+        if request["kind"] == "replace" and (place := body.get("place")) is not None:
+            text = json.dumps({**body, "place": {**place, **columns}}, ensure_ascii=False)
+            connection.execute("UPDATE messages SET body=? WHERE id=?", (text, request["id"]))
+
+
+def _place(connection: sqlite3.Connection, agent_id: str, columns: Mapping[str, str | None]) -> None:
+    assignments = ", ".join(f"{name}=?" for name in columns)
+    connection.execute(f"UPDATE agents SET {assignments} WHERE id=?", (*columns.values(), agent_id))  # noqa: S608 -- 列名はコードが決める
+
+
+def _take_back_place(connection: sqlite3.Connection, request: sqlite3.Row) -> dict[str, str | None] | None:
+    body = json.loads(request["body"])
+    columns: dict[str, str | None] = {"caller": json.dumps(body["previous"]["caller"], ensure_ascii=False)}
+    if (place := body.get("place")) is None:
+        # 前のバージョンが受け付けた依頼は、元の値を持たない。 pyfltr: allow-comment(判断の理由)
+        _place(connection, request["agent_id"], columns)
+        return None
+    current = agent(connection, request["agent_id"])
+    assert current is not None
+    _place(connection, request["agent_id"], columns | place)
+    owner = {name: current[name] for name in _OWNER}
+    return owner if any(place[name] != owner[name] for name in _OWNER) else None
+
+
+def _report_failed_opening(
+    connection: sqlite3.Connection,
+    request: sqlite3.Row,
+    error: Mapping[str, Any] | None,
+    requester: Mapping[str, str | None] | None,
+) -> None:
     """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。
 
     止める依頼が残る時と、破棄に伴って断った時は、止めた側へ終わりを返すので知らせない。
@@ -525,13 +570,43 @@ def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row,
     if known or any(other["kind"] in STOPS for other in open_requests(connection, request["agent_id"])):
         return
     text = agents_replies.failed_opening_notice(request, error, stopped=stopped_after(connection, request))
+    recipient = request["agent_id"] if requester is None else _refused_agent(connection, request, error, requester)
     insert_message(
         connection,
-        request["agent_id"],
+        recipient,
         "notice",
         {"sent_at": now(), "body": text},
         dedup_key=_failed_opening_key(request),
     )
+
+
+def _refused_agent(
+    connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any], requester: Mapping[str, str | None]
+) -> str:
+    """担当は元の会話へ戻り、交代を頼んだ側の待機に入らない。
+    頼んだ側へは、失敗した起動と同じ、閉じた担当の知らせで届ける。 pyfltr: allow-comment(判断の理由)
+    """
+    selected = agent(connection, request["agent_id"])
+    assert selected is not None
+    refused, moment = new_agent_id(), now()
+    values = {
+        **requester,
+        "id": refused,
+        "cwd": selected["cwd"],
+        "caller": "{}",
+        "plugin_root": selected["plugin_root"],
+        "state": "closed",
+        "row": json.dumps({**json.loads(selected["row"]), "session_id": refused, "status": "starting"}, ensure_ascii=False),
+        "created_at": moment,
+        "updated_at": moment,
+    }
+    connection.execute(
+        f"INSERT INTO agents({', '.join(values)}) VALUES({', '.join('?' * len(values))})",  # noqa: S608 -- 列名はコードが決める
+        tuple(values.values()),
+    )
+    opening = insert_message(connection, refused, "start", {"reply_awaited": True})
+    _answer(connection, {opening: {"error": error}})
+    return refused
 
 
 def _failed_opening_key(request: sqlite3.Row) -> str:
@@ -556,7 +631,11 @@ def receive_failed_opening(connection: sqlite3.Connection, request_id: str, laun
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
     answers = dict(answers)
     for message_id, response in answers.items():
-        _report_failed_opening(connection, message(connection, message_id), response.get("error"))
+        request, error = message(connection, message_id), response.get("error")
+        failed = request["kind"] == "replace" and error is not None and "session_id" not in response
+        # 破棄で断った交代は、続ける会話がないので戻さない。 pyfltr: allow-comment(判断の理由)
+        requester = _take_back_place(connection, request) if failed and error.get("type") != "Closed" else None
+        _report_failed_opening(connection, request, error, requester)
         if _report_undelivered(connection, message_id, response):
             answers[message_id] = {**response, "reported": True}
     connection.executemany(
@@ -574,7 +653,7 @@ def update(
     synced: bool = True,
     **columns: Any,
 ) -> None:
-    allowed = {"state", "conv_id", "resume", "row", "engine_pid", "engine_start", "retry_at", "fail_count", "caller"}
+    allowed = {"state", "conv_id", "resume", "row", "cwd", "engine_pid", "engine_start", "retry_at", "fail_count", "caller"}
     if unknown := columns.keys() - allowed:
         raise ValueError(f"agentsにない列: {sorted(unknown)}")
     values = {
@@ -667,19 +746,18 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
             ).fetchall()
             if not open_requests(connection, row["id"])
         ]
+        logs = [conversation for row in removed for conversation in conversations(connection, row["id"])]
         for table, column in (("messages", "agent_id"), ("conversations", "agent_id"), ("agents", "id")):
             connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
         connection.execute(
             "DELETE FROM settings WHERE key GLOB ? AND json_extract(value, '$.at')<?", (f"{REFUSAL_PREFIX}*", limit)
         )
-    for row in removed:
-        files = [_lock_path(lock_name(row["id"]), state_root)]
-        if row["conv_id"] is not None:
-            files += [event_log_path(row["conv_id"], engine, state_root) for engine in ("agy", "opencode")]
-        for path in files:
-            with contextlib.suppress(OSError):
-                path.unlink(missing_ok=True)
+    files = [_lock_path(lock_name(row["id"]), state_root) for row in removed]
+    files += [event_log_path(conversation, engine, state_root) for conversation in logs for engine in ("agy", "opencode")]
+    for path in files:
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
 
 
 def set_setting(connection: sqlite3.Connection, key: str, value: str) -> None:

@@ -48,6 +48,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     user_output_invalid_reference,
 )
 lazy from agent_toolkit._hooks.notice_text import (
+    APPROVED_SETTING_CHANGE,
     SHELL_BLOCK_NOT_EXECUTED_NOTICE,
     USER_OUTPUT_CONFLICTING_BODY,
     USER_OUTPUT_MAIN_ONLY,
@@ -78,9 +79,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_backup import _warn_backup_copy_outside_temp
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     check_shared_stash_creation,
-    commit_input_unchanged_by_options,
     duplicate_autosquash_subject,
-    static_commit_body_safe,
 )
 lazy from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
@@ -277,7 +276,7 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
         return dataclasses.replace(
             shell,
             allow=not powershell and setting_changes.is_plain(command),
-            context="接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。",
+            context=_llm_notice(APPROVED_SETTING_CHANGE),
         )
     # Antigravityのフックは確認を出す応答を持たない。確認に答える人がいない実行は、`atk config`が断る。
     # pyfltr: allow-comment(外部制約)
@@ -308,19 +307,11 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         if block:
             return Decision(block=notice)
         warnings.append(notice)
-    messages = tuple(_git_commit_messages(command, cwd=cwd))
     hook_installed = not is_antigravity_payload(payload) and commit_hook_environment.commit_hook_installed(is_codex=is_codex)
-    if (
-        messages
-        and (
-            not hook_installed
-            or commit_input_unchanged_by_options(command)
-            and not any(line.startswith("#") for message in messages for line in message.splitlines())
-            and static_commit_body_safe(command, cwd)
-        )
-        and (warning := _git_commit_warning(messages))
-    ):
-        warnings.append(warning)
+    if not hook_installed:
+        messages = tuple(_git_commit_messages(command, cwd=cwd))
+        if messages and (warning := _git_commit_warning(messages)):
+            warnings.append(warning)
     if output_loss := _check_bash_atk_output_loss(command, is_claude=not is_codex and not is_antigravity_payload(payload)):
         warnings.append(output_loss)
     for check in (

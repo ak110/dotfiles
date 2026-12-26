@@ -570,8 +570,7 @@
           "judgment_known": true,
           "reason": null,
           "failures": [],
-          "actions": {"スーパーバイザーの停止": false, "オーケストレーターの停止": false, "検証枠の飽和": false, "CPUの飽和": false, "交代の多発": false, "残りが減らない": true},
-          "boundary_ready": null
+          "actions": {"スーパーバイザーの停止": false, "オーケストレーターの停止": false, "検証枠の飽和": false, "CPUの飽和": false, "交代の多発": false, "残りが減らない": true}
         },
         "/api/process-loop/reports": {
           "host": null,

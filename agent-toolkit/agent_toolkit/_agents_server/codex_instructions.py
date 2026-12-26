@@ -4,7 +4,6 @@ import dataclasses
 import datetime
 import functools
 import json
-import logging
 import re
 import typing
 import uuid
@@ -22,6 +21,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     cli_runtime_instructions,
     launch_prompt,
     python_runtime_instructions,
+    user_rules,
 )
 from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._atk import codex_connection, config_resolution
@@ -32,8 +32,6 @@ from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_mes
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
-
-_LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
 _BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([^"]*)"')
@@ -120,19 +118,10 @@ def _embedded_rule_paths() -> set[str]:
 
 
 def _user_rules_instructions() -> str:
-    rules_dir = _host_homes.claude_config_dir() / "rules"
-    if not rules_dir.is_dir():
-        return ""
     embedded = _embedded_rule_paths()
     sections: list[str] = []
-    for path in sorted(rules_dir.rglob("*.md")):
-        if not path.is_file() or path.is_relative_to(rules_dir / "agent-toolkit"):
-            continue
-        try:
-            body = path.read_text(encoding="utf-8").rstrip("\n")
-        except (OSError, UnicodeError) as exc:
-            _LOG.warning("ユーザー規範を読めないため委譲先へ渡しません: path=%s error=%s", path, exc)
-            continue
+    for path, text in user_rules(_host_homes.claude_config_dir()):
+        body = text.rstrip("\n")
         first_line = body.split("\n", 1)[0]
         match = _BOUNDARY_PATH_PATTERN.match(first_line)
         if match is not None and match.group(1) in embedded:

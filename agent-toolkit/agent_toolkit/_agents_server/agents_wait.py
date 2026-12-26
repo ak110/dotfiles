@@ -34,6 +34,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import managed_temp as _managed_temp
+from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     agents_capacity,
@@ -45,7 +46,7 @@ from agent_toolkit._common import (
     status_reader,
 )
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
 lazy from agent_toolkit._agents_server import agents_wait_changes
 
@@ -151,7 +152,7 @@ def _activity_summary(sessions: Iterable[RunningSession]) -> session_listing.Act
 
 def fail(message: str, code: WaitExit, *, next_action: str, session_id: str | None = None) -> int:
     _LOG.info("wait_return reason=abnormal code=%d session_id=%s", code, session_id or "none")
-    report_failure(message, next_action=next_action)
+    outcome.report_failure(message, next_action=next_action)
     return code
 
 
@@ -160,6 +161,7 @@ def wait_for_result(
     environment: Mapping[str, str] | None = None,
     state_root: pathlib.Path | None = None,
     root_session_id: str | None = None,
+    requested_id: str | None = None,
     deadline: float | None = None,
     receipt: pathlib.Path | None = None,
 ) -> int:
@@ -196,6 +198,20 @@ def wait_for_result(
     if target_error is not None:
         message, code, next_action = target_error
         return fail(message, code, next_action=next_action)
+    if (
+        requested_id is not None
+        and requested_id not in origins
+        and requested_id not in route.runner_targets()
+        and all(entry["session_id"] != requested_id for entry in released_interruptions)
+    ):
+        message = f"この会話の待機対象に含まれない担当のID: {requested_id}"
+        if released_interruptions:
+            message += "; " + wait_summary.interrupted_targets_text(released_interruptions)
+        return fail(
+            message,
+            WaitExit.USAGE,
+            next_action="担当のIDを確かめるか、IDを省いて`atk agents wait`で全担当を待つ",
+        )
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
     if (

@@ -11,7 +11,7 @@ import typing
 
 from agent_toolkit._atk import public_model_prices, session_record_format
 from agent_toolkit._atk.serve import session_costs as _session_costs
-from agent_toolkit._atk.serve import session_parents, session_watch
+from agent_toolkit._atk.serve import session_watch
 from agent_toolkit._atk.serve.sessions_events import deliver_refresh, schedule_delivery
 from agent_toolkit._atk.serve.sessions_models import (
     DETAIL_CACHE_ENTRIES,
@@ -36,6 +36,7 @@ from agent_toolkit._common import (
     session_cost_records,
     session_cost_slim,
     session_launchers,
+    session_parents,
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.session_record_paths import codex_record_roots, read_codex_record

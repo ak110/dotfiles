@@ -102,6 +102,29 @@ def test_result_is_created_once_per_turn(tmp_path: pathlib.Path) -> None:
         assert agents_db.pending_reports(connection, ["a2-one"]) == []
 
 
+@pytest.mark.parametrize("kind", agents_db.REQUESTS)
+def test_done_agent_with_request_is_runnable(tmp_path, kind):
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        agents_db.answer(connection, start, {})
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        agents_db.post(connection, "a2-one", kind, {}, steward_after=10)
+        assert bool(agents_db.runnable(connection, 5)) is (kind in ("interrupt", "close"))
+        assert [row["id"] for row in agents_db.runnable(connection, 10)] == ["a2-one"]
+
+
+@pytest.mark.parametrize("first", ["send", "effort"])
+def test_effort_and_send_preserve_direct_launch_grace(tmp_path, first):
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        agents_db.answer(connection, start, {})
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        for kind in (first, "send" if first == "effort" else "effort"):
+            agents_db.post(connection, "a2-one", kind, {}, steward_after=120 if kind == "send" else 10)
+        assert not agents_db.runnable(connection, 10)
+        assert [row["id"] for row in agents_db.runnable(connection, 120)] == ["a2-one"]
+
+
 def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.Path) -> None:
     with agents_db.connect(tmp_path) as connection:
         for agent_id, send_first in (("a2-before", True), ("a2-after", False)):
@@ -164,16 +187,109 @@ def test_prune_removes_only_agents_finished_long_ago(tmp_path: pathlib.Path) -> 
         agents_db.post(connection, "a2-asked", "send", {"prompt": "続けて"})
         connection.execute("UPDATE agents SET updated_at='2020-01-01T00:00:00+09:00' WHERE id<>'a2-new'")
         connection.execute("UPDATE agents SET conv_id=id")
+        connection.executemany(
+            "INSERT INTO conversations(conv_id, agent_id) VALUES(?,?)",
+            [("replaced", "a2-old"), ("a2-old", "a2-old"), ("kept", "a2-new"), ("a2-new", "a2-new")],
+        )
         logs = {
-            agent_id: agents_db.event_log_path(agent_id, "opencode", tmp_path) for agent_id in ("a2-old", "a2-asked", "a2-new")
+            conversation: agents_db.event_log_path(conversation, engine, tmp_path)
+            for engine, names in {"opencode": ("a2-old", "a2-asked", "a2-new"), "agy": ("replaced", "kept")}.items()
+            for conversation in names
         }
         for path in logs.values():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
         agents_db.prune(connection, tmp_path)
-        assert [agent_id for agent_id, path in logs.items() if path.exists()] == ["a2-asked", "a2-new"]
+        assert [agent_id for agent_id, path in logs.items() if path.exists()] == ["a2-asked", "a2-new", "kept"]
         assert {row["id"] for row in connection.execute("SELECT id FROM agents")} == {"a2-asked", "a2-new", "a2-open"}
         assert connection.execute("SELECT 1 FROM messages WHERE agent_id='a2-old'").fetchone() is None
+
+
+_OTHER: dict[str, Any] = {
+    "owner_root": "other",
+    "owner_writer": "other.json",
+    "launcher": "other",
+    "parent_id": "a2-parent",
+    "plugin_root": "/next",
+}
+
+
+def _handed_over(connection: sqlite3.Connection, request_id: str, *, awaited: bool = False) -> int:
+    agents_db.answer(connection, _create(connection), {})
+    agents_db.update(connection, "a2-one", state="done", conv_id="before", resume={})
+    message_id = agents_replacement.request_replacement(
+        connection, "a2-one", {"reply_awaited": awaited}, caller={"environment": {}}, request_id=request_id, **_OTHER
+    )
+    assert message_id is not None
+    return message_id
+
+
+def _placed(connection: sqlite3.Connection, agent_id: str = "a2-one") -> dict[str, str | None]:
+    selected = agents_db.agent(connection, agent_id)
+    assert selected is not None
+    return {name: selected[name] for name in (*_OTHER, "cwd")}
+
+
+@pytest.mark.parametrize("awaited", [False, True])
+def test_a_refused_replacement_returns_the_agent_and_tells_the_requester(tmp_path: pathlib.Path, awaited: bool) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        before = {**_OTHER, "owner_root": "root", "owner_writer": "root.json", "launcher": "launcher", "parent_id": None}
+        before |= {"plugin_root": "/plugin", "cwd": "/work"}
+        message_id = _handed_over(connection, "request", awaited=awaited)
+        assert _placed(connection) == {**_OTHER, "cwd": "/work"}
+        agents_db.update(connection, "a2-one", cwd="/moved")
+        agents_db.answer(connection, message_id, {"error": {"message": "始められない"}})
+        assert _placed(connection) == before
+        assert agents_db.awaited_agents("root", "root.json", None, tmp_path, parent=None) == []
+        told = agents_db.awaited_agents("other", "other.json", None, tmp_path, parent="a2-parent")
+        assert len(told) == (0 if awaited else 1)
+        for agent_id in told:
+            (notice,) = agents_db.pending_reports(connection, [agent_id])
+            assert "受け付けた交代が失敗し" in json.loads(notice["body"])["body"]
+            assert (agents_db.read(agent_id, tmp_path) or {})["status"] == "failed"
+            agents_db.consume(connection, [notice["id"]])
+            assert agents_db.awaited_agents("other", "other.json", None, tmp_path, parent="a2-parent") == []
+
+
+def test_a_refused_replacement_keeps_an_owner_that_took_over_meanwhile(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        message_id = _handed_over(connection, "request")
+        successor = {"owner_root": "next", "owner_writer": "next.json", "launcher": "next", "parent_id": None}
+        connection.execute("UPDATE agents SET parent_id=NULL")
+        assert agents_db.take_over(connection, ["other"], **successor) == ["a2-one"]
+        agents_db.answer(connection, message_id, {"error": {"message": "始められない"}})
+        assert _placed(connection) == {**successor, "plugin_root": "/plugin", "cwd": "/work"}
+        assert agents_db.awaited_agents("next", "next.json", None, tmp_path, parent=None) == ["a2-one"]
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_a_refused_replacement_stays_with_a_requester_that_took_over_its_predecessor(
+    tmp_path: pathlib.Path, named: bool
+) -> None:
+    requester = {name: _OTHER[name] for name in ("owner_root", "owner_writer", "launcher", "parent_id")}
+    with agents_db.connect(tmp_path) as connection:
+        message_id = _handed_over(connection, "request")
+        agents_db.take_over(connection, ["launcher"], "a2-one" if named else None, **requester)
+        agents_db.answer(connection, message_id, {"error": {"message": "始められない"}})
+        assert _placed(connection) == {**requester, "plugin_root": "/plugin", "cwd": "/work"}
+        assert agents_db.awaited_agents("other", "other.json", None, tmp_path, parent="a2-parent") == ["a2-one"]
+
+
+def test_a_refused_replacement_keeps_the_version_a_later_message_needs(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        message_id = _handed_over(connection, "request")
+        agents_db.post(connection, "a2-one", "send", {"prompt": "続けて"}, plugin_root=_OTHER["plugin_root"])
+        agents_db.answer(connection, message_id, {"error": {"message": "始められない"}})
+        assert _placed(connection)["plugin_root"] == _OTHER["plugin_root"]
+
+
+def test_a_replacement_requested_by_an_older_version_is_still_refused(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        message_id = _handed_over(connection, "request")
+        connection.execute("UPDATE messages SET body=json_remove(body, '$.place') WHERE id=?", (message_id,))
+        agents_db.answer(connection, message_id, {"error": {"message": "始められない"}})
+        assert _placed(connection) == {**_OTHER, "cwd": "/work"}
+        assert len(agents_db.pending_reports(connection, ["a2-one"])) == 1
 
 
 def test_failed_transaction_leaves_no_change(tmp_path: pathlib.Path) -> None:

@@ -18,7 +18,7 @@ from agent_toolkit._atk import (
     config_usage,
 )
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
+from agent_toolkit._common import codex_fast_mode, env_values, state_paths, usage_settings
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
@@ -30,6 +30,26 @@ from agent_toolkit._testing.config_support import (
 from agent_toolkit._testing.user_directories import replace_user_directories
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
+
+
+def test_load_config_skips_damaged_settings(tmp_path):
+    path = _write_config(tmp_path, {next(iter(env_values.GEMINI_KEYS)): env_values.OBFUSCATED_PREFIX + "x"})
+    assert config_settings.load_config() == {}
+    path.write_bytes(b"\xff")
+    assert config_settings.load_config() == {}
+
+
+def test_connection_check_uses_only_host_settings(tmp_path, monkeypatch):
+    path = tmp_path / "broken.json"
+    path.write_bytes(b"\xff")
+    monkeypatch.setattr(config_settings, "shared_settings_path", lambda **kwargs: path)
+    key = "codex_payg_provider"
+    assert not config_resolution.connections_configured("codex")
+    monkeypatch.setenv(config_settings.config_env_name(key), "example")
+    assert config_resolution.connections_configured("codex")
+    monkeypatch.delenv(config_settings.config_env_name(key))
+    _write_config(tmp_path, {key: "example"})
+    assert config_resolution.connections_configured("codex")
 
 
 def test_shared_config_reaches_second_clone_and_local_duplicate_moves_to_shared(tmp_path, monkeypatch, capsys):

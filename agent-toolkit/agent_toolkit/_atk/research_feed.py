@@ -225,6 +225,7 @@ def _x_page(
 
 
 _X_LIMIT_REASON = "投稿の読取の件数上限に達したため読まなかった"
+_X_WINDOW_REASON = "検索APIは直近7日だけを読めるため、それより前の分は読めなかった"
 _X_PARTIAL_REASON = "投稿の読取の件数上限か1回の取得の範囲に達し、古い側の投稿を次回へ読み残した"
 
 
@@ -239,7 +240,7 @@ def _x_lower(lower: dict[str, str], *, search: bool, now: datetime.datetime) -> 
     )
     if start >= floor:
         return lower, ""
-    return {"start_time": api_time_text(floor)}, "検索APIは直近7日だけを読めるため、それより前の分は読めなかった"
+    return {"start_time": api_time_text(floor)}, _X_WINDOW_REASON
 
 
 def _read_x_source(
@@ -260,7 +261,10 @@ def _read_x_source(
     gap = state["gaps"].get(source)
     items: list[_SourceItem] = []
     reasons: list[str] = []
-    if gap:
+    if gap and search and _x_time(gap["until_id"]) <= now - X_SEARCH_WINDOW:
+        reasons.append(_X_WINDOW_REASON)
+        gap = None
+    elif gap:
         lower, note = _x_lower({key: gap[key] for key in ("since_id", "start_time") if key in gap}, search=search, now=now)
         reasons += [note] if note else []
         page = _x_page(
@@ -283,7 +287,8 @@ def _read_x_source(
         {"since_id": position} if position else {"start_time": api_time_text(now - datetime.timedelta(days=INITIAL_DAYS))}
     )
     lower, note = _x_lower(lower_value, search=search, now=now)
-    reasons += [note] if note else []
+    if note and note not in reasons:
+        reasons.append(note)
     try:
         page = _x_page(fetch, token, url, {**params, **lower}, available=post_limit - len(items), minimum=minimum, link=link)
     except SourceError as error:

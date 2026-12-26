@@ -367,19 +367,16 @@ def resolve_payload(session_id: str, payload: Any) -> SessionResolution:
             return pending
     if payload["terminal"]:
         interruption = payload.get("interruption")
-        return with_resume_claim(
-            payload,
-            SessionResolution(
-                Resolution.TERMINAL,
-                info,
-                interruption=interruption if interruption in INTERRUPTION_MESSAGES else None,
-                server_instance=instance,
-                recorded_turn_seq=recorded_turn(payload),
-                interrupted_turns=turns,
-                owner_process=owner,
-                executor_processes=executors,
-                owner_root_session_id=owner_root,
-            ),
+        return SessionResolution(
+            Resolution.TERMINAL,
+            info,
+            interruption=interruption if interruption in INTERRUPTION_MESSAGES else None,
+            server_instance=instance,
+            recorded_turn_seq=recorded_turn(payload),
+            interrupted_turns=turns,
+            owner_process=owner,
+            executor_processes=executors,
+            owner_root_session_id=owner_root,
         )
     alive = [process for process in processes if process.exists() or reclaim_records.pending(process.pid, process.create_time)]
     if processes and not alive:

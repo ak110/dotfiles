@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit import hook
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks import antigravity, host, notice, notice_render, rules_context, work_contract
+from agent_toolkit._hooks import antigravity, host, notice, notice_render, rules_context, stop, transcript_scan, work_contract
 from agent_toolkit._hooks.antigravity import _Response
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._hooks.pretooluse.decision import Decision
@@ -183,6 +183,21 @@ def test_real_stop_allows_response_with_language_warning(
     assert result["decision"] == "allow"
     assert not session_state.read_state(raw["conversationId"]).get(antigravity.STOP_CONTINUING)
     assert _run({**raw, "terminationReason": "USER_CANCELED"}, "Stop", capsys) == {"decision": "allow"}
+
+
+def test_real_stop_skips_claude_code_only_waits_and_requests(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = _payload(tmp_path, terminationReason="NO_TOOL_CALL")
+    pathlib.Path(raw["transcriptPath"]).write_text(
+        json.dumps({"type": "PLANNER_RESPONSE", "step_index": 1, "content": "完了した。"}), encoding="utf-8"
+    )
+    claude_code_only = []
+    monkeypatch.setattr(transcript_scan, "wait_for_end_turn", lambda *_args, **_kwargs: claude_code_only.append("wait"))
+    for name in ("cleanup", "enqueue"):
+        monkeypatch.setattr(stop, name, lambda *_args, _name=name: claude_code_only.append(_name))
+    assert _run(raw, "Stop", capsys)["decision"] == "allow"
+    assert not claude_code_only
 
 
 @pytest.mark.parametrize("reason", ["NO_TOOL_CALL", "USER_CANCELED", "ERROR", "MAX_TOKEN_BUDGET_EXCEEDED"])

@@ -253,6 +253,9 @@ def _required_arguments(parser: argparse.ArgumentParser) -> tuple[list[str], arg
             continue
         action = group._group_actions[0]
         value = _sample_value(action)
+        if not action.option_strings:
+            arguments.append(value)
+            continue
         option = next(option for option in action.option_strings if option.startswith("--"))
         arguments.extend((option, value))
     return arguments, parser
@@ -403,6 +406,15 @@ def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     assert limit.is_integer()
     assert f"{int(limit)}秒" in description
     assert "240秒" not in description
+
+
+def test_exit_session_help_describes_cleanup_and_both_exit_modes(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main(["agents-exit-session", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "再開" not in help_text
+    for term in ("Function hooks", "/exit", "Claude Code", "Codex", "Antigravity CLI", "PID", "レーン", "回収", "--repo"):
+        assert term in help_text
 
 
 def test_agents_wait_help_lists_every_supported_exit_code(capsys: pytest.CaptureFixture[str]) -> None:
@@ -560,13 +572,7 @@ def test_help_distinguishes_incomplete_results(command, details, capsys):
 
 # test-copy-contract: 対象外の全リーフで実際のヘルプを表示し、結果区分ごとの従来の出力先と接頭辞の案内を保つ。
 def test_other_result_lines_are_unchanged():
-    special = {
-        "atk lane delete",
-        "atk lane submit",
-        "atk run-skill",
-        "atk trial-worktree create",
-        "atk trial-worktree finish",
-    }
+    special = _outcome.NONZERO_RESULT_HELP.keys() | _outcome.SUCCESS_RESULT_HELP.keys()
     failure = "非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
     parsers = {command: parser for command, parser, _ in _walk_commands()}
     for command in _outcome.VALUE_OUTPUT_COMMANDS - special:
@@ -575,6 +581,55 @@ def test_other_result_lines_are_unchanged():
     for command in _outcome.STATE_CHANGE_COMMANDS - special:
         text = " ".join(parsers[command].format_help().split())
         assert "状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。" + failure in text, command
+
+
+# test-copy-contract: 失敗を標準出力だけに書く操作を実際に失敗させ、出力先がヘルプの案内と一致することを見る。
+@pytest.mark.parametrize(
+    "arguments", [["agents", "kill", "missing"], ["agents", "stop", "missing"], ["agents", "start", "--role", "missing", "x"]]
+)
+def test_agent_operation_failure_goes_where_the_help_says(
+    arguments: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "help-contract")
+    with pytest.raises(SystemExit) as failed:
+        atk.main(arguments)
+    output = capsys.readouterr()
+    assert failed.value.code == 1
+    assert "\n次の操作: " in output.out and "失敗: " not in output.err
+    with pytest.raises(SystemExit, match="0"):
+        atk.main([*arguments[:2], "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "終了1で、標準出力に理由と`次の操作: `の行を書く" in text and "非0で終了する実行は" not in text
+
+
+# test-copy-contract: 接頭辞のある失敗の行を案内する操作を実際に失敗させ、標準エラーの1行目が案内と一致することを見る。
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["agents", "show", "missing"],
+        ["agents", "logs", "missing"],
+        ["agents", "notify", "--body", " "],
+        ["agents", "effort", "up", "missing"],
+        ["agents", "wait"],
+    ],
+)
+def test_agent_view_failure_starts_with_the_documented_prefix(
+    arguments: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "help-contract")
+    with pytest.raises(SystemExit) as failed:
+        atk.main(arguments)
+    output = capsys.readouterr()
+    assert failed.value.code != 0 and not output.out
+    assert output.err.startswith("失敗: ") and "\n次の操作: " in output.err
+
+
+# test-copy-contract: 全コマンドの実際のヘルプを組み立て、手書きの説明と自動の案内が同じ文を重ねて出さないことを見る。
+def test_result_lines_are_shown_once() -> None:
+    for command, parser, _summary in _walk_commands():
+        text = " ".join(parser.format_help().split())
+        for line in ("非0で終了する実行は標準エラーへ", "状態変更が成立した実行は", "成功行は書かない。"):
+            assert text.count(line) <= 1, (command, line)
 
 
 @pytest.mark.parametrize(

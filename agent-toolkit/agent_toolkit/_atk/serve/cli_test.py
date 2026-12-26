@@ -1,13 +1,10 @@
 import asyncio
-import binascii
 import contextlib
 import logging
 import pathlib
 import signal
-import struct
 import subprocess
 import typing
-import zlib
 
 import hypercorn.asyncio
 import hypercorn.config
@@ -22,7 +19,7 @@ from agent_toolkit._atk.serve import assets, runtime, state
 from agent_toolkit._atk.serve import cli as serve
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import views as serve_plan_views
-from agent_toolkit._testing.serve_cli_support import _unused_local_port
+from agent_toolkit._testing.serve_support import _bind_target, _held_port
 
 
 @pytest.mark.parametrize("length", [6, 3, None], ids=["incomplete", "complete", "sse"])
@@ -47,54 +44,54 @@ async def test_serve_finishes_or_aborts_stream_according_to_http_body_length(
         await asyncio.Future()
 
     shutdown = asyncio.Event()
-    port = _unused_local_port()
-    server_config = hypercorn.config.Config()
-    server_config.bind = [f"127.0.0.1:{port}"]
-    server_config.errorlog = logging.getLogger("isolated_http_shutdown")
-    server_config.graceful_timeout = 1
-    app = typing.cast("ASGIFramework", runtime.ShutdownAwareAsgi(stream_response, shutdown))
-    server = asyncio.create_task(hypercorn.asyncio.serve(app, server_config, shutdown_trigger=shutdown.wait))
-    writer: asyncio.StreamWriter | None = None
-    try:
-        while True:
-            try:
-                reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                break
-            except OSError:
-                await asyncio.sleep(0.01)
-        writer.write(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-        await writer.drain()
-        headers = await reader.readuntil(b"\r\n\r\n")
-        assert headers.startswith(b"HTTP/1.1 200")
-        if length is None:
-            assert b"transfer-encoding: chunked" in headers.lower()
-            assert int(await reader.readline(), 16) == len(body)
-        else:
-            assert f"content-length: {length}\r\n".encode() in headers.lower()
-        assert await reader.readexactly(len(body)) == body
-        if length is None:
-            assert await reader.readexactly(2) == b"\r\n"
-        started = asyncio.get_running_loop().time()
-        shutdown.set()
-        if length is None:
-            assert await reader.read() == b"0\r\n\r\n"
-        elif length > len(body):
-            with pytest.raises(asyncio.IncompleteReadError) as result:
-                await reader.readexactly(length - len(body))
-            assert result.value.partial == b""
-        else:
-            assert await reader.read() == b""
-        await server
-        assert asyncio.get_running_loop().time() - started < 3
-        assert "Too little data for declared Content-Length" not in caplog.text
-    finally:
-        if writer is not None:
-            writer.close()
-            await writer.wait_closed()
-        if not server.done():
-            server.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await server
+    with _held_port() as (held, port):
+        server_config = hypercorn.config.Config()
+        server_config.bind = [_bind_target(held)]
+        server_config.errorlog = logging.getLogger("isolated_http_shutdown")
+        server_config.graceful_timeout = 1
+        app = typing.cast("ASGIFramework", runtime.ShutdownAwareAsgi(stream_response, shutdown))
+        server = asyncio.create_task(hypercorn.asyncio.serve(app, server_config, shutdown_trigger=shutdown.wait))
+        writer: asyncio.StreamWriter | None = None
+        try:
+            while True:
+                try:
+                    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                    break
+                except OSError:
+                    await asyncio.sleep(0.01)
+            writer.write(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            await writer.drain()
+            headers = await reader.readuntil(b"\r\n\r\n")
+            assert headers.startswith(b"HTTP/1.1 200")
+            if length is None:
+                assert b"transfer-encoding: chunked" in headers.lower()
+                assert int(await reader.readline(), 16) == len(body)
+            else:
+                assert f"content-length: {length}\r\n".encode() in headers.lower()
+            assert await reader.readexactly(len(body)) == body
+            if length is None:
+                assert await reader.readexactly(2) == b"\r\n"
+            started = asyncio.get_running_loop().time()
+            shutdown.set()
+            if length is None:
+                assert await reader.read() == b"0\r\n\r\n"
+            elif length > len(body):
+                with pytest.raises(asyncio.IncompleteReadError) as result:
+                    await reader.readexactly(length - len(body))
+                assert result.value.partial == b""
+            else:
+                assert await reader.read() == b""
+            await server
+            assert asyncio.get_running_loop().time() - started < 3
+            assert "Too little data for declared Content-Length" not in caplog.text
+        finally:
+            if writer is not None:
+                writer.close()
+                await writer.wait_closed()
+            if not server.done():
+                server.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await server
 
 
 def test_config_precedence_and_platform_ports(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -147,39 +144,6 @@ async def test_manifest_declares_svg_icon(tmp_path: pathlib.Path) -> None:
         ],
     }
 
-    for size in (192, 512):
-        response = await client.get(f"/static/icon-{size}.png")
-        body = await response.get_data()
-        assert isinstance(body, bytes)
-        assert response.content_type == "image/png"
-        assert body.startswith(b"\x89PNG\r\n\x1a\n")
-        assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
-
-        offset = 8
-        chunks: list[tuple[bytes, bytes]] = []
-        while offset < len(body):
-            length = struct.unpack_from(">I", body, offset)[0]
-            chunk_type = body[offset + 4 : offset + 8]
-            chunk_data = body[offset + 8 : offset + 8 + length]
-            stored_crc = struct.unpack_from(">I", body, offset + 8 + length)[0]
-            assert binascii.crc32(chunk_type + chunk_data) & 0xFFFFFFFF == stored_crc
-            chunks.append((chunk_type, chunk_data))
-            offset += 12 + length
-        assert offset == len(body)
-        assert [chunk_type for chunk_type, _ in chunks] == [b"IHDR", b"IDAT", b"IEND"]
-
-        width, height, bit_depth, color_type, compression, filtering, interlace = struct.unpack(
-            ">IIBBBBB",
-            chunks[0][1],
-        )
-        assert (width, height) == (size, size)
-        assert (bit_depth, color_type, compression, filtering, interlace) == (8, 6, 0, 0, 0)
-        raw = zlib.decompress(b"".join(data for chunk_type, data in chunks if chunk_type == b"IDAT"))
-        row_size = 1 + size * 4
-        assert len(raw) == size * row_size
-        for row_start in range(0, len(raw), row_size):
-            assert raw[row_start] in range(5)
-
 
 @pytest.mark.parametrize("follow", [False, True])
 def test_serve_logs_reads_atk_serve_journal(monkeypatch: pytest.MonkeyPatch, follow: bool) -> None:
@@ -228,35 +192,35 @@ async def test_serve_stops_promptly_while_slow_request_is_in_progress(
 
     monkeypatch.setattr(loop, "add_signal_handler", add_signal_handler)
     monkeypatch.setattr(serve.stop_report, "arm", lambda _loop: None)
-    port = _unused_local_port()
-    server = asyncio.create_task(serve._serve(tmp_path, config.ServeConfig("127.0.0.1", port)))
-    writer: asyncio.StreamWriter | None = None
-    try:
-        reader: asyncio.StreamReader | None = None
-        for _ in range(200):
-            try:
-                reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                break
-            except OSError:
-                await asyncio.sleep(0.05)
-        assert reader is not None and writer is not None
-        writer.write(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
-        await writer.drain()
-        await request_started.wait()
+    with _held_port() as (held, port):
+        server = asyncio.create_task(serve._serve(tmp_path, config.ServeConfig("127.0.0.1", port), bind=_bind_target(held)))
+        writer: asyncio.StreamWriter | None = None
+        try:
+            reader: asyncio.StreamReader | None = None
+            for _ in range(200):
+                try:
+                    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                    break
+                except OSError:
+                    await asyncio.sleep(0.05)
+            assert reader is not None and writer is not None
+            writer.write(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+            await writer.drain()
+            await request_started.wait()
 
-        callback, signal_name = handlers[signal.SIGTERM]
-        callback(signal_name)
-        started = loop.time()
-        status_line = await reader.readline()
-        await server
+            callback, signal_name = handlers[signal.SIGTERM]
+            callback(signal_name)
+            started = loop.time()
+            status_line = await reader.readline()
+            await server
 
-        assert status_line.startswith(b"HTTP/1.1 503")
-        assert loop.time() - started < 3
-    finally:
-        request_release.set()
-        if writer is not None:
-            writer.close()
-        if not server.done():
-            server.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await server
+            assert status_line.startswith(b"HTTP/1.1 503")
+            assert loop.time() - started < 3
+        finally:
+            request_release.set()
+            if writer is not None:
+                writer.close()
+            if not server.done():
+                server.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await server

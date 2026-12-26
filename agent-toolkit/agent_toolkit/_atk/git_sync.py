@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import pathlib
 import re
@@ -26,10 +27,12 @@ from agent_toolkit._atk import notes_merge as _notes_merge
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common import state_paths
 from agent_toolkit._git import command as _git_command
 
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 GitSyncError = _diagnostics.GitSyncError
+ClaimRefusedError = _diagnostics.ClaimRefusedError
 RebaseInProgressError = _diagnostics.RebaseInProgressError
 git_timeout_reason = _diagnostics.git_timeout_reason
 is_reported = _diagnostics.is_reported
@@ -157,6 +160,17 @@ def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     _interrupted_save.settle(private_notes)
 
 
+def sync_path(notes: pathlib.Path) -> pathlib.Path:
+    key = hashlib.sha256(os.fsencode(notes.resolve())).hexdigest()
+    return state_paths.state_dir() / "wi-sync" / key
+
+
+def record_pull(notes: pathlib.Path) -> None:
+    path = sync_path(notes).with_suffix(".received")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+
+
 def pull(
     private_notes: pathlib.Path,
     *,
@@ -200,6 +214,7 @@ def _pull_impl(
         before_update()
     try:
         integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
+        record_pull(private_notes)
     except DivergenceError as error:
         _forward_error_output(error)
         _diagnostics.report_divergence(private_notes, result_runner=result_runner)
@@ -579,11 +594,20 @@ def commit_and_push(
             return push_fn(private_notes)
         return 0
     stage_paths = _usable_pathspecs(private_notes, paths, result_runner=result_runner)
+    # 前回のコミットが失敗すると、消したファイルはインデックスにも残らず、`git add`の対象にならない。
+    # pyfltr: allow-comment(判断の理由)
+    removed = [
+        path
+        for path in paths
+        if path not in stage_paths and _target_has_staged_changes(private_notes, [path], result_runner=result_runner)
+    ]
+    if stage_paths:
+        run_git(["add", "--all", "--", *stage_paths], private_notes)
+    stage_paths += removed
     if not stage_paths:
         if not skip_push:
             return push_fn(private_notes)
         return 0
-    run_git(["add", "--all", "--", *stage_paths], private_notes)
     staged = _target_has_staged_changes(private_notes, stage_paths, result_runner=result_runner)
     if staged is False:
         if not skip_push:

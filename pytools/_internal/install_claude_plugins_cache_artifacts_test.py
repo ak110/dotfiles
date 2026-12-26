@@ -112,7 +112,6 @@ def test_removes_only_development_artifacts_inside_cache(
     outcome = _install_claude_plugins.run()
 
     assert outcome.failure is None
-    assert not outcome.deferred
     assert len(calls) == 1
     for artifact in _install_claude_plugins._PLUGIN_CACHE_DEVELOPMENT_ARTIFACTS:
         assert not (cache_dir / artifact).exists(), artifact
@@ -165,9 +164,8 @@ def test_defers_artifact_referenced_by_process(
             monkeypatch.setattr(_claude_plugin_references, "scan", _REAL_SCAN)
 
         install_into(cache_dir, copy_then_hold)
-        outcome = _install_claude_plugins.run()
+        _install_claude_plugins.run()
 
-        assert outcome.deferred
         assert (cache_dir / ".venv" / "lib" / "payload.bin").exists()
         assert not (cache_dir / ".mypy_cache").exists()
 
@@ -240,7 +238,6 @@ def test_missing_required_file_is_repaired_by_reinstall(
     outcome = _install_claude_plugins.run()
 
     assert outcome.failure is None
-    assert not outcome.deferred
     assert outcome.changed
     assert len(calls) == 2
     assert (cache_dir / _LOCK).is_file()
@@ -277,9 +274,8 @@ def test_repair_defers_if_install_path_moves_to_another_plugin(
 
     install_into(cache_dir, _successive(_incomplete(_LOCK), move_registration))
 
-    outcome = _install_claude_plugins.run()
+    _install_claude_plugins.run()
 
-    assert outcome.deferred
     assert other.is_dir()
 
 
@@ -343,9 +339,8 @@ def test_referenced_incomplete_cache_defers_repair(
 
         calls = install_into(cache_dir, copy_then_hold)
         with caplog.at_level(logging.WARNING):
-            outcome = _install_claude_plugins.run()
+            _install_claude_plugins.run()
 
-    assert outcome.deferred
     assert len(calls) == 1
     assert (cache_dir / "agent_toolkit" / "hook.py").read_text(encoding="utf-8") == "hook"
     assert _LOCK in caplog.text

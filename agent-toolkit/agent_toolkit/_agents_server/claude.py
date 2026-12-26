@@ -36,11 +36,9 @@ from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, ChildCompletionPrompt, _CommandChannel
 from agent_toolkit._agents_server.claude_diagnostics import (
     _DEBUG_LOG_DIR_NAME,
-    _DEBUG_LOG_RETENTION,
     _InitializationDiagnostic,
     _owned_runtime_processes,
     _prepare_debug_file,
-    rename_debug_file_for_session,
 )
 from agent_toolkit._agents_server.claude_messages import (
     consume_assistant_message,
@@ -66,7 +64,6 @@ __all__ = [
     "SessionOwnerGoneError",
     "_CommandChannel",
     "_DEBUG_LOG_DIR_NAME",
-    "_DEBUG_LOG_RETENTION",
     "_InitializationDiagnostic",
     "_LAUNCH_ALLOWED_TOOLS",
     "_build_options",
@@ -76,7 +73,6 @@ __all__ = [
     "check_dependencies",
     "consume_assistant_message",
     "plugin_roots",
-    "rename_debug_file_for_session",
     "shutil",
 ]
 
@@ -599,10 +595,6 @@ class ClaudeServerManager(ClaudeStream):
                 raise
             blocked.uncreated = session_id is None
             raise delivery_class.mark(blocked, delivery_class.RESENDABLE) from exc
-        if debug_file is not None:
-            diagnostic.debug_file = str(
-                await run_file_operation(rename_debug_file_for_session, debug_file, session.session_id, launch_kind)
-            )
         session.claude_applied_effort = effort
         return session
 

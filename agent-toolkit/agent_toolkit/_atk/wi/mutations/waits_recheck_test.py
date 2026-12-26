@@ -157,6 +157,49 @@ def test_invalid_cooldown_is_rejected_without_saving(
     assert message in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("wait", ["--recheck", "--wait-release=pypi:sample@0.4.1"])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_add_names_the_draft_without_a_recheck_procedure(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    notes: pathlib.Path,
+    wait: str,
+    dry_run: bool,
+) -> None:
+    _patch_cmd_add_operations(monkeypatch)
+    complete, incomplete = tmp_path / "complete.md", tmp_path / "incomplete.md"
+    complete.write_text(f"{AGENT_AWI_BODY}\n\n{_PROCEDURE}", encoding="utf-8")
+    incomplete.write_text(AGENT_AWI_BODY, encoding="utf-8")
+    argv = ["add", "--target-repo", "github.com/example/repo", wait, *(["--dry-run"] if dry_run else [])]
+
+    assert _run(tmp_path, [*argv, "--body-file", str(complete), "--body-file", str(incomplete)]) == 1
+
+    assert not _saved_entries(notes)
+    message = capsys.readouterr().err
+    assert f"{wait.partition('=')[0]}を付ける項目は本文に`## 再確認の手順`の見出しが必要です: {incomplete}" in message
+    assert "原稿に足してから再実行する" in message
+    assert "atk wi edit" not in message
+    assert _run(tmp_path, [*argv, "--body-file", str(complete)]) == 0
+
+
+@pytest.mark.parametrize("wait", ["--recheck", "--wait-release=pypi:sample@0.4.1"])
+@pytest.mark.parametrize("conflict", ["--dry-run", "--append"])
+def test_edit_conflict_names_the_given_wait(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], notes: pathlib.Path, wait: str, conflict: str
+) -> None:
+    _write_awi_file(notes, "entry.md", body=f"要求\n\n{_PROCEDURE}")
+    body = tmp_path / "body.md"
+    body.write_text("追記", encoding="utf-8")
+
+    assert _run(tmp_path, ["edit", "entry.md", wait, conflict, "--body-file", str(body)]) == 2
+
+    message = capsys.readouterr().err
+    assert wait.partition("=")[0] in message
+    assert "--cooldown-untilと" not in message
+    assert "--cooldown-untilは" not in message
+
+
 def test_return_recheck_after_restart_counts_the_wait_again(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path
 ) -> None:

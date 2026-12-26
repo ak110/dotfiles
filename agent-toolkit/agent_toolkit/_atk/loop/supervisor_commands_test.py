@@ -9,6 +9,7 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import (
     CommandResult,
     CommandState,
+    Delivery,
 )
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
 from agent_toolkit._atk.loop_state import drain
@@ -265,3 +266,46 @@ def test_a_draining_place_drops_the_request_without_recording_it(tmp_path: pathl
     supervisor.step(NOW + 30, "gen-1")
     assert not path.exists() and "glatasks" not in _done(tmp_path)
     assert all(item.get("periodic") != "glatasks" for item in supervisor.state.pending)
+
+
+@pytest.mark.parametrize("sending", [False, True])
+def test_glatasks_request_survives_an_older_delivery(tmp_path: pathlib.Path, ops: FakeOps, sending: bool) -> None:
+    supervisor, session = _started(tmp_path, ops)
+    old = supervisor._queue_result("glatasks", "old", "古い本文")
+    if sending:
+        supervisor.state.wake_attempts["delivery"] = {
+            "session": session,
+            "items": [old["id"]],
+            "text": "古い本文",
+            "at": NOW,
+            "periodic": {},
+            "cutoff": None,
+            "token_notice": False,
+            "idle_since": None,
+        }
+    path = _request(tmp_path, NOW + 1)
+    supervisor._take_glatasks_request()
+    assert not path.exists()
+    if sending:
+        assert old["body"] is not None
+        assert pathlib.Path(old["body"]).read_text(encoding="utf-8") == "古い本文"
+        supervisor._settle_wake("delivery", supervisor.state.wake_attempts["delivery"], Delivery.ACCEPTED, NOW + 2)
+    ops.status[session] = "completed"
+    supervisor.step(NOW + 30, "gen-1")
+    ((_, text),) = ops.sent
+    assert "未完了タスクが1件ある" in text and "古い本文" not in text
+    assert _done(tmp_path)["glatasks"] == NOW + 1
+
+
+def test_older_request_preserves_newer_periodic_result(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, session = _started(tmp_path, ops)
+    periodic.record_command(tmp_path / "supervisor", "glatasks", NOW - 24 * 3600)
+    ops.results["glatasks"] = CommandState.RUNNING
+    supervisor.step(NOW + 60, "gen-1")
+    _request(tmp_path, NOW + 55)
+    ops.results["glatasks"] = CommandResult(True, "あとから見つけたタスク")
+    ops.status[session] = "completed"
+    supervisor.step(NOW + 90, "gen-1")
+    ((_, text),) = ops.sent
+    assert "あとから見つけたタスク" in text and "未完了タスクが1件ある" in text
+    assert _done(tmp_path)["glatasks"] == NOW + 60

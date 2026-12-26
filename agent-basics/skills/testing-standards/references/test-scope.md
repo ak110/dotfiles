@@ -13,7 +13,8 @@
 
 ### 失敗の種類と手法
 
-見つけたい失敗から手法を選び、常設と頻度は`agent-basics:testing-standards/SKILL.md`「試験を書く前の確認」と「速度」で決める（有限範囲の全入力・順序網羅には`agent-basics:formal-verification`を使う）。
+見つけたい失敗から手法を選び、常設と頻度は`agent-basics:testing-standards/SKILL.md`「試験を書く前の確認」と「速度・網羅範囲の継続管理・private関数・簡潔さ」で決める。
+有限範囲の全入力・順序網羅には`agent-basics:formal-verification`を使う。
 
 | 見つけたい失敗 | 手法 | 期待値と合否 | 限界 |
 | --- | --- | --- | --- |

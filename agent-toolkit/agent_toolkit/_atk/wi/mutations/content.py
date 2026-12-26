@@ -209,9 +209,10 @@ def _cmd_edit(
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
     deadline = _RECHECK if recheck else _WAIT_RELEASE if releases else args.cooldown_until
+    deadline_option = "--recheck" if recheck else "--wait-release" if releases else "--cooldown-until"
     if args.dry_run:
         if deadline is not None:
-            args.subparser.error("--dry-runは--cooldown-untilと併用できません。")
+            args.subparser.error(f"--dry-runは{deadline_option}と併用できません。")
         if args.append and args.opening_output is not None:
             args.subparser.error(
                 "--append --dry-runでは--opening-outputを指定できません。追記本文は標準出力で確認してください。"
@@ -221,12 +222,12 @@ def _cmd_edit(
     message = _resolve_edit_message(args)
     if deadline is not None:
         if args.filename is None:
-            args.subparser.error("--cooldown-untilではFILENAMEを指定してください。")
+            args.subparser.error(f"{deadline_option}ではFILENAMEを指定してください。")
         if args.append:
-            args.subparser.error("--cooldown-untilは--appendと併用できません。")
+            args.subparser.error(f"{deadline_option}は--appendと併用できません。")
     if getattr(args, "detail", False):
         if args.append or deadline is not None:
-            args.subparser.error("--detailは--appendおよび--cooldown-untilと併用できません。")
+            args.subparser.error("--detailは--append・--cooldown-until・--recheck・--wait-releaseと併用できません。")
         if args.filename is None or message is None:
             args.subparser.error("--detailではFILENAMEと--body-fileを指定してください。")
     if args.move_user_comment is not None:
@@ -261,7 +262,7 @@ def _cmd_edit(
         if args.filename is None:
             _wi_sync.pull(private_notes)
             candidates = sorted(
-                (record[0] for record in _wi_entries.iter_entries(private_notes, (WI_STATE_INBOX,), None)),
+                (record[0] for record in _wi_entries.iter_entries(private_notes, (WI_STATE_INBOX,), None, archive_states=())),
                 key=lambda p: p.name,
             )
             if not candidates:
@@ -386,6 +387,8 @@ def _cmd_edit(
                 entry_type=_wi_entries.entry_type_of(path, original),
                 target=f"{path.name}の本文",
             )
+            if is_agent_environment():
+                _add_validation.warn_temporary_paths(body, target=f"{path.name}の本文", saved=original)
     except WebInputError as error:
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
@@ -549,6 +552,8 @@ def cmd_append(
         entry_type=entry_type,
         target="追記する本文",
     )
+    if is_agent_environment():
+        _add_validation.warn_temporary_paths(message, target="追記する本文", saved=normalized)
     archived: list[str] = []
     draft = message.encode("utf-8")
     if entry_type == WI_TYPE_AWI:

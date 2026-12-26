@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import delegated_session, private_notes, session_launchers, session_registry
 from agent_toolkit._testing import git_repository, lane_support
+from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.lane_support import _invoke
 from agent_toolkit._testing.wi_entry_files import entry_path, write_awi, write_uwi
 
@@ -249,6 +250,28 @@ def test_wi_left_by_an_ended_delegate_is_assigned_and_operated(
         atk.main(["wi", "start-processing", _FIRST, "--target-repo=github.com/example/repo"])
     assert result.value.code == 0, capsys.readouterr().err
     assert _data(notes, _FIRST)["owner"]["session"] == "worker"
+
+
+@pytest.mark.parametrize("refusals", [1, 3])
+def test_refused_push_is_reported_only_when_every_attempt_fails(
+    tmp_path: pathlib.Path, notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str], refusals: int
+) -> None:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+    write_awi(notes, _FIRST)
+    git_repository.commit_all(notes, "WI")
+    git_repository.run_git(notes, "push", "--quiet", "-u", "origin", "main")
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'", times=refusals)
+
+    code, created, stderr = _create(capsys, repo, _FIRST)
+
+    if refusals == 1:
+        assert code == 0 and created["started_wis"] == [_FIRST], stderr
+        assert "失敗:" not in stderr and "再実行" not in stderr and "rejected" not in stderr
+    else:
+        assert code == 2 and stderr.count("失敗:") == 1, stderr
+        assert "リモートが拒否したため" in stderr and "次の操作: 同じ操作を再実行する" in stderr
+        assert _states(notes, _FIRST) == ["inbox"]
 
 
 def test_claim_replans_when_another_place_starts_between_reading_and_writing(

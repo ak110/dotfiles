@@ -166,15 +166,6 @@ def _helper_runner(environment: dict[str, str], *, only_op: str | None = None) -
     return runner
 
 
-def _failed_ssh(returncode: int, stderr: bytes) -> typing.Callable[..., typing.Awaitable[tuple[int, bytes, bytes]]]:
-
-    async def run(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
-        del cmd, timeout
-        return returncode, b"", stderr
-
-    return run
-
-
 class _RecordingStdin:
     def __init__(self) -> None:
         self.requests: list[dict[str, typing.Any]] = []

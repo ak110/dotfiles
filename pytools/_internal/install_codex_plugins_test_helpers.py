@@ -111,7 +111,7 @@ def plugin_env_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     hook_bin = tmp_path / ".local/bin"
     hook_bin.mkdir(parents=True)
     (hook_bin / "atk-hook").write_text("hook wrapper", encoding="utf-8")
-    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
     return root
 
 

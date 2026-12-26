@@ -15,6 +15,7 @@ import typing
 from collections.abc import Generator, Sequence
 
 from agent_toolkit._atk import lane_merge_preflight, lane_records, lane_settlement
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.merge_queue_settings import settings
 from agent_toolkit._atk.wi import (
     branches,
@@ -77,6 +78,7 @@ class Unfit(typing.TypedDict):
 
 
 class Queue(typing.TypedDict):
+    target_branch: str
     base: str
     entries: list[Entry]
     unfit: list[Unfit]
@@ -112,7 +114,9 @@ def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str,
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
     notes = locations.private_notes_root()
-    for path, repo, text, state, _ in entries.iter_entries(notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True):
+    for path, repo, text, state, _ in entries.iter_entries(
+        notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True, archive_states=()
+    ):
         data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
         branch = str(data.get("merge_branch") or "").strip()
         if branch and branches.effective(text, repo, registry) in {None, base_branch}:
@@ -173,14 +177,20 @@ def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str
     return None
 
 
-def queue(tree: pathlib.Path, base_branch: str) -> Queue:
+def queue(tree: pathlib.Path, base_branch: str | None) -> Queue:
     """ほかの場所での取り消しやコメントを見落とさないよう、WIを同期してから読む。 pyfltr: allow-comment(判断の理由)"""
     repository = _repository(tree)
+    if base_branch is None:
+        base_branch = publication_scope.merge_target(repository)
+        if base_branch is None:
+            raise ActionableError(
+                f"{repository}の統合先ブランチを決められない", next_action="`--target-branch <統合先ブランチ>`を指定する"
+            )
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(locations.private_notes_root(), push_pending=True):
         pass
     base = _fetch_base(tree, base_branch)
     groups = _read(repository, base_branch)
-    result: Queue = {"base": base, "entries": [], "unfit": [], "waiting": []}
+    result: Queue = {"target_branch": base_branch, "base": base, "entries": [], "unfit": [], "waiting": []}
     if not groups:
         return result
     blocked = _waits(groups)

@@ -382,15 +382,21 @@ def is_agent_toolkit_script_invocation(tokens: Sequence[str], uv_index: int, exe
         return False
     script_path = tokens[execution_index]
     normalized = script_path.replace("\\", "/")
-    run_options = tokens[run_index + 1 : execution_index]
-    if any(option in run_options for option in ("--script", "-s")):
+    if any(option in tokens[run_index + 1 : execution_index] for option in ("--script", "-s")):
         return normalized.endswith(
             (
                 "/agent-toolkit/scripts/atk_serve_plans_remote_helper.py",
                 "/agent-toolkit/scripts/atk_serve_sessions_remote_helper.py",
             )
         )
-    project = _uv_project_option(run_options)
+    projects = [
+        value
+        for name, value in _uv_option_values(
+            list(tokens), uv_index + 1, execution_index, _UV_GLOBAL_OPTIONS_WITH_VALUE | _UV_RUN_OPTIONS_WITH_VALUE
+        )
+        if name == "--project"
+    ]
+    project = projects[-1] if projects else None
     if project is None or not normalized.endswith(".py"):
         return False
     normalized_project = project.replace("\\", "/").rstrip("/")
@@ -398,15 +404,6 @@ def is_agent_toolkit_script_invocation(tokens: Sequence[str], uv_index: int, exe
         return False
     relative = normalized.removeprefix(f"{normalized_project}/")
     return relative.startswith("agent_toolkit/") or (relative.startswith("skills/") and "/scripts/" in relative)
-
-
-def _uv_project_option(options: Sequence[str]) -> str | None:
-    for index, option in enumerate(options):
-        if option in ("--project", "-p") and index + 1 < len(options):
-            return options[index + 1]
-        if option.startswith("--project="):
-            return option.partition("=")[2]
-    return None
 
 
 def _scan_uv_options(

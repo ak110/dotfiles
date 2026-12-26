@@ -13,6 +13,8 @@ import filelock
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.git_sync import record_pull as record_pull
+from agent_toolkit._atk.git_sync import sync_path as sync_path
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.rejection import Check
@@ -194,6 +196,13 @@ def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None
     )
 
 
+def last_pull_time(notes: pathlib.Path) -> float | None:
+    try:
+        return sync_path(notes).with_suffix(".received").stat().st_mtime
+    except OSError:
+        return None
+
+
 def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = False) -> None:
     assert_repo_lock_held(private_notes)
     _atk_git_sync.ensure_not_rebasing(private_notes)
@@ -324,17 +333,13 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
     if not has_remote(private_notes):
         return None
     try:
-        run_git(["push"], private_notes)
+        run_git(["push"], private_notes, forward_error_output=False)
     except subprocess.CalledProcessError as error:
         if not _atk_git_sync.push_refused(error):
+            _git_command.forward_output(error)
             raise
         _withdraw_claim(private_notes, before, originals)
-        _outcome.report_failure(
-            "着手のプッシュをリモートが拒否したため、今回の着手を取り消した",
-            next_action="同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す",
-        )
-        _atk_git_sync.mark_reported(error)
-        raise
+        raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
     return 0
 
 
@@ -390,17 +395,10 @@ def synchronize(
 
 
 def pulled_recently(private_notes: pathlib.Path) -> bool:
-    """`FETCH_HEAD`のmtimeだけではフェッチ後の統合失敗を検出できないため、`@{u}`がHEADの祖先であることも確認する。
-    pyfltr: allow-comment(判断の理由)
-    """
     if not has_remote(private_notes):
         return False
-    fetch_head = private_notes / ".git" / "FETCH_HEAD"
-    try:
-        elapsed = time.time() - fetch_head.stat().st_mtime
-    except OSError:
-        return False
-    if elapsed >= PULL_MIN_INTERVAL_SECONDS:
+    received = last_pull_time(private_notes)
+    if received is None or not 0 <= time.time() - received < PULL_MIN_INTERVAL_SECONDS:
         return False
     try:
         run_git(["merge-base", "--is-ancestor", "@{u}", "HEAD"], cwd=private_notes)

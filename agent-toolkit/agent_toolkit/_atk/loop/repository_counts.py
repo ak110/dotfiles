@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import logging
 import pathlib
 from collections.abc import Callable
@@ -25,9 +26,7 @@ class Repository(TypedDict):
     lanes: dict[str, Any] | None
 
 
-def _active_rows(notes: pathlib.Path, entries: list[IndexedEntry]) -> list[dict[str, Any]]:
-    registry = branches.registry()
-    queue = queue_progress.observe(notes, entries, registry)
+def _active_rows(queue: queue_progress.Queue, entries: list[IndexedEntry], registry: branches.Registry) -> list[dict[str, Any]]:
     rows = []
     for entry in entries:
         if entry.state not in constants.WI_ACTIVE_STATES or frontmatter.awaiting_observation(
@@ -60,17 +59,16 @@ def _counts(rows: list[dict[str, Any]], repo: str, branch: str | None) -> dict[s
 def repositories(notes: pathlib.Path, scan: Scan, now: float) -> list[Repository] | None:
     try:
         entries, warnings = scan()
-        queue = snapshot.scan_queue(
-            notes,
-            now,
-            None if warnings else entries,
-            lane_rows=lane_presence.resources()[0],
-        )
+        if warnings:
+            return None
+        registry = branches.registry()
+        observed = queue_progress.observe(notes, entries, registry, now=datetime.datetime.fromtimestamp(now, tz=datetime.UTC))
+        queue = snapshot.scan_queue(notes, now, entries, lane_rows=lane_presence.resources()[0], observed=observed)
         if queue is None or queue["repositories"] is None:
             return None
         targets = {item.key: item for item in config_settings.resolve_configured_repositories()}
         names = config_settings.repository_choices()[1]
-        listed = _active_rows(notes, entries)
+        listed = _active_rows(observed, entries, registry)
         return [
             {
                 "name": row["name"],

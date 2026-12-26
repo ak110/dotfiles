@@ -22,10 +22,6 @@ REPOSITORIES_INTERVAL = 60
 clock = time.time
 
 
-class _CachedThroughput(throughput.Throughput):
-    boundary_ready: int | None
-
-
 class _HostStatus(host_status.Status):
     host: str | None
 
@@ -35,29 +31,25 @@ class _Repositories(TypedDict):
 
 
 class Samples:
-    def __init__(self, sample: Callable[[float, int | None], throughput.Throughput]) -> None:
+    def __init__(self, sample: Callable[[float], throughput.Throughput]) -> None:
         self._sample = sample
         self._lock = threading.Lock()
-        self._rows: dict[int, _CachedThroughput] = {}
+        self._rows: dict[int, throughput.Throughput] = {}
 
-    def get(self, now: float) -> _CachedThroughput:
+    def get(self, now: float) -> throughput.Throughput:
         bucket = int(now) // throughput.INTERVAL
         with self._lock:
             if bucket not in self._rows:
-                at_boundary = int(now) == bucket * throughput.INTERVAL
-                previous = self._rows.get(bucket - 2, {}).get("boundary_ready") if at_boundary else None
-                row = self._sample(bucket * throughput.INTERVAL, previous)
-                cached: _CachedThroughput = {**row, "boundary_ready": row.get("ready") if at_boundary else None}
+                row = self._sample(bucket * throughput.INTERVAL)
                 if any(window["adopted_regular"] is None for window in row["windows"]):
-                    return cached
-                self._rows[bucket] = cached
-                self._rows = {key: value for key, value in self._rows.items() if bucket - 2 <= key <= bucket}
+                    return row
+                self._rows = {bucket: row}
             return self._rows[bucket]
 
 
 def register(app: quart.Quart, operations: wi_operations.Operations, context: SessionsContext) -> None:
     store = loop_observations.register(app, context, runner.root)
-    local = Samples(lambda now, _previous: throughput.throughput(operations.private_notes, now))
+    local = Samples(lambda now: throughput.throughput(operations.private_notes, now))
 
     async def sample(host: str) -> _HostStatus:
         now = clock()

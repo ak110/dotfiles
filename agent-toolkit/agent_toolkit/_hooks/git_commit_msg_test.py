@@ -12,7 +12,6 @@ import pytest
 from agent_toolkit._common import commit_hook_environment, next_action
 from agent_toolkit._git import command as git_command
 from agent_toolkit._hooks import git_commit_msg
-from agent_toolkit._hooks.pretooluse.shell_checks_git import commit_input_unchanged_by_options
 from agent_toolkit._testing.git_repository import init_repository
 
 pytestmark = pytest.mark.windows
@@ -389,9 +388,6 @@ def test_product_generated_commit_uses_original_hook_environment(repo: pathlib.P
 
 
 def test_git_can_add_valid_trailer_not_known_to_pretooluse(repo: pathlib.Path) -> None:
-    direct = "git commit --allow-empty -m 試験"
-    assert commit_input_unchanged_by_options(direct)
-    assert not commit_input_unchanged_by_options(f"{direct} --trailer {shlex.quote(_TRAILER)}")
     result = _git(repo, "commit", "--allow-empty", "-m", "試験", "--trailer", _TRAILER)
     assert result.returncode == 0, result.stderr
     assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"{_GOOD}\n\n{_TRAILER}"

@@ -77,7 +77,7 @@ def test_second_removable_warning_is_suppressed(tmp_path: pathlib.Path) -> None:
 
     assert first.returncode == 0
     assert second.returncode == 0
-    assert "CRLF" in _additional_context(first)
+    assert "BOM付きUTF-8" in _additional_context(first)
     assert _additional_context(second) == ""
     assert second.stderr == ""
 

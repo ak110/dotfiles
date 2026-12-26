@@ -14,6 +14,7 @@ from agent_toolkit._atk.loop import (
     lead_time,
     neglect,
     periodic,
+    queue_progress,
     release_items,
     runner,
     selection,
@@ -34,7 +35,6 @@ from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import entry_index, lease, lease_owner, listing_candidates
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import private_notes as wi_private_notes
 
@@ -120,17 +120,20 @@ class Resources(TypedDict):
     cpu_load: CpuLoad | None
 
 
-class Snapshot(TypedDict):
-    at: float
+class Summary(TypedDict):
     neglect: neglect.View | None
-    supervisor: SupervisorSummary
     windows: dict[str, Window]
-    lead_times: dict[str, lead_time.LeadTime] | None
     queue: QueueSummary | None
+    resources: Resources
+
+
+class Snapshot(Summary):
+    at: float
+    supervisor: SupervisorSummary
+    lead_times: dict[str, lead_time.LeadTime] | None
     next_release: dict[str, list[release_items.ReleaseItem]] | None
     lanes: list[LaneRow] | None
     recent_integrated_lanes: list[LaneRow] | None
-    resources: Resources
 
 
 def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> throughput.History | None:
@@ -213,44 +216,29 @@ def scan_queue(
     *,
     actionable: set[str] | None = None,
     lane_rows: list[dict[str, Any]] | None = None,
+    observed: queue_progress.Queue | None = None,
 ) -> QueueSummary | None:
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
 
     if entries is None:
         return None
-    now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
-    try:
-        resolver_cache: dict[str, str | None] = {}
-        snapshot = wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache)
-        readiness = wi_readiness.calculate_readiness(
-            notes,
-            None,
-            now=now_utc,
-            snapshot=snapshot,
-            branch_settings=wi_branches.registry(),
-            resolver_cache=resolver_cache,
-        )
-    except OSError, ValueError:
-        return None
-    ready_set = listing_candidates.selection_names(snapshot, readiness)
+    if observed is None:
+        try:
+            observed = queue_progress.observe(
+                notes, entries, wi_branches.registry(), now=datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
+            )
+        except OSError, ValueError:
+            return None
+    assert observed.here is not None
+    readiness, here = observed.result, observed.here
+    ready_set = listing_candidates.selection_names(observed.snapshot, readiness)
     if actionable is not None:
         actionable.update(ready_set.intersection(readiness.ready))
     merge_counts: Counter[str] = Counter()
-    here = selection.observer(runner.root())
-    try:
-        scopes = listing_candidates.configured_repo_snapshot(
-            notes, entries=snapshot, branch_settings=wi_branches.registry(), partial_results=True, now=now_utc
-        )
-    except OSError, ValueError:
-        return None
     repositories: list[RepositoryRow] = []
-    division_of: dict[str, str] = {}
+    division_of = observed.divisions
     published_here: set[str] = set()
-    for scope in scopes:
-        if scope.problem is not None:
-            continue
-        divisions = here.divisions(scope)
-        division_of.update(divisions.of)
+    for scope, divisions in observed.scopes:
         if listing_candidates.responsible_here(scope.repository.repo_id):
             published_here.update(divisions.of)
         usage = None if lane_rows is None else lane_presence.usage(scope, lane_rows)
@@ -444,6 +432,56 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
     }
 
 
+def _summarize(
+    directory: pathlib.Path,
+    notes: pathlib.Path,
+    state: Mapping[str, Any] | None,
+    entries: list[entry_index.IndexedEntry] | None,
+    now: float,
+) -> Summary:
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
+    lane_rows = lane_presence.resources()[0]
+    queue = scan_queue(notes, now, entries, lane_rows=lane_rows)
+    changes = history(notes, now)
+    rotations = _rotation_times(state)
+    added_times = None if changes is None else [float(stamp) for stamp in changes[0].values()]
+    adoptions = _adoptions(now, changes)
+
+    windows: dict[str, Window] = {
+        label: {
+            "adopted_total": None if adoptions is None else adoptions[label]["adopted"],
+            "adopted_regular": None if adoptions is None else adoptions[label]["adopted_regular"],
+            "adopted_kinds": None if adoptions is None else adoptions[label]["kinds"],
+            "added": _count_window(added_times, now, duration),
+            "rotations": _count_window(rotations, now, duration),
+        }
+        for label, duration in (("30m", throughput.INTERVAL), ("3h", throughput.WINDOW))
+    }
+
+    pressure = status_resources.queue_pressure(now)
+    load = status_resources.load_pressure()
+    return {
+        "neglect": neglect.as_json(neglect_summary(state, observe_neglect(directory, entries, queue, lane_rows, now))),
+        "windows": windows,
+        "queue": queue,
+        "resources": {
+            "verification_queue": (
+                None
+                if pressure is None
+                else {"capacity": pressure[0], "waiting": pressure[1], "oldest_wait_seconds": int(pressure[2])}
+            ),
+            "cpu_load": None if load is None else {"load1": load[0], "cpus": load[1]},
+        },
+    }
+
+
+def summary(directory: pathlib.Path, notes: pathlib.Path, *, now: float, cache_path: pathlib.Path) -> list[str]:
+    state = state_file.read(directory)
+    data = _summarize(directory, notes, state, scan_entries(notes, cache_path=cache_path), now)
+    return summary_lines(data, drain.view(directory, state))
+
+
 def collect(
     directory: pathlib.Path | None = None,
     private_notes: pathlib.Path | None = None,
@@ -457,49 +495,19 @@ def collect(
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
     entries = scan_entries(resolved_notes, cache_path=cache_path)
-    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
-
-    lane_rows = lane_presence.resources()[0]
-    queue = scan_queue(resolved_notes, resolved_now, entries, lane_rows=lane_rows)
-    changes = history(resolved_notes, resolved_now)
-    rotations = _rotation_times(state)
-    added_times = None if changes is None else [float(stamp) for stamp in changes[0].values()]
-    adoptions = _adoptions(resolved_now, changes)
-
-    windows: dict[str, Window] = {
-        label: {
-            "adopted_total": None if adoptions is None else adoptions[label]["adopted"],
-            "adopted_regular": None if adoptions is None else adoptions[label]["adopted_regular"],
-            "adopted_kinds": None if adoptions is None else adoptions[label]["kinds"],
-            "added": _count_window(added_times, resolved_now, duration),
-            "rotations": _count_window(rotations, resolved_now, duration),
-        }
-        for label, duration in (("30m", throughput.INTERVAL), ("3h", throughput.WINDOW))
-    }
-
+    base = _summarize(resolved_dir, resolved_notes, state, entries, resolved_now)
     lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now, resolved_dir)
-    pressure = status_resources.queue_pressure(resolved_now)
-    load = status_resources.load_pressure()
     return {
         "at": resolved_now,
-        "neglect": neglect.as_json(
-            neglect_summary(state, observe_neglect(resolved_dir, entries, queue, lane_rows, resolved_now))
-        ),
+        "neglect": base["neglect"],
         "supervisor": supervisor,
-        "windows": windows,
+        "windows": base["windows"],
         "lead_times": None if entries is None else lead_time.measure(entries, resolved_now),
-        "queue": queue,
+        "queue": base["queue"],
         "next_release": None if entries is None else release_items.collect(entries),
         "lanes": lanes,
         "recent_integrated_lanes": recent_integrated,
-        "resources": {
-            "verification_queue": (
-                None
-                if pressure is None
-                else {"capacity": pressure[0], "waiting": pressure[1], "oldest_wait_seconds": int(pressure[2])}
-            ),
-            "cpu_load": None if load is None else {"load1": load[0], "cpus": load[1]},
-        },
+        "resources": base["resources"],
     }
 
 

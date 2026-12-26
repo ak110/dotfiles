@@ -124,6 +124,7 @@ $functions = @(
     @($installer, 'Install-AgentBasicsPlugin'),
     @($installer, 'Get-CodexPluginState'),
     @($installer, 'Get-CodexExpectedPluginVersion'),
+    @($installer, 'Initialize-CodexMarketplace'),
     @((Join-Path $Root 'libexec/optimize-power-settings.ps1'), 'Get-UsbSelectiveSuspendIndex')
 )
 foreach ($function in $functions) {
@@ -188,6 +189,20 @@ Test-Case 'codex-marketplace-failure' '5' {
     try { Get-CodexExpectedPluginVersion | Out-Null; '例外にならない' } catch {
         $message = $_.Exception.Message
         if ($message -ne 'Codexマーケットプレイス一覧を取得できません。') { "想定外の例外: $message" }
+    }
+}
+function Invoke-CodexMarketplaceUpgrade { $script:preference = $ErrorActionPreference }
+function Invoke-CodexMarketplaceScopeMigration { throw "移行の失敗: $ErrorActionPreference" }
+Test-Case 'codex-marketplace-add-success' '0' {
+    $script:codexMarketplaceReady = $false
+    Initialize-CodexMarketplace
+    if ($script:preference -ne 'Stop') { "更新の処理へエラー設定が漏れた: $script:preference" }
+}
+Test-Case 'codex-marketplace-add-failure' '5' {
+    $script:codexMarketplaceReady = $false
+    try { Initialize-CodexMarketplace; '例外にならない' } catch {
+        $message = $_.Exception.Message
+        if ($message -notmatch 'codex-progress' -or $message -notmatch '移行の失敗: Stop') { "想定外の例外: $message" }
     }
 }
 Test-Case 'powercfg-success' '0' {
