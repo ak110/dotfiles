@@ -267,7 +267,7 @@ class Changes:
         kept = [item for item in existing.values() if item not in removed]
         stored = _stored(folder.parent) - sum(path.stat().st_size for path in removed)
         pending, self.masked = _checked_additions(folder, kept, self.added, stored=stored)
-        self.paths = [*pending, *removed]
+        self.paths = list(dict.fromkeys([*pending, *removed]))
         originals = {path: path.read_bytes() for path in removed}
         try:
             for path in removed:
@@ -368,14 +368,14 @@ def saved_as(saved: bytes, source: bytes) -> bool:
 def _add(
     private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path], *, replace: bool = False
 ) -> list[pathlib.Path]:
-    saved = {path.name: path for path in paths(private_notes, filename) if path.name.casefold() != HISTORY_NAME}
+    saved = {path.name.casefold(): path for path in paths(private_notes, filename) if path.name.casefold() != HISTORY_NAME}
     added = [
         (name, data)
         for name, data in _read_sources(sources)
-        if name not in saved or not saved_as(saved[name].read_bytes(), data)
+        if (existing := saved.get(name.casefold())) is None or not saved_as(existing.read_bytes(), data)
     ]
     added_names = {name.casefold() for name, _ in added}
-    replaced = [name for name in saved if name.casefold() in added_names]
+    replaced = [path.name for key, path in saved.items() if key in added_names]
     if replaced and not replace:
         raise _rejected(
             f"中身の違う同名の添付がある: {'、'.join(replaced)}",

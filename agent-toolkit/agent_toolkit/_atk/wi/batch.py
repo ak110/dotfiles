@@ -562,20 +562,20 @@ def _save_batch_entries(
             case_sensitive=case_sensitive,
         )
         renames = {original: saved for original, saved in assignments.items() if original != saved}
-        contents = [
-            (
-                assignments[entry.original_name],
-                _frontmatter.normalize_newlines(_rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)),
-            )
-            for entry in imported
-        ]
+        contents = []
+        for entry in imported:
+            path = _wi_entries.entry_path(private_notes, assignments[entry.original_name], fallback_date=now.date())
+            content = _rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)
+            contents.append((path, _frontmatter.normalize_newlines(_inbox_content(content)).encode("utf-8")))
         attached = _referenced_attachments(imported)
-        with attached.applied(private_notes, contents[0][0]) if attached is not None else contextlib.nullcontext():
-            for filename, content in contents:
-                content = _inbox_content(content)
-                path = _wi_entries.entry_path(private_notes, filename, fallback_date=now.date())
-                path.parent.mkdir(parents=True, exist_ok=True)
-                _frontmatter.write_entry_text(path, content)
+        with contextlib.ExitStack() as rollback:
+            with attached.applied(private_notes, contents[0][0].name) if attached is not None else contextlib.nullcontext():
+                for path, data in contents:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with path.open("xb") as file:
+                        rollback.callback(path.unlink, missing_ok=True)
+                        file.write(data)
+            rollback.pop_all()
         warnings = _dependency_warnings(
             imported,
             assignments=assignments,
@@ -586,7 +586,7 @@ def _save_batch_entries(
         if count:
             mutation.commit(
                 f"chore: add {count} imported {'item' if count == 1 else 'items'}",
-                [str(_wi_entries.entry_path(private_notes, filename).relative_to(private_notes)) for filename, _ in contents]
+                [str(path.relative_to(private_notes)) for path, _ in contents]
                 + (attached.relative_paths(private_notes) if attached is not None else []),
             )
     mapping = [(entry.original_name, assignments[entry.original_name]) for entry in imported]
