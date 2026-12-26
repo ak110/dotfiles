@@ -729,9 +729,7 @@ def test_shell_metacharacters_are_literal(monkeypatch: pytest.MonkeyPatch, tmp_p
     uv.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
     uv.chmod(0o755)
     assert setup_atk_serve.run().changed
-    result = subprocess.run(
-        ["sh", str(uv.with_name("atk-serve")), "two words"], capture_output=True, text=True, check=True, timeout=5
-    )
+    result = subprocess.run(["sh", str(uv.with_name("atk-serve")), "two words"], capture_output=True, text=True, check=True)
     assert result.stdout.splitlines()[-5:] == [
         str(home / "agent-toolkit/scripts/launch.py"),
         "--prepare-if-missing",

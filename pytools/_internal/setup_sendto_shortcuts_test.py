@@ -12,7 +12,7 @@ from pytools._internal._test_helpers import ok_result as _ok
 
 @pytest.fixture(name="windows_home")
 def _windows_home(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
-    tmp_path = tmp_path / "利用者"
+    tmp_path = tmp_path / "ユーザー"
     monkeypatch.setattr(setup_sendto_shortcuts.pathlib.Path, "home", lambda: tmp_path)
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
     return tmp_path

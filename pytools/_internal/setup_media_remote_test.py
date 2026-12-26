@@ -31,7 +31,7 @@ _REAL_RESTART = setup_media_remote._restart
 @pytest.fixture(name="windows_stheno")
 def _windows_stheno(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
 
-    tmp_path = tmp_path / "利用者"
+    tmp_path = tmp_path / "ユーザー"
     monkeypatch.setattr(setup_media_remote, "_restart", lambda _vbs, _exe: None)
     monkeypatch.setattr(setup_media_remote.pathlib.Path, "home", lambda: tmp_path)
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))

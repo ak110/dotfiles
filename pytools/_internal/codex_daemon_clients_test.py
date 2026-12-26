@@ -6,7 +6,7 @@ import pytest
 
 from pytools._internal import codex_daemon_clients, codex_daemon_turns, codex_processes
 
-_LISTEN_PATH = "/tmp/利用者名/codex-daemon-1000/control"
+_LISTEN_PATH = "/tmp/ユーザー名/codex-daemon-1000/control"
 
 
 class _Process:
