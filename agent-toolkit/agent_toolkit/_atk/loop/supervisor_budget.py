@@ -1,4 +1,3 @@
-import dataclasses
 import datetime
 import math
 import sqlite3
@@ -17,8 +16,7 @@ def proposal() -> tuple[int, str] | None:
         return None
     if "payg" not in config_resolution.allocation_kinds("claude"):
         return None
-    # 予算を使い果たした時の状態は仮計上を含まないため、仮計上を必ず足して必要額を求める。 pyfltr: allow-comment(判断の理由)
-    status = config_resolution.payg_budget_status("claude", include_reservations=False)
+    status = config_resolution.payg_budget_status("claude", reservations_when_spent=True)
     if (
         not (budget := status.budget_usd)
         or status.unlimited
@@ -30,7 +28,6 @@ def proposal() -> tuple[int, str] | None:
         and not status.wallet_protocol
     ):
         return None
-    status = payg_spending.default().with_reservations(dataclasses.replace(status, allowed=True))
     candidates, _ = config_resolution.stage_model_candidates("orchestrate")
     estimates = []
     for raw in candidates.split(","):
@@ -64,14 +61,7 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                 wait["replacing"] = True
                 save()
                 try:
-                    closed = ops.close_failure(str(wait["proposal"]), wait.get("uwi"))
-                    # 断ったユーザーへ聞き直さない。依頼の額を設定した後に足りなくなった時は、再開を望んでいるので聞き直す。
-                    # pyfltr: allow-comment(判断の理由)
-                    if (
-                        not closed
-                        and (config_resolution.payg_budget_status("claude", include_reservations=False).budget_usd or 0)
-                        < wait["amount"]
-                    ):
+                    if not ops.close_failure(str(wait["proposal"]), wait.get("uwi")):
                         del wait["replacing"]
                         save()
                         return

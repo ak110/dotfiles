@@ -1,15 +1,18 @@
+import contextlib
 import dataclasses
 import datetime
+import json
 import types
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, config_resolution, launch_admission_port, payg_launch
+from agent_toolkit._atk import claude_connection, config_approvals, config_resolution, launch_admission_port, payg_launch
 from agent_toolkit._atk.loop import cli, failure_questions, supervisor, supervisor_budget, supervisor_payg
 from agent_toolkit._atk.loop.message_box_test import _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._atk.loop.supervisor_usage_wait_test import _LIMITED, _no_candidates, _waiting
-from agent_toolkit._atk.wi import frontmatter, layout, uwi_scan
+from agent_toolkit._atk.wi import frontmatter, layout, sync, uwi, uwi_scan, uwi_thread
+from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import operation_approvals, payg_budget, payg_spending
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -32,7 +35,7 @@ def budget(monkeypatch):
     monkeypatch.setattr(claude_connection, "payg_configured", lambda: True)
     monkeypatch.setattr(config_resolution, "allocation_kinds", lambda _engine: {"payg"})
     monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *a, **kw: ("claude:opus", "user"))
-    monkeypatch.setattr(config_resolution, "payg_budget_status", lambda _engine, **_options: current[0])
+    monkeypatch.setattr(payg_budget, "check_payg_budget", lambda *_args, **_options: current[0])
     monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *a: 10)
     monkeypatch.setattr(payg_launch, "available", lambda engine, role: engine == "claude" and current[0].allowed)
     return current
@@ -151,8 +154,10 @@ def test_amount_includes_reservations_even_after_the_budget_is_spent(budget):
     assert supervisor_budget.proposal() is None
 
 
-@pytest.mark.parametrize(("applied", "week", "asked"), [(False, 0, 1), (False, 7, 1), (True, 0, 2)])
-def test_answered_budget_question_is_replaced_only_after_its_amount_was_set(hosts, monkeypatch, budget, applied, week, asked):
+@pytest.mark.parametrize("answer", [config_approvals.ALLOW_CHOICE, config_approvals.DENY_CHOICE])
+@pytest.mark.parametrize("change", ["cost", "week"])
+@pytest.mark.parametrize("handled", [False, True])
+def test_only_a_denied_budget_question_is_not_asked_again(hosts, monkeypatch, budget, answer, change, handled):
     (host,) = hosts("local")
     monkeypatch.setattr(
         host.ops,
@@ -165,12 +170,47 @@ def test_answered_budget_question_is_replaced_only_after_its_amount_was_set(host
     state = supervisor.Supervisor(host.directory, host.ops, box=host.notes).state
     supervisor_budget.reconcile(state, host.ops, lambda: None, NOW, waiting=True)
     (path,) = layout.iter_entry_paths(host.notes)
-    monkeypatch.setattr(uwi_scan, "is_uwi_answered", lambda text: text == path.read_text(encoding="utf-8"))
-    budget[0] = dataclasses.replace(budget[0], used_usd=98, budget_usd=104 if applied else 100)
-    budget[0] = dataclasses.replace(budget[0], week_start=budget[0].week_start + datetime.timedelta(days=week))
+    assert uwi.answer_uwi(host.notes, filename=path.name, answer=answer, storage=sync.DEFAULT_STORAGE)
+    if handled:
+        post = uwi_thread.last_user_post(path.read_text(encoding="utf-8"))
+        assert post is not None
+        transitions.transition_entries(
+            host.notes,
+            action="adopt",
+            filenames=[path.name],
+            now=datetime.datetime.now(datetime.UTC),
+            answer_dispositions=json.dumps({path.name: {"reason": "確認した", "post": post.id}}),
+        )
+    days, used = (0, 98) if change == "cost" else (7, 90)
     for elapsed in (1, 2):
+        week = budget[0].week_start + datetime.timedelta(days=days if elapsed == 1 else 0)
+        budget[0] = dataclasses.replace(budget[0], used_usd=used + elapsed, week_start=week)
         supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + elapsed, waiting=True)
-    assert len(list(layout.iter_entry_paths(host.notes))) == asked
+    unanswered = [
+        text
+        for entry in layout.iter_entry_paths(host.notes)
+        if entry.name != path.name
+        and not uwi_scan.is_uwi_answered(text := entry.read_text(encoding="utf-8"))
+        and layout.entry_state_of(entry, text) == "inbox"
+    ]
+    allowed = answer == config_approvals.ALLOW_CHOICE
+    assert len(unanswered) == allowed
+    if allowed:
+        assert state.budget_wait is not None
+        amount, until = state.budget_wait["amount"], state.budget_wait["until"]
+        assert supervisor_budget.proposal() == (amount, until)
+        assert f"claude_payg_weekly_budget_usd {amount} --until" in unanswered[0]
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_showing_candidates_does_not_settle_reservations(monkeypatch, budget, preview):
+    budget[0] = dataclasses.replace(budget[0], used_usd=105, allowed=False)
+    settled = []
+    monkeypatch.setattr(payg_spending.Spending, "refresh", lambda *_args, **_options: settled.append(True))
+    with config_resolution.budget_preview() if preview else contextlib.nullcontext():
+        change = supervisor_budget.proposal()
+    assert change is not None and change[0] == 119
+    assert bool(settled) is not preview
 
 
 def test_regular_quota_or_missing_credentials_do_not_request_a_budget(tmp_path, monkeypatch, budget):
