@@ -527,7 +527,7 @@ def with_released(groups: Groups) -> Groups:
     roots = {root_id for root_id, _ in groups}
     added: dict[str, list[RegistryRow]] = {}
     for path in session_registry.registry_directory().glob("*.json"):
-        if path.stem in listed or not shared_layout.valid_session_id(path.stem) or agents_db.seat(path.stem) is not None:
+        if path.stem in listed or not shared_layout.valid_session_id(path.stem) or agents_db.is_agent_id(path.stem):
             continue
         resolution = session_registry.resolve(path.stem)
         root = resolution.owner_root_session_id
@@ -535,11 +535,15 @@ def with_released(groups: Groups) -> Groups:
             row = _registry_row(path.stem, root, resolution)
             if row is not None:
                 added.setdefault(root, []).append(row)
+    # 担当を足してから登録に後任を書くため、登録より先に読むと、取り込みの途中の担当を見落として二重に出す。
+    # pyfltr: allow-comment(判断の理由)
+    seated = agents_db.seated_conversations() if added else frozenset()
     return [
         (
             root_id,
             sorted(
-                [*sessions, *added.get(root_id, [])], key=lambda item: display_time.iso_sort_key(item.get("started_at", ""))
+                [*sessions, *(row for row in added.get(root_id, []) if row["session_id"] not in seated)],
+                key=lambda item: display_time.iso_sort_key(item.get("started_at", "")),
             ),
         )
         for root_id, sessions in groups

@@ -4,13 +4,12 @@ from collections.abc import Callable
 
 import quart
 
-from agent_toolkit._atk.serve import read_thread, retained
+from agent_toolkit._atk.serve import read_thread, retained, sessions_remote
 from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, record_id, single_record
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
-from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
+from agent_toolkit._atk.serve.sessions_remote import is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 
 def _attach_record(
@@ -40,13 +39,12 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
     observations = retained.for_app(app)
 
     async def read_remote(host: str) -> dict[str, typing.Any]:
-        result = await _remote_call(context, host, "agents-list", {})
+        result = await sessions_remote.read_remote(context, host, "agents-list", {})
         if not isinstance(result.get("roots"), list):
             raise ValueError("一覧の形式が不正です")
         return result
 
     observations.register("agents-list", read_remote, 10, lambda: context.remote_hosts, watched_only=True)
-    failures: dict[str, str] = {}
     record_index = AgentRecordIndex()
     titles = TitleCache()
 
@@ -107,19 +105,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
                 payload = entry.value
                 roots = copy.deepcopy(payload["roots"])
             except Exception as error:  # noqa: BLE001  # リモート読取の失敗を分類して応答へ変換する
-                response = read_error_response(error)
-                kind = response.headers["X-Atk-Read-Failure"]
-                if failures.get(host) != kind:
-                    reason = (
-                        type(error).__name__
-                        if kind == "unknown" and (host, "agents-list") in context.state.read_diagnostics
-                        else diagnostic_excerpt(str(error), collapse_whitespace=True, tail_chars=500)
-                    )
-                    failures[host] = kind
-                    app.logger.warning("エージェント一覧を取得できません host=%s kind=%s: %s", host, kind, reason)
-                return response
-            if failures.pop(host, None) is not None:
-                app.logger.info("エージェント一覧の取得が回復しました host=%s", host)
+                return read_error_response(error)
             raw_records = payload.get("records")
             records = (
                 {

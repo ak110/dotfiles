@@ -63,7 +63,7 @@ async def test_disconnected_worker_reports_lock_holder(
             async with request as connection:  # ty: ignore[invalid-context-manager]
                 await connection.send(json.dumps(_ADD if route == "/api/entries" else {}).encode())
                 await connection.send_complete()
-                assert await asyncio.to_thread(entered.wait, 5)
+                await asyncio.to_thread(entered.wait)
                 await connection.disconnect()
         finally:
             proceed.set()

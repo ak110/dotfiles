@@ -220,20 +220,14 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
     await expect(content).to_contain_text(re.compile(r"Codex\s*週40%"))
 
     healthy = False
-    await page.clock.run_for(301_000)
-    await _until(lambda: False in remote_calls)
-    for _ in range(4):
-        await page.clock.run_for(3_000)
-        await asyncio.sleep(0.05)
+    # 画面は取得を1件ずつ行うため、2件目の要求が届けば、1件目の失敗は画面へ反映されている。 pyfltr: allow-comment(判断の理由)
+    for failed in (1, 2):
+        await page.clock.run_for(301_000)
+        await _until(lambda failed=failed: remote_calls.count(False) >= failed)
     await expect(content).not_to_contain_text("取得できません")
     await expect(page.locator("#update-status")).to_be_hidden()
 
-    for _ in range(7):
-        await page.clock.run_for(300_000)
-        await asyncio.sleep(0.05)
-    for _ in range(4):
-        await page.clock.run_for(3_000)
-        await asyncio.sleep(0.05)
+    await page.clock.run_for(1_500_000)
     await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
     await expect(content).to_contain_text("peerの利用枠を取得できません。SSH先が時間内に応答しませんでした。")
 

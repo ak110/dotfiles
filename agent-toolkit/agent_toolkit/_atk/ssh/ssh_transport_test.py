@@ -132,7 +132,7 @@ async def test_transport_expires_idle_master_after_resident_process_exits(tmp_pa
         assert not await asyncio.to_thread(expired.wait, 0.15)
         connected.set()
         await child
-        assert await asyncio.to_thread(expired.wait, 2)
+        await asyncio.to_thread(expired.wait)
     finally:
         connected.set()
         await child

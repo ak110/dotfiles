@@ -250,7 +250,7 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
         )
         if gap is not None:
             diagnostics = {"report_sync": {"reason": gap.reason, **gap.detail}}
-            raise ValueError(f"report-unsynced: 報告の同期を確認できない（{gap.reason}）")
+            raise ValueError(f"report-unsynced: 報告用UWIが手元でコミット済みと確認できない（{gap.reason}）")
         return run_skill_batch_finalize.complete_batch(manifest, path)
     except filelock.Timeout as error:
         return run_skill_batch_finalize.finish_deferred(manifest, path, error)
@@ -261,7 +261,8 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
             f"{reason}（実行記録: {path}）",
             next_action=for_error(
                 error,
-                hint=f"分析完了と報告用UWIの同期を確認し、必要なら atk run-skill --resume {manifest['run_id']} で再開する",
+                hint="分析完了と、報告用UWIが手元のprivate-notesでコミット済みかを確認し、"
+                f"必要なら atk run-skill --resume {manifest['run_id']} で再開する",
             ),
         )
         return 1

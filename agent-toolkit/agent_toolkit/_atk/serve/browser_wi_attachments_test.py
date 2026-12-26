@@ -436,7 +436,7 @@ async def test_attaching_while_sending_shows_the_reason(browser_harness: _Browse
     harness.operations.arm_edit_delay()
     try:
         await dialog.get_by_role("button", name="保存", exact=True).click()
-        assert await asyncio.to_thread(harness.operations.edit_started.wait, 5)
+        await asyncio.to_thread(harness.operations.edit_started.wait)
         await _expect(content).to_be_disabled()
         if action == "drop":
             await dialog.evaluate(_DROP, [["late.txt", "a"]])

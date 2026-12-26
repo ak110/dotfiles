@@ -181,6 +181,28 @@ def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypa
     assert {w["engine"] for w in snap["current_windows"]} == {"claude", "codex"}
 
 
+def test_reading_history_takes_few_rows_from_sqlite(tmp_path, monkeypatch):
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    now = 50_000_000.0
+    monkeypatch.setattr(subject.time, "time", lambda: now)
+    window = subject.QuotaWindow("claude", "a", "seven_day", 0, now + 9000, now, contract="max")
+    subject.observe([replace(window, observed_at=now - 500 + i, used_percent=i / 8) for i in range(300)])
+    fetched = []
+    database = subject._database  # noqa: SLF001
+
+    @contextmanager
+    def counting(*args: Any, **kwargs: Any):
+        with database(*args, **kwargs) as db:
+            db.row_factory = lambda _cursor, row: fetched.append(row) or row
+            yield db
+
+    monkeypatch.setattr(subject, "_database", counting)
+    history = subject.snapshot(include_history=True)["history"]
+    assert [row["used_percent"] for row in history] == [i / 8 for i in range(300)]
+    assert [row["used_percent"] for row in subject.pacing_history(now)] == [i / 8 for i in range(300)]
+    assert len(fetched) < 20, "1行ずつ取り出すと、計算の多いスレッドと並んだ時に行の数だけGILを待つ"
+
+
 @contextmanager
 def _open_reader(path, seconds):
     connection = sqlite3.connect(path, check_same_thread=False)

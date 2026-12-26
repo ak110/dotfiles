@@ -130,6 +130,12 @@ def test_repositories_are_unknown_when_the_queue_cannot_be_read(tmp_path: pathli
     assert repository_counts.repositories(tmp_path, unreadable, 18000) is None
 
 
+def test_unreadable_item_is_named_when_repositories_cannot_be_counted(tmp_path: pathlib.Path) -> None:
+    warning = {"path": "/notes/broken.md", "reason": "UTF-8として読み取れません"}
+    with pytest.raises(ValueError, match="/notes/broken.md: UTF-8として読み取れません"):
+        repository_counts.read(tmp_path, lambda: ([], [warning]), 18000)
+
+
 def test_repositories_are_unknown_when_a_repository_setting_cannot_be_read(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

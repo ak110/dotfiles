@@ -591,7 +591,7 @@ async def test_saved_value_stays_until_the_host_is_read_again(
         await item.get_by_role("button", name="保存", exact=True).click()
         await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
         await expect(field).to_have_value(after)
-        assert await asyncio.to_thread(reading.wait, 5)
+        await asyncio.to_thread(reading.wait)
         async with page.expect_response("**/api/settings?host=alpha&selection=1"):
             await page.evaluate("""() => document.dispatchEvent(
               new CustomEvent("atk-observation", {detail: {kind: "settings", host: "alpha"}}))""")

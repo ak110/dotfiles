@@ -340,7 +340,7 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         _repository("warehouse-inventory-synchronizer", (128, 0, 1024), surplus=_lanes(1, 0, 1)),
         *(_repository(f"repo-{number}", (0, 0, 0)) for number in range(18)),
     ]
-    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
+    monkeypatch.setattr(repository_counts, "read", lambda *_args: rows)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -405,7 +405,7 @@ async def test_every_tab_fits_the_width_of_the_body(
             file.write(json.dumps({"type": "assistant", "timestamp": "2026-12-06T00:00:03Z", "message": message}) + "\n")
     surplus = _lanes(12, 2, 12)
     rows: list[dict[str, object]] = []
-    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
+    monkeypatch.setattr(repository_counts, "read", lambda *_args: rows)
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     expect = playwright.async_api.expect
@@ -454,7 +454,7 @@ async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_b
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     summary = "未割当2件、レーンに割り当て済み3件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
     rows = [{"name": f"github.com/example/project-{i}", "summary": summary} for i in range(8)]
-    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
+    monkeypatch.setattr(repository_counts, "read", lambda *_args: rows)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         for width, height in ((1280, 800), (320, 640), (320, 200)):
             async with _at_viewport(page, width, height):
