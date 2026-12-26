@@ -352,6 +352,84 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         assert "統合候補のCI https://example.org/actions/runs/31" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("case", "reuses"),
+    [
+        ("develop-ran-all", True),
+        ("candidate-ran-all", True),
+        ("other-line", False),
+        ("other-file", False),
+        ("release-changed-code", False),
+        ("develop-failed", False),
+        ("similar-branch", False),
+        ("develop-reused-nothing", False),
+        ("release-failed", False),
+    ],
+)
+def test_develop_reuses_both_parents_only_when_a_release_changed_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, reuses: bool
+) -> None:
+    repository = init_repository(tmp_path / "repository", initial_branch="develop")
+    monkeypatch.chdir(repository)
+    manifest = repository / "agent-toolkit/plugin.json"
+    manifest.parent.mkdir()
+
+    def commit(message: str, *, version: str | None = None, description: str = "説明", code: str | None = None) -> str:
+        if version is not None:
+            text = f'{{\n  "name": "a",\n  "version": "{version}",\n  "description": "{description}"\n}}\n'
+            manifest.write_text(text, encoding="utf-8")
+        if code is not None:
+            (repository / "code.py").write_text(code, encoding="utf-8")
+        commit_all(repository, message)
+        return run_git(repository, "rev-parse", "HEAD").stdout.strip()
+
+    def merge(source: str) -> None:
+        run_git(repository, "merge", "--no-ff", "--no-commit", source)
+
+    commit("base", version="1.0.0", code="1\n")
+    run_git(repository, "branch", "master")
+    commit("next", code="2\n")
+    run_git(repository, "switch", "-c", "release/1")
+    release = commit("bump", version="1.1.0", code="3\n" if case == "release-changed-code" else None)
+    run_git(repository, "switch", "master")
+    merge("release/1")
+    commit("merge the pull request")
+    run_git(repository, "switch", "develop")
+    (repository / "later.py").write_text("後から入った変更\n", encoding="utf-8")
+    first = commit("later")
+    merge("master")
+    if case == "other-line":
+        merged = commit("merge", version="1.1.0", description="書き換え")
+    else:
+        merged = commit("merge", code="4\n" if case == "other-file" else None)
+
+    everything = list(_complete_jobs().values())
+    reused = [_job("common-ci-owner"), _job("common-checks", "skipped")]
+    branch = "develop-old" if case == "similar-branch" else "develop"
+    found = {
+        (first, "develop"): [(branch, everything if case == "develop-ran-all" else reused)],
+        (first, "ci-candidate/"): [("ci-candidate/a", everything)],
+        (release, "release/"): [("release/1", everything)],
+    }
+    missing = {
+        "develop-failed": (first, "develop"),
+        "develop-reused-nothing": (first, "ci-candidate/"),
+        "develop-ran-all": (first, "ci-candidate/"),
+        "release-failed": (release, "release/"),
+    }
+    found.pop(missing.get(case, ("", "")), None)
+
+    def runs(_repository: str, sha: str, prefix: str) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+        return [({"head_branch": name, "html_url": f"{prefix}{sha}"}, jobs) for name, jobs in found.get((sha, prefix), [])]
+
+    monkeypatch.setattr(ci_owner, "_successful_runs", runs)
+    monkeypatch.setattr(ci_owner.ci_scope, "compare_base", lambda _event, _sha: first)
+    output = _owner_input(tmp_path, monkeypatch, merged)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
+    ci_owner.main()
+    assert output.read_text(encoding="utf-8").splitlines() == [f"owns={str(not reuses).lower()}", "lint_base="]
+
+
 def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:
     bases = {1: "d" * 40, 2: "c" * 40}
     runs = [

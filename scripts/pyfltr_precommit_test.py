@@ -497,6 +497,10 @@ def test_integration_gives_pytest_the_integration_timeout_unless_configured(
         monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
     else:
         monkeypatch.setenv("PYTEST_TIMEOUT", configured)
+    outside = set() if layout == "always" else {str(repo / "scan_invariant_test.py")}
+    monkeypatch.setattr(
+        pyfltr_precommit, "_collected_files", lambda _root, paths, options: set(paths) - (set() if options else outside)
+    )
     launched = _record_pyfltr_with_env(monkeypatch)
 
     assert pyfltr_precommit.main(["--integration", base]) == 0

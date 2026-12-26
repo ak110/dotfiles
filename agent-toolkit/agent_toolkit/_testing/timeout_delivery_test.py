@@ -16,15 +16,15 @@ import time
 from execnet import gateway_base
 
 original = gateway_base.Channel.send
-delayed = []
+delayed = set()
 
 def send(self, item):
     if isinstance(item, tuple) and len(item) == 2 and isinstance(item[1], dict):
         name, values = item
         report = values.get("data", values)
         when = report["when"] if name == "testreport" else name
-        if when == "WHEN" and report.get("nodeid", "").endswith("test_target") and not delayed:
-            delayed.append(when)
+        if report.get("nodeid") == f"{when}_test.py::test_target" and when not in delayed:
+            delayed.add(when)
             time.sleep(1.5)
     original(self, item)
 
@@ -32,76 +32,90 @@ gateway_base.Channel.send = send
 """
 
 
-def _run(tmp_path: pathlib.Path, tests: str) -> tuple[str, dict[str, list[str]]]:
-    (tmp_path / "timeout_probe_test.py").write_text(tests, encoding="utf-8")
-    arguments = ["-p", "xdist.plugin", "-n", "1", "-p", "pytest_timeout", "--timeout=1", "--maxfail=5", "--junitxml=result.xml"]
-    result = _run_child_pytest(tmp_path, *arguments, "timeout_probe_test.py")
+def _run(tmp_path: pathlib.Path, modules: dict[str, str]) -> tuple[str, dict[str, dict[str, list[str]]]]:
+    """場合ごとに子のpytestを起動すると、起動だけで1回に約1.5秒かかるため、場合をファイルに分けて1回で動かす。
+    pyfltr: allow-comment(判断の理由)
+    """
+    for name, tests in modules.items():
+        (tmp_path / f"{name}_test.py").write_text(tests, encoding="utf-8")
+    parallel = ["-p", "xdist.plugin", "-n", "3", "--maxprocesses=3", "--dist=loadfile"]
+    arguments = [*parallel, "-p", "pytest_timeout", "--timeout=1", "--maxfail=0", "--junitxml=result.xml"]
+    result = _run_child_pytest(tmp_path, *arguments, *(f"{name}_test.py" for name in modules))
     output = result.stdout + result.stderr
     assert result.returncode == pytest.ExitCode.TESTS_FAILED, output
     assert "INTERNALERROR" not in output
-    problems: dict[str, list[str]] = {}
+    problems: dict[str, dict[str, list[str]]] = {name: {} for name in modules}
     for case in ET.parse(tmp_path / "result.xml").iter("testcase"):
-        found = problems.setdefault(case.attrib["name"], [])
+        found = problems[case.attrib["classname"].removesuffix("_test")].setdefault(case.attrib["name"], [])
         found.extend(child.attrib["message"] for child in case if child.tag in ("failure", "error"))
     return output, problems
 
 
-@pytest.mark.parametrize("when", ["logstart", "setup", "call", "teardown", "logfinish"])
-def test_timeout_while_sending_fails_only_that_test(tmp_path: pathlib.Path, when: str) -> None:
-    (tmp_path / "conftest.py").write_text(_SLOW_SEND.replace("WHEN", when), encoding="utf-8")
-    output, problems = _run(
+def test_timeout_while_sending_fails_only_that_test(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "conftest.py").write_text(_SLOW_SEND, encoding="utf-8")
+    output, modules = _run(
         tmp_path,
-        "import pathlib, pytest\n"
-        "@pytest.fixture\n"
-        "def resource():\n"
-        "    yield\n"
-        "    pathlib.Path('released').touch()\n"
-        "def test_target(resource): pass\n"
-        "def test_next(): assert pathlib.Path('released').exists() == RELEASED\n".replace("RELEASED", str(when != "logstart")),
+        {
+            when: "import pathlib, pytest\n"
+            "@pytest.fixture\n"
+            "def resource():\n"
+            "    yield\n"
+            f"    pathlib.Path('{when}-released').touch()\n"
+            "def test_target(resource): pass\n"
+            f"def test_next(): assert pathlib.Path('{when}-released').exists() == {when != 'logstart'}\n"
+            for when in ("logstart", "setup", "call", "teardown", "logfinish")
+        },
     )
-    assert problems["test_next"] == [], output
-    (message,) = problems["test_target"]
-    assert "Timeout (>1.0s)" in message, output
+    for when, problems in modules.items():
+        assert problems["test_next"] == [], f"{when}: {output}"
+        (message,) = problems["test_target"]
+        assert "Timeout (>1.0s)" in message, f"{when}: {output}"
 
 
-@pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
-def test_timeout_inside_a_phase_is_reported_once(tmp_path: pathlib.Path, phase: str) -> None:
-    output, problems = _run(
+def test_timeout_inside_a_phase_is_reported_once(tmp_path: pathlib.Path) -> None:
+    output, modules = _run(
         tmp_path,
-        "import time, pytest\n"
-        "@pytest.fixture\n"
-        "def resource():\n"
-        f"    time.sleep({2 if phase == 'setup' else 0})\n"
-        "    yield\n"
-        f"    time.sleep({2 if phase == 'teardown' else 0})\n"
-        f"def test_target(resource): time.sleep({2 if phase == 'call' else 0})\n"
-        "def test_next(): pass\n",
+        {
+            phase: "import time, pytest\n"
+            "@pytest.fixture\n"
+            "def resource():\n"
+            f"    time.sleep({2 if phase == 'setup' else 0})\n"
+            "    yield\n"
+            f"    time.sleep({2 if phase == 'teardown' else 0})\n"
+            f"def test_target(resource): time.sleep({2 if phase == 'call' else 0})\n"
+            "def test_next(): pass\n"
+            for phase in ("setup", "call", "teardown")
+        },
     )
-    assert problems["test_next"] == [], output
-    (message,) = problems["test_target"]
-    assert "Timeout (>1.0s)" in message, output
+    for phase, problems in modules.items():
+        assert problems["test_next"] == [], f"{phase}: {output}"
+        (message,) = problems["test_target"]
+        assert "Timeout (>1.0s)" in message, f"{phase}: {output}"
 
 
-@pytest.mark.parametrize("body", ["assert False", "time.sleep(2)", "stuck()"])
-def test_cleanup_that_never_ends_after_a_failure_is_stopped(tmp_path: pathlib.Path, body: str) -> None:
-    output, problems = _run(
+def test_cleanup_that_never_ends_after_a_failure_is_stopped(tmp_path: pathlib.Path) -> None:
+    output, modules = _run(
         tmp_path,
-        "import threading, time, pytest\n"
-        "def stuck():\n"
-        "    try:\n"
-        "        time.sleep(2)\n"
-        "    finally:\n"
-        "        threading.Event().wait()\n"
-        "@pytest.fixture\n"
-        "def resource():\n"
-        "    yield\n"
-        "    threading.Event().wait()\n"
-        f"def test_target(resource): {body}\n"
-        "def test_next(): pass\n",
+        {
+            name: "import threading, time, pytest\n"
+            "def stuck():\n"
+            "    try:\n"
+            "        time.sleep(2)\n"
+            "    finally:\n"
+            "        threading.Event().wait()\n"
+            "@pytest.fixture\n"
+            "def resource():\n"
+            "    yield\n"
+            "    threading.Event().wait()\n"
+            f"def test_target(resource): {body}\n"
+            "def test_next(): pass\n"
+            for name, body in {"failed": "assert False", "slow": "time.sleep(2)", "stuck": "stuck()"}.items()
+        },
     )
-    assert problems["test_next"] == [], output
-    assert len(problems["test_target"]) == 2, output
-    assert "Timeout (>1.0s)" in problems["test_target"][-1], output
+    for name, problems in modules.items():
+        assert problems["test_next"] == [], f"{name}: {output}"
+        assert len(problems["test_target"]) == 2, f"{name}: {output}"
+        assert "Timeout (>1.0s)" in problems["test_target"][-1], f"{name}: {output}"
 
 
 @pytest.mark.parametrize(("body", "returncode"), [("assert False", 1), ("time.sleep(2)", 1), ("pass", 0)])

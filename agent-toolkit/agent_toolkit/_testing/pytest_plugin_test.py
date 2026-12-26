@@ -17,8 +17,8 @@ import pytest
 
 from agent_toolkit._agents_server import antigravity, backends
 from agent_toolkit._common import storage_locations
-from agent_toolkit._testing import browser_evidence, late_descendant, pytest_plugin
-from agent_toolkit._testing.pytest_plugin_support import _config
+from agent_toolkit._testing import browser_evidence, late_descendant, network_isolation, pytest_plugin
+from agent_toolkit._testing.pytest_plugin_support import _config, _run_child_pytest
 
 
 @pytest.mark.windows
@@ -764,6 +764,7 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     expected_maxprocesses: int,
 ) -> None:
     monkeypatch.setattr(pytest_plugin, "_is_short_run", lambda config: short)
+    monkeypatch.setattr(pytest_plugin, "_select_named_screen_tests", lambda config: None)
     monkeypatch.setattr(pytest_plugin, "_isolate_browser_run", lambda config: None)
     monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda *, browser: 1 if browser else 3)
     monkeypatch.delenv(pytest_plugin.short_pytest.LAUNCH_ENV, raising=False)
@@ -868,3 +869,49 @@ def test_lane_runs_only_named_browser_tests_that_ci_also_runs(
     expected = pytest.raises(pytest.UsageError, match="画面の試験.*scripts/ci_candidate.py")
     with expected if reject else contextlib.nullcontext():
         pytest_plugin._check_lane_targets(config)
+
+
+@pytest.mark.parametrize(
+    ("workers", "arguments", "outcome", "command"),
+    [
+        (True, ["screen_test.py::test_first"], "1 passed", None),
+        (True, ["plain_test.py", "screen_test.py"], "1 passed", "pytest -m browser screen_test.py"),
+        (False, ["screen_test.py"], "2 passed", None),
+        (False, ["mixed_test.py"], "1 passed", "pytest -m browser mixed_test.py"),
+        (False, ["slow_test.py"], "1 deselected", "pytest -m perf_controls slow_test.py"),
+        (False, ["-k", "first or plain", "plain_test.py", "screen_test.py"], "1 passed", "-k 'first or plain' screen_test.py"),
+        (False, ["."], "2 passed", None),
+    ],
+    ids=["one-xdist", "mixed-xdist", "file", "marked", "perf", "keyword", "directory"],
+)
+def test_named_tests_excluded_by_default_run_or_are_announced(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workers: bool,
+    arguments: list[str],
+    outcome: str,
+    command: str | None,
+) -> None:
+    screens = "def test_first():\n    pass\n\n\ndef test_second():\n    pass\n"
+    contents = {
+        "screen_test.py": f"import pytest\n\npytestmark = [pytest.mark.browser]\n\n\n{screens}",
+        "plain_test.py": "def test_plain():\n    pass\n",
+        "mixed_test.py": "import pytest\n\n\n@pytest.mark.browser\ndef test_marked():\n    pass\n\n\n"
+        "def test_other():\n    pass\n",
+        "slow_test.py": "import pytest\n\n\n@pytest.mark.perf_controls\ndef test_slow():\n    pass\n",
+    }
+    for name, content in contents.items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
+    monkeypatch.delenv("_PYFLTR_PYTEST_MARK_REPORT", raising=False)
+    result = _run_child_pytest(
+        tmp_path,
+        "-o",
+        "addopts=-m 'not browser and not perf_controls' -n 1 --dist=worksteal",
+        *(["-p", "xdist.plugin"] if workers else []),
+        *["-q", *arguments],
+    )
+    *_, before, last = result.stdout.splitlines()
+    assert outcome in (before if command else last), result.stdout + result.stderr
+    assert command is None or command in last
+    assert "動いていません" not in (before if command else result.stdout)

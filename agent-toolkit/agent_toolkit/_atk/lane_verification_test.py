@@ -33,9 +33,9 @@ def test_integrate_timeout_reclaims_verification_descendants(
     _integration_setup(tmp_path, monkeypatch, repo)
     marker = tmp_path / "verification-child.pid"
     program = (
-        "import pathlib,subprocess,sys,time; "
+        f"import pathlib,subprocess,sys,time; pid=pathlib.Path({str(marker)!r}); tmp=pid.with_suffix('.tmp'); "
         "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'],start_new_session=True); "
-        f"pathlib.Path({str(marker)!r}).write_text(str(child.pid)); time.sleep(60)"
+        "tmp.write_text(str(child.pid)); tmp.replace(pid); time.sleep(60)"
     )
     execute = run_command.execute
 
@@ -50,13 +50,15 @@ def test_integrate_timeout_reclaims_verification_descendants(
         nonlocal observed_pid
         if process.args[-1] == program and timeout == 0.5:
             deadline = time.monotonic() + 20
-            while not marker.exists() or not marker.stat().st_size:
-                if process.poll() is not None:
-                    return process.returncode
-                if time.monotonic() >= deadline:
-                    pytest.fail("回収前に検証の子PIDが記録されなかった")
-                time.sleep(0.01)
-            observed_pid = int(marker.read_text(encoding="utf-8"))
+            while observed_pid is None:
+                try:
+                    observed_pid = int(marker.read_text(encoding="utf-8"))
+                except OSError, ValueError:
+                    if process.poll() is not None:
+                        return process.returncode
+                    if time.monotonic() >= deadline:
+                        pytest.fail("回収前に検証の子PIDが記録されなかった")
+                    time.sleep(0.01)
             assert lane.psutil.pid_exists(observed_pid)
         return wait(process, timeout=timeout)
 
@@ -66,11 +68,10 @@ def test_integrate_timeout_reclaims_verification_descendants(
     )
     child = None
     with contextlib.suppress(lane.psutil.NoSuchProcess):
-        if marker.exists():
-            child = lane.psutil.Process(int(marker.read_text(encoding="utf-8")))
+        if observed_pid is not None:
+            child = lane.psutil.Process(observed_pid)
     try:
-        assert marker.exists(), f"検証の子が起動しなかった: {stderr}"
-        assert observed_pid == int(marker.read_text(encoding="utf-8")), stderr
+        assert observed_pid is not None, f"検証の子が起動しなかった: {stderr}"
         assert code != 0, stderr
         stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
         assert stored["integration"]["results"]["verification-0"]["timed_out"]

@@ -11,7 +11,7 @@ _LIMIT = rf"{_GAP}(?!None\b)(?:\d|\.\d|_?[A-Z]|[a-z_]*(?:timeout|limit|seconds|d
 _CANDIDATE = re.compile(
     rf"wait_for\s*\(|fail_after|asyncio\.timeout|timeout\s*={_LIMIT}|\b(?:sleep|wait_for_timeout)\s*\(|"
     rf"\.\s*(?:wait|join|poll|result)\s*\({_LIMIT}|\.\s*get\s*\({_GAP}(?:True|False)\b|"
-    rf"(?:monotonic|perf_counter|time)\(\)\s*\+|\+\s*[\w.()]{{0,60}}(?:monotonic|perf_counter|time)\(\)"
+    rf"(?:monotonic|perf_counter|time)\(\)\s*[-+]|\+\s*[\w.()]{{0,60}}(?:monotonic|perf_counter|time)\(\)"
 )
 _SUBPROCESS_ATTRS = frozenset({"run", "call", "check_call", "check_output"})
 _POSITIONAL_WAIT_ATTRS = frozenset({"wait", "join", "poll", "result"})
@@ -182,6 +182,18 @@ class _Source:
             pending.extend(ast.iter_child_nodes(item))
         return count * delay if exits else None
 
+    def elapsed_limit(self, node: ast.Assert) -> float | None:
+        compared = node.test
+        if (
+            not isinstance(compared, ast.Compare)
+            or not isinstance(compared.ops[0], ast.Lt | ast.LtE)
+            or not isinstance(compared.left, ast.BinOp)
+            or not isinstance(compared.left.op, ast.Sub)
+            or not _is_clock(compared.left.left)
+        ):
+            return None
+        return self.number(compared.comparators[0])
+
     def deadline_limit(self, node: ast.Assign) -> float | None:
         value, target = node.value, node.targets[0]
         if not isinstance(value, ast.BinOp) or not isinstance(value.op, ast.Add) or not isinstance(target, ast.Name):
@@ -220,8 +232,11 @@ def _violations(source: str) -> list[tuple[int, float]]:
     parsed = _Source(source)
     found: list[tuple[int, float]] = []
     for node in ast.walk(parsed.tree):
-        if isinstance(node, ast.Assign | ast.For):
-            limit = parsed.deadline_limit(node) if isinstance(node, ast.Assign) else parsed.range_limit(node)
+        if isinstance(node, ast.Assign | ast.For | ast.Assert):
+            if isinstance(node, ast.Assign):
+                limit = parsed.deadline_limit(node)
+            else:
+                limit = parsed.range_limit(node) if isinstance(node, ast.For) else parsed.elapsed_limit(node)
             if limit is not None and 0 < limit <= _LIMIT_SECONDS:
                 found.append((node.lineno, limit))
         elif isinstance(node, ast.Call):
@@ -296,6 +311,10 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("async def t():\n    await asyncio.wait({task}, timeout=2)\n", [(2, 2.0)]),
         ("def t():\n    psutil.wait_procs(children, timeout=5)\n", [(2, 5.0)]),
         ("def t():\n    now = loop.time() + 0.1\n    clock.setattr(loop, 'time', lambda: now)\n", []),
+        ("def t():\n    assert time.monotonic() - started < 3, 'x'\n", [(2, 3.0)]),
+        ("_MAX = 10\nasync def t():\n    assert asyncio.get_running_loop().time() - started <= _MAX\n", [(3, 10.0)]),
+        ("def t():\n    assert time.monotonic() - started < 11\n", []),
+        ("def t():\n    assert time.monotonic() - started >= 3\n", []),
         ("def t():\n    product.call(deadline=time.monotonic() + 5)\n", []),
         ("for _ in range(200):\n    if ready: break\n    time.sleep(0.05)", [(1, 10.0)]),
         ("async def t():\n    for _ in range(20):\n        if ready: return\n        await asyncio.sleep(0.01)", [(2, 0.2)]),
@@ -319,6 +338,6 @@ def test_tests_do_not_wait_with_short_fixed_limits() -> None:
         for line, limit in _violations(path.read_text(encoding="utf-8"))
     ]
     assert not violations, (
-        "試験または試験補助が固定の短い上限で完了を待っている。上限を外して条件だけで待ち、"
+        "試験または試験補助が、固定の短い上限で完了を待つか、経過時間を短い上限と比べている。上限を外して条件だけで待ち、"
         "止まった場合の検出は試験全体の打ち切り（pytest-timeout）に任せる:\n" + "\n".join(violations)
     )
