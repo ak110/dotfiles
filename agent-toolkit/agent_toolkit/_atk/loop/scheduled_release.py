@@ -100,8 +100,8 @@ def confirmed_evidence(receipt: pathlib.Path, cutoff: datetime.datetime) -> dict
     row = _read(base.parent / "scheduled-releases.json").get(stamp, {})
     if base.name != f"release-{stamp}-{row.get('attempt')}":
         raise ValueError("定時便の試行が交代した。公開せず終了する")
-    if not row.get("session"):
-        raise ValueError("この試行には定時便の担当が確定していない")
+    if row.get("done"):
+        raise ValueError("定時便は終わっている。公開せず終了する")
     return row.get("evidence")
 
 

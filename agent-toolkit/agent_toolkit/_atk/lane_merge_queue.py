@@ -86,8 +86,11 @@ class Queue(typing.TypedDict):
 
 
 def _fetch_base(tree: pathlib.Path, base_branch: str) -> str:
-    lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{base_branch}")
-    return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
+    # 統合先の作業ツリーでは、ほかの担当も`FETCH_HEAD`を使うため、読みも書きもしない。 pyfltr: allow-comment(判断の理由)
+    ref = f"refs/heads/{base_branch}"
+    tip = lane_records.git(tree, "ls-remote", "--exit-code", "origin", ref).partition("\t")[0]
+    lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", ref)
+    return tip
 
 
 def _require_publisher(repository: str) -> None:
