@@ -327,11 +327,13 @@ def _withdraw_claim(private_notes: pathlib.Path, before: str, originals: Mapping
 
 def _claim_delivered(private_notes: pathlib.Path) -> bool:
     """リモートは、反映した着手を拒否と返すことがある。
-    取り消してやり直すと、自分の着手を別の担当の着手と取り違える。 pyfltr: allow-comment(外部制約)
+    取り消してやり直すと、自分の着手を別の担当の着手と取り違える。
+    この確認が時間を使い切ると着手を取り消せないため、取り消しの時間を残す。 pyfltr: allow-comment(外部制約)
     """
     try:
-        run_git(["fetch"], private_notes, forward_error_output=False)
-        return _atk_git_sync.remote_contains_head(private_notes, run_git=run_git)
+        with _atk_git_sync.rollback_reserved():
+            run_git(["fetch"], private_notes, forward_error_output=False)
+            return _atk_git_sync.remote_contains_head(private_notes, run_git=run_git)
     except subprocess.CalledProcessError, subprocess.TimeoutExpired:
         return False
 

@@ -470,6 +470,16 @@ def _retry_push(
     return False
 
 
+@contextlib.contextmanager
+def rollback_reserved() -> Generator[None]:
+    remaining = _git_command.remaining_timeout()
+    if remaining is None:
+        yield
+        return
+    with _git_command.timeout_scope(max(remaining - _ROLLBACK_RESERVE_SECONDS, 0.001)):
+        yield
+
+
 def retry_claim[T](claim: Callable[[], T]) -> T:
     """`claim`は、同期と着手できるかの判定から毎回やり直す。
     取り消した着手のコミットを送り直すと、別の場所の変更で崩れた判定のまま着手するためである。

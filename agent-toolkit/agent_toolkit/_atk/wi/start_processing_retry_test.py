@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import subprocess
 import time
 import types
 from collections.abc import Callable
@@ -10,8 +11,10 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, reject_pushes
 from agent_toolkit._testing.wi_entry_files import entry_path, write_awi
@@ -156,3 +159,47 @@ def test_remote_refusal_is_reported_only_after_the_last_attempt(
         assert code == 1 and err.count("失敗:") == 1 and "今回の着手を取り消した" in err and "同じ操作を再実行する" in err
         assert _shared(remote)["state"] == "inbox"
     _assert_nothing_left(notes)
+
+
+def test_bulk_start_stops_when_draining_begins_before_the_next_attempt(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    remote, notes, _peer = places
+    draining: list[float] = []
+    monkeypatch.setattr(git_sync, "time", types.SimpleNamespace(time=time.time, sleep=draining.append))
+    monkeypatch.setattr(drain, "refusing", lambda: draining or None)
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
+
+    assert _start(notes, *_ALL) == 1
+
+    assert "終了待ち" in capsys.readouterr().err
+    assert _shared(remote)["state"] == "inbox"
+    _assert_nothing_left(notes)
+
+
+def test_claim_is_withdrawn_even_if_the_delivery_check_uses_up_its_time(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote, notes, _peer = places
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
+    base = git_repository.git_output(notes, "rev-parse", "HEAD")
+    (notes / "claim.md").write_text("claim\n", encoding="utf-8")
+    run_git = sync.run_git
+    reserved: list[float] = []
+
+    def stalled(args: list[str], cwd: pathlib.Path, **kwargs: Any) -> None:
+        if args == ["fetch"]:
+            remaining = git_command.remaining_timeout()
+            assert remaining is not None
+            reserved.append(remaining)
+            raise subprocess.TimeoutExpired("git fetch", remaining)
+        run_git(args, cwd, **kwargs)
+
+    monkeypatch.setattr(sync, "run_git", stalled)
+    with sync.repo_lock(notes), git_command.timeout_scope(60), pytest.raises(git_sync.ClaimRefusedError):
+        sync.commit_and_push(notes, "claim", ["claim.md"], exclusive_claim=True)
+
+    assert reserved[0] <= 60 - git_sync._ROLLBACK_RESERVE_SECONDS
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == base

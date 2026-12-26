@@ -110,6 +110,8 @@ def _bulk_transition(
     actor_is_agent = is_agent_environment()
 
     def apply_fn(notes: pathlib.Path, candidates: list[_wi_entries.EntryRecord]) -> list[str]:
+        if action == "start-processing":
+            _refuse_bulk_start_while_draining()
         return apply_bulk_transition(
             notes,
             candidates,
@@ -253,10 +255,15 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
     )
 
 
+def _refuse_bulk_start_while_draining() -> None:
+    if _drain.refusing() is not None:
+        raise ValueError(Check.AUTHORITY.explain("process-loopの終了待ちの間は、着手済みのWIだけを名前で指定する"))
+
+
 def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     lease = _lease.acquire(now)
-    if args.all and _drain.refusing() is not None:
-        raise ValueError(Check.AUTHORITY.explain("process-loopの終了待ちの間は、着手済みのWIだけを名前で指定する"))
+    if args.all:
+        _refuse_bulk_start_while_draining()
 
     observed: list[dict[str, str]] = []
 
