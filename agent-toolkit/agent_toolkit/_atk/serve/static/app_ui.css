@@ -375,6 +375,7 @@
   /* 一覧の後から届く通知。一覧の行を動かさないように後ろへ置き、領域の下端に留める。
      pyfltr: allow-comment(判断の理由) */
   .ui-notice[data-pinned="end"] {
+    box-sizing: border-box;
     inset-block: auto 0;
     max-block-size: 40svh;
   }
@@ -385,7 +386,9 @@
     box-shadow: 0 calc(-1 * var(--space-4)) 0 var(--radius-small) var(--color-surface);
   }
   @media (height <= 30rem) {
-    .ui-notice[data-pinned] {
+    .ui-notice[data-pinned="end"] { max-block-size: 30svh; }
+    :has(> .ui-notice[data-pinned="end"]:not([hidden])) { scroll-padding-block-end: 30svh; }
+    .ui-notice[data-pinned]:not([data-pinned="end"]) {
       position: static;
       max-block-size: none;
     }

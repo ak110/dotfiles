@@ -96,19 +96,21 @@ async def test_late_source_information_updates_the_displayed_records(screen_harn
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.parametrize(("width", "height"), [(1280, 640), (320, 640), (844, 400), (320, 400)])
 @pytest.mark.parametrize("count", [2, 40])
-async def test_late_source_warning_does_not_move_the_records(screen_harness: _ScreenHarness, width: int, count: int) -> None:
+async def test_late_source_warning_does_not_move_the_records(
+    screen_harness: _ScreenHarness, width: int, height: int, count: int
+) -> None:
     page = screen_harness.page
     listed = [{"host": "remote", "path": f"record-{index:02}.md", "ctime": "", "mtime": 0} for index in range(count)]
-    warned = {"remote": {"one": {"status": "warning", "message": "保存先を読めません。" * 8}}}
+    warned = {"remote": {"one": {"status": "warning", "message": "保存先を読めません。" * 30}}}
     release = asyncio.Event()
 
     async def root_status(route: playwright.async_api.Route) -> None:
         await release.wait()
         await route.fulfill(json=warned)
 
-    await page.set_viewport_size({"width": width, "height": 640})
+    await page.set_viewport_size({"width": width, "height": height})
     await page.route("**/api/plans/files", lambda route: route.fulfill(json=listed))
     await page.route("**/api/plans/root-status", root_status)
     records = page.locator("#files .file")
@@ -122,10 +124,16 @@ async def test_late_source_warning_does_not_move_the_records(screen_harness: _Sc
         release.set()
     await _expect(warning).to_be_in_viewport(ratio=1)
     assert await measured_box(records.first) == before
-    await records.last.focus()
-    last, notice = await measured_box(records.last), await measured_box(warning)
-    assert last is not None and notice is not None
-    assert last["y"] + last["height"] <= notice["y"]
+    search, notice = await measured_box(page.locator("#screen-plans .ui-sidebar-bar")), await measured_box(warning)
+    assert search is not None and notice is not None
+    focused = page.locator("#files .file:focus")
+    await records.first.focus()
+    for key in ["Tab"] * min(count - 1, 12) + ["Shift+Tab"] * min(count - 1, 12):
+        await page.keyboard.press(key)
+        row = await measured_box(focused)
+        assert row is not None
+        assert search["y"] + search["height"] <= row["y"] + 1, (key, row)
+        assert row["y"] + row["height"] <= notice["y"] + 1, (key, row)
 
 
 @routed_responses
