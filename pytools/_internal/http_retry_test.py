@@ -1,6 +1,5 @@
 import socket
 import threading
-import time
 
 import httpx
 import pytest
@@ -30,12 +29,15 @@ def _client(responses: list[int | type[httpx.TransportError]], requests: list[st
     "failure",
     [429, 500, 502, 503, 599, httpx.ConnectError, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError],
 )
-def test_transient_failures_are_retried_until_success(failure: int | type[httpx.TransportError], _no_wait: list[float]) -> None:
+def test_transient_failures_are_retried_until_success(
+    failure: int | type[httpx.TransportError], _no_wait: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
     requests: list[str] = []
     with _client([failure, failure, failure], requests) as client:
         assert http_retry.get(client, "https://example.test/file").content == b"body"
     assert len(requests) == 4
     assert len(_no_wait) == 3
+    assert not [record for record in caplog.records if record.levelname == "WARNING"], "回復した取得は警告を残さない"
     assert [1.0 <= _no_wait[0] <= 1.5, 2.0 <= _no_wait[1] <= 3.0, 4.0 <= _no_wait[2] <= 6.0] == [True] * 3
 
 
@@ -92,18 +94,21 @@ def test_transient_failure_stops_after_four_attempts() -> None:
     assert len(requests) == 4
 
 
-def test_deadline_limits_the_request_and_is_reported_as_deadline() -> None:
+def test_deadline_limits_the_request_and_is_reported_as_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     limits: list[float] = []
+    now = 100.0
+    monkeypatch.setattr(http_retry.time, "monotonic", lambda: now)
 
     def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal now
         limits.append(request.extensions["timeout"]["read"])
-        while time.monotonic() < at:
-            pass
+        now += 5
         raise httpx.ReadTimeout("期限", request=request)
 
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        at = time.monotonic() + 0.05
-        with pytest.raises(common.DeadlineError), common.deadline(at):
-            http_retry.get(client, "https://example.test/file")
-    assert len(limits) == 1
-    assert limits[0] <= 0.05
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(common.DeadlineError),
+        common.deadline(now + 5),
+    ):
+        http_retry.get(client, "https://example.test/file")
+    assert limits == [5]

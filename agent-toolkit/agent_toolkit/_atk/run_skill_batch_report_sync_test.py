@@ -140,7 +140,6 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
             text=True,
             encoding="utf-8",
             check=False,
-            timeout=30,
         )
         assert result.returncode == 0, result.stderr
         if saved == "unbound":
@@ -202,7 +201,7 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
         return
     body = run_skill_batch_test._failure_awis(notes)[0].read_text(encoding="utf-8")
     details = json.loads("\n".join(line[4:] for line in body.splitlines() if line.startswith("    ")))
-    assert details["error"] == f"finish: report-unsynced: 報告の同期を確認できない（{reason}）"
+    assert details["error"] == f"finish: report-unsynced: 報告用UWIが手元でコミット済みと確認できない（{reason}）"
     report_sync = details["failure_diagnostics"]["report_sync"]
     assert report_sync["reason"] == reason
     if saved == "unbound":

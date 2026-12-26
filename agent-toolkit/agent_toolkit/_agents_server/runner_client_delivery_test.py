@@ -101,7 +101,18 @@ async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.takes = False
-    monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.3)
+    interrupt_requested = asyncio.Event()
+    respond = runner_client._response
+
+    async def expire_start_after_interrupt(message_id: int, timeout: float | None = None) -> dict[str, Any]:
+        if timeout == runner_client.TAKE_SECONDS:
+            await interrupt_requested.wait()
+            timeout = 0
+        else:
+            interrupt_requested.set()
+        return await respond(message_id, timeout)
+
+    monkeypatch.setattr(runner_client, "_response", expire_start_after_interrupt)
     async with conversation(tmp_path, monkeypatch) as asker:
         task = asyncio.create_task(start_explore(asker, caller))
         await until(agents_db.rows)

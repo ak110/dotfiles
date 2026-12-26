@@ -14,8 +14,10 @@ lazy from agent_toolkit._common.bash_invocations import (
     extract_bash_effects,
     is_upstream,
 )
-lazy from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
+lazy from agent_toolkit._common.bash_tokens import BASH_REDIRECTION, STATIC_UNKNOWN, BashToken, bash_tokens
+lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._hooks.notice_text import (
+    ERREXIT_IGNORED,
     NEWEST_OUTPUT_IS_OWN,
     PROCESS_OWNER_NOT_CONFIRMED,
     PROCESS_SEARCH_MATCHES_SELF,
@@ -93,6 +95,70 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
     推定する形は限りなくあり、足すたびに別の書き方の誤遮断か見逃しが残った。 pyfltr: allow-comment(判断の理由)
     """
     return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER) if _kills_by_pattern(command) else None
+
+
+_ERREXIT_STATE = "errexit_guided_actors"
+_CLOSING_WORDS = frozenset({"do", "done", "then", "elif", "else", "fi", "esac"})
+
+
+def _continues_after_errexit(command: str) -> bool:
+    active = following = condition = False
+    start = 0
+    tokens = bash_tokens(command)
+    for index, token in enumerate((*tokens, BashToken(";", operator=True))):
+        if not token.operator or BASH_REDIRECTION.fullmatch(token.value):
+            continue
+        words = [word.value for word in tokens[start:index]]
+        start = index + 1
+        while words and words[0] in _CLOSING_WORDS:
+            word = words.pop(0)
+            if word == "then":
+                condition = False
+            elif word in {"else", "elif"}:
+                condition, following = word == "elif", False
+        condition = condition or words[:1] == ["if"]
+        if words[:1] == ["set"]:
+            if (enabled := _set_errexit(words[1:])) is not None:
+                active, following = enabled, False
+        elif words and active:
+            if following:
+                return True
+        else:
+            continue
+        # `&&`などで続く操作は、前の失敗で止まるか、失敗した時のために書かれている。`if`の条件の失敗は、分岐に使われる。
+        # pyfltr: allow-comment(判断の理由)
+        following = active and not condition and words[0] != "set" and token.value in {";", "\n"}
+    return False
+
+
+def _set_errexit(arguments: list[str]) -> bool | None:
+    enabled = None
+    remaining = iter(arguments)
+    for option in remaining:
+        if not re.fullmatch(r"[-+][A-Za-z]+", option):
+            break
+        if "e" in option or "o" in option and next(remaining, "") == "errexit":
+            enabled = option.startswith("-")
+    return enabled
+
+
+def _check_bash_ignored_errexit(command: str, session_id: str, actor: str) -> str | None:
+    """Claude Codeは渡されたコマンドを`&&`の並びの中で動かし、bashはそこで`set -e`を無視する（2.1.358で確認）。
+    `PreToolUse`の警告は実行の後に届くため、会話で1回だけ止めて、実行の前に知らせる。 pyfltr: allow-comment(外部制約)
+    """
+    if "set" not in command:
+        return None
+    try:
+        if not _continues_after_errexit(command):
+            return None
+    except ValueError:
+        return None
+
+    def claim(state: dict) -> dict | None:
+        actors = state.get(_ERREXIT_STATE, [])
+        return None if actor in actors else {**state, _ERREXIT_STATE: [*actors, actor]}
+
+    return _block_notice(ERREXIT_IGNORED, check=Check.MISTAKE) if update_state(session_id, claim) else None
 
 
 _PGREP_VALUE_OPTIONS = frozenset(

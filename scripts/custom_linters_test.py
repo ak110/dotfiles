@@ -74,6 +74,21 @@ def test_powershell_template_with_quote(tmp_path: Path, monkeypatch: pytest.Monk
         assert result.returncode == expected, result.stderr
 
 
+def test_shell_template_shows_shellcheck_findings_below_the_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for command, source in (("chezmoi", "cat"), ("shellcheck", "echo SC1102; exit 1")):
+        stub = tmp_path / command
+        stub.write_text(f"#!/bin/sh\n{source}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    template = tmp_path / "a.sh.tmpl"
+    template.write_text("echo ok\n", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "scripts/check-templates.sh", template], capture_output=True, text=True, encoding="utf-8", check=False
+    )
+    lines = result.stderr.splitlines()
+    assert result.returncode == 1 and lines[0].startswith("FAIL [shellcheck on rendered") and lines[1] == "SC1102"
+
+
 def test_powershell_lint_stops_on_partial_git_listing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for command, source in (("pwsh", "exit 0"), ("git", r"printf 'sample.ps1\0'; exit 23")):
         stub = tmp_path / command

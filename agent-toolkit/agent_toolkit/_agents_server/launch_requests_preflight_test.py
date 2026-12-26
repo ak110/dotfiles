@@ -66,7 +66,7 @@ async def test_start_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.
         assert "command=uv --version" in message
         assert "exit_code=1" in message
         assert "not trusted" in message
-        assert "`mise trust`" in message
+        assert "mise trust" in message
         assert not backend.start_calls
         assert not manager.sessions
 

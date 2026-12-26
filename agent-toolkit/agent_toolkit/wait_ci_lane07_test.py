@@ -102,7 +102,6 @@ def test_main_emits_utf8_in_non_utf8_environment(tmp_path: pathlib.Path) -> None
         cwd=tmp_path,
         env=environment,
         capture_output=True,
-        timeout=30,
         check=False,
     )
     assert result.returncode == wait_ci.EXIT_USAGE

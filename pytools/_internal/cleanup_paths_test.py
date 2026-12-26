@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import logging
 from pathlib import Path
@@ -258,6 +259,27 @@ class TestCleanupEmptyDirs:
 
         assert removed == 1
         assert (tmp_path / "a" / "keep.txt").is_file()
+
+    def test_reports_empty_dir_that_cannot_be_removed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in ("denied", "gone", "kept", "removed"):
+            (tmp_path / name).mkdir()
+        (tmp_path / "kept" / "file").touch()
+        real_rmdir = Path.rmdir
+
+        def rmdir(path: Path) -> None:
+            if path.name == "gone":
+                real_rmdir(path)
+            elif path.name != "removed":
+                raise PermissionError(errno.EACCES, "denied")
+            real_rmdir(path)
+
+        monkeypatch.setattr(Path, "rmdir", rmdir)
+        failures: list[str] = []
+        removed = cleanup_empty_dirs(tmp_path, [Path("denied"), Path("gone"), Path("kept"), Path("removed")], failures=failures)
+
+        assert removed == 1
+        assert len(failures) == 1 and str(tmp_path / "denied") in failures[0]
+        assert (tmp_path / "kept" / "file").exists()
 
     def test_skips_link_and_outside(self, tmp_path: Path) -> None:
         base = tmp_path / "base"

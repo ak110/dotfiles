@@ -231,13 +231,22 @@ function renderAnswerChoices(entry) {
     button.className = 'button-secondary';
     button.textContent = value;
     button.addEventListener('click', () => {
-      byId('answer-input').value = value;
+      byId('answer-input').value = withChoice(byId('answer-input').value, value, choices);
       byId('answer-input').dispatchEvent(new Event('input', {bubbles: true}));
       byId('answer-input').focus();
+      byId('answer-input').scrollTop = 0;
     });
     return button;
   }));
   restoreFocus();
+}
+
+function withChoice(text, chosen, choices) {
+  const body = text.trim();
+  const previous = choices.filter(choice => body === choice || body.startsWith(choice) && /[\s、。，．,.:：;；（(]/u.test(body[choice.length]))
+    .sort((left, right) => right.length - left.length)[0];
+  if (previous !== undefined) return chosen + body.slice(previous.length);
+  return body ? `${chosen}\n\n${body}` : chosen;
 }
 
 export function answerWord(entry) {

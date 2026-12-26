@@ -2,6 +2,7 @@ import asyncio
 import asyncio.subprocess as _async_subprocess
 import json
 import logging
+import re
 import typing
 
 from agent_toolkit._atk.ssh import remote
@@ -34,6 +35,7 @@ class ResidentHelperClient:
         self._next_request_id = 1
         self._send_lock = asyncio.Lock()
         self._connected = False
+        self._logged_failures: set[tuple[int, str]] = set()
         self._stderr_task: asyncio.Task[None] | None = None
 
     async def _read_events(self, stream: asyncio.StreamReader) -> None:
@@ -47,6 +49,7 @@ class ResidentHelperClient:
 
     def _mark_connected(self) -> None:
         self._connected = True
+        self._logged_failures.clear()
         self._backoff = self._backoff_initial
 
     def is_connected(self) -> bool:
@@ -82,7 +85,10 @@ class ResidentHelperClient:
                 raise
             except Exception as error:  # noqa: BLE001  # 失敗を記録してホスト単位で再接続し、2回続いたら警告する
                 level = logging.WARNING if self._backoff > self._backoff_initial else logging.INFO
-                self._logger.log(level, "%s host=%s: %s", self._connect_failure, self.host, error)
+                failure = level, re.sub(r"\d+", "0", f"{type(error).__name__}: {error}")
+                if failure not in self._logged_failures:
+                    self._logged_failures.add(failure)
+                    self._logger.log(level, "%s host=%s: %s", self._connect_failure, self.host, error)
                 await self._set_status("disconnected")
             finally:
                 self._fail_pending(ConnectionError(f"{self._exception_subject} disconnected: host={self.host}"))

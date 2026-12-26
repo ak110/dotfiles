@@ -430,7 +430,8 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
 
     here = (str(place.current()), place.current().system)
     nothing = place_status.Answer()
-    assert result == {
+    assert all(result[host].problem for host in ("down", "failed"))
+    assert {host: answer._replace(problem=None) for host, answer in result.items()} == {
         "busy": place_status.Answer(True, *here),
         "idle": place_status.Answer(False, *here),
         "down": nothing,
@@ -556,6 +557,29 @@ async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: 
         assert body["state"] == "ok" and body["kept"] and body["lane_reason_state"] == "unavailable"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["", "busy"])
+async def test_unreadable_lane_reason_is_logged_once(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, host: str
+) -> None:
+    local = _supervisor(tmp_path / "local", running=True)
+    (local / "judgment.json").write_text("{broken", encoding="utf-8")
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        return process_loop_remote.payload(op, args, directory=local)
+
+    context = _context(tmp_path, remote_hosts=["busy"])
+    context.state.clients.update(typing.cast(typing.Any, {"busy": _Peer(running=True, answer=answer)}))
+    store = retained.for_app(_transcript_app(context, local).app)
+    sample = retained.Sample()
+    caplog.set_level("INFO")
+    for _ in range(3):
+        await store.refresh("loop-directives", host, sample)
+    [message] = [record.getMessage() for record in caplog.records]
+    assert f"kind=loop-directives host={host or 'このホスト'}: 段取りを読めない: ValueError: 段取りの記録が" in message
+    assert sample.value is not None and sample.value["lane_reason_state"] == "unavailable"
+
+
 @pytest.mark.usefixtures("no_repository_counts")
 @pytest.mark.asyncio
 async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
@@ -590,7 +614,7 @@ async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Pat
     local = _supervisor(tmp_path / "local", running=False)
     monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
     row = {"name": "repo", "summary": "", "counts": {"unstarted": 1, "waiting": 2, "processing": 3}}
-    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: [])
+    monkeypatch.setattr(repository_counts, "read", lambda *_args: [])
     answered = [row]
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -637,6 +661,15 @@ def test_remote_repositories_are_the_current_ones(monkeypatch: pytest.MonkeyPatc
     args = process_loop_remote.cli_args(process_loop_remote.REPOSITORIES, argv)
     assert process_loop_remote.payload(process_loop_remote.REPOSITORIES, args) == {"repositories": [{"name": "repo"}]}
     assert commands == [["/bin/atk", "wi", "process-loop", "status", "--json", "--local"]]
+
+    def unreadable(_command: list[str], **_kwargs: object) -> object:
+        return types.SimpleNamespace(
+            returncode=0, stdout='{"repositories": null}', stderr="ValueError: 件数を読めない: broken.md"
+        )
+
+    monkeypatch.setattr(process_loop_remote, "run_with_timeout", unreadable)
+    with pytest.raises(OSError, match="broken.md"):
+        process_loop_remote.payload(process_loop_remote.REPOSITORIES, args)
 
 
 @pytest.mark.usefixtures("no_repository_counts")

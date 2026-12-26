@@ -351,13 +351,16 @@ def test_stale_index_lock_is_kept_while_listing_waits_for_pager(
     _git(local, "config", "alias.b", "branch")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
     monkeypatch.setattr(update_dotfiles_git, "_update_owned_git", lambda *_args, **_kwargs: pytest.fail("変更開始"))
-    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.01)
+    clock = _PacedTime()
+    monkeypatch.setattr(update_dotfiles_git, "time", clock)
+    monkeypatch.setattr(stale_lock, "time", clock)
     lock = local / ".git" / "index.lock"
     with _paged_git(tmp_path, local, ["b"]) as process:
         _wait_listing_finished(process, tmp_path)
         lock.write_bytes(b"")
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=1) == 1
         assert process.poll() is None
+    assert clock.offset == pytest.approx(1)
     assert lock.exists()
     err = capsys.readouterr().err
     assert "git-active" in err

@@ -16,7 +16,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._common import agents_db, delegated_session, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import runner_client
+lazy from agent_toolkit._agents_server import result_contract, runner_client
 
 
 class Viewer(NamedTuple):
@@ -48,8 +48,10 @@ def groups(selected: Viewer, *, human: bool, include_terminated: bool) -> sessio
     return session_listing.with_released(found) if include_terminated else found
 
 
-def listing(found: session_listing.Groups, omitted: int = 0) -> dict[str, Any]:
-    result: dict[str, Any] = {"sessions": [public_session(session) for _, sessions in found for session in sessions]}
+def listing(found: session_listing.Groups, omitted: int = 0, *, compact: bool = False) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "sessions": [public_session(session, compact=compact) for _, sessions in found for session in sessions]
+    }
     if omitted:
         result["ended_omitted"] = {"count": omitted, "next_action": session_listing.ENDED_OMITTED_NEXT_ACTION}
     return result
@@ -83,30 +85,30 @@ def details(selected: Viewer, session_id: str, *, delivery_id: str | None = None
     return public
 
 
-def public_session(session: Mapping[str, Any], *, detailed: bool = False, human: bool = False) -> dict[str, Any]:
+def public_session(
+    session: Mapping[str, Any], *, detailed: bool = False, human: bool = False, compact: bool = False
+) -> dict[str, Any]:
     fields = (
         "session_id",
         "status",
         "label",
         "cwd",
         "engine",
-        "model",
-        "effort",
-        "connection",
-        "last_action",
         "result_available",
-        "created_at",
-        "started_at",
         "seconds_since_activity",
         "api_error",
         "quota_failure",
         "released",
     )
+    if not compact:
+        fields += ("model", "effort", "connection", "last_action", "created_at", "started_at")
     if detailed:
         fields += ("model_type", "launch_kind", "prompt", "progress", "agent_message", "turn_start", "turn_id_known")
         fields += ("result_held",)
     result = {key: session[key] for key in fields if key in session}
-    if idle := session_listing.idle_status(session):
+    if compact and session.get("status") == "running" and result_contract.wait_statement_target(session.get("last_action")):
+        result["display_status"] = "waiting"
+    elif idle := session_listing.idle_status(session):
         result["display_status"] = idle
     if detailed:
         preference = session.get("launch_preference")

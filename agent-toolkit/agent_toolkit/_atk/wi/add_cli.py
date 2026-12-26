@@ -10,7 +10,7 @@ from collections.abc import Callable
 from agent_toolkit._atk import managed_temp, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, notices
+from agent_toolkit._atk.wi import add, notices, prevention
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
@@ -516,6 +516,9 @@ def _cmd_add(
             for key, name in key_names.items():
                 print(f"  原稿キー: {key} → {name}")
             base_label = draft_basis.label() if draft_basis is not None and basis_mismatch is None else ""
+            if args.type == WI_TYPE_AWI:
+                for (metadata, body), name in zip(parsed_messages, sources, strict=True):
+                    prevention.warn(name, {"source": args.source, **metadata}, body, starting=start)
             report_dry_run_result("投入前の検証", base_label)
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)

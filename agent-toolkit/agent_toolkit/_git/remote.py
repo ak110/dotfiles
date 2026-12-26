@@ -43,6 +43,8 @@ def normalize_remote_url(remote_url: str) -> str:
 
 
 def existing_local_path(value: str) -> pathlib.Path | None:
+    if not value.strip():
+        return None
     try:
         path = pathlib.Path(value).expanduser()
         return path if path.exists() else None

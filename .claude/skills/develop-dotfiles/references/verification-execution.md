@@ -51,6 +51,17 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 `レビュー前チェック`と`実行レビュー`の後、`atk lane submit`が`scripts/merge_queue_verify.py`で候補を確かめる。
 手順は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」にある。
 `scripts/ci_candidate.py`の`required_reasons`に当たる候補は、CI全体にも通す。
+
+候補のCI全体（引数なしの`scripts/ci_candidate.py`）は、`実行レビュー`（`再レビュー`を含む）の結果を待つ間は始めない。
+指摘を直すとCIを出し直すことになり、捨てた分がほかの変更のCIを待たせるためである。
+レビューが収束した先端のCIは、`atk lane submit`が動かす。
+レビューの前か途中に始めてよいのは、次の2つに限る。
+
+- 画面の試験が6件以上になるファイル指定など、手元で動かさないと決めた検証のうち、CIだけで起きる失敗を直していて、結果を見ないと次の直し方を決められないもの。
+  結果を見てからレビューへ渡し、レビューと並べて始めない。
+- 手元で確かめられない変更。
+  次の`--required-only`を使う。
+
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能回帰のチェックの基盤、Windowsだけで動く処理、update-dotfilesによる更新の処理）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければプッシュせずに終了0で返る。
 
@@ -166,7 +177,7 @@ CIの所要を調べるか縮める作業は、始めに`.claude/skills/develop-
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・取り込みで引数がHEADか完全OIDだけの形） | 使わない |
-| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型チェック、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書のチェックを除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型チェック、変わった試験、横断テストを含む。同じブランチで成功した後は、その後に変えたファイルのlintと試験だけ）。変更ファイルの整形とlint（文書のチェックを除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと`統合時の検証`は開始からワーカー・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。

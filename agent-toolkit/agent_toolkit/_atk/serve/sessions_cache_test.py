@@ -9,7 +9,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk import session_scan
-from agent_toolkit._atk.serve import sessions, sessions_local
+from agent_toolkit._atk.serve import sessions, sessions_events, sessions_local
 from agent_toolkit._testing.serve_sessions_support import (
     _age,
     _claude_record,
@@ -236,7 +236,7 @@ async def test_concurrent_list_requests_share_one_listing(tmp_path: pathlib.Path
     monkeypatch.setattr(sessions, "list_local_sessions", slow_scan)
 
     first = asyncio.ensure_future(sessions.list_sessions(context))
-    await asyncio.to_thread(started.wait, 10)
+    await asyncio.to_thread(started.wait)
     second = asyncio.ensure_future(sessions.list_sessions(context))
     await asyncio.sleep(0)
     release.set()
@@ -396,7 +396,7 @@ async def test_first_list_after_restart_returns_saved_list_and_refreshes_after_b
     try:
         saved = await asyncio.to_thread(sessions.list_local_sessions, restarted)
         assert [entry.path for entry in saved] == [str(record)]
-        assert await asyncio.to_thread(scanned.wait, 10)
+        await asyncio.to_thread(scanned.wait)
         release.set()
         assert json.loads(await queue.get()) == {"type": "refresh"}
         refreshed = await asyncio.to_thread(sessions.list_local_sessions, restarted)
@@ -405,3 +405,92 @@ async def test_first_list_after_restart_returns_saved_list_and_refreshes_after_b
         release.set()
         await sessions.unsubscribe(restarted.state, queue)
         tracker.stop()
+
+
+class _RemoteLists:
+    def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sessions, "REMOTE_LIST_WAIT_SEC", 0.01)
+        self.tmp_path = tmp_path
+        self.answers: asyncio.Queue[str | Exception] = asyncio.Queue()
+        self.reads = 0
+
+    async def _run(self, _host: str, _op: str, _args: list[str]) -> str:
+        self.reads += 1
+        answer = await self.answers.get()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def answer(self, name: str) -> None:
+        entry = {"engine": "claude", "session_id": name, "path": f"/remote/{name}.jsonl"}
+        self.answers.put_nowait(json.dumps({"entries": [entry]}))
+
+    async def restarted(self) -> sessions.SessionsContext:
+        self.answer("first")
+        first = self._context()
+        assert await self.listed(first) == ["first"]
+        await asyncio.to_thread(_wait_for_file, self.tmp_path)
+        return self._context()
+
+    def _context(self) -> sessions.SessionsContext:
+        return _context(self.tmp_path, remote_hosts=["away"], ssh_runner=self._run)
+
+    async def listed(self, context: sessions.SessionsContext) -> list[str]:
+        entries, warnings = await sessions.list_sessions(context)
+        assert not warnings
+        return [entry.session_id for entry in entries if entry.host == "away"]
+
+
+@pytest.mark.asyncio
+async def test_slow_remote_list_returns_previous_entries_and_refreshes_when_it_arrives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = _RemoteLists(tmp_path, monkeypatch)
+    context = await remote.restarted()
+    queue = await sessions.subscribe(context.state)
+    assert await remote.listed(context) == ["first"]
+    assert await remote.listed(context) == ["first"]
+    assert remote.reads == 2
+    remote.answer("second")
+    assert "refresh" in await queue.get()
+    assert await remote.listed(context) == ["second"]
+    assert remote.reads == 2
+
+
+@pytest.mark.asyncio
+async def test_change_during_a_slow_remote_list_is_read_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    remote = _RemoteLists(tmp_path, monkeypatch)
+    context = await remote.restarted()
+    queue = await sessions.subscribe(context.state)
+    assert await remote.listed(context) == ["first"]
+    sessions_events.mark_remote_changed(context.state, "away")
+    await sessions.deliver_refresh(context.state)
+    assert "refresh" in await queue.get()
+    assert await remote.listed(context) == ["first"]
+    remote.answer("before")
+    assert "refresh" in await queue.get()
+    monkeypatch.setattr(sessions, "REMOTE_LIST_WAIT_SEC", None)
+    remote.answer("after")
+    assert await remote.listed(context) == ["after"]
+
+
+@pytest.mark.asyncio
+async def test_unreachable_remote_host_keeps_its_warning_while_it_is_tried_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = _RemoteLists(tmp_path, monkeypatch)
+    context = await remote.restarted()
+    queue = await sessions.subscribe(context.state)
+    assert await remote.listed(context) == ["first"]
+    remote.answers.put_nowait(ConnectionError("応答なし"))
+    assert "refresh" in await queue.get()
+    _, warnings = await sessions.list_sessions(context)
+    assert remote.reads == 3
+    assert [warning["host"] for warning in warnings] == ["away"]
+
+
+def _wait_for_file(tmp_path: pathlib.Path) -> None:
+    for thread in threading.enumerate():
+        if thread.name == "atk-serve-remote-list":
+            thread.join()
+    assert list(tmp_path.rglob("remote-session-lists/*.json"))

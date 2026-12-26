@@ -236,14 +236,14 @@ def test_peer_removed_from_remote_hosts_leaves_screen_but_does_not_promote_local
     )
     _remote(monkeypatch, {"peer": _budget("team", 6.0)})
     assert not config.payg_budget_status("claude").allowed
-    assert [peer["host"] for peer in usage_routes._payg_budgets()["claude"]["peers"]] == ["peer"]
+    assert _shown_peer_hosts() == ["peer"]
 
     config.save_mutable_settings({"remote_hosts": "[]"})
     monkeypatch.setattr(payg_peers, "_cache", {})
 
     gate = config.payg_budget_status("claude")
     assert (gate.allowed, gate.used_usd, gate.shared_hosts) == (False, 6.0, ())
-    assert usage_routes._payg_budgets()["claude"]["peers"] == []
+    assert _shown_peer_hosts() == []
 
 
 def test_recheck_remote_membership_before_launch(monkeypatch):
@@ -324,3 +324,9 @@ async def test_peer_usage_in_serve_uses_the_shared_connection(
     commands.clear()
     payg_peers.peer_usage("claude", "team", week, ("first",), refresh=True)
     assert len(commands) == 2 and all("-S" not in command for command in commands)
+
+
+def _shown_peer_hosts() -> list[str]:
+    budget = usage_routes._payg_budgets()["claude"]
+    assert not isinstance(budget, Exception)
+    return [peer["host"] for peer in budget["peers"]]

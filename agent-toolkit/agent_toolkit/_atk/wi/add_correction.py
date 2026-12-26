@@ -14,8 +14,13 @@ def _record_written(entries: list[dict]) -> bool:
             args = block.get("input")
             if not isinstance(args, dict) or not isinstance(identifier := block.get("id"), str):
                 continue
-            key = {"Write": "content", "Edit": "new_string", "Bash": "command"}.get(str(block.get("name")))
-            if key and isinstance(text := args.get(key), str) and "再発防止" in text:
+            name = str(block.get("name"))
+            key = {"Write": "content", "Edit": "new_string", "MultiEdit": "new_string", "Bash": "command"}.get(name)
+            edits = args.get("edits") if name == "MultiEdit" else [args]
+            for edit in edits if key and isinstance(edits, list) else []:
+                text = edit.get(key) if isinstance(edit, dict) else None
+                if not isinstance(text, str) or "再発防止" not in text:
+                    continue
                 labels = {line.label for line in cause_record_lines(text) if line.text}
                 if labels >= CAUSE_RECORD_REQUIRED_LABELS.keys():
                     pending.add(identifier)

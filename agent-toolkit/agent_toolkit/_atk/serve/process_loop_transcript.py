@@ -291,6 +291,11 @@ def register(
         if before is not None and "host" in arguments and arguments["host"] != (host or ""):
             return json_no_store({"events": [], "before": None, "running": running, "host": host})
         if host is not None:
+            sample = store.get("loop-log", host)
+            if sample.value is None and sample.error is not None:
+                response = json_no_store({"error": f"{host}の発話を取得できません。"})
+                response.status_code = 503
+                return response
             events, older = loop_observations.page_for(store, host, before, limit)
             running = True
         else:

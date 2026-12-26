@@ -4,6 +4,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._common.shell_cwd import CwdResolution
+from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.pretooluse import agent_checks, file_reads, gh_content, shell_checks_backup, shell_checks_git
 
 
@@ -42,6 +43,36 @@ def test_endless_files_are_not_opened(path: str, cwd: pathlib.Path) -> None:
     assert shell_checks_backup._warn_backup_copy_outside_temp(f"ssh h bash -s < {path}", str(cwd)) is None
     position = CwdResolution(str(cwd), True)
     assert agent_checks._kill_arguments(["--arguments-file", str(cwd / path)], position) is None
+
+
+def _edits(path: str, cwd: pathlib.Path) -> list[tool_input.EditOperation]:
+    patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-old\n+new\n*** End Patch"
+    calls = (
+        ("Write", {"file_path": path, "content": "new\n"}),
+        ("Edit", {"file_path": path, "old_string": "old", "new_string": "new"}),
+        ("apply_patch", {"command": patch}),
+    )
+    operations = [tool_input.parse_operations(name, value, str(cwd)) for name, value in calls]
+    return [operation for parsed in operations for operation in parsed or []]
+
+
+@pytest.mark.parametrize("path", ["/dev/zero", "/dev/urandom", "pipe"])
+def test_edits_of_endless_files_do_not_open_them(path: str, cwd: pathlib.Path) -> None:
+    assert [tool_input.materialize(edit) for edit in _edits(path, cwd)] == [None] * 3
+
+
+def test_edits_are_inspected_only_for_files_within_the_limit(tmp_path: pathlib.Path) -> None:
+    with (tmp_path / "big.py").open("wb") as stream:
+        stream.truncate(100 << 20)
+    assert [tool_input.materialize(edit) for edit in _edits("big.py", tmp_path)] == [None] * 3
+
+    (tmp_path / "ok.py").write_text("old\n", encoding="utf-8")
+    images = [tool_input.materialize(edit) for edit in _edits("ok.py", tmp_path)]
+    assert [image and image.after_image for image in images] == ["new\n"] * 3
+
+    written, *updated = [tool_input.materialize(edit) for edit in _edits("missing.py", tmp_path)]
+    assert written is not None and written.after_image == "new\n"
+    assert updated == [None, None]
 
 
 @pytest.mark.parametrize(

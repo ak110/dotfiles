@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import pathlib
 import subprocess
+from collections.abc import Mapping
 
-from agent_toolkit._agents_server import child_environment
+from agent_toolkit._agents_server import child_environment, clone_trust
 from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._common.rejection import Check
@@ -19,12 +20,14 @@ PREFLIGHT_COMMANDS: tuple[tuple[str, ...], ...] = (("uv", "--version"), ("uvx", 
 PREFLIGHT_TIMEOUT = 20.0
 
 
-def _run_preflight_command(command: tuple[str, ...], cwd: str) -> tuple[str, str] | None:
+def _run_preflight_command(
+    command: tuple[str, ...], cwd: str, environment: Mapping[str, str] | None = None
+) -> tuple[str, str] | None:
     try:
         completed = subprocess.run(
             command,
             cwd=cwd,
-            env=child_environment.inherited(),
+            env={**child_environment.inherited(), **(environment or {})},
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -45,7 +48,11 @@ def _run_preflight_command(command: tuple[str, ...], cwd: str) -> tuple[str, str
     if completed.returncode != 0:
         return (
             f"command={' '.join(command)} exit_code={completed.returncode} stderr={completed.stderr.strip()}",
-            "未trustのmise設定が原因の場合は、委譲元で`mise trust`の要否を判断してから再実行する。"
+            "未trustのmise設定が原因で、managed-tempに作った複製なら、専用の状態領域にだけ信頼を登録して起動し直す"
+            "（ふだんの信頼登録は変わらず、ユーザーの許可は要らない）: "
+            "`export MISE_STATE_DIR=<managed-tempの新しいディレクトリ>`の後に`mise trust <複製>/mise.toml`を実行し、"
+            "同じシェルで`atk agents start`をやり直す。"
+            "第三者から取得したリポジトリは信頼せず、外の作業ディレクトリから読む。"
             "それ以外は標準エラー出力の原因を解消するか、`cwd`を変えて再実行する",
         )
     return None
@@ -76,8 +83,9 @@ def require_working_directory(cwd: str, session_id: str | None = None) -> None:
 def _check_plugin_commands_sync(cwd: str) -> None:
 
     require_working_directory(cwd)
+    environment = clone_trust.environment(cwd)
     for command in PREFLIGHT_COMMANDS:
-        failure = _run_preflight_command(command, cwd)
+        failure = _run_preflight_command(command, cwd, environment)
         if failure is not None:
             description, next_action = failure
             raise ActionableError(

@@ -1,4 +1,6 @@
 import contextlib
+import contextvars
+import dataclasses
 import datetime
 import json
 import os
@@ -16,6 +18,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi import prevention
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
@@ -66,6 +69,19 @@ lazy from agent_toolkit._atk import research_sources
 
 _WEEKLY_SLOT = weekly_work.SLOT_PATTERN
 _AUTO_REPORT_MARK_DETAIL = "run_skill_report_auto"
+
+
+@dataclasses.dataclass
+class CreationProgress:
+    written: bool = False
+
+
+CREATION_PROGRESS = contextvars.ContextVar[CreationProgress | None]("wi-creation-progress", default=None)
+
+
+def mark_creation_written() -> None:
+    if (progress := CREATION_PROGRESS.get()) is not None:
+        progress.written = True
 
 
 class AddCommitError(WebInputError):
@@ -469,13 +485,20 @@ def add_entries_locked(
         content = _frontmatter.normalize_newlines(_frontmatter.serialize_frontmatter(frontmatter_data, logical_body))
         path = _wi_entries.entry_path(private_notes, filename)
         path.parent.mkdir(parents=True, exist_ok=True)
-        if attachment_changes is None:
+        if attachment_changes is None and CREATION_PROGRESS.get() is None:
             _frontmatter.write_entry_text(path, content)
         else:
-            with attachment_changes.applied(private_notes, filename):
+            with (
+                attachment_changes.applied(private_notes, filename)
+                if attachment_changes is not None
+                else contextlib.nullcontext()
+            ):
                 atomic_write(path, content)
+                mark_creation_written()
         if entry_type != WI_TYPE_AWI and question_type != QUESTION_TYPE_REPORT:
             _uwi.warn_question_quality(filename, body)
+        if entry_type == WI_TYPE_AWI:
+            prevention.warn(filename, frontmatter_data, logical_body, starting=initial_state == WI_STATE_PROCESSING)
         generated.append((filename, content))
         counter += 1
     return generated

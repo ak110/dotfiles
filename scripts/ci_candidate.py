@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import typing
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import commit_ci, lane_records, wait_ci_records
+from agent_toolkit._atk import ci_query_failures, commit_ci, lane_records, wait_ci_records
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
@@ -20,15 +21,16 @@ _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
-_POLL_SECONDS = 30
-_VIEW_FAILURES = 3
+_POLL_SECONDS = 60
 _DESCRIPTION = (
     "HEADのコミットをoriginの一時ブランチへプッシュし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
     "候補がorigin/masterを含まない時は、プッシュせずに終了2を返す。"
     "手元の検査（pyfltr_precommit.py --review-static）の成功記録がない候補は、プッシュの前に検査し、"
     "落ちたらプッシュせずに終了1を返す。"
-    "--required-onlyは実行レビューの前に使い、手元で確かめられない変更がある時だけ候補のCIを待つ。"
+    "実行レビューの結果を待つ間は始めない（指摘を直すと出し直しになるため）。収束した先端は`atk lane submit`が確かめる。"
+    "レビューの前に使うのは、CIだけで起きる失敗を直していて結果を見ないと次の直し方を決められない時（レビューと並べて始めない）と、--required-onlyの時に限る。"
+    "--required-onlyは、手元で確かめられない変更がある時だけ候補のCIを待つ。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
     "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
@@ -40,8 +42,12 @@ _DESCRIPTION = (
 
 def _run(*argv: str) -> str:
     return process_tree.run_with_timeout(
-        argv, check=True, capture_output=True, text=True, encoding="utf-8", timeout=_COMMAND_TIMEOUT
+        argv, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_COMMAND_TIMEOUT
     ).stdout.strip()
+
+
+def _error_detail(error: Exception) -> str:
+    return error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else str(error)
 
 
 def _repository() -> str:
@@ -83,22 +89,22 @@ def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
 
 
 def _settled(repository: str, number: int, attempt: int, deadline: float) -> dict[str, typing.Any] | None:
-    failures = 0
+    failures = ci_query_failures.QueryFailures()
     while True:
         try:
             fields = "attempt,status,conclusion,url,jobs"
             run = json.loads(_run("gh", "run", "view", str(number), "--repo", repository, "--json", fields))
-            failures = 0
-        except subprocess.SubprocessError, ValueError:
-            failures += 1
-            if failures >= _VIEW_FAILURES:
+            failures.clear()
+        except (subprocess.SubprocessError, ValueError) as error:
+            failures.add(_error_detail(error))
+            if failures.gives_up(deadline - time.monotonic()):
                 raise
         else:
             if run["attempt"] >= attempt and run["status"] == "completed":
                 return run
         if (rest := deadline - time.monotonic()) <= 0:
             return None
-        time.sleep(min(_POLL_SECONDS, rest))
+        time.sleep(min(failures.pause(_POLL_SECONDS, rest), rest))
 
 
 def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) -> int | None:
@@ -237,7 +243,7 @@ def _check_locally(candidate: str) -> int:
     print(
         f"ci-candidate: 候補 {candidate} は手元の検査の成功記録がない。{base} からの変更をプッシュの前に検査する。", flush=True
     )
-    if pyfltr_precommit.main(["--review-static", base]) == 0:
+    if pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0:
         return 0
     print(
         f"ci-candidate: 候補 {candidate} は手元の検査を通らなかったため、プッシュしなかった。"
@@ -247,12 +253,16 @@ def _check_locally(candidate: str) -> int:
     return wait_ci.EXIT_CI_FAILED
 
 
+def _delete_command(branch: str, candidate: str) -> list[str]:
+    ref = f"refs/heads/{branch}"
+    return ["git", "push", f"--force-with-lease={ref}:{candidate}", "origin", "--delete", ref]
+
+
 def _delete(branch: str, candidate: str) -> None:
     remote = _remote_head(branch)
     if remote == candidate:
-        ref = f"refs/heads/{branch}"
         try:
-            _run("git", "push", f"--force-with-lease={ref}:{candidate}", "origin", "--delete", ref)
+            _run(*_delete_command(branch, candidate))
         except subprocess.CalledProcessError:
             remote = _remote_head(branch)
             if remote == candidate:
@@ -285,7 +295,7 @@ def verify(
         if base is None:
             print("ci-candidate: --required-onlyには統合先のコミットを指定する。")
             return wait_ci.EXIT_USAGE
-        changed = _run("git", "diff", "--name-only", "--no-renames", base, candidate).splitlines()
+        changed = _run("git", "diff", "--name-only", "--no-renames", "-z", base, candidate).split("\0")[:-1]
         reasons = ci_only_reasons(changed)
         if not reasons:
             print(
@@ -332,7 +342,7 @@ def verify(
         replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
         print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}CI全体を待つ。", flush=True)
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
-    common = ["--timeout", str(timeout), "--poll-interval", "30", "--registration-grace", "180"]
+    common = ["--timeout", str(timeout), "--poll-interval", str(_POLL_SECONDS), "--registration-grace", "180"]
     with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(
         f"残りのジョブは同じ候補を再プッシュせず、`gh run list --commit {candidate}`で既存のrunを特定し、"
         "`gh run view <run-id>`で確認する"
@@ -360,8 +370,6 @@ def verify(
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へプッシュして確かめる。", flush=True)
         return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
-    if branch == own:
-        _delete(branch, candidate)
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
@@ -369,6 +377,16 @@ def verify(
         print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、プッシュし直す。")
     else:
         print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したコミットで再実行する。")
+    if branch == own:
+        try:
+            _delete(branch, candidate)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(
+                f"ci-candidate: 一時ブランチ {branch} を消せずに残した。上の合否は変わらない。"
+                "新しいコミットの候補は、このブランチを置き換える。"
+                f"同じコミットのCIをやり直す時は、先に`{shlex.join(_delete_command(branch, candidate))}`で消す。"
+                f"理由: {_error_detail(error)}"
+            )
     return code
 
 
@@ -389,9 +407,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return verify(args.base, prefix=args.branch_prefix, timeout=args.timeout, required_only=args.required_only)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else error
+        detail = _error_detail(error)
         print(f"ci-candidate: 候補のCIを確かめられない: {detail}", file=sys.stderr)
-        print("次の操作: originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。", file=sys.stderr)
+        action = (
+            ci_query_failures.RATE_LIMIT_NEXT_ACTION
+            if ci_query_failures.is_rate_limited(detail)
+            else "originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。"
+        )
+        print(f"次の操作: {action}", file=sys.stderr)
         return 3
 
 

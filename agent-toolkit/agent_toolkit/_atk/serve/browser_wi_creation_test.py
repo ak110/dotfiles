@@ -282,9 +282,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     await dialog.locator("#create-content").fill("単件の本文")
     await playwright.async_api.expect(dialog.locator("#uwi-fields")).to_be_visible()
     await dialog.locator("#create-content").fill(show_text)
-    async with page.expect_request(
-        lambda request: request.url.endswith("/api/entries") and request.method == "POST", timeout=3000
-    ) as info:
+    async with page.expect_request(lambda request: request.url.endswith("/api/entries") and request.method == "POST") as info:
         await dialog.get_by_role("button", name="追加").click()
     show_payload = (await info.value).post_data_json
     assert isinstance(show_payload, dict)

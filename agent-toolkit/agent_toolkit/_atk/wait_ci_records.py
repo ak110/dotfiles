@@ -11,6 +11,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._atk.ci_conclusions import State, conclusion_state
+from agent_toolkit._atk.ci_query_failures import RATE_LIMIT_NEXT_ACTION, is_rate_limited
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import forge_cli as _forge_cli
@@ -49,9 +50,6 @@ EXIT_INTERRUPTED = 130
 
 
 _STDERR_FD = 2
-
-
-_MAX_CONSECUTIVE_SNAPSHOT_FAILURES = 3
 
 
 _GH_JSON_FIELDS = "name,workflowName,event,status,conclusion,url,databaseId,headSha,createdAt"
@@ -157,6 +155,8 @@ _FIXED_CI_RECORD = contextvars.ContextVar("wait_ci_fixed_record", default=False)
 def forge_error_next_action(repository: str, error: RunListError | None = None, *, fallback: str | None = None) -> str:
     if isinstance(error, GitLabNotFound):
         return _gitlab_diagnostics.not_found_next_action(repository, fixed_record=_FIXED_CI_RECORD.get())
+    if error is not None and is_rate_limited(str(error)):
+        return RATE_LIMIT_NEXT_ACTION
     if fallback is not None:
         return fallback
     if _INFERRED_GITLAB_HOST.get():

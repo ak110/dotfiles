@@ -179,7 +179,8 @@ class Handoffs(Wakes):
                 f"- `judgment.json`を読めなかった（{error}）。"
                 "内容が壊れているかは確かめられていないため、移さず上書きもせず、次の交代で読み直す。"
                 "今の段取りが要る時は、この場所のレーンと利用枠から決め直す"
-                "（`judgment lane-reason`で書くと前任の段取りは置き換わる）。"
+                "（`judgment lane-reason`は、`--part <名前>`を付けるとその部分だけを書き直し、"
+                "省くと前任の段取りの全体を置き換える。読めない間は、どちらの書き方も拒否される）。"
             )
         except ValueError:
             path = self.directory / "judgment.json"

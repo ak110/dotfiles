@@ -24,6 +24,7 @@ from agent_toolkit._atk import (
     outcome,
     plans_wi_review,
 )
+from agent_toolkit._atk.ci_query_failures import RATE_LIMIT_NEXT_ACTION, QueryFailures
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
@@ -37,7 +38,6 @@ from agent_toolkit._plan import locations
 _POLL_SECONDS = 20.0
 _CI_SECONDS = 1800.0
 _REGISTRATION_SECONDS = 300.0
-_FETCH_FAILURES = 3
 
 
 def _remote_head(tree: pathlib.Path, ref: str) -> str:
@@ -103,14 +103,17 @@ def _unconfirmed_ci_action(ref: str) -> str:
 
 def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
     started = time.monotonic()
-    fetch_failures = 0
+    failures = QueryFailures()
     announced = False
     while True:
         try:
             return merge_verification.check(text, head=head)
         except ActionableError as error:
             elapsed = time.monotonic() - started
-            fetch_failures = fetch_failures + 1 if isinstance(error.__cause__, RunListError) else 0
+            if isinstance(error.__cause__, RunListError):
+                failures.add(str(error.__cause__))
+            else:
+                failures.clear()
             if isinstance(error, merge_verification.PendingCiError):
                 if not error.registered and elapsed >= _REGISTRATION_SECONDS:
                     raise ActionableError(
@@ -123,8 +126,10 @@ def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
                         f"ブランチのCIが時間内に終わらない: {error}",
                         next_action="同じ`atk lane submit`を再実行すると、プッシュを繰り返さずに続きを待つ",
                     ) from error
-            elif not 0 < fetch_failures < _FETCH_FAILURES:
-                if fetch_failures:
+            elif not failures.count or failures.gives_up(_CI_SECONDS - elapsed):
+                if failures.limited:
+                    next_action = RATE_LIMIT_NEXT_ACTION
+                elif failures.count:
                     next_action = "通信とCIサービスの認証（ghかglab）を直し、同じ`atk lane submit`を再実行する"
                 elif isinstance(error, merge_verification.FailedCiError):
                     next_action = (
@@ -143,7 +148,7 @@ def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
                 file=sys.stderr,
                 flush=True,
             )
-        time.sleep(_POLL_SECONDS)
+        time.sleep(failures.pause(_POLL_SECONDS, _CI_SECONDS - elapsed))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -389,8 +394,8 @@ def _judge(
         plan = _plan(request, record, tree, head)
     branch, ref, report, texts, checks = _prepare(plan, request, record, tree, head, notes)
     if plan.finished:
-        _require_mergeable(tree, record["base_branch"], published, head)
-        _precheck(tree, published, head)
+        for check in _branch_checks(record, tree, published, head):
+            check()
     _require_continuable(record, plan.rows, callers)
     # 更新の前のバージョンが残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
     completed = tuple(resumed.get("completed", [])) if resumed is not None else ()
@@ -413,6 +418,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     if judged.returned is not None:
         return _finish(path, record)
     assert judged.plan is not None
+    # 判定の後に足されたコミットは、WIの扱いに反映していない。 pyfltr: allow-comment(判断の理由)
+    lane_records.require_head(tree, head)
     return _hand_off(judged, judged.plan, request, record, tree, callers, head, notes)
 
 
@@ -447,7 +454,7 @@ def _hand_off(
         "finished": plan.finished,
         "unfinished": plan.returned,
         "wis": lane_records.allocation(record)["lane_wis"],
-        "chosen": [row for row in plan.rows if row.get("chosen")],
+        "chosen": [row for row in plan.rows if row.get("chosen") or "note" in row],
         "rows": plan.rows,
         "treatments": plan.described,
         "completed": list(judged.completed),
@@ -490,6 +497,15 @@ def _prepare(
     return branch, ref, report, texts, checks
 
 
+def _branch_checks(
+    record: dict[str, typing.Any], tree: pathlib.Path, published: str, head: str
+) -> tuple[typing.Callable[[], None], ...]:
+    return (
+        lambda: _require_mergeable(tree, record["base_branch"], published, head),
+        lambda: _precheck(tree, published, head),
+    )
+
+
 def _judge_next(
     request: Request,
     record: dict[str, typing.Any],
@@ -509,32 +525,32 @@ def _judge_next(
     published = request.base
     if lane_records.is_ancestor(tree, previous["head"], head):
         request = dataclasses.replace(request, base=previous["head"])
-    plan: Plan | None = None
+    plans: list[Plan] = []
     problems: list[ValueError] = []
 
+    def attempt(*checks: typing.Callable[[], None]) -> None:
+        for check in checks:
+            try:
+                check()
+            except ValueError as error:
+                problems.append(error)
+
     def decide() -> None:
-        nonlocal plan
         plan = _plan(request, record, tree, head, handed, (published,))
+        plans.append(plan)
         _prepare(plan, request, record, tree, head, locations.private_notes_root())
         _require_continuable(record, plan.rows, callers)
 
     own = {**record, "wis": [wi for wi in record.get("wis", []) if wi not in handed]}
-    for check in (
-        lambda: lane_records.require_integrable_leases(own, callers),
-        decide,
-        lambda: _require_mergeable(tree, record["base_branch"], published, head),
-        lambda: _precheck(tree, published, head),
-    ):
-        try:
-            check()
-        except ValueError as error:
-            problems.append(error)
+    attempt(lambda: lane_records.require_integrable_leases(own, callers), decide)
+    if not plans or plans[0].finished:
+        attempt(*_branch_checks(record, tree, published, head))
     if problems:
         raise ActionableError(
             "\n".join(map(str, [*problems, waiting])),
             next_action="。".join(dict.fromkeys([*map(for_error, problems), waiting.next_action])),
         )
-    return _Judged(plan, waiting=waiting)
+    return _Judged(plans[0], waiting=waiting)
 
 
 def _require_continuable(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:
@@ -572,6 +588,7 @@ def _return(
     now = datetime.datetime.now().astimezone()
     timestamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
     section = f"## 実装と検証の結果（{timestamp}）\n\n{report}"
+    notes_of = {row["name"]: row.get("note") for row in plan.rows}
 
     def unchanged() -> bool:
         if plan.finished and _remote_head(tree, ref) != head:
@@ -596,7 +613,10 @@ def _return(
             actor_is_agent=True,
             target_repo=remote.resolve_repo_identifier(str(tree)),
             validate_start=unchanged,
-            handoff={wi: (branch, section) for wi in plan.finished},
+            handoff={
+                wi: (branch, f"{section}\n### 採用のメモ\n\n{note}\n" if (note := notes_of.get(wi)) else section)
+                for wi in plan.finished
+            },
         )
 
 

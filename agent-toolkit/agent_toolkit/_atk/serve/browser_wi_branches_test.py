@@ -14,8 +14,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _BrowserHarness,
+    _observe_screen_requests,
+    _wait_wi_initial_load,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 __all__ = ["_isolate_platformdirs"]
 
@@ -99,6 +101,36 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_switching_repository_after_restoring_uses_its_default_branch(
+    browser_harness: _BrowserHarness, tmp_path: pathlib.Path
+) -> None:
+    settings = {"edit": "allow", "branches": ["maint", "develop"], "default_branch": "develop"}
+    _write_config(tmp_path, {"repositories": json.dumps({_REGISTERED: settings, _PLAIN: settings})})
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    opener = page.get_by_role("button", name="新規追加")
+    await opener.click()
+    dialog = page.get_by_role("dialog", name="新規追加")
+    target = dialog.locator("#create-target")
+    branch = dialog.locator("#create-branch")
+    await target.select_option(_REGISTERED)
+    await branch.select_option("maint")
+    await dialog.locator("#create-content").fill("対象を切り替える")
+
+    async def reopen(repo: str, expected: str) -> None:
+        await dialog.press("Escape")
+        await opener.click()
+        await _restore_draft(dialog)
+        await playwright.async_api.expect(target).to_have_value(repo)
+        await playwright.async_api.expect(branch).to_have_value(expected)
+
+    await reopen(_REGISTERED, "maint")
+    await target.select_option(_PLAIN)
+    await playwright.async_api.expect(branch).to_have_value("develop")
+    await reopen(_PLAIN, "develop")
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_unregistered_repositories_show_no_branch_ui_and_send_no_branch(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -134,9 +166,11 @@ async def test_only_missing_registered_branch_has_reason_in_list(
     )
     _write_entry(harness, "removed.md", _REGISTERED, branch="old")
     _write_entry(harness, "explicit.md", _PLAIN, branch="old")
+    await _observe_screen_requests(page)
     for width in [1280, 320]:
         async with _at_viewport(page, width, 800):
             await page.goto(harness.base_url + "/")
+            await _wait_wi_initial_load(page)
             rows = page.locator("#entry-list .entry-row")
             removed = rows.filter(has_text="removed.md")
             explicit = rows.filter(has_text="explicit.md")

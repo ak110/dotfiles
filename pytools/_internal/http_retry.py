@@ -31,6 +31,7 @@ def get(client: httpx.Client, url: str, *, timeout: float = 30.0) -> httpx.Respo
             initial_delay=_INITIAL_DELAY,
             retry_if=_is_transient,
             logger=logger,
+            loglevel=logging.INFO,
         )
     except httpx.HTTPError, TimeoutError:
         common.check_deadline()

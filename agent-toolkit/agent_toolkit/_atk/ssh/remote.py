@@ -151,6 +151,10 @@ def read_failure_diagnostic(error: Exception) -> str:
     return prefix + reason
 
 
+def is_remote_defect(error: Exception) -> bool:
+    return isinstance(error, _RemoteReadError) and bool(error.diagnostic)
+
+
 def raise_read_failure(status: int, kind: object = None, *, diagnostic: object = None) -> typing.NoReturn:
     if status == 404:
         raise FileNotFoundError("記録が見つかりません。")

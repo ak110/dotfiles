@@ -191,7 +191,7 @@ def _records_head(body: str, head: str) -> bool:
 
 def _contains(work: pathlib.Path, branch: str, head: str, candidate: str) -> bool:
     if git_command.run(["cat-file", "-e", f"{head}^{{commit}}"], work, capture_output=True, check=False).returncode:
-        lane_records.git(work, "fetch", "--no-tags", "origin", f"refs/heads/{branch}")
+        lane_records.git(work, "fetch", "--no-tags", "--no-write-fetch-head", "origin", f"refs/heads/{branch}")
     if lane_records.is_ancestor(work, head, candidate):
         return True
     if lane_records.git(work, "rev-list", "--merges", "--max-count=1", f"{candidate}..{head}"):

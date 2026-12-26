@@ -203,7 +203,7 @@ HELP: dict[str, dict[str, str]] = {
             "利用場面: ログの点検など、ユーザーが定期的に任せたいスキルをcronの1行から起動するとき。\n"
             "対象と出力: `orchestrate_models`の候補列から可用な候補を選び（Claudeは利用可能なオーケストレーター接続への切替を先に試し、代替がない場合の利用上限の待機はエンジン別設定に従う）、Claudeは`claude -p`、Codexは`codex exec`で対象リポジトリの作業ツリーのルートから起動する。"
             "--work-dirで実行cwdを指定した場合は--target-repoに報告先リポジトリURLも受理する。"
-            "review-session batch（--args batch agent-toolkit:review-session）はアカウント共通排他・非活動対象の固定・対象別準備・報告同期後の範囲確定を済ませ、対象0件ではモデルを起動しない。"
+            "review-session batch（--args batch agent-toolkit:review-session）はアカウント共通排他・非活動対象の固定・対象別準備・報告用UWIのコミット後の範囲確定を済ませ、対象0件ではモデルを起動しない。"
             "報告先は対象最多のリポジトリ、全対象不明なら実行プラグインの配布元とする。"
             "セッションは結果を報告用UWIへ保存し、判断が要る対応は事前承認型UWIへ回す。"
             "これらのUWIは`source`が`run-skill`、`scope`がスキル名とモードの組（通常起動はスキル名）となり、回答すると同じ対象リポジトリと同じスキルの次回の実行が取り込む。"
@@ -488,8 +488,17 @@ def _configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParse
     return parser
 
 
+class _ShowVersion(argparse.Action):
+    @typing.override
+    def __call__(self, parser: argparse.ArgumentParser, *_args: object, **_kwargs: object) -> typing.NoReturn:
+        from agent_toolkit._atk import info  # noqa: PLC0415
+
+        print(info.version_text())
+        parser.exit()
+
+
 def create_root_parser(prog: str, *, description: str, epilog: str) -> argparse.ArgumentParser:
-    return _configure_parser(
+    parser = _configure_parser(
         argparse.ArgumentParser(
             prog=prog,
             description=description,
@@ -498,6 +507,8 @@ def create_root_parser(prog: str, *, description: str, epilog: str) -> argparse.
             add_help=False,
         )
     )
+    parser.add_argument("--version", action=_ShowVersion, nargs=0, help="実行中のプラグインのバージョンを表示して終了する")
+    return parser
 
 
 def add_subcommands(

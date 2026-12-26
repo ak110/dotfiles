@@ -309,7 +309,11 @@ def main(*, restore_cwd: bool = False) -> int:
             )
         if not launcher.is_file():
             raise ValueError(f"フックの起動スクリプトがありません: {launcher}")
-        os.execv(sys.executable, [sys.executable, str(launcher), "agent_toolkit/hook.py", *sys.argv[1:]])
+        command = [sys.executable, str(launcher), "agent_toolkit/hook.py", *sys.argv[1:]]
+        if os.name == "nt":
+            # Windowsの`os.execv`は今のプロセスを終了コード0で先に終え、空白を含む引数も分割する。 pyfltr: allow-comment(外部制約)
+            return subprocess.call(command)
+        os.execv(sys.executable, command)
     except (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.TimeoutExpired) as error:
         print(f"フックを起動できません: {error}", file=sys.stderr)
         print(

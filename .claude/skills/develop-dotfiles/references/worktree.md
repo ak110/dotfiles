@@ -10,7 +10,8 @@
    一時複製でWindowsの更新を最後まで試す場合は、本書「Windowsの更新を最後まで試す」を使う。
 2. 複製元と異なる`mise.toml`や専用状態領域を使う場合は、作成者が検証前に設定の絶対パスを`mise trust`へ渡す（linked worktreeは元チェックアウトのルートの設定、複製なら複製先）。
    専用状態領域の利用・信頼登録が許可されなければmiseが要る検証を未検証とし、許可されるときは検証にも同じ環境変数を渡す。
-   既存の信頼登録の消失を防ぐため`MISE_TRUSTED_CONFIG_PATHS`は使わず`MISE_STATE_DIR`を使う。
+   設定の`trusted_config_paths`を置き換えてしまう`MISE_TRUSTED_CONFIG_PATHS`は使わず`MISE_STATE_DIR`を使う。
+   managed-tempに作った信頼済みリポジトリの複製で担当を起動するだけなら、`atk agents start`がその担当にだけ信頼を渡すため、この準備は要らない。
 3. 信頼登録後にルートの`make sync`で専用の`.venv`を`uv.lock`と`.python-version`に合わせ、二重管理を防ぐため`agent-toolkit/`には別仮想環境を作らない。
    PyPIの名前解決に失敗し、許可されたローカルキャッシュ（`pyproject.toml`の`[tool.uv] sources`のGitHubのタグの依存を含む）が使えるときだけ`UV_OFFLINE=1 make sync`を試し、後続のuvにも同じ値を渡す。
    同期できなければ依存する検証を未検証とする。

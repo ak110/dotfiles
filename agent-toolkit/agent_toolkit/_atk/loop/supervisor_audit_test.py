@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 import pathlib
 import re
 import typing
@@ -129,6 +130,56 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     assert "取り込みレーンを2件ずつに分けた" in audited[0], "結果はオーケストレーターの会話に残す"
     last = tmp_path / "supervisor" / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST
     assert last.read_text(encoding="utf-8") == report, "次の監査役へ直近の返却だけを残す"
+    # 保持期間は実際の更新時刻で数えるため、模擬の時刻へそろえる。 pyfltr: allow-comment(外部制約)
+    for path in (last.parent / supervisor_records.AUDIT_HISTORY).iterdir():
+        os.utime(path, (received, received))
+
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    again = received + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS
+    supervisor.step(again, "gen-1")
+    supervisor.step(again + 1, "gen-1")
+    second = supervisor.state.audit_session
+    assert second is not None and second != auditor
+    _audit_end(ops, second, "状態: completed\n2回目\n")
+    supervisor.step(again + 60, "gen-1")
+    kept = sorted((last.parent / supervisor_records.AUDIT_HISTORY).glob("*.md"))
+    assert [path.read_text(encoding="utf-8") for path in kept] == [report, "状態: completed\n2回目\n"]
+
+
+@pytest.mark.parametrize("messages", [":\n- 【重要】レーンを止める", ": なし"], ids=["findings", "nothing"])
+def test_the_orchestrator_gets_the_audit_without_the_notes_for_the_next_audit(
+    tmp_path: pathlib.Path, ops: FakeOps, messages: str
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    report = (
+        "状態: completed\n"
+        "点検できた場所: a@host[Linux]\n"
+        f"オーケストレーターへの伝言{messages}\n"
+        "別の場所への依頼: なし\n"
+        "停滞の原因:\n- 取り込みの待ち: CIの順番待ち\n\n| ブランチ | WI |\n| --- | --- |\n"
+        "判断の誤りと保存したWI: 誤りの記録\n"
+        "次回比べる値（02:34〜02:39、括弧内は前回）:\n- 時刻: 02:39\n  - 控えの内訳: 3件\n\n| 控えの表 |\n"
+        "前回の指摘の処置(前回は1件): 控えの処置\n"
+        "点検できなかった範囲:\n- 控えの範囲\n"
+        "気付いた改善点: 照会が遅い\n"
+    )
+    _audit_end(ops, auditor, report)
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    delivered = ops.sent[-1][1]
+    for kept in (f"オーケストレーターへの伝言{messages}", "別の場所への依頼: なし", "CIの順番待ち", "| ブランチ | WI |"):
+        assert kept in delivered
+    assert "誤りの記録" in delivered and "気付いた改善点: 照会が遅い" in delivered
+    for omitted in ("点検できた場所", "次回比べる値", "前回の指摘の処置", "点検できなかった範囲", "控えの", "時刻: 02:39"):
+        assert omitted not in delivered
+    last = tmp_path / "supervisor" / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST
+    assert str(last) in delivered
+    assert last.read_text(encoding="utf-8") == report, "次の監査役は全文を読める"
 
 
 def test_a_failed_audit_launch_waits_for_the_next_interval(tmp_path: pathlib.Path, ops: FakeOps) -> None:

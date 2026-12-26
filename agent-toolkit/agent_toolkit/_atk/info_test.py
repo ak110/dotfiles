@@ -30,6 +30,10 @@ def test_info_reports_codex_distribution_version(
 
     assert f"plugin root: {root}" in output
     assert "plugin version (plugin.json): 9.8.7\n" in output
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["--version"])
+    assert exited.value.code == 0
+    assert capsys.readouterr().out == "9.8.7\n"
 
 
 def test_info_reports_source_layout_version(

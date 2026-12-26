@@ -16,9 +16,9 @@ def proposal() -> tuple[int, str] | None:
         return None
     if "payg" not in config_resolution.allocation_kinds("claude"):
         return None
-    status = config_resolution.payg_budget_status("claude")
+    status = config_resolution.payg_budget_status("claude", reservations_when_spent=True)
     if (
-        not status.budget_usd
+        not (budget := status.budget_usd)
         or status.unlimited
         or status.reason
         or status.stale_hosts
@@ -37,10 +37,10 @@ def proposal() -> tuple[int, str] | None:
     if not estimates:
         return None
     needed = status.used_usd + status.reserved_usd + status.margin_usd + min(estimates)
-    if status.allowed and round(needed, 6) <= status.budget_usd:
+    if status.allowed and round(needed, 6) <= budget:
         return None
     until = status.week_start + datetime.timedelta(days=7)
-    return max(math.ceil(needed), math.floor(status.budget_usd) + 1), until.isoformat()
+    return max(math.ceil(needed), math.floor(budget) + 1), until.isoformat()
 
 
 def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool) -> None:
@@ -55,6 +55,24 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
             )
             return
         if change is not None:
+            if wait is not None and (wait.get("replacing") or change[0] > wait["amount"] or change[1] != wait["until"]):
+                # 閉じる前に印を保存し、途中で落ちても次の点検が差し替えを終える。閉じてから新しい依頼を保存し、2件を同時に開かない。
+                # pyfltr: allow-comment(判断の理由)
+                wait["replacing"] = True
+                save()
+                try:
+                    if not ops.close_failure(str(wait["proposal"]), wait.get("uwi")):
+                        del wait["replacing"]
+                        save()
+                        return
+                except (Exception, SystemExit) as error:  # noqa: BLE001
+                    print(
+                        "WARNING process-loop: "
+                        f"週予算の古い承認依頼を終了できない。次の点検で再試行する: {redact_secrets(str(error))}",
+                        flush=True,
+                    )
+                    return
+                wait = None
             if wait is None:
                 print(NOTICE, flush=True)
                 amount, until = change

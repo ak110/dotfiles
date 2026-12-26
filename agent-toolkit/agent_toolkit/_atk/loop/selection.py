@@ -11,7 +11,7 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low, surplus
+from agent_toolkit._atk.loop import assignment, judgment, periodic, replied_wis, selection_lanes, selection_low, surplus
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
@@ -381,6 +381,7 @@ class _Table:
     waiting_for: list[str]
     following: str
     idle: bool
+    draining: bool
     kept: dict[str, str]
 
 
@@ -482,14 +483,15 @@ def idle_surplus(
     here = observer(directory)
     if not here.lanes_readable or here.supervisor_id is None:
         return []
-    if not _queue(read(directory), snapshots, divisions, directory, here.supervisor_id).idle:
+    queue = _queue(read(directory), snapshots, divisions, directory, here.supervisor_id)
+    if queue.draining:
         return []
-    return [item for item in surplus.find(here.supervisor_id) if item.short]
+    return [item for item in surplus.find(here.supervisor_id, idle=queue.idle) if item.short]
 
 
-def _surplus_lines(supervisor_id: str) -> list[str]:
+def _surplus_lines(supervisor_id: str, *, idle: bool) -> list[str]:
     try:
-        found = surplus.find(supervisor_id)
+        found = surplus.find(supervisor_id, idle=idle)
     except surplus.UNREADABLE as error:
         return [surplus.unreadable(error)]
     if not found:
@@ -539,6 +541,7 @@ def _arrange(
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
         _following(queue, {item.repository.key: item for item in snapshots}),
         queue.idle,
+        queue.draining,
         {
             **dict.fromkeys(held, "先行の終了を待つ"),
             **dict.fromkeys(immediate, "すぐ処置する"),
@@ -619,14 +622,14 @@ def table(
     if undecided:
         lines += ["", f"## {UNDECIDED} {len(undecided)}件（{UNDECIDED_ACTION}）", *sorted(undecided)]
     lines += ["", f"## {found.following}"]
-    if found.idle and here.supervisor_id is not None:
-        lines += _surplus_lines(here.supervisor_id)
+    if not found.draining and here.supervisor_id is not None:
+        lines += _surplus_lines(here.supervisor_id, idle=found.idle)
     if found.immediate:
         replies = {entry[0].name: _reply_guidance(entry) for item in snapshots for entry in item.candidates}
         lines += ["", f"## すぐ処置するもの {len(found.immediate)}件"]
         lines += [row.line + replies[row.name] for row in found.immediate]
     written = [
-        path.name
+        path
         for item in snapshots
         for path, _repo, text, state, kind in item.candidates
         if kind == WI_TYPE_AWI
@@ -634,11 +637,14 @@ def table(
         and provisional.awaits_detail((parse_frontmatter(text) or ({}, ""))[0])
         and record.seen.get(path.name) != digests[path.name]
     ]
+    for root in notes:
+        replied = replied_wis.find(root, [path for path in written if root in path.parents])
+        written = [path for path in written if path.name not in replied]
     if written:
         lines += [
             "",
             f"## ユーザーが直接書いた新しいWI {len(written)}件（同じ本文では1回だけ出す）",
-            f"対象: {'、'.join(written)}",
+            f"対象: {'、'.join(path.name for path in written)}",
         ]
         lines.append(f"作業の完了を待たずに答える問いか是正が本文にあれば: {user_utterance.launch_for_wi()}")
     counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")

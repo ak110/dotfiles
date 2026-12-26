@@ -1,6 +1,6 @@
 import {orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {showPageNotifications} from "./wi_push.js";
+import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
   ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
 } from "./wi_state.js";
@@ -73,15 +73,17 @@ export function renderPagination(view = captureListLoadingView()) {
   if (!previous || !next || !status) return;
   const page = wiState.pagination.page || wiState.currentPage;
   const pageCount = wiState.pagination.page_count || 1;
-  status.textContent = `ページ ${page} / ${pageCount}（全${wiState.pagination.total_count}件）`;
+  const known = wiState.pagination.total_count !== null;
+  status.textContent = known ? `ページ ${page} / ${pageCount}（全${wiState.pagination.total_count}件）` : '';
   const busy = Boolean(wiState.listRequestPending || wiState.userListOperation);
   for (const [button, unavailable] of [[previous, busy || page <= 1], [next, busy || page >= pageCount]]) {
     button.disabled = false;
     if (unavailable) button.setAttribute('aria-disabled', 'true');
     else button.removeAttribute('aria-disabled');
   }
-  previous.setAttribute('aria-label', `前のページ（現在${page}ページ）`);
-  next.setAttribute('aria-label', `次のページ（現在${page}ページ）`);
+  const current = known ? `（現在${page}ページ）` : '';
+  previous.setAttribute('aria-label', `前のページ${current}`);
+  next.setAttribute('aria-label', `次のページ${current}`);
 }
 
 export async function movePage(offset) {
@@ -327,8 +329,14 @@ async function updateKnownEntries(payload, notify) {
 
 export async function enableNotifications() {
   if (typeof Notification === 'undefined') return;
+  const button = byId('notification-button');
+  const focused = document.activeElement === button;
   await (Notification.requestPermission());
   syncNotificationButton();
+  await recheckPush();
+  if (!focused || !button.hidden) return;
+  const subscribe = byId('push-subscribe-button');
+  (subscribe.hidden ? byId('refresh-button') : subscribe).focus();
 }
 
 function repositoryOptionNames(values, shortNames = wiState.repoNames) {

@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import datetime
-import logging
 import subprocess
 import typing
 from collections.abc import Mapping
@@ -15,7 +14,7 @@ from agent_toolkit._atk import (
     config_stage_models,
     outcome,
 )
-from agent_toolkit._atk.serve import read_thread, remote_reads, retained, sessions_models
+from agent_toolkit._atk.serve import read_thread, remote_reads, retained
 from agent_toolkit._atk.serve.shell_routes import (
     json_no_store,
     no_store,
@@ -119,7 +118,10 @@ def _unconfirmed_remote_save(detail: str = "") -> WebInputError:
 def _request_host() -> str:
     host = quart.request.args.get("host", "")
     if host and host not in config_access.remote_hosts():
-        raise ValueError("このホストの設定のremote_hostsに登録したホストを選んでください")
+        raise WebInputError(
+            "指定したホストはこのホストのremote_hostsに登録されていません",
+            next_action="設定画面を再読み込みし、登録済みのホストを選び直す",
+        )
     return host
 
 
@@ -146,19 +148,9 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     observations.register("local-settings", read_local, 30)
 
     async def read_remote(host: str) -> dict[str, typing.Any]:
-        sample = observations.get("settings", host)
-        level = logging.WARNING if sample.value is None else sessions_models.failure_level(sample.failures + 1)
         async with locks.setdefault(host, asyncio.Lock()):
             try:
                 snapshot, _runner = await remote_reads.run(app, config_access.remote_snapshot, host, read_only=True)
-            except config_access.RemoteNotSent as error:
-                reason = (
-                    "時間切れ"
-                    if isinstance(error.__cause__, (TimeoutError, subprocess.TimeoutExpired)) or not error.__cause__
-                    else "失敗"
-                )
-                logging.getLogger(__name__).log(level, "%s: SSH接続の準備で%s", host, reason)
-                raise
             except subprocess.TimeoutExpired as error:
                 command = error.cmd if isinstance(error.cmd, list) else []
                 stage = "OS判定" if "uname -s" in command else "設定取得"
@@ -166,12 +158,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     stage = "非昇格要求の準備"
                 elif "--interpret-result" in command:
                     stage = "非昇格の結果受信"
-                logging.getLogger(__name__).log(level, "%s: %sで時間切れ（%.1f秒）", host, stage, error.timeout)
-                raise
-            except config_access.ReadOnlyUnsupported:
-                raise
-            except Exception as error:
-                logging.getLogger(__name__).log(level, "%s: 設定の取得に失敗: %s", host, error)
+                error.add_note(stage)
                 raise
             snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
             return snapshot

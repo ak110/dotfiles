@@ -415,7 +415,9 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
         minimal = dotfiles_mode.is_minimal()
         excluded = excluded_tools(root, minimal=True) if minimal else frozenset()
         paths = (*removal_paths(), root / "agent-toolkit-codex", root / "agent-toolkit/.venv") if minimal else ()
-        roots = tuple(Path(os.environ[name]) for name in ("RUSTUP_HOME", "CARGO_HOME") if name in os.environ) if minimal else ()
+        roots = (
+            tuple(Path(value) for name in ("RUSTUP_HOME", "CARGO_HOME") if (value := os.environ.get(name))) if minimal else ()
+        )
         for path in (*paths, *roots):
             _check_shared_runtime_root(path, root)
         if minimal:

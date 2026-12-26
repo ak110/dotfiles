@@ -418,10 +418,10 @@ class AgentsOperations:
 
         return failure_questions.open_question(_private_notes.default_private_notes(), proposal, title, context=context)
 
-    def close_failure(self, proposal: str, name: str | None) -> None:
+    def close_failure(self, proposal: str, name: str | None) -> bool:
         from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
-        failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
+        return failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
 
 
 def _connection(session_id: str) -> str | None:

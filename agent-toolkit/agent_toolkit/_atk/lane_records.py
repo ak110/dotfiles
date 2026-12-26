@@ -267,6 +267,17 @@ def git(repo: pathlib.Path, *argv: str) -> str:
     return result.stdout.strip()
 
 
+def changed_while_checking(head: str, current: str) -> ValueError:
+    return ValueError(
+        Check.MISTAKE.explain(f"確かめている間に、レーンの先端が{head}から{current}へ変わった。同じ指定で再実行する")
+    )
+
+
+def require_head(worktree: pathlib.Path, head: str) -> None:
+    if (current := git(worktree, "rev-parse", "HEAD")) != head:
+        raise changed_while_checking(head, current)
+
+
 def common(repo: pathlib.Path) -> str:
     return git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
@@ -417,6 +428,8 @@ def branch_scope(repo: pathlib.Path, base_branch: str) -> str | None:
         settings = config_settings.repository_branch_settings()
         location = config_repositories.locate(repo) if settings else None
         registered = location is not None and location.repo_id in settings
+    except subprocess.TimeoutExpired:
+        raise
     except OSError, UnicodeError, ValueError:
         registered = False
     return config_repositories.branch_slug(base_branch) if registered else None
@@ -432,6 +445,8 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
         if git(repo, "config", "--get", f"branch.{branch}.remote") != "origin":
             return branch
         upstream = git(repo, "config", "--get", f"branch.{branch}.merge").removeprefix("refs/heads/")
+    except subprocess.TimeoutExpired:
+        raise
     except OSError, UnicodeError, ValueError:
         return branch
     return upstream if upstream in registered.branches else branch

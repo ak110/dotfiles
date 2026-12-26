@@ -23,7 +23,7 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import cli as serve_cli
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._atk.serve import session_cost_worker, session_costs, timings, usage_exchange, wi_operations
+from agent_toolkit._atk.serve import remote_reads, session_cost_worker, session_costs, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import attachments
@@ -590,9 +590,23 @@ async def _serve(
                 if context is not None:
                     await context.close()
             finally:
-                shutdown.set()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await server_task
+                try:
+                    await _finish_reads(app)
+                finally:
+                    shutdown.set()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await server_task
+
+
+async def _finish_reads(app: Any) -> None:
+    """見えていない画面の読み取りは、試験の確認が終わった後も続く。
+
+    サーバーの停止は、動いている`git`を止めてプロセスの一覧を調べるため、試験の隔離が失敗にする。
+    わざと応答を止めたままの読み取りは、上限の後に停止へ任せる。 pyfltr: allow-comment(判断の理由)
+    """
+    reads = remote_reads._reads(app).tasks
+    if reads:
+        await asyncio.wait(set(reads), timeout=30)
 
 
 def _behind_proxy(inner: Any, base_path: str) -> Any:
@@ -607,8 +621,10 @@ def _behind_proxy(inner: Any, base_path: str) -> Any:
 async def _start_transport(context: playwright.async_api.BrowserContext, port: int, base_path: str) -> None:
     """初回だけ出る読み込み用のページで、試験の操作が始まらないようにする。 pyfltr: allow-comment(判断の理由)"""
     page = await context.new_page()
-    await page.goto(f"http://127.0.0.1:{port}{base_path}/agents")
-    await page.wait_for_function("() => document.title !== '読み込み中' && navigator.serviceWorker.controller !== null")
+    await page.goto(f"http://127.0.0.1:{port}{base_path}/favicon.svg")
+    await page.wait_for_function(
+        "() => document.contentType === 'image/svg+xml' && navigator.serviceWorker.controller !== null"
+    )
     await page.close()
 
 

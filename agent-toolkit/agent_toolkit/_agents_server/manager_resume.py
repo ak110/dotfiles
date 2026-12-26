@@ -63,6 +63,11 @@ class ResumeDeferred(ActionableError):
     delivery_class = delivery_class.RESENDABLE
 
 
+def _hold_ownership(session: SessionState) -> Callable[[], bool]:
+    turn_seq, pending = session.turn_seq, session.pending_result
+    return lambda: session.turn_seq == turn_seq and session.pending_result is pending
+
+
 def _continuation(text: str, followups: tuple[str, ...]) -> str:
     return wrap_delivery_body(unread_sends.attach(text, followups))
 
@@ -200,11 +205,7 @@ class ManagerResume(responses.ManagerResponses):
                 return
             pending = session.pending_result
             assert pending is not None
-            turn_seq = session.turn_seq
-
-            def owns_recovery() -> bool:
-                return session.turn_seq == turn_seq and session.pending_result is pending
-
+            owns_recovery = _hold_ownership(session)
             reason = session.result_contract_recovery_reason or "返却形式を検査できません"
             session.result_contract_recovery_consumed = True
             try:
@@ -362,18 +363,16 @@ class ManagerResume(responses.ManagerResponses):
                 )
                 await self._advance_claude_child_completion(session, prompt, attempt)
                 return
+            owns_hold = _hold_ownership(session)
+            delivered = False
             try:
                 with resume_waits.AUTO_RESUME_RESULT.set(pending_result):
                     delivery = await self._send_with_resources(session, prompt)
-                if delivery.get("delivery") == "reply_failed":
-                    if repair_message:
-                        session.codex_self_message_repair_consumed = False
-                    return
-            except resume_waits.HeldResultTakenError:
-                if repair_message:
-                    session.codex_self_message_repair_consumed = False
-                return
+                delivered = delivery.get("delivery") != "reply_failed"
             except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
+                if not owns_hold():
+                    _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
+                    return
                 session.clear_hold()
                 session.live_child_session_ids.clear()
                 session.status = "failed"
@@ -384,6 +383,10 @@ class ManagerResume(responses.ManagerResponses):
                 }
                 session.record_turn_completed()
                 session.touch()
+            finally:
+                if repair_message and not delivered:
+                    session.codex_self_message_repair_consumed = False
+            if not delivered:
                 return
 
             session.discard_child_completions(identifiers)

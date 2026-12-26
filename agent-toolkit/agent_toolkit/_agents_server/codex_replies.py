@@ -231,7 +231,7 @@ class CodexRepliesMixin:
 
         stage = "acquire_client"
         try:
-            client = await self._acquire_owned_client(session.session_id, session.launch_kind)
+            client = await self._acquire_owned_client(session.session_id, session.launch_kind, cwd=session.cwd)
             stage = "thread/resume"
             client, writer_session_id = await self._resume_thread_reconnecting(session, client)
             if writer_session_id is not None:

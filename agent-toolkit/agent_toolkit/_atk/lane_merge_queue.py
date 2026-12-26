@@ -51,6 +51,7 @@ _RETURN_HEADING = "## 列から戻した変更"
 _CONTINUED = "続きのブランチ: `{branch}`"
 # 2026年12月25日までに戻したWIの本文に残る行。 pyfltr: allow-comment(外部制約)
 _CONTINUED_BEFORE_RENAME = "続きの\u679d: `{branch}`"
+_CARRIED_LINE = re.compile(r"^統合先: ([0-9a-f]{40})$", re.MULTILINE)
 _VERIFY_SECONDS = 3600
 _OUTPUT_LENGTH = 3000
 _ERROR_LENGTH = 1000
@@ -58,6 +59,11 @@ _ERROR_LENGTH = 1000
 PASSED = 0
 FAILED = 1
 PENDING = 75
+REBUILD = 4
+_NEXT_ACTIONS = {
+    PENDING: "同じ引数で再実行し、続きを待つ",
+    REBUILD: "出力の理由に従い、最新の統合先を取り込んだ先端で検証し直す（変更は担当へ戻さない）",
+}
 
 
 class Entry(typing.TypedDict):
@@ -86,8 +92,11 @@ class Queue(typing.TypedDict):
 
 
 def _fetch_base(tree: pathlib.Path, base_branch: str) -> str:
-    lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{base_branch}")
-    return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
+    # 統合先の作業ツリーでは、ほかの担当も`FETCH_HEAD`を使うため、読みも書きもしない。 pyfltr: allow-comment(判断の理由)
+    ref = f"refs/heads/{base_branch}"
+    tip = lane_records.git(tree, "ls-remote", "--exit-code", "origin", ref).partition("\t")[0]
+    lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", ref)
+    return tip
 
 
 def _require_publisher(repository: str) -> None:
@@ -235,7 +244,7 @@ def _contains(tree: pathlib.Path, branch: str, head: str, base: str, tips: dict[
     if git_command.run(["cat-file", "-e", f"{head}^{{commit}}"], tree, capture_output=True, check=False).returncode:
         if tips.get(branch) != head:
             return False
-        lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{branch}")
+        lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", f"refs/heads/{branch}")
     return lane_records.is_ancestor(tree, head, base)
 
 
@@ -293,7 +302,7 @@ def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) 
         )
 
 
-def verify(tree: pathlib.Path, argv: list[str], candidate: str, *, priority: bool = False) -> None:
+def _run_check(tree: pathlib.Path, argv: Sequence[str], *, priority: bool = False) -> tuple[int | None, str]:
     environment = os.environ.copy()
     # 担当の会話から引き継いだ配布版のコードでなく、候補のコードで検証する。 pyfltr: allow-comment(判断の理由)
     inherited_venv.strip_inherited_venv(environment)
@@ -302,7 +311,7 @@ def verify(tree: pathlib.Path, argv: list[str], candidate: str, *, priority: boo
         environment[delegated_session.SLOT_PRIORITY_ENV] = "1"
     try:
         completed = process_tree.run_with_timeout(
-            [*argv, candidate],
+            argv,
             cwd=tree,
             env=environment,
             capture_output=True,
@@ -311,21 +320,66 @@ def verify(tree: pathlib.Path, argv: list[str], candidate: str, *, priority: boo
             errors="replace",
             timeout=_VERIFY_SECONDS,
         )
-        code = completed.returncode
         # 失敗の説明がある標準出力を、標準エラーの待機の案内が押し出さないようにする。
         # pyfltr: allow-comment(判断の理由)
         output = f"{completed.stdout.strip()[-_OUTPUT_LENGTH:]}\n{completed.stderr.strip()[-_ERROR_LENGTH:]}".strip()
+        return completed.returncode, output
     except (OSError, subprocess.SubprocessError) as error:
-        code, output = None, str(error)
+        return None, str(error)
+
+
+def verify(tree: pathlib.Path, argv: list[str], candidate: str, *, priority: bool = False) -> None:
+    code, output = _run_check(tree, [*argv, candidate], priority=priority)
     if code == PASSED:
         return
-    judged = {FAILED: "不合格", PENDING: "まだ終わっていない"}.get(-1 if code is None else code, "判定できない")
+    judged = {FAILED: "不合格", PENDING: "まだ終わっていない", REBUILD: "作り直しが要る"}.get(
+        -1 if code is None else code, "判定できない"
+    )
     raise ActionableError(
         f"候補{candidate}の検証は「{judged}」（終了{code}）。\n{output}",
-        next_action="同じ引数で再実行し、続きを待つ"
-        if code == PENDING
-        else "出力の失敗を読み、不合格なら変更を直すか担当へ戻す。判定できない時は、理由を取り除いてから同じ引数で再実行する",
+        next_action=_NEXT_ACTIONS.get(
+            -1 if code is None else code,
+            "出力の失敗を読み、不合格なら変更を直すか担当へ戻す。判定できない時は、理由を取り除いてから同じ引数で再実行する",
+        ),
     )
+
+
+def _carried_tip(tree: pathlib.Path, base_branch: str, base: str, candidate: str, carry: Sequence[str]) -> str:
+    """リリースの採番の戻しなど、検証の結果が変わらない変更だけで統合先が進んだ時は、候補の検証を続けて使う。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not carry:
+        if (tip := _fetch_base(tree, base_branch)) != base:
+            raise _moved(base_branch, base, f"{tip}へ")
+        return base
+    code, output = _run_check(tree, [*carry, base, candidate])
+    if code == PASSED and (found := _CARRIED_LINE.search(output)) is not None:
+        return found[1]
+    if code == REBUILD:
+        raise _moved(base_branch, base, "", output)
+    raise ActionableError(
+        f"{base_branch}へ入れられる状態かを確かめられない（終了{code}）。入れていない\n{output}",
+        next_action=_NEXT_ACTIONS[PENDING] if code == PENDING else "理由を取り除いてから同じ引数で再実行する",
+    )
+
+
+def _moved(base_branch: str, base: str, tip: str, output: str = "") -> ActionableError:
+    return ActionableError(
+        f"{base_branch}が{base}から{tip}進んだ。入れていない\n{output}".rstrip(),
+        next_action="最新の統合先から候補を作り直し、検証からやり直す",
+    )
+
+
+def _joined(tree: pathlib.Path, base_branch: str, tip: str, candidate: str) -> str:
+    merged = git_command.run(["merge-tree", "--write-tree", tip, candidate], tree, capture_output=True, text=True, check=False)
+    if merged.returncode:
+        raise ActionableError(
+            f"候補{candidate}が、検証の間に{base_branch}へ入った変更（{tip}）と競合した。入れていない",
+            next_action=f"{tip}から候補を作り直し、検証からやり直す",
+        )
+    message = f"Merge commit '{candidate}' into {base_branch}"
+    contents = merged.stdout.partition("\n")[0]
+    return lane_records.git(tree, "commit-tree", contents, "-p", tip, "-p", candidate, "-m", message)
 
 
 def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[str]) -> dict[str, typing.Any]:
@@ -344,21 +398,18 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
         items = _chosen(queue(tree, base_branch), chosen)
     pushed = False
     if any(not item["landed"] for item in items):
-        tip = _fetch_base(tree, base_branch)
-        if tip != base:
-            raise ActionableError(
-                f"{base_branch}が{base}から{tip}へ進んだ。入れていない",
-                next_action=f"{tip}から候補を作り直し、検証からやり直す",
-            )
         if (config := settings(tree, base)) is None:
             raise ValueError(
                 Check.MISTAKE.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
             )
+        _carried_tip(tree, base_branch, base, candidate, config.carry)
         with _checking_place(tree):
             _verify_merges(tree, base, candidate, {item["head"] for item in items})
             _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
         # マージキューは1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
         verify(tree, config.verification, candidate, priority=True)
+        # リリースの戻しを待つ間の取り消しも見つけるため、待ってから読み直す。 pyfltr: allow-comment(判断の理由)
+        tip = _carried_tip(tree, base_branch, base, candidate, config.carry)
         # 検証を待つ間に、取り消し・コメント・ブランチの更新があった変更は入れない。 pyfltr: allow-comment(判断の理由)
         if _chosen(queue(tree, base_branch), chosen) != items:
             raise ActionableError(
@@ -366,7 +417,17 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
                 next_action="マージキューの一覧を読み直し、残る変更で候補を作り直す",
             )
         ref = f"refs/heads/{base_branch}"
-        lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{base}", "origin", f"{candidate}:{ref}")
+        if tip != base:
+            candidate = _joined(tree, base_branch, tip, candidate)
+        try:
+            lane_records.git(
+                tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{tip}", "origin", f"{candidate}:{ref}"
+            )
+        except ValueError as error:
+            raise ActionableError(
+                f"{base_branch}へのプッシュが断られた。入れていない\n{error}",
+                next_action="候補は作り直さず、同じ引数で1回再実行する（検証の結果は使われる）。また断られたら、出力の理由を取り除く",
+            ) from error
         pushed = True
     settled = _settle(tree, repository, base_branch, items)
     left = [problem for item in items if (problem := _delete_branch(tree, item)) is not None]

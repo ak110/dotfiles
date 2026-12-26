@@ -73,11 +73,12 @@ def _record_path() -> Path:
     return _state_paths.state_dir() / "review-audit.json"
 
 
-def _validate_repository(repository: str) -> None:
+def _normalized_repository(repository: str) -> str:
     if _REPOSITORY_RE.fullmatch(repository) is None:
         raise _next_action.ActionableError(
             Check.MISTAKE.explain(f"リポジトリの形式が不正: {repository}"), next_action="--repoへ<owner>/<repo>形式で指定する"
         )
+    return repository.lower()
 
 
 def _validate_identifiers(identifiers: list[str]) -> None:
@@ -97,7 +98,18 @@ def _read_records(path: Path) -> dict[str, dict[str, Any]]:
         raise _unreadable_records(path, str(error)) from error
     if not isinstance(records, dict):
         raise _unreadable_records(path, "JSONのオブジェクトではない")
-    return records
+    merged: dict[str, dict[str, Any]] = {}
+    for repository, repository_records in records.items():
+        if isinstance(repository_records, dict):
+            known = merged.setdefault(repository.lower(), {})
+            for identifier, record in repository_records.items():
+                if identifier not in known or _recorded_at(known[identifier]) < _recorded_at(record):
+                    known[identifier] = record
+    return merged
+
+
+def _recorded_at(record: Any) -> str:
+    return str(record.get("recorded_at", "") if isinstance(record, dict) else record)
 
 
 def _unreadable_records(path: Path, reason: str) -> _next_action.ActionableError:
@@ -105,11 +117,6 @@ def _unreadable_records(path: Path, reason: str) -> _next_action.ActionableError
         f"判定済みの記録{path}を読めない: {reason}",
         next_action="一時的な失敗なら再実行し、内容が壊れていれば別名へ移してから再実行する（移すと判定済みの対象が未判定へ戻る）",
     )
-
-
-def _repository_records(records: dict[str, dict[str, Any]], repository: str) -> dict[str, Any]:
-    repository_records = records.get(repository, {})
-    return repository_records if isinstance(repository_records, dict) else {}
 
 
 def _identifier_sort_key(identifier: str) -> tuple[bool, int]:
@@ -152,9 +159,9 @@ def _effective_records(records: dict[str, Any], revision: str) -> dict[str, Any]
 
 
 def _list(repository: str, revision: str | None = None) -> int:
-    _validate_repository(repository)
+    repository = _normalized_repository(repository)
     revision = _validate_revision(revision)
-    records = _repository_records(_read_records(_record_path()), repository)
+    records = _read_records(_record_path()).get(repository, {})
     _print_identifiers(records if revision is None else _effective_records(records, revision))
     return 0
 
@@ -297,7 +304,7 @@ def _waiting_alert_keys(repository: str) -> set[str]:
 
 
 def dependabot_pending(repository: str) -> DependabotPending:
-    _validate_repository(repository)
+    repository = _normalized_repository(repository)
     try:
         pages = _gh_rest(
             f"repos/{repository}/dependabot/alerts?state=open&per_page=100",
@@ -315,7 +322,7 @@ def dependabot_pending(repository: str) -> DependabotPending:
         return {"status": "available", "alerts": []}
     default_branch = _default_branch(repository)
     revision = _default_revision(repository, default_branch)
-    recorded = _effective_records(_repository_records(_read_records(_record_path()), repository), revision)
+    recorded = _effective_records(_read_records(_record_path()).get(repository, {}), revision)
     unjudged: list[dict[str, Any]] = []
     for item in items:
         number = item.get("number") if isinstance(item, dict) else None
@@ -395,9 +402,9 @@ def _manifest_exists(repository: str, manifest_path: str, branch: str) -> bool:
 
 
 def _pending(repository: str) -> int:
-    _validate_repository(repository)
+    repository = _normalized_repository(repository)
     owner, name = repository.split("/", 1)
-    recorded = _repository_records(_read_records(_record_path()), repository)
+    recorded = _read_records(_record_path()).get(repository, {})
     reviews: set[tuple[int, int]] = set()
     threads: set[int] = set()
     for pull_request in _pages(owner, name, _PULL_REQUESTS_QUERY, "pullRequests"):
@@ -466,14 +473,13 @@ class _AuditRecord(TypedDict):
 
 
 def _mark(repository: str, identifiers: list[str], revision: str | None = None) -> int:
-    _validate_repository(repository)
+    repository = _normalized_repository(repository)
     _validate_identifiers(identifiers)
     revision = _validate_revision(revision)
     path = _record_path()
     with _record_lock():
         records = _read_records(path)
-        repository_records = _repository_records(records, repository)
-        records[repository] = repository_records
+        repository_records = records.setdefault(repository, {})
         recorded_at = datetime.datetime.now().astimezone().isoformat()
         for identifier in identifiers:
             if identifier.startswith(DEPENDABOT_PREFIX) and revision is not None:

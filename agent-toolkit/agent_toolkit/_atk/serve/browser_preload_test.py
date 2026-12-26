@@ -6,6 +6,7 @@ import time
 import typing
 
 import pytest
+import quart
 
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import retained
@@ -63,9 +64,9 @@ async def test_initial_read_uses_preloaded_or_inflight_local_sample(
     app = _browser_app(tmp_path, plans, agent_listing=listing)
     async with _serve(app, browser) as (_, page, port):
         try:
-            assert await asyncio.to_thread(started.wait, 4), "画面を開く前にサーバーが取得を始める"
+            await asyncio.to_thread(started.wait)
             if preloaded:
-                assert await asyncio.to_thread(obtained.wait, 6)
+                await asyncio.to_thread(obtained.wait)
             await page.goto(f"http://127.0.0.1:{port}/" + (screen if direct else ""))
             if not direct:
                 await page.locator(f'.app-nav a[href$="/{screen}"]:visible').click()
@@ -90,7 +91,23 @@ async def test_only_the_shown_screen_reads_beside_the_first_agents_listing(brows
     plans.mkdir()
     app = _browser_app(tmp_path, plans, agent_listing=list)
     store = retained.for_app(app)
-    listed = asyncio.Event()
+    listed, held = asyncio.Event(), asyncio.Event()
+    hold_hidden_screen = store.hold_hidden_screen
+
+    async def hold() -> None:
+        if store._hidden_screen():
+            held.set()
+        await hold_hidden_screen()
+
+    monkeypatch.setattr(store, "hold_hidden_screen", hold)
+
+    @app.before_request
+    async def hidden_listing() -> None:
+        # 隠れた画面は1つずつ読むため、この応答を待つ間は、ほかの隠れた画面の読み取りが始まらない。
+        # pyfltr: allow-comment(判断の理由)
+        if quart.request.path == "/api/agents/list" and store._hidden_screen():
+            held.set()
+
     started: dict[str, asyncio.Event] = {}
 
     def recorded(kind: str, read: retained.Reader) -> retained.Reader:
@@ -108,12 +125,8 @@ async def test_only_the_shown_screen_reads_beside_the_first_agents_listing(brows
         store.sources[kind] = recorded(kind, read), interval, hosts
     async with _serve(app, browser) as (_, page, port):
         try:
-            asked = [
-                asyncio.create_task(page.wait_for_event(event, lambda request, path=path: path in request.url))
-                for event, path in (("request", "/api/usage"), ("requestfinished", "/api/process-loop/status"))
-            ]
             await page.goto(f"http://127.0.0.1:{port}/{screen}")
-            await asyncio.gather(*asked)
+            await held.wait()
             if wanted:
                 await started[wanted].wait()
             heavy = {kind for kind in ("budget", "loop-repositories") if started[kind].is_set()}

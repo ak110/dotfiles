@@ -23,7 +23,7 @@ export function renderWaitingNavigation() {
   if (navigation.hidden) return;
   const index = wiState.entries.findIndex(item => item.filename === entry.filename);
   byId('waiting-progress').textContent = index < 0
-    ? `判断待ち ${wiState.pagination.total_count}件`
+    ? `判断待ち${wiState.pagination.total_count === null ? '' : ` ${wiState.pagination.total_count}件`}`
     : `判断待ち ${(wiState.currentPage - 1) * wiState.pagination.page_size + index + 1} / ${wiState.pagination.total_count}件`;
   const waitingFor = button => wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
   const [previous, next] = [byId('waiting-previous-button'), byId('waiting-next-button')];

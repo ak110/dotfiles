@@ -128,7 +128,7 @@ async def test_resumed_turn_is_not_finalized_by_previous_held_deadline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.1)
+    monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 60.0)
     client = ControlledClaudeClient("claude-stale-deadline", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -142,11 +142,10 @@ async def test_resumed_turn_is_not_finalized_by_previous_held_deadline(
         client.emit(AssistantMessage([SimpleNamespace(id="impl-tool", name="Bash", input={"command": "make test"})]))
         await _await_state(lambda: session.cli_turn_state == "running" and session.last_action != "")
         loop = asyncio.get_running_loop()
-        after_deadline = loop.time() + 0.3
+        after_deadline = loop.time() + 61.0
         with monkeypatch.context() as clock_patch:
             clock_patch.setattr(loop, "time", lambda: after_deadline)
             await manager._advance_child_session_wait(session)
-            await asyncio.sleep(0)
 
         assert wait_task.done() is False
         assert session.pending_result is None
@@ -167,7 +166,7 @@ async def test_previous_held_result_is_released_on_resumed_turn_start(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.1)
+    monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 60.0)
     client = ControlledClaudeClient(f"claude-release-{notification}-{task_type}", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -185,11 +184,10 @@ async def test_previous_held_result_is_released_on_resumed_turn_start(
         client.emit(AssistantMessage([SimpleNamespace(type="text", text="再開した作業を続ける")]))
         await _await_state(lambda: not session.awaiting_auto_resume)
         loop = asyncio.get_running_loop()
-        after_deadline = loop.time() + 0.3
+        after_deadline = loop.time() + 61.0
         with monkeypatch.context() as clock_patch:
             clock_patch.setattr(loop, "time", lambda: after_deadline)
             await manager._advance_child_session_wait(session)
-            await asyncio.sleep(0)
         assert wait_task.done() is False
 
         client.finish_turn(ResultMessage("状態: completed\n結果: RESUMED", origin={"kind": "task-notification"}))

@@ -19,6 +19,11 @@ typos = "latest"
 version = "latest"
 symlink_bins = true
 
+# 監査はLinuxのAudit（`.github/workflows/audit.yaml`の`rust-audit`）だけで動く。
+[tools.cargo-audit]
+version = "latest"
+os = ["linux"]
+
 [tools."github:lycheeverse/lychee"]
 version = "latest"
 

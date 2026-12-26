@@ -1,12 +1,15 @@
+import io
 import logging
 import pathlib
 import shutil
 import zipfile
 
+import PIL.Image
 import pytest
 
 from pytools import repack_archive
 from pytools._internal.repack_archive_test_helpers import (
+    _cgbi_png_bytes,
     _make_input,
     _make_pdf,
     _make_tar,
@@ -47,7 +50,33 @@ class TestImageConversionBackupRetention:
         assert (tmp_path / "bk" / "sample.zip").exists()
         assert not trashed
 
+    @pytest.mark.parametrize("original", [b"not a PNG file at all", _cgbi_png_bytes()], ids=["unknown", "cgbi"])
     def test_unreadable_image_is_kept_and_retains_backup(
+        self,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+        original: bytes,
+    ) -> None:
+        trashed: list[str] = []
+        monkeypatch.setattr(
+            "pytools.repack_archive.send2trash.send2trash",
+            lambda path: trashed.append(str(path)),
+        )
+        archive = tmp_path / "sample.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as zf:
+            zf.writestr("img.png", original)
+            zf.writestr("readme.txt", b"hello")
+        backup = archive.read_bytes()
+        exit_code = _run_main(monkeypatch, [str(archive)])
+        assert exit_code == 0
+        assert not trashed
+        assert (tmp_path / "bk" / "sample.zip").read_bytes() == backup
+
+        with zipfile.ZipFile(archive) as zf:
+            assert set(zf.namelist()) == {"readme.txt", "img.png"}
+            assert zf.read("img.png") == original
+
+    def test_kept_originals_stay_in_the_output_and_retain_backup(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
@@ -57,18 +86,17 @@ class TestImageConversionBackupRetention:
             "pytools.repack_archive.send2trash.send2trash",
             lambda path: trashed.append(str(path)),
         )
+        frames = io.BytesIO()
+        first, second = (PIL.Image.new("RGB", (16, 12), color=color) for color in ("red", "blue"))
+        first.save(frames, format="GIF", save_all=True, append_images=[second])
         archive = tmp_path / "sample.zip"
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as zf:
-            zf.writestr("img.png", b"not a PNG file at all")
-            zf.writestr("readme.txt", b"hello")
-        exit_code = _run_main(monkeypatch, [str(archive)])
-        assert exit_code == 0
-        assert not trashed
-        assert (tmp_path / "bk" / "sample.zip").exists()
+        _make_zip(archive, {"a.gif": frames.getvalue(), "data.h5": b"\x89HDF\r\n\x1a\n" + bytes(64)})
 
-        entries = _zip_entries(tmp_path / "sample.zip")
-        assert "readme.txt" in entries
-        assert "img.png" in entries
+        assert _run_main(monkeypatch, [str(archive)]) == 0
+
+        assert _zip_entries(archive) == {"a.gif", "a.jpg", "data.h5"}
+        assert (tmp_path / "bk" / "sample.zip").exists()
+        assert not trashed
 
     def test_clean_run_trashes_backup(
         self,

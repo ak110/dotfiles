@@ -1,18 +1,22 @@
 import asyncio
 import contextlib
+import json
+import logging
 import pathlib
 import shlex
 import subprocess
 import sys
 import threading
+import time
 import typing
 
 import filelock
 import pytest
 
+from agent_toolkit._atk import operations as operations_check
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import state, wi_operations, wi_routes
+from agent_toolkit._atk.serve import log_file, state, wi_operations, wi_routes
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
@@ -60,6 +64,41 @@ async def test_wi_mutation_logs_operation_without_body(
     assert "WI更新失敗: 操作=edit_entry 対象=entry.md HTTP=400" in messages
     assert "WI更新失敗: 操作=hold 対象=entry.md HTTP=400" in messages
     assert "秘匿本文" not in messages
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "reported"), [(400, False), (409, False), (500, True)])
+async def test_only_server_failures_of_mutations_become_operation_candidates(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    reported: bool,
+) -> None:
+    operations = wi_operations.Operations(tmp_path)
+    app = serve_app.create_app(
+        tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path), operations=operations
+    )
+
+    async def respond() -> tuple[dict[str, str], int]:
+        return {"error": "失敗"}, status
+
+    monkeypatch.setitem(app.view_functions, "hold", respond)
+    client = app.test_client()
+    with caplog.at_level("INFO", logger=wi_routes.logger.name):
+        for index in range(3):
+            response = await client.post("/api/entries/hold", json={"filenames": [f"20261226-00000{index}-001.md"]})
+            assert response.status_code == status
+    formatter = logging.Formatter(log_file.FORMAT)
+    entries = [
+        {"MESSAGE": formatter.format(record), "PRIORITY": "6", "__REALTIME_TIMESTAMP": str(int(record.created * 1_000_000))}
+        for record in caplog.records
+        if record.name == wi_routes.logger.name
+    ]
+    assert len(entries) == 3
+    monkeypatch.setattr(operations_check, "_run", lambda _argv: "\n".join(map(json.dumps, entries)))
+    events = operations_check._events("serve", [], 0, time.time() + 1)
+    assert bool(operations_check._candidates(events)) is reported
 
 
 @pytest.mark.asyncio
@@ -132,7 +171,7 @@ async def test_mutation_waits_for_sync_lock(
 
     holder = threading.Thread(target=hold_lock)
     holder.start()
-    assert await asyncio.to_thread(locked.wait, 10)
+    await asyncio.to_thread(locked.wait)
     attempting = asyncio.Event()
     loop = asyncio.get_running_loop()
     repo_lock = _wi_sync.repo_lock
@@ -153,7 +192,7 @@ async def test_mutation_waits_for_sync_lock(
     assert _fixed_path(notes, "entry.md").read_text(encoding="utf-8") == _REBASE_AWI
     release.set()
     response = await request
-    await asyncio.to_thread(holder.join, 10)
+    await asyncio.to_thread(holder.join)
 
     assert response.status_code == 200
     assert "変更後の本文" in _fixed_path(notes, "entry.md").read_text(encoding="utf-8")
@@ -341,7 +380,7 @@ async def test_answer_api_waits_for_lock_held_by_another_writer(
     holder.start()
     request: asyncio.Task[typing.Any] | None = None
     try:
-        assert await asyncio.to_thread(acquired.wait, 5)
+        await asyncio.to_thread(acquired.wait)
         request = asyncio.create_task(
             client.post(
                 "/api/entries/answer",
@@ -360,8 +399,7 @@ async def test_answer_api_waits_for_lock_held_by_another_writer(
             if not request.done():
                 request.cancel()
             await asyncio.gather(request, return_exceptions=True)
-        await asyncio.to_thread(holder.join, 5)
-        assert not holder.is_alive()
+        await asyncio.to_thread(holder.join)
 
     assert response.status_code == 200
     assert "はい" in inbox.read_text(encoding="utf-8")

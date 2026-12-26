@@ -4,6 +4,7 @@
 
 import dataclasses
 import datetime
+import errno
 import hashlib
 import logging
 import shutil
@@ -97,17 +98,19 @@ def cleanup_empty_dirs(base_dir: Path, relative_dirs: Iterable[Path], *, failure
             if common.is_link_like(target) or not target.is_dir():
                 continue
             target.resolve().relative_to(base_resolved)
+            if any(target.iterdir()):
+                continue
+            target.rmdir()
+        except FileNotFoundError:
+            continue
         except ValueError:
             logger.warning(
                 "%s は %s 配下ではないためスキップします。リンク先を確認し、残す場合は対応不要です", target, base_dir
             )
             continue
         except OSError as error:
-            _report_failure(failures, f"{target} の検査に失敗: {error}")
-            continue
-        try:
-            target.rmdir()
-        except OSError:
+            if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                _report_failure(failures, f"{target} の検査または削除に失敗: {error}")
             continue
         logger.info(log_format.format_status(log_format.home_short(target), "空の旧配布先を削除"))
         removed += 1

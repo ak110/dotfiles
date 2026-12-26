@@ -149,7 +149,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     return {own: all.filter(item => !names || names.has(item.name)), rest: all.filter(item => names && !names.has(item.name))};
   }
 
-  function mergeSaved(entry) {
+  function mergeSaved(entry, {latestBody = false} = {}) {
     const {own, rest} = split(entry);
     const latest = [...own, ...rest];
     const wasRemoved = item => removed.some(other => other.name === item.name && other.size === item.size);
@@ -167,16 +167,20 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       item.name = name;
       used.push(name);
     }
-    return renames;
+    if (latestBody) {
+      removed.forEach(removeReference);
+      insertMissingReferences(pending);
+    } else if (renames.size) {
+      renameReferences(renames);
+    }
+    if (renames.size) edited();
   }
 
-  function mergeSavedReferences(entry) {
-    const renames = mergeSaved(entry);
+  function renameReferences(renames) {
     const references = [...content.value.matchAll(REFERENCE)].filter(match => renames.has(match[1]));
     for (const {0: text, 1: name, index} of references.reverse()) {
       replaceText(`attachment:${renames.get(name)}`, index, index + text.length, 'preserve');
     }
-    return renames.size > 0;
   }
 
   const lostMessage = items => `${items.map(item => item.name).join('、')}は残っていないため、戻せませんでした。もう一度添付してください。`;
@@ -323,9 +327,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       this.load(entry);
     },
     load(entry) {
-      mergeSaved(entry);
-      removed.forEach(removeReference);
-      insertMissingReferences(pending);
+      mergeSaved(entry, {latestBody: true});
       showError('');
       render();
     },
@@ -333,12 +335,11 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       removed = split(entry).own.filter(item => names.includes(item.name));
       const items = files.map(item => ({...item, storedName: item.name, file: null, url: ''}));
       pending = items;
-      const renamed = mergeSavedReferences(entry);
+      restoring = items.length ? {items, lost: loadStored(items, stored)} : null;
+      mergeSaved(entry);
       showError('');
       render();
-      restoring = items.length ? {items, lost: loadStored(items, stored)} : null;
       if (items.length) markEdited(content);
-      if (renamed) edited();
     },
     onEdit(callback) { edited = callback; },
     draft: () => ({
@@ -355,7 +356,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       const key = items => JSON.stringify(items.map(item => [item.name, item.size]).sort());
       const {own, rest} = split(entry);
       if (key([...saved, ...removed]) === key(own) && key(others) === key(rest)) return false;
-      if (mergeSavedReferences(entry)) edited();
+      mergeSaved(entry);
       showError('');
       render();
       return true;
@@ -377,12 +378,6 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
         ...(attachments.length ? {attachments} : {}),
         ...(dropped.length ? {removed_attachments: dropped.map(item => item.name)} : {})
       };
-    },
-    savedIn(entry) {
-      const found = new Map((entry.attachments ?? []).map(item => [item.name, item]));
-      // 秘匿値を伏せて保存した添付は、送った時と大きさが違う。 pyfltr: allow-comment(判断の理由)
-      const matches = item => found.get(item.name)?.size === item.size || found.get(item.name)?.masked === true;
-      return pending.every(matches) && removed.every(item => !found.has(item.name));
     },
     showError
   };

@@ -26,7 +26,7 @@ lazy import yaml
 lazy from pdf2image import convert_from_path
 lazy from pdf2image.exceptions import PDFInfoNotInstalledError
 
-from pytools._internal import libarchive_resolver, repack_archive_args
+from pytools._internal import file_ops, libarchive_resolver, repack_archive_args
 from pytools._internal.cli import setup_logging
 lazy from pytools import imageconverter, rename
 
@@ -478,7 +478,7 @@ def _process_target(
                 _fill_work_dir(source_for_extract, work_dir, compiled, config, is_pdf=is_pdf, is_archive=is_archive)
             )
             entry_failures.extend(_convert_work_dir(work_dir, config, log_root=target.parent))
-            if compiled.ignore_dir_patterns and not is_pdf and not any(p.is_file() for p in work_dir.rglob("*")):
+            if compiled.ignore_dir_patterns and not is_pdf and not any(file_ops.is_file(p) for p in _work_entries(work_dir)):
                 deferred = _CompiledRules(
                     compiled.ignore_file_patterns, [], compiled.conditional_ignore_dirs, compiled.rename_rules
                 )
@@ -800,16 +800,19 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
 
 def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
     dest.mkdir(parents=True, exist_ok=True)
-    failures: list[EntryFailure] = []
+    scan_errors = file_ops.Failures()
     target_count = file_count = 0
-    candidates = [
-        (item.relative_to(src), item.is_dir())
-        for item in src.rglob("*")
-        if item.is_dir() or (item.is_file() and not compiled.should_ignore_file(item.name))
-    ]
+    candidates = []
+    for item in file_ops.scan(src, scan_errors):
+        with scan_errors.keep_going(item):
+            is_dir = file_ops.is_dir(item)
+            if is_dir or (file_ops.is_file(item) and not compiled.should_ignore_file(item.name)):
+                candidates.append((item.relative_to(src), is_dir))
+    failures: list[EntryFailure] = [(path.relative_to(src).as_posix(), "error", reason) for path, reason in scan_errors.details]
+    unreadable = {path for path, _ in scan_errors.details}
     excluded = compiled.excluded_directories(iter(candidates))
     for rel, is_dir in natsort.natsorted(candidates, key=lambda item: item[0].as_posix()):
-        if _under_excluded(rel if is_dir else rel.parent, excluded):
+        if src / rel in unreadable or _under_excluded(rel if is_dir else rel.parent, excluded):
             continue
         target_count += 1
         file_count += not is_dir
@@ -832,14 +835,23 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
                 rel,
                 e,
             )
-    if target_count == 0 or (excluded and file_count == 0):
+    if not scan_errors.count and (target_count == 0 or (excluded and file_count == 0)):
         raise ValueError("対象ファイルが0件のためスキップします")
     return failures
 
 
+def _work_entries(work_dir: pathlib.Path) -> list[pathlib.Path]:
+    failures = file_ops.Failures()
+    entries = file_ops.scan(work_dir, failures)
+    if failures.details:
+        path, reason = failures.details[0]
+        raise OSError(f"{path}: {reason}")
+    return entries
+
+
 def _remove_ignored_directories(work_dir: pathlib.Path, compiled: _CompiledRules) -> bool:
     candidates = sorted(
-        (path for path in work_dir.rglob("*") if path.is_dir()),
+        (path for path in _work_entries(work_dir) if file_ops.is_dir(path)),
         key=lambda path: len(path.parts),
         reverse=True,
     )
@@ -880,7 +892,7 @@ def _reserve_flatten_staging(inner: pathlib.Path) -> pathlib.Path:
 def _write_uncompressed_zip(work_dir: pathlib.Path, zip_path: pathlib.Path) -> None:
     files = list(
         natsort.natsorted(
-            (p for p in work_dir.rglob("*") if p.is_file()),
+            (p for p in _work_entries(work_dir) if file_ops.is_file(p)),
             key=lambda p: p.relative_to(work_dir).as_posix(),
         )
     )

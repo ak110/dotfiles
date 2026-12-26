@@ -351,7 +351,10 @@ def _update_to_published_head(published_head: str) -> int:
         return 0
     if merge_base != head:
         return _skip_git_update("公開OIDへfast-forwardできない", action=_LOG_GUIDANCE)
-    if head != published_head and not update_dotfiles_process.run_git_change("merge", "--ff-only", published_head):
+    if head != published_head and not (
+        update_dotfiles_apply.keeps_ignored_files(head, published_head)
+        and update_dotfiles_process.run_git_change("merge", "--ff-only", published_head)
+    ):
         return 1
     if git_value("rev-parse", "--verify", "HEAD") != published_head:
         return _skip_git_update("更新後のHEADが公開OIDと異なる", action=_LOG_GUIDANCE)

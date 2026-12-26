@@ -374,8 +374,9 @@ def refresh(
     if antigravity:
         try:
             antigravity_usage.refresh_antigravity()
-        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        except (OSError, ValueError, subprocess.TimeoutExpired, process_tree.ReclaimError) as error:
             errors.append(_antigravity_failure(error))
+            timed_out = timed_out or isinstance(error, claude_usage_refresh.TIMEOUT_ERRORS)
     try:
         selected = claude_connection.observation_connection()
         claude_usage_refresh.refresh_claude(selected, environment, force=force)

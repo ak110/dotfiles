@@ -5,6 +5,7 @@ import json
 import math
 import re
 import socket
+from collections.abc import Mapping
 from typing import Literal, TypedDict
 
 from agent_toolkit._atk.config_descriptions import setting_format
@@ -22,6 +23,20 @@ from agent_toolkit._atk.config_keys import (
 from agent_toolkit._common import env_values, payg_budget, usage_settings
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_repositories
+
+
+def provider_conflicts(providers: Mapping[str, str]) -> dict[str, str]:
+    credit, payg = providers.get("codex_credits_provider"), providers.get("codex_payg_provider")
+    advice = "接続先とキーが別のプロバイダーを`config.toml`へ定義し、それぞれへ設定する"
+    if credit and credit == payg:
+        reason = f"codex_credits_providerとcodex_payg_providerに同じプロバイダーID（{credit}）を設定している。{advice}"
+        return {"codex_credits_provider": reason, "codex_payg_provider": reason}
+    if credit == "openai":
+        return {
+            "codex_credits_provider": "codex_credits_providerに、サブスクリプションと同じopenaiを設定している。"
+            f"APIキーを従量課金で使うなら、codex_payg_providerへopenaiを設定する。APIクレジットなら、{advice}"
+        }
+    return {}
 
 
 def validate_stage_model_candidates(value: str, *, key: str = "") -> None:

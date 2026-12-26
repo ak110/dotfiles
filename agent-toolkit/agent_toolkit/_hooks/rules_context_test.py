@@ -264,7 +264,11 @@ def test_session_start_guides_main_to_entry_with_one_line(
     )
     for notice in (rules_context.ENTRY_START_NOTICE, rules_context.ENTRY_COMPACT_NOTICE):
         assert output.count(notice) == (1 if notice == expected else 0)
-    reading_guidance = ("範囲を分けて別のセルで読み", "上限に収まる範囲でまとめて", "「出力の上限と省略時の取り直し」")
+    reading_guidance = (
+        "範囲を分けて別のセルで読",
+        '// @exec: {"max_output_tokens":20000}',
+        "「出力の上限と省略時の取り直し」",
+    )
     for requirement in reading_guidance:
         assert (requirement in output) is (expected is not None and host == "codex")
     if expected is None:

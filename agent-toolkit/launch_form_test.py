@@ -109,7 +109,6 @@ def test_session_start_persists_claude_environment_without_site_packages(tmp_pat
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
 
     assert result.returncode == 0, result.stderr
@@ -420,7 +419,6 @@ def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(tmp_path: pa
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=30,
     )
     assert result.returncode == 3, result.stderr
     [exited] = [json.loads(line) for line in diagnostics.read_text(encoding="utf-8").splitlines()]

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
+import re
 import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
@@ -10,6 +12,7 @@ from agent_toolkit._atk import launch_admission_port, place
 from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
+    AUDIT_HISTORY,
     AUDIT_INTERVAL_SECONDS,
     AUDIT_LABEL,
     AUDIT_LAST,
@@ -27,13 +30,17 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
 from agent_toolkit._atk.loop_state import place_status
-from agent_toolkit._common import claude_quota_guard, quota_failure
+from agent_toolkit._common import claude_quota_guard, quota_failure, runtime_inserted
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
 AUDIT_QUERY = "audit_query"
 AUDIT_QUERY_LABEL = "監査役の起動照会"
 AUDIT_MODEL_TYPE = "review"
+
+_REPORT_FIELD = re.compile(r"(?![-|\s])([^:：（(]+)(?:（[^）]*）|\([^)]*\))?[:：]")
+_NEXT_AUDIT_FIELDS = frozenset({"点検できた場所", "次回比べる値", "前回の指摘の処置", "点検できなかった範囲"})
+"""返却の形（`skills/delegate/roles/process-loop-audit.subagent.md`「出力」）と、そろえて変える。 pyfltr: allow-comment(連動先)"""
 
 
 def _execution_exhausted(now: float) -> bool:
@@ -312,6 +319,25 @@ class Audits(FailureStreaks):
         st.audit_last_failure_reason = None
         if saved := audit_requests.deliver(self.box, text):
             text = "\n".join([text.rstrip(), "", AUDIT_REQUESTS_SAVED, *saved, ""])
-        atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
+        directory = self.directory / AUDIT_DIRECTORY
+        atomic_write(directory / AUDIT_LAST, text)
+        history = directory / AUDIT_HISTORY
+        history.mkdir(exist_ok=True)
+        stamp = datetime.datetime.fromtimestamp(now).astimezone().strftime("%Y%m%d-%H%M%S")
+        atomic_write(history / f"{stamp}.md", text)
         quiet = any(line.strip() == AUDIT_NOTHING for line in text.splitlines())
-        st.pending.append({"id": f"audit-{seq}", "audit": text.strip(), "quiet": quiet})
+        st.pending.append({"id": f"audit-{seq}", "audit": self._orchestrator_part(text), "quiet": quiet})
+
+    def _orchestrator_part(self, text: str) -> str:
+        """届いた本文はオーケストレーターの会話が続く間、要求のたびに読み直されるため、次の監査役だけが使う欄を除く。
+        pyfltr: allow-comment(判断の理由)
+        """
+        kept: list[str] = []
+        omitted = False
+        for line in text.splitlines():
+            if (field := _REPORT_FIELD.match(line)) is not None:
+                omitted = field[1].strip() in _NEXT_AUDIT_FIELDS
+            if not omitted or runtime_inserted.IMPROVEMENT_MARKER in line:
+                kept.append(line)
+        last = self.directory / AUDIT_DIRECTORY / AUDIT_LAST
+        return "\n".join(kept).strip() + f"\n次の監査役向けの控えを含む全文（次の監査まで残る）: {last}"

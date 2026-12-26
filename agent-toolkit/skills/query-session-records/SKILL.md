@@ -31,9 +31,21 @@ atk run-script session-review-evidence -- --claude-session-id <ID> --stats --sum
 原文で判断する時は、印のある行を`--detail <記録>:<行番号>`で読む。
 `main`はメインの記録を指し、範囲の始点は`--grep`や`--user-events`が返す行番号から決める。
 
+複数の会話から失敗した操作を探す時は、文言と期間で絞る。
+全プロジェクトの会話から、結果に文言を含んで失敗したツール呼び出しが、記録のパスと行番号付きで返る。
+Codexの記録は`--scan-codex-history ~/.codex`で探す。
+
+```sh
+atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/projects --tool-calls --failure-fixed-string '<文言>' --since '<開始の時刻>' --observation-boundary '<終了の時刻>'
+```
+
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 Claude Codeの記録はプロジェクト別のJSONLで、親会話とsubagentの会話に分かれる。
 Codexの記録のファイルを探す時は、`sessions`の日付階層と`archived_sessions`の直下の両方を見る。
+担当のID（`a2-`で始まる）は`atk agents logs`に渡す。
+交代の前の会話も含むため、`--since <時刻>`と`--until <時刻>`で範囲を絞る。
+応答だけを読むなら`--responses`、操作と結果も読むなら`--verbose`を足す。
+
 巨大なJSONLは全量表示や無制限の全文検索を避け、件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
 
 ## 集計値の典拠

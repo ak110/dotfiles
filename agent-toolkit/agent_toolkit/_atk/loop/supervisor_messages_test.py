@@ -412,7 +412,10 @@ def test_worker_improvements_are_saved_unsorted_and_wait_for_the_next_reassessme
     )
     text = _deliver(supervisor, ops, NOW + 5)
     assert "improvement-intake" not in text, "1件ごとの扱いの案内を添えない"
-    rows = _intake()
+    saved = json.loads((state_paths.state_dir() / "improvement-intake.json").read_text(encoding="utf-8"))
+    first, second = saved
+    assert re.findall(r"改善点の受付ID.*?: (.+)", text) == [first, f"{first} {second}"]
+    rows = list(saved.values())
     assert [("Aが遅い" in str(row), "Bが無い" in str(row)) for row in rows] == [(True, False), (False, True)]
     for row in rows:
         report = row["report"]

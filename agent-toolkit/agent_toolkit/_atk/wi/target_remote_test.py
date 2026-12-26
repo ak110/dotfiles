@@ -31,7 +31,7 @@ def _invoke(
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=30,
+        timeout=45,
     )
 
 

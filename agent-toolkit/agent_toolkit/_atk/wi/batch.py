@@ -23,8 +23,13 @@ from agent_toolkit._atk.wi import repo as _wi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
+from agent_toolkit._atk.wi.add import (
+    body_is_effectively_empty,
+    mark_creation_written,
+    read_body_files,
+    validate_report_destination,
+)
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
@@ -32,6 +37,7 @@ from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common import wi_show_attachments as _show_attachments
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 
@@ -188,6 +194,8 @@ def _inbox_content(content: str) -> str:
         return "---\nstate: inbox\n" + content[4:]
     if metadata["state"] == WI_STATE_INBOX:
         return content
+    if metadata["state"] == WI_STATE_ADOPTED:
+        _wi_entries.forget_landed_branch(metadata)
     metadata["state"] = WI_STATE_INBOX
     return _frontmatter.serialize_frontmatter(metadata, body)
 
@@ -506,6 +514,14 @@ def _referenced_attachments(entries: list[BatchEntry]) -> attachments.Changes | 
     return found[0][1] if found else None
 
 
+def _undo_creation(path: pathlib.Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        mark_creation_written()
+        raise
+
+
 def _save_batch_entries(
     private_notes: pathlib.Path,
     entries: list[BatchEntry],
@@ -560,20 +576,25 @@ def _save_batch_entries(
             case_sensitive=case_sensitive,
         )
         renames = {original: saved for original, saved in assignments.items() if original != saved}
-        contents = [
-            (
-                assignments[entry.original_name],
-                _frontmatter.normalize_newlines(_rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)),
-            )
-            for entry in imported
-        ]
+        contents = []
+        for entry in imported:
+            try:
+                path = _wi_entries.entry_path(private_notes, assignments[entry.original_name], fallback_date=now.date())
+            except ActionableError as error:
+                raise WebInputError(error.reason, next_action=error.next_action) from error
+            content = _rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)
+            contents.append((path, _frontmatter.normalize_newlines(_inbox_content(content)).encode("utf-8")))
         attached = _referenced_attachments(imported)
-        with attached.applied(private_notes, contents[0][0]) if attached is not None else contextlib.nullcontext():
-            for filename, content in contents:
-                content = _inbox_content(content)
-                path = _wi_entries.entry_path(private_notes, filename, fallback_date=now.date())
-                path.parent.mkdir(parents=True, exist_ok=True)
-                _frontmatter.write_entry_text(path, content)
+        with contextlib.ExitStack() as rollback:
+            with attached.applied(private_notes, contents[0][0].name) if attached is not None else contextlib.nullcontext():
+                for path, data in contents:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with path.open("xb") as file:
+                        rollback.callback(_undo_creation, path)
+                        file.write(data)
+            rollback.pop_all()
+        if contents:
+            mark_creation_written()
         warnings = _dependency_warnings(
             imported,
             assignments=assignments,
@@ -584,7 +605,7 @@ def _save_batch_entries(
         if count:
             mutation.commit(
                 f"chore: add {count} imported {'item' if count == 1 else 'items'}",
-                [str(_wi_entries.entry_path(private_notes, filename).relative_to(private_notes)) for filename, _ in contents]
+                [str(path.relative_to(private_notes)) for path, _ in contents]
                 + (attached.relative_paths(private_notes) if attached is not None else []),
             )
     mapping = [(entry.original_name, assignments[entry.original_name]) for entry in imported]

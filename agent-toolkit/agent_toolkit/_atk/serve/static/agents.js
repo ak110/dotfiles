@@ -290,7 +290,7 @@ function watchHost(content, host, heading, signal) {
       failed = true;
       if (host === null) {
         if (lastSuccess === undefined) content.replaceChildren();
-        setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
+        setDisplayedReadError("agents", key, LIST_FAILURE, refresh, {shown: lastSuccess !== undefined});
         return;
       }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
@@ -392,7 +392,7 @@ async function init() {
     }
   } catch {
     if (signal.aborted) return;
-    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init);
+    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init, {shown: false});
     delete hosts.dataset.initialized;
   } finally {
     if (!signal.aborted) hosts.querySelector(":scope > .loading-state")?.remove();

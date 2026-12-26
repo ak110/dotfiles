@@ -129,7 +129,7 @@ def _load(path: pathlib.Path) -> object:
         return {}
 
 
-def capture_unsorted(session: str, lines: Iterable[tuple[str, str]]) -> None:
+def capture_unsorted(session: str, lines: Iterable[tuple[str, str]]) -> list[str]:
     path = state_paths.state_dir() / "improvement-intake.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(path.with_suffix(".lock"), timeout=10):
@@ -137,11 +137,14 @@ def capture_unsorted(session: str, lines: Iterable[tuple[str, str]]) -> None:
         if not isinstance(records, dict):
             raise ValueError("受付はIDごとのJSONオブジェクトでなければならない")
         captured_at = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        identifiers = []
         for line, location in lines:
             identifier = hashlib.sha256(f"{session}\0{line}".encode()).hexdigest()
+            identifiers.append(identifier)
             report = {"observation": line, "origin": session, "evidence": location}
             records.setdefault(identifier, {"report": report, "captured_at": captured_at})
         atomic_write(path, json.dumps(records, ensure_ascii=False), fsync=True)
+        return identifiers
 
 
 def unsorted_count() -> int:

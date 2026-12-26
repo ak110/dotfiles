@@ -94,6 +94,35 @@ def test_atk_hook_converts_launch_failure_to_non_blocking(tmp_path: pathlib.Path
     assert result.returncode == expected, result.stderr
 
 
+@pytest.mark.windows
+@pytest.mark.parametrize(("hook_exit", "expected"), [(0, 0), (1, 1), (2, 1)])
+@pytest.mark.usefixtures("share_package_caches")
+def test_atk_hook_waits_for_the_hook_under_a_path_with_spaces(tmp_path: pathlib.Path, hook_exit: int, expected: int) -> None:
+    scripts = tmp_path / "plugin root" / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ("atk-hook", "atk-hook.cmd"):
+        shutil.copy2(_SCRIPT.parents[1] / "scripts" / name, scripts / name)
+    (scripts / "launch.py").write_text(
+        "import json, sys\n"
+        "print(json.dumps({'arguments': sys.argv[1:], 'input': json.load(sys.stdin)}))\n"
+        "print('hook-error', file=sys.stderr)\n"
+        f"raise SystemExit({hook_exit})\n",
+        encoding="utf-8",
+    )
+    payload = {"cwd": str(tmp_path)}
+    result = subprocess.run(  # noqa: S603
+        [str(scripts / ("atk-hook.cmd" if os.name == "nt" else "atk-hook")), "pretooluse"],
+        input=json.dumps(payload),
+        capture_output=True,
+        check=False,
+        text=True,
+        encoding="utf-8",
+    )
+    assert result.returncode == expected, result.stderr
+    assert json.loads(result.stdout) == {"arguments": ["agent_toolkit/hook.py", "pretooluse"], "input": payload}
+    assert "hook-error" in result.stderr
+
+
 @pytest.mark.skipif(os.name == "nt", reason="登録コマンドをPOSIXシェルで検証する")
 @pytest.mark.parametrize("definition", _HOOK_DEFINITIONS, ids=lambda path: path.name)
 def test_registered_pretooluse_command_preserves_denial(definition, tmp_path) -> None:

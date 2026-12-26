@@ -616,6 +616,22 @@ async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_refresh_rejects_removed_host(monkeypatch):
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("current",))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    client = app.test_client()
+
+    response = await client.post("/api/settings/refresh?host=removed")
+
+    assert response.status_code == 400
+    result = await response.get_json()
+    assert "remote_hosts" in result["error"] and result["next_action"]
+    assert result == await (await client.get("/api/settings?host=removed")).get_json()
+
+
+@pytest.mark.asyncio
 async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatch, caplog):
     monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)
@@ -642,8 +658,14 @@ async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatc
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stage", ["SSH接続の準備", "非昇格の設定取得"])
-async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, stage):
+@pytest.mark.parametrize(
+    ("stage", "logged"),
+    [
+        ("SSH接続の準備", "SSH先に接続できません ← TimeoutExpired: 5.0秒"),
+        ("非昇格の設定取得", "非昇格の設定取得が時間内に"),
+    ],
+)
+async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, stage, logged):
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
@@ -660,7 +682,7 @@ async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, 
         monkeypatch.setattr(config_access, "run_unelevated", lambda *_args: failure)
     await observations.refresh("settings", "host", sample)
     assert sample.error is not None
-    assert f"{stage}で時間切れ" in caplog.text and "private-input" not in caplog.text
+    assert logged in caplog.text and "private-input" not in caplog.text
 
 
 @pytest.mark.asyncio

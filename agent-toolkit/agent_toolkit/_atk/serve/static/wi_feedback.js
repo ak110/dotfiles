@@ -390,10 +390,23 @@ export function closeDialog(dialog, {restoreFocus = true, read = false} = {}) {
 export function focusBelowAlert(input, alert) {
   if (input.disabled) return;
   input.focus();
-  const covered = alert.getBoundingClientRect().bottom - input.getBoundingClientRect().top;
-  const body = input.closest('.dialog-body');
-  if (body && covered > 0) body.scrollTop -= covered;
+  revealBelowAlert(input, alert);
 }
+
+function revealBelowAlert(input, alert) {
+  const body = input.closest('.dialog-body');
+  if (!body || alert.hidden) return;
+  const gap = parseFloat(getComputedStyle(body).rowGap);
+  const covered = alert.getBoundingClientRect().bottom + gap - input.getBoundingClientRect().top;
+  if (covered > 0) body.scrollTop -= covered;
+}
+
+byId('detail-dialog-body').addEventListener('focusin', ({target}) => {
+  const alert = byId('detail-alert');
+  if (alert.dataset.pinned === 'compact' && !alert.contains(target) && target !== byId('detail-dialog-body')) {
+    revealBelowAlert(target, alert);
+  }
+});
 
 export function setFieldError(input, errorElement, message) {
   input.setAttribute('aria-invalid', message ? 'true' : 'false');

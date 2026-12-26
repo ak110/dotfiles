@@ -20,7 +20,6 @@ from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
-    WI_MERGE_KEYS,
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
     WI_OBSERVED_BY_KEY,
@@ -167,10 +166,7 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
             if _wi_entries.entry_state_of(path) == WI_STATE_ADOPTED:
-                # 入ったブランチの指定を残すと、取り込む担当が、直していないWIをまた採用する。
-                # pyfltr: allow-comment(判断の理由)
-                for key in WI_MERGE_KEYS:
-                    data.pop(key, None)
+                _wi_entries.forget_landed_branch(data)
         if handoff and path.name in handoff:
             data["merge_branch"], result = handoff[path.name]
             data[WI_REWORK_KEY] = rework.handed_off()
@@ -320,7 +316,9 @@ def transition_entries(
     )
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
-    synchronous = actor_is_agent and not skip_push and _lease.leased(private_notes, filenames)
+    # `inbox`のままであることを条件に終える操作は、着手と同じく、先に着手した担当と競う。 pyfltr: allow-comment(判断の理由)
+    exclusive = action == "start-processing" or (action == "reject" and state == WI_STATE_INBOX)
+    synchronous = exclusive or (actor_is_agent and not skip_push and _lease.leased(private_notes, filenames))
     with (
         _wi_sync.local_save(False) if synchronous else contextlib.nullcontext(),
         storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation,
@@ -373,7 +371,7 @@ def transition_entries(
                 _inbox_names_with_commit({path: _wi_entries.entry_state_of(path) for path in paths}, commit_values)
             )
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
-        originals = _wi_sync.claim_snapshot(private_notes, paths) if action == "start-processing" else None
+        originals = _wi_sync.claim_snapshot(private_notes, paths) if exclusive else None
         returned = _returned_from_processing(action, {path: _wi_entries.entry_state_of(path) for path in paths})
         _apply_transition(
             private_notes,
@@ -396,7 +394,7 @@ def transition_entries(
             path.unlink()
         message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
         changed = restoration.changes((*paths, *attachment_paths))
-        if action == "start-processing":
+        if exclusive:
             mutation.commit(message, changed, exclusive_claim=True, claim_originals=originals)
         elif lease_check is not None and not mutation.skip_push:
             mutation.commit_guarded(message, changed, lease_check)

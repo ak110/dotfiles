@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import contextlib
+import datetime
 import json
-import time
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, config_resolution, config_settings
+from agent_toolkit._atk import claude_connection, config_resolution, config_screen, config_settings
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import payg_budget, payg_ledgers, payg_spending
 from agent_toolkit._testing.config_support import (
@@ -234,10 +235,10 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
     assert codex_connection.configured_provider("credits") == "credits-only"
     assert codex_connection.recorded_explicit_kind("credits-only", None) == "credits"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "openai")
-    with pytest.raises(ValueError, match="別の専用プロバイダー"):
+    with pytest.raises(ValueError, match="config.toml"):
         codex_connection.configured_provider("credits")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "paid")
-    with pytest.raises(ValueError, match="別の専用プロバイダー"):
+    with pytest.raises(ValueError, match="config.toml"):
         codex_connection.configured_provider("credits")
     with pytest.raises(ValueError, match="同じプロバイダーID"):
         codex_connection.provider_entries("delegate")
@@ -245,7 +246,8 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
 
 @pytest.mark.parametrize(("other", "posted", "room"), [(80, 10, 10), (0, 85, 15), (80, 3, 10)])
 def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, posted, room):
-    spending = payg_spending.Spending(tmp_path / "wallet", "host-a")
+    now = datetime.datetime(2026, 12, 9, 12, tzinfo=datetime.UTC)
+    spending = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=lambda: now)
     monkeypatch.setattr(payg_spending, "_default", spending)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
     monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
@@ -254,7 +256,7 @@ def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, 
     monkeypatch.setattr(spending, "estimate_usd", lambda engine, model, role: amounts[model])
 
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_args, **_kwargs: other)
-    charges = payg_ledgers.Charges({"r": (time.time() + 1, posted)}, True)
+    charges = payg_ledgers.Charges({"r": (now.timestamp(), posted)}, True)
     monkeypatch.setattr(payg_ledgers, "session_charges", lambda *_args, **_kwargs: {"s": charges})
     running = config_resolution.open_payg_turn(
         "claude", launch="running", turn="1", model="running", role="delegate", session_id="s"
@@ -269,3 +271,28 @@ def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, 
     spending.end(running, "finished")
     spending.refresh("claude")
     assert config_resolution.payg_budget_status("claude").reserved_usd == room
+
+
+@pytest.mark.parametrize("screen", [False, True])
+@pytest.mark.parametrize(
+    ("saved", "key", "value", "accepted"),
+    [
+        ({"codex_payg_provider": "mine"}, "codex_credits_provider", "mine", False),
+        ({"codex_credits_provider": "mine"}, "codex_payg_provider", "mine", False),
+        ({}, "codex_credits_provider", "openai", False),
+        ({"codex_payg_provider": "mine"}, "codex_credits_provider", "other", True),
+        ({}, "codex_payg_provider", "openai", True),
+        ({"codex_credits_provider": "mine", "codex_payg_provider": "mine"}, "codex_payg_provider", "", True),
+        ({"codex_credits_provider": "openai"}, "codex_payg_provider", "mine", True),
+    ],
+)
+def test_codex_providers_that_cannot_be_used_are_not_saved(tmp_path, capsys, saved, key, value, accepted, screen):
+    _write_config(tmp_path, saved)
+    if screen:
+        payload = {"action": "set", "key": key, "value": value}
+        with contextlib.nullcontext() if accepted else pytest.raises(ValueError, match="config.toml"):
+            config_screen.update_settings(payload)
+    else:
+        assert (_main(tmp_path, "config", "set", key, value) == 0) is accepted
+        assert ("config.toml" in capsys.readouterr().err) is not accepted
+    assert config_module.resolve_mutable_setting(key) == (value if accepted else saved.get(key, ""))

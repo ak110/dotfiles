@@ -16,15 +16,16 @@
 git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 ```
 
-以後のコマンドには、例のとおり`<記録先>/tree`を指定する。
-省くと現在の場所が使われ、統合先の作業ツリーを動かすか、正しい候補が断られる。
+以後のコマンドには、例のとおり場所を指定する。
+候補を作る・取り込む・戻すコマンドで`<記録先>/tree`を省くと、統合先の作業ツリーを動かすか、正しい候補が断られる。
+マージキューを読む`atk lane queue`だけは、候補用の作業ツリーがなくても読めるように`REPO`を指定する。
 終わる時に`git -C <REPO> worktree remove --force <記録先>/tree`で消す。
 1つ進むたびに（候補を作った、検証の結果が出た、取り込んだ、戻した）、記録先の`progress.log`へ時刻と結果を1行足す。
 1時間足されないと、止まったとみなされて知らせが出る。
 
 ## 繰り返すこと
 
-1. `atk lane queue --worktree <記録先>/tree --target-branch develop`でマージキューを読む。
+1. `atk lane queue --worktree <REPO> --target-branch develop`でマージキューを読む。
    - `entries`の`landed`が`true`のブランチは、既に`develop`に入っている。
      ほかより先に、そのブランチだけを`--branch`に渡して手順5を実行し、採用を終える。
    - `unfit`のブランチは、`reason`を理由に書いて、本書「戻す」で戻す。
@@ -52,6 +53,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    atk lane land --worktree <記録先>/tree --target-branch develop --base <base> --branch <ブランチ> --branch <ブランチ>
    ```
 
+   リリースの採番だけが`develop`へ戻った時は、コマンドが合格済みの候補と自動で合わせて入れる。
    検証もこの中で動き、CI全体が要る候補では1回で10〜45分かかるので、本書「検証の待ち方」で待つ。
 
 ### 検証の待ち方
@@ -68,10 +70,10 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 | 結果 | すること |
 | --- | --- |
 | 終了0 | 取り消しのブランチなら、本書「取り消しが入った時」を行う。手順1へ戻る |
-| まだ終わっていない | 同じ引数でもう一度実行する（CIはやり直さず、続きを待つ）。2回続いたら「判定できない」と同じに扱う |
+| まだ終わっていない | 同じ引数でもう一度実行する（CIはやり直さず、続きを待つ）。2回続いたら「判定できない」と同じに扱う。リリースの戻しを待っていると出た時だけは、6回続くまで繰り返す |
 | 不合格 | 本書「不合格の時」（取り消しのブランチは「取り消しのブランチが落ちた時」） |
 | 判定できない | 変更のせいにせず、ブランチも戻さない。出力が直し方（型の用意など）を示していれば行う。10分空けて同じ引数で1回やり直し、同じなら`atk agents notify`で理由を知らせて終える。常駐が後で起こし直す |
-| `develop`が進んだ、WIかブランチが変わった | 手順1へ戻り、候補を作り直す |
+| `develop`が進んだ、作り直しが要る、WIかブランチが変わった | 手順1へ戻り、候補を作り直す |
 | ほかの理由で断られた | 理由に従って直す。同じ理由で2回断られたら、`atk agents notify`で知らせて終える |
 
 ## 不合格の時
@@ -91,14 +93,23 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
      合格したブランチは入り、次のブランチは進んだ`develop`の上で試す。
      落ちたブランチを戻す。
    - 0本: 本書「関係するブランチがない失敗」へ進む。
-4. 1本だけの候補が続けて3本落ちたら、変更でなく`develop`か環境に問題がある疑いがある。
+4. CIの不合格では、作り直した候補を`atk lane land`へ渡す直前に、落ちたrunの落ちたジョブをもう一度読む。
+   `atk lane land`は最初の失敗を見つけた時点で返るため、その後に別のジョブも失敗していることがある。
+
+   ```sh
+   gh run view <run ID> --json jobs --jq '.jobs[]|select(.conclusion=="failure" or .conclusion=="timed_out")|[.databaseId,.name]|@tsv'
+   ```
+
+   増えたジョブがあれば手順1〜3で原因を判定し、そのブランチも候補から外して作り直す。
+   まだ動いているジョブの終わりは待たない。
+5. 1本だけの候補が続けて3本落ちたら、変更でなく`develop`か環境に問題がある疑いがある。
    3本目は戻さず、`atk agents notify`で3本の失敗を知らせて終える。
 
 ### 関係するブランチがない失敗
 
 候補を変えずに、検証だけを1回やり直す（落ちたジョブだけが動く。動かし直せないrunの時だけCI全体が動く）。
 合格しても`develop`には入らない。
-本書「検証の待ち方」で待ち、終了75なら、同じコマンドで続きを待つ。
+本書「検証の待ち方」で待ち、終了75なら同じコマンドで続きを待ち、終了4なら手順1へ戻って候補を作り直す。
 
 ```sh
 env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --directory <記録先>/tree --frozen python scripts/merge_queue_verify.py "$(git -C <記録先>/tree rev-parse HEAD)"

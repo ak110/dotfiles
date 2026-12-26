@@ -8,6 +8,8 @@
 
 - テストは対象の近くに置く。
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`、実物を読むテストは対象と同じか最も近い上位のディレクトリに置き、離れた配置の理由はコミット本文に残す。
+- 試験を別のファイルへ移すか改名する時は、本書「pytest分割の所要記録更新」の3つの記録も同じ変更で直す（漏れてもチェックは失敗せず、CIの分割が偏る）。
+  試験ごとの2つの記録は行を新しいファイル名へ替え、`test_file_seconds.json`はファイルの所要を、移した試験と残した試験の所要の比で分ける。
 - 複数の領域にまたがる不変条件のテスト（横断テスト）は`*_invariant_test.py`として動作テストと分ける。
 - 共通ヘルパーは`pytools/_internal/_test_helpers.py`、直下の`_test_helpers.py`、`scripts/_scripts_test_helpers.py`に置き、モジュール名を重ねない。
   `agent-toolkit/`のテストは`pytools/_internal/`を参照しない。
@@ -25,7 +27,7 @@
   どちらの形態のテストも、`common-checks.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <ランタイム名> -- <pytest引数>`で確かめる。
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
-- コンテナーのCIに無いコマンド（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
+- コンテナーのCIに無いコマンド（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限（名前空間の作成を含む）が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
   付けた試験は`test-linux`が動かし、どのジョブでも動かない試験は`skip-check`が失敗にする。
   `skip-check`は同じ名前の試験の結果をジョブの間で比べるため、OSで値が変わるパラメーターには同じ`ids`を付ける。
 - `scripts/`配下はテストから直接インポートできる。
@@ -37,8 +39,10 @@
 前提と再検証は`docs/development/audit-records-project-verification.md`の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」にある。
 実行コマンド、run_idと終了コード、対象と利用側、未実施理由を対応付けて`agent-basics:check-execution/SKILL.md`「合否の判定」で確かめ、記録は`agent-toolkit:report-to-user/SKILL.md`「検証結果と実行記録」に従う。
 
-- 横断テストは`--review-static`が全件実行する。
-  それだけなら`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
+- 横断テストは、最初の`--review-static`が全件実行する。
+  指摘を直した後の`--review-static`は、変えた試験だけを実行する。
+  直しが壊しうる横断テストは、名前を指定して実行する。
+  全件だけを動かし直す時は`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
   同じパッケージの複数のモジュールから呼び出し元などを列挙する試験は、名前でも横断テストとしても選ばれないため、列挙の範囲が変われば加える。
 - コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限と、鍵やトークンの混入だけを確かめる。
   鍵やトークンの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。

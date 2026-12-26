@@ -17,6 +17,7 @@ from typing import TypedDict, cast
 from urllib.parse import urlparse
 
 from agent_toolkit._atk import commit_ci
+from agent_toolkit._atk.ci_query_failures import RATE_LIMIT_NEXT_ACTION, QueryFailures, is_rate_limited
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.process_tree import ReclaimError, run_with_timeout
@@ -37,6 +38,7 @@ _CI_COMPLETE_TIMEOUT_SEC = 1800
 _CI_COMPLETE_INTERVAL_SEC = 15
 _GH_READ_ATTEMPTS = 3
 _GH_READ_TIMEOUT_SEC = 60
+_CHECK_GH = "gh auth statusと接続状態を確認し、releaserを再実行してください。"
 _BUMP_CHOICES = ("patch", "minor", "major")
 _RELEASE_WORKFLOW_FILENAME = "release.yaml"
 _RELEASE_WORKFLOW_RELATIVE = Path(".github/workflows") / _RELEASE_WORKFLOW_FILENAME
@@ -489,13 +491,9 @@ def _run_gh_json_read(
             return json.loads(result.stdout)
         except json.JSONDecodeError as error:
             detail = result.stderr.strip() or str(error)
-            raise _ReleaserError(
-                f"GitHub APIの応答を解析できませんでした: {detail}。"
-                "gh auth statusと接続状態を確認し、releaserを再実行してください。"
-            ) from None
-    raise _ReleaserError(
-        f"GitHub APIから情報を取得できませんでした: {detail}。gh auth statusと接続状態を確認し、releaserを再実行してください。"
-    )
+            raise _ReleaserError(f"GitHub APIの応答を解析できませんでした: {detail}。{_CHECK_GH}") from None
+    action = RATE_LIMIT_NEXT_ACTION if is_rate_limited(detail) else _CHECK_GH
+    raise _ReleaserError(f"GitHub APIから情報を取得できませんでした: {detail}。{action}")
 
 
 def _subprocess_text(value: str | bytes | None) -> str:
@@ -504,9 +502,10 @@ def _subprocess_text(value: str | bytes | None) -> str:
     return (value or "").strip()
 
 
-def _query_ci(target: _ReleaseTarget, release_name: str) -> commit_ci.CommitCi:
+def _query_ci(target: _ReleaseTarget, release_name: str, deadline: float) -> commit_ci.CommitCi:
     ref = f"refs/heads/{target.branch}"
-    for attempt in range(_GH_READ_ATTEMPTS):
+    failures = QueryFailures()
+    while True:
         try:
             return commit_ci.query(
                 "github",
@@ -517,19 +516,19 @@ def _query_ci(target: _ReleaseTarget, release_name: str) -> commit_ci.CommitCi:
                 select=lambda runs: [run for run in runs if run.get("workflowName") != release_name],
             )
         except RunListError as error:
-            if attempt + 1 == _GH_READ_ATTEMPTS:
-                raise _ReleaserError(
-                    f"GitHubのCI runを取得できませんでした: {error}。"
-                    "gh auth statusと接続状態を確認し、releaserを再実行してください。"
-                ) from None
-        time.sleep(_CI_RUN_APPEAR_INTERVAL_SEC)
-    raise AssertionError("unreachable")
+            failures.add(str(error))
+            remaining = deadline - time.monotonic()
+            if failures.gives_up(remaining):
+                action = RATE_LIMIT_NEXT_ACTION if failures.limited else _CHECK_GH
+                raise _ReleaserError(f"GitHubのCI runを取得できませんでした: {error}。{action}") from None
+            logger.info("CI runの取得に失敗したため、待って取り直す: %s", error)
+            time.sleep(failures.pause(_CI_RUN_APPEAR_INTERVAL_SEC, remaining))
 
 
 def _wait_for_commit_ci(target: _ReleaseTarget, release_name: str) -> commit_ci.CommitCi | None:
     start = time.monotonic()
     while True:
-        ci = _query_ci(target, release_name)
+        ci = _query_ci(target, release_name, start + _CI_COMPLETE_TIMEOUT_SEC)
         elapsed = time.monotonic() - start
         if ci.state is commit_ci.State.UNREGISTERED:
             if elapsed >= _CI_RUN_APPEAR_TIMEOUT_SEC:
@@ -681,12 +680,30 @@ def _view_run(
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
 ) -> _RunState:
-    data = _run_gh_json_read(
-        ["gh", "run", "view", str(run_id), f"--repo={repo}", "--json=status,conclusion,headSha"],
-        attempts=attempts,
-        timeout=timeout,
-        retry_not_found=True,
-    )
+    failures = QueryFailures()
+    deadline = time.monotonic() + _CI_COMPLETE_TIMEOUT_SEC
+    while True:
+        try:
+            data = _run_gh_json_read(
+                ["gh", "run", "view", str(run_id), f"--repo={repo}", "--json=status,conclusion,headSha"],
+                attempts=attempts,
+                timeout=timeout,
+                retry_not_found=True,
+            )
+            break
+        except _ReleaserError as error:
+            if not is_rate_limited(str(error)):
+                raise
+            failures.add(str(error))
+            remaining = deadline - time.monotonic()
+            if failures.gives_up(remaining):
+                raise _ReleaserError(
+                    f"GitHubのAPIの利用制限が解けないため、リリースのrun {run_id} の状態を取得できませんでした。"
+                    f"制限が解けた後にgh run view {run_id} --repo={repo}で実行状態を確認してください。"
+                    "確認前に再dispatchしないでください。"
+                ) from None
+            logger.info("GitHubのAPIの利用制限が解けるのを待つ。")
+            time.sleep(failures.pause(_CI_RUN_APPEAR_INTERVAL_SEC, remaining))
     if not isinstance(data, dict):
         raise _ReleaserError(
             f"GitHub APIのrun状態応答がマップではありません。gh run view {run_id}で実行状態を確認してください。"
@@ -706,7 +723,7 @@ def _watch_run(
     logger.info("リリースのrun %s の完了を待機する。", run_id)
     for attempt in range(attempts):
         result = subprocess.run(
-            ["gh", "run", "watch", str(run_id), f"--repo={repo}", "--compact", "--exit-status"],
+            ["gh", "run", "watch", str(run_id), f"--repo={repo}", "--compact", "--interval=15", "--exit-status"],
             check=False,
         )
         if result.returncode == 0:
@@ -794,8 +811,7 @@ def _run_git_with_lock_recovery(args: list[str]) -> None:
             if recovery.retry:
                 continue
             if recovery.diagnosis is not None:
-                guidance = "所有者が終了していることを確かめ、ロックを削除してから再実行してください。"
-                print(recovery.diagnosis.text(guidance), file=sys.stderr)
+                print(recovery.diagnosis.text(), file=sys.stderr)
         raise subprocess.CalledProcessError(result.returncode, args, stderr=stderr)
 
 

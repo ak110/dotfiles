@@ -61,6 +61,7 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
         _old(directory / "handoffs" / "older.md", old),
         _old(directory / "work" / "sub" / "out.txt", old),
         _old(loop / "publications" / "publish-x" / "handoff-1.md", old),
+        _old(directory / "audit" / "history" / "20261201-000000.md", old),
     ]
     publication = loop / "publications" / "awaiting-ci"
     marker = _old(publication / "pending.md", old, "初回CIを監視中")
@@ -74,6 +75,8 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
         _old(directory / "events" / "2.md", fresh),
         _old(loop / "publications" / "publish-x" / "work-contract.md", fresh),
         _old(directory / "contract.md", old),
+        _old(directory / "audit" / "last.md", old),
+        _old(directory / "audit" / "history" / "20261208-000000.md", fresh),
         _old(directory / "periodic.json", old, "{}"),
     ]
     _old(loop / "lanes" / "lane-01" / "selection.yaml", old)

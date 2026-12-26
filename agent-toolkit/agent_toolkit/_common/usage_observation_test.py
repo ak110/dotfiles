@@ -2,6 +2,7 @@ import contextlib
 import json
 import sqlite3
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
@@ -180,6 +181,28 @@ def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypa
     assert {w["engine"] for w in snap["current_windows"]} == {"claude", "codex"}
 
 
+def test_reading_history_takes_few_rows_from_sqlite(tmp_path, monkeypatch):
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    now = 50_000_000.0
+    monkeypatch.setattr(subject.time, "time", lambda: now)
+    window = subject.QuotaWindow("claude", "a", "seven_day", 0, now + 9000, now, contract="max")
+    subject.observe([replace(window, observed_at=now - 500 + i, used_percent=i / 8) for i in range(300)])
+    fetched = []
+    database = subject._database  # noqa: SLF001
+
+    @contextmanager
+    def counting(*args: Any, **kwargs: Any):
+        with database(*args, **kwargs) as db:
+            db.row_factory = lambda _cursor, row: fetched.append(row) or row
+            yield db
+
+    monkeypatch.setattr(subject, "_database", counting)
+    history = subject.snapshot(include_history=True)["history"]
+    assert [row["used_percent"] for row in history] == [i / 8 for i in range(300)]
+    assert [row["used_percent"] for row in subject.pacing_history(now)] == [i / 8 for i in range(300)]
+    assert len(fetched) < 20, "1行ずつ取り出すと、計算の多いスレッドと並んだ時に行の数だけGILを待つ"
+
+
 @contextmanager
 def _open_reader(path, seconds):
     connection = sqlite3.connect(path, check_same_thread=False)
@@ -261,10 +284,36 @@ def test_best_effort_write_is_dropped_while_a_reader_is_open(tmp_path, monkeypat
         assert db.execute("SELECT 1 FROM sqlite_schema WHERE name='dropped'").fetchone() is None
 
 
-def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_path, monkeypatch):
-    import time
-    from contextlib import closing
+@contextmanager
+def _locked_until_retry(path, monkeypatch):
+    locked, retried = threading.Event(), threading.Event()
 
+    def hold() -> None:
+        with contextlib.closing(sqlite3.connect(path, timeout=0.0, isolation_level=None)) as db:
+            try:
+                db.execute("BEGIN EXCLUSIVE")
+            finally:
+                locked.set()
+            retried.wait()
+            db.execute("COMMIT")
+
+    with ThreadPoolExecutor(1) as pool, monkeypatch.context() as patch:
+        worker = pool.submit(hold)
+        locked.wait()
+
+        def release_on_retry(_seconds: float) -> None:
+            retried.set()
+            worker.result()
+
+        patch.setattr(subject.time, "sleep", release_on_retry)
+        try:
+            yield
+            assert retried.is_set(), "ロック競合の再試行を通らなかった"
+        finally:
+            retried.set()
+
+
+def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_path, monkeypatch):
     from agent_toolkit._common import payg_spending
 
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
@@ -276,24 +325,15 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     spending.withdraw(spending.claim("claude", ("host1",), 1, 0))
 
     db_path = tmp_path / "usage-observations.sqlite3"
-    locked = threading.Event()
-
-    def lock_briefly() -> None:
-        with closing(sqlite3.connect(db_path, timeout=0.0, isolation_level=None)) as lock_db:
-            lock_db.execute("BEGIN EXCLUSIVE")
-            locked.set()
-            time.sleep(0.25)
-            lock_db.execute("COMMIT")
-
-    worker = threading.Thread(target=lock_briefly)
-    worker.start()
-    locked.wait()
-    try:
+    monkeypatch.setattr(subject, "_READ_ATTEMPT_TIMEOUT_SECONDS", 0.0)
+    # WALでは読み取りがロックと競合しない。 pyfltr: allow-comment(外部制約)
+    _leave_unconverted(db_path)
+    with _locked_until_retry(db_path, monkeypatch):
         assert subject.snapshot()["current_windows"][0]["used_percent"] == 25.0
+    with _locked_until_retry(db_path, monkeypatch):
         assert subject.latest_windows("claude", "acct")[0]["used_percent"] == 25.0
+    with _locked_until_retry(db_path, monkeypatch):
         assert spending.claim("claude", ("host1",), 1, 0)
-    finally:
-        worker.join()
 
     conn = sqlite3.connect(db_path)
     conn.execute("DROP TABLE latest")

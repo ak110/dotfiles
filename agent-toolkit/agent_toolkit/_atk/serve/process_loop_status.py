@@ -82,20 +82,13 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         }
 
     async def count(host: str) -> _Repositories:
-        try:
-            rows = (
-                (await process_loop_remote.read(context, host, process_loop_remote.REPOSITORIES, {}))["repositories"]
-                if host
-                else await read_thread.run(
-                    repository_counts.repositories, operations.private_notes, operations.scan_entries, clock()
-                )
-            )
-            if rows is None or any("counts" not in row for row in rows):
-                raise ValueError("件数を読めない")
-        except Exception:
-            if store.get("loop-repositories", host).error is None:
-                logger.warning("process_loop_repositories_unavailable host=%s", host, exc_info=True)
-            raise
+        rows = (
+            (await process_loop_remote.read(context, host, process_loop_remote.REPOSITORIES, {}))["repositories"]
+            if host
+            else await read_thread.run(repository_counts.read, operations.private_notes, operations.scan_entries, clock())
+        )
+        if rows is None or any("counts" not in row for row in rows):
+            raise OSError("件数を読めない: 相手のatkが件数を返さない。相手のatkを更新する")
         return {"repositories": rows}
 
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)
@@ -116,8 +109,9 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         places = loop_observations.places(store)
         host = process_loop_remote.select(places, quart.request.args.get("place")) or ""
         entry = store.get("loop-status", host)
+        listed = [dataclasses.asdict(item) for item in places]
         if entry.value is None:
-            response = json_no_store({"error": "稼働状況を取得中です"})
+            response = json_no_store({"error": "稼働状況を取得中です", "host": host, "places": listed})
             response.status_code = 503
             return response
         lost = any(item.host == host and not item.answered for item in places)
@@ -125,6 +119,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             {
                 **entry.value,
                 "stale": lost or entry.error is not None or store.get("loop-host").error is not None,
-                "places": [dataclasses.asdict(item) for item in places],
+                "places": listed,
             }
         )

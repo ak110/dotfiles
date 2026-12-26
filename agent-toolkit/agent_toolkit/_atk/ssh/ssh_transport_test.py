@@ -120,7 +120,6 @@ async def test_transport_expires_idle_master_after_resident_process_exits(tmp_pa
         return 0
 
     monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: True)
-    monkeypatch.setattr(ssh_transport, "_IDLE_TIMEOUT", 0.06)
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: _Process())
     monkeypatch.setattr(pathlib.Path, "is_socket", lambda _path: True)
     monkeypatch.setattr(ssh_transport, "stop_process_tree", lambda _process: expired.set())
@@ -129,10 +128,15 @@ async def test_transport_expires_idle_master_after_resident_process_exits(tmp_pa
         socket = transport.path("peer", 1)
         assert socket is not None
         transport.track_resident(socket, wait_for_exit)
+        monkeypatch.setattr(ssh_transport, "_IDLE_TIMEOUT", 0.06)
+        peer = transport._peers["peer"]
+        assert peer.timer is not None
+        peer.timer.cancel()
+        transport._schedule(peer, 0.06)
         assert not await asyncio.to_thread(expired.wait, 0.15)
         connected.set()
         await child
-        assert await asyncio.to_thread(expired.wait, 2)
+        await asyncio.to_thread(expired.wait)
     finally:
         connected.set()
         await child

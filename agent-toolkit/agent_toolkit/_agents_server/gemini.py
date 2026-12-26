@@ -5,7 +5,7 @@ import dataclasses
 import re
 import time
 from types import TracebackType
-from typing import Literal
+from typing import Literal, cast
 
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -69,14 +69,15 @@ class Connection:
 
 
 def start_order(model: str | None, effort: str | None) -> tuple[config_resolution.ConnectionKind, ...]:
-    kinds = _without_exhausted_subscription(model, config_resolution.agy_payments(model))
-    return tuple(kind for kind in kinds if config_resolution.agy_offers(kind, model, effort)) or kinds
+    return _usable(config_resolution.agy_payments(model), model, effort)
 
 
-def _without_exhausted_subscription[K: str](model: str | None, kinds: tuple[K, ...]) -> tuple[K, ...]:
+def _usable(
+    kinds: tuple[config_resolution.ConnectionKind, ...], model: str | None, effort: str | None
+) -> tuple[config_resolution.ConnectionKind, ...]:
     if len(kinds) > 1 and antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
-        return tuple(kind for kind in kinds if kind != "subscription")
-    return kinds
+        kinds = tuple(kind for kind in kinds if kind != "subscription")
+    return tuple(kind for kind in kinds if config_resolution.agy_offers(kind, model, effort)) or kinds
 
 
 def acquire(
@@ -93,12 +94,17 @@ def acquire(
             previous = info.gemini_connection if info else None
         if previous is None:
             return None
-        kinds = _without_exhausted_subscription(
-            model, (previous, *(kind for kind in config_resolution.agy_payments(model) if kind != previous))
+        kinds = _usable(
+            (
+                cast("config_resolution.ConnectionKind", previous),
+                *(kind for kind in config_resolution.agy_payments(model) if kind != previous),
+            ),
+            model,
+            effort,
         )
     else:
         kinds = start_order(model, effort)
-    refusal = StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_engine")
+    refusal = StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_candidate")
     for kind in kinds:
         if kind == "subscription":
             return None
@@ -117,15 +123,15 @@ def _open(
 ) -> Connection:
     key = config_resolution.resolve_mutable_setting(f"gemini_{kind}_api_key")
     if not key or not model or not model.startswith("gemini-"):
-        raise StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_engine")
+        raise StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_candidate")
     if kind == "credits":
         if not usage_materials.credits_available(key):
-            raise StartCandidateUnavailable("Gemini APIは残高不足です", scope="launch_engine")
+            raise StartCandidateUnavailable("Gemini APIは残高不足です", scope="launch_candidate")
         result = Connection(kind, key)
         resources.push_async_exit(result.on_error)
         return result
     if kind != "payg" or model not in payg_budget.gemini_models()[0]:
-        raise StartCandidateUnavailable("Geminiの使用量か単価を確認できません", scope="launch_engine")
+        raise StartCandidateUnavailable("Geminiの使用量か単価を確認できません", scope="launch_candidate")
     path = state_paths.lock_dir() / "gemini-payg.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -143,7 +149,7 @@ def _open(
             finally:
                 file_lock.release_lock(handle)
     except payg_spending.Refused as error:
-        raise StartCandidateUnavailable(str(error), scope="launch_engine") from error
+        raise StartCandidateUnavailable(str(error), scope="launch_candidate") from error
     result = Connection(kind, key, turn)
     resources.push_async_callback(run_file_operation, result.finish)
     resources.push_async_exit(result.on_error)

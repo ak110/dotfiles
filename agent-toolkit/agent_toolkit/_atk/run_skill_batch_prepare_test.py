@@ -230,7 +230,7 @@ def test_failure_awi_requires_success_through_failed_phase(reason) -> None:
         "failure", reason, {"targets": [{"session_id": "one"}]}, "github.com/example/dotfiles"
     )
     assert "準備から失敗した工程までの成功を確認する" in message
-    assert "子の結果回収、振り返り、報告の同期とsession-review-state finishまで完了する" in message
+    assert "子の結果回収、振り返り、報告用UWIの手元のコミットとsession-review-state finishまで完了する" in message
 
 
 @pytest.mark.parametrize("resume", [False, True])

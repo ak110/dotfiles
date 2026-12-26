@@ -8,7 +8,15 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings, place, plans_wi_review
+from agent_toolkit._atk import (
+    lane_merge_queue,
+    lane_push,
+    lane_records,
+    lane_treatments,
+    merge_queue_settings,
+    place,
+    plans_wi_review,
+)
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._common.next_action import ActionableError
@@ -23,6 +31,7 @@ from agent_toolkit._testing.process_flow_support import (
     _edit_elsewhere,
     _Flow,
     _implement,
+    _stem,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 
@@ -63,7 +72,9 @@ def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
     head = git(tree, "rev-parse", "HEAD")
     report = flow.tmp / "result"
     report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
-    args = _submit(flow, head, "--result", str(report), *(["--leave", wis[-1]] if incomplete else []))
+    args = _submit(
+        flow, head, "--result", str(report), "--note", f"{wis[0]}=採用の根拠", *(["--leave", wis[-1]] if incomplete else [])
+    )
     outcomes: list[Exception | merge_verification.Verification | None] = []
 
     def ci(text: str, *, head: str) -> merge_verification.Verification:
@@ -98,8 +109,13 @@ def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
     outcomes = [unreachable] * 3
     code, out, err = flow.atk(*args)
     assert code == 2 and "認証" in err and "ジョブ" not in err and "取り込む" not in err, (out, err)
+    limited = ActionableError("CIを取得できない", next_action="取り込む")
+    limited.__cause__ = RunListError("gh: API rate limit exceeded for user ID 1 (HTTP 403)")
+    outcomes = [limited] * 200
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "利用制限" in err and "X-Ratelimit-Reset" in err, (out, err)
     assert git(flow.notes, "rev-parse", "HEAD") == before
-    outcomes = [running, unreachable, unreachable, running, None]
+    outcomes = [running, *[limited] * 5, unreachable, unreachable, running, None]
     code, out, err = flow.atk(*args)
     assert code == 0, err
     payload = json.loads(out)
@@ -115,6 +131,7 @@ def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
             assert "merge_branch" not in data
         else:
             assert data["merge_branch"] == payload["branch"] and head in body
+            assert ("採用の根拠" in body) is (wi == wis[0])
     assert flow.atk(*args)[0] == 0
     assert len(sent) == 1
     assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]
@@ -334,6 +351,39 @@ def _delete(flow: _Flow, record: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return code, json.loads(out)
 
 
+def test_cleanup_keeps_lane_when_one_returned_wi_is_restarted(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    _implement(flow, record, first)
+    head = _implement(flow, record, second)
+    branch = json.loads(flow.ok(*_submit(flow, head)))["branch"]
+    reason = flow.tmp / "reason"
+    reason.write_text("競合した", encoding="utf-8")
+    flow.ok(
+        "lane",
+        "unqueue",
+        "--worktree",
+        str(flow.repo),
+        "--target-branch",
+        "main",
+        "--branch",
+        branch,
+        "--reason-file",
+        str(reason),
+    )
+    flow.ok("wi", "start-processing", second, "--target-repo", str(flow.repo))
+    assert _states(flow, [first, second]) == ["inbox", "processing"]
+    row = json.loads(flow.ok("lane", "list", "--summary"))
+    assert row["delete_action"] == "retained" and second in row["reason"]
+    assert _delete(flow, record)[0] == 1
+    code, out, _ = flow.atk("lane", "delete")
+    assert code == 1 and second in json.loads(out)["retained"][0]["reason"]
+    assert pathlib.Path(record["record_path"]).is_file()
+    assert lane_records.git(pathlib.Path(record["worktree"]), "rev-parse", record["branch"]) == head
+
+
 @pytest.mark.parametrize("progress", ["claimed", "adopted"])
 def test_handed_off_lane_is_removed_whatever_the_publisher_does(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, progress: str
@@ -546,6 +596,15 @@ def test_check_only_runs_the_precheck_and_shows_its_reason(flow: _Flow, monkeypa
     following = _submit(flow, _implement(flow, record, second))
     code, _, err = flow.atk(*following, "--check-only")
     assert code == 2 and "次の操作: リリースを取り込む" in err and "まだ取り込まれていない" in err, err
+    unfinished = _submit(flow, head, "--check-only")
+    git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", head)
+    _advance_base(flow, bare, f"src/{_stem(flow, first)}.py")
+    for treatment in (("--return", second), ("--leave", second), ("--reject", f"{second}=不要になった")):
+        assert "waiting" in json.loads(flow.ok(*unfinished, *treatment)), "渡すブランチがなければ、競合と事前の確認を見ない"
+    git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", "ORIG_HEAD")
+    code, _, err = flow.atk(*following, "--check-only")
+    assert code == 2 and "次の操作: リリースを取り込む" in err and "と競合する" in err, err
+    git_repository.run_git(bare, "update-ref", "refs/heads/main", "refs/heads/main~1")
     monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: None)
     assert "waiting" in json.loads(flow.ok(*following, "--check-only"))
 
@@ -743,6 +802,30 @@ def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.M
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     code, deleted = _delete(flow, record)
     assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
+def test_nothing_is_settled_when_a_commit_is_added_after_the_judgment(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi = _add_awi(flow, "survey")
+    record = _create_lane(flow, "lane-01", wi)
+    _bare_origin(flow, monkeypatch)
+    path = pathlib.Path(record["record_path"])
+    before = path.read_bytes()
+    read_facts = lane_treatments.read_facts
+
+    def commit_then_read(*args: Any, **kwargs: Any) -> Any:
+        git_repository.run_git(pathlib.Path(record["worktree"]), "commit", "--quiet", "--allow-empty", "-m", "別の担当の成果")
+        return read_facts(*args, **kwargs)
+
+    args = ["lane", "submit", "--push", "--lane", "lane-01", "--reject", f"{wi}=対象の機能がなくなった"]
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_treatments, "read_facts", commit_then_read)
+        code, _, err = flow.atk(*args)
+    assert code == 2 and "確かめている間に、レーンの先端が" in err, err
+    assert _states(flow, [wi]) == ["processing"] and path.read_bytes() == before
+
+    git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", record["initial_head"])
+    flow.ok(*args)
+    assert _states(flow, [wi]) == ["rejected"]
 
 
 def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

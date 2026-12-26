@@ -56,10 +56,7 @@ def delete_homonym(
     for base in paths:
         base = base.resolve()
         logger.info("%s の処理中...", base)
-        iterator = base.rglob(pattern) if recursive else base.glob(pattern)
-        for file in iterator:
-            if not file.is_file():
-                continue
+        for file in file_ops.scan_files(base, failures, pattern, recursive=recursive):
             name = file.stem.lower()
             if hash_only and not _HASH_RE.match(name):
                 continue

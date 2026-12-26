@@ -69,6 +69,7 @@ async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: 
 
     class App:
         config = {"SERVE_CONFIG": config.ServeConfig("127.0.0.1", 28766)}  # noqa: RUF012
+        extensions: dict[str, Any] = {}  # noqa: RUF012
 
     async def serve(*_args: Any, shutdown_trigger: Any) -> None:
         try:

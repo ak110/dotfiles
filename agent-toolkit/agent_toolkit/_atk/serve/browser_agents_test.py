@@ -590,7 +590,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     row = panel.locator('[data-agent-id="fixture-root"]')
     await expect(row).to_be_visible()
     await expect(failure).to_be_hidden()
-    await expect(page.locator("#agents-app")).to_be_focused(timeout=1000)
+    await expect(page.locator("#agents-app")).to_be_focused()
     await page.keyboard.press("Tab")
     await expect(row.get_by_role("link", name="レーン担当")).to_be_focused()
 

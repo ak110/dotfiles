@@ -15,6 +15,7 @@ from check_rejection import Check
 _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
 _REVIEW_STATIC_FILE = "review-static.json"
+_REVIEW_STATIC_UNFINISHED_DIR = "review-static-unfinished"
 _MAX_RECORDS = 64
 _RETENTION_SECONDS = 14 * 24 * 3600
 
@@ -103,9 +104,69 @@ def record_review_static_success(
     path = directory / _REVIEW_STATIC_FILE
     timestamp = time.time() if now is None else now
     records = [item for item in _read_records(path) if not (item.get("head") == head and item.get("base") == base)]
-    records.append({"head": head, "base": base, "recorded_at": timestamp})
+    records.append({"head": head, "base": base, "branch": _branch(repo_root), "recorded_at": timestamp})
     _write_records(path, records, now=timestamp)
+    (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).unlink(missing_ok=True)
     return path
+
+
+def _branch(repo_root: pathlib.Path) -> str | None:
+    return _git(repo_root, "symbolic-ref", "--quiet", "HEAD").stdout.strip() or None
+
+
+def previous_review_static_head(repo_root: pathlib.Path) -> str | None:
+    """同じブランチで最後に全体に成功した、まだ統合先に入っていないコミット。
+
+    レビューの指摘は`git commit --amend`でも直すため、今のHEADの祖先かは問わない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    directory, branch, refs = records_dir(repo_root), _branch(repo_root), integration_refs(repo_root)
+    if directory is None or branch is None or not refs:
+        return None
+    for item in reversed(_read_records(directory / _REVIEW_STATIC_FILE)):
+        head = item.get("head")
+        if item.get("branch") != branch or not isinstance(head, str):
+            continue
+        if _git(repo_root, "cat-file", "-e", f"{head}^{{commit}}").returncode == 0 and not needs_review_static(repo_root, head):
+            return None if any(_is_ancestor(repo_root, head, ref) for ref in refs) else head
+    return None
+
+
+def own_files_changed_since(repo_root: pathlib.Path, previous: str) -> set[str]:
+    """取り込んだ統合先の変更は、統合先に入る前に確かめてあるため除く。 pyfltr: allow-comment(判断の理由)"""
+    integrated = _git(repo_root, "merge-base", "HEAD", *integration_refs(repo_root)).stdout.strip()
+    since = _changed_files(repo_root, previous, "HEAD")
+    own = _changed_files(repo_root, integrated, "HEAD") if integrated else None
+    if since is None or own is None:
+        raise ValueError(f"前に成功した{previous}からの変更を調べられない")
+    return since & own
+
+
+def start_review_static(repo_root: pathlib.Path) -> None:
+    """途中で止められた検査も成功とみなされないよう、始める時に記録し、成功した時に消す。
+    並行するレーンが互いの記録を消さないよう、先端ごとに別のファイルへ書く。 pyfltr: allow-comment(判断の理由)
+    """
+    if (directory := records_dir(repo_root)) is None:
+        return
+    unfinished = directory / _REVIEW_STATIC_UNFINISHED_DIR
+    unfinished.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - _RETENTION_SECONDS
+    for path in unfinished.iterdir():
+        with contextlib.suppress(OSError):
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+    (unfinished / _git(repo_root, "rev-parse", "HEAD").stdout.strip()).touch()
+
+
+def finish_review_static(repo_root: pathlib.Path) -> None:
+    if (directory := records_dir(repo_root)) is not None:
+        head = _git(repo_root, "rev-parse", "HEAD").stdout.strip()
+        (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).unlink(missing_ok=True)
+
+
+def review_static_unfinished(repo_root: pathlib.Path, head: str) -> bool:
+    directory = records_dir(repo_root)
+    return directory is not None and (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).exists()
 
 
 def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str]:

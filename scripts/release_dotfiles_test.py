@@ -420,6 +420,47 @@ def test_prepare_does_not_create_remote_release_ref_if_required_check_fails(
     assert _git(origin, "rev-parse", f"refs/heads/{branch}") == _git(repo, "rev-parse", "HEAD")
 
 
+def test_refused_master_merge_shows_the_reason_from_git(repo, tmp_path, monkeypatch):
+    _origin, candidate = _prepare_origin(repo, tmp_path)
+    original = release_dotfiles._git
+
+    def refuse_merge(repo, *args, check=True):
+        if args[:2] == ("merge", "--no-ff"):
+            return subprocess.CompletedProcess(args, 1, "", "error: フックが拒否した")
+        return original(repo, *args, check=check)
+
+    monkeypatch.setattr(release_dotfiles, "_git", refuse_merge)
+    with pytest.raises(ValueError, match="フックが拒否した"):
+        release_dotfiles.prepare(repo, candidate, "release/new", ["demo=patch"])
+
+
+def test_failure_shows_the_output_and_the_cause(repo, tmp_path, local_checks, monkeypatch, capsys):
+    _origin, candidate = _prepare_origin(repo, tmp_path)
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
+    monkeypatch.setattr(release_dotfiles.publication_mark, "begin", lambda repo: None)
+    original = local_checks.run
+
+    def run(repo, *args, timeout=None):
+        if "show-run" in args:
+            return subprocess.CompletedProcess(args, 1, "記録の出力", "fatal: database locked")
+        return original(repo, *args, timeout=timeout)
+
+    monkeypatch.setattr(release_verification, "_run", run)
+    args = ["prepare", "--worktree", str(repo), "--candidate", candidate, "--branch", "release/new", "--bump", "demo=patch"]
+    assert release_dotfiles.main(args) == 2
+    err = capsys.readouterr().err
+    assert "記録の出力" in err and "fatal: database locked" in err
+
+    def refuse(*_args):
+        cause = subprocess.CalledProcessError(1, ["tool"], "標準出力の診断", "標準エラーの診断")
+        raise ValueError("検証の失敗") from cause
+
+    monkeypatch.setattr(release_dotfiles, "prepare", refuse)
+    assert release_dotfiles.main(args) == 2
+    err = capsys.readouterr().err
+    assert all(text in err for text in ("検証の失敗", "標準出力の診断", "標準エラーの診断"))
+
+
 @pytest.mark.parametrize("command", ["candidate", "prepare"])
 def test_other_release_blocks_new_train(repo, tmp_path, monkeypatch, command, capsys):
     origin, candidate = _prepare_origin(repo, tmp_path)

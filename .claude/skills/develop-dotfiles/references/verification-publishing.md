@@ -232,6 +232,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 
 - `refs/heads/master`（非削除行）: 配布物に差分があるプラグインのバージョンが上がっていることを確かめ、比較基点が無いときは失敗にする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`・`tmp/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
+  前の成功の後に変えた分だけを調べた実行は記録を作らないため、`--whole`を足して実行する。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`・`tmp/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のrefは`--review-static`の成功記録を求める対象から外す。
   `ci-candidate/*`は、`scripts/ci_candidate.py`がプッシュの前に同じ条件の成功記録があるかを確かめ、なければチェックを動かす（マージキューの検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。

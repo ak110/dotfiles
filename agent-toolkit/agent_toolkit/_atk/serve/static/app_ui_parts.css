@@ -24,6 +24,8 @@
   }
   .ui-command-bar > * { flex: none; margin: 0; }
   .ui-command-bar > .ui-search { flex: 1 1 13rem; }
+  /* 検索の下へ折り返しても、操作の位置を右端に保つ。 pyfltr: allow-comment(判断の理由) */
+  .ui-command-bar > .ui-actions { max-inline-size: 100%; margin-inline-start: auto; }
   @media (width <= 48rem) {
     .ui-command-bar { gap: var(--space-2); }
     .ui-command-bar > .ui-segmented { flex: 1 1 100%; }
@@ -477,7 +479,7 @@
 
   /* アイコンの操作が多い群は、狭い幅で文字のボタンの余白を詰めて1段に収める。 pyfltr: allow-comment(判断の理由) */
   @media (width <= 24rem) {
-    .ui-actions[data-narrow="tight"] > button:not(.browse-icon-action) { padding-inline: var(--space-1); }
+    .ui-actions[data-narrow="tight"] > button:not(.browse-icon-action) { min-inline-size: var(--control-height); padding-inline: var(--space-1); }
   }
 
   /* 操作の結果を画面の右下に出す通知。スクロール領域（縦のflex）の最後の子に置くと、

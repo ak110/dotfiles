@@ -5,8 +5,10 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import claude_usage_refresh, weekly_account, weekly_command
+from agent_toolkit._atk import claude_usage_refresh, weekly_account, weekly_command, weekly_schedule
 from agent_toolkit._atk.serve import cli as serve_cli
+from agent_toolkit._common import session_review
+from agent_toolkit._common.process_tree import ReclaimError
 
 _linux = pytest.mark.skipif(sys.platform == "win32", reason="systemdのユーザータイマーはLinuxで確かめる")
 
@@ -223,6 +225,23 @@ async def test_serve_loop_continues_after_an_unexpected_exception(monkeypatch, c
     await serve_cli._weekly_loop(stop)  # noqa: SLF001
     assert len(calls) == 2
     assert [record.levelname for record in caplog.records] == ["ERROR"]
+
+
+@pytest.mark.parametrize("failure", [ReclaimError(["残った子"], [], context="試験"), subprocess.TimeoutExpired("claude", 30)])
+def test_a_child_that_cannot_be_stopped_skips_the_weekly_run_with_a_warning(monkeypatch, capsys, failure):
+    def refresh(*_args):
+        raise failure
+
+    monkeypatch.setattr(weekly_schedule, "enabled", lambda _work: True)
+    monkeypatch.setattr(session_review, "consultation_open", lambda: False)
+    monkeypatch.setattr(weekly_account, "subscription_connection", lambda: None)
+    monkeypatch.setattr(claude_usage_refresh, "claude_account_matches", refresh)
+    monkeypatch.setattr(claude_usage_refresh, "refresh_claude", refresh)
+    assert weekly_command.run_due() == 1
+    assert "Claudeの週間上限を確認できない" in capsys.readouterr().err
+    assert not weekly_account.confirm_current_account()
+    assert "Claudeの週間上限を確認できない" in capsys.readouterr().err
+    assert session_review.read(weekly_account._skips_path())["count"] == 2
 
 
 def test_reset_time_is_fetched_again_right_after_a_failure(monkeypatch):
