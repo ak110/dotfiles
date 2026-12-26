@@ -32,7 +32,7 @@ startup_documents:
 1. 自分のほかに、同じ`発話`を扱う担当が`atk agents list`で動作中なら、何もせずその担当のIDを返して終える。
 2. 返事を書くUWIを、`atk wi start-processing <UWI>`で自分の担当にする。
    別の担当が持っていて断られたら、返事をせずに終える。
-   伝言・WIでは、先に`atk wi grep -l -F '発話の元: <発話>' --type=uwi --state=all --pull`で前の担当の報告用UWIを探し、開いていればそのUWIで続ける。
+   伝言・WIでは、先に`atk wi grep -l -F '発話の元: <発話>' --type=uwi --state=all --target-repo=all --pull`で前の担当の報告用UWIを探し、開いていればそのUWIで続ける。
    閉じていて、今の原文に答え終えていれば、何もせずに終える。
    どちらもなければ手順3で作る。
    前の担当の返事と、WI・添付に残る調査の結果があれば、その続きから進める。
@@ -40,9 +40,10 @@ startup_documents:
    賛否・原因・数値は書かない。
    続きを引き受けた時は、同じ知らせを繰り返さない。
    - UWI: `atk wi reply <UWI> --post <最後の投稿のID> --body-file <原稿>`で返す。
-   - 伝言・WI: 報告用UWIを`atk wi add --type=uwi --question-type=report --notice now --body-file <原稿>`で作り、続けて着手する。
+   - 伝言・WI: 報告用UWIを`atk wi add --type=uwi --question-type=report --notice now --source=user-reply --target-repo=<宛先> --body-file <原稿>`で作り、続けて着手する。
+     宛先は、発話が扱うリポジトリ（`WI`ならその`target_repo`）を`atk config repos list`のキーから選ぶ。
      本文には発話の時刻と原文を引用し、最後の行に`発話の元: <発話>`を書く（止まった時に、次の担当がこの行で探す）。
-     着手したら手順2のコマンドでもう一度探し、別のホストの担当が先に作ったものがあれば、自分のUWIを`atk wi adopt <UWI> --note <理由>`で閉じて終える。
+     着手したら手順2のコマンドを`--state=active`に替えてもう一度探し、ファイル名の日時が自分のものより早いUWIがあれば、別のホストの担当が先に作ったものなので、自分のUWIを`atk wi adopt <UWI> --note <理由>`で閉じて終える。
      以後は、このUWIをUWIの発話と同じに扱う。
 4. 起動の本文に入っている「発話を受けた中立な調査の頼み方」に従い、自分の推測を渡さない別の担当に調べさせ、返った結論を現物で確かめる。
    対象のリポジトリの作業ツリーは`atk config repos list`で確かめ、その`AGENTS.md`も読む。

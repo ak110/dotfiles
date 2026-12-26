@@ -184,7 +184,12 @@ def _apply_transition(
         data["state"] = destination_name
         if action in {"adopt", "reject"} and not actor_is_agent:
             data.pop("unconfirmed_reply", None)
-        elif action in {"adopt", "reject"} and _uwi_thread.leaves_user_post_unanswered(body):
+        elif action in {"adopt", "reject"} and (
+            _uwi_thread.leaves_user_post_unanswered(body)
+            # 伝言やWIへの返事は、ユーザーの投稿がない報告に書かれる。 pyfltr: allow-comment(判断の理由)
+            or closing_reply is not None
+            and _uwi_scan.is_report(path.read_text(encoding="utf-8"))
+        ):
             data["unconfirmed_reply"] = True
         if action == "adopt" and data.get("type") == "awi":
             data["adopted_at"] = now.astimezone().isoformat(timespec="seconds")
