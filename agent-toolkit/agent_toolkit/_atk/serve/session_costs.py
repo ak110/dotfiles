@@ -15,14 +15,13 @@ import time
 import typing
 
 from agent_toolkit._atk import public_model_prices
-from agent_toolkit._common import inherited_venv, launch_tree, windows_job
+from agent_toolkit._common import file_times, launch_tree, module_launch, windows_job
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.model_pricing import PRICE_TABLE_ID
 
 logger = logging.getLogger(__name__)
 
-_TRUSTED_AGE_NS = 2_000_000_000
 
 _MAX_FAMILIES = 4000
 
@@ -137,7 +136,7 @@ class FamilyCostCache:
         save: bool = True,
     ) -> None:
         stamps = family_stamps(members)
-        if any(mtime is not None and started_ns - mtime < _TRUSTED_AGE_NS for _, mtime, _ in stamps):
+        if not file_times.settled(*(mtime for _, mtime, _ in stamps if mtime is not None), read_started_ns=started_ns):
             return
         with self._lock:
             self._families[str(root)] = {
@@ -348,13 +347,12 @@ def _start_worker() -> typing.Generator[subprocess.Popen[str]]:
     process = None
     try:
         with _process_tree.process_scope(
-            [sys.executable, "-m", "agent_toolkit._atk.serve.session_cost_worker"],
+            module_launch.command(pathlib.Path(__file__).resolve().parents[3], "agent_toolkit._atk.serve.session_cost_worker"),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=inherited_venv.worker_environment(),
             creationflags=windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             close_streams=False,
         ) as process:

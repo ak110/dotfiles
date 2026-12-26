@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 from collections.abc import Generator
 
 import psutil
@@ -95,7 +96,10 @@ class TestRealNamespace:
         assert outside.read_text(encoding="utf-8") == "keep"
         assert not (parent / "created.txt").exists()
 
-    def test_only_the_temporary_area_of_the_own_session_is_writable(self, subject: _Subject) -> None:
+    @pytest.mark.filterwarnings("error::DeprecationWarning")
+    def test_only_the_temporary_area_of_the_own_session_is_writable(
+        self, subject: _Subject, request: pytest.FixtureRequest
+    ) -> None:
         root = storage_locations.managed_temp_dir()
         own, other = (root / storage_locations.session_temp_name(name) for name in ("own", "other"))
         for directory in (own, other):
@@ -115,6 +119,9 @@ class TestRealNamespace:
                 check=False,
             )
 
+        release = threading.Event()
+        threading.Thread(target=release.wait, daemon=True).start()
+        request.addfinalizer(release.set)
         for text in ("first", "second"):
             result = run(f"echo {text} >> {own}/log")
             assert result.returncode == 0, result.stderr

@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.browser]
     1.0, reason="ホストのenvの伏せ字表示・保持・上書き・削除を実サーバーとブラウザーで確かめる（CIのCPU実測0.58秒）。"
 )
 async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_harness: _ScreenHarness, tmp_path, monkeypatch):
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "shared"))
     config.save_mutable_settings(
         {

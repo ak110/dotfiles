@@ -15,7 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import claude, claude_options, launch_prompts, state
 from agent_toolkit._common import claude_connection as claude_settings
-from agent_toolkit._common import plugin_environment, startup_features
+from agent_toolkit._common import module_launch, plugin_environment, startup_features
 from agent_toolkit._testing.agents_server_claude_support import _capture_options, _lightweight_environment
 from agent_toolkit._testing.agents_server_support import FakeClaudeClient, ResultMessage, SystemMessage
 
@@ -243,7 +243,7 @@ async def test_sdk_start_and_resume_deliver_executable_cli_without_old_path(
         )
         assert result.returncode == 7, result.stderr
         observed = json.loads(result.stdout)
-        assert observed["args"] == [str(root / "agent_toolkit" / "atk.py"), "--help"]
+        assert observed["args"] == module_launch.command(root, root / "agent_toolkit" / "atk.py", "--help")[1:]
         assert observed["data"] == str(data)
         selected_environment = pathlib.Path(observed["environment"])
         assert selected_environment.parent == data / "environments"

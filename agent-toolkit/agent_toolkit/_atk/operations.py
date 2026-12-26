@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import config_settings, outcome
-from agent_toolkit._common import file_lock, process_tree, state_paths
+from agent_toolkit._common import file_lock, file_times, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import exception_excerpt, redact_secrets
 from agent_toolkit._common.json_lines import split_lines
@@ -143,7 +143,7 @@ def _local(path: Path, previous: _Cursor, cursor: _LogPosition) -> list[tuple[fl
         events = []
         if previous.get("inode") != stat.st_ino:
             for rotated in reversed(sorted(path.parent.glob(f"{path.name}.[1-3]"))):
-                if rotated.stat().st_mtime > previous["at"]:
+                if file_times.maybe_written_after(rotated.stat(), previous["at"]):
                     events.extend(_read_log(rotated, previous, {}))
         events.extend(_read_log(path, previous, cursor))
         return events
@@ -174,7 +174,7 @@ def _read_log(path: Path, previous: _Cursor, cursor: _LogPosition) -> list[tuple
 
 def _update_events(path: Path, previous: _Cursor) -> list[tuple[float, int, str]]:
     stat = path.stat()
-    if stat.st_mtime <= previous["at"]:
+    if not file_times.maybe_written_after(stat, previous["at"]):
         return []
     text = path.read_text(encoding="utf-8", errors="replace")
     data = json.loads(text)

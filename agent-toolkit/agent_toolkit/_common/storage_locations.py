@@ -72,7 +72,10 @@ _FOLDERID_PROFILE = "5e6c858f-0e22-4760-9afe-ea3317b67173"
 
 
 class UserStorageRefused(next_action.ActionableError):
-    pass
+    def __init__(self, reason: str, *, next_action: str) -> None:
+        super().__init__(reason, next_action=next_action)
+        # `atk`の入口を通らない単発のPythonとpytestでは、注記だけが次の操作を表示する。 pyfltr: allow-comment(判断の理由)
+        self.add_note(self.message.removeprefix(f"{reason}\n"))
 
 
 def home() -> pathlib.Path:
@@ -338,10 +341,34 @@ def account_home() -> pathlib.Path:
     return pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
 
 
+def _user_namespace_homes() -> list[pathlib.Path]:
+    """`unshare -r`などの中では自分のUIDが0に見え、`account_home`は`/root`を返す。
+    名前空間を重ねると元のUIDも読めないため、起動元が持つホームを全部挙げる（別のアカウントのホームを持つこともある）。
+    pyfltr: allow-comment(外部制約)
+    """
+    if _HOST_PLATFORM != "linux":
+        return []
+    import pwd  # noqa: PLC0415
+
+    try:
+        if pathlib.Path("/proc/self/uid_map").read_text(encoding="ascii").split() == ["0", "0", "4294967295"]:
+            return []
+    except OSError:
+        return []
+    homes = []
+    for entry in pwd.getpwall():
+        try:
+            if os.stat(entry.pw_dir).st_uid == os.getuid():
+                homes.append(pathlib.Path(entry.pw_dir))
+        except OSError:
+            continue
+    return homes
+
+
 @functools.cache
 def real_user_locations() -> frozenset[str]:
-    account = account_home()
     if _HOST_PLATFORM == "win32":
+        account = account_home()
         local = known_local_app_data()
         app = local / APP_NAME
         paths = [
@@ -353,27 +380,32 @@ def real_user_locations() -> frozenset[str]:
             account / "private-notes",
         ]
     else:
-        paths = [
-            account / ".local" / "state" / APP_NAME,
-            account / ".config" / APP_NAME,
-            account / ".local" / "share" / APP_NAME,
-            account / ".cache" / APP_NAME / "managed-temp",
-            account / ".cache" / _PLANS_VIEWER_APP_NAME,
-            account / ".local" / "share" / APP_NAME / "private-notes",
-            account / "private-notes",
-        ]
-        if _HOST_PLATFORM == "darwin":
-            support = account / "Library" / "Application Support" / APP_NAME
-            caches = account / "Library" / "Caches"
-            paths.extend(
-                (
-                    support,
-                    support / "private-notes",
-                    caches / APP_NAME / "managed-temp",
-                    caches / _PLANS_VIEWER_APP_NAME,
-                )
-            )
+        paths = [path for account in (account_home(), *_user_namespace_homes()) for path in _posix_locations(account)]
     return frozenset(_key(path) for path in paths)
+
+
+def _posix_locations(account: pathlib.Path) -> list[pathlib.Path]:
+    paths = [
+        account / ".local" / "state" / APP_NAME,
+        account / ".config" / APP_NAME,
+        account / ".local" / "share" / APP_NAME,
+        account / ".cache" / APP_NAME / "managed-temp",
+        account / ".cache" / _PLANS_VIEWER_APP_NAME,
+        account / ".local" / "share" / APP_NAME / "private-notes",
+        account / "private-notes",
+    ]
+    if _HOST_PLATFORM == "darwin":
+        support = account / "Library" / "Application Support" / APP_NAME
+        caches = account / "Library" / "Caches"
+        paths.extend(
+            (
+                support,
+                support / "private-notes",
+                caches / APP_NAME / "managed-temp",
+                caches / _PLANS_VIEWER_APP_NAME,
+            )
+        )
+    return paths
 
 
 def _key(path: pathlib.Path | str) -> str:
@@ -392,7 +424,9 @@ def _checked(path: pathlib.Path) -> pathlib.Path:
             f"試験中に実ユーザーの保存先を解決しようとした: {path}",
             next_action=(
                 "試験の隔離（`agent_toolkit._testing.isolation`）が向ける一時領域を使うよう、"
-                + "試験か対象の処理を直す。CLIを手で試す時は`scripts/atk_sandbox.py`で隔離した環境を作る"
+                + "試験か対象の処理を直す。リポジトリの外に置いた試験は、dotfilesのルートで"
+                + "`uv run --frozen pytest -n 0 -c pyproject.toml --rootdir . <試験の絶対パス>`を実行すると隔離が掛かる。"
+                + "CLIを手で試す時は`scripts/atk_sandbox.py`で隔離した環境を作る"
             ),
         )
     if relocated := _temporarily_relocated():
@@ -405,6 +439,43 @@ def _checked(path: pathlib.Path) -> pathlib.Path:
             ),
         )
     return path
+
+
+def refuse_one_off_write(directory: pathlib.Path) -> None:
+    """関数を`python -c`・標準入力・一時領域のスクリプトから試す呼び出しが、実ユーザーの状態を書くのを断る。
+    読むだけの調査は止めないよう、保存先を求める時でなく、書く直前に呼ぶ。 pyfltr: allow-comment(判断の理由)
+    """
+    if not _one_off_program() or _flag(ALLOW_USER_STORAGE_ENV) or _key(directory) not in real_user_locations():
+        return
+    example = (
+        f"$env:{STORAGE_ROOT_ENV} = (New-Item -ItemType Directory (Join-Path $env:TEMP (New-Guid))).FullName; <同じコマンド>"
+        if _HOST_PLATFORM == "win32"
+        else f'{STORAGE_ROOT_ENV}="$(mktemp -d)" <同じコマンド>'
+    )
+    raise UserStorageRefused(
+        f"単発のPythonから、実ユーザーの保存先へ会話の状態を書こうとした: {directory}",
+        next_action=f"保存先を一時領域へ付け替えて試す: `{example}`",
+    )
+
+
+def _one_off_program() -> bool:
+    program = getattr(sys.modules.get("__main__"), "__file__", None)
+    if program is None or program == "<stdin>":
+        return True
+    # 配布物そのものが一時領域に置かれることもある。 pyfltr: allow-comment(判断の理由)
+    path = _key(program)
+    package = _key(pathlib.Path(__file__).parents[2])
+    if path.startswith(package + os.sep):
+        return False
+    return any(path.startswith(root + os.sep) for root in _temporary_roots())
+
+
+def _temporary_roots() -> list[str]:
+    roots = [_key(tempfile.gettempdir())]
+    if os.name == "posix":
+        roots.extend(_key(path) for path in ("/tmp", "/var/tmp"))  # noqa: S108
+    roots.extend(path for path in real_user_locations() if path.endswith(os.sep + "managed-temp"))
+    return roots
 
 
 def _temporarily_relocated() -> tuple[str, ...]:
@@ -422,10 +493,7 @@ def _temporarily_relocated() -> tuple[str, ...]:
 @functools.lru_cache(maxsize=16)
 def _relocated_for(_key_values: tuple[object, ...]) -> tuple[str, ...]:
     real = real_user_locations()
-    temporary = [_key(tempfile.gettempdir())]
-    if os.name == "posix":
-        temporary.extend(_key(path) for path in ("/tmp", "/var/tmp"))  # noqa: S108
-    temporary.extend(path for path in real if path.endswith(os.sep + "managed-temp"))
+    temporary = _temporary_roots()
     relocated: list[str] = []
     for label, resolve in (
         ("state", _state_dir),

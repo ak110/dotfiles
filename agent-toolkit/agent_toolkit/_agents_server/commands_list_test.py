@@ -32,6 +32,7 @@ def test_agents_list_returns_diagnostic_fields_without_prompt(
         "session_id": "session-1",
         "status": "running",
         "label": "調査レーン",
+        "cwd": "/worktree",
         "engine": "codex",
         "model": "model",
         "effort": "medium",

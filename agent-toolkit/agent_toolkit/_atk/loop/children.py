@@ -35,7 +35,7 @@ def pin_service_scope(scope: str) -> None:
 
 
 def environment(session_id: str | None, *, status_host: str | None = None) -> dict[str, str]:
-    env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
+    env = plugin_environment.launch_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id
     if status_host:

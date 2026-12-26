@@ -55,7 +55,7 @@ _LOADING_WATCHED = ":is(summary, legend, label, button, .settings-host-value)"
 
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def _show_group(page: playwright.async_api.Page, group: str) -> playwright.async_api.Locator:
@@ -282,9 +282,10 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             await expect(clear).to_be_visible()
             assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
             assert_unmoved(save_before, await _relative_boxes(section, save), context=f"一時指定の保存ボタン（幅{width}）")
-            await clear.click()
-            await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").click()
+            await clear.press("Enter")
+            await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").press("Enter")
             await expect(clear).to_be_hidden()
+            await expect(section.locator(f"{row} > summary")).to_be_focused()
             assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
             assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
 

@@ -120,11 +120,15 @@ def _settled(rid: str, reason: str, failure: dict[str, Any] | None = None) -> La
 
 
 def _reply(submitted: subprocess.CompletedProcess[str]) -> dict[str, Any]:
-    try:
-        value = children.json_output(submitted)
-    except ValueError:
-        return {}
-    return value if isinstance(value, dict) else {}
+    """断りの返答は、`agent_toolkit._agents_server.tool_commands`が標準エラーへ書く。 pyfltr: allow-comment(連動先)"""
+    for line in (submitted.stdout, *submitted.stderr.splitlines()):
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            return value
+    return {}
 
 
 def _submitting(submitted: subprocess.CompletedProcess[str]) -> bool:

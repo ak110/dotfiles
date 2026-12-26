@@ -125,6 +125,7 @@ def test_broken_index_is_ignored(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
 def test_recently_written_record_is_scanned_until_it_settles(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "records"
     paths = [_record(root, "fresh")]
+    os.utime(paths[0], (time.time() + 60, time.time() + 60))
     scanned = _count_scans(monkeypatch)
     for _ in range(2):
         record_metadata_index.summaries(root, "claude", paths)

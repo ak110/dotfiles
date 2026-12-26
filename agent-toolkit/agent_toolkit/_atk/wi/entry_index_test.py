@@ -230,7 +230,7 @@ def test_index_trusts_parsed_result_after_mtime_precision_window(
 ) -> None:
     path = _write_entry(tmp_path, "inbox", "entry.md", "本文")
     mtime_ns = path.stat().st_mtime_ns
-    now_ns = mtime_ns + 1_000_000_000
+    now_ns = mtime_ns
 
     def time_ns() -> int:
         return now_ns
@@ -248,7 +248,7 @@ def test_index_trusts_parsed_result_after_mtime_precision_window(
 
     assert reads_during_scan() == 1
     assert reads_during_scan() == 1
-    now_ns = mtime_ns + 2_000_000_000
+    now_ns = mtime_ns + 1_000_000_000
     assert reads_during_scan() == 1
     assert reads_during_scan() == 0
 

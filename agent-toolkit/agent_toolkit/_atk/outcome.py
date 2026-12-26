@@ -146,8 +146,8 @@ _WARNING_LINES = f"標準エラーに`{WARNING_PREFIX}`と`{_next_action.NEXT_AC
 _FAILURE_LINES = f"標準エラーに`{FAILURE_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _LANE_FAILURE = f"処理の失敗は終了2で、{_FAILURE_LINES}"
 _AGENT_OPERATION_FAILURE = (
-    f"操作を断るか失敗した時は終了1で、標準出力に理由と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く"
-    f"（標準エラーに`{FAILURE_PREFIX}`の行は出ない）。"
+    f"操作を断るか失敗した時は終了1で、標準エラーに理由と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く"
+    f"（`{FAILURE_PREFIX}`の行は出ない）。"
 )
 _CONFIG_LIST_FAILURE = f"実効値を決められない項目は表示せずに終了2で、項目ごとに{_WARNING_LINES}ほかの失敗では{_FAILURE_LINES}"
 _TRIAL_EXCEPTION = "処理の例外は終了1。標準出力なしで、標準エラーに接頭辞のない本文だけを書く。"

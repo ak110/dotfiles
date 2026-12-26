@@ -3,6 +3,7 @@
 `atk lane land`と`atk lane submit`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
 終了コードは、0が合格、1が不合格、75がまだ終わっていない、3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
+`--precheck`は、`atk lane submit --check-only`が呼ぶ。短い時間で決まる前提だけを確かめ、検査もCIも動かさない。
 """
 
 import argparse
@@ -89,7 +90,7 @@ def _lacks_release(candidate: str) -> bool:
     return True
 
 
-def verify(root: pathlib.Path, candidate: str) -> int:
+def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int:
     if git.output(["rev-parse", "HEAD"], root) != candidate:
         print(f"merge-queue: HEADが候補{candidate}でない。候補をチェックアウトした作業ツリーで実行する。")
         return UNKNOWN
@@ -97,6 +98,8 @@ def verify(root: pathlib.Path, candidate: str) -> int:
     base = git.output(["merge-base", candidate, "origin/develop"], root)
     if _lacks_release(candidate):
         return UNKNOWN
+    if precheck:
+        return PASSED
     if _failed_local_check(root, base):
         return FAILED
     changed = git.output(["diff", "--name-only", "--no-renames", base, candidate], root).splitlines()
@@ -115,9 +118,10 @@ def verify(root: pathlib.Path, candidate: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("candidate", help="候補の完全OID。HEADと同じでなければならない。")
+    parser.add_argument("--precheck", action="store_true", help="短い時間で決まる前提だけを確かめる。")
     args = parser.parse_args(argv)
     try:
-        return verify(pathlib.Path.cwd(), args.candidate)
+        return verify(pathlib.Path.cwd(), args.candidate, precheck=args.precheck)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"merge-queue: 候補を確かめられない: {error}", file=sys.stderr)
         return UNKNOWN

@@ -37,11 +37,17 @@ def _report(loop: asyncio.AbstractEventLoop) -> None:
     )
 
 
+def _command(argv: list[str]) -> str:
+    text = shlex.join(argv)
+    # 配布ルートなど長い引数が前に並ぶため、何をしていたかを示す末尾を残す。 pyfltr: allow-comment(判断の理由)
+    return text if len(text) <= _COMMAND_CHARS else f"…{text[-_COMMAND_CHARS:]}"
+
+
 def _children() -> list[str]:
     lines = []
     for child in psutil.Process().children(recursive=True):
         with contextlib.suppress(psutil.Error):
-            lines.append(f"子プロセス {child.pid}: {shlex.join(child.cmdline())[:_COMMAND_CHARS]}")
+            lines.append(f"子プロセス {child.pid}: {_command(child.cmdline())}")
     return lines
 
 
