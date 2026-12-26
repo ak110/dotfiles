@@ -284,6 +284,33 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)
 
 
+@pytest.mark.parametrize("reason", [payg_budget.NO_GEMINI_RECORD, payg_budget.UNREADABLE_GEMINI_RESPONSE])
+@pytest.mark.parametrize(("budget", "shown"), [("0", False), ("5", True), ("unlimited", True)])
+def test_gemini_record_notice_is_shown_only_when_the_budget_allows_use(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reason: str,
+    budget: str,
+    shown: bool,
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_GEMINI_PAYG_WEEKLY_BUDGET_USD", budget)
+    monkeypatch.setattr(payg_budget, "gemini_models", lambda: (frozenset(), reason))
+    assert _main(tmp_path, "config", "usage") == 0
+    assert (reason in capsys.readouterr().out) is shown
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["payg_budget"]["gemini"]["reason"] == reason
+
+
+def test_other_gemini_reason_is_shown_without_a_budget(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_GEMINI_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setattr(payg_budget, "gemini_models", lambda: (frozenset(), "agyの使用量を取得できません。"))
+    assert _main(tmp_path, "config", "usage") == 0
+    assert "agyの使用量を取得できません。" in capsys.readouterr().out
+
+
 def test_usage_blocks_gemini_without_model_prices(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

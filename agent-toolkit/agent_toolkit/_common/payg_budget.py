@@ -325,6 +325,10 @@ def gemini_models() -> tuple[frozenset[str], str]:
     return frozenset(), NO_GEMINI_RECORD
 
 
+def is_record_notice(status: PaygBudgetStatus) -> bool:
+    return status.engine == "gemini" and status.reason in (NO_GEMINI_RECORD, UNREADABLE_GEMINI_RESPONSE)
+
+
 def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> DisplayFields:
     gemini = status.engine == "gemini"
     known = status.usage_measured and not status.reason and (not gemini or key_configured)
@@ -333,7 +337,7 @@ def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> Display
         fields["key_configured"] = False
     if round(status.used_usd, 4) == 0:
         fields["usage_state"] = "positive" if status.used_usd > 0 else "zero" if known else "unknown"
-    if status.reason and not (gemini and status.reason in (NO_GEMINI_RECORD, UNREADABLE_GEMINI_RESPONSE)):
+    if status.reason and not is_record_notice(status):
         fields["reason"] = status.reason
     return fields
 
