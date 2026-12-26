@@ -18,6 +18,7 @@ from agent_toolkit._atk.serve import web_push
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_app,
     _isolate_screen_server,
     _observe_screen_requests,
@@ -467,3 +468,49 @@ async def test_subscribing_again_in_one_tab_clears_the_refusal_in_the_other(
         await playwright.async_api.expect(page.locator("#operation-notice")).not_to_contain_text("届きません")
         await playwright.async_api.expect(other.get_by_role("button", name="Web Pushを解除")).to_be_visible(timeout=15_000)
         await playwright.async_api.expect(other.get_by_role("button", name="閉じていても通知する")).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(2.0, reason="通知の許可の3つの状態を、スマホの3つの幅で実ブラウザーに描く。")
+@pytest.mark.parametrize("answer", ["granted", "denied"])
+async def test_phone_toolbar_shows_one_notification_step_at_a_time(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    async with _serve(_browser_app(tmp_path, plans), notification_browser) as (_context, page, port):
+        # headlessのChromiumは、許可を尋ねた状態にならず、常に拒否を返す。 pyfltr: allow-comment(外部制約)
+        await page.add_init_script(
+            f"""(() => {{
+              let permission = 'default';
+              Object.defineProperty(Notification, 'permission', {{get: () => permission}});
+              Notification.requestPermission = async () => permission = {json.dumps(answer)};
+              PushManager.prototype.getSubscription = async () => null;
+            }})();"""
+        )
+        await _observe_screen_requests(page)
+        await page.goto(f"http://127.0.0.1:{port}/")
+        await _wait_wi_initial_load(page)
+        await page.evaluate("import('/static/wi_push.js').then(push => push.recheckPush())")
+        enable = page.get_by_role("button", name="通知を有効化")
+        subscribe = page.get_by_role("button", name="閉じていても通知する")
+        await playwright.async_api.expect(subscribe).to_be_hidden()
+        await _expect_phone_toolbar(page, enable)
+        await enable.focus()
+        await enable.press("Enter")
+        await playwright.async_api.expect(enable).to_be_hidden()
+        following = subscribe if answer == "granted" else page.get_by_role("button", name="今すぐ同期")
+        await playwright.async_api.expect(following).to_be_focused()
+        assert await subscribe.is_visible() == (answer == "granted")
+        await _expect_phone_toolbar(page, following)
+
+
+async def _expect_phone_toolbar(page: playwright.async_api.Page, step: playwright.async_api.Locator) -> None:
+    for width in (320, 390, 430):
+        async with _at_viewport(page, width, 640):
+            for button in (step, page.get_by_role("button", name="今すぐ同期"), page.get_by_role("button", name="新規追加")):
+                await playwright.async_api.expect(button).to_be_in_viewport(ratio=1)
+                await button.click(trial=True)
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
