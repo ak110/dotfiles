@@ -109,6 +109,14 @@ async def test_returning_to_the_page_reads_again_without_waiting_for_silent_conn
         try:
             await page.goto(url)
             await _expect(page.get_by_text("表示する項目")).to_be_visible()
+            await page.evaluate(
+                """() => {
+                    globalThis.workerMessages = [];
+                    const worker = navigator.serviceWorker.controller;
+                    const post = worker.postMessage.bind(worker);
+                    worker.postMessage = message => { workerMessages.push(message.type); post(message); };
+                }"""
+            )
             listing.holding = True
             await page.evaluate(_SHOW, "visible")
             await listing.held.wait()
@@ -124,6 +132,8 @@ async def test_returning_to_the_page_reads_again_without_waiting_for_silent_conn
             )
             await page.evaluate(_SHOW, "visible")
             await _expect(page.get_by_text("離れている間に変わった項目")).to_be_visible(timeout=20_000)
+            if not others_alive:
+                assert "pytilpack-transport-release-reads" in await page.evaluate("workerMessages")
         finally:
             listing.release.set()
             await page.close()
