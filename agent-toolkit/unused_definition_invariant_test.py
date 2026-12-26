@@ -27,11 +27,6 @@ _CALLED_FROM_TESTS = {
     "REQUESTS",
     "SOURCE_PROCESS_LOOP",
     "TRACKED_OUTPUT_TARGETS",
-    "SOURCE_SUFFIXES",
-    "SKILL_INVOCATION_PATTERN",
-    "SKILL_PATH_PATTERN",
-    "QUALIFIED_RESOURCE_PATTERN",
-    "PYTHON_PATH_PATTERN",
     "basetemps",
     # 更新の途中で、旧バージョンの更新処理が新しいバージョンのこの関数を呼ぶ。 pyfltr: allow-comment(判断の理由)
     "sweep_for_update",
