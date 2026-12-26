@@ -1,6 +1,6 @@
 import {decorateWiReferences} from "./wi_reference.js";
 import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy} from "./common.js";
-import {serveCheck, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./update_status.js";
+import {hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./update_status.js";
 import {registerScreen} from "./shell.js";
 import {writeRequest} from "./write_request.js";
 
@@ -292,15 +292,22 @@ function watchHost(content, host, heading, signal) {
     } catch (error) {
       if (signal.aborted) return;
       failed = true;
-      if (lastSuccess === undefined) content.replaceChildren();
       if (host === null) {
+        if (lastSuccess === undefined) content.replaceChildren();
         setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
         return;
       }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
+      if (temporary && !error?.kind) {
+        if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
+        failure.hidden = true;
+        message.textContent = "";
+        retryDisplayedRead("agents", key, refresh);
+        return;
+      }
+      if (lastSuccess === undefined) content.replaceChildren();
       const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
-      const text = `${summary} ${!error?.kind && temporary ? serveCheck() : error.message}` +
-        (error?.kind && temporary ? ` ${hostCheck(host)}` : "");
+      const text = `${summary} ${error.message}` + (temporary ? ` ${hostCheck(host)}` : "");
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
       if (temporary) retryDisplayedRead("agents", key, refresh);

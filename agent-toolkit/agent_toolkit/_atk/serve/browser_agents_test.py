@@ -28,7 +28,9 @@ from agent_toolkit._testing.serve_browser_layout_support import measure, measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
+    _CountedRoute,
     _serve,
+    _wait_read_retry,
     retry_pressed,
     watch_retry_presses,
 )
@@ -165,6 +167,31 @@ async def test_retry_reads_the_host_again_and_stays_pressable(
         await retry.click()
         await expect(page.locator('[data-agent-id="after"]')).to_be_visible()
         await expect(retry).to_be_hidden()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unreachable_server_shows_one_notice_for_all_hosts(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+) -> None:
+    async def peer(_host: str, _op: str, _args: list[str]) -> str:
+        return json.dumps({"roots": [{"id": "peer-row", "status": "running", "children": []}], "records": {}})
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    app = _browser_app(tmp_path, plans, remote_hosts=("old-host",), ssh_runner=peer, agent_listing=list)
+    async with _serve(app, browser) as (_context, page, port):
+        expect = playwright.async_api.expect
+        await page.goto(f"http://127.0.0.1:{port}/agents")
+        row = page.locator('[data-agent-id="peer-row"]')
+        await expect(row).to_be_visible()
+        unreachable = _CountedRoute(lambda route: route.abort())
+        await page.route("**/api/agents/list?host=*", unreachable)
+        await page.route("**/api/agents/list", lambda route: route.abort())
+        await expect(page.locator("#update-status")).to_contain_text("「atk serve」が動いているか確かめてください。")
+        await _wait_read_retry(lambda: unreachable.count)
+        await expect(page.get_by_role("button", name="再取得")).to_have_count(1)
+        await expect(row).to_be_visible()
 
 
 @pytest.mark.cpu_limit(0.75, reason="保存状態を実ブラウザーへ通し、4幅のリンク操作と記録本文への遷移を確認する")

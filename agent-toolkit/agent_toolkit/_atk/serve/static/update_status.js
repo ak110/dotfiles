@@ -27,7 +27,7 @@ export function readFailure(status, kind) {
 
 const updateRetriesInProgress = new Set();
 
-export function serveCheck() {
+function serveCheck() {
   return `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
 }
 
