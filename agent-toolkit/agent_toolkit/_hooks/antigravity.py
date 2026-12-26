@@ -346,15 +346,25 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
         session_activity.record_activity(normalized)
         return {}
     if event in {"PreInvocation", "PostInvocation"}:
+        contexts = _consume(session_id)
         if event == "PreInvocation":
             step, _ = _latest_steps(normalized["transcript_path"])
             if step is not None and _claim_user_step(session_id, step):
                 normalized.update(hook_event_name="UserPromptSubmit", prompt=_user_prompt(step))
                 source = step.get("source")
                 normalized["source"] = "user" if source in {None, "USER_EXPLICIT"} else str(source)
-                _enqueue(session_id, _invoke("user_prompt_submit", normalized).contexts())
+                # 発話の処理は、届けたものとの差を記録から求めるため、一緒に届ける保留中の通知を先に記録する。
+                # pyfltr: allow-comment(判断の理由)
+                for text in contexts:
+                    notice.record_delivery(text)
+                try:
+                    _enqueue(session_id, _invoke("user_prompt_submit", normalized).contexts())
+                except Exception:
+                    _enqueue(session_id, contexts)
+                    raise
+                contexts += _consume(session_id)
                 session_activity.record_activity(normalized)
-        return _injections(_consume(session_id))
+        return _injections(contexts)
     if event == "PreToolUse":
         response = _invoke("pretooluse", normalized)
         session_activity.record_activity(normalized)
