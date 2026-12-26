@@ -467,7 +467,8 @@ def _refresh_locked(
         try:
             state = usage_settings.read_settings()
             previous = state.get("last_refresh_at")
-            interval = 1 if requested_at is not None and state.get("refresh_failures") else DISPLAY_REFRESH_INTERVAL_SEC
+            failed = split_failures(state.get("refresh_failures", []))[0]
+            interval = 1 if requested_at is not None and failed else DISPLAY_REFRESH_INTERVAL_SEC
             if (
                 state.get("refresh_context") == usage_settings.context_id()
                 and isinstance(previous, (int, float))

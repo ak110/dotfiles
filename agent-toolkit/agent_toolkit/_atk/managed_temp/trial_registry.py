@@ -36,6 +36,7 @@ class Record:
     snapshot: tuple[str, str] | None = None
     discard: bool = False
     inactive_since: int | None = None
+    directory: tuple[int, int] | None = None
 
 
 def exists(path: pathlib.Path) -> bool:
@@ -92,6 +93,7 @@ def save(file: pathlib.Path, record: Record) -> None:
         "snapshot": record.snapshot,
         "discard": record.discard,
         "inactive_since": record.inactive_since,
+        "directory": record.directory,
     }
     atomic_file.atomic_write(file, json.dumps(value) + "\n", fsync=True)
 
@@ -126,6 +128,11 @@ def load(file: pathlib.Path) -> Record:
     inactive_since = value.get("inactive_since")
     if inactive_since is not None and (type(inactive_since) is not int or inactive_since <= 0):
         raise ValueError("試行の終了確認時刻が不正")
+    directory_id = value.get("directory")
+    if directory_id is not None:
+        if not isinstance(directory_id, list) or len(directory_id) != 2 or any(type(item) is not int for item in directory_id):
+            raise ValueError("回収中のディレクトリの記録が不正")
+        directory_id = (directory_id[0], directory_id[1])
     if (phase == "creating" and (owner is None or snapshot is not None)) or (
         phase == "removing" and (hold or owner is not None or snapshot is None)
     ):
@@ -141,6 +148,7 @@ def load(file: pathlib.Path) -> Record:
         snapshot,
         discard,
         inactive_since,
+        directory_id,
     )
 
 

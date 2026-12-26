@@ -4,11 +4,12 @@ import datetime
 import logging
 import pathlib
 import re
+import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
-from agent_toolkit._common import log_files, state_paths
+from agent_toolkit._common import closed_output, log_files, state_paths
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
 FORMAT = "%(asctime)s %(name)s %(levelname)s %(message)s"
@@ -107,12 +108,23 @@ def _parse_span(text: str) -> datetime.timedelta:
     return datetime.timedelta(seconds=seconds)
 
 
+class UnreadableLogError(Exception):
+    pass
+
+
 class _Cursor(NamedTuple):
     inode: int
     offset: int
 
 
 def _read_new(target: pathlib.Path, cursor: _Cursor | None) -> tuple[str, _Cursor | None]:
+    try:
+        return _read_generations(target, cursor)
+    except OSError as error:
+        raise UnreadableLogError(str(error)) from error
+
+
+def _read_generations(target: pathlib.Path, cursor: _Cursor | None) -> tuple[str, _Cursor | None]:
     if not target.exists():
         return "", cursor
     with log_files.lock_path(target).open("a+", encoding="utf-8") as lock:
@@ -145,18 +157,23 @@ def _select(text: str, since: datetime.datetime | None, priority: tuple[int, int
             yield line
 
 
+def _write(lines: Iterable[str]) -> None:
+    with closed_output.as_broken_pipe():
+        for line in lines:
+            print(line)
+        sys.stdout.flush()
+
+
 def show(*, follow: bool = False, since: str | None = None, priority: str | None = None) -> None:
     start = parse_since(since, datetime.datetime.now()) if since else None
     severities = parse_priority(priority) if priority else (0, 7)
     target = path()
     if not target.exists():
-        raise FileNotFoundError(f"ログファイルがない: {target}")
+        raise UnreadableLogError(f"ログファイルがない: {target}")
     text, cursor = _read_new(target, None)
     lines = list(_select(text, start, severities))
-    for line in lines if start is not None else lines[-TAIL_LINES:]:
-        print(line)
+    _write(lines if start is not None else lines[-TAIL_LINES:])
     while follow:
         time.sleep(_FOLLOW_SECONDS)
         text, cursor = _read_new(target, cursor)
-        for line in _select(text, start, severities):
-            print(line, flush=True)
+        _write(_select(text, start, severities))
