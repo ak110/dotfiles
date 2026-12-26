@@ -11,11 +11,13 @@ import re
 import typing
 from collections.abc import Iterable, Mapping
 
-from agent_toolkit._atk import lane_launch_cache, lane_retirement, prepare_outputs
+from agent_toolkit._atk import lane_launch_cache, lane_merge_queue, lane_retirement, place, prepare_outputs
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
-from agent_toolkit._common import plugin_manifest, registry_index
+from agent_toolkit._atk.wi import entries, frontmatter, lease
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._common import plugin_manifest, private_notes, registry_index
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
 
@@ -451,6 +453,23 @@ def sharing_records(
     ]
 
 
+def _busy_wis(record: dict[str, typing.Any], *, handed_off: bool) -> list[str]:
+    if not handed_off:
+        return sorted(set(_lane_records.processing_wis(record)) - _lane_records.taken_elsewhere(record))
+    handoff = record["handoff"]
+    names = [(name, name) for name in handoff["finished"]]
+    found, _ = entries.read_named_entries(private_notes.default_private_notes(), names, target_repo=None)
+    here = place.current()
+    return sorted(
+        path.name
+        for path, _, text, state, _ in found
+        if state == WI_STATE_PROCESSING
+        and lane_merge_queue.was_returned(text, handoff["merge_branch"], handoff["head"])
+        and (holder := lease.holder_of((frontmatter.parse_frontmatter(text) or ({}, ""))[0]))
+        and holder.place.same(here)
+    )
+
+
 def eligibility(
     record: dict[str, typing.Any],
     repo: pathlib.Path,
@@ -472,7 +491,7 @@ def eligibility(
     同じworktreeかブランチを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
     終了済みの委譲先だけが使った作業ツリーに残るCLIは、止めてから利用を判定する。
     ブランチのコミットは、統合先から辿れるか、引き渡しの記録の先端と一致するときだけ回収する（`lane_retirement.prove`）。
-    引き渡しを終えた割当と、返却の後に別の場所が着手したWIは、その処理中を保持の理由にしない。
+    ブランチで渡した割当は、列から戻って同じ場所で着手し直したWIの処理中だけ保持する。
     早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
     通常の回収では割当の全WIの処置（取り込みの記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未コミット・未追跡の変更があれば保持する。
@@ -510,7 +529,7 @@ def eligibility(
     if discard:
         if foreign := _lane_records.foreign_leases(record, callers):
             return WorktreeData([f"割当のWIは、別の会話が所有して処理中: {', '.join(foreign)}"])
-    elif not handed_off and (busy := sorted(set(_lane_records.processing_wis(record)) - _lane_records.taken_elsewhere(record))):
+    elif busy := _busy_wis(record, handed_off=handed_off):
         reason = (
             f"割当のWIが処理中: {', '.join(busy)}。採否を確定するか、所有が外れた後に回収する"
             "（担当を起動せずにやめる時は、`--discard`で自分が所有するWIをinboxへ戻して回収する）"
