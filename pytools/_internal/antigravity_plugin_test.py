@@ -22,7 +22,9 @@ _REVIEW_ROLE = f"{task_documents.ROLE_DOCUMENT_DIRECTORY}/review.subagent.md"
 def _source(tmp_path: Path) -> Path:
     root = tmp_path / "空白を含む source"
     files = {
-        ".claude-plugin/plugin.json": json.dumps({"name": "agent-toolkit", "version": "1.2.3", "description": "共通指針"}),
+        ".claude-plugin/plugin.json": json.dumps(
+            {"name": "agent-toolkit", "version": "1.2.3", "description": "共通指針", "types": "./hooks/state.d.ts"}
+        ),
         ".mcp.json": json.dumps(
             {
                 "mcpServers": {
@@ -88,9 +90,11 @@ def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
     assert subject.sync(source)
     assert not legacy_rules.exists()
     assert json.loads((target / "plugin.json").read_text())["version"] == "1.2.3"
-    assert (target / ".claude-plugin/plugin.json").read_bytes() == (
-        source / "agent-toolkit/.claude-plugin/plugin.json"
-    ).read_bytes()
+    assert json.loads((target / ".claude-plugin/plugin.json").read_text(encoding="utf-8")) == {
+        "name": "agent-toolkit",
+        "version": "1.2.3",
+        "description": "共通指針",
+    }
     runtime = source / "runtime-data"
     environment = plugin_environment.launch_environment(target, {plugin_environment.RUNTIME_DATA_ENV: str(runtime)})
     assert Path(environment["UV_PROJECT_ENVIRONMENT"]).is_relative_to(runtime)
@@ -163,6 +167,7 @@ def test_post_apply_preserves_other_registrations_and_updates(source: Path, tmp_
     cache = source / "agent-toolkit-agy/agent_toolkit/__pycache__"
     cache.mkdir()
     (cache / "hook.cpython-315.pyc").write_bytes(b"runtime cache")
+    assert not subject.check_diagnostics(source)
     unchanged = subject.run()
     assert not unchanged.changed and not unchanged.notices
     (source / "agent-toolkit" / _GUIDE).write_text("更新後のメイン指針")
