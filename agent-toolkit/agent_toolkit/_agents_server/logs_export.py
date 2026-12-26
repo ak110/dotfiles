@@ -146,8 +146,7 @@ def _bulk_targets(project_dir: pathlib.Path | None) -> list[RecordTarget]:
         if project is None:
             project_roots = sorted(path for path in claude_projects.iterdir() if path.is_dir())
         else:
-            encoded = project.replace("/", "-").replace(".", "-")
-            project_roots = [claude_projects / encoded]
+            project_roots = [claude_projects / re.sub(r"[^0-9A-Za-z]", "-", project)]
         for root in project_roots:
             if not root.is_dir():
                 continue

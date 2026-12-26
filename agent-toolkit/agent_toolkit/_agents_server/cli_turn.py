@@ -230,15 +230,7 @@ class CliTurnManager:
         )
 
     async def send_message(self, session: SessionState, prompt: str) -> engine_types.CliReply:
-        held = resume_waits.HeldTurn.capture(session)
-        if held is not None:
-            resume_waits.finalize_pending_result(session, touch=False)
-        try:
-            return await self._reply(session, prompt, repair_result_contract=False)
-        except BaseException:
-            if held is not None:
-                held.restore(session)
-            raise
+        return await self._reply(session, prompt, repair_result_contract=False)
 
     async def recover_result_contract(self, session: SessionState, prompt: str) -> engine_types.CliReply:
         return await self._reply(session, prompt, repair_result_contract=True)
@@ -246,27 +238,37 @@ class CliTurnManager:
     async def _reply(self, session: SessionState, prompt: str, *, repair_result_contract: bool) -> engine_types.CliReply:
         validate_prompt(prompt)
         async with session.turn_control_lock:
+            held = None
             if repair_result_contract:
                 if not session.result_contract_recovery_pending or not session.result_contract_recovery_consumed:
                     raise RuntimeError("返却形式の回復を予約した保留結果がありません")
             else:
-                await launch_requests.reject_stale_role_reply(session)
-                if not session.terminal:
+                held = resume_waits.HeldTurn.capture(session)
+                if held is None and not session.terminal:
                     raise result_projection.resend_after_wait(f"the active {self.NAME} turn has not finished")
-            previous_result = session.previous_result()
-            await self._stop_owned_task(session.session_id)
-            await self._start_turn(
-                prompt,
-                session.cwd,
-                session.model,
-                session.effort,
-                session=session,
-                conversation_id=session.session_id,
-                model_type=session.model_type,
-                launch_kind=session.launch_kind,
-                excluded_candidates=session.excluded_candidates,
-                turn_seq=session.turn_seq + 1,
-            )
+            try:
+                if held is not None:
+                    resume_waits.finalize_pending_result(session, touch=False)
+                if not repair_result_contract:
+                    await launch_requests.reject_stale_role_reply(session)
+                previous_result = session.previous_result()
+                await self._stop_owned_task(session.session_id)
+                await self._start_turn(
+                    prompt,
+                    session.cwd,
+                    session.model,
+                    session.effort,
+                    session=session,
+                    conversation_id=session.session_id,
+                    model_type=session.model_type,
+                    launch_kind=session.launch_kind,
+                    excluded_candidates=session.excluded_candidates,
+                    turn_seq=session.turn_seq + 1,
+                )
+            except BaseException:
+                if held is not None and session.turn_seq == held.turn_seq:
+                    held.restore(session)
+                raise
         return {"delivery": "reply_started", "previous_result": previous_result}
 
     def use_api_key(self, process: asyncio.subprocess.Process) -> None:
@@ -645,9 +647,10 @@ def decode_event(line: bytes) -> dict[str, Any] | None:
 
 def finalize_turn(session: SessionState, result: engine_types.TurnResult) -> None:
     if session.effort_resume_turn != session.turn_seq and result_contract.hold_invalid_result(
-        session, cast(dict[str, Any], result)
+        session, cast(dict[str, Any], result), allow_hold=not session.interrupt_requested
     ):
         return
+    session.interrupt_requested = False
     session.clear_hold()
     session.status = result["status"]
     session.agent_message = result["agent_message"]

@@ -7,11 +7,12 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import session_listing, state
+from agent_toolkit._agents_server import commands, session_listing, state
 from agent_toolkit._common import session_registry, session_registry_state
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import legacy_registry, manager_conversation
+from agent_toolkit._testing.agents_server_commands_support import _human_environment
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _resume_test_manager,
@@ -65,6 +66,27 @@ def test_show_and_list_report_a_released_session_that_can_continue(capsys: pytes
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list"])
     assert RELEASED not in capsys.readouterr().out, "終了を含めない一覧には出さない"
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_watch_lists_the_same_released_sessions_as_the_list(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _publish_released()
+    _human_environment(monkeypatch)
+    monkeypatch.setattr(session_listing.session_activity, "living_root_session_ids", lambda: frozenset({"root-session"}))
+    monkeypatch.setattr(commands.sys.stdout, "isatty", lambda: True)
+
+    def interrupt(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(commands.time, "sleep", interrupt)
+    shown = []
+    for flags in (["--include-terminated"], ["--watch", "--include-terminated"], ["--watch"]):
+        with pytest.raises(SystemExit, match="0"):
+            atk.main(["agents", "list", *flags])
+        shown.append("lane-01-exec-review" in capsys.readouterr().out)
+    assert shown == [True, True, False]
 
 
 @pytest.mark.parametrize("released", [False, True], ids=["collected", "released"])

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import antigravity, cli_turn, opencode, session_errors
+from agent_toolkit._agents_server import antigravity, cli_turn, opencode, session_errors, state
 from agent_toolkit._agents_server.cli_turn import CliTurnManager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import process_tree
@@ -317,3 +317,54 @@ if TYPE_CHECKING:
         cli_turn.finalize_turn(session, {"status": "interrupted", "agent_message": "", "error": None})
         cli_turn.finalize_turn(session, {"status": "completed", "agent_message": ""})  # ty: ignore[invalid-argument-type, missing-typed-dict-key]
         cli_turn.finalize_turn(session, {"status": "unknown", "agent_message": "", "error": None})  # ty: ignore[invalid-argument-type]
+
+
+def _held_session(manager: CliTurnManager) -> SessionState:
+    session = SessionState(session_id="conv-1", cwd=".", engine=manager.ENGINE, status="completed", turn_seq=1)
+    session.live_child_session_ids.add("child")
+    session.agent_message = "待機中: child"
+    cli_turn.hold_for_children(session)
+    assert session.awaiting_auto_resume and not session.terminal
+    manager.sessions[session.session_id] = session
+    return session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manager_type", [antigravity.AntigravityManager, opencode.OpenCodeManager], ids=["agy", "opencode"])
+async def test_overlapping_followup_leaves_the_turn_started_by_the_first_one(manager_type: type[CliTurnManager]) -> None:
+    async with manager_type() as manager:
+        session = _held_session(manager)
+        async with session.turn_control_lock:
+            late = asyncio.create_task(manager.send_message(session, "重なった追送"))
+            while not session.turn_control_lock._waiters:
+                await asyncio.sleep(0)
+            assert session.awaiting_auto_resume, "ロックを得る前に保留を確定しない"
+            session.clear_hold()
+            session.turn_seq = 2
+            state.initialize_turn(session)
+            session.status = "running"
+        with pytest.raises(ValueError, match="has not finished"):
+            await late
+        assert (session.turn_seq, session.status, session.awaiting_auto_resume) == (2, "running", False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("started", [False, True], ids=["before-turn", "after-turn"])
+async def test_failed_followup_restores_the_hold_only_before_the_next_turn(
+    monkeypatch: pytest.MonkeyPatch, started: bool
+) -> None:
+    async with antigravity.AntigravityManager() as manager:
+        session = _held_session(manager)
+
+        async def fail(*_args: object, turn_seq: int, **_kwargs: object) -> SessionState:
+            if started:
+                session.turn_seq = turn_seq
+                state.initialize_turn(session)
+                session.status = "failed"
+            raise RuntimeError("開始の失敗")
+
+        monkeypatch.setattr(manager, "_start_turn", fail)
+        with pytest.raises(RuntimeError, match="開始の失敗"):
+            await manager.send_message(session, "追送")
+        expected = (2, "failed", False) if started else (1, "running", True)
+        assert (session.turn_seq, session.status, session.awaiting_auto_resume) == expected

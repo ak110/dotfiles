@@ -191,18 +191,19 @@ class AntigravityManager(CliTurnManager):
         session.interrupt_requested = True
         session.touch()
         try:
-            if (acp := self._acp.get(session.session_id)) is None:
+            if (acp := self._acp.get(session.session_id)) is None or session.turn_completed:
                 await super().interrupt(session)
             else:
-                try:
-                    await acp.cancel()
-                except ConnectionError as error:
-                    raise ActionableError(
-                        "Antigravity ACPとの通信が終了し、中断要求の到達を確認できない。",
-                        next_action="先行ターンの終了を`atk agents wait`で確認する",
-                    ) from error
-        finally:
+                await acp.cancel()
+        except BaseException as error:
             session.interrupt_requested = False
+            if isinstance(error, ConnectionError):
+                raise ActionableError(
+                    "Antigravity ACPとの通信が終了し、中断要求の到達を確認できない。",
+                    next_action="先行ターンの終了を`atk agents wait`で確認する",
+                ) from error
+            raise
+        finally:
             await self._notify_waiters()
 
     @staticmethod
@@ -222,9 +223,11 @@ class AntigravityManager(CliTurnManager):
             usage = body.get("usage")
             if session.context_tokens is None and isinstance(usage, dict):
                 context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)
+            interrupted = session.interrupt_requested
             finalize_turn(session, result_values(session, body))
             await _record_third_party_limit(session)
-            hold_for_children(session)
+            if not interrupted:
+                hold_for_children(session)
             await self._notify_waiters()
             return True
         return False
