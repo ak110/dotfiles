@@ -1,6 +1,8 @@
 import json
 import pathlib
 import re
+import subprocess
+import typing
 
 import ci_candidate
 import pytest
@@ -18,7 +20,7 @@ def _candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     run_git(repository, "remote", "add", "origin", str(origin))
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
-    monkeypatch.setattr(ci_candidate, "_succeeded", lambda _repository, _prefix, _sha: None)
+    monkeypatch.setattr(ci_candidate, "_runs", lambda _repository, _prefix, _sha: [])
     _fake_local_check(monkeypatch)
     return repository, origin, sha
 
@@ -180,6 +182,79 @@ def test_unregistered_run_of_another_worktree_is_replaced_by_an_own_run(
     assert [call[0] for call in calls] == ["--baseline", "--write-baseline", "--baseline"]
     assert f"refs/heads/{_own_branch()}" in calls[1]
     assert _branches(origin) == branches
+
+
+class _FakeRun:
+    """落ちたジョブの再実行を頼まれると、次の試行として`later`の結果で終わるrun。 pyfltr: allow-comment(判断の理由)"""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, first: str, later: str, *, refuses: bool = False) -> None:
+        self.row: dict[str, typing.Any] = {
+            "databaseId": 7,
+            "attempt": 1,
+            "status": "completed",
+            "conclusion": first,
+            "url": "https://example.org/7",
+        }
+        self.later, self.refuses, self.reruns = later, refuses, 0
+        self.finish_after = 0
+        run = ci_candidate._run
+
+        def fake(*argv: str) -> str:
+            if argv[:3] == ("gh", "run", "rerun"):
+                assert argv[3:5] == ("7", "--failed")
+                if self.refuses:
+                    raise subprocess.CalledProcessError(1, argv, stderr="cannot be rerun")
+                self.reruns += 1
+                self.row |= {"attempt": self.row["attempt"] + 1, "status": "in_progress", "conclusion": ""}
+                return ""
+            if argv[:3] == ("gh", "run", "view"):
+                if self.row["status"] != "completed" and self.finish_after <= 0:
+                    self.row |= {"status": "completed", "conclusion": self.later}
+                self.finish_after -= 1
+                return json.dumps({**self.row, "jobs": [{"name": "browser-e2e (2/3)", "conclusion": self.row["conclusion"]}]})
+            return run(*argv)
+
+        monkeypatch.setattr(ci_candidate, "_run", fake)
+        monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{**self.row, "headBranch": "ci-candidate/x"}])
+        monkeypatch.setattr(ci_candidate.time, "sleep", lambda _seconds: None)
+
+
+@pytest.mark.parametrize(("later", "code"), [("success", 0), ("failure", ci_candidate.wait_ci.EXIT_CI_FAILED)])
+def test_failed_run_of_the_same_commit_reruns_only_its_failed_jobs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], later: str, code: int
+) -> None:
+    _, origin, sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [])
+    run = _FakeRun(monkeypatch, "failure", later)
+    assert ci_candidate.main([sha]) == code
+    assert run.reruns == 1 and calls == [] and _branches(origin) == ""
+    assert ("browser-e2e (2/3)" in capsys.readouterr().out) is bool(code)
+
+
+def test_rerun_that_outlasts_the_wait_is_followed_without_another_rerun(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    _fake_ci(monkeypatch, origin, [])
+    run = _FakeRun(monkeypatch, "failure", "failure")
+    run.finish_after = 2
+    assert ci_candidate.main(["--timeout", "0"]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    assert run.reruns == 1
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    assert run.reruns == 1, "続きの待機は、やり直しを増やさない"
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    assert run.reruns == 2, "結果を返した後の起動は、新しいやり直しである"
+
+
+@pytest.mark.parametrize("case", ["cancelled", "refused"])
+def test_run_that_cannot_be_rerun_starts_the_whole_ci(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    _FakeRun(monkeypatch, "cancelled" if case == "cancelled" else "failure", "success", refuses=case == "refused")
+    assert ci_candidate.main([]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
 
 
 def test_branch_name_does_not_expose_the_host_or_the_path(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
