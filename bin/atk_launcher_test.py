@@ -47,7 +47,8 @@ def _write_child(root: pathlib.Path, name: str, status: int) -> None:
 
 
 _LAUNCHER = os.environ.get("ATK_LAUNCHER_BINARY")
-_ENTRIES = ["atk.cmd", *(["atk.exe"] if _LAUNCHER else [])] if os.name == "nt" else ["atk"]
+# `atk.cmd`は実物のない実行で確かめるため、実物を渡した実行では`atk.exe`だけを確かめる。 pyfltr: allow-comment(判断の理由)
+_ENTRIES = ["atk"] if os.name != "nt" else ["atk.exe"] if _LAUNCHER else ["atk.cmd"]
 
 
 @pytest.fixture(name="entry", params=_ENTRIES)
@@ -147,6 +148,7 @@ def test_missing_worktree_entry_fails_without_using_installed_success(
 
 
 # test-copy-contract: cmd.exeが解釈する配布バッチのCP932/CRLFという公開ファイル形式を保つ。
+@pytest.mark.skipif(_LAUNCHER is not None, reason="実物を渡さない実行で確かめる")
 def test_windows_entry_preserves_batch_encoding() -> None:
     content = (_ROOT / "bin" / "atk.cmd").read_bytes()
     assert content.decode("cp932").startswith("@echo off\r\n")

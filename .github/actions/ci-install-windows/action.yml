@@ -4,6 +4,19 @@ runs:
   using: composite
   steps:
     - uses: ./dotfiles/.github/actions/prepare-install-test
+    - name: 小さなファイルの多い導入先を作業ディスクへ置く
+      # miseのツールとプラグインのuv環境は合わせて約5万ファイルあり、OSディスク（C:）への書込みが初回導入の律速になる。
+      # パスをユーザーの配置と同じに保つため、環境変数で移さずジャンクションにする。uvの環境は、同じディスクのキャッシュからハードリンクできる。
+      # 設定と診断ログのある`agent-toolkit`の直下は、実物をC:に残す。
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        foreach ($relative in 'mise', 'agent-toolkit\environments') {
+          $target = Join-Path $env:RUNNER_TEMP "install-disk\$relative"
+          $link = Join-Path $env:LOCALAPPDATA $relative
+          New-Item -ItemType Directory -Path $target, (Split-Path -Parent $link) -Force | Out-Null
+          New-Item -ItemType Junction -Path $link -Target $target | Out-Null
+        }
     - name: install.ps1から初回導入とバックアップを検証
       shell: pwsh
       run: |
