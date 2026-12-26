@@ -1,9 +1,10 @@
 import json
 import pathlib
+import threading
 
 import pytest
 
-from agent_toolkit._common import display_time, state_paths
+from agent_toolkit._common import display_time, file_lock, state_paths
 from agent_toolkit._hooks import permissionrequest as hook
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import fork_runner as _fork_runner
@@ -176,6 +177,27 @@ class TestRecord:
         capsys.readouterr()
 
         assert not _rotated_log_path(state_dir).exists()
+
+    def test_waits_for_another_writer_before_rotating(
+        self, state_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        state_dir.mkdir(parents=True)
+        full = "x" * hook._LOG_SIZE_LIMIT  # noqa: SLF001
+        _log_path(state_dir).write_text(full, encoding="utf-8")
+        writer = threading.Thread(target=hook.main, args=(json.dumps({"tool_name": "Bash"}),))
+        with (state_dir / "permissionrequest.log.lock").open("a+", encoding="utf-8") as held:
+            file_lock.acquire_lock(held)
+            try:
+                writer.start()
+                writer.join(timeout=0.3)
+                assert writer.is_alive()
+                assert not _rotated_log_path(state_dir).exists()
+            finally:
+                file_lock.release_lock(held)
+        writer.join()
+        capsys.readouterr()
+        assert _rotated_log_path(state_dir).read_text(encoding="utf-8") == full
+        assert json.loads(_log_path(state_dir).read_text(encoding="utf-8"))["tool_name"] == "Bash"
 
     def test_returns_allow_when_log_is_unwritable(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

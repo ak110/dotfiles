@@ -426,6 +426,7 @@ def main(payload_text: str) -> int:
         payload = {}
     if not isinstance(payload, dict):
         payload = {}
+    payload = _hook_tool_input.normalize_shell_payload(payload)
     tool = payload.get("tool_name")
     if (
         tool == "functions.exec"
