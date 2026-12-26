@@ -54,11 +54,11 @@ _CASES: dict[str, tuple[str, str, str | None]] = {
 
 
 def _run(script: str) -> dict[str, typing.Any]:
-    common = _module_body(assets.SCRIPTS["common.js"])
+    read_status = _module_body(assets.SCRIPTS["read_status.js"])
     shared = [
         found[0]
         for name in ("unansweredText", "withNextAction", "requireAnswer")
-        if (found := re.search(rf"^function {name}\(.*?^}}$", common, re.MULTILINE | re.DOTALL))
+        if (found := re.search(rf"^function {name}\(.*?^}}$", read_status, re.MULTILINE | re.DOTALL))
     ]
     assert len(shared) == 3
     completed = subprocess.run(
