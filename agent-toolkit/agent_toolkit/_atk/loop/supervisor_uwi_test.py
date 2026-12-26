@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import datetime
 import pathlib
 
 import pytest
 
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._atk.wi import uwi_answers
+from agent_toolkit._atk.wi import frontmatter, lease_owner, uwi_answers, uwi_thread
 from agent_toolkit._common import session_state, uwi_watch
+from agent_toolkit._testing.wi_bodies import question_json
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -79,3 +81,31 @@ def test_an_answer_waiting_for_delivery_reaches_the_successor(tmp_path: pathlib.
     ops.status[successor] = "completed"
     supervisor.step(NOW + 20, "gen-1")
     assert [target for target, text in ops.sent if f"UWI {answered}" in text] == [successor]
+
+
+@pytest.mark.parametrize(
+    ("answer", "holder", "launches"),
+    [("A", None, 0), ("なぜその2つなのか", None, 1), ("これも見て", "delegate", 0), ("これも見て", "process_loop", 1)],
+)
+def test_only_a_written_answer_nobody_is_replying_to_asks_for_a_reply_delegate(
+    tmp_path: pathlib.Path, answer: str, holder: str | None, launches: int
+) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator, notes = _boxed(tmp_path, ops)
+    name = _put(notes, 1, supervisor.supervisor_id)
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+    thread = uwi_thread.new_question_thread(question)
+    data: dict[str, object] = {"state": "inbox", "target_repo": _REPO, "type": "uwi", "question_type": "choice"}
+    if holder is not None:
+        kind = lease_owner.Kind(holder)
+        owner = lease_owner.Owner("a" * 32, "host", kind, "s", None, datetime.datetime.now(datetime.UTC))
+        data |= {"state": "processing", "owner": owner.to_frontmatter()}
+    body = thread.with_posts([*thread.posts, uwi_thread.user_post(answer)]).render()
+    (notes / "2026" / "12" / name).write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
+    assert uwi_watch.add(supervisor.supervisor_id, [name])
+    supervisor.step(NOW + 5, "gen-1")
+    ops.status[orchestrator] = "completed"
+    ops.end(orchestrator)
+    supervisor.step(NOW + 10, "gen-1")
+    assert f"UWI {name}（{_REPO}）に回答した" in ops.sent[-1][1]
+    assert ops.sent[-1][1].count("--role user-reply") == launches

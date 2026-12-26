@@ -256,7 +256,10 @@ def selection_candidates(
         path, repo, text, state, kind = entry
         if state not in WI_PROCESSABLE_STATES or path.name not in names:
             continue
-        if kind == WI_TYPE_UWI and not _wi_uwi_scan.has_pending_user_post(text):
+        if kind == WI_TYPE_UWI and not (
+            _wi_uwi_scan.has_pending_user_post(text)
+            or _wi_uwi_scan.reply_unfinished(state, (parse_frontmatter(text) or ({}, ""))[0], text)
+        ):
             continue
         unique.setdefault((repo, path.name), entry)
     return tuple(

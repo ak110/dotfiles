@@ -392,7 +392,7 @@ export async function confirmReport() {
     const next = byId('waiting-next-button');
     (next.disabled ? byId('detail-dialog-body') : next).focus();
   });
-  const confirmed = latest => !confirmableEntry(latest) &&
+  const confirmed = latest => (!confirmableEntry(latest) || reportAwaitingReply(latest)) &&
     (replied ? latest.posts?.length === entry.posts?.length : latest.state === 'adopted');
   try {
     await (runDetailMutation('confirm-report', byId('confirm-report-button'),

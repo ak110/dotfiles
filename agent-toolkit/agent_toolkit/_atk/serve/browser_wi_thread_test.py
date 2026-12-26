@@ -180,7 +180,16 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
             await expect(posts).to_have_count(3)
             await expect(confirm).to_be_enabled()
             await expect(detail.locator("#confirm-report-hint")).to_be_hidden()
-            assert "state: inbox" in _entry_path(harness.root, filename).read_text(encoding="utf-8")
+            path = _entry_path(harness.root, filename)
+            stored = path.read_text(encoding="utf-8")
+            assert "state: inbox" in stored
+
+            path.write_text(stored.replace("state: inbox", "state: processing"), encoding="utf-8")
+            await page.goto(harness.base_url + "/")
+            await page.locator(f'.entry-select[data-key="{filename}"]').click()
+            await expect(posts).to_have_count(3)
+            await expect(confirm).to_be_disabled()
+            await expect(detail.locator("#confirm-report-hint")).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")

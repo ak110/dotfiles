@@ -66,7 +66,7 @@ def _report_next_step(private_notes: pathlib.Path, filenames: list[str]) -> None
     for filename in filenames:
         parsed = _frontmatter.parse_frontmatter(_wi_entries.entry_path(private_notes, filename).read_text(encoding="utf-8"))
         data = parsed[0] if parsed is not None else {}
-        if data.get(WI_NEXT_STEP_MISSING_KEY):
+        if data.get(WI_NEXT_STEP_MISSING_KEY) and data.get("type") == "awi":
             missing.append(filename)
         elif kept := data.get(WI_NEXT_STEP_KEY):
             print(f"{filename}に残る次の一手: {kept}")

@@ -251,7 +251,12 @@ def _reject_report_with_pending_reply(paths: typing.Iterable[pathlib.Path]) -> N
         text = path.read_text(encoding="utf-8")
         body = _uwi_thread.body_of(text)
         thread = _uwi_thread.parse_or_none(body) if _uwi_thread.is_thread(body) else None
-        if thread is None or not _uwi_scan.is_report(text) or not thread.pending_user_posts():
+        if thread is None or not _uwi_scan.is_report(text):
+            continue
+        metadata = (_frontmatter.parse_frontmatter(text) or ({}, ""))[0]
+        if not thread.pending_user_posts() and not _uwi_scan.reply_unfinished(
+            _wi_entries.entry_state_of(path, text), metadata, text
+        ):
             continue
         raise WebInputError(
             Check.MISTAKE.explain(f"返信への返事を待っている報告は確認できない: {path.name}"),

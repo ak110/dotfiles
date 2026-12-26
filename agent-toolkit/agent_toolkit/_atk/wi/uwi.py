@@ -316,7 +316,9 @@ def confirm_reply(
         _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
         if (
             _wi_uwi_scan.is_report(text)
-            and _wi_entries.entry_state_of(path) in _ANSWER_TARGET_STATES
+            and (state := _wi_entries.entry_state_of(path)) in (WI_STATE_INBOX, WI_STATE_HOLD)
+            # 受け取りの返事の確認で閉じると、最後の返事を書く担当が起きなくなる。 pyfltr: allow-comment(判断の理由)
+            and not _wi_uwi_scan.reply_unfinished(state, metadata, text)
             and not conflict_copy.pending(private_notes, path.name)
         ):
             _adopt_answered(path)

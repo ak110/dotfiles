@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import failure_questions
-from agent_toolkit._atk.wi import entries, uwi_thread
+from agent_toolkit._atk.wi import entries, sync, uwi_reply, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.mutations import transitions
@@ -146,3 +146,30 @@ def test_answer_during_recovery_keeps_the_failure_question(notes: pathlib.Path, 
         patch.setattr(transitions, "transition_entries", answer_first)
         failure_questions.close_question(notes, "p", _UWI)
     assert entries.entry_state_of(path) == "inbox"
+
+
+@pytest.mark.parametrize(
+    ("state", "marks", "after"),
+    [
+        ("processing", {}, "processing"),
+        ("inbox", {"next_step_missing": True}, "inbox"),
+        ("inbox", {"next_step": "原因を確かめる"}, "inbox"),
+        ("inbox", {}, "adopted"),
+        ("hold", {}, "adopted"),
+    ],
+)
+def test_confirming_an_acknowledgement_keeps_a_report_open_for_the_final_answer(
+    notes: pathlib.Path, state: str, marks: dict[str, object], after: str
+) -> None:
+    path = _question(notes)
+    data = {"state": state, "type": "uwi", "target_repo": "github.com/example/foo", "question_type": "report", **marks}
+    report = uwi_thread.new_report_thread("止まっていた作業を再開した。")
+    path.write_text(wi_frontmatter.serialize_frontmatter(data, report.render()), encoding="utf-8")
+    _answer(notes, "なぜ？")
+    post = uwi_thread.last_user_post(path.read_text(encoding="utf-8"))
+    assert post is not None
+    local = sync.Storage(local_only=True)
+    uwi_reply.reply_uwi(notes, filename=_UWI, body="受け取りました。原因を調べます。", read_post=post.id, storage=local)
+    current = path.read_text(encoding="utf-8")
+    assert uwi_module.confirm_reply(notes, filename=_UWI, expected_content=current, storage=local)
+    assert entries.entry_state_of(path) == after
