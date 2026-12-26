@@ -51,6 +51,15 @@ def test_custom_commands_declare_fast() -> None:
     )
 
 
+def test_custom_commands_run_from_repository_root() -> None:
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    commands = pyproject["tool"]["pyfltr"]["custom-commands"]
+    config = pyfltr.config.config.load_config(config_dir=REPO_ROOT)
+    assert commands
+    split = [name for name in commands if config.values[f"{name}-subproject-aware"] is not False]
+    assert not split, f"[tool.pyfltr]で各コマンドの<name>-subproject-aware = falseを指定する: {split}"
+
+
 def test_custom_command_error_patterns_capture_severity() -> None:
     # JSONL・SARIF・GitHub Actionsの注釈は重大度の無い診断を各自の省略時の値で分類するため、終了コードに影響しない警告
     # と失敗の原因を本文の文言でしか区別できなくなる。 pyfltr: allow-comment(外部制約)

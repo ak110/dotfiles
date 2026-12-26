@@ -36,7 +36,6 @@ DEVELOPMENT_TOOLS = frozenset(
     {
         "actionlint",
         "github:editorconfig-checker/editorconfig-checker",
-        "git-cliff",
         "pinact",
         "shellcheck",
         "shfmt",
