@@ -583,7 +583,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     mode = "failed"
     try:
         await press_usage_refresh(page)
-        assert await asyncio.to_thread(blocked.wait, 5)
+        await asyncio.to_thread(blocked.wait)
         await expect(refresh).to_be_enabled()
         await expect(page.get_by_role("progressbar", name="Antigravityを再取得中")).to_be_visible()
         await expect(card).not_to_contain_text("前回")

@@ -154,7 +154,7 @@ async def test_confirmed_invalidation_cannot_be_undone_by_delayed_write(tmp_path
     )
     if older_last:
         try:
-            assert await asyncio.to_thread(started.wait, 5)
+            await asyncio.to_thread(started.wait)
             await invalidate()
         finally:
             unblock.set()

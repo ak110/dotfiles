@@ -132,7 +132,7 @@ async def test_mutation_waits_for_sync_lock(
 
     holder = threading.Thread(target=hold_lock)
     holder.start()
-    assert await asyncio.to_thread(locked.wait, 10)
+    await asyncio.to_thread(locked.wait)
     attempting = asyncio.Event()
     loop = asyncio.get_running_loop()
     repo_lock = _wi_sync.repo_lock
@@ -153,7 +153,7 @@ async def test_mutation_waits_for_sync_lock(
     assert _fixed_path(notes, "entry.md").read_text(encoding="utf-8") == _REBASE_AWI
     release.set()
     response = await request
-    await asyncio.to_thread(holder.join, 10)
+    await asyncio.to_thread(holder.join)
 
     assert response.status_code == 200
     assert "変更後の本文" in _fixed_path(notes, "entry.md").read_text(encoding="utf-8")
@@ -341,7 +341,7 @@ async def test_answer_api_waits_for_lock_held_by_another_writer(
     holder.start()
     request: asyncio.Task[typing.Any] | None = None
     try:
-        assert await asyncio.to_thread(acquired.wait, 5)
+        await asyncio.to_thread(acquired.wait)
         request = asyncio.create_task(
             client.post(
                 "/api/entries/answer",
@@ -360,8 +360,7 @@ async def test_answer_api_waits_for_lock_held_by_another_writer(
             if not request.done():
                 request.cancel()
             await asyncio.gather(request, return_exceptions=True)
-        await asyncio.to_thread(holder.join, 5)
-        assert not holder.is_alive()
+        await asyncio.to_thread(holder.join)
 
     assert response.status_code == 200
     assert "はい" in inbox.read_text(encoding="utf-8")

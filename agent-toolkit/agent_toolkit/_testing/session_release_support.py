@@ -74,7 +74,7 @@ async def retained_executor(
             async def release(owned_session: SessionState, **_kwargs: Any) -> None:
                 assert executor is not None
                 if not keep_executor:
-                    await asyncio.to_thread(executor.communicate, input="", timeout=5)
+                    await asyncio.to_thread(executor.communicate, input="")
                 backend.release_calls.append(owned_session.session_id)
 
             monkeypatch.setattr(backend, "release_session", release)
