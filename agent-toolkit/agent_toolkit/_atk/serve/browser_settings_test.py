@@ -38,7 +38,7 @@ pytestmark = [pytest.mark.browser]
 
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def _open_setting(row: playwright.async_api.Locator) -> None:

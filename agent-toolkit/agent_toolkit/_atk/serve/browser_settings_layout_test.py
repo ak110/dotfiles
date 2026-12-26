@@ -55,7 +55,7 @@ _LOADING_WATCHED = ":is(summary, legend, label, button, .settings-host-value)"
 
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def _show_group(page: playwright.async_api.Page, group: str) -> playwright.async_api.Locator:
