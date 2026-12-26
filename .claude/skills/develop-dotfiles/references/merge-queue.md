@@ -53,7 +53,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    atk lane land --worktree <記録先>/tree --target-branch develop --base <base> --branch <ブランチ> --branch <ブランチ>
    ```
 
-   検証（CI全体）もこの中で動き、1回で20分ほどかかるので、本書「検証の待ち方」で待つ。
+   検証もこの中で動き、CI全体が要る候補では1回で20分ほどかかるので、本書「検証の待ち方」で待つ。
 
 ### 検証の待ち方
 
@@ -83,9 +83,8 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 先に、落ちた原因になりうるブランチが候補にあるかを差分で見る。
 
 1. 出力とrunから、落ちたジョブと、落ちた試験（またはチェックが指したファイル）の名前を読む。
-2. 候補に入れたブランチごとに`git -C <記録先>/tree diff --name-only <base>...<ブランチのhead>`を見て、次のどちらかを変えたブランチを「関係するブランチ」とする。
-   - 落ちた試験のファイルか、チェックが指したファイル
-   - その試験が確かめる製品のコード
+2. 候補に入れたブランチごとに`git -C <記録先>/tree diff --name-only <base>...<ブランチのhead>`を見る。
+   チェックが指したファイルか、落ちた試験か、その試験が直接・間接に使うもの（`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」の手順1）を変えたブランチを「関係するブランチ」とする。
 3. 関係するブランチの数で分ける。
    - 1本: 再実行で通っても原因の疑いは消えないので、再実行せずに本書「戻す」で戻す。
      残りのブランチで候補を作り直す。
@@ -108,8 +107,8 @@ env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --directory 
 
 1. 合格したら、試験の成否が揺れている。
    取り込む前に記録する。
-   `atk wi grep -F -l --state all --pull <試験の名前>`で、終わったものを含めて同じ試験のAWIを探し、あれば追記し、なければ1件作る。
-   run・試行・コミット、失敗の表示、証拠の所在を書き、原因は判断しない。
+   同じ試験のAWIの探し方と、終わったAWIへの書き方は`agent-toolkit:publish-changes/SKILL.md`「CI失敗の証拠と対処」に従う。
+   原因は判断しない。
    記録したら、同じ候補で`atk lane land`を実行する。
 2. また落ちたら、候補のブランチを前半と後半に分け、前半だけの候補を作って試す。
    前半が入ったら、進んだ`develop`の上で後半を試す。

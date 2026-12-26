@@ -110,7 +110,7 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     changed = Path("agent-toolkit/marker.txt")
     (manifest_root / changed).write_text("新しい配布物", encoding="utf-8")
     git("add", str(changed))
-    git("commit", "-m", "版数を変えずに更新")
+    git("commit", "-m", "バージョンを変えずに更新")
     assert subject.sync_install(manifest_root).changed
     local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3.2"

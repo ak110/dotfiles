@@ -19,7 +19,7 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
 MINIMUM_AGE = datetime.timedelta(days=1)
-"""対象のリポジトリの多くは、公開から1日たった版だけを依存の解決に使う。 pyfltr: allow-comment(外部制約)"""
+"""対象のリポジトリの多くは、公開から1日たったバージョンだけを依存の解決に使う。 pyfltr: allow-comment(外部制約)"""
 FAILURE_REPORT_COUNT = 2
 _FAILURES = "upstream-read-failures.json"
 _STABLE = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:\.post[0-9]+)?")
@@ -88,7 +88,7 @@ def read(package: str, now: datetime.datetime) -> Release | None:
         response.raise_for_status()
         payload = response.json()
     except (OSError, ValueError) as error:
-        raise ReadError(f"{package}の版を読めない: {type(error).__name__}: {error}") from error
+        raise ReadError(f"{package}のバージョンを読めない: {type(error).__name__}: {error}") from error
     return newest(package, payload, now)
 
 
@@ -136,9 +136,9 @@ def _section(name: str, waited: tuple[str, ...], found: Mapping[str, Release | N
         return None
     options = " ".join(f"--wait-release '{value}'" for value in checked)
     return (
-        f"## 追記: 上流の新しい版（{now.astimezone():%Y-%m-%d %H:%M}）\n\n"
-        "1日1回の点検で、待っていたパッケージに、公開から1日以上たった新しい版が見つかった。\n"
-        f"`## {wi_constants.RECHECK_PROCEDURE_HEADING}`の条件を確かめ、届かなければ下のコマンドで次の版を待つ。\n\n"
+        f"## 追記: 上流の新しいバージョン（{now.astimezone():%Y-%m-%d %H:%M}）\n\n"
+        "1日1回の点検で、待っていたパッケージに、公開から1日以上たった新しいバージョンが見つかった。\n"
+        f"`## {wi_constants.RECHECK_PROCEDURE_HEADING}`の条件を確かめ、届かなければ下のコマンドで次のバージョンを待つ。\n\n"
         + "\n".join(rows)
         + f"\n\n```sh\natk wi return-to-inbox {name} {options}\n```\n"
     )
@@ -186,7 +186,7 @@ def check(
     *,
     read_release: Read = read,
 ) -> tuple[list[str], list[str]]:
-    """版を読む間は同期のロックを持たず、書く直前に取り直した本文で、まだ同じ待ちかを確かめ直す。
+    """バージョンを読む間は同期のロックを持たず、書く直前に取り直した本文で、まだ同じ待ちかを確かめ直す。
     pyfltr: allow-comment(判断の理由)
     """
     waiting = _waiting(entries)
@@ -210,5 +210,5 @@ def check(
             if changed:
                 woken.append(path.name)
         if written:
-            mutation.commit(f"process-loop: 上流の版を待つWI{len(written)}件を更新する", written)
+            mutation.commit(f"process-loop: 上流のバージョンを待つWI{len(written)}件を更新する", written)
     return woken, failures

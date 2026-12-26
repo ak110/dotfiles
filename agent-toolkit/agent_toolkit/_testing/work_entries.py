@@ -105,7 +105,7 @@ def _content_number(tree: pathlib.Path, name: str) -> int:
     members = runpy.run_path(str(script))
     if name not in members["SCENARIOS"]:
         raise EntryUnavailable(f"{tree}にシナリオ{name}が無い")
-    # 番号を持つ前の版は、最初の番号と同じ内容を数える。 pyfltr: allow-comment(判断の理由)
+    # 番号を持つ前のバージョンは、最初の番号と同じ内容を数える。 pyfltr: allow-comment(判断の理由)
     return members.get("CONTENT_NUMBERS", {}).get(name, 1)
 
 

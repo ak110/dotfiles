@@ -583,7 +583,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],
     "dotfiles のコミット・プッシュ検査フック": [(_commit_hook_install_fails, 0)],
     "Claude Codeプラグインのインストール": [(_claude_plugins_install_fails, 0)],
-    "Claude Codeプラグインキャッシュの旧版削除": [(_plugin_cache_removal_fails, 0)],
+    "Claude Codeプラグインキャッシュの旧バージョン削除": [(_plugin_cache_removal_fails, 0)],
     "Codex の共有デーモンの再起動": [(_codex_daemon_restart_fails, 0)],
     "Codex 古いセッションの削除": [(_codex_session_prune_start_fails, 1)],
     "Codexプラグインスナップショットの生成": [(_codex_snapshot_write_fails, 1)],
@@ -602,7 +602,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "SendTo ショートカット (Windows)": [(_sendto_shortcut_fails, 1)],
     "メディアリモコン自動起動 (Windows/media_remote)": [(_media_remote_removal_fails, 1)],
     "dotfilesプラグインの反映": [(_dotfiles_plugin_apply_fails, 1), (_dotfiles_plugin_post_apply_fails, 1)],
-    "Git の版の確認 (Linux)": [(_git_version_fails, 0)],
+    "Git のバージョンの確認 (Linux)": [(_git_version_fails, 0)],
     "Git の更新 (Windows)": [(_git_listing_fails, 0)],
     "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)": [
         (_desktop_commander_mcp_settings_missing, 0),

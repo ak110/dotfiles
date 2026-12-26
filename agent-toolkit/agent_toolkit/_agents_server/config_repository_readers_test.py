@@ -72,7 +72,7 @@ def test_repository_format_changes_after_legacy_service_and_writer_finish(tmp_pa
     registry.publish("new", endpoint="new-endpoint", process="new-process")
 
     assert not config_repository_readers.prepare_separated_format()
-    with pytest.raises(ActionableError, match="旧版を使う作業が残っています"):
+    with pytest.raises(ActionableError, match="旧バージョンを使う作業が残っています"):
         config_repository_readers.require_compatible_readers()
     running.remove("new-process")
     assert not config_repository_readers.prepare_separated_format()
@@ -139,7 +139,7 @@ def test_legacy_lease_must_confirm_identity_before_claiming_in_use(tmp_path, mon
     if not same_process and sys.platform == "win32":
         config_repository_readers.require_compatible_readers()
     else:
-        message = "旧版を使う作業が残っています" if same_process else "管理サービスの状態を確認できません"
+        message = "旧バージョンを使う作業が残っています" if same_process else "管理サービスの状態を確認できません"
         with pytest.raises(ActionableError, match=message):
             config_repository_readers.require_compatible_readers()
     assert lease.exists() is (same_process or sys.platform != "win32")

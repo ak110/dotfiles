@@ -696,7 +696,7 @@ def test_digest_shows_failed_background_task_and_foreground_agent_result(
 
 def test_delivery_strips_only_known_leading_notices() -> None:
     resources = message_format.auto_message("案内", source="agent-toolkit", kind="plugin-resources")
-    caller = message_format.auto_message("版", source="agent-toolkit", kind="caller-runtime")
+    caller = message_format.auto_message("バージョン", source="agent-toolkit", kind="caller-runtime")
     literal = f"{caller}\n\n依頼の一部"
     delivery = message_format.auto_message(literal, source="agents-server", kind="delivery")
     prefix = "\n\n".join([caller, resources, resources, caller])
@@ -713,7 +713,7 @@ def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
 ) -> None:
     resources = message_format.auto_message("追送のリソース案内", source="agent-toolkit", kind="plugin-resources")
     if duplicate:
-        caller = message_format.auto_message("委譲元の版", source="agent-toolkit", kind="caller-runtime")
+        caller = message_format.auto_message("委譲元のバージョン", source="agent-toolkit", kind="caller-runtime")
         resources = "\n\n".join([resources, caller, caller])
     follow_up = "追加の作業。" + "全文を保つ本文。" * 300
     texts = [
@@ -778,7 +778,7 @@ def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
     rows = [line for line in document.splitlines() if line.startswith("- 委譲元の")]
     assert rows == ["- 委譲元の依頼: 最初の依頼", f"- 委譲元の追送: {follow_up}"]
     assert "追送のリソース案内" not in document
-    assert "委譲元の版" not in document
+    assert "委譲元のバージョン" not in document
 
 
 def test_conversation_orders_mixed_offsets_by_instant() -> None:

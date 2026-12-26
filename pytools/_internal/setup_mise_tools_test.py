@@ -292,7 +292,7 @@ class TestRunRepairsMissingBinPaths:
         assert force_calls[0]["cwd"] == expected_cwd
         assert mise_stub.calls_for("install")[0]["cwd"] == expected_cwd
         assert force_calls[0]["timeout"] == 600
-        # lockedモードの`install --force <ツール>@<版>`はロックにURLがあっても失敗するため、lockedの環境変数を与えない。
+        # lockedモードの`install --force <ツール>@<バージョン>`はロックにURLがあっても失敗するため、lockedの環境変数を与えない。
         # pyfltr: allow-comment(外部制約)
         assert force_calls[0]["env_overrides"] == _EXPECTED_ENV_OVERRIDES
         commands = [record["args"] for record in mise_stub.records]
@@ -677,4 +677,4 @@ def test_prune_is_skipped_when_selected_versions_are_unknown(
     mise_stub.handlers[("ls", "--current", "--json")] = _completed(returncode=1)
     _setup_mise.update()
     assert not mise_stub.calls_for("prune")
-    assert "使わない版を残した" in caplog.text
+    assert "使わないバージョンを残した" in caplog.text

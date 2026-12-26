@@ -34,7 +34,7 @@ RECORDED_OPERATION_TOOLS = (
     "transfer_ownership",
     *AGENTS_SERVER_OPERATION_TOOLS,
 )
-"""過去の記録と、MCPで担当を操作した版の配布物を使う試行で判定する名前。 pyfltr: allow-comment(判断の理由)"""
+"""過去の記録と、MCPで担当を操作したバージョンの配布物を使う試行で判定する名前。 pyfltr: allow-comment(判断の理由)"""
 _AGENT_COMMANDS = frozenset({"start", "start-submit", "send-message", "kill", "stop", "transfer-ownership"})
 _AGENT_TOOLS = f"Agent|Task|SendMessage|mcp__.*agents_server__(?:{'|'.join(RECORDED_OPERATION_TOOLS)})"
 _AGENT_TOOL = re.compile(_AGENT_TOOLS)

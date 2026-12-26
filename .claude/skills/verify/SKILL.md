@@ -219,7 +219,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
    `<sandbox> run <S> table-diff diff -- <S>/work/table-original.tsv <取得先>`は出力なしで終了コード0になる。
 5. `<sandbox> run <S> table-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/ci/ci-0123456.exec-review.tsv`を足している。
 
-以前の版が作った処理対象WI一覧（`<日>-<名称>.md`）も、手順3と4の操作で保存・取得できる。
+以前のバージョンが作った処理対象WI一覧（`<日>-<名称>.md`）も、手順3と4の操作で保存・取得できる。
 
 ### 設定の取得と変更
 

@@ -134,7 +134,7 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
         output_command=_codex_hook_command("pretooluse"),
         matcher=(
             r"Bash|Edit|Write|exec_command|functions\.exec_command|spawn_agent|"
-            "mcp__agents_server__send_to_user|mcp__agents_server__send_to_user_preflight"
+            "mcp__agents_server__send_to_user"
         ),
     ),
     "PostToolUse": CodexHookProjection(

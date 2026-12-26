@@ -197,7 +197,7 @@ def test_integrate_rejects_unresolvable_registration(
     assert str((directory / "broken.json").resolve()) in stderr and "atk agents show broken" in stderr
 
 
-@pytest.mark.cpu_limit(2.0, reason="旧い版が書いた取り込みの記録を、実Gitと採否の操作の失敗から2回で終える。")
+@pytest.mark.cpu_limit(2.0, reason="旧バージョンが書いた取り込みの記録を、実Gitと採否の操作の失敗から2回で終える。")
 def test_saved_commands_of_old_version_resume_with_the_confirmed_values(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

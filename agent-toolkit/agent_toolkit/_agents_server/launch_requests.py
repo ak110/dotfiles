@@ -94,7 +94,7 @@ LEGACY_PUBLICATION_ROLE = "session-termination"
 """移行前の公開担当の役割名。
 
 オーケストレーターや保存済みの依頼文が渡す名前とパスを`publication`へ解決する。
-解決を外すのは、全ホストが改名後の版へ更新され、改名前のオーケストレーターが稼働していないと確かめた後とする。
+解決を外すのは、全ホストが改名後のバージョンへ更新され、改名前のオーケストレーターが稼働していないと確かめた後とする。
 pyfltr: allow-comment(判断の理由)
 """
 PUBLICATION_ROLE = "publication"

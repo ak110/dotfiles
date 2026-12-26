@@ -34,8 +34,6 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
 
 ## 起動
 
-`atk agents start --role wi-draft-review`で起動する。
-
 `atk agents start --role wi-draft-review -C <対象リポジトリ>`へ`要求の全文`・`原稿`（または`方針`）を渡す。
 
 ## 検収と修正

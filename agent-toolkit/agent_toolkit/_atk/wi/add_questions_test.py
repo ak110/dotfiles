@@ -249,7 +249,7 @@ def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys,
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
-_STATE_QUESTION_REASON = "仕事の環境のdotfilesの版は、仕事の環境へエージェントから接続できないため確かめられない。"
+_STATE_QUESTION_REASON = "仕事の環境のdotfilesのバージョンは、仕事の環境へエージェントから接続できないため確かめられない。"
 
 
 @pytest.mark.parametrize("dry_run", [False, True])

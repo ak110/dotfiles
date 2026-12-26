@@ -163,7 +163,7 @@ def _task_record() -> pathlib.Path:
 
 
 def _task_root() -> pathlib.Path:
-    """作業ツリーや版ごとに変わる置き場所から実行しても、消えない場所を登録する。 pyfltr: allow-comment(判断の理由)"""
+    """作業ツリーやバージョンごとに変わる置き場所から実行しても、消えない場所を登録する。 pyfltr: allow-comment(判断の理由)"""
     if os.environ.get(storage_locations.STORAGE_ROOT_ENV):
         return child_atk.PLUGIN_ROOT
     checkout = service_versions.dotfiles_checkout(storage_locations.process_home())
@@ -327,7 +327,7 @@ def _require_enabled() -> None:
 def foreground(config: serve_config.ServeConfig) -> str | None:
     """サービスではないものが待受のポートを使っていれば、何が使っているかを返す。
 
-    稼働中の記録を残さない前の版は、ポートの応答で見つける。
+    稼働中の記録を残さない前のバージョンは、ポートの応答で見つける。
     Linuxでは、入れ替える前のサービスも記録を残していないため、systemdの状態と合わせて見分ける。
     pyfltr: allow-comment(判断の理由)
     """
@@ -338,7 +338,7 @@ def foreground(config: serve_config.ServeConfig) -> str | None:
         return f"端末で起動したatk serveがポート{config.port}で動いている（PID {server.pid}）"
     if not _answers(config) or (sys.platform != "win32" and _systemctl_active()):
         return None
-    return f"端末で起動した前の版のatk serveか、ほかのプログラムが、ポート{config.port}を使っている"
+    return f"端末で起動した前のバージョンのatk serveか、ほかのプログラムが、ポート{config.port}を使っている"
 
 
 def _reject_foreground(config: serve_config.ServeConfig) -> None:
@@ -396,8 +396,8 @@ def stop() -> Stopped:
 
 
 def restart_for_update() -> bool:
-    """`update-dotfiles`がWindowsで新しい版へ入れ替える。Linuxの入れ替えは、`dotfiles`側のsystemdの設定工程が行う。
-    更新が版を調べている間に、ユーザーが止めたか端末で起動した時は、触れずにFalseを返す。
+    """`update-dotfiles`がWindowsで新しいバージョンへ入れ替える。Linuxの入れ替えは、`dotfiles`側のsystemdの設定工程が行う。
+    更新がバージョンを調べている間に、ユーザーが止めたか端末で起動した時は、触れずにFalseを返す。
     pyfltr: allow-comment(判断の理由)
     """
     config = serve_config.resolve_config()

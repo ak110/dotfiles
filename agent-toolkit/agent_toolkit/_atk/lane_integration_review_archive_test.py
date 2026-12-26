@@ -24,7 +24,7 @@ def test_review_table_is_archived_once_only_when_wis_are_processed(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("実装", encoding="utf-8")
     head = git_repository.commit_all(worktree, "feat: 実装")
-    table = locations.working_plans_root() / f"wi-{record['initial_head'][:12]}-20261023-000000-001.exec-review.tsv"
+    table = locations.working_plans_root() / f"wi-{head[:12]}-20261023-000000-001.exec-review.tsv"
     table.parent.mkdir(parents=True, exist_ok=True)
     original = b"review table\n"
     table.write_bytes(original)

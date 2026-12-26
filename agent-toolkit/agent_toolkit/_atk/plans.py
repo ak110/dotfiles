@@ -11,11 +11,10 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_commit as _plans_commit
-from agent_toolkit._atk import plans_wi_review as _plans_wi_review
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._plan import locations as _plan_file
-from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT, WI_REVIEW_TABLE_NAME_FORMAT
+from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT, WI_REVIEW_TABLE_NAME_FORMAT, is_wi_review_name
 
 
 def build_parser(parser) -> None:
@@ -53,7 +52,7 @@ def build_parser(parser) -> None:
 def _is_working_record(path: pathlib.Path) -> bool:
     if path.is_symlink() or not path.is_file():
         return False
-    if _plans_wi_review.is_wi_review_name(path.name):
+    if is_wi_review_name(path.name):
         return True
     try:
         _plans_bundle.validate_record_path(path.name)

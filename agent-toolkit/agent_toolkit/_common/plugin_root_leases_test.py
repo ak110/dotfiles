@@ -263,7 +263,7 @@ def test_sweep_keeps_locks_while_legacy_server_may_hold_them(tmp_path):
         subject.file_lock.acquire_lock(legacy, blocking=False)
         try:
             with pytest.raises(OSError), subject.plugin_root_lock(area, blocking=False):
-                pytest.fail("変更前の版が保持するロックとは別に排他を取得した")
+                pytest.fail("変更前のバージョンが保持するロックとは別に排他を取得した")
         finally:
             subject.file_lock.release_lock(legacy)
 

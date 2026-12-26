@@ -399,7 +399,7 @@ def test_update_result_keeps_why_the_versions_could_not_be_read_before_it(
         repo, attempted=set(), run=run, command="fixture-update", version_probe=lambda *_args: probes.pop(0)
     )
     assert result.status == ("failed" if exit_code else "updated")
-    assert "更新前の照合の失敗" in result.reason and "版の照合: 一致" in result.reason
+    assert "更新前の照合の失敗" in result.reason and "バージョンの照合: 一致" in result.reason
 
 
 def test_versions_are_read_again_while_a_service_is_being_replaced(
@@ -420,7 +420,7 @@ def test_updater_exit_and_failed_post_probe_remain_distinct(tmp_path: pathlib.Pa
     probes = iter(
         [
             _mismatch(),
-            dotfiles_update._VersionResult("error", 1, "合成した版照合の失敗"),  # noqa: SLF001
+            dotfiles_update._VersionResult("error", 1, "合成したバージョン照合の失敗"),  # noqa: SLF001
         ]
     )
 
@@ -444,7 +444,7 @@ def test_updater_exit_and_failed_post_probe_remain_distinct(tmp_path: pathlib.Pa
     )
     assert calls == ["fixture-update"]
     assert result.status == "updated" and result.exit_code == 0
-    assert result.versions_exit_code == 1 and "合成した版照合の失敗" in result.reason
+    assert result.versions_exit_code == 1 and "合成したバージョン照合の失敗" in result.reason
     assert "・一致" not in result.reason
 
 

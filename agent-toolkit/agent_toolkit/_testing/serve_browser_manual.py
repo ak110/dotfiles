@@ -80,7 +80,7 @@ _BROWSER_SUPPORT_MODULE = "agent_toolkit._testing.serve_browser_manual"
 def _other_checkout(cwd: Path) -> Path | None:
     """作業ツリーと別の場所の`agent_toolkit`を読み込んでいれば、その場所を返す。
 
-    `PYTHONPATH`が導入済みの版を指していると、作業ツリーでなく変更前の画面を配信する。
+    `PYTHONPATH`が導入済みのバージョンを指していると、作業ツリーでなく変更前の画面を配信する。
     pyfltr: allow-comment(判断の理由)
     """
     loaded = Path(__file__).resolve().parents[1]
@@ -97,7 +97,7 @@ def _manual_browser_main(argv: list[str]) -> int:
     split = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:split])
     if (loaded := _other_checkout(Path.cwd())) is not None:
-        parser.error(f"作業ツリーと別の版を読み込んでいる: {loaded}。`env -u PYTHONPATH uv run ...`で起動し直す")
+        parser.error(f"作業ツリーと別のバージョンを読み込んでいる: {loaded}。`env -u PYTHONPATH uv run ...`で起動し直す")
     root = args.root.resolve()
     marker = root / ".manual-cli"
     if args.mode == "atk":

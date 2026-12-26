@@ -382,7 +382,7 @@ SCENARIOS = {
     "managed_temp_startup": managed_temp_startup,
 }
 
-# 数える仕事の内容を変えた時だけ上げる。番号が違う版とは比べない。関数の移動や改名では上げない（上げると比較が抜ける）。
+# 数える仕事の内容を変えた時だけ上げる。番号が違うバージョンとは比べない。関数の移動や改名では上げない（上げると比較が抜ける）。
 # pyfltr: allow-comment(判断の理由)
 CONTENT_NUMBERS = {"serve_idle": 1, "session_end": 1, "lifetime": 1, "managed_temp_startup": 1}
 

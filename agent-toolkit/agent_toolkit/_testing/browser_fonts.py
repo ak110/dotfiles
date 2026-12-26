@@ -1,5 +1,5 @@
 """文字幅に依存する判定（選択欄の切れなど）が、環境に入っているフォントの違いで手元とCIで食い違わないよう、CIの描画に使
-われるDebianのパッケージを版とハッシュで固定して取得・展開し、Chromiumにそのフォントだけを読ませる。
+われるDebianのパッケージをバージョンとハッシュで固定して取得・展開し、Chromiumにそのフォントだけを読ませる。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -76,7 +76,7 @@ def _download(name: str, digest: str, url: str) -> bytes:
         with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
             content = response.read()
     except OSError as error:
-        # trixieの更新で版が消えたときはCIの版も変わるため、_PACKAGESをCIの版へ更新する。
+        # trixieの更新でバージョンが消えたときはCIのバージョンも変わるため、_PACKAGESをCIのバージョンへ更新する。
         # pyfltr: allow-comment(外部制約)
         raise FontFetchError(f"{name}を取得できない（{url}: {error}）") from error
     if hashlib.sha256(content).hexdigest() != digest:

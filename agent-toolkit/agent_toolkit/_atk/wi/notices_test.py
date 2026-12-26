@@ -1,0 +1,167 @@
+import datetime
+import os
+import pathlib
+import subprocess
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk import run_skill_state
+from agent_toolkit._atk.loop import periodic_commands
+from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
+from agent_toolkit._atk.wi import attachments, frontmatter, layout, notices, uwi_thread
+from agent_toolkit._common import session_review
+from agent_toolkit._testing import git_repository
+
+_REPO = "github.com/example/first"
+_OTHER = "github.com/example/second"
+_ZONE = datetime.datetime(2026, 12, 25, 12, tzinfo=datetime.UTC).astimezone().tzinfo
+_YESTERDAY = datetime.datetime(2026, 12, 25, 12, tzinfo=_ZONE)
+_MORNING = datetime.datetime(2026, 12, 26, 5, 10, tzinfo=_ZONE)
+_MINUTE = datetime.timedelta(minutes=1)
+_GIF = b"GIF89a" + bytes(20) + b";"
+
+
+@pytest.fixture(name="notes")
+def _notes(monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    path = pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"])
+    git_repository.init_repository(path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    for name in (run_skill_state.RUN_ID_ENV, session_review.BATCH_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(state_file, "is_running", lambda _directory: True)
+    monkeypatch.setattr(publication_scope, "publishing_place", lambda: True)
+    return path
+
+
+def _add(directory: pathlib.Path, body: str, *args: str, repo: str = _REPO, at: datetime.datetime = _YESTERDAY) -> int:
+    directory.mkdir(exist_ok=True)
+    source = directory / "body.md"
+    source.write_text(body, encoding="utf-8")
+    command = ["wi", "add", "--type=uwi", "--question-type=report", "--source=test", f"--target-repo={repo}"]
+    with pytest.raises(SystemExit) as stopped:
+        atk.main([*command, *args, f"--body-file={source}"], home=directory, now=at)
+    return int(stopped.value.code or 0)
+
+
+def _delivered(notes: pathlib.Path) -> list[tuple[dict[str, object], uwi_thread.Thread]]:
+    result = []
+    for path in sorted(layout.iter_entry_paths(notes)):
+        parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+        assert parsed is not None
+        result.append((parsed[0], uwi_thread.parse(parsed[1])))
+    return result
+
+
+def _held(notes: pathlib.Path) -> list[pathlib.Path]:
+    return sorted((notes / notices.DIRECTORY).glob("*.md"))
+
+
+def test_notices_of_a_day_arrive_as_one(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    assert _add(tmp_path / "1", "# 報告: 調べた結果\n\n差はなかった。", "--notice=findings", at=_YESTERDAY - _MINUTE) == 0
+    assert _add(tmp_path / "2", "# 報告: 並びを変えた\n\n## 変更\n\n新しい順です。\n\n### 詳細\n\n```\n# そのまま\n```") == 0
+    assert (
+        _add(
+            tmp_path / "3",
+            "# 報告: 更新してください\n\nメニューから更新します。",
+            "--notice=action",
+            repo=_OTHER,
+            at=_YESTERDAY + _MINUTE,
+        )
+        == 0
+    )
+    assert not _delivered(notes)
+    assert notices.deliver(notes, _YESTERDAY.replace(hour=23)) is None
+
+    name = notices.deliver(notes, _MORNING)
+    ((data, thread),) = _delivered(notes)
+    assert name is not None and name.startswith("20261226-050000-")
+    assert (data["type"], data["state"], data["question_type"], data["target_repo"]) == ("uwi", "inbox", "report", _REPO)
+    assert thread.title == "報告: 12月26日のお知らせ（first、second）"
+    assert thread.posts[0].body.strip() == (
+        "# 行ってほしい操作\n\n## second: 更新してください\n\nメニューから更新します。\n\n"
+        "# first\n\n## 並びを変えた\n\n### 変更\n\n新しい順です。\n\n#### 詳細\n\n```\n# そのまま\n```\n\n"
+        "# 調べた結果など\n\n## first: 調べた結果\n\n差はなかった。"
+    )
+    assert not _held(notes)
+    status = subprocess.run(["git", "status", "--short"], cwd=notes, capture_output=True, text=True, check=True)
+    assert not status.stdout
+
+
+def test_a_day_gets_no_second_notice(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    _add(tmp_path / "1", "# 報告: 先に届いた分\n\n本文")
+    assert notices.deliver(notes, _MORNING) is not None
+    _add(tmp_path / "2", "# 報告: 遅れて届いた分\n\n本文")
+    _add(tmp_path / "3", "# 報告: 配った後の分\n\n本文", at=_MORNING)
+    assert notices.deliver(notes, _MORNING + datetime.timedelta(minutes=30)) is None
+    assert notices.deliver(notes, _MORNING + datetime.timedelta(days=1)) is not None
+    body = _delivered(notes)[-1][1].posts[0].body
+    assert "遅れて届いた分" in body and "配った後の分" in body
+    assert notices.deliver(notes, _MORNING + datetime.timedelta(days=2)) is None
+
+
+def test_another_place_delivers_only_what_the_publishing_place_missed(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(publication_scope, "publishing_place", lambda: False)
+    _add(tmp_path / "1", "# 報告: 変更\n\n本文")
+    assert notices.deliver(notes, _MORNING) is None
+    _add(tmp_path / "2", "# 報告: 次の日の変更\n\n本文", at=_MORNING)
+    assert notices.deliver(notes, _MORNING + datetime.timedelta(days=1)) is not None
+    assert not _held(notes)
+
+
+def test_stopping_place_leaves_nothing_behind(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    _add(tmp_path / "1", "# 報告: 止める前の変更\n\n本文")
+    assert notices.deliver(notes, _YESTERDAY + _MINUTE, stopping=True) is not None
+    assert not _held(notes)
+    drain.request(state_file.supervisor_directory(), _YESTERDAY.timestamp(), [])
+    _add(tmp_path / "2", "# 報告: 止めている間の変更\n\n本文", at=_YESTERDAY + 2 * _MINUTE)
+    assert len(_delivered(notes)) == 2 and not _held(notes)
+
+
+def test_images_with_the_same_name_reach_the_reader(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    for name, repo in (("1", _REPO), ("2", _OTHER)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "after.gif").write_bytes(_GIF)
+        assert _add(tmp_path / name, f"# 報告: 見た目{name}\n\n変更後: attachment:after.gif", repo=repo) == 0
+    filename = notices.deliver(notes, _MORNING)
+    assert filename is not None
+    assert [path.name for path in attachments.paths(notes, filename)] == ["1-after.gif", "2-after.gif"]
+    body = _delivered(notes)[0][1].posts[0].body
+    assert "attachment:1-after.gif" in body and "attachment:2-after.gif" in body
+    assert [path.name for path in (notes / "attachments").iterdir() if any(path.iterdir())] == [filename.removesuffix(".md")]
+
+
+def test_images_over_the_limit_do_not_stop_the_notice(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "1").mkdir()
+    (tmp_path / "1/after.gif").write_bytes(_GIF)
+    _add(tmp_path / "1", "# 報告: 見た目\n\n変更後: attachment:after.gif")
+    monkeypatch.setitem(attachments.SCREEN_LIMITS, "item", 10)
+    filename = notices.deliver(notes, _MORNING)
+    assert filename is not None and not attachments.paths(notes, filename)
+    assert "after.gif（容量の上限のため省略" in _delivered(notes)[0][1].posts[0].body
+
+
+@pytest.mark.parametrize("reason", ["now", "no-loop", "person", "run-skill"])
+def test_what_cannot_wait_arrives_at_once(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    if reason == "no-loop":
+        monkeypatch.setattr(state_file, "is_running", lambda _directory: False)
+    if reason == "person":
+        for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+            monkeypatch.delenv(name, raising=False)
+    if reason == "run-skill":
+        monkeypatch.setenv(run_skill_state.RUN_ID_ENV, "run-1")
+    assert _add(tmp_path / "1", "# 報告: 使えなくなる\n\n本文", *(["--notice=now"] if reason == "now" else [])) == 0
+    assert len(_delivered(notes)) == 1 and not _held(notes)
+
+
+def test_the_periodic_job_delivers(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    _add(tmp_path / "1", "# 報告: 変更\n\n本文")
+    context = periodic_commands.Context(tmp_path, "sup", 0.0, _MORNING.timestamp(), notes)
+    assert not periodic_commands.execute("notices", context).handoff
+    assert len(_delivered(notes)) == 1

@@ -36,8 +36,8 @@ def is_distributed(path: pathlib.PurePath) -> bool:
 def generation(plugin_root: pathlib.Path) -> str:
     """フック・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのフ
     ァイルを比べる。
-    版番号は含めない。
-    公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。
+    バージョン番号は含めない。
+    公開のたびにバージョンだけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。
     pyfltr: allow-comment(判断の理由)
     """
     files = sorted(
@@ -94,7 +94,7 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
 def serving_root(launched: pathlib.Path) -> pathlib.Path:
     """`atk serve`が動く場所を返す。
 
-    本モジュールより前の版の配布物は、稼働中の世代を答えられず、`update-dotfiles`が反映を確かめられない。
+    本モジュールより前のバージョンの配布物は、稼働中の世代を答えられず、`update-dotfiles`が反映を確かめられない。
     作業ツリーが先に新しくなり、公開中の配布物がまだ古い間は、起動した場所のまま動かす。
     pyfltr: allow-comment(判断の理由)
     """
@@ -109,7 +109,7 @@ def is_released(plugin_root: pathlib.Path) -> bool:
 
 
 def serving_generation(plugin_root: pathlib.Path) -> str:
-    """`atk serve`が稼働中の版として答え、`update-dotfiles`が照合する値を返す。
+    """`atk serve`が稼働中のバージョンとして答え、`update-dotfiles`が照合する値を返す。
 
     中身が配布物と同じでも、作業ツリーから動く間は次の更新で混ざるため、別の値にする。
     pyfltr: allow-comment(判断の理由)

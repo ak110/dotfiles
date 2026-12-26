@@ -97,7 +97,7 @@ _INSTALLED_PYTHONS = json.dumps(
 
 
 class _RemoteHost:
-    """昇格したSSHのセッションのWindowsでは、マイナー版（`3.15`）の指定はジャンクションをたどれずに失敗し、導入済みのパッチ版
+    """昇格したSSHのセッションのWindowsでは、マイナーバージョン（`3.15`）の指定はジャンクションをたどれずに失敗し、導入済みのパッチバージョン
     の指定だけが起動する（2026-11-19、sthenoで観測）。 pyfltr: allow-comment(外部制約)
     """
 

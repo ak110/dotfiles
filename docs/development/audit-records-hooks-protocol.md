@@ -39,7 +39,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 実行中の配送と失敗記録は、`AGENT_TOOLKIT_STORAGE_ROOT`に空の専用ディレクトリを指定して観測する（`XDG_STATE_HOME`だけを付け替えるとフックが隔離の混在として拒否する）。
 その際、候補の`agent-toolkit/hooks/hooks.json`の`PreToolUse`・`PostToolUse`・`PostToolUseFailure`・`UserPromptSubmit`・`Stop`の登録を専用設定へ足す。
 足した登録の`${CLAUDE_PLUGIN_ROOT}`は、候補の`agent-toolkit`の絶対パスに置き換える。
-観測用のコマンドは、各イベントで候補フックとは別の登録として残し、候補版の5イベントと同時に動かす。
+観測用のコマンドは、各イベントで候補フックとは別の登録として残し、候補のバージョンの5イベントと同時に動かす。
 5秒後に終了1の`<D>/pytest sample_test.py`を背景で、12秒後に終了0の`<D>/hold`を前景で順に起動させてターンを終え、`queued_command`の`origin.kind`と、`Stop`後のセッション状態で`verification_bugfix`が親の記録に残ることを確かめる。
 
 ## agent-basics/skills/agent-hook-design/references/hook-implementation.md：組織向け設定：2026年11月15日

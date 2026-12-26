@@ -81,7 +81,8 @@ class SharedCopy:
     registered: datetime.date
 
 
-# 端末ごとの設定だった旧版の端末は、共有設定を保存する時にこのキーを消す。公開担当の端末が控えを持ち、消えたら共有設定へ戻す。
+# 端末ごとの設定だった旧バージョンの端末は、共有設定を保存する時にこのキーを消す。
+# 公開担当の端末が控えを持ち、消えたら共有設定へ戻す。
 # 既定値と同じ値も書き、「消された」と「既定値を選んだ」を区別する。
 # pyfltr: allow-comment(判断の理由)
 SHARED_COPY = SharedCopy(WEEKLY_FLAG_KEYS, datetime.date(2026, 12, 25))
@@ -90,7 +91,7 @@ PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 
 SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING, "serve_auth", *env_values.GEMINI_KEYS)
 
-# 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。
+# 廃止したキーを実装している旧バージョンのSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。
 # pyfltr: allow-comment(判断の理由)
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 

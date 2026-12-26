@@ -557,7 +557,7 @@ def test_hook_cannot_adopt_preexisting_worktree(
         json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [{"type": "command", "command": command}]}]}}),
         encoding="utf-8",
     )
-    git_repository.commit_all(repo, "ユーザーの開始版とフック設定")
+    git_repository.commit_all(repo, "ユーザーの開始バージョンとフック設定")
     mode = ("--detach",) if returned == "other-detached" else ("-b", "other-owner")
     git_repository.run_git(repo, "worktree", "add", *mode, str(other))
     for tree in (repo, other):

@@ -32,7 +32,7 @@ def commit_plan(
     lock_timeout: float | None = None,
     skip_push: bool = False,
 ) -> RecordCommit | plans_wi_review.ArchivedReview:
-    """処理対象WI一覧（`dd-<名称>.md`）は新しく作らないが、以前の版で作った一覧を使う途中のレーンが取り込みまで進める
+    """処理対象WI一覧（`dd-<名称>.md`）は新しく作らないが、以前のバージョンで作った一覧を使う途中のレーンが取り込みまで進める
     よう、CI対応の表と同じ手順で保存する。 pyfltr: allow-comment(判断の理由)
     """
     if _bundle_kinds.EXEC_REVIEW.matches(plan_file) and (

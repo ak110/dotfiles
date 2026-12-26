@@ -141,7 +141,7 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 
 計画（処理対象WI一覧）は新しく作らない。
 保存済みの計画は`atk serve`の表示と、振り返り・費用の集計の対象WIの特定だけに使い、構造チェックの対象にしない。
-以前の版で作った計画が作業先に残る環境のため、`atk wi-processing-lists`の`commit`と`checkout`は中身を解析せずに運ぶ。
+以前のバージョンで作った計画が作業先に残る環境のため、`atk wi-processing-lists`の`commit`と`checkout`は中身を解析せずに運ぶ。
 
 ## atk serveの静的資産
 

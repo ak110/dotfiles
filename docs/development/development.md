@@ -33,7 +33,7 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 | `make format` | 整形・軽量lint・自動修正 |
 | `make test` | 全チェック実行（コミット可否判定） |
 | `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、コンテナー内での依存導入の検証、Rustのチェックと試験。Pythonのチェックは含まないため、続けて`make test`を実行する |
-| `make update-lint-tools` | textlint・markdownlint・oxlintと規則の版を更新し、新しい指摘の有無を確認 |
+| `make update-lint-tools` | textlint・markdownlint・oxlintと規則のバージョンを更新し、新しい指摘の有無を確認 |
 | `make update-mise-locks` | リポジトリ用と配布用のmiseのロックファイルを更新 |
 | `make update-actions` | GitHub Actionsのハッシュピン更新（pinact経由） |
 
@@ -108,8 +108,8 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 
 - ロックファイル尊重: Python依存は`Makefile`とCIが常時有効化する`UV_FROZEN=1`により、`uv.lock`を再resolveせず使用する。
   mise管理ツールはルートと配布用設定に対応する2つの`mise.lock`を優先する。
-  textlint・markdownlint・oxlintは`pnpm-lock.yaml`の版を使い、`pnpm-workspace.yaml`の設定がチェックの起動時に導入をそろえる
-- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`、mise管理ツールは`mise.toml`の`minimum_release_age`、lintツールは`pnpm-workspace.yaml`の`minimumReleaseAge`が定める期間を公開から経た版だけを採用する
+  textlint・markdownlint・oxlintは`pnpm-lock.yaml`のバージョンを使い、`pnpm-workspace.yaml`の設定がチェックの起動時に導入をそろえる
+- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`、mise管理ツールは`mise.toml`の`minimum_release_age`、lintツールは`pnpm-workspace.yaml`の`minimumReleaseAge`が定める期間を過ぎたものだけを採用する
 - ピン留め運用: GitHub Actionsはコミットハッシュで固定し、pinactで更新を管理する
 - 脆弱性検知: dotfilesは実行可能なコマンドラインツール群を配布するため、依存がエンドユーザーの実行環境へ
   波及する。
@@ -187,8 +187,6 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 `master`のブランチルールセットは`master-release-pr`という固定名の1件だけを使い、bypass主体を空にし、PR経由の更新、会話スレッドの解決、最新の`master`を含む必須チェック、削除禁止および強制プッシュ禁止を設定する。
 必須チェックは`common-checks / required / result`、`plugin-version`、`Dependency Review`の3つとする。
 今の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む。
-`common-checks.yaml`が`master`に入るまでは、前の名前が並んでいるのが正しい。
-切り替えは、`.claude/skills/release-dotfiles/SKILL.md`「`rust/`のバイナリの公開と必須チェックを切り替える最初の便」に当たる便だけで行い、ほかの時に合わせない（早く変えると、新しい名前のチェックを出さないPRがマージできなくなる）。
 
 1. ルールセット一覧には個別ref条件が含まれないため、同名候補の完全なIDを取得した後に個別GETで対象リポジトリ、ブランチルールセットおよび`refs/heads/master`を確認する。
    候補が0件なら作成し、1件なら完全IDへPUTし、複数件・取得失敗・対象不一致なら設定を変えない。

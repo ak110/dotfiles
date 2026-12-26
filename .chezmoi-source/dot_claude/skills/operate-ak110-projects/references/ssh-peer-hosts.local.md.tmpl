@@ -24,10 +24,6 @@
 - {{ . }}（{{ $target.os }}）: `ssh {{ $target.user }}@{{ . }}`
 {{- end }}
 
-{{ if has "circe" $peers -}}
-週次のメタ分析（`review-session`の`meta`）では、発話数の集計にcirceも含める。
-
-{{ end -}}
 {{ if $hasStheno -}}
 sthenoではUAC昇格と認証境界による権限破損・ハングを防ぐため次の手段を使い分ける。
 

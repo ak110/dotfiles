@@ -331,7 +331,7 @@ def test_post_apply_update_continues_with_new_warmup_version(
     ("before", "case"),
     [
         ({"installed": []}, "未導入"),
-        (_installed_state(version="1.2.2"), "版数不一致"),
+        (_installed_state(version="1.2.2"), "バージョン不一致"),
     ],
 )
 def test_reinstalls_when_state_requires_it(

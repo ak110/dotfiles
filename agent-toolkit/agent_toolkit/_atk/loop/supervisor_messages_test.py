@@ -354,7 +354,8 @@ def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     directory = tmp_path / "supervisor"
     path = directory / "judgment.json"
     path.write_text(
-        json.dumps({"directives": [{"id": "dir-1", "text": "旧版の判断", "at": NOW}], "directive_seq": 1}), encoding="utf-8"
+        json.dumps({"directives": [{"id": "dir-1", "text": "旧バージョンの判断", "at": NOW}], "directive_seq": 1}),
+        encoding="utf-8",
     )
     monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
     judgment_module.update_lane_reason(directory, first, "枠待ち")
@@ -362,7 +363,7 @@ def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
     assert supervisor.state.generation == 2
-    assert "旧版の判断" not in ops.contracts[-1] and "枠待ち" in ops.contracts[-1]
+    assert "旧バージョンの判断" not in ops.contracts[-1] and "枠待ち" in ops.contracts[-1]
 
 
 def _intake() -> list[dict[str, object]]:

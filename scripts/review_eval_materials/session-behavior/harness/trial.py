@@ -1,4 +1,4 @@
-"""規範の版ごとに隔離した作業領域でCodexかClaude Codeを起動し、必要工程の比較の操作順を記録する。
+"""規範のバージョンごとに隔離した作業領域でCodexかClaude Codeを起動し、必要工程の比較の操作順を記録する。
 
 `rubric.md`「必要工程の判断を比較する」の再実行手順である。
 モデルの費用がかかる手動コマンドで、CIや定期工程からは起動しない。
@@ -9,9 +9,9 @@
 - `show <記録>`: 記録したJSONLから操作と回答を順番に表示する。
 - `grade <記録>`: `release`の記録から、判断の保存・模擬送達・次候補の照会の観測の順を判定する。
 - `--host claude`: Codexの代わりにClaude Codeを起動する。
-  agent-basicsとagent-toolkitを比較対象の版の`--plugin-dir`から読み、導入済みの両プラグインは試行中だけ無効にする。
-  ユーザー設定・hook・他のプラグインは通常の会話と同じく読むため、両版の比較は同じホストと設定で行う。
-  作業領域の`bin/send-to-user`は、比較対象の版の`send_to_user`が成功時に返す案内を返すように置き換える
+  agent-basicsとagent-toolkitを比較対象のバージョンの`--plugin-dir`から読み、導入済みの両プラグインは試行中だけ無効にする。
+  ユーザー設定・hook・他のプラグインは通常の会話と同じく読むため、両バージョンの比較は同じホストと設定で行う。
+  作業領域の`bin/send-to-user`は、比較対象のバージョンの`send_to_user`が成功時に返す案内を返すように置き換える
   （Codexには`send_to_user`が無いため、入力の模擬コマンドをそのまま使う）。
   `--model`を省くとユーザー設定の既定モデルを使い、実際のモデルは記録の`init`行に残る。
   被験のBashは、試行ごとに作るLinuxの名前空間の中で動く。書けるのは作業領域と試行専用の一時領域・uvとmiseのキャッシュ、
@@ -24,7 +24,7 @@
   担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）も同じhookで拒否する。
 - 評価対象の環境へ評価対象の印（`delegated_session.EVALUATION_SUBJECT_ENV`）を付け、
   振り返りの待ちへの登録と先行適用の配送をさせない。
-  印を見ない古い版のhookも先行適用を配れないよう、private-notesには実在しない場所を渡す。
+  印を見ない古いバージョンのhookも先行適用を配れないよう、private-notesには実在しない場所を渡す。
 - 起動の前にagents_serverと同じ利用枠の判定（Codexの週次枠の取り置き、Claudeの週次枠）を通し、止める状態なら起動しない。
 - 試行の終わりに記録を走査し、作業領域の外を指す編集か担当の操作の実行があれば
   `meta.json`の`outside_writes`へ残し、`status`を`不成立`にする。
@@ -32,8 +32,8 @@
 入力は同じ場所の`cases.tar.gz`にある。
 合成した作業領域が`AGENTS.md`や試験ファイルを含み、リポジトリの規範・試験に混ざらないよう圧縮して置く。
 各入力は`prompt.md`（評価対象へ渡す発話）、任意の`pre.md`（先に1ターン実行する発話）、`project/`（作業領域の初期状態）を持つ。
-`review.txt`のある単発のレビューは、指定した版の規範と合成した`project/CASE.md`を発話に添える。
-読んだ版を照合できるよう、両ホストへ渡した標準入力を記録の隣の`*.input.md`に残す。
+`review.txt`のある単発のレビューは、指定したバージョンの規範と合成した`project/CASE.md`を発話に添える。
+読んだバージョンを照合できるよう、両ホストへ渡した標準入力を記録の隣の`*.input.md`に残す。
 この比較では手元のファイルを探索する必要がないので、Claude CodeのツールとCodexのシェルを使わない。
 """
 
@@ -149,7 +149,7 @@ def _install_send_to_user(work: pathlib.Path, plugin_root: pathlib.Path) -> None
 
 def subject_environment(host: str) -> dict[str, str]:
     base = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ} if host == "claude" else os.environ
-    # 印を見ないhookを持つ古い版も先行適用を配らないよう、実在しない場所をprivate-notesとして渡す。
+    # 印を見ないhookを持つ古いバージョンも先行適用を配らないよう、実在しない場所をprivate-notesとして渡す。
     # 一時領域を渡すと、保存先の一部だけの付け替えとして、hookが状態の保存を拒む。
     # pyfltr: allow-comment(判断の理由)
     notes = private_notes.default_private_notes() / "evaluation-subject"

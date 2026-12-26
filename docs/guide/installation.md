@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claud
 ## 更新する
 
 `update-dotfiles`を実行する。
-開いているセッションは更新前のプラグインで動き続けるため、新しいセッションから新しい版になる。
+開いているセッションは更新前のプラグインで動き続けるため、新しいセッションから新しいバージョンになる。
 失敗の原因と次の操作は`update-dotfiles logs`で確かめる。
 Codexのセッションの中から実行すると別のジョブになり、結果は`update-dotfiles job`（別の端末からは`update-dotfiles job <UUID>`）で見る。
 
@@ -69,7 +69,7 @@ GitHubのトークンを`GITHUB_TOKEN`に設定する。
 
 ### 「時間内に終わらないため更新を見送ったツール」と出る
 
-今の版のまま使え、次の`update-dotfiles`で更新される。
+今のバージョンのまま使え、次の`update-dotfiles`で更新される。
 
 ### WindowsでClaude CodeかCodexの更新が延期される
 
@@ -83,7 +83,7 @@ GitHubのトークンを`GITHUB_TOKEN`に設定する。
 
 ### dotfilesを使わない端末で廃止したスキルが起動する
 
-昔の版が置いた規範を消す。
+昔のバージョンが置いた規範を消す。
 Linuxでは次を実行し、Windowsでは同じ3つのフォルダーを消す。
 
 ```bash

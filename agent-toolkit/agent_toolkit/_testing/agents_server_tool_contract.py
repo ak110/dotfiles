@@ -63,18 +63,6 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         },
         "output_schema": {"additionalProperties": True, "title": "send_to_userDictOutput", "type": "object"},
     },
-    "send_to_user_preflight": {
-        "annotations": {"read_only_hint": True},
-        "input_schema": {
-            "properties": {
-                "checked": {"default": False, "type": "boolean"},
-                "draft": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
-                "ready": {"default": False, "type": "boolean"},
-            },
-            "type": "object",
-        },
-        "output_schema": {"additionalProperties": True, "title": "send_to_user_preflightDictOutput", "type": "object"},
-    },
 }
 
 EXPECTED_TOOL_NAMES = frozenset(EXPECTED_TOOL_SCHEMAS)

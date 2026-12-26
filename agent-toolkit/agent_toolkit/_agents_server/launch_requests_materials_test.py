@@ -85,7 +85,7 @@ async def test_reader_fit_starts_with_any_wording_and_delivers_it(
     for path in artifacts:
         path.write_text("現行本文\n", encoding="utf-8")
     patch = tmp_path / "今回の 差分.patch"
-    patch.write_text("別の版の差分\n", encoding="utf-8")
+    patch.write_text("別のバージョンの差分\n", encoding="utf-8")
     params |= {"成果物": json.dumps([str(path) for path in artifacts]), "レビュー種別": "2回目の再レビュー"}
     params.pop("比較資料", None)
     comparison = {

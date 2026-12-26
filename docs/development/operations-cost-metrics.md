@@ -48,14 +48,14 @@ GitHub Actionsでは初回試行のコミット、失敗ジョブとステップ
 
 `cost-metrics-mcp-tool-call` は、週・ツール・サーバーのバージョンごとに結果別件数と所要の中央値・95パーセンタイルを返す。
 MCPの呼び出しと、`atk agents`のCLIからの同じツールの呼び出しを合わせて数える（元の記録では`transport`が`mcp`と`cli`に分かれる）。
-CLIの呼び出しを数え始めた版より前とは、件数をそのまま比べない。
-`--only mcp` の `cost-metrics-mcp-period` は、指定期間全体のツール・版別の値を返す。
+CLIの呼び出しを数え始めたバージョンより前とは、件数をそのまま比べない。
+`--only mcp` の `cost-metrics-mcp-period` は、指定期間全体のツール・バージョン別の値を返す。
 期間内の個々の計測値から所要の統計を求め、計測件数を `latency_count` で示す。
 所要の計測値がなければ中央値・p95は `null` になる。
 期間の先頭や記録の欠けは `cost-metrics-coverage` で別に確かめる。
 MCPは下限を含み上限を含まないため、連続する2期の比較では前期の上限と当期の下限を同じ日時にする。
 `input_errors` は入力不正の種類別件数（`unknown_tool`・`missing_required`・`type_mismatch`・`other`。種類を記録する前の行は数えない）、`calls_with_ignored_fields` は宣言外の引数をSDKが捨てた呼び出しの件数である。
-`start`が入力を拒否した呼び出しは、必須入力の欠落を`missing_required`、`label`の形式違反を`type_mismatch`、それ以外を`other`に数える（この区分より前の版はすべて`other`）ため、版をまたいで比べるときは種類の合計と入力エラー率で比べる。
+`start`が入力を拒否した呼び出しは、必須入力の欠落を`missing_required`、`label`の形式違反を`type_mismatch`、それ以外を`other`に数える（この区分より前のバージョンはすべて`other`）ため、バージョンをまたいで比べるときは種類の合計と入力エラー率で比べる。
 呼び出しは開始週に数える。
 所要は期間内の開始と終了を同じサーバー起動・呼び出しIDで結び付けられたものだけを、ミリ秒で集計する。
 終了だけが残った呼び出しは件数に加えない。

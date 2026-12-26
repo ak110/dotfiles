@@ -26,7 +26,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|exec_command|functions\\.exec_command|spawn_agent|mcp__agents_server__send_to_user|mcp__agents_server__send_to_user_preflight",
+        "matcher": "Bash|Edit|Write|exec_command|functions\\.exec_command|spawn_agent|mcp__agents_server__send_to_user",
         "hooks": [
           {
             "type": "command",

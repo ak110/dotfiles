@@ -21,7 +21,10 @@ from agent_toolkit._common.rejection import Check
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", re.IGNORECASE)
 _RETIRED_COUNTER = "cumulative-bytes"
-"""旧版が全WIの合計を書くファイル。旧版が動くホストのために残し、読み書きしない。 pyfltr: allow-comment(判断の理由)"""
+"""旧バージョンが全WIの合計を書くファイル。
+
+旧バージョンが動くホストのために残し、読み書きしない。 pyfltr: allow-comment(判断の理由)
+"""
 
 
 HISTORY_MARKER = re.compile(
@@ -59,7 +62,7 @@ def _directory(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
     stem = filename[:-3]
     validate_name(stem)
     if stem.casefold() == _RETIRED_COUNTER:
-        raise ValueError(Check.DATA.explain("旧版の記録ファイルと同名のWIには添付できない"))
+        raise ValueError(Check.DATA.explain("旧バージョンの記録ファイルと同名のWIには添付できない"))
     root = private_notes / "attachments"
     _safe_stat(root, directory=True)
     folder = root / stem

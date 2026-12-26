@@ -127,7 +127,7 @@ def test_public_startup_migrates_all_states_and_keeps_history_and_selection(
     assert set(found.stdout.splitlines()) == everything
     late = notes / "inbox" / "20261020-120000-008.md"
     late.parent.mkdir()
-    late.write_text(f"---\ntype: awi\ntarget_repo: {_REPO}\n---\n\n# 旧版の遅着\n", encoding="utf-8")
+    late.write_text(f"---\ntype: awi\ntarget_repo: {_REPO}\n---\n\n# 旧バージョンの遅着\n", encoding="utf-8")
     run(notes, "list", "--state=all", "--jsonl", "--skip-pull", f"--target-repo={_REPO}")
     assert not late.exists()
     assert (notes / "2026" / "10" / late.name).exists()

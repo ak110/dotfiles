@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import subprocess
@@ -11,10 +12,17 @@ from agent_toolkit._atk.loop_state.state_file import supervisor_directory as sup
 from agent_toolkit._atk.loop_state.state_file import supervisor_of as supervisor_of
 from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._atk import child_atk
-lazy from agent_toolkit._common import agents_db, plugin_environment, session_launchers
+lazy from agent_toolkit._common import agents_db, plugin_environment, session_launchers, shell_tokens
 
 MODEL_TYPE = "orchestrate"
 WORK_DIRECTORY = "work"
+WAIT_REFUSED = {
+    "status": "not_waited",
+    "next_action": (
+        "担当の終了と結果は、スーパーバイザーが本文つきの伝言で届ける。満員で断られた起動も、空いた時に伝言で知らせる。"
+        "同じコマンドを再発行せず、要る起動と記録を済ませてターンを終える"
+    ),
+}
 
 
 def orchestrator_cwd() -> pathlib.Path:
@@ -143,6 +151,10 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
         supervisor = supervisor_of_agent(agent_id)
     if not caller or supervisor is None:
         return None
+    if caller != supervisor and shell_tokens.is_agents_wait_arguments(argv) and state_file.is_running(supervisor_directory()):
+        # ターンが続く間は伝言を渡せず、待つと、届いた伝言の処置が待機の上限まで遅れる。 pyfltr: allow-comment(判断の理由)
+        print(json.dumps(WAIT_REFUSED, ensure_ascii=False), flush=True)
+        return 0
     env = environment(supervisor)
     env[delegated_session.RERUN_CALLER] = caller
     return subprocess.run(child_atk.argv(list(argv)), env=env, check=False).returncode

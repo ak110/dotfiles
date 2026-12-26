@@ -33,7 +33,7 @@ class TestDefaultSteps:
             "旧配布物の削除",
         },
         "Claude Codeプラグインのインストール": {"Claude Code CLI の導入", "Codexプラグインスナップショットの生成"},
-        "Claude Codeプラグインキャッシュの旧版削除": {"Claude Codeプラグインのインストール"},
+        "Claude Codeプラグインキャッシュの旧バージョン削除": {"Claude Codeプラグインのインストール"},
         "agents_serverのuv環境ウォームアップ": {
             "Antigravityプラグインの生成と登録",
             "Claude Codeプラグインのインストール",
@@ -75,7 +75,7 @@ class TestDefaultSteps:
         "ユーザー PATH 整理 (Windows)",
     }
     _LINUX_STEPS = {
-        "Git の版の確認 (Linux)",
+        "Git のバージョンの確認 (Linux)",
         "tmux プラグインの導入 (Linux)",
         "一時ファイルの経過削除タイマー セットアップ (Linux)",
     }

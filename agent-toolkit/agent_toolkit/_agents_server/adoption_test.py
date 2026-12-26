@@ -62,7 +62,7 @@ async def test_ended_conversation_continues_on_the_new_side(
             polling.cancel()
         assert agent_id is not None and agents_db.seat(previous) == agent_id
         assert adoption.adopt(previous) == agent_id, "同じ会話を2回取り込んだ"
-        assert session_registry.handoff_successor(previous) == agent_id, "前の版が同じ会話を再開できる"
+        assert session_registry.handoff_successor(previous) == agent_id, "前のバージョンが同じ会話を再開できる"
         assert (await agent_calls.show(agent_id))["label"] == "前の側"
 
         if operation == "send":

@@ -247,7 +247,7 @@ def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
         notices += (
             post_apply_outcome.PostApplyNotice(
                 f"{projected.kept_reason}ため、ローカル導入用の配布物を作り直さず、公開中の配布物を残した。"
-                "古い版へ戻さないための扱いで、次の検収済み公開で更新する。",
+                "古いバージョンへ戻さないための扱いで、次の検収済み公開で更新する。",
                 warning=False,
             ),
         )
@@ -364,12 +364,15 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("OpenCode toolkit の同期", install_opencode_toolkit.run, after=(_OPENCODE_CLI,), full_only=True),
     _StepSpec("Herdr CLI の導入", setup_herdr_cli.run, full_only=True),
     _StepSpec(_CODEX_LINKS, setup_codex_links.run, full_only=True),
-    _StepSpec("Git の版の確認 (Linux)", setup_git_linux.run, platforms=_LINUX),
+    _StepSpec("Git のバージョンの確認 (Linux)", setup_git_linux.run, platforms=_LINUX),
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
     _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
     _StepSpec(
-        "Claude Codeプラグインキャッシュの旧版削除", prune_claude_plugin_cache.run, after=(_CLAUDE_PLUGIN,), full_only=True
+        "Claude Codeプラグインキャッシュの旧バージョン削除",
+        prune_claude_plugin_cache.run,
+        after=(_CLAUDE_PLUGIN,),
+        full_only=True,
     ),
     # 稼働判定の前にCodex CLI工程を終え、後続のwarmupのCodex照会と重ねない。 pyfltr: allow-comment(判断の理由)
     _StepSpec(
@@ -561,7 +564,7 @@ def main(
             notices.append(
                 post_apply_outcome.PostApplyNotice(
                     f"時間内に終わらないため更新を見送ったツール: {'、'.join(postponed)}。"
-                    "今の版のまま使える。次回の`update-dotfiles`で更新する。",
+                    "今のバージョンのまま使える。次回の`update-dotfiles`で更新する。",
                     warning=False,
                 )
             )

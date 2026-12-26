@@ -304,7 +304,7 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
     folder = notes / notes_merge.OTHER_COPIES
     if copies := sorted(path.relative_to(notes).as_posix() for path in folder.rglob("*") if path.is_file()):
         outcome.report_warning(
-            f"別の場所での変更と重なったファイルの、使わなかった版が残っている: {'、'.join(copies)}",
+            f"別の場所での変更と重なったファイルの、使わなかったバージョンが残っている: {'、'.join(copies)}",
             next_action=notes_merge.OTHER_COPIES_ACTION,
         )
 

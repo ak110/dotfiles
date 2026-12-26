@@ -320,7 +320,7 @@ def test_unkeyed_retry_ignores_a_deadline_counted_from_the_time_of_adding(
     drafts: tuple[pathlib.Path, Callable[..., int]], capsys: pytest.CaptureFixture[str], wait: str
 ) -> None:
     notes, add = drafts
-    draft = _unkeyed("A") + "\n## 再確認の手順\n\n版を読む。\n"
+    draft = _unkeyed("A") + "\n## 再確認の手順\n\nバージョンを読む。\n"
     assert add(draft, options=(wait,)) == 0
     assert add(draft, options=(wait,), now=_FIXED_DT + datetime.timedelta(minutes=5)) == 0
     (path,) = layout.iter_entry_paths(notes)

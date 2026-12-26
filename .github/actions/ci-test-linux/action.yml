@@ -1,6 +1,6 @@
 name: ci-test-linux
-description: Linuxの旧版からの更新と新規導入を検証し、コンテナーで動かせない試験を実行する
-# 旧版の更新は隔離した検証ホームで動くため、同じランナーで先に実行しても、続く新規導入は導入前のホームから始まる。
+description: Linuxの旧バージョンからの更新と新規導入を検証し、コンテナーで動かせない試験を実行する
+# 旧バージョンの更新は隔離した検証ホームで動くため、同じランナーで先に実行しても、続く新規導入は導入前のホームから始まる。
 # 一方の失敗や時間切れでもう一方の結果を失わないよう、工程ごとに上限を持ち、更新が失敗しても新規導入を実行する。
 runs:
   using: composite
@@ -11,7 +11,7 @@ runs:
       shell: bash
     - uses: ./dotfiles/.github/actions/prepare-install-test
       id: prepared
-    - name: 旧版からの更新と結果確認
+    - name: 旧バージョンからの更新と結果確認
       working-directory: ${{ env.DOTFILES_DIR }}
       run: |
         bash scripts/ci_linux_phase.sh upgrade 6m \

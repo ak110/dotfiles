@@ -55,15 +55,14 @@ basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で
 
 参照先の実在とagent-toolkitの名前空間・コマンドへの依存は`agent_basics_standalone_invariant_test.py`が検出するが、新しく持ち込んだ未定義の用語はこの確認で捉える。
 
-`agent-basics/skills/bugfix/`の`SKILL.md`か`references/`の確認観点を変えるときは、保護の退行を防ぐため、対象観点と`SKILL.md`だけを渡した独立コンテキストへ過去の失敗例を当てて同じ誤りへ進まないことを確かめる。
-文章を足す変更では、`agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」に従い、肥大化を防ぐため同じ変更で消すか統合する文章を示す。
+`agent-basics/skills/bugfix/`へ文章を足す変更では、`agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」に従い、肥大化を防ぐため同じ変更で消すか統合する文章を示す。
 
 ## エージェント向け文書の技術的条文
 
 観測に基づく技術的条文の新設と改訂は、`agent-basics:evidence-standards/SKILL.md`「性能測定・仮説検証・経験保存・技術条文・コード不一致」に従い、このリポジトリでは次のとおり記録する。
 
 1. 観測の記録は`docs/development/audit-records.md`の索引から選ぶ記録ファイルへ置き、見出しを`<ファイルパス>：<節名>：<日付>`とする。
-   監査記録の冗長化を防ぐため、記録には観測日・観測時バージョン・再検証手段の3項目（根拠が試行の結果なら、結論とWIの名前も）だけを書き、条文の言い換えは書かない。
+   監査記録の冗長化を防ぐため、記録には観測日・観測時バージョン・再検証手段の3項目（根拠が試行の結果なら、結論も）だけを書き、条文の言い換えは書かない。
    記録ファイルは、まず`git grep -n '<ファイルパス>' -- 'docs/development/audit-records*.md'`で同じ条文の既存記録を探し、なければ索引の主題から選ぶ。
 2. 環境更新ごとの本文陳腐化を防ぐため、条文の本文には観測環境とモデルのバージョンを書かず監査記録側へ置く（対象製品のバージョンは本文に書いてよい）。
 3. 記録の所在の示し方は、文書の配布の範囲で分ける。

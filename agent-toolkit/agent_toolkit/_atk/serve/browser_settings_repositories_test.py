@@ -192,7 +192,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
         response_allowed.set()
     await expect(result).to_contain_text("登録の変更を保留しました")
     await page.unroute("**/api/settings", wait_before_saving)
-    await expect(result).to_contain_text("旧版を使う作業が残っています")
+    await expect(result).to_contain_text("旧バージョンを使う作業が残っています")
     await expect(result).to_contain_text("登録の変更をやり直す")
     await expect(result).to_contain_text("短縮名も保存していません")
     await expect(name).to_have_value("業務")

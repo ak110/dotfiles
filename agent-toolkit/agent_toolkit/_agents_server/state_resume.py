@@ -158,7 +158,7 @@ class SessionResumeState:
     claude_connection: str | None = None
     claude_blocks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     claude_subscription_retry_at: float | None = None
-    """`claude_blocks`を持たない前の版が保存した担当を続けられるよう、読むためだけに残す。
+    """`claude_blocks`を持たない前のバージョンが保存した担当を続けられるよう、読むためだけに残す。
     pyfltr: allow-comment(判断の理由)
     """
     confirmed_connection: str | None = None

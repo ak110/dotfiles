@@ -104,7 +104,7 @@ def test_stopped_agents_server_is_not_a_version_failure(publication, monkeypatch
     result = command.dispatch(args, home=checkout, agents_version=lambda: (False, None))
     out = capsys.readouterr().out
     assert result == 0
-    assert "agents_server: 担当ごとに起動した時の版で動き" in out
+    assert "agents_server: 担当ごとに起動した時のバージョンで動き" in out
     assert "バージョンを取得できません" not in out
 
 
@@ -207,7 +207,7 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
 
     publish(checkout, "1.0.4")
     assert not await (await client.get("/api/runtime-versions")).get_json(), (
-        "作業ツリーが先行しても、公開済みの版を含む間は知らせない"
+        "作業ツリーが先行しても、公開済みのバージョンを含む間は知らせない"
     )
 
     publish(origin, "1.0.5")
@@ -247,8 +247,8 @@ def test_publication_warning_preserves_reason_and_redacts_credentials(publicatio
 @pytest.mark.parametrize(
     ("failing", "expected"),
     [
-        ("archive", "agents_serverの公開中の版を取得できない: TimeoutExpired"),
-        ("merge-base", "atk serveの稼働中の版が公開OIDを含むか確認できない: 終了128: fatal: bad object"),
+        ("archive", "agents_serverの公開中のバージョンを取得できない: TimeoutExpired"),
+        ("merge-base", "atk serveの稼働中のバージョンが公開OIDを含むか確認できない: 終了128: fatal: bad object"),
     ],
 )
 def test_comparison_reports_why_a_target_cannot_be_checked(publication, monkeypatch, caplog, capsys, failing, expected):
@@ -343,7 +343,7 @@ def test_a_served_distribution_reports_the_commit_whose_content_it_runs(publicat
     assert (running.identity().revision, running.identity().version) == (first, "1.0.0.1")
 
     unchanged = publish(checkout, "1.0.1")
-    assert _status(checkout, unchanged, running.identity()) == "mismatch", "公開しただけで、配布物はまだ前の版"
+    assert _status(checkout, unchanged, running.identity()) == "mismatch", "公開しただけで、配布物はまだ前のバージョン"
     _release(checkout, "b", "1.0.1.2", "same")
     _publish_release(checkout, "b", unchanged)
     assert (running.identity().revision, running.identity().version) == (unchanged, "1.0.1.2")
@@ -543,8 +543,8 @@ def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, 
     contained = serving in {"head", "behind_head"}
     assert result == (0 if contained else 1)
     expected = {
-        "head": "公開OIDを含む（より新しい版で稼働）",
-        "behind_head": "公開OIDを含む（より新しい版で稼働）",
+        "head": "公開OIDを含む（より新しいバージョンで稼働）",
+        "behind_head": "公開OIDを含む（より新しいバージョンで稼働）",
         "older": "Git OIDが不一致（未反映）",
         "diverged": "Git OIDが不一致（未反映）",
         "missing": "公開OIDを含むか確認できません",

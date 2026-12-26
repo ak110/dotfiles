@@ -1,15 +1,16 @@
 import argparse
 import contextlib
 import datetime
+import os
 import pathlib
 import subprocess
 import sys
 from collections.abc import Callable
 
-from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk import managed_temp, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add
+from agent_toolkit._atk.wi import add, notices
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
@@ -36,6 +37,8 @@ from agent_toolkit._atk.wi.add_validation import (
     parse_entry_message,
 )
 from agent_toolkit._atk.wi.constants import (
+    NOTICE_CHANGE,
+    NOTICE_NOW,
     POST_APPROVAL_CHOICES,
     QUESTION_TYPE_CHOICE,
     QUESTION_TYPE_POST_APPROVAL,
@@ -51,6 +54,7 @@ from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.mutations.transition_preflight import reject_agent_hold
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import session_review
 from agent_toolkit._common.rejection import Check
 
 _DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回実行の対象に加えずキューに残します（next-run）。"
@@ -180,6 +184,54 @@ def cmd_add(
 def _warn_basis_mismatch(error: _add_drafts.BasisMismatch) -> _add_drafts.BasisMismatch:
     _outcome.report_warning(f"保存時は拒否される: {error.reason}", next_action=error.next_action)
     return error
+
+
+def _holds_notice(args: argparse.Namespace) -> bool:
+    return (
+        args.question_type == QUESTION_TYPE_REPORT
+        and getattr(args, "notice", None) != NOTICE_NOW
+        and is_agent_environment()
+        and not any(os.environ.get(name) for name in (run_skill_state.RUN_ID_ENV, session_review.BATCH_ENV))
+        and notices.held_here()
+    )
+
+
+def _hold_notices(
+    args: argparse.Namespace,
+    private_notes: pathlib.Path,
+    messages: list[str],
+    *,
+    target_repo: str | None,
+    sources: list[str],
+    now: datetime.datetime,
+    attachment_changes: _attachments.Changes | None,
+) -> None:
+    parsed, repo, _ = _validate_add_entries(
+        messages=messages,
+        target_repo=target_repo,
+        entry_type=args.type,
+        question_type=args.question_type,
+        choices=None,
+        target_commit=None,
+        scope=args.scope,
+        source=args.source,
+        agent_cli=True,
+        draft_sources=sources,
+        now=now,
+    )
+    notices.hold(
+        private_notes,
+        [
+            (str(data.get("target_repo", repo)), parse_entry_message(message, entry_type=args.type)[1])
+            for (data, _), message in zip(parsed, messages, strict=True)
+        ],
+        kind=args.notice or NOTICE_CHANGE,
+        now=now,
+        attachment_changes=attachment_changes,
+    )
+    _outcome.report_success(
+        f"{len(messages)}件を、1日1件の通知に載せる分として保存した（次の{notices.DELIVERY_HOUR}:00の後に届く。それまでWIの一覧には出ない）"
+    )
 
 
 def _take_dependencies_from_bodies(args: argparse.Namespace, messages: list[str]) -> None:
@@ -440,6 +492,17 @@ def _cmd_add(
                 for (metadata, _), source in zip(parsed_messages, sources, strict=True):
                     _warn_awi_kind(metadata.get("kind"), source, dry_run=True)
                 print_deferral_candidates(messages, sources)
+            return
+        if _holds_notice(args) and not any(_uwi_thread.is_thread(body) for body in bodies):
+            _hold_notices(
+                args,
+                prepare_storage() if prepare_storage is not None else private_notes,
+                messages,
+                target_repo=target_repo,
+                sources=sources,
+                now=now,
+                attachment_changes=attachment_changes,
+            )
             return
         generated = add.add_entries(
             private_notes,

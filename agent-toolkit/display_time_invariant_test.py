@@ -26,7 +26,7 @@ _ALLOWED = (
     (
         "agent-toolkit/agent_toolkit/_atk/wi/attachments.py",
         "stamp = now.astimezone(datetime.UTC).isoformat",
-        "旧版も読み取る履歴の区切り。表示時に変換する",
+        "旧バージョンも読み取る履歴の区切り。表示時に変換する",
     ),
     (
         "agent-toolkit/agent_toolkit/_atk/serve/static/settings_overrides.js",

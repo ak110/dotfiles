@@ -106,7 +106,7 @@
     "process-loop-selection": {
       "summary": "オーケストレーターがWIを選び、処理の所有を書いて所有者の終了で回収し、取り込んだWIを採用して次の選定へ進む",
       "entry": "atk wi list / start-processing / adopt / edit、atk lane create",
-      "state": "WIのfrontmatterのowner（旧版のlease）とstate、private-notesのコミットとプッシュ",
+      "state": "WIのfrontmatterのowner（旧バージョンのlease）とstate、private-notesのコミットとプッシュ",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/wi/lease.py",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_owner.py",

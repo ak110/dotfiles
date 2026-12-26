@@ -15,7 +15,7 @@ def _size_problem(size: int) -> str:
     return (
         f"docs/guide/（用語集を除く）が{size}字で、上限の{_LIMIT}字を{size - _LIMIT}字超えた。"
         "足す分だけ別の文を消す。残すのは、画面と`--help`だけでは分からない手順と選び方だけにする。"
-        "上限はユーザーの決定である（docs/development/concepts-document-writing.md）。"
+        "上限を決めた理由は docs/development/design-hosts.md「規範の集約先と参照方向」にある。"
     )
 
 

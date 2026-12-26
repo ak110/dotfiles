@@ -66,7 +66,7 @@ Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provide
 ## agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日
 
 codex-cli 0.179.0と0.180.0の`codex app-server`へ、ループバックの擬似APIを指す2つのプロバイダーを設定し、1つ目で1ターンを終えたスレッドを2つ目で続けた。
-`thread/resume`へ別の`modelProvider`を渡すと、どちらの版も`Cannot change this thread's model provider from <元> to <先> on resume.`（code -32600）で拒否した。
+`thread/resume`へ別の`modelProvider`を渡すと、どちらのバージョンも`Cannot change this thread's model provider from <元> to <先> on resume.`（code -32600）で拒否した。
 `thread/fork`は別の`modelProvider`を受理し、新しいスレッドIDの最初の要求に元の入力と応答を含めた。
 再検証は`codex_usage_limit_integration_test.py`を実行する。
 

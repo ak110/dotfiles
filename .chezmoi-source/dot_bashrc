@@ -482,7 +482,7 @@ _dotfiles_load_completion() {
 }
 
 _dotfiles_pyfltr_completion() {
-    # 古いpyfltrは生成サブコマンドを持たず、引数をlint対象とみなすため版を判定する。
+    # 古いpyfltrは生成サブコマンドを持たず、引数をlint対象とみなすためバージョンを判定する。
     pyfltr --help 2>&1 | grep -q generate-shell-completion || return 1
     pyfltr generate-shell-completion bash
 }

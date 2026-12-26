@@ -1,6 +1,6 @@
 """共有先と分かれた手元のコミットを、共有先の上へ載せ直したコミットを作る。作業ツリーは変えない。
 
-共通の祖先・共有先・手元の3つの版をWIごとに1回だけ比べる。
+共通の祖先・共有先・手元の3つのバージョンをWIごとに1回だけ比べる。
 `git rebase`は使わない。変更がGitの行の競合にならずに重なると、読まれていない追記が採用済みになり、
 競合すれば、1件のWIのためにリポジトリ全体が途中で止まるためである。
 履歴は直線のまま保つ（`process-loop/marks`の印の順序は、最初に共有先へ届いた順で決まる）。
@@ -49,18 +49,19 @@ class Replayed:
             config_shared_merge.report_kept(self.kept_settings)
         for filename, copies in self.copies.items():
             outcome.report_warning(
-                f"{filename}は別の場所での変更と重なったため、片方の版を添付に残した: {'、'.join(copies)}。"
+                f"{filename}は別の場所での変更と重なったため、片方のバージョンを添付に残した: {'、'.join(copies)}。"
                 "ほかのWIの同期は続けた",
                 next_action=conflict_copy.next_action(filename),
             )
         if self.restored:
             outcome.report_warning(
-                f"削除と、別の場所での変更が重なったため、変更された版を残した: {'、'.join(self.restored)}",
+                f"削除と、別の場所での変更が重なったため、変更されたバージョンを残した: {'、'.join(self.restored)}",
                 next_action=RESTORED_ACTION,
             )
         if self.others:
             outcome.report_warning(
-                f"別の場所での変更と重なったため、共有先の版を使い、手元の版を写しに残した: {'、'.join(self.others)}",
+                "別の場所での変更と重なったため、共有先のバージョンを使い、"
+                f"手元のバージョンを写しに残した: {'、'.join(self.others)}",
                 next_action=OTHER_COPIES_ACTION,
             )
 
@@ -114,8 +115,8 @@ def _migrated_settings(notes: pathlib.Path, first: str) -> Blob | None:
 
 
 class _Merge:
-    """`report`がない途中のコミットでは、合成できないWIを共有先の版のままにし、最後のコミットで決める。
-    途中の版を載せると、本文の変更だけが写しへ移り、後の「採用」だけが共有先の本文に付くことがある。
+    """`report`がない途中のコミットでは、合成できないWIを共有先のバージョンのままにし、最後のコミットで決める。
+    途中のバージョンを載せると、本文の変更だけが写しへ移り、後の「採用」だけが共有先の本文に付くことがある。
     pyfltr: allow-comment(判断の理由)
     """
 

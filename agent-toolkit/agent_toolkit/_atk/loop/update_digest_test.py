@@ -27,7 +27,7 @@ def _output(
     if change:
         body[1] += f"\ndiff --git a/x b/x\n+ERROR {change}\n"
     return (
-        f"2026-12-25 1{turn}:00 所要{seconds}秒、終了0、版の照合match、候補4486e32491{turn}\n\n## 標準出力\n{git}\n"
+        f"2026-12-25 1{turn}:00 所要{seconds}秒、終了0、バージョンの照合match、候補4486e32491{turn}\n\n## 標準出力\n{git}\n"
         f"=== [3/4] chezmoi status (apply予定のファイル) ===\n M .claude/{change or 'x'}.md\n=== [4/4] chezmoi apply ===\n"
         f"  prune: 整理を保留しました\n\n## 保存ログ（今回の更新だけ）\n" + "\n".join(body) + "\n"
     )
@@ -74,5 +74,5 @@ def test_the_first_run_shows_the_output_without_the_applied_changes() -> None:
 
 
 def test_a_run_without_the_saved_log_says_the_result_is_missing() -> None:
-    text = digest("2026-12-25 14:00 所要3秒、終了1、版の照合error、候補\n\n## 標準エラー\n起動できない\n", [_output(3)])
+    text = digest("2026-12-25 14:00 所要3秒、終了1、バージョンの照合error、候補\n\n## 標準エラー\n起動できない\n", [_output(3)])
     assert "「完了:」の行がない" in text and "- 起動できない\n" in text and "- mise 管理ツールの更新: - | 2.0\n" in text

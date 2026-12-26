@@ -1,7 +1,7 @@
 """モデルを呼ばない担当でprocess-loop全体を動かし、障害と同時実行を重ねて守る条件を確かめる。
 
 場面は`agent_toolkit/_testing/chaos_scenes.py`にある。1つずつ、普段の環境から切り離した保存先で実プロセスとして動かす。
-`--plugin`に別の版の`agent-toolkit`を渡すと、同じ場面をその版で動かす（担当ごとのプロセスで動く版に限る）。Linuxだけで動く。
+`--plugin`に別のバージョンの`agent-toolkit`を渡すと、同じ場面をそのバージョンで動かす（担当ごとのプロセスで動くバージョンに限る）。Linuxだけで動く。
 全部で約15分かかる。`--storm`は、障害と操作を乱数で重ねる場面（`chaos_storm.py`）を、種を変えて繰り返す。
 負荷をほかの作業へ広げないため、自分の優先度を最も低くする。
 
@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("scenes", nargs="*", metavar="場面", help=f"省くと全部。{'、'.join(chaos_scenes.SCENES)}")
     parser.add_argument("--storm", type=int, default=0, metavar="回数", help="障害と操作を乱数で重ねる場面を動かす回数")
     parser.add_argument("--seed", type=int, default=1, help="`--storm`の最初の回の乱数の種。次の回は1ずつ増える（既定1）")
-    parser.add_argument("--plugin", type=pathlib.Path, default=_ROOT / "agent-toolkit", help="調べる版の`agent-toolkit`")
+    parser.add_argument("--plugin", type=pathlib.Path, default=_ROOT / "agent-toolkit", help="調べる`agent-toolkit`")
     parser.add_argument("--keep", action="store_true", help="保存先と記録を残し、場所を表示する")
     parser.add_argument("--root", type=pathlib.Path, help="保存先を作る場所（既定は一時領域）")
     arguments = parser.parse_args(argv)

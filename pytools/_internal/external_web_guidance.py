@@ -16,7 +16,7 @@ from pytools._internal import claude_common, common, post_apply_cache
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
 SOURCE = "GoogleChrome/modern-web-guidance"
-# 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してクローンに失敗するため、動作を確かめた版に固定する。
+# 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してクローンに失敗するため、動作を確かめたバージョンに固定する。
 # pyfltr: allow-comment(外部制約)
 SKILLS_CLI = "skills@1.10.1"
 _AGY_SKILL = ".gemini/config/skills/modern-web-guidance"

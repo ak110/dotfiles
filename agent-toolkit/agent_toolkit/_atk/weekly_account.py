@@ -6,8 +6,9 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome, place
-from agent_toolkit._atk.wi import add, layout
-from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_TYPE_UWI
+from agent_toolkit._atk.wi import add, layout, notices
+from agent_toolkit._atk.wi.constants import NOTICE_ACTION, QUESTION_TYPE_REPORT, WI_TYPE_UWI
+from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._common import plugin_manifest, private_notes, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import for_error
@@ -66,26 +67,33 @@ def skip(reason: str) -> None:
             return
         since = datetime.datetime.fromtimestamp(record["since"]).astimezone()
         notes = private_notes.default_private_notes()
+        written = [*layout.iter_entry_paths(notes), *(notes / notices.DIRECTORY).glob("*.md")]
         marker = f"<!-- weekly-skip:{place.current()}:{int(record['since'])} -->"
-        if not any(marker in item.read_text(encoding="utf-8", errors="replace") for item in layout.iter_entry_paths(notes)):
-            add.add_entries(
-                notes,
-                messages=[
-                    f"# 報告: 週次の作業が1日以上始まっていない（{place.current()}）\n\n"
-                    f"{place.current()}で、{since:%Y-%m-%d %H:%M}から週次の作業の自動起動を見送り続けています。\n\n"
-                    f"理由: {reason}\n\n"
-                    f"次の操作（{place.current()}で行う）: {_REFRESH}。取得できれば、次の判定から自動で始まります。\n"
-                    "取得できない時は、`claude auth status`でログインの状態を確かめてください。\n"
-                    "週次の作業を使わない時は、有効な`weekly_*_auto_start`を`false`にすると、全部の端末で止まります"
-                    "（例: `atk config set weekly_meta_auto_start false`）。\n\n"
-                    f"同じ見送りが続く間は、この報告を1回だけ出します。\n\n{marker}\n"
-                ],
-                target_repo=plugin_manifest.required_text(_PLUGIN_ROOT, "repository"),
-                source="weekly",
-                entry_type=WI_TYPE_UWI,
-                question_type=QUESTION_TYPE_REPORT,
-                now=datetime.datetime.now(datetime.UTC),
+        if not any(marker in item.read_text(encoding="utf-8", errors="replace") for item in written):
+            repo = plugin_manifest.required_text(_PLUGIN_ROOT, "repository")
+            now_utc = datetime.datetime.now(datetime.UTC)
+            message = (
+                f"# 報告: 週次の作業が1日以上始まっていない（{place.current()}）\n\n"
+                f"{place.current()}で、{since:%Y-%m-%d %H:%M}から週次の作業の自動起動を見送り続けています。\n\n"
+                f"理由: {reason}\n\n"
+                f"次の操作（{place.current()}で行う）: {_REFRESH}。取得できれば、次の判定から自動で始まります。\n"
+                "取得できない時は、`claude auth status`でログインの状態を確かめてください。\n"
+                "週次の作業を使わない時は、有効な`weekly_*_auto_start`を`false`にすると、全部の端末で止まります"
+                "（例: `atk config set weekly_meta_auto_start false`）。\n\n"
+                f"同じ見送りが続く間は、この報告を1回だけ出します。\n\n{marker}\n"
             )
+            if notices.held_here():
+                notices.hold(notes, [(resolve_repo_id_or_raise(repo), message)], kind=NOTICE_ACTION, now=now_utc)
+            else:
+                add.add_entries(
+                    notes,
+                    messages=[message],
+                    target_repo=repo,
+                    source="weekly",
+                    entry_type=WI_TYPE_UWI,
+                    question_type=QUESTION_TYPE_REPORT,
+                    now=now_utc,
+                )
         session_review.write(path, {**record, "reported": True})
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         outcome.report_warning(

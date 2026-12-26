@@ -42,11 +42,11 @@ fix: 3.15用wheelのあるpydantic-coreへ依存を更新し、CIの3.15でソ�
 ## 実行時の動きを任せる仕組みと公式ガイドの比較：2026年12月24日
 
 2026年12月24日に、`agent-toolkit/agent_toolkit/`と`pytools/`が実行時の動きを任せる仕組みを、当日の公式ガイドの推奨と既定の制限に照らした。
-版は`uv.lock`の導入結果である。
-SQLiteだけは`uv.lock`になく、プロジェクトのPython 3.15.3に付属する版（`sqlite3.sqlite_version`）である。
+バージョンは`uv.lock`の導入結果である。
+SQLiteだけは`uv.lock`になく、プロジェクトのPython 3.15.3に付属するバージョン（`sqlite3.sqlite_version`）である。
 害のある違いは見つからなかった。
 
-| 仕組みと版 | 主な使用箇所 | 公式ガイド | 推奨・既定の制限と、違いの扱い |
+| 仕組みとバージョン | 主な使用箇所 | 公式ガイド | 推奨・既定の制限と、違いの扱い |
 | --- | --- | --- | --- |
 | Quart 0.23.1（更新通知のSSE） | `_atk/serve/shell_routes.py`の`event_stream` | [Streaming responses](https://quart.palletsprojects.com/en/latest/how_to_guides/streaming_response/)、[Detecting disconnection](https://quart.palletsprojects.com/en/latest/how_to_guides/disconnections/) | 続く応答は初期設定のままでは時間切れになり、その応答だけ`timeout = None`にするよう勧める。そのとおりにし、切断は生成器の`finally`で片付ける。全体の時限は外さない |
 | Hypercorn 0.18.0 | `_atk/serve/cli.py` | [Configuring](https://hypercorn.readthedocs.io/en/latest/how_to_guides/configuring.html) | `graceful_timeout`の既定は3秒。更新通知は自分では終わらないので、停止の合図で通知を閉じ、残りは1秒で打ち切る。`keep_alive_timeout`の既定5秒は、使っていない接続だけに当たる |
@@ -58,5 +58,5 @@ SQLiteだけは`uv.lock`になく、プロジェクトのPython 3.15.3に付属�
 | pywebpush 2.5.0 | `_atk/serve/web_push.py` | [pywebpush](https://pypi.org/project/pywebpush/) | `timeout`の既定は無期限、`ttl`の既定は0（端末が接続していなければ捨てる）。5秒と3600秒を明示する |
 | fido2 2.3.0 | `_atk/serve/auth.py` | [WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/) | challengeはサーバーが作り、応答と一致させるよう求める。サーバーの側に期限付きで持ち、1回だけ使わせる |
 
-再検証では、`uv.lock`で上の仕組みのメジャー版が変わった時と、Pythonの更新で`sqlite3.sqlite_version`が変わった時に、同じURLの既定値と推奨を使用箇所と比べる。
+再検証では、`uv.lock`で上の仕組みのメジャーバージョンが変わった時と、Pythonの更新で`sqlite3.sqlite_version`が変わった時に、同じURLの既定値と推奨を使用箇所と比べる。
 新しい仕組みに長い応答、待ち、通知、認証、保存を任せる時は、この表へ行を足す。

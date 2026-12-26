@@ -20,11 +20,11 @@
 - Stack Overflowの質問1件（`stackoverflow.com/questions/231767`）: 終了コード0で、質問と回答30件がスコア付きで出力に入った。
 - Claudeの公開共有リンク1件（`claude.ai/share/6697f6f3-614f-42c0-bdbe-bec64eb0d0e9`）: 終了コード0だが、出力は`<title>Claude</title>`とフッターだけで会話の本文がなかった。
   終了コードだけで取得済みとしない規定の根拠である。
-- `uvx`の版: `~/.config/uv/uv.toml`の`exclude-newer = "1 day"`があるため、公開から24時間までは`--exclude-newer-package pytilpack2=false`を加えないと解決できなかった（2026-12-11 04:18公開）。
+- `uvx`のバージョン: `~/.config/uv/uv.toml`の`exclude-newer = "1 day"`があるため、公開から24時間までは`--exclude-newer-package pytilpack2=false`を加えないと解決できなかった（2026-12-11 04:18公開）。
 - 出力の加工: 通常の取得ではHTMLの空行が`<pre>`内も含めて除かれた。
 
 再検証では上記のURLを同じコマンドで取得し、終了コードと本文の有無を比べる。
-実行される版は、同じ`--from`の指定で`python -c`から`pytilpack2`の版を表示して確かめる。
+実行されるバージョンは、同じ`--from`の指定で`python -c`から`pytilpack2`のバージョンを表示して確かめる。
 結果に差が出たときは観測として記録し、その差だけから原因を決めつけない。
 
 ## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年11月30日

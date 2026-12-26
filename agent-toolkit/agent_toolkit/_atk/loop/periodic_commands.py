@@ -40,7 +40,7 @@ from agent_toolkit._atk.loop_state import publication_scope, state_file
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import entry_index, lease, listing_candidates, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import entry_index, lease, listing_candidates, notices, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import inherited_venv, json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
@@ -105,7 +105,7 @@ def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, 
     previous = [old for old in sorted(directory.glob("dotfiles-output-*.txt"), reverse=True) if old != path]
     head = (
         f"{stamp:%Y-%m-%d %H:%M} 所要{result.seconds:.0f}秒、終了{result.exit_code}、"
-        f"版の照合{result.versions}、候補{(result.candidate or '')[:12]}"
+        f"バージョンの照合{result.versions}、候補{(result.candidate or '')[:12]}"
     )
     text = f"{head}\n\n{result.output}\n\n## 保存ログ（今回の更新だけ）\n{log}\n"
     atomic_write(path, text)
@@ -426,6 +426,11 @@ def _report(context: Context) -> CommandResult:
     return CommandResult(False)
 
 
+def _notices(context: Context) -> CommandResult:
+    notices.deliver(context.notes, context.at)
+    return CommandResult(False)
+
+
 def _operations(context: Context) -> CommandResult:
     args = ["ops", "check"]
     result = _atk(context, args)
@@ -583,9 +588,11 @@ def _upstream(context: Context) -> CommandResult:
     woken, failures = upstream_releases.check(context.notes, context.directory, entries, context.at)
     report = _Report()
     if woken:
-        report.reasons.append(f"上流の新しい版が取り込めるようになり、着手できるWIが{len(woken)}件ある: {'、'.join(woken)}")
+        report.reasons.append(
+            f"上流の新しいバージョンが取り込めるようになり、着手できるWIが{len(woken)}件ある: {'、'.join(woken)}"
+        )
     if failures:
-        report.reasons.append(f"上流の版を続けて読めない: {'、'.join(failures)}")
+        report.reasons.append(f"上流のバージョンを続けて読めない: {'、'.join(failures)}")
     return report.result()
 
 
@@ -595,6 +602,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "publication": _publication,
     "queue": _queue,
     "report": _report,
+    "notices": _notices,
     "operations": _operations,
     "glatasks": _glatasks,
     "followup": _followup,

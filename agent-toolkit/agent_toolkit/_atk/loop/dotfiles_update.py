@@ -190,7 +190,7 @@ def _select_master_candidate(repo: pathlib.Path, upstream: str, run: CommandRunn
 def _comparison_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise ValueError("版の照合結果に重複した欄がある")
+        raise ValueError("バージョンの照合結果に重複した欄がある")
     return result
 
 
@@ -205,13 +205,13 @@ def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str) -> _Ve
             time.sleep(_VERSION_RETRY_SECONDS)
             completed = children.atk(argv, session_id=None, timeout=_COMMAND_TIMEOUT, cwd=checkout_root)
     except subprocess.TimeoutExpired:
-        return _VersionResult("error", None, "配布物の版の照合が時間切れになった")
+        return _VersionResult("error", None, "配布物のバージョンの照合が時間切れになった")
     except OSError, subprocess.SubprocessError:
-        return _VersionResult("error", None, "配布物の版を照合する子プロセスを実行できない")
+        return _VersionResult("error", None, "配布物のバージョンを照合する子プロセスを実行できない")
     if completed.returncode != 0:
         detail = _failure_output(completed, "出力なし")
         return _VersionResult(
-            "error", completed.returncode, f"配布物の版を照合できない（終了{completed.returncode}、{detail}）"
+            "error", completed.returncode, f"配布物のバージョンを照合できない（終了{completed.returncode}、{detail}）"
         )
     try:
         payload = json.loads(completed.stdout, object_pairs_hook=_comparison_object)
@@ -230,7 +230,7 @@ def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str) -> _Ve
             return _VersionResult("match", completed.returncode, "一致")
         if payload.get("status") == "mismatch":
             return _VersionResult("mismatch", completed.returncode, "不一致")
-    return _VersionResult("error", completed.returncode, "配布物の版の照合結果を確認できない")
+    return _VersionResult("error", completed.returncode, "配布物のバージョンの照合結果を確認できない")
 
 
 def _checkout_commit(repo: pathlib.Path, run: CommandRunner) -> str | None:
@@ -272,7 +272,7 @@ def _check_selected_candidate(
         if is_ancestor and candidate != head and verification.status == "mismatch":
             verification = version_probe(repo, candidate, branch)
         if _checkout_commit(repo, run) != head:
-            return CandidateResult("error", candidate, branch, "版の照合中に作業ツリーのHEADが変わったか、確認できなくなった")
+            return CandidateResult("error", candidate, branch, "バージョンの照合中にHEADが変わったか、確認できなくなった")
     except OSError, subprocess.SubprocessError:
         return CandidateResult("error", candidate, branch, "公開候補と作業ツリーのHEADを照合できない")
     if is_ancestor and verification.status == "match":
@@ -407,7 +407,7 @@ def apply_update(
         raise RuntimeError(f"{error}（この回の保存ログ: `{log_command(request)}`）") from error
     seconds = time.monotonic() - started
     verification = version_probe(repo, selected.candidate, selected.branch)
-    versions = (f"更新前の{selected.reason}、更新後の" if selected.reason else "") + f"版の照合: {verification.reason}"
+    versions = (f"更新前の{selected.reason}、更新後の" if selected.reason else "") + f"バージョンの照合: {verification.reason}"
     if updated.returncode != 0:
         return UpdateResult(
             "failed",

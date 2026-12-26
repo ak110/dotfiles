@@ -156,7 +156,7 @@ def _history(repo: Path) -> list[tuple[str, str, datetime.datetime]]:
 def _wi_texts(
     repo: Path, history: list[tuple[str, str, datetime.datetime]], since: datetime.datetime
 ) -> Iterator[tuple[str, str, datetime.datetime, str]]:
-    """WIの版は増え続けるため、版ごとにgitを起動せずまとめて読む。 pyfltr: allow-comment(判断の理由)"""
+    """WIのバージョンは増え続けるため、バージョンごとにgitを起動せずまとめて読む。 pyfltr: allow-comment(判断の理由)"""
     entries = [
         (path, commit, timestamp)
         for path, commit, timestamp in history
@@ -725,7 +725,7 @@ def main(argv: list[str] | None = None) -> int:
             "MCPの計測、初回CIと失敗の証拠、効率の点検（efficiency）から選ぶ。"
             "efficiencyは直近7日の予算・利用枠による起動待ち秒数と採用の種類、現在の見送りを示す。"
             "採用単価はatk run-script wi-stage-costs -- periodで調べる。"
-            "MCPの行は週・ツール・版ごとに、結果別件数、入力不正の種類別件数（input_errors: unknown_tool・"
+            "MCPの行は週・ツール・バージョンごとに、結果別件数、入力不正の種類別件数（input_errors: unknown_tool・"
             "missing_required・type_mismatch・other。otherは他の種類に分類されない入力不正で、ツール固有の入力検査の拒否はその一例）、"
             "宣言外の引数を捨てた呼び出し数（calls_with_ignored_fields）、所要の中央値とp95を示す。"
             "期間の先頭まで記録が残っていない時は、cost-metrics-coverageのperiod_start_not_retainedが真になる。"

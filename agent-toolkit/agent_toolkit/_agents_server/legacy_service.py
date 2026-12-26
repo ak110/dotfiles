@@ -15,7 +15,7 @@ RESPONSE_SECONDS = 900.0
 
 
 def _caller(caller: runtime_environment.CallerContext) -> runtime_environment.CallerContext:
-    # 値がないと、受け取った古い版が配布物を照合して隔離した領域を選ぶため、通常の領域を明示する。
+    # 値がないと、受け取った古いバージョンが配布物を照合して隔離した領域を選ぶため、通常の領域を明示する。
     # pyfltr: allow-comment(判断の理由)
     environment = dict(caller.environment)
     environment.setdefault(service_distribution.SCOPE_ENV, service_distribution.NORMAL_SCOPE)
@@ -43,7 +43,7 @@ def targets(caller: runtime_environment.CallerContext, session_id: object) -> li
 
 
 def _with_former_input_names(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
-    # ここで渡す相手は必ず改名の前の版で、新しい項目名を拒否する。 pyfltr: allow-comment(判断の理由)
+    # ここで渡す相手は必ず改名の前のバージョンで、新しい項目名を拒否する。 pyfltr: allow-comment(判断の理由)
     if not isinstance(params := arguments.get("extra_params"), Mapping):
         return arguments
     former = renamed_fields.with_accepted_names(params, renamed_fields.CURRENT_NAMES)

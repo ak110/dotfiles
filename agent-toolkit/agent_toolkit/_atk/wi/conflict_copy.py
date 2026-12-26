@@ -1,7 +1,7 @@
-"""合成できない形で両側が変えたWIについて、残す版を1つ選ぶ。ほかの版は、同じWIの添付（写し）に残す。
+"""合成できない形で両側が変えたWIについて、残すバージョンを1つ選ぶ。ほかのバージョンは、同じWIの添付（写し）に残す。
 
 1件の競合で止めると、そのホストの全てのWIの保存と送信が止まる。
-自動で並べると、まだ誰も見ていない投稿や追記が処理済みに見えるため、残す版には採否を確定していない方を選び、
+自動で並べると、まだ誰も見ていない投稿や追記が処理済みに見えるため、残すバージョンには採否を確定していない方を選び、
 写しが残る間は採否の確定を断る。 pyfltr: allow-comment(判断の理由)
 """
 
@@ -123,14 +123,14 @@ def next_action(filename: str) -> str:
         f"`atk wi show {filename}`の本文と、添付の写しを両方読む。写しにだけある内容で要るものを"
         "`atk wi edit`（UWIは`atk wi reply`）で本文へ足してから、"
         f"`atk wi detach {filename} <写しの名前>`で写しを外す。"
-        "`-deleted.md`の写しは、別の場所で消したWIの元の版で、WIが要らなければもう一度消す"
+        "`-deleted.md`の写しは、別の場所で消したWIの元のバージョンで、WIが要らなければもう一度消す"
     )
 
 
 def warn_pending(notes: Path, filename: str) -> None:
     if copies := pending(notes, filename):
         outcome.report_warning(
-            f"{filename}は別の場所での変更と重なり、片方の版が添付に残っている: {'、'.join(copies)}",
+            f"{filename}は別の場所での変更と重なり、片方のバージョンが添付に残っている: {'、'.join(copies)}",
             next_action=next_action(filename),
         )
 
@@ -139,7 +139,7 @@ def reject_closing(path: Path) -> None:
     if copies := pending(path.parents[2], path.name):
         raise WebInputError(
             Check.DATA.explain(
-                f"{path.name}は別の場所での変更と重なり、片方の版が添付に残っているため、採否を確定できない: "
+                f"{path.name}は別の場所での変更と重なり、片方のバージョンが添付に残っているため、採否を確定できない: "
                 + "、".join(copies)
             ),
             next_action=f"{next_action(path.name)}。その後に同じ操作をやり直す",

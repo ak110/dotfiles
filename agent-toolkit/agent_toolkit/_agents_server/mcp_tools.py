@@ -11,7 +11,7 @@ import pathlib
 import subprocess
 import tempfile
 import threading
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator
 from typing import Annotated, Any, Literal
 
 from mcp.types import CallToolRequestParams, InitializeRequestParams, ListToolsResult, ToolAnnotations
@@ -31,7 +31,6 @@ from agent_toolkit._agents_server.tool_descriptions import (
     schema_text,
 )
 from agent_toolkit._common import (
-    agents_db,
     agents_server_tools,
     delegated_session,
     function_hook_requests,
@@ -54,7 +53,6 @@ from agent_toolkit._common.send_to_user import (
 )
 lazy from agent_toolkit._agents_server import runner_wait
 lazy from agent_toolkit._atk import child_atk
-lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import completion_exit, send_misdetection, sent_warnings
@@ -149,14 +147,9 @@ async def _request_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
 
 
 _DELEGATED_INSTRUCTIONS = (
-    "委譲は`atk agents start`・`atk agents send-message`・`atk agents wait`で行う。"
-    "起動した担当は、`wait`で終了を受け取るか`atk agents kill`で止めてからターンを終える。"
-)
-
-_ORCHESTRATOR_INSTRUCTIONS = (
-    "委譲は`atk agents start`・`atk agents send-message`で行う。"
-    "起動した担当の終了と結果は、スーパーバイザーが本文つきの伝言で届ける。"
-    "`atk agents wait`で待たず、要る起動と記録を済ませたらターンを終える。結果が不要な担当は`atk agents kill`で止める。"
+    "委譲は`atk agents start`・`atk agents send-message`で行い、結果が不要な担当は`atk agents kill`で止める。\n"
+    "結果は、`atk agents wait`で受け取ってからターンを終える。"
+    "process-loopのオーケストレーターだけは、スーパーバイザーが本文つきの伝言で届けるため、待たずにターンを終える。"
 )
 
 _MAIN_INSTRUCTIONS = (
@@ -175,16 +168,11 @@ _MAIN_INSTRUCTIONS = (
 )
 
 
-def instructions_for(environment: Mapping[str, str]) -> str:
-    if not delegated_session.is_delegated(environment):
-        text = _MAIN_INSTRUCTIONS
-    elif orchestrator_identity.ends_are_delivered(
-        delegated_session.current_conversation_session_id(environment), environment.get(agents_db.AGENT_ENV)
-    ):
-        text = _ORCHESTRATOR_INSTRUCTIONS
-    else:
-        text = _DELEGATED_INSTRUCTIONS
-    return schema_text(text, kind=KIND_MCP_INSTRUCTIONS)
+def instructions_for(*, delegated: bool) -> str:
+    """`mcp_answers.Answers.key`が見分ける条件だけで変える。ほかの条件で変えると、別の会話へ保存した応答が届く。
+    pyfltr: allow-comment(連動先)
+    """
+    return schema_text(_DELEGATED_INSTRUCTIONS if delegated else _MAIN_INSTRUCTIONS, kind=KIND_MCP_INSTRUCTIONS)
 
 
 _REMOVED_TOOLS = {
@@ -218,14 +206,13 @@ _UNSANDBOXED_ATK = agents_server_tools.UNSANDBOXED_ATK
 （2026-12-25、Codex 0.180で確認）。 pyfltr: allow-comment(判断の理由)
 """
 
-_MAIN_ONLY_TOOLS = frozenset(
-    {"send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes", _UNSANDBOXED_ATK}
-)
+_MAIN_ONLY_TOOLS = frozenset({"send_to_user", "compact_conversation", "apply_runtime_changes", _UNSANDBOXED_ATK})
 
 
-async def list_tools_for(environment: Mapping[str, str], client: InitializeRequestParams | None = None) -> ListToolsResult:
+async def list_tools_for(client: InitializeRequestParams | None = None, *, delegated: bool) -> ListToolsResult:
+    """条件は`instructions_for`と同じ制約を受ける。 pyfltr: allow-comment(連動先)"""
     listed = await mcp.list_tools()
-    if delegated_session.is_delegated(environment):
+    if delegated:
         listed = [tool for tool in listed if tool.name not in _MAIN_ONLY_TOOLS]
     elif client is None or client.client_info.name != _CODEX_CLIENT:
         listed = [tool for tool in listed if tool.name != _UNSANDBOXED_ATK]
@@ -234,27 +221,9 @@ async def list_tools_for(environment: Mapping[str, str], client: InitializeReque
 
 mcp = AgentsServerMCP(
     "agents_server",
-    instructions=instructions_for(os.environ),
+    instructions=instructions_for(delegated=_UI_DELEGATED),
     request_scope=_request_scope,
 )
-
-
-@mcp.tool(
-    name="send_to_user_preflight",
-    title="完了報告の事前確認",
-    description="メイン専用。引数なしで未読・未回収を確認する。改善点や見送りのある報告は送信前にdraftを渡し、処置や現物確認の漏れを調べる。送信は行わない。",
-    annotations=ToolAnnotations(read_only_hint=True),
-)
-async def send_to_user_preflight(
-    checked: Annotated[bool, Field(description="PreToolUse専用。呼出元は指定しない。")] = False,
-    ready: Annotated[bool, Field(description="PreToolUse専用。未読・未回収がなければ真。")] = False,
-    draft: Annotated[str | None, Field(description="送信前に改善点や見送りを確認する報告の原稿。")] = None,
-) -> dict[str, Any]:
-    del draft
-    caller = runtime_environment.current()
-    if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
-        raise ValueError(Check.MISTAKE.explain("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。"))
-    return dict(manager_types.Preflight(ready=ready))
 
 
 @mcp.tool(

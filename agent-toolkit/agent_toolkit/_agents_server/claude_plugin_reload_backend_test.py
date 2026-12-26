@@ -642,7 +642,7 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
 async def test_collected_session_reloads_when_work_directory_returns(monkeypatch, tmp_path, remove):
     cwd = tmp_path / "work"
     cwd.mkdir()
-    versions = ["旧版"]
+    versions = ["旧バージョン"]
     reloaders = []
 
     class Reloader(claude_plugins.ClaudePluginReloader):
@@ -651,7 +651,7 @@ async def test_collected_session_reloads_when_work_directory_returns(monkeypatch
 
         async def reload(self, client):
             assert cwd.is_dir()
-            versions.append("新版")
+            versions.append("新バージョン")
             return {}
 
     class Client(QueueClaudeClient):
@@ -665,7 +665,7 @@ async def test_collected_session_reloads_when_work_directory_returns(monkeypatch
         session = await backend.start("初回", str(cwd))
         async with backend._condition:
             await backend._condition.wait_for(lambda: session.result_available)
-        assert session.agent_message.endswith("旧版")
+        assert session.agent_message.endswith("旧バージョン")
         session.result_delivered = True
         reloader = reloaders[0]
         if remove == "before":
@@ -676,14 +676,14 @@ async def test_collected_session_reloads_when_work_directory_returns(monkeypatch
         for _ in range(2):
             await reloader.reload_if_idle(client, session)
         if remove != "never":
-            assert reloader.pending and versions == ["旧版"]
+            assert reloader.pending and versions == ["旧バージョン"]
             cwd.mkdir()
         assert (await backend.send_message(session, "後続"))["delivery"] == "reply_started"
         async with backend._condition:
             await backend._condition.wait_for(lambda: session.result_available)
-        assert session.agent_message.endswith("新版")
+        assert session.agent_message.endswith("新バージョン")
         assert not reloader.pending
     for _ in range(2):
         reloader.mark_changed()
         await reloader.reload_if_idle(client, session)
-    assert versions == ["旧版", "新版"]
+    assert versions == ["旧バージョン", "新バージョン"]

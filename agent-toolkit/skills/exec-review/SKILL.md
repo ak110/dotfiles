@@ -43,7 +43,7 @@ managed-tempに1つのファイルを作り、レビュー担当へ`検証結果
      比較画像を読む観点は前回の指摘の再確認を含めて毎回新しいセッションに渡し、前回確認版と今回の画像のパスを添える。
 2. `atk agents wait`で返却を受け、`agent-toolkit:delegate/roles/exec-review.parent.md`「受領時に確かめること」に従う。
 3. 未解決の指摘が1件以上なら`agent-toolkit:exec-review/references/fix.md`に従い採否を決めて直し、返却の`再レビュー:`が「要」の範囲だけを`再レビュー`へ出す。
-   全条件を達成し、未解決の指摘がなくなれば収束とする（「不要」とされた指摘は、直して検証した時点で解消とする）。
+   未解決の指摘がなくなれば収束とする（「不要」とされた指摘は、直して検証した時点で解消とする）。
 
 ### WI外の条項を基準にする時
 
@@ -55,7 +55,7 @@ WIにない認可・基準や、判定の対象から外すコミットがある
 
 指摘と応答を追跡するレビュー指摘管理表（7列TSV）は`atk review-table`で操作し、初回レビュー担当が指摘登録時に`atk review-table init`で作成する（指摘0件の単一AWIレビューでは表ファイルなしで完了してよい）。
 レビュー指摘ではない実装側の自主メモ（条件除外や競合解消の記録）を表へ残す時だけ、箇所列を`担当の記録:`で書き始める。
-WI単独の表は、`atk lane submit`がprivate-notesへ保存する（CI対応の表は、収束したら`atk wi-processing-lists commit <表の絶対パス>`で保存する）。
+WI単独の表は、`atk lane submit`がprivate-notesへ保存する（`atk lane submit`を使わずに渡す実装とCI対応の表は、収束したら`atk wi-processing-lists commit <表の絶対パス>`で保存する）。
 保存した表を続ける時は、別のホストでも`atk wi-processing-lists checkout <保存先の絶対パス>`で取り出す。
 
 ### 返却に含まれる既存不良の受領

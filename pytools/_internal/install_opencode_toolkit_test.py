@@ -153,10 +153,10 @@ def test_resync_replaces_legacy_rules_body_and_requires_entry_skill(tmp_path: Pa
     assert pytilpack.jsonc.loads(config.read_text(encoding="utf-8"))["instructions"] == [legacy.as_posix()]
 
     (root / "agent-toolkit" / "skills" / "atk-mode" / "SKILL.md").unlink()
-    legacy.write_text('<atk-auto source="dotfiles" kind="opencode-host">\n旧版\n', encoding="utf-8")
+    legacy.write_text('<atk-auto source="dotfiles" kind="opencode-host">\n旧バージョン\n', encoding="utf-8")
     with pytest.raises(ValueError, match="atk-mode"):
         install_opencode_toolkit.sync(root, destination)
-    assert legacy.read_text(encoding="utf-8") == '<atk-auto source="dotfiles" kind="opencode-host">\n旧版\n'
+    assert legacy.read_text(encoding="utf-8") == '<atk-auto source="dotfiles" kind="opencode-host">\n旧バージョン\n'
 
 
 def test_interrupted_sync_is_completed_by_next_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

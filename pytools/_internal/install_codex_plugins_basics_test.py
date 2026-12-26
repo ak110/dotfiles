@@ -69,7 +69,7 @@ def _codex_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> p
         entries.append({"name": name, "source": {"source": "local", "path": f"./{name}"}})
         old = tmp_path / "codex/plugins/cache/ak110-dotfiles" / name / "0.9.0/marker"
         old.parent.mkdir(parents=True)
-        old.write_text("利用中の旧版", encoding="utf-8")
+        old.write_text("旧バージョン", encoding="utf-8")
     marketplace.write_text(json.dumps({"name": "ak110-dotfiles", "plugins": entries}), encoding="utf-8")
     claude_catalog = root / ".claude-plugin/marketplace.json"
     claude_catalog.parent.mkdir()
@@ -117,7 +117,7 @@ def test_run_registers_before_install_and_preserves_both_caches(
     )
     assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/1.0.0/skills/writing-standards/SKILL.md").is_file()
     for name in ("agent-basics", "agent-toolkit"):
-        assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles" / name / "0.9.0/marker").read_text() == "利用中の旧版"
+        assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles" / name / "0.9.0/marker").read_text() == "旧バージョン"
     if basics_only:
         assert not (codex_fixture / "bin").exists()
 
@@ -140,4 +140,4 @@ def test_run_stops_after_invalid_basics_and_keeps_previous_cache(codex_fixture: 
     assert not outcome.changed
     calls = [json.loads(line) for line in (codex_fixture / "calls").read_text().splitlines()]
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] not in calls
-    assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/0.9.0/marker").read_text() == "利用中の旧版"
+    assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/0.9.0/marker").read_text() == "旧バージョン"

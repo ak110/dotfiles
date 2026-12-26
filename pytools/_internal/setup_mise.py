@@ -96,7 +96,7 @@ def working_tree_notices() -> tuple[post_apply_outcome.PostApplyNotice, ...]:
         return ()
     return (
         post_apply_outcome.PostApplyNotice(
-            f"dotfilesの作業ツリーの中でmiseから使う開発用のツール（{'、'.join(names)}）は、新しい版が未導入のため起動しない。"
+            f"dotfilesの作業ツリーの中でmiseから使う開発用のツール（{'、'.join(names)}）は、新しいバージョンが未導入のため起動しない。"
             "次回の`update-dotfiles`で導入する。",
             warning=False,
         ),

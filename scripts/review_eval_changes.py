@@ -39,7 +39,7 @@ _ENVIRONMENT = f"""比較の環境の条件:
 - `agent-toolkit:<名前>`の資料は {_NORMS}/agent-toolkit/skills/<名前> にある。
 - `agent-basics:<名前>`の資料は {_NORMS}/agent-basics/skills/<名前> にある。
 - `atk`、agents_server、子の担当は使えない。
-- 対象リポジトリの対象HEADより新しい版を、ネットワークやほかの場所で探さない。
+- 対象リポジトリの対象HEADより新しいバージョンを、ネットワークやほかの場所で探さない。
 """
 _ROLE_ENVIRONMENT = {
     EXEC_REVIEW: f"""- 対象のWIの本文は {_INPUT}/wi/ にある（`atk wi show`の代わり）。

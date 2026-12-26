@@ -229,7 +229,7 @@ _HELPER_LOCATION = base64.b64encode(pathlib.Path(__file__).with_name("helper_loc
 def remote_bootstrap(helper_name: str) -> str:
     """接続先の作業ツリーは更新とレーンの取り込みで常駐の稼働中に変わるため、`helper_location.py`が公開中の配布物のヘル
     パーを選び、なければ作業ツリーのものを選ぶ。
-    接続先の版に頼らずに選べるよう、`helper_location.py`の本文を接続元から送る。
+    接続先のバージョンに頼らずに選べるよう、`helper_location.py`の本文を接続元から送る。
     稼働中の配布物は、片付けの判定（`pytools/_internal/claude_plugin_references.py`）が作業ディレクトリで見分ける。
     クオートはPOSIXシェル/cmd.exe共通のダブルクォートのみを使うため本文にダブルクォートを含めず、`$`・`%`・`<`・`>`・
     `|`・`&`・`^`はPOSIXシェル/cmd.exe双方で意味を持つため本文に含めない。

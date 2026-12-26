@@ -136,7 +136,7 @@ def _runs_outside(process: codex_processes.CodexProcess, releases: pathlib.Path)
 
 
 def _file_in_use(release: pathlib.Path) -> pathlib.Path | None:
-    """途中まで削除した版を作らないよう、消せない実行ファイルを消す前に探す。
+    """途中まで削除したバージョンを作らないよう、消せない実行ファイルを消す前に探す。
 
     Windowsは、実行中の実行ファイルを書き込みで開くことを拒否する。所在を読めないプロセスが使うものも分かる。
     実行中の実行ファイルを含むディレクトリの改名は成功するため、改名では見分けられない（2026-12-23にWindows 11で確認）。

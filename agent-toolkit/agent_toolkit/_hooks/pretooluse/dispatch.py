@@ -89,7 +89,7 @@ _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
     f"{prefix}{name}"
     for prefix in ("mcp__plugin_agent-toolkit_agents_server__", "mcp__agents_server__")
-    for name in ("send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes")
+    for name in ("send_to_user", "compact_conversation", "apply_runtime_changes")
 )
 
 
@@ -171,8 +171,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         payload.get("agent_id") is not None or delegated_session.is_delegated(os.environ)
     ):
         return Decision(block=_block_notice(USER_OUTPUT_MAIN_ONLY, check=Check.AUTHORITY))
-    if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
-        return Decision(allow=True, updated_input={"checked": True, "ready": True})
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
         if tool_input.get("message") is not None:

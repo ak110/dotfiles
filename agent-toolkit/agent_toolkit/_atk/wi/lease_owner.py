@@ -349,7 +349,7 @@ def _not_held(reason: str, guidance: str) -> WebInputError:
 
 
 def _describe(holder: Holder) -> str:
-    kind = holder.kind if isinstance(holder, Owner) else "旧版の着手"
+    kind = holder.kind if isinstance(holder, Owner) else "旧バージョンの着手"
     return f"{format_display_time(holder.acquired)}、場所{holder.place}、{kind}、会話{holder.session or '不明'}"
 
 

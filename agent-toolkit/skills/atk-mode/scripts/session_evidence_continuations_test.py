@@ -79,7 +79,7 @@ def _turn(delivery: str | None, final: str | None, effort: str | None = "low") -
             "unidentified",
         ),
         ("レビュー指摘の対応をせよ", "実装完了\n検証結果: 済", ("レビュー指摘の対応をせよ",), "exec", "declared_stage"),
-        ("続きをやって", "古い版の結果行", ("続きをやって",), "exec", "unidentified"),
+        ("続きをやって", "古いバージョンの結果行", ("続きをやって",), "exec", "unidentified"),
         ("あなたが起動した子は終了した。\n終了したセッション・スレッド: x", "作業中", (), "delegate", "after_wait"),
         ("直前のターンはモデルの過負荷（serverOverloaded）で中断した。", "作業中", (), "delegate", "infra_resume"),
         ("出所を示さない入力", "作業中", (), "delegate", "unidentified"),
@@ -298,7 +298,7 @@ def test_tally_does_not_call_undetermined_delegations_uncontinued() -> None:
         [
             _delegation(_turn("依頼", None)),
             _delegation(_turn("依頼", "途中"), _turn("出所を示さない入力", "途中"), followups=()),
-            _delegation(_turn("依頼", "古い版の結果行"), role="exec"),
+            _delegation(_turn("依頼", "古いバージョンの結果行"), role="exec"),
         ]
     )
 

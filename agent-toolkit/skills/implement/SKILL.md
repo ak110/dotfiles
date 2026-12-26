@@ -22,7 +22,7 @@ description: >
    - 関連する複数未処理AWIをまとめる場合は代表AWIへ要件と逐語引用を統合し、元AWIに代表への`depends_on`を付ける。
 2. **隔離worktreeでの実装・検証・コミット**:
    - 最新のクリーンな取り込み済みコミットから隔離worktreeと作業ブランチを作成し、実装・`変更範囲の検証`・コミットを行う。
-   - 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時と、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える時は、先に`agent-toolkit:implement/references/pre-check.md`の`実装前確認`をする。
+   - 実装の前に、本書「実装前確認が要る時」に当たるかを見る。
    - AWI本文を基準にそのまま次工程へ進む（WIをまとめる別の文書は作らない）。
 3. **実行レビューの収束**:
    - `agent-toolkit:exec-review`に従い、実装担当と別コンテキストのレビュー担当で収束させる（画面・通知の変更がある場合は`ui-ux-review`合格も通す）。
@@ -31,6 +31,7 @@ description: >
    - 公開できる単発の実装は作業ブランチを`git push origin HEAD:refs/heads/<ブランチ名>`で送る。
      原稿先頭のfrontmatterに`merge_branch: <ブランチ名>`を書く。
      担当しているAWIの本文に`## 実装と検証の結果（<OS観測の時差付き日時>）`を`atk wi edit <WI> --append --body-file <原稿>`で追記する。
+     指摘の表があれば、`atk wi-processing-lists commit <表の絶対パス>`で保存する。
      送った完全OID、検証・レビュー結果、CIの状態と、失敗時は今回の変更の外に原因があるかの判断と根拠を残す。
    - 対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、追記に`先端: <レビューを通した完全OID>`だけの行を足し、`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
      マージキュー担当が検証して統合先へ取り込むので、自分では取り込まず、`atk wi verify-merge`も要らない。
@@ -45,6 +46,17 @@ description: >
      取り込んだ直後に、プッシュを待たずに同スキルの「ローカルの開発環境への反映」を始める。
      レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「取り込み」に従って渡す。
 
+### 実装前確認が要る時
+
+<!-- references:pre-check-when:start -->
+<!-- 生成元: agent-toolkit/skills/implement/references/pre-check.md「実装前確認が要る時」。手動編集しない。 -->
+次のどれかに当たる時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の`実装前確認`をする。
+
+- 誤ると作り直しが大きい判断がある。
+- 常駐・定期の仕組みを足すか、動く数・場所・主体を変える。
+- 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える。
+<!-- references:pre-check-when:end -->
+
 ## 注意点
 
 ### `--uwi`で始めた時
@@ -57,7 +69,7 @@ description: >
    完了報告は、`atk wi adopt <UWI> --reply-file <報告>`で最後の投稿として残して閉じる（画面に「未確認の返事」と出る）。
    ユーザーの投稿がある時だけ`--answer-dispositions <JSON>`も要り、`post`に最後の投稿のIDを書く。
    この投稿は、`agent-toolkit:report-to-user`の見出しの書式を使わず、会話の文章で書く。
-   質問が1度もなかった時は、`atk wi add`の`--question-type=report --body-file`で作る（本文の1行目は`# 報告: <結果>`。閉じるのは読んだユーザーで、`adopt`しない）。
+   質問が1度もなかった時は、`atk wi add`の`--question-type=report --notice=now --body-file`で作る（本文の1行目は`# 報告: <結果>`。閉じるのは読んだユーザーで、`adopt`しない）。
    本文は、端末の会話を読んでいない人が読むものとして、`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」に従って書く。
 2. 端末には、書いたUWIの名前だけを出す（完了報告の`send_to_user`も同じ）。
 3. 質問を書いたら、待つ間にできる作業を進め、`atk wi wait --uwi <UWI> --timeout <秒>`を背景で実行して回答を受ける。
@@ -71,4 +83,4 @@ description: >
 ### 中止と後始末
 
 途中で中止する場合は未取り込みの担当AWIを`atk wi return-to-inbox`へ戻し（新規起票のみで不要になったAWIは`atk wi rm`、ユーザー`hold`は維持）、隔離worktreeとローカル一時ブランチを回収する。
-`--uwi`で始めた時は、中止したことと理由を完了報告と同じ方法で知らせる（UWIがあれば最後の投稿として閉じ、なければ`--question-type=report`で作る）。
+`--uwi`で始めた時は、中止したことと理由を完了報告と同じ方法で知らせる（UWIがあれば最後の投稿として閉じ、なければ`--question-type=report --notice=now`で作る）。

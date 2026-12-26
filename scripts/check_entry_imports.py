@@ -133,7 +133,7 @@ _ENTRIES: tuple[_Entry, ...] = (
 
 _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ("agent_toolkit._agents_server.launch_runtime", "agent_toolkit._agents_server.plugin_root"): (
-        "`--agents-service`の分岐だけが読み込む。この版は管理サービスを起動しない"
+        "`--agents-service`の分岐だけが読み込む。このバージョンは管理サービスを起動しない"
     ),
     ("agent_toolkit._agents_server.logging_config", "psutil"): (
         "_process_create_timeだけが関数内で読み込み、失敗を捕捉してNoneを返す。起動時刻が無くても終了診断の記録は続く"

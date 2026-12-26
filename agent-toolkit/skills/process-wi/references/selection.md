@@ -36,6 +36,7 @@
 - 回答済みのUWI、マージ用AWI、`公開後の確認`のAWI、担当がいない処理中のWI（表の「すぐ処置するもの」）は、列を待たずに処置する。
   `公開後の確認`のAWIはレーンに割り当てず、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」でまとめて1つの担当に渡す。
   自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
+  GLATasksの承認か資料を求めたUWI（`source: process-loop`で、末尾に`GLATasks:`の行がある）は、レーンに割り当てず、`agent-toolkit:process-loop/references/upkeep.md`「GLATasksの取り込み」に従って続ける。
 - `high`のAWIは、着手できるようになってから1時間以内に担当が動き始めるようにする。
   `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」の条件に当たらなければ、`atk wi edit`で`normal`に戻す。
   確認・観測・連絡だけでコードを変えないものは、レーンの空きと件数のまとめを待たず、レーンの外の担当に渡す。
@@ -53,7 +54,7 @@
   相手の場所の稼働を`atk wi process-loop status`で確かめられない時と、処理中の一覧を読めない時は、任せずに割り当てる（待たせるより、後で競合を直す方が損失が小さい）。
   `high`のAWI、処理中の先行のレーンへ足すWI、「すぐ処置するもの」は任せられない（記録が断られる）。
 - 上流依存が未解消の項目は`atk wi set-dependencies`と`atk wi return-to-inbox`で差し戻し、リポジトリ移動済みの項目は`atk wi edit`で`target_repo`を更新してから候補へ含める。
-  外部条件を待つ項目は、PyPIかnpmの新しい版なら`atk wi edit <WI> --wait-release`、ほかは`--recheck`で設定する。
+  外部条件を待つ項目は、PyPIかnpmの新しいバージョンなら`atk wi edit <WI> --wait-release`、ほかは`--recheck`で設定する。
 - 改善受付の未処置分は`atk run-script improvement-intake -- list --undecided`で確認する。
   処置は`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
   製品の改善点は、既存のWIとの重複を確かめてAWIにする。

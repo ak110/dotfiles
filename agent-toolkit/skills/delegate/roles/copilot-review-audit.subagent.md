@@ -35,10 +35,10 @@ writes_worktree: false
 
 `pending`の`default_branch`の`revision`で次を判定する。
 
-- `atk config repos list`の`edit`が`allow`のリポジトリで、マニフェスト不在（404）か、ロックファイルの解決版が当該エコシステムの規則で修正済みと確かめたアラートだけを却下する。
-  却下理由は280文字以内でマニフェスト・パッケージ・確認SHA・両版または不在を示し、`agent-toolkit:review-external-writes`で点検する。
+- `atk config repos list`の`edit`が`allow`のリポジトリで、マニフェスト不在（404）か、ロックファイルの解決したバージョンが当該エコシステムの規則で修正済みと確かめたアラートだけを却下する。
+  却下理由は280文字以内でマニフェスト・パッケージ・確認SHA・両バージョンまたは不在を示し、`agent-toolkit:review-external-writes`で点検する。
   API成功・番号一致・`state=dismissed`で確定し、誤却下は`open`に戻す。
-- ベースだけ修正済みなら反映待ち、脆弱な版が残るか修正版不明・比較不能なら要修正として開いたまま報告する。
+- ベースだけ修正済みなら反映待ち、脆弱なバージョンが残るか修正済みバージョン不明・比較不能なら要修正として開いたまま報告する。
 - 却下確定・反映待ち・要修正だけ`atk review-audit mark --repo <owner/repo> --revision <確認SHA> dependabot:<番号>`で記録する。
   却下失敗と未判定は再取得へ残す。
 

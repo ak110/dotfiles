@@ -74,7 +74,7 @@ def test_locked_versions_match_root_lock() -> None:
         if root.get(name) != version
     }
     assert not different, (
-        f"固定した版が異なる: {different}。直下の版へ合わせるため{_RELOCK}に"
+        f"固定したバージョンが異なる: {different}。直下のバージョンへ合わせるため{_RELOCK}に"
         "`--upgrade-package <名前>`を付けて実行するか、両方を`make update`で更新し直す"
     )
 

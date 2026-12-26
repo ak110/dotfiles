@@ -111,7 +111,7 @@ export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolea
   return automatedMessage(listed ? "send-to-user-contract" : "send-to-user-search", "notice",
     "ツール呼び出しが続く本文は `send_to_user`。質問と承認は本文で聞かず `AskUserQuestion`。最後の回答は通常のテキスト、全作業の完了報告は `kind: completion`。" +
     (listed ? `REPL: \`await tools['${tool}']({message})\`（文字列を返す）。` : `検索対象: \`${tool}\`。`) +
-    "長文の前は `send_to_user_preflight`。検索は `searchTools`。");
+    "検索は `searchTools`。");
 }
 
 // Claude Codeはプラグインのプロンプトを会話がアイドルになってから実行するため、実行中のターンには届かず、ターンの終了後にこの本文だ

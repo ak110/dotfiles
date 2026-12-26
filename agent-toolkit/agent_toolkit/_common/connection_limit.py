@@ -81,7 +81,7 @@ def _path(session_id: str, state_root: Path | None = None) -> Path:
 
 
 def _reset_mark(session_id: str, state_root: Path | None) -> Path:
-    # 接続のファイルへ書き足すと、同時に動く前の版がその登録を読めずに止まる。 pyfltr: allow-comment(判断の理由)
+    # 接続のファイルへ書き足すと、同時に動く前のバージョンがその登録を読めずに止まる。 pyfltr: allow-comment(判断の理由)
     return _path(session_id, state_root).with_suffix(".keep-reset-credit")
 
 

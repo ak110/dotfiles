@@ -87,7 +87,7 @@ def test_agent_started_by_the_previous_version_keeps_its_request() -> None:
     directory = managed_temp.create_managed_temp("work-contract")
     (directory / "startup-request.md").write_text("目的G\n", encoding="utf-8")
     notice = message_format.auto_message(
-        f"自身の作業契約: {directory / 'work-contract.md'}\n旧版の案内",
+        f"自身の作業契約: {directory / 'work-contract.md'}\n旧バージョンの案内",
         source="agents-server",
         kind=delegated_session.OWN_CONTRACT_KIND,
     )

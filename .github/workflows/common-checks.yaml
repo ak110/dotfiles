@@ -38,14 +38,14 @@ jobs:
   test-linux:
     name: test-linux
     runs-on: ubuntu-latest
-    # 旧版の更新（上限6分）、新規導入・確認（上限2分45秒）、PowerShellの静的検査（上限2分）、コンテナーで動かせない試験（上限5分）を順に実行する。
+    # 旧バージョンの更新（上限6分）、新規導入・確認（上限2分45秒）、PowerShellの静的検査（上限2分）、コンテナーで動かせない試験（上限5分）を順に実行する。
     timeout-minutes: 19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           path: dotfiles
-      - name: Linuxの旧版更新と新規導入
+      - name: Linuxの旧バージョン更新と新規導入
         uses: ./dotfiles/.github/actions/ci-test-linux
   update-dotfiles-upgrade-windows:
     name: update-dotfiles-upgrade (windows)

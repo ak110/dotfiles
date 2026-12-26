@@ -548,7 +548,7 @@ test("再開後にまとめられた送達は展開して呼び出しごとに�
 
 for (const [label, stored, text] of [
   ["新形式", "本文", "本文"],
-  ["旧形式", { message: "旧版の本文", placedAt: 10 }, "旧版の本文"],
+  ["旧形式", { message: "旧バージョンの本文", placedAt: 10 }, "旧バージョンの本文"],
 ] as const) {
   test(`配置済みの行は${label}の保存状態から本文だけを描き、送達時刻を描かない`, async ($, on) => {
     const id = "d".repeat(32);

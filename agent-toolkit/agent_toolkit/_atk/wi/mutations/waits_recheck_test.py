@@ -13,7 +13,7 @@ from agent_toolkit._testing.wi_mutations_support import _disable_transition_git
 from agent_toolkit._testing.wi_mutations_transitions_support import _set_agent_environment
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
 
-_PROCEDURE = "## 再確認の手順\n\n`gh release list`で上流の版の公開を確かめる\n"
+_PROCEDURE = "## 再確認の手順\n\n`gh release list`で上流のバージョンの公開を確かめる\n"
 _DAY = datetime.timedelta(hours=24)
 
 

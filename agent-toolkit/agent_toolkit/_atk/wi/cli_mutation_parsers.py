@@ -26,7 +26,7 @@ _RECHECK_HELP = (
 )
 
 _WAIT_RELEASE_HELP = (
-    "PyPIかnpmの新しい版の公開を待つ（反復可）。`pypi:<名前>@<確かめ終えた版>`か`npm:<名前>@<確かめ終えた版>`で指定する。"
+    "PyPIかnpmの新しいバージョンの公開を待つ（反復可）。`pypi:<名前>@<確かめ終えたバージョン>`か`npm:<名前>@<確かめ終えたバージョン>`で指定する。"
     "process-loopが1日1回、公開から1日以上たった最新の安定版を読み、どれかが指定より新しくなった時だけ候補へ戻して本文に残す。"
     "本文に`## 再確認の手順`が必須で、--cooldown-until・--recheckとは併用できない。"
 )
@@ -125,6 +125,16 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "UWIの形式。質問は--question-fileで渡す（省略時はchoice）。"
             "post-approvalは完了報告（承認の2択が付く）、reportは回答を求めない通知で、どちらも--body-fileで渡す。"
+        ),
+    )
+    add.add_argument(
+        "--notice",
+        choices=_wi_constants.NOTICE_KINDS,
+        default=None,
+        help=(
+            "回答を求めない通知の届け方（reportだけ。省略時はchange）。process-loopが動く場所では、now以外を1日1件にまとめて届ける。"
+            "change: 使い方や見た目の変更。action: 急がない操作の依頼（先頭に載る）。findings: 調べた結果など（最後に載る）。"
+            "now: 放っておくと使えなくなる機能かなくなるデータがある知らせと、頼まれた作業の返事。すぐに届く。"
         ),
     )
     add.add_argument(

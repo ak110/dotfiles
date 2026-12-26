@@ -67,7 +67,7 @@ def test_sync_reports_only_changes_it_made(
             "restored.txt": "canonical",
             "removed.txt": "obsolete",
         },
-        commit_message="生成物の旧版を保存",
+        commit_message="生成物の旧バージョンを保存",
     )
     (repo / "unrelated.txt").write_text("work in progress", encoding="utf-8")
     (repo / "役割 文書.txt").write_text("stale", encoding="utf-8")
@@ -344,7 +344,7 @@ def test_real_split_quality_sources_preserve_generated_body(tmp_path, monkeypatc
     source.parent.mkdir(parents=True)
     source.write_bytes((subject.REPO_ROOT / source_relative).read_bytes())
     target = tmp_path / relative
-    target.parent.mkdir(parents=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     before = (subject.REPO_ROOT / relative).read_text(encoding="utf-8")
     target.write_text(before, encoding="utf-8")
     subject.sync_quality_principles(tmp_path)

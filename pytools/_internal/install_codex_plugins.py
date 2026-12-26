@@ -321,7 +321,7 @@ def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plug
     plugin, _, marketplace = plugin_id.partition("@")
     with private_directory.temporary(destination.parent, ".codex-update-") as directory:
         for args in (["plugin", "marketplace", "add", str(root)], ["plugin", "add", plugin_id]):
-            with log_format.timed(logger, f"{_operation(args)}（新しい版の準備）"):
+            with log_format.timed(logger, f"{_operation(args)}（新しいバージョンの準備）"):
                 result = common.run_subprocess(
                     [str(_CODEX_EXECUTABLE.get()), *args],
                     timeout=_TIMEOUT,
@@ -334,7 +334,7 @@ def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plug
                     logger.info(log_format.format_status("codex", f"{' '.join(args)}: {output}"), extra=log_format.LOG_ONLY)
                 operation = " ".join(args[:-1])
                 raise RuntimeError(
-                    f"`codex {operation}`に失敗。旧版を保持。"
+                    f"`codex {operation}`に失敗。旧バージョンを保持。"
                     f"update-dotfiles logsで、{operation}を含むcodexの行を確認してください。"
                 )
         staged = directory / "plugins/cache" / marketplace / plugin / destination.name
@@ -390,7 +390,7 @@ def _sync_local_plugin(
         )
         return disabled, False
 
-    with log_format.timed(logger, f"{plugin_name}の旧版の片付け"):
+    with log_format.timed(logger, f"{plugin_name}の旧バージョンの片付け"):
         pruned = codex_plugin_cache.prune_retired_versions(
             cache_root, {version} if current is None else {version, current["version"]}
         )
@@ -404,7 +404,7 @@ def _sync_local_plugin(
             _stage_update(root, destination, plugin_id, toolkit_plugin=toolkit_plugin)
         else:
             _install_directly(cache_root, saved_root, version, plugin_id, toolkit_plugin=toolkit_plugin)
-        with log_format.timed(logger, f"{plugin_name}の新しい版の先読み"):
+        with log_format.timed(logger, f"{plugin_name}の新しいバージョンの先読み"):
             codex_plugin_cache.stamp_installed(destination)
         if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))

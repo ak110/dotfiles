@@ -51,7 +51,7 @@ Disable-ScheduledTask -TaskName McpAuthProxy
 
 2つのタスクが`Running`で、Funnelの公開先が8020であることを確かめる。
 
-### 更新した版に替わらない
+### 更新したバージョンに替わらない
 
 `update-dotfiles`は実行中の処理を保つためタスクを動かし続け、次のログオンで替わる。
 すぐ替える時は、処理を終えてから2つのタスクを止めて始める。

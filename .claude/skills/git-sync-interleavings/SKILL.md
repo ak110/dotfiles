@@ -72,7 +72,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 - 対象の関数は次のとおりである。
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`ensure_not_rebasing`。
   - どの同期処理からも共通して上流の取り込みを担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`。
-  - 共有先と分かれた手元のコミットを載せ直す`notes_merge.replay`と、残す版を選ぶ`wi/conflict_copy.py`の`choose`。
+  - 共有先と分かれた手元のコミットを載せ直す`notes_merge.replay`と、残すバージョンを選ぶ`wi/conflict_copy.py`の`choose`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
@@ -104,7 +104,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file git_syn
 
 - 通信失敗の後に、排他を解放して待ち、次の操作なしに回復する処理。
 - 合成する形としない形の一覧、両方の追記、経緯の合成。
-- 残す版の選び方（未読の返事、操作の承認、削除、同じ名前の添付、読めないファイル）と、成立しなかった操作の失敗。
+- 残すバージョンの選び方（未読の返事、操作の承認、削除、同じ名前の添付、読めないファイル）と、成立しなかった操作の失敗。
 
 `same-second-add`は、製品の`filenames.next_seq`で名前を決め、最初の連番を選ぶ乱数だけを、AとBで重ならない固定値へ差し替える。
 乱数が重なった場合の競合は列挙しない。
@@ -138,7 +138,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   履歴の上に伝言が無いこと自体は確かめない（未コミットの削除などは区別しない）。
 - 同期の失敗、上限内に照会を終えられない時、リモートがあるのにupstreamが無いか未送信のコミットがある時、保存先を読めない時は、確認不能とする。
 
-旧版の印と混在する順序、後から動かし始める場所、終了待ちの場所の受け取りは列挙しない。
+旧バージョンの印と混在する順序、後から動かし始める場所、終了待ちの場所の受け取りは列挙しない。
 
 ## プッシュの送り直しを範囲を限って確かめる試験
 

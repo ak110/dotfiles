@@ -98,7 +98,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
             for status, reason in [
                 ("up_to_date", ""),
                 ("update", ""),
-                *[("update", "atk serveの稼働中の版を取得できない")] * 4,
+                *[("update", "atk serveの稼働中のバージョンを取得できない")] * 4,
             ]:
                 result = subprocess.run(
                     args, cwd=repo, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=45, check=False

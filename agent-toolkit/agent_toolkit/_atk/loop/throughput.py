@@ -19,7 +19,7 @@ WINDOW = 10800
 class ThroughputWindow(TypedDict):
     adopted: int | None
     adopted_regular: int | None
-    """`adopted`のうち、1件の仕事と数える件数。項目名は、版の違うホストとも読み合うため変えない。
+    """`adopted`のうち、1件の仕事と数える件数。項目名は、バージョンの違うホストとも読み合うため変えない。
     pyfltr: allow-comment(判断の理由)
     """
     kinds: dict[str, int] | None

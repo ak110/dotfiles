@@ -25,15 +25,7 @@ class _Place:
         self.asked += 1
         if self.error is not None:
             raise self.error
-        tasks = [
-            {
-                "id": index,
-                "status": status.removesuffix("-waiting"),
-                "text": f"タスク{index}",
-                "waits_for_material": status.endswith("-waiting"),
-            }
-            for index, status in enumerate(self.tasks)
-        ]
+        tasks = [{"id": index, "status": status, "text": f"タスク{index}"} for index, status in enumerate(self.tasks)]
         return {"list_name": list_name, "list_id": 1, "count": len(tasks), "tasks": tasks}
 
     def state(self, **values: object) -> None:
@@ -56,14 +48,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Place:
     return place
 
 
-@pytest.mark.parametrize(
-    ("tasks", "message"),
-    [
-        ([], "未完了のタスクはない"),
-        (["running"], "取り込み中が1件"),
-        (["active-waiting", "running-waiting"], "未着手のタスクはない（取り込み中が1件、資料待ちが1件）"),
-    ],
-)
+@pytest.mark.parametrize(("tasks", "message"), [([], "未完了のタスクはない"), (["running"], "取り込み中が1件")])
 def test_nothing_to_start_is_recorded_without_waking_the_orchestrator(
     place: _Place, capsys: pytest.CaptureFixture[str], tasks: list[str], message: str
 ) -> None:
@@ -74,12 +59,11 @@ def test_nothing_to_start_is_recorded_without_waking_the_orchestrator(
 
 
 def test_unstarted_tasks_are_handed_over_only_once(place: _Place, capsys: pytest.CaptureFixture[str]) -> None:
-    place.tasks = ["active", "active", "running", "active-waiting"]
+    place.tasks = ["active", "active", "running"]
     assert glatasks_cli.cmd_glatasks() == 0
-    assert "未着手のタスク2件（ほかに取り込み中が1件、資料待ちが1件）をオーケストレーターへ渡した" in capsys.readouterr().out
+    assert "未着手のタスク2件（ほかに取り込み中が1件）をオーケストレーターへ渡した" in capsys.readouterr().out
     request = glatasks_request.read(place.directory)
-    assert request is not None and "タスク1" in request.text
-    assert "未完了タスクが3件ある（未着手2件、処理中1件）。ほかに資料待ちが1件あり、着手しない" in request.text
+    assert request is not None and "未完了タスクが3件ある（未着手2件、処理中1件）" in request.text and "タスク1" in request.text
 
     assert glatasks_cli.cmd_glatasks() == 0
     assert "既に求めてあり" in capsys.readouterr().out

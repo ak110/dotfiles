@@ -77,9 +77,9 @@ class ReserveRelease(TypedDict):
 
 
 def claude_reserve_release(state: dict[str, Any]) -> ReserveRelease | None:
-    """`values`に解除を含む保存値は、期限を1つで共有していた版が書いたものなので、共有の期限を解除の期限として読む。
-    今の版は期限だけを`values`の外へ置く。
-    更新前の版が、他の一時指定の期限まで解除が続くと読まないためである。 pyfltr: allow-comment(判断の理由)
+    """`values`に解除を含む保存値は、期限を1つで共有していたバージョンが書いたものなので、共有の期限を解除の期限として読む。
+    今のバージョンは期限だけを`values`の外へ置く。
+    更新前のバージョンが、他の一時指定の期限まで解除が続くと読まないためである。 pyfltr: allow-comment(判断の理由)
     """
     account = state.get("reserve_account")
     if CLAUDE_RESERVE_KEY in _saved_values(state):

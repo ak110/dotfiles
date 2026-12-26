@@ -562,7 +562,7 @@ class TestExampleScopeNotice:
             pytest.param("何か計上されないものが無いか確認して", id="investigation-only"),
             pytest.param("このエラーを確認して\n```text\n例えば次のように表示される\n```", id="fenced-code"),
             pytest.param("`例えば`という語の扱いを確認して", id="inline-code"),
-            pytest.param("> 例えば旧版ではこう書いていた\n上の引用の出典を確認して", id="quote"),
+            pytest.param("> 例えば旧バージョンではこう書いていた\n上の引用の出典を確認して", id="quote"),
             pytest.param("> ghとかglabとか\n上の引用の出典を確認して", id="quoted-enumeration"),
             pytest.param("今日とか忙しいので後で確認して", id="single-toka"),
             pytest.param("公開前ゲートの新着WI通知だけを対象にして。進捗点検は変えないで。", id="explicit-limitation"),
@@ -643,7 +643,7 @@ def test_utterance_notice_returns_after_context_loss(tmp_path, source):
 @pytest.mark.parametrize("prompt", ["通常の入力", "/agent-toolkit:atk-mode process-wi", "/atk-mode process-wi"])
 def test_python_hook_names_only_claude_session(tmp_path: pathlib.Path, codex: bool, prompt: str) -> None:
     sid = "python-title"
-    # 以前の版が残した計画の記録は、名前に使わない。 pyfltr: allow-comment(判断の理由)
+    # 以前のバージョンが残した計画の記録は、名前に使わない。 pyfltr: allow-comment(判断の理由)
     _write_state(sid, {"current_plan_file_path": "/plans/18-1921_計画.md"})
     payload = {"session_id": sid, "prompt": prompt, **({"model": "gpt-5"} if codex else {})}
     result = _run(payload, state_dir=tmp_path)

@@ -9,7 +9,7 @@ _SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
 
 
 CODEX_AUTO_RESET_DIRECTORY_NAME = "codex-auto-reset"
-"""今の実装は使わないが、旧版が残した領域を会話のディレクトリと取り違えないよう予約名に残す。
+"""今の実装は使わないが、旧バージョンが残した領域を会話のディレクトリと取り違えないよう予約名に残す。
 pyfltr: allow-comment(判断の理由)
 """
 SETTINGS_DIRECTORY_PREFIX = "settings-"

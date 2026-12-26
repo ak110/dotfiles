@@ -220,7 +220,7 @@ def test_two_code_versions_do_not_discard_each_others_index(tmp_path: pathlib.Pa
     unused = indexes["a"].stat().st_mtime - 25 * 3600
     os.utime(indexes["a"], (unused, unused))
     collect("b")
-    assert not indexes["a"].exists() and indexes["b"].exists(), "使われなくなった版の索引が残った"
+    assert not indexes["a"].exists() and indexes["b"].exists(), "使われなくなったバージョンの索引が残った"
 
 
 def _gemini_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, records: dict[str, list[dict]]) -> None:

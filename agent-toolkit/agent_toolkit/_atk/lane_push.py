@@ -371,7 +371,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         "chosen": [row for row in plan.rows if row.get("chosen")],
         "rows": plan.rows,
         "treatments": plan.described,
-        # 更新の前の版が残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
+        # 更新の前のバージョンが残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
         "completed": resumed.get("completed", []) if resumed is not None else [],
     }
     record["handoff_pending"] = state
@@ -455,19 +455,17 @@ def _finish(path: pathlib.Path, record: dict[str, typing.Any]) -> dict[str, typi
     keys = ("head", "merge_branch", "finished", "unfinished", "wis", "chosen", "treatments")
     record["handoff"] = {key: pending[key] for key in keys if key in pending}
     lane_records.save(path, record)
-    _archive_review(record, pending)
+    _archive_review(pending)
     return record["handoff"]
 
 
-def _archive_review(record: dict[str, typing.Any], pending: dict[str, typing.Any]) -> None:
+def _archive_review(pending: dict[str, typing.Any]) -> None:
     """ブランチがマージキューから戻された時に、別のホストの担当もレビューの続きを始められるようにする。
     受け渡しは済んでいるので、保存の失敗では止めない。 pyfltr: allow-comment(判断の理由)
     """
-    if not pending["finished"] and not lane_treatments.of(pending.get("rows", ()), lane_records.SETTLED_TREATMENTS):
-        return
-    wis = pending.get("wis") or [*pending["finished"], *pending["unfinished"]]
+    settled = lane_treatments.of(pending.get("rows", ()), lane_records.SETTLED_TREATMENTS)
     try:
-        plans_wi_review.archive_lane_review(record["initial_head"], wis)
+        plans_wi_review.archive_lane_review([*pending["finished"], *settled])
     except (ValueError, OSError, subprocess.SubprocessError, git_sync.RebaseInProgressError) as error:
         outcome.report_warning(
             f"変更は渡したが、レビュー指摘管理表を保存できなかった: {error}",

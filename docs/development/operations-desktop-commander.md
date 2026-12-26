@@ -18,8 +18,8 @@
   `/mcp`が受け付けるのは、Bearerトークン（承認画面を通して発行したものか`master_bearer`）を持つ接続だけである。
   別々に承認したAIクライアントどうしも同じプロセスを共有するため、一方が起動した処理を、もう一方からも読み取りや停止ができる。
   共有中の接続先は`~/.config/mcp-auth-proxy/upstream_session.json`に残し、`McpAuthProxy`だけが再起動した時も同じプロセスを使い続ける。
-- supergatewayとdesktop-commanderは、miseが`~/.config/mise/mise.lock`の版で導入する。
-  版の更新はmiseの公開待ちを経て`update-dotfiles`で入る。
+- supergatewayとdesktop-commanderは、miseが`~/.config/mise/mise.lock`のバージョンで導入する。
+  バージョンの更新はmiseの公開待ちを経て`update-dotfiles`で入る。
 - 設定と秘密情報は`~/.config/mcp-auth-proxy`に置き、リポジトリには入れない。
   ログ（`bridge.log`、`proxy.log`）も同じ場所にあり、起動時に10MBを超えていたら`.1`へ移す。
 - 30分使わずに時間切れになったセッションは、次の呼び出しで`McpAuthProxy`が作り直す。

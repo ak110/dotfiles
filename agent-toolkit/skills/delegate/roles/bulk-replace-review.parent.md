@@ -17,10 +17,6 @@
 
 <!-- input-contract:bulk-replace-review:end -->
 
-## 起動
-
-`atk agents start --role bulk-replace-review`で起動する。
-
 ## 起動と受領
 
 `atk agents start --role bulk-replace-review`へ`差分ファイル`を渡して起動し、返却の`読んだ変更箇所数`が、差分中の`[-…-]`か`{+…+}`を含む行数と一致することを確かめて問題箇所を修正する。

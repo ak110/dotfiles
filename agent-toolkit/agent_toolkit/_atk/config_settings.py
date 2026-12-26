@@ -95,7 +95,7 @@ def check_renamed(key: str) -> None:
 
 def _with_current_names(data: dict[str, Any]) -> dict[str, Any]:
     """読む時に読み替え、次の保存で新しい名前だけにする。
-    同じ端末で前の版がまだ動く間も、保存するまでは前の名前の値が残る。 pyfltr: allow-comment(判断の理由)
+    同じ端末で前のバージョンがまだ動く間も、保存するまでは前の名前の値が残る。 pyfltr: allow-comment(判断の理由)
     """
     if not data.keys() & RENAMED_KEYS.keys():
         return data

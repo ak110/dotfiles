@@ -16,7 +16,7 @@ WIを閉じる時に残す記述（節`## 処理結果`）を「処理結果」�
 
 ## 主な手順
 
-- **着手と解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で自分の担当にし、中断や待機設定後は`atk wi return-to-inbox`で戻す。
+- **着手と解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で自分の担当にし、本文の更新だけで終えた時、中断、待機設定の後は`atk wi return-to-inbox`で戻す。
   `hold`の項目は着手できないので、そのまま`atk wi edit`で直し、保留を保つ。
   待ちを付けずに戻す時は、戻す理由と次にすることを`--next-step`で残す。
   レーンへの割り当てでは`atk lane create`が着手し、担当が`atk wi start-processing`で所有を引き継ぐ。

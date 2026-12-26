@@ -108,7 +108,7 @@ def test_copy_failure_is_not_reused(
     assert not managed_temp.list_managed_temp()
     resolved = plugin_roots.resolve_stable_plugin_root(source)
     assert resolved != source
-    assert (resolved / "payload.txt").read_text(encoding="utf-8") == "起動した版"
+    assert (resolved / "payload.txt").read_text(encoding="utf-8") == "起動したバージョン"
 
 
 def test_distinct_sources_and_versions_have_separate_roots(tmp_path: pathlib.Path) -> None:
@@ -118,4 +118,4 @@ def test_distinct_sources_and_versions_have_separate_roots(tmp_path: pathlib.Pat
         plugin_roots.resolve_stable_plugin_root(_lease_plugin_source(tmp_path / "first", "2.0.0")),
     ]
     assert len(set(roots)) == 3
-    assert all((root / "payload.txt").read_text(encoding="utf-8") == "起動した版" for root in roots)
+    assert all((root / "payload.txt").read_text(encoding="utf-8") == "起動したバージョン" for root in roots)

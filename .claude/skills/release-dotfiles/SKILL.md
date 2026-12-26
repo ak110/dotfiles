@@ -53,62 +53,11 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 | `master`を追跡するホストへの反映 | 公開担当（手順の工程7） | マージ後の`master`の公開OID | 配布物と稼働中のサービス | ホストごとに`atk serve versions --published <公開OID> --published-branch master` |
 
 接続元以外で`develop`を追跡するホストへの反映は、`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順3に従う。
-前回の更新に成功して開始から3時間未満なら見送り、前回の失敗、ログで確認できない場合、ユーザーが即時反映を求めた場合は3時間を待たずに反映する。
-
-## `rust/`のバイナリの公開と必須チェックを切り替える最初の便
-
-工程1で候補を選んだ後、ツールのチェックアウトのルートで次の2つを実行し、出たファイルを比べる。
-
-```sh
-git ls-tree --name-only origin/master .github/workflows/release-rust-binaries.yaml .github/workflows/common-checks.yaml
-git ls-tree --name-only <候補> .github/workflows/release-rust-binaries.yaml .github/workflows/common-checks.yaml
-```
-
-候補にあって`origin/master`にないファイルが、この便で初めて入る。
-行うことは次の表の1行に決まる。
-
-| 初めて入るファイル | 手順1 | 手順2で変える後の必須チェック |
-| --- | --- | --- |
-| 両方 | 行う | `common-checks / required / result`、`plugin-version`、`Dependency Review`の3つだけ |
-| `release-rust-binaries.yaml`だけ | 行う | 今の一覧から`statusline-version`を外し、`plugin-version`を足したもの |
-| `common-checks.yaml`だけ | 行わない | 両方の行と同じ3つだけ |
-| なし | 行わない | 変えない（手順2も行わない） |
-
-`origin/master`に両方があれば切り替えは済んでいるので、この節の残りを飛ばす。
-この節は、便の途中では消さない（未コミットの変更が残ると、`develop`への取り込みが止まる）。
-節の削除は、`develop`への通常の変更として行う。
-
-GitHubは`workflow_run`のワークフローを`master`の内容で動かすため、`release-rust-binaries.yaml`が初めて入る便のリリースブランチでは、前の2つのワークフローが動く。
-
-- atk-launcherは、前のワークフロー「Release atk-launcher」が公開する。
-  工程4で`release-assets`がatk-launcherの未公開を示した時は、`release-rust-binaries.yaml`の代わりに、このワークフローのrunを確かめる（選び方と表題は同じ）。
-- statusLineは、公開するワークフローがないので、次の手順1で公開する。
-  前のワークフロー「Release statusLine」のrunは、消したスクリプトを呼んで失敗するが、処置は要らない。
-
-1. 工程4でリリースブランチのCIが成功したら、ツールのチェックアウトのルートで、statusLineのReleaseを公開し、`release-assets`へ進む。
-   コマンドは`python3 scripts/rust_releases.py publish --crate claude-statusline --branch release/<名前> --head <head> --run-id <CIのrun ID>`である。
-   失敗したら、またはその後も`release-assets`がstatusLineの未公開を示したら、工程8に従う。
-2. 工程5でPRを作った後、工程6の前に、必須チェックを表のとおりに変える。
-   変えないと、なくなったチェックを待ち続けて、PRがマージできない。
-   1. 変えた後の必須チェックの全部を、PRの今のheadで確かめる。
-
-      ```sh
-      gh pr checks <PR番号> --repo ak110/dotfiles --json name,event,state --jq '.[]|[.name,.event,.state]|@tsv'
-      ```
-
-      `plugin-version`は`push`と`pull_request`の両方の行を、ほかは名前の行を見る。
-      結果で次のとおり分ける。
-
-      - 全部の行があり、どれも`SUCCESS`: 次の2へ進む。
-      - 行がないか、実行中か待ち: PRで初めて動くチェックの登録か完了を待つ間の正常な状態である。
-        30秒おきに取り直し、20分たっても続くなら、必須チェックを変えずに工程8に従う。
-      - `SKIPPED`・失敗・取り消し: 必須チェックを変えずに工程8に従う。
-   2. `docs/development/development.md`「ルールセットの更新手順」で変える。
 
 ## 手順
 
 各工程は完成条件を満たしてから次へ進む。
-失敗した工程は自動で再試行もロールバックもせず、工程8に従う。
+失敗した工程は自動で再試行もロールバックもせず、工程8に従う（工程6でマージした後の失敗は、`merge-pr/SKILL.md`「失敗時の対応」に従って直して続ける）。
 
 1. 候補を選ぶ。
    本書と同じ世代のチェックアウト（以下、ツールのチェックアウト。統合先など）を使う。
@@ -181,7 +130,7 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
    0件なら`agent-basics:writing-standards/SKILL.md`「人が読む部分」の変更説明の基準でタイトルと本文を一時領域へ書く。
    - 本文はユーザーへの影響と必要な操作を先に短く示し、詳しい証拠は記録（計画、WI、CIのrun）の所在で示す。
    - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつエンドユーザーが読んで分かる粒度で書く。
-   - バージョンは末尾の章にまとめる（手本は#209）。
+   - バージョンは末尾の`## バージョン`の章にまとめる。
 
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完成条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
@@ -199,8 +148,9 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
-   - 実際に使い方が変わる場合と、画面の見た目を変えたAWIが便に含まれる場合だけ、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って回答不要の通知UWI（`--question-type=report`）を1件登録する。
-     見た目の変更は、AWIに添付された変更前後の画像（`atk wi attachments <AWI>`）と、何が変わったかの1行を載せる。
+   - 使い方と見た目の変更は、`develop`への公開で知らせてあるので、便では通知しない（`agent-toolkit:publish-changes/SKILL.md`「使い方が変わる変更」）。
+     便で初めて必要になったユーザーの操作と、放っておくと使えなくなる機能やなくなるデータだけを知らせる。
+     知らせ先は、対話と単回実行では起動元の会話の完了報告か報告用UWI、process-loopでは通知UWIとする（`agent-toolkit:draft-wi/references/draft-uwi.md`「通知UWIの届け方」）。
      自動で更新される環境に`update-dotfiles`の実行を頼まない。
    - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（ブランチ、PR、run）と再開に必要な情報を記録する。
@@ -213,4 +163,4 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
    - 完成条件: 下の報告の項目がすべて埋まっている。
 
 返す報告に含める項目: 便と締切、候補のOIDとCIのrun、リリースブランチと採番の結果、PRのURL、マージコミットの完全OID、`master`のCIとReleaseのrunの結果、統合先への取り込みの結果。
-環境別の公開OIDと`atk serve versions`の確認結果、登録した通知UWIとユーザーにしかできない残作業も含める。
+環境別の公開OIDと`atk serve versions`の確認結果、知らせた内容と届け先、ユーザーにしかできない残作業も含める。

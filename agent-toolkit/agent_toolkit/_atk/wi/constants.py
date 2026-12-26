@@ -23,7 +23,7 @@ UNDECIDED_REPO = "undecided.invalid/atk/undecided"
 """行き先を決めていないAWIの`target_repo`。
 
 値を省くか新しいキーで表すと、更新前の`atk`が壊れたWIとして扱い、ほかのWIの処理を止める。
-登録されることのない名前（`.invalid`はRFC 2606の予約）にすると、更新前の版でも登録のないリポジトリ宛てとして一覧に残る。
+登録されることのない名前（`.invalid`はRFC 2606の予約）にすると、更新前のバージョンでも登録のないリポジトリ宛てとして一覧に残る。
 pyfltr: allow-comment(判断の理由)
 """
 WI_LEGACY_LOW_KEY = "when_idle"
@@ -215,6 +215,11 @@ POST_APPROVAL_CHOICES = ("その対応で問題無い", "問題がある")
 QUESTION_TYPE_REPORT = "report"
 
 REPORT_TITLE_PREFIX = "# 報告: "
+NOTICE_CHANGE = "change"
+NOTICE_ACTION = "action"
+NOTICE_FINDINGS = "findings"
+NOTICE_NOW = "now"
+NOTICE_KINDS = (NOTICE_CHANGE, NOTICE_ACTION, NOTICE_FINDINGS, NOTICE_NOW)
 
 NEW_QUESTION_TYPES = (QUESTION_TYPE_CHOICE, QUESTION_TYPE_YES_NO, QUESTION_TYPE_POST_APPROVAL, QUESTION_TYPE_REPORT)
 

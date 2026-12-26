@@ -367,7 +367,7 @@ def test_overlapped_wi_takes_only_its_branch_off_the_queue(queue: _Queue) -> Non
     overlapped, other = queue.add("overlapped", {"a": "1"}), queue.add("other", {"b": "1"})
     copy = queue.flow.notes / "attachments" / overlapped[0].removesuffix(".md") / "conflict-0123456789ab.md"
     copy.parent.mkdir(parents=True, exist_ok=True)
-    copy.write_text("別の場所の版", encoding="utf-8")
+    copy.write_text("別の場所のバージョン", encoding="utf-8")
     listed = queue.listed()
     assert [item["branch"] for item in listed["entries"]] == [other[1]]
     (unfit,) = listed["unfit"]

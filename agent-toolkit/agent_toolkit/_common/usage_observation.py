@@ -97,7 +97,7 @@ def stored_window(window: QuotaWindow) -> StoredWindow:
 class _Observation(TypedDict):
     identity: tuple[str, str, str, str, float] | list[str | float]
     window: StoredWindow
-    # 同じDBを読む旧版の常駐プロセスは、この2つの欄がないと利用枠を読めない。 pyfltr: allow-comment(判断の理由)
+    # 同じDBを読む旧バージョンの常駐プロセスは、この2つの欄がないと利用枠を読めない。 pyfltr: allow-comment(判断の理由)
     setting: str
     rate: None
     last_observed_at: NotRequired[float]
@@ -119,7 +119,7 @@ def _valid(value: object) -> TypeGuard[float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-# 旧版の書き手が同じDBへ列を数えて書くため、使わなくなった列（target・run・ordinal・activity）も残す。
+# 旧バージョンの書き手が同じDBへ列を数えて書くため、使わなくなった列（target・run・ordinal・activity）も残す。
 # pyfltr: allow-comment(判断の理由)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS history(
@@ -159,7 +159,7 @@ def claude_reset_at(value: float) -> float:
 
 
 def _settled(window: StoredWindow) -> StoredWindow:
-    # 旧版が保存した行には、拒否の有無がない。 pyfltr: allow-comment(判断の理由)
+    # 旧バージョンが保存した行には、拒否の有無がない。 pyfltr: allow-comment(判断の理由)
     window.setdefault("rejected", False)
     if window.get("engine") == "claude" and _valid(reset := window.get("resets_at")):
         window["resets_at"] = claude_reset_at(reset)

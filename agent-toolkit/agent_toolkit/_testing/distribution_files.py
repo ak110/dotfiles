@@ -17,7 +17,7 @@ def copy_plugin(target: pathlib.Path) -> None:
 def replace_code_with_raising(plugin_root: pathlib.Path) -> None:
     for path in (plugin_root / "agent_toolkit").rglob("*"):
         if path.is_file():
-            path.write_text("raise RuntimeError('作業ツリーの新しい版を読んだ')\n", encoding="utf-8")
+            path.write_text("raise RuntimeError('作業ツリーの新しいバージョンを読んだ')\n", encoding="utf-8")
 
 
 def write_distribution(directory: pathlib.Path, version: str) -> pathlib.Path:

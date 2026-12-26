@@ -10,7 +10,7 @@ TERMINAL_STATUSES = frozenset({"completed", "failed", "interrupted"})
 
 
 RELEASED_RESUME_KEYS = {"codex": "codex_resume_info", "claude": "claude_resume_info"}
-"""CodexとClaudeは旧版の読み手と共有する既存のキーを使う。 pyfltr: allow-comment(判断の理由)"""
+"""CodexとClaudeは旧バージョンの読み手と共有する既存のキーを使う。 pyfltr: allow-comment(判断の理由)"""
 RELEASED_INFO_KEYS = ("handoff_info", *RELEASED_RESUME_KEYS.values(), "resume_info")
 
 

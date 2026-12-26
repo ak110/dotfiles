@@ -99,7 +99,7 @@ async def test_versioned_input_is_separate_from_server_copy(tmp_path: Path, inve
         json.dumps({"source": str(original), "version": "1.0.0", "root_name": held.name}), encoding="utf-8"
     )
     current = _plugin(tmp_path / "cache/mine/agent-toolkit/2.0.0", "2.0.0")
-    (current / "skills/content.md").write_text("現行版", encoding="utf-8")
+    (current / "skills/content.md").write_text("現行バージョン", encoding="utf-8")
     (current / ".venv").mkdir()
     (current / ".venv/excluded").touch()
     inventory.items = [_installed(current)]
@@ -109,7 +109,7 @@ async def test_versioned_input_is_separate_from_server_copy(tmp_path: Path, inve
     async with reloading as reloader:
         mirror = Path(options["plugins"][0]["path"])
         area = mirror.parent
-        assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "現行版"
+        assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "現行バージョン"
         assert (held / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
         assert not (mirror / ".venv").exists()
         assert not mirror.is_symlink()

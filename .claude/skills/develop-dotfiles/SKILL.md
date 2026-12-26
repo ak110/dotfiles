@@ -55,7 +55,7 @@ description: >
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。
   CIのpyfltrがこのチェックを無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
   同じツリーでそのチェック自身が成功した記録があれば省ける。
-  `function-hooks-types`は、記録にある版が今の`claude --version`とも同じ時に限る。
+  `function-hooks-types`は、記録にあるバージョンが今の`claude --version`とも同じ時に限る。
 
 ## 読込表
 
@@ -67,15 +67,15 @@ description: >
 ## 依存関係の更新
 
 `make update` の主な対象は `uv.lock`、`agent-toolkit/scripts/launch.py.lock`（`uv lock --upgrade --script`）、`pnpm-lock.yaml`、Git管理下のすべての `Cargo.lock` である。
-`pnpm-lock.yaml`はtextlint・markdownlint・oxlintの版を固定し、`make update-lint-tools`だけでも更新できる。
-新しい版が文書へ新しい指摘を出したら、同じ変更で直す。
-公開から日の浅い版を採用しない方針は`docs/development/development.md`「サプライチェーン攻撃対策」にある。
+`pnpm-lock.yaml`はtextlint・markdownlint・oxlintのバージョンを固定し、`make update-lint-tools`だけでも更新できる。
+新しいバージョンが文書へ新しい指摘を出したら、同じ変更で直す。
+公開から日の浅いバージョンを採用しない方針は`docs/development/development.md`「サプライチェーン攻撃対策」にある。
 期間（`exclude-newer`）と除外（`exclude-newer-package`）は2か所にある。
 プロジェクトの解決では`pyproject.toml`の`[tool.uv]`、ランチャーの解決では`agent-toolkit/scripts/launch.py`冒頭の`[tool.uv]`が別々に定める。
-公開直後の自作パッケージの版へ上げるときは、両方の除外を確かめる。
+公開直後の自作パッケージのバージョンへ上げるときは、両方の除外を確かめる。
 GitHub Actionsのハッシュピンだけなら `make update-actions` を使い、それ以外はスコープ外の差分混入を防ぐため `Makefile` の `update` と子targetが依頼対象を含むときだけ `make update` を候補にする。
 両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact` へ進み、Rustのロックは `Cargo.toml` 制約内で更新してfmt・clippy・testを実行する。
-通信・通知・認証・保存を任せる依存のメジャー版を上げる時は、既定の時限の変化で処理が止まるのを防ぐため、使用箇所と既定値を比べ直す。
+通信・通知・認証・保存を任せる依存のメジャーバージョンを上げる時は、既定の時限の変化で処理が止まるのを防ぐため、使用箇所と既定値を比べ直す。
 比べる一覧は`docs/development/audit-records-dependencies.md`「実行時の動きを任せる仕組みと公式ガイドの比較：2026年12月24日」にある。
 `全体検証`の範囲は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」に従う。
 
@@ -89,8 +89,8 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 | 対象 | パス・コマンド |
 | --- | --- |
-| 実体 | `B=$(readlink -f "$(command -v claude)")`、 `C=$(readlink -f "$(command -v codex)")`、 `A=$(readlink -f "$(command -v agy)")`（版は`agy --version`） |
-| 特定版のClaude Code | `~/.local/share/claude/versions/<バージョン>` |
+| 実体 | `B=$(readlink -f "$(command -v claude)")`、 `C=$(readlink -f "$(command -v codex)")`、 `A=$(readlink -f "$(command -v agy)")`（バージョンは`agy --version`） |
+| 特定のバージョンのClaude Code | `~/.local/share/claude/versions/<バージョン>` |
 | 件数 | `timeout 60 rg -a -c -F -- '<検索文字列>' "$B"` |
 | 前後の文 | `timeout 60 rg -a -o -- '.{0,200}<正規表現にエスケープした検索文字列>.{0,200}' "$B"` |
 
@@ -100,8 +100,8 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 ## 所要時間と完成条件
 
-本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを原則180分以内に収める（別cwdのall-reposのオーケストレーターも同じ。見直しは`agent-basics:quality-principles/SKILL.md`のQCDの原則）。
-目標と実績を比べて超過した工程と原因を記録し、繰り返す遅れや削れる負担の改善策は、既存WIへ追記するか`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録する。
+本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを180分以内に終えることを目安にする（エージェントが決めた値で、別cwdのall-reposのオーケストレーターも同じ）。
+目安を超えた時は長くかかった工程を確かめ、繰り返す遅れや削れる負担の改善策は、既存WIへ追記するか`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録する。
 
 1レーンの件数と費用の要件は`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
 共有実行枠の競合遅延を防ぐため方式・性能の全量比較計測は必須検証と重ならない時間へ置く（`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」）。

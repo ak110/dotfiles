@@ -109,7 +109,7 @@ def _left_alone(config: serve_config.ServeConfig, *, after_stop: str) -> bool:
             "atk-serve",
             f"{holder}ため、常駐するサービスに触れない。"
             "その端末でCtrl+Cを押して（ほかのプログラムなら終了して）から"
-            f"{after_stop}を実行すると、新しい版のサービスになる",
+            f"{after_stop}を実行すると、新しいバージョンのサービスになる",
         ),
         extra=log_format.SHOW,
     )
@@ -145,7 +145,7 @@ def _run_windows() -> post_apply_outcome.PostApplyOutcome:
             failure=_stale_message(running, generation),
             next_action="`atk serve logs`で起動の失敗を確かめ、直してから`update-dotfiles`を再実行する。",
         )
-    logger.info(log_format.format_status("atk-serve", "新しい版で起動し直した"))
+    logger.info(log_format.format_status("atk-serve", "新しいバージョンで起動し直した"))
     return post_apply_outcome.PostApplyOutcome(changed=True)
 
 
@@ -195,7 +195,7 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
         return _linux_outcome(launcher_changed, legacy_failure, None)
 
     # 文書やほかのツールだけの更新で画面を止めないよう、コミットでなく中身の世代を比べる。
-    # 世代を返さないサービスは、作業ツリーから直接動く古い版なので起動し直す。
+    # 世代を返さないサービスは、作業ツリーから直接動く古いバージョンなので起動し直す。
     # pyfltr: allow-comment(判断の理由)
     generation = published_distribution.serving_generation(
         published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
@@ -219,7 +219,7 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
         if changed and address is not None:
             running = _wait_for_generation(address, generation, accept_other=not reasons)
             if not reasons and running is not None and running.generation != generation:
-                # 起動の途中で上の照会に答えなかったサーバーが、公開の前の版で始まっていた。 pyfltr: allow-comment(判断の理由)
+                # 起動の途中で上の照会に答えなかったサーバーが、公開前のバージョンだった。 pyfltr: allow-comment(判断の理由)
                 _apply_unit(launcher, ["コード更新"])
                 running = _wait_for_generation(address, generation)
             if running is None or running.generation != generation:

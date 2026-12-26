@@ -76,7 +76,7 @@ export function quotaName(window) {
   return [period, target || kind].filter(Boolean).join(" · ");
 }
 
-// SSH先の旧版は`started_at`を送らないため、ない時は期間から求める。
+// SSH先の旧バージョンは`started_at`を送らないため、ない時は期間から求める。
 // pyfltr: allow-comment(外部制約)
 function windowStart(window) {
   return Number.isFinite(window.started_at) ? window.started_at : window.resets_at - window.duration_seconds;

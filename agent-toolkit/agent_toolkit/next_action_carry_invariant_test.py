@@ -11,7 +11,7 @@ _MIXED = {"OSError", "SubprocessError", "CalledProcessError", "Exception"}
 _EXEMPT_REASONS = {
     "agent_toolkit/_agents_server/direct.py": "送ったか分からない要求の再送を止める案内を、原因より優先する",
     "agent_toolkit/_common/delivery_class.py": "次の操作を持つ例外は、前の節で受けている",
-    "agent_toolkit/_agents_server/role_runtime.py": "例外の案内を引き継いだ上で、版の違いだけを優先する",
+    "agent_toolkit/_agents_server/role_runtime.py": "例外の案内を引き継いだ上で、バージョンの違いだけを優先する",
 }
 
 

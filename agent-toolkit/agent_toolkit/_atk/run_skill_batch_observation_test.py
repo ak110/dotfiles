@@ -39,17 +39,16 @@ def _finish(log, attempt, root, *, complete=True):
 @pytest.mark.parametrize(
     ("resume", "completed", "saved", "aggregate", "report"),
     [
-        (False, (), "add", ("実施を確認", "実施を確認"), "実施を確認"),
-        (True, ("review-adoption",), "edit", ("対象外", "実施を確認"), "実施を確認"),
-        (False, ("review-adoption",), "edit", ("対象外", "実施を確認"), "実施を確認"),
-        (True, tuple(rules.AGGREGATES), "edit", ("対象外", "対象外"), "実施を確認"),
-        (True, tuple(rules.AGGREGATES), "old", ("対象外", "対象外"), "未観測"),
-        (True, tuple(rules.AGGREGATES), "none", ("対象外", "対象外"), "明確な未達"),
+        (False, (), "add", ("実施を確認",), "実施を確認"),
+        (False, ("review-adoption",), "edit", ("対象外",), "実施を確認"),
+        (True, tuple(rules.AGGREGATES), "edit", ("対象外",), "実施を確認"),
+        (True, tuple(rules.AGGREGATES), "old", ("対象外",), "未観測"),
+        (True, tuple(rules.AGGREGATES), "none", ("対象外",), "明確な未達"),
     ],
 )
 def test_current_attempt(tmp_path, monkeypatch, resume, completed, saved, aggregate, report):
     log = tmp_path / _LOG
-    _append(log, _event("atk run-script review-adoption"), _event("atk run-script review-second-round"))
+    _append(log, _event("atk run-script review-adoption"))
     for item in (key for key in rules.ITEMS if key.endswith(".md")):
         path = tmp_path / "skills" / item
         path.parent.mkdir(exist_ok=True, parents=True)
@@ -103,7 +102,7 @@ def test_current_attempt(tmp_path, monkeypatch, resume, completed, saved, aggreg
     assert found[rules.REPORT] == report
 
 
-@pytest.mark.parametrize("analysis_text", [None, "## 対象\n", "## 横断の集計\n- 採否集計: 不明\n- 2回目の合格率: 不明\n"])
+@pytest.mark.parametrize("analysis_text", [None, "## 対象\n", "## 横断の集計\n- 採否集計: 不明\n"])
 def test_success_does_not_supply_missing_initial_aggregate_status(tmp_path, monkeypatch, analysis_text):
     manifest = tmp_path / "batch.json"
     session_review.write(manifest, {"run_id": _RUN, "status": "running", "targets": [], "prepared": []})
@@ -167,7 +166,6 @@ def test_incomplete_and_failed_evidence(tmp_path, complete):
         log,
         _event(f"sed -n '1,1p' {path}", "先頭\n"),
         _event("atk run-script review-adoption", code=2),
-        _event("atk run-script review-second-round && printf 完了"),
     )
     if complete:
         _append(log, {"type": "turn.completed"})
@@ -175,7 +173,26 @@ def test_incomplete_and_failed_evidence(tmp_path, complete):
     found = _finish(log, attempt, tmp_path, complete=complete)
     expected = "明確な未達" if complete else "未観測"
     assert found[rules.BATCH_PLAYBOOK] == found["review-adoption"] == expected
-    assert found["review-second-round"] == "未観測"
+
+
+def test_joined_commands_do_not_prove_an_aggregate(tmp_path):
+    log = tmp_path / _LOG
+    _append(log, _event("atk run-script review-adoption && printf 完了"), {"type": "turn.completed"})
+    attempt = observation.Attempt(_RUN, _TIME, 0, dict.fromkeys(rules.ITEMS, True), tmp_path)
+    assert _finish(log, attempt, tmp_path)["review-adoption"] == "未観測"
+
+
+def test_summary_reads_records_that_still_have_a_dropped_item(tmp_path, monkeypatch):
+    log = tmp_path / _LOG
+    monkeypatch.setattr(observation, "_now", lambda: _TIME)
+    observation.childless(log, _RUN)
+    since = datetime.datetime.fromisoformat(_TIME)
+    current = rules.summarize(tmp_path, since, since + datetime.timedelta(days=7))
+    row = json.loads(log.read_text(encoding="utf-8").removeprefix(rules.LOG_PREFIX))
+    row["items"].append({"item": "review-second-round", "verdict": "明確な未達", "reason": "前の記録"})
+    log.write_text(rules.LOG_PREFIX + json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert current["intervals"] == 1
+    assert rules.summarize(tmp_path, since, since + datetime.timedelta(days=7)) == current
 
 
 def test_summary_distinguishes_resumes_and_childless_finalization(tmp_path, monkeypatch):
@@ -195,9 +212,9 @@ def test_summary_distinguishes_resumes_and_childless_finalization(tmp_path, monk
     since = datetime.datetime.fromisoformat(_TIME)
     summary = rules.summarize(tmp_path, since, since + datetime.timedelta(days=7))
     assert summary["intervals"] == 2
-    assert summary["expected"] == 6
-    assert summary["counts"] == {"対象外": 6, "実施を確認": 1, "未観測": 0, "明確な未達": 5}
-    assert summary["confirmed_ratio"] == 1 / 6
+    assert summary["expected"] == 5
+    assert summary["counts"] == {"対象外": 5, "実施を確認": 1, "未観測": 0, "明確な未達": 4}
+    assert summary["confirmed_ratio"] == 1 / 5
     with log.open("a", encoding="utf-8") as stream:
         stream.write(rules.LOG_PREFIX + "{\n")
     damaged = rules.summarize(tmp_path, since, since + datetime.timedelta(days=7))
@@ -218,7 +235,7 @@ def test_claude_pairs_results_and_requires_current_reads_after_compaction(tmp_pa
             "message": {
                 "content": [
                     {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "atk run-script review-adoption"}},
-                    {"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": "atk run-script review-second-round"}},
+                    {"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": "atk run-script review-adoption"}},
                 ]
             },
         },
@@ -232,7 +249,6 @@ def test_claude_pairs_results_and_requires_current_reads_after_compaction(tmp_pa
     found = _finish(log, attempt, tmp_path)
     assert found[rules.BATCH_PLAYBOOK] == "未観測"
     assert found["review-adoption"] == "実施を確認"
-    assert found["review-second-round"] == "未観測"
 
 
 @pytest.mark.parametrize(
