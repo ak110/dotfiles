@@ -405,6 +405,8 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
             _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
         # マージキューは1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
         verify(tree, config.verification, candidate, priority=True)
+        # リリースの戻しを待つ間の取り消しも見つけるため、待ってから読み直す。 pyfltr: allow-comment(判断の理由)
+        tip = _carried_tip(tree, base_branch, base, candidate, config.carry)
         # 検証を待つ間に、取り消し・コメント・ブランチの更新があった変更は入れない。 pyfltr: allow-comment(判断の理由)
         if _chosen(queue(tree, base_branch), chosen) != items:
             raise ActionableError(
@@ -412,10 +414,17 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
                 next_action="マージキューの一覧を読み直し、残る変更で候補を作り直す",
             )
         ref = f"refs/heads/{base_branch}"
-        tip = _carried_tip(tree, base_branch, base, candidate, config.carry)
         if tip != base:
             candidate = _joined(tree, base_branch, tip, candidate)
-        lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{tip}", "origin", f"{candidate}:{ref}")
+        try:
+            lane_records.git(
+                tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{tip}", "origin", f"{candidate}:{ref}"
+            )
+        except ValueError as error:
+            raise ActionableError(
+                f"{base_branch}へのプッシュが断られた。入れていない\n{error}",
+                next_action="候補は作り直さず、同じ引数で1回再実行する（検証の結果は使われる）。また断られたら、出力の理由を取り除く",
+            ) from error
         pushed = True
     settled = _settle(tree, repository, base_branch, items)
     left = [problem for item in items if (problem := _delete_branch(tree, item)) is not None]

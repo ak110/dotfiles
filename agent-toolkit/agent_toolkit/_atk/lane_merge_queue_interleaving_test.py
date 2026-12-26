@@ -54,6 +54,7 @@ class _World:
         self.wis = dict.fromkeys(_CHANGES.values(), "inbox")
         self.fetched: dict[str, str] = {}
         self.passed: set[str] = set()
+        self.waited: set[str] = set()
         self.canceled_unverified = False
         self.killed = False
         self.violations: list[str] = []
@@ -92,6 +93,9 @@ class _World:
         self.develop = moved
 
     def carry(self, _tree: pathlib.Path, argv: list[str], **_options: Any) -> tuple[int, str]:
+        # 待つ間の取り消しとの前後を区別するため、WIの側にも手順を置く。 pyfltr: allow-comment(判断の理由)
+        modelcheck.step("wis", write=False, label="carry:waited")
+        self.waited |= {argv[2]} & self.passed
         modelcheck.step("develop", write=False, label="carry")
         if self.contents[self.develop] - self.contents[argv[1]] - {_RELEASE}:
             return lane_merge_queue.REBUILD, ""
@@ -141,11 +145,11 @@ class _World:
                 self.wis[name] = "adopted"
 
     def cancel(self) -> None:
-        """検証を終えた後のマージキューの読み直しより後の取り消しは、間に合わなくてよい。 pyfltr: allow-comment(判断の理由)"""
+        """検証と待ちを終えた後の読み直しより後の取り消しは、間に合わなくてよい。 pyfltr: allow-comment(判断の理由)"""
         modelcheck.step("wis", write=True, label="cancel")
         if self.wis["X.md"] == "inbox" and "x" not in self.contents[self.develop]:
             self.wis["X.md"] = "hold"
-            self.canceled_unverified = "A" not in self.passed
+            self.canceled_unverified = "A" not in self.waited
 
     def land(self, tree: pathlib.Path, chosen: list[str]) -> None:
         with contextlib.suppress(ValueError, RuntimeError):

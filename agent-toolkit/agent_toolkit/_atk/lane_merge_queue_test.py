@@ -324,6 +324,19 @@ def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: 
     assert queue.tip() == queue.base
 
 
+def test_refused_push_is_retried_with_the_same_candidate(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, branch, head = queue.add("first", {"a": "1"})
+    candidate = queue.merge(head)
+    with monkeypatch.context() as patch:
+        # 判定の後に統合先が動いたのと同じく、期待値を外す。 pyfltr: allow-comment(判断の理由)
+        patch.setattr(lane_merge_queue, "_carried_tip", lambda *_args: head)
+        patch.setattr(lane_merge_queue, "_joined", lambda *_args: candidate)
+        code, _, err = queue.land(branch)
+    assert code == 2 and "候補は作り直さず、同じ引数で1回再実行する" in err
+    assert queue.tip() == queue.base
+    assert queue.land(branch)[0] == 0
+
+
 def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
     candidate = queue.merge(first[2], second[2])
