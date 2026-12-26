@@ -813,11 +813,23 @@ export function recordTiming(record) {
 
 globalThis.addEventListener?.("pagehide", () => flushTimings({beacon: true}));
 
+// ブラウザーは隠れたタブの描画を止めるため、描く前に隠れた時は待たず、処理を終えた時刻で記録する。
+// pyfltr: allow-comment(外部制約)
 function afterRender(done) {
-  setTimeout(() => {
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => done(performance.now()));
-    else done(performance.now());
-  }, 0);
+  const processedAt = performance.now();
+  let settled = false;
+  const settle = (endedAt, rendered) => {
+    if (settled) return;
+    settled = true;
+    document.removeEventListener("visibilitychange", settleWhenHidden);
+    done(endedAt, rendered);
+  };
+  const settleWhenHidden = () => {
+    if (document.hidden) settle(processedAt, false);
+  };
+  document.addEventListener("visibilitychange", settleWhenHidden);
+  settleWhenHidden();
+  if (!settled) setTimeout(() => requestAnimationFrame(() => settle(performance.now(), true)), 0);
 }
 
 export function beginOperation(screen, operation, {startedAt, ...fields} = {}) {
@@ -830,9 +842,9 @@ export function beginOperation(screen, operation, {startedAt, ...fields} = {}) {
     end(outcome = "ok") {
       if (ended) return;
       ended = true;
-      afterRender((renderedAt) => recordTiming({
+      afterRender((endedAt) => recordTiming({
         screen, operation, kind: "operation", operation_id: operationId, outcome, ...fields,
-        ...(now > started ? {queued_ms: now - started} : {}), total_ms: renderedAt - started,
+        ...(now > started ? {queued_ms: now - started} : {}), total_ms: endedAt - started,
       }));
     },
   };
@@ -865,8 +877,9 @@ export async function timedFetch(screen, url, {timeoutMs, ...options} = {}, timi
   const finish = (bodyAt) => {
     if (recorded) return;
     recorded = true;
-    afterRender((renderedAt) => recordTiming({
-      ...base, status: response.status, fetch_ms: bodyAt - started, render_ms: renderedAt - bodyAt, total_ms: renderedAt - started,
+    afterRender((endedAt, rendered) => recordTiming({
+      ...base, status: response.status, fetch_ms: bodyAt - started, ...(rendered ? {render_ms: endedAt - bodyAt} : {}),
+      total_ms: endedAt - started,
     }));
   };
   let wrapped = false;

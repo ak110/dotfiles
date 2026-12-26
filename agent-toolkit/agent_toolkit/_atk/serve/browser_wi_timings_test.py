@@ -86,3 +86,51 @@ async def test_initial_load_fetches_list_once_after_subscription(browser_harness
     )
     harness.current_state.publish()
     await page.locator("#entry-list .entry-select").filter(has_text="after-subscription.md").wait_for(state="visible")
+
+
+_TIMED_UPDATES = """async () => {
+    const {beginOperation, timedFetch} = await import("/static/common.js");
+    const now = performance.now.bind(performance);
+    const frames = [];
+    let waited = 0;
+    let hidden = false;
+    performance.now = () => now() + waited;
+    window.requestAnimationFrame = frame => frames.push(frame);
+    Object.defineProperty(document, "hidden", {configurable: true, get: () => hidden});
+    const show = value => {
+        hidden = !value;
+        document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+    for (const name of ["visible", "hidden", "hiding"]) {
+        if (name === "hidden") show(false);
+        await (await timedFetch("test", "/api/usage/payg-hosts", {}, {operation: `fetch:${name}`})).json();
+        beginOperation("test", `operation:${name}`).end();
+        await tick();
+        if (name === "hiding") show(false);
+        waited += 100_000;
+        show(true);
+        for (const frame of frames.splice(0)) frame();
+    }
+    window.dispatchEvent(new Event("pagehide"));
+}"""
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_time_spent_hidden_is_not_counted_as_drawing(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
+    await page.evaluate(_TIMED_UPDATES)
+    log = browser_harness.root / "state" / "serve" / "timings.jsonl"
+    records: dict[str, dict] = {}
+    async with asyncio.timeout(15):
+        while len(records) < 6:
+            await asyncio.sleep(0.05)
+            records = {record["operation"]: record for record in browser_timing_records(log) if record["screen"] == "test"}
+    assert records["fetch:visible"]["render_ms"] >= 100_000
+    assert records["operation:visible"]["total_ms"] >= 100_000
+    for name in ("hidden", "hiding"):
+        assert "render_ms" not in records[f"fetch:{name}"]
+        assert records[f"fetch:{name}"]["total_ms"] < 100_000
+        assert records[f"operation:{name}"]["total_ms"] < 100_000
