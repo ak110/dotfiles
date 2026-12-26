@@ -73,10 +73,12 @@ def entry_command(host: str, arguments: str) -> str:
 
 
 def split_mode(skill: str, arguments: str | None) -> tuple[str | None, str | None]:
-    match = re.match(r"\s*(\S+)(?:\s+|$)", arguments or "")
+    if arguments is None:
+        return None, None
+    match = re.match(r"\s*(\S+)(?:\s+|$)", arguments)
     if match is None or match[1] not in _MODES.get(skill.removeprefix("agent-toolkit:"), set()):
         return None, arguments
-    return match[1], arguments[match.end() :] if arguments is not None else None
+    return match[1], arguments[match.end() :]
 
 
 def invocation_scope(skill: str, arguments: str | None) -> str:
