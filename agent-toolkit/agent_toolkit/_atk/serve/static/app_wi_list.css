@@ -123,12 +123,14 @@
     position: absolute;
     clip-path: inset(50%);
   }
+  .wi-screen .pagination { flex-wrap: nowrap; }
+  .wi-screen .pagination > .pagination-status { flex: 1 1 0; min-inline-size: 0; min-block-size: 2lh; align-content: center; }
 }
 .wi-screen .entry-pane:has(.wi-empty-state:not([hidden]), .entry-list[aria-busy="true"]:empty) .pagination {
   display: none;
 }
 .wi-screen .pagination-status {
-  min-inline-size: 8rem;
+  min-inline-size: 14rem;
   color: var(--color-secondary-text);
   text-align: center;
   font-variant-numeric: tabular-nums;

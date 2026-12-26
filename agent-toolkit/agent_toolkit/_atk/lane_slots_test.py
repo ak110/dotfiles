@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-import contextlib
 import json
 import pathlib
 import threading
+import types
+import typing
 
 import pytest
 
 from agent_toolkit._atk import lane_create, lane_records
+from agent_toolkit._common import file_lock
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke, allow_lanes, lane_wi, settle
 
@@ -102,7 +104,10 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     monkeypatch.setenv(lane_records.SESSION_ENV, "owner")
     allow_lanes(monkeypatch, 2)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    barrier = threading.Barrier(2)
+    choosing = threading.Lock()
+    entered = threading.Event()
+    rival_stopped = threading.Event()
+    acquire_lock = file_lock.acquire_lock
     original = lane_create._free_slot
     results: dict[str, dict[str, object]] = {}
     errors: list[BaseException] = []
@@ -110,10 +115,28 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     def racing_free_slot(
         repo: pathlib.Path, scope: str | None, occupied: dict[str, str], numbers: range
     ) -> tuple[str, pathlib.Path]:
-        with contextlib.suppress(threading.BrokenBarrierError):
-            barrier.wait(timeout=2)
-        return original(repo, scope, occupied, numbers)
+        chosen = original(repo, scope, occupied, numbers)
+        with choosing:
+            first = not entered.is_set()
+            entered.set()
+        if first:
+            rival_stopped.wait()
+        else:
+            rival_stopped.set()
+        return chosen
 
+    def observe_contention(stream: typing.IO[str]) -> None:
+        try:
+            acquire_lock(stream, blocking=False)
+        except OSError:
+            rival_stopped.set()
+            acquire_lock(stream)
+
+    monkeypatch.setattr(
+        lane_records,
+        "file_lock",
+        types.SimpleNamespace(acquire_lock=observe_contention, release_lock=file_lock.release_lock),
+    )
     monkeypatch.setattr(lane_create, "_free_slot", racing_free_slot)
 
     def run(lane: str, session: str) -> None:

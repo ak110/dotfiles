@@ -111,5 +111,21 @@ def token_count(event: object) -> TokenCount | None:
     )
 
 
+def opencode_usage(tokens: object) -> dict[str, typing.Any]:
+    """OpenCodeは推論の出力を`output`に含めず`reasoning`へ分けて記録する（`total`は両方を足した値と一致する）。
+    pyfltr: allow-comment(外部制約)
+    """
+    tokens = tokens if isinstance(tokens, dict) else {}
+    cache = tokens.get("cache")
+    cache = cache if isinstance(cache, dict) else {}
+    outputs = [value for key in ("output", "reasoning") if isinstance(value := tokens.get(key), int)]
+    return {
+        "input_tokens": tokens.get("input"),
+        "output_tokens": sum(outputs) if outputs else None,
+        "cache_read_input_tokens": cache.get("read"),
+        "cache_creation_input_tokens": cache.get("write"),
+    }
+
+
 def may_be_token_count(line: bytes) -> bool:
     return f'"{_USAGE}"'.encode() in line

@@ -53,6 +53,26 @@ def _resolve_config(arguments: list[str]) -> list[str] | None:
 
 
 def resolve(argv: list[str]) -> list[str]:
+    command = _resolve_command(argv)
+    if command[:2] != ["wi", "grep"]:
+        return command
+    result = command[:2]
+    arguments = iter(command[2:])
+    for argument in arguments:
+        if argument == "--":
+            result.extend([argument, *arguments])
+            break
+        short = re.fullmatch(r"-[niEFcl]*e", argument)
+        if (short or argument == "--regexp") and (pattern := next(arguments, None)) is not None:
+            if short and argument != "-e":
+                result.append(argument[:-1])
+            result.append(f"--regexp={pattern}")
+        else:
+            result.append(argument)
+    return result
+
+
+def _resolve_command(argv: list[str]) -> list[str]:
     if argv[:2] == ["wi", "list"] and (resolved := _resolve_wi_list(argv[2:])) is not None:
         return resolved
     if argv[:1] == ["config"] and (resolved := _resolve_config(argv[1:])) is not None:

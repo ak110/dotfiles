@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import datetime
 import hashlib
 import itertools
@@ -592,15 +591,31 @@ def test_concurrent_claude_report_fetches_keep_each_accounts_boundary(
     usage_observation.observe(
         [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 1)],
     )
-    barrier = threading.Barrier(2, timeout=0.3)
+    rival_stopped = threading.Event()
+    first_update = threading.Lock()
+    reads = threading.local()
     read = usage_settings.read_settings
+    acquire_lock = usage_settings.acquire_lock
 
     def paired_read() -> dict:
-        with contextlib.suppress(threading.BrokenBarrierError):
-            barrier.wait()
-        return read()
+        state = read()
+        reads.count = getattr(reads, "count", 0) + 1
+        if reads.count == 2:
+            if first_update.acquire(blocking=False):
+                rival_stopped.wait()
+            else:
+                rival_stopped.set()
+        return state
+
+    def observe_contention(handle: typing.IO[str]) -> None:
+        try:
+            acquire_lock(handle, blocking=False)
+        except OSError:
+            rival_stopped.set()
+            acquire_lock(handle)
 
     monkeypatch.setattr(usage_settings, "read_settings", paired_read)
+    monkeypatch.setattr(usage_settings, "acquire_lock", observe_contention)
     complete = [{"kind": "session", "percent": 1}, {"kind": "weekly_all", "percent": 2}]
     reports = {"account-a": complete, "account-b": complete if second_complete else [{"percent": 3}]}
     with ThreadPoolExecutor(2) as pool:
@@ -636,6 +651,45 @@ def test_claude_report_fetch_is_recorded_only_for_complete_reports(rows, updated
         assert fetch["windows"] == [["session", "all"], ["weekly_all", "all"]]
     else:
         assert fetch is None
+
+
+@pytest.mark.parametrize(
+    ("failure", "timed_out"),
+    [
+        (subprocess.TimeoutExpired("agy", 15), True),
+        (process_tree.ReclaimError(["残った子"], [], context="試験"), True),
+        (ValueError("synthetic failure"), False),
+    ],
+)
+def test_antigravity_failure_is_recorded_and_does_not_stop_the_claude_refresh(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, timed_out: bool
+) -> None:
+    fetched: list[str] = []
+
+    def run(*_args, **_kwargs):
+        fetched.append("agy")
+        raise failure
+
+    async def codex(_read) -> None:
+        fetched.append("codex")
+
+    monkeypatch.setattr(antigravity_usage.shutil, "which", lambda _name: "agy")
+    monkeypatch.setattr(antigravity_usage.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(usage_refresh.codex_models, "with_app_server", codex)
+    monkeypatch.setattr(usage_refresh.claude_connection, "observation_connection", lambda: Connection("subscription"))
+    monkeypatch.setattr(claude_usage_refresh, "refresh_claude", lambda *_args, **_kwargs: fetched.append("claude"))
+    state = usage_refresh.refresh_for_display()
+    assert fetched == ["codex", "agy", "claude"]
+    assert state["last_refresh_at"] == 100 and state["refresh_timed_out"] is timed_out
+    (recorded,) = state["refresh_failures"]
+    assert recorded.startswith(f"agy: {type(failure).__name__}")
+    usage_refresh.refresh_for_display()
+    assert fetched == ["codex", "agy", "claude"], "取得を待っていた呼び出しは、失敗の記録を使う"
+
+    usage_refresh.record_antigravity_failure(None)
+    with pytest.raises(type(failure)):
+        antigravity_usage.read_antigravity_usage()
+    assert usage_settings.read_settings()["refresh_failures"] == [recorded]
 
 
 def test_antigravity_usage_launch_does_not_raise_windows_terminal(monkeypatch: pytest.MonkeyPatch) -> None:

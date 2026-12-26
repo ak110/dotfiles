@@ -29,7 +29,7 @@ dependencies = [
     "pydantic>=2",
     "pyfltr2>=3.37.0",
     "pygments",
-    "pytilpack2[quart]>=1.57.0",
+    "pytilpack2[quart]>=1.59.2",
     "pywebpush>=2.5.0",
     "pyyaml",
     "qrcode>=8.0",
@@ -127,6 +127,8 @@ head-check = ["uv", "run", "--no-project", "python", "scripts/review_ready.py"]
 verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py"]
 # atk lane submitが、何も変える前に（--check-onlyでも）、同じ前提のうち短い時間で決まる分だけを確かめる。
 precheck = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--precheck"]
+# atk lane landが、検証の前とプッシュの直前に、今の統合先へ候補を入れられるかを確かめる。末尾に、候補を作った時の統合先と候補の完全OIDが付く。
+carry = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--carry"]
 guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
 
 [tool.pyfltr]
@@ -660,7 +662,7 @@ markers = [
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧バージョン対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",
-    "linux_vm: CIのコンテナーに無いコマンド（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要り、CIのtest-linuxが選択して実行する試験",
+    "linux_vm: CIのコンテナーに無いコマンド（pwsh・make・vim・tmuxなど）か一般ユーザーの権限（名前空間の作成を含む）が要り、CIのtest-linuxが選択して実行する試験",
     "real_host: 実OSのプロセス走査、実インストーラー・実配布物の起動、SSH、実ネットワークを使う試験。通常のpytest実行に含め、マーカーの無い試験からはこれらの起動を拒否する",
     "plain_transport(理由): 画面試験で、通信の暗号化を無効にして動かす試験。応答をrouteで差し替えるなど、暗号化すると成り立たない時だけ付ける",
     "real_payg_week: 画面試験で、従量課金の週の境界を固定の経過位置へずらさず、実時計の日曜0時（日本時間）のままにする試験",

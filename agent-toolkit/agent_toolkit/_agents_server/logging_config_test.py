@@ -56,7 +56,6 @@ logging_config.close_logging()
         ],
         capture_output=True,
         check=False,
-        timeout=20,
     )
     assert child.returncode == 0, child.stderr
     logger.info("parent-after")

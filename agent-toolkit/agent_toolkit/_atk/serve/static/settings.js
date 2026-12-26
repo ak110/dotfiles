@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hiddenScreenHeaders, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, sendRead, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -26,6 +26,8 @@ function render() {
   view.render({names, entries});
 }
 
+const runningActions = new WeakMap();
+
 async function send(host, payload, operation = "保存") {
   const query = host ? "?" + new URLSearchParams({host}) : "";
   const {state, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
@@ -48,9 +50,9 @@ async function request(host, {selection, preload = false, wait = false, retry = 
     throw new Error("設定を取得できません。");
   };
   const url = BASE_PATH + "/api/settings" + query;
-  const response = await fetch(url, {
-    headers: {...(preload ? {"X-Atk-Preload": "1"} : {}), ...hiddenScreenHeaders("settings")}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
-  }).then(requireAnswer).catch(unanswered);
+  const response = await sendRead("settings", url, {
+    headers: preload ? {"X-Atk-Preload": "1"} : {},
+  }, wait ? 115_000 : 45_000).then(requireAnswer).catch(unanswered);
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {
     const error = new Error(data.next_action ? `${data.error.replace(/。$/, "")}。${data.next_action}` : data.error);
@@ -284,18 +286,25 @@ async function runAction(host, payload, output, operation = "保存") {
   returnResult(output);
   output.setAttribute("role", "status");
   output.replaceChildren(progressText(`${operation}中`));
+  runningActions.set(output, (runningActions.get(output) ?? 0) + 1);
   return enqueue(host, async () => {
     let result;
     try {
       result = await send(host, payload, operation);
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      output.textContent = `${operation}しました。` + (result.warning ?? "");
-      output.classList.toggle("settings-long-result", Boolean(result.warning));
+      // 前の操作の失敗の理由と、後の操作の処理中の表示を、この操作の成功の文で消さない。 pyfltr: allow-comment(判断の理由)
+      if (output.getAttribute("role") !== "alert" && runningActions.get(output) === 1) {
+        output.textContent = `${operation}しました。` + (result.warning ?? "");
+        output.classList.toggle("settings-long-result", Boolean(result.warning));
+      }
     } catch (error) {
+      const earlier = output.getAttribute("role") === "alert" ? output.textContent : "";
       output.classList.add("settings-long-result");
       output.setAttribute("role", "alert");
-      output.textContent = error.message;
+      output.textContent = earlier && earlier !== error.message ? `${earlier} ${error.message}` : error.message;
       if (field) showResultIn(output, field);
+    } finally {
+      runningActions.set(output, runningActions.get(output) - 1);
     }
     const form = output.closest(".settings-temporary-form");
     if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {

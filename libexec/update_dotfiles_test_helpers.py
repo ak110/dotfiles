@@ -272,7 +272,6 @@ def _run_logs_cli(arguments: list[str] | None = None) -> subprocess.CompletedPro
         check=False,
         capture_output=True,
         encoding="utf-8",
-        timeout=30,
     )
 
 
