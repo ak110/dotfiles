@@ -45,7 +45,11 @@ POSIX環境で時間のかかるフック付きコミットを実行する時は
 ### 操作前後の確認
 
 `amend`や`autosquash`は`git fetch`後に未プッシュと確認できた自ブランチコミット（または`publish-changes`の3条件充足時）だけに限定する。
-親リポジトリ操作には`git -c submodule.recurse=false`を付け、書き換え後は次のコマンドで新旧の対応と対象外の差分の保持を確かめ、最後に検証を通したツリーと内容が違う時だけ再検証を通す（一部のパスだけを除いたリベースなどの引数は`--help`）。
+親リポジトリ操作には`git -c submodule.recurse=false`を付ける。
+書き換え後は、行った操作に合わせて、対象外の変更が失われていないことを確かめ、最後に検証を通したツリーと内容が違う時だけ再検証を通す。
+
+- 直前の1コミットの`amend`: `git diff <書換え前HEAD> HEAD`が、加えた修正だけを示すことを見る。
+- `autosquash`とリベース: 次のコマンドで新旧の対応も確かめる（リベースの後は`--operation rebase`に替える。一部のパスだけを除いたリベースなどの引数は`--help`）。
 
 ```text
 atk run-script history-compare -- --operation autosquash --work-dir <worktree絶対パス> --old-base <親OID> --old-head <書換え前HEAD> --new-base <新親OID> --new-head <書換え後HEAD> --output <対応表JSONの絶対パス>
