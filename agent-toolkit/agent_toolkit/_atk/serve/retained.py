@@ -138,7 +138,10 @@ class Observations:
         await self.publish("hosts", "")
 
     def get(self, kind: str, host: str = "") -> Sample:
-        return self.samples.get((kind, host)) or Sample()
+        sample = self.samples.get((kind, host)) or Sample()
+        if not sample.ready.is_set() and not sample.reading:
+            sample.wake.set()
+        return sample
 
     async def local(self, kind: str) -> Mapping[str, Any]:
         sample = self.samples.get((kind, ""))
@@ -146,8 +149,7 @@ class Observations:
             return await self.sources[kind][0]("")
         if self._stale(kind, sample):
             sample.ready.clear()
-        if not sample.ready.is_set() and not sample.reading:
-            sample.wake.set()
+        self.get(kind)
         while not sample.ready.is_set():
             await sample.ready.wait()
         if sample.error is not None:

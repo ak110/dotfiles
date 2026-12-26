@@ -317,7 +317,7 @@ async def test_requests_during_a_stale_reread_share_it_unless_a_save_discards_it
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["success", "failure", "asked", "slow"])
+@pytest.mark.parametrize("outcome", ["success", "failure", "asked", "peeked", "slow"])
 async def test_after_a_restart_the_agents_listing_is_read_before_other_local_values(
     monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -359,6 +359,8 @@ async def test_after_a_restart_the_agents_listing_is_read_before_other_local_val
         if outcome == "asked":
             async with app.test_request_context("/", headers={"X-Atk-Preload": "1"}):
                 await store.local("budget")
+        elif outcome == "peeked":
+            await store.get("budget").ready.wait()
         elif outcome == "slow":
             await store.get("budget").ready.wait()
             await warmup
@@ -370,7 +372,7 @@ async def test_after_a_restart_the_agents_listing_is_read_before_other_local_val
         await store.get("budget").ready.wait()
         await warmup
         ended = order.index("agents-end")
-        assert ("budget" in before) == (outcome in {"asked", "slow"})
+        assert ("budget" in before) == (outcome in {"asked", "peeked", "slow"})
         assert (order.index("texts") < ended) == (outcome == "slow")
         assert order.count("budget") == 1
     finally:
