@@ -259,14 +259,14 @@ def test_recover_retains_resources_and_explains_retry_after_ignore_check_failure
     partially_integrated(record)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "output").mkdir()
-    original = lane.git_command.run
+    original = lane.git_command.command_line
 
-    def fail_ignore(arguments: Any, *args: Any, **kwargs: Any) -> Any:
+    def fail_ignore(arguments: Any) -> list[str]:
         if arguments[0] == "check-ignore":
-            return subprocess.CompletedProcess(arguments, 128, stdout="", stderr="fatal: invalid configuration")
-        return original(arguments, *args, **kwargs)
+            return ["sh", "-c", "echo 'fatal: invalid configuration' >&2; exit 128"]
+        return original(arguments)
 
-    monkeypatch.setattr(lane.git_command, "run", fail_ignore)
+    monkeypatch.setattr(lane.git_command, "command_line", fail_ignore)
     code, held, _stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 1 and not held["recovered"]
     reason = held["retained"][0]["reason"]

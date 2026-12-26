@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import errno
 import os
 import pathlib
 import re
+import select
+import subprocess
+import tempfile
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 
 lazy import psutil
 
@@ -504,7 +508,7 @@ def worktree_activity(
         if agents_db.is_agent_id(path.stem):
             continue
         if resolution.phase in session_registry.END_PHASES:
-            if _exited_and_collected(path.stem, state_root, results):
+            if _exited_and_collected(path.stem, resolution, results):
                 continue
             if read_only:
                 owner = resolution.owner_process
@@ -551,11 +555,12 @@ def worktree_activity(
     return activity
 
 
-def _exited_and_collected(session_id: str, state_root: pathlib.Path, results: registry_index.CollectedResults) -> bool:
+def _exited_and_collected(
+    session_id: str, resolution: session_registry.SessionResolution, results: registry_index.CollectedResults
+) -> bool:
     """所有側は担当を記憶から外した後（委譲元の会話を閉じた後など）、生存したまま解放要求へ応答しない場合がある。
     この場合に残る資源は登録簿の記録だけであり、回収側は記録を書き換えない。 pyfltr: allow-comment(判断の理由)
     """
-    resolution = session_registry.resolve(session_id, state_root=state_root)
     info = resolution.resume_info
     if (
         resolution.phase not in session_registry.END_PHASES
@@ -578,30 +583,65 @@ def _tracked(worktree: pathlib.Path) -> list[str]:
     return result.stdout.split("\0")
 
 
+@contextlib.contextmanager
+def _ignore_query(worktree: pathlib.Path) -> Generator[Callable[[str], bool]]:
+    """走査は権限を補いながら進むため、照会するパスを先に全部は挙げられない。1つのプロセスへ順に尋ねる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    arguments = ["check-ignore", "--stdin", "-z", "--verbose", "--non-matching", "--no-index"]
+    pipe = subprocess.PIPE
+    with (
+        tempfile.TemporaryFile() as errors,
+        subprocess.Popen(
+            git_command.command_line(arguments), cwd=worktree, stdin=pipe, stdout=pipe, stderr=errors, bufsize=0
+        ) as process,
+    ):
+        assert process.stdin is not None and process.stdout is not None
+        stdin, stdout = process.stdin, process.stdout
+
+        def failure() -> ValueError:
+            code = process.wait(timeout=_GIT_SECONDS)
+            errors.seek(0)
+            detail = errors.read().decode("utf-8", errors="replace").strip()
+            return ValueError(
+                f"git check-ignoreが終了{code}: {detail}。"
+                f"{worktree}のGit設定と読取権限を確認し、表示された原因を解消して同じlane操作を再実行してください。"
+            )
+
+        def ignored(relative: str) -> bool:
+            # `./`がないと、`:`で始まる名前がパスの指定の記法として読まれる。 pyfltr: allow-comment(外部制約)
+            try:
+                stdin.write(os.fsencode(f"./{relative}") + b"\0")
+            except BrokenPipeError:
+                raise failure() from None
+            answer = b""
+            while answer.count(b"\0") < 4:
+                if not select.select([stdout], [], [], _GIT_SECONDS)[0]:
+                    process.kill()
+                    raise subprocess.TimeoutExpired(process.args, _GIT_SECONDS)
+                if not (chunk := os.read(stdout.fileno(), 65536)):
+                    raise failure()
+                answer += chunk
+            source, _line, pattern, *_ = answer.split(b"\0")
+            return bool(source) and not pattern.startswith(b"!")
+
+        yield ignored
+
+
 def prepare_unignored(worktree: pathlib.Path) -> None:
+    if os.name != "posix":
+        return
     tracked: set[str] = set()
     for name in _tracked(worktree):
         if name:
             path = pathlib.PurePosixPath(name)
             tracked.update(item.as_posix() for item in (path, *path.parents))
 
-    def ignored(path: pathlib.Path) -> bool:
-        relative = path.relative_to(worktree).as_posix()
-        if relative in tracked or relative == ".git":
-            return False
-        result = git_command.run(
-            ["check-ignore", "--quiet", "--no-index", "--", relative],
-            worktree,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=_GIT_SECONDS,
-        )
-        if result.returncode not in {0, 1}:
-            raise ValueError(
-                f"git check-ignoreが終了{result.returncode}: {result.stderr.strip()}。"
-                f"{worktree}のGit設定と読取権限を確認し、表示された原因を解消して同じlane操作を再実行してください。"
-            )
-        return result.returncode == 0
+    with _ignore_query(worktree) as ignored:
 
-    temp_permissions.prepare_tree(worktree, skip=ignored)
+        def skip(path: pathlib.Path) -> bool:
+            relative = path.relative_to(worktree)
+            name = relative.as_posix()
+            return name not in tracked and relative.parts[0] != ".git" and ignored(name)
+
+        temp_permissions.prepare_tree(worktree, skip=skip)
