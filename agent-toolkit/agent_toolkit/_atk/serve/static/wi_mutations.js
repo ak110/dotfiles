@@ -243,7 +243,7 @@ export async function saveEntry() {
   const changesAttachments = editAttachments.changed();
   const draft = editDraft.sent();
   const matchesSaved = draft.confirm(entry => !byId('edit-panel').hidden && byId('edit-content').value === content &&
-    (entry.content === content || entry.content === content + '\n') && editAttachments.savedIn(entry));
+    (entry.content === content || entry.content === content + '\n') && editDraft.filesSavedIn(entry));
   clearDialogMessages('detail');
   try {
     await (runDetailMutation('save', byId('save-entry-button'),

@@ -379,18 +379,8 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
         ...(dropped.length ? {removed_attachments: dropped.map(item => item.name)} : {})
       };
     },
-    savedIn(entry) {
-      return filesSavedIn(entry, this.draft());
-    },
     showError
   };
-}
-
-export function filesSavedIn(entry, {files = [], removed = []}) {
-  const found = new Map((entry.attachments ?? []).map(item => [item.name, item]));
-  // 秘匿値を伏せて保存した添付は、送った時と大きさが違う。 pyfltr: allow-comment(判断の理由)
-  const matches = item => found.get(item.name)?.size === item.size || found.get(item.name)?.masked === true;
-  return files.every(matches) && removed.every(name => !found.has(name));
 }
 
 export function maskedNotice(result) {

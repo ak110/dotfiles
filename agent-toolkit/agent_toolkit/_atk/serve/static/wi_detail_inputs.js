@@ -192,7 +192,7 @@ export function answerSavedIn(entry, base = wiState.currentEntry) {
   if (!answer) return editing !== '' && !posts.some(post => post.id === editing) && !answerAttachments.hasPending();
   const known = new Set((base.posts ?? []).map(post => post.id).filter(id => id !== editing));
   return posts.some(post => post.author === 'user' && post.kind === 'answer' && !known.has(post.id) &&
-    post.body.trim() === answer) && answerAttachments.savedIn(entry);
+    post.body.trim() === answer) && answerDraft.filesSavedIn(entry);
 }
 
 export function enterAnswerEdit() {
