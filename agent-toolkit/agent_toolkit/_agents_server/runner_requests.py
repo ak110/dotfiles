@@ -134,6 +134,7 @@ class RequestHandler:
             conv_id=self.conv_id,
             opening=self.opening,
             row=self.row(session),
+            cwd=session.cwd,
             resume=_CODEC.encode(SessionResumeState.from_session(session)),
             engine_pid=None if executor is None else executor.pid,
             engine_start=None if executor is None else executor.create_time,
@@ -315,9 +316,7 @@ class RequestHandler:
                 if session.result_available:
                     self.yields = True
                     return
-                previous = json.loads(agents_db.message(self.connection, message_id)["body"])["previous"]
-                answers = {message_id: {"error": runner_answers.error_payload(error)}}
-                agents_db.update(self.connection, self.agent_id, caller=previous["caller"], answers=answers)
+                agents_db.answer(self.connection, message_id, {"error": runner_answers.error_payload(error)})
                 return
         self.yields = True
 

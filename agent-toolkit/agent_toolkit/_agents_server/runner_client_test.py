@@ -485,6 +485,34 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
 
 
 @pytest.mark.asyncio
+async def test_a_handoff_to_another_directory_moves_the_agent_only_when_it_starts(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    place.release.set()
+    moved = tmp_path / "moved"
+    moved.mkdir()
+    async with conversation(tmp_path, monkeypatch):
+        started = await agent_operations.start(
+            str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
+        )
+        agent_id = started["session_id"]
+        await ended(agent_id)
+        place.start_error = RuntimeError("起動を拒否した")
+        with pytest.raises(ActionableError):
+            await agent_operations.start(cwd=str(moved), handoff_from=agent_id)
+        await ended(agent_id)
+        assert [agent.cwd for agent in agents_db.launched()] == [str(caller)]
+        place.start_error = None
+        assert (await agent_operations.start(cwd=str(moved), handoff_from=agent_id))["cwd"] == str(moved)
+        await ended(agent_id)
+        await agent_operations.send_message(agent_id, "追加の指示")
+        await ended(agent_id)
+    (agent,) = agents_db.launched()
+    assert agent.cwd == agents_db.rows()[0]["cwd"] == str(moved)
+
+
+@pytest.mark.asyncio
 async def test_failed_handoff_returns_to_the_previous_conversation(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
