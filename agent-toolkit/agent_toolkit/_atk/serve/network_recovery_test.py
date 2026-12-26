@@ -185,7 +185,7 @@ async def test_agents_list_reports_and_recovers_from_a_remote_failure(tmp_path, 
         response = await client.get(url)
         assert response.status_code == 503
         assert response.headers["X-Atk-Read-Failure"] == "timeout"
-    assert caplog.text.count("kind=timeout") == 1
+    assert caplog.text.count("模擬した通信の期限切れ") == 1
     error = ValueError("模擬した不正な応答")
     await store.refresh("agents-list", "peer", sample)
     response = await client.get(url)
@@ -209,7 +209,8 @@ async def test_agents_list_reports_and_recovers_from_a_remote_failure(tmp_path, 
     for _ in range(3):
         await store.refresh("agents-list", "peer", sample)
         assert (await client.get(url)).status_code == 503
-    assert caplog.text.count("模擬した切断") == 1
+    levels = [record.levelname for record in caplog.records if "模擬した切断" in record.getMessage()]
+    assert levels == ["INFO", "WARNING"]
     assert caplog.text.count("取得が回復しました") == 1
     error = None
     await store.refresh("agents-list", "peer", sample)

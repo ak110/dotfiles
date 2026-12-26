@@ -4,12 +4,21 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import logging
+import re
+import subprocess
+import traceback
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 import quart
 
 from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC, SHOWN_FAILURES
+from agent_toolkit._atk.ssh import remote
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.next_action import ActionableError
+
+logger = logging.getLogger(__name__)
 
 Reader = Callable[[str], Awaitable[Mapping[str, Any]]]
 _WATCH_CHECK_SECONDS = 1.0
@@ -36,6 +45,7 @@ class Sample:
     failures: int = 0
     refreshed_at: float | None = None
     reading: bool = False
+    logged: set[tuple[int, str]] = dataclasses.field(default_factory=set)
 
     @property
     def shown_error(self) -> Exception | None:
@@ -257,12 +267,16 @@ class Observations:
                 return
             sample.error = error
             sample.failures += 1
+            _log_failure(kind, host, sample, error)
         else:
             if revision != sample.revision:
                 return
             sample.value = value
             sample.error = None
             sample.failures = 0
+            if sample.logged:
+                sample.logged.clear()
+                logger.info("画面の値の取得が回復しました kind=%s host=%s", kind, host or _THIS_HOST)
             sample.refreshed_at = asyncio.get_running_loop().time()
         finally:
             sample.reading = False
@@ -283,6 +297,37 @@ class Observations:
         async with context.state.lock:
             for queue in context.state.subscribers:
                 queue.notify(f"observation:{kind}:{host}", message)
+
+
+_THIS_HOST = "このホスト"
+_REASON_CHARS = 1000
+_SHOWN_FRAMES = 3
+
+
+def _log_failure(kind: str, host: str, sample: Sample, error: Exception) -> None:
+    """失敗が続く間は、水準か理由が変わった時だけ書く。所要の秒数だけが違う理由は、同じ理由とみなす。
+    pyfltr: allow-comment(判断の理由)
+    """
+    level = logging.WARNING if sample.shown_error is not None else logging.INFO
+    reasons = []
+    current: BaseException | None = error
+    while current is not None:
+        # 時間切れの文は起動したコマンドの全文を含む。 pyfltr: allow-comment(外部制約)
+        message = f"{current.timeout:.1f}秒で時間切れ" if isinstance(current, subprocess.TimeoutExpired) else str(current)
+        text = "。".join([message, *getattr(current, "__notes__", ())])
+        reasons.append(
+            f"{type(current).__name__}: {diagnostic_excerpt(text, collapse_whitespace=True, tail_chars=_REASON_CHARS)}"
+        )
+        current = current.__cause__
+    reason = " ← ".join(reasons)
+    key = level, re.sub(r"\d+", "0", reason)
+    if key in sample.logged:
+        return
+    sample.logged.add(key)
+    if not isinstance(error, (OSError, subprocess.SubprocessError, ActionableError, remote.RemoteHelperError)):
+        frames = traceback.extract_tb(error.__traceback__)[-_SHOWN_FRAMES:]
+        reason += f"（発生箇所: {' > '.join(f'{frame.filename}:{frame.lineno} {frame.name}' for frame in frames)}）"
+    logger.log(level, "画面の値を取得できません kind=%s host=%s: %s", kind, host or _THIS_HOST, reason)
 
 
 def for_app(app: quart.Quart) -> Observations:

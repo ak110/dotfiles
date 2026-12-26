@@ -590,7 +590,7 @@ async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Pat
     local = _supervisor(tmp_path / "local", running=False)
     monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
     row = {"name": "repo", "summary": "", "counts": {"unstarted": 1, "waiting": 2, "processing": 3}}
-    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: [])
+    monkeypatch.setattr(repository_counts, "read", lambda *_args: [])
     answered = [row]
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:

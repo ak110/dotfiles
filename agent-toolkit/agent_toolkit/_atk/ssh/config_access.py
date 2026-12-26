@@ -314,8 +314,8 @@ def remote_snapshot(
         raise ValueError(f"非昇格の設定取得に失敗しました。{failure_reason(result)}")
     if result.returncode == 124:
         stage = "非昇格の設定取得" if runner is run_unelevated else "設定取得"
-        level = logging.INFO if read_only else logging.WARNING
-        logging.getLogger(__name__).log(level, "%s: %sで時間切れ（終了124）", host, stage)
+        if not read_only:
+            logging.getLogger(__name__).warning("%s: %sで時間切れ（終了124）", host, stage)
         raise ValueError(f"{stage}が時間内に終わりませんでした。SSH先の負荷と接続を確認してください")
     if result.returncode != 2:
         raise ValueError(f"SSH先で設定を取得できません。{failure_reason(result)}")

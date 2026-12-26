@@ -82,20 +82,13 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         }
 
     async def count(host: str) -> _Repositories:
-        try:
-            rows = (
-                (await process_loop_remote.read(context, host, process_loop_remote.REPOSITORIES, {}))["repositories"]
-                if host
-                else await read_thread.run(
-                    repository_counts.repositories, operations.private_notes, operations.scan_entries, clock()
-                )
-            )
-            if rows is None or any("counts" not in row for row in rows):
-                raise ValueError("件数を読めない")
-        except Exception:
-            if store.get("loop-repositories", host).error is None:
-                logger.warning("process_loop_repositories_unavailable host=%s", host, exc_info=True)
-            raise
+        rows = (
+            (await process_loop_remote.read(context, host, process_loop_remote.REPOSITORIES, {}))["repositories"]
+            if host
+            else await read_thread.run(repository_counts.read, operations.private_notes, operations.scan_entries, clock())
+        )
+        if rows is None or any("counts" not in row for row in rows):
+            raise ValueError("件数を読めない")
         return {"repositories": rows}
 
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)

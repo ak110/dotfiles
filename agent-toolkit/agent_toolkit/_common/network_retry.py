@@ -128,7 +128,7 @@ def retry_call[T](
     try:
         return attempt()
     except _RetryFailure as error:
-        raise error.original from None
+        raise error.original from error.original.__cause__
 
 
 async def retry_call_async[T](
@@ -154,7 +154,7 @@ async def retry_call_async[T](
     try:
         return await attempt()
     except _RetryFailure as error:
-        raise error.original from None
+        raise error.original from error.original.__cause__
 
 
 def retry_result[T: (str, bytes)](
