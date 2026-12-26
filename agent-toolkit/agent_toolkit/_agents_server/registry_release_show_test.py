@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import session_listing, state
+from agent_toolkit._agents_server import commands, session_listing, state
 from agent_toolkit._common import session_registry, session_registry_state
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import legacy_registry, manager_conversation
+from agent_toolkit._testing.agents_server_commands_support import _human_environment
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _resume_test_manager,
@@ -60,11 +62,32 @@ def test_show_and_list_report_a_released_session_that_can_continue(capsys: pytes
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list", "--include-terminated"])
     listed = capsys.readouterr().out
-    assert RELEASED in listed and session_listing.RELEASED_ACTION[:8] in listed
+    assert RELEASED in listed and listed.count(session_listing.RELEASED_ACTION) == 2
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list"])
     assert RELEASED not in capsys.readouterr().out, "終了を含めない一覧には出さない"
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_watch_lists_the_same_released_sessions_as_the_list(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _publish_released()
+    _human_environment(monkeypatch)
+    monkeypatch.setattr(session_listing.session_activity, "living_root_session_ids", lambda: frozenset({"root-session"}))
+    monkeypatch.setattr(commands.sys.stdout, "isatty", lambda: True)
+
+    def interrupt(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(commands.time, "sleep", interrupt)
+    shown = []
+    for flags in (["--include-terminated"], ["--watch", "--include-terminated"], ["--watch"]):
+        with pytest.raises(SystemExit, match="0"):
+            atk.main(["agents", "list", *flags])
+        shown.append("lane-01-exec-review" in capsys.readouterr().out)
+    assert shown == [True, True, False]
 
 
 @pytest.mark.parametrize("released", [False, True], ids=["collected", "released"])
@@ -120,6 +143,33 @@ def test_a_released_session_without_resume_information_stays_unknown(capsys: pyt
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list", "--include-terminated"])
     assert RELEASED not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("session_environment")
+@pytest.mark.parametrize("columns", [80, 160])
+def test_watch_omits_the_oldest_released_sessions_to_fit_the_screen(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], columns: int
+) -> None:
+    sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.RELEASED_LIMIT)]
+    for session_id in sessions:
+        _publish_released(session_id=session_id)
+    lines = 11
+    monkeypatch.setattr(commands.shutil, "get_terminal_size", lambda *_args, **_kwargs: os.terminal_size((columns, lines)))
+    monkeypatch.setattr(commands.sys.stdout, "isatty", lambda: True)
+
+    def stop(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(commands.time, "sleep", stop)
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--watch", "--include-terminated"])
+    frame = capsys.readouterr().out.split(commands._CLEAR_SCREEN)[1].removesuffix("\n")
+    shown = [session_id for session_id in sessions if session_id in frame]
+    assert shown and shown == sessions[-len(shown) :], "解放が新しいものを残す"
+    assert f"解放が古い委譲先{len(sessions) - len(shown)}件を省いた" in frame
+    used = sum(max(commands._line_count(line, columns), 1) for line in frame.split("\n"))
+    assert used == (lines - 1 if columns == 80 else lines), "80桁は1件が2行のため1行余る"
+    assert all("lane-01" in line for line in frame.split("\n") if any(item in line for item in shown))
 
 
 @pytest.mark.usefixtures("session_environment")

@@ -518,10 +518,24 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             return _outcome(changed, notices)
         marketplace_data = _codex_json(["plugin", "marketplace", "list", "--json"])
         if marketplace_data is None:
+            logger.warning(
+                log_format.format_status(
+                    "codex plugins",
+                    "マーケットプレイスの一覧を取得できないため、プラグインを更新せずに導入済みのバージョンを保持した。"
+                    "codex plugin marketplace list --jsonで原因を確認し、解消後にupdate-dotfilesを再実行してください。",
+                )
+            )
             return _outcome(changed, notices)
         registered_root = _marketplace_root(marketplace_data, marketplace_name)
         if registered_root is None:
             if not _command(["plugin", "marketplace", "add", str(root)]):
+                logger.warning(
+                    log_format.format_status(
+                        "codex plugins",
+                        "マーケットプレイスを登録できないため、プラグインを更新せずに導入済みのバージョンを保持した。"
+                        f'codex plugin marketplace add "{root}"で原因を確認し、解消後にupdate-dotfilesを再実行してください。',
+                    )
+                )
                 return _outcome(changed, notices)
             changed = True
         elif registered_root != root.resolve():

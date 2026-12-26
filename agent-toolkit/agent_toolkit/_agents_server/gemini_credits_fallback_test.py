@@ -9,7 +9,7 @@ import pathlib
 import stat
 import sys
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
 import pytest
@@ -70,6 +70,8 @@ for line in sys.stdin:
         exhausted = os.path.isfile({ledger!r} + ".exhausted")
         depleted = os.path.isfile({ledger!r} + ".depleted")
         text = "\\n⚠ Weekly quota reached. Resets in 120h0m0s.\\n" if exhausted and not api else "状態: completed"
+        while os.path.isfile({ledger!r} + ".held"):
+            time.sleep(0.01)
         if depleted and api:
             with open({ledger!r} + ".depleted", encoding="utf-8") as marker:
                 text = (marker.read() + "\\n\\n").lstrip() + {depleted_notice!r}
@@ -117,6 +119,15 @@ class _Agy:
         marker = pathlib.Path(f"{self.ledger}.{name}")
         marker.touch()
         return marker
+
+    @contextlib.contextmanager
+    def held_reply(self) -> Generator[None]:
+        path = pathlib.Path(str(self.ledger) + ".held")
+        path.touch()
+        try:
+            yield
+        finally:
+            path.unlink()
 
     def launches(self) -> list[dict[str, Any]]:
         if not self.ledger.exists():
@@ -474,3 +485,31 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     )
     expected = [True] if subscription == "exhausted" else [True, False, False]
     assert [launch["api"] for launch in agy.launches()] == expected
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_depleted_credits_after_the_start_response_continue_on_subscription(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
+    monkeypatch.setattr(
+        config_resolution, "_decided_payments", lambda engine: ("credits", "subscription") if engine == "agy" else ()
+    )
+    monkeypatch.setattr(state, "AGY_START_AVAILABILITY_TIMEOUT", 0.01)
+    usage_materials.synchronize(usage_control.local_store())
+    agy.deplete_credits()
+    async with _manager() as manager:
+        with agy.held_reply():
+            response = await manager.start("execute", "作業", str(tmp_path))
+            assert response["status"] == "running"
+        predecessor = await _finished(manager, response)
+        assert predecessor.status == "failed" and "402" in str(predecessor.error)
+        monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_kwargs: "前任の作業を引き継ぐ")
+        successor = await manager.start_handoff(predecessor.session_id)
+        assert (successor["engine"], successor["model"]) == _GEMINI[:2]
+        session = await _finished(manager, successor)
+    assert (session.gemini_connection, session.status) == (None, "completed"), session.error
+    assert [launch["api"] for launch in agy.launches()] == [True, False]

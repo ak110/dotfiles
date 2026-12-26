@@ -122,6 +122,6 @@ def record_failure(reason: str, *, next_action: str) -> None:
         record(reason, next_action)
 
 
-def report_failure(reason: str, *, next_action: str, preview_reason: str | None = None) -> None:
+def report_unprefixed_failure(reason: str, *, next_action: str, preview_reason: str | None = None) -> None:
     report(reason, next_action=next_action)
     record_failure(reason if preview_reason is None else preview_reason, next_action=next_action)
