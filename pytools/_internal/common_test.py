@@ -196,14 +196,24 @@ def test_run_subprocess_timeout_stops_grandchildren(monkeypatch, tmp_path):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windowsの孫はJobの回収の試験が確かめる")
 @pytest.mark.real_host
-def test_run_subprocess_timeout_stops_grandchild_whose_parent_exited(tmp_path: Path) -> None:
+def test_run_subprocess_timeout_stops_grandchild_whose_parent_exited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pid_file = tmp_path / "pid"
-    child = f"import os,time; open({str(pid_file)!r},'w').write(str(os.getpid())); time.sleep(60)"
+    child = (
+        f"import os,time; stream=open({str(pid_file)!r}+'.tmp','w'); stream.write(str(os.getpid())); stream.close(); "
+        f"os.replace({str(pid_file)!r}+'.tmp',{str(pid_file)!r}); time.sleep(60)"
+    )
     parent = (
         f"import os,subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}])\n"
-        f"while not os.path.exists({str(pid_file)!r}) or not os.path.getsize({str(pid_file)!r}): time.sleep(0.01)"
+        f"while not os.path.exists({str(pid_file)!r}): time.sleep(0.01)"
     )
-    assert common.run_subprocess([sys.executable, "-c", parent], timeout=2) is None
+
+    class ExitedParentPopen(subprocess.Popen):
+        def communicate(self, input=None, timeout=None):
+            self.wait()
+            return super().communicate(input, timeout=timeout)
+
+    monkeypatch.setattr(subprocess, "Popen", ExitedParentPopen)
+    assert common.run_subprocess([sys.executable, "-c", parent], timeout=0.05) is None
     grandchild = int(pid_file.read_text(encoding="utf-8"))
     try:
         assert not psutil.pid_exists(grandchild) or not _holds_resources(psutil.Process(grandchild))

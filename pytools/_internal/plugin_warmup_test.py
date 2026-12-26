@@ -5,7 +5,7 @@ import sys
 
 import psutil
 import pytest
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import helpers, late_descendant
 
 from pytools._internal import common as _common
 from pytools._internal import plugin_warmup as _plugin_warmup
@@ -194,22 +194,33 @@ def test_async_command_timeout_or_cancellation_reclaims_child_tree(tmp_path, mon
     script.write_text(
         "import pathlib, subprocess, sys, time\n"
         f"child = subprocess.Popen([sys.executable, '-c', {late_descendant.held_source(tmp_path / 'nested.release')!r}])\n"
-        f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid))\n"
         "print('deadline diagnostic', file=sys.stderr, flush=True)\n"
+        f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+        "pid_file.with_suffix('.tmp').write_text(str(child.pid))\n"
+        "pid_file.with_suffix('.tmp').replace(pid_file)\n"
         "child.wait(timeout=120)\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(_plugin_warmup, "_WARMUP_TIMEOUT", 1.0)
+    deadlines = []
+    real_timeout = asyncio.timeout
+
+    def hold_deadline(delay):
+        assert delay == _plugin_warmup._WARMUP_TIMEOUT
+        deadlines.append(real_timeout(None))
+        return deadlines[-1]
+
+    monkeypatch.setattr(_plugin_warmup.asyncio, "timeout", hold_deadline)
 
     async def check():
         task = asyncio.create_task(_plugin_warmup.check_command([sys.executable, str(script)]))
+        while helpers.read_published(pid_file) is None:
+            await asyncio.sleep(0.01)
         if cancel:
-            while not pid_file.exists():
-                await asyncio.sleep(0.01)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
         else:
+            deadlines[0].reschedule(asyncio.get_running_loop().time())
             outcome = await task
             assert not outcome.ok and "TimeoutError" in outcome.error
             assert "deadline diagnostic" in outcome.error
