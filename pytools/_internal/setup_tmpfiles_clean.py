@@ -118,7 +118,9 @@ def _enable_tmpfiles_clean_timer() -> bool:
         return False
     enabled = common.run_subprocess(["systemctl", "--user", "is-enabled", _TMPFILES_CLEAN_TIMER_NAME], timeout=15.0, tag=tag)
     if enabled is not None and enabled.returncode == 0:
-        return False
+        active = common.run_subprocess(["systemctl", "--user", "is-active", _TMPFILES_CLEAN_TIMER_NAME], timeout=15.0, tag=tag)
+        if active is not None and active.returncode == 0:
+            return False
     result = common.run_subprocess(
         ["systemctl", "--user", "enable", "--now", _TMPFILES_CLEAN_TIMER_NAME], timeout=30.0, tag=tag
     )

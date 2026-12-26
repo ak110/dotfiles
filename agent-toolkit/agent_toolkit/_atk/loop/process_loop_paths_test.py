@@ -96,8 +96,8 @@ class _Agents(LaunchStops):
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         raise AssertionError(title)
 
-    def close_failure(self, proposal: str, name: str | None) -> None:
-        pass
+    def close_failure(self, proposal: str, name: str | None) -> bool:
+        return True
 
 
 class _Waiter:

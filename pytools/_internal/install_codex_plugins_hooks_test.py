@@ -339,6 +339,7 @@ def test_hook_wrapper_restores_missing_pinned_root_from_same_claude_version(
         raise SystemExit(0)
 
     monkeypatch.setattr(os, "execv", execute)
+    monkeypatch.setattr(subprocess, "call", lambda args: execute("", args))
     monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: pytest.fail("同じバージョンClaudeキャッシュで復旧できる"))
 
     with pytest.raises(SystemExit, match="0"):

@@ -167,8 +167,8 @@ class FakeOps(LaunchStops):
         self.notified.append(title)
         return f"question-{len(self.notified)}.md"
 
-    def close_failure(self, proposal: str, name: str | None) -> None:
-        pass
+    def close_failure(self, proposal: str, name: str | None) -> bool:
+        return True
 
     def _supervisor_id(self) -> str:
         return json.loads((self.tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]

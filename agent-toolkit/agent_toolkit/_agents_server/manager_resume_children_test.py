@@ -85,6 +85,47 @@ async def test_auto_resume_delivery_failure_terminates_as_failed(
         await manager.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trigger", ["child", "self-message"])
+@pytest.mark.parametrize("changed_by", ["followup", "interrupt", "cancel"])
+async def test_failed_auto_resume_keeps_the_state_decided_by_another_operation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, trigger: str, changed_by: str
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = FakeBackend(manager.sessions, "codex")
+        _install_backend(manager, "codex", backend)
+        session = state.SessionState("parent-session", str(tmp_path), engine="codex", turn_seq=1)
+        if trigger == "child":
+            session.record_child_completion("child")
+        else:
+            session.codex_self_message_observed = True
+        resume_waits.begin_auto_resume_wait(session, {"status": "completed", "agent_message": "待機中: child", "error": None})
+        manager.sessions[session.session_id] = session
+
+        async def fail_after_change(_session: state.SessionState, _prompt: str) -> dict[str, Any]:
+            if changed_by == "cancel":
+                raise asyncio.CancelledError
+            session.clear_hold()
+            if changed_by == "followup":
+                state.begin_reply(session)
+                session.agent_message = "追送の途中"
+            else:
+                session.status = "interrupted"
+                session.agent_message = "中断した本文"
+            raise RuntimeError("delivery failed")
+
+        monkeypatch.setattr(backend, "send_message", fail_after_change)
+        with pytest.raises(asyncio.CancelledError) if changed_by == "cancel" else contextlib.nullcontext():
+            await manager._advance_child_session_wait(session)
+
+        if changed_by == "cancel":
+            assert session.awaiting_auto_resume and session.turn_seq == 1
+        else:
+            expected = (2, "running", "追送の途中") if changed_by == "followup" else (1, "interrupted", "中断した本文")
+            assert (session.turn_seq, session.status, session.agent_message) == expected
+        assert session.error is None and not session.codex_self_message_repair_consumed
+
+
 @contextlib.asynccontextmanager
 async def _delegate_with_child_writer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
