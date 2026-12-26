@@ -191,9 +191,8 @@ class Handoffs(Wakes):
         if line is not None:
             sections.append(
                 f"{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
-                "（レーンを増やさない理由、枠待ち、起動の順番など）。当てはまらなくなれば書き直すか`--clear`で消す。\n\n"
-                + line
-                + "\n"
+                "（レーンを増やさない理由、枠待ち、起動の順番など）。"
+                "当てはまらなくなれば、その部分を`--part <名前>`で書き直すか、`--clear`を付けて消す。\n\n" + line + "\n"
             )
         return sections
 
