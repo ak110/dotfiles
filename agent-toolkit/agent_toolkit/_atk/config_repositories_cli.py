@@ -165,7 +165,7 @@ def update_repositories(
         return _ShortNameSaved(repo_id)
 
     if item is not None:
-        if args.repos_subcommand == "add" or args.path is not None or args.process_loop:
+        if args.repos_subcommand == "add" or (shareable and (args.path is not None or args.process_loop)):
             _require_matching_origin(repo_id, item.get("path"))
         if args.branches is not None:
             _require_remote_branches(repo_id, item)
@@ -290,14 +290,16 @@ def _with_shared_entry(
 
 
 def _require_matching_origin(repo_id: str, path: str | None) -> None:
-    if not path or not config_repositories.is_shared_id(repo_id):
+    if not path:
         return
     location = config_repositories.locate(pathlib.Path(path))
     if location is None or location.repo_id != repo_id:
         found = "Git作業ツリーではない" if location is None else f"originは{location.repo_id}"
-        raise ValueError(
-            Check.MISTAKE.explain(f"{path}は{repo_id}のクローンではない（{found}）。同じoriginのクローンを指定する")
-        )
+        wanted = "同じoriginのクローン"
+        if not config_repositories.is_shared_id(repo_id):
+            found = "Git作業ツリーではない" if location is None else f"{location.repo_id}のもの"
+            wanted = "同じリポジトリの作業ツリー"
+        raise ValueError(Check.MISTAKE.explain(f"{path}は{repo_id}のクローンではない（{found}）。{wanted}を指定する"))
 
 
 def dispatch(args: argparse.Namespace) -> None:

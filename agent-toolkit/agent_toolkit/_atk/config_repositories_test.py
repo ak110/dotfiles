@@ -44,6 +44,19 @@ def test_adding_a_missing_local_path_is_refused_without_registering(
     assert config_settings.repository_settings(check_paths=False) == {}
 
 
+def test_adding_a_repository_without_origin_checks_the_given_path(tmp_path: pathlib.Path) -> None:
+    repository = git.init_repository(tmp_path / "repo", commit_message="初期履歴")
+    other = git.init_repository(tmp_path / "other", commit_message="初期履歴")
+    linked = tmp_path / "linked"
+    git.run_git(repository, "worktree", "add", "-b", "linked", str(linked))
+    base = ("config", "repos", "add", str(repository), "--edit", "awi", "--path")
+    for path in (tmp_path / "missing", other):
+        assert _main(tmp_path, *base, str(path)) == 2
+    assert config_settings.repository_settings(check_paths=False) == {}
+    assert _main(tmp_path, *base, str(linked)) == 0
+    assert config_settings.repository_settings()[str(repository)]["path"] == str(linked)
+
+
 def test_registration_whose_path_disappeared_can_be_changed_and_removed(tmp_path: pathlib.Path) -> None:
     repository = git.init_repository(tmp_path / "repo", commit_message="初期履歴")
     assert _main(tmp_path, "config", "repos", "add", str(repository), "--edit", "awi") == 0
