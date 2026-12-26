@@ -30,7 +30,8 @@ _WILDCARD_CHARS = ("*", "?", "[")
 
 _NON_JPEG_TARGET_MODES = frozenset({"L", "LA", "RGB", "RGBA"})
 
-_SIGNATURES_OF_IMAGES_READ_ONLY_BY_PILLOW = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_SIGNATURES_OF_IMAGES_READ_ONLY_BY_PILLOW = (_PNG_SIGNATURE, b"\xff\xd8\xff")
 _BROKEN_DATA_MESSAGES = ("cannot load this image", "broken data stream", "unrecognized data stream contents", "buffer overrun")
 _OUT_OF_MEMORY_MESSAGE = "out of memory"
 
@@ -65,6 +66,8 @@ def open_image_with_exif(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
                 images.close()
                 used_fallback = True
         if used_fallback:
+            if _is_cgbi_png(path):
+                raise OSError("iOS用の拡張PNG（CgBI）の画素を読み取れません")
             with _truncated_images_enabled():
                 img = images.enter_context(PIL.Image.open(path))
                 img.load()
@@ -75,6 +78,12 @@ def open_image_with_exif(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
             warnings.warn(f"{type(e).__name__}: {e}。画像の向きを確認し、誤っている場合は回転して保存し直す", stacklevel=2)
             result = img.copy()
         return result, used_fallback
+
+
+def _is_cgbi_png(path: pathlib.Path) -> bool:
+    with path.open("rb") as stream:
+        header = stream.read(16)
+    return header.startswith(_PNG_SIGNATURE) and header[12:16] == b"CgBI"
 
 
 @contextlib.contextmanager
@@ -279,7 +288,7 @@ def _convert_one(
             )
             tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
             return (path, "warning", message), False
-        if repack_png and not multiple and path.suffix.lower() == ".png":
+        if repack_png and not multiple and path.suffix.lower() == ".png" and not _is_cgbi_png(path):
             repacking = True
             _repack_png(path, temp_png_path)
             temp_png_path.replace(path)

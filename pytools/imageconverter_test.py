@@ -14,6 +14,7 @@ import pytest
 import wand.exceptions
 
 from pytools import imageconverter
+from pytools._internal.repack_archive_test_helpers import _cgbi_png_bytes
 
 
 def _make_png(path: pathlib.Path, size: tuple[int, int] = (100, 100)) -> None:
@@ -177,6 +178,42 @@ def test_convert_directory_output_types(tmp_path: pathlib.Path, output_type: ima
     imageconverter.convert_directory(tmp_path, output_type=output_type)
     suffix = {"jpeg": ".jpg", "png": ".png", "webp": ".webp"}[output_type]
     assert (tmp_path / f"a{suffix}").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "output_type", "remove_failed", "repack_png"),
+    [
+        ("a.png", "jpeg", True, False),
+        ("a.png", "jpeg", False, False),
+        ("a.png", "png", True, False),
+        ("a", "jpeg", True, False),
+        ("a.png", "jpeg", True, True),
+    ],
+)
+def test_unreadable_cgbi_keeps_original(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    output_type: imageconverter.OutputType,
+    remove_failed: bool,
+    repack_png: bool,
+) -> None:
+    source = tmp_path / name
+    original = _cgbi_png_bytes()
+    source.write_bytes(original)
+    monkeypatch.setattr(imageconverter, "_require_wand", lambda: None)
+    monkeypatch.setattr(imageconverter, "_repack_png", lambda _source, output: _make_png(output))
+
+    result = imageconverter.convert_directory(
+        tmp_path, output_type=output_type, remove_failed=remove_failed, repack_png=repack_png
+    )
+
+    assert list(tmp_path.iterdir()) == [source]
+    assert source.read_bytes() == original
+    assert result.success_count == 0
+    [(path, severity, message)] = result.events
+    assert (path, severity) == (source, "warning")
+    assert "CgBI" in message
 
 
 def test_convert_directory_corrupt_text_png_is_warning(tmp_path: pathlib.Path) -> None:
