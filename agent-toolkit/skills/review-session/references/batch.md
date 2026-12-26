@@ -50,7 +50,7 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
 ## 報告と終了
 
 1. 対策ごとに採否を決め、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の基準に当たるものをAWI（`source: session-review`）に登録する。
-2. 分析結果、登録したAWIのファイル名、見送った対策と理由を、報告用UWI（`--source run-skill`）へ保存する。
+2. 分析結果、登録したAWIのファイル名、見送った対策と理由を、報告用UWI（`--source`は省く）へ保存する。
    「改善点と振り返り候補の行」は、採否ごとの件数を書く。
 3. そのUWIへ`atk wi attach`で`process-loop-quality.json`を添付する。
 4. `atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。

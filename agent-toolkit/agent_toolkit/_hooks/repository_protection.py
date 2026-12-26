@@ -5,11 +5,12 @@ import subprocess
 
 from agent_toolkit._common import git_invocation, private_notes, shell_cwd
 from agent_toolkit._common.bash_invocations import is_unknown_word
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
-from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
+from agent_toolkit._hooks.pretooluse.shell_checks_git import git_subcommand_tokens
 lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp
 lazy from agent_toolkit._hooks.notice_render import repository_edit_restriction
 lazy from agent_toolkit._hooks.notice_text import REPOSITORY_AUTHORIZATION_UNAVAILABLE
@@ -65,7 +66,7 @@ def _fixed_git_base(options: tuple[str, ...]) -> pathlib.Path | None:
         if token == "--bare" and base is None:
             return None
         option, separator, value = token.partition("=")
-        if token in _GLOBAL_OPTIONS_WITH_VALUE:
+        if token in GLOBAL_OPTIONS_WITH_VALUE:
             value = next(arguments)
         elif not separator:
             continue

@@ -14,6 +14,9 @@ from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOF
 Reader = Callable[[str], Awaitable[Mapping[str, Any]]]
 _WATCH_CHECK_SECONDS = 1.0
 
+_FAILURES_NOT_SHOWN = frozenset({"rate"})
+"""取得の失敗を画面に出さない種類。知らせると、表示の変わらない読み直しだけが増える。 pyfltr: allow-comment(判断の理由)"""
+
 
 @dataclasses.dataclass
 class Sample:
@@ -205,10 +208,11 @@ class Observations:
             sample.failures = 0
             sample.refreshed_at = asyncio.get_running_loop().time()
         sample.ready.set()
+        failure_changed = sample.failures in {SHOWN_FAILURES, 3} or previous[1] != str(sample.error)
         if (
             kind in {"local-usage", "antigravity"}
-            or sample.failures in {SHOWN_FAILURES, 3}
-            or previous != (sample.value, str(sample.error))
+            or previous[0] != sample.value
+            or (failure_changed and kind not in _FAILURES_NOT_SHOWN)
         ):
             await self.publish(kind, host)
 

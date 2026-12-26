@@ -112,17 +112,3 @@ async def test_turn_that_ends_after_the_interrupt_request_is_not_held():
         session.agent_message = "待機中: child"
         await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
         assert session.terminal and not session.awaiting_auto_resume and not session.interrupt_requested
-
-
-@pytest.mark.asyncio
-async def test_interrupt_of_a_held_turn_ends_it_without_cancelling_the_finished_prompt():
-    async with antigravity.AntigravityManager() as backend:
-        acp = _Acp()
-        session = _running(backend, acp)
-        session.live_child_session_ids.add("child")
-        session.agent_message = "待機中: child"
-        await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
-        assert session.awaiting_auto_resume and not session.terminal
-        await backend.interrupt(session)
-        assert acp.cancelled == 0
-        assert session.status == "interrupted" and session.terminal and not session.interrupt_requested

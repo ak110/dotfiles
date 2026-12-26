@@ -4,22 +4,9 @@ import dataclasses
 import pathlib
 from collections.abc import Iterable, Sequence
 
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._common.shell_segments import ExecutionSegment
 from agent_toolkit._common.shell_tokens import is_atk_command
-
-GLOBAL_OPTIONS_WITH_VALUE: frozenset[str] = frozenset(
-    {
-        "-C",
-        "-c",
-        "--git-dir",
-        "--work-tree",
-        "--namespace",
-        "--super-prefix",
-        "--config-env",
-        "--list-cmds",
-    }
-)
-
 
 _GLOBAL_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
     {

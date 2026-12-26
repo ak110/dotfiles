@@ -16,6 +16,7 @@ from agent_toolkit._common.bash_tokens import (
     active_substitutions,
     bash_tokens,
 )
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._common.heredocs import heredoc_bodies
 from agent_toolkit._common.shell_segments import (
     ENV_ASSIGN_PATTERN,
@@ -162,7 +163,7 @@ def is_read_predicate(args: Sequence[str]) -> bool:
         return False
     git_args = args[1:]
     while git_args:
-        if git_args[0] in {"-C", "-c", "--git-dir", "--work-tree"} and len(git_args) >= 2:
+        if git_args[0] in GLOBAL_OPTIONS_WITH_VALUE and len(git_args) >= 2:
             git_args = git_args[2:]
         elif git_args[0] == "--no-pager":
             git_args = git_args[1:]

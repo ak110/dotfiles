@@ -122,9 +122,9 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
 @pytest.mark.parametrize("skip", [True, False])
 @pytest.mark.parametrize(("age", "told"), [(60, False), (1800, True), (None, True)])
 def test_read_of_unsynced_notes_tells_that_other_places_are_missing(tmp_path, monkeypatch, capsys, skip, age, told):
-    status = {} if age is None else {"last_fetch": time.time() - age}
+    received = None if age is None else time.time() - age
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
-    monkeypatch.setattr(background_sync, "read_status", lambda _notes: status)
+    monkeypatch.setattr(sync, "last_pull_time", lambda _notes: received)
     monkeypatch.setattr(background_sync, "schedule", lambda _notes: None)
     background_sync.prepare_read(tmp_path, skip=skip, force=False)
     captured = capsys.readouterr()
@@ -333,7 +333,7 @@ def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_pa
     now = 1_800_000_000.0
     monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=lambda: now, monotonic=lambda: 100.0))
     last_fetch = now - age
-    monkeypatch.setattr(background_sync, "read_status", lambda _notes: {"last_fetch": last_fetch})
+    monkeypatch.setattr(sync, "last_pull_time", lambda _notes: last_fetch)
     monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
     requests: list[pathlib.Path] = []
     monkeypatch.setattr(background_sync, "schedule", requests.append)
@@ -401,7 +401,6 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
     notes.mkdir()
     monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, raising=False)
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
     synchronized = threading.Event()
 
     def synchronize(_notes, status, _lock):

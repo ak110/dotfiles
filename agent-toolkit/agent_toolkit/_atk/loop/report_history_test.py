@@ -98,7 +98,7 @@ def test_lane_rows_added_to_the_report_do_not_warn_about_wi_names(
     (tmp_path / "state.json").write_text('{"orchestrator":"first"}', encoding="utf-8")
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
-    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    monkeypatch.setattr(cli.snapshot, "scan_entries", lambda _: None)
     added = "20261224-092319-502は担当停止"
     monkeypatch.setattr(cli.lane_presence, "collect", lambda: ([], [added]))
     parser = argparse.ArgumentParser()
@@ -113,7 +113,9 @@ def test_report_keeps_the_release_snapshot(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
     releases = {"dotfiles": [{"filename": "20261212-192036-001.md", "title": "画面"}]}
-    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": releases})
+    monkeypatch.setattr(cli.snapshot, "collect", lambda: pytest.fail("全体の集計を呼んだ"))
+    monkeypatch.setattr(cli.snapshot, "scan_entries", lambda _: [])
+    monkeypatch.setattr(cli.release_items, "collect", lambda _: releases)
     parser = argparse.ArgumentParser()
     cli.build_judgment_parser(parser)
     body = tmp_path / "report.md"
@@ -122,7 +124,7 @@ def test_report_keeps_the_release_snapshot(tmp_path, monkeypatch, capsys):
     assert cli.cmd_judgment(args) == 0
     assert not capsys.readouterr().err
     assert report_history.read(tmp_path)[0]["next_release"] == releases
-    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    monkeypatch.setattr(cli.snapshot, "scan_entries", lambda _: None)
     assert cli.cmd_judgment(args) == 0
     assert report_history.read(tmp_path)[0]["next_release"] is None
 
@@ -131,7 +133,7 @@ def test_judgment_records_checked_time_and_lane_presence(tmp_path, monkeypatch):
     (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
-    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    monkeypatch.setattr(cli.snapshot, "scan_entries", lambda _: None)
     monkeypatch.setattr(cli.lane_presence, "collect", lambda: (["lane-01"], ["lane-03は担当停止"]))
     parser = argparse.ArgumentParser()
     cli.build_judgment_parser(parser)
@@ -146,7 +148,7 @@ def test_report_accepts_lane_names_and_defaults_to_the_current_time(tmp_path, mo
     (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
-    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    monkeypatch.setattr(cli.snapshot, "scan_entries", lambda _: None)
     monkeypatch.setattr(cli.lane_presence, "collect", lambda: (["lane-01"], []))
     parser = argparse.ArgumentParser()
     cli.build_judgment_parser(parser)

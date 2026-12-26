@@ -338,6 +338,70 @@ def test_cache_restore_failure_reports_retained_backup(kind: str, tmp_path: path
 
 
 @pytest.mark.parametrize("kind", installer_runners())
+def test_marketplace_upgrade_restores_toolkit_cache_when_basics_restore_fails(
+    kind: str, tmp_path: pathlib.Path, raw_base_url: str
+) -> None:
+    home = tmp_path / "home"
+    caches = home / ".codex/plugins/cache/ak110-dotfiles"
+    toolkit_old = caches / "agent-toolkit/0.9.0/marker"
+    toolkit_old.parent.mkdir(parents=True)
+    toolkit_old.write_text("toolkit cache", encoding="utf-8")
+    stub_bin, stub_log = make_command_stubs(tmp_path)
+    stub = stub_bin / "codex"
+    source = stub.read_text(encoding="utf-8")
+    delete = '    rm -rf "$CODEX_PLUGIN_CACHE_ROOT" "${CODEX_PLUGIN_CACHE_ROOT%/*}/agent-toolkit"'
+    assert source.count(delete) == 1
+    stub.write_text(source.replace(delete, delete + '\n    printf blocked > "$CODEX_PLUGIN_CACHE_ROOT"'), encoding="utf-8")
+
+    result = run_installer(
+        kind,
+        home,
+        raw_base_url,
+        stub_bin=stub_bin,
+        stub_log=stub_log,
+        codex_plugin_before=("1.2.2", True),
+        extra_env={"CODEX_STUB_MARKETPLACE_REPLACES_CACHE": "1"},
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert toolkit_old.read_text(encoding="utf-8") == "toolkit cache"
+    backup = home / ".codex/.dotfiles-plugin-cache-saved/ak110-dotfiles/agent-basics"
+    assert (backup / "1.2.2/skills/old/SKILL.md").read_text(encoding="utf-8") == "old skill\n"
+    assert str(backup) in result.stderr
+    assert not any(line.startswith("codex plugin add") for line in read_log_lines(stub_log))
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="権限で読み取りを妨げられる一般のOSアカウントで試す"
+)
+@pytest.mark.parametrize("kind", installer_runners())
+def test_marketplace_upgrade_does_not_start_when_backup_fails(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
+    home = tmp_path / "home"
+    unreadable = home / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit/0.9.0/marker"
+    unreadable.parent.mkdir(parents=True)
+    unreadable.write_text("toolkit cache", encoding="utf-8")
+    unreadable.chmod(0)
+    stub_bin, stub_log = make_command_stubs(tmp_path)
+
+    result = run_installer(
+        kind,
+        home,
+        raw_base_url,
+        stub_bin=stub_bin,
+        stub_log=stub_log,
+        extra_env={"CODEX_STUB_MARKETPLACE_REPLACES_CACHE": "1"},
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert not any(line.startswith("codex plugin marketplace upgrade") for line in read_log_lines(stub_log))
+    unreadable.chmod(0o600)
+    assert unreadable.read_text(encoding="utf-8") == "toolkit cache"
+
+
+@pytest.mark.parametrize("kind", installer_runners())
 def test_interrupted_restore_leftovers_are_cleaned_by_next_run(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
     home = tmp_path / "home"
     home.mkdir()

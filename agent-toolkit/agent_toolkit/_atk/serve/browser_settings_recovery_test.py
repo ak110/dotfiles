@@ -206,7 +206,7 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
 ) -> None:
     snapshot = config_screen.settings_snapshot(tmp_path)
     shared = snapshot["settings"]["agents_concurrency"]
-    shared.update(shared=True, shared_sync=True, saved="2", effective="2", source="共有")
+    shared.update(shared=True, saved="2", effective="2", source="共有")
     snapshot["shared_identity"] = "same"
     peer = copy.deepcopy(snapshot)
     peer["shared_identity"] = "same" if same_shared else "other"
@@ -326,7 +326,7 @@ async def test_failed_refresh_keeps_the_field_being_edited(
     repo = "github.com/example/project"
     config_usage.update_temporary("codex_payg_weekly_budget_usd", "5", "2099-01-02T03:04:05+00:00")
     snapshot = config_screen.settings_snapshot(tmp_path)
-    snapshot["settings"]["agents_concurrency"].update(shared=True, shared_sync=True, saved="2", effective="2", source="共有")
+    snapshot["settings"]["agents_concurrency"].update(shared=True, saved="2", effective="2", source="共有")
     snapshot["shared_identity"] = "same"
     snapshot["repositories"] = {repo: {"edit": "allow", "path": "/srv/project"}}
     peer = copy.deepcopy(snapshot)
@@ -443,7 +443,7 @@ async def test_focus_moves_to_the_common_row_when_a_peer_row_is_merged(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path
 ) -> None:
     snapshot = config_screen.settings_snapshot(tmp_path)
-    snapshot["settings"]["agents_concurrency"].update(shared=True, shared_sync=True, saved="2", effective="2", source="共有")
+    snapshot["settings"]["agents_concurrency"].update(shared=True, saved="2", effective="2", source="共有")
     snapshot["shared_identity"] = "same"
     peer = copy.deepcopy(snapshot)
     peer["shared_identity"] = "other"

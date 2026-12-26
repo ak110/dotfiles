@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import uuid
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import glatasks_request, neglect, periodic
@@ -59,10 +60,20 @@ class Commands:
         if key in st.periodic_runs or (request := glatasks_request.read(self.directory)) is None:
             return
         if st.drain is None:
-            waiting = next((item for item in st.pending if item.get("periodic") == key), None)
-            if waiting is None:
+            last = self._periodic_done().get(key, 0)
+            held = st.held_wake_items()
+            waiting = next((item for item in st.pending if item.get("periodic") == key and item["id"] not in held), None)
+            if waiting is None or not (body := waiting.get("body")):
+                waiting = self._queue_result(key, f"{key}-request-{uuid.uuid4().hex}", request.text)
+            else:
+                path = pathlib.Path(body)
+                text = request.text
+                if last >= request.at and path.exists():
+                    previous = path.read_text(encoding="utf-8")
+                    text = previous if previous.endswith(text) else f"{previous}\n\n{text}"
+                atomic_write(path, text)
+            if last < request.at:
                 self._record_command(key, request.at)
-                waiting = self._queue_result(key, f"{key}-request-{int(request.at)}", request.text)
             waiting["urgent"] = True
             self._save()
         glatasks_request.remove(self.directory)
