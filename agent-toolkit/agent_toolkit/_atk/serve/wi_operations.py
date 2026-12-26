@@ -30,7 +30,6 @@ from agent_toolkit._atk.serve.wi_presentation import _OwnedEntry as _OwnedEntry
 from agent_toolkit._atk.serve.wi_presentation import _question_metadata as _question_metadata
 from agent_toolkit._atk.serve.wi_presentation import _render_body as _render_body
 from agent_toolkit._atk.serve.wi_presentation import _render_frontmatter_table as _render_frontmatter_table
-from agent_toolkit._atk.serve.wi_presentation import _terminal_processing_time as _terminal_processing_time
 from agent_toolkit._atk.serve.wi_presentation import _uwi_answer as _uwi_answer
 from agent_toolkit._atk.serve.wi_presentation import _without_source_frontmatter as _without_source_frontmatter
 from agent_toolkit._atk.wi import add as awi_add
@@ -376,7 +375,7 @@ class Operations:
                 if datetime.datetime.fromisoformat(indexed.updated_at) < cutoff - _PROCESSED_TIME_CLOCK_MARGIN:
                     continue
                 if _PROCESSED_AT_KEY not in indexed.derived:
-                    indexed.derived[_PROCESSED_AT_KEY] = _terminal_processing_time(indexed.text)
+                    indexed.derived[_PROCESSED_AT_KEY] = wi_filters.closed_timestamp(indexed.text, indexed.state, indexed.kind)
                 processed_at = indexed.derived[_PROCESSED_AT_KEY]
                 if processed_at is None or not cutoff <= processed_at <= current_time:
                     continue

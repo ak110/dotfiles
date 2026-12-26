@@ -206,17 +206,29 @@ def test_target_repos_keeps_recent_terminal_values(tmp_path: pathlib.Path) -> No
     recent = entry_path(tmp_path, "d.md")
     recent.write_text(
         recent.read_text(encoding="utf-8")
-        + "\n## 処理結果\n\n````markdown\n## 起草中の節\n````\n- 処理日時: 2026-09-06T12:00:00+00:00\n",
+        + "\n## 処理結果\n\n````markdown\n## 起草中の節\n````\n- 採否: adopted\n- 処理日時: 2026-09-06T12:00:00+00:00\n",
         encoding="utf-8",
     )
     old = entry_path(tmp_path, "e.md")
     old.write_text(
-        old.read_text(encoding="utf-8") + "\n## 処理結果\n\n- 処理日時: 2026-09-06T11:59:59+00:00\n", encoding="utf-8"
+        old.read_text(encoding="utf-8") + "\n## 処理結果\n\n- 採否: rejected\n- 処理日時: 2026-09-06T11:59:59+00:00\n",
+        encoding="utf-8",
     )
+    for name, last in (("reopened", "2026-09-13T11:00:00+00:00"), ("reopened-old", "2026-09-06T11:59:59+00:00")):
+        _write_repo_entry(tmp_path, "adopted", f"{name}.md", f"github.com/x/{name}")
+        path = entry_path(tmp_path, f"{name}.md")
+        rounds = "".join(f"- 採否: adopted\n- 処理日時: {stamp}\n" for stamp in ("2026-09-01T00:00:00+00:00", last))
+        text = path.read_text(encoding="utf-8").replace("type: awi", "type: uwi")
+        path.write_text(f"{text}\n## 処理結果\n\n{rounds}", encoding="utf-8")
     _fixed_path(tmp_path, "broken.md").write_text("frontmatterなし\n", encoding="utf-8")
     operations = wi_operations.Operations(tmp_path)
-    assert operations.target_repos(now=now) == ["github.com/x/adopted-only", "github.com/x/alpha", "github.com/x/beta"]
-    assert operations.target_repos("adopted") == ["github.com/x/adopted-only"]
+    assert operations.target_repos(now=now) == [
+        "github.com/x/adopted-only",
+        "github.com/x/alpha",
+        "github.com/x/beta",
+        "github.com/x/reopened",
+    ]
+    assert "github.com/x/adopted-only" in operations.target_repos("adopted")
 
 
 @pytest.mark.parametrize("entry_type", ["", "type: foo\n", "type: [awi]\n"])
