@@ -12,6 +12,7 @@ import time
 import typing
 
 import ci_scope
+import ci_skipped_tests
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
@@ -21,12 +22,13 @@ from agent_toolkit._common.state_paths import state_dir
 
 _PREFIX = "ci-candidate/"
 LANE_PREFIX = "ci-lane/"
-"""一部のジョブを省く候補のブランチ。成功を「CI全体の成功」として使う所は、`_PREFIX`だけを見る。
+"""一部のジョブを省く候補のブランチ。`develop`の結果の再利用とマージキューの検証は、`_PREFIX`の成功だけを使う。
 省くジョブは`common-checks.yaml`の`platform`の条件が決める。 pyfltr: allow-comment(連動先)
 """
 _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
+_WINDOWS_ONLY = re.compile(r'!= "(?:nt|win32)"|== "win32" else')
 _COMMAND_TIMEOUT = 60
 _POLL_SECONDS = 60
 _QUEUE_CANDIDATE = re.compile(r"Merge commit '[0-9a-f]{40}' into HEAD")
@@ -296,10 +298,11 @@ def platform_reasons(root: pathlib.Path, paths: list[str]) -> list[str]:
         (
             "導入と適用の処理",
             lambda path: (
-                path.startswith(("install.", "install_", "pytools/_internal/", "bin/")) or path.endswith((".sh", ".tmpl"))
+                path.startswith(("install.", "install_", "pytools/_internal/", "pytools/post_apply.py", "bin/", "libexec/"))
+                or path.endswith((".sh", ".tmpl"))
             ),
         ),
-        ("コンテナーで動かせない試験", lambda path: path.endswith("_test.py") and _runs_only_on_vm(root / path)),
+        ("省くジョブだけが動かす試験", lambda path: _needs_platform_job(root, path)),
     )
     for label, matches in rules:
         if hits := [path for path in paths if matches(path)]:
@@ -307,8 +310,18 @@ def platform_reasons(root: pathlib.Path, paths: list[str]) -> list[str]:
     return reasons
 
 
-def _runs_only_on_vm(path: pathlib.Path) -> bool:
-    return path.is_file() and "linux_vm" in path.read_text(encoding="utf-8")
+def _needs_platform_job(root: pathlib.Path, path: str) -> bool:
+    """書き方で見分けるため漏れがありうる。漏れた失敗は、全部を動かすマージキューの候補で見つかる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if path in ci_skipped_tests.EXCLUDED_FILES:
+        return True
+    if "_test" not in path.rsplit("/", 1)[-1] or not path.endswith(".py") or not (root / path).is_file():
+        return False
+    text = (root / path).read_text(encoding="utf-8")
+    return any(name in text for name in ("linux_vm", "installer_runners")) or (
+        "mark.windows" in text and _WINDOWS_ONLY.search(text) is not None
+    )
 
 
 def _remote_heads(pattern: str) -> dict[str, str]:

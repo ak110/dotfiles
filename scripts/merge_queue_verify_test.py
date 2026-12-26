@@ -21,7 +21,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
     monkeypatch.setattr(ci_candidate, "queue_release_action", lambda _released: "次の操作: 待つ")
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
-    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix: False)
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": False)
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base: bool(calls.append(f"local {base}")))
     monkeypatch.setattr(
         ci_candidate, "verify", lambda _base, **kw: calls.append("review-static" if kw.get("local_check", True) else "ci") or 0
@@ -36,18 +36,24 @@ def test_pass_needs_local_checks_ci_and_checks_outside_ci(calls: list[str]) -> N
 
 
 @pytest.mark.parametrize(
-    ("changed", "argv", "prefix"),
+    ("changed", "argv", "passed", "prefix"),
     [
-        ("a.py", ["--lane"], "ci-lane/"),
-        ("a.ps1", ["--lane"], "ci-candidate/"),
-        ("a.py", [], "ci-candidate/"),
+        ("a.py", ["--lane"], None, "ci-lane/"),
+        ("a.py", ["--lane"], "ci-candidate/", "ci-candidate/"),
+        ("a.py", [], "ci-lane/", "ci-candidate/"),
+        ("a.ps1", ["--lane"], None, "ci-candidate/"),
+        ("rust/atk-launcher/src/main.rs", ["--lane"], None, "ci-candidate/"),
+        ("install.sh", [], None, "ci-candidate/"),
     ],
 )
 def test_only_lanes_that_do_not_touch_a_platform_skip_its_jobs(
-    calls: list[str], monkeypatch: pytest.MonkeyPatch, changed: str, argv: list[str], prefix: str
+    calls: list[str], monkeypatch: pytest.MonkeyPatch, changed: str, argv: list[str], passed: str | None, prefix: str
 ) -> None:
     outputs = {"rev-parse": "head", "merge-base": "base", "diff": f"{changed}\0"}
     monkeypatch.setattr(verify.git, "output", lambda command, _root: outputs[command[0]])
+    if not changed.endswith(".py"):
+        monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: [])
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, asked="ci-candidate/": asked == passed)
     monkeypatch.setattr(ci_candidate, "verify", lambda _base, **kw: calls.append(kw["prefix"]) or 0)
     assert verify.main(["head", *argv]) == verify.PASSED
     assert calls == ["local base", prefix, "--integration base"]
@@ -67,7 +73,7 @@ def test_non_ascii_name_needs_ci(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     waited: list[str] = []
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: waited.append("ci") or 0)
-    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix: True)
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": True)
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: False)
     monkeypatch.setattr(verify.pyfltr_precommit, "main", lambda _argv: 0)
     assert verify.main([candidate]) == verify.PASSED

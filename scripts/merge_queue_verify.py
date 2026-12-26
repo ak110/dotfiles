@@ -139,13 +139,6 @@ def carry(root: pathlib.Path, base: str, candidate: str) -> int:
     return PASSED
 
 
-def _lane_prefix(root: pathlib.Path, changed: list[str]) -> str:
-    if reasons := ci_candidate.platform_reasons(root, changed):
-        print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(reasons)}", flush=True)
-        return _PREFIX
-    return ci_candidate.LANE_PREFIX
-
-
 def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: bool = False) -> int:
     if git.output(["rev-parse", "HEAD"], root) != candidate:
         print(f"merge-queue: HEADが候補{candidate}でない。候補をチェックアウトした作業ツリーで実行する。")
@@ -155,8 +148,12 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     if precheck:
         return UNKNOWN if _lacks_release(candidate) else PASSED
     changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
-    needs_ci = bool(ci_candidate.required_reasons(changed))
-    prefix = _lane_prefix(root, changed) if lane and needs_ci else _PREFIX
+    platform = ci_candidate.platform_reasons(root, changed)
+    if platform:
+        print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(platform)}", flush=True)
+    needs_ci = bool(platform or ci_candidate.required_reasons(changed))
+    reduced = lane and needs_ci and not platform and not _ci_usable(candidate)
+    prefix = ci_candidate.LANE_PREFIX if reduced else _PREFIX
     if needs_ci and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
         return REBUILD
     if _failed_local_check(root, base):
