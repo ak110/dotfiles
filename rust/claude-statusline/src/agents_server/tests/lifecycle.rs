@@ -202,16 +202,17 @@ fn terminal_parent_stays_while_grandchild_runs() {
             )
         };
 
-        let mut files = [parent(), grandchild("running")];
-        retain_displayed_sessions(&mut files, |_| false);
-        let lines = render_state_files(&files, 140, now);
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert!(lines[0].starts_with("parent (claude)"), "{lines:?}");
-        assert!(lines[0].ends_with(&format!("1m0s · {status}")), "{lines:?}");
-        assert!(!lines[0].contains("対応不要"), "{lines:?}");
-        assert!(lines[1].starts_with("└ grandchild (claude)"), "{lines:?}");
-        assert!(lines[1].ends_with("30s · running"), "{lines:?}");
-
+        for live in ["starting", "running"] {
+            let mut files = [parent(), grandchild(live)];
+            retain_displayed_sessions(&mut files, |_| false);
+            let lines = render_state_files(&files, 140, now);
+            assert_eq!(lines.len(), 2, "{lines:?}");
+            assert!(lines[0].starts_with("parent (claude)"), "{lines:?}");
+            assert!(lines[0].ends_with(&format!("1m0s · {status}")), "{lines:?}");
+            assert!(!lines[0].contains("対応不要"), "{lines:?}");
+            assert!(lines[1].starts_with("└ grandchild (claude)"), "{lines:?}");
+            assert!(lines[1].ends_with(&format!("30s · {live}")), "{lines:?}");
+        }
         let mut files = [parent(), grandchild("completed")];
         retain_displayed_sessions(&mut files, |_| false);
         assert!(displayed_ids(&files).is_empty());
@@ -256,25 +257,26 @@ fn ancestors_stay_for_partial_and_deep_descendants() {
         )
     };
 
-    let mut files = [root(), children("running")];
-    retain_displayed_sessions(&mut files, |_| false);
-    assert_eq!(displayed_ids(&files), ["parent", "grandchild-2"]);
+    for live in ["starting", "running"] {
+        let mut files = [root(), children(live)];
+        retain_displayed_sessions(&mut files, |_| false);
+        assert_eq!(displayed_ids(&files), ["parent", "grandchild-2"]);
 
-    let mut files = [root(), children("completed"), deep("running")];
-    retain_displayed_sessions(&mut files, |_| false);
-    assert_eq!(
-        displayed_ids(&files),
-        ["parent", "grandchild-2", "great-grandchild"]
-    );
-    let now = DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00")
-        .unwrap()
-        .with_timezone(&Utc);
-    let lines = render_state_files(&files, 140, now);
-    assert!(
-        lines[2].starts_with("  └ great-grandchild (claude)"),
-        "{lines:?}"
-    );
-
+        let mut files = [root(), children("completed"), deep(live)];
+        retain_displayed_sessions(&mut files, |_| false);
+        assert_eq!(
+            displayed_ids(&files),
+            ["parent", "grandchild-2", "great-grandchild"]
+        );
+        let now = DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00")
+            .unwrap()
+            .with_timezone(&Utc);
+        let lines = render_state_files(&files, 140, now);
+        assert!(
+            lines[2].starts_with("  └ great-grandchild (claude)"),
+            "{lines:?}"
+        );
+    }
     let mut files = [root(), children("completed"), deep("completed")];
     retain_displayed_sessions(&mut files, |_| false);
     assert!(displayed_ids(&files).is_empty());

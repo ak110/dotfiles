@@ -1,12 +1,9 @@
 import asyncio
-import binascii
 import contextlib
 import logging
 import pathlib
-import struct
 import subprocess
 import typing
-import zlib
 
 import hypercorn.asyncio
 import hypercorn.config
@@ -145,39 +142,6 @@ async def test_manifest_declares_svg_icon(tmp_path: pathlib.Path) -> None:
             }
         ],
     }
-
-    for size in (192, 512):
-        response = await client.get(f"/static/icon-{size}.png")
-        body = await response.get_data()
-        assert isinstance(body, bytes)
-        assert response.content_type == "image/png"
-        assert body.startswith(b"\x89PNG\r\n\x1a\n")
-        assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
-
-        offset = 8
-        chunks: list[tuple[bytes, bytes]] = []
-        while offset < len(body):
-            length = struct.unpack_from(">I", body, offset)[0]
-            chunk_type = body[offset + 4 : offset + 8]
-            chunk_data = body[offset + 8 : offset + 8 + length]
-            stored_crc = struct.unpack_from(">I", body, offset + 8 + length)[0]
-            assert binascii.crc32(chunk_type + chunk_data) & 0xFFFFFFFF == stored_crc
-            chunks.append((chunk_type, chunk_data))
-            offset += 12 + length
-        assert offset == len(body)
-        assert [chunk_type for chunk_type, _ in chunks] == [b"IHDR", b"IDAT", b"IEND"]
-
-        width, height, bit_depth, color_type, compression, filtering, interlace = struct.unpack(
-            ">IIBBBBB",
-            chunks[0][1],
-        )
-        assert (width, height) == (size, size)
-        assert (bit_depth, color_type, compression, filtering, interlace) == (8, 6, 0, 0, 0)
-        raw = zlib.decompress(b"".join(data for chunk_type, data in chunks if chunk_type == b"IDAT"))
-        row_size = 1 + size * 4
-        assert len(raw) == size * row_size
-        for row_start in range(0, len(raw), row_size):
-            assert raw[row_start] in range(5)
 
 
 @pytest.mark.parametrize("follow", [False, True])

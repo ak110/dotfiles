@@ -68,15 +68,6 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         self.shutdown_requested.set()
         self.stop_requested.set()
 
-    def start(self, loop: asyncio.AbstractEventLoop) -> None:
-        self._loop = loop
-        self._stopped = False
-        try:
-            self._start_observer()
-        except BaseException:
-            self.stop()
-            raise
-
     def _start_observer(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         self.observer = _watch_observer.start_observer(

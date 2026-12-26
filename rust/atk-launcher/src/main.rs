@@ -92,6 +92,8 @@ fn git_paths(directory: &Path, queries: &[&str], errors: Stdio) -> Vec<PathBuf> 
         .stderr(errors)
         .output();
     output
+        .ok()
+        .filter(|output| output.status.success())
         .map(|output| {
             String::from_utf8_lossy(&output.stdout)
                 .lines()
@@ -137,7 +139,11 @@ fn run_atk(entry: &Path, args: impl Iterator<Item = OsString>) -> Result<i32> {
     if !launch.is_file() {
         eprintln!("atkの起動先がありません: {}", launch.display());
         eprintln!(
-            "次の操作: 対象worktreeのagent-toolkit\\scripts\\launch.pyを復元してから再実行する。"
+            "次の操作: 対象worktreeの{}を復元してから再実行する。",
+            Path::new("agent-toolkit")
+                .join("scripts")
+                .join("launch.py")
+                .display()
         );
         return Ok(127);
     }

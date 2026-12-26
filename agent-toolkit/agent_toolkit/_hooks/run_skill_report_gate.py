@@ -11,7 +11,6 @@ import subprocess
 from agent_toolkit._hooks.notice import formatter
 lazy from agent_toolkit._atk import run_skill_isolation, run_skill_state
 lazy from agent_toolkit._atk.wi import add as _wi_add
-lazy from agent_toolkit._atk.wi.add_reports import RunReportGap
 lazy from agent_toolkit._common import completion_exit, review_batch_observation
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import mcp_environment as _mcp_environment
@@ -67,14 +66,6 @@ def _run_target(environ: dict[str, str] | os._Environ[str]) -> str | None:
     return run_id
 
 
-def report_sync(run_id: str, *, local_only: bool = False, notes: pathlib.Path | None = None) -> tuple[RunReportGap | None, str]:
-    if notes is None:
-        notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
-    names: list[str] = []
-    gap = _wi_add.check_run_report_sync(notes, run_id=run_id, synced_names=names, local_only=local_only)
-    return gap, names[0] if names else ""
-
-
 def evaluate(payload_text: str) -> tuple[str, str]:
     resolved = _parse_stop_session(payload_text, lambda: None)
     if resolved is None:
@@ -102,9 +93,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         append_stop_log(session_id, "run_skill_report_check_error", {**checked, "error": str(error)})
         return "notify_user", _notice(SKILL_TRIAL_SAVE_TARGET_MISSING, tag="warn")
     confirmed_unsynced = False
-    name = ""
     try:
-        gap, name = report_sync(run_id, notes=notes)
+        gap = _wi_add.check_run_report_sync(notes, run_id=run_id)
         saved = gap is None
         confirmed_unsynced = gap is not None and gap.confirmed_unsynced
     except (OSError, subprocess.SubprocessError, ValueError) as error:

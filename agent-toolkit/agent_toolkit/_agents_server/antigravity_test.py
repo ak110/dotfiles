@@ -56,6 +56,10 @@ for line in sys.stdin:
             emit(id=message["id"], result={{}})
         case "session/prompt":
             prompt = params["prompt"][0]["text"]
+            if prompt.endswith(("noisy", "noisy-failure", "noisy-result", "noisy-overflow")):
+                sys.stderr.buffer.write(b"warning\\n" * (1100000 if prompt.endswith("overflow") else 125000) + b"FINAL-ERROR")
+                if prompt.endswith(("noisy-failure", "noisy-overflow")):
+                    sys.exit(2)
             response = "状態: completed\\n結果: " + prompt[-20:]
             update("usage_update", used=100, size=8192)
             if prompt == "中断する作業":
@@ -65,7 +69,7 @@ for line in sys.stdin:
                 emit(id=message["id"], result={{"stopReason": "cancelled"}})
             else:
                 update("agent_message_chunk", content={{"type": "text", "text": response}})
-                emit(id=message["id"], result={{"stopReason": "end_turn"}})
+                emit(id=message["id"], result={{"stopReason": "max_tokens" if prompt == "noisy-result" else "end_turn"}})
 """
 
 
@@ -111,6 +115,30 @@ def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path / "agy-home"))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     return fake
+
+
+@pytest.mark.asyncio
+@pytest.mark.windows
+@pytest.mark.parametrize("prompt", ["noisy", "noisy-failure", "noisy-overflow", "noisy-result"])
+async def test_acp_with_large_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str) -> None:
+    script = _install_fake_agy(tmp_path, monkeypatch)
+    monkeypatch.setattr(antigravity, "_delegation_binary", lambda _env: sys.executable)
+    monkeypatch.setattr(
+        antigravity.AntigravityManager,
+        "build_command",
+        staticmethod(lambda *_args: [sys.executable, str(script), "acp", "--dangerously-skip-permissions"]),
+    )
+    async with antigravity.AntigravityManager() as backend:
+        session = await backend.start(prompt, str(tmp_path))
+        async with backend._condition:
+            await backend._condition.wait_for(lambda: session.terminal)
+        if prompt != "noisy":
+            assert session.status == "failed"
+            expected = "8MiB" if prompt.endswith("overflow") else "FINAL-ERROR"
+            assert session.error and expected in str(session.error)
+        else:
+            assert session.status == "completed"
+            assert session.agent_message.endswith("noisy")
 
 
 @pytest.mark.asyncio

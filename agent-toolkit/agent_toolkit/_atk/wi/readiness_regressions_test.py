@@ -7,25 +7,11 @@ from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 
 
-@pytest.mark.parametrize("repair_kind", [None, "frontmatter", "other"])
-def test_existing_repair_prevents_duplicate_request(tmp_path: pathlib.Path, repair_kind: str | None) -> None:
-    metadata = "repair_target: broken.md\n"
-    if repair_kind is not None:
-        metadata += f"repair_kind: {repair_kind}\n"
-    snapshot = (
-        (tmp_path / "broken.md", "github.com/example/repo", "broken", "inbox", None),
-        (tmp_path / "repair.md", "github.com/example/repo", f"---\ntype: uwi\n{metadata}---\n## 回答\n", "inbox", "uwi"),
-    )
-    result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo", snapshot=snapshot)
-    assert result.frontmatter_broken == ("broken.md",)
-    assert result.frontmatter_broken_needs_uwi == (("broken.md",) if repair_kind == "other" else ())
-
-
-def test_pending_count_filters_repositories(tmp_path: pathlib.Path) -> None:
+def test_ready_entries_filter_repositories(tmp_path: pathlib.Path) -> None:
     write_awi(tmp_path, "local.md")
     write_awi(tmp_path, "other.md", target_repo="github.com/example/other")
-    assert _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo").actionable_count == 1
-    assert _wi_readiness.calculate_readiness(tmp_path, None).actionable_count == 2
+    assert _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo").ready == ("local.md",)
+    assert _wi_readiness.calculate_readiness(tmp_path, None).ready == ("local.md", "other.md")
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -105,7 +91,6 @@ def test_invalid_legacy_conditions_require_repair(tmp_path: pathlib.Path, depend
     result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
     assert not result.ready
     assert result.invalid_dependencies == ("invalid.md",)
-    assert result.actionable_count == 1
 
 
 def test_cooldown_result_preserves_deadline(tmp_path: pathlib.Path) -> None:
@@ -127,23 +112,6 @@ def test_same_name_terminal_in_other_repo_does_not_release_dependency(tmp_path: 
     assert result.blocked == ("request.md",)
     assert result.ready == ("target.md",)
     assert result.internal_dependency_waits == ("request.md",)
-
-
-@pytest.mark.parametrize("answered", [False, True])
-def test_answered_repair_does_not_suppress_new_request(tmp_path: pathlib.Path, answered: bool) -> None:
-    repo = "github.com/example/repo"
-    snapshot = (
-        (tmp_path / "broken.md", repo, "broken", "inbox", None),
-        (
-            tmp_path / "repair.md",
-            repo,
-            "---\nrepair_target: broken.md\n---\n\n## 回答\n" + ("確認した" if answered else ""),
-            "inbox",
-            "uwi",
-        ),
-    )
-    result = _wi_readiness.calculate_readiness(tmp_path, repo, snapshot=snapshot)
-    assert result.frontmatter_broken_needs_uwi == (("broken.md",) if answered else ())
 
 
 @pytest.mark.parametrize("state", ["inbox", "adopted"])
@@ -313,16 +281,6 @@ def test_answered_same_repo_target_is_not_an_unanswered_dependency() -> None:
     assert "request.md" in result.blocked
 
 
-def test_non_string_repair_target_does_not_suppress_broken_entry(tmp_path: pathlib.Path) -> None:
-    repo = "github.com/example/repo"
-    snapshot = (
-        (tmp_path / "broken.md", repo, "broken", "inbox", None),
-        (tmp_path / "repair.md", repo, "---\nrepair_target: [broken.md]\n---\n\n## 回答\n", "inbox", "uwi"),
-    )
-    result = _wi_readiness.calculate_readiness(tmp_path, repo, snapshot=snapshot)
-    assert result.frontmatter_broken_needs_uwi == ("broken.md",)
-
-
 def test_non_string_legacy_user_target_requires_repair(tmp_path: pathlib.Path) -> None:
     write_awi(
         tmp_path,
@@ -332,3 +290,47 @@ def test_non_string_legacy_user_target_requires_repair(tmp_path: pathlib.Path) -
     result = _wi_readiness.calculate_readiness(tmp_path, None)
     assert result.invalid_dependencies == ("invalid.md",)
     assert not result.ready
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("answered", [None, False, True])
+def test_held_dependency_is_unmet_until_it_finishes(tmp_path: pathlib.Path, legacy: bool, answered: bool | None) -> None:
+    repo = "github.com/example/repo"
+
+    def save(state: str) -> None:
+        if answered is None:
+            write_awi(tmp_path, "target.md", state=state)
+        else:
+            write_uwi(tmp_path, "target.md", state=state, answer="回答済み" if answered else "")
+
+    if legacy:
+        write_awi(tmp_path, "request.md", legacy_dependency="    kind: entries\n    filenames: [target.md]")
+    else:
+        write_awi(tmp_path, "request.md", depends_on=("target.md",))
+    write_awi(tmp_path, "typo.md", depends_on=("targett.md",))
+    save("hold")
+    for target_repo in (repo, None):
+        held = _wi_readiness.calculate_readiness(tmp_path, target_repo)
+        assert held.blocked_reasons == {"request.md": "dependency-unmet-external", "typo.md": "missing-dependency"}
+        assert not held.ready
+
+    save("adopted")
+    assert _wi_readiness.calculate_readiness(tmp_path, repo).ready == ("request.md",)
+
+
+def test_cycle_through_held_entry_only_waits(tmp_path: pathlib.Path) -> None:
+    write_awi(tmp_path, "first.md", depends_on=("held.md",))
+    write_awi(tmp_path, "held.md", state="hold", depends_on=("first.md",))
+    result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
+    assert result.blocked_reasons == {"first.md": "dependency-unmet-external"}
+
+
+def test_held_dependency_in_same_repository_wins_over_finished_entry_elsewhere(tmp_path: pathlib.Path) -> None:
+    repo = "github.com/example/repo"
+    snapshot = (
+        (tmp_path / "request.md", repo, "---\ndepends_on: [target.md]\n---\n", "inbox", "awi"),
+        (tmp_path / "target.md", repo, "---\n---\n", "hold", "awi"),
+        (tmp_path / "other/target.md", "github.com/example/other", "---\n---\n", "adopted", "awi"),
+    )
+    result = _wi_readiness.calculate_readiness(tmp_path, repo, snapshot=snapshot)
+    assert result.blocked_reasons == {"request.md": "dependency-unmet-external"}

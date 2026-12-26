@@ -245,7 +245,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
    `成功:`の行が出る。
 3. `<sandbox> run <S> config-after atk config get session_review_auto_start`を実行する。
    `false`が出る。
-4. `<sandbox> run <S> config-info atk info`の`設定ファイル:`の行のファイルに`"session_review_auto_start": "false"`が保存されている（値は文字列で保存される）。
+4. 既定の隔離環境では、共有設定ファイル`<S>/private-notes/atk-config.json`に`"session_review_auto_start": "false"`が保存されている（値は文字列で保存される）。
 5. アカウントごとの設定（`codex_auto_reset`など）は端末の値として保存できない。
    `<sandbox> run <S> config-account atk config set codex_auto_reset true`は終了2で、`--account current`か利用枠画面を案内する。
 

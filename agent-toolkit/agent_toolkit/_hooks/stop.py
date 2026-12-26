@@ -41,11 +41,10 @@ CODEX_CHECK_MODULE_NAMES = (
     "run_skill_report_gate",
     "completion_reminder",
 )
-_CODEX_BLOCKING_CHECKS = frozenset({"run_skill_report_gate", "completion_reminder"})
 
 
 def _sync_background_snapshot(session_id: str, payload: dict, stages: timing.Stages) -> None:
-    if not session_id or is_codex_payload(payload) or payload.get("agent_id"):
+    if not session_id or is_codex_payload(payload) or is_antigravity_payload(payload) or payload.get("agent_id"):
         return
     with stages.measure("background_snapshot"):
         cleanup(session_id)
@@ -200,10 +199,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     notifications: list[str] = []
     user_messages: list[str] = []
     blocks: list[str] = []
-    pending_completion = False
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
-        if module_name in {"agents_server_session_advisor", "completion_reminder"} and pending_completion:
-            continue
         try:
             with stages.measure(module_name):
                 module = importlib.import_module(f"agent_toolkit._hooks.{module_name}")
@@ -211,13 +207,11 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
         except Exception as exc:  # noqa: BLE001 -- 1判定の故障で他の通知を失わない
             append_stop_log(session_id, "check_error", {"check": module_name, "error": f"{type(exc).__name__}: {exc}"})
             continue
-        if module_name == "run_skill_report_gate" and decision in {"block", "defer"}:
-            pending_completion = True
         if decision == "notify" and body:
             notifications.append(body)
         elif decision == "notify_user" and body:
             user_messages.append(body)
-        elif decision == "block" and body and (not codex or module_name in _CODEX_BLOCKING_CHECKS):
+        elif decision == "block" and body and (not codex or module_name == "completion_reminder"):
             blocks.append(body)
 
     with stages.measure("aggregate_result"):
@@ -243,7 +237,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
                 result["terminalSequence"] = "\a"
         if user_messages:
             result["systemMessage"] = "\n\n".join(user_messages)
-    if not codex and not pending_completion:
+    if not codex:
         with stages.measure("completion_verdict"):
             verdict = None if blocks or notifications else _completion_verdict(session_id, payload)
             for notice in (verdict, _hold_exit_request_for_crons(session_id, payload)):

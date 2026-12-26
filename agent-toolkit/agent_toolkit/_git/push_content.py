@@ -6,11 +6,13 @@ from agent_toolkit._common.public_terms import Content
 from agent_toolkit._git import command
 
 
-def _added_lines(commit: str, patch: str) -> Iterator[Content]:
-    path = ""
+def _added_lines(patches: str) -> Iterator[Content]:
+    commit = path = ""
     number = 0
-    for line in patch.split("\n"):
-        if line.startswith("diff --git "):
+    for line in patches.split("\n"):
+        if line.startswith("commit "):
+            commit = line.removeprefix("commit ")
+        elif line.startswith("diff --git "):
             number = 0
         elif not number and line.startswith("+++ "):
             name = line[4:].removesuffix("\t")
@@ -18,7 +20,7 @@ def _added_lines(commit: str, patch: str) -> Iterator[Content]:
         elif line.startswith("@@ "):
             number = int(line.split(" ")[2].split(",")[0])
         elif number and line.startswith("+"):
-            yield Content(f"{commit} {path}:{number}", line[1:])
+            yield Content(f"{commit} {path}:{number}", line[1:].removesuffix("\r"))
             number += 1
 
 
@@ -38,18 +40,27 @@ def _history(repo: pathlib.Path, revisions: list[str]) -> Iterator[Content]:
                 if name:
                     yield Content(f"{commit} パス {name}", name)
 
-    patches = command.run(
-        [*log, "--format=%x00%H%x00%B%x00", "--no-ext-diff", "--no-textconv", "-p", "--no-prefix", "-U0", *revisions, "--"],
+    messages = command.run(
+        ["log", "-z", "--no-patch", "--no-color", "--format=%H%n%B", *revisions, "--"],
         repo,
         check=True,
         capture_output=True,
         text=True,
     ).stdout
-    fields = iter(patches.split("\0"))
-    next(fields)
-    for commit, message, patch in zip(fields, fields, fields, strict=True):
-        yield Content(f"{commit} メッセージ", message)
-        yield from _added_lines(commit, patch)
+    for record in messages.split("\0"):
+        if record:
+            commit, _, message = record.partition("\n")
+            yield Content(f"{commit} メッセージ", message)
+
+    # 差分の本文にはNULも単独のCRも現れるため、本文の行に付かない見出しでコミットを分け、改行を変えずに読む。
+    # pyfltr: allow-comment(外部制約)
+    patches = command.run(
+        [*log, "--format=commit %H", "--no-ext-diff", "--no-textconv", "-p", "--no-prefix", "-U0", *revisions, "--"],
+        repo,
+        check=True,
+        capture_output=True,
+    ).stdout
+    yield from _added_lines(patches.decode("utf-8", "replace"))
 
 
 def push_content(repo: pathlib.Path, updates: Iterable[str], *, remote_tips: Iterable[str]) -> Iterator[Content]:
