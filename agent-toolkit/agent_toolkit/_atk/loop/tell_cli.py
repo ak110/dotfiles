@@ -164,7 +164,7 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     if delegated and state_file.current(runner.root(), orchestrator_identity.own_session()) is None:
         outcome.report_failure(
             "オーケストレーターへ伝えられるのは、ユーザーが起動したセッションと、別の場所のオーケストレーターだけ",
-            next_action="ユーザーに/interveneのセッションから伝えてもらう",
+            next_action="`atk agents notify`か完了の返却で委譲元へ伝え、委譲元からオーケストレーターへ届ける",
             check=Check.AUTHORITY,
         )
         return USAGE_ERROR
