@@ -28,6 +28,7 @@ from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import published_distribution, session_registry, state_paths, work_holder
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as git
 from agent_toolkit._testing import git_repository, legacy_registry, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _setup_notes_with_pending_commit, _write_awi_file
 from agent_toolkit._testing.service_index_support import OldRegistry
@@ -848,7 +849,7 @@ def test_status_shows_when_shared_changes_were_last_received(tmp_path):
     assert not background_sync.fetch_is_stale(notes)
 
 
-def test_status_pull_combines_unsent_and_newly_shared_items(tmp_path):
+def test_status_pull_combines_unsent_and_newly_shared_items(tmp_path, monkeypatch):
     notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
     other = tmp_path / "other"
     git_repository.run_git(
@@ -861,8 +862,20 @@ def test_status_pull_combines_unsent_and_newly_shared_items(tmp_path):
     _write_awi_file(notes, unsent)
     git_repository.commit_all(notes, "未送信の追加")
 
+    limits: dict[str, float | None] = {}
+    launch = git.run
+
+    def record_limit(args, *positional, **kwargs):
+        limits[next((word for word in args if word in {"fetch", "merge", "reset"}), "")] = git.remaining_timeout()
+        return launch(args, *positional, **kwargs)
+
+    monkeypatch.setattr(git, "run", record_limit)
     report = progress_status.collect(notes, None, pull=True, home=tmp_path, now=1.0)
 
+    limit = limits["fetch"]
+    assert limit is not None and limit <= 8.0
+    rewriting = [limits[word] for word in ("merge", "reset")]
+    assert all(value is None or value > 8.0 for value in rewriting), "作業ツリーの書き換えは取得の期限で止めない"
     assert report.freshness["wi_queue"] == "pulled"
     assert not [item for item in report.unconfirmed if "候補を取得できない" in item["reason"]]
     assert {path.name for path in notes.rglob("*.md")} >= {shared, unsent}
