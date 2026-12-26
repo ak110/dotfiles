@@ -1,4 +1,4 @@
-import {BASE_PATH, recoverRead} from "./common.js";
+import {BASE_PATH, hostCheck, recoverRead} from "./common.js";
 
 export const SCREEN = "process-loop";
 export const PAGE_SIZE = 200;
@@ -18,6 +18,13 @@ export const tabTops = {overview: 0, repositories: 0, directives: 0, log: 0, int
 export const kept = new Map();
 export const KEPT_KINDS = ["status", "reports", "directives", "repositories", "transcript"];
 export const keptFor = (kind, host) => kept.get(`${kind} ${host}`);
+
+export function placeFailure(response, host, message) {
+  // 別の場所の失敗は手元の`atk serve`がJSONで返す。JSONでない応答は、手前のプロキシが`atk serve`へ届かない時に返る。
+  // pyfltr: allow-comment(判断の理由)
+  const answered = response.headers.get("Content-Type")?.includes("json");
+  return Object.assign(new Error(message), host && answered ? {check: hostCheck(view.names.get(host) ?? host)} : {});
+}
 
 export async function readPlace(kind, host, options = {}) {
   const response = await recoverRead(SCREEN, placeUrl(kind, host), options);
@@ -76,7 +83,7 @@ export async function fetchPage(cursor, {limit = PAGE_SIZE, after, host = "", pl
   const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`, options);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);
+    throw placeFailure(response, cursor ? host : place, body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);
   }
   return response.json();
 }

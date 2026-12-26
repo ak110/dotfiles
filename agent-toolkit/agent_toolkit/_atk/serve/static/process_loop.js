@@ -5,7 +5,7 @@ import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
 import {showGlatasks} from "./process_loop_glatasks.js";
 import "./process_loop_intervene.js";
-import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
+import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, placeFailure, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
 import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
 import {followHost, keepTail, loadIfEmpty, loadOlderNearTop, refresh} from "./process_loop_transcript.js";
@@ -263,7 +263,9 @@ const statusRead = createCurrentRead({
   screen: SCREEN, key: "status", message: error => error.message, target: null,
   read: async (_target, {signal, opening}) => {
     const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
-    if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
+    if (!response.ok) {
+      throw placeFailure(response, view.selected ?? view.wanted, `オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
+    }
     return response.json();
   },
   show: data => {
@@ -279,14 +281,15 @@ const statusRead = createCurrentRead({
     writePlaceUrl();
     const name = view.names.get(requested);
     restorePlace();
-    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
+    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested), error.check);
   },
   beforeNotice: () => {
     showSampleTime(true);
+    const host = view.selected ?? view.wanted;
     if (!view.names.size) view.wanted = null;
     failReports();
     failDirectives();
-    repositoriesUnavailable("");
+    repositoriesUnavailable(host);
     loadIfEmpty();
   },
 });
