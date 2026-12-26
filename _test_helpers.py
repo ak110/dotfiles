@@ -66,6 +66,10 @@ if [ "$command_name $*" = "codex plugin list --json --marketplace ak110-dotfiles
     exit 0
 fi
 if [ "$command_name $*" = "codex plugin marketplace list --json" ]; then
+    if [ -n "${CODEX_STUB_MARKETPLACE_JSON:-}" ]; then
+        printf '%s\n' "$CODEX_STUB_MARKETPLACE_JSON"
+        exit 0
+    fi
     printf '{"marketplaces":[{"name":"ak110-dotfiles","root":"%s"}]}\n' "$STUB_MARKETPLACE_ROOT"
     exit 0
 fi

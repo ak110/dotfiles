@@ -106,6 +106,7 @@ PY
 _codex_expected_plugin_version() {
     local marketplace_json
     if ! marketplace_json=$(codex plugin marketplace list --json); then
+        echo "Codexマーケットプレイス一覧を取得できません。" >&2
         return 1
     fi
     "${CODEX_JSON_PYTHON[@]}" - "$marketplace_json" agent-basics <<'PY'
@@ -115,14 +116,15 @@ import sys
 
 try:
     data = json.loads(sys.argv[1])
-    marketplaces = data["marketplaces"]
-except (json.JSONDecodeError, KeyError, TypeError):
-    raise SystemExit(1)
-for item in marketplaces:
+except json.JSONDecodeError:
+    raise SystemExit("Codexマーケットプレイス一覧をJSONとして読み取れません。")
+marketplaces = data.get("marketplaces") if isinstance(data, dict) else None
+for item in marketplaces if isinstance(marketplaces, list) else []:
     if isinstance(item, dict) and item.get("name") == "ak110-dotfiles" and isinstance(item.get("root"), str):
+        manifest = pathlib.Path(item["root"], ".claude-plugin/marketplace.json")
         try:
             root = pathlib.Path(item["root"]).resolve()
-            marketplace = json.loads((root / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+            marketplace = json.loads(manifest.read_text(encoding="utf-8"))
             entry = next(plugin for plugin in marketplace["plugins"] if plugin.get("name") == sys.argv[2])
             source = entry["source"]
             if not isinstance(source, str):
@@ -134,13 +136,13 @@ for item in marketplaces:
             if data["name"] != sys.argv[2]:
                 raise ValueError
             version = data["version"]
+            if not isinstance(version, str):
+                raise ValueError
         except (OSError, UnicodeError, json.JSONDecodeError, KeyError, StopIteration, TypeError, ValueError):
-            raise SystemExit(1)
-        if not isinstance(version, str):
-            raise SystemExit(1)
+            raise SystemExit(f"{manifest} からCodexプラグインのversionを取得できません。")
         print(version)
         raise SystemExit(0)
-raise SystemExit(1)
+raise SystemExit("ak110-dotfilesマーケットプレイスの登録先を取得できません。")
 PY
 }
 
@@ -326,7 +328,10 @@ _install_codex_basics() {
         echo "Codex側のagent-basics は無効に設定されているため、更新しません。"
         return 0
     fi
-    expected_version=$(_codex_expected_plugin_version)
+    if ! expected_version=$(_codex_expected_plugin_version); then
+        echo "次の操作: codex plugin marketplace remove ak110-dotfiles で登録を消してから、install-claude.shを再実行してください。解消しない場合は、表示された内容をdotfilesの作者へ報告してください。" >&2
+        return 1
+    fi
     if ! _snapshot_codex_plugin_caches "$CODEX_SAVED_ROOT" "$expected_version"; then
         echo "Codexプラグイン更新前の旧キャッシュを退避できませんでした。" >&2
         _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 0 || echo "$CODEX_SAVED_CACHE_RETRY 退避先: $CODEX_SAVED_ROOT" >&2

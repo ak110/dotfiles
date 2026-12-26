@@ -140,6 +140,42 @@ def test_plugin_state_failure_stops_before_plugin_add(kind: str, tmp_path: pathl
     assert not any("codex plugin add agent-basics@" in line for line in read_log_lines(stub_log))
 
 
+@pytest.mark.parametrize("kind", installer_runners())
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        (None, "Codexマーケットプレイス一覧を取得できません"),
+        ("not json", "JSONとして読み取れません"),
+        ('{"marketplaces": []}', "登録先を取得できません"),
+        ('{"marketplaces": [{"name": "ak110-dotfiles", "root": "/nonexistent"}]}', "versionを取得できません"),
+    ],
+    ids=["command-fails", "not-json", "unregistered", "unreadable-manifest"],
+)
+def test_unreadable_marketplace_reports_the_reason(
+    kind: str, response: str | None, reason: str, tmp_path: pathlib.Path, raw_base_url: str
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    stub_bin, stub_log = make_command_stubs(tmp_path)
+
+    result = run_installer(
+        kind,
+        home,
+        raw_base_url,
+        stub_bin=stub_bin,
+        stub_log=stub_log,
+        fail_pattern="codex plugin marketplace list" if response is None else "__never_match__",
+        check=False,
+        extra_env={"CODEX_STUB_MARKETPLACE_JSON": response or ""},
+    )
+
+    assert result.returncode != 0
+    assert reason in result.stderr
+    if kind == "sh":
+        assert "次の操作: " in result.stderr and "Traceback" not in result.stderr
+    assert not any("codex plugin add agent-basics@" in line for line in read_log_lines(stub_log))
+
+
 def _assert_invalid_plugin_state_stops_before_plugin_add(
     kind: str,
     plugin_state: object,
