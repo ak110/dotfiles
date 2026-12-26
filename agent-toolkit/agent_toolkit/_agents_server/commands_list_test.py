@@ -28,17 +28,23 @@ def test_agents_list_returns_diagnostic_fields_without_prompt(
 
     payload = json.loads(capsys.readouterr().out)
     session = payload["sessions"][0]
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--json"])
+    detailed = json.loads(capsys.readouterr().out)["sessions"][0]
+    assert detailed == {
+        **session,
+        "model": "model",
+        "effort": "medium",
+        "last_action": "Bash: git status",
+        "created_at": "2026-09-12T00:00:00+00:00",
+        "started_at": "2026-09-13T00:00:00+00:00",
+    }
     assert session == {
         "session_id": "session-1",
         "status": "running",
         "label": "調査レーン",
         "cwd": "/worktree",
         "engine": "codex",
-        "model": "model",
-        "effort": "medium",
-        "last_action": "Bash: git status",
-        "created_at": "2026-09-12T00:00:00+00:00",
-        "started_at": "2026-09-13T00:00:00+00:00",
         "result_available": False,
         "seconds_since_activity": session["seconds_since_activity"],
         "display_status": f"idle({session['seconds_since_activity']}s)",
@@ -152,6 +158,25 @@ def test_agents_list_human_tree_reports_no_sessions(
         atk.main(["agents", "list"])
 
     assert capsys.readouterr().out == "セッションはありません\n"
+
+
+def test_compact_list_distinguishes_waiting_and_api_retries(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    rows: list[dict[str, Any]] = [{"session_id": f"worker-{n}", "status": "running"} for n in range(10)]
+    rows[0]["last_action"] = "待機中: a2-child"
+    rows[1]["api_error"] = {"type": "retry", "http_status": 503}
+    _write_root_sessions(state_paths.state_dir(), "root-session", rows)
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list"])
+    result = {row["session_id"]: row for row in json.loads(capsys.readouterr().out)["sessions"]}
+    assert result.keys() == {row["session_id"] for row in rows}
+    assert result["worker-0"]["display_status"] == "waiting"
+    assert result["worker-1"]["api_error"]["http_status"] == 503
 
 
 def test_agents_list_returns_empty_for_confirmed_root(
