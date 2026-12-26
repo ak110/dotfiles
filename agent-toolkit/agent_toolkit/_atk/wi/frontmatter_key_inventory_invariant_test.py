@@ -7,7 +7,10 @@ from agent_toolkit._atk.wi import add_drafts, branches, lease
 from scripts.verification_scan_rules import scan_files
 
 _FIELD_USES = {
-    "alert_keys": ("alerts.existing_alert_keys", "同じ警告を重ねて起票しないために記録する"),
+    "alert_keys": (
+        "alerts.existing_alert_keysとreview_audit",
+        "同じ警告を重ねて起票せず、修正済みのバージョンを待つアラートを知らせ続けないために記録する",
+    ),
     "choices": ("uwiの回答形式処理", "問いで選べる答えを依頼ごとに指定する"),
     "priority": ("listing_candidatesとprocess-loopのキューの再判定", "急ぐAWIを先に、軽微なAWIを後に割り当てる"),
     "cooldown_until": ("readiness", "その項目の着手を待つ期限を指定する"),
