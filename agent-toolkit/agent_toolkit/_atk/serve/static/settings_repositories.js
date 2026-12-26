@@ -159,7 +159,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     group.dataset.inlineLegend = "";
     const row = createRow(record, host, group);
     row.result.id = `settings-row-result-${nextFieldId()}`;
-    const fields = element("div", "", "settings-repository-host-fields ui-stack");
+    const fields = element("div", "", "settings-repository-host-fields ui-stack ui-field-row");
     fields.dataset.density = "compact";
     group.append(element("legend", hostLabel(host)), fields);
     row.payload = () => {
@@ -278,7 +278,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");
     const fields = {};
-    const hostFields = element("div", "", "settings-repository-host-fields ui-stack");
+    const hostFields = element("div", "", "settings-repository-host-fields ui-stack ui-field-row");
     hostFields.dataset.density = "compact";
     const host = element("fieldset", "", "settings-repository-host ui-fieldset");
     host.dataset.inlineLegend = "";

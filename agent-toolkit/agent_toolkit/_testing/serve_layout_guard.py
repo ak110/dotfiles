@@ -66,8 +66,9 @@ ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-a
     };
   })"""
 
-# ラベルと欄、欄とその下の補足・エラーの文、見出しと中身のように、縦に積む一組の間隔が、隣の組までの間隔より狭くない所を返す。
-# 横に並ぶ組、見出しのすぐ下に続く組（見出しがその組を含む）、中身がまだない見出しは見ない。 pyfltr: allow-comment(判断の理由)
+# ラベルと欄、欄とその下の補足・エラーの文、見出しと中身のように縦に積む一組と、横に並ぶラベルと欄の間隔が、
+# 隣の組までの間隔より狭くない所を返す。
+# 見出しのすぐ下に続く組（見出しがその組を含む）、中身がまだない見出しは見ない。 pyfltr: allow-comment(判断の理由)
 GROUP_GAPS_SCRIPT = """() => {
   const HEADS = 'label, legend, h2, h3, h4, h5, dt';
   const TITLES = 'legend, h1, h2, h3, h4, h5';
@@ -83,6 +84,7 @@ GROUP_GAPS_SCRIPT = """() => {
   const precedes = (first, second) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
     && !first.contains(second);
   const sameColumn = (first, second) => box(first).left < box(second).right && box(second).left < box(first).right;
+  const sameRow = (first, second) => box(first).top < box(second).bottom && box(second).top < box(first).bottom;
   const found = [];
   const compare = (part, owner, neighbor, inner, outer) => {
     if (inner >= outer - 0.5) {
@@ -95,14 +97,23 @@ GROUP_GAPS_SCRIPT = """() => {
       .filter(item => item.closest('dialog, main') === root.closest('dialog, main') && visibleItem(item));
     for (const head of items.filter(item => item.matches(HEADS) && !item.control?.closest('label'))) {
       const body = head.matches('label') ? head.control : items.find(item => precedes(head, item));
+      if (head.matches('label') && body && shown(body) && sameRow(head, body) && box(body).left >= box(head).right - 1) {
+        const left = items.filter(item => item.matches('input, select, textarea') && precedes(item, head))
+          .filter(item => sameRow(item, head) && box(item).right <= box(head).left + 1)
+          .reduce((nearest, item) => !nearest || box(item).right > box(nearest).right ? item : nearest, null);
+        if (left) compare(head, body, left, box(body).left - box(head).right, box(head).left - box(left).right);
+      }
       if (!body || !shown(body) || body.matches(TITLES) || box(body).top < box(head).bottom - 1) continue;
+      const notes = (body.getAttribute('aria-describedby') || '').split(/\\s+/);
+      const next = head.matches('label')
+        && items.find(item => notes.includes(item.id) && precedes(head, item) && precedes(item, body)) || body;
       const text = head.closest('.markdown-body');
       const above = items
         .filter(item => !text || text.contains(item))
         .filter(item => precedes(item, head) && box(item).bottom <= box(head).top + 1 && sameColumn(item, head))
         .reduce((nearest, item) => !nearest || box(item).bottom > box(nearest).bottom ? item : nearest, null);
       if (above && !above.matches(TITLES) && !(above.matches('summary') && above.parentElement.contains(head))) {
-        compare(head, body, above, box(body).top - box(head).bottom, box(head).top - box(above).bottom);
+        compare(head, next, above, box(next).top - box(head).bottom, box(head).top - box(above).bottom);
       }
     }
     for (const control of items.filter(item => item.matches('input, select, textarea'))) {

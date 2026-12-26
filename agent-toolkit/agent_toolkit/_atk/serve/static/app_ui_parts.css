@@ -275,6 +275,12 @@
     }
     .ui-field-inline > :not(label) { grid-column: 2; justify-self: end; }
   }
+  /* 広い幅で、ラベルを左に置く組（ui-field-inline）を同じ行に並べる。ラベルを自分の欄に近づけ、隣の組から離す。
+     pyfltr: allow-comment(判断の理由) */
+  @media (width > 48rem) {
+    .ui-field-row { column-gap: var(--space-4); }
+    .ui-field-row > .ui-field-inline { column-gap: var(--space-2); }
+  }
   .ui-field > * { margin: 0; }
   /* 広い幅で格子の列にほどいた組（ui-field-grid）の補足と誤りの文は、次の組より自分の欄に近づける。 pyfltr: allow-comment(判断の理由) */
   @media (width > 48rem) {
