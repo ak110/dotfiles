@@ -719,7 +719,8 @@ def test_delivery_strips_only_known_leading_notices() -> None:
     caller = message_format.auto_message("バージョン", source="agent-toolkit", kind="caller-runtime")
     literal = f"{caller}\n\n依頼の一部"
     delivery = message_format.auto_message(literal, source="agents-server", kind="delivery")
-    prefix = "\n\n".join([caller, resources, resources, caller])
+    resumed = message_format.auto_message("再開", source="agent-toolkit", kind=message_format.RESUMED_TURN_KIND)
+    prefix = "\n\n".join([resumed, caller, resources, resources, caller])
     assert message_format.delegation_delivery_body(f"{prefix}\n\n{delivery}") == literal
     other = message_format.auto_message("別の案内", source="other", kind="caller-runtime")
     assert message_format.delegation_delivery_body(f"{prefix}\n\n{other}\n\n{delivery}") is None

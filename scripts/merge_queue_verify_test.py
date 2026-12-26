@@ -1,5 +1,7 @@
+import json
 import pathlib
 import subprocess
+import sys
 import time
 import types
 
@@ -241,6 +243,49 @@ def test_missing_hook_types_do_not_blame_the_change(
     monkeypatch.setattr(check_function_hooks_types, "worktree_definitions", lambda _root: [])
     types = [pathlib.Path("claude-code.d.ts")] if has_types else []
     monkeypatch.setattr(check_function_hooks_types, "_bundled_types", lambda: (types, "9.9.9"))
-    monkeypatch.setattr(verify.subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], code))
+    monkeypatch.setattr(verify.subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], code, b""))
     assert verify.main(["head"]) == expected
     assert ("ci" in calls) == (expected == verify.PASSED)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_only_failed_local_check_shows_its_output(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], *, fails: bool
+) -> None:
+    def check(name: str, code: int) -> list[str]:
+        script = f"import os, sys; os.write(1, b'{name}-out '); os.write(2, b'{name}-err '); sys.exit({code})"
+        return [sys.executable, "-c", script]
+
+    checks = [check("passed", 0), check("last", int(fails))]
+    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: checks)
+
+    assert verify._failed_local_check(tmp_path, "base") is fails
+
+    shown = capfd.readouterr()
+    assert "passed-" not in (shown.out + shown.err).partition("merge-queue:")[0]
+    assert ("last-out last-err " in shown.out) is fails
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_failed_plugin_check_ends_with_its_reasons(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], *, readable: bool
+) -> None:
+    skill = {"file": "SKILL.md", "errors": [{"path": "frontmatter", "message": "壊れている"}], "warnings": []}
+    manifest = {"file": "plugin.json", "errors": [], "warnings": [{"path": "icon", "message": "足りない"}]}
+    report = json.dumps({"manifest": manifest, "contents": [skill]}).encode()
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        output = (report if readable else b"unknown option") if "--json" in argv else "長い警告\n".encode() * 1000
+        return subprocess.CompletedProcess(argv, 1, output)
+
+    monkeypatch.setattr(verify.subprocess, "run", run)
+    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: [["bash", verify._PLUGIN_CHECK, "a/plugin.json"]])
+
+    assert verify._failed_local_check(tmp_path, "base")
+
+    shown = capfd.readouterr().out[-3000:]
+    reasons = (
+        ["SKILL.md: frontmatter: 壊れている", "plugin.json: icon: 足りない"] if readable else ["--strict --json a/plugin.json"]
+    )
+    assert all(reason in shown for reason in reasons)
+    assert "merge-queue: 手元の検査に落ちた（終了1）" in shown

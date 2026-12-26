@@ -27,7 +27,7 @@ _DELIVERY_TAG_PATTERN = re.compile(
 _AUTO_OPENING_PATTERN = re.compile(rf'<{_AUTO}(?P<attributes>(?:\s+[a-z][a-z-]*="[^"]*")*)>')
 _AUTO_ATTRIBUTE_PATTERN = re.compile(r'\s+([a-z][a-z-]*)="([^"]*)"')
 _RESOURCE_PREFIX_PATTERN = re.compile(
-    rf'\A<{_AUTO}(?=[^>]*\ssource="agent-toolkit")(?=[^>]*\skind="plugin-resources")[^>]*>\n'
+    rf'\A<{_AUTO}(?=[^>]*\ssource="agent-toolkit")(?=[^>]*\skind="(?:plugin-resources|resumed-turn)")[^>]*>\n'
     rf".*?\n</{_AUTO}>\n\n(?P<delivery>.*)\Z",
     re.DOTALL,
 )
@@ -64,7 +64,7 @@ def auto_message_opening_attributes(text: str) -> dict[str, str]:
 
 
 def delivery_payload(delivered: str) -> str:
-    if resources := _RESOURCE_PREFIX_PATTERN.fullmatch(delivered):
+    while resources := _RESOURCE_PREFIX_PATTERN.fullmatch(delivered):
         delivered = resources["delivery"]
     matched = _DELIVERY_TAG_PATTERN.fullmatch(delivered)
     assert matched is not None, delivered
