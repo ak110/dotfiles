@@ -344,25 +344,28 @@ async def test_one_retry_per_cause(
 
     reads: set[playwright.async_api.Request] = set()
     local_reads: list[str] = []
+    settled = asyncio.Event()
 
     def started(request: playwright.async_api.Request) -> None:
         if re.search(r"/api/settings(?:\?|$)", request.url):
             reads.add(request)
+            settled.clear()
             if "host=" not in request.url:
                 local_reads.append(request.url)
 
+    def finished(request: playwright.async_api.Request) -> None:
+        reads.discard(request)
+        if len(local_reads) >= 2 and not reads:
+            settled.set()
+
     page.on("request", started)
-    page.on("requestfinished", lambda request: reads.discard(request))
-    page.on("requestfailed", lambda request: reads.discard(request))
+    page.on("requestfinished", finished)
+    page.on("requestfailed", finished)
     await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
     await page.goto(screen_harness.base_url + "/settings")
     if not initial:
         await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-        for _ in range(200):
-            if len(local_reads) >= 2 and not reads:
-                break
-            await asyncio.sleep(0.05)
-        assert len(local_reads) >= 2 and not reads, (local_reads, reads)
+        await settled.wait()
         broken.update(failed)
         await page.evaluate("""() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))""")
     retry = page.get_by_role("button", name=re.compile(r"^(?:.+の設定を)?再取得$"))

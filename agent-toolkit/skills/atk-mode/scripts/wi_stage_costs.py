@@ -599,7 +599,8 @@ def _time(value: str) -> datetime.datetime:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="process-wiのレーンとオーケストレーターの利用量を、工程・役割・ラウンド別に集計する。"
+        prog="atk run-script wi-stage-costs",
+        description="process-wiのレーンとオーケストレーターの利用量を、工程・役割・ラウンド別に集計する。",
     )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -669,12 +670,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="実行レビューのレビュー指摘管理表を保存したprivate-notesの作業ツリー。指定すると、指摘の区分とラウンドの消費を結ぶ集計を足す。",
     )
-    period.add_argument(
+    output = period.add_mutually_exclusive_group()
+    output.add_argument(
         "--table",
         action="store_true",
         help="JSONの代わりに、週枠別の1件あたりの上限と実績、進め方別の採用1件あたりの費用と週の総額の見込み、役割別の費用、使い道別・エンジン別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
     )
-    period.add_argument(
+    output.add_argument(
         "--summary",
         action="store_true",
         help="別の場所の--remoteへ渡す、この場所の費用・週枠の消費（アカウント別）・採用の作業項目だけをJSONで出す。",
@@ -776,7 +778,10 @@ def _requested_lanes(args: argparse.Namespace) -> list[dict[str, Any]]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "period" and args.since >= args.until:
+        parser.error("--sinceには--untilより前の日時を指定する")
     if args.command == "period" and (args.remote or args.exclude) and not args.table:
         print("--remoteと--excludeは--tableと一緒に指定する", file=sys.stderr)
         return 2

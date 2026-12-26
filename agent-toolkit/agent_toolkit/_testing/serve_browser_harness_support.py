@@ -1,5 +1,6 @@
 import asyncio
 import dataclasses
+import functools
 import json
 import os
 from collections.abc import AsyncGenerator
@@ -20,8 +21,12 @@ from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
     _BrowserHarness,
     _BrowserOperations,
+    _hold_route,
     _isolate_screen_server,
+    _observe_screen_requests,
+    _pause_clock,
     _serve,
+    _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 
@@ -144,12 +149,34 @@ class _ScreenHarness:
         ):
             await asyncio.sleep(0.01)
 
+    async def open_with_subscription(self, path: str, *, late: bool) -> None:
+        page = self.page
+        screen = path.split("?")[0]
+        events = f"/api{screen}/events"
+        await _pause_clock(page)
+        await _observe_screen_requests(page)
+        started, release = asyncio.Event(), asyncio.Event()
+        if not late:
+            release.set()
+        delayed = functools.partial(_hold_route, started=started, release=release)
+        await page.route(f"**{events}*", delayed)
+        try:
+            await page.goto(self.base_url + path)
+            await started.wait()
+            if late:
+                # 購読待ちの300msを過ぎると購読時の再同期が失敗時の再試行と重なる。pyfltr: allow-comment(判断の理由)
+                await page.clock.run_for(250)
+                detail = "/api/plans/file?" if screen == "/plans" else "/api/sessions/detail?"
+                assert not any(detail in url for url in self.requests)
+            release.set()
+            await _wait_screen_requests_consumed(page, (events,))
+        finally:
+            release.set()
+            await page.unroute(f"**{events}*", delayed)
+
     async def notify_file_update(self, markdown: str) -> None:
-        for _ in range(100):
-            if self.plans_state.subscribers:
-                break
+        while not self.plans_state.subscribers:
             await asyncio.sleep(0.01)
-        assert self.plans_state.subscribers
         if self.plans_state.debounce_task is not None:
             await self.plans_state.debounce_task
         previous_mtime_ns = self.plan_path.stat().st_mtime_ns

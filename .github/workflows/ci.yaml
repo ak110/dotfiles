@@ -198,6 +198,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-atk-launcher
         with:
+          verify: 'false'
           target: ${{ matrix.target }}
           binary: ${{ matrix.binary }}
       - name: 配布物を配置

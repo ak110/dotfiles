@@ -1768,7 +1768,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "filelock" },
     { name = "hypothesis" },
     { name = "jsonschema" },
     { name = "playwright" },
@@ -1816,7 +1815,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "filelock", specifier = ">=3.30" },
     { name = "hypothesis", specifier = ">=6.168.3" },
     { name = "jsonschema", specifier = ">=4.26" },
     { name = "playwright", specifier = ">=1.61.0" },

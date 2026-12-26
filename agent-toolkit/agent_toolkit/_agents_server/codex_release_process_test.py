@@ -14,7 +14,7 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import codex_rpc
 from agent_toolkit._common import process_identity, process_scan, process_tree, session_registry
-from agent_toolkit._testing import codex_app_server_support, late_descendant, legacy_registry, manager_conversation
+from agent_toolkit._testing import codex_app_server_support, helpers, late_descendant, legacy_registry, manager_conversation
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
 pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
@@ -169,7 +169,8 @@ async def test_force_kill_reclaims_grandchild_and_resumes_thread(
     child = (
         "import pathlib, subprocess, sys; "
         "grandchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
-        f"pathlib.Path({str(ready)!r}).write_text(str(grandchild.pid)); grandchild.wait()"
+        f"ready = pathlib.Path({str(ready)!r}); pending = ready.with_suffix('.tmp'); "
+        "pending.write_text(str(grandchild.pid)); pending.replace(ready); grandchild.wait()"
     )
     wrapper.write_text(
         "import runpy, subprocess, sys\n"
@@ -186,9 +187,10 @@ async def test_force_kill_reclaims_grandchild_and_resumes_thread(
         )
         session_id = (await manager.start("plan", "実行中の停止", str(tmp_path)))["session_id"]
         try:
-            while not ready.exists() or not ready.stat().st_size:
-                await asyncio.sleep(0.01)
-            grandchild = psutil.Process(int(ready.read_text(encoding="utf-8")))
+            async with asyncio.timeout(30):
+                while (published := helpers.read_published(ready)) is None:
+                    await asyncio.sleep(0.01)
+            grandchild = psutil.Process(int(published))
             server_pid, mcp_pids = fake.server_pid(session_id), fake.mcp_pids(session_id)
             assert server_pid in {parent.pid for parent in grandchild.parents()[1:]}
             child_id = "force-descendant"
