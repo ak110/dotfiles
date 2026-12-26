@@ -14,7 +14,6 @@ from pytools._internal.repack_archive_test_helpers import (
     _make_pdf,
     _make_tar,
     _make_zip,
-    _png_bytes,
     _png_bytes_with_corrupt_text,
     _run_main,
     _snapshot,
@@ -110,13 +109,17 @@ class TestImageConversionBackupRetention:
         )
         archive = tmp_path / "sample.zip"
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as zf:
-            zf.writestr("img.png", _png_bytes())
+            transparent = io.BytesIO()
+            PIL.Image.new("RGBA", (16, 16)).save(transparent, format="PNG")
+            zf.writestr("img.png", transparent.getvalue())
             zf.writestr("readme.txt", b"hello")
         exit_code = _run_main(monkeypatch, [str(archive)])
         assert exit_code == 0
 
         assert len(trashed) == 1
         assert trashed[0].endswith("sample.zip")
+        with zipfile.ZipFile(archive) as zf, PIL.Image.open(io.BytesIO(zf.read("img.jpg"))) as image:
+            assert image.getpixel((0, 0)) == (255, 255, 255)
 
 
 class TestMainFailureSummary:

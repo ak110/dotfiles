@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import dataclasses
+import io
 import logging
 import os
 import pathlib
@@ -14,6 +15,7 @@ import warnings
 lazy import natsort
 lazy import numpy as np
 lazy import PIL.Image
+lazy import PIL.ImageCms
 lazy import PIL.ImageFile
 lazy import PIL.ImageOps
 lazy import tqdm
@@ -28,14 +30,12 @@ _IMAGE_SUFFIXES = {".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".t
 _TYPE_SUFFIXES = {"jpeg": ".jpg", "png": ".png", "webp": ".webp"}
 _WILDCARD_CHARS = ("*", "?", "[")
 
-_NON_JPEG_TARGET_MODES = frozenset({"L", "LA", "RGB", "RGBA"})
-
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _SIGNATURES_OF_IMAGES_READ_ONLY_BY_PILLOW = (_PNG_SIGNATURE, b"\xff\xd8\xff")
 _BROKEN_DATA_MESSAGES = ("cannot load this image", "broken data stream", "unrecognized data stream contents", "buffer overrun")
 _OUT_OF_MEMORY_MESSAGE = "out of memory"
 
-_LUMINANCE_MODES = frozenset({"1", "L", "LA", "La", "I", "I;16", "F"})
+_LUMINANCE_MODES = frozenset({"1", "L", "LA", "La", "I", "F"})
 
 OutputType = typing.Literal["jpeg", "png", "webp"]
 EventSeverity = typing.Literal["warning", "error"]
@@ -250,15 +250,43 @@ def _normalize_mode(img: PIL.Image.Image, output_type: OutputType) -> PIL.Image.
     限定しないと、`CMYK`はJPEGが保存できない`RGBA`として再構成され、パレット画像は索引値を輝度とする`L`になっ
     て色を失う。 pyfltr: allow-comment(外部制約)
     """
-    if output_type == "jpeg":
-        target = "L" if img.mode in _LUMINANCE_MODES else "RGB"
-    elif img.mode in _NON_JPEG_TARGET_MODES:
-        target = img.mode
-    elif img.has_transparency_data:
-        target = "LA" if img.mode in _LUMINANCE_MODES else "RGBA"
-    else:
-        target = "L" if img.mode in _LUMINANCE_MODES else "RGB"
-    return img if img.mode == target else img.convert(target)
+    profile = img.info.get("icc_profile")
+    if "icc_profile" in img.info and not profile:
+        raise ValueError("画像に埋め込まれたICCプロファイルを読み取れません")
+    if img.mode.startswith("I;16"):
+        values = np.asarray(img)
+        gray = PIL.Image.fromarray(np.rint(values / np.float32(257)).astype(np.uint8))
+        if "transparency" in img.info:
+            gray.putalpha(PIL.Image.fromarray((values != img.info["transparency"]).astype(np.uint8) * 255))
+        img = gray
+    elif img.mode in {"I", "F"}:
+        values = np.asarray(img)
+        if not (values.min() >= 0 and values.max() <= 255):
+            raise ValueError(f"{img.mode}の濃淡が0〜255の範囲を外れ、8ビットへの縮尺を決められません")
+
+    target = "L" if img.mode in _LUMINANCE_MODES else "RGB"
+    if img.has_transparency_data:
+        target += "A"
+    if img.mode != target and not (profile and img.mode in {"CMYK", "LAB"}):
+        img = img.convert(target)
+    if profile:
+        img = _to_srgb(img, profile)
+    if output_type == "jpeg" and img.mode in {"LA", "RGBA"}:
+        background = PIL.Image.new("L" if img.mode == "LA" else "RGB", img.size, "white")
+        background.paste(img, mask=img)
+        return background
+    return img
+
+
+def _to_srgb(img: PIL.Image.Image, profile: bytes) -> PIL.Image.Image:
+    alpha = img.getchannel("A") if img.mode in {"LA", "RGBA"} else None
+    if alpha is not None:
+        img = img.convert("L" if img.mode == "LA" else "RGB")
+    converted = PIL.ImageCms.profileToProfile(img, io.BytesIO(profile), PIL.ImageCms.createProfile("sRGB"), outputMode="RGB")
+    assert converted is not None
+    if alpha is not None:
+        converted.putalpha(alpha)
+    return converted
 
 
 def _convert_one(
@@ -279,7 +307,7 @@ def _convert_one(
     repacking = loading = False
     try:
         in_place = save_path.exists() and save_path.samefile(path)
-        multiple = _has_multiple_frames(path)
+        multiple, needs_color_data = _inspect_image(path)
         if multiple and in_place:
             message = (
                 "複数のコマかページを持ち、変換すると1枚目以外を失うため変換していない。"
@@ -288,7 +316,7 @@ def _convert_one(
             )
             tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
             return (path, "warning", message), False
-        if repack_png and not multiple and path.suffix.lower() == ".png" and not _is_cgbi_png(path):
+        if repack_png and not multiple and not needs_color_data and path.suffix.lower() == ".png" and not _is_cgbi_png(path):
             repacking = True
             _repack_png(path, temp_png_path)
             temp_png_path.replace(path)
@@ -381,7 +409,7 @@ def _convert_one(
     return None, True
 
 
-def _has_multiple_frames(path: pathlib.Path) -> bool:
+def _inspect_image(path: pathlib.Path) -> tuple[bool, bool]:
     for mode in (contextlib.nullcontext(), _truncated_images_enabled()):
         with mode:
             try:
@@ -390,12 +418,15 @@ def _has_multiple_frames(path: pathlib.Path) -> bool:
                 continue
             with image:
                 if image.format == "MPO":
-                    return False
+                    return False, False
                 try:
-                    return getattr(image, "n_frames", 1) > 1
+                    needs_color_data = (
+                        image.has_transparency_data or image.mode.startswith("I;16") or "icc_profile" in image.info
+                    )
+                    return getattr(image, "n_frames", 1) > 1, needs_color_data
                 except Exception:  # noqa: BLE001  # 2枚目以降の有無が分からない画像は、原本を残す側に倒す
-                    return True
-    return False
+                    return True, True
+    return False, False
 
 
 def _format_log_path(path: pathlib.Path, log_root: pathlib.Path | None) -> str:
