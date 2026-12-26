@@ -1,6 +1,7 @@
 import logging
 import ntpath
 import os
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PureWindowsPath
 
@@ -15,6 +16,30 @@ _REG_SZ = 1
 _REG_EXPAND_SZ = 2
 
 _PLACEHOLDER_VAR_ORDER: tuple[str, ...] = ("LOCALAPPDATA", "APPDATA", "USERPROFILE")
+
+_VARIABLE_REFERENCE = re.compile(r"%([^%]+)%")
+_WINDOWS_VARIABLES = frozenset(
+    {
+        "ALLUSERSPROFILE",
+        "APPDATA",
+        "COMMONPROGRAMFILES",
+        "COMMONPROGRAMFILES(X86)",
+        "COMMONPROGRAMW6432",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOCALAPPDATA",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMW6432",
+        "PUBLIC",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
+    }
+)
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
@@ -103,7 +128,13 @@ def _filter_missing_winget_paths(value: str) -> tuple[str, list[str]]:
     for entry in _split(value):
         expanded = ntpath.expandvars(entry)
         path = PureWindowsPath(expanded)
-        if path != packages and path.is_relative_to(packages) and ".." not in path.parts and "%" not in expanded:
+        if (
+            path != packages
+            and path.is_relative_to(packages)
+            and ".." not in path.parts
+            and "%" not in expanded
+            and not _uses_own_variable(entry)
+        ):
             try:
                 Path(expanded).stat()
             except FileNotFoundError:
@@ -124,7 +155,13 @@ def _collect_userprofile_env(environ: Mapping[str, str]) -> dict[str, str]:
     return result
 
 
+def _uses_own_variable(entry: str) -> bool:
+    return any(name.upper() not in _WINDOWS_VARIABLES for name in _VARIABLE_REFERENCE.findall(entry))
+
+
 def _replace_placeholders(entry: str, env_map: Mapping[str, str]) -> str:
+    if _uses_own_variable(entry):
+        return entry
     expanded = ntpath.expandvars(entry)
     if not expanded:
         return entry
@@ -162,12 +199,12 @@ def _obsolete_toolkit_bin_key() -> str | None:
 
 
 def _filter_user_path(user_value: str, system_value: str, *, obsolete_key: str | None = None) -> tuple[str, list[str]]:
-    system_keys = {key for key in (winutils.path_key(entry) for entry in _split(system_value)) if key}
+    system_keys = {winutils.path_key(entry) for entry in _split(system_value) if not _uses_own_variable(entry)}
     seen_user_keys: set[str] = set()
     kept: list[str] = []
     removed: list[str] = []
     for entry in _split(user_value):
-        key = winutils.path_key(entry)
+        key = str(PureWindowsPath(entry)).lower() if _uses_own_variable(entry) else winutils.path_key(entry)
         if key and (key == obsolete_key or key in system_keys or key in seen_user_keys):
             removed.append(entry)
             continue
