@@ -7,6 +7,8 @@ import tarfile
 import warnings
 import zipfile
 
+import pdf2image.exceptions
+import PIL.Image
 import pytest
 
 from pytools import repack_archive
@@ -160,3 +162,76 @@ def test_excluded_folder_items_are_not_failures(
 
     assert len(trashed) == 1
     assert _read(tmp_path / "sample.zip") == {"a.txt": b"first"}
+
+
+def test_relative_link_outside_the_folder_does_not_take_another_file(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, trashed: list[str]
+) -> None:
+    folder = tmp_path / "sample"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "a.txt").write_bytes(b"first")
+    (tmp_path / "x.txt").write_bytes(b"right")
+    (tmp_path / "bk").mkdir()
+    (tmp_path / "bk" / "x.txt").write_bytes(b"wrong")
+    try:
+        (folder / "outside.txt").symlink_to(pathlib.Path("..", "x.txt"))
+        (folder / "sub" / "inside.txt").symlink_to(pathlib.Path("..", "a.txt"))
+        (folder / "absolute.txt").symlink_to(tmp_path / "x.txt")
+    except OSError as error:
+        pytest.skip(f"シンボリックリンクを作れない: {error}")
+
+    assert _run_main(monkeypatch, [str(folder)]) == 1
+
+    assert not trashed
+    assert _read(tmp_path / "sample.zip") == {"a.txt": b"first", "absolute.txt": b"right", "sub/inside.txt": b"first"}
+    assert any("outside.txt" in message and "フォルダの外" in message for message in caplog.messages)
+
+
+def test_unnamed_entry_keeps_the_original(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, trashed: list[str]
+) -> None:
+    archive = tmp_path / "sample.zip"
+    _write(archive, [_FIRST, ("name", b"lost", None)])
+    archive.write_bytes(archive.read_bytes().replace(b"name", b"\0ame"))
+
+    assert _run_main(monkeypatch, [str(archive)]) == 1
+
+    assert not trashed
+    assert _read(archive) == {"a.txt": b"first"}
+    assert any("項目名が空" in message for message in caplog.messages)
+
+
+@pytest.mark.parametrize(
+    ("rendered", "damaged", "code", "reason"),
+    [(2, False, 0, ""), (2, True, 1, "Syntax Error"), (1, False, 1, "2ページのうち1ページ"), (0, False, 1, "1枚も")],
+)
+def test_damaged_pdf_keeps_the_original(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    trashed: list[str],
+    rendered: int,
+    damaged: bool,
+    code: int,
+    reason: str,
+) -> None:
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(b"%PDF-1.4 original")
+
+    def convert(_path: str, *, size: object, strict: bool = False) -> list[PIL.Image.Image]:
+        del size
+        if damaged and strict:
+            raise pdf2image.exceptions.PDFSyntaxError("Syntax Error: Could not find start of jpeg data\n")
+        return [PIL.Image.new("RGB", (4, 4), "white") for _ in range(rendered)]
+
+    monkeypatch.setattr(repack_archive, "convert_from_path", convert)
+    monkeypatch.setattr(repack_archive, "pdfinfo_from_path", lambda _path: {"Pages": 2})
+
+    assert _run_main(monkeypatch, [str(pdf)]) == code
+
+    assert len(trashed) == (code == 0)
+    kept = pdf if rendered == 0 else tmp_path / "bk" / "book.pdf"
+    assert kept.read_bytes() == b"%PDF-1.4 original"
+    assert (tmp_path / "book.zip").exists() == (rendered > 0)
+    if reason:
+        assert any("book.pdf" in message and reason in message for message in caplog.messages)
