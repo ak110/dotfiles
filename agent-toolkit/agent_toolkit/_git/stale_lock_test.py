@@ -194,15 +194,16 @@ def test_running_git_keeps_lock_however_its_repository_is_named(
     lock = repo / ".git/index.lock"
     lock.touch()
     context = stale_lock.command_context(lock, repo)
+    # `cat-file`は作業ツリーを要らないため、外から始めると作業ツリーへ移らない。 pyfltr: allow-comment(外部制約)
     with subprocess.Popen(
-        ["git", *options, "cat-file", "--batch"],
+        ["git", *options, "check-ignore", "--stdin", "--verbose", "--non-matching"],
         cwd=repo / start,
         env={**os.environ, **location},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     ) as running:
         assert running.stdin is not None and running.stdout is not None
-        running.stdin.write(b"HEAD\n")
+        running.stdin.write(b"a\n")
         running.stdin.flush()
         assert running.stdout.readline()
         assert running.pid in {item.pid for item in context.scan_git().processes}
