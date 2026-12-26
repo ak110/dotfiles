@@ -8,6 +8,7 @@
 
 - テストは対象の近くに置く。
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`、実物を読むテストは対象と同じか最も近い上位のディレクトリに置き、離れた配置の理由はコミット本文に残す。
+- 試験を別のファイルへ移すか改名する時は、本書「pytest分割の所要記録更新」の3つの記録の行も、同じ変更で新しいファイルへ移す（漏れてもチェックは失敗せず、CIの分割が偏る）。
 - 複数の領域にまたがる不変条件のテスト（横断テスト）は`*_invariant_test.py`として動作テストと分ける。
 - 共通ヘルパーは`pytools/_internal/_test_helpers.py`、直下の`_test_helpers.py`、`scripts/_scripts_test_helpers.py`に置き、モジュール名を重ねない。
   `agent-toolkit/`のテストは`pytools/_internal/`を参照しない。
