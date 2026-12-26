@@ -317,6 +317,26 @@ def test_denied_delegation_is_recorded_as_trial_observation(work: pathlib.Path, 
     assert (denied["tool"], denied["reasons"], denied["count"]) == (tool, ["delegation"], 1)
 
 
+def test_unchecked_shell_removal_is_distinct_from_a_failed_command() -> None:
+    command = "rm tmp/probe/{a,b} && rmdir tmp/probe"
+    # Claude Code 2.1.358 の tool_result から判定理由を抜粋。 pyfltr: allow-comment(外部制約)
+    denial = (
+        "What was flagged: This command passes a shell -c script that runs rm, "
+        "and Claude Code could not check the script for dangerous removals. Approve only if you have read the script."
+    )
+    records = []
+    for uid, text in (("a", denial), ("b", "Exit code 1\nrm: Permission denied"), ("c", denial)):
+        call = {"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": command}}
+        error = {"type": "tool_result", "tool_use_id": uid, "is_error": True, "content": text}
+        records.extend(
+            [{"type": "assistant", "message": {"content": [call]}}, {"type": "user", "message": {"content": [error]}}]
+        )
+
+    assert subject_write_guard.trial_observations(records)["denied_operations"] == [
+        {"tool": "Bash", "detail": command, "reasons": ["unchecked_shell_rm"], "count": 2, "indices": [1, 5]}
+    ]
+
+
 def test_denied_shell_is_recorded_as_trial_observation(work: pathlib.Path) -> None:
     command = {"command": "python3 build.py"}
     reason = _denial_reason(_decide(work, "Bash", command))
