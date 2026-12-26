@@ -377,7 +377,8 @@ def verify(
         except (OSError, subprocess.SubprocessError) as error:
             print(
                 f"ci-candidate: 一時ブランチ {branch} を消せずに残した。上の合否は変わらない。"
-                f"次の候補が置き換えるが、今消すなら`git push origin --delete refs/heads/{branch}`を実行する。"
+                "新しいコミットの候補は、このブランチを置き換える。"
+                f"同じコミットのCIをやり直す時は、先に`git push origin --delete refs/heads/{branch}`で消す。"
                 f"理由: {_detail(error)}"
             )
     return code
