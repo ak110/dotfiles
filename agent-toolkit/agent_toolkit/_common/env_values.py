@@ -6,7 +6,7 @@ import pathlib
 import re
 from collections.abc import Mapping
 
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import next_action, runtime_environment
 from agent_toolkit._common.rejection import Check
 
 REFERENCE_PREFIX = "atk-env:"
@@ -54,7 +54,9 @@ def reveal(value: str) -> str:
     try:
         return _mix(base64.urlsafe_b64decode(value.removeprefix(OBFUSCATED_PREFIX).encode("ascii"))).decode("utf-8")
     except (ValueError, UnicodeError) as error:
-        raise ValueError("難読化した設定値を復元できない") from error
+        raise next_action.ActionableError(
+            "難読化した設定値を復元できない", next_action="その設定の値を入力し直して保存する"
+        ) from error
 
 
 def _portable_token(token: str) -> str:

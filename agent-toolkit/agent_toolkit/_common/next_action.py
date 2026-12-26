@@ -15,6 +15,8 @@ NEXT_ACTION_PREFIX = "次の操作: "
 
 WARNING_PREFIX = "警告: "
 
+GENERIC_ACTION = "理由に示した所を直して、同じ操作を実行し直す"
+
 
 def recover_from_failure(*, component: str, evidence: str, first_step: str, retry: str) -> str:
     return (
@@ -85,7 +87,7 @@ def _action_by_kind(error: BaseException) -> str:
     if isinstance(error, OSError):
         target = f"`{os.fspath(error.filename)}`" if isinstance(error.filename, str | os.PathLike) else "理由に示したファイル"
         return f"{target}の有無と、読み書きの権限・空き容量を確かめて、同じ操作を実行し直す"
-    return "理由に示した所を直して、同じ操作を実行し直す"
+    return GENERIC_ACTION
 
 
 def _command_name(command: object) -> str:

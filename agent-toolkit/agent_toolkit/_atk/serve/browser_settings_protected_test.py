@@ -46,6 +46,7 @@ async def test_registered_names_and_values_are_listed_and_hidden(screen_harness:
     await field.fill("MYCORP_(")
     await save.click()
     await expect(names).to_contain_text("1行目の環境変数名を直す")
+    await expect(names).not_to_contain_text("次の操作")
     await expect(field).to_be_focused()
     await expect(field).to_be_in_viewport()
     await expect(field).to_have_value("MYCORP_(")
