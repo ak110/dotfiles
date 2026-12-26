@@ -4,6 +4,7 @@ import dataclasses
 import pathlib
 
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
+lazy from agent_toolkit._hooks.pretooluse.file_reads import read_regular_text
 
 # Codexがバージョンと経路により使うシェルのツール名。入力は`cmd`と任意の`workdir`で届く。 pyfltr: allow-comment(外部制約)
 _CODEX_SHELL_ALIASES: frozenset[str] = frozenset({"exec_command", "functions.exec_command"})
@@ -119,12 +120,7 @@ def materialize(operation: EditOperation) -> MaterializedEdit | None:
 
 
 def _read_text(path: str | None) -> str | None:
-    if not path:
-        return None
-    try:
-        return pathlib.Path(path).read_text(encoding="utf-8")
-    except OSError, UnicodeDecodeError, ValueError:
-        return None
+    return read_regular_text(pathlib.Path(path)) if path else None
 
 
 def _read_text_for_overwrite(path: str | None) -> tuple[str | None, bool]:
@@ -134,11 +130,12 @@ def _read_text_for_overwrite(path: str | None) -> tuple[str | None, bool]:
     if not path:
         return None, True
     try:
-        return pathlib.Path(path).read_text(encoding="utf-8"), False
+        pathlib.Path(path).stat()
     except FileNotFoundError:
         return None, True
-    except OSError, UnicodeDecodeError, ValueError:
+    except OSError, ValueError:
         return None, False
+    return _read_text(path), False
 
 
 def _parse_claude_operations(tool_name: str, tool_input: dict, cwd: str) -> list[EditOperation]:
