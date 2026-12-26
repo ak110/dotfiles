@@ -109,8 +109,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
   直せない時と、マージの前の工程（CIを除く）が失敗した時は、失敗した工程、現在の外部の状態、runのURL、再開に必要な情報を報告して停止する。
   auto-merge、マージ失敗後の自動再試行、自動ロールバックは使わない。
 - CIかリリースのrunが失敗したら、run全体の終了状態と失敗ログを確かめ、`agent-basics:bugfix/references/prevention-and-ci.md`「分類」と`agent-toolkit:publish-changes`「CI失敗の証拠と対処」で分類する。
-  失敗した試験がPRの変更と無関係なら、同書「試験の成否が揺れた時の扱い」に従う。
-  一時的な外因の疑いがあるときは`agent-basics:bugfix/references/prevention-and-ci.md`「再実行と広域の障害」に従って広域障害を確かめる。
-  そのうえで、同じ原因について失敗したジョブを1回だけ再実行して検収を続ける。
-- 再実行でも失敗した場合、初回のログで一時的な外因の疑いがなく、PRの変更と無関係な試験の失敗でもない場合、ログを取得できない場合は、元のrunの失敗を保ったまま上と同じ内容を報告して停止する。
+  再実行の要否と通った後の対処は、`agent-basics:bugfix/references/prevention-and-ci.md`「再実行と広域の障害」「試験の成否が揺れた時の扱い」に従う。
+  同書が先へ進む前に求める修正や記録を済ませてから、マージの検収を続ける。
+- 再実行の対象外、再実行でも失敗、ログを取得できない場合は、元のrunの失敗を保ったまま上と同じ内容を報告して停止する。
 - 必須CIの結果の所要時間の判定は`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」に従う。
