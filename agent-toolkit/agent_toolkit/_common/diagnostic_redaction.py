@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import subprocess
 from collections.abc import Callable, Iterator, Sequence
-from typing import Any, BinaryIO, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 REDACTED = "[REDACTED]"
 
@@ -215,17 +215,6 @@ class DiagnosticTail:
         overflowed = self._total > RETAINED_BYTES
         safe = "" if overflowed else redact_secrets(self._buffer.decode("utf-8", errors="replace"))
         return _excerpt(safe, limit=self.limit, unit=self.unit, source_bytes=self._total, overflowed=overflowed)
-
-
-def read_diagnostic_tail(stream: BinaryIO, *, limit: int) -> DiagnosticExcerpt:
-    size = stream.seek(0, 2)
-    if size > RETAINED_BYTES:
-        return _excerpt("", limit=limit, unit="bytes", source_bytes=size, overflowed=True)
-    stream.seek(0)
-    tail = DiagnosticTail(limit)
-    while chunk := stream.read(65536):
-        tail.feed(chunk)
-    return tail.excerpt()
 
 
 def exception_excerpt(error: BaseException, *, chars: int = 600) -> str:

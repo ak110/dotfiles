@@ -43,7 +43,6 @@ lazy from agent_toolkit._common.rejection import Check
 
 _COMMAND_LINE_ENVS = ("AGENT_TOOLKIT_COMMAND_LINE", "AGENT_TOOLKIT_BATCH_COMMAND_LINE")
 _AGENTS_SERVER_TARGET = Path("agent_toolkit") / "agents_server_mcp.py"
-_AGENTS_SERVICE_TARGET = Path("agent_toolkit") / "_agents_server" / "service.py"
 _MCP_DOOR_TARGET = Path("agent_toolkit") / "_agents_server" / "mcp_door.py"
 _STDERR_TAIL_BYTES = 16 * 1024
 _FORWARDED_SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP")
@@ -61,7 +60,6 @@ class _Options:
     project: Path = Path(__file__).resolve().parents[2]
     persist_claude_env: bool = False
     prepare: bool = False
-    agents_service: bool = False
     prepare_if_missing: bool = False
 
 
@@ -78,7 +76,6 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[2], help="配布ルートの絶対パス")
     parser.add_argument("--persist-claude-env", action="store_true", help="SessionStartのBash環境ファイルへCLIのPATHを追記する")
     parser.add_argument("--prepare", action="store_true", help="共有依存環境を準備して終了する")
-    parser.add_argument("--agents-service", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--prepare-if-missing",
         action="store_true",
@@ -182,22 +179,6 @@ def main() -> int:
             if target == root / "agent_toolkit/hook.py":
                 pass_fds = () if os.name == "nt" else (usage_lock.fileno(),)
                 return _run_hook(arguments, environment, pass_fds=pass_fds, selected=selected)
-            if options.agents_service:
-                if target != root / _AGENTS_SERVICE_TARGET:
-                    _parser().error(Check.AUTHORITY.explain("--agents-serviceは管理サービスの内部起動だけに使用する"))
-                from agent_toolkit._agents_server import plugin_root
-
-                stable = plugin_root.SERVER_PLUGIN_ROOT
-                if stable.resolve() == root:
-                    stable = plugin_root.resolve_stable_plugin_root(root, independent=True)
-                arguments = [str(python), str(stable / _AGENTS_SERVICE_TARGET), *options.arguments]
-                environment["PYTHONPATH"] = str(stable)
-
-                inherited_venv.record_launch_value(environment, "PYTHONPATH", caller_environment.get("PYTHONPATH"))
-                try:
-                    return _run_agents_server(arguments, environment, independent=True)
-                finally:
-                    plugin_root.release_stable_plugin_root(stable)
             if target == root / _AGENTS_SERVER_TARGET:
                 return _run_agents_server(arguments, environment)
             if os.name == "nt":
@@ -253,6 +234,12 @@ def _run_hook(
             next_action="ホスト入力のcwdまたはworkspacePathsの実在する絶対パスを確認してください。",
         )
         return 1
+    if not Path(cwd).is_dir() or not os.access(cwd, os.X_OK):
+        next_action.report(
+            f"フックの作業ディレクトリを開けません: {cwd}",
+            next_action="ホスト入力のcwdまたはworkspacePathsが指すディレクトリの実在と実行権限を確認してください。",
+        )
+        return 1
 
     with tempfile.TemporaryFile() as input_stream:
         input_stream.write(payload)
@@ -270,16 +257,11 @@ def _run_hook(
                 pass_fds=pass_fds,
                 fork_site_packages=site_packages,
             ) as process:
-                deadline = time.monotonic() + _HOOK_TIMEOUT
-                while True:
-                    if received and os.name != "nt":
-                        _stop_server_process(process, signum=signal.SIGKILL, graceful_timeout=0)
-                        return 128 + getattr(signal, received[0]["signal"])
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise subprocess.TimeoutExpired(arguments, _HOOK_TIMEOUT)
-                    with contextlib.suppress(subprocess.TimeoutExpired):
-                        return _relay_server_exit(process.wait(timeout=min(remaining, 0.1)))
+                returncode = _wait_until_signaled(process, received, timeout=_HOOK_TIMEOUT)
+                if returncode is None:
+                    _stop_server_process(process, signum=signal.SIGKILL, graceful_timeout=0)
+                    return _signaled_exit(received)
+                return _relay_server_exit(returncode)
         except subprocess.TimeoutExpired:
             next_action.report(
                 f"フックが{_HOOK_TIMEOUT:g}秒以内に終了せず、所有する子孫を回収しました。",
@@ -289,6 +271,24 @@ def _run_hook(
         except OSError as exc:
             next_action.report(str(exc), next_action="フック入力のcwdと配布ルートの実在・実行権限を確認してください。")
             return 1
+
+
+def _wait_until_signaled(process: Any, received: list[dict[str, str]], *, timeout: float) -> int | None:
+    # 転送用のハンドラーは例外を送出せず、Pythonは中断された待機を自動で再開するため、短く区切って受信を確かめる。
+    # pyfltr: allow-comment(外部制約)
+    deadline = time.monotonic() + timeout
+    while not received:
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                return process.wait(timeout=min(remaining, 0.1))
+        if remaining <= 0.1:
+            raise subprocess.TimeoutExpired(getattr(process, "args", ""), timeout)
+    return None
+
+
+def _signaled_exit(received: list[dict[str, str]]) -> int:
+    return 128 + getattr(signal, received[0]["signal"])
 
 
 def _prepare(root: Path, uv: str, environment: dict[str, str]) -> int:
@@ -306,6 +306,7 @@ def _prepare(root: Path, uv: str, environment: dict[str, str]) -> int:
             if remaining <= 0:
                 raise TimeoutError(f"共有依存環境のprepareが{_PREPARE_TIMEOUT:.0f}秒以内に完了しませんでした: {target}")
             prepare_environment = {**environment, "VIRTUAL_ENV": str(target)}
+            received: list[dict[str, str]] = []
 
             with _server_lifetime(
                 [
@@ -319,11 +320,13 @@ def _prepare(root: Path, uv: str, environment: dict[str, str]) -> int:
                     "--locked",
                 ],
                 environment=prepare_environment,
-                received=[],
+                received=received,
                 tail=None,
                 cwd=root,
             ) as process:
-                returncode = process.wait(timeout=remaining)
+                returncode = _wait_until_signaled(process, received, timeout=remaining)
+            if received or returncode is None:
+                return _signaled_exit(received)
             if returncode != 0:
                 next_action.report(
                     f"共有依存環境の依存同期が失敗しました（終了コード: {returncode}）。",
@@ -347,7 +350,6 @@ def _run_agents_server(
     environment: dict[str, str],
     *,
     record_diagnostics: bool = True,
-    independent: bool = False,
 ) -> int:
     if not record_diagnostics:
         received: list[dict[str, str]] = []
@@ -362,16 +364,9 @@ def _run_agents_server(
         received = []
         tail = diagnostic_redaction.DiagnosticTail(_STDERR_TAIL_BYTES)
 
-        with _server_lifetime(
-            arguments, environment, received, tail, inherit_stderr=independent, signal_scope=lifetime
-        ) as process:
-            returncode = _wait_owned_server(process, received, lambda: True) if independent else _wait_server(process, received)
-        if independent:
-            path = Path(arguments[-2]) / f"{arguments[-1]}.stderr.log"
-            with path.open("rb") as stream:
-                stderr_tail = diagnostic_redaction.read_diagnostic_tail(stream, limit=_STDERR_TAIL_BYTES).text
-        else:
-            stderr_tail = tail.excerpt().text
+        with _server_lifetime(arguments, environment, received, tail, signal_scope=lifetime) as process:
+            returncode = _wait_server(process, received)
+        stderr_tail = tail.excerpt().text
         diagnostics = logging_config.read_launch_record(record_path)
         terminated_by = signal.Signals(-returncode).name if returncode < 0 else None
         if diagnostics is None:
@@ -452,7 +447,6 @@ def _server_lifetime(
     *,
     stdin: BinaryIO | None = None,
     cwd: Path | None = None,
-    inherit_stderr: bool = False,
     signal_scope: contextlib.ExitStack | None = None,
     pass_fds: tuple[int, ...] = (),
     fork_site_packages: Path | None = None,
@@ -462,7 +456,7 @@ def _server_lifetime(
     # pyfltr: allow-comment(判断の理由)
     with contextlib.ExitStack() as cleanup:
         job = cleanup.enter_context(windows_job.WindowsJob()) if os.name == "nt" else None
-        if fork_site_packages is not None and stdin is not None and cwd is not None and not inherit_stderr:
+        if fork_site_packages is not None and stdin is not None and cwd is not None:
             process: Any = forked_hook.start(
                 Path(arguments[0]),
                 arguments,
@@ -479,7 +473,7 @@ def _server_lifetime(
                 env=environment,
                 stdin=stdin,
                 cwd=cwd,
-                stderr=None if inherit_stderr else subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 pass_fds=pass_fds,
             )
         if process.stderr is not None:
