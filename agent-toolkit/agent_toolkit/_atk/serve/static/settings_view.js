@@ -370,12 +370,12 @@ export function createSettingsView({content, navigation, actions}) {
   function budgetNotes(row, key) {
     const items = row.peers.map(host => [host, data(host).settings[key]]);
     return items.filter(([, item]) => overridden(item) || item.error).map(([host, item]) =>
-      item.error ? `${hostLabel(host)}: ${item.error}` : `${hostLabel(host)}の実効値: ${valueLabel(key, item, item.effective)}（${publicSource(item.source)}）`);
+      item.error ? `${hostLabel(host)}: ${item.error}` : `${hostLabel(host)}の実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
   }
 
   function settingRowValues(key, item) {
     const field = item.array ? arrayText(item.saved) : item.saved ?? "";
-    return {raw: item.saved, fields: [field], label: valueLabel(key, item, item.saved)};
+    return {raw: item.saved, fields: [field], label: valueLabel(item.saved)};
   }
 
   function fillSettingRow(row, key) {
@@ -388,7 +388,7 @@ export function createSettingsView({content, navigation, actions}) {
     } else if (item.invalid_local) {
       value.append(element("span", "この端末のconfig.jsonに無効な値があります。端末の設定ファイルを修正してください。", "settings-host-error"));
     } else if (item.read_only) {
-      value.append(element("span", valueLabel(key, item, item.effective)));
+      value.append(element("span", valueLabel(item.effective)));
       if (!item.stage) notes.push(...valueNotes(row, key, item));
     } else {
       const multiline = item.stage || item.environment || item.multiline || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
@@ -459,11 +459,11 @@ export function createSettingsView({content, navigation, actions}) {
     const notes = [];
     const running = row.host ? undefined : data("")?.listen?.[key];
     const hasRunning = running?.[0] != null;
-    if (hasRunning && valueLabel(key, item, running[0]) !== valueLabel(key, item, item.effective ?? item.saved)) notes.push(`実行中: ${valueLabel(key, item, running[0])}`);
+    if (hasRunning && valueLabel(running[0]) !== valueLabel(item.effective ?? item.saved)) notes.push(`実行中: ${valueLabel(running[0])}`);
     if (item.effective == null) {
       notes.push("実効値: 不明");
     } else if (item.saved != null && item.saved !== item.effective || overridden(item)) {
-      notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${publicSource(item.source)}）`);
+      notes.push(`実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
     }
     if (item.error) notes.push(item.error);
     return notes;
@@ -520,7 +520,7 @@ export function createSettingsView({content, navigation, actions}) {
         if (peer.stage || peer.secret) continue;
         const source = publicSource(peer.source);
         if (peer.effective === local.effective && source === publicSource(local.source)) continue;
-        const effective = peer.effective == null ? "不明" : `${valueLabel(key, peer, peer.effective)}（${source}）`;
+        const effective = peer.effective == null ? "不明" : `${valueLabel(peer.effective)}（${source}）`;
         rows.push(element("li", `${hostLabel(host)}の実効値: ${effective}`));
       }
     }
@@ -552,9 +552,9 @@ export function createSettingsView({content, navigation, actions}) {
       const item = hosts.length > 1 ? budgetItem(key, hosts, "effective") : data(host).settings[key];
       if (!item) continue;
       const running = host ? undefined : data("").listen?.[key];
-      let text = (item.stage && item.saved) || (item.stage?.candidates ?? valueLabel(key, item, item.effective));
+      let text = (item.stage && item.saved) || (item.stage?.candidates ?? valueLabel(item.effective));
       if (running && String(running[0]) !== item.effective) text = `${running[0]}（次回起動: ${text}）`;
-      parts.push([label, text, text === valueLabel(key, item, item.default)]);
+      parts.push([label, text, text === valueLabel(item.default)]);
     }
     return hostSummary(parts);
   }
@@ -617,7 +617,7 @@ export function createSettingsView({content, navigation, actions}) {
   function showDefaultValue(record, key, item) {
     const baseline = record.defaultValue;
     baseline.hidden = Boolean(isProtectionSetting(key) || item.stage || item.secret || item.default == null || item.default === "");
-    baseline.textContent = baseline.hidden ? "" : `既定値: ${valueLabel(key, item, item.default)}`;
+    baseline.textContent = baseline.hidden ? "" : `既定値: ${valueLabel(item.default)}`;
   }
 
   function protectedNames() {

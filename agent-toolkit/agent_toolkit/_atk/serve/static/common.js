@@ -139,7 +139,7 @@ export function repositoryShortName(repo, shortName = "") {
 }
 
 // 値は`atk config show`と同じ表記（true/false、auto、配列はJSON）で示し、和訳しない。 pyfltr: allow-comment(判断の理由)
-export function valueLabel(key, item, value) {
+export function valueLabel(value) {
   if (value == null || value === "") return "未指定";
   return String(value);
 }

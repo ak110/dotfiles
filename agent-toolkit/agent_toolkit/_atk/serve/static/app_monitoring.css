@@ -15,13 +15,7 @@
 }
 .usage-payg > .metric-columns { --ui-grid-columns: max(var(--usage-columns, 1), var(--payg-columns, 1)); }
 .metric-row h4 { font-size: var(--font-size-base); font-weight: var(--weight-label); }
-.metric-value {
-  color: var(--color-text);
-  font-size: var(--font-size-value);
-  font-weight: var(--weight-heading);
-  line-height: var(--line-height-compact);
-}
-.metric-value, .metric-details dd { font-variant-numeric: tabular-nums; }
+.metric-details dd { font-variant-numeric: tabular-nums; }
 .metric-bar {
   position: relative;
   block-size: 0.5rem;
