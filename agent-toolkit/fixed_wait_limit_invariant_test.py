@@ -150,7 +150,7 @@ class _Source:
 
     def is_negated_or_polling(self, node: ast.Call, attr: str, limit: float) -> bool:
         ancestors = self.ancestors(node)
-        if isinstance(ancestors[0], ast.Await):
+        if _threaded_call(node) is not node and isinstance(ancestors[0], ast.Await):
             ancestors = ancestors[1:]
         parent = ancestors[0]
         if isinstance(parent, ast.UnaryOp) and isinstance(parent.op, ast.Not) and isinstance(ancestors[1], ast.Assert):
@@ -273,6 +273,7 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("async def t():\n    async with asyncio.timeout(3):\n        pass\n", [(2, 3.0)]),
         ("async def t():\n    await asyncio.wait_for(e.wait(), timeout=0.1)\n", [(2, 0.1)]),
         ("async def t():\n    await asyncio.wait_for(e.wait(), 30)\n", []),
+        ("async def t():\n    assert not await asyncio.wait_for(f(), 5)\n", [(2, 5.0)]),
         ("async def t():\n    with pytest.raises(TimeoutError):\n        await asyncio.wait_for(e.wait(), 0.1)\n", []),
         ("def t():\n    try:\n        p.wait(5)\n    except subprocess.TimeoutExpired:\n        p.kill()\n", []),
         ("def t():\n    try:\n        f()\n    except subprocess.TimeoutExpired:\n        p.wait(5)\n", [(5, 5.0)]),
