@@ -283,10 +283,13 @@ function saveRows(rows) {
 
 async function runAction(host, payload, output, operation = "保存") {
   const field = focusedField(output.closest(".settings-add-repository"));
-  returnResult(output);
-  output.setAttribute("role", "status");
-  output.replaceChildren(progressText(`${operation}中`));
-  runningActions.set(output, (runningActions.get(output) ?? 0) + 1);
+  const running = runningActions.get(output) ?? 0;
+  if (!running || output.getAttribute("role") !== "alert") {
+    returnResult(output);
+    output.setAttribute("role", "status");
+    output.replaceChildren(progressText(`${operation}中`));
+  }
+  runningActions.set(output, running + 1);
   return enqueue(host, async () => {
     let result;
     try {
