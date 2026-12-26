@@ -85,6 +85,20 @@ def _covered_by_subscription(candidates: list[ModelCandidate]) -> list[ModelCand
     return covered()
 
 
+_WRITE_NEXT_ACTION = "別のモデルを起動せず、自分で文章を仕上げて、その理由を報告に残す"
+
+
+def write_unavailable() -> bool:
+    if (limit := connection_limit.current()) is None:
+        return False
+    try:
+        candidates = _atk_config.parse_unresolved_model_candidates("write", launch_kind="write")
+    except ValueError:
+        return False
+    matching = [candidate for candidate in candidates if candidate[0] == limit.engine]
+    return not (_covered_by_subscription(matching) if matching and limit.kind == "subscription" else matching)
+
+
 def _selects_configured_candidates(model_type: str, phase: str | None, launch_kind: LaunchKind) -> bool:
     if model_type in _atk_config.MODEL_TYPES:
         return False
@@ -312,14 +326,16 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             if not candidates:
                 raise ActionableError(
                     Check.AUTHORITY.explain(f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。"),
-                    next_action=f"{limit.engine} のモデル候補を指定する",
+                    next_action=_WRITE_NEXT_ACTION if model_type == "write" else f"{limit.engine} のモデル候補を指定する",
                 )
             if limit.kind == "subscription":
                 covered = await run_file_operation(_covered_by_subscription, candidates)
                 if not covered:
                     raise ActionableError(
                         Check.AUTHORITY.explain("サブスクリプションの枠で使えると確認できたモデルの候補がありません。"),
-                        next_action="`atk config usage --refresh`で枠を取り直すか、枠に含まれるモデルの候補を指定する",
+                        next_action=_WRITE_NEXT_ACTION
+                        if model_type == "write"
+                        else "`atk config usage --refresh`で枠を取り直すか、枠に含まれるモデルの候補を指定する",
                     )
                 candidates = covered
         preferred = candidates[0] if candidates else None

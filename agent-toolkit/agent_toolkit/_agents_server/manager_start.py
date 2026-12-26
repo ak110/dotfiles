@@ -289,6 +289,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         creation = creation if creation is not None else _CreationProgress()
         display_label = label if label is not None else launch_kind
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
+        write_guidance = ""
+        if launch_kind == "delegate" and await run_file_operation(manager_start_lifecycle.write_unavailable):
+            write_guidance = f"\n\n{launch_prompts.WRITE_UNAVAILABLE_NOTICE}"
         parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
         new_work = await run_file_operation(lambda: quota_new_work(self.launcher_session_id()))
         passes = await run_file_operation(
@@ -359,7 +362,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             self._startup_documents, startup_document, startup_inputs, engine, cwd
                         )
                         initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
-                        delivery_body = resource_prefix.apply(wrap_delivery_body(initial_body + result_guidance))
+                        delivery_body = resource_prefix.apply(
+                            wrap_delivery_body(initial_body + result_guidance + write_guidance)
+                        )
                         if await run_file_operation(
                             advice_request.advice_request_eligible,
                             parent_model,
