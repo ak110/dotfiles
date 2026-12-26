@@ -17,7 +17,7 @@ def missing(notes: pathlib.Path, texts: Mapping[str, str]) -> dict[tuple[str, st
     keys = {key for text in texts.values() if (key := branch_key(text))[1]}
     result: dict[tuple[str, str], set[str]] = {}
     if keys:
-        for path, _, text, _, _ in entries.iter_entries(notes, WI_ACTIVE_STATES, None, "awi", indexed=True):
+        for path, _, text, _, _ in entries.iter_entries(notes, WI_ACTIVE_STATES, None, "awi", indexed=True, archive_states=()):
             if path.name in texts:
                 continue
             if (key := branch_key(text)) in keys:

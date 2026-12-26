@@ -281,11 +281,11 @@ def test_a_launch_refused_while_full_yields_to_a_publication_started_meanwhile(
     del repo
     ops = _Submitted(tmp_path, supervisor_records.Launch("full"))
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
-    monkeypatch.setattr(schedule, "_busy", lambda _supervisor, _repo: True)
+    monkeypatch.setattr(schedule, "_busy", lambda *_args: True)
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 61)
     (row,) = _rows(tmp_path)
     assert len(ops.keys) == 1 and "終了待ち" in str(row["status"]) and row["attempt"] == 0
-    monkeypatch.setattr(schedule, "_busy", lambda _supervisor, _repo: False)
+    monkeypatch.setattr(schedule, "_busy", lambda *_args: False)
     ops.launch = supervisor_records.Launch("started", "publication")
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 122)
     assert _rows(tmp_path)[0]["session"] == "publication" and len(set(ops.keys)) == 1
