@@ -36,6 +36,7 @@ class ChildCompletionDelivery:
     outcome: ChildWriteOutcome = "not_sent"
     cause: str | None = None
     settled: bool = False
+    delivered: bool = False
 
     def available(self, session: SessionState) -> bool:
         return (
@@ -66,6 +67,7 @@ class ChildCompletionDelivery:
         if not (self.owns_reply(session) or self.available(session)):
             return False
         session.discard_child_completions(child for child in self.children if self.matches(session, child))
+        self.delivered = self.outcome == "sent"
         session.claude_child_resume_retry_turn = None
         return True
 

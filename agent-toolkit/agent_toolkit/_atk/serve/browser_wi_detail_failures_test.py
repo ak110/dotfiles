@@ -1,9 +1,10 @@
 import json
-import re
+from typing import Any
 
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve import shell_routes
 from agent_toolkit._atk.serve.browser_settings_test import _screenshot
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -25,18 +26,17 @@ _REASON = "権限がありません"
 _NEXT_ACTION = "編集できる状態にしてから再試行してください。"
 
 
-async def _set_example_storage_label(route: playwright.async_api.Route) -> None:
-    response = await route.fetch()
-    html = await response.text()
+@pytest.fixture(autouse=True)
+def _example_storage_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = shell_routes._page_template
 
-    def set_label(match: re.Match[str]) -> str:
-        bootstrap = json.loads(match[2])
-        bootstrap["wi_root"] = _STORAGE_LABEL
-        return match[1] + json.dumps(bootstrap, ensure_ascii=False) + match[3]
+    def labelled(*args: Any) -> tuple[str, dict[str, Any]]:
+        body, bootstrap = original(*args)
+        actual = json.dumps(bootstrap["wi_root"], ensure_ascii=False)
+        assert body.count(actual) == 1
+        return body.replace(actual, json.dumps(_STORAGE_LABEL)), bootstrap | {"wi_root": _STORAGE_LABEL}
 
-    altered, matches = re.subn(r'(id="serve-bootstrap" type="application/json">)(.*?)(</script>)', set_label, html)
-    assert matches == 1
-    await route.fulfill(response=response, body=altered)
+    monkeypatch.setattr(shell_routes, "_page_template", labelled)
 
 
 @routed_responses
@@ -47,7 +47,6 @@ async def test_detail_reason_and_action_precede_storage_in_browser(browser_harne
     path = _entry_path(browser_harness.root, "target.md")
     path.write_text(_FREE_FORM_UWI, encoding="utf-8")
     url = f"{browser_harness.base_url}/?filename=target.md"
-    await page.route(url, _set_example_storage_label)
     for width in [1280, 390]:
         async with _at_viewport(page, width, 840):
             await page.goto(url)
@@ -114,7 +113,6 @@ async def test_detail_reason_and_action_precede_storage_in_browser(browser_harne
 async def test_outside_detail_toast_keeps_api_location_prefix(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     url = f"{browser_harness.base_url}/?filename=missing-permission.md"
-    await page.route(url, _set_example_storage_label)
     await page.route(
         "**/api/entries/missing-permission.md",
         lambda route: route.fulfill(status=403, json={"error": _REASON, "next_action": _NEXT_ACTION}),
@@ -133,7 +131,6 @@ async def test_save_failure_notice_wraps_at_body_width_without_scroll(browser_ha
     path = _entry_path(browser_harness.root, "target.md")
     path.write_text(_FREE_FORM_UWI, encoding="utf-8")
     url = f"{browser_harness.base_url}/?filename=target.md"
-    await page.route(url, _set_example_storage_label)
     reason = "対象のWIは別の担当が更新済みのため、今回の変更は保存していません"
     next_action = "最新の内容を読み込み、変更を入れ直してから保存してください。"
 

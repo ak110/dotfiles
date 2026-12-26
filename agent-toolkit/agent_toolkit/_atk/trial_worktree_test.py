@@ -12,7 +12,7 @@ from typing import Any
 import psutil
 import pytest
 
-from agent_toolkit._atk import trial_worktree, worktree_usage
+from agent_toolkit._atk import trial_git, trial_worktree, worktree_usage
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity, session_activity
 from agent_toolkit._common.rejection import Check
@@ -38,7 +38,7 @@ class _Interrupted(Exception):
 
 
 def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
-    invoke = trial_worktree._git
+    invoke = trial_git.git
 
     def interrupt_after(repo: pathlib.Path, *args: str, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         result = invoke(repo, *args, **kwargs)
@@ -46,7 +46,7 @@ def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
             raise _Interrupted(verb)
         return result
 
-    monkeypatch.setattr(trial_worktree, "_git", interrupt_after)
+    monkeypatch.setattr(trial_git, "git", interrupt_after)
 
 
 @pytest.mark.parametrize(("branch", "hold"), [(False, False), (True, False), (True, True)])
@@ -97,7 +97,7 @@ def test_retry_does_not_remove_replacement_worktree_without_registration_proof(r
 @pytest.mark.parametrize("unknown", [False, True])
 def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(repo, monkeypatch, unknown):
     target = _target()
-    invoke = trial_worktree._git
+    invoke = trial_git.git
 
     def interrupt_before_add(path, *args, **kwargs):
         if args[:2] == ("worktree", "add"):
@@ -109,7 +109,7 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
             identity = process_identity.ProcessIdentity.of(owner.pid)
             assert identity is not None
             with monkeypatch.context() as patch:
-                patch.setattr(trial_worktree, "_git", interrupt_before_add)
+                patch.setattr(trial_git, "git", interrupt_before_add)
                 with pytest.raises(_Interrupted):
                     trial_worktree.create(repo, target, branch=True, hold=True, owner=identity)
         finally:
@@ -279,14 +279,14 @@ def test_discard_records_exact_synthetic_and_tracked_state(repo, monkeypatch, la
     tracked = trial.path / "tracked.txt"
     tracked.write_text("合成コミットに続く差分", encoding="utf-8")
     with monkeypatch.context() as patch:
-        invoke = trial_worktree._git
+        invoke = trial_git.git
 
         def interrupt_before(path, *args, **kwargs):
             if args[:2] == ("worktree", "remove"):
                 raise _Interrupted
             return invoke(path, *args, **kwargs)
 
-        patch.setattr(trial_worktree, "_git", interrupt_before)
+        patch.setattr(trial_git, "git", interrupt_before)
         with pytest.raises(_Interrupted):
             trial_worktree.finish(trial.id, discard=True)
     if later_change:
@@ -589,14 +589,14 @@ def test_nothing_worth_keeping_leaves_no_archive(repo, kind):
 def test_explicit_discard_keeps_the_trial_when_the_archive_fails(repo, monkeypatch):
     trial = trial_worktree.create(repo, _target(), branch=True)
     (trial.path / "new.txt").write_text("未追跡", encoding="utf-8")
-    invoke = trial_worktree._git
+    invoke = trial_git.git
 
     def fail(path, *args, **kwargs):
         if args[0] == "commit-tree":
             raise OSError("disk full")
         return invoke(path, *args, **kwargs)
 
-    monkeypatch.setattr(trial_worktree, "_git", fail)
+    monkeypatch.setattr(trial_git, "git", fail)
     result = trial_worktree.finish(trial.id, discard=True)
     assert not result.removed and "控えを保存できない" in result.reason
     assert (trial.path / "new.txt").read_text(encoding="utf-8") == "未追跡"
@@ -669,7 +669,7 @@ def test_git_accepts_only_settings_that_keep_the_repository(repo, monkeypatch, k
     monkeypatch.setenv("GIT_CONFIG_KEY_1", key)
     monkeypatch.setenv("GIT_CONFIG_VALUE_1", "basic")
     if accepted:
-        assert trial_worktree._git(repo, "rev-parse", "HEAD").returncode == 0
+        assert trial_git.git(repo, "rev-parse", "HEAD").returncode == 0
     else:
         with pytest.raises(ValueError, match="環境変数を解除"):
-            trial_worktree._git(repo, "rev-parse", "HEAD")
+            trial_git.git(repo, "rev-parse", "HEAD")

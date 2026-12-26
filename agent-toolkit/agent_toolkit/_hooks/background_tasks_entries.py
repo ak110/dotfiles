@@ -59,6 +59,8 @@ def describe_pending_background_entries(
         entries,
         include_sidechain=include_sidechain,
     )
+    for task_id, tool_use_ids in background_task_id_map.items():
+        task_id_map.setdefault(task_id, set()).update(tool_use_ids)
     for task_id, tool_use_ids in mcp_background_tasks.items():
         task_id_map.setdefault(task_id, set()).update({task_id, *tool_use_ids})
     if "agent" in kinds and not include_sidechain:

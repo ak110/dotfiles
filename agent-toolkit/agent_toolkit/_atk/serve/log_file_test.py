@@ -4,8 +4,10 @@ import io
 import logging
 import os
 import pathlib
+import subprocess
 import sys
 import typing
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -105,6 +107,47 @@ def test_follow_continues_across_rotation(monkeypatch: pytest.MonkeyPatch, capsy
     assert pathlib.Path(f"{log_file.path()}.1").exists()
     shown = [line.split()[4] for line in capsys.readouterr().out.splitlines()]
     assert shown == ["最初", *(f"追加{step}-{part}" for step in range(4) for part in range(2))]
+
+
+_FOLLOW_IN_A_PIPE = """
+import pathlib
+import sys
+
+from agent_toolkit import atk
+from agent_toolkit._atk.serve import cli
+from agent_toolkit._common import state_paths
+
+state = pathlib.Path(sys.argv[1])
+state_paths.state_dir = lambda: state
+cli._journal_available = lambda: False
+sys.argv = ["atk", "serve", "logs", "-f"]
+atk._run_cli()
+"""
+
+
+@pytest.mark.windows
+def test_a_piped_follow_shows_existing_lines_and_ends_quietly_with_its_reader(tmp_path: pathlib.Path) -> None:
+    _write("2026-12-23 09:00:00,000 name INFO existing")
+    with (
+        subprocess.Popen(
+            [sys.executable, "-c", _FOLLOW_IN_A_PIPE, str(tmp_path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        ) as child,
+        ThreadPoolExecutor(1) as reader,
+    ):
+        assert child.stdout is not None and child.stderr is not None
+        try:
+            assert "existing" in reader.submit(child.stdout.readline).result(timeout=30)
+            child.stdout.close()
+            _write("2026-12-23 09:00:01,000 name INFO appended")
+            child.wait(timeout=30)
+            error = child.stderr.read()
+        finally:
+            child.kill()
+    assert "ログを開けません" not in error and "Traceback" not in error, error
 
 
 @pytest.mark.parametrize(

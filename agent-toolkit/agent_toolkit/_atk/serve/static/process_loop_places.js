@@ -1,5 +1,7 @@
 import {BASE_PATH, hostCheck, recoverRead} from "./common.js";
+import {keepResponse} from "./kept_reads.js";
 
+export const keptLoading = label => () => [document.querySelector(".process-loop-status-tools"), label];
 export const SCREEN = "process-loop";
 export const PAGE_SIZE = 200;
 export const REFRESH_SIZE = 50;
@@ -11,8 +13,12 @@ export const view = {
   wanted: null,
   selected: null,
   switching: null,
+  guessed: false,
   names: new Map(),
 };
+// 控えた状況の場所は、最新の応答と違うことがある。発話の応答は、最新の状況が届くまで場所を限らない。
+// pyfltr: allow-comment(判断の理由)
+export const decidedHost = () => view.guessed ? null : view.wanted;
 export const tabTops = {overview: 0, repositories: 0, directives: 0, log: 0, intervene: 0};
 
 export const kept = new Map();
@@ -35,7 +41,7 @@ export async function readPlace(kind, host, options = {}) {
     repositories: () => data.state === "reading" || (data.state === "ok" && Array.isArray(data.repositories)),
   }[kind] ?? (() => true);
   if (!response.ok || (data.host ?? "") !== host || !ready()) throw new Error(`${kind}を取得できません（HTTP ${response.status}）。`);
-  if (data.state !== "reading") kept.set(`${kind} ${host}`, data);
+  if (data.state !== "reading" && !options.kept) kept.set(`${kind} ${host}`, data);
   return data;
 }
 
@@ -46,6 +52,12 @@ export function keepTranscript(host, page) {
   const events = last && page.joined ? [...last.events, ...page.events] : page.events;
   if (events.length > 2 * PAGE_SIZE) kept.delete(`transcript ${host}`);
   else kept.set(`transcript ${host}`, {host, events, before: last && page.joined ? last.before : page.before});
+}
+
+// 開いた時の最初の読み取りは、場所を選んだ時だけURLに場所が入る。 pyfltr: allow-comment(判断の理由)
+export function keepOpeningTranscript(host) {
+  const page = keptFor("transcript", host);
+  if (page && !view.switching && host === view.wanted) keepResponse(transcriptUrl({place: view.selected}), Response.json(page));
 }
 
 export async function prepare(kind, host, options) {
@@ -74,13 +86,17 @@ export function placeUrl(path, host) {
   return `${BASE_PATH}/api/process-loop/${path}${host === null ? "" : `?${new URLSearchParams({place: host})}`}`;
 }
 
-export async function fetchPage(cursor, {limit = PAGE_SIZE, after, host = "", place = view.wanted ?? view.selected, ...options} = {}) {
+function transcriptUrl({cursor, limit = PAGE_SIZE, after, host, place}) {
   const query = new URLSearchParams({limit: String(limit)});
   if (cursor) query.set("before", cursor);
   if (cursor) query.set("host", host);
   if (after) query.set("after", after.join(":"));
   if (place !== null) query.set("place", place);
-  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`, options);
+  return `${BASE_PATH}/api/process-loop/transcript?${query}`;
+}
+
+export async function fetchPage(cursor, {limit, after, host = "", place = decidedHost() ?? view.selected, ...options} = {}) {
+  const response = await recoverRead(SCREEN, transcriptUrl({cursor, limit, after, host, place}), options);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw placeFailure(response, cursor ? host : place, body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);

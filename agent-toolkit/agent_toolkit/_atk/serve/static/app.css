@@ -52,7 +52,7 @@
   --page-gutter: clamp(var(--space-3), 3vw, var(--space-7));
   --workspace-width: 64rem;
   --reading-width: 52rem;
-  --reading-tools-width: 14rem;
+  --reading-tools-width: 15rem;
   --icon-size: 1.125rem;
   --icon-size-button: 1rem;
   --disclosure-mark-size: 0.625rem;
@@ -246,6 +246,16 @@ button.choice-button[aria-current="page"] {
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
   content: "";
+}
+.kept-loading { position: absolute; margin-inline-start: var(--space-2); pointer-events: none; }
+.ui-search > .kept-loading { inset-block-start: calc(50% - 0.5lh); inset-inline-end: var(--space-2); }
+.process-loop-summary > :first-child { anchor-name: --loop-summary; }
+h2 > .kept-loading { font-size: inherit; }
+.process-loop-status-tools > .kept-loading {
+  position-anchor: --loop-summary;
+  align-self: anchor-center;
+  inset-inline-end: anchor(start);
+  inset-block: anchor(start) anchor(end);
 }
 button[aria-busy="true"] { opacity: 1; cursor: progress; }
 button[aria-busy="true"] > .app-icon { display: none; }

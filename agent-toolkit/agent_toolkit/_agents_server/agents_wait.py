@@ -278,6 +278,12 @@ class _Collected:
     notices: list[notice_inbox.PendingNotice]
 
 
+def resume_route(root: str, recipient: str, files: ExitStack) -> _Route:
+    route = _Route(root_session_id=root, writer=f"{recipient}.json", recipient=recipient, state_root=None)
+    route.body_writer = wait_output.BodyFileWriter(recipient, provisional=files)
+    return route
+
+
 class _Route:
     def __init__(
         self,
@@ -297,6 +303,7 @@ class _Route:
         self.recipient = recipient
         self.runner_agent = runner_agent
         self.receipt = receipt
+        self.body_writer = wait_output.BodyFileWriter()
         self.asker = None if leaves_vacancy else runner_agent or recipient
         self.vacancy_due = 0.0
         self.state_root = state_root
@@ -347,7 +354,7 @@ class _Route:
     ) -> dict[str, Any] | int:
         end = payload["turn_seq"], payload["finalized_at"]
         result = retained_results.project_retained_result(payload, self.state_root)
-        row = self.result_row(session_id, result, notices, end, wait_output.BodyFileWriter(), [])
+        row = self.result_row(session_id, result, notices, end, self.body_writer, [])
         if not isinstance(row, int) and payload.get("label"):
             row["label"] = payload["label"]
         return row

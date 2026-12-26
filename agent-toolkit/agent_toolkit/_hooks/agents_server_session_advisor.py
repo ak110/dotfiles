@@ -20,6 +20,7 @@ lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import agents_server_observations as _observations
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_ID_RE, _TASK_NOTIFICATION_RE, _TOOL_USE_ID_RE
+lazy from agent_toolkit._hooks.background_tasks_entries import describe_pending_background_entries
 lazy from agent_toolkit._hooks.background_tasks_launches import collect_background_task_id_tool_use_ids
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.delivered_repost_gate import turn_prompt
@@ -81,6 +82,7 @@ def compact_wait_notice(session_id: str) -> str:
         unread if waited else [],
         [] if waited else unread,
         {child: seconds for child, (_, seconds) in awaiting.items()},
+        auto_resume=_delegated_session.is_delegated(os.environ) and bool(os.environ.get(agents_db.AGENT_ENV)),
     )
 
 
@@ -202,7 +204,13 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[list[str], d
     if _continuation_owned(payload):
         declared = _declared_waiting_target_ids(payload.get("last_assistant_message"))
         pending = [item for item in pending if item not in declared]
+    if entries and pending:
+        entries = [entry for entry in entries if entry.get("sessionId", session_id) == session_id]
     wait_ids = _wait_ids(entries) if entries and pending else set()
+    if entries and wait_ids:
+        launched, completed, _ = describe_pending_background_entries(entries, kinds=("bash",))
+        if wait_ids & (launched - completed):
+            pending = []
     notified = read_state(session_id).get(_REPLY_NOTICES)
     notified = notified if isinstance(notified, dict) else {}
     awaiting = {
@@ -218,6 +226,7 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[list[str], d
     item = agents_server_pending_results(
         pending=pending,
         awaiting={agent_id: seconds for agent_id, (_, seconds) in awaiting.items()},
+        auto_resume=_continuation_owned(payload) and bool(os.environ.get(agents_db.AGENT_ENV)),
         background_wait=not (is_codex_payload(payload) or is_antigravity_payload(payload)),
         recover_wait=bool(entries and wait_ids and _wait_output_needs_recovery(entries, wait_ids)),
     )

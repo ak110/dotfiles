@@ -1,4 +1,4 @@
-import {orderedRepositories} from "./common.js";
+import {contentShown, orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
@@ -126,13 +126,24 @@ export function applyPagination(payload) {
 let countScope;
 let pageMoved = false;
 
+// 更新通知の購読より先に読むと、間の変更に気付けない。前回の内容は、購読を待たずに出す。 pyfltr: allow-comment(判断の理由)
+async function readOpening(path, {signal, options, kept}) {
+  if (!kept) await wiState.subscribed;
+  return api(path, {signal, timing: options.timing, ...(kept ? {kept} : {})});
+}
+
 const listRead = createCurrentRead({
-  screen: 'wi', key: 'list', message: 'WI一覧を取得できません。',
-  read: async (query, {signal, options}) => {
+  screen: 'wi', key: 'list', message: 'WI一覧を取得できません。', kept: true,
+  read: async (query, context) => {
     const lists = wiState.keptLists;
-    return {lists, payload: await api(`/api/entries?${query}`, {signal, timing: options.timing})};
+    return {lists, payload: await readOpening(`/api/entries?${query}`, context)};
   },
-  show: ({lists, payload}) => {
+  show: ({lists, payload}, {kept}) => {
+    contentShown('wi', {kept});
+    if (kept) {
+      showList(payload);
+      return;
+    }
     resolveFailure('list');
     showList(payload);
     if (pageMoved) byId('entry-list').closest('.entry-pane').scrollIntoView({block: 'start', behavior: 'instant'});
@@ -371,8 +382,8 @@ function renderBranchFilter() {
 }
 
 const branchesRead = createCurrentRead({
-  screen: 'wi', key: 'branches', message: 'ブランチ候補を取得できません。', target: 'branches',
-  read: (_target, {signal, options}) => api('/api/branches', {signal, timing: options.timing}),
+  screen: 'wi', key: 'branches', message: 'ブランチ候補を取得できません。', target: 'branches', kept: true,
+  read: (_target, context) => readOpening('/api/branches', context),
   show: payload => {
     wiState.branchRegistry = payload.repositories ?? {};
     renderBranchFilter();
@@ -404,8 +415,8 @@ function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
 document.addEventListener("atk-repository-order", () => void loadTargetRepos());
 
 const reposRead = createCurrentRead({
-  screen: 'wi', key: 'repos', message: 'リポジトリ候補を取得できません。',
-  read: (state, {signal, options}) => api(`/api/repos?status=${encodeURIComponent(state)}`, {signal, timing: options.timing}),
+  screen: 'wi', key: 'repos', message: 'リポジトリ候補を取得できません。', kept: true,
+  read: (state, context) => readOpening(`/api/repos?status=${encodeURIComponent(state)}`, context),
   show: payload => {
     renderCreateRepoOptions(payload);
     if (byId('state-filter').value !== reposRead.target) return false;

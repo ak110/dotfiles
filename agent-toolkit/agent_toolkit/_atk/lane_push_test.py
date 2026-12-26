@@ -228,6 +228,25 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
 
 
+def test_a_change_of_another_lane_is_kept_until_it_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi = _add_awi(flow, "first")
+    record = _create_lane(flow, "lane-01", wi)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    tree = pathlib.Path(record["worktree"])
+    (tree / "other").write_text("別のレーンの変更", encoding="utf-8")
+    other = git_repository.commit_all(tree, "feat: 別のレーン\n\nWI: 20261001-000000-009.md")
+    args = _submit(flow, _implement(flow, record, wi))
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk(*args, *options)
+        assert code == 2 and "20261001-000000-009.md" in err, err
+        assert "origin/main）に入るまで待つ" in err and "誤って含めたなら" in err, err
+        assert "直して" not in err and err.count("`atk lane submit`を再実行") == 1, err
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    git_repository.run_git(tree, "push", "--quiet", str(bare), f"{other}:refs/heads/main")
+    assert [row.partition(":")[0] for row in json.loads(flow.ok(*args, "--check-only"))["treatments"]] == [wi]
+
+
 def test_check_shows_mistakes_while_the_previous_branch_waits(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)

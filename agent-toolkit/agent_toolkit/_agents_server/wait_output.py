@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -86,7 +87,8 @@ def notice_next_action(label: object, recipient: str | None = None) -> str:
 
 
 class BodyFileWriter:
-    def __init__(self, conversation_session_id: str | None = None) -> None:
+    def __init__(self, conversation_session_id: str | None = None, *, provisional: contextlib.ExitStack | None = None) -> None:
+        self._provisional = provisional
         self._directory: pathlib.Path | None = None
         self._conversation_session_id = conversation_session_id
 
@@ -107,6 +109,8 @@ class BodyFileWriter:
             path = directory / (f"{session_id}.md" if index == 1 else f"{session_id}-{index}.md")
             try:
                 with path.open("x", encoding="utf-8", newline="") as stream:
+                    if self._provisional is not None:
+                        self._provisional.callback(path.unlink, missing_ok=True)
                     stream.write(text)
             except FileExistsError:
                 continue
