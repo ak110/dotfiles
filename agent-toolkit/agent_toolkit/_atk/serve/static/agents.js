@@ -310,7 +310,7 @@ function watchHost(content, host, heading, signal) {
       failed = true;
       if (host === null) {
         clearLoading();
-        setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
+        setDisplayedReadError("agents", key, LIST_FAILURE, refresh, {shown: lastSuccess !== undefined || keptMark !== undefined});
         return;
       }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
@@ -439,8 +439,9 @@ async function init() {
     for (const [hostname, remove] of shown) if (!names.includes(hostname)) remove();
     for (const hostname of names) if (!shown.has(hostname)) addHost(hostname, signal);
   } catch {
+    const shown = await keptHosts;
     if (signal.aborted) return;
-    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init);
+    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init, {shown: shown.size > 0});
     delete hosts.dataset.initialized;
   } finally {
     if (!signal.aborted) hosts.querySelector(":scope > .loading-state")?.remove();

@@ -262,7 +262,7 @@ function showListWarnings(warnings) {
   for (const host of remoteFailures.keys()) {
     if (!failed.has(host)) {
       remoteFailures.delete(host);
-      recordUpdateSuccess("sessions", `host:${host}`);
+      setUpdateError("sessions", `host:${host}`);
     }
   }
   if (!failed.size) return;
@@ -338,7 +338,7 @@ async function fetchList(timing = {}) {
       renderSessions();
     }
   } catch (error) {
-    if (error.name !== "AbortError") setDisplayedReadError("sessions", "list", "セッション一覧を取得できません。", loadList);
+    if (error.name !== "AbortError") setDisplayedReadError("sessions", "list", "セッション一覧を取得できません。", loadList, {shown: listLoaded || keptMark !== undefined});
   } finally {
     await keptListShown;
     document.getElementById("sessions-list-loading").hidden = true;

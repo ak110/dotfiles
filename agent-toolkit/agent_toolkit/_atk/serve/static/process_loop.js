@@ -295,7 +295,7 @@ const statusRead = createCurrentRead({
     writePlaceUrl();
     const name = view.names.get(requested);
     restorePlace();
-    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested), error.check);
+    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested), {check: error.check});
   },
   beforeNotice: () => {
     showSampleTime(true);

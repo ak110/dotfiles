@@ -145,6 +145,7 @@ async def test_retrying_the_host_list_does_not_repeat_the_kept_hosts(browser, tm
         answered = False
         await _reload(page)
         await _expect(page.locator("#agents-hosts > .loading-state")).to_have_count(0)
+        await _expect(page.get_by_text("表示は最新でないことがあります")).to_be_visible()
         await _expect(other).to_have_count(1)
         answered = True
         async with page.expect_response("**/api/agents/hosts") as retried:
