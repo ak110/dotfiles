@@ -602,10 +602,23 @@ def test_prepare_syncs_dependencies_only_and_publishes_after_success(
     assert plugin_environment.prepared_python(root, environment) is not None
 
 
+def _wait_until_ended(processes: list[psutil.Process]) -> None:
+    # SIGKILLの送信と子孫の終了状態への遷移は非同期なので、状態を有限時間待つ。 pyfltr: allow-comment(外部制約)
+    for child in processes:
+        while True:
+            try:
+                if child.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                    break
+            except psutil.NoSuchProcess:
+                break
+            time.sleep(0.01)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの終了シグナルと所有プロセスグループの回収を実プロセスで検証する")
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)])
 @pytest.mark.parametrize("option", ["--prepare", "--prepare-if-missing"])
 def test_prepare_stops_sync_and_exits_when_signaled(tmp_path: pathlib.Path, signum: signal.Signals, option: str) -> None:
+    ignored = signal.SIGINT if signum == signal.SIGHUP else signal.SIGHUP
     root = _plugin_root(tmp_path / "plugin")
     target = root / "target.py"
     launched = tmp_path / "launched"
@@ -624,11 +637,18 @@ def test_prepare_stops_sync_and_exits_when_signaled(tmp_path: pathlib.Path, sign
         encoding="utf-8",
     )
     uv.chmod(0o755)
+    waiting = tmp_path / "waiting"
     script = (
-        "import importlib.util, sys\n"
+        "import importlib.util, pathlib, signal, sys\n"
+        f"signal.signal(signal.{ignored.name}, signal.SIG_IGN)\n"
         f"spec = importlib.util.spec_from_file_location('probe_launch', {str(_LAUNCH_RUNTIME)!r})\n"
         "module = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(module)\n"
+        "wait = module._wait_until_signaled\n"
+        "def wait_after_marking(*args, **kwargs):\n"
+        f"    pathlib.Path({str(waiting)!r}).touch()\n"
+        "    return wait(*args, **kwargs)\n"
+        "module._wait_until_signaled = wait_after_marking\n"
         f"sys.argv = ['launch.py', '--project', {str(root)!r}, {option!r}, {str(target)!r}]\n"
         "sys.exit(module.main())\n"
     )
@@ -640,16 +660,15 @@ def test_prepare_stops_sync_and_exits_when_signaled(tmp_path: pathlib.Path, sign
     owned: list[psutil.Process] = []
     with process_tree.process_scope([sys.executable, "-c", script], env=environment, start_new_session=True) as process:
         try:
-            while not ready.exists():
+            while not (ready.exists() and waiting.exists()):
                 assert process.poll() is None
                 time.sleep(0.01)
             owned = process_tree.collect_descendants(process.pid)
             assert len(owned) == 2
+            process.send_signal(ignored)
             process.send_signal(signum)
             assert process.wait(timeout=30) == 128 + signum
-            assert all(
-                not child.is_running() or child.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD) for child in owned
-            )
+            _wait_until_ended(owned)
         finally:
             process_tree.reclaim_processes(owned, timeout=0.5)
     assert not launched.exists()
@@ -693,15 +712,7 @@ def test_prepare_timeout_reclaims_its_descendants(
     assert launcher._prepare(root, "fake-uv", environment) == 1
     assert plugin_environment.prepared_python(root, environment) is None
     assert children
-    # SIGKILLの送信と子孫の終了状態への遷移は非同期なので、状態を有限時間待つ。 pyfltr: allow-comment(外部制約)
-    for child in children:
-        while True:
-            try:
-                if child.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
-                    break
-            except psutil.NoSuchProcess:
-                break
-            time.sleep(0.01)
+    _wait_until_ended(children)
 
 
 @pytest.mark.parametrize("failure", [None, "assign", "terminate"])

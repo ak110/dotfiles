@@ -486,6 +486,10 @@ def _server_lifetime(
                 restore = cleanup if signal_scope is None else signal_scope
                 for name in _FORWARDED_SIGNALS:
                     signum = getattr(signal, name)
+                    # 起動元が無視させたシグナル（`nohup`のSIGHUPなど）は、受信として扱わない。
+                    # pyfltr: allow-comment(判断の理由)
+                    if signal.getsignal(signum) == signal.SIG_IGN:
+                        continue
                     previous = signal.signal(signum, _forwarding_handler(process, received))
                     restore.callback(signal.signal, signum, previous)
             if process.stderr is not None:
