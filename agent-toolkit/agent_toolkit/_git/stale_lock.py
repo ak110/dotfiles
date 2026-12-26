@@ -172,7 +172,7 @@ class Diagnosis:
     def reason(self) -> str:
         return _REASONS.get(self.assessment.verdict, "ロックの状態が判定不能")
 
-    def text(self, guidance: str) -> str:
+    def text(self, guidance: str = "所有者が終了していることを確かめ、ロックを削除してから再実行してください。") -> str:
         modified = display_time.format_display_time(None if self.modified_ns is None else self.modified_ns / 1e9, seconds=True)
         candidates = ", ".join(f"{item.name}(PID {item.pid})" for item in self.assessment.candidates) or "なし"
         parts = [

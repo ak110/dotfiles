@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import state, wi_operations
+from agent_toolkit._atk.serve import state, wi_operations, wi_presentation
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_support import _write_detail_entry
@@ -66,7 +66,7 @@ async def test_detail_api_preserves_top_level_key_types_and_order(
 
 
 def test_render_body_renders_footnote_with_document_anchor() -> None:
-    rendered = wi_operations._render_body("本文です[^1]。\n\n[^1]: 注記の本文\n")
+    rendered = wi_presentation._render_body("本文です[^1]。\n\n[^1]: 注記の本文\n")
 
     assert "注記の本文" in rendered
     assert 'href="#fn1"' in rendered
