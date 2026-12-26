@@ -45,6 +45,39 @@ def test_capture_retry_and_explicit_decision(tmp_path, monkeypatch, capsys):
     assert {row["decision"]["wi"] for row in rows} == {"20261122-000000-001.md"}
 
 
+def test_capture_accepts_the_fields_that_automatic_intake_writes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    body = tmp_path / "input.json"
+    body.write_text('{"observation":"停止した","origin":"worker","evidence":"events/1.md"}', encoding="utf-8")
+    assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
+    identifier = json.loads(capsys.readouterr().out)["id"]
+    assert improvement_intake.main(["list", "--undecided"]) == 0
+    assert [row["id"] for row in json.loads(capsys.readouterr().out)] == [identifier]
+    assert improvement_intake.main(["decide", "--id", identifier, "--status", "discarded", "--reason", "済み"]) == 0
+
+
+def test_capture_names_every_field_to_fix(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    body = tmp_path / "input.json"
+    body.write_text('{"summary":"private fixture","intent":" ","impact":3}', encoding="utf-8")
+    assert improvement_intake.main(["capture", "--body-file", str(body)]) == 2
+    error = capsys.readouterr().err
+    assert "足りない項目: observation" in error
+    assert "項目: intent, impact" in error
+    assert "知らない項目: summary" in error
+    assert "private fixture" not in error
+
+
+def test_the_example_in_capture_help_is_saved_as_is(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    with pytest.raises(SystemExit):
+        improvement_intake.main(["capture", "--help"])
+    shown = capsys.readouterr().out
+    body = tmp_path / "input.json"
+    body.write_text(shown[shown.index("{") :], encoding="utf-8")
+    assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
+
+
 def test_capture_failed_write_is_not_reported_as_saved(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common import storage_locations
+from agent_toolkit._common.record_operations import opencode_usage
 from agent_toolkit._common.session_family import _CollectedRecord, _Record, _UnresolvedRecord
 
 
@@ -138,14 +139,7 @@ def _message_records(connection: sqlite3.Connection, session: sqlite3.Row) -> li
                     },
                     {"table": "message", "id": message_id, "data": message},
                 )
-            tokens = message.get("tokens", {})
-            cache = tokens.get("cache", {})
-            usage = {
-                "input_tokens": tokens.get("input"),
-                "output_tokens": tokens.get("output"),
-                "cache_read_input_tokens": cache.get("read"),
-                "cache_creation_input_tokens": cache.get("write"),
-            }
+            usage = opencode_usage(message.get("tokens"))
             add(
                 message_id,
                 {
