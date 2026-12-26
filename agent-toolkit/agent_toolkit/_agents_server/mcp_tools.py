@@ -417,7 +417,7 @@ async def compact_conversation(
     description=(
         "メイン専用。プラグインの再読込とMCPの再接続を予約し、会話を終えずに変更したフック・MCPを同じ会話へ反映する。"
         "受理されたら別の作業を始めず、すぐに現在のターンを終える。反映後の通知で同じ会話の作業に戻る。"
-        "受付は反映完了ではない。agents_server再接続で中断した子は既存の復旧経路で再開する。"
+        "受付は反映完了ではない。"
     ),
     annotations=ToolAnnotations(destructive_hint=False),
 )

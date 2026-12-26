@@ -9,7 +9,7 @@ import quart
 
 from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._atk.serve import read_thread, remote_reads, sessions_models
+from agent_toolkit._atk.serve import read_thread, remote_reads, retained, sessions_models
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
@@ -246,7 +246,7 @@ class ServeRuntime:
             logger.error("完了WIの退避に失敗しました: %s", reason)
         return result
 
-    async def warm_index(self) -> None:
+    async def warm_index(self, before_texts: typing.Callable[[], typing.Awaitable[None]] | None = None) -> None:
         started = time.perf_counter()
         try:
             await self.read_workers.run(self.operations.warm_index, self.state.stop_requested)
@@ -259,6 +259,8 @@ class ServeRuntime:
             return
         _timings.record_event(self.timing_log, "index-warmup", total_ms=round((time.perf_counter() - started) * 1000, 1))
 
+        if before_texts is not None:
+            await before_texts()
         started = time.perf_counter()
         try:
             await read_thread.run(self.operations.preload_entry_texts, self.state.stop_requested)
@@ -349,7 +351,7 @@ def register_lifecycle(
             serve_sessions.start_remote_clients(sessions)
             runtime.background_task = asyncio.create_task(runtime.background_sync_loop())
 
-            runtime.warmup_task = asyncio.create_task(runtime.warm_index())
+            runtime.warmup_task = asyncio.create_task(runtime.warm_index(retained.for_app(app).after_foremost))
             runtime.remote_stop_task = asyncio.create_task(stop_remote_connections_on_shutdown())
         except BaseException:
             await finish_task(asyncio.create_task(stop_background_tasks()))
