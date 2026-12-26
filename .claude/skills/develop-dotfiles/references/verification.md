@@ -82,7 +82,7 @@
 - `test_durations.json`: 1秒以上の試験ごとの所要。
   手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
 
-CIの所要を縮める作業の始めと、画面の試験のファイルを足すかまとめるか消した時に作り直す。
+CIの所要を調べるか縮める作業の始めに、その担当が、直近の成功runから作り直す。
 記録にない試験は0.5秒とみなして配るため、記録が古いと、最も長い分割が平均より1〜4割長くなる（2026年12月26日の計測）。
 全件を実行した同じ成功run（統合候補のプッシュなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
 分割の偏りは`test_file_seconds.json`だけで直るが、2つの記録の時点をそろえるため、本書「pytest分割の計測例」で両方を作り直してコミットする。
