@@ -2,7 +2,20 @@ import json
 import os
 import subprocess
 
-_CANDIDATE_REF_PREFIX = "refs/heads/ci-candidate/"
+_CANDIDATE_REF_PREFIXES = ("refs/heads/ci-candidate/", "refs/heads/ci-lane/")
+
+SHARED_FILES = frozenset(
+    {
+        "Makefile",
+        "mise.toml",
+        "mise.lock",
+        ".python-version",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain",
+        "rust-toolchain.toml",
+    }
+)
 
 
 def _git_succeeds(*arguments: str) -> bool:
@@ -19,7 +32,7 @@ def compare_base(event: str, current: str, ref: str = "") -> str:
     if event != "push" or not current:
         return ""
     before = os.environ["BEFORE_SHA"]
-    if ref.startswith(_CANDIDATE_REF_PREFIX):
+    if ref.startswith(_CANDIDATE_REF_PREFIXES):
         print("統合候補のため、比較元をorigin/developとのmerge-baseにする。")
     elif before and set(before) != {"0"}:
         if _git_succeeds("cat-file", "-e", f"{before}^{{commit}}"):
@@ -37,13 +50,21 @@ def compare_base(event: str, current: str, ref: str = "") -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def is_shared(path: str) -> bool:
+    return (
+        path in SHARED_FILES
+        or path.startswith((".github/", ".cargo/"))
+        or path.endswith(("pyproject.toml", "uv.lock", ".py.lock"))
+    )
+
+
 def main() -> None:
     rust = browser = True
     event = os.environ["EVENT_NAME"]
     reason = "判定できない入力のため全体を実行する。"
     ref = os.environ["REF_NAME"] if event == "push" else ""
     integration = event == "push" and (
-        ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith(("refs/heads/release/", _CANDIDATE_REF_PREFIX))
+        ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith(("refs/heads/release/", *_CANDIDATE_REF_PREFIXES))
     )
     if integration:
         reason = "master・develop・リリース・統合候補のブランチへのプッシュは全体を実行する。"
@@ -72,22 +93,8 @@ def main() -> None:
                 raise ValueError("変更パスを取得できない")
             rust = browser = False
             categories = set()
-            shared = {
-                "Makefile",
-                "mise.toml",
-                "mise.lock",
-                ".python-version",
-                "Cargo.toml",
-                "Cargo.lock",
-                "rust-toolchain",
-                "rust-toolchain.toml",
-            }
             for path in paths:
-                if (
-                    path in shared
-                    or path.startswith((".github/", ".cargo/"))
-                    or path.endswith(("pyproject.toml", "uv.lock", ".py.lock"))
-                ):
+                if is_shared(path):
                     rust = browser = True
                     categories.add("共有・実行設定")
                 elif path.startswith("rust/"):

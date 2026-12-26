@@ -4,6 +4,7 @@
 終了コードは、0が合格、1が不合格、75がまだ終わっていない、4が候補の作り直し（検証の間にリリースが入った）、
 3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
+`--lane`は、`atk lane submit`がブランチを渡す前に呼ぶ。変更がWindows・更新・導入に関わらなければ、それらのジョブを省いたCIで確かめる。
 `--precheck`は、`atk lane submit --check-only`が呼ぶ。短い時間で決まる前提だけを確かめ、検査もCIも動かさない。
 `--carry`は、`atk lane land`が検証の前後に呼び、今の`develop`へ候補を入れられるかを返す。
 """
@@ -106,13 +107,13 @@ def _lacks_release(candidate: str) -> bool:
     return True
 
 
-def _ci_usable(candidate: str) -> bool:
+def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
     """一時ブランチは、CIの結果が出るまで候補を指す。落ちたrunの残りのジョブを、待てるCIと取り違えない。
     pyfltr: allow-comment(判断の理由)
     """
-    if candidate in ci_candidate._remote_heads(f"{_PREFIX}*").values():
+    if candidate in ci_candidate._remote_heads(f"{prefix}*").values():
         return True
-    return ci_candidate._succeeded(ci_candidate._repository(), _PREFIX, candidate) is not None
+    return ci_candidate._succeeded(ci_candidate._repository(), prefix, candidate) is not None
 
 
 def carry(root: pathlib.Path, base: str, candidate: str) -> int:
@@ -138,7 +139,14 @@ def carry(root: pathlib.Path, base: str, candidate: str) -> int:
     return PASSED
 
 
-def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int:
+def _lane_prefix(root: pathlib.Path, changed: list[str]) -> str:
+    if reasons := ci_candidate.platform_reasons(root, changed):
+        print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(reasons)}", flush=True)
+        return _PREFIX
+    return ci_candidate.LANE_PREFIX
+
+
+def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: bool = False) -> int:
     if git.output(["rev-parse", "HEAD"], root) != candidate:
         print(f"merge-queue: HEADが候補{candidate}でない。候補をチェックアウトした作業ツリーで実行する。")
         return UNKNOWN
@@ -148,7 +156,8 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
         return UNKNOWN if _lacks_release(candidate) else PASSED
     changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
     needs_ci = bool(ci_candidate.required_reasons(changed))
-    if needs_ci and not _ci_usable(candidate) and _lacks_release(candidate):
+    prefix = _lane_prefix(root, changed) if lane and needs_ci else _PREFIX
+    if needs_ci and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
         return REBUILD
     if _failed_local_check(root, base):
         return FAILED
@@ -157,10 +166,10 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
     if needs_ci:
         # ブランチをまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、マージキューの全員が遅れる。
         # pyfltr: allow-comment(判断の理由)
-        code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS, local_check=False)
+        code = ci_candidate.verify(None, prefix=prefix, timeout=_CI_SECONDS, local_check=False)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
             # リリースを含まない候補は、更新の試験が変更と関係なく落ちる。 pyfltr: allow-comment(判断の理由)
-            stale = result == FAILED or (result == PENDING and not _ci_usable(candidate))
+            stale = result == FAILED or (result == PENDING and not _ci_usable(candidate, prefix))
             return REBUILD if stale and _lacks_release(candidate) else result
     return PASSED if pyfltr_precommit.main(["--integration", base]) == 0 else FAILED
 
@@ -168,6 +177,11 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("candidate", nargs="?", help="候補の完全OID。HEADと同じでなければならない。")
+    parser.add_argument(
+        "--lane",
+        action="store_true",
+        help="レーンのブランチを渡す前の検証。変更がWindows・更新・導入に関わらなければ、それらのCIのジョブを省く。",
+    )
     parser.add_argument("--precheck", action="store_true", help="短い時間で決まる前提だけを確かめる。")
     parser.add_argument(
         "--carry",
@@ -184,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.carry is not None:
             return carry(pathlib.Path.cwd(), *args.carry)
-        return verify(pathlib.Path.cwd(), args.candidate, precheck=args.precheck)
+        return verify(pathlib.Path.cwd(), args.candidate, precheck=args.precheck, lane=args.lane)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"merge-queue: 候補を確かめられない: {ci_candidate._error_detail(error)}", file=sys.stderr)
         return UNKNOWN

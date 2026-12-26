@@ -384,7 +384,12 @@ def test_branch_name_does_not_expose_the_host_or_the_path(tmp_path: pathlib.Path
 
 @pytest.mark.parametrize(
     ("branch", "conclusion", "reused"),
-    [("ci-candidate/other", "success", True), ("ci-candidate/other", "failure", False), ("fix/topic", "success", False)],
+    [
+        ("ci-candidate/other", "success", True),
+        ("ci-candidate/other", "failure", False),
+        ("fix/topic", "success", False),
+        ("ci-lane/other", "success", False),
+    ],
 )
 def test_only_successful_candidate_runs_are_reused(
     monkeypatch: pytest.MonkeyPatch, branch: str, conclusion: str, *, reused: bool
@@ -393,6 +398,30 @@ def test_only_successful_candidate_runs_are_reused(
     runs = [{"status": "completed", "conclusion": conclusion, "url": url, "headBranch": branch}]
     monkeypatch.setattr(ci_candidate, "_run", lambda *_argv: json.dumps(runs))
     assert ci_candidate._succeeded("example/dotfiles", "ci-candidate/", "a" * 40) == (url if reused else None)
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "needed"),
+    [
+        ("agent-toolkit/agent_toolkit/_atk/lane.py", "", False),
+        ("docs/development/note.md", "", False),
+        ("some_test.py", "import pytest\n", False),
+        ("some_test.py", "@pytest.mark.linux_vm\n", True),
+        ("rust/atk-launcher/src/main.rs", "", True),
+        ("uv.lock", "", True),
+        ("install.sh", "", True),
+        ("pytools/_internal/post_apply.py", "", True),
+        (".chezmoi-source/dot_bashrc.tmpl", "", True),
+        ("scripts/a.ps1", "", True),
+        (".github/workflows/ci.yaml", "", True),
+    ],
+)
+def test_lane_runs_every_job_for_what_only_the_skipped_jobs_check(
+    tmp_path: pathlib.Path, path: str, text: str, *, needed: bool
+) -> None:
+    (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / path).write_text(text, encoding="utf-8")
+    assert bool(ci_candidate.platform_reasons(tmp_path, [path])) is needed
 
 
 @pytest.mark.parametrize("change", ["before", "after", "absent"])

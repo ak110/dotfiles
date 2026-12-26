@@ -15,6 +15,7 @@ class Settings(typing.NamedTuple):
     guide: str
     precheck: tuple[str, ...] = ()
     carry: tuple[str, ...] = ()
+    lane_verification: tuple[str, ...] = ()
 
 
 def settings(tree: pathlib.Path, commit: str) -> Settings | None:
@@ -28,7 +29,7 @@ def settings(tree: pathlib.Path, commit: str) -> Settings | None:
     if table is None:
         return None
     verification, guide = table.get("verification"), table.get("guide")
-    optional = [table.get(name, []) for name in ("precheck", "carry")]
+    optional = [table.get(name, []) for name in ("precheck", "carry", "lane-verification")]
     if (
         not verification
         or not all(_is_argv(value) for value in (verification, *optional))
@@ -38,7 +39,8 @@ def settings(tree: pathlib.Path, commit: str) -> Settings | None:
         raise ValueError(
             Check.MISTAKE.explain(
                 "pyproject.tomlの[tool.agent-toolkit.merge-queue]には、verification（空でないargv配列）とguide（手順書のパス）が要る。"
-                "precheck（事前の確認のargv配列）とcarry（統合先が進んでも検証の結果を使えるかを判定するargv配列）は省ける"
+                "precheck（事前の確認のargv配列）、carry（統合先が進んでも検証の結果を使えるかを判定するargv配列）と"
+                "lane-verification（レーンのブランチを渡す前だけ、verificationの代わりに使うargv配列）は省ける"
             )
         )
     return Settings(verification, guide, *(tuple(value) for value in optional))

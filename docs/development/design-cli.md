@@ -215,7 +215,7 @@ CLIとほかの画面では省かない。
 ### 公開とCIの待機
 
 - `publish-candidate`は、済んだ工程を`--record`に残す。
-  公開後は、採否が確定して候補に入った一時ブランチと、CIを終えた`ci-candidate/*`を、先端が変わっていないことを確かめて消す。
+  公開後は、採否が確定して候補に入った一時ブランチと、CIを終えた`ci-candidate/*`・`ci-lane/*`を、先端が変わっていないことを確かめて消す。
 - `wait-ci`は、報告済みの失敗をbaselineか`--failure-record`に残し、再実行では残りだけを待つ。
   GitLabの明示したURLは、scheme・authorityをAPIの接続先と認証設定のキーに使う。
 

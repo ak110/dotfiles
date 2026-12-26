@@ -574,6 +574,20 @@ def test_queue_repository_decides_the_handoff_with_its_own_command(
         assert head in sent and "検証コマンドに合格" in body and f"先端: {head}" in body
 
 
+@pytest.mark.parametrize("known", [True, False])
+def test_lane_uses_its_own_verification_only_when_its_scripts_know_it(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, *, known: bool
+) -> None:
+    wi, _, _, head, args = _ready_handoff(flow, monkeypatch)
+    passing = [sys.executable, "-c", ""]
+    config = merge_queue_settings.Settings([*passing, "全部"], "guide.md", lane_verification=(*passing, "レーン"))
+    older = config._replace(lane_verification=())
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, commit: config if known or commit != head else older)
+    flow.ok(*args)
+    body = entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
+    assert ("レーン" if known else "全部") in next(line for line in body.splitlines() if "検証コマンドに合格" in line)
+
+
 def test_check_only_runs_the_precheck_and_shows_its_reason(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)
