@@ -6,6 +6,7 @@ import math
 import pathlib
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._common.next_action import for_error
 from PIL import Image, ImageDraw, ImageFont
 
 _GAP = 12
@@ -18,9 +19,9 @@ def main() -> int:
         description="画像を入力順に左から原寸で並べます。見出しの番号は入力順です。",
         epilog="例: atk run-script image-grid -- -o grid.png -c 2 before.png after.png --crop long.png 400 900",
     )
-    parser.add_argument("-o", "--output", required=True, type=pathlib.Path, help="新規のPNG保存先")
+    parser.add_argument("-o", "--output", required=True, type=pathlib.Path, metavar="PATH", help="新規のPNG保存先")
     parser.add_argument("-c", "--columns", type=int, default=2, help="列数（既定は2）")
-    parser.add_argument("images", nargs="*", type=pathlib.Path, help="全体を並べる画像")
+    parser.add_argument("images", nargs="*", type=pathlib.Path, metavar="PATH", help="全体を並べる画像")
     parser.add_argument(
         "--crop",
         nargs=3,
@@ -39,7 +40,9 @@ def main() -> int:
         with args.output.open("xb") as stream:
             grid.save(stream, "PNG")
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        outcome.report_failure(str(exc), next_action="画像と切り出す範囲を確認し、-o に新しい保存先を指定してください。")
+        outcome.report_failure(
+            str(exc), next_action=for_error(exc, hint="画像と切り出す範囲を確認し、-o に新しい保存先を指定してください。")
+        )
         return 1
     outcome.report_success(str(args.output))
     return 0
