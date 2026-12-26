@@ -653,6 +653,45 @@ def test_claude_report_fetch_is_recorded_only_for_complete_reports(rows, updated
         assert fetch is None
 
 
+@pytest.mark.parametrize(
+    ("failure", "timed_out"),
+    [
+        (subprocess.TimeoutExpired("agy", 15), True),
+        (process_tree.ReclaimError(["残った子"], [], context="試験"), True),
+        (ValueError("synthetic failure"), False),
+    ],
+)
+def test_antigravity_failure_is_recorded_and_does_not_stop_the_claude_refresh(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, timed_out: bool
+) -> None:
+    fetched: list[str] = []
+
+    def run(*_args, **_kwargs):
+        fetched.append("agy")
+        raise failure
+
+    async def codex(_read) -> None:
+        fetched.append("codex")
+
+    monkeypatch.setattr(antigravity_usage.shutil, "which", lambda _name: "agy")
+    monkeypatch.setattr(antigravity_usage.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(usage_refresh.codex_models, "with_app_server", codex)
+    monkeypatch.setattr(usage_refresh.claude_connection, "observation_connection", lambda: Connection("subscription"))
+    monkeypatch.setattr(claude_usage_refresh, "refresh_claude", lambda *_args, **_kwargs: fetched.append("claude"))
+    state = usage_refresh.refresh_for_display()
+    assert fetched == ["codex", "agy", "claude"]
+    assert state["last_refresh_at"] == 100 and state["refresh_timed_out"] is timed_out
+    (recorded,) = state["refresh_failures"]
+    assert recorded.startswith(f"agy: {type(failure).__name__}")
+    usage_refresh.refresh_for_display()
+    assert fetched == ["codex", "agy", "claude"], "取得を待っていた呼び出しは、失敗の記録を使う"
+
+    usage_refresh.record_antigravity_failure(None)
+    with pytest.raises(type(failure)):
+        antigravity_usage.read_antigravity_usage()
+    assert usage_settings.read_settings()["refresh_failures"] == [recorded]
+
+
 def test_antigravity_usage_launch_does_not_raise_windows_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     launches: list[dict[str, typing.Any]] = []
 

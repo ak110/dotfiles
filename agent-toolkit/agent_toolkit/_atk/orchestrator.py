@@ -106,7 +106,7 @@ def _claude_cli_reason(env: Mapping[str, str]) -> str:
         subscription = _connection.configured_connection("subscription", env=env, interactive=True)
         if claude_usage_refresh.claude_account_matches(subscription, env):
             return reason
-    except OSError, ValueError, subprocess.TimeoutExpired:
+    except OSError, ValueError, subprocess.TimeoutExpired, _process_tree.ReclaimError:
         pass
     return "unknown"
 
