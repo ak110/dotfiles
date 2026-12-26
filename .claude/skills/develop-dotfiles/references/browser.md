@@ -36,7 +36,7 @@
 
 | 観点 | `atk serve`で確かめる条件 |
 | --- | --- |
-| 群の間隔 | 変えた操作群の隣り合う間隔を`getBoundingClientRect()`で測り（`ui-actions`は`agent_toolkit._testing.serve_layout_guard`の`ACTION_GAPS_SCRIPT`で入れ子を畳んで測れる）、群の内側どうしと、足した要素の両隣が等しいか |
+| 群の間隔 | 変えた操作群の隣り合う間隔を`getBoundingClientRect()`で測り（`ui-actions`は`agent_toolkit._testing.serve_layout_guard`の`ACTION_GAPS_SCRIPT`で入れ子を畳んで測れる）、群の内側どうしと、足した要素の両隣が等しいか。縦に積むラベルと欄、欄と補足、見出しと中身は、画面の試験の終わりに出ている分だけ`GROUP_GAPS_SCRIPT`が隣の組との間隔と比べるため、足した画面は狭い幅でも試験の最後に開いておく |
 | 幅と表示設定 | 1280×800と320×640（狭い幅の一覧と、低い画面のダイアログ）、ライトとダーク。狭い幅は、Playwrightの`has_touch`と`is_mobile`でスマホとしても描く（幅を狭めただけでは、スマホだけの表示の`hover: none`と`pointer: coarse`が出ない） |
 | データ | 長いリポジトリ名・WIファイル名・モデル名、0件と大量件数、長い会話 |
 | 状態 | 同期・再取得・保存の処理中、保存失敗のダイアログ、空の一覧、開閉の前後、縦スクロールバーの有無で外寸と位置を比べる。失敗の文が枠の幅で折り返し、スクロールなしで読めるか |

@@ -7,7 +7,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
 )
-from agent_toolkit._testing.serve_layout_guard import ACTION_GAPS_SCRIPT, DANGER_ROLES_SCRIPT
+from agent_toolkit._testing.serve_layout_guard import ACTION_GAPS_SCRIPT, DANGER_ROLES_SCRIPT, GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
 
@@ -150,3 +150,18 @@ async def test_irreversible_actions_require_the_danger_part(browser: playwright.
         "一時指定を全解除: button-secondary",
         "解除: button-secondary",
     ]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_parts_of_one_group_must_be_closer_than_the_next_group(browser: playwright.async_api.Browser) -> None:
+    context = await browser.new_context(viewport={"width": 390, "height": 844})
+    page = await context.new_page()
+    fields = """<div class="ui-field"><label for="a">名前</label><input id="a" aria-describedby="note">
+      <p id="note">補足</p></div>
+      <div class="ui-field"><label for="b">場所</label><input id="b"></div>"""
+    body = f'<main><h2>見出し</h2><div class="ui-stack" id="fields">{fields}</div></main>'
+    await page.set_content(f'<style>{assets.CSS}</style><section class="screen">{body}</section>')
+    assert await page.evaluate(GROUP_GAPS_SCRIPT) == []
+    await page.locator("#fields").evaluate("fields => { fields.style.gap = '4px'; }")
+    found = await page.evaluate(GROUP_GAPS_SCRIPT)
+    assert [line.split(":")[0] for line in found] == ["場所", "#note 補足"], found

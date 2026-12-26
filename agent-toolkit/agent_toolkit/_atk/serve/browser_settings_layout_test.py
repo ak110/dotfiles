@@ -24,6 +24,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_layout_guard import GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
 
@@ -104,6 +105,7 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
                 assert labels, f"{group}（幅{width}）: ラベルがありません"
                 broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
                 assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"
+                assert not await page.evaluate(GROUP_GAPS_SCRIPT), f"{group}（幅{width}）"
 
 
 async def _relative_boxes(

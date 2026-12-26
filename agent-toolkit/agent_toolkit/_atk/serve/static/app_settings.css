@@ -146,7 +146,9 @@
 .settings-content .settings-setting-details:empty { display: none; }
 
 .settings-content .settings-host-rows { grid-template-columns: max-content minmax(0, 1fr); }
-.settings-content .settings-host-row { display: contents; }
+@media (width > 48rem) {
+  .settings-content .settings-host-row { display: contents; }
+}
 .settings-content .settings-host-row > label {
   grid-column: 1;
   font-weight: var(--weight-label);

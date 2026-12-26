@@ -560,6 +560,7 @@ async def _serve(
             context = await browser.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
             misused: list[str] = []
+            scattered: list[str] = []
 
             def record_misused(found: list[str]) -> None:
                 misused.extend(found)
@@ -572,9 +573,11 @@ async def _serve(
             yield context, page, port
             for shown in context.pages:
                 misused += await shown.evaluate(serve_layout_guard.DANGER_ROLES_SCRIPT)
+                scattered += await shown.evaluate(serve_layout_guard.GROUP_GAPS_SCRIPT)
             assert not misused, (
                 f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {sorted(set(misused))}"
             )
+            assert not scattered, f"一組の中の間隔が、隣の組までの間隔より狭くない: {sorted(set(scattered))}"
         finally:
             try:
                 if context is not None:
