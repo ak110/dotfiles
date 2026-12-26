@@ -250,6 +250,25 @@ def test_ended_lane_waits_for_the_next_worker_until_one_takes_over(host: _Host, 
     assert host.judged(capsys) == {}
 
 
+def test_discarded_agents_are_not_waiting_for_their_result_to_be_received(
+    host: _Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lane = host.lane(status="completed", responses=((1, "実装完了\n報告: /report.json"),), activity=60)
+    working = host.add("調べる", None, cwd=host.home)
+    with agents_db.connect() as connection:
+        agents_db.add_result(connection, lane, 1, {"status": "completed"})
+        connection.execute("UPDATE agents SET updated_at=? WHERE id=?", (_ago(60), lane))
+    listed = {row["session_id"]: row["result_available"] for row in host.status(capsys)["sessions"]}
+    assert listed.items() >= {lane: True, working: False}.items()
+    assert host.judged(capsys)["handoff_pending"]["description"] == "完了返却が未回収"
+    with agents_db.connect() as connection:
+        agents_db.update(connection, lane, state="closed")
+    listed = {row["session_id"]: row["result_available"] for row in host.status(capsys)["sessions"]}
+    assert lane not in listed
+    assert working in listed
+    assert host.judged(capsys)["handoff_pending"]["description"] != "完了返却が未回収"
+
+
 def test_companions_started_with_the_cli_are_not_running_commands(monkeypatch: pytest.MonkeyPatch) -> None:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
