@@ -1,5 +1,6 @@
 import argparse
 import collections
+import contextlib
 import dataclasses
 import datetime
 import functools
@@ -12,7 +13,7 @@ from collections.abc import Callable
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import archive
+from agent_toolkit._atk.wi import archive, attachment_references, attachments
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -54,6 +55,7 @@ class BatchEntry:
     raw_text: str
     frontmatter: dict[str, typing.Any]
     body: str
+    directory: pathlib.Path | None = None
 
 
 def _is_structural_line(line: str) -> bool:
@@ -138,7 +140,7 @@ def is_show_batch_format(text: str) -> bool:
     return _structure_error(lines, _entry_boundaries(lines)) is None
 
 
-def parse_show_batch(text: str) -> list[BatchEntry]:
+def parse_show_batch(text: str, directory: pathlib.Path | None = None) -> list[BatchEntry]:
     lines = _normalized_lines(text)
     boundaries = _entry_boundaries(lines)
     structure_error = _structure_error(lines, boundaries)
@@ -156,7 +158,8 @@ def parse_show_batch(text: str) -> list[BatchEntry]:
             entry_lines.pop()
         if heading.group("attachments") is not None:
             entry_lines = _without_attachment_list(heading.group("name"), entry_lines, int(heading.group("attachments")))
-        entries.append(_validate_entry(heading.group("name"), "\n".join(entry_lines) + "\n"))
+        entry = _validate_entry(heading.group("name"), "\n".join(entry_lines) + "\n")
+        entries.append(dataclasses.replace(entry, directory=directory))
     return entries
 
 
@@ -416,10 +419,15 @@ def _parse_batch_entries(
     *,
     home: pathlib.Path | None = None,
     source_texts: list[str] | None = None,
+    directories: typing.Sequence[pathlib.Path | None] | None = None,
 ) -> list[BatchEntry]:
     if not texts:
         raise WebInputError(Check.MISTAKE.explain("取り込む本文が無い"), next_action="取り込む本文を1件以上指定してください")
-    entries = [entry for text in texts for entry in parse_show_batch(text)]
+    entries = [
+        entry
+        for text, directory in zip(texts, directories or [None] * len(texts), strict=True)
+        for entry in parse_show_batch(text, directory)
+    ]
     if source_texts is not None:
         _require_matching_source(entries, [entry for text in source_texts for entry in parse_show_batch(text)])
     validate_report_destination(
@@ -469,6 +477,28 @@ def add_batch_entries(
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     entries = _parse_batch_entries(private_notes, texts)
     return _save_batch_entries(private_notes, entries, now, storage, resolutions=resolutions or {})
+
+
+def _referenced_attachments(entries: list[BatchEntry]) -> attachments.Changes | None:
+    """画面からの取り込みは添付を渡せないため、directoryのない項目は確かめない。 pyfltr: allow-comment(判断の理由)"""
+    found = []
+    for entry in entries:
+        if entry.directory is None:
+            continue
+        try:
+            changes = attachment_references.changes(attachment_references.entry_text(entry.body), entry.directory)
+        except WebInputError as error:
+            raise WebInputError(f"{entry.original_name}: {error.reason}", next_action=error.next_action) from error
+        if changes is not None:
+            found.append((entry.original_name, changes))
+    if found and len(entries) > 1:
+        raise WebInputError(
+            Check.MISTAKE.explain(
+                f"添付を参照する項目は、ほかの項目とまとめて取り込めない: {'、'.join(name for name, _changes in found)}"
+            ),
+            next_action="示した項目を1件ずつ別の入力に分け、添付と同じディレクトリに置いて取り込む",
+        )
+    return found[0][1] if found else None
 
 
 def _save_batch_entries(
@@ -532,11 +562,13 @@ def _save_batch_entries(
             )
             for entry in imported
         ]
-        for filename, content in contents:
-            content = _inbox_content(content)
-            path = _wi_entries.entry_path(private_notes, filename, fallback_date=now.date())
-            path.parent.mkdir(parents=True, exist_ok=True)
-            _frontmatter.write_entry_text(path, content)
+        attached = _referenced_attachments(imported)
+        with attached.applied(private_notes, contents[0][0]) if attached is not None else contextlib.nullcontext():
+            for filename, content in contents:
+                content = _inbox_content(content)
+                path = _wi_entries.entry_path(private_notes, filename, fallback_date=now.date())
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _frontmatter.write_entry_text(path, content)
         warnings = _dependency_warnings(
             imported,
             assignments=assignments,
@@ -547,7 +579,8 @@ def _save_batch_entries(
         if count:
             mutation.commit(
                 f"chore: add {count} imported {'item' if count == 1 else 'items'}",
-                [str(_wi_entries.entry_path(private_notes, filename).relative_to(private_notes)) for filename, _ in contents],
+                [str(_wi_entries.entry_path(private_notes, filename).relative_to(private_notes)) for filename, _ in contents]
+                + (attached.relative_paths(private_notes) if attached is not None else []),
             )
     mapping = [(entry.original_name, assignments[entry.original_name]) for entry in imported]
     return mapping, [entry.original_name for entry in entries if entry.original_name in skipped], warnings
@@ -593,7 +626,15 @@ def cmd_add_batch(
     try:
         source_paths = getattr(args, "batch_source_file", None)
         source_texts = read_body_files(source_paths, option="--batch-source-file") if source_paths else None
-        entries = _parse_batch_entries(private_notes, texts, home=home, source_texts=source_texts)
+        body_files = getattr(args, "body_file", None)
+        entries = _parse_batch_entries(
+            private_notes,
+            texts,
+            home=home,
+            source_texts=source_texts,
+            directories=[pathlib.Path(path).expanduser().absolute().parent for path in body_files or []]
+            or [pathlib.Path.cwd()],
+        )
         if prepare_storage is not None:
             private_notes = prepare_storage()
         mapping, skipped, warnings = _save_batch_entries(

@@ -13,6 +13,7 @@ from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit._testing.wi_entry_files import entry_path
 
 _UWI = "20261125-101303-001.md"
+_AWI = "20261125-101303-002.md"
 
 
 @pytest.fixture(name="notes")
@@ -151,6 +152,73 @@ def test_asking_again_saves_the_referenced_file(notes: pathlib.Path, drafts: pat
     assert _atk(notes, "reply", _UWI, f"--question-file={question}") == 0
     assert attachments.read_attachment(notes, _UWI, "plan.png")[0] == b"plan"
     assert entries.entry_path(notes, _UWI).is_file()
+
+
+def _awi(notes: pathlib.Path, body: str) -> pathlib.Path:
+    path = entry_path(notes, _AWI)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"state": "inbox", "type": "awi", "target_repo": "github.com/example/foo"}
+    path.write_text(wi_frontmatter.serialize_frontmatter(data, f"\n{body}\n"), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("extra", [[], ["--append"]], ids=["replace", "append"])
+def test_edit_saves_the_referenced_file_or_refuses(
+    notes: pathlib.Path, drafts: pathlib.Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    path = _awi(notes, "# 表題\n\n本文")
+    draft = drafts / "draft.md"
+    draft.write_text("# 表題\n\n画面: attachment:screen.png\n", encoding="utf-8")
+    before = path.read_bytes()
+    for dry_run in (["--dry-run"], []):
+        assert _atk(notes, "edit", _AWI, "--target-repo=github.com/example/foo", f"--body-file={draft}", *extra, *dry_run) == 1
+        assert "screen.png" in capsys.readouterr().err
+    assert path.read_bytes() == before and not attachments.paths(notes, _AWI)
+
+    image = drafts / "screen.png"
+    image.write_bytes(b"image")
+    assert _atk(notes, "edit", _AWI, "--target-repo=github.com/example/foo", f"--body-file={draft}", *extra, "--dry-run") == 0
+    assert not attachments.paths(notes, _AWI)
+    assert _atk(notes, "edit", _AWI, "--target-repo=github.com/example/foo", f"--body-file={draft}", *extra) == 0
+    assert _saved(notes) == {_AWI: {"screen.png": b"image"}}
+
+    image.unlink()
+    draft.write_text("# 表題\n\n直した説明: attachment:screen.png\n", encoding="utf-8")
+    assert _atk(notes, "edit", _AWI, "--target-repo=github.com/example/foo", f"--body-file={draft}", *extra) == 0
+    assert "直した説明" in path.read_text(encoding="utf-8")
+
+
+def test_append_is_not_stopped_by_a_reference_already_missing(notes: pathlib.Path, drafts: pathlib.Path) -> None:
+    path = _awi(notes, "# 表題\n\nattachment:lost.png")
+    draft = drafts / "draft.md"
+    draft.write_text("確かめた。\n", encoding="utf-8")
+    assert _atk(notes, "edit", _AWI, "--target-repo=github.com/example/foo", "--append", f"--body-file={draft}") == 0
+    assert "確かめた。" in path.read_text(encoding="utf-8")
+
+
+def _batch_entry(name: str, body: str) -> str:
+    return f"### {name}\n---\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\n# 表題\n\n{body}\n\n"
+
+
+def test_batch_saves_the_referenced_file_or_refuses(
+    notes: pathlib.Path, drafts: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    referring, plain = _batch_entry(_AWI, "attachment:screen.png"), _batch_entry("20261125-101303-003.md", "本文")
+    draft = drafts / "batch.md"
+    draft.write_text(plain + referring, encoding="utf-8")
+    assert _atk(notes, "add", "--batch", f"--body-file={draft}") == 1
+    shown = capsys.readouterr().err
+    assert _AWI in shown and "screen.png" in shown
+
+    (drafts / "screen.png").write_bytes(b"image")
+    assert _atk(notes, "add", "--batch", f"--body-file={draft}") == 1
+    shown = capsys.readouterr().err
+    assert _AWI in shown and "1件ずつ" in shown
+    assert not _saved(notes)
+
+    draft.write_text(referring, encoding="utf-8")
+    assert _atk(notes, "add", "--batch", f"--body-file={draft}") == 0
+    assert _saved(notes) == {_AWI: {"screen.png": b"image"}}
 
 
 @pytest.mark.parametrize(

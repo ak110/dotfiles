@@ -37,8 +37,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "前提: 対象リポジトリは--target-repoか、今いる作業ツリーで決まる。\n"
             "復元・後始末: atk wi rmで削除できる（Git履歴に残る）。"
             f"{_ATTACHMENT_REFERENCE_HELP}"
-            "添付を参照する原稿は1件ずつ投入する。"
-            "--batchでは添付を保存しない。"
+            "添付を参照する原稿は1件ずつ投入する（--batchでも、取り込む項目が1件の時だけ添付を保存する）。"
         ),
         "epilog": (
             "実行例:\n\n"
@@ -407,6 +406,8 @@ WI_HELP: dict[str, dict[str, str]] = {
             "UWIのやりとりには追記できない（ユーザーへの返事は`atk wi reply`で投稿する）。\n"
             "前提: 非対話の編集ではFILENAMEと--body-fileを指定する（省くと$EDITORで開く）。\n"
             "復元・後始末: 編集前の内容はprivate-notesのGit履歴に残る。"
+            f"{_ATTACHMENT_REFERENCE_HELP}"
+            "そのWIに保存済みの添付も参照できる。"
         ),
         "epilog": (
             "実行例:\n\n"

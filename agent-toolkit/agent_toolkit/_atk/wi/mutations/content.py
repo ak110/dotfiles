@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import add_reports as _add_reports
 from agent_toolkit._atk.wi import add_validation as _add_validation
+from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import constants as _constants
@@ -392,10 +393,13 @@ def _cmd_edit(
     except WebInputError as error:
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
+    attached_draft = _attached_draft(args, message if message is not None else edited) if editing_body else None
     if args.dry_run:
         assert message is not None
         assert args.body_file is not None
         try:
+            assert attached_draft is not None
+            attached_draft.changes(private_notes, path.name)
             _add.print_draft_openings(
                 [message],
                 [str(pathlib.Path(args.body_file).expanduser().resolve())],
@@ -426,6 +430,7 @@ def _cmd_edit(
             allow_terminal=_uwi_scan.is_report(original),
             check_request_body=editing_body,
             content_transformer=prepare_content,
+            draft=attached_draft,
         )
     except WebInputError as error:
         _outcome.report_failure(f"編集を拒否した: {error.reason}", next_action=error.next_action)
@@ -466,6 +471,14 @@ def _cmd_edit(
         _add_reports.print_requirement_review_notice("本文の置換", path.name)
     if deadline is not None:
         _print_cooldown_result(finalized_content["content"])
+
+
+def _attached_draft(args: argparse.Namespace, text: str) -> _attachment_references.Draft:
+    parsed = _frontmatter.parse_frontmatter(text)
+    directory = (
+        pathlib.Path(args.body_file).expanduser().absolute().parent if args.body_file is not None else pathlib.Path.cwd()
+    )
+    return _attachment_references.Draft(parsed[1] if parsed is not None else text, directory)
 
 
 def _replaces_requirements(args: argparse.Namespace, edited: str, *, is_uwi: bool, message: str | None) -> bool:
@@ -600,6 +613,7 @@ def cmd_append(
             finalized_content=finalized_content,
             dry_run=dry_run,
             history=archived,
+            draft=_attached_draft(args, message),
         )
     except WebInputError as error:
         _outcome.report_failure(f"追記を拒否した: {error.reason}", next_action=error.next_action)

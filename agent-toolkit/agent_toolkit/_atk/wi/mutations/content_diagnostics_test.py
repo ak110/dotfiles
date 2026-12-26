@@ -292,7 +292,9 @@ def test_editor_failure_keeps_entry_and_names_retry_command(
 
 def test_terminal_state_edit_rejection_guides_to_accepted_return_form(tmp_path: pathlib.Path) -> None:
     with pytest.raises(_wi_web_input.WebInputError) as raised:
-        mutation_content.edit_entry_content(tmp_path, state="adopted", filename="20260930-000000-001.md", content="本文")
+        mutation_content.edit_entry_content(
+            tmp_path, state="adopted", filename="20260930-000000-001.md", content="本文", draft=None
+        )
 
     next_action = raised.value.next_action
     assert "`atk wi return-to-inbox <ファイル名> --state <adopted|rejected>`" in next_action
