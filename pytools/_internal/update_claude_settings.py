@@ -5,6 +5,7 @@ import logging
 import re
 import sys
 import typing
+from functools import partial
 from pathlib import Path
 
 lazy from agent_toolkit._atk import claude_code_mode
@@ -211,27 +212,42 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         )
     managed_settings_path = dotfiles_root / _MANAGED_SETTINGS_RELATIVE
     overrides = _platform_overrides(managed_settings_path)
-    changed_settings = update_claude_settings(
-        managed_settings_path,
-        _SETTINGS_PATH,
-        overrides=overrides,
-        removed_list_item_substrings=removal_registry.values(_REMOVED_LIST_ITEM_SUBSTRINGS),
-        removed_list_items=removal_registry.values(_REMOVED_LIST_ITEMS),
-        stale_labeled_list_paths=_STALE_LABELED_LIST_PATHS,
-        strip_model_auto_compact_window=True,
+    updates = (
+        (
+            _SETTINGS_PATH,
+            partial(
+                update_claude_settings,
+                managed_settings_path,
+                overrides=overrides,
+                removed_list_item_substrings=removal_registry.values(_REMOVED_LIST_ITEM_SUBSTRINGS),
+                removed_list_items=removal_registry.values(_REMOVED_LIST_ITEMS),
+                stale_labeled_list_paths=_STALE_LABELED_LIST_PATHS,
+                strip_model_auto_compact_window=True,
+            ),
+        ),
+        (
+            _CONFIG_PATH,
+            partial(
+                update_claude_settings,
+                dotfiles_root / _MANAGED_CONFIG_RELATIVE,
+                removed_keys=removal_registry.values(_REMOVED_CONFIG_KEYS),
+            ),
+        ),
     )
-    changed_config = update_claude_settings(
-        dotfiles_root / _MANAGED_CONFIG_RELATIVE,
-        _CONFIG_PATH,
-        removed_keys=removal_registry.values(_REMOVED_CONFIG_KEYS),
-    )
-    failures = [
-        f"{log_format.home_short(path)} の書き込みに失敗"
-        for path, changed in ((_SETTINGS_PATH, changed_settings), (_CONFIG_PATH, changed_config))
-        if changed is None
-    ]
+    changed = False
+    failures: list[str] = []
+    for path, update in updates:
+        try:
+            result = update(path)
+        except _ReadError as error:
+            failures.append(f"{log_format.home_short(path)} の読み込みに失敗: {error}")
+            continue
+        if result is None:
+            failures.append(f"{log_format.home_short(path)} の書き込みに失敗")
+        else:
+            changed |= result
     return post_apply_outcome.PostApplyOutcome(
-        changed=bool(changed_settings) or bool(changed_config),
+        changed=changed,
         failure=" / ".join(failures) or None,
         next_action="問題を解消した後に`update-dotfiles`を再実行する。" if failures else None,
     )
@@ -301,6 +317,10 @@ def preview_managed_settings_update(original: dict, managed: dict) -> dict:
     )
 
 
+class _ReadError(Exception):
+    pass
+
+
 def update_claude_settings(
     managed_path: Path,
     settings_path: Path,
@@ -318,9 +338,8 @@ def update_claude_settings(
         [json.loads(path.read_text(encoding="utf-8")) for path in overrides or []],
     )
 
-    def read_and_merge() -> tuple[str | None, dict, dict]:
-        source, original = common.read_settings(settings_path)
-        data = _updated_settings_data(
+    def merge(original: dict) -> dict:
+        return _updated_settings_data(
             original,
             managed,
             removed_hook_substrings,
@@ -331,16 +350,21 @@ def update_claude_settings(
             stale_labeled_list_paths,
             strip_model_auto_compact_window=strip_model_auto_compact_window,
         )
-        return source, original, data
 
     short = log_format.home_short(settings_path)
-    source, original, data = read_and_merge()
+    try:
+        source, original = common.read_settings(settings_path)
+    except OSError as error:
+        raise _ReadError(str(error)) from error
+    data = merge(original)
     if not common.json_values_equal(original, data):
         try:
-            source, original, data = read_and_merge()
-        except OSError, ValueError:
-            return None
-    _warn_orphan_dotfiles_hook_commands(data, managed_path)
+            if common.read_settings_text(settings_path, newline="") != source:
+                source, original = common.read_settings(settings_path)
+                data = merge(original)
+        except (OSError, ValueError) as error:
+            raise _ReadError(str(error)) from error
+    _warn_orphan_dotfiles_hook_commands(data, managed, managed_path, overrides or [])
     if common.json_values_equal(original, data):
         logger.info(log_format.format_status(short, "変更なし"))
         return False
@@ -640,21 +664,15 @@ def _strip_stale_labeled_list_items(data: dict, managed: dict, paths: tuple[str,
         ]
 
 
-def _warn_orphan_dotfiles_hook_commands(settings: dict, managed_path: Path) -> None:
+def _warn_orphan_dotfiles_hook_commands(settings: dict, managed: dict, managed_path: Path, overrides: list[Path]) -> None:
     managed_commands: set[str] = set()
-
-    base_json = json.loads(managed_path.read_text(encoding="utf-8"))
-    _collect_hook_commands(base_json, managed_commands)
-
-    posix_path = managed_path.with_suffix(".posix.json")
-    if posix_path.exists():
-        posix_json = json.loads(posix_path.read_text(encoding="utf-8"))
-        _collect_hook_commands(posix_json, managed_commands)
-
-    win32_path = managed_path.with_suffix(".win32.json")
-    if win32_path.exists():
-        win32_json = json.loads(win32_path.read_text(encoding="utf-8"))
-        _collect_hook_commands(win32_json, managed_commands)
+    _collect_hook_commands(managed, managed_commands)
+    for suffix in (".posix.json", ".win32.json"):
+        path = managed_path.with_suffix(suffix)
+        if path not in overrides and path.exists():
+            _collect_hook_commands(
+                effective_managed_settings(json.loads(path.read_text(encoding="utf-8")), []), managed_commands
+            )
 
     settings_hooks = settings.get("hooks")
     if not isinstance(settings_hooks, dict):

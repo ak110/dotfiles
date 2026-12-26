@@ -387,6 +387,8 @@ class TestJsoncCommentPreservation:
         _save_after_read(monkeypatch, path, latest)
         outcome = mod.run()
         assert (outcome.failure is None) == (expected is not None)
+        if expected is None:
+            assert outcome.failure and "読み込みに失敗" in outcome.failure
         assert path.read_bytes() == (latest if expected is None else expected).encode()
 
     @pytest.mark.parametrize("platform", ["linux", "win32"])
@@ -609,3 +611,26 @@ def test_claude_code_mode_false_sets_env_zero(tmp_path: Path, monkeypatch: pytes
     assert outcome.failure is None
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["env"]["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] == "0"
+
+
+def test_managed_home_hook_is_merged_once_without_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    command = "__HOME__/dotfiles/scripts/run.py"
+    managed = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": command}]}]}}
+    path = _setup_run_paths(tmp_path, monkeypatch, managed)
+    read = common.read_settings
+    reads: list[Path] = []
+
+    def track(file: Path) -> tuple[str | None, dict]:
+        reads.append(file)
+        return read(file)
+
+    monkeypatch.setattr(common, "read_settings", track)
+    assert mod.run().changed
+    assert reads.count(path) == 1
+    assert (
+        json.loads(path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        == f"{Path.home().as_posix()}/dotfiles/scripts/run.py"
+    )
+    assert "配布原本に存在しない" not in caplog.text

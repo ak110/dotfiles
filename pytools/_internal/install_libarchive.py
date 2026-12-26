@@ -40,6 +40,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     が未設定の環境でも正しく動作させるためのワークアラウンドである。 pyfltr: allow-comment(外部制約)
     """
     changed = False
+    env_changed = False
     if _is_loadable():
         logger.info(log_format.format_status("libarchive", f"既に利用可能 ({_INSTALL_DIR})"))
     else:
@@ -68,7 +69,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             )
             return post_apply_outcome.PostApplyOutcome()
         try:
-            winutils.append_user_path(str(_INSTALL_DIR))
+            env_changed = winutils.append_user_path(str(_INSTALL_DIR))
         except OSError as e:
             return post_apply_outcome.PostApplyOutcome(
                 failure=f"ユーザー PATH への登録に失敗: {e}",
@@ -78,7 +79,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         changed = True
     try:
         if _persist_libarchive_env_var():
-            changed = True
+            env_changed = True
     except OSError as e:
         return post_apply_outcome.PostApplyOutcome(
             changed=changed,
@@ -88,7 +89,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 "update-dotfilesを再実行してください。"
             ),
         )
-    return post_apply_outcome.PostApplyOutcome(changed=changed)
+    finally:
+        if env_changed:
+            winutils.broadcast_environment_change()
+    return post_apply_outcome.PostApplyOutcome(changed=changed or env_changed)
 
 
 def _download_dlls() -> bool:
@@ -196,7 +200,8 @@ def _extract_dlls(pkg_data: bytes) -> None:
             stream = tar.extractfile(source)
             assert stream is not None
             with stream:
-                (_INSTALL_DIR / dll_name).write_bytes(stream.read())
+                if not common.atomic_write_bytes(_INSTALL_DIR / dll_name, stream.read()):
+                    raise OSError(f"DLLの配置に失敗: {_INSTALL_DIR / dll_name}")
 
 
 def _resolve_dll_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> tarfile.TarInfo:

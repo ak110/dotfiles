@@ -31,6 +31,7 @@ _REAL_RESTART = setup_media_remote._restart
 @pytest.fixture(name="windows_stheno")
 def _windows_stheno(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
 
+    tmp_path = tmp_path / "ユーザー"
     monkeypatch.setattr(setup_media_remote, "_restart", lambda _vbs, _exe: None)
     monkeypatch.setattr(setup_media_remote.pathlib.Path, "home", lambda: tmp_path)
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
@@ -111,8 +112,8 @@ def test_creates_shortcut_and_vbs_when_missing(
     assert vbs_path.is_file()
     assert vbs_path.read_text(encoding="utf-8") == _expected_vbs(exe_path)
 
-    cmd_strings = [" ".join(c) for c in calls]
-    save_scripts = [s for s in cmd_strings if "Save()" in s]
+    cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
+    save_scripts = [s for s in cmd_strings if "$s.Save()" in s]
     assert save_scripts
     assert any(setup_media_remote.LNK_NAME in s for s in save_scripts)
     assert any(setup_media_remote.WSCRIPT_PATH in s for s in save_scripts)
@@ -134,8 +135,8 @@ def test_create_shortcut_failure_returns_false(
         _make_static_fake(calls, _ok(returncode=1)),
     )
     assert setup_media_remote.run().changed is False
-    cmd_strings = [" ".join(c) for c in calls]
-    assert any("Save()" in s for s in cmd_strings)
+    cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
+    assert any("$s.Save()" in s for s in cmd_strings)
 
 
 def test_idempotent_when_vbs_and_lnk_match(
@@ -160,8 +161,9 @@ def test_idempotent_when_vbs_and_lnk_match(
         ),
     )
     assert setup_media_remote.run().changed is False
-    cmd_strings = [" ".join(c) for c in calls]
-    assert not any("Save()" in s for s in cmd_strings)
+    cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
+    assert len(cmd_strings) == 1 and "OutputEncoding" in cmd_strings[0]
+    assert not any("$s.Save()" in s for s in cmd_strings)
 
 
 def test_existing_pythonw_lnk_is_overwritten(
@@ -186,13 +188,15 @@ def test_existing_pythonw_lnk_is_overwritten(
     )
     assert setup_media_remote.run().changed is True
     assert vbs_path.is_file()
-    cmd_strings = [" ".join(c) for c in calls]
-    save_scripts = [s for s in cmd_strings if "Save()" in s]
+    cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
+    save_scripts = [s for s in cmd_strings if "$s.Save()" in s]
     assert save_scripts
     assert any(setup_media_remote.WSCRIPT_PATH in s for s in save_scripts)
 
 
+@pytest.mark.parametrize("blocked", [True, False])
 def test_non_stheno_removes_existing_lnk_and_vbs(
+    blocked: bool,
     startup_dir: pathlib.Path,
     vbs_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -208,9 +212,23 @@ def test_non_stheno_removes_existing_lnk_and_vbs(
         "run_subprocess",
         _make_static_fake(calls),
     )
-    assert setup_media_remote.run().changed is True
-    assert not lnk.is_file()
-    assert not vbs_path.is_file()
+    if blocked:
+        unlink = pathlib.Path.unlink
+
+        def remove(path: pathlib.Path, missing_ok: bool = False) -> None:
+            if path == vbs_path:
+                raise PermissionError("busy")
+            unlink(path, missing_ok=missing_ok)
+
+        monkeypatch.setattr(pathlib.Path, "unlink", remove)
+
+    outcome = setup_media_remote.run()
+    assert outcome.changed and not lnk.is_file()
+    assert vbs_path.is_file() is blocked
+    if blocked:
+        assert outcome.failure and str(vbs_path) in outcome.failure
+    else:
+        assert outcome.failure is None
     assert not calls
 
 
@@ -280,7 +298,7 @@ def test_restart_after_reinstall_and_symptomatic_restart(
         _mark_stopped()
     monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, reinstall)
     monkeypatch.setattr(setup_media_remote.common, "run_subprocess", _make_static_fake([]))
-    monkeypatch.setattr(setup_media_remote, "_is_up_to_date", lambda _lnk, _vbs: True)
+    monkeypatch.setattr(setup_media_remote.windows_shortcut, "ensure", lambda *_args, **_kwargs: False)
     killed: list[int] = []
     processes = [
         _FakeProcess(1, str(exe_path).upper(), [str(exe_path), "serve"], killed),
@@ -435,7 +453,7 @@ def test_restart_waits_for_slow_interactive_start(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
     monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, "")
     monkeypatch.setattr(setup_media_remote.psutil, "process_iter", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(setup_media_remote, "_is_up_to_date", lambda _lnk, _vbs: True)
+    monkeypatch.setattr(setup_media_remote.windows_shortcut, "ensure", lambda *_args, **_kwargs: False)
 
     def delayed_start(command: list[str], *, timeout: float, tag: str) -> subprocess.CompletedProcess[str] | None:
         assert command[0] == "powershell" and tag == "media-remote"
@@ -464,7 +482,7 @@ def test_interactive_restart_failure_is_not_reported_as_restored(monkeypatch: py
     monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
     monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, "")
     monkeypatch.setattr(setup_media_remote.psutil, "process_iter", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(setup_media_remote, "_is_up_to_date", lambda _lnk, _vbs: True)
+    monkeypatch.setattr(setup_media_remote.windows_shortcut, "ensure", lambda *_args, **_kwargs: False)
     failure = None if unavailable else subprocess.CompletedProcess([], 23, "task failed", "interactive session unavailable")
 
     def failed_start(_command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
@@ -474,7 +492,7 @@ def test_interactive_restart_failure_is_not_reported_as_restored(monkeypatch: py
 
     outcome = setup_media_remote.run()
 
-    assert outcome.failure is not None
+    assert outcome.failure is not None and outcome.changed
     assert setup_media_remote.stopped_marker().exists()
     assert outcome.next_action and "update-dotfiles" in outcome.next_action
     if unavailable:
@@ -496,7 +514,7 @@ def test_symptomatic_restart_selects_and_stops_current_generation(
     monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
     monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, "")
     monkeypatch.setattr(setup_media_remote.common, "run_subprocess", _make_static_fake([]))
-    monkeypatch.setattr(setup_media_remote, "_is_up_to_date", lambda _lnk, _vbs: True)
+    monkeypatch.setattr(setup_media_remote.windows_shortcut, "ensure", lambda *_args, **_kwargs: False)
     child_command = [sys.executable, "-c", "import time; time.sleep(60)"] + ([str(exe_path)] if current_target else [])
     with subprocess.Popen(child_command) as child:
         try:
@@ -594,7 +612,8 @@ def test_resume_checks_interactive_process_not_temporary_task(
     monkeypatch.setattr(setup_media_remote, "_stop_running", lambda _: events.append("stop"))
     monkeypatch.setattr(setup_media_remote, "_cleanup_stale_tasks", lambda _: None)
 
-    def run_script(script: str, *, timeout: float) -> subprocess.CompletedProcess[str]:
+    def run_script(script: str, *, tag: str, timeout: float) -> subprocess.CompletedProcess[str]:
+        assert tag == "media-remote"
         script = script.replace(
             "[System.Security.Principal.WindowsIdentity]::GetCurrent()",
             "[pscustomobject]@{User=@{Value='me'};Name='test'}",
@@ -610,7 +629,7 @@ def test_resume_checks_interactive_process_not_temporary_task(
         events.extend(result.stdout.splitlines())
         return result
 
-    monkeypatch.setattr(setup_media_remote, "_run_powershell", run_script)
+    monkeypatch.setattr(setup_media_remote.windows_shortcut, "run_powershell", run_script)
     if mode == "early_exit":
         with pytest.raises(OSError, match="no matching process"):
             setup_media_remote.resume_stopped()
@@ -629,3 +648,33 @@ def test_resume_on_other_hosts_only_clears_marker(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(setup_media_remote, "_start", lambda *_args: pytest.fail("起動しない"))
     assert not setup_media_remote.resume_stopped()
     assert not marker.exists()
+
+
+@pytest.mark.usefixtures("startup_dir")
+def test_repairs_invalid_vbs_even_when_link_creation_fails(
+    vbs_path: pathlib.Path, exe_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vbs_path.parent.mkdir(parents=True)
+    vbs_path.write_bytes(b"\xff")
+    monkeypatch.setattr(setup_media_remote.common, "run_subprocess", _make_static_fake([], _ok(returncode=1)))
+    outcome = setup_media_remote.run()
+    assert outcome.changed and outcome.failure and "ショートカット" in outcome.failure
+    assert vbs_path.read_text(encoding="utf-8") == _expected_vbs(exe_path)
+
+
+@pytest.mark.usefixtures("startup_dir")
+def test_vbs_replacement_failure_stops_before_shortcut(monkeypatch: pytest.MonkeyPatch, vbs_path: pathlib.Path) -> None:
+    monkeypatch.setattr(setup_media_remote.common, "atomic_write_text", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(setup_media_remote.common, "run_subprocess", lambda *_args, **_kwargs: pytest.fail("起動した"))
+    outcome = setup_media_remote.run()
+    assert not outcome.changed and outcome.failure and str(vbs_path) in outcome.failure
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="IShellLinkWで非ASCIIの引数を往復させる")
+@pytest.mark.usefixtures("startup_dir")
+def test_windows_startup_link_round_trip() -> None:
+    first = setup_media_remote.run()
+    assert first.changed and first.failure is None
+    second = setup_media_remote.run()
+    assert not second.changed and second.failure is None

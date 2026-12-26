@@ -324,23 +324,23 @@ def test_run_installs_with_preferred_powershell_on_windows(monkeypatch, tmp_path
 
 
 @pytest.mark.parametrize(
-    ("executables", "expectation", "expected_command", "expected_requests"),
+    ("executables", "encoding", "expected_command", "expected_requests"),
     [
         (
             {"pwsh": "/tools/pwsh", "powershell": "/tools/powershell"},
-            contextlib.nullcontext(),
+            "utf-8",
             ["/tools/pwsh"],
             1,
         ),
         (
             {"powershell": "/tools/powershell"},
-            contextlib.nullcontext(),
+            "cp932",
             ["/tools/powershell"],
             1,
         ),
         (
             {},
-            pytest.raises(RuntimeError, match="PowerShellが見つからない"),
+            None,
             [],
             0,
         ),
@@ -350,7 +350,8 @@ def test_run_selects_available_powershell(
     monkeypatch,
     tmp_path: Path,
     executables: dict[str, str],
-    expectation,
+    encoding: str | None,
+    caplog: pytest.LogCaptureFixture,
     expected_command: list[str],
     expected_requests: int,
 ) -> None:
@@ -369,8 +370,15 @@ def test_run_selects_available_powershell(
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
-    with expectation, _make_client(requests) as client:
-        setup_codex_cli.update(client)
+    monkeypatch.setattr(setup_codex_cli.setup_cli_common.locale, "getpreferredencoding", lambda _: "cp932")
+    with _make_client(requests) as client:
+        outcome = setup_codex_cli.update(client)
+
+    if encoding is None:
+        assert not outcome.changed and outcome.failure is None
+        assert "PowerShellが見つからない" in caplog.text
+    else:
+        assert calls[0][1]["encoding"] == encoding
 
     assert [command[0] for command, _ in calls[:1]] == expected_command
     assert len(requests) == expected_requests
@@ -611,3 +619,19 @@ def test_public_install_preserves_unmanaged_files(monkeypatch: pytest.MonkeyPatc
         assert outcome.failure is None
     assert protected.read_text(encoding="utf-8") == "unmanaged"
     assert not protected.is_symlink()
+
+
+def test_windows_certificate_failure_guides_repair(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _isolate(monkeypatch, tmp_path, "win32")
+
+    def fail(_client: httpx.Client, _url: str, *, timeout: float) -> httpx.Response:
+        del timeout
+        raise httpx.ConnectError("CERTIFICATE_VERIFY_FAILED")
+
+    monkeypatch.setattr(setup_codex_cli.setup_cli_common.http_retry, "get", fail)
+    with _make_client() as client:
+        outcome = setup_codex_cli.update(client)
+    assert not outcome.changed and outcome.failure is None
+    assert "SSL_CERT_FILE/SSL_CERT_DIR" in caplog.text

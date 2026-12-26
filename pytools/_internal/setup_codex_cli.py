@@ -1,4 +1,3 @@
-import contextlib
 import json
 import logging
 import os
@@ -6,7 +5,6 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from agent_toolkit._common import dotfiles_mode
@@ -16,7 +14,6 @@ lazy from agent_toolkit._atk.loop_state import service as loop_service
 from pytools._internal import (
     codex_runtime,
     common,
-    http_retry,
     log_format,
     post_apply_outcome,
     prune_codex_packages,
@@ -26,7 +23,6 @@ from pytools._internal import (
 logger = logging.getLogger(__name__)
 
 _PACKAGE = "@openai/codex"
-_HTTP_TIMEOUT = 30.0
 _COMMAND_TIMEOUT = 300.0
 _ADMIN_SKILLS = Path("/etc/codex/skills")
 
@@ -70,12 +66,6 @@ def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome
         return post_apply_outcome.PostApplyOutcome()
     result = _run_installer(client)
     if result is None or result.returncode != 0:
-        logger.warning(
-            log_format.format_status(
-                "codex",
-                f"導入または更新に失敗: {common.format_cli_error(result)}。`update-dotfiles`を再実行する",
-            ),
-        )
         return post_apply_outcome.PostApplyOutcome()
     launcher = codex_runtime.find_standalone_launcher()
     if launcher is None:
@@ -156,54 +146,26 @@ def _report_missing_admin_skills() -> None:
 
 
 def _run_installer(client: httpx.Client | None) -> subprocess.CompletedProcess[str] | None:
-    windows = sys.platform == "win32"
-    executable = setup_cli_common.find_powershell() if windows else "sh"
-    suffix = ".ps1" if sys.platform == "win32" else ".sh"
-    url = "https://chatgpt.com/codex/install.ps1" if sys.platform == "win32" else "https://chatgpt.com/codex/install.sh"
-    temp_path: Path | None = None
-    with contextlib.ExitStack() as resources:
-        try:
-            active_client = (
-                client
-                if client is not None
-                else resources.enter_context(
-                    httpx.Client(
-                        timeout=_HTTP_TIMEOUT,
-                        follow_redirects=True,
-                        verify=setup_cli_common.installer_ssl_verify(windows=windows),
-                    )
-                )
-            )
-            response = http_retry.get(active_client, url, timeout=_HTTP_TIMEOUT)
-            with tempfile.NamedTemporaryFile(mode="wb", suffix=suffix, delete=False) as temp:
-                temp_path = Path(temp.name)
-                temp.write(response.content)
-            command = (
-                [executable, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(temp_path)]
-                if sys.platform == "win32"
-                else [executable, str(temp_path)]
-            )
-            env_overrides = {"CODEX_NON_INTERACTIVE": "1"}
-            if sys.platform != "win32":
-                env_overrides["PATH"] = _installer_path()
-            return common.run_subprocess(
-                command,
-                timeout=_COMMAND_TIMEOUT,
-                tag="codex",
-                env_overrides=env_overrides,
-            )
-        except (httpx.HTTPError, OSError) as error:
-            logger.warning(
-                log_format.format_status(
-                    "codex",
-                    f"公式インストーラーの取得に失敗: {error}。`update-dotfiles`を再実行する",
-                ),
-            )
-            return None
-        finally:
-            if temp_path is not None:
-                with contextlib.suppress(OSError):
-                    temp_path.unlink()
+    env_overrides = {"CODEX_NON_INTERACTIVE": "1"}
+    if sys.platform != "win32":
+        env_overrides["PATH"] = _installer_path()
+    result, reason = setup_cli_common.run_official_installer(
+        client,
+        posix_url="https://chatgpt.com/codex/install.sh",
+        windows_url="https://chatgpt.com/codex/install.ps1",
+        posix_shell="sh",
+        tag="codex",
+        timeout=_COMMAND_TIMEOUT,
+        env_overrides=env_overrides,
+    )
+    if result is None or result.returncode != 0:
+        logger.warning(
+            log_format.format_status(
+                "codex",
+                f"導入または更新に失敗: {reason or common.format_cli_error(result)}。`update-dotfiles`を再実行する",
+            ),
+        )
+    return result
 
 
 def _installer_path() -> str:

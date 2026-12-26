@@ -190,6 +190,7 @@ def test_basics_standalone_keeps_full_body_and_namespace(source: Path) -> None:
     assert len(entry.encode()) <= 24_000
     metadata, expected_body = original[4:].split("\n---\n", 1)
     assert entry.startswith(f"---\n{metadata}\n---\n")
+    assert "Codex" not in entry and "セル" not in entry
     assert body == expected_body
     assert str(target / "skills/bugfix/references/antigravity-full-instructions.md") in entry
     assert str(target / "skills/bugfix") in entry

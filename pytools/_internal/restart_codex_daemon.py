@@ -1,13 +1,11 @@
 import json
 import logging
-import os
-import shutil
 import time
 
 import psutil
 from agent_toolkit._common import json_lines
 
-from pytools._internal import codex_daemon_clients, codex_plugin_cache, codex_runtime, common, post_apply_outcome
+from pytools._internal import claude_common, codex_daemon_clients, codex_plugin_cache, codex_runtime, common, post_apply_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -17,15 +15,14 @@ _COMMAND_TIMEOUT = 720.0
 # 更新の段の上限（830秒）の中に収める。作業がない時だけ始めるため、停止の既定の猶予60秒と起動30秒を見込む。
 # pyfltr: allow-comment(判断の理由)
 _UPDATE_TIMEOUT = 120.0
-_PLUGIN_MARKETPLACE = "ak110-dotfiles"
 
 
 def restart(timeout: float = _COMMAND_TIMEOUT) -> str | None:
-    codex = shutil.which("codex")
+    codex = common.resolve_executable("codex")
     if codex is None:
         return "再起動の失敗: codexが見つからない。PATHを確認して再実行する。"
     result = common.run_subprocess(
-        [codex, "app-server", "daemon", "restart"],
+        [str(codex), "app-server", "daemon", "restart"],
         timeout=timeout,
         tag="codex",
         env=codex_runtime.shared_daemon_environment(),
@@ -85,12 +82,14 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _plugins_installed_at() -> float | None:
-    return codex_plugin_cache.last_installed_at(codex_runtime.codex_home() / "plugins" / "cache" / _PLUGIN_MARKETPLACE)
+    return codex_plugin_cache.last_installed_at(
+        codex_runtime.codex_home() / "plugins" / "cache" / claude_common.MARKETPLACE_NAME
+    )
 
 
 def _out_of_time() -> bool:
-    deadline = os.environ.get("UPDATE_DOTFILES_STAGE_DEADLINE")
-    return deadline is not None and float(deadline) - time.time() < _UPDATE_TIMEOUT
+    deadline = common.update_stage_deadline()
+    return deadline is not None and deadline - time.time() < _UPDATE_TIMEOUT
 
 
 def _reason(judgement: codex_daemon_clients.Judgement) -> str:
