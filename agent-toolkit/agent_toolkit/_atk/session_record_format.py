@@ -39,11 +39,7 @@ def claude_session_records(claude_home: pathlib.Path) -> Iterator[pathlib.Path]:
     if not projects.is_dir():
         return
     for project_dir in projects.iterdir():
-        if not project_dir.is_dir():
-            continue
-        for path in project_dir.glob(f"*{RECORD_SUFFIX}"):
-            if path.is_file():
-                yield path
+        yield from _record_paths.record_files(project_dir)
 
 
 def codex_session_records(codex_home: pathlib.Path) -> Iterator[pathlib.Path]:

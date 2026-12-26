@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+import typing
 
 import pytest
 
 from agent_toolkit._atk import config_screen, usage_refresh
+from agent_toolkit._atk.serve import retained
 from agent_toolkit._testing.serve_browser_harness_support import _isolate_screen_server
 from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
@@ -73,3 +75,50 @@ async def test_initial_read_uses_preloaded_or_inflight_local_sample(
             await page.locator(selector).first.wait_for(state="attached", timeout=6000)
         finally:
             resume.set()
+
+
+@pytest.mark.parametrize(
+    ("screen", "wanted"),
+    [("agents", None), ("usage", "budget"), ("process-loop", "loop-status"), ("settings", "local-settings")],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_only_the_shown_screen_reads_beside_the_first_agents_listing(browser, tmp_path, monkeypatch, screen, wanted):
+    _isolate_screen_server(tmp_path, monkeypatch)
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **kwargs: [])
+    monkeypatch.setattr(retained, "_FOREMOST_LIMIT_SECONDS", 600.0)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    app = _browser_app(tmp_path, plans, agent_listing=list)
+    store = retained.for_app(app)
+    listed = asyncio.Event()
+    started: dict[str, asyncio.Event] = {}
+
+    def recorded(kind: str, read: retained.Reader) -> retained.Reader:
+        begun = started[kind] = asyncio.Event()
+
+        async def run(host: str) -> typing.Any:
+            begun.set()
+            if kind == "local-agents":
+                await listed.wait()
+            return await read(host)
+
+        return run
+
+    for kind, (read, interval, hosts) in list(store.sources.items()):
+        store.sources[kind] = recorded(kind, read), interval, hosts
+    async with _serve(app, browser) as (_, page, port):
+        try:
+            asked = [
+                asyncio.create_task(page.wait_for_event(event, lambda request, path=path: path in request.url))
+                for event, path in (("request", "/api/usage"), ("requestfinished", "/api/process-loop/status"))
+            ]
+            await page.goto(f"http://127.0.0.1:{port}/{screen}")
+            await asyncio.gather(*asked)
+            if wanted:
+                await started[wanted].wait()
+            heavy = {kind for kind in ("budget", "loop-repositories") if started[kind].is_set()}
+            assert heavy <= {"usage": {"budget"}, "process-loop": {"loop-repositories"}}.get(screen, set())
+            assert not listed.is_set()
+        finally:
+            listed.set()
+        await asyncio.gather(*(started[kind].wait() for kind in ("budget", "loop-status")))

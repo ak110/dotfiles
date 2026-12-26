@@ -9,7 +9,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import orchestrator_status, repository_counts
+from agent_toolkit._atk.loop import orchestrator_status, repository_counts, scheduled_release
 from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._testing import wi_entry_files
@@ -79,6 +79,10 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(stamp).to_be_hidden()
 
 
+def _iso(day: int, hour: int) -> str:
+    return scheduled_release._iso(datetime.datetime(2026, 12, day, hour).timestamp())
+
+
 @pytest.mark.cpu_limit(1.0, reason="3幅の概要を描画し、履歴と介入をキーボードで切り替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_overview_shows_the_latest_report_and_keeps_history_separate(
@@ -88,7 +92,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
     history = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "report-history.json"
     history.parent.mkdir(parents=True, exist_ok=True)
     history.with_name("scheduled-releases.json").write_text(
-        json.dumps({"cut": {"slot": "03:00", "cutoff": "02:00", "status": "未処理（公開担当の終了待ち）"}}),
+        json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "未処理（公開担当の終了待ち）"}}),
         encoding="utf-8",
     )
     filename = "20261212-192036-001.md"
@@ -118,13 +122,15 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(notice).to_contain_text("まだ報告はありません")
         summary = page.locator("#scheduled-releases summary")
         await summary.press("Enter")
-        await expect(page.locator("#scheduled-releases p")).to_contain_text("03:00便（締切 02:00）: 未処理")
+        await expect(page.locator("#scheduled-releases p")).to_contain_text(
+            "2026-12-01 03:00便（締切 2026-12-01 02:00）: 未処理"
+        )
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "release.png")
         await page.clock.fast_forward(11_000)
         await expect(summary).to_be_focused()
         history.with_name("scheduled-releases.json").write_text(
-            json.dumps({"cut": {"slot": "03:00", "cutoff": "02:00", "status": "公開済み"}}), encoding="utf-8"
+            json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "公開済み"}}), encoding="utf-8"
         )
         await page.clock.fast_forward(11_000)
         await expect(page.locator("#scheduled-releases p")).to_contain_text("公開済み")

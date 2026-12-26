@@ -66,6 +66,16 @@ class Connection:
             raise DelegateBackendError(message.replace(self.key, "[REDACTED]")) from None
 
 
+def start_order(model: str | None) -> tuple[config_resolution.ConnectionKind, ...]:
+    return _without_exhausted_subscription(model, config_resolution.agy_payments(model))
+
+
+def _without_exhausted_subscription[K: str](model: str | None, kinds: tuple[K, ...]) -> tuple[K, ...]:
+    if len(kinds) > 1 and antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
+        return tuple(kind for kind in kinds if kind != "subscription")
+    return kinds
+
+
 def acquire(
     resources: contextlib.AsyncExitStack, model: str | None, conversation_id: str | None, previous: str | None, seq: int
 ) -> Connection | None:
@@ -75,11 +85,11 @@ def acquire(
             previous = info.gemini_connection if info else None
         if previous is None:
             return None
-        kinds = (previous, *(kind for kind in config_resolution.agy_payments(model) if kind != previous))
+        kinds = _without_exhausted_subscription(
+            model, (previous, *(kind for kind in config_resolution.agy_payments(model) if kind != previous))
+        )
     else:
-        kinds = config_resolution.agy_payments(model)
-    if len(kinds) > 1 and antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
-        kinds = tuple(kind for kind in kinds if kind != "subscription")
+        kinds = start_order(model)
     refusal = StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_engine")
     for kind in kinds:
         if kind == "subscription":

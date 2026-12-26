@@ -10,10 +10,11 @@ import typing
 
 import playwright.async_api
 import pytest
+import quart
 
 from agent_toolkit._atk.loop import runner
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote, runtime
+from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote, retained, runtime
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
@@ -140,7 +141,9 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(section).to_be_visible()
         await expect(page.locator("#process-loop-drain-result")).to_contain_text("終了待ちにしました")
         status = page.locator("#process-loop-status")
-        await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 確認中。待っている理由: 残る仕事の確認中")
+        await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 確認中")
+        reasons = page.get_by_role("list", name="待っている理由").get_by_role("listitem")
+        await expect(reasons).to_have_text(["残る仕事の確認中"])
         await expect(button).to_have_text("受け付けを再開")
 
         state_path = runner.root() / "state.json"
@@ -156,7 +159,8 @@ async def test_drain_is_confirmed_shown_and_resumed(
             "own": [],
         }
         state_path.write_text(json.dumps({**state, "drain": observed}), encoding="utf-8")
-        await expect(_summary_value(status, "終了待ち")).to_contain_text("残りの担当 2件", timeout=15_000)
+        await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 2件・理由 1件", timeout=15_000)
+        await expect(reasons).to_have_text(["動いている担当: レーン1、監査役"])
         await _shot(page, "waiting-1280")
         await page.set_viewport_size({"width": 320, "height": 640})
         await expect(_summary_value(status, "終了待ち")).to_be_visible()
@@ -166,6 +170,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(page.locator("#process-loop-drain-result")).to_contain_text("受け付けを再開しました")
         await expect(button).to_have_text("受け付けを止めて、終わったら停止")
         await expect(status.locator("dt", has_text="終了待ち")).to_have_count(0)
+        await expect(reasons).to_have_count(0)
         assert cli.calls == ["--drain", "--drain", "--resume"]
 
 
@@ -253,3 +258,67 @@ async def test_confirmed_place_that_stopped_is_not_replaced_by_another(
         await page.locator("#process-loop-drain-submit").click()
         await expect(page.locator("#process-loop-drain-alert")).to_contain_text("farを終了待ちにできませんでした")
         assert cli.calls == [] and drain.read(runner.root()) is None
+
+
+@pytest.mark.cpu_limit(2.0, reason="場所の数と理由の数を変え、2つの幅で状況の欄を描く")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_waiting_reasons_leave_the_status_as_low_as_a_single_reason(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    waiting: list[str] = []
+    places = [RunningPlace("", "aki@serve")]
+
+    async def running_places(*_args: object) -> tuple[RunningPlace, ...]:
+        return tuple(places)
+
+    async def read(*_args: object) -> dict[str, typing.Any]:
+        return {"events": [], "before": None, "reports": [], "kept": [], "lane_reason_state": "none"}
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    monkeypatch.setattr(drain, "view", lambda *_args: {"at": 1.0, "workers": 4, "waiting": waiting} if waiting else None)
+    many = ["動いている担当: lane-51-exec、lane-52-exec、lane-53-exec、監査役"]
+    many += [f"処理中のWI: 20261226-1924{number:02}-{number:03}.md" for number in range(25)]
+    expect = playwright.async_api.expect
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(quart.Quart, app))
+    async with _serve(app, browser) as (_context, page, port):
+        status = page.locator("#process-loop-status")
+        reasons = page.get_by_role("list", name="待っている理由").get_by_role("listitem")
+        for count in (1, 2):
+            places[1:] = [RunningPlace("far", "eco@far")][: count - 1]
+            heights: dict[tuple[int, int], float] = {}
+            for shown in ([], many[:1], many):
+                waiting[:] = shown
+                for kind in ("loop-host", "loop-status"):
+                    store.request(kind, invalidate=True)
+                    await store.get(kind).ready.wait()
+                await page.set_viewport_size({"width": 390, "height": 844})
+                await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=intervene")
+                await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中")
+                await expect(page.locator("#process-loop-place")).to_be_visible(visible=count > 1)
+                await expect(reasons).to_have_text(shown)
+                await expect(reasons.get_by_role("link")).to_have_count(sum("WI:" in text for text in shown))
+                if shown:
+                    await reasons.last.scroll_into_view_if_needed()
+                    await expect(reasons.last).to_be_in_viewport(ratio=1)
+                    await _shot(page, f"reasons-{count}-{len(shown)}-intervene")
+                await page.get_by_role("tab", name="概要").click()
+                for width, height in ((390, 844), (320, 640), (1280, 800)):
+                    await page.set_viewport_size({"width": width, "height": height})
+                    heights[width, len(shown)] = await measure(status, "el => el.getBoundingClientRect().height")
+                    await _shot(page, f"reasons-{count}-{len(shown)}-{width}")
+            for width in (390, 320, 1280):
+                assert heights[width, len(many)] == heights[width, 1], heights
+                assert heights[width, 1] - heights[width, 0] < 70, heights
+
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await page.get_by_role("tab", name="介入・停止").click()
+        link = reasons.get_by_role("link", name=many[20].removeprefix("処理中のWI: "))
+        await link.focus()
+        waiting[:] = many[:5] + many[6:]
+        store.request("loop-status")
+        await expect(reasons).to_have_text(waiting, timeout=15_000)
+        await expect(link).to_be_focused()
