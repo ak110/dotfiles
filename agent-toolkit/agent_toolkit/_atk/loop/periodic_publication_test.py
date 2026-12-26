@@ -26,6 +26,7 @@ from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     _worktree,
 )
 from agent_toolkit._common import agents_db, session_registry, state_paths
+from agent_toolkit._git import command
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.process_loop_snapshot_support import git
 
@@ -130,6 +131,20 @@ def test_missing_worktrees_do_not_hide_other_publication_work(
     assert "github.com/example/unconfigured" in result.text and "github.com/example/configured" in result.text
     assert f"{REPO}:develop 1件" in result.text and "lane-1" in result.text
     assert result.subject is None
+
+
+def test_losing_a_worktree_during_inspection_is_not_an_unconfigured_upstream(
+    worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = command.run
+
+    def move_before_counting(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "rev-list" in args:
+            worktree.rename(worktree.with_name("moved"))
+        return run(args, **kwargs)
+
+    monkeypatch.setattr(command, "run", move_before_counting)
+    assert periodic_commands.unpublished_refs() == ([], {f"{REPO}:develop": True})
 
 
 @pytest.mark.parametrize("held", [False, True])

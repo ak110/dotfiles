@@ -162,8 +162,12 @@ def _running_publishers(context: Context, report: _Report) -> list[publication_w
     return publication_workers.running(children.json_output(result)["sessions"])
 
 
+def _query_git(worktree: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return git.run(["-C", str(worktree), *args], capture_output=True, text=True, timeout=_QUERY_SECONDS)
+
+
 def _git_text(worktree: pathlib.Path, *args: str) -> str | None:
-    result = git.run(["-C", str(worktree), *args], capture_output=True, text=True, timeout=_QUERY_SECONDS)
+    result = _query_git(worktree, *args)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -192,13 +196,15 @@ def unpublished_refs() -> tuple[list[tuple[str, str]], dict[str, bool]]:
 def _ahead_refs(published: dict[str, tuple[pathlib.Path, str]], unknown: dict[str, bool]) -> list[tuple[str, str]]:
     ahead_refs: list[tuple[str, str]] = []
     for name, (worktree, branch) in published.items():
-        if _git_text(worktree, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}") is None:
-            if not worktree.is_dir():
+        head = _query_git(worktree, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+        if head.returncode:
+            if head.returncode != 1:
                 unknown[name] = True
             continue
         ahead = _git_text(worktree, "rev-list", "--count", f"{branch}@{{upstream}}..{branch}")
         if ahead is None:
-            unknown[name] = _git_text(worktree, "config", "--get", f"branch.{branch}.merge") is not None
+            upstream = _query_git(worktree, "config", "--get", f"branch.{branch}.merge")
+            unknown[name] = upstream.returncode != 1
         elif ahead != "0":
             ahead_refs.append((name, ahead))
     return ahead_refs
