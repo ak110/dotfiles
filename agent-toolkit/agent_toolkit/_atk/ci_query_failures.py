@@ -5,8 +5,9 @@ import re
 
 RATE_LIMIT_NEXT_ACTION = (
     "GitHubのAPIの利用制限で照会を断られている（認証の誤りではない）。"
-    "`gh api rate_limit --jq '.resources.core|{remaining, reset: (.reset|todate)}'`で残りの回数と制限が解ける時刻（UTC）を見て、"
-    "解けた後に同じ引数で再実行する。残りがあるのに断られる時は、短い時間に照会が集中したための制限なので、数分空ける"
+    "`gh api -i user`を1回だけ実行し、応答のヘッダーの`X-Ratelimit-Remaining`（残り）と`X-Ratelimit-Reset`（解ける時刻。UNIX時刻）を見て、"
+    "解けた後に同じ引数で再実行する（`gh api rate_limit`は、断られている枠と違う値を返すことがある）。"
+    "残りがあるのに断られる時は、短い時間に照会が集中したための制限なので、数分空ける"
 )
 
 _MAX_CONSECUTIVE = 3

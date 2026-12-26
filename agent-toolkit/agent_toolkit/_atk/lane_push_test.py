@@ -104,7 +104,7 @@ def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
     limited.__cause__ = RunListError("gh: API rate limit exceeded for user ID 1 (HTTP 403)")
     outcomes = [limited] * 200
     code, out, err = flow.atk(*args)
-    assert code == 2 and "利用制限" in err and "gh api rate_limit" in err, (out, err)
+    assert code == 2 and "利用制限" in err and "X-Ratelimit-Reset" in err, (out, err)
     assert git(flow.notes, "rev-parse", "HEAD") == before
     outcomes = [running, *[limited] * 5, unreachable, unreachable, running, None]
     code, out, err = flow.atk(*args)

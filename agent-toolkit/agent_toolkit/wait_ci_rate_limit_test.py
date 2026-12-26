@@ -85,7 +85,7 @@ def test_rate_limit_until_the_deadline_is_reported_as_such(
     assert forge.wait(timeout=900.0) == wait_ci.EXIT_GH_ERROR
     assert forge.now == 900.0
     action = _next_action(capsys.readouterr().err)
-    assert "利用制限" in action and "gh api rate_limit" in action and "gh auth status" not in action
+    assert "利用制限" in action and "X-Ratelimit-Reset" in action and "gh auth status" not in action
 
 
 @pytest.mark.parametrize("partial", [False, True])
