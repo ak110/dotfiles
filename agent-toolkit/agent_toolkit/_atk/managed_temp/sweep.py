@@ -207,7 +207,8 @@ def _inspect_under(
         child_path = current / child.name
         try:
             child_metadata = child.stat(follow_symlinks=False)
-            if stat.S_ISDIR(child_metadata.st_mode) and not paths.is_link(child_metadata):
+            is_directory = stat.S_ISDIR(child_metadata.st_mode) and not paths.is_link(child_metadata)
+            if is_directory:
                 with permissions.directory(
                     child.name, dir_fd=directory, expected=child_metadata, display_path=child_path
                 ) as nested:
@@ -222,7 +223,7 @@ def _inspect_under(
                 child_size = _allocated_bytes(child_metadata)
         except FileNotFoundError:
             continue
-        if not times.observe_services(child_path):
+        if not (is_directory and times.observe_services(child_path)):
             latest = max(latest, child_latest)
         registered |= child_registered
         size += child_size
@@ -553,7 +554,6 @@ def _reclaim_space(
         legacy_sessions = None
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
-    registered_sessions = functools.cache(_finished.registered_sessions)
     finished_sessions = _finished.FinishedSessions(recorded_sessions)
     automated_cutoff_ns = max(cutoff_ns, now_ns - paths.AUTOMATED_SESSION_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
     retained: dict[pathlib.Path, tuple[int, str]] = {}
@@ -613,7 +613,7 @@ def _reclaim_space(
                 if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
                     return None
                 scope = _ReclaimScope.TAGGED_CACHE
-            elif directory:
+            elif directory and not after_daily_sweep:
                 scope = _ReclaimScope.CONTENTS
             else:
                 return None
@@ -636,9 +636,6 @@ def _reclaim_space(
             break
         contents_only = scope in {_ReclaimScope.CONTENTS, _ReclaimScope.WORKTREE_CONTENTS}
         try:
-            if contents_only and (after_daily_sweep or not stat.S_ISDIR(metadata.st_mode)):
-                continue
-
             # 候補は先行する回収の間に再開され得るため、回収の直前に実体・最終利用・用途を調べ直す。
             # pyfltr: allow-comment(判断の理由)
             current = candidate(child)
@@ -656,7 +653,7 @@ def _reclaim_space(
                         has_git=scope == _ReclaimScope.WORKTREE_CONTENTS and trials is not None,
                         trials=trials or frozenset(),
                         recorded_sessions=recorded_sessions,
-                        registered_sessions=registered_sessions,
+                        registered_sessions=finished_sessions.registered,
                         references=references,
                         issues=issues,
                         now_ns=now_ns,
