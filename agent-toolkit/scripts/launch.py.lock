@@ -26,7 +26,7 @@ requirements = [
     { name = "pydantic", specifier = ">=2" },
     { name = "pyfltr2", specifier = ">=3.37.0" },
     { name = "pygments" },
-    { name = "pytilpack2", extras = ["quart"], specifier = ">=1.57.0" },
+    { name = "pytilpack2", extras = ["quart"], specifier = ">=1.59.2" },
     { name = "pywebpush", specifier = ">=2.5.0" },
     { name = "pyyaml" },
     { name = "requests", specifier = ">=2.32.5" },
@@ -1558,7 +1558,7 @@ wheels = [
 
 [[package]]
 name = "pytilpack2"
-version = "1.57.0"
+version = "1.59.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -1567,9 +1567,9 @@ dependencies = [
     { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "werkzeug" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/d8/b68644c50615166c585952f37d65c66b2bb47f03e08b7013a34749153893/pytilpack2-1.57.0.tar.gz", hash = "sha256:76de6dea36d50ce395fd200dc7bc3e01919954b83451e2a3f4d46e1c4418771b", size = 524327, upload-time = "2026-12-21T09:20:19.415Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d4/f0/a51dc3846e7dcb82610b2a161f4c2a5242a87155117e196fdf65a3164204/pytilpack2-1.59.2.tar.gz", hash = "sha256:5a2bf82176fb95ca26225c8b8c3392bde4495fef84d84257f50a6972aa9afb0d", size = 550203, upload-time = "2026-12-26T17:23:56.124Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/88/0f/5d02f4381fe509a10ed4259da664fdf65adee92ec48636e94baa0addb979/pytilpack2-1.57.0-py3-none-any.whl", hash = "sha256:05609e7c72de455f8cb8c66f832832c5a151ba45aacf10f70cb9f891bc2aa8e6", size = 142869, upload-time = "2026-12-21T09:20:17.955Z" },
+    { url = "https://files.pythonhosted.org/packages/30/c4/d913c07e3b3e9bb5e8ac4689575f0d1b84047956114aaba6ed4494dee2b0/pytilpack2-1.59.2-py3-none-any.whl", hash = "sha256:be9d2739906227707734817ce2f6294ca133c689122a65618839331d83149232", size = 150270, upload-time = "2026-12-26T17:23:54.49Z" },
 ]
 
 [package.optional-dependencies]

@@ -286,7 +286,7 @@ def test_stale_exhausted_observation_after_failed_refresh_is_judged_without_refe
     monkeypatch.setattr(antigravity_usage, "refresh_antigravity", failing)
     for _ in range(2):
         with pytest.raises(backends.StartCandidateUnavailable) as raised:
-            launch_admission.check_antigravity_quota("claude-sonnet-5-5")
+            launch_admission.check_antigravity_quota("claude-sonnet-5-5", "medium")
         assert raised.value.retain_until is not None
         assert raised.value.retain_until.timestamp() == pytest.approx(resets_at)
     assert calls == [True]

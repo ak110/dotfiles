@@ -96,6 +96,49 @@ _RELEASED_HOLDER_DRIVER = (
 )
 
 
+# 待ちを知らせた直後に時計を進め、進んだ後も待ちが続くことを観測してから`waiting`を出す。 pyfltr: allow-comment(判断の理由)
+_ADVANCED_SECONDS = 3600
+_ADVANCING_DRIVER = _RELEASED_HOLDER_DRIVER + (
+    "    import types\n"
+    "    offset=0\n"
+    "    run_command.time=types.SimpleNamespace(monotonic=lambda: time.monotonic()+offset)\n"
+    "    notify=run_command._notify_slot_wait\n"
+    "    def advance(owner):\n"
+    "        global offset\n"
+    "        notify(owner)\n"
+    f"        offset={_ADVANCED_SECONDS}\n"
+    "    run_command._notify_slot_wait=advance\n"
+)
+
+
+def _run_until_released(driver: pathlib.Path, tmp_path: pathlib.Path) -> tuple[str, str]:
+    with (
+        _slot_holder(driver, tmp_path) as environment,
+        subprocess.Popen(
+            [sys.executable, str(driver), "run", str(tmp_path)],
+            cwd=tmp_path,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        ) as contender,
+    ):
+        try:
+            deadline = time.monotonic() + 15
+            while not (tmp_path / "waiting").exists() and time.monotonic() < deadline:
+                assert contender.poll() is None
+                time.sleep(0.01)
+            assert (tmp_path / "waiting").exists()
+            assert contender.poll() is None and not (tmp_path / "started").exists()
+            (tmp_path / "release").touch()
+            stdout, stderr = contender.communicate(timeout=20)
+        finally:
+            process_tree.stop_process_tree(contender)
+    assert contender.returncode == 0, stderr
+    return stdout, stderr
+
+
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathlib.Path, interrupt: bool) -> None:
     driver = tmp_path / "driver.py"
@@ -157,41 +200,21 @@ def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathli
 
 @pytest.mark.timeout(60)
 def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -> None:
-    timeout = 2
+    timeout = 600
     driver = tmp_path / "driver.py"
     driver.write_text(
-        _RELEASED_HOLDER_DRIVER + "    notify=run_command._notify_slot_wait\n"
-        "    def waiting(owner):\n"
-        "        notify(owner)\n"
-        "        (root/'waiting').touch()\n"
-        "    run_command._notify_slot_wait=waiting\n"
+        _ADVANCING_DRIVER + "    run_command._SLOT_POLL_SECONDS=0.05\n"
+        "    holders=run_command._slots_held_by_others\n"
+        "    def observe(pid):\n"
+        "        found=holders(pid)\n"
+        "        if offset and found is not None: (root/'waiting').touch()\n"
+        "        return found\n"
+        "    run_command._slots_held_by_others=observe\n"
         "    argv=[sys.executable,str(pathlib.Path(sys.argv[0]).resolve()),'child',str(root)]\n"
         f"    print(json.dumps(run_command.execute(argv,root,{timeout},descendant_slot=True)[0]))\n",
         encoding="utf-8",
     )
-    with (
-        _slot_holder(driver, tmp_path) as environment,
-        subprocess.Popen(
-            [sys.executable, str(driver), "run", str(tmp_path)],
-            env=environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-        ) as contender,
-    ):
-        try:
-            deadline = time.monotonic() + 15
-            while not (tmp_path / "waiting").exists() and time.monotonic() < deadline:
-                assert contender.poll() is None
-                time.sleep(0.01)
-            assert (tmp_path / "waiting").exists()
-            time.sleep(timeout + 1)
-            (tmp_path / "release").touch()
-            stdout, stderr = contender.communicate(timeout=20)
-        finally:
-            process_tree.stop_process_tree(contender)
-    assert contender.returncode == 0, stderr
+    stdout, stderr = _run_until_released(driver, tmp_path)
     assert stderr.count("その解放を待ってから検証を実行する") == 1, stderr
     assert "label=holder" in stderr
     result = json.loads(stdout)
@@ -202,7 +225,15 @@ def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -
     assert result["timing"]["command_elapsed"] > timeout
 
 
-_LIMIT_DRIVER = _RELEASED_HOLDER_DRIVER + (
+_LIMIT_DRIVER = _ADVANCING_DRIVER + (
+    "    hold=execution_slot.hold\n"
+    "    def observed_hold(*,should_abort,**options):\n"
+    "        def expired():\n"
+    "            result=should_abort()\n"
+    "            if offset: (root/'waiting').touch()\n"
+    "            return result\n"
+    "        return hold(should_abort=expired,**options)\n"
+    "    execution_slot.hold=observed_hold\n"
     "    child=[sys.executable,'-c','import pathlib,sys; pathlib.Path(sys.argv[1]).touch()',str(root/'started')]\n"
     "    sys.argv=['verify-command',*sys.argv[3:],'--',*child]\n"
     "    raise SystemExit(run_command.main())\n"
@@ -215,7 +246,7 @@ def test_slot_wait_timeout_skips_child_and_records_reason(tmp_path: pathlib.Path
     driver.write_text(_LIMIT_DRIVER, encoding="utf-8")
     with _slot_holder(driver, tmp_path) as environment:
         completed = subprocess.run(
-            [sys.executable, str(driver), "run", str(tmp_path), "--slot-wait-timeout", "1"],
+            [sys.executable, str(driver), "run", str(tmp_path), "--slot-wait-timeout", "600"],
             cwd=tmp_path,
             env=environment,
             capture_output=True,
@@ -242,31 +273,7 @@ def test_slot_wait_timeout_skips_child_and_records_reason(tmp_path: pathlib.Path
 def test_slot_wait_without_limit_runs_after_release(tmp_path: pathlib.Path) -> None:
     driver = tmp_path / "driver.py"
     driver.write_text(_LIMIT_DRIVER, encoding="utf-8")
-    with (
-        _slot_holder(driver, tmp_path) as environment,
-        subprocess.Popen(
-            [sys.executable, str(driver), "run", str(tmp_path)],
-            cwd=tmp_path,
-            env=environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-        ) as contender,
-    ):
-        try:
-            journal = tmp_path / "timing.json"
-            deadline = time.monotonic() + 15
-            while not journal.exists() and time.monotonic() < deadline:
-                assert contender.poll() is None
-                time.sleep(0.01)
-            time.sleep(1.5)
-            assert contender.poll() is None and not (tmp_path / "started").exists()
-            (tmp_path / "release").touch()
-            stdout, stderr = contender.communicate(timeout=20)
-        finally:
-            process_tree.stop_process_tree(contender)
-    assert contender.returncode == 0, stderr
+    stdout, stderr = _run_until_released(driver, tmp_path)
     assert stderr.count("その解放を待ってから検証を実行する") == 1, stderr
     assert (tmp_path / "started").exists()
     result = json.loads(stdout)

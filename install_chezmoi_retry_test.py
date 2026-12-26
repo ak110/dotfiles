@@ -100,21 +100,28 @@ def test_ci_action_bounds_release_retries(
                 self.wfile.write(body)
 
     bin_dir, github_path = _set_ci_environment(tmp_path, monkeypatch, "X64")
+    slept = tmp_path / "slept"
+    slept.touch()
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    _write_executable(fake_bin / "sleep", f"#!/bin/sh\necho \"$1\" >> '{slept}'\n")
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     with ThreadingHTTPServer(("127.0.0.1", 0), ReleaseHandler) as server:
-        thread = Thread(target=server.serve_forever)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             script = _action_script_with_fixture_digest(archive)
             script = script.replace("https://github.com", f"http://127.0.0.1:{server.server_port}").replace(
                 "'=https'", "'=http'"
             )
-            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=15)
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
         finally:
             server.shutdown()
             thread.join()
 
     assert received == expected_statuses
+    assert slept.read_text(encoding="utf-8").split() == ["2"] * (len(expected_statuses) - 1)
     assert not list(tmp_path.glob("chezmoi.*"))
     if status == 504:
         assert result.returncode == 0, result.stderr

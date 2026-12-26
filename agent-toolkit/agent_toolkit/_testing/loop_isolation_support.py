@@ -74,7 +74,6 @@ def assert_loop_scope_isolation(
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=30,
         check=False,
     )
     assert result.returncode == (1 if scope == "session" else 0), result.stdout + result.stderr

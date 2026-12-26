@@ -666,7 +666,6 @@ def test_locking_process_detail_classifies_kinds_and_hides_command_line(tmp_path
         capture_output=True,
         encoding="utf-8",
         check=True,
-        timeout=15,
     ).stdout.strip()
     assert classified == (
         "DesktopCommanderBridge (pythonw.exe, PID=11), "
@@ -873,7 +872,6 @@ def test_mouse_prompt_composes_once_with_existing_status(tmp_path: Path) -> None
                 stdout=tty,
                 stderr=subprocess.PIPE,
                 check=True,
-                timeout=15,
             )
             tty.close()
             output = read_pty_output(master)

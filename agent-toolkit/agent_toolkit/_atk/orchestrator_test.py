@@ -9,8 +9,8 @@ from typing import Literal
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, orchestrator
-from agent_toolkit._common import claude_usage_limit, codex_usage_limit, mcp_environment
+from agent_toolkit._atk import claude_connection, claude_usage_refresh, orchestrator
+from agent_toolkit._common import claude_usage_limit, codex_usage_limit, mcp_environment, process_tree
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
@@ -268,6 +268,18 @@ def test_select_available_with_provider_prefers_subscription_then_payg_for_orche
         candidates, {}, tmp_path, orchestrator.ProbeContext(title="t", prompt="p", role=role)
     )
     assert (engine, connection.kind if connection else provider) == expected
+
+
+def test_an_account_check_that_cannot_stop_its_child_leaves_the_reason_unknown(monkeypatch):
+    def unreclaimed(*_args):
+        raise process_tree.ReclaimError(["残った子"], [], context="試験")
+
+    monkeypatch.setattr(orchestrator.config_resolution, "claude_cli_subscription_reason", lambda: "reached")
+    monkeypatch.setattr(
+        claude_connection, "configured_connection", lambda kind, **_options: claude_connection.Connection(kind=kind)
+    )
+    monkeypatch.setattr(claude_usage_refresh, "claude_account_matches", unreclaimed)
+    assert orchestrator._claude_cli_reason({}) == "unknown"
 
 
 @pytest.mark.parametrize("failed,expected", [(False, "payg"), (True, "subscription")])

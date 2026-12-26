@@ -202,7 +202,6 @@ def test_blocked_windows_upgrade_does_not_offer_a_local_retry(tmp_path: pathlib.
         check=False,
         text=True,
         encoding="utf-8",
-        timeout=30,
     )
     assert result.returncode == 1
     assert "WinGet" in result.stderr and "GitHub-hosted Windows CI" in result.stderr

@@ -15,6 +15,7 @@ from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._common import (
     delegated_session,
     message_format,
+    output_policy,
     plugin_environment,
     plugin_roots,
     runtime_environment,
@@ -323,7 +324,7 @@ def _reading_ranges(root: pathlib.Path, _version: str) -> str:
 
 def _reading_notice(toolkit: pathlib.Path, basics: pathlib.Path) -> str:
     lines = [
-        "長いskills/*/SKILL.mdの区間末尾行を示す。短い資料は出力の上限に収まる範囲でまとめてよい。1行目から各末尾まで順に、"
+        f"長いskills/*/SKILL.mdの区間末尾行を示す。{output_policy.CODEX_BATCH_READING}する。1行目から各末尾まで順に、"
         "次はその翌行から別セルで読む。指定節だけなら必要部分に限り、既に届いた本文は除く。"
         "表にない資料や省略時はhost-codex「出力の上限と省略時の取り直し」に従う。"
     ]

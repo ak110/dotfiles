@@ -17,7 +17,13 @@ import pytest
 
 from agent_toolkit._agents_server import antigravity, backends
 from agent_toolkit._common import storage_locations
-from agent_toolkit._testing import browser_evidence, late_descendant, network_isolation, pytest_plugin
+from agent_toolkit._testing import (
+    browser_evidence,
+    late_descendant,
+    network_isolation,
+    pytest_plugin,
+    screen_test_selection,
+)
 from agent_toolkit._testing.pytest_plugin_support import _config, _run_child_pytest
 
 
@@ -576,11 +582,11 @@ def test_collection_order_preserves_isolation_and_overrides(tmp_path: pathlib.Pa
         textwrap.dedent("""\
             import os
             import pathlib
-            from agent_toolkit._testing import pytest_plugin
+            from agent_toolkit._testing import pytest_plugin, shared_fixtures
             from agent_toolkit._hooks import notice
 
             def pytest_configure(config):
-                pytest_plugin._PACKAGE_ROOT = pathlib.Path(__file__).parent / "sample"
+                shared_fixtures._PACKAGE_ROOT = pathlib.Path(__file__).parent / "sample"
                 os.environ["FORCE_PROMPT_CACHING_5M"] = "outside"
                 os.environ["AI_AGENT"] = "outside"
                 os.environ["XDG_STATE_HOME"] = str(pathlib.Path(__file__).parent / "outside-state")
@@ -775,12 +781,12 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     expected_maxprocesses: int,
 ) -> None:
     monkeypatch.setattr(pytest_plugin, "_is_short_run", lambda config: short)
-    monkeypatch.setattr(pytest_plugin, "_select_named_screen_tests", lambda config: None)
+    monkeypatch.setattr(screen_test_selection, "select_named_screen_tests", lambda config: None)
     monkeypatch.setattr(pytest_plugin, "_isolate_browser_run", lambda config: None)
     monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda *, browser: 1 if browser else 3)
     monkeypatch.delenv(pytest_plugin.short_pytest.LAUNCH_ENV, raising=False)
     option = SimpleNamespace(numprocesses=4, maxprocesses=maxprocesses, collectonly=False, markexpr=markexpr)
-    config = SimpleNamespace(option=option, stash={})
+    config = SimpleNamespace(option=option, stash={}, args_source=pytest.Config.ArgsSource.TESTPATHS)
     hook = pytest_plugin.pytest_cmdline_main(cast(Any, config))
     next(hook)
     assert (config.option.numprocesses, config.option.maxprocesses) == (expected_numprocesses, expected_maxprocesses)
@@ -814,7 +820,7 @@ def test_lane_targets(
     monkeypatch.setenv("CI", "true" if ci else "")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if delegated else "")
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.setattr(pytest_plugin._git_command, "optional_stdout", lambda args, cwd: branch + "\n")
+    monkeypatch.setattr(screen_test_selection._git_command, "optional_stdout", lambda args, cwd: branch + "\n")
     config = cast(
         pytest.Config,
         SimpleNamespace(
@@ -830,7 +836,7 @@ def test_lane_targets(
         if reject
         else contextlib.nullcontext()
     ):
-        pytest_plugin._check_lane_targets(config)
+        screen_test_selection.check_lane_targets(config)
 
 
 _SCREEN = "agent-toolkit/agent_toolkit/_atk/serve/browser_x_test.py"
@@ -839,10 +845,6 @@ _SCREEN = "agent-toolkit/agent_toolkit/_atk/serve/browser_x_test.py"
 @pytest.mark.parametrize(
     ("targets", "marks", "changes", "reject"),
     [
-        ([_SCREEN], "browser", {}, True),
-        ([_SCREEN], "browser or perf_controls", {}, True),
-        (["agent-toolkit/agent_toolkit/_atk"], "browser", {}, True),
-        ([f"{_SCREEN}::test_a", _SCREEN], "browser", {}, True),
         ([f"{_SCREEN}::test_{index}" for index in range(6)], "browser", {}, True),
         ([f"{_SCREEN}::test_a"], "browser", {}, False),
         ([_SCREEN], "browser", {"keyword": "test_a"}, False),
@@ -854,7 +856,7 @@ _SCREEN = "agent-toolkit/agent_toolkit/_atk/serve/browser_x_test.py"
         ([_SCREEN], "browser", {"ci": True}, False),
     ],
 )
-def test_lane_runs_only_named_browser_tests_that_ci_also_runs(
+def test_lane_limits_the_number_of_browser_test_names(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     targets: list[str],
@@ -865,7 +867,9 @@ def test_lane_runs_only_named_browser_tests_that_ci_also_runs(
     monkeypatch.setenv("CI", "true" if changes.get("ci") else "")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if changes.get("delegated", True) else "")
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.setattr(pytest_plugin._git_command, "optional_stdout", lambda args, cwd: changes.get("branch", "lane") + "\n")
+    monkeypatch.setattr(
+        screen_test_selection._git_command, "optional_stdout", lambda args, cwd: changes.get("branch", "lane") + "\n"
+    )
     option = SimpleNamespace(markexpr=marks, keyword=changes.get("keyword", ""), collectonly=changes.get("collectonly", False))
     config = cast(
         pytest.Config,
@@ -879,7 +883,7 @@ def test_lane_runs_only_named_browser_tests_that_ci_also_runs(
     )
     expected = pytest.raises(pytest.UsageError, match="画面の試験.*scripts/ci_candidate.py")
     with expected if reject else contextlib.nullcontext():
-        pytest_plugin._check_lane_targets(config)
+        screen_test_selection.check_lane_targets(config)
 
 
 @pytest.mark.parametrize(

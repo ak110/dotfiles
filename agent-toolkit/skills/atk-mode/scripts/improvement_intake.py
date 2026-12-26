@@ -213,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
         "--target-repo",
         help="照会するリポジトリの識別子（URLか作業ツリーのパス。表記によらず同じリポジトリの受付を返す）。省略すると全リポジトリ",
     )
-    listing.add_argument("--undecided", action="store_true", help="処置が無いか処置が保留（waiting）の受付だけを返す")
+    scope = listing.add_mutually_exclusive_group()
+    scope.add_argument("--undecided", action="store_true", help="処置なしと、見直せるか条件を読めない保留を返す")
+    scope.add_argument("--open", action="store_true", help="処置なしと保留の全件を返す")
     decide = operations.add_parser("decide", help="メインが確定した処置を保存する")
     decide.add_argument("--id", action="append", required=True, help="処置する受付ID（反復可）")
     decide.add_argument(
@@ -247,8 +249,13 @@ def main(argv: list[str] | None = None) -> int:
                     {"id": identifier, **_row(row, wall_now)}
                     for identifier, row in records.items()
                     if (target is None or ((repo := row["report"].get("target_repo")) and _repo(repo, repos) == target))
-                    and (not args.undecided or (row.get("decision") or {}).get("status", "waiting") == "waiting")
+                    and (not (args.undecided or args.open) or (row.get("decision") or {}).get("status", "waiting") == "waiting")
                 ]
+                if args.undecided:
+                    actionable = [row for row in result if row.get("reconsideration_state") != "pending"]
+                    if omitted := len(result) - len(actionable):
+                        print(f"見直し前の保留{omitted}件を省略。保留をすべて含めるには list --open", file=sys.stderr)
+                    result = actionable
             else:
                 result = _change(args, records, repos)
                 atomic_write(path, json.dumps(records, ensure_ascii=False), fsync=True)
