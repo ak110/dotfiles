@@ -281,7 +281,7 @@ def test_prepare_bounds_initial_documents_and_keeps_full_evidence(
     assert ranking.count("入力=") == min(10, owners)
     assert f"{8200 + owners - 1}バイト" in ranking
     assert "12000バイト" not in ranking
-    assert "費用確認17観点" in stats and "非律速担当" in stats
+    assert "観点の照会先" not in stats and "非律速担当" in stats
 
 
 @pytest.mark.parametrize(
