@@ -146,6 +146,22 @@ def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, 
     assert listed("--undecided", "--target-repo", str(worktree)) == {by_path["id"]}
 
 
+def test_report_without_repository_is_listed_only_without_a_repository_filter(tmp_path, monkeypatch, capsys):
+    from agent_toolkit._testing import git_repository
+
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
+    worktree = git_repository.init_repository(tmp_path / "repo", origin="https://github.com/example/repo.git")
+    body = tmp_path / "input.json"
+    body.write_text('{"observation": "停止した"}', encoding="utf-8")
+    assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
+    identifier = json.loads(capsys.readouterr().out)["id"]
+    monkeypatch.chdir(worktree)
+
+    for options, expected in ((["--target-repo", "github.com/example/repo"], []), ([], [identifier])):
+        assert improvement_intake.main(["list", *options]) == 0
+        assert [row["id"] for row in json.loads(capsys.readouterr().out)] == expected
+
+
 def test_list_shows_capture_and_decision_times(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
     times = iter(["2026-12-10T10:00:00+09:00", "2026-12-10T11:00:00+09:00", "2026-12-10T12:00:00+09:00"])
