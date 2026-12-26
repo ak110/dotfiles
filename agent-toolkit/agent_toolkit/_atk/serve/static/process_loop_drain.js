@@ -6,6 +6,8 @@ const section = document.getElementById("process-loop-drain");
 const placeText = document.getElementById("process-loop-drain-place");
 const button = document.getElementById("process-loop-drain-button");
 const result = document.getElementById("process-loop-drain-result");
+const waiting = document.getElementById("process-loop-drain-waiting");
+const reasons = document.getElementById("process-loop-drain-reasons");
 const dialog = document.getElementById("process-loop-drain-dialog");
 const form = document.getElementById("process-loop-drain-form");
 const target = document.getElementById("process-loop-drain-target");
@@ -27,6 +29,19 @@ function show() {
   placeText.className = place.name ? "visually-hidden" : "";
   button.textContent = status.drain ? "受け付けを再開" : "受け付けを止めて、終わったら停止";
   button.className = status.drain ? "button-secondary" : "button-danger";
+  showReasons(status.drain?.waiting ?? []);
+}
+
+function showReasons(texts) {
+  waiting.hidden = !texts.length;
+  const key = JSON.stringify(texts);
+  if (reasons.dataset.shown === key) return;
+  reasons.dataset.shown = key;
+  reasons.replaceChildren(...texts.map(text => {
+    const item = document.createElement("li");
+    item.append(...textWithIdentifiers(text));
+    return item;
+  }));
 }
 
 function setResult(message, tone) {

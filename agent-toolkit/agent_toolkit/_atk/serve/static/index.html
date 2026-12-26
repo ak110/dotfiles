@@ -586,6 +586,10 @@
         <section id="process-loop-drain" class="ui-section ui-stack" data-density="compact" aria-label="受け付けの停止と再開" hidden>
           <div class="ui-actions" data-align="end"><span id="process-loop-drain-place" class="visually-hidden"></span><button id="process-loop-drain-button" class="button-secondary" type="button"></button></div>
           <p id="process-loop-drain-result" class="ui-notice" role="status" hidden></p>
+          <div id="process-loop-drain-waiting" class="ui-stack" data-density="compact" hidden>
+            <h3 id="process-loop-drain-waiting-heading" class="section-heading">待っている理由</h3>
+            <ul id="process-loop-drain-reasons" class="ui-list ui-stack" data-density="compact" aria-labelledby="process-loop-drain-waiting-heading"></ul>
+          </div>
         </section>
       </section>
     </main>

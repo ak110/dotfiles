@@ -149,7 +149,7 @@ function restorePlace() {
 
 function drainText(drain) {
   const count = drain.workers === null ? "確認中" : `${drain.workers}件`;
-  return `残りの担当 ${count}。待っている理由: ${drain.waiting.join("、")}`;
+  return `残りの担当 ${count}（理由は「介入・停止」）`;
 }
 
 function displayStatus(data) {
