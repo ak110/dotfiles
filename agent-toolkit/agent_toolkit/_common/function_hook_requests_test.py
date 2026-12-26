@@ -199,3 +199,23 @@ async def test_runtime_acknowledgement_is_left_only_for_an_accepted_receipt(acce
             await task
         assert not response.exists()
     assert not source.exists()
+
+
+@pytest.mark.parametrize("kind", ["ui-request", "ui-response"])
+@pytest.mark.parametrize("content", [b"{", b"\xff", b"[]", b"{}", b'{"id": "%s", "expires": "soon"}'])
+def test_broken_file_does_not_stop_requests_and_is_collected_later(
+    monkeypatch: pytest.MonkeyPatch, kind: requests.RequestKind, content: bytes
+) -> None:
+    identifier = "0" * 32
+    broken = requests.request_path("broken", kind, identifier)
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(content.replace(b"%s", identifier.encode()))
+
+    enqueued, _ = requests.enqueue("broken", "background_snapshot", {})
+    assert requests.request_path("broken", "ui-request", enqueued).exists()
+    assert broken.exists()
+
+    now = time.time() + 121
+    monkeypatch.setattr(requests.time, "time", lambda: now)
+    assert requests.cleanup("broken")
+    assert not broken.exists()

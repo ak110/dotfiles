@@ -67,6 +67,19 @@ def _discard(path: pathlib.Path) -> bool:
     return True
 
 
+def _read_packet(path: pathlib.Path) -> tuple[dict[str, Any], float]:
+    try:
+        packet = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        packet = None
+    if not isinstance(packet, dict):
+        packet = {}
+    expires = packet.get("expires")
+    if isinstance(expires, (int, float)):
+        return packet, expires
+    return packet, path.stat().st_mtime + 120
+
+
 def cleanup(session_id: str) -> bool:
     if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
         return True
@@ -77,16 +90,14 @@ def cleanup(session_id: str) -> bool:
         if re.fullmatch(r"[a-f0-9]{32}", identifier) is None:
             continue
         try:
-            pending = json.loads(path.read_text(encoding="utf-8"))
+            pending, expires = _read_packet(path)
         except FileNotFoundError:
             continue
         except OSError:
             complete = False
             continue
-        if not isinstance(pending, dict) or pending.get("id") != identifier:
-            continue
-        response = request_path(session_id, "ui-response", pending["id"])
-        if pending["expires"] > time.time() and not (pending.get("detached") and response.exists()):
+        response = request_path(session_id, "ui-response", identifier)
+        if expires > time.time() and not (pending.get("detached") and response.exists()):
             continue
         # 応答を先に消すと、残った要求が応答待ちに戻るため、要求を消せた時だけ応答を消す。
         # pyfltr: allow-comment(判断の理由)
@@ -97,14 +108,13 @@ def cleanup(session_id: str) -> bool:
         if re.fullmatch(r"[a-f0-9]{32}", identifier) is None:
             continue
         try:
-            response = json.loads(path.read_text(encoding="utf-8"))
-            expired = response.get("expires", path.stat().st_mtime + 120) <= time.time()
-        except FileNotFoundError, json.JSONDecodeError:
+            _, expires = _read_packet(path)
+        except FileNotFoundError:
             continue
         except OSError:
             complete = False
             continue
-        if expired:
+        if expires <= time.time():
             complete = _discard(path) and complete
     return complete
 
