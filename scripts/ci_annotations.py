@@ -7,6 +7,8 @@ pyfltrの`--output-format=github-annotations`は、出力の順で非失敗の�
 警告は注釈にしない（失敗の注釈の位置と件数の枠を譲らないため）。
 
 入力はpyfltrの`--output-format=jsonl --output-file`のJSONLか、pytestの`--junitxml`のJUnit XMLである。
+pytestが通った後に`scripts/golden_paths.py check-junit`だけが失敗した時は、JUnit XMLに失敗の記録がないため、
+同じ判定でスキップされた主要な流れの試験を注釈に出す。
 """
 
 import argparse
@@ -15,6 +17,7 @@ import pathlib
 import typing
 import xml.etree.ElementTree as ET
 
+import golden_paths
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.json_lines import split_lines
 
@@ -123,6 +126,17 @@ def from_junit(text: str) -> list[str]:
     return _limit([summary], details)
 
 
+def from_skipped_golden_paths(junit: pathlib.Path) -> list[str]:
+    title = "主要な流れの試験"
+    try:
+        ledger = golden_paths.load(pathlib.Path.cwd())
+    except ValueError as error:
+        return [annotation(title, f"主要な流れの一覧を読めない: {error}")]
+    if ledger is None:
+        return []
+    return _limit([annotation(title, problem) for problem in golden_paths.check_junit(ledger, junit)], [])
+
+
 def main(argv: list[str] | None = None) -> int:
     outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -132,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     convert: typing.Callable[[str], list[str]] = from_pyfltr_jsonl if args.kind == "pyfltr" else from_junit
     try:
         lines = convert(args.path.read_text(encoding="utf-8"))
+        if not lines and args.kind == "junit":
+            lines = from_skipped_golden_paths(args.path)
     except (OSError, ValueError, ET.ParseError) as error:
         lines = [annotation(args.kind, f"結果ファイルを読めなかった（{error}）。ジョブのログを確認する。")]
     if not lines:

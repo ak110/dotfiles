@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import os
 import pathlib
+from unittest import mock
 
 import pytest
 
@@ -58,8 +59,12 @@ _SETTINGS_NAME = "atk-repository-short-names/a.json"
 _TABLE = "wi-abcdef0-20261224-000000-000.exec-review.tsv"
 
 
-def _killed(monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path, *, at: str = "commit", new_file: bool = False) -> None:
-    path = notes / (_SETTINGS_NAME if new_file else SHARED_SETTINGS_FILENAME)
+def _killed_path(notes: pathlib.Path, *, new_file: bool) -> pathlib.Path:
+    return notes / (_SETTINGS_NAME if new_file else SHARED_SETTINGS_FILENAME)
+
+
+def _save_until_killed(notes: pathlib.Path, at: str, new_file: bool) -> None:
+    path = _killed_path(notes, new_file=new_file)
     destination = {"record": notes / ".git" / "agent-toolkit-save.json", "write": path}.get(at)
     replace, commit = atomic_file.replace_file, interrupted_save._commit
 
@@ -73,17 +78,20 @@ def _killed(monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path, *, at: str = "
             commit(root, tracked, message)
         os._exit(9)
 
-    def save() -> None:
-        with sync.repo_lock(notes):
-            config_shared_migration.commit_values(path, _KILLED_VALUES, "保存", notes_root=notes)
+    with (
+        mock.patch.object(atomic_file, "replace_file", stop_replace),
+        mock.patch.object(interrupted_save, "_commit", stop_commit),
+        sync.repo_lock(notes),
+    ):
+        config_shared_migration.commit_values(path, _KILLED_VALUES, "保存", notes_root=notes)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(atomic_file, "replace_file", stop_replace)
-        patch.setattr(interrupted_save, "_commit", stop_commit)
-        process = multiprocessing.get_context("fork").Process(target=save)
-        process.start()
-        process.join(30)
+
+def _killed(notes: pathlib.Path, *, at: str = "commit", new_file: bool = False) -> None:
+    process = multiprocessing.get_context("spawn").Process(target=_save_until_killed, args=(notes, at, new_file))
+    process.start()
+    process.join()
     assert process.exitcode == 9
+    path = _killed_path(notes, new_file=new_file)
     status = git.git_output(notes, "status", "--porcelain", "--untracked-files=all")
     assert {"write": f".{path.name}.", "commit": path.name}.get(at, "") in status
     assert bool(status) == (at in ("write", "commit"))
@@ -110,11 +118,10 @@ def _sync_through(via: str, notes: pathlib.Path, remote: pathlib.Path) -> None:
                 sync.pull(notes)
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="後始末を通さない終了をフォークで作る")
 class TestKilledSave:
-    def test_next_save_keeps_both_values(self, clones, monkeypatch) -> None:
+    def test_next_save_keeps_both_values(self, clones) -> None:
         remote, notes, _other = clones
-        _killed(monkeypatch, notes)
+        _killed(notes)
         assert _save(notes, glatasks_list_name="x")
         assert _shared(remote, "main") == _KILLED_VALUES | {"glatasks_list_name": "x"}
         assert not git.git_output(notes, "status", "--porcelain")
@@ -126,10 +133,10 @@ class TestKilledSave:
             *itertools.product(["table-checkout", "table-save"], ["write", "commit"]),
         ],
     )
-    def test_diverged_sync_continues(self, clones, monkeypatch, via: str, at: str) -> None:
+    def test_diverged_sync_continues(self, clones, via: str, at: str) -> None:
         remote, notes, other = clones
         git.commit_all(notes, "未送信")
-        _killed(monkeypatch, notes, at=at)
+        _killed(notes, at=at)
         _advance(other, glatasks_list_name="remote")
 
         _sync_through(via, notes, remote)
@@ -141,10 +148,10 @@ class TestKilledSave:
         assert not (notes / ".git" / "agent-toolkit-save.json").exists()
 
     @pytest.mark.parametrize("at", ["write", "commit"])
-    def test_diverged_sync_continues_after_new_file(self, clones, monkeypatch, at: str) -> None:
+    def test_diverged_sync_continues_after_new_file(self, clones, at: str) -> None:
         remote, notes, other = clones
         git.commit_all(notes, "未送信")
-        _killed(monkeypatch, notes, at=at, new_file=True)
+        _killed(notes, at=at, new_file=True)
         _advance(other)
         _sync_through("pull", notes, remote)
         assert (notes / "elsewhere.md").exists()
@@ -153,18 +160,18 @@ class TestKilledSave:
 
     @pytest.mark.parametrize("at", ["write", "commit"])
     @pytest.mark.parametrize("staged", [True, False], ids=["staged", "unstaged"])
-    def test_edit_after_interruption_is_kept(self, clones, monkeypatch, at: str, staged: bool) -> None:
+    def test_edit_after_interruption_is_kept(self, clones, at: str, staged: bool) -> None:
         _remote, notes, _other = clones
-        _killed(monkeypatch, notes, at=at)
+        _killed(notes, at=at)
         _assert_edit_is_kept(notes, staged=staged)
 
-    def test_unusable_commit_does_not_block_sync(self, clones, monkeypatch) -> None:
+    def test_unusable_commit_does_not_block_sync(self, clones) -> None:
         remote, notes, other = clones
-        _killed(monkeypatch, notes)
+        _killed(notes)
         _advance(other)
         hook = notes / ".git" / "hooks" / "pre-commit"
         hook.parent.mkdir(exist_ok=True)
-        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
         hook.chmod(0o755)
         _sync_through("pull", notes, remote)
         assert (notes / "elsewhere.md").exists()
