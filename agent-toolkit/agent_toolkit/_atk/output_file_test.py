@@ -295,7 +295,7 @@ def test_wait_ci_usage_error_keeps_action_after_saving_stderr(
 def test_common_notice_does_not_replace_saved_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     warning = "警告" * output_file.AUTO_SAVE_THRESHOLD_BYTES
     with pytest.raises(SystemExit, match="2"), output_file.auto_save(lambda: tmp_path):
-        next_action.report_failure("処理が失敗した", next_action="再照会する")
+        next_action.report_unprefixed_failure("処理が失敗した", next_action="再照会する")
         next_action.report(warning, next_action="結果を確認する")
         raise SystemExit(2)
     captured = capsys.readouterr()

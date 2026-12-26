@@ -14,7 +14,6 @@ _TOOLKIT = "agent-toolkit/agent_toolkit"
 _HOOKS = f"{_TOOLKIT}/_hooks"
 _ROLES = f"agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}"
 _DOC_ROOTS = ("agent-basics", "agent-toolkit", ".claude/skills")
-BASICS_SEARCH_SKILLS = ("search",)
 ScanMode = Literal["tree", "tracked", "tracked-and-untracked"]
 
 
@@ -26,8 +25,6 @@ class Scan:
     excluded_directories: tuple[str, ...] = ()
     recursive: bool = True
     mode: ScanMode = "tree"
-    names_only: bool = False
-    module_entries: bool = False
     name_regex: str = ""
 
     def matches(self, path: str) -> bool:
@@ -36,8 +33,6 @@ class Scan:
             return False
         if self.excluded_directories and any(part in self.excluded_directories for part in parent.split("/")):
             return False
-        if self.module_entries:
-            return (name.endswith(".py") and name[:-3].isidentifier()) or any(part.isidentifier() for part in parent.split("/"))
         return (
             (not self.name_regex or re.fullmatch(self.name_regex, name) is not None)
             and any(fnmatchcase(name, pattern) for pattern in self.names)
@@ -101,10 +96,9 @@ SCANS: dict[str, dict[str, Scan]] = {
     },
     "agent-toolkit/comment_file_reference_invariant_test.py": {
         "source": Scan(("agent-toolkit",), ("*.py",), mode="tracked"),
-        "names": Scan(names=("*.py",), mode="tracked", names_only=True),
+        "names": Scan(names=("*.py",), mode="tracked"),
     },
     "agent-toolkit/delegation_contract_invariant_test.py": {
-        "source": Scan(names=("*.md",), mode="tracked"),
         "launch-contracts": Scan(("agent-toolkit/skills",), ("*.md",)),
         "parents": Scan((_ROLES,), ("*.parent.md",), recursive=False),
         "recipients": Scan((_ROLES,), ("*.subagent.md",), recursive=False),
@@ -170,17 +164,14 @@ SCANS: dict[str, dict[str, Scan]] = {
     "agent_basics_standalone_invariant_test.py": {
         "source": Scan(_DOC_ROOTS, ("*.md",), mode="tracked-and-untracked"),
         "distributed": Scan(("agent-basics/skills",), ("*.md",)),
-        "names": Scan(
-            _DOC_ROOTS, ("*-delivery-*.md",), mode="tracked-and-untracked", names_only=True, name_regex=r".*-delivery-\d+\.md"
-        ),
-        "search-skills": Scan(tuple(f"agent-toolkit/skills/{skill}" for skill in BASICS_SEARCH_SKILLS), names_only=True),
+        "names": Scan(_DOC_ROOTS, ("*-delivery-*.md",), mode="tracked-and-untracked", name_regex=r".*-delivery-\d+\.md"),
         "toolkit-skills": Scan(("agent-toolkit/skills",), ("SKILL.md",)),
     },
     "defined_names_invariant_test.py": {"skills": Scan(("agent-toolkit/skills",), ("*.md",))},
     "guide_size_invariant_test.py": {"source": Scan(("docs/guide",), ("*.md",), ("ai-vocabulary-posts.md",))},
     "markdown_link_anchor_invariant_test.py": {"source": Scan(names=("*.md",), mode="tracked")},
     "pytest_fixture_registration_invariant_test.py": {
-        "names": Scan(names=("*conftest.py",), mode="tracked-and-untracked", names_only=True),
+        "names": Scan(names=("*conftest.py",), mode="tracked-and-untracked"),
         "source": Scan(("", "agent-toolkit"), ("conftest.py",), recursive=False),
     },
     "subprocess_stop_invariant_test.py": {
@@ -194,7 +185,6 @@ SCANS: dict[str, dict[str, Scan]] = {
     },
     "test_import_resolution_invariant_test.py": {
         "source": Scan(names=("*_test.py", "*conftest.py"), mode="tracked"),
-        "imports": Scan(names_only=True, module_entries=True),
     },
     "custom_linters_invariant_test.py": {
         "source": Scan(

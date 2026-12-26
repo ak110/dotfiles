@@ -49,12 +49,12 @@ def _policy(text: str) -> Policy | None:
     repo = meta.get("target_repo")
     if not isinstance(repo, str) or not repo or user_comment.has_user_comment(text):
         return None
-    if _awaits_detail(meta):
+    if awaits_detail(meta):
         return None
     return _selected(body, repo)
 
 
-def _awaits_detail(meta: Mapping[str, object]) -> bool:
+def awaits_detail(meta: Mapping[str, object]) -> bool:
     return meta.get("source") in (None, "", "human", "user") and not constants.is_detailed(meta)
 
 
@@ -85,7 +85,7 @@ def _undelivered(body: str) -> list[tuple[str, list[str]]]:
 
 
 def _exempt(meta: Mapping[str, object], body: str) -> bool:
-    return _HEADING not in body or _awaits_detail(meta) or user_comment.has_user_comment(body)
+    return _HEADING not in body or awaits_detail(meta) or user_comment.has_user_comment(body)
 
 
 def undeliverable(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str, object], str] | None = None) -> bool:

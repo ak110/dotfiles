@@ -15,7 +15,7 @@ from agent_toolkit._agents_server.role_runtime import RuntimeCode
 from agent_toolkit._agents_server.session_errors import StartInputError
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import agents_server_tools, startup_documents, task_documents
+from agent_toolkit._common import agents_server_tools, startup_documents, task_documents, user_utterance
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError, LaunchInputError
 from agent_toolkit._testing import git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
@@ -509,6 +509,18 @@ def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_pat
     for label in (None, "delegate", "audit"):
         with pytest.raises(StartInputError):
             launch_requests.validate_model_type_for_mode("delegate", "orchestrate", label=label)
+
+
+@pytest.mark.parametrize(
+    "guidance",
+    [
+        user_utterance.launch_for_uwi("20261226-115746-102.md"),
+        user_utterance.launch_for_message("msg-1798259569842778503-circe-2092"),
+    ],
+)
+def test_the_reply_delegate_command_has_an_accepted_label(guidance: str) -> None:
+    label = guidance.partition("--label ")[2].split()[0]
+    launch_requests.validate_start_label(label)
 
 
 @pytest.mark.parametrize("with_documents", [False, True])

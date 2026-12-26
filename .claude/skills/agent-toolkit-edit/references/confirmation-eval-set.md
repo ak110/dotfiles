@@ -29,7 +29,9 @@
 - `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
 - `agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`（「画面についての質問の判定」は`screen-look`、ほかは`question-judge`を使う）
 - `agent-toolkit/skills/draft-wi/SKILL.md`「作業中の不具合の登録区分」の、備えの案を見送る文（`question-judge`だけを使う）
-- `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」と`agent-toolkit/skills/delegate/references/neutral-investigation.md`（`request-carryover`だけを使う）
+- `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」（`request-carryover`だけを使う）
+- `agent-toolkit/skills/delegate/references/neutral-investigation.md`（同上）
+- `agent-toolkit/skills/delegate/roles/user-reply.subagent.md`（同上）
 
 | 課題 | 比較対象 |
 | --- | --- |

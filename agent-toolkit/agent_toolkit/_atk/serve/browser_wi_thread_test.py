@@ -180,7 +180,62 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
             await expect(posts).to_have_count(3)
             await expect(confirm).to_be_enabled()
             await expect(detail.locator("#confirm-report-hint")).to_be_hidden()
-            assert "state: inbox" in _entry_path(harness.root, filename).read_text(encoding="utf-8")
+            path = _entry_path(harness.root, filename)
+            stored = path.read_text(encoding="utf-8")
+            assert "state: inbox" in stored
+
+            path.write_text(stored.replace("state: inbox", "state: processing"), encoding="utf-8")
+            await page.goto(harness.base_url + "/")
+            await page.locator(f'.entry-select[data-key="{filename}"]').click()
+            await expect(posts).to_have_count(3)
+            await expect(confirm).to_be_disabled()
+            await expect(detail.locator("#confirm-report-hint")).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_waiting_mode_shows_the_result_of_confirming_while_the_agent_investigates(
+    browser_harness: _BrowserHarness,
+) -> None:
+    harness, page, expect = browser_harness, browser_harness.page, playwright.async_api.expect
+    filename = "20200101-000000-013.md"
+    path = _entry_path(harness.root, filename)
+    thread = uwi_thread.new_report_thread("# 報告: 受け取りました。原因を調べます\n\n次の点を調べます。")
+    exchanged = thread.with_posts(
+        [
+            *thread.posts,
+            uwi_thread.user_post("理由も知りたい"),
+            uwi_thread.agent_post("受け取りました。", kind=uwi_thread.KIND_REPLY),
+        ]
+    )
+
+    def write(body: uwi_thread.Thread, extra: str = "") -> None:
+        path.write_text(
+            "---\ntype: uwi\nstate: processing\ntarget_repo: example/repo\nsource: agent\nquestion_type: report\n"
+            f"{extra}---\n\n{body.render()}",
+            encoding="utf-8",
+        )
+
+    detail = page.locator("#detail-dialog")
+    hint = detail.locator("#confirm-report-hint")
+    confirm = detail.locator("#confirm-report-button")
+
+    async def open_waiting() -> None:
+        await page.goto(harness.base_url + "/")
+        await page.get_by_role("radio", name="判断待ち", exact=True).check()
+        await page.locator(f'.entry-select[data-key="{filename}"]').click()
+
+    write(thread)
+    await open_waiting()
+    await expect(confirm).to_be_disabled()
+    await expect(hint).to_have_text("エージェントが調べています。最後の返事が届くと確認できます。")
+    await expect(detail.get_by_role("textbox", name="返信", exact=True)).to_be_visible()
+
+    write(exchanged, "unconfirmed_reply: true\n")
+    await open_waiting()
+    await expect(hint).to_be_hidden()
+    await confirm.click()
+    await expect(hint).to_have_text("確認済みです。エージェントが調べています。最後の返事が届くともう一度確認できます。")
+    await expect(confirm).to_be_disabled()
 
 
 @pytest.mark.asyncio(loop_scope="session")

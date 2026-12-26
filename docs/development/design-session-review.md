@@ -68,6 +68,8 @@ finishが報告を自動で同期するのは、同じ実行と起動単位に�
 親の会話の印で外す案は、印が`tmux`サーバーの環境を通じてユーザーの会話へ漏れるため採らない（判定の詳細は`agent_toolkit/_common/session_activity.py`の`launched_by_agent_tool`）。
 評価の2スクリプト（`trial.py`・`multi_turn_trials.py`）の`EVALUATION_SUBJECT_ENV`は残す。
 ユーザーが端末から実行した評価の会話は上にClaude Code・Codexがいないため、祖先の判定では外せないためである。
+評価の会話からは、待ちへの登録のほかに、振り返りと週次の作業の自動起動も行わない。
+実在しない場所をprivate-notesとして受け取るため、起動すると必ず失敗し、失敗のAWIが閉じるまで本来の自動の振り返りも止まるためである。
 
 ## 週次の作業
 

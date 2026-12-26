@@ -363,11 +363,16 @@ class ManagerResume(responses.ManagerResponses):
                 await self._advance_claude_child_completion(session, prompt, attempt)
                 return
             try:
-                delivery = await self._send_with_resources(session, prompt)
+                with resume_waits.AUTO_RESUME_RESULT.set(pending_result):
+                    delivery = await self._send_with_resources(session, prompt)
                 if delivery.get("delivery") == "reply_failed":
                     if repair_message:
                         session.codex_self_message_repair_consumed = False
                     return
+            except resume_waits.HeldResultTakenError:
+                if repair_message:
+                    session.codex_self_message_repair_consumed = False
+                return
             except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
                 session.clear_hold()
                 session.live_child_session_ids.clear()

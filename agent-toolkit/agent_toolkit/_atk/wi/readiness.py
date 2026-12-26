@@ -29,6 +29,7 @@ from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
+from agent_toolkit._atk.wi.uwi_scan import reply_unfinished as _reply_unfinished
 from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._git import remote as _git_remote
 
@@ -135,7 +136,11 @@ def _queue_entry(
         text=text,
         kind=entry_type,
         target_repo=entry_repo,
-        uwi_answered=_is_uwi_answered(text) if entry_type == WI_TYPE_UWI else None,
+        uwi_answered=(
+            _is_uwi_answered(text) or _reply_unfinished(str(data.get("state")), data, text)
+            if entry_type == WI_TYPE_UWI
+            else None
+        ),
         frontmatter_broken=frontmatter_broken,
         cooldown_present="cooldown_until" in data,
         cooldown_until=cooldown,

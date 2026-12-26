@@ -1,11 +1,16 @@
+import datetime
 import io
 import json
+import os
 import pathlib
+import time
 from typing import Any
 
 import pytest
 
 from agent_toolkit import hook
+from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk.managed_temp import auto_sweep, finished_sessions
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import antigravity, host, notice, notice_render, rules_context, stop, transcript_scan, work_contract
 from agent_toolkit._hooks.antigravity import _Response
@@ -175,6 +180,41 @@ def test_start_policies_are_delivered_once_with_the_first_utterance(
     revise("締め日時を書く")
     (later,) = speak(3)
     assert "差分" in later and "締め日時を書く" in later and "集計日を書く" not in later
+
+
+def test_session_start_leaves_expired_states_to_one_daily_worker(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    protected = finished_sessions.protected_state_sessions
+    monkeypatch.delenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV)
+    monkeypatch.setattr(auto_sweep, "_start_worker", lambda: calls.append("worker"))
+    monkeypatch.setattr(finished_sessions, "protected_state_sessions", lambda: calls.append("scan") or protected())
+    stale = _aged_state("stale", days=15)
+    automated = _aged_state("automated", days=2, automated=True)
+    manual = _aged_state("manual", days=2)
+
+    assert _run(_payload(tmp_path), "SessionStart", capsys) == {}
+    assert calls == ["worker"]
+    managed_temp.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True)
+    assert calls == ["worker"]
+    assert stale.exists()
+
+    auto_sweep._run_worker()
+    assert calls == ["worker", "scan"]
+    assert not stale.exists() and not automated.exists()
+    assert manual.exists() and session_state.state_path("agy-test-conversation").exists()
+
+    assert _run(_payload(tmp_path, conversationId="second"), "SessionStart", capsys) == {}
+    assert calls == ["worker", "scan"]
+
+
+def _aged_state(session_id: str, *, days: int, automated: bool = False) -> pathlib.Path:
+    assert session_state.update_state(session_id, session_state.set_automated_session if automated else lambda _: {"a": 1})
+    path = session_state.state_path(session_id)
+    then = time.time() - days * 24 * 60 * 60
+    os.utime(path, (then, then))
+    return path
 
 
 def test_preinvocation_reads_user_once(

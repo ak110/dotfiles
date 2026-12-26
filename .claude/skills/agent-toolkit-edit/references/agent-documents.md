@@ -39,6 +39,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | 実装担当・レビュー修正担当・CI修正担当（`exec`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:delegate/references/exec-worker.md` | `agent-toolkit:process-wi/references/lane.md`は、`agent-toolkit:delegate/references/exec-worker.md`の読込表の指示で自分で開く |
 | 自由本文の委譲 | `agent-toolkit:delegate/references/subagent.md` | 品質基準は、依頼文が名指しした分だけが届く |
 | オーケストレーター（スーパーバイザーが起動） | `agent-toolkit:process-loop/SKILL.md`と起動の案内 | `atk-mode`は案内に名前が出るだけで、開かれないことが多い |
+| ユーザーの発話への返事の担当（`user-reply`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:manage-wi/references/records.md`、`agent-toolkit:delegate/references/neutral-investigation.md` | `bugfix`・`draft-wi`・`confirm-with-user`は、役割文書の手順が開く時とともに名指しする |
 | マージキュー担当（スーパーバイザーが起動） | `agent-toolkit:delegate/references/subagent.md`と、手順書の所在を示す起動の本文 | 手順は、`[tool.agent-toolkit.merge-queue]`の`guide`が指す文書に置く（dotfilesは`.claude/skills/develop-dotfiles/references/merge-queue.md`） |
 | 実行レビュー（`exec-review`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:exec-review/references/reviewer.md` | 確かめさせたい条文は`agent-toolkit:exec-review/references/reviewer.md`の手順4に置く |
 
