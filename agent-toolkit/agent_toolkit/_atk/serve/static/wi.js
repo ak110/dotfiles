@@ -147,10 +147,10 @@ async function reloadFromExternalChangeOnce(timing = {}) {
     wiState.externalListReloadPending = true;
     return;
   }
-  const repos = loadTargetRepos({timing});
+  void loadTargetRepos({timing});
   await (loadEntries({announce: false, showLoading: false, timing}));
   void prepareOtherLists();
-  await Promise.all([repos, reloadOpenDetailFromExternalChange({timing})]);
+  await reloadOpenDetailFromExternalChange({timing});
 }
 
 function attachDialogCloseHandlers(dialogId, closeButtonId, close) {

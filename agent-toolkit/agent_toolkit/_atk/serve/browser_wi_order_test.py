@@ -779,14 +779,21 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
 
 
 @routed_responses
-@pytest.mark.parametrize(("action", "moved_to"), [("adopt", "adopted"), ("reject", "rejected")])
+@pytest.mark.parametrize(
+    ("action", "moved_to", "observed", "note"),
+    [
+        ("adopt", "adopted", "", "1行目の理由\n\n3行目の理由"),
+        ("reject", "rejected", "", "1行目の理由\n\n3行目の理由"),
+        ("adopt", "adopted", "observed_by: other.md\n", "1行だけの理由"),
+        ("adopt", "adopted", "observed_by: other.md\n", "1行目の理由\n\n3行目の理由"),
+    ],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_note_saved_without_a_response_is_not_reported_as_lost(
-    browser_harness: _BrowserHarness, action: str, moved_to: str
+    browser_harness: _BrowserHarness, action: str, moved_to: str, observed: str, note: str
 ) -> None:
     harness, page = browser_harness, browser_harness.page
-    note = "1行目の理由\n\n3行目の理由"
-    path = _write(harness, "target.md", _AGENT_AWI)
+    path = _write(harness, "target.md", _AGENT_AWI.replace("---\n", f"---\n{observed}", 1))
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")
@@ -801,6 +808,7 @@ async def test_note_saved_without_a_response_is_not_reported_as_lost(
     moved = f"target.mdは、もう{moved_to}へ移っています。"
     await _expect(detail).to_contain_text(moved)
     await _expect(detail).not_to_contain_text("書いたメモは保存していません。")
+    await _expect(page.locator("#detail-dialog-body")).to_be_focused()
 
 
 @routed_responses
@@ -832,9 +840,9 @@ async def test_changed_entry_is_listed_before_slow_repository_candidates(browser
     for name in ("second.md", "third.md"):
         _write(harness, name, _AGENT_AWI)
         harness.current_state.publish()
-    candidates.release.set()
     await _expect(page.locator('.entry-select[data-key="third.md"]')).to_be_visible()
     await _expect(page.locator('.entry-select[data-key="second.md"]')).to_be_visible()
+    candidates.release.set()
     await _expect(page.locator('#target-filter option[value="example/added"]')).to_have_count(1)
     assert len(reads) > before
     assert overlapped == 1
