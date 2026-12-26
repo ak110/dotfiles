@@ -8,7 +8,12 @@ mod statusline;
 
 use std::io::Read as _;
 
+static NO_COLOR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
 fn main() {
+    if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) {
+        NO_COLOR.get_or_init(|| ());
+    }
     let mode = std::env::args().nth(1);
     let run = match mode.as_deref() {
         Some("statusline") => statusline::run,
