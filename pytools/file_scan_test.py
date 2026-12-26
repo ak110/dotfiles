@@ -115,6 +115,24 @@ def test_complete_scan_writes_list(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert Path("list").read_bytes() == str(source).encode(encoding)
 
 
+@pytest.mark.parametrize("args", [["RandomList"], ["RandomM3U8", "--encoding", "cp932"]])
+def test_unwritable_file_name_preserves_existing_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, args: list[str]
+) -> None:
+    source = tmp_path / "music"
+    source.mkdir()
+    (source / "🎵.mp3").touch()
+    output = tmp_path / "list"
+    output.write_bytes(b"original")
+    monkeypatch.setattr(sys, "argv", ["EcoUtilities", *args, str(source), str(output)])
+    with pytest.raises(SystemExit) as result:
+        ecoutilities.main()
+    assert result.value.code == 1
+    assert str(output) in caplog.text
+    assert output.read_bytes() == b"original"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["list", "music"]
+
+
 def test_conversion_records_scan_error_alongside_success(album: Path) -> None:
     summary = imageconverter.convert_directory(album)
     assert summary.success_count == 1

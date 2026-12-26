@@ -179,8 +179,10 @@ def random_list(dir_str: str, list_path: str, encoding: str) -> int:
     if failures.count:
         return failures.count
     selected = random.sample(files, min(_RANDOM_TAKE, len(files)))
-    Path(list_path).write_text(os.linesep.join(map(str, selected)), encoding=encoding, newline="")
-    return 0
+    output = Path(list_path)
+    with failures.keep_going(output):
+        file_ops.write_bytes(output, os.linesep.join(map(str, selected)).encode(encoding))
+    return failures.count
 
 
 class Site(pydantic.BaseModel):
