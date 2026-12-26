@@ -392,8 +392,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             creation.possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = dict(exc.origin) if exc.origin is not None else None
+                        quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
                         if exc.scope == "launch_engine":
-                            quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
                             engine_items = {
                                 item: exc.reason
                                 for item in candidates
@@ -412,7 +412,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                 excluded_resets[candidate] = exc.retain_until
                             if exc.next_action:
                                 candidate_actions[candidate] = exc.next_action
-                            if not candidate_exclusions.quota_exclusion(engine, exc.reason):
+                            if not quota:
                                 await run_file_operation(
                                     stop_reasons.record,
                                     model_type,
@@ -422,7 +422,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                     now=datetime.datetime.now(datetime.UTC),
                                     retain_until=exc.retain_until,
                                 )
-                        _LOG.warning(
+                        # 警告は、定期の運用監視が障害の候補として拾う。 pyfltr: allow-comment(判断の理由)
+                        _LOG.log(
+                            logging.INFO if quota else logging.WARNING,
                             "モデル開始前の起動環境が成立しません: engine=%s model_type=%s launch_kind=%s reason=%s",
                             engine,
                             model_type,
