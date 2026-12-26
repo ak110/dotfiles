@@ -174,9 +174,21 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
 
 @pytest.mark.windows
 @pytest.mark.asyncio
-async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs() -> None:
+async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     launches = _Launches()
-    async with _transport(idle_timeout=0.3, launches=launches) as transport:
+    loop = asyncio.get_running_loop()
+    clock = loop.time
+    offset = 0.0
+    monkeypatch.setattr(loop, "time", lambda: clock() + offset)
+
+    async def pass_idle_timeout() -> None:
+        nonlocal offset
+        elapsed = asyncio.create_task(asyncio.sleep(600))
+        await asyncio.sleep(0)
+        offset += 600
+        await elapsed
+
+    async with _transport(idle_timeout=600, launches=launches) as transport:
         token = await _path(transport)
         resident = await ssh_mux.create_process(
             *_ssh(token, _python("import sys; sys.stdin.read()")),
@@ -184,14 +196,14 @@ async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        await asyncio.sleep(0.8)
+        await pass_idle_timeout()
         assert ssh_mux._lookup(token) is not None
         assert await _path(transport) == token
         assert resident.stdin is not None
         resident.stdin.close()
         assert await resident.wait() == 0
-        while ssh_mux._lookup(token) is not None:
-            await asyncio.sleep(0.1)
+        await pass_idle_timeout()
+        assert ssh_mux._lookup(token) is None
         renewed = await _path(transport)
         assert renewed != token
         assert launches.count == 2
