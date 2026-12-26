@@ -357,6 +357,15 @@ async def test_a_rejection_in_the_middle_of_work_respects_what_happened_before_i
     usage_materials.synchronize(usage_control.local_store())
     agy.deplete_credits(after_work=True)
     hold = agy.mark("hold")
+    wait_for = asyncio.wait_for
+
+    async def expire_after_the_request(fut: Any, timeout: float | None) -> Any:
+        if timeout == state.SESSION_INITIALIZATION_TIMEOUT:
+            while len(agy.launches()) < 2 and not fut.done():
+                await asyncio.sleep(0.01)
+            timeout = 0.2
+        return await wait_for(fut, timeout)
+
     async with _manager() as manager:
         response = await manager.start("execute", "作業", str(tmp_path))
         session = manager.sessions[response["session_id"]]
@@ -366,7 +375,7 @@ async def test_a_rejection_in_the_middle_of_work_respects_what_happened_before_i
             await manager._backend("agy").interrupt(session)
         elif event == "silent":
             agy.mark("silent")
-            monkeypatch.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 1.0)
+            monkeypatch.setattr(asyncio, "wait_for", expire_after_the_request)
         else:
             session.terminal_child_session_ids.add("child")
         hold.unlink()
