@@ -692,9 +692,10 @@ def test_antigravity_failure_is_recorded_and_does_not_stop_the_claude_refresh(
     assert usage_settings.read_settings()["refresh_failures"] == [recorded]
 
 
+@pytest.mark.parametrize("antigravity", [False, True])
 @pytest.mark.parametrize(("failures", "fetches"), [([], 1), (["Claude: ValueError: 失敗"], 3)])
-def test_only_a_failure_the_call_can_recover_shortens_the_interval(
-    monkeypatch: pytest.MonkeyPatch, failures: list[str], fetches: int
+def test_an_antigravity_failure_does_not_refetch_the_other_products(
+    monkeypatch: pytest.MonkeyPatch, failures: list[str], fetches: int, antigravity: bool
 ) -> None:
     clock = [100.0]
     calls = []
@@ -702,13 +703,14 @@ def test_only_a_failure_the_call_can_recover_shortens_the_interval(
 
     def refresh(**kwargs):
         calls.append(kwargs)
-        return usage_refresh.RefreshResult(list(failures))
+        return usage_refresh.RefreshResult([*failures, *([agy] if antigravity else [])])
 
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
+    agy = "agy: ValueError: 失敗"
     usage_refresh.record_antigravity_failure(ValueError("失敗"))
     for _ in range(3):
-        state = usage_refresh.refresh_for_display(antigravity=False)
-        assert state["refresh_failures"] == [*failures, "agy: ValueError: 失敗"]
+        state = usage_refresh.refresh_for_display(antigravity=antigravity)
+        assert state["refresh_failures"] == [*failures, agy]
         clock[0] += 2
     assert len(calls) == fetches
 
