@@ -118,6 +118,57 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
             await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
 
 
+@routed_responses
+async def test_antigravity_follows_the_clock_and_disappears_without_data(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    now = int(time.time())
+    bucket = {
+        "group": "Gemini Models",
+        "name": "Five Hour Limit Remaining",
+        "remaining_fraction": 0.4,
+        "resets_at": now + 1800,
+    }
+    antigravity: dict | None = {"windows": [bucket], "observed_at": now}
+
+    async def usage(route: playwright.async_api.Route) -> None:
+        await route.fulfill(json={"windows": [], "metadata": {}, "antigravity": antigravity})
+
+    await page.route("**/api/usage", usage)
+    await page.route("**/api/usage/refresh", usage)
+    await page.clock.set_fixed_time(now)
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    card = page.get_by_role("region", name="Antigravity", exact=True)
+    await expect(card.get_by_role("progressbar")).to_have_attribute("value", "60")
+    await expect(card).to_contain_text("期間の経過 90%")
+    heading = card.get_by_role("heading", name="5時間", exact=True)
+    await heading.focus()
+    await heading.evaluate("node => { window.quotaHeading = node; }")
+    refresh = page.locator("#usage-refresh")
+
+    async def reload() -> None:
+        async with page.expect_response("**/api/usage/refresh"):
+            await refresh.evaluate("node => node.click()")
+        await expect(refresh).to_be_enabled()
+
+    await reload()
+    assert await heading.evaluate("node => node === window.quotaHeading")
+    await page.clock.set_fixed_time(now + 900)
+    await reload()
+    await expect(card).to_contain_text("期間の経過 95%")
+    await expect(heading).to_be_focused()
+    await page.clock.set_fixed_time(now + 2000)
+    await reload()
+    await expect(card.get_by_role("progressbar")).to_have_count(0)
+    await expect(card.locator(".metric-percent")).to_have_count(0)
+    await expect(card.locator(".metric-details dd")).to_have_text("不明")
+    antigravity = None
+    await reload()
+    await expect(page.locator("#usage-antigravity")).to_be_hidden()
+    await expect(refresh).to_be_focused()
+
+
 async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

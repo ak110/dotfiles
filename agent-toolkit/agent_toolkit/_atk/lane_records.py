@@ -35,7 +35,7 @@ from agent_toolkit._atk.wi.assignments import record_returns as record_returns
 from agent_toolkit._atk.worktree_procedures import RECEIPT_MEASUREMENTS as RECEIPT_MEASUREMENTS
 from agent_toolkit._atk.worktree_procedures import command_receipt, run_procedure
 from agent_toolkit._atk.worktree_procedures import commands as commands
-from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._common import agents_db, atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -527,6 +527,10 @@ def delegate_sessions(wis: typing.Iterable[str]) -> list[str]:
             if isinstance(owner, _lease.Owner) and owner.kind is _lease.Kind.DELEGATE and owner.session
         }
     )
+
+
+def delegate_agents(wis: typing.Iterable[str]) -> list[str]:
+    return sorted({agents_db.seat(session) or session for session in delegate_sessions(wis)})
 
 
 def processing_wis(record: dict[str, typing.Any]) -> list[str]:
