@@ -240,7 +240,7 @@ def _check_locally(candidate: str) -> int:
     print(
         f"ci-candidate: 候補 {candidate} は手元の検査の成功記録がない。{base} からの変更をプッシュの前に検査する。", flush=True
     )
-    if pyfltr_precommit.main(["--review-static", base]) == 0:
+    if pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0:
         return 0
     print(
         f"ci-candidate: 候補 {candidate} は手元の検査を通らなかったため、プッシュしなかった。"

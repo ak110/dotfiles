@@ -197,7 +197,7 @@ def _check_review_static_push(repo_root: pathlib.Path, local_oid: str, remote_re
     return (
         f"{remote_ref}: commit {local_oid[:12]} に対する--review-staticの有効な成功記録が無い"
         "（基点が統合先に含まれる成功記録が必要）。"
-        "`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>` を実行してから"
+        "`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点> --whole` を実行してから"
         "再プッシュしてください。"
     )
 

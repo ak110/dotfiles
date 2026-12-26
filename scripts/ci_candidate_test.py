@@ -77,7 +77,7 @@ def test_candidate_that_fails_local_checks_is_not_pushed(tmp_path: pathlib.Path,
     # 基点が統合先に含まれない記録は、検査を省く根拠にしない。 pyfltr: allow-comment(判断の理由)
     verification_records.record_review_static_success(repository, sha, sha)
     assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
-    assert checks == [["--review-static", git_output(repository, "rev-parse", "develop")]]
+    assert checks == [["--review-static", git_output(repository, "rev-parse", "develop"), "--whole"]]
     assert calls == [] and _branches(origin) == ""
 
 
