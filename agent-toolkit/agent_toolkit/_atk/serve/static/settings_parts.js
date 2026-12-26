@@ -149,12 +149,12 @@ export function returnResult(result) {
   resultHomes.delete(result);
 }
 
-export function showResultBelow(result, field) {
+export function showResultIn(result, field) {
   returnResult(result);
   const home = document.createComment("");
   result.before(home);
   resultHomes.set(result, home);
-  field.after(result);
+  field.append(result);
   result.scrollIntoView({block: "nearest"});
 }
 

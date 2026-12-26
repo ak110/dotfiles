@@ -25,6 +25,8 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
+_WIDTH_AND_LEFT = "node => { const box = node.getBoundingClientRect(); return [box.width, box.left]; }"
+
 
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -250,21 +252,30 @@ async def test_failed_repository_change_is_shown_beside_the_field_being_edited(s
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     page = screen_harness.page
     expect = playwright.async_api.expect
-    async with _at_viewport(page, 320, 640):
-        item = await _open_repository(page, screen_harness.base_url, repo)
-        branch = item.get_by_label("default_branch", exact=True)
-        await branch.fill("missing")
-        await branch.press("Enter")
-        alert = item.get_by_role("alert")
-        await expect(alert).to_contain_text("default_branch")
-        for element in (alert, branch):
-            await expect(element).to_be_in_viewport(ratio=1)
-        await expect(branch).to_be_focused()
-        await branch.fill("")
-        await item.get_by_label("edit", exact=True).select_option("allow")
-        await item.get_by_role("button", name="保存", exact=True).click()
-        await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
-        await expect(alert).to_have_count(0)
+    for width, height in ((1280, 800), (320, 640)):
+        async with _at_viewport(page, width, height):
+            item = await _open_repository(page, screen_harness.base_url, repo)
+            alert = item.get_by_role("alert")
+            save = item.get_by_role("button", name="保存", exact=True)
+            for name, value, reason in (
+                ("default_branch", "missing", "default_branch"),
+                ("browser-test path", "/nope", "/nope"),
+            ):
+                field = item.get_by_label(name, exact=True)
+                before = await measure(field, _WIDTH_AND_LEFT)
+                await field.fill(value)
+                await field.press("Enter")
+                await expect(alert).to_contain_text(reason)
+                for element in (alert, field):
+                    await expect(element).to_be_in_viewport(ratio=1)
+                await expect(field).to_be_focused()
+                assert await measure(field, _WIDTH_AND_LEFT) == before
+                assert abs((await measure(alert, _WIDTH_AND_LEFT))[1] - before[1]) <= 1
+                await field.fill("")
+                await item.get_by_label("short_name", exact=True).fill(f"{width} {name}")
+                await save.click()
+                await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+                await expect(alert).to_have_count(0)
 
 
 async def _open_repository(page: playwright.async_api.Page, base_url: str, repo: str) -> playwright.async_api.Locator:
