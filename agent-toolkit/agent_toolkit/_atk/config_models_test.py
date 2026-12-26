@@ -202,12 +202,21 @@ def test_missing_permitted_families_follow_the_legacy_order(tmp_path, config, mi
 def test_invalid_candidates_are_rejected_with_their_source(tmp_path, monkeypatch, config, value):
     result = config("set", "review_models", value)
     assert result.code == 2 and "受理可能書式" in result.err and "review_models" in result.err
+    assert "opencode:" in result.err
     assert not _config_file(tmp_path).exists()
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", value)
     result = config("get", "review_model")
     assert result.code == 2 and "AGENT_TOOLKIT_CONFIG_REVIEW_MODEL" in result.err
     with pytest.raises(ValueError, match="受理可能書式"):
         _launch("review")
+
+
+@pytest.mark.parametrize("value", ["opencode:local/foo", "opencode:local", "codex:", "codex:astra,opencode:local/foo"])
+def test_orchestrate_reports_only_allowed_formats(tmp_path, config, value):
+    result = config("set", "orchestrate_models", value)
+    assert result.code == 2 and "orchestrate_models" in result.err.splitlines()[0]
+    assert "opencode:" not in result.err
+    assert not _config_file(tmp_path).exists()
 
 
 def test_orchestrate_rejects_opencode(monkeypatch, config):
