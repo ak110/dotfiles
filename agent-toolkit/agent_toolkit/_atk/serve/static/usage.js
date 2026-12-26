@@ -313,9 +313,7 @@ const usageRead = createCurrentRead({
     for (const [host, sample] of Object.entries(next.remote_usage ?? {})) remoteUsage.set(host, sample);
     updateRemotePaygHosts(next.payg_remote_hosts, next.remote_budgets);
     usePaygSnapshot(next.payg_snapshot, requestedAt);
-    if (next.antigravity && JSON.stringify(next.antigravity) !== JSON.stringify(data?.antigravity)) {
-      renderAntigravity(next.antigravity);
-    }
+    renderAntigravity(next.antigravity ?? {windows: []});
     data = next;
     render(data, reportsFailure(data));
   },
@@ -366,7 +364,7 @@ function renderAntigravity(result) {
     if (!groups.has(window.group)) groups.set(window.group, []);
     groups.get(window.group).push(window);
   }
-  const content = document.createDocumentFragment();
+  const content = element("div");
   const isWeekly = window => /^(?:Weekly Remaining|Weekly Limit Remaining)$/.test(window.name);
   for (const [name, windows] of groups) {
     const group = quotaGroup();
@@ -399,8 +397,10 @@ function renderAntigravity(result) {
     if (content.childElementCount) group.classList.add("ui-divided");
     content.append(group);
   }
+  const shown = antigravityWindows.children;
+  if (shown.length === content.childElementCount && [...shown].every((node, index) => node.isEqualNode(content.children[index]))) return;
   const restoreFocus = holdFocus(antigravityWindows, {fallback: () => refreshButton});
-  antigravityWindows.replaceChildren(content);
+  antigravityWindows.replaceChildren(...content.children);
   antigravity.hidden = !groups.size;
   restoreFocus();
 }

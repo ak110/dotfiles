@@ -156,6 +156,7 @@
   font-size: inherit;
   line-height: var(--field-height);
 }
+.settings-content .settings-item-result > .inline-loading { white-space: nowrap; }
 .settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 .settings-content .settings-row-note[hidden] { display: none; }
 .settings-content .settings-temporary-form .settings-row-note[data-notice]:empty {
