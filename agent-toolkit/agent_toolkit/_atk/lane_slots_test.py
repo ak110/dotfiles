@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit._atk import lane_create, lane_records
 from agent_toolkit._common import file_lock
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke, allow_lanes, lane_wi, settle
+from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke, allow_lanes, lane_wi, partially_integrated, settle
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -71,11 +71,40 @@ def test_display_number_names_one_lane_and_stops_when_ambiguous(
 
     code, _, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
     assert code == 2 and first["record_path"] in stderr and second["record_path"] in stderr
+    assert "--record" in stderr
+    code, _, stderr = _invoke(capsys, "submit", "--check-only", "--lane", "lane-01")
+    assert code == 2 and first["record_path"] in stderr and "--repo" in stderr and "--record" not in stderr
     assert all(pathlib.Path(record["record_path"]).is_file() for _, record in created)
 
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--repo", str(first_repo))
     assert code == 0 and deleted["removed"] == [_NEW], stderr
     assert pathlib.Path(second["record_path"]).is_file()
+
+
+@pytest.mark.cpu_limit(6.0, reason="実Gitで割当を中断し、空いた番号に作った割当を番号で指定する。")
+def test_display_number_names_the_lane_using_it_after_a_suspension(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    allow_lanes(monkeypatch, 1)
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    code, suspended, stderr = _create_in(capsys, monkeypatch, "owner", repo, lane_id=_NEW)
+    assert code == 0, stderr
+    suspended_path = partially_integrated(suspended)
+    for _ in range(2):
+        code, result, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01", "--repo", str(repo))
+        assert code == 0 and result["recovered"][0]["record_path"] == str(suspended_path), stderr
+    before = suspended_path.read_bytes()
+
+    code, current, stderr = _create_in(capsys, monkeypatch, "owner", repo, lane_id=_LATER)
+    assert code == 0 and current["display_lane"] == suspended["display_lane"] == "lane-01", stderr
+    assert lane_records.find_lane("lane-01", None) == pathlib.Path(current["record_path"])
+    assert lane_records.find_lane(_NEW, repo) == suspended_path
+
+    settle(current)
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--repo", str(repo))
+    assert code == 0 and deleted["removed"] == [_LATER], stderr
+    assert suspended_path.read_bytes() == before
+    assert git_repository.git_output(repo, "branch", "--list", suspended["branch"], "--format=%(refname:short)")
 
 
 def test_allocation_id_wins_over_the_same_display_number(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

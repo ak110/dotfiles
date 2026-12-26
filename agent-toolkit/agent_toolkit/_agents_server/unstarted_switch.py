@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._common import startup_features
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.manager_start import ManagerStart
@@ -40,12 +41,15 @@ async def switch(manager: ManagerStart, session: SessionState) -> SessionState |
         return None
     session.unstarted_switch_attempted = True
     failed = dict(session.claude_blocks) if session.claude_api_resume_pending else None
-    excluded = dict(session.unstarted_switch_excluded)
+    excluded = {**request.excluded_candidates, **session.unstarted_switch_excluded}
     if failed is None:
         excluded[candidate] = engine_availability.usage_limit_reason(session)
     try:
         with (
             manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(session.claude_quota_new_work),
+            manager_start_lifecycle.PAYG_ONLY_ENGINES.set(request.payg_only_engines),
+            state.MODEL_OVERRIDE_RECORD.set(session.model_override_record),
+            startup_features.selection(session.startup_profile),
             connection_plan.STARTING_BLOCKS.set(failed),
         ):
             response = await manager._start_conversation(

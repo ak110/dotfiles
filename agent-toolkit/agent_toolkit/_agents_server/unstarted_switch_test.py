@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import inspect
+import json
 import pathlib
 import time
 from typing import Any
@@ -9,15 +12,21 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import (
+    agent_operations,
     api_credits,
     claude,
+    connection_plan,
+    manager_start_lifecycle,
     resume_waits,
+    runner_client,
+    runner_manager,
+    session_handoff,
     state,
     turn_state,
     unstarted_switch,
 )
 from agent_toolkit._atk import claude_connection, claude_connection_plan
-from agent_toolkit._common import agents_db, delivery_class
+from agent_toolkit._common import agents_db, delivery_class, startup_features
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import connection_checks, runner_support
 from agent_toolkit._testing.agents_server_support_claude import (
@@ -34,6 +43,7 @@ from agent_toolkit._testing.runner_support import _place as _place
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.asyncio]
 
 _REQUEST = "画面の文面を直す"
+_UNTRIED = {"startup_document", "claude_quota_override", "new_work", "reply_awaited"}
 _KINDS: tuple[claude_connection.ConnectionKind, ...] = ("credits", "subscription")
 
 
@@ -72,9 +82,8 @@ async def test_connection_failure_before_any_work_leaves_no_trace_in_the_convers
     assert text not in used.queries[0] and "接続先を切り替えて" not in used.queries[0]
 
 
-async def test_agent_restarts_the_request_and_returns_one_result(
-    caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, place: Place
-) -> None:
+@pytest.fixture(name="rejects_first")
+def _rejects_first(monkeypatch: pytest.MonkeyPatch, place: Place) -> None:
     run = runner_support.Engine._run
 
     def reject_first(self: runner_support.Engine, session: state.SessionState) -> None:
@@ -87,6 +96,12 @@ async def test_agent_restarts_the_request_and_returns_one_result(
 
     monkeypatch.setattr(runner_support.Engine, "_run", reject_first)
     place.release.set()
+
+
+@pytest.mark.usefixtures("rejects_first")
+async def test_agent_restarts_the_request_and_returns_one_result(
+    caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, place: Place
+) -> None:
     async with conversation(tmp_path, monkeypatch) as asker:
         started = await start_explore(asker, caller)
         await ended(started["session_id"])
@@ -95,6 +110,57 @@ async def test_agent_restarts_the_request_and_returns_one_result(
         reports = agents_db.pending_reports(connection, [started["session_id"]])
         assert [report["kind"] for report in reports] == ["result"]
         assert "依頼2件" in reports[0]["body"]
+
+
+@pytest.mark.usefixtures("rejects_first")
+async def test_restart_keeps_every_launch_option_and_can_be_handed_off(
+    caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, place: Place
+) -> None:
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor, **_options: predecessor.prompt)
+    begin = runner_manager.RunnerManager._start_conversation
+    contexts: list[contextvars.Context] = []
+    arguments: list[dict[str, Any]] = []
+
+    async def observed(self: runner_manager.RunnerManager, *args: Any, **options: Any) -> Any:
+        contexts.append(contextvars.copy_context())
+        arguments.append(inspect.signature(begin).bind(self, *args, **options).arguments)
+        return await begin(self, *args, **options)
+
+    monkeypatch.setattr(runner_manager.RunnerManager, "_start_conversation", observed)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        with (
+            state.MODEL_OVERRIDE_RECORD.set(
+                "モデル設定の上書き: 工程=delegate; 指定値=claude:haiku/low; 区分=user_instruction。"
+            ),
+            startup_features.selection("full"),
+            manager_start_lifecycle.PAYG_ONLY_ENGINES.set(frozenset({"codex"})),
+        ):
+            started = await runner_client.start(
+                asker,
+                "delegate",
+                _REQUEST,
+                str(caller),
+                label="試行",
+                model_type=runner_support.HAIKU,
+                startup_inputs={"対象": "画面"},
+                explicit_role_model=True,
+                excluded_candidates={("codex", "excluded", "low"): "呼出元が外した"},
+            )
+        await ended(started["session_id"])
+        with agents_db.connect() as connection:
+            opening = agents_db.opening_request(connection, started["session_id"])
+            assert opening is not None
+            launch = json.loads(agents_db.message(connection, opening)["body"])
+        assert {key for key, value in launch.items() if not value} <= _UNTRIED, "足した指定に値を与えて確かめる"
+        first, second = contexts
+        changed = {name for name in {*first, *second} if first.run(name.get, None) != second.run(name.get, None)}
+        # 利用枠の扱いは、最初の起動で決めた結果を渡す。 pyfltr: allow-comment(判断の理由)
+        assert changed <= {manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK, connection_plan.STARTING_BLOCKS}
+        given = [{key: value for key, value in options.items() if value is not None} for options in arguments]
+        assert {key: given[1].get(key) for key in given[0]} == given[0]
+        assert (await agent_operations.start(handoff_from=started["session_id"]))["session_id"] == started["session_id"]
+        await ended(started["session_id"])
+    assert len(place.prompts) == 3
 
 
 @pytest.mark.usefixtures("connections")
