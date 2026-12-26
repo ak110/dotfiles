@@ -26,7 +26,7 @@ def _run_wi(
     capsys: pytest.CaptureFixture[str],
 ) -> tuple[int | str | None, str, str]:
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", *argv, "--skip-pull"], home=tmp_path)
+        atk.main(["wi", argv[0], "--skip-pull", *argv[1:]], home=tmp_path)
     captured = capsys.readouterr()
     return exc_info.value.code, captured.out, captured.err
 
@@ -465,6 +465,19 @@ class TestGrepFixedStrings:
 
 
 class TestGrepMultiplePatterns:
+    def test_option_names_are_patterns(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+        notes = _setup_notes(tmp_path)
+        _write_awi_file(notes, "options.md", body="案内\n--help\n-n")
+        args = ["grep", "--summary-only", "--state=all", "-F"]
+        expected = _run_wi([*args, "-e=案内", "-e=--help", "--regexp=-n"], tmp_path, capsys)
+        assert expected[0] == 0 and json.loads(expected[1])["match_count"] == 3
+        assert _run_wi([*args, "-n", "-e", "案内", "-e", "--help", "--regexp", "-n"], tmp_path, capsys) == expected
+        assert (
+            _run_wi(["grep", "--summary-only", "--state=all", "-e案内", "-Fe", "--help", "-ne", "-n"], tmp_path, capsys)
+            == expected
+        )
+        assert _run_wi(["grep", "-n", "案内"], tmp_path, capsys)[:2] == (0, "options.md:7:案内\n")
+
     @pytest.mark.parametrize("fixed", [False, True])
     @pytest.mark.parametrize("ignore_case", [False, True])
     def test_patterns_select_union_without_duplicate_lines(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import subprocess
@@ -10,6 +11,7 @@ from agent_toolkit._atk import launch_admission_port, place
 from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
+    AUDIT_HISTORY,
     AUDIT_INTERVAL_SECONDS,
     AUDIT_LABEL,
     AUDIT_LAST,
@@ -312,6 +314,11 @@ class Audits(FailureStreaks):
         st.audit_last_failure_reason = None
         if saved := audit_requests.deliver(self.box, text):
             text = "\n".join([text.rstrip(), "", AUDIT_REQUESTS_SAVED, *saved, ""])
-        atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
+        directory = self.directory / AUDIT_DIRECTORY
+        atomic_write(directory / AUDIT_LAST, text)
+        history = directory / AUDIT_HISTORY
+        history.mkdir(exist_ok=True)
+        stamp = datetime.datetime.fromtimestamp(now).astimezone().strftime("%Y%m%d-%H%M%S")
+        atomic_write(history / f"{stamp}.md", text)
         quiet = any(line.strip() == AUDIT_NOTHING for line in text.splitlines())
         st.pending.append({"id": f"audit-{seq}", "audit": text.strip(), "quiet": quiet})

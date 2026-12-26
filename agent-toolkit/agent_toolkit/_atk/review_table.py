@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import hashlib
 import json
 import shlex
@@ -15,8 +16,11 @@ from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.display_time import format_display_time_with_offset
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._plan import bundle_kinds as _bundle_kinds
+from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._review import similar_review as _similar_review
 from agent_toolkit._review.review_table_format import (
     _KEY_COLUMN_COUNT,
@@ -188,6 +192,23 @@ def init(path: str | Path) -> int:
         _write_atomic(target, [])
     _outcome.report_success(f"レビュー指摘管理表を作成した: {target}", _outcome.ResultKind.VALUE_OUTPUT)
     print(target)
+    return 0
+
+
+def list_tables(wi: str | None = None) -> int:
+    stem = "" if wi is None else Path(wi).name.removesuffix(".md")
+    roots = [_plan_locations.working_lists_root(None, directory) for directory in _plan_locations.PLAN_DIRECTORIES]
+    tables = [
+        (path.stat().st_mtime, path)
+        for root in roots
+        if root.is_dir()
+        for path in root.iterdir()
+        if _bundle_kinds.EXEC_REVIEW.matches(path.name) and stem in path.name and path.is_file()
+    ]
+    for updated, path in sorted(tables, reverse=True):
+        print(f"{path}\t{format_display_time_with_offset(datetime.datetime.fromtimestamp(int(updated)).astimezone())}")
+    if not tables:
+        print(f"{'' if wi is None else f'{wi}の'}表はない。新しい表を置くディレクトリ: {roots[0]}")
     return 0
 
 

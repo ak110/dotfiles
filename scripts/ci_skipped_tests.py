@@ -16,7 +16,6 @@ _SOURCES = ("pytest-root-junit-", "pytest-toolkit-junit-", "pytest-windows-junit
 _CODEX = "Codex CLIが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _CMD = "cmd.exeかWindows PowerShellが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _LAUNCHER = "ビルドしたatk-launcher.exeが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
-_USER_NAMESPACE = "一般ユーザーの名前空間が要るが、CIのコンテナーとUbuntuのランナーは既定で作成を拒む。手元のLinuxで確かめる"
 _TOOLKIT = "agent-toolkit.agent_toolkit."
 _EXCLUDED = {
     f"{_TOOLKIT}_agents_server.codex_rpc_test::test_initialize_request_matches_installed_codex_cli_schema": _CODEX,
@@ -39,8 +38,6 @@ _EXCLUDED = {
     "pytools._internal.codex_plugin_manifests_proxy_test::"
     "test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust": _CODEX,
     "pytools._internal.codex_plugin_manifests_proxy_test::test_codex_stdio_inherits_proxy_variables": _CODEX,
-    f"{_TOOLKIT}_testing.network_isolation_test::test_browser_run_sees_only_the_loopback": _USER_NAMESPACE,
-    f"{_TOOLKIT}atk_storage_guard_test::test_user_namespaces_do_not_hide_the_real_account": _USER_NAMESPACE,
 }
 # 重いシナリオは、対象を変えた候補のCIのinterleavingと、毎日のAuditが環境変数を付けて動かす。
 # pyfltr: allow-comment(判断の理由)
@@ -91,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     lines = [f"{name}: {reason}" for name, reason in found.items()]
     guide = (
-        "コマンドか一般ユーザーの権限が要る試験には`@pytest.mark.linux_vm`、Windowsが要る試験には`@pytest.mark.windows`を付ける。"
+        "コマンドか一般ユーザーの権限（名前空間の作成を含む）が要る試験には`@pytest.mark.linux_vm`、Windowsが要る試験には`@pytest.mark.windows`を付ける。"
         "CIで動かせない試験だけ、scripts/ci_skipped_tests.pyの`_EXCLUDED`へ理由を付けて加える。"
     )
     text = "\n".join([f"どのジョブでも動かなかった試験が{len(lines)}件ある。{guide}", *lines])

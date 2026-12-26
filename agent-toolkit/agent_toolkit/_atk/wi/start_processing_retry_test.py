@@ -136,6 +136,33 @@ def test_start_never_takes_a_wi_that_another_place_started_first(
     _assert_nothing_left(notes)
 
 
+def test_a_batch_taken_in_part_starts_nothing_until_the_rest_is_named(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _remote, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=True)
+    write_awi(notes, _OTHER)
+    git_repository.commit_all(notes, "2件目")
+    git_repository.run_git(notes, "push", "--quiet")
+    git_repository.run_git(peer, "pull", "--quiet")
+
+    def start_elsewhere() -> None:
+        path = entry_path(peer, _TARGET)
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox\n", _PEER_OWNER), encoding="utf-8")
+
+    _before_first_push(monkeypatch, peer, start_elsewhere)
+
+    assert _start(notes, _TARGET, _OTHER) == 1
+    assert _TARGET in capsys.readouterr().err
+    assert "state: inbox" in entry_path(notes, _OTHER).read_text(encoding="utf-8")
+    _assert_nothing_left(notes)
+
+    assert _start(notes, _OTHER) == 0
+    assert "state: processing" in entry_path(notes, _OTHER).read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(("refusals", "waits"), [(1, [2.0]), (99, [2.0, 4.0, 8.0])])
 @pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
 def test_remote_refusal_is_reported_only_after_the_last_attempt(

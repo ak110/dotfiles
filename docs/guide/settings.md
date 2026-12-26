@@ -4,7 +4,10 @@
 
 ## 設定の優先順
 
-同じ項目を複数の場所で決めた時は、図の左にある値が使われる。
+`ops_sources`、`private_terms`、`process_loop_service`、`serve_auth`、`gemini_credits_api_key`、`gemini_payg_api_key`の6項目は、設定画面か`atk config set`で変更を保存する。
+この6項目は環境変数や一時指定では変更できない。
+
+ほかの項目を複数の場所で指定した時は、図の左にある値が使われる。
 
 ```mermaid
 flowchart LR
@@ -111,8 +114,7 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 
 ### 保存したのに値が変わらない
 
-環境変数か一時指定が優先している。
-画面と`atk config set`の出力に優先元が出るので、それを外す。
+設定画面や`atk config set`の出力に優先元が出ていたら、該当する環境変数か一時指定を外す。
 
 ### 週次の作業が動かない
 
