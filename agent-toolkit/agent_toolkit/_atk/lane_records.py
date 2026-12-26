@@ -141,7 +141,7 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
         except OSError, UnicodeError, ValueError, AttributeError:
             candidates.append(f"{path}（読めない）")
     raise ValueError(
-        Check.DATA.explain(
+        Check.MISTAKE.explain(
             f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
             "統合先worktreeの絶対パスを`--repo`に加えて1件に限定する"
             "（同じ統合先に複数ある時は、登録のファイル名の割当識別子か、`--record <登録の絶対パス>`で指す）"

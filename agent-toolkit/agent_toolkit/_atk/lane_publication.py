@@ -145,10 +145,10 @@ def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, trackin
         raise ValueError(Check.MISTAKE.explain("基点は完全OIDで指定する"))
     if observed is not None:
         if args.base != observed:
-            raise ValueError(Check.AUTHORITY.explain("既存の送信先では、照会した先端を基点に指定する"))
+            raise ValueError(Check.MISTAKE.explain("既存の送信先では、照会した先端を基点に指定する"))
         return destination, observed
     if lane_records.git(work, "rev-parse", "--verify", tracking) != args.base:
-        raise ValueError(Check.AUTHORITY.explain("新規の送信先では、統合先の取得済み追跡refの先端を基点に指定する"))
+        raise ValueError(Check.MISTAKE.explain("新規の送信先では、統合先の取得済み追跡refの先端を基点に指定する"))
     published = _observe(work, ref)
     if published is None or not lane_records.is_ancestor(work, args.base, published):
         raise ValueError(Check.AUTHORITY.explain(f"新規の送信先の基点が実リポジトリの{ref}に含まれることを確認できない"))
@@ -215,7 +215,7 @@ def check(args: argparse.Namespace) -> Publication:
         raise ValueError(Check.MISTAKE.explain("候補は完全OIDで指定する"))
     observed_tips = tips()
     if observed_tips[0] != ref:
-        raise ValueError(Check.AUTHORITY.explain(f"公開先ブランチの作業ツリーを指定する: {ref}"))
+        raise ValueError(Check.MISTAKE.explain(f"公開先ブランチの作業ツリーを指定する: {ref}"))
     if not lane_records.is_ancestor(work, args.candidate, observed_tips[1]):
         raise ValueError(
             Check.AUTHORITY.explain(f"公開先ブランチの先端（{observed_tips[1]}）が検収候補（{args.candidate}）を含まない")

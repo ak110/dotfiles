@@ -61,9 +61,9 @@ def test_rejection_explains_only_the_selected_check(capsys: pytest.CaptureFixtur
 
     outcome.report_failure("上書き不可", next_action="差分を保つ", check=Check.DATA)
     protected = capsys.readouterr().err
-    assert "動かせない制約" in protected and "差分" in protected
-    assert "自分で進めて" not in protected
+    assert "差分" in protected and "迂回せず" in protected
+    assert "うっかり防止" not in protected
 
     wrapped = Check.MISTAKE.explain(f"入力1: {Check.MISTAKE.explain('配列でない')}")
     assert wrapped.count("うっかり防止") == 1
-    assert Check.MISTAKE.explain(f"入力1: {Check.OWNER.explain('別の担当が使用中')}").count("動かせない制約") == 1
+    assert Check.MISTAKE.explain(f"入力1: {Check.OWNER.explain('別の担当が使用中')}").count("迂回せず") == 1

@@ -355,7 +355,8 @@ def _evaluated_reference(path: pathlib.Path) -> _DiagnosticEvaluation:
         return {
             "path": str(path),
             "status": "unreadable",
-            "next_action": f"表示したpathと読取エラー（{exc}）を添えてagents_serverの開発担当へ調査を依頼する",
+            "next_action": f"表示したpathと読取エラー（{exc}）から読めない原因を確かめて直す。"
+            "終了の経過だけが要るなら、共通ログ`agents-server.log`の同じ時刻の記録を読む",
         }
     events = set()
     for line in lines:
@@ -403,7 +404,7 @@ def sweep_instance_diagnostics(
                     _warning_text(
                         "期限切れの終了診断を回収できませんでした: path=%s error=%s",
                         "古い診断が残るだけで、サーバーの処理は続く",
-                        "対象パスの削除権限を確認し、不要なら手動で削除してください。",
+                        "次の回収でも再試行するため、作業を続けてよい。消すなら、対象パスの権限を確かめて自分で削除してください。",
                     ),
                     path,
                     exc,
@@ -424,7 +425,7 @@ def sweep_instance_diagnostics(
                 _warning_text(
                     "容量上限を超えた終了診断を回収できませんでした: path=%s error=%s",
                     "診断ディレクトリが上限を超えたままになるだけで、サーバーの処理は続く",
-                    "対象パスの削除権限を確認し、不要なら手動で削除してください。",
+                    "次の回収でも再試行するため、作業を続けてよい。消すなら、対象パスの権限を確かめて自分で削除してください。",
                 ),
                 path,
                 exc,
@@ -434,7 +435,7 @@ def sweep_instance_diagnostics(
             _warning_text(
                 "参照元のある終了診断だけで容量上限を超えています: directory=%s bytes=%d limit=%d",
                 "参照元が残る間は回収されず、診断ディレクトリが上限を超えたままになるだけで、サーバーの処理は続く",
-                "不要な診断ファイルを手動で削除するか、古い中断セッションの登録簿を回収してください。",
+                "作業を続けてよい。減らすなら、参照元のセッションが終わった診断ファイルを確かめて自分で削除してください。",
             ),
             directory,
             total,

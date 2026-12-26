@@ -20,13 +20,15 @@ def _owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
         # pyfltr: allow-comment(判断の理由)
         host = session_activity.host_process()
         if host is None:
-            raise ValueError(Check.OWNER.explain("対話CLI本体を確認できない。作業を使い続けるプロセスを--owner-pidで指定する"))
+            raise ValueError(
+                Check.MISTAKE.explain("対話CLI本体を確認できない。作業を使い続けるプロセスを--owner-pidで指定する")
+            )
         return host.identity
     if owner_pid <= 0 or owner_pid == os.getpid():
-        raise ValueError(Check.OWNER.explain("このコマンドとは別に作業を実際に利用するプロセスのPIDを指定する"))
+        raise ValueError(Check.MISTAKE.explain("このコマンドとは別に作業を実際に利用するプロセスのPIDを指定する"))
     process = psutil.Process(owner_pid)
     if process.username() != psutil.Process().username():
-        raise ValueError(Check.OWNER.explain("同じOSアカウントで生存している作業プロセスのPIDを指定する"))
+        raise ValueError(Check.MISTAKE.explain("同じOSアカウントで生存している作業プロセスのPIDを指定する"))
     return process_identity.ProcessIdentity.capture(process)
 
 
@@ -42,7 +44,7 @@ def _mark(directory: pathlib.Path, owner_pid: int | None) -> None:
         or directory.name.casefold().startswith(sweep.PYTEST_WORK_PREFIX)
     ):
         raise ValueError(
-            Check.OWNER.explain("現会話のmanaged-temp直下に新設した、保存資料・pytest用ではない作業ディレクトリを指定する")
+            Check.MISTAKE.explain("現会話のmanaged-temp直下に新設した、保存資料・pytest用ではない作業ディレクトリを指定する")
         )
     directory = paths.contained_target(directory)
     metadata = directory.lstat()
@@ -51,13 +53,13 @@ def _mark(directory: pathlib.Path, owner_pid: int | None) -> None:
         or paths.is_link(metadata)
         or (os.name == "posix" and (metadata.st_uid != os.geteuid() or metadata.st_mode & 0o077))
     ):
-        raise ValueError(Check.OWNER.explain(f"自分専用の通常ディレクトリを指定する: {directory}"))
+        raise ValueError(Check.MISTAKE.explain(f"自分専用の通常ディレクトリを指定する: {directory}"))
     with os.scandir(directory) as children:
         if next(children, None) is not None:
-            raise ValueError(Check.OWNER.explain(f"作成直後の空の作業ディレクトリを指定する: {directory}"))
+            raise ValueError(Check.MISTAKE.explain(f"作成直後の空の作業ディレクトリを指定する: {directory}"))
     owner = _owner(owner_pid)
     if not owner.exists():
-        raise ValueError(Check.OWNER.explain("生存している作業プロセスを所有者に指定する"))
+        raise ValueError(Check.MISTAKE.explain("生存している作業プロセスを所有者に指定する"))
     if not os.path.samestat(metadata, directory.lstat()):
         raise ValueError(Check.OWNER.explain(f"作業ディレクトリが置き換わった: {directory}"))
     with (directory / sweep.WORK_OWNER_FILE).open("x", encoding="ascii") as marker:

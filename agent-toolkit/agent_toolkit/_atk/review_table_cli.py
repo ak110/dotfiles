@@ -359,7 +359,7 @@ def _require_writable_exec_review(raw_path: str) -> None:
     name = target.name
     if _bundle_kinds.PLAN_REVIEW.matches(name) or (name.startswith("dlg-") and _bundle_kinds.EXEC_REVIEW.matches(name)):
         raise _ActionableError(
-            Check.DATA.explain("保存済みの旧形式のレビュー指摘管理表は読み取り専用です"),
+            Check.MISTAKE.explain("保存済みの旧形式のレビュー指摘管理表は読み取り専用です"),
             next_action="更新には.exec-review.tsvを指定する",
         )
     if not target.exists():
