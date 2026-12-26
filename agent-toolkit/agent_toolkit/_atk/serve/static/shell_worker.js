@@ -12,17 +12,56 @@
   // pyfltr: allow-comment(判断の理由)
   const served = new Map();
   const SERVED_LIMIT = 20;
+  const STORAGE_WAIT_MS = 2000;
+  const KEPT_AT = 'X-Atk-Kept-At';
+  const KEEP_MS = 7 * 24 * 60 * 60_000;
+  const KEEP_COUNT = 60;
+  // 詳細は1件が大きく、開き直しで要るのは直前に開いていたものだけである。 pyfltr: allow-comment(判断の理由)
+  const KEEP_DETAIL_COUNT = 5;
+  const isDetail = url => /\/api\/(?:sessions\/detail|plans\/file)$/.test(new URL(url).pathname);
   const passed = new WeakSet();
   let refreshing = null;
   let leavesNext = false;
   let forgotten = 0;
+  let pruned = false;
 
   // ログアウトの前に始めた取得は、画面が控えを消した後に終わることがある。 pyfltr: allow-comment(判断の理由)
   new BroadcastChannel('atk-kept-forget').addEventListener('message', ({data}) => {
-    if (data !== cacheName) return;
-    forgotten += 1;
-    void caches.delete(cacheName);
+    if (data === cacheName) void forget();
   });
+
+  function forget() {
+    forgotten += 1;
+    return caches.delete(cacheName);
+  }
+
+  async function keep(entries) {
+    const before = forgotten;
+    const cache = await caches.open(cacheName);
+    for (const {key, body, at} of entries) {
+      // 別のタブが、後から始めた読み取りの新しい応答を先に控えていることがある。 pyfltr: allow-comment(判断の理由)
+      if (Number((await cache.match(key))?.headers.get(KEPT_AT)) > at) continue;
+      await cache.put(key, new Response(body, {headers: {'Content-Type': 'application/json', [KEPT_AT]: String(at)}}));
+      if (isDetail(key)) pruned = false;
+    }
+    if (!pruned) await prune(cache);
+    if (forgotten !== before) await caches.delete(cacheName);
+  }
+
+  async function prune(cache) {
+    pruned = true;
+    const kept = [];
+    for (const request of await cache.keys()) {
+      const at = Number((await cache.match(request))?.headers.get(KEPT_AT));
+      if (at) kept.push({request, at});
+    }
+    kept.sort((first, second) => second.at - first.at);
+    const details = kept.filter(({request}) => isDetail(request.url));
+    const others = kept.filter(({request}) => !isDetail(request.url));
+    const recent = [...details.slice(0, KEEP_DETAIL_COUNT), ...others.slice(0, KEEP_COUNT)];
+    await Promise.all(kept.filter(entry => !recent.includes(entry) || Date.now() - entry.at >= KEEP_MS)
+      .map(({request}) => cache.delete(request)));
+  }
 
   function send(url) {
     const init = {cache: 'no-store'};
@@ -96,7 +135,8 @@
   }
 
   async function openPage(event, page) {
-    const shell = await readShell();
+    // 保存領域が応答しない時も画面を開けるように、待つ時間を限る。 pyfltr: allow-comment(判断の理由)
+    const shell = await Promise.race([readShell(), new Promise(resolve => { setTimeout(resolve, STORAGE_WAIT_MS); })]);
     event.waitUntil(refresh());
     if (!shell) return passOn(event);
     served.set(event.resultingClientId, [...served.values()].find(({version}) => version === shell.version) ?? shell);
@@ -128,5 +168,7 @@
 
   self.addEventListener('message', event => {
     if (event.data?.type === 'atk-shell-refresh') event.waitUntil(refresh());
+    if (event.data?.type === 'atk-keep') event.waitUntil(keep(event.data.entries).catch(() => {}));
+    if (event.data?.type === 'atk-forget') event.waitUntil(forget());
   });
 })();

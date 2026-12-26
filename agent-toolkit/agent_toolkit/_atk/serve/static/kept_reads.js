@@ -5,16 +5,12 @@ import {BASE_PATH, SERVE_HOST} from "./common.js";
 const OPENING_READS = /^\/api\/(?:entries|repos|branches|plans\/(?:files|root-info|root-status|host-status)|process-loop\/(?:status|reports|directives|repositories|transcript)|agents\/(?:hosts|list)|sessions\/list|usage)$/;
 const DETAIL_READS = /^\/api\/(?:sessions\/detail|plans\/file)$/;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
-const KEEP_COUNT = 60;
-// 詳細は1件が大きく、開き直しで要るのは直前に開いていたものだけである。 pyfltr: allow-comment(判断の理由)
-const KEEP_DETAIL_COUNT = 5;
 const WRITE_INTERVAL_MS = 5000;
 const KEPT_AT = "X-Atk-Kept-At";
 
 const waiting = new Map();
 let writing = false;
 let forgotten = false;
-let pruned = false;
 
 // 応答の途中で、サーバーがまだ集めていない値。控えると、次に開いた時に前回の内容を出せない。
 // pyfltr: allow-comment(判断の理由)
@@ -43,38 +39,15 @@ export async function keptResponse(url) {
   return response;
 }
 
+// 画面が書いている最中にタブを閉じると、Chromiumの保存領域がブラウザー全体で応答しなくなり、次に開く画面が出ない。
+// タブより長く動くService Workerに書かせる。 pyfltr: allow-comment(外部制約)
 async function write() {
-  const entries = [...waiting];
+  const {active} = await navigator.serviceWorker.ready;
+  const taken = [...waiting];
   waiting.clear();
-  const cache = await caches.open(cacheName());
-  for (const [url, {response, requestedAt}] of entries) {
-    const body = await response.text();
-    const key = keyOf(url);
-    // 別のタブが、後から始めた読み取りの新しい応答を先に控えていることがある。 pyfltr: allow-comment(判断の理由)
-    const newer = Number((await cache.match(key))?.headers.get(KEPT_AT)) > requestedAt;
-    if (forgotten) break;
-    if (newer || INCOMPLETE.test(body)) continue;
-    await cache.put(key, new Response(body, {headers: {"Content-Type": "application/json", [KEPT_AT]: String(requestedAt)}}));
-    if (DETAIL_READS.test(pathOf(url))) pruned = false;
-  }
-  if (forgotten) await caches.delete(cacheName());
-  else if (!pruned) await prune(cache);
-}
-
-async function prune(cache) {
-  pruned = true;
-  const kept = [];
-  for (const request of await cache.keys()) {
-    const at = Number((await cache.match(request))?.headers.get(KEPT_AT));
-    if (at) kept.push({request, at});
-  }
-  kept.sort((first, second) => second.at - first.at);
-  const isDetail = ({request}) => DETAIL_READS.test(pathOf(request.url));
-  const recent = [
-    ...kept.filter(isDetail).slice(0, KEEP_DETAIL_COUNT), ...kept.filter(entry => !isDetail(entry)).slice(0, KEEP_COUNT),
-  ];
-  await Promise.all(kept.filter(entry => !recent.includes(entry) || Date.now() - entry.at >= KEEP_MS)
-    .map(({request}) => cache.delete(request)));
+  const entries = await Promise.all(taken.map(async ([url, {response, requestedAt}]) =>
+    ({key: keyOf(url), body: await response.text(), at: requestedAt})));
+  if (!forgotten) active.postMessage({type: "atk-keep", entries: entries.filter(({body}) => !INCOMPLETE.test(body))});
 }
 
 // 容量不足などで控えられなくても、画面はサーバーの応答で動くため、失敗は知らせない。 pyfltr: allow-comment(判断の理由)
@@ -93,7 +66,7 @@ async function writeRepeatedly() {
 }
 
 export function keepResponse(url, response, requestedAt = Date.now()) {
-  if (!globalThis.caches || forgotten || !isOpeningRead(url)) return;
+  if (!globalThis.caches || !navigator.serviceWorker || forgotten || !isOpeningRead(url)) return;
   waiting.set(url, {response, requestedAt});
   void writeRepeatedly();
 }
@@ -109,6 +82,7 @@ forgetting?.addEventListener("message", ({data}) => { if (data === cacheName()) 
 
 async function drop() {
   stopKeeping();
+  navigator.serviceWorker?.controller?.postMessage({type: "atk-forget"});
   await globalThis.caches?.delete(cacheName()).catch(() => {});
 }
 

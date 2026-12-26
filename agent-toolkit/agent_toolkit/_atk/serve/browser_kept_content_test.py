@@ -60,6 +60,9 @@ async def test_every_screen_shows_its_last_content_before_any_answer(browser, tm
     (tmp_path / "plans" / "plan.md").write_text("# 計画\n", encoding="utf-8")
     answers = _Answers(app)
     async with _serve(app, browser) as (_, page, port):
+        # 画面が書いている最中にタブを閉じると、Chromiumの保存領域がブラウザー全体で応答しなくなる。
+        # pyfltr: allow-comment(外部制約)
+        await page.add_init_script("Cache.prototype.put = () => { throw new Error('画面から控えを書いた'); };")
         try:
             for screen, (content, path) in _CONTENTS.items():
                 await page.goto(f"http://127.0.0.1:{port}/{screen}")
@@ -84,6 +87,17 @@ async def test_every_screen_shows_its_last_content_before_any_answer(browser, tm
         while not (opened := [item for item in browser_timing_records(log) if item["operation"] == "open-kept"]):
             await asyncio.sleep(0.05)
         assert opened[0]["narrow"] is False and opened[0]["total_ms"] > 0
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_page_opens_while_the_kept_storage_does_not_answer(browser, tmp_path, monkeypatch):
+    async with _serve(_app(tmp_path, monkeypatch), browser) as (context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/")
+        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/entries"])
+        (worker,) = context.service_workers
+        await worker.evaluate("() => { caches.match = () => new Promise(() => {}); }")
+        await _reload(page)
+        await _expect(page.get_by_text("表示する項目")).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
