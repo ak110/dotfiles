@@ -8,7 +8,6 @@ import tarfile
 import typing
 
 import httpx
-import libarchive  # noqa: F401
 import pytest
 
 from pytools import repack_archive
@@ -310,6 +309,13 @@ def _repack(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) 
     return code, archive, original
 
 
+@pytest.fixture(scope="module")
+def _loaded_libarchive() -> None:
+    # windows_envがDLL探索を模擬する前に、アーカイブを変換する試験だけ実ライブラリを読み込む。 pyfltr: allow-comment(判断の理由)
+    import libarchive  # noqa: F401, PLC0415
+
+
+@pytest.mark.usefixtures("_loaded_libarchive")
 def test_consumer_detects_missing_dependency_and_recovers_after_reinstall(
     windows_env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
