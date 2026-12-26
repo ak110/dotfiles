@@ -9,8 +9,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex as subject
+from agent_toolkit._agents_server import launch_prompts, plugin_root, state
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import plugin_root, state
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import codex_fast_mode, inherited_venv, task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -255,6 +255,9 @@ async def test_codex_backend_send_supports_terminal_reply_without_result_flag(tm
         assert response["delivery"] == "reply_started"
         assert response["status"] == "running"
         assert response["previous_result"]["agent_message"] == "Codex結果"
+        method, params = client.requests[-1]
+        assert method == "turn/start"
+        assert params["input"][0]["text"] == f"{launch_prompts.CODEX_RESUMED_TURN_NOTICE}\n\n続行"
         _assert_no_forbidden_keys(response)
 
 
@@ -320,6 +323,7 @@ async def test_shared_manager_integrates_codex_start_and_send_message(
         assert steered == {"delivery": "steered", "label": "delegate"}
         assert manager.sessions["thread-codex"].turn_seq == 1
         assert client.requests[-1][0] == "turn/steer"
+        assert "resumed-turn" not in repr(client.requests)
         killed = await manager.kill("thread-codex", timeout=0)
         assert killed["kill_requested"] is True
         assert client.requests[-1][0] == "turn/interrupt"
@@ -359,7 +363,9 @@ async def test_shared_manager_send_message_resumes_expired_codex_thread(
         resume = next(params for method, params in client.requests if method == "thread/resume")
         assert resume["threadId"] == "thread-saved"
         assert (resume["cwd"], resume["model"], resume["modelProvider"]) == (str(tmp_path), "gpt-test", "openai")
-        assert client.requests[-1][0] == "turn/start"
+        method, params = client.requests[-1]
+        assert method == "turn/start"
+        assert params["input"][0]["text"].startswith(launch_prompts.CODEX_RESUMED_TURN_NOTICE)
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
