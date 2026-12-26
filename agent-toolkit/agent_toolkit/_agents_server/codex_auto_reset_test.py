@@ -363,9 +363,10 @@ async def test_reset_permission_follows_the_authenticated_account(monkeypatch, o
     assert account.consumed == consumed and result.recovered is bool(consumed)
 
 
+@pytest.mark.parametrize("weekly_only", [False, True], ids=["both-windows", "weekly-only"])
 @pytest.mark.parametrize("recovered", [False, True], ids=["still-exhausted", "early-recovery"])
 @pytest.mark.asyncio
-async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, monkeypatch, recovered) -> None:
+async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, monkeypatch, recovered, weekly_only) -> None:
     from agent_toolkit._common import codex_usage_limit
 
     _settings(False)
@@ -379,6 +380,7 @@ async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, 
         session = await backend.start("作業", str(tmp_path))
         [client] = clients
         client.weekly_usage, client.weekly_resets_at, client.reset_credits = 100, scheduled, 1
+        client.weekly_only = weekly_only
         client.emit("turn/completed", _limit_failure(session))
         loop = asyncio.get_running_loop()
         await harness.until(backend, lambda: session.usage_limit_resume_at is not None)

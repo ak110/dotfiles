@@ -72,12 +72,22 @@ def _quota_origin(
     }
 
 
-def _same_recovered_quota(origin: codex_types.QuotaOrigin, latest: codex_types.QuotaOrigin) -> bool:
+def _same_recovered_quota(origin: codex_types.QuotaOrigin, latest: codex_types.QuotaOrigin, resets_at: float | None) -> bool:
+    """`resets_at`は、上限に達した枠の今の解除時刻。枠が応答からなくなっていれば`None`。
+    pyfltr: allow-comment(判断の理由)
+    """
     if any(origin[key] != latest[key] for key in ("provider", "account", "contract", "weekly_id")):
         return False
-    old_reset, new_reset = origin["resets_at"], latest["resets_at"]
     observed = latest["observed_at"]
-    return observed > origin["observed_at"] and codex_providers.same_or_next_window(old_reset, new_reset, observed)
+    return observed > origin["observed_at"] and (
+        resets_at is None or codex_providers.same_or_next_window(origin["resets_at"], resets_at, observed)
+    )
+
+
+def _observed_window(window: usage_observation.QuotaWindow | None) -> codex_providers.ObservedWindow | None:
+    if window is None:
+        return None
+    return codex_providers.ObservedWindow(window.duration_seconds, window.used_percent, window.resets_at)
 
 
 def _observed_quota_recovered(origin: codex_types.QuotaOrigin, now: float) -> bool:
@@ -87,11 +97,11 @@ def _observed_quota_recovered(origin: codex_types.QuotaOrigin, now: float) -> bo
         account, contract, (weekly_id, short_id), context=f"{usage_settings.context_id()}:codex"
     )
     weekly, short = windows.get(weekly_id), windows.get(short_id)
-    if weekly is None or short is None or weekly.duration_seconds != 604800 or short.duration_seconds != 18000:
+    if weekly is None or not 0 <= now - weekly.observed_at <= _RECOVERY_OBSERVATION_MAX_AGE:
         return False
-    if weekly.observed_at != short.observed_at or not 0 <= now - weekly.observed_at <= _RECOVERY_OBSERVATION_MAX_AGE:
+    if short is not None and short.observed_at != weekly.observed_at:
         return False
-    if not all(codex_providers.recovered_window(window.used_percent, window.resets_at, now) for window in (weekly, short)):
+    if not codex_providers.recovered_windows(_observed_window(weekly), _observed_window(short), now):
         return False
     metadata_at = metadata.get("observed_at")
     if (
@@ -103,8 +113,8 @@ def _observed_quota_recovered(origin: codex_types.QuotaOrigin, now: float) -> bo
     ):
         return False
     window = short if origin.get("limit_type") == "five_hour" else weekly
-    return window.resets_at is not None and _same_recovered_quota(
-        origin, {**origin, "resets_at": window.resets_at, "observed_at": window.observed_at}
+    return _same_recovered_quota(
+        origin, {**origin, "observed_at": weekly.observed_at}, None if window is None else window.resets_at
     )
 
 
@@ -165,10 +175,12 @@ class CodexStartMixin:
                     client = await self._ensure_client(launch_kind)
                     resources.push_async_callback(self._discard_client, client)
                 selection = await codex_providers.select(client.request, cwd, role=role, client=client, recovery_windows=True)
-                limit_type = origin.get("limit_type", "seven_day")
-                resets_at = selection.short_resets_at if limit_type == "five_hour" else selection.weekly_resets_at
-                latest = _quota_origin(client, selection.primary, resets_at, limit_type)
-                return selection.ordinary_windows_clear and latest is not None and _same_recovered_quota(origin, latest)
+                latest = _quota_origin(client, selection.primary, selection.weekly_resets_at, "seven_day")
+                five_hour = origin.get("limit_type") == "five_hour"
+                resets_at = selection.short_resets_at if five_hour else selection.weekly_resets_at
+                return (
+                    selection.ordinary_windows_clear and latest is not None and _same_recovered_quota(origin, latest, resets_at)
+                )
         except OSError, RuntimeError, ValueError, KeyError, TypeError:
             return False
 
