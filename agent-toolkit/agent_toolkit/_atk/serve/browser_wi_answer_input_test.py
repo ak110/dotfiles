@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, append_agent_post
@@ -279,6 +280,10 @@ async def test_choosing_after_writing_keeps_the_written_text(browser_harness: _B
     await _expect(answer).to_have_value("A")
     await second.click()
     await _expect(answer).to_have_value("B")
+    await answer.fill("Aだと遅いと思う。\n理由は後で書く")
+    await answer.fill("\n".join(["長い理由"] * 40))
+    await first.click()
+    assert await measure(answer, "element => element.scrollTop") == 0
     await answer.fill("Aだと遅いと思う。\n理由は後で書く")
     await first.click()
     await _expect(answer).to_have_value("A\n\nAだと遅いと思う。\n理由は後で書く")

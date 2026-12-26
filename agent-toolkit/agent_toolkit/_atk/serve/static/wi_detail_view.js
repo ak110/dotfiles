@@ -234,6 +234,7 @@ function renderAnswerChoices(entry) {
       byId('answer-input').value = withChoice(byId('answer-input').value, value, choices);
       byId('answer-input').dispatchEvent(new Event('input', {bubbles: true}));
       byId('answer-input').focus();
+      byId('answer-input').scrollTop = 0;
     });
     return button;
   }));
