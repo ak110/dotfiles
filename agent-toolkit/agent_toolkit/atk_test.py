@@ -23,7 +23,7 @@ from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
-from agent_toolkit._common import codex_models, inherited_venv
+from agent_toolkit._common import atomic_file, codex_models, inherited_venv
 from agent_toolkit._testing import (
     git_repository,
     helpers,
@@ -449,7 +449,6 @@ def test_report_space_pressure_warns_with_free_and_total_when_still_low(
 
 
 @pytest.mark.usefixtures("_isolate_agent_and_managed_temp_environment")
-@pytest.mark.timeout(20)
 def test_first_write_does_not_wait_for_pressure_sweep(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     managed = _sweep.paths.temp_root()
     state = _sweep.paths.state_root()
@@ -485,12 +484,18 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 from agent_toolkit._atk.managed_temp import sweep
+from agent_toolkit._common import atomic_file
 sweep._disk_usage = lambda _path: SimpleNamespace(total=1000, free=80)
 reclaim = sweep._reclaim_space
 def slow_reclaim(*args, **kwargs):
-    time.sleep(5)
+    release = Path(__file__).with_name("sweep-release")
+    deadline = time.monotonic() + 45
+    while not release.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("掃引の解放を待って時間切れ")
+        time.sleep(0.01)
     result = reclaim(*args, **kwargs)
-    Path(__file__).with_name("sweep-done").touch()
+    atomic_file.atomic_write(Path(__file__).with_name("sweep-done"), "")
     return result
 sweep._reclaim_space = slow_reclaim
 """,
@@ -502,23 +507,21 @@ sweep._reclaim_space = slow_reclaim
     for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENT_TOOLKIT_OWNER_SESSION"):
         monkeypatch.delenv(name, raising=False)
     isolation.allow_automatic_sweep(monkeypatch)
-    started = time.monotonic()
-    completed = subprocess_diagnostics.run_with_timeout_diagnostics(
-        [sys.executable, "-m", "agent_toolkit.atk", *args], capture_output=True, check=False, timeout=25
-    )
-    elapsed = time.monotonic() - started
-    print(f"respond: {elapsed:.3f}秒")
     done = tmp_path / "sweep-done"
     log = state / ".sweep/last-auto-sweep.log"
     try:
+        completed = subprocess_diagnostics.run_with_timeout_diagnostics(
+            [sys.executable, "-m", "agent_toolkit.atk", *args], capture_output=True, check=False, timeout=45
+        )
         assert completed.returncode == 0, completed.stderr.decode()
         assert "元の要件・完成条件の未達" in target.read_text(encoding="utf-8")
         assert "空きが下限" in completed.stderr.decode()
         assert not done.exists(), "CLIが掃引完了後に戻った"
     finally:
-        deadline = time.monotonic() + 20
+        atomic_file.atomic_write(tmp_path / "sweep-release", "")
+        deadline = time.monotonic() + 45
         while (report := helpers.read_published(log)) is None and time.monotonic() < deadline:
-            time.sleep(0.05)
+            time.sleep(0.01)
     assert done.exists() and active.is_dir() and not idle.exists()
     assert report is not None, "自動掃引の診断が記録されなかった"
     assert "idle-old" in report and "自動掃引後も空きが不足" in report

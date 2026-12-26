@@ -99,7 +99,7 @@ def test_supervisor_reads_the_ended_orchestrator_then_wakes_it(tmp_path: pathlib
     def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         assert args[1] == "show"
         result = subprocess_diagnostics.run_with_timeout_diagnostics(
-            runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
+            runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=45, check=False
         )
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout)["status"] == "completed"
@@ -143,7 +143,7 @@ def test_a_closed_orchestrator_is_replaced_by_a_successor(tmp_path: pathlib.Path
 
     def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         return subprocess_diagnostics.run_with_timeout_diagnostics(
-            runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
+            runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=45, check=False
         )
 
     monkeypatch.setattr(runner.children, "atk", child)

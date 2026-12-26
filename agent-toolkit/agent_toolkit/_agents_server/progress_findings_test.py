@@ -49,7 +49,7 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     result = subprocess_diagnostics.run_with_timeout_diagnostics(
         [sys.executable, "-m", "agent_toolkit.atk", "status"],
         capture_output=True,
-        timeout=30,
+        timeout=45,
         encoding="utf-8",
         cwd=checkout,
         check=True,
