@@ -164,11 +164,10 @@ def test_index_uses_nanosecond_mtime_and_size_as_invalidation_key(
     assert second[0].text.endswith("変更後\n")
 
 
-def _report_fixed_stat(
-    monkeypatch: pytest.MonkeyPatch,
-    path: pathlib.Path,
-    mtime_ns: int,
-) -> None:
+def _freeze_within_mtime_second(monkeypatch: pytest.MonkeyPatch, path: pathlib.Path) -> None:
+    now_ns = time.time_ns()
+    mtime_ns = now_ns // 1_000_000_000 * 1_000_000_000
+    monkeypatch.setattr(entry_index, "time", types.SimpleNamespace(time_ns=lambda: now_ns, monotonic=time.monotonic))
     original_stat = pathlib.Path.stat
     file_stat = path.stat()
 
@@ -212,7 +211,7 @@ def test_index_rereads_same_size_rewrite_within_mtime_precision(
 ) -> None:
     path = _write_entry(tmp_path, "inbox", "entry.md", "VALUE-A")
 
-    _report_fixed_stat(monkeypatch, path, time.time_ns() // 1_000_000_000 * 1_000_000_000)
+    _freeze_within_mtime_second(monkeypatch, path)
     index = entry_index.EntryIndex(tmp_path)
     first, _warnings = index.scan(("inbox",))
     assert first[0].text.endswith("VALUE-A\n")
@@ -261,7 +260,7 @@ async def test_entries_and_repos_api_reflect_same_size_rewrite_within_mtime_prec
     path = tmp_path / "2026" / "10" / "entry.md"
     path.parent.mkdir(parents=True)
     path.write_text("---\nstate: inbox\ntype: awi\ntarget_repo: example/aaaa\n---\n\nBEFORE\n", encoding="utf-8")
-    _report_fixed_stat(monkeypatch, path, time.time_ns() // 1_000_000_000 * 1_000_000_000)
+    _freeze_within_mtime_second(monkeypatch, path)
     app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), serve_state.ServeState(tmp_path))
     client = app.test_client()
     first_entries = await (await client.get("/api/entries?status=inbox&q=before")).get_json()
