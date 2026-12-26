@@ -52,3 +52,24 @@ def test_keeps_file_edited_after_it_was_named_by_hash(tmp_path: pathlib.Path, mo
         _run_main(monkeypatch, str(tmp_path))
     assert sorted(path.read_bytes() for path in tmp_path.iterdir()) == [b"edited", b"original"]
     assert _run_main(monkeypatch, str(tmp_path)) == 0
+
+
+def test_dry_run_leaves_the_log_untouched(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "a.txt").write_bytes(b"a")
+    log = tmp_path / "rename.log"
+    assert _run_main(monkeypatch, "-d", "-f", str(log), str(source)) == 0
+    assert not log.exists()
+    assert (source / "a.txt").exists()
+
+
+def test_directory_at_the_new_name_does_not_stop_later_files(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    blocked, renamed = [tmp_path / name for name in ("a.txt", "b.txt")]
+    blocked.write_bytes(b"a")
+    renamed.write_bytes(b"b")
+    (tmp_path / _md5_name(b"a", ".txt")).mkdir()
+    monkeypatch.setattr(pathlib.Path, "glob", lambda *_args: iter([blocked, renamed]))
+    assert _run_main(monkeypatch, str(tmp_path)) == 1
+    assert blocked.read_bytes() == b"a"
+    assert (tmp_path / _md5_name(b"b", ".txt")).read_bytes() == b"b"

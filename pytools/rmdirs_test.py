@@ -43,3 +43,10 @@ def test_exit_code_zero_without_failure(tmp_path: pathlib.Path, monkeypatch: pyt
     assert _run_main(monkeypatch, "^cache_", str(tmp_path)) == 0
     assert not (tmp_path / "cache_a").exists()
     assert (tmp_path / "keep").exists()
+
+
+def test_help_describes_what_is_matched(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _run_main(monkeypatch, "--help") == 0
+    text = capsys.readouterr().out
+    assert "--verbose" not in text
+    assert "replace" not in text

@@ -498,3 +498,13 @@ def test_repack_write_failure_keeps_image(tmp_path: pathlib.Path, monkeypatch: p
 
     assert [path.name for path in tmp_path.iterdir()] == ["a.png"]
     assert "WriteBlob Failed" in result.events[0][2]
+
+
+def test_output_type_without_value_is_a_usage_error(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "a.png"
+    _make_png(source)
+    monkeypatch.setattr(sys, "argv", _argv("--output-type", "--", str(source)))
+    with pytest.raises(SystemExit) as exc:
+        imageconverter.main()
+    assert exc.value.code == 2
+    assert source.exists()

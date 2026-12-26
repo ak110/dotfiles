@@ -23,7 +23,9 @@ def main() -> None:
     enable_completion(parser)
     args = parser.parse_args()
     setup_logging()
-    with args.log_file.open("a", encoding="utf-8") if args.log_file else contextlib.nullcontext() as log_fp:
+    with (
+        args.log_file.open("a", encoding="utf-8") if args.log_file and not args.dry_run else contextlib.nullcontext() as log_fp
+    ):
         failures = rename_to_hash(
             args.path,
             pattern=args.pattern,
@@ -65,23 +67,33 @@ def rename_to_hash(
         new_path = file.with_name(new_name)
         if file.name.lower() == new_name.lower():
             continue
-        if new_path.exists():
-            if _md5_of_file(new_path) != digest:
-                failures += 1
-                logger.warning(
-                    "%s: 改名先の%sは名前と異なる内容を持つため、両方を保持して続行します。もう一度実行してください。",
-                    file,
-                    new_name,
-                )
-                continue
-            logger.info("%s -> %s (既存を置換)", file.name, new_name)
-            if not dry_run:
-                new_path.unlink()
-                file.rename(new_path)
-        else:
-            logger.info("%s -> %s", file.name, new_name)
-            if not dry_run:
-                file.rename(new_path)
+        try:
+            if new_path.exists():
+                if _md5_of_file(new_path) != digest:
+                    failures += 1
+                    logger.warning(
+                        "%s: 改名先の%sは名前と異なる内容を持つため、両方を保持して続行します。もう一度実行してください。",
+                        file,
+                        new_name,
+                    )
+                    continue
+                logger.info("%s -> %s (既存を置換)", file.name, new_name)
+                if not dry_run:
+                    new_path.unlink()
+                    file.rename(new_path)
+            else:
+                logger.info("%s -> %s", file.name, new_name)
+                if not dry_run:
+                    file.rename(new_path)
+        except OSError as e:
+            failures += 1
+            logger.warning(
+                "%s: %sへ改名できない (%s)。このファイルを保持して続行します。改名先の項目と権限を確認して再実行してください。",
+                file,
+                new_name,
+                e,
+            )
+            continue
         if log_fp is not None:
             log_fp.write(f"{file}\t{new_path}\n")
     return failures

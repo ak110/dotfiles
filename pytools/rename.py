@@ -65,7 +65,7 @@ def main() -> None:
 
     if args.pattern_file:
         rules = load_pattern_file(args.pattern_file, ignore_case=args.ignore_case)
-        if pattern and replacement:
+        if pattern and replacement is not None:
             flags = re.IGNORECASE if args.ignore_case else 0
             rules.append(RenameRule(pattern=re.compile(pattern, flags=flags), replacement=replacement))
         if not rules:
