@@ -128,7 +128,8 @@ def _dotfiles_update(context: Context) -> CommandResult:
     matched = context.directory / "commands" / "dotfiles-matched"
     applied = matched.read_text(encoding="utf-8").strip() if matched.exists() else None
     result = dotfiles_update.apply_update(repo, attempted=attempted, applied=applied)
-    if result.candidate and result.candidate != applied and (result.status == "up_to_date" or result.versions == "match"):
+    confirmed = result.status == "up_to_date" or (result.status == "updated" and result.versions == "match")
+    if confirmed and result.candidate and result.candidate != applied:
         atomic_write(matched, result.candidate)
     if result.status == "updated" and result.versions != "match" and result.candidate:
         atomic_write(mismatch, result.candidate)
@@ -142,8 +143,9 @@ def _dotfiles_update(context: Context) -> CommandResult:
 def _alerts(context: Context) -> CommandResult:
     args = ["wi", "check-alerts", "--configured-repos"]
     result = _atk(context, args, _ALERTS_SECONDS)
-    report = _Report(outputs=[_output(result)])
-    submitted = process_loop_alerts.submitted_ci_failures(result.stdout)
+    output = _output(result)
+    report = _Report(outputs=[output])
+    submitted = process_loop_alerts.submitted_ci_failures(output)
     if submitted:
         report.reasons.append(f"CI失敗のAWIを{submitted}件登録した")
     if result.returncode:
@@ -161,43 +163,55 @@ def _running_publishers(context: Context, report: _Report) -> list[publication_w
 
 
 def _git_text(worktree: pathlib.Path, *args: str) -> str | None:
-    result = git.run(list(args), cwd=worktree, capture_output=True, text=True, timeout=_QUERY_SECONDS)
+    result = git.run(["-C", str(worktree), *args], capture_output=True, text=True, timeout=_QUERY_SECONDS)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def _published_refs() -> dict[str, tuple[pathlib.Path, str]]:
+def _published_refs(unknown: dict[str, bool]) -> dict[str, tuple[pathlib.Path, str]]:
     refs = {}
     for repo, item in publication_scope.repositories().items():
         if not publication_scope.responsible(repo):
             continue
         worktree = pathlib.Path(item["path"])
+        if not worktree.is_dir():
+            unknown[repo] = True
+            continue
         settings = config_repositories.branch_settings(item)
         branches = settings.branches if settings is not None else [_git_text(worktree, "branch", "--show-current")]
+        if None in branches:
+            unknown[repo] = True
         refs.update({f"{repo}:{branch}": (worktree, branch) for branch in branches if branch})
     return refs
 
 
 def unpublished_refs() -> tuple[list[tuple[str, str]], dict[str, bool]]:
-    ahead_refs: list[tuple[str, str]] = []
     unknown: dict[str, bool] = {}
-    for name, (worktree, branch) in _published_refs().items():
+    return _ahead_refs(_published_refs(unknown), unknown), unknown
+
+
+def _ahead_refs(published: dict[str, tuple[pathlib.Path, str]], unknown: dict[str, bool]) -> list[tuple[str, str]]:
+    ahead_refs: list[tuple[str, str]] = []
+    for name, (worktree, branch) in published.items():
         if _git_text(worktree, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}") is None:
+            if not worktree.is_dir():
+                unknown[name] = True
             continue
         ahead = _git_text(worktree, "rev-list", "--count", f"{branch}@{{upstream}}..{branch}")
         if ahead is None:
             unknown[name] = _git_text(worktree, "config", "--get", f"branch.{branch}.merge") is not None
         elif ahead != "0":
             ahead_refs.append((name, ahead))
-    return ahead_refs, unknown
+    return ahead_refs
 
 
 def _publication(context: Context) -> CommandResult:
     report = _Report()
     publishers = _running_publishers(context, report)
-    ahead_refs, unknown = unpublished_refs()
+    unknown: dict[str, bool] = {}
+    published = _published_refs(unknown)
+    ahead_refs = _ahead_refs(published, unknown)
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
     failed = bool(report.reasons)
-    published = _published_refs()
     refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covering(publishers, published[name][0])}
     unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs if name in refs]
     if unpublished:
@@ -402,7 +416,7 @@ def _happened(context: Context, since: float) -> str | None:
     holders = lease.statuses(context.notes, now=context.at, observer=lease.observer()).values()
     if any(holder.acquired.timestamp() > since and holder.place.same(here) for holder, _ in holders):
         return "着手"
-    for worktree, branch in _published_refs().values():
+    for worktree, branch in _published_refs({}).values():
         stamp = _git_text(worktree, "log", "-g", "-1", "--format=%gd", "--date=unix", f"{branch}@{{upstream}}")
         if stamp and (match := re.search(r"@\{(\d+)\}$", stamp)) and int(match[1]) > since:
             return "公開"

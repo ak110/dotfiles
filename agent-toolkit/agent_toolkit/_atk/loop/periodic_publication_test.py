@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import publication_mark
+from agent_toolkit._atk import config_settings, publication_mark
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import (
     boot_state,
@@ -108,17 +108,28 @@ def test_the_agents_child_output_shows_the_running_publisher(
     assert any("publisher-1" in line for line in boot_state._agents("sup", set()))  # noqa: SLF001
 
 
-def test_publication_hands_over_an_unfinished_reflection(
-    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
+def test_missing_worktrees_do_not_hide_other_publication_work(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    del worktree
+    repositories = config_settings.repository_settings(check_paths=False)
+    missing = {"process_loop": True, "path": str(worktree.parent / "missing")}
+    entries = {
+        "github.com/example/unconfigured": missing,
+        "github.com/example/configured": repositories[REPO] | missing,
+        **repositories,
+    }
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: entries)
+    git(worktree, "commit", "--allow-empty", "-m", "second")
     pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
     pending.parent.mkdir(parents=True)
     pending.write_text("反映待ち", encoding="utf-8")
     assert boot_state.publication_records(context.directory.parent) == [pending]
-    _publication(atk)
+    _publication(atk, lanes='{"lane": "lane-1", "delete_action": "retained"}')
     result = periodic_commands.execute("publication", context)
     assert result.handoff and "反映待ち" in result.text
+    assert "github.com/example/unconfigured" in result.text and "github.com/example/configured" in result.text
+    assert f"{REPO}:develop 1件" in result.text and "lane-1" in result.text
+    assert result.subject is None
 
 
 @pytest.mark.parametrize("held", [False, True])

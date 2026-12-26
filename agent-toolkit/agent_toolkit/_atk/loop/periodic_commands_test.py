@@ -33,17 +33,17 @@ REPO = "github.com/example/app"
 
 class _Atk:
     def __init__(self) -> None:
-        self.responses: dict[tuple[str, ...], tuple[int, str]] = {}
+        self.responses: dict[tuple[str, ...], tuple[int, str, str]] = {}
         self.calls: list[list[str]] = []
 
-    def reply(self, command: str, output: Any, code: int = 0) -> None:
+    def reply(self, command: str, output: Any, code: int = 0, *, stderr: str = "") -> None:
         text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
-        self.responses[tuple(command.split())] = (code, text)
+        self.responses[tuple(command.split())] = (code, text, stderr)
 
     def __call__(self, args: Sequence[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append(list(args))
-        code, text = next(value for key, value in self.responses.items() if tuple(args[: len(key)]) == key)
-        return subprocess.CompletedProcess(list(args), code, text, "")
+        response = next(value for key, value in self.responses.items() if tuple(args[: len(key)]) == key)
+        return subprocess.CompletedProcess(list(args), *response)
 
 
 @pytest.fixture(name="atk")
@@ -86,14 +86,15 @@ def test_an_unexpected_failure_is_handed_over(context: periodic_commands.Context
 
 
 @pytest.mark.parametrize(
-    ("update", "handoff"),
+    ("update", "handoff", "matched"),
     [
-        (dotfiles_update.UpdateResult("up_to_date", candidate="a" * 40), False),
-        (dotfiles_update.UpdateResult("no_candidate", selection="no_candidate"), False),
-        (dotfiles_update.UpdateResult("no_candidate", selection="error"), True),
-        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="match", seconds=1.0), True),
-        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="mismatch", seconds=1.0), True),
-        (dotfiles_update.UpdateResult("failed", candidate="a" * 40, reason="終了1"), True),
+        (dotfiles_update.UpdateResult("up_to_date", candidate="a" * 40), False, True),
+        (dotfiles_update.UpdateResult("no_candidate", selection="no_candidate"), False, False),
+        (dotfiles_update.UpdateResult("no_candidate", selection="error"), True, False),
+        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="match", seconds=1.0), True, True),
+        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="mismatch", seconds=1.0), True, False),
+        (dotfiles_update.UpdateResult("failed", candidate="a" * 40, reason="終了1"), True, False),
+        (dotfiles_update.UpdateResult("failed", candidate="a" * 40, exit_code=1, versions="match", seconds=1.0), True, False),
     ],
     ids=lambda value: value if isinstance(value, bool) else f"{value.status}-{value.selection or value.versions}",
 )
@@ -103,13 +104,15 @@ def test_dotfiles_update(
     monkeypatch: pytest.MonkeyPatch,
     update: dotfiles_update.UpdateResult,
     handoff: bool,
+    matched: bool,
 ) -> None:
     (tmp_path / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
     attempts: list[set[str]] = []
+    applied_heads: list[str | None] = []
 
     def apply_update(_repo: pathlib.Path, *, attempted: set[str], applied: str | None) -> dotfiles_update.UpdateResult:
-        del applied
+        applied_heads.append(applied)
         attempts.append(attempted)
         return update
 
@@ -119,6 +122,7 @@ def test_dotfiles_update(
     periodic_commands.execute("dotfiles-update", context)
     again = {"a" * 40} if update.versions == "mismatch" else set()
     assert attempts == [set(), again], "不一致が残る候補の更新と再起動を繰り返さない"
+    assert applied_heads == [None, "a" * 40 if matched else None]
     assert bool(list((context.directory / "commands").glob("dotfiles-output-*"))) is (update.seconds is not None)
 
 
@@ -202,9 +206,17 @@ def test_dotfiles_update_output_is_kept_for_comparison_with_earlier_runs(
     ("count", "code", "handoff", "urgent"), [(0, 0, False, False), (2, 0, True, True), (0, 1, True, False), (1, 1, True, True)]
 )
 def test_alerts(context: periodic_commands.Context, atk: _Atk, count: int, code: int, handoff: bool, urgent: bool) -> None:
-    atk.reply("wi check-alerts --configured-repos", f"成功: CI失敗監視: 対象={REPO} AWI投入={count}件", code)
+    message = f"CI失敗監視: 対象={REPO} AWI投入={count}件"
+    atk.reply(
+        "wi check-alerts --configured-repos",
+        "" if code else f"成功: {message}",
+        code,
+        stderr=f"失敗: {message} 取得不能=1種別" if code else "",
+    )
     result = periodic_commands.execute("alerts", context)
     assert (result.handoff, result.urgent) == (handoff, urgent)
+    if count:
+        assert f"CI失敗のAWIを{count}件登録した" in result.text
 
 
 def _entry(name: str, **metadata: Any) -> entry_index.IndexedEntry:
