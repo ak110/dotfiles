@@ -7,7 +7,7 @@ import shutil
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
-from agent_toolkit._agents_server import child_environment, claude_settings, claude_skills
+from agent_toolkit._agents_server import child_environment, claude_settings, claude_skills, clone_trust
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.launch_prompts import (
     LIGHTWEIGHT_LAUNCH_KINDS,
@@ -179,6 +179,7 @@ def _build_options(
     else:
         env.update({key: value for key, value in selected_environment.items() if key not in os.environ})
     env.update(connection_settings.connection_overrides(connection))
+    env.update(clone_trust.environment(cwd))
     env["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] = "0"
     if lightweight:
         options.update(

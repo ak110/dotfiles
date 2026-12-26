@@ -104,7 +104,7 @@ _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 
 _TASK_DOCUMENT_PATH_NEXT_ACTION = (
     "`role`へ、受理する役割名（例: `add-wi`）か、役割文書のない`explore`・`write`・`shell`を渡す。"
-    "当てはまる役割がなければ、`role`を省いて`prompt`だけで`atk agents start`を再発行する"
+    "当てはまる役割がなければ、`role`を省いて本文だけで`atk agents start`を再発行する"
 )
 _INPUTS_PATH_NEXT_ACTION = (
     "役割名か役割文書の絶対パスを指定し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
@@ -225,7 +225,7 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
             ),
             next_action=(
                 "`atk agents start --handoff-from`へ前任session_idを渡し、`role`など通常起動の引数を省く。"
-                "前任の終了後に分かった事実と依頼は`prompt`へ、作業ディレクトリを変える時だけ`cwd`を添える。"
+                "前任の終了後に分かった事実と依頼は本文へ書き、作業ディレクトリを変える時だけ`cwd`を添える。"
                 + HANDOFF_MODEL_INPUTS
             ),
         )
@@ -284,7 +284,7 @@ def validate_start_inputs(mode: StartMode, **inputs: Any) -> None:
         return
     details = []
     if missing:
-        details.append("依頼の本文（`prompt`）がありません")
+        details.append("依頼の本文がありません")
     if unexpected:
         details.append(f"`{'`・`'.join(unexpected)}`は`role=shell`でだけ使えます")
     raise StartInputError(
@@ -777,7 +777,7 @@ def task_document_request(
     if any(not isinstance(name, str) or not _REQUIRED_INPUT_NAME_PATTERN.fullmatch(name) for name in extra_params):
         raise LaunchInputError(
             Check.MISTAKE.explain("paramsの入力の名前を読めません"),
-            next_action="`params`のキーを直す。空白・バッククォート・読点を含めず、先頭と末尾をコロンにしない",
+            next_action="`--param`の入力の名前を直す。空白・バッククォート・読点を含めず、先頭と末尾をコロンにしない",
         )
     try:
         document_text = task_document.read_text(encoding="utf-8")

@@ -48,6 +48,48 @@ def test_since_selects_later_events_in_record_order(
     ]
 
 
+def test_responses_show_only_the_agent_text_in_full_within_the_range(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    long_reply = "応答" * 2000
+
+    def reply(stamp: str, *blocks: dict) -> dict:
+        return {"type": "assistant", "timestamp": stamp, "message": {"content": list(blocks)}}
+
+    def text(value: str) -> dict:
+        return {"type": "text", "text": value}
+
+    _write_jsonl(
+        tmp_path / "projects" / "sample" / "sample-audit.jsonl",
+        [
+            reply(_SAME, text("前回の監査までの応答")),
+            _message(_AFTER, "[スーパーバイザーから 09:00]\n- 担当の返却の写し"),
+            {"isMeta": True, **_message(_AFTER, "Base directory for this skill: /skill")},
+            reply(
+                "2026-12-19T01:00:00Z",
+                {"type": "thinking", "thinking": "考え"},
+                text(long_reply),
+                {"type": "tool_use", "id": "call", "name": "Bash", "input": {"command": "true"}},
+            ),
+            {
+                "type": "user",
+                "timestamp": "2026-12-19T01:00:01Z",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": "call", "is_error": True, "content": "失敗"}]},
+            },
+            reply("2026-12-19T02:00:00Z", text("終わりの時刻の応答")),
+            reply("2026-12-19T02:00:01Z", text("範囲より後の応答")),
+        ],
+    )
+    window = ["--since", _CUTOFF, "--until", "2026-12-19T11:00:00+09:00"]
+    with pytest.raises(SystemExit) as result:
+        atk.main(["agents", "logs", "sample-audit", "--responses", *window])
+    assert result.value.code == 0
+    shown = [line.split("] ", 1)[1] for line in capsys.readouterr().out.splitlines() if line]
+    assert shown == [f"assistant: {long_reply}", "assistant: 終わりの時刻の応答"]
+
+
 def test_since_applies_to_followed_events(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -82,6 +124,8 @@ def test_since_applies_to_followed_events(
         ["--all", "--since", _CUTOFF],
         ["sample-audit", "--format", "markdown", "--since", _CUTOFF],
         ["sample-audit", "--output-dir", "example", "--since", _CUTOFF],
+        ["sample-audit", "--until", "2026-12-19T09:00:00"],
+        ["--all", "--until", _CUTOFF],
     ],
 )
 def test_since_validates_scope_and_time(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> None:
@@ -90,3 +134,18 @@ def test_since_validates_scope_and_time(arguments: list[str], capsys: pytest.Cap
     assert result.value.code == 2
     stderr = capsys.readouterr().err
     assert ("秒と時差" if arguments[-1] != _CUTOFF else "text標準出力用") in stderr
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["sample-audit", "--follow", "--until", _CUTOFF],
+        ["--all", "--responses"],
+        ["sample-audit", "--format", "markdown", "--responses"],
+        ["sample-audit", "--verbose", "--responses"],
+    ],
+)
+def test_range_and_responses_reject_views_they_cannot_apply_to(arguments: list[str]) -> None:
+    with pytest.raises(SystemExit) as result:
+        atk.main(["agents", "logs", *arguments])
+    assert result.value.code == 2

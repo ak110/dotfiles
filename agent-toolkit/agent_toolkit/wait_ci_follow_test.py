@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import commit_ci, wait_ci_forge, wait_ci_polling
+from agent_toolkit._atk.ci_query_failures import QueryFailures
 from agent_toolkit._testing.wait_ci_support import (
     _follow_target,
     _git_repository,
@@ -33,7 +34,7 @@ class TestUnifiedCompletionLoop:
             repository="owner/repository",
             sleep_fn=lambda _seconds: None,
             now_fn=now_fn,
-            consecutive_failures=0,
+            failures=QueryFailures(),
             follow_mode=follow_mode,
             follow_cancelled=False,
             reported=set(),
