@@ -477,7 +477,7 @@ def collect(
         for label, duration in (("30m", throughput.INTERVAL), ("3h", throughput.WINDOW))
     }
 
-    lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now, resolved_dir)
+    lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now, resolved_dir, entries or ())
     pressure = status_resources.queue_pressure(resolved_now)
     load = status_resources.load_pressure()
     return {

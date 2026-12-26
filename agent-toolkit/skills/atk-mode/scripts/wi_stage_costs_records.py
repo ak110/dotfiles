@@ -80,6 +80,8 @@ _TABLE_SUFFIX = ".exec-review.tsv"
 _NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
 
 
+type Adoptions = dict[str, tuple[str | None, datetime.datetime]]
+"""採用されたWIの名前から、渡したブランチと採用の時刻を引く。 pyfltr: allow-comment(判断の理由)"""
 type _Layout = dict[pathlib.Path, tuple[int, ...]]
 
 
@@ -224,6 +226,32 @@ class _Usage:
     responses: list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]] = dataclasses.field(default_factory=list)
     """応答の費用、内部のサブエージェントの応答か、使い道別の額。 pyfltr: allow-comment(判断の理由)"""
     compactions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    handoffs: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    """ブランチで渡した変更。統合先に入ったかは、WIの採用の記録で決まる。 pyfltr: allow-comment(判断の理由)"""
+
+    def settle_handoffs(self, adoptions: Adoptions) -> None:
+        """統合先に入った変更を取り込みへ移す。
+        マージキューから戻された変更は、渡し直した別のブランチで採用されるため数えない。 pyfltr: allow-comment(判断の理由)
+        """
+        waiting = []
+        for event in self.handoffs:
+            adopted = {name: adoptions[name] for name in event["handed"] if name in adoptions}
+            moments = [at for branch, at in adopted.values() if branch == event["branch"]]
+            if event["branch"] is not None and not moments:
+                waiting.append(event)
+                continue
+            names = {name for name, (branch, _) in adopted.items() if branch == event["branch"]}
+            self.integrations.append(
+                {
+                    "at": max(moments, default=event["at"]),
+                    "lane": event["lane"],
+                    "source": event["source"],
+                    "handed": sorted(names),
+                    "wis": sorted({*names, *(name for name in event["wis"] if name not in event["handed"])}),
+                }
+            )
+        self.handoffs = waiting
+        self.integrations.sort(key=_integration_key)
 
     def tokens(self, since: datetime.datetime | None = None, until: datetime.datetime | None = None) -> dict[str, int]:
         total = dict.fromkeys(_TOKEN_KEYS, 0)
@@ -237,6 +265,10 @@ class _Usage:
             ):
                 _add(total, tokens)
         return total
+
+
+def _integration_key(event: dict[str, Any]) -> tuple[Any, ...]:
+    return (event["at"] is None, event["at"] or 0, event["lane"])
 
 
 def _add(target: dict[str, int], source: dict[str, int]) -> None:
@@ -358,10 +390,10 @@ def _json_objects(text: str) -> list[dict[str, Any]]:
     return found
 
 
-def _settled(output: dict[str, Any]) -> list[str]:
+def _settled(output: dict[str, Any], labels: tuple[str, ...] = ("採用", "不採用", "差し戻し")) -> list[str]:
     """`atk lane submit`の応答の`treatments`（`<WI>: <扱い>`）から、処置を終えたWIを得る。 pyfltr: allow-comment(判断の理由)"""
     lines = [line.partition(": ") for line in output.get("treatments", []) if isinstance(line, str)]
-    return [name for name, _, label in lines if label.startswith(("採用", "不採用", "差し戻し"))]
+    return [name for name, _, label in lines if label.startswith(labels)]
 
 
 def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str, Any]], list[tuple[datetime.datetime, str]]]:
@@ -373,7 +405,7 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
     """
     events: list[dict[str, Any]] = []
     markers: list[tuple[datetime.datetime, str]] = []
-    if not any(word in text for word in ("finalized", "integrated", "plan_ready", "integration_ready")):
+    if not any(word in text for word in ("finalized", "integrated", "submitted", "plan_ready", "integration_ready")):
         return events, markers
     for value in _json_objects(text):
         phase = value.get("phase")
@@ -391,8 +423,11 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
                 }
             )
         elif isinstance(value.get("report"), str) and isinstance(phase, str):
+            event = {"at": at, "lane": str(value.get("lane_id")), "source": value["report"], "wis": _settled(value)}
             if phase == "integrated":
-                events.append({"at": at, "lane": str(value.get("lane_id")), "source": value["report"], "wis": _settled(value)})
+                events.append(event)
+            elif phase == "submitted":
+                events.append({**event, "branch": value.get("branch"), "handed": _settled(value, ("採用",))})
             if at is not None:
                 markers.append((at, phase))
     return events, markers
@@ -539,10 +574,8 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     )
 
 
-def load_table_records(homes: _RecordSources, cache: dict[str, _Usage], sessions: set[str]) -> None:
-    """索引と集計順は親で保ち、表のための大量の本文の読取だけを分ける。 pyfltr: allow-comment(判断の理由)"""
-    if homes.table_since is None:
-        return
+def load_records(homes: _RecordSources, cache: dict[str, _Usage], sessions: set[str]) -> None:
+    """索引と集計順は親で保ち、大量の本文の読取だけを分ける。 pyfltr: allow-comment(判断の理由)"""
     ids = sorted(sessions - cache.keys())
     workers = min(4, os.process_cpu_count() or 1)
     if workers < 2 or len(ids) < 32:
@@ -667,10 +700,12 @@ def _read_files(
             )
             _count(usage.turns[index], tokens, at)
             usage.points.append((at, tokens))
-    usage.integrations = sorted(
+    events = sorted(
         ({**event, "wis": sorted(str(name) for name in event["wis"] if name)} for event in found.values()),
-        key=lambda item: (item["at"] is None, item["at"] or 0, item["lane"]),
+        key=_integration_key,
     )
+    usage.integrations = [event for event in events if "handed" not in event]
+    usage.handoffs = [event for event in events if "handed" in event]
     usage.markers.sort()
     return usage
 

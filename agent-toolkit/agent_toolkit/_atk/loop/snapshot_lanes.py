@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import pathlib
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_records, lane_result
 from agent_toolkit._atk.loop import (
+    lane_handoffs,
     lane_review_rounds,
     lane_timeline,
     retired_lane_metrics,
     throughput,
 )
+from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._common import state_paths
 
 
@@ -120,7 +122,17 @@ def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list
     return {lane: sorted(entries, key=lambda item: item[0]) for lane, entries in found.items()}
 
 
-def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float) -> LaneRow:
+def _latest(*moments: float | None) -> float | None:
+    return max((moment for moment in moments if moment is not None), default=None)
+
+
+def _in_window(moment: float | None, now: float) -> bool:
+    return moment is not None and now - throughput.WINDOW < moment <= now
+
+
+def _retired_row(
+    lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float, handed: lane_handoffs.Entered | None
+) -> LaneRow:
     saved = retired_lane_metrics.read(entries, now)
     metrics = saved[0] if saved is not None else None
     started = metrics.started_at if metrics is not None else None
@@ -138,13 +150,15 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
             verification_steps=None,
             review_count=metrics.review_count,
         )
+    timeline["integrated_at"] = _latest(timeline["integrated_at"], handed.at if handed else None)
+    wi_count = handed.wi_count if handed else None
     return {
         "lane": lane,
         "display_lane": None,
         "repo": "",
         "base_branch": None,
         "registration": "retired",
-        "wi_count": metrics.wi_count if metrics is not None else None,
+        "wi_count": metrics.wi_count if metrics is not None else wi_count,
         "age_seconds": _age_seconds(started, now),
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": max(0, int(now - latest_stamp)),
@@ -153,7 +167,10 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
 
 
 def _collect_lanes(
-    supervisor_id: object, now: float, directory: pathlib.Path | None = None
+    supervisor_id: object,
+    now: float,
+    directory: pathlib.Path | None = None,
+    entries: Iterable[entry_index.IndexedEntry] = (),
 ) -> tuple[list[LaneRow] | None, list[LaneRow] | None]:
     try:
         registrations = lane_records.list_resources()
@@ -162,6 +179,7 @@ def _collect_lanes(
     if registrations.get("errors"):
         return None, None
     callers = frozenset({supervisor_id}) if isinstance(supervisor_id, str) and supervisor_id else frozenset()
+    handed = lane_handoffs.entered(entries, now)
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []
     integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None, float]] = []
     registered = {
@@ -178,35 +196,38 @@ def _collect_lanes(
         if record.get("ready") is not True or lane_records.recovered(record):
             continue
         record_path = pathlib.Path(record_path_raw)
-        if _fully_processed(record):
-            finished = _integrated_at(record, record_path, now)
-            if finished is not None and now - throughput.WINDOW < finished <= now:
+        lane_handed = handed.get(str(record.get("lane") or ""))
+        lane_wis = _active_wis(record, callers, sessions.supervisor_lanes) if callers else None
+        if _fully_processed(record) or lane_wis is None and lane_handed is not None:
+            finished = _latest(_integrated_at(record, record_path, now), lane_handed.at if lane_handed else None)
+            if finished is not None and _in_window(finished, now):
                 integrated.append((record, record_path, _allocated_wis(record), finished))
             continue
-        if not callers:
-            continue
-        if (lane_wis := _active_wis(record, callers, sessions.supervisor_lanes)) is None:
+        if lane_wis is None:
             continue
         active.append((record, record_path, lane_wis))
     retired = {
-        lane: entries
-        for lane, entries in (_event_report_entries(directory, now) if directory is not None else {}).items()
+        lane: reports
+        for lane, reports in (_event_report_entries(directory, now) if directory is not None else {}).items()
         if lane not in registered
-        and any(phase == "integrated" and now - throughput.WINDOW < stamp <= now for stamp, phase, _path in entries)
+        and (
+            any(phase == "integrated" and _in_window(stamp, now) for stamp, phase, _path in reports)
+            or lane in handed
+            and _in_window(handed[lane].at, now)
+        )
     }
     reviews = sessions.reviews
     lanes = [_lane_row(record, path, wis, now, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
-    recent = [
-        row
-        for row in lanes
-        if (finished := row["timeline"]["integrated_at"]) is not None and now - throughput.WINDOW < finished <= now
-    ]
+    for row in lanes:
+        if row["lane"] in handed:
+            row["timeline"]["integrated_at"] = _latest(row["timeline"]["integrated_at"], handed[row["lane"]].at)
+    recent = [row for row in lanes if _in_window(row["timeline"]["integrated_at"], now)]
     for record, path, wis, finished in integrated:
         row = _lane_row(record, path, wis, now, reviews)
         row["timeline"]["integrated_at"] = finished
         recent.append(row)
-    recent.extend(_retired_row(lane, entries, now) for lane, entries in retired.items())
+    recent.extend(_retired_row(lane, reports, now, handed.get(lane)) for lane, reports in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
     completed: list[LaneRow] = [{**row, "timeline": lane_timeline.completed_projection(row["timeline"])} for row in recent]
     return lanes, completed
