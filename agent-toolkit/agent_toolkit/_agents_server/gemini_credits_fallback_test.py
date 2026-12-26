@@ -39,6 +39,7 @@ from agent_toolkit._common import (
     effort,
     model_catalog,
     payg_budget,
+    payg_spending,
     stop_reasons,
     storage_locations,
     usage_observation,
@@ -418,6 +419,41 @@ async def test_gemini_candidate_after_exhausted_non_gemini_starts(
     assert (response["model"], session.gemini_connection, session.status) == (_GEMINI[1], "credits", "completed")
     assert tuple(response["excluded_candidates"][0][key] for key in ("engine", "model", "effort")) == _CLAUDE
     assert not any(launch["api"] for launch in agy.launches()[:-1]), "Gemini系以外は特典の経路で起動しない"
+
+
+@pytest.mark.parametrize(("kind", "fallback"), [("payg", _CLAUDE[1]), ("credits", "gemini-4-hydrogen")])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_gemini_api_refusal_only_skips_that_candidate_for_this_launch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str, fallback: str
+) -> None:
+    _Agy(tmp_path, monkeypatch)
+    _use_candidates(monkeypatch, "decision", f"agy:gemini-4-neon/medium,agy:{fallback}/medium")
+    monkeypatch.setattr(model_catalog, "cached", lambda _scope: {_GEMINI[1]: ["medium"], fallback: ["medium"]})
+    config_settings.save_config({f"gemini_{kind}_api_key": _KEY})
+
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise payg_spending.Refused("Gemini PAYG budget reached")
+
+    async with _manager() as manager:
+        with monkeypatch.context() as refusal:
+            refusal.setattr(gemini, "start_order", lambda model, _effort: (kind,) if model == _GEMINI[1] else ("subscription",))
+            refusal.setattr(usage_materials, "credits_available", lambda _key: False)
+            refusal.setattr(payg_budget, "gemini_models", lambda: ({_GEMINI[1]: None}, None))
+            refusal.setattr(config_resolution, "open_payg_turn", refuse)
+            response = await manager.start("execute", "作業", str(tmp_path))
+            session = await _finished(manager, response)
+            assert (session.engine, session.model, session.gemini_connection, session.status) == (
+                "agy",
+                fallback,
+                None,
+                "completed",
+            )
+            (excluded,) = response["excluded_candidates"]
+            assert excluded["model"] == _GEMINI[1]
+            assert _GEMINI not in stop_reasons.load_stops("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
+        recovered = await _finished(manager, await manager.start("execute", "次の作業", str(tmp_path)))
+        assert (recovered.model, recovered.status) == (_GEMINI[1], "completed")
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

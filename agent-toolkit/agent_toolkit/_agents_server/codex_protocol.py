@@ -26,12 +26,15 @@ class AppServerError(session_errors.DelegateBackendError):
     pass
 
 
+type _ExclusionScope = typing.Literal["candidate", "launch_candidate", "launch_engine"]
+
+
 class StartCandidateUnavailable(AppServerError):
     def __init__(
         self,
         reason: str,
         *,
-        scope: typing.Literal["candidate", "launch_engine"] = "candidate",
+        scope: _ExclusionScope = "candidate",
         next_action: str | None = None,
         retain_until: datetime.datetime | None = None,
     ) -> None:
@@ -39,7 +42,7 @@ class StartCandidateUnavailable(AppServerError):
         self.reason = reason
         self.retain_until = retain_until
 
-        self.scope: typing.Literal["candidate", "launch_engine"] = scope
+        self.scope: _ExclusionScope = scope
         self.next_action = next_action
 
 
