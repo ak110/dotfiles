@@ -5,6 +5,8 @@ import pathlib
 import socket
 import subprocess
 import sys
+import time
+import typing
 
 import pyfltr_precommit
 import verification_records
@@ -18,6 +20,8 @@ _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
+_POLL_SECONDS = 30
+_VIEW_FAILURES = 3
 _DESCRIPTION = (
     "HEADのコミットをoriginの一時ブランチへプッシュし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
@@ -30,6 +34,7 @@ _DESCRIPTION = (
     "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
     "終了したrunは成否にかかわらず、候補を指したままの一時ブランチだけを消す。"
     "成功済みの同じコミットは再実行せず成功を返す。"
+    "同じコミットの直近のrunがジョブの失敗で終わっていれば、プッシュせずに、落ちたジョブだけを動かし直して結果を返す。"
 )
 
 
@@ -49,7 +54,7 @@ def _own_branch(prefix: str) -> str:
     return f"{prefix}{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:12]}"
 
 
-def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
+def _runs(repository: str, prefix: str, sha: str) -> list[dict[str, typing.Any]]:
     runs = json.loads(
         _run(
             "gh",
@@ -64,19 +69,92 @@ def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
             "--event",
             "push",
             "--json",
-            "status,conclusion,url,headBranch",
+            "databaseId,attempt,status,conclusion,url,headBranch",
             "--limit",
             "20",
         )
     )
-    return next(
-        (
-            run["url"]
-            for run in runs
-            if commit_ci.run_state(run) is commit_ci.State.SUCCESS and run["headBranch"].startswith(prefix)
-        ),
-        None,
-    )
+    return [run for run in runs if run["headBranch"].startswith(prefix)]
+
+
+def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
+    runs = _runs(repository, prefix, sha)
+    return next((run["url"] for run in runs if commit_ci.run_state(run) is commit_ci.State.SUCCESS), None)
+
+
+def _settled(repository: str, number: int, attempt: int, deadline: float) -> dict[str, typing.Any] | None:
+    failures = 0
+    while True:
+        try:
+            fields = "attempt,status,conclusion,url,jobs"
+            run = json.loads(_run("gh", "run", "view", str(number), "--repo", repository, "--json", fields))
+            failures = 0
+        except subprocess.SubprocessError, ValueError:
+            failures += 1
+            if failures >= _VIEW_FAILURES:
+                raise
+        else:
+            if run["attempt"] >= attempt and run["status"] == "completed":
+                return run
+        if (rest := deadline - time.monotonic()) <= 0:
+            return None
+        time.sleep(min(_POLL_SECONDS, rest))
+
+
+def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) -> int | None:
+    """頼んだやり直しを記録し、待ちが時間切れになった後の起動が、続きの待機か次のやり直しかを見分ける。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not (runs := _runs(repository, prefix, candidate)):
+        return None
+    latest = runs[0]
+    number = latest["databaseId"]
+    marker = state_dir() / "ci-candidate" / f"{candidate}.rerun.json"
+    asked = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    deadline = time.monotonic() + timeout
+    if asked is not None and asked["run"] == number:
+        attempt = asked["attempt"]
+    elif latest["attempt"] > 1 and latest["status"] != "completed":
+        attempt = latest["attempt"]
+    else:
+        # 検証は最初の失敗で返るため、残りのジョブが動いていることがある。再実行を頼めるのはrunが終わった後である。
+        # pyfltr: allow-comment(外部制約)
+        if (run := _settled(repository, number, latest["attempt"], deadline)) is None:
+            return _still_running(candidate, latest["url"])
+        if run["conclusion"] == "success":
+            return _passed(candidate, run["url"])
+        if run["conclusion"] not in {"failure", "timed_out"}:
+            return None
+        attempt = run["attempt"] + 1
+        try:
+            _run("gh", "run", "rerun", str(number), "--failed", "--repo", repository)
+        except subprocess.CalledProcessError as error:
+            print(f"ci-candidate: 落ちたジョブを動かし直せないため、CI全体を動かす: {(error.stderr or '').strip()}", flush=True)
+            return None
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({"run": number, "attempt": attempt}), encoding="utf-8")
+        print(f"ci-candidate: 候補 {candidate} の落ちたジョブだけを動かし直した: {run['url']}", flush=True)
+    if (run := _settled(repository, number, attempt, deadline)) is None:
+        return _still_running(candidate, latest["url"])
+    marker.unlink(missing_ok=True)
+    if run["conclusion"] == "success":
+        return _passed(candidate, run["url"])
+    if run["conclusion"] not in {"failure", "timed_out"}:
+        return None
+    failed = [job["name"] for job in run["jobs"] if job["conclusion"] in {"failure", "timed_out"}]
+    print(f"ci-candidate: 候補 {candidate} は、動かし直しても落ちた（{'、'.join(failed)}）: {run['url']}")
+    return wait_ci.EXIT_CI_FAILED
+
+
+def _still_running(candidate: str, url: str) -> int:
+    print(f"ci-candidate: 候補 {candidate} のCIは実行中（{url}）。同じ引数で再実行すると続きを待つ。")
+    return wait_ci.EXIT_TIMEOUT
+
+
+def _passed(candidate: str, url: str) -> int:
+    print(f"ci-candidate: 候補 {candidate} はCI全体に成功した: {url}")
+    verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
+    return 0
 
 
 def required_reasons(paths: list[str]) -> list[str]:
@@ -241,6 +319,8 @@ def verify(
                 f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、プッシュしなかった。{action}"
             )
             return wait_ci.EXIT_TIMEOUT
+        if share and (code := _rerun_failed(repository, prefix, candidate, timeout)) is not None:
+            return code
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)
         code = wait_ci.main(["--write-baseline", str(baseline), "--sha", candidate, *target])

@@ -1,4 +1,5 @@
 import contextlib
+import ctypes
 import json
 import os
 import pathlib
@@ -152,11 +153,11 @@ def test_cli_failure_and_deferral_contracts(
         if os.name == "nt":
 
             def fail_create(*_args, **_kwargs):
-                return prune_codex_packages.ctypes.c_void_p(-1).value
+                return ctypes.c_void_p(-1).value
 
             kernel = types.SimpleNamespace(CreateFileW=fail_create)
-            monkeypatch.setattr(prune_codex_packages.ctypes, "WinDLL", lambda *args, **kwargs: kernel)
-            monkeypatch.setattr(prune_codex_packages.ctypes, "get_last_error", lambda: 5)
+            monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: kernel)
+            monkeypatch.setattr(ctypes, "get_last_error", lambda: 5)
         else:
             original_open = pathlib.Path.open
 

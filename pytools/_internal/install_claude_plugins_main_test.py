@@ -401,7 +401,7 @@ class TestRunFlow:
         assert _install_claude_plugins.run().changed is True
 
         uninstall_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "uninstall"])]
-        assert any("old-plugin@ak110-dotfiles" in c and "--keep-data" in c for c in uninstall_calls)
+        assert any("old-plugin@ak110-dotfiles" in c and "--scope=user" in c and "--keep-data" in c for c in uninstall_calls)
 
         install_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "install"])]
         assert any("agent-toolkit@ak110-dotfiles" in c for c in install_calls)

@@ -6,7 +6,7 @@ import pytest
 
 from pytools._internal import codex_daemon_clients, codex_daemon_turns, codex_processes
 
-_LISTEN_PATH = "/tmp/codex-daemon-1000/control"
+_LISTEN_PATH = "/tmp/ユーザー名/codex-daemon-1000/control"
 
 
 class _Process:
@@ -61,7 +61,7 @@ def _setup(
             peers[inode] = peer
     rows.append("0: 3 0 0 1 03 700")
     proc_net_unix = tmp_path / "unix"
-    proc_net_unix.write_text("\n".join(rows) + "\n", encoding="ascii")
+    proc_net_unix.write_text("\n".join(rows) + "\n", encoding="utf-8")
     monkeypatch.setattr(codex_daemon_clients, "_PROC_NET_UNIX", proc_net_unix)
     inodes = {"500", "700", *(str(600 + index) for index in range(len(connections)))}
     monkeypatch.setattr(codex_daemon_clients, "_socket_inodes", lambda pid: inodes if pid == 100 else set())
@@ -108,6 +108,7 @@ def test_executor_connection_is_separated(
     ("arguments", "counted"),
     [
         (["codex"], True),
+        (["CODEX.exe"], True),
         (["codex", "resume", "--last"], True),
         (["codex", "app-server", "proxy"], True),
         (["codex", "--remote", "unix://"], True),

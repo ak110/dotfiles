@@ -19,7 +19,7 @@ from wi_stage_costs_records import (
     _RecordSources,
     _Session,
     _Usage,
-    load_table_records,
+    load_records,
 )
 from wi_stage_costs_use import USES, split_document
 
@@ -135,7 +135,7 @@ def period_price(
             continue
         pending.extend(child.session_id for child in children.get(sid, []))
         targets[sid] = started
-    load_table_records(homes, cache, set(targets))
+    load_records(homes, cache, set(targets))
     for sid, started in targets.items():
         item = sessions.get(sid)
         usage = _cached(cache, sid, homes)

@@ -16,7 +16,7 @@ timeout --kill-after=10s "$limit" "$@" >"$raw" 2>&1 || code=$?
 printf '工程結果: %s 所要=%s秒 終了コード=%s 上限=%s\n' "$phase" "$((SECONDS - start))" "$code" "$limit"
 printf '工程結果: %s 所要=%s秒 終了コード=%s 上限=%s\n' "$phase" "$((SECONDS - start))" "$code" "$limit" >>"$raw"
 
-if ! python3 "${BASH_SOURCE[0]%/*}/ci_copy_diagnostic.py" "$raw" "$destination/$phase.log"; then
+if ! python3 "$(dirname -- "${BASH_SOURCE[0]}")/ci_copy_diagnostic.py" "$raw" "$destination/$phase.log"; then
     echo "::error::診断の伏字化に失敗しました: $phase"
     if [[ $code == 0 ]]; then
         code=1

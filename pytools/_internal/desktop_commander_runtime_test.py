@@ -11,6 +11,7 @@ from pytools._internal import desktop_commander_runtime as runtime
 
 def test_prepare_retains_running_version_until_exit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    runtime.collect(None)
     base = tmp_path / "python"
     monkeypatch.setattr(runtime.sys, "base_prefix", str(base))
     (base / "Lib").mkdir(parents=True)
@@ -31,7 +32,7 @@ def test_prepare_retains_running_version_until_exit(tmp_path: pathlib.Path, monk
     new.parent.mkdir(parents=True)
     new.write_text("new", encoding="utf-8")
     second = runtime.prepare(node, new, commander)
-    processes = [SimpleNamespace(info={"exe": str(first[0])})]
+    processes = [SimpleNamespace(info={"exe": first[0].as_posix().upper()})]
     monkeypatch.setattr(runtime.psutil, "process_iter", lambda _attrs: processes)
     runtime.collect(second[0])
     assert first[2].read_text(encoding="utf-8") == "old"
@@ -48,6 +49,14 @@ def test_prepare_retains_running_version_until_exit(tmp_path: pathlib.Path, monk
             runtime.prepare(node, new, new)
         assert all(path.is_file() for path in first)
     processes.clear()
+    with monkeypatch.context() as guard:
+
+        def busy(*_args: object) -> None:
+            raise PermissionError("in use")
+
+        guard.setattr(pathlib.Path, "rename", busy)
+        runtime.collect(second[0])
+        assert first[0].is_file()
     runtime.collect(second[0])
     assert not first[0].parent.exists()
     assert all(path.is_file() for path in second)

@@ -62,6 +62,19 @@
 {{-     $config = deleteValueAtPath "shell_environment_policy.set.GIT_CONFIG_PARAMETERS" $config -}}
 {{-   end -}}
 {{- end -}}
+{{- /* エージェントは`git grep "a\|b"`を「aかb」のつもりで書くが、配布するGit設定の`patternType = perl`では0件になるため、Gitの標準の解釈へ戻す。
+       Claude Codeはshare/claude_settings_json_managed.jsonのenv、agyはagent_toolkit/_common/antigravity_cli.pyで同じ値を渡す。 */ -}}
+{{- if not (dig "shell_environment_policy" "set" "GIT_CONFIG_COUNT" "" $config) -}}
+{{-   $config = setValueAtPath "shell_environment_policy.set.GIT_CONFIG_COUNT" "1" $config -}}
+{{-   $config = setValueAtPath "shell_environment_policy.set.GIT_CONFIG_KEY_0" "grep.patternType" $config -}}
+{{-   $config = setValueAtPath "shell_environment_policy.set.GIT_CONFIG_VALUE_0" "basic" $config -}}
+{{- end -}}
+{{- if eq (dig "shell_environment_policy" "set" "GIT_CONFIG_KEY_0" "" $config) "grep.patternType" -}}
+{{-   $includes := dig "shell_environment_policy" "include_only" (list) $config -}}
+{{-   if $includes -}}
+{{-     $config = setValueAtPath "shell_environment_policy.include_only" (uniq (concat $includes (list "GIT_CONFIG_COUNT" "GIT_CONFIG_KEY_0" "GIT_CONFIG_VALUE_0"))) $config -}}
+{{-   end -}}
+{{- end -}}
 {{- /* Codexが動かすコマンドが、途中で終了143になるのを防ぐ。
        Codexはコマンドのシェルに、起動したスレッドが終わるとSIGTERMを受け取る設定（PR_SET_PDEATHSIG）を付ける。
        スレッドはCodexが動き続けていても終わるため、BASH_ENVのファイルが設定を外してから同じコマンドを動かす。

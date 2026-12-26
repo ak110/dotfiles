@@ -102,7 +102,9 @@ def _clone(plugin: _Plugin) -> bool:
     )
     if result is None or result.returncode != 0:
         logger.warning(
-            log_format.format_status(_TAG, f"クローン失敗: {plugin.dest}。`update-dotfiles`を再実行する"),
+            log_format.format_status(
+                _TAG, f"クローン失敗: {plugin.dest}: {common.format_cli_error(result)}。`update-dotfiles`を再実行する"
+            ),
         )
         return False
     logger.info(log_format.format_status(_TAG, f"クローン: {plugin.dest} ({plugin.pin})"))
@@ -119,10 +121,30 @@ def _origin_matches(plugin: _Plugin) -> bool:
     return result.stdout.strip() == _effective_origin(plugin)
 
 
+def _head(plugin: _Plugin) -> str | None:
+    result = common.run_subprocess(["git", "-C", str(plugin.dest), "rev-parse", "HEAD"], tag=_TAG)
+    if result is None or result.returncode != 0:
+        logger.warning(log_format.format_status(_TAG, f"HEADの取得失敗: {plugin.dest}: {common.format_cli_error(result)}"))
+        return None
+    return result.stdout.strip()
+
+
 def _update(plugin: _Plugin) -> bool:
+    before = _head(plugin)
+    if before is None:
+        return False
     if plugin.pin_is_tag:
-        return _update_to_tag(plugin)
-    return _update_to_branch(plugin)
+        if not _run_git(plugin, "fetch", "--depth", "1", "origin", plugin.pin, timeout=_GIT_TRANSFER_TIMEOUT):
+            return False
+        if not _run_git(plugin, "checkout", "FETCH_HEAD"):
+            return False
+    elif not _run_git(plugin, "pull", "--ff-only", timeout=_GIT_TRANSFER_TIMEOUT):
+        return False
+    after = _head(plugin)
+    if after is None or before == after:
+        return False
+    logger.info(log_format.format_status(_TAG, f"更新: {plugin.dest} ({plugin.pin})"))
+    return True
 
 
 _OPERATION_LABELS = {"fetch": "フェッチ", "checkout": "チェックアウト", "pull": "プル"}
@@ -142,20 +164,3 @@ def _run_git(plugin: _Plugin, *arguments: str, timeout: float | None = None) -> 
         ),
     )
     return False
-
-
-def _report_updated(plugin: _Plugin) -> bool:
-    logger.info(log_format.format_status(_TAG, f"更新: {plugin.dest} ({plugin.pin})"))
-    return True
-
-
-def _update_to_tag(plugin: _Plugin) -> bool:
-    return (
-        _run_git(plugin, "fetch", "--depth", "1", "origin", plugin.pin, timeout=_GIT_TRANSFER_TIMEOUT)
-        and _run_git(plugin, "checkout", "FETCH_HEAD")
-        and _report_updated(plugin)
-    )
-
-
-def _update_to_branch(plugin: _Plugin) -> bool:
-    return _run_git(plugin, "pull", "--ff-only", timeout=_GIT_TRANSFER_TIMEOUT) and _report_updated(plugin)

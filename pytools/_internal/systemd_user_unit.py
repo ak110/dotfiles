@@ -167,7 +167,7 @@ def setup(
         _wait_until_running(service_name=service_name, log_tag=log_tag)
         pending.unlink(missing_ok=True)
     _report_linger_status(log_tag)
-    return True
+    return needs_restart
 
 
 def _report_linger_status(log_tag: str) -> None:

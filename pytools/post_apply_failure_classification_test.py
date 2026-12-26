@@ -398,7 +398,7 @@ def _codex_daemon_restart_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
         "judge",
         lambda: restart_codex_daemon.codex_daemon_clients.Judgement("no-clients"),
     )
-    monkeypatch.setattr(restart_codex_daemon.shutil, "which", lambda _name: "codex")
+    monkeypatch.setattr(restart_codex_daemon.common, "resolve_executable", lambda _name: "codex")
     monkeypatch.setattr(restart_codex_daemon.common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, "", "denied"))
 
 

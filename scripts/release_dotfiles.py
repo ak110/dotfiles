@@ -24,7 +24,7 @@ import sys
 import check_plugin_version
 import release_verification
 import rust_releases
-from agent_toolkit._atk import commit_ci
+from agent_toolkit._atk import commit_ci, publication_mark
 from agent_toolkit._atk.loop import scheduled_release
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.rejection import Check
@@ -249,7 +249,10 @@ def main(argv: list[str] | None = None) -> int:
         _git(repo, "fetch", "--quiet", "origin", "develop", "master")
         if args.command == "candidate":
             _require_free_release(repo)
+            publication_mark.begin(repo)
             result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
+            if not result["candidate"]:
+                publication_mark.end()
             if args.receipt:
                 with args.receipt.open("x", encoding="utf-8") as stream:
                     json.dump({**result, "exit": 0 if result["candidate"] else 1}, stream, ensure_ascii=False)
@@ -258,6 +261,7 @@ def main(argv: list[str] | None = None) -> int:
                 _git(repo, "fetch", "--quiet", "origin", args.head)
             result = release_assets(repo, args.head)
         else:
+            publication_mark.begin(repo)
             result = prepare(repo, args.candidate, args.branch, args.bump)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError, check_plugin_version.CheckError) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else ""

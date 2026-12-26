@@ -198,7 +198,7 @@ def _publication(context: Context) -> CommandResult:
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
     failed = bool(report.reasons)
     published = _published_refs()
-    refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covers(publishers, published[name][0])}
+    refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covering(publishers, published[name][0])}
     unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs if name in refs]
     if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
@@ -234,7 +234,7 @@ def _publication(context: Context) -> CommandResult:
     return dataclasses.replace(result, subject=json.dumps(subject, ensure_ascii=False))
 
 
-def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tuple[list[str], list[str]]:
+def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context, ready: set[str]) -> tuple[list[str], list[str]]:
     expired, unfounded = [], []
     for row in entries:
         if row.state != wi_constants.WI_STATE_INBOX or not (value := row.metadata.get("cooldown_until")):
@@ -245,7 +245,8 @@ def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tup
             unfounded.append(row.path.name)
             continue
         if context.since < until <= context.now:
-            expired.append(row.path.name)
+            if row.path.name in ready:
+                expired.append(row.path.name)
         elif until > context.now and not any(
             row.metadata.get(key) for key in (wi_constants.WI_COOLDOWN_REASON_KEY, wi_constants.WI_COOLDOWN_RECHECK_KEY)
         ):
@@ -365,7 +366,7 @@ def _queue(context: Context) -> CommandResult:
         report.reasons.append(
             f"{selection.UNDECIDED}が{len(undecided)}件ある: {'、'.join(undecided)}。{selection.UNDECIDED_ACTION}"
         )
-    for label, names in zip(("期限を迎えた項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
+    for label, names in zip(("期限を迎えた項目", "根拠のない冷却期限"), _cooldowns(entries, context, ready), strict=True):
         if names:
             report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")
     for kind in ("通常", "マージ用"):

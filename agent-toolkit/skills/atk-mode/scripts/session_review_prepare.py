@@ -170,7 +170,8 @@ _MISSING_NEXT_ACTIONS = {
         "ディレクトリの絶対パスを`--work-dir`へ渡して再実行する"
     ),
     "transcript_path": (
-        "`--transcript`へClaude Codeの記録、Codexでは`--codex-thread-id`、OpenCodeでは`--opencode-session-id`を渡す"
+        "Claude Codeでは記録のパスを`--transcript`、Codexでは`--codex-thread-id`、Antigravityでは`--agy-session-id`、"
+        "OpenCodeでは`--opencode-session-id`、agents_serverの委譲先では`--agents-session-id`へIDを渡す"
     ),
     "bundle": (
         "表示した原因と入力引数を確かめ、記録を持つホストで再実行する。"

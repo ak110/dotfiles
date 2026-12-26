@@ -1,3 +1,4 @@
+import argparse
 import pathlib
 import re
 import subprocess
@@ -7,9 +8,9 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import background_sync, uwi_thread
+from agent_toolkit._atk.wi import background_sync, cli, uwi_thread
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import UNDECIDED_REPO, WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
 from agent_toolkit._testing import git_repository
@@ -78,24 +79,17 @@ def test_run_skill_invalid_report_checks_queue_before_any_save(
         )
 
     before = snapshot(normal), snapshot(notes)
+    argv = ["wi", "add", "--type=uwi", "--question-type=report", "--target-repo=example.test/owner/repo", "--scope=sample"]
+    argv += ["--body-file", str(first), "--body-file", str(second)]
+    code = 0 if destination == "separate" else 1
+    with pytest.raises(SystemExit) as checked:
+        atk.main([*argv, "--dry-run"], home=tmp_path, now=_FIXED_DT)
+    assert checked.value.code == code
+    assert (".invalid宛て" in capsys.readouterr().err) == bool(code)
+    assert (snapshot(normal), snapshot(notes)) == before
     with pytest.raises(SystemExit) as saved:
-        atk.main(
-            [
-                "wi",
-                "add",
-                "--type=uwi",
-                "--question-type=report",
-                "--target-repo=example.test/owner/repo",
-                "--scope=sample",
-                "--body-file",
-                str(first),
-                "--body-file",
-                str(second),
-            ],
-            home=tmp_path,
-            now=_FIXED_DT,
-        )
-    assert saved.value.code == (0 if destination == "separate" else 1)
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    assert saved.value.code == code
     if destination == "separate":
         assert len(list(notes.glob("2024/*/*.md"))) == 2
         assert snapshot(normal) == before[0]
@@ -286,6 +280,43 @@ class TestAddRepoPathOverrideCli:
 
         assert exc_info.value.code == 2
         assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize("options", [["--dry-run"], []], ids=["dry-run", "save"])
+def test_cli_add_rejects_undecided_destination(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], options: list[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    body_path = tmp_path / "body.md"
+    body_path.write_text(_AGENT_AWI_BODY, encoding="utf-8")
+    with pytest.raises(SystemExit) as rejected:
+        atk.main(
+            ["wi", "add", "--source=test", "--target-repo", UNDECIDED_REPO, "--body-file", str(body_path), *options],
+            home=tmp_path,
+            now=_FIXED_DT,
+        )
+    assert rejected.value.code == 1
+    assert "行き先が未定" in capsys.readouterr().err
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize(
+    ("option", "values"), [("--draft-base", ["docs", "0" * 40]), ("--target-branch", ["docs"]), ("--opening-output", ["docs"])]
+)
+@pytest.mark.parametrize("legacy", [False, True])
+def test_option_value_named_like_a_directory_is_not_taken_as_the_repository(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, option: str, values: list[str], legacy: bool
+) -> None:
+    (tmp_path / "docs").mkdir()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(tmp_path)
+    parser = argparse.ArgumentParser()
+    cli.build_parser(parser, "add", process_loop=lambda _parser: None)
+    args = parser.parse_args(["add", option, *values, *([str(repo)] if legacy else []), "--body-file", "a.md"])
+    assert args.repo_path_override == (str(repo) if legacy else None)
+    value = getattr(args, option.removeprefix("--").replace("-", "_"))
+    assert value in (values, values[0])
 
 
 def test_cli_add_omits_target_commit_for_url_only_target(

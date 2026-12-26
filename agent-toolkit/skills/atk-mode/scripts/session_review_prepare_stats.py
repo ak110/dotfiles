@@ -128,9 +128,9 @@ def _stats_document(stats: list[dict[str, Any]]) -> str:
         f"- 未計測スレッドの総数: {sum(len(item.get('unmeasured_threads', [])) for item in by_kind['stats-critical-path'])}件",
         "- 担当内・対象別の表示外の件数と粒度は各全量配列から確認できる。原記録は候補文書の詳細照会を使う。",
         "",
-        "## 費用確認17観点の照会先",
+        "## 詳細の照会先",
         "",
-        "観点は`agent-toolkit:review-session/SKILL.md`「コストと所要時間の分析」に従う。"
+        "分析の手順は`agent-toolkit:review-session/SKILL.md`「コストと所要時間の分析」に従う。"
         "初回の上位と会話の流れを比較し、目的・契約の判断に足りない範囲だけ次を照会する。",
     ]
     for label, source in (

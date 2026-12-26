@@ -274,3 +274,23 @@ class TestCleanupEmptyDirs:
 
     def test_missing_base_dir_is_noop(self, tmp_path: Path) -> None:
         assert cleanup_empty_dirs(tmp_path / "missing", [Path("a")]) == 0
+
+
+def test_base_resolution_failure_keeps_targets(tmp_path, monkeypatch):
+    target = tmp_path / "old"
+    target.write_bytes(b"old")
+    resolve = Path.resolve
+
+    def deny_base(path, *args, **kwargs):
+        if path == tmp_path:
+            raise PermissionError("base denied")
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", deny_base)
+    failures = []
+    assert cleanup_paths(tmp_path, [Path("old")], failures=failures) == 0
+    assert cleanup_paths_if_content_matches(tmp_path, {Path("old"): b"old"}, failures=failures) == 0
+    assert target.read_bytes() == b"old"
+    assert cleanup_empty_dirs(tmp_path, [], failures=failures) == 0
+    assert len(failures) == 3
+    assert all("base denied" in failure for failure in failures)

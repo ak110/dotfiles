@@ -1,7 +1,7 @@
 import dataclasses
 import logging
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Iterator, Sequence
 
 from pytools._internal import log_format, post_apply_outcome, winutils
 
@@ -52,25 +52,37 @@ _REGISTRY_SETTINGS: list[_RegistrySpec] = [
 ]
 
 
-def run(
-    *,
-    apply_fn: Callable[[Sequence[_RegistrySpec]], None] | None = None,
-) -> post_apply_outcome.PostApplyOutcome:
-    (apply_fn or _apply_all)(_REGISTRY_SETTINGS)
-    return post_apply_outcome.PostApplyOutcome(changed=True)
+def run() -> post_apply_outcome.PostApplyOutcome:
+    changed = False
+    try:
+        for written in _apply_all(_REGISTRY_SETTINGS):
+            changed |= written
+    except OSError as error:
+        return post_apply_outcome.PostApplyOutcome(
+            changed=changed,
+            failure=f"レジストリ設定に失敗: {error}",
+            next_action="レジストリのアクセス権を確認して`update-dotfiles`を再実行する。",
+        )
+    return post_apply_outcome.PostApplyOutcome(changed=changed)
 
 
-def _apply_all(specs: Sequence[_RegistrySpec]) -> None:
+def _apply_all(specs: Sequence[_RegistrySpec]) -> Iterator[bool]:
     wr = winutils.import_winreg()
     for spec in specs:
         logger.info(log_format.format_status("registry", spec.description))
-        _write_value(wr, spec)
+        yield _write_value(wr, spec)
 
 
-def _write_value(wr: typing.Any, spec: _RegistrySpec) -> None:
+def _write_value(wr: typing.Any, spec: _RegistrySpec) -> bool:
     r"""親キーが未作成のパス（`...\\Bags\\AllFolders\\Shell` など）を含むため、中間キーをまとめて作成する `CreateKeyEx`
     を使う（`OpenKey` では `FileNotFoundError` になる）。 pyfltr: allow-comment(外部制約)
     """
     reg_type = getattr(wr, spec.value_type)
-    with wr.CreateKeyEx(wr.HKEY_CURRENT_USER, spec.sub_key, 0, wr.KEY_SET_VALUE) as key:
+    with wr.CreateKeyEx(wr.HKEY_CURRENT_USER, spec.sub_key, 0, wr.KEY_QUERY_VALUE | wr.KEY_SET_VALUE) as key:
+        try:
+            if wr.QueryValueEx(key, spec.value_name) == (spec.value, reg_type):
+                return False
+        except FileNotFoundError:
+            pass
         wr.SetValueEx(key, spec.value_name, 0, reg_type, spec.value)
+    return True

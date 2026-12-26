@@ -820,7 +820,11 @@ def test_a_wi_entrusted_to_another_place_returns_at_the_next_check_and_stays(
     _change(notes, waiting, "type: awi\n", f"type: awi\ndepends_on: [{head}]\n")
     run("candidates")
     entrust = f"{selection.ENTRUST}: ak@far"
-    assert "priority: high" in _judge(run, tmp_path, {urgent: entrust}, code=2)
+    refused = _judge(run, tmp_path, {urgent: entrust}, code=2)
+    assert "priority: high" in refused
+    assert "この場所で扱う" in refused.splitlines()[-1] and "candidatesを出し直し" not in refused
+    both = _judge(run, tmp_path, {urgent: entrust, _name(9): "順番待ち"}, code=2).splitlines()[-1]
+    assert "この場所で扱う" in both and "candidatesを出し直し" in both
 
     _judge(run, tmp_path, {head: entrust})
     table = run("candidates")

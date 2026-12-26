@@ -114,3 +114,24 @@ def test_mise_shim_without_node_is_treated_as_not_installed(monkeypatch: pytest.
         lambda *_args, **_kwargs: subprocess.CompletedProcess([], 1, "", "mise ERROR No version is set for shim: pnpm"),
     )
     assert update_npmrc.configure_pnpm().failure is None
+
+
+def test_npmrc_io_failure(tmp_path: Path) -> None:
+    directory = tmp_path / ".npmrc"
+    directory.mkdir()
+    result = run(directory)
+    assert not result.changed
+    assert result.failure and ".npmrc" in result.failure
+    assert result.next_action and "update-dotfiles" in result.next_action
+
+
+@pytest.mark.parametrize("operation", ["get", "set"])
+def test_pnpm_error_includes_both_streams(monkeypatch: pytest.MonkeyPatch, operation: str) -> None:
+    monkeypatch.setattr(update_npmrc.shutil, "which", lambda _name: "pnpm")
+
+    def fail(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, int(cmd[2] == operation), "details", "failed")
+
+    monkeypatch.setattr(update_npmrc.common, "run_subprocess", fail)
+    result = update_npmrc.configure_pnpm()
+    assert result.failure and "stderr: failed / stdout: details" in result.failure

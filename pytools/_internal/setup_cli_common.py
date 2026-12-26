@@ -55,9 +55,14 @@ def run_official_installer(
     tag: str,
     timeout: float,
     http_timeout: float = 30.0,
+    posix_shell: str = "bash",
     env_overrides: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str] | None, str]:
     windows = sys.platform == "win32"
+    try:
+        shell = find_powershell() if windows else posix_shell
+    except RuntimeError as error:
+        return None, str(error)
     temp_path: Path | None = None
     with contextlib.ExitStack() as resources:
         try:
@@ -72,14 +77,11 @@ def run_official_installer(
                 temp_path = Path(temp.name)
                 temp.write(response.content)
             if windows:
-                powershell = find_powershell()
-                command = [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(temp_path)]
+                command = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(temp_path)]
                 # Windows PowerShell 5.1の出力はロケールのコードページで受け取る。 pyfltr: allow-comment(外部制約)
-                output_encoding = (
-                    locale.getpreferredencoding(False) if Path(powershell).stem.lower() == "powershell" else "utf-8"
-                )
+                output_encoding = locale.getpreferredencoding(False) if Path(shell).stem.lower() == "powershell" else "utf-8"
             else:
-                command = ["bash", str(temp_path)]
+                command = [shell, str(temp_path)]
                 output_encoding = "utf-8"
             return common.run_subprocess(
                 command, timeout=timeout, tag=tag, env_overrides=env_overrides, encoding=output_encoding

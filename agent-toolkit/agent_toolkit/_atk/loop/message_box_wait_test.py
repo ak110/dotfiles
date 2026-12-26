@@ -118,6 +118,9 @@ def test_unknown_id_and_wait_without_status_keep_the_usage_error(hosts) -> None:
     code, out = sender.tell("--status", "msg-1765000000000000000-circe-1", "--wait", "1")
     assert code == tell_cli.USAGE_ERROR and "共有の受付に無い" in out
 
+    code, out = sender.tell("--status", "audit-2197")
+    assert code == tell_cli.USAGE_ERROR and "セッション記録で確かめる" in out
+
     code, out = sender.tell("lane-06を見直す", "--wait", "1")
     assert code == tell_cli.USAGE_ERROR and "--waitは--statusと一緒に渡す" in out
 

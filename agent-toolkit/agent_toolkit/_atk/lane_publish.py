@@ -18,6 +18,7 @@ from agent_toolkit._atk import (
     lane_publication,
     lane_records,
     merge_queue_settings,
+    publication_mark,
     wait_ci_forge,
     wait_ci_records,
 )
@@ -338,10 +339,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = lane_publication.parse_arguments(parser, argv)
     try:
         publication = _Publication(args)
+        publication_mark.begin(publication.work)
     except _ERRORS as error:
         report_failure(f"公開を始められない: {error}", next_action=for_error(error))
         return 1
     stopped = _run(publication)
+    if stopped is None:
+        publication_mark.end()
     retained = [name for name, lane in publication.state["lanes"].items() if not lane["removed"]]
     if publication.state["pushed"] and retained:
         report_warning(

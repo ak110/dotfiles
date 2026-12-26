@@ -121,7 +121,7 @@ def _candidate_git(worktree: pathlib.Path) -> tuple[dict[str, str], Callable[...
     return env, git
 
 
-def candidate_violations(worktree: pathlib.Path, candidate: str, base: str, *, remote: str = "origin") -> list[str]:
+def candidate_violations(worktree: pathlib.Path, candidate: str, *published: str, remote: str = "origin") -> list[str]:
     """同じリモートの別のブランチは、候補のCIや受け渡しで送っただけのものがあるため、公開済みとみなさない。
     別のリモートから届くコミットは、取り込んだ他リポジトリの公開済みの履歴である。
     pyfltr: allow-comment(判断の理由)
@@ -129,7 +129,7 @@ def candidate_violations(worktree: pathlib.Path, candidate: str, base: str, *, r
     env, git = _candidate_git(worktree)
     if check_disabled(env, worktree=worktree):
         return []
-    listed = git("rev-list", "--reverse", candidate, "--not", base, f"--exclude={remote}/*", "--remotes")
+    listed = git("rev-list", "--reverse", candidate, "--not", *published, f"--exclude={remote}/*", "--remotes")
     return diagnostic_lines(_format_violations(listed.split(), git, cwd=worktree, env=env))
 
 
