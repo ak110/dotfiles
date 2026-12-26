@@ -100,7 +100,12 @@ class Inbox(Audits):
         for target_repo, filenames in sorted(answered.items()):
             for filename in filenames:
                 key = next((key for key in keys if key.partition("#")[0] == filename), filename)
-                st.pending.append({"id": f"uwi-{key}", "uwi_answered": filename, "target_repo": target_repo})
+                item = {"id": f"uwi-{key}", "uwi_answered": filename, "target_repo": target_repo}
+                if self.box is not None and uwi_answers.only_choices_pending(self.box, filename):
+                    item["choice_only"] = True
+                if self.box is not None and uwi_answers.held_by_delegate(self.box, filename):
+                    item["held"] = True
+                st.pending.append(item)
         if entries or claimed or answered:
             self._save()
         if finished or keys:

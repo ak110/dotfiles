@@ -119,6 +119,7 @@ class _Entry(_Notifications):
     answered: bool | None
     report: bool
     unconfirmed_reply: typing.NotRequired[bool]
+    reply_unfinished: typing.NotRequired[bool]
     awaiting_observation: bool
     cooldown_until: str | None
     plan: bool
@@ -224,6 +225,7 @@ def _entry(
         "answered": answered,
         "report": report,
         **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
+        **({"reply_unfinished": True} if report and wi_uwi_scan.reply_unfinished(state, metadata, text) else {}),
         "awaiting_observation": frontmatter.awaiting_observation(kind, state, metadata),
         "cooldown_until": _local_isoformat(cooldown) if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),

@@ -89,7 +89,7 @@ def _clear_started_candidate(
     model_type: str, launch_kind: LaunchKind, candidate: ModelCandidate, connection: str | None
 ) -> None:
     now = datetime.datetime.now(datetime.UTC)
-    if connection == "credits":
+    if connection is not None:
         recorded = stop_reasons.load(model_type, launch_kind, now=now).get(candidate)
         if recorded is not None and candidate_exclusions.quota_exclusion(candidate[0], recorded):
             return
@@ -190,7 +190,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         self,
         session: SessionState,
         start: Callable[[], Awaitable[SessionState]],
-        check_subscription: Callable[[], Awaitable[bool]],
+        check_subscription: Callable[[], Awaitable[object]],
     ) -> SessionState:
         if session.gemini_connection != "credits":
             return session
@@ -199,34 +199,16 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             session.current_turn_output_observed
             or session.status != "failed"
             or not gemini.payment_required(str(session.error or ""))
-            or await run_file_operation(_config_resolution.agy_payment, session.model) != "subscription"
         ):
             return session
         try:
-            if await check_subscription():
-                return session
+            await check_subscription()
         except backends.StartCandidateUnavailable:
             await self._abandon_unavailable_session(session)
             raise
         _LOG.info("agy_credits_rejected session_id=%s retry=subscription", session.session_id)
         await self._abandon_unavailable_session(session)
         return await start()
-
-    async def _restart_with_gemini_credits(
-        self, session: SessionState, start: Callable[[], Awaitable[SessionState]]
-    ) -> SessionState:
-        if session.gemini_connection is not None or not await run_file_operation(
-            _config_resolution.agy_credits_ready, session.model
-        ):
-            return session
-        await self._await_start_outcome(session)
-        reason = self._unavailable_reason(session)
-        if reason is None or session.current_turn_output_observed or not candidate_exclusions.quota_exclusion("agy", reason):
-            return session
-        _LOG.info("agy_subscription_exhausted session_id=%s retry=credits", session.session_id)
-        await self._abandon_unavailable_session(session)
-        with _config_resolution.agy_subscription_exhausted():
-            return await start()
 
     @staticmethod
     def _startup_documents(
@@ -331,8 +313,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             async for candidate_index, original, candidate, scope in models.attempts(
                 pass_candidates, mode, excluded, pass_excluded, self._backend
             ):
-                choice = None if explicit_model_spec or connection_limit.current() is not None else (model_type, original)
-                with _config_resolution.payg_mode_scope(mode, choice):
+                with _config_resolution.payg_mode_scope(mode):
                     if candidate == last_candidate and uncertain_start:
                         continue
                     if original == preferred and original not in excluded:
@@ -403,7 +384,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         )
                         with _config_resolution.agy_subscription_exhausted(subscription_exhausted):
                             session = await start_candidate()
-                        if engine == "agy" and not subscription_exhausted:
+                        if engine == "agy":
                             session = await self._restart_after_credits_rejection(
                                 session,
                                 start_candidate,
@@ -411,7 +392,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                     launch_admission.check, candidate, model_type, launch_kind=launch_kind, new_work=new_work
                                 ),
                             )
-                            session = await self._restart_with_gemini_credits(session, start_candidate)
                     except backends.StartCandidateUnavailable as exc:
                         if start_not_created_evidence(exc) is not None:
                             creation.possible = earlier_creation_possible

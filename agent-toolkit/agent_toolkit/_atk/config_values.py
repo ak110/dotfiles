@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import re
@@ -156,6 +157,19 @@ def parse_private_terms(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(terms))
 
 
+def _is_host(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        labels = value.removesuffix(".").split(".")
+        return (
+            len(value) <= 253
+            and not labels[-1].isdecimal()
+            and all(re.fullmatch(r"(?!-)[\w-]{1,63}(?<!-)", label) for label in labels)
+        )
+    return True
+
+
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
     if key in env_values.GEMINI_KEYS:
         if (
@@ -191,8 +205,10 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
                 Check.MISTAKE.explain("config.tomlのプロバイダーID 1つ（空白とカンマを含まない）、または空文字列で指定する")
             )
     elif key == "serve_host":
-        if not value.strip():
-            raise ValueError(Check.MISTAKE.explain("待受ホストを空でない文字列で指定する"))
+        if not value.strip() or (not stored and not _is_host(value)):
+            raise ValueError(
+                Check.MISTAKE.explain("ホスト名（例: localhost）かIPアドレス（例: 127.0.0.1、::1）を、前後の空白なしで指定する")
+            )
     elif key == "serve_port":
         diagnostic = "1から65535までの整数で指定する"
         if not value.isdecimal():

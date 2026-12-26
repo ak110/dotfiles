@@ -370,7 +370,8 @@ def candidate_choices(snapshot: allocation.Snapshot) -> list[dict[str, Any]]:
             if engine not in accounts:
                 continue
             family = config_resolution.model_family(engine, model)
-            for payment in permissions.Payment:
+            # クレジットとサブスクの枠の順は固定なので、1つの選択肢として渡す。 pyfltr: allow-comment(判断の理由)
+            for payment in (permissions.Payment.SUBSCRIPTION, permissions.Payment.PAYG):
                 catalog = config_stage_models.connection_catalog(engine, payment.value, fetch=False) or {}
                 names = (
                     [model]

@@ -13,6 +13,7 @@ from collections.abc import AsyncGenerator
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
+    child_environment,
     engine_availability,
     engine_types,
     gemini,
@@ -37,6 +38,7 @@ from agent_toolkit._agents_server.state import (
     initialize_turn,
     local_now,
 )
+from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import (
     inherited_venv,
@@ -63,6 +65,7 @@ def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     # 親の会話環境を除いた後に設定し、端末上でもエージェントの実行と分かるようにする。
     # 親のホスト名は継がない。 pyfltr: allow-comment(判断の理由)
     env["AI_AGENT"] = "1"
+    env.setdefault(*child_environment.CHECK_THREADS)
     env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
     if _delegated_session.SLOT_PRIORITY_ENV in _delegated_session.launch_environment(prompt):
         env[_delegated_session.SLOT_PRIORITY_ENV] = "1"
@@ -164,6 +167,7 @@ class CliTurnManager:
         self._task_sessions: dict[asyncio.Task[Any], str] = {}
         self._processes: dict[str, asyncio.subprocess.Process] = {}
         self._writer_session_ids: dict[str, str] = {}
+        self._cancelled_turns: dict[str, int] = {}
 
     async def start(
         self,
@@ -294,6 +298,7 @@ class CliTurnManager:
     async def release_session(self, session: SessionState) -> None:
         await self._stop_owned_task(session.session_id)
         self._writer_session_ids.pop(session.session_id, None)
+        self._cancelled_turns.pop(session.session_id, None)
 
     async def close(self) -> None:
         await finish_task(asyncio.create_task(self._close()))
@@ -426,6 +431,7 @@ class CliTurnManager:
         finalized = False
         input_recorded = False
         root_session_id = self._root_session_id
+        connection: gemini.Connection | None = None
         try:
             async with contextlib.AsyncExitStack() as resources:
                 digest = None
@@ -444,7 +450,6 @@ class CliTurnManager:
                             shared_roots.write_host_alias, root_session_id, writer_session_id, session.session_id
                         )
                 command = await self.prepare_command(prompt, model, effort, conversation_id, environment)
-                connection = None
                 if self.ENGINE == "agy":
                     connection = await run_file_operation(
                         gemini.acquire,
@@ -454,6 +459,8 @@ class CliTurnManager:
                         session.gemini_connection if session else None,
                         turn_seq,
                     )
+                    if session is not None:
+                        session.gemini_connection = connection.kind if connection else None
                 if connection:
                     environment["GEMINI_API_KEY"] = connection.key
                 try:
@@ -563,7 +570,18 @@ class CliTurnManager:
                 and stderr_task.exception() is None
             ):
                 stderr_text = stderr_task.result()
-            if not initialized.done() and (session is None or session is continued):
+            if (
+                session is not None
+                and connection is not None
+                and initialized.done()
+                and not finalized
+                and self._cancelled_turns.get(session.session_id) != turn_seq
+                and connection.kind == "credits"
+                and gemini.payment_required(str(exc))
+                and (conversation_id is not None or session.current_turn_output_observed)
+            ):
+                await self._continue_without_credits(prompt, session, excluded_candidates, turn_seq)
+            elif not initialized.done() and (session is None or session is continued):
                 if stderr_text and type(exc) is session_errors.DelegateBackendError and stderr_text not in str(exc):
                     exc.args = (f"{exc}: stderr={stderr_text}",)
                 initialized.set_exception(exc)
@@ -575,11 +593,35 @@ class CliTurnManager:
                     initialized.set_result(session)
         finally:
             if session is not None:
-                self._processes.pop(session.session_id, None)
+                if self._processes.get(session.session_id) is process:
+                    self._processes.pop(session.session_id, None)
                 if initialized.cancelled() and shared_state.finish_unowned_start(
                     initialized, turn_seq, asyncio.CancelledError(), session=session
                 ):
                     await self._notify_waiters()
+
+    async def _continue_without_credits(
+        self, prompt: str, session: SessionState, excluded_candidates: frozenset[ModelCandidate], turn_seq: int
+    ) -> None:
+        self.LOG.info("agy_credits_rejected session_id=%s retry=same_conversation", session.session_id)
+        try:
+            with config_resolution.payg_mode_scope("all"):
+                await self._start_turn(
+                    resume_waits.CONNECTION_FAILURE_NOTICE if session.current_turn_output_observed else prompt,
+                    session.cwd,
+                    session.model,
+                    session.effort,
+                    session=session,
+                    conversation_id=session.session_id,
+                    model_type=session.model_type,
+                    launch_kind=session.launch_kind,
+                    excluded_candidates=excluded_candidates,
+                    turn_seq=turn_seq,
+                )
+        except Exception as error:  # noqa: BLE001  # ターン境界。続きを始められない失敗をセッションへ記録する
+            if not session.terminal:
+                _record_failure(session, error, "")
+                await self._notify_waiters()
 
     async def _writer_session_id(self, root_session_id: str, conversation_id: str | None) -> str:
         if conversation_id is not None:
@@ -616,8 +658,9 @@ class CliTurnManager:
         current_task = asyncio.current_task()
         if current_task is not None:
             self._task_sessions[current_task] = session.session_id
+        same_turn = session.turn_seq == turn_seq
         session.turn_seq = turn_seq
-        initialize_turn(session)
+        initialize_turn(session, preserve_waits=same_turn)
 
     async def _create_session(
         self,

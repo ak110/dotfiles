@@ -1,7 +1,7 @@
 import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {detailRead} from "./wi_detail.js";
-import {AWI_SETTINGS, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {AWI_SETTINGS, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {editAttachments, enterAnswerEdit} from "./wi_detail_inputs.js";
 import {setFieldError} from "./wi_feedback.js";
 import {renderDestinationOptions} from "./wi_list.js";
@@ -138,6 +138,7 @@ export function setDetailMode(mode) {
   byId('answer-panel').hidden = !answering;
   if (answering) renderAnswerChoices(wiState.currentEntry);
   byId('answer-panel').setAttribute('aria-label', report ? '報告の確認' : word === '返信' ? '返信' : '質問への回答');
+  byId('answer-input-label').textContent = word === '返信' ? '返信' : '質問への回答';
   byId('answer-row').hidden = report && !thread;
   const posted = hasPreviousAnswer(wiState.currentEntry) || wiState.currentEntry?.answer_editable === true;
   byId('answer-input').placeholder = posted && !editingAnswer ? `新しい${word}を入力` : `${word}を入力`;
@@ -158,7 +159,9 @@ export function setDetailMode(mode) {
   byId('confirm-report-button').hidden = !answering || !confirmable;
   const choices = byId('answer-choices');
   choices.hidden = Array.from(choices.children).every(button => button.hidden);
-  byId('confirm-report-hint').hidden = !answering || !mutable || !reportAwaitingReply(wiState.currentEntry);
+  const waitText = answering && mutable ? reportWaitText(wiState.currentEntry) : '';
+  byId('confirm-report-hint').textContent = waitText;
+  byId('confirm-report-hint').hidden = !waitText;
   document.querySelector('.detail-footer-left').hidden = waiting;
   document.querySelector('.detail-footer-right').hidden = waiting;
   byId('user-comment-panel').hidden = !commenting;
