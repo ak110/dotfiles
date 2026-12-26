@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 import pathlib
 import re
 import typing
@@ -129,6 +130,21 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     assert "取り込みレーンを2件ずつに分けた" in audited[0], "結果はオーケストレーターの会話に残す"
     last = tmp_path / "supervisor" / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST
     assert last.read_text(encoding="utf-8") == report, "次の監査役へ直近の返却だけを残す"
+    # 保持期間は実際の更新時刻で数えるため、模擬の時刻へそろえる。 pyfltr: allow-comment(外部制約)
+    for path in (last.parent / supervisor_records.AUDIT_HISTORY).iterdir():
+        os.utime(path, (received, received))
+
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    again = received + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS
+    supervisor.step(again, "gen-1")
+    supervisor.step(again + 1, "gen-1")
+    second = supervisor.state.audit_session
+    assert second is not None and second != auditor
+    _audit_end(ops, second, "状態: completed\n2回目\n")
+    supervisor.step(again + 60, "gen-1")
+    kept = sorted((last.parent / supervisor_records.AUDIT_HISTORY).glob("*.md"))
+    assert [path.read_text(encoding="utf-8") for path in kept] == [report, "状態: completed\n2回目\n"]
 
 
 def test_a_failed_audit_launch_waits_for_the_next_interval(tmp_path: pathlib.Path, ops: FakeOps) -> None:
