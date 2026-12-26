@@ -54,7 +54,6 @@ path_append "$HOME/dotfiles/bin"
 path_append "$HOME/dotfiles/agent-toolkit/scripts"
 
 test -f /etc/ssl/certs/ca-certificates.crt && export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
-export ENV=$HOME/.bashrc
 export EDITOR=vim
 export LESS="--LONG-PROMPT --RAW-CONTROL-CHARS --quit-if-one-screen --no-init"
 # 旧設定を継承した場合だけ、保存先をpyfltrに任せる。
@@ -332,8 +331,7 @@ function _show_status() {
     fi
 }
 PROMPT_COMMAND=${PROMPT_COMMAND//history -a;/}
-PROMPT_COMMAND=${PROMPT_COMMAND//_show_status;/}
-PROMPT_COMMAND="_show_status;history -a;${PROMPT_COMMAND}"
+PROMPT_COMMAND="history -a;${PROMPT_COMMAND}"
 
 # tmuxのウィンドウ表示でコマンド実行中と待機中を見分けるため、実行状態を
 # ペイン単位ユーザーオプション @cmd_running へ通知する。表示側は ~/.tmux.conf が
@@ -390,6 +388,10 @@ fi
 if command -v mise >/dev/null 2>&1; then
     eval "$(mise activate bash)"
 fi
+
+# miseのフックがPIPESTATUSを上書きする前に読む。
+PROMPT_COMMAND=${PROMPT_COMMAND//_show_status;/}
+PROMPT_COMMAND="_show_status;${PROMPT_COMMAND}"
 
 # VSCode
 if command -v code >/dev/null 2>&1; then
