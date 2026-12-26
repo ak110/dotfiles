@@ -269,4 +269,14 @@ def _needs_recheck(session: SessionState, result: dict[str, Any]) -> bool:
         and result.get("status") == "completed"
         and isinstance(message, str)
         and not reported_classifications(message) <= {CONTEXT_HANDOFF_CLASSIFICATION}
+        and not (document is not None and _awaits_ci_fix(document, message))
+    )
+
+
+def _awaits_ci_fix(document: pathlib.Path, message: str) -> bool:
+    """公開担当はCIの失敗を直さない定めで、確かめ直させても担当内で進む作業がない。 pyfltr: allow-comment(判断の理由)"""
+    return (
+        document.name == "publication.subagent.md"
+        and reported_classifications(message) == {"owner_input"}
+        and any(re.match(r"CIの結果[:：]\s*CI修正待ち", line) for line in result_lines(message))
     )
