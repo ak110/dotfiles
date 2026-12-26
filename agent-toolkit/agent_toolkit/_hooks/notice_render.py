@@ -67,7 +67,14 @@ def awaiting_result_summary(awaiting: dict[str, int]) -> str:
     )
 
 
-def compact_wait(pending: Sequence[str], own_wait: Sequence[str], missing: Sequence[str], awaiting: dict[str, int]) -> str:
+def compact_wait(
+    pending: Sequence[str], own_wait: Sequence[str], missing: Sequence[str], awaiting: dict[str, int], *, auto_resume: bool
+) -> str:
+    if missing and auto_resume:
+        item = agents_server_pending_results(
+            pending=missing, awaiting=awaiting, background_wait=False, recover_wait=False, auto_resume=True
+        )
+        return f"{item.body}\n{item.fix}"
     lines = []
     if pending:
         lines.append(templates.ASSEMBLY["PENDING_DELEGATES"].format(identifiers=", ".join(pending)))
@@ -87,14 +94,19 @@ def compact_wait(pending: Sequence[str], own_wait: Sequence[str], missing: Seque
 
 
 def agents_server_pending_results(
-    *, pending: Sequence[str], awaiting: dict[str, int], background_wait: bool, recover_wait: bool
+    *, pending: Sequence[str], awaiting: dict[str, int], background_wait: bool, recover_wait: bool, auto_resume: bool
 ) -> NoticeText:
     lines: list[str] = []
     actions: list[str] = []
     if pending:
-        lines.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART"].format(pending=", ".join(pending)))
+        if auto_resume and not recover_wait:
+            lines.append(templates.ASSEMBLY["AGENTS_SERVER_WAIT_ALL_BODY"])
+        else:
+            lines.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART"].format(pending=", ".join(pending)))
         if recover_wait:
             actions.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART_2"])
+        elif auto_resume:
+            actions.append(templates.ASSEMBLY["AGENTS_SERVER_WAIT_ALL"].format(pending=", ".join(pending)))
         elif background_wait:
             actions.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART_3"])
         else:
