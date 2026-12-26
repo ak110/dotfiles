@@ -22,8 +22,9 @@ _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTEXT_HANDOFF_CLASSIFICATION = "context_handoff"
 _CONTEXT_HANDOFF_ACTION = (
     "委譲先が会話の容量の区切りで未完の単位を返した（`context_handoff`）。"
-    "同じセッションへ`atk agents send-message`で続けさせず、前任の終了を確かめてから`atk agents start --handoff-from`で後任へ"
-    "返却の再開情報と残る工程を渡す。完了した単位はそのまま受領する"
+    "同じセッションへ`atk agents send-message`で続けさせず、前任の終了を確かめてから`atk agents start --handoff-from`で後任を起動する。"
+    "引き継ぎ記録は自動で渡るため写さず、返却にある処置の結果と、記録がない時の再開情報だけを依頼に書く。"
+    "完了した単位はそのまま受領する"
 )
 RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`atk agents send-message`を再送する"
 

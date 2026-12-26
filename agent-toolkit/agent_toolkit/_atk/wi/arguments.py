@@ -1,5 +1,6 @@
 import argparse
 import pathlib
+from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._common.rejection import Check
@@ -92,13 +93,16 @@ def add_target_repo_arg(
     )
 
 
-def _absolute_note_path(raw_path: str) -> pathlib.Path:
-    path = pathlib.Path(raw_path)
-    if not path.is_absolute():
-        raise _cli_support.argument_type_error(
-            Check.MISTAKE.explain(f"--note-fileが絶対パスではない: {raw_path}"), "--note-fileには絶対パスを指定する"
-        )
-    return path
+def _absolute_path(option: str) -> Callable[[str], pathlib.Path]:
+    def parse(raw_path: str) -> pathlib.Path:
+        path = pathlib.Path(raw_path)
+        if not path.is_absolute():
+            raise _cli_support.argument_type_error(
+                Check.MISTAKE.explain(f"{option}が絶対パスではない: {raw_path}"), f"{option}には絶対パスを指定する"
+            )
+        return path
+
+    return parse
 
 
 def add_note_args(parser: argparse.ArgumentParser, *, help_text: str) -> None:
@@ -107,7 +111,7 @@ def add_note_args(parser: argparse.ArgumentParser, *, help_text: str) -> None:
     note.add_argument(
         "--note-file",
         metavar="PATH",
-        type=_absolute_note_path,
+        type=_absolute_path("--note-file"),
         default=None,
         help=(
             "メモを記載したUTF-8ファイルの絶対パス。引用符・改行・バッククォートを含む本文を"
@@ -131,7 +135,7 @@ def add_reply_args(parser: argparse.ArgumentParser) -> None:
     reply.add_argument(
         "--reply-file",
         metavar="PATH",
-        type=_absolute_note_path,
+        type=_absolute_path("--reply-file"),
         default=None,
         help="--replyの本文を記載したUTF-8ファイルの絶対パス。--replyとは併用できない。",
     )

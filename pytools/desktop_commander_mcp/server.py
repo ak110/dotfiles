@@ -88,8 +88,7 @@ LISTEN_PORT = int(os.environ.get("MCP_PROXY_PORT", "8020"))
 UPSTREAM_HOST = os.environ.get("MCP_UPSTREAM_HOST", "127.0.0.1")
 UPSTREAM_PORT = int(os.environ.get("MCP_UPSTREAM_PORT", "8010"))
 
-CONF_DIR = os.path.expanduser(os.environ.get(
-    "MCP_PROXY_CONF", "~/.config/mcp-auth-proxy"))
+CONF_DIR = os.path.expanduser(os.environ.get("MCP_PROXY_CONF") or "~/.config/mcp-auth-proxy")
 MASTER_BEARER_FILE = os.path.join(CONF_DIR, "master_bearer")
 OWNER_CODE_FILE = os.path.join(CONF_DIR, "owner_code")
 COOKIE_SECRET_FILE = os.path.join(CONF_DIR, "cookie_secret")

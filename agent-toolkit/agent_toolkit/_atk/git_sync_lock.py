@@ -7,7 +7,6 @@ import datetime
 import hashlib
 import json
 import pathlib
-import subprocess
 import sys
 import threading
 import time
@@ -71,10 +70,7 @@ def git_common_dir(repo_path: pathlib.Path) -> pathlib.Path:
     repo_path = repo_path.resolve()
     if not (repo_path / ".git").exists():
         return repo_path
-    try:
-        result = _git_command.run(["rev-parse", "--git-common-dir"], repo_path, check=False, capture_output=True, text=True)
-    except OSError, subprocess.SubprocessError:
-        return repo_path
+    result = _git_command.run(["rev-parse", "--git-common-dir"], repo_path, check=False, capture_output=True, text=True)
     if result.returncode != 0 or not result.stdout.strip():
         return repo_path
     common = pathlib.Path(result.stdout.strip())

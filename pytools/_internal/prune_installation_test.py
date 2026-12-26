@@ -153,6 +153,16 @@ def test_shared_runtime_root_guard_applies_before_child_cleanup(tmp_path, monkey
     assert not calls
 
 
+@pytest.mark.parametrize("name", ["RUSTUP_HOME", "CARGO_HOME"])
+def test_empty_shared_runtime_root_is_treated_as_unset(tmp_path, monkeypatch, name):
+    root, calls = prepare(tmp_path, monkeypatch, "minimal")
+    monkeypatch.chdir(root)
+    monkeypatch.setenv(name, "")
+    result = prune_installation.run()
+    assert result.failure is None
+    assert calls
+
+
 def _inject_previous_generation(monkeypatch: pytest.MonkeyPatch, pid: int, *, name: str, exe: str) -> None:
     stale = psutil.Process(pid)
     monkeypatch.setattr(stale, "_name", name)
