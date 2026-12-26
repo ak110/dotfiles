@@ -1,7 +1,7 @@
 import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {detailRead} from "./wi_detail.js";
-import {reportAwaitingReply, savedDestination, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {AWI_SETTINGS, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {editAttachments, enterAnswerEdit} from "./wi_detail_inputs.js";
 import {setFieldError} from "./wi_feedback.js";
 import {renderDestinationOptions} from "./wi_list.js";
@@ -99,8 +99,23 @@ export function renderDetailView(entry, part) {
   renderMetadata(entry, part('detail-metadata'));
 }
 
-let shownPriority = {visit: null, value: ''};
-let shownDestination = {visit: null, value: ''};
+const showSaved = {
+  target_repo: () => renderDestinationOptions(),
+  priority: value => { byId('priority-select').value = value; },
+  confirm_plan: value => { byId('confirm-plan-input').checked = value; }
+};
+const shownSettings = new Map();
+
+function renderSettings(hidden) {
+  byId('awi-settings').hidden = hidden;
+  byId('settings-button').hidden = hidden;
+  for (const [key, {saved}] of Object.entries(AWI_SETTINGS)) {
+    const shown = shownSettings.get(key);
+    const value = saved(wiState.currentEntry);
+    if (!detailRead.isCurrent(shown?.visit ?? null) || shown.value !== value) showSaved[key](value);
+    shownSettings.set(key, {visit: detailRead.visit, value});
+  }
+}
 
 export function setDetailMode(mode) {
   const editing = mode === 'edit';
@@ -156,19 +171,7 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
-  const prioritySetting = byId('priority-setting');
-  prioritySetting.hidden = mutating || wiState.currentEntry?.kind !== 'awi' ||
-    !['inbox', 'hold'].includes(wiState.currentEntry.state);
-  const savedPriority = wiState.currentEntry?.priority || 'normal';
-  if (!detailRead.isCurrent(shownPriority.visit) || shownPriority.value !== savedPriority) byId('priority-select').value = savedPriority;
-  shownPriority = {visit: detailRead.visit, value: savedPriority};
-  byId('priority-button').hidden = prioritySetting.hidden;
-  byId('destination-setting').hidden = prioritySetting.hidden;
-  byId('destination-button').hidden = prioritySetting.hidden;
-  const destination = savedDestination(wiState.currentEntry);
-  if (!detailRead.isCurrent(shownDestination.visit)) byId('destination-setting').open = false;
-  if (!detailRead.isCurrent(shownDestination.visit) || shownDestination.value !== destination) renderDestinationOptions();
-  shownDestination = {visit: detailRead.visit, value: destination};
+  renderSettings(mutating || wiState.currentEntry?.kind !== 'awi' || !['inbox', 'hold'].includes(wiState.currentEntry.state));
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
   byId('save-entry-button').hidden = !editing;
@@ -178,7 +181,7 @@ export function setDetailMode(mode) {
   byId('confirm-reject-button').hidden = decisionAction !== 'reject';
   const more = byId('detail-more');
   if (more.dataset.answering !== String(answering)) {
-    more.open = !answering && !matchMedia('(width <= 700px)').matches;
+    more.open = false;
   }
   more.dataset.answering = String(answering);
   const extra = more.querySelector('.detail-more-actions');

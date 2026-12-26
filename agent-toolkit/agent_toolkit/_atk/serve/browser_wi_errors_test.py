@@ -31,7 +31,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _open_detail_more_if_needed,
+)
 from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers
 
 pytestmark = [
@@ -66,6 +69,7 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
         await playwright.async_api.expect(refresh_button).to_be_disabled()
 
         await page.locator('.entry-select[data-key="awi.md"]').click()
+        await _open_detail_more_if_needed(page, "#delete-button")
         await page.locator("#detail-dialog").get_by_role("button", name="削除", exact=True).click()
         await page.locator("#delete-submit-button").click()
         await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("削除しました。")

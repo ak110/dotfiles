@@ -208,13 +208,6 @@
             </div>
           </section>
         </template>
-        <details id="destination-setting" hidden>
-          <summary class="ui-summary">target_repoを変更</summary>
-          <div class="ui-actions" data-together>
-            <select id="destination-select" aria-label="変更先のtarget_repo" data-view-only></select>
-            <button id="destination-button" class="button-secondary" type="button" aria-label="target_repoを変更">変更</button>
-          </div>
-        </details>
         <section id="edit-panel" class="edit-panel ui-stack ui-divided" data-density="compact" hidden>
           <h3>ファイル全体を編集</h3>
           <div class="ui-split">
@@ -278,22 +271,34 @@
         </section>
         <details id="detail-more" class="detail-more" data-start>
           <summary class="ui-summary">その他の操作</summary>
-          <div class="detail-more-actions ui-actions">
-            <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
-            <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
-            <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>
-            <button id="return-to-inbox-button" class="button-secondary" type="button" hidden>inboxへ戻す</button>
-            <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>
-            <div id="priority-setting" class="ui-actions" data-together hidden>
-              <label for="priority-select">priority</label>
-              <select id="priority-select" data-view-only>
-                <option value="high">high</option>
-                <option value="normal">normal</option>
-                <option value="low">low</option>
-              </select>
-              <button id="priority-button" class="button-secondary" type="button" aria-label="priorityを変更">変更</button>
+          <div class="ui-stack" data-density="compact">
+            <div class="detail-more-actions ui-actions">
+              <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
+              <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
+              <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>
+              <button id="return-to-inbox-button" class="button-secondary" type="button" hidden>inboxへ戻す</button>
+              <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>
+              <button id="delete-button" class="button-danger" type="button" data-end><svg class="app-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>削除</button>
             </div>
-            <button id="delete-button" class="button-danger" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>削除</button>
+            <div id="awi-settings" class="ui-actions" data-density="loose" hidden>
+              <div class="ui-actions" data-together>
+                <label for="destination-select">target_repo</label>
+                <select id="destination-select" data-view-only></select>
+              </div>
+              <div class="ui-actions" data-together>
+                <label for="priority-select">priority</label>
+                <select id="priority-select" data-view-only>
+                  <option value="high">high</option>
+                  <option value="normal">normal</option>
+                  <option value="low">low</option>
+                </select>
+              </div>
+              <label class="display-option" for="confirm-plan-input">
+                <input id="confirm-plan-input" type="checkbox" data-view-only>
+                方針を確認してから進める
+              </label>
+              <button id="settings-button" class="button-secondary" type="button">変更</button>
+            </div>
           </div>
         </details>
         <div class="detail-footer-end ui-actions" data-end>

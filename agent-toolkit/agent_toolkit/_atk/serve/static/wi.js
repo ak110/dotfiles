@@ -30,7 +30,7 @@ import {
   updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
-  changeDestination, changePriority, confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
+  changeSettings, confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
 } from "./wi_mutations.js";
 import {
   moveWaiting
@@ -255,9 +255,9 @@ function bindEvents() {
   byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('priority-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('priority-select').addEventListener('change', syncDetailMutationAvailability);
-  byId('priority-button').addEventListener('click', () => { void changePriority(); });
   byId('destination-select').addEventListener('change', syncDetailMutationAvailability);
-  byId('destination-button').addEventListener('click', () => { void changeDestination(); });
+  byId('confirm-plan-input').addEventListener('change', syncDetailMutationAvailability);
+  byId('settings-button').addEventListener('click', () => { void changeSettings(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
     cancelSearchTimer();
@@ -372,17 +372,10 @@ async function init() {
     refreshCooldownDisplays();
     return initialization.then(() => reloadFromExternalChange());
   });
-  const compact = window.matchMedia('(width <= 700px)');
-  const resetDetailActions = () => {
-    const more = byId('detail-more');
-    more.open = more.dataset.answering !== 'true' && !compact.matches;
-  };
-  compact.addEventListener('change', resetDetailActions);
   byId('detail-dialog').addEventListener('close', () => {
     delete byId('detail-more').dataset.answering;
-    resetDetailActions();
+    byId('detail-more').open = false;
   });
-  resetDetailActions();
   document.addEventListener('focusin', handleFocusIn);
   restoreListFromUrl();
   initializeApp();

@@ -139,7 +139,6 @@ export function displayEntry(entry) {
   if (!byId('detail-view')) {
     const template = byId('detail-view-template');
     template.after(template.content.cloneNode(true));
-    byId('detail-metadata').after(byId('destination-setting'));
   }
   if (keepTypedAnswer) {
     byId('answer-input').dataset.initialValue = openingAnswer(entry);
@@ -260,8 +259,10 @@ function takeDeleteInvalidation() {
 
 const DELETE_RECONFIRM_MESSAGE =
   '外部更新により削除確認を閉じました。詳細を確認し、削除操作をやり直してください。';
+export const DETAIL_REOPEN_RECOVERY = '詳細を開き直して最新の内容を読み、操作をやり直してください。';
+
 export const DETAIL_CONFLICT_RECOVERY =
-  '詳細を開き直して最新の内容を読み、操作をやり直してください。書きかけの入力は、「前回の書きかけを戻す」を押すと戻ります。';
+  DETAIL_REOPEN_RECOVERY + '書きかけの入力は、「前回の書きかけを戻す」を押すと戻ります。';
 
 export const EDIT_CONFLICT_RECOVERY =
   '本文の入力はコピーして退避してください。' +

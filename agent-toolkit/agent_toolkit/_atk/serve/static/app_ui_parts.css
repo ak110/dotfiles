@@ -641,6 +641,7 @@
   }
 
   /* チェックボックスとその名前の組。 pyfltr: allow-comment(判断の理由) */
+  .display-option > input { flex: none; }
   .display-option {
     display: inline-flex;
     align-items: center;

@@ -20,7 +20,13 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path, _restore_draft, _set_entry_state
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _POST_APPROVAL_UWI,
+    _entry_path,
+    _open_detail_more_if_needed,
+    _restore_draft,
+    _set_entry_state,
+)
 from agent_toolkit._testing.serve_support import _disable_wi_git
 
 pytestmark = [
@@ -193,6 +199,7 @@ async def test_answer_change_terminal_edit_and_identifier_surfaces(browser_harne
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("adopted")
     assert "終了後の追記" in _entry_path(harness.root, "adopted.md").read_text(encoding="utf-8")
     await playwright.async_api.expect(detail.locator("#answer-panel")).to_be_hidden()
+    await _open_detail_more_if_needed(page, "#delete-button")
     await playwright.async_api.expect(detail.locator("#delete-button")).to_be_visible()
     await playwright.async_api.expect(detail.locator("#hold-button")).to_be_visible()
     await playwright.async_api.expect(detail.locator("#return-to-inbox-button")).to_be_visible()
@@ -223,6 +230,7 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     detail = page.locator("#detail-dialog")
 
     await page.locator('.entry-select[data-key="held-awi.md"]').click()
+    await _open_detail_more_if_needed(page, "#unhold-button")
     for button_name in ("編集", "採用", "却下", "保留を解除", "削除"):
         await playwright.async_api.expect(detail.get_by_role("button", name=button_name, exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#user-comment-button")).to_be_visible()
@@ -238,6 +246,7 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     await page.keyboard.press("Escape")
 
     await page.locator('.entry-select[data-key="rejected.md"]').click()
+    await _open_detail_more_if_needed(page, "#return-to-inbox-button")
     await playwright.async_api.expect(detail.get_by_role("button", name="inboxへ戻す", exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#hold-button")).to_be_visible()
     for hidden in ("adopt", "reject", "unhold"):
@@ -247,6 +256,7 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     held = _entry_path(harness.root, "held-awi.md")
     for path, action, state in ((working, "adopt", "adopted"), (held, "reject", "rejected")):
         await page.locator(f'.entry-select[data-key="{path.name}"]').click()
+        await _open_detail_more_if_needed(page, "#unhold-button")
         await playwright.async_api.expect(detail.locator("#unhold-button")).to_be_visible(visible=path == held)
         await detail.locator(f"#{action}-button").click()
         await detail.locator(f"#confirm-{action}-button").click()
@@ -270,11 +280,13 @@ async def test_terminal_work_items_reopen_and_hold_through_browser(browser_harne
     await page.locator("#state-filter").select_option("all")
 
     await page.locator('.entry-select[data-key="adopted.md"]').click()
+    await _open_detail_more_if_needed(page, "#hold-button")
     await page.locator("#hold-button").click()
     await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_hidden()
     await page.locator('.entry-select[data-key="adopted.md"]').wait_for(state="visible")
 
     await page.locator('.entry-select[data-key="rejected.md"]').click()
+    await _open_detail_more_if_needed(page, "#return-to-inbox-button")
     await page.locator("#return-to-inbox-button").click()
     await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_hidden()
     await page.locator('.entry-select[data-key="rejected.md"]').wait_for(state="visible")
@@ -284,6 +296,7 @@ async def test_terminal_work_items_reopen_and_hold_through_browser(browser_harne
     for state, path in delete_paths.items():
         row = page.locator(f'.entry-select[data-key="{path.name}"]')
         await row.click()
+        await _open_detail_more_if_needed(page, "#delete-button")
         await detail.get_by_role("button", name="削除", exact=True).click()
         await playwright.async_api.expect(delete_dialog.locator("#delete-state")).to_have_attribute("data-state", state)
         async with page.expect_request("**/api/entries/remove") as request_info:
@@ -409,6 +422,7 @@ async def test_changed_detail_inputs_close_without_asking_and_come_back(browser_
     ):
         await page.locator(f'.entry-select[data-key="{key}"]').click()
         if mode != "回答":
+            await _open_detail_more_if_needed(page, "#user-comment-button")
             await detail.get_by_role("button", name=mode, exact=True).click()
         field = detail.locator(f"#{field_id}")
         await field.fill((await field.input_value()) + "変更")
@@ -417,6 +431,7 @@ async def test_changed_detail_inputs_close_without_asking_and_come_back(browser_
         await playwright.async_api.expect(detail).to_be_hidden()
         await page.locator(f'.entry-select[data-key="{key}"]').click()
         if mode != "回答":
+            await _open_detail_more_if_needed(page, "#user-comment-button")
             await detail.get_by_role("button", name=mode, exact=True).click()
         await playwright.async_api.expect(field).to_have_value(changed.removesuffix("変更"))
         await _restore_draft(detail)
@@ -556,33 +571,32 @@ async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _Brow
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_detail_keeps_reading_space_and_discloses_secondary_actions(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
-    await page.set_viewport_size({"width": 360, "height": 900})
-    await page.goto(browser_harness.base_url + "/?filename=awi.md")
+    expect = playwright.async_api.expect
     detail = page.locator("#detail-dialog")
     footer = detail.locator("#detail-footer")
     disclosure = footer.locator("summary", has_text="その他の操作")
     delete = footer.locator("#delete-button")
-    await playwright.async_api.expect(disclosure).to_be_visible()
-    await playwright.async_api.expect(footer.locator("#adopt-button")).to_be_visible()
-    await playwright.async_api.expect(footer.locator("#edit-button")).to_be_visible()
-    await playwright.async_api.expect(delete).to_be_hidden()
-    bounds = await measured_box(footer)
-    assert bounds is not None and bounds["height"] <= 100
-    await playwright.async_api.expect(
-        detail.locator("#detail-content").get_by_text("編集対象の本文", exact=True)
-    ).to_be_in_viewport()
+    for width in (360, 1280):
+        async with _at_viewport(page, width, 900):
+            await page.goto(browser_harness.base_url + "/?filename=awi.md")
+            await expect(disclosure).to_be_visible()
+            await expect(footer.locator("#adopt-button")).to_be_visible()
+            await expect(footer.locator("#edit-button")).to_be_visible()
+            for name in ("delete-button", "destination-select", "priority-select", "confirm-plan-input"):
+                await expect(detail.locator(f"#{name}")).to_be_hidden()
+            bounds = await measured_box(footer)
+            assert bounds is not None and bounds["height"] <= 100
+            await expect(detail.locator("#detail-content").get_by_text("編集対象の本文", exact=True)).to_be_in_viewport()
 
-    await disclosure.focus()
-    await disclosure.press("Enter")
-    await delete.click()
-    await page.get_by_role("dialog", name="削除の確認").get_by_role("button", name="キャンセル").click()
-    await playwright.async_api.expect(delete).to_be_focused()
-    await disclosure.press("Enter")
-    await playwright.async_api.expect(delete).to_be_hidden()
-
-    await page.set_viewport_size({"width": 1280, "height": 900})
-    await playwright.async_api.expect(disclosure).to_be_hidden()
-    await playwright.async_api.expect(delete).to_be_visible()
+            await disclosure.focus()
+            await disclosure.press("Enter")
+            for name in ("destination-select", "priority-select", "confirm-plan-input"):
+                await expect(footer.locator(f"#{name}")).to_be_visible()
+            await delete.click()
+            await page.get_by_role("dialog", name="削除の確認").get_by_role("button", name="キャンセル").click()
+            await expect(delete).to_be_focused()
+            await disclosure.press("Enter")
+            await expect(delete).to_be_hidden()
 
 
 @pytest.mark.parametrize(("dimension", "boundary"), [("width", "33rem"), ("height", "21rem")])

@@ -25,7 +25,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _open_detail_more_if_needed,
+)
 
 pytestmark = [
     pytest.mark.browser,
@@ -445,8 +448,8 @@ async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser
     await row.locator(".entry-select").click()
     detail = page.locator("#detail-dialog")
     await expect(detail.locator("#detail-metadata")).to_contain_text("対象は未定")
-    await detail.get_by_text("target_repoを変更", exact=True).click()
-    choice, change = detail.locator("#destination-select"), detail.locator("#destination-button")
+    await _open_detail_more_if_needed(page, "#destination-select")
+    choice, change = detail.locator("#destination-select"), detail.locator("#settings-button")
     await expect(choice).to_have_value(wi_constants.UNDECIDED_REPO)
     await expect(change).to_be_disabled()
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):

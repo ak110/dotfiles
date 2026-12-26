@@ -18,7 +18,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _open_detail_more_if_needed,
+)
 
 pytestmark = [
     pytest.mark.browser,
@@ -184,6 +187,7 @@ async def test_processing_item_returns_to_inbox_from_detail(browser_harness: _Br
     detail = page.locator("#detail-dialog")
     await page.locator('.entry-select[data-key="stuck.md"]').click()
     async with page.expect_request("**/api/entries/return-to-inbox") as request_info:
+        await _open_detail_more_if_needed(page, "#return-to-inbox-button")
         await detail.get_by_role("button", name="inboxへ戻す", exact=True).click()
     assert (await request_info.value).post_data_json == {"filenames": ["stuck.md"]}
     await playwright.async_api.expect(detail).to_be_hidden()

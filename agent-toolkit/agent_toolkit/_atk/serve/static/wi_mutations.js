@@ -6,7 +6,7 @@ import {
   dropFailures, firstInvalid, focusBelowAlert, openDialog, resolveFailure, setFieldError, showToast
 } from "./wi_feedback.js";
 import {
-  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, announceDetail, closeDetailDialog, detailRead,
+  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, DETAIL_REOPEN_RECOVERY, EDIT_CONFLICT_RECOVERY, announceDetail, closeDetailDialog, detailRead,
   displayArrivedEntry, displaySentAnswer, entryButtonForKey, failureKey, invalidateDeleteConfirmation,
   refreshUserCommentMode, reloadOpenDetailFromExternalChange
 } from "./wi_detail.js";
@@ -17,7 +17,7 @@ import {
 import {
   answerWord, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
-import {reportAwaitingReply, savedDestination, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {AWI_SETTINGS, changedSettings, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
@@ -102,12 +102,12 @@ function reportUnconfirmedSave(key, error, button, failure) {
   return true;
 }
 
-function mutationFailureRecovery(key, error) {
+function mutationFailureRecovery(key, error, reopen = DETAIL_CONFLICT_RECOVERY) {
   const recoveryRequired = error.payload?.code === 'edit_conflict' || wiState.detailRefreshRequired;
   if (!recoveryRequired) return '';
   wiState.detailRefreshRequired = true;
   syncDetailMutationAvailability();
-  return ` ${key}は外部で更新されました。${byId('edit-panel').hidden ? DETAIL_CONFLICT_RECOVERY : EDIT_CONFLICT_RECOVERY}`;
+  return ` ${key}は外部で更新されました。${byId('edit-panel').hidden ? reopen : EDIT_CONFLICT_RECOVERY}`;
 }
 
 function failureInDetail({sent, operation, failed, unanswered = '', draft = false}, error) {
@@ -497,55 +497,43 @@ export async function transitionDetail(action) {
   }
 }
 
-export async function changePriority() {
+const settingText = (key, value) => {
+  if (key === 'confirm_plan') return `「方針を確認してから進める」を${value ? 'オン' : 'オフ'}`;
+  return `${key}を${key === 'target_repo' ? repositoryName(value, value, wiState.registeredRepos.names) : value}`;
+};
+
+export async function changeSettings() {
   const entry = wiState.currentEntry;
   if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi' || !['inbox', 'hold'].includes(entry.state)) return;
+  const changes = changedSettings();
+  if (!Object.keys(changes).length) return;
   const sent = sentFromDetail();
   const key = entryKey(entry);
-  const button = byId('priority-button');
-  const priority = byId('priority-select').value;
-  const payload = {state: entry.state, priority, expected_content: entry.content};
-  const path = `/api/entries/${encodeURIComponent(entry.filename)}/priority`;
+  const button = byId('settings-button');
+  const shown = Object.entries(changes).map(change => settingText(...change)).join('、');
+  const body = JSON.stringify({...changes, state: entry.state, expected_content: entry.content});
+  const path = `/api/entries/${encodeURIComponent(entry.filename)}/settings`;
   try {
-    await runDetailMutation('priority', button, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
-    `priorityを${priority}にしました。`, null, latest => (latest.priority || 'normal') === priority,
-    () => `${key}のpriorityは、もう${priority}です。`);
+    await runDetailMutation('settings', button, timing => api(path, {method: 'POST', body, timing}),
+    `${shown}にしました。`, null,
+    latest => Object.entries(changes).every(([name, value]) => AWI_SETTINGS[name].saved(latest) === value),
+    () => `${key}の変更は、もう保存してあります。`);
   } catch (error) {
-    const failed = `${key}のpriorityを変更できませんでした。`;
-    const unanswered = unansweredText(`${key}のpriorityを変更できた`, CHECK_STATE);
-    const failure = failureInDetail({sent, operation: 'priority', failed, unanswered}, error);
+    const failed = `${key}を変更できませんでした。`;
+    const unanswered = unansweredText(`${key}を変更できた`, CHECK_STATE);
+    const failure = failureInDetail({sent, operation: 'settings', failed, unanswered}, error);
     if (!failure) return;
     if (!reportUnconfirmedSave(key, error, button, failure)) {
       deliverOperationFailure(error, {
-        ...failure, prefix: 'priorityを変更できませんでした。 ', recovery: '', staleRecovery: mutationFailureRecovery(key, error)
+        ...failure, prefix: '変更できませんでした。 ', recovery: '',
+        staleRecovery: mutationFailureRecovery(key, error, DETAIL_REOPEN_RECOVERY)
       });
     }
-  }
-}
-
-export async function changeDestination() {
-  const entry = wiState.currentEntry;
-  if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi' || !['inbox', 'hold'].includes(entry.state)) return;
-  const sent = sentFromDetail();
-  const key = entryKey(entry);
-  const button = byId('destination-button');
-  const destination = byId('destination-select').value;
-  const name = repositoryName(destination, destination, wiState.registeredRepos.names);
-  const payload = {state: entry.state, target_repo: destination, expected_content: entry.content};
-  const path = `/api/entries/${encodeURIComponent(entry.filename)}/target-repo`;
-  try {
-    await runDetailMutation('target-repo', button, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
-    `target_repoを${name}にしました。`, null, latest => savedDestination(latest) === destination,
-    () => `${key}のtarget_repoは、もう${name}です。`);
-  } catch (error) {
-    const failed = `${key}のtarget_repoを変更できませんでした。`;
-    const unanswered = unansweredText(`${key}のtarget_repoを変更できた`, CHECK_STATE);
-    const failure = failureInDetail({sent, operation: 'target-repo', failed, unanswered}, error);
-    if (!failure) return;
-    if (!reportUnconfirmedSave(key, error, button, failure)) {
-      deliverOperationFailure(error, {
-        ...failure, prefix: 'target_repoを変更できませんでした。 ', recovery: '', staleRecovery: mutationFailureRecovery(key, error)
-      });
+    // 開き直すまで中の操作は使えない。狭い幅で案内を隠さないように畳み、フォーカスは残る見出しへ移す。
+    // pyfltr: allow-comment(判断の理由)
+    if (wiState.detailRefreshRequired && isCurrentMutationDetail(sent)) {
+      byId('detail-more').open = false;
+      byId('detail-more').querySelector('summary').focus();
     }
   }
 }

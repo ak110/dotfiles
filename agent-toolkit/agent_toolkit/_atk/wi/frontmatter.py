@@ -2,6 +2,7 @@ import pathlib
 import typing
 
 from agent_toolkit._atk.wi.constants import (
+    CONFIRM_PLAN_KEY,
     WI_ACTIVE_STATES,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
@@ -35,7 +36,7 @@ __all__ = [
     "write_entry_text",
 ]
 
-_TYPED_KEYS = frozenset({"queue_schedule", WI_LEGACY_LOW_KEY})
+_TYPED_KEYS = frozenset({"queue_schedule", WI_LEGACY_LOW_KEY, CONFIRM_PLAN_KEY})
 _RETIRED_KEYS = frozenset({"hold_record"})
 
 

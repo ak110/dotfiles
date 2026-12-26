@@ -157,6 +157,7 @@ class Detail(_OwnedEntry):
     content_html: str
     body_html: str
     frontmatter_entries: list[dict[str, typing.Any]]
+    confirm_plan: bool
     question_type: str
     choices: list[str]
     answer: str | None
@@ -457,6 +458,7 @@ def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename
         return {
             **detail_entry,
             "referenced_wi_names": sorted(names),
+            "confirm_plan": wi_constants.is_confirm_plan(metadata),
             "content": text,
             "content_html": (
                 _render_frontmatter_table(metadata) + str(thread_fields["body_html"])

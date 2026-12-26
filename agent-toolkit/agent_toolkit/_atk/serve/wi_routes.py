@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi import attachments, history_view
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi.mutations import awi_settings
 
 logger = logging.getLogger(__name__)
 
@@ -491,28 +492,32 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         current = await runtime.read_workers.run(ops.detail, wi_constants.WI_STATE_INBOX, filename)
         return await edit_entry(str(current["state"]), filename)
 
-    @app.post("/api/entries/<filename>/priority")
-    async def set_priority(filename: str) -> quart.Response:
-        keys = {"state", "priority", "expected_content"}
-        data = _json_object(await _request_json(), allowed=keys, required=keys)
+    @app.post("/api/entries/<filename>/settings")
+    async def change_settings(filename: str) -> quart.Response:
+        required = {"state", "expected_content"}
+        data = _json_object(
+            await _request_json(), allowed=required | {"target_repo", "priority", "confirm_plan"}, required=required
+        )
         state = _specified_string(data, "state")
         expected = _specified_string(data, "expected_content")
-        priority = data["priority"]
-        if state is None or expected is None or priority not in wi_constants.WI_PRIORITIES:
+        changes = {key: value for key, value in data.items() if key not in required}
+        if (
+            state is None
+            or expected is None
+            or not changes
+            or not isinstance(changes.get("target_repo", ""), str)
+            or changes.get("priority", "normal") not in wi_constants.WI_PRIORITIES
+            or not isinstance(changes.get("confirm_plan", False), bool)
+        ):
             raise _wi_operations.WebApiInputError(
-                "stateとexpected_contentには文字列、priorityにはhigh、normal、lowのどれかを指定してください"
+                "stateとexpected_contentには文字列を指定し、target_repo（文字列）、priority（high、normal、low）、"
+                "confirm_plan（boolean）のうち変えるものを指定してください"
             )
-        return quart.jsonify(changed=await workers.run(ops.set_priority, state, filename, priority, expected))
-
-    @app.post("/api/entries/<filename>/target-repo")
-    async def set_destination(filename: str) -> quart.Response:
-        keys = {"state", "target_repo", "expected_content"}
-        data = _json_object(await _request_json(), allowed=keys, required=keys)
-        values = [_specified_string(data, key) for key in ("state", "target_repo", "expected_content")]
-        if None in values:
-            raise _wi_operations.WebApiInputError("state、target_repo、expected_contentには文字列を指定してください")
-        state, target_repo, expected = typing.cast("list[str]", values)
-        return quart.jsonify(changed=await workers.run(ops.set_destination, state, filename, target_repo, expected))
+        return quart.jsonify(
+            changed=await workers.run(
+                ops.change_settings, state, filename, typing.cast("awi_settings.Changes", changes), expected
+            )
+        )
 
     @app.post("/api/entries/user-comment")
     async def save_user_comment() -> quart.Response:

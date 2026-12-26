@@ -83,7 +83,7 @@
    全部の話をまとめた時は、`target_repo`をまとめた先と同じにし、`atk wi set-dependencies <WI> --add <まとめた先> --target-repo=<リポジトリ>`で待たせ、まとめた先が終わった後に採用で閉じると書く。
 6. `atk wi return-to-inbox <WI> --next-step <次の一手>`で戻す。
 
-ユーザーは、決めた後も画面の「target_repoを変更」から行き先を変えられる。
+ユーザーは、決めた後も画面の「その他の操作」の`target_repo`で行き先を変えられる。
 変えられていたら、その行き先を使う。
 
 ## レーン分けと配分

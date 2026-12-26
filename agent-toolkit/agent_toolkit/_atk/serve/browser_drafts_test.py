@@ -134,6 +134,7 @@ async def test_detail_field_starts_clean_until_the_draft_is_restored(
     control = detail.locator(field)
 
     async def start() -> None:
+        await _expect(detail.locator("#detail-filename")).not_to_be_empty()
         await detail.locator("#detail-more").evaluate("node => node.open = true")
         await detail.locator(opener).click()
 

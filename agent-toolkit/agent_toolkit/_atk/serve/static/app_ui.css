@@ -148,9 +148,11 @@
   .ui-actions > .ui-actions { display: contents; }
   /* 続けて押す操作（前後への移動など）は畳まず、幅が足りなければまとめて次の行へ送る。
      pyfltr: allow-comment(判断の理由) */
-  .ui-actions > .ui-actions[data-together] { display: flex; flex-wrap: nowrap; }
+  .ui-actions > .ui-actions[data-together] { display: flex; flex-wrap: nowrap; max-inline-size: 100%; }
   /* 選択肢が長くても、隣の操作を枠の外へ押し出さない。 pyfltr: allow-comment(判断の理由) */
   .ui-actions[data-together] > select { flex-shrink: 1; min-inline-size: 0; }
+  /* 項目名・入力・ボタンの組を並べる時は、組の間を組の中より広げる。 pyfltr: allow-comment(判断の理由) */
+  .ui-actions[data-density="loose"] { column-gap: var(--space-4); }
   .ui-actions[data-align="end"] { justify-content: flex-end; }
   .ui-actions[data-align="center"] { justify-content: center; }
   /* この操作から後ろを行末へ寄せる。 pyfltr: allow-comment(判断の理由) */

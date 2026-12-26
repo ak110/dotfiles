@@ -15,7 +15,12 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _set_entry_state, _wait_for_detail_reload_deferred
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _open_detail_more_if_needed,
+    _set_entry_state,
+    _wait_for_detail_reload_deferred,
+)
 
 pytestmark = [
     pytest.mark.browser,
@@ -105,6 +110,7 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
 
     moving_row = page.locator('.entry-select[data-key="moving.md"]')
     await moving_row.click()
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     _set_entry_state(moving, "processing")
@@ -113,6 +119,7 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("processing")
     await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
 
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     await playwright.async_api.expect(delete_dialog.locator("#delete-state")).to_have_text("processing")
     await playwright.async_api.expect(delete_dialog.locator("#force-delete-row")).to_be_visible()
@@ -140,6 +147,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     sse_first = page.locator('.entry-select[data-key="sse-first.md"]')
     await sse_first.click()
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     harness.operations.arm_remove_delay()
     await delete_dialog.get_by_role("button", name="削除する").click()
@@ -156,6 +164,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
 
     response_first = page.locator('.entry-select[data-key="response-first.md"]')
     await response_first.click()
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     await delete_dialog.get_by_role("button", name="削除する").click()
     await delete_dialog.wait_for(state="hidden")
@@ -260,6 +269,7 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
     changed = original.replace("example/old", "example/new").replace("変更前", "変更後").encode()
     for failure_path, updated in zip(failure_paths, (changed, b"\xff"), strict=True):
         await page.locator(f'.entry-select[data-key="{failure_path.name}"]').click()
+        await _open_detail_more_if_needed(page, "#delete-button")
         await detail.get_by_role("button", name="削除").click()
 
         failing = _CountedRoute(lambda route: route.fulfill(status=500, json={"error": "詳細取得に失敗しました"}))
@@ -275,6 +285,7 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
         await page.keyboard.press("Escape")
 
     await page.locator('.entry-select[data-key="delete-conflict.md"]').click()
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     conflict_path.write_text(original.replace("変更前", "確認後の外部更新"), encoding="utf-8")
     await delete_dialog.get_by_role("button", name="削除する").click()

@@ -28,6 +28,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_screen_requests_consumed,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_wi_support import _open_detail_more_if_needed
 
 pytestmark = [pytest.mark.browser]
 
@@ -215,6 +216,7 @@ async def test_encrypted_screens_and_updates_hide_contents(
 
                 await page.locator('.entry-select[data-key="marker.md"]').click()
                 async with page.expect_response("**/api/entries/hold") as held:
+                    await _open_detail_more_if_needed(page, "#hold-button")
                     await page.locator("#detail-dialog #hold-button").click()
                 assert (await held.value).ok
                 entry = wi_entry_files.entry_path(tmp_path, "marker.md")
