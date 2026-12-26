@@ -63,46 +63,12 @@ class TestMojibakeCheck:
         assert specific.get("permissionDecision") != "deny"
 
 
-class TestPs1BomCheck:
-    @pytest.mark.parametrize(
-        ("path", "content"),
-        [
-            ("a.ps1", "Write-Host '日本語'\n"),
-            ("a.ps1", "Write-Host '日本語'\r\n"),
-            ("a.ps1", "Write-Host '日本語'"),
-            ("a.ps1.tmpl", "Write-Host 'café'\n"),
-        ],
-    )
-    def test_non_ascii_write_without_bom_warns(self, tmp_path, path, content):
-        result = _run({"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": path, "content": content}})
-        assert result.returncode == 0
-        context = _additional_context(result)
-        assert auto_message_opening_attributes(context) == {"source": "pretooluse", "kind": "warn"}
-        assert path in context
-        assert "Windows PowerShell 5.1" in context
-        assert "BOM付きUTF-8" in context
-        assert "LF" not in context
-
-    @pytest.mark.parametrize(
-        ("path", "content"),
-        [
-            ("a.ps1", "Write-Host 'x'\n"),
-            ("a.ps1.tmpl", "{{ .chezmoi.homeDir }}\n"),
-            ("a.ps1", "\ufeffWrite-Host '日本語'\n"),
-            ("a.txt", "日本語\n"),
-        ],
-    )
-    def test_write_without_encoding_risk(self, tmp_path, path, content):
-        result = _run({"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": path, "content": content}})
-        assert result.returncode == 0
-        assert not _additional_context(result)
-
-    def test_edit_fragment_does_not_indicate_missing_bom(self, tmp_path):
-        result = _run(
-            {"cwd": str(tmp_path), "tool_name": "Edit", "tool_input": {"file_path": "a.ps1.tmpl", "new_string": "日本語\n"}}
-        )
-        assert result.returncode == 0
-        assert not _additional_context(result)
+def test_write_preserving_bom_does_not_warn_before_save(tmp_path):
+    target = tmp_path / "script.ps1"
+    target.write_text("旧内容", encoding="utf-8-sig")
+    result = _run({"tool_name": "Write", "tool_input": {"file_path": str(target), "content": "日本語"}})
+    assert result.returncode == 0
+    assert not _additional_context(result)
 
 
 class TestUserFacingTextChecks:

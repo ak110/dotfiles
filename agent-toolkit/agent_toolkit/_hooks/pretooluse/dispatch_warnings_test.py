@@ -62,7 +62,7 @@ def test_stderr_warn_offenders_detects_indirect_binding() -> None:
 def test_second_removable_warning_is_suppressed(tmp_path: pathlib.Path) -> None:
     payload = {
         "tool_name": "Write",
-        "tool_input": {"file_path": str(tmp_path / "new.ps1"), "content": "本文\n"},
+        "tool_input": {"file_path": str(tmp_path / "new.txt"), "content": "本文\ufffd\n"},
         "session_id": "dispatch-repeated-removable-warning",
     }
     environment = _plan_file_state_env(tmp_path)
@@ -77,7 +77,7 @@ def test_second_removable_warning_is_suppressed(tmp_path: pathlib.Path) -> None:
 
     assert first.returncode == 0
     assert second.returncode == 0
-    assert "BOM付きUTF-8" in _additional_context(first)
+    assert "U+FFFDを意図した文字へ置き換えて再実行" in _additional_context(first)
     assert _additional_context(second) == ""
     assert second.stderr == ""
 

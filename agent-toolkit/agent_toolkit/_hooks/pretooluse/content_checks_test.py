@@ -115,7 +115,7 @@ class TestGeneralBehavior:
 
 
 def test_edit_warning_keeps_specific_recovery(tmp_path):
-    name, body = "new.ps1", "本文\n"
+    name, body = "new.txt", "本文\ufffd\n"
     target = tmp_path / name
     result = _run(
         {"tool_name": "Write", "tool_input": {"file_path": str(target), "content": body}, "session_id": "restricted-" + name},
@@ -123,6 +123,6 @@ def test_edit_warning_keeps_specific_recovery(tmp_path):
     )
     assert result.returncode == 0
     notice = _additional_context(result)
-    assert "BOM付きUTF-8" in notice
+    assert "U+FFFDを意図した文字へ置き換えて再実行" in notice
     assert "委譲元へ返す" not in notice
     assert "許可される担当" not in notice

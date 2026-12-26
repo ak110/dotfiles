@@ -5,6 +5,7 @@ import pytest
 
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import posttooluse, work_contract
+from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 from agent_toolkit._testing.posttooluse_support import (
     _assert_tool_specific_posttooluse_registration,
@@ -123,3 +124,63 @@ def test_shell_output_without_persisted_path_is_left_unchanged(
 
     assert result.returncode == 0, result.stderr
     assert "updatedToolOutput" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "encoding", "warn"),
+    [
+        ("a.ps1", "Write-Host '日本語'\n", "utf-8", True),
+        ("a.ps1", "Write-Host '日本語'\r\n", "utf-8", True),
+        ("a.ps1", "Write-Host '日本語'", "utf-8", True),
+        ("a.ps1.tmpl", "Write-Host 'café'\n", "utf-8", True),
+        ("a.ps1", "Write-Host '日本語'\n", "utf-8-sig", False),
+        ("a.ps1.tmpl", "Write-Host '日本語'\n", "utf-8-sig", False),
+        ("a.ps1", "\ufeffWrite-Host '日本語'\n", "utf-8", False),
+        ("a.ps1", "Write-Host 'x'\n", "utf-8", False),
+        ("a.ps1.tmpl", "{{ .chezmoi.homeDir }}\n", "utf-8", False),
+        ("a.txt", "日本語\n", "utf-8", False),
+        ("missing.ps1", "日本語\n", None, False),
+    ],
+)
+def test_powershell_warning_checks_saved_bom(tmp_path, name, content, encoding, warn):
+    target = tmp_path / name
+    if encoding:
+        target.write_bytes(content.encode(encoding))
+    payload = {
+        "session_id": "powershell",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": name, "content": content},
+        "cwd": str(tmp_path),
+    }
+    result = _run(payload)
+    assert result.returncode == 0, result.stderr
+    if not warn:
+        assert not result.stdout
+        return
+    response = json.loads(result.stdout)
+    context = response["hookSpecificOutput"]["additionalContext"]
+    assert auto_message_opening_attributes(context) == {"source": "posttooluse", "kind": "warn"}
+    assert response["systemMessage"] == context
+    assert name in context
+    assert "Windows PowerShell 5.1" in context
+    assert "BOM付きUTF-8" in context
+    assert "LF" not in context
+    repeated = _run(payload)
+    assert repeated.returncode == 0, repeated.stderr
+    assert not repeated.stdout
+
+
+def test_edit_fragment_does_not_indicate_missing_bom(tmp_path):
+    (tmp_path / "a.ps1.tmpl").write_text("日本語", encoding="utf-8")
+    result = _run(
+        {
+            "session_id": "powershell",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Edit",
+            "tool_input": {"file_path": "a.ps1.tmpl", "new_string": "日本語"},
+            "cwd": str(tmp_path),
+        }
+    )
+    assert result.returncode == 0
+    assert not result.stdout
