@@ -39,6 +39,8 @@ def read_wait_targets(
         if known.get(entry.name) != inode:
             try:
                 payload: Any = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
                 with contextlib.suppress(OSError):
                     path.unlink(missing_ok=True)

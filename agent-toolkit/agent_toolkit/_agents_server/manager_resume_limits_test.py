@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import datetime
 import pathlib
+from typing import Any
 
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import resume_waits
+from agent_toolkit._agents_server import resume_waits, state, turn_state
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import claude_usage_limit, connection_limit, stop_reasons
 from agent_toolkit._testing import limit_policies, manager_conversation
@@ -117,6 +118,45 @@ async def test_overload_limit_publishes_last_failure_and_excludes_candidate(
         assert stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC)) == {
             ("codex", "gpt-6.1-sol", "high"): "serverOverloaded"
         }
+        await manager.close()
+
+
+@pytest.mark.parametrize("wait", ["overload", "usage-limit"])
+@pytest.mark.asyncio
+async def test_undelivered_resume_is_published_as_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, wait: str
+) -> None:
+    monkeypatch.setattr(
+        _atk_config, "parse_unresolved_model_candidates", lambda _m, **_kwargs: [("codex", "gpt-6.1-sol", "high")]
+    )
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    monkeypatch.setattr(resume_waits, "OVERLOAD_RESUME_DELAYS_SECONDS", (0.0,))
+    if wait == "usage-limit":
+
+        def hold_for_usage_limit(session: state.SessionState, result: dict[str, Any]) -> bool:
+            session.api_error = {"type": "usage_limit"}
+            session.hold_result(turn_state.UsageLimitWait(result, asyncio.get_running_loop().time()))
+            return True
+
+        monkeypatch.setattr(resume_waits, "begin_overload_resume_wait", hold_for_usage_limit)
+
+    async def undelivered(*_args: object) -> dict[str, Any]:
+        return {"delivery": "reply_failed", "error": {"requestNotSent": True, "beforeSendReason": "acquire_client: 接続不能"}}
+
+    async with server_manager.AgentsServerManager() as manager:
+        backend = OverloadingBackend(manager.sessions, manager._condition, overloads=1)
+        monkeypatch.setattr(backend, "send_message", undelivered)
+        _install_backend(manager, "codex", backend)
+
+        started = await manager.start("execute", "作業する", str(tmp_path))
+        backend.finish_release.set()
+        response = await _wait_until_terminal(manager)
+
+        assert response["session_id"] == started["session_id"] and response["status"] == "failed"
+        assert response["error"]["codexErrorInfo"] == "serverOverloaded"
+        assert "acquire_client: 接続不能" in response["error"]["autoResumeError"]
+        session = manager.sessions[started["session_id"]]
+        assert session.hold is None and not session.awaiting_auto_resume
         await manager.close()
 
 
