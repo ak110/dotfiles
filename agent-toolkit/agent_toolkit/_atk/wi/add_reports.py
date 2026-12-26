@@ -60,7 +60,6 @@ def check_run_report_sync(
     sync_report: bool = False,
     local_only: bool = False,
     weekly_slot: str | None = None,
-    synced_names: list[str] | None = None,
 ) -> RunReportGap | None:
     if not private_notes.is_dir():
         return RunReportGap("private-notesが無い", {"private_notes": str(private_notes)})
@@ -178,8 +177,6 @@ def check_run_report_sync(
                         )
                     continue
                 if remote_revision is None:
-                    if synced_names is not None:
-                        synced_names.append(path.name)
                     return None
 
                 commit = ""
@@ -199,8 +196,6 @@ def check_run_report_sync(
                     check=False,
                 )
                 if reached.returncode == 0:
-                    if synced_names is not None:
-                        synced_names.append(path.name)
                     return None
                 gap = RunReportGap(
                     "報告用UWIのコミットがリモートへ未到達",
@@ -221,9 +216,7 @@ def check_run_report_sync(
                 return RunReportGap("報告の回復に失敗", {"段階": "commit", "診断": message})
     if repaired:
         background_sync.finish_local_save(private_notes, 0, skip=False)
-        return check_run_report_sync(
-            private_notes, run_id=run_id, local_only=local_only, weekly_slot=weekly_slot, synced_names=synced_names
-        )
+        return check_run_report_sync(private_notes, run_id=run_id, local_only=local_only, weekly_slot=weekly_slot)
     if gap is not None:
         return gap
     if matched == 0:
