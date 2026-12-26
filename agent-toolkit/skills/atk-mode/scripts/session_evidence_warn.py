@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
-from agent_toolkit._common import background_priority, host_homes, session_record_paths, shell_tokens
+from agent_toolkit._common import background_priority, file_times, host_homes, session_record_paths, shell_tokens
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
@@ -574,7 +574,7 @@ def _written_before(path: Path, since: datetime.datetime) -> bool:
     pyfltr: allow-comment(判断の理由)
     """
     try:
-        return path.stat().st_mtime < since.timestamp()
+        return not file_times.maybe_written_after(path.stat(), since.timestamp())
     except OSError:
         return False
 
@@ -727,7 +727,7 @@ def _codex_stop_warnings(
                 "record": f"{evidence_path}:{line}",
             }
         try:
-            if not observed_in_window and rollout.stat().st_mtime < since.timestamp():
+            if not observed_in_window and not file_times.maybe_written_after(rollout.stat(), since.timestamp()):
                 continue
         except OSError:
             incomplete = True

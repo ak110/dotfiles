@@ -1,6 +1,7 @@
 import {formatCliTime} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {createDraftOffer, draftInField, focusRestored, hasRestorableValues, leaveField, readDraft, restoreValues, storeValues} from "./drafts.js";
+import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {button, control, createRowSummary, element, hostLabel, onItemClose, setValue} from "./settings_parts.js";
 
 export function createOverrideSections({sections, temporaries, data, ready, actions}) {
@@ -216,9 +217,10 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       body.append(form);
     } else body.append(output);
     replacement.append(body);
+    const restoreFocus = holdFocus(group, {items: itemsWith("data-temporary-host"), fallback: () => summary});
     if (block) block.replaceWith(replacement);
     else group.append(replacement);
-    if (block?.contains(active)) summary.focus({preventScroll: true});
+    restoreFocus();
     temporaries.set(host, replacement);
   }
 

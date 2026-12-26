@@ -46,8 +46,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import allocation_trigger, plugin_root
-lazy from agent_toolkit._atk import managed_temp
+lazy from agent_toolkit._agents_server import allocation_trigger
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.caller_conversation import CallerConversation
@@ -73,22 +72,10 @@ _USER_NEXT_ACTION = (
     "しばらく待って同じ依頼で1回だけ起動し直す。続けて失敗する時は、ログの末尾の原因を除くか、"
     "`update-dotfiles`で配布物を入れ直してから起動する"
 )
-_DISTRIBUTION = pathlib.Path(__file__).resolve().parents[2]
-
-
-@functools.cache
-def _retained_root() -> pathlib.Path:
-    try:
-        return plugin_root.resolve_stable_plugin_root(_DISTRIBUTION, independent=True)
-    except (OSError, ValueError, ActionableError, managed_temp.ManagedTempError) as error:
-        _LOG.warning("runner_root_not_retained error=%s", error)
-        return _DISTRIBUTION
 
 
 def _own_root() -> str:
-    """ホストのプラグインの置き場所は更新で消えるため、保持する複製を使う。 pyfltr: allow-comment(判断の理由)"""
-    root = _retained_root()
-    return str(root if root.is_dir() else _DISTRIBUTION)
+    return str(steward.retained_root())
 
 
 class _Place(NamedTuple):

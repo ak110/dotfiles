@@ -36,7 +36,10 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 
-_AGENT_REMOVE_NEXT_ACTION = "削除はユーザーへ依頼する。不要になった項目なら`atk wi reject`で不採用にする"
+_AGENT_REMOVE_NEXT_ACTION = (
+    "終えた項目は記録として残す（削除は要らず、ユーザーへ頼む必要もない）。"
+    "まだ終えていない項目が不要なら`atk wi reject`で不採用にする"
+)
 
 _IMPLICIT_TERMINAL_STATE_PRIORITY = (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD)
 
@@ -342,7 +345,7 @@ def validate_transition_targets(
                     next_action=(
                         f"実際の値を--target-repoへ指定し直すか、`atk wi show {path.name}`で別リポジトリの項目でないか確認する"
                     ),
-                    check=Check.DATA,
+                    check=Check.MISTAKE,
                 )
                 sys.exit(2)
     if cooldown.awaits:

@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import branches, frontmatter, user_comment
+from agent_toolkit._git import command as git_command
 
 _SHARED_BRANCHES = frozenset({"main", "master", "develop"})
 _PREVENTION_LINE = re.compile(r"^[ \t*+`-]*再発防止[*`]*[:：][ \t*`]*(?:\n[ \t]+[-*+` \t]*)?[^\s*`]", re.MULTILINE)
@@ -16,6 +17,22 @@ def shared_branches(worktree: pathlib.Path, base_branch: str, repository: object
     registered = {settings.default_branch, *settings.branches} if settings else set()
     remote = lane_records.git(worktree, "for-each-ref", "--format=%(symref:lstrip=3)", "refs/remotes/origin/HEAD")
     return {base_branch, remote, *_SHARED_BRANCHES, *registered}
+
+
+def conflicting_files(tree: pathlib.Path, base: str, head: str) -> list[str]:
+    merged = git_command.run(
+        ["-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, head],
+        tree,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=lane_records.TIMEOUT,
+    )
+    if merged.returncode == 0:
+        return []
+    if merged.returncode != 1:
+        raise ValueError(f"統合先との競合を確かめられない（git merge-treeが終了{merged.returncode}）: {merged.stderr.strip()}")
+    return merged.stdout.splitlines()[1:]
 
 
 class Problem(NamedTuple):

@@ -185,7 +185,14 @@ async def test_ignored_creation_and_batch_keep_no_attachment(browser_harness: _B
 
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("screen", ["create", "edit"])
-async def test_limits_and_rejected_saves_keep_the_input(browser_harness: _BrowserHarness, screen: str) -> None:
+async def test_limits_and_rejected_saves_keep_the_input(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, screen: str
+) -> None:
+    # 実際の上限の大きさは、画面へ渡すだけで時間の多くを使う。 pyfltr: allow-comment(判断の理由)
+    assert attachments.SCREEN_LIMITS == {"file": 5 * _MIB, "item": 20 * _MIB}
+    for kind, size in {"file": 1, "item": 4}.items():
+        monkeypatch.setitem(attachments._LIMIT_MIB, kind, size)
+        monkeypatch.setitem(attachments.SCREEN_LIMITS, kind, size * _MIB)
     harness, page = browser_harness, browser_harness.page
     path = _write_target(harness.root)
     dialog = await (_open_create if screen == "create" else _open_edit)(page, harness.base_url)
@@ -193,16 +200,16 @@ async def test_limits_and_rejected_saves_keep_the_input(browser_harness: _Browse
     content = dialog.locator(f"#{screen}-content")
     picker = dialog.locator(f"#{screen}-attachment-input")
     error = dialog.locator(f"#{screen}-attachment-error")
-    await picker.set_input_files({"name": "big.bin", "mimeType": "", "buffer": b"x" * (5 * _MIB + 1)})
+    await picker.set_input_files({"name": "big.bin", "mimeType": "", "buffer": b"x" * (_MIB + 1)})
     await _expect(error).to_contain_text(
-        "big.bin（5.1MB）は1ファイルの上限5MBを超えるため、添付していません。小さくするか分割して"
+        "big.bin（1.1MB）は1ファイルの上限1MBを超えるため、添付していません。小さくするか分割して"
     )
     files: list[playwright.async_api.FilePayload] = [
-        {"name": f"{n}.bin", "mimeType": "", "buffer": b"x" * (5 * _MIB - 100)} for n in range(5)
+        {"name": f"{n}.bin", "mimeType": "", "buffer": b"x" * (_MIB - 100)} for n in range(5)
     ]
     await picker.set_input_files(files)
     await _expect(error).to_contain_text(
-        "4.bin（5MB）を加えると1件の合計の上限20MBを超えるため、添付していません。ほかの添付を外すか"
+        "4.bin（1MB）を加えると1件の合計の上限4MBを超えるため、添付していません。ほかの添付を外すか"
     )
     await _expect(_rows(dialog)).to_have_text([*saved, "0.bin", "1.bin", "2.bin", "3.bin"])
     for n in range(4):

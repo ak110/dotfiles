@@ -63,6 +63,7 @@ SCRIPTS = {
         "read_status.js",
         "event_stream.js",
         "current_read.js",
+        "focus_keeper.js",
         "write_request.js",
         "copy_button.js",
         "confirm_dialog.js",

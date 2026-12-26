@@ -6,6 +6,7 @@ import {
   arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose, place,
   offerRowDraft, readFailing, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
 } from "./settings_parts.js";
+import {firstControl, holdFocus, itemsWith, recordItems} from "./focus_keeper.js";
 import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
 import {confirmPublisher, createRepositorySection} from "./settings_repositories.js";
 
@@ -105,10 +106,8 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
 
-  function keepGlatasksFocus(control) {
-    if (control.hidden && [document.body, control].includes(document.activeElement)) {
-      glatasksCard.card.querySelector("summary").focus();
-    }
+  function holdGlatasksFocus() {
+    return holdFocus(glatasksCard.card, {fallback: () => glatasksCard.card.querySelector("summary")});
   }
 
   function ensureGlatasksCard() {
@@ -147,6 +146,7 @@ export function createSettingsView({content, navigation, actions}) {
     connectButton.disabled = true;
     const disconnectButton = button("連携を解除", async () => {
       if (glatasksBusy) return;
+      const restoreFocus = holdGlatasksFocus();
       setGlatasksBusy(disconnectButton);
       setGlatasksMessage("", "");
       const {state, message: failure} = await settleAnswer(
@@ -157,15 +157,16 @@ export function createSettingsView({content, navigation, actions}) {
       else setGlatasksMessage(failure, "error");
       setGlatasksBusy(null);
       await refreshGlatasksStatus();
-      keepGlatasksFocus(disconnectButton);
+      restoreFocus();
     }, "button-secondary");
     disconnectButton.hidden = true;
     const retryButton = button("再取得", async () => {
       if (glatasksBusy) return;
+      const restoreFocus = holdGlatasksFocus();
       setGlatasksBusy(retryButton);
       await refreshGlatasksStatus();
       setGlatasksBusy(null);
-      keepGlatasksFocus(retryButton);
+      restoreFocus();
     }, "button-secondary");
     retryButton.hidden = true;
     actionsRow.append(connectButton, disconnectButton, retryButton);
@@ -660,6 +661,13 @@ export function createSettingsView({content, navigation, actions}) {
     record.details.replaceChildren(...nodes);
   }
 
+  function holdRowFocus(record, successor) {
+    const items = recordItems(record.hostRows, row => row.element);
+    const row = items.of(document.activeElement);
+    const host = row && items.key(row);
+    return holdFocus(record.rows, {items, fallback: item => [firstControl(item), successor(host)?.inputs[0], record.summary]});
+  }
+
   function reconcileSetting(key) {
     const local = data("").settings[key];
     const record = ensureSettingRecord(key, local);
@@ -668,11 +676,10 @@ export function createSettingsView({content, navigation, actions}) {
     const keep = new Set(wanted.map(([host]) => host));
     const drafts = [];
     const offered = [];
-    let lostFocus;
+    const restoreFocus = holdRowFocus(record, host => record.hostRows.get(budgetHosts(key, host)[0]) ?? record.hostRows.get(wanted[0]?.[0]));
     for (const [host, row] of record.hostRows) {
       if (!keep.has(host)) {
-        if (row.element.contains(document.activeElement)) lostFocus = host;
-        if (!row.pending && rowDirty(row)) drafts.push([host, row, document.activeElement === row.inputs[0]]);
+        if (!row.pending && rowDirty(row)) drafts.push([host, row]);
         else if (rowOffersDraft(row)) offered.push([host, row.draftKey]);
         row.element.remove();
         record.hostRows.delete(host);
@@ -689,13 +696,12 @@ export function createSettingsView({content, navigation, actions}) {
       setHostCaption(row.element.querySelector("label"), names);
       place(record.rows, row.element, index);
     }
-    for (const [host, {inputs: [input], draftKey}, focused] of drafts) {
+    for (const [host, {inputs: [input], draftKey}] of drafts) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
       if (!row?.inputs.length || rowDirty(row)) continue;
       row.inputs[0].value = input.value;
       row.inputs[0].dispatchEvent(new Event("input", {bubbles: true}));
       forgetDraft(draftKey);
-      if (focused) row.inputs[0].focus();
     }
     for (const [host, draftKey] of offered) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
@@ -703,10 +709,7 @@ export function createSettingsView({content, navigation, actions}) {
       moveDraft(draftKey, row.draftKey);
       offerRowDraft(row);
     }
-    if (lostFocus !== undefined && !record.rows.contains(document.activeElement)) {
-      const target = record.hostRows.get(budgetHosts(key, lostFocus)[0]) ?? record.hostRows.get(wanted[0]?.[0]);
-      target?.inputs[0]?.focus({preventScroll: true});
-    }
+    restoreFocus();
     showSharedPeerNotes(record, key, local);
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
@@ -727,6 +730,11 @@ export function createSettingsView({content, navigation, actions}) {
       if (!groups.has(id)) groups.set(id, {name, hosts: new Map()});
       groups.get(id).hosts.set(host, item);
     }
+    const section = sections.get("usage");
+    const restoreFocus = holdFocus(section, {
+      items: recordItems(accounts, record => record.group),
+      fallback: (item, near) => [firstControl(item), ...near(), firstControl(section)],
+    });
     for (const [id, record] of accounts) {
       if (!groups.has(id)) {
         record.group.remove();
@@ -743,9 +751,10 @@ export function createSettingsView({content, navigation, actions}) {
         record.description.textContent = item.description;
         record.group = element("div", "", "account-settings ui-subsection");
         record.group.append(element("h4", name, "section-heading"), record.block);
-        sections.get("usage").append(record.group);
+        section.append(record.group);
         accounts.set(id, record);
       }
+      const restoreRowFocus = holdRowFocus(record, () => record.collect()[0]);
       showDefaultValue(record, key, data("").settings[key]);
       const shared = new Set([...hosts.keys()].filter(host => sharedWith("account_settings", host)));
       const first = shared.values().next().value;
@@ -788,8 +797,10 @@ export function createSettingsView({content, navigation, actions}) {
           record.hostRows.delete(host);
         }
       }
+      restoreRowFocus();
       record.current.textContent = hostSummary(values);
     }
+    restoreFocus();
   }
 
   const reconcileRepositories = createRepositorySection({
@@ -831,23 +842,21 @@ export function createSettingsView({content, navigation, actions}) {
     failureLines.set(host, line);
     return line;
   }
-  function leaveFailures(lines) {
-    if (!lines.some(line => line.contains(document.activeElement))) return;
+  function holdFailureFocus() {
     const heading = banner.closest("section")?.querySelector(".settings-section-heading h3");
-    if (heading) {
-      heading.tabIndex = -1;
-      heading.focus();
-    }
+    if (heading) heading.tabIndex = -1;
+    return holdFocus(banner, {items: itemsWith("data-failed-host"), fallback: () => heading});
   }
   function renderHostFailures() {
     const failures = readFailing(state.entries.get("")) ? [] :
       state.names.filter(host => host && readFailing(state.entries.get(host)));
     const stale = [...failureLines].filter(([host]) => !failures.includes(host));
+    const restoreFocus = holdFailureFocus();
     if (!failures.length) {
-      leaveFailures(stale.map(([, line]) => line));
       banner.remove();
       banner.replaceChildren();
       failureLines.clear();
+      restoreFocus();
       return;
     }
     const group = [...sections.values()].find(section => !section.hidden);
@@ -855,7 +864,6 @@ export function createSettingsView({content, navigation, actions}) {
       const heading = group.querySelector(".settings-section-heading");
       if (heading.nextElementSibling !== banner) heading.after(banner);
     } else if (banner.parentNode !== content) content.prepend(banner);
-    leaveFailures(stale.map(([, line]) => line));
     for (const [host, line] of stale) {
       line.remove();
       failureLines.delete(host);
@@ -867,6 +875,7 @@ export function createSettingsView({content, navigation, actions}) {
       setBusy(line.lastChild, Boolean(entry.retrying));
       if (banner.children[index] !== line) banner.insertBefore(line, banner.children[index] ?? null);
     });
+    restoreFocus();
   }
 
   let pathRecords = new Map();
@@ -919,10 +928,15 @@ export function createSettingsView({content, navigation, actions}) {
       if (previous && previous.nextElementSibling !== block) previous.after(block);
       previous = block;
     }
+    const section = sections.get("temporary");
+    const restoreFocus = holdFocus(section, {
+      items: itemsWith("data-temporary-host"), fallback: (_item, near) => [...near(), firstControl(section)],
+    });
     for (const [host, block] of temporaries) if (!state.names.includes(host)) {
       block.remove();
       temporaries.delete(host);
     }
+    restoreFocus();
     actions.changed();
   }
 

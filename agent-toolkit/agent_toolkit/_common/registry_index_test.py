@@ -97,6 +97,7 @@ def test_records_are_parsed_again_after_the_parsing_code_changes(
 
 def test_recently_written_record_is_parsed_until_it_settles(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _publish(tmp_path, "fresh", launcher_session_id="parent")
+    os.utime(path, (time.time() + 60, time.time() + 60))
     parsed = _count_parses(monkeypatch)
     for _ in range(2):
         assert _children(tmp_path) == ["fresh"]

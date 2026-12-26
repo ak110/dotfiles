@@ -1,11 +1,11 @@
 import dataclasses
 import pathlib
 import re
+import shlex
 import tempfile
 
 import markdown_it
 
-from agent_toolkit._atk import secret_values
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
@@ -56,10 +56,6 @@ def entry_text(body: str) -> str:
     return body if thread is None else "\n\n".join(post_text(post) for post in thread.posts)
 
 
-def _saved_as(saved: bytes, source: bytes) -> bool:
-    return saved in (source, attachments.mask(source, secret_values.collect()))
-
-
 def changes(
     text: str,
     directory: pathlib.Path,
@@ -78,7 +74,7 @@ def changes(
                 missing.append(name)
             continue
         data = attachments.read_source(source)
-        if name not in kept or not _saved_as(kept[name].read_bytes(), data):
+        if name not in kept or not attachments.saved_as(kept[name].read_bytes(), data):
             added.append((name, data))
     if missing:
         raise WebInputError(
@@ -99,4 +95,16 @@ class Draft:
     directory: pathlib.Path
 
     def changes(self, private_notes: pathlib.Path, filename: str) -> attachments.Changes | None:
-        return changes(entry_text(self.text), self.directory, saved=attachments.paths(private_notes, filename))
+        saved = attachments.paths(private_notes, filename)
+        found = changes(entry_text(self.text), self.directory, saved=saved)
+        replaceable = {path.name for path in saved if path.name.casefold() != attachments.HISTORY_NAME}
+        if found and (names := [name for name, _ in found.added if name in replaceable]):
+            sources = " ".join(shlex.quote(str(self.directory / name)) for name in names)
+            raise WebInputError(
+                Check.MISTAKE.explain(f"中身の違う同名の添付がある: {'、'.join(names)}"),
+                next_action=(
+                    f"新しい中身に差し替える時は`atk wi attach --replace {filename} {sources}`の後に同じ操作を再実行する。"
+                    "両方を残す時は、ファイルと本文の参照を別の名前にする"
+                ),
+            )
+        return found

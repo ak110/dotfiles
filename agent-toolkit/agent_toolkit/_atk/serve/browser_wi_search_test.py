@@ -777,6 +777,9 @@ async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: 
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).not_to_contain_text("全期間")
 
 
+_ROW_INDEX = "row => [...document.querySelectorAll('#entry-list .entry-select')].indexOf(row)"
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_focus_falls_back_after_answer_filter_and_delete(
     browser_harness: _BrowserHarness,
@@ -802,6 +805,8 @@ async def test_detail_focus_falls_back_after_answer_filter_and_delete(
 
     await page.locator("#clear-filters-button").click()
     awi_row = page.locator('#entry-list .entry-select[data-kind="awi"]').filter(has_text="awi.md")
+    rows = page.locator("#entry-list .entry-select")
+    next_key = await rows.nth(await awi_row.evaluate(_ROW_INDEX) + 1).get_attribute("data-key")
     await awi_row.click()
     detail = page.locator("#detail-dialog")
     await _open_detail_more_if_needed(page, "#delete-button")
@@ -811,7 +816,7 @@ async def test_detail_focus_falls_back_after_answer_filter_and_delete(
     await playwright.async_api.expect(awi_row).to_have_count(0)
     if await detail.is_visible():
         await page.keyboard.press("Escape")
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
+    await playwright.async_api.expect(page.locator(f'#entry-list .entry-select[data-key="{next_key}"]')).to_be_focused()
 
 
 @pytest.mark.asyncio(loop_scope="session")

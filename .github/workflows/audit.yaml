@@ -118,10 +118,10 @@ jobs:
   interleaving-mutants:
     # 総当たり試験（*_interleaving_test.py）へ既知の誤り（変異）を1つずつ適用し、
     # 各検査が今も誤りを検出できるかを確かめる。変異ごとに探索を回すためプッシュ毎のCIには載せない。
-    # 上限は、変異34件の手元の実測（約6分30秒、2026年12月24日）に準備と負荷の余裕を見込んだ値である。
-    # 変異を足した時は合計の所要を測り、develop-dotfiles「テストとCIの所要基準」の算出で見直す。
+    # 上限は、変異65件のこのジョブの実測（691秒、2026年12月26日）から、develop-dotfiles「テストとCIの所要基準」の式で算出した。
+    # 所要は変異の件数とともに延びるため、変異を足した時は、このジョブの所要から算出し直す。
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 18
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root --init

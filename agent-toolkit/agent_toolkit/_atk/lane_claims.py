@@ -106,6 +106,34 @@ def _inherit(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> 
             _lease.remember(notes, (name,), holder.id)
 
 
+def _require_available(plan: Claims, targets: list[str], requested: collections.abc.Set[str]) -> None:
+    taken = {name for name, _reason in plan.taken}
+    if taken and (requested or set(targets)) <= taken:
+        raise ValueError(
+            Check.OWNER.explain(
+                f"割り当てるWIを別の会話か場所が処理中: {'、'.join(reason for _name, reason in plan.taken)}。"
+                "そのWIを除いて選び直し、同じ操作を再実行する"
+            )
+        )
+
+
+def preview(
+    names: collections.abc.Iterable[str],
+    callers: frozenset[str],
+    *,
+    handed: collections.abc.Mapping[str, str] = types.MappingProxyType({}),
+) -> Claims:
+    notes = private_notes.default_private_notes()
+    targets = sorted(set(names))
+    if not targets or not notes.is_dir():
+        return Claims()
+    plan = _plan(notes, targets, callers, handed)
+    _require_available(plan, targets, frozenset())
+    if plan.started:
+        drain.require_assignable(plan.started)
+    return plan
+
+
 def claim(
     names: collections.abc.Iterable[str],
     callers: frozenset[str],
@@ -119,14 +147,7 @@ def claim(
         return Claims()
     for attempt in range(1, _ATTEMPTS + 1):
         plan = _plan(notes, targets, callers, handed)
-        taken = {name for name, _reason in plan.taken}
-        if taken and (requested or set(targets)) <= taken:
-            raise ValueError(
-                Check.OWNER.explain(
-                    f"割り当てるWIを別の会話か場所が処理中: {'、'.join(reason for _name, reason in plan.taken)}。"
-                    "そのWIを除いて選び直し、同じ操作を再実行する"
-                )
-            )
+        _require_available(plan, targets, requested)
         _inherit(notes, targets, callers)
         if not plan.started:
             return plan

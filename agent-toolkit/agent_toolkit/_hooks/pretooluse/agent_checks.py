@@ -49,7 +49,7 @@ def _check_subagent_kill(payload: dict, command: str) -> str | None:
             continue
         arguments = _kill_arguments(tokens[3:], position)
         if arguments is None or managed_interrupt.covers(arguments):
-            return _block_notice(SUBAGENT_KILL_MAIN_ONLY, check=Check.AUTHORITY)
+            return _block_notice(SUBAGENT_KILL_MAIN_ONLY, check=Check.OWNER)
     return None
 
 

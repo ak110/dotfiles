@@ -15,7 +15,7 @@ import filelock
 
 from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, notes_merge, outcome
 from agent_toolkit._atk.wi import restore, sync
-from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree
+from agent_toolkit._common import display_time, module_launch, network_failures, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.windows_job import start_detached_process
@@ -385,13 +385,10 @@ def _worker_running(lock: pathlib.Path) -> bool:
 
 
 def _start_worker(notes: pathlib.Path, *options: str) -> subprocess.Popen[bytes]:
-    environment = os.environ.copy()
-    root = str(pathlib.Path(__file__).resolve().parents[3])
-    previous = environment.get("PYTHONPATH")
-    environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
-    inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
+    root = pathlib.Path(__file__).resolve().parents[3]
     worker, _ = start_detached_process(
-        [sys.executable, "-P", "-m", __name__, str(notes.resolve()), *options], windows=os.name == "nt", env=environment
+        module_launch.command(root, "agent_toolkit._atk.wi.background_sync", str(notes.resolve()), *options),
+        windows=os.name == "nt",
     )
     return worker
 

@@ -88,7 +88,7 @@ def _missing_bundled_guidance(version: str) -> str:
     lines.append(f"{session}ため、このセッションでplugin-authoringを起動しても{version}の型は得られない。次のどちらかを取る。")
     lines.append(
         f"(1) PATH上のclaude（{version}）で新しく起動したClaude Codeの担当へ、ツールSkillでplugin-authoringを起動してから"
-        f"「{_COMMAND}」を再実行するよう渡す（委譲元か開発担当へ依頼する）。"
+        f"「{_COMMAND}」を再実行するよう渡す（委譲先で起動できなければ、委譲元へ頼む）。"
     )
     others = _other_bundled_types(version)
     if others:
@@ -180,13 +180,14 @@ def main() -> int:
         print(
             f"明示した型が見つからない: {definitions[0]}。"
             "--typesかFUNCTION_HOOKS_TYPESのパスを直すか、指定を外して自動探索で再実行する。"
-            "解消できない場合は、この出力を添えて開発担当へ報告する。",
+            "解消できなければ、この出力から原因を調べて直す（委譲先で直せない時は委譲元へ返す）。",
             file=sys.stderr,
         )
         return 2
     if not definitions or any(not path.is_file() for path in definitions):
         print(
-            _missing_bundled_guidance(version) + "\n解消できない場合は、この出力を添えて開発担当へ報告する。",
+            _missing_bundled_guidance(version)
+            + "\n解消できなければ、この出力から原因を調べて直す（委譲先で直せない時は委譲元へ返す）。",
             file=sys.stderr,
         )
         return 2
@@ -244,7 +245,7 @@ def main() -> int:
         if result is None:
             print(
                 "TypeScriptの起動に失敗した。Node.js・npmの導入と接続を確認して再実行する。"
-                "解消できない場合は、この出力を添えて開発担当へ報告する。",
+                "解消できなければ、この出力から原因を調べて直す（委譲先で直せない時は委譲元へ返す）。",
                 file=sys.stderr,
             )
             return 2

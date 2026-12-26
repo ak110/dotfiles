@@ -23,7 +23,7 @@ from agent_toolkit._common.native_launch import launch_tool_command as launch_to
 from agent_toolkit._common.native_launch import launch_uv_arguments as launch_uv_arguments
 from agent_toolkit._common.native_launch import launch_uv_cache as launch_uv_cache
 from agent_toolkit._common.native_launch import native_launcher as native_launcher
-lazy from agent_toolkit._common import plugin_manifest, shell_tokens, windows_powershell
+lazy from agent_toolkit._common import delegated_session, plugin_manifest, shell_tokens, windows_powershell
 
 RUNTIME_DATA_ENV = "AGENT_TOOLKIT_RUNTIME_DATA"
 RUNTIME_ENVIRONMENT_ENV = inherited_venv.PLUGIN_RUNTIME_ENVIRONMENT_KEY
@@ -231,17 +231,6 @@ def prepared_environment_python(selected: Path) -> Path | None:
     return None
 
 
-def direct_environment(root: Path, environment: Mapping[str, str], *, selected: Path | None = None) -> dict[str, str]:
-    result = launch_environment(root, environment, selected=selected)
-    caller = dict(result)
-    inherited_venv.strip_inherited_venv(caller)
-    root_text = str(root.resolve())
-    previous = result.get("PYTHONPATH")
-    result["PYTHONPATH"] = root_text + (os.pathsep + previous if previous else "")
-    inherited_venv.record_launch_changes(result, caller)
-    return result
-
-
 @contextmanager
 def prepare_lock(environment: Path) -> Generator[None]:
     lock = environment.with_name(environment.name + ".prepare-lock")
@@ -343,6 +332,23 @@ def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str
     return result
 
 
+LIMIT_SEARCH_THREADS = """if [ -n "${BASH_VERSION-}" ]; then
+  _atk_grep=$(declare -f grep 2>/dev/null) || _atk_grep=
+  case "$_atk_grep" in
+    *" -G --ignore-files --hidden "*)
+      eval "${_atk_grep// -G --ignore-files --hidden / -G -J2 --ignore-files --hidden }" ;;
+  esac
+  unset _atk_grep
+fi
+"""
+"""Claude Codeは`grep`を組み込みの`ugrep`を呼ぶ関数へ差し替え、`ugrep`は指定がなければ論理CPUと同じ数のスレッドを使う。
+環境変数でもCPUの割り当てでも減らせないため、関数の本文へ`-J2`を足す。後ろに付く`-J`の指定が勝つ。
+関数の文面が変わったバージョンでは何も変えず、差し替えた`grep`をそのまま使わせる。
+測定はdocs/development/design-agents-server.md「同時に動かす委譲先の上限」にある。
+pyfltr: allow-comment(外部制約)
+"""
+
+
 def claude_exports(scripts: str, data: str) -> str:
     return f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
 
@@ -356,6 +362,8 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
         # BashのPATHではドライブのコロンも区切りになるため、Git Bashの表記へ変換する。 pyfltr: allow-comment(外部制約)
         scripts = f'"$(cygpath -u {scripts})"'
     exports = claude_exports(scripts, shlex.quote(str(runtime_data(environment))))
+    if delegated_session.is_delegated(environment):
+        exports += LIMIT_SEARCH_THREADS
     if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
         from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415
 

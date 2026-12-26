@@ -283,7 +283,7 @@ def verify_target_repo_content(
                 if edited
                 else f"実際の値で`--target-repo={normalized_actual}`を指定し直すか、別リポジトリの項目か確認する"
             ),
-            check=Check.DATA,
+            check=Check.MISTAKE,
         )
         sys.exit(2)
 

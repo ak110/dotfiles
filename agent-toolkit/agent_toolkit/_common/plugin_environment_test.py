@@ -129,31 +129,15 @@ def test_source_metadata_warning_preserves_corruption_until_repaired(tmp_path: P
     assert json.loads(metadata.read_text(encoding="utf-8")) == {str(root.resolve()): "1.0.0"}
 
 
-def test_direct_environment_puts_current_root_before_existing_pythonpath(tmp_path: Path) -> None:
-    root = _root(tmp_path / "plugin")
-    environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data"), "PYTHONPATH": "existing"}
-    direct = subject.direct_environment(root, environment)
-    assert direct["PYTHONPATH"].split(os.pathsep) == [str(root.resolve()), "existing"]
-    assert Path(direct["UV_PROJECT_ENVIRONMENT"]).is_relative_to(tmp_path / "data" / "environments")
-
-
 @pytest.mark.parametrize("caller_pythonpath", [None, "existing"])
-def test_direct_environment_restores_callers_pythonpath_for_child(tmp_path: Path, caller_pythonpath: str | None) -> None:
+def test_launch_environment_leaves_callers_pythonpath(tmp_path: Path, caller_pythonpath: str | None) -> None:
     root = _root(tmp_path / "plugin")
     environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data")}
     if caller_pythonpath is not None:
         environment["PYTHONPATH"] = caller_pythonpath
-    child = subject.direct_environment(root, environment)
-    inherited_venv.strip_inherited_venv(child)
-    assert child.get("PYTHONPATH") == caller_pythonpath
-
-
-def test_nested_direct_environment_keeps_only_inner_root(tmp_path: Path) -> None:
-    outer = _root(tmp_path / "outer")
-    inner = _root(tmp_path / "inner")
-    environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data"), "PYTHONPATH": "existing"}
-    nested = subject.direct_environment(inner, subject.direct_environment(outer, environment))
-    assert nested["PYTHONPATH"].split(os.pathsep) == [str(inner.resolve()), "existing"]
+    launched = subject.launch_environment(root, environment)
+    assert launched.get("PYTHONPATH") == caller_pythonpath
+    assert Path(launched["UV_PROJECT_ENVIRONMENT"]).is_relative_to(tmp_path / "data" / "environments")
 
 
 @pytest.mark.parametrize("caller_has_value", [False, True])
@@ -171,7 +155,7 @@ def test_key_added_to_launch_layer_returns_to_caller_value_without_restore_chang
     environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data")}
     if caller_has_value:
         environment["UV_PYTHON"] = "caller-python"
-    direct = subject.direct_environment(root, environment)
+    direct = subject.launch_environment(root, environment)
     assert direct["UV_PYTHON"] == "launch-python"
     inherited_venv.strip_inherited_venv(direct)
     assert direct.get("UV_PYTHON") == environment.get("UV_PYTHON")
@@ -205,7 +189,7 @@ def _prepared_without_project(root: Path, environment: dict[str, str]) -> None:
 _CHILD_ENVIRONMENT_PROBE = """\
 import json, os, pathlib, subprocess, sys
 from agent_toolkit._atk import lane
-from agent_toolkit._common import claude_connection, inherited_venv, plugin_environment
+from agent_toolkit._common import claude_connection, inherited_venv, module_launch, plugin_environment
 
 
 root = pathlib.Path(__file__).resolve().parent
@@ -217,9 +201,9 @@ key_file = pathlib.Path(sys.argv[1])
 key_file.write_text("ANTHROPIC_API_KEY=probe-key\\n", encoding="utf-8")
 restarts = {
     "lane": subprocess.run(lane._atk_script("--help"), **options),
-    "direct_environment": subprocess.run(
-        [sys.executable, str(root / "agent_toolkit/atk.py"), "--help"],
-        **{**options, "env": plugin_environment.direct_environment(root, child)},
+    "script": subprocess.run(
+        module_launch.command(root, root / "agent_toolkit/atk.py", "--help"),
+        **{**options, "env": plugin_environment.launch_environment(root, child)},
     ),
     "api_key_helper": subprocess.run(claude_connection.api_key_helper(str(key_file)), shell=True, **options),
 }
@@ -295,7 +279,7 @@ def test_public_launcher_child_receives_caller_environment_and_internal_restarts
     assert normalized(observed["child"]) == normalized(caller)
     assert {name: result[0] for name, result in observed["restarts"].items()} == {
         "lane": 0,
-        "direct_environment": 0,
+        "script": 0,
         "api_key_helper": 0,
     }, observed["restarts"]
     assert observed["restarts"]["api_key_helper"][1] == "probe-key"
@@ -430,6 +414,56 @@ def test_claude_session_start_uses_latest_exports_in_filename_order(tmp_path: Pa
     assert Path(observed_data) == new_data
     assert Path(native_scripts) == current / "scripts"
     assert other_hook == "kept"
+
+
+_CLAUDE_GREP = """grep () {
+    [[ "$1" != -q ]] || set -- -J1 "$@"
+    ( exec -a ugrep printf '%s\\n' -G --ignore-files --hidden -I "$@" )
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("delegated", "definition", "arguments", "expected"),
+    [
+        ("1", _CLAUDE_GREP, "-r word", "-G -J2 --ignore-files --hidden -I -r word"),
+        ("1", _CLAUDE_GREP, "-q word", "-G -J2 --ignore-files --hidden -I -J1 -q word"),
+        ("1", "grep () { printf '%s\\n' --changed \"$@\"; }\n", "-r word", "--changed -r word"),
+        ("1", "", "--version", "native"),
+        ("", _CLAUDE_GREP, "-r word", "-G --ignore-files --hidden -I -r word"),
+    ],
+    ids=["search", "explicit-threads-come-later", "unknown-function", "no-function", "user-session"],
+)
+def test_delegated_claude_searches_with_two_threads(
+    tmp_path: Path, delegated: str, definition: str, arguments: str, expected: str
+) -> None:
+    bash = shutil.which("bash")
+    assert bash is not None
+    env_file = tmp_path / "sessionstart-hook-0.sh"
+    subject.persist_claude_environment(
+        _root(tmp_path / "plugin"),
+        {
+            "CLAUDE_ENV_FILE": str(env_file),
+            "AGENT_TOOLKIT_DELEGATED_SESSION": delegated,
+            subject.RUNTIME_DATA_ENV: str(tmp_path / "data"),
+        },
+    )
+    snapshot = tmp_path / "snapshot.sh"
+    snapshot.write_text(definition, encoding="utf-8", newline="\n")
+    # 会話の再開では、同じ内容が後ろの断片にも足されて2回読まれる。 pyfltr: allow-comment(外部制約)
+    command = f'set -eu; source "$1"; source "$2"; source "$2"; grep {arguments}'
+    observed = subprocess.run(
+        [bash, "--noprofile", "--norc", "-c", command, "bash", snapshot.as_posix(), env_file.as_posix()],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert observed.returncode == 0, observed.stderr
+    if expected == "native":
+        assert "grep" in observed.stdout
+    else:
+        assert observed.stdout.split() == expected.split()
 
 
 def test_bootstrap_executes_from_readonly_root_and_preserves_process_contract(

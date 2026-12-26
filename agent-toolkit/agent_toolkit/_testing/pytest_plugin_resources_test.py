@@ -18,6 +18,7 @@ from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import sweep
+from agent_toolkit._common import storage_locations
 from agent_toolkit._testing import file_shards, helpers, late_descendant, pytest_plugin, xdist_stop
 from agent_toolkit._testing.git_repository import init_repository, run_git
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
@@ -107,15 +108,48 @@ def test_collection_binds_import_time_home_to_basetemp(tmp_path: pathlib.Path, w
             import os, pathlib
             import home_probe
 
-            def test_probe(pytestconfig):
+            def test_probe(pytestconfig, tmp_path):
                 assert home_probe.HOME == pathlib.Path(pytestconfig.option.basetemp) / "import-time-home"
                 assert home_probe.HOME != pathlib.Path({str(pathlib.Path.home())!r})
-                assert pathlib.Path.home() == pathlib.Path({str(pathlib.Path.home())!r})
+                assert pathlib.Path.home() == tmp_path / "home"
         """),
         encoding="utf-8",
     )
     arguments = ["-p", "xdist.plugin", "-n", str(workers)] if workers else []
     result = _run_child_pytest(tmp_path, *arguments, "home_test.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_test_outside_the_repository_is_isolated_by_the_configuration_alone(tmp_path: pathlib.Path) -> None:
+    root = pathlib.Path(pytest_plugin.__file__).resolve().parents[3]
+    if not (root / "pyproject.toml").is_file():
+        pytest.skip("配布先ではリポジトリの設定がない")
+    outside = tmp_path / "outside_test.py"
+    outside.write_text(
+        textwrap.dedent("""\
+            from agent_toolkit._common import agents_db_storage
+
+            def test_probe(tmp_path):
+                with agents_db_storage.connect():
+                    pass
+                database = agents_db_storage.database_path()
+                assert database.is_file() and database.is_relative_to(tmp_path)
+        """),
+        encoding="utf-8",
+    )
+    environment = {name: value for name, value in os.environ.items() if name != storage_locations.TEST_ISOLATION_ENV}
+    command = [sys.executable, "-m", "pytest", "-n", "0", "-p", "no:cacheprovider", "-c", "pyproject.toml", "--rootdir", "."]
+    result = subprocess.run(
+        [*command, str(outside)],
+        cwd=root,
+        env=environment | {"PYFLTR_CACHE_DIR": str(tmp_path / "pyfltr")},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
 
 

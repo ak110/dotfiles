@@ -83,9 +83,9 @@ async def test_invalid_arguments_are_refused_without_acting(
 ) -> None:
     async with conversation(tmp_path, monkeypatch):
         agent_id = await _ended_agent(caller, place)
-        code, out, _err = await _operate(capsys, command, session_id=agent_id, **arguments)
+        code, out, err = await _operate(capsys, command, session_id=agent_id, **arguments)
         await ended(agent_id)
-    assert code == 1 and reason in out and "次の操作: " in out
+    assert code == 1 and reason in err and "次の操作: " in err and not out
     assert len(place.prompts) == 1
 
 
@@ -105,8 +105,8 @@ async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery
         await ended(agent_id)
         assert (await _operate(capsys, "stop", session_id=agent_id))[0] == 0
         await ended(agent_id)
-        code, out, _err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
-    assert code == 1 and delivery_class.parse(out) == delivery_class.REJECTED
+        code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
+    assert code == 1 and delivery_class.parse(err) == delivery_class.REJECTED
 
 
 @pytest.mark.asyncio
@@ -143,9 +143,9 @@ async def test_undelivered_message_can_be_sent_again_with_the_same_delivery_id(
         agent_id = await _ended_agent(caller, place)
         with monkeypatch.context() as unavailable:
             unavailable.setattr(Engine, "resume", refuse)
-            code, out, _err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
+            code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
             await ended(agent_id)
-        assert code == 1 and delivery_class.parse(out) == delivery_class.RESENDABLE
+        assert code == 1 and delivery_class.parse(err) == delivery_class.RESENDABLE
         assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
         await ended(agent_id)
     assert len(place.prompts) == 2
@@ -234,3 +234,31 @@ async def test_wait_checks_the_id_without_filtering_other_results(
         await ended(second)
         code, out, _ = await _atk(capsys, "wait")
         assert code == 0 and json.loads(out)["session_id"] == second
+
+
+@pytest.mark.asyncio
+async def test_list_tells_apart_same_named_agents_of_different_repositories(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    other = tmp_path / "other-repository"
+    other.mkdir()
+    async with conversation(tmp_path, monkeypatch):
+        started = {
+            (
+                await agent_operations.start(
+                    str(place_of_work), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="lane-51-exec"
+                )
+            )["session_id"]: str(place_of_work)
+            for place_of_work in (caller, other)
+        }
+        rows = json.loads((await _atk(capsys, "list"))[1])["sessions"]
+        place.release.set()
+        for agent_id in started:
+            await ended(agent_id)
+    assert {row["session_id"]: row["cwd"] for row in rows} == started
+    assert {row["label"] for row in rows} == {"lane-51-exec"}

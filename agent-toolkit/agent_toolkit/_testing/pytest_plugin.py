@@ -33,7 +33,7 @@ from _pytest.terminal import TerminalReporter
 from pyfltr.command import execution_slot
 
 import agent_toolkit
-from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests
+from agent_toolkit._agents_server import api_credits, child_environment, claude, claude_stream, launch_requests
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
@@ -595,6 +595,9 @@ def pytest_configure(config: pytest.Config) -> None:
     _check_lane_targets(config)
     pytest_timeout_floor.apply_lane_default(config)
     pytest_cpu_budget.configure(config)
+    # リポジトリの外の試験は、`-c`でこのプラグインを読み込んでも`conftest.py`を読まない。 pyfltr: allow-comment(外部制約)
+    if not config.pluginmanager.is_registered(isolation):
+        config.pluginmanager.register(isolation, "dotfiles-isolation")
     if not config.pluginmanager.is_registered(xdist_stop):
         config.pluginmanager.register(xdist_stop, "dotfiles-xdist-stop")
     if not config.pluginmanager.is_registered(pytest_timeout_floor):
@@ -894,8 +897,7 @@ def _short_start_availability_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def _owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
-    for name in isolation.inherited_session_names():
+    for name in (*isolation.inherited_session_names(), child_environment.CHECK_THREADS[0]):
         monkeypatch.delenv(name, raising=False)
 
 

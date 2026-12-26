@@ -162,7 +162,7 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
 
 def environment(supervisor: str) -> dict[str, str]:
     caller = {key: value for key, value in os.environ.items() if key not in delegated_session.CURRENT_CONVERSATION_ENVS}
-    env = plugin_environment.direct_environment(child_atk.PLUGIN_ROOT, caller)
+    env = plugin_environment.launch_environment(child_atk.PLUGIN_ROOT, caller)
     env["CLAUDE_CODE_SESSION_ID"] = supervisor
     env.pop(agents_db.AGENT_ENV, None)
     return env

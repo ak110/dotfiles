@@ -293,3 +293,27 @@ def test_reference_notation_matches_the_screen() -> None:
     found = re.search(r"export const REFERENCE = /(.+)/g;", script.read_text(encoding="utf-8"))
     assert found is not None
     assert found[1] == attachment_references.REFERENCE.pattern
+
+
+@pytest.mark.parametrize("append", [False, True])
+def test_edit_with_a_remade_file_guides_to_the_replacement(
+    notes: pathlib.Path, drafts: pathlib.Path, capsys: pytest.CaptureFixture[str], append: bool
+) -> None:
+    _write_awi_file(notes, _AWI, body="# 表題\n\nattachment:a.png\n")
+    remade = drafts / "a.png"
+    remade.write_bytes(b"old")
+    assert _atk(notes, "attach", _AWI, str(remade)) == 0
+    remade.write_bytes(b"new")
+    draft = drafts / "draft.md"
+    draft.write_text(f"{'## 追記: 画面' if append else '# 表題'}\n\nattachment:a.png\n", encoding="utf-8")
+    edit = ["edit", _AWI, "--target-repo=github.com/example/foo", f"--body-file={draft}", *(["--append"] if append else [])]
+
+    capsys.readouterr()
+    assert _atk(notes, *edit) == 1
+    assert _saved(notes)[_AWI] == {"a.png": b"old"}
+    shown = capsys.readouterr().err
+    assert f"atk wi attach --replace {_AWI} " in shown and "a.png" in shown
+
+    assert _atk(notes, "attach", "--replace", _AWI, str(remade)) == 0
+    assert _atk(notes, *edit) == 0
+    assert _saved(notes)[_AWI] == {"a.png": b"new"}

@@ -351,7 +351,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         if path.exists():
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):
-                raise ValueError(Check.DATA.explain("既存レーンのリポジトリまたは統合先が入力と異なる。登録の入力で再実行する"))
+                raise ValueError(Check.MISTAKE.explain("既存レーンのリポジトリか統合先が入力と異なる。登録の値で再実行する"))
             _require_same_subscription(existing, subscription_only)
             _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))

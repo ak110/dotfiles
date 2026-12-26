@@ -11,6 +11,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import auth_store, config
+from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -149,8 +150,10 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 @pytest.mark.cpu_limit(1.5, reason="有効化の前後で画面を開いたまま、更新通知が断られるまでを実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_open_screen_moves_to_login_when_enabled_elsewhere(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # 変更の通知が購読より先に届いた時は、次の生存の合図で気付く。 pyfltr: allow-comment(判断の理由)
+    monkeypatch.setattr(serve_runtime, "SSE_HEARTBEAT_SEC", 0.2)
     async with _screen(tmp_path, browser) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")

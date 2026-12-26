@@ -22,7 +22,7 @@ def relative_path(raw: str) -> pathlib.Path:
         or any(character in raw for character in ("\\", ":", "\0"))
         or any(p.rstrip(" .") != p or ntpath.isreserved(p) for p in posix.parts)
     ):
-        raise ValueError(Check.DATA.explain(f"prepare_outputsはworktree内の相対パスで指定する: {raw!r}"))
+        raise ValueError(Check.MISTAKE.explain(f"prepare_outputsはworktree内の相対パスで指定する: {raw!r}"))
     return pathlib.Path(*posix.parts)
 
 

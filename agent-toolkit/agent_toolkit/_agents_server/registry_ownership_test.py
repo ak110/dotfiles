@@ -195,7 +195,7 @@ def test_registry_sweep_failure_preserves_record_and_guides_operator(
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path)
     assert path.is_file()
     assert str(path) in caplog.text and "権限不足" in caplog.text
-    assert "使用状況と書込権限を確認" in caplog.text and "管理者へ報告" in caplog.text
+    assert "使用状況と書込権限を確認" in caplog.text and "作業を続けてよい" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -297,4 +297,4 @@ def test_shared_sweep_failure_preserves_original_and_guides_operator(
     assert str(target) in caplog.text and "回収権限不足" in caplog.text
     assert f"次の操作: {kind}の使用状況と書込権限を確認" in caplog.text
     assert "使用中なら保持する" in caplog.text
-    assert "解消できない場合はこのログを添えて管理者へ報告する" in caplog.text
+    assert "解消できなくても作業を続けてよい" in caplog.text

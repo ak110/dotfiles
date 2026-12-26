@@ -35,6 +35,7 @@ lazy from agent_toolkit._common import (
     environment_usage,
     forked_hook,
     inherited_venv,
+    module_launch,
     next_action,
     plugin_environment,
     windows_job,
@@ -93,7 +94,7 @@ def main() -> int:
     if not target.is_relative_to(root) or not target.is_file():
         _parser().error(
             next_action.with_next_action(
-                Check.DATA.explain("targetは指定された配布ルート内の実在するスクリプトである必要がある"),
+                Check.MISTAKE.explain("targetは指定された配布ルート内の実在するスクリプトである必要がある"),
                 "配布ルート内のスクリプトのパスをtargetへ指定して再実行してください。",
             )
         )
@@ -171,14 +172,15 @@ def main() -> int:
             if python is None:
                 raise FileNotFoundError("共有依存環境が回収されたため、update-dotfilesで再準備してください")
             arguments = [str(python), str(target), *options.arguments]
-            environment = plugin_environment.direct_environment(root, caller_environment, selected=selected)
+            environment = plugin_environment.launch_environment(root, caller_environment, selected=selected)
             if target == root / "agent_toolkit/_hooks/git_commit_msg.py":
                 inherited_venv.record_launch_changes(environment, caller_environment)
                 if os.name == "nt" and sys.flags.no_site and Path(sys.executable) == python and Path(sys.prefix) == selected:
                     return _run_prepared_git_hook(target, options.arguments, environment)
             if target == root / "agent_toolkit/hook.py":
                 pass_fds = () if os.name == "nt" else (usage_lock.fileno(),)
-                return _run_hook(arguments, environment, pass_fds=pass_fds, selected=selected)
+                return _run_hook(arguments, environment, root, pass_fds=pass_fds, selected=selected)
+            arguments = module_launch.command(root, target, *options.arguments, python=python)
             if target == root / _AGENTS_SERVER_TARGET:
                 return _run_agents_server(arguments, environment)
             if os.name == "nt":
@@ -216,7 +218,7 @@ def _report_unprepared_hook(message: str) -> None:
 
 
 def _run_hook(
-    arguments: list[str], environment: dict[str, str], *, pass_fds: tuple[int, ...], selected: Path | None = None
+    arguments: list[str], environment: dict[str, str], root: Path, *, pass_fds: tuple[int, ...], selected: Path | None = None
 ) -> int:
     payload = sys.stdin.buffer.read()
     try:
@@ -248,14 +250,14 @@ def _run_hook(
         site_packages = None if selected is None else forked_hook.environment_site_packages(Path(arguments[0]), selected)
         try:
             with _server_lifetime(
-                arguments,
+                arguments if site_packages else module_launch.command(root, *arguments[1:], python=arguments[0]),
                 environment,
                 received,
                 None,
                 stdin=input_stream,
                 cwd=Path(cwd),
                 pass_fds=pass_fds,
-                fork_site_packages=site_packages,
+                fork=None if site_packages is None else (root, site_packages),
             ) as process:
                 returncode = _wait_until_signaled(process, received, timeout=_HOOK_TIMEOUT)
                 if returncode is None:
@@ -449,19 +451,20 @@ def _server_lifetime(
     cwd: Path | None = None,
     signal_scope: contextlib.ExitStack | None = None,
     pass_fds: tuple[int, ...] = (),
-    fork_site_packages: Path | None = None,
+    fork: tuple[Path, Path] | None = None,
 ) -> Generator[subprocess.Popen[bytes]]:
     # Popen.__exit__の無期限waitを避け、ブートストラップ自身の有限なプロセスグループ回収を使う。
     # 時間上限なし: 起動元（フック、MCP、CLI）へ終了状態を渡す中継であり、上限は起動元が持つ。
     # pyfltr: allow-comment(判断の理由)
     with contextlib.ExitStack() as cleanup:
         job = cleanup.enter_context(windows_job.WindowsJob()) if os.name == "nt" else None
-        if fork_site_packages is not None and stdin is not None and cwd is not None:
+        if fork is not None and stdin is not None and cwd is not None:
             process: Any = forked_hook.start(
                 Path(arguments[0]),
                 arguments,
                 environment,
-                fork_site_packages,
+                fork[1],
+                distribution=fork[0],
                 stdin=stdin,
                 cwd=cwd,
                 pass_fds=pass_fds,

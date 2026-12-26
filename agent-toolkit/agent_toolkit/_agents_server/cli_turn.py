@@ -455,6 +455,7 @@ class CliTurnManager:
                         gemini.acquire,
                         resources,
                         model,
+                        effort,
                         conversation_id,
                         session.gemini_connection if session else None,
                         turn_seq,

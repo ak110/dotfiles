@@ -102,6 +102,15 @@ async def _serve(
         )
 
 
+def server_config(bind: str) -> hypercorn.config.Config:
+    config = hypercorn.config.Config()
+    config.bind = [bind]
+    config.accesslog = None
+    config.errorlog = logging.getLogger("hypercorn.error")
+    config.graceful_timeout = 1.0
+    return config
+
+
 async def _serve_with_state(
     private_notes: pathlib.Path,
     config: _atk_serve_config.ServeConfig,
@@ -117,13 +126,7 @@ async def _serve_with_state(
     app = await _atk_serve_app.create_app_async(private_notes, config, state, agent_listing=agent_listing)
     if repo is not None and running is not None:
         _atk_serve_app.register_version_routes(app, repo, running)
-    hypercorn_config = hypercorn.config.Config()
-    hypercorn_config.bind = [bind or f"{config.host}:{config.port}"]
-
-    hypercorn_config.accesslog = None
-    hypercorn_config.errorlog = logging.getLogger("hypercorn.error")
-
-    hypercorn_config.graceful_timeout = 1.0
+    hypercorn_config = server_config(bind or f"{config.host}:{config.port}")
 
     shutdown_event = asyncio.Event()
     loop = asyncio.get_running_loop()

@@ -312,14 +312,14 @@ def _validate_candidate(snapshot: allocation.Snapshot, candidate: allocation.Can
     allowed = {config_resolution.model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in defaults.split(",")}
     if config_resolution.model_family(candidate.engine, candidate.model) not in allowed:
         raise ValueError(
-            Check.AUTHORITY.explain(
+            Check.MISTAKE.explain(
                 f"{candidate.stage}では{candidate.engine}:{candidate.model}は対象外です。既定の系列から選ぶ: {defaults}"
             )
         )
     account = permissions.Account(candidate.engine, candidate.account)
     row = next((p for p in snapshot.permissions if p.account.account == account), None)
     if row is None or candidate.fast and candidate.engine != "codex":
-        raise ValueError(Check.AUTHORITY.explain("配分の対象アカウントまたは速度が不正です"))
+        raise ValueError(Check.MISTAKE.explain("配分の対象アカウントまたは速度が不正です"))
     if candidate.payment == permissions.Payment.SUBSCRIPTION:
         if not config_resolution.subscription_covers_model(candidate.engine, candidate.model):
             raise ValueError(Check.AUTHORITY.explain("最新の利用枠からFableの同梱分を確認できません"))
@@ -347,7 +347,7 @@ def _validate_candidate(snapshot: allocation.Snapshot, candidate: allocation.Can
     else:
         catalog = config_stage_models.connection_catalog(candidate.engine, candidate.payment.value, fetch=False) or {}
         if candidate.model not in catalog:
-            raise ValueError(Check.AUTHORITY.explain("この接続のモデル一覧にありません"))
+            raise ValueError(Check.MISTAKE.explain("この接続のモデル一覧にありません"))
         levels = tuple(catalog[candidate.model] or ())
     if candidate.effort is not None and candidate.effort not in levels:
         raise ValueError(Check.MISTAKE.explain("指定モデルが受理しないeffortです"))

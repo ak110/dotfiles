@@ -339,10 +339,9 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(browser_harn
     )
     for width, height, input_height in [(320, 720, None), (1280, 900, 480)]:
         async with _at_viewport(page, width, height):
+            await page.goto(harness.base_url + "/")
+            await _wait_connected(page)
             for case in ("content", "choice", "both", "edit", "answer"):
-                await page.goto(harness.base_url + "/")
-                await _wait_connected(page)
-                await page.evaluate("localStorage.clear()")
                 if case in {"content", "choice", "both"}:
                     await page.get_by_role("button", name="新規追加").click()
                     dialog = page.get_by_role("dialog", name="新規追加")
@@ -399,6 +398,9 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(browser_harn
                 await dialog.locator(".dialog-body").evaluate("element => { element.scrollTop = 0; }")
                 assert await measured_box(dialog.locator(".dialog-header")) == header
                 assert await measured_box(dialog.locator(".dialog-footer")) == footer
+                await field.evaluate("element => element.removeAttribute('style')")
+                await dialog.locator("#detail-close-button, #create-close-button").click()
+                await playwright.async_api.expect(dialog).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")

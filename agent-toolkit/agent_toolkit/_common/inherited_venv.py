@@ -17,15 +17,6 @@ LAUNCH_RESTORE_KEY = "AGENT_TOOLKIT_LAUNCH_RESTORE"
 VENV_BIN_DIR_NAMES: tuple[str, ...] = ("bin", "Scripts")
 
 
-def worker_environment() -> dict[str, str]:
-    environment = os.environ.copy()
-    previous = environment.get("PYTHONPATH")
-    root = str(pathlib.Path(__file__).resolve().parents[2])
-    environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
-    record_launch_value(environment, "PYTHONPATH", previous)
-    return environment
-
-
 def strip_inherited_venv(env: MutableMapping[str, str]) -> None:
     restore_launch_environment(env)
     runtime = env.pop(PLUGIN_RUNTIME_ENVIRONMENT_KEY, None)
@@ -84,21 +75,6 @@ def record_launch_changes(env: MutableMapping[str, str], caller: MutableMapping[
     changes.update({key: [value, None] for key, value in caller.items() if key not in env})
     if changes:
         env[LAUNCH_RESTORE_KEY] = json.dumps(changes, ensure_ascii=True, sort_keys=True)
-
-
-def record_launch_value(env: MutableMapping[str, str], key: str, caller_value: str | None) -> None:
-    changes: dict = {}
-    if encoded := env.get(LAUNCH_RESTORE_KEY):
-        try:
-            loaded = json.loads(encoded)
-        except json.JSONDecodeError:
-            loaded = None
-        if isinstance(loaded, dict):
-            changes = loaded
-    previous = changes.get(key)
-    original = previous[0] if isinstance(previous, list) and len(previous) == 2 else caller_value
-    changes[key] = [original, env.get(key)]
-    env[LAUNCH_RESTORE_KEY] = json.dumps(changes, ensure_ascii=True, sort_keys=True)
 
 
 def restore_launch_environment(env: MutableMapping[str, str]) -> None:
