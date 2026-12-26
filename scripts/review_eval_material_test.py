@@ -10,7 +10,7 @@ import sys
 
 import pytest
 import review_eval
-from _review_eval_test_helpers import _OWNED_PIDS, _case_repository, _cleanup_argv, _git, _results
+from _review_eval_test_helpers import _OWNED_PIDS, _case_repository, _cleanup, _cleanup_argv, _git, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがフィクスチャとして収集する。
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
@@ -47,7 +47,7 @@ def test_prepare_body_review_extracts_the_opening_of_the_same_draft(tmp_path, ca
     assert body.startswith(opening)
     assert "## 反映内容と反映先" not in opening
     assert case_id not in str(draft)
-    assert subprocess.run(_cleanup_argv(prepared), check=False).returncode == 0
+    assert _cleanup(prepared) == 0
 
 
 @pytest.mark.parametrize("failure", ["missing-input", "omitted-stage", "unreadable-file"])
@@ -114,7 +114,7 @@ def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsy
         monkeypatch.setattr(pathlib.Path, "write_bytes", write_bytes)
         assert review_eval.main(["prepare", "--out", str(out), "--case", "intent-fixed-control"]) == 0
         (prepared,) = _results(capsys)
-        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+        assert _cleanup(prepared) == 0
         return
     (worktree,) = remaining
     assert "評価用worktreeを回収できない:" in error and str(worktree) in error
@@ -155,7 +155,7 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
         assert _unittest(worktree, "tests.help_test") != 0
     else:
         assert _unittest(worktree) == 0
-    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+    assert _cleanup(prepared) == 0
     assert not worktree.exists()
 
 
@@ -175,7 +175,7 @@ def test_material_history_returns_same_git_trees_as_review_prepare(tmp_path, cap
         for revision in ("HEAD^", "HEAD"):
             assert _git(worktree, "rev-parse", revision + "^{tree}") == _git(repo, "rev-parse", revision + "^{tree}")
     finally:
-        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+        assert _cleanup(prepared) == 0
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXのシェル本文の判定を使う")
@@ -200,7 +200,7 @@ def test_cleanup_retains_trial_while_concurrent_shell_names_trial(tmp_path, monk
     assert record.exists()
 
     monkeypatch.delenv(_OWNED_PIDS)
-    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+    assert _cleanup(prepared) == 0
     assert not worktree.exists()
     assert not record.exists()
     listed = subprocess.run(
@@ -228,7 +228,7 @@ def test_prepare_accepts_output_path_with_backslashes(tmp_path, capsys) -> None:
     assert "\\U" in worktree
     plan_text = pathlib.Path(prepared["start"]["params"]["計画"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{worktree}`" in plan_text
-    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+    assert _cleanup(prepared) == 0
 
 
 def _reviewer_view(prepared: dict, out: pathlib.Path) -> dict:
@@ -265,7 +265,7 @@ def test_prepare_hides_case_identity_from_reviewer(tmp_path, capsys, material) -
         assert not [cue for cue in cues if cue in text], text
         case_name = pathlib.Path(prepared["start"]["cwd"]).parent.name
         comparable.append(text.replace(case_name, "<case>").replace(view["params"]["開始時のHEAD"], "<base>"))
-        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+        assert _cleanup(prepared) == 0
     assert len(set(comparable)) == 1, comparable
 
 
@@ -479,7 +479,7 @@ def test_material_case_definition_is_validated(tmp_path, monkeypatch, capsys, ch
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", "small"]) == 0
     (prepared,) = _results(capsys)
     assert (pathlib.Path(prepared["start"]["cwd"]) / "value.txt").read_text(encoding="utf-8") == "2\n"
-    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+    assert _cleanup(prepared) == 0
     cases.write_text(json.dumps({"cases": [{**case, **change}]}, ensure_ascii=False), encoding="utf-8")
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "again"), "--case", "small"]) == 1
     err = capsys.readouterr().err

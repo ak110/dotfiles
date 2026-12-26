@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -71,6 +74,17 @@ def _cleanup_argv(prepared: dict) -> list[str]:
     return [sys.executable, "-c", _OWNED_CLEANUP, str(pathlib.Path(atk.__file__).resolve()), *argv[1:]]
 
 
+def _cleanup(prepared: dict) -> int:
+    assert prepared["cleanup"][0] == "atk"
+    output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    try:
+        with contextlib.redirect_stdout(output):
+            atk.main(prepared["cleanup"][1:])
+    except SystemExit as error:
+        return error.code if isinstance(error.code, int) else int(error.code is not None)
+    return 0
+
+
 def _results(capsys: pytest.CaptureFixture[str]) -> list[dict]:
     return [json.loads(line) for line in split_lines(capsys.readouterr().out)]
 
@@ -80,13 +94,17 @@ def _git(repo: pathlib.Path, *args: str) -> str:
 
 
 def _case_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str, str, str]:
+    template = tmp_path.parent / "review-eval-template"
+    if not template.exists():
+        _create_case_repository(template)
     repo = tmp_path / "repo"
+    shutil.copytree(template, repo)
+    base, old, new = _git(repo, "rev-list", "--reverse", "HEAD").splitlines()
+    return repo, base, old, new
+
+
+def _create_case_repository(repo: pathlib.Path) -> None:
     repo.mkdir()
     _git(repo, "init", "-q")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base")
-    base = _git(repo, "rev-parse", "HEAD")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "old")
-    old = _git(repo, "rev-parse", "HEAD")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "new")
-    new = _git(repo, "rev-parse", "HEAD")
-    return repo, base, old, new
+    for message in ("base", "old", "new"):
+        _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", message)

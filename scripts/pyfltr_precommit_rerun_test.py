@@ -195,6 +195,7 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     )
     monkeypatch.setenv(rerun.PREVIOUS_RECORD_ENV, str(record))
     monkeypatch.chdir(repo)
+    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda _root, paths, _options: set(paths))
     launched = _record_pyfltr(monkeypatch, pytest_code=1 if case == "still-failing" else 0, whole=[])
 
     code = pyfltr_precommit.main(["--verification-manages-slot", "--integration", base])
