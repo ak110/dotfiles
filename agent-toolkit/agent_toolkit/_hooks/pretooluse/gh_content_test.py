@@ -56,6 +56,12 @@ def test_missing_terms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ("args", "refused"),
     [
         ("pr create -t Qz -b https://github.com/org/hidden/issues/1", True),
+        ("issue create -t Qz --body --help", True),
+        ("pr create -t Qz -b -h", True),
+        ("pr edit 1 --add-label --help -b Qz", True),
+        ("repo edit org/public -h https://example.org -d Qz", True),
+        ("release create -n Qz -- --help", True),
+        ("pr create --help; gh pr comment 1 -b Qz", True),
         ("issue comment https://github.com/org/hidden/issues/1 -b Qz", False),
         ("issue edit --add-label bug https://github.com/org/hidden/issues/1 --body Qz", False),
         ("pr edit --remove-project docs --add-reviewer alice https://github.com/org/hidden/pull/1 -b Qz", False),
@@ -259,6 +265,8 @@ def test_body_overwritten_before_the_post_is_checked_only_with_new_content(comma
         ("gh pr create -t t $OPTIONS", "変数で渡した引数"),
         ("gh pr edit $OPTIONS", "変数で渡した引数"),
         ("gh pr create --fill", "本文"),
+        ("gh issue create", "本文"),
+        ("gh pr comment 1", "本文"),
         ("gh issue comment 1 --text Qz", "本文"),
         ("gh pr edit 1 --text Qz", "--text"),
         ("gh pr review 1 --request-changes", "--request-changes"),
@@ -274,6 +282,15 @@ def test_unread_post_is_reported_without_blocking(command: str, location: str, p
     "command",
     [
         "gh pr merge 1 --merge",
+        "gh issue create --help",
+        "gh pr create -h",
+        "gh release create --help",
+        "gh pr comment --help",
+        "gh pr edit --help",
+        "gh issue create --title Qz -h",
+        "gh pr create --body=Qz --help",
+        "gh label create Qz -h",
+        "gh repo create Qz --clone --help",
         "gh issue close $N",
         "gh pr close $N --delete-branch",
         'gh pr edit "$N" --add-label "$L" --add-assignee @me',
@@ -298,10 +315,19 @@ def test_operation_without_unread_public_text_is_silent(command: str, public_pos
     assert gh_content.check_posts(command, str(public_post)) == ("", None)
 
 
+@pytest.mark.parametrize("powershell", [False, True])
+def test_repo_template_takes_a_value_only_on_creation(public_post: Path, powershell: bool) -> None:
+    for command in ("gh repo edit --template --help", "gh repo edit -d Qz --template --help"):
+        assert gh_content.check_posts(command, str(public_post), powershell=powershell) == ("", None)
+    blocked, _ = gh_content.check_posts("gh repo create --template --help -d Qz", str(public_post), powershell=powershell)
+    assert blocked
+
+
 @pytest.mark.parametrize(
     ("command", "blocked", "warned"),
     [
         ("gh issue create -t Qz -b x", True, False),
+        ("gh issue create -t Qz --help", False, False),
         ("gh pr create -t t --body-file .\\bad.md", True, False),
         ("gh pr create -t t --body-file .\\ok.md", False, False),
         ("gh pr create -t t --body $body", False, True),

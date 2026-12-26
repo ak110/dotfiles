@@ -14,7 +14,10 @@ from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wai
 from agent_toolkit._testing.legacy_registry import own_as
 
 
+@pytest.mark.parametrize(("arguments", "code"), [([], 10), (["session-1"], 10), (["other"], 2)])
 def test_wait_absent_reports_interrupted_diagnostics(
+    arguments: list[str],
+    code: int,
     monkeypatch: pytest.MonkeyPatch,
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -32,8 +35,8 @@ def test_wait_absent_reports_interrupted_diagnostics(
         state_root=state_root,
     )
 
-    with pytest.raises(SystemExit, match="10"):
-        atk.main(["agents", "wait"])
+    with pytest.raises(SystemExit, match=f"^{code}$"):
+        atk.main(["agents", "wait", *arguments])
 
     err = capsys.readouterr().err
     payload = err.split("interrupted_sessions=", 1)[1].split(NEXT_ACTION_PREFIX, 1)[0].strip()

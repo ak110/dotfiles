@@ -212,3 +212,25 @@ async def test_wait_that_reached_its_limit_describes_the_agent(
         await ended(started["session_id"])
     assert (waited["session_id"], waited["label"]) == (started["session_id"], "調べ")
     assert waited["seconds_since_activity"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_wait_checks_the_id_without_filtering_other_results(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        first = await _ended_agent(caller, place)
+        place.release.clear()
+        second = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        code, out, err = await _atk(capsys, "wait", "unknown")
+        assert code == 2 and not out and "unknown" in err and "待機対象" in err
+        code, out, _ = await _atk(capsys, "wait", second)
+        assert code == 0 and json.loads(out)["session_id"] == first
+        place.release.set()
+        await ended(second)
+        code, out, _ = await _atk(capsys, "wait")
+        assert code == 0 and json.loads(out)["session_id"] == second
