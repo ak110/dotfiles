@@ -12,7 +12,7 @@ import pytest
 import review_eval
 from _review_eval_test_helpers import _OWNED_PIDS, _case_repository, _cleanup, _cleanup_argv, _git, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがフィクスチャとして収集する。
-from agent_toolkit._atk import review_material_history, review_table, trial_worktree
+from agent_toolkit._atk import review_material_history, review_table, trial_git, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import trial_registry
 
@@ -78,7 +78,7 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
 
 @pytest.mark.parametrize("cleanup_failure", [None, "start", "dirty"])
 def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsys, monkeypatch, cleanup_failure) -> None:
-    invoke = trial_worktree._git
+    invoke = trial_git.git
 
     def git_with_cleanup_failure(repo, *args, **kwargs):
         if args[:2] == ("worktree", "remove") and cleanup_failure == "start":
@@ -100,7 +100,7 @@ def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsy
         return write_bytes(path, content)
 
     monkeypatch.setattr(pathlib.Path, "write_bytes", write_with_opening_failure)
-    monkeypatch.setattr(trial_worktree, "_git", git_with_cleanup_failure)
+    monkeypatch.setattr(trial_git, "git", git_with_cleanup_failure)
     monkeypatch.setattr(trial_worktree, "finish", finish_after_local_change)
     out = trial_paths.temp_root() / "out"
     assert review_eval.main(["prepare", "--out", str(out), "--case", "intent-fixed-control"]) == 1
@@ -125,7 +125,7 @@ def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsy
         (worktree / "test-local-change").unlink()
     else:
         assert "Gitを起動できない" in error
-    monkeypatch.setattr(trial_worktree, "_git", invoke)
+    monkeypatch.setattr(trial_git, "git", invoke)
     monkeypatch.setattr(trial_worktree, "finish", finish)
     trial_id = (worktree.parent / "trial-worktree-id").read_text(encoding="ascii").strip()
     assert finish(trial_id, consumed=True, expected_path=worktree).removed

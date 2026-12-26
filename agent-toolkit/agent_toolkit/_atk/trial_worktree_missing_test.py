@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import trial_worktree
+from agent_toolkit._atk import trial_git, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import process_identity
 from agent_toolkit._testing import git_repository
@@ -134,7 +134,7 @@ def test_retry_after_interrupted_branch_deletion_keeps_the_archive(
         raise OSError("中断")
 
     with monkeypatch.context() as patch:
-        patch.setattr(trial_worktree, "_delete_ref", interrupted)
+        patch.setattr(trial_git, "delete_ref", interrupted)
         assert not one_retry().removed
     assert trial.ref and git_repository.git_output(repo, "rev-parse", trial.ref) == head
     assert one_retry().removed
