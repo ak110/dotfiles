@@ -36,7 +36,7 @@ function Invoke-SelfElevate {
     $arguments = @(
         '-NoProfile',
         '-ExecutionPolicy', 'Bypass',
-        '-File', $PSCommandPath,
+        '-File', ('"{0}"' -f $PSCommandPath),
         '-AutoElevated'
     )
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments
@@ -82,7 +82,7 @@ function Get-UsbSelectiveSuspendIndex {
 function Disable-UsbSelectiveSuspend {
     $subgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
     $setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
-    $values = Get-UsbSelectiveSuspendIndex
+    $values = @(Get-UsbSelectiveSuspendIndex)
     $allZero = ($values.Count -ge 2) -and ($values[-2] -eq 0) -and ($values[-1] -eq 0)
     if ($allZero) {
         Write-Host "USB selective suspend: AC・DC とも既に 0 のため変更なし"

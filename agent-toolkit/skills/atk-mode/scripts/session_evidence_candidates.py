@@ -294,7 +294,7 @@ def _candidate_mechanism(candidate_kind: str, event: dict[str, Any]) -> str:
             (line.partition(":")[2].strip() for line in raw.splitlines() if line.startswith(_ESCALATION_REASON_PREFIXES)), ""
         )
     elif candidate_kind == "hook-notice" and event.get("tag") == "block":
-        marker = re.search(r"\b(?:blocked|block):\s*", raw, flags=re.IGNORECASE)
+        marker = re.search(r"\b(?:blocked|block):\s*", raw, flags=re.IGNORECASE | re.ASCII)
         detail = raw[marker.end() :].strip() if marker else ""
         reason = detail.splitlines()[0].split("。", 1)[0].strip() if detail else ""
     else:

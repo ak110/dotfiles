@@ -8,10 +8,11 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import cli_support
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import background_sync, repo
+from agent_toolkit._atk.wi import background_sync, entries, repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as mutation_targets
+from agent_toolkit._atk.wi.mutations import transition_preflight
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.rejection import Check
@@ -677,3 +678,14 @@ def test_transition_with_multiple_target_repos_mismatch_names_recovery(
     assert "--target-repo" in next_action
     assert "atk wi show entry.md" in next_action
     assert "state: inbox" in (notes / "2026/10/entry.md").read_text(encoding="utf-8")
+
+
+def test_git_timeout_is_not_reported_as_concurrent_edit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def stalled(*_args: object, **_kwargs: object) -> None:
+        raise process_tree.CommandTimeoutError(["git", "cat-file"], 30)
+
+    monkeypatch.setattr(entries, "read_named_entries", stalled)
+    with pytest.raises(subprocess.TimeoutExpired):
+        transition_preflight.resolve_transition_paths(
+            tmp_path, "reject", ["entry.md"], None, missing_is_conflict=True, actor_is_agent=False
+        )

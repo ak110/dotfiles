@@ -133,7 +133,11 @@ def _is_winget_managed(mise_bin: Path) -> bool:
 def ensure_mise_up_to_date(mise_bin: Path) -> bool:
     current = setup_mise_common.run_mise(mise_bin, ["--version"])
     if _is_winget_managed(mise_bin):
-        match = re.search(r"\b(\d{4}\.\d+\.\d+)\b", current.stdout) if current is not None and current.returncode == 0 else None
+        match = (
+            re.search(r"\b(\d{4}\.\d+\.\d+)\b", current.stdout, re.ASCII)
+            if current is not None and current.returncode == 0
+            else None
+        )
         if match is not None:
             record = common.load_json_dict(post_apply_cache.record_path("mise-winget"))
             if record is not None and record.get("version") == match[1]:
@@ -233,7 +237,7 @@ def ensure_gcloud_plugin_usable(mise_bin: Path) -> bool:
     version_result = setup_mise_common.run_mise(mise_bin, ["--version"])
     if version_result is None or version_result.returncode != 0:
         return False
-    match = re.search(r"\b(\d{4}\.\d+\.\d+)\b", version_result.stdout)
+    match = re.search(r"\b(\d{4}\.\d+\.\d+)\b", version_result.stdout, re.ASCII)
     if match is None:
         return False
     setup_mise_common.logger.info(log_format.format_status("mise", f"本体 {match[1]} を使う: {mise_bin}"))

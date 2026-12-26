@@ -34,15 +34,17 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: クレートのGitツリーから公開タグを決める
+      - name: 公開がまだのクレートとタグを決める
         id: source
         env:
+          GH_TOKEN: ${{ github.token }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: python3 scripts/rust_releases.py tags --branch "$HEAD_BRANCH"
 
   release:
     name: release (${{ matrix.release.crate }})
     needs: source
+    if: needs.source.outputs.releases != '[]'
     strategy:
       fail-fast: false
       matrix:

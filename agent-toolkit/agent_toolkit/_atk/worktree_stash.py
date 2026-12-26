@@ -7,6 +7,7 @@ import pathlib
 import re
 import subprocess
 
+from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import worktree_content as _content
@@ -188,6 +189,12 @@ def save(
                 return _save(label, ref, shared_ref, worktree, clear=clear)
             finally:
                 _file_lock.release_lock(lock_file)
+    except subprocess.TimeoutExpired as error:
+        _outcome.report_failure(
+            f"退避の途中で{_diagnostics.git_timeout_reason(error)}",
+            next_action="変更は作業ツリーに残っている。動作中のGitの処理が終わってから再実行する",
+        )
+        return 1
     except OSError as error:
         _outcome.report_failure(
             f"退避用ロックを取得できない: {error}", next_action="作業ツリーは変えていない。原因を解消して再実行する"
@@ -329,6 +336,12 @@ def drop(
                 return 0
             finally:
                 _file_lock.release_lock(lock_file)
+    except subprocess.TimeoutExpired as error:
+        _outcome.report_failure(
+            f"退避の削除の途中で{_diagnostics.git_timeout_reason(error)}",
+            next_action=f"動作中のGitの処理が終わってから、`atk worktree-stash drop {identifier}`で回収を再試行する",
+        )
+        return 1
     except OSError as error:
         _outcome.report_failure(f"退避用ロックを取得できない: {error}", next_action="ロックを保持する処理の終了後に再実行する")
         return 1

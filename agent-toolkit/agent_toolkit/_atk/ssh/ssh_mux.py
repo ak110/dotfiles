@@ -33,7 +33,7 @@ import time
 import typing
 
 from agent_toolkit._atk.ssh import remote
-from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested, close_pipes
+from agent_toolkit._common.process_tree import CommandTimeoutError, ProcessCancelled, cancellation_requested, close_pipes
 
 TOKEN_PREFIX = "atk-ssh-mux:"
 _SSH_FAILED = 255
@@ -207,7 +207,7 @@ class _Connection:
                 await process.stdin.drain()
                 ready = await asyncio.wait_for(_wait_ready(process.stdout), timeout)
             except TimeoutError:
-                raise subprocess.TimeoutExpired(argv, timeout) from None
+                raise CommandTimeoutError(argv, timeout) from None
             except ConnectionResetError, BrokenPipeError:
                 ready = False
             if not ready:
@@ -409,7 +409,7 @@ def _wait_from_thread[T](
             if deadline is not None and time.monotonic() >= deadline:
                 future.cancel()
                 assert timeout is not None
-                raise subprocess.TimeoutExpired(cmd, timeout) from None
+                raise CommandTimeoutError(cmd, timeout) from None
 
 
 async def _ssh_commands(host: str, deadline: float) -> typing.AsyncGenerator[tuple[list[str], str | None]]:
@@ -460,7 +460,7 @@ class MuxTransport:
             async for argv, python in candidates:
                 remaining = deadline - self._loop.time()
                 if remaining <= 0:
-                    raise subprocess.TimeoutExpired(argv, timeout)
+                    raise CommandTimeoutError(argv, timeout)
                 try:
                     connection = await _Connection.start(host, argv, remaining, self._idle_timeout, self._stopping)
                 except subprocess.CalledProcessError as error:

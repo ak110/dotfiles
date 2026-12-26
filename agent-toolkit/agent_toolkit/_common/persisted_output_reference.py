@@ -8,7 +8,8 @@ PERSISTED_OUTPUT_PREFIX = "<persisted-output>"
 
 _CODEX_REFERENCE_OPENING = re.compile(
     rf'<(?P<name>{message_format.AUTO_ELEMENT_NAME_PATTERN})\b(?=[^>]*\bsource="pretooluse")'
-    rf'(?=[^>]*\bkind="warn")[^>]*>\r?\n{re.escape(CODEX_NOTICE_REFERENCE_PREFIX)}(?P<path>[^\r\n]+)'
+    rf'(?=[^>]*\bkind="warn")[^>]*>\r?\n{re.escape(CODEX_NOTICE_REFERENCE_PREFIX)}(?P<path>[^\r\n]+)',
+    re.ASCII,
 )
 
 

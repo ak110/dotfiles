@@ -122,14 +122,16 @@ def test_deleted_file_and_references_outside_tests_stop(tmp_path: pathlib.Path) 
         "pkg/gone.py": "def run_gone():\n    pass\n",
         "pkg/gone_test.py": 'from unittest import mock\n\n\n@mock.patch("pkg.gone.run_gone")\ndef test_gone(_run):\n    pass\n',
         "tools/report.py": 'from pkg import gone\n\nHANDLER = getattr(gone, "run_gone")\n',
-        "docs/usage.md": "`pkg.gone.run_gone`を呼ぶ。\n",
+        "docs/usage.md": "`pkg.gone.run_gone`を呼ぶ。\n関数pkg.gone.run_goneを使う。\n",
     }
     repo, base = _repo(tmp_path, files)
     _apply(repo, {"pkg/gone.py": None})
 
     report = removed_names_check.check(repo, base)
 
-    assert _entries(report.blocking) == {"pkg.gone.run_gone": ["docs/usage.md:1", "pkg/gone_test.py:4", "tools/report.py:3"]}
+    assert _entries(report.blocking) == {
+        "pkg.gone.run_gone": ["docs/usage.md:1", "docs/usage.md:2", "pkg/gone_test.py:4", "tools/report.py:3"]
+    }
 
 
 def test_removed_class_attribute_and_conftest_fixture_stop(tmp_path: pathlib.Path) -> None:

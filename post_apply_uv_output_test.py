@@ -204,3 +204,45 @@ function Invoke-DesktopCommanderMcpStart {
     else:
         assert "保存できません" in stderr and str(log) in stderr
         assert all(line in stderr for line in lines)
+
+
+@pytest.mark.linux_vm
+@pytest.mark.windows
+@pytest.mark.parametrize("shell", ["bash", "powershell"])
+def test_missing_rules_show_every_line_and_keep_the_previous_log(tmp_path: Path, shell: str) -> None:
+    powershell = shell == "powershell"
+    program = (shutil.which("powershell.exe") or shutil.which("pwsh")) if powershell else shutil.which("bash")
+    if not program or (not powershell and sys.platform == "win32"):
+        pytest.skip("対象シェルが必要")
+    helper = tmp_path / ("uv_output.ps1" if powershell else "uv_output.sh")
+    shutil.copy2(_ROOT / "libexec" / helper.name, helper)
+    log = tmp_path / "state/agent-toolkit/uv-pytools-failed.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("previous", encoding="utf-8")
+    script = tmp_path / ("run.ps1" if powershell else "run.sh")
+    if powershell:
+        script.write_text(
+            f". '{helper}'\n$record = New-UvOutput\n$record.WriteLine('{_ROUTINE}')\n$record.WriteLine('{_ERROR}')\n"
+            "Complete-UvOutput pytools $record 19\nexit $(if ($record.SavedLog) { 1 } else { 19 })\n",
+            encoding="utf-8-sig",
+        )
+    else:
+        script.write_text(
+            f". '{helper}'\nfail() {{ printf '%s\\n' '{_ROUTINE}' '{_ERROR}'; return 19; }}\n"
+            "with_uv_output pytools capture_uv_command fail\n",
+            encoding="utf-8",
+        )
+    result = subprocess.run(
+        [program, *(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"] if powershell else []), str(script)],
+        env={**os.environ, "LOCALAPPDATA": str(tmp_path / "state"), "XDG_STATE_HOME": str(tmp_path / "state")},
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=20,
+    )
+    assert result.returncode == 19, result.stderr
+    assert _ROUTINE in result.stderr and _ERROR in result.stderr
+    assert "詳細:" not in result.stderr
+    assert [path.name for path in log.parent.iterdir()] == [log.name]
+    assert log.read_text(encoding="utf-8") == "previous"

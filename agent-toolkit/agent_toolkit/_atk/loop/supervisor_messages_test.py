@@ -347,6 +347,36 @@ def test_lane_reason_reaches_every_successor_until_cleared(
     assert sv.LANE_REASON_HEADING not in ops.contracts[-1]
 
 
+def test_a_part_of_the_lane_reason_is_replaced_without_touching_the_others(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
+) -> None:
+    directory = tmp_path / "supervisor"
+    monkeypatch.setattr(runner, "root", lambda: directory)
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
+    _supervisor, first = started()
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: first)
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    cli.build_judgment_parser(parser)
+
+    def write(*argv: str) -> tuple[str, str]:
+        assert cli.cmd_judgment(parser.parse_args(["lane-reason", *argv])) == 0
+        captured = capsys.readouterr()
+        reason = judgment_module.lane_reason(directory)
+        return "" if reason is None else reason["text"], captured.out + captured.err
+
+    write("--text", "旧形式の段取り")
+    assert "名前のない段取りが残り" in write("--part", "調査", "--text", "読了: 0dd39a28e4")[1]
+    assert write("--clear", "--part", "")[0] == "【調査】\n読了: 0dd39a28e4"
+    write("--part", "割り当て", "--text", "lane-01を先にする")
+    write("--part", "調査", "--text", "読了: 5774997b62")
+    text, output = write("--part", "割り当て", "--text", "lane-02を先にする")
+    assert text == "【調査】\n読了: 5774997b62\n\n【割り当て】\nlane-02を先にする"
+    assert "調査、割り当て" in output
+    assert write("--clear", "--part", "割り当て")[0] == "【調査】\n読了: 5774997b62"
+    assert write("--text", "全体を書き直す")[0] == "全体を書き直す"
+    assert write("--clear")[0] == ""
+
+
 def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:

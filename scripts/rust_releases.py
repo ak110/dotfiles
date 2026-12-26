@@ -1,6 +1,6 @@
 """`rust/`のバイナリ（atk-launcherとstatusLine）のGitHub Releaseを、クレートのGitツリーのOIDを付けたタグで公開・照合する。
 
-`needed`は配布物を作る要否を、`tags`は公開の対象を、CIとReleaseのワークフローへ出力する。
+`needed`は配布物を作る要否を、`tags`は完全なReleaseがまだない公開の対象を、CIとReleaseのワークフローへ出力する。
 `publish`は、成功したCIの実行が作った配布物の来歴を確かめて公開する。同じソースのReleaseがあれば何もしない。
 ソースが同じなら同じタグになるため、公開のためにバージョン番号を変える作業はない。
 CIのランナーの`python3`で依存を入れずに動かすため、標準ライブラリだけを使う。
@@ -91,24 +91,28 @@ def release_problems(repo: pathlib.Path, binary: Binary, tag: str, *, prerelease
     return problems
 
 
+def _published(repo: pathlib.Path, binary: Binary, *, develop: bool) -> bool:
+    oid = source_oid(repo, binary, "HEAD")
+    # リリースブランチは正式なReleaseを公開するため、develop用のプレリリースがあっても作る。
+    # pyfltr: allow-comment(判断の理由)
+    return not release_problems(repo, binary, binary.tag(oid, develop=False)) or (
+        develop and not release_problems(repo, binary, binary.tag(oid, develop=True), prerelease=True)
+    )
+
+
 def needed(repo: pathlib.Path, ref: str) -> dict[str, bool]:
     develop = ref == f"refs/heads/{_DEVELOP}"
-    result = {}
-    for binary in BINARIES:
-        oid = source_oid(repo, binary, "HEAD")
-        # リリースブランチは正式なReleaseを公開するため、develop用のプレリリースがあっても作る。
-        # pyfltr: allow-comment(判断の理由)
-        published = not release_problems(repo, binary, binary.tag(oid, develop=False)) or (
-            develop and not release_problems(repo, binary, binary.tag(oid, develop=True), prerelease=True)
-        )
-        result[binary.output] = not published
-    return result
+    return {binary.output: not _published(repo, binary, develop=develop) for binary in BINARIES}
 
 
 def tags(repo: pathlib.Path, branch: str) -> list[dict[str, str]]:
+    develop = branch == _DEVELOP
+    # masterの未公開や不完全なReleaseも渡し、`publish`に理由を示して失敗させる。
+    # pyfltr: allow-comment(判断の理由)
     return [
-        {"crate": binary.crate, "tag": binary.tag(source_oid(repo, binary, "HEAD"), develop=branch == _DEVELOP)}
+        {"crate": binary.crate, "tag": binary.tag(source_oid(repo, binary, "HEAD"), develop=develop)}
         for binary in BINARIES
+        if not _published(repo, binary, develop=develop)
     ]
 
 
@@ -185,7 +189,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("needed", help="HEADのソースの配布物をCIで作るかを、GITHUB_OUTPUTへ出す")
     build.add_argument("--ref", required=True, help="プッシュしたref（refs/heads/<branch>）")
-    listed = commands.add_parser("tags", help="HEADのソースの公開タグを、ワークフローのmatrixとしてGITHUB_OUTPUTへ出す")
+    listed = commands.add_parser(
+        "tags", help="完全なReleaseがまだないHEADのソースの公開タグを、ワークフローのmatrixとしてGITHUB_OUTPUTへ出す"
+    )
     listed.add_argument("--branch", required=True, help="CIを起動したブランチ")
     release = commands.add_parser("publish", help="CIの実行が作った配布物を確かめて公開する。公開済みなら何もしない")
     release.add_argument("--crate", required=True, choices=[binary.crate for binary in BINARIES], help="公開するクレート")
