@@ -68,7 +68,8 @@ const settledText = (before, note = '') => entry => (entry.state === before.stat
   ? `${before.filename}は、もう確認済みです。` : `${before.filename}は、もう${stateLabel(entry.state)}へ移っています。`) +
   (noteLost(entry, note) ? '書いたメモは保存していません。' : '');
 
-const noteLost = (entry, note) => note !== '' && !entry.content.includes(`- メモ: ${note}`);
+// `_atk/wi/entries.py`の`stamp_result`は、2行目以降を2文字字下げして保存する。 pyfltr: allow-comment(連動先)
+const noteLost = (entry, note) => note !== '' && !entry.content.includes(`- メモ: ${note.replace(/\n(?=[^\n])/g, '\n  ')}`);
 
 async function showUnreadUpdate(before, sent, error, {operation, available, done, note = ''}) {
   if (error.payload?.code !== 'edit_conflict') return false;

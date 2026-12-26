@@ -775,3 +775,28 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
         await page.locator("#operation-notice-close-button").click()
         await _expect(notice).to_be_hidden()
     assert [path.read_text(encoding="utf-8") for path in written] == before
+
+
+@routed_responses
+@pytest.mark.parametrize(("action", "moved_to"), [("adopt", "adopted"), ("reject", "rejected")])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_note_saved_without_a_response_is_not_reported_as_lost(
+    browser_harness: _BrowserHarness, action: str, moved_to: str
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    note = "1行目の理由\n\n3行目の理由"
+    path = _write(harness, "target.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    await _lose_response(page, f"**/api/entries/{action}")
+    await _open_detail_more_if_needed(page, f"#{action}-button")
+    await page.locator(f"#{action}-button").click()
+    await page.locator("#decision-note").fill(note)
+    await page.locator(f"#confirm-{action}-button").click()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("確かめられません")
+    assert all(line in path.read_text(encoding="utf-8") for line in note.split("\n"))
+    harness.current_state.publish()
+    moved = f"target.mdは、もう{moved_to}へ移っています。"
+    await _expect(detail).to_contain_text(moved)
+    await _expect(detail).not_to_contain_text("書いたメモは保存していません。")
