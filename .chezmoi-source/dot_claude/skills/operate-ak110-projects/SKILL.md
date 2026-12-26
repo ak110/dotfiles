@@ -24,7 +24,7 @@ description: >
 | 作業・条件 | 読む資料 |
 | --- | --- |
 | dotfilesの成果物品質基準を新設・強化するか`agent-basics`のスキルや資料を分割・移動・改名・削除し、姉妹プロジェクトの既存成果物と案内を追従させる | dotfilesの`.claude/skills/edit-dotfiles-norms/SKILL.md`「品質基準を変えた時の規範の追従」と、本書「品質基準の追従」 |
-| `README.md`、`AGENTS.md`、`docs/development/`の章構成を変える・そろえる | 本書「ドキュメントの構成」と`operate-ak110-projects/references/doc-structure.md` |
+| `README.md`・`docs/development/`の章構成か、`AGENTS.md`に書く内容を変える・そろえる | 本書「ドキュメントの構成」と`operate-ak110-projects/references/doc-structure.md` |
 | 専用worktree準備、gv・lcのLinux編集・検証、prek・pyfltr・文書lintやCIワークフローの変更 | `operate-ak110-projects/references/ci-and-tooling.md` |
 
 ## 前提
@@ -183,7 +183,7 @@ dotfilesではmaster宛て全PR（ベース変更を含む）を対象にライ�
 
 `README.md`・`docs/development/development.md`の章順と、`AGENTS.md`に書く内容は`operate-ak110-projects/references/doc-structure.md`にそろえる。
 `ak110/.github`のファイルからコピーした文面は一字一句一致させる。
-探しやすさや保守に影響しない言い回し差だけで波及を広げず、1リポジトリだけの章順変更は避けて「同期の手順」で扱う。
+探しやすさや保守に影響しない言い回し差だけで波及を広げず、1リポジトリだけで`README.md`か`development.md`の章順を変えることは避けて「同期の手順」で扱う。
 
 - READMEを配布物へ同梱する製品はリンク切れ防止のためGitHub表示で代用せず展開物から相対リンクを実確認し、CI・Release・Deployバッジは参照形式`ci-url`・`release-url`・`deploy-url`にそろえる。
 - `AGENTS.md`はClaude CodeとCodexの共有指示とし、`CLAUDE.local.md`併用時は`# CLAUDE.md`と`@AGENTS.md`の2行アダプターを`.git/info/exclude`の`/CLAUDE.md`で未追跡配置する。
