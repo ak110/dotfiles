@@ -8,7 +8,6 @@ import subprocess
 import sys
 import sysconfig
 import venv
-from collections.abc import Callable
 
 import pytest
 
@@ -20,11 +19,11 @@ from agent_toolkit._common import (
     plugin_environment,
 )
 from agent_toolkit._testing.git_repository import git_output, init_repository, run_git
-from agent_toolkit._testing.isolation import CONFIG_DIRECTORY_ENVIRONMENT_NAMES, HOME_ENVIRONMENT_NAMES
+from agent_toolkit._testing.isolation import CONFIG_DIRECTORY_ENVIRONMENT_NAMES, HOME_ENVIRONMENT_NAMES, build_host_environ
 
 pytestmark = [
     pytest.mark.windows,
-    pytest.mark.cpu_limit(1.0, reason="独立した配布物と2つの仮想環境を作り、実Gitフックを通して結果を比較する"),
+    pytest.mark.cpu_limit(1.0, reason="配布物と共有仮想環境を準備し、実Gitフックを通して結果を比較する"),
 ]
 
 _SEARCH_KEYS = ("PYTHONPATH", "UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "PATH")
@@ -51,6 +50,13 @@ class HookEnvironment:
     expected: dict[str, str | None]
 
 
+@dataclasses.dataclass(frozen=True)
+class HookRuntime:
+    data: pathlib.Path
+    uv: pathlib.Path
+    python_install_dir: str
+
+
 def _copy_distribution(distribution: pathlib.Path) -> None:
     source = pathlib.Path(__file__).resolve().parents[2]
     shutil.copytree(
@@ -63,10 +69,17 @@ def _copy_distribution(distribution: pathlib.Path) -> None:
         shutil.copyfile(source / "scripts" / name, distribution / "scripts" / name)
 
 
-def _install_hooks(tmp_path: pathlib.Path, caller: str, host_environment: dict[str, str]) -> HookEnvironment:
-    distribution = tmp_path / "distribution"
+@pytest.fixture(scope="module", name="fixed_distribution")
+def _fixed_distribution(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
+    distribution = tmp_path_factory.mktemp("distribution")
     _copy_distribution(distribution)
     (distribution / "worktree_api.py").write_text("old = 1\n", encoding="utf-8")
+    return distribution
+
+
+def _install_hooks(
+    tmp_path: pathlib.Path, caller: str, distribution: pathlib.Path, hook_runtime: HookRuntime
+) -> HookEnvironment:
     repository = init_repository(
         tmp_path / "repository",
         files={
@@ -77,7 +90,7 @@ def _install_hooks(tmp_path: pathlib.Path, caller: str, host_environment: dict[s
         commit_message="基点",
     )
     venv.EnvBuilder(with_pip=False).create(repository / ".venv")
-    environment = _hook_environment(tmp_path, host_environment)
+    environment = _hook_environment(hook_runtime)
     if caller != "unset":
         environment.update(
             PYTHONPATH="" if caller == "empty" else str(repository / "src"),
@@ -86,19 +99,18 @@ def _install_hooks(tmp_path: pathlib.Path, caller: str, host_environment: dict[s
         )
     if caller == "explicit":
         environment["PATH"] = str(repository / ".venv" / "bin") + os.pathsep + environment["PATH"]
-    runtime = _prepare_runtime(distribution, environment)
+    runtime = plugin_environment.project_environment(distribution, environment)
     hooks = tmp_path / "fixed hooks"
-    uv = _uv_path(host_environment)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("PATH", str(uv.parent) + os.pathsep + os.environ["PATH"])
+        patch.setenv("PATH", str(hook_runtime.uv.parent) + os.pathsep + os.environ["PATH"])
         commit_hook_environment.install(hooks, distribution)
     environment[commit_hook_environment.HOOKS_ENV] = str(hooks)
     environment["GIT_CONFIG_PARAMETERS"] += " " + commit_hook_environment.config_parameter(hooks)
     return HookEnvironment(repository, distribution, runtime, environment, {key: environment.get(key) for key in _SEARCH_KEYS})
 
 
-def _hook_environment(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> dict[str, str]:
-    environment = dict(host_environment)
+def _hook_environment(hook_runtime: HookRuntime) -> dict[str, str]:
+    environment = build_host_environ()
     inherited_venv.strip_inherited_venv(environment)
     environment["PATH"] = os.pathsep.join(
         directory
@@ -112,26 +124,16 @@ def _hook_environment(tmp_path: pathlib.Path, host_environment: dict[str, str]) 
     for name in (*_SEARCH_KEYS[:-1], "CODEX_THREAD_ID", commit_hook_environment.HOOKS_ENV):
         environment.pop(name, None)
     environment.update(
-        AGENT_TOOLKIT_RUNTIME_DATA=str(tmp_path / "runtime"),
+        AGENT_TOOLKIT_RUNTIME_DATA=str(hook_runtime.data),
         GIT_CONFIG_PARAMETERS="'color.ui'='never'",
         # 隔離したホームのuvは導入済みのPythonを探せないため、ホストの導入先を使う。 pyfltr: allow-comment(外部制約)
-        UV_PYTHON_INSTALL_DIR=_host_python_install_dir(host_environment),
+        UV_PYTHON_INSTALL_DIR=hook_runtime.python_install_dir,
         UV_PYTHON_DOWNLOADS="never",
         UV_OFFLINE="true",
-        PYTHONDONTWRITEBYTECODE="1",
+        PYTHONPYCACHEPREFIX=str(hook_runtime.data / "pycache"),
     )
+    environment.pop("PYTHONDONTWRITEBYTECODE", None)
     return environment
-
-
-def _host_python_install_dir(host_environment: dict[str, str]) -> str:
-    result = subprocess.run(
-        [str(_uv_path(host_environment)), "python", "dir"],
-        env=host_environment,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return result.stdout.strip()
 
 
 def _uv_path(environment: dict[str, str]) -> pathlib.Path:
@@ -143,7 +145,11 @@ def _uv_path(environment: dict[str, str]) -> pathlib.Path:
     return pathlib.Path(uv)
 
 
-def _prepare_runtime(distribution: pathlib.Path, environment: dict[str, str]) -> pathlib.Path:
+@pytest.fixture(scope="module", name="hook_runtime")
+def _hook_runtime(tmp_path_factory: pytest.TempPathFactory) -> HookRuntime:
+    data = tmp_path_factory.mktemp("runtime")
+    environment = {plugin_environment.RUNTIME_DATA_ENV: str(data)}
+    distribution = pathlib.Path(__file__).resolve().parents[2]
     runtime = plugin_environment.project_environment(distribution, environment)
     builder = venv.EnvBuilder(with_pip=False)
     builder.create(runtime)
@@ -152,7 +158,10 @@ def _prepare_runtime(distribution: pathlib.Path, environment: dict[str, str]) ->
         sysconfig.get_path("purelib") + "\n", encoding="utf-8"
     )
     plugin_environment.publish_prepared_environment(distribution, environment)
-    return runtime
+    host = build_host_environ()
+    uv = _uv_path(host)
+    result = subprocess.run([str(uv), "python", "dir"], env=host, capture_output=True, encoding="utf-8", check=True)
+    return HookRuntime(data, uv, result.stdout.strip())
 
 
 def _pre_commit(case: HookEnvironment) -> None:
@@ -187,9 +196,9 @@ def _pre_commit(case: HookEnvironment) -> None:
 
 @pytest.mark.parametrize("caller", ["unset", "empty", "explicit"])
 def test_fixed_hook_typechecks_working_source_and_preserves_caller_environment(
-    tmp_path: pathlib.Path, caller: str, host_environ: Callable[[], dict[str, str]]
+    tmp_path: pathlib.Path, caller: str, fixed_distribution: pathlib.Path, hook_runtime: HookRuntime
 ) -> None:
-    case = _install_hooks(tmp_path, caller, host_environ())
+    case = _install_hooks(tmp_path, caller, fixed_distribution, hook_runtime)
     _pre_commit(case)
     runtime_before = {path.relative_to(case.runtime): path.read_bytes() for path in case.runtime.rglob("*") if path.is_file()}
     old_source = (case.distribution / "worktree_api.py").read_bytes()
@@ -218,9 +227,9 @@ def test_fixed_hook_typechecks_working_source_and_preserves_caller_environment(
 
 @pytest.mark.parametrize("status", [0, 42])
 def test_forwarded_hook_returns_its_exit_status_after_restoring_environment(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], status: int
+    tmp_path: pathlib.Path, fixed_distribution: pathlib.Path, hook_runtime: HookRuntime, status: int
 ) -> None:
-    case = _install_hooks(tmp_path, "explicit", host_environ())
+    case = _install_hooks(tmp_path, "explicit", fixed_distribution, hook_runtime)
     original = case.repository / ".git" / "hooks" / "post-rewrite"
     original.write_text(f"#!/bin/sh\ncat > received\nexit {status}\n", encoding="utf-8")
     original.chmod(0o755)
@@ -239,16 +248,25 @@ def test_forwarded_hook_returns_its_exit_status_after_restoring_environment(
     assert (case.repository / "received").read_text(encoding="utf-8") == "before after\n"
 
 
-def _start_claude_session(root: pathlib.Path, env_file: pathlib.Path, environment: dict[str, str]) -> None:
+def _prepare_claude_distribution(root: pathlib.Path) -> pathlib.Path:
+    _copy_distribution(root)
     target = root / "agent_toolkit/_hooks/git_commit_msg.py"
     text = target.read_text(encoding="utf-8")
     entrypoint = 'if __name__ == "__main__":\n'
     probe_source = f"    import sys\n    if sys.argv[2] == 'commit-msg':\n        print({root.name!r}, file=sys.stderr)\n"
     target.write_text(text.replace(entrypoint, entrypoint + probe_source), encoding="utf-8")
-    probe = root / "session_start.py"
-    probe.touch()
+    (root / "session_start.py").touch()
+    return root
+
+
+@pytest.fixture(scope="module", name="stable_distribution")
+def _stable_distribution(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
+    return _prepare_claude_distribution(tmp_path_factory.mktemp("claude") / "stable root")
+
+
+def _start_claude_session(root: pathlib.Path, env_file: pathlib.Path, environment: dict[str, str]) -> None:
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/launch.py"), "--persist-claude-env", probe.name],
+        [sys.executable, str(root / "scripts/launch.py"), "--persist-claude-env", "session_start.py"],
         cwd=env_file.parent,
         env={**environment, "CLAUDE_ENV_FILE": str(env_file)},
         capture_output=True,
@@ -288,11 +306,10 @@ class ClaudeSession:
 
 @pytest.fixture(name="claude_session")
 def _claude_session(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, stable_distribution: pathlib.Path, hook_runtime: HookRuntime, monkeypatch: pytest.MonkeyPatch
 ) -> ClaudeSession:
-    host = host_environ()
-    environment = _hook_environment(tmp_path, host)
-    environment["PATH"] = str(_uv_path(host).parent) + os.pathsep + environment["PATH"]
+    environment = _hook_environment(hook_runtime)
+    environment["PATH"] = str(hook_runtime.uv.parent) + os.pathsep + environment["PATH"]
     repo_id = "example.test/team/git-hook-regression"
     repository = init_repository(tmp_path / "repo", origin=f"https://{repo_id}", commit_message="基点")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({repo_id: {"edit": "allow"}}))
@@ -311,12 +328,9 @@ def _claude_session(
         newline="\n",
     )
     hook.chmod(0o755)
-    stable = tmp_path / "stable root"
-    _copy_distribution(stable)
-    _prepare_runtime(stable, environment)
     stable_env = tmp_path / "stable.env"
-    _start_claude_session(stable, stable_env, environment)
-    return ClaudeSession(repository, stable, stable_env, environment, ("commit", "--allow-empty", "-m", "試験"))
+    _start_claude_session(stable_distribution, stable_env, environment)
+    return ClaudeSession(repository, stable_distribution, stable_env, environment, ("commit", "--allow-empty", "-m", "試験"))
 
 
 def _install_legacy_hosts(session: ClaudeSession) -> tuple[pathlib.Path, pathlib.Path]:
@@ -333,7 +347,7 @@ def _install_legacy_hosts(session: ClaudeSession) -> tuple[pathlib.Path, pathlib
 def _start_temporary_session(tmp_path: pathlib.Path, session: ClaudeSession) -> tuple[pathlib.Path, pathlib.Path]:
     temporary = tmp_path / "temporary root's"
     temporary_env = tmp_path / "temporary.env"
-    _copy_distribution(temporary)
+    _prepare_claude_distribution(temporary)
     _start_claude_session(temporary, temporary_env, session.environment)
     return temporary, temporary_env
 
