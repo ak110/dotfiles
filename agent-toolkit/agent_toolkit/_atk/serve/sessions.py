@@ -4,8 +4,10 @@ import json
 import logging
 import pathlib
 import socket
+import threading
 import time
 import typing
+import urllib.parse
 import zlib
 
 from agent_toolkit._atk import public_model_prices, session_record_format
@@ -14,6 +16,7 @@ from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve.sessions_events import (
     deliver_record,
     deliver_refresh,
+    schedule_delivery,
     start_local_watch_async,
     stop_local_watch_async,
     subscribe,
@@ -21,6 +24,7 @@ from agent_toolkit._atk.serve.sessions_events import (
 )
 from agent_toolkit._atk.serve.sessions_local import (
     _load_local_list,
+    _save_local_list,
     estimate_local_family,
     is_local_record_path,
     list_local_sessions,
@@ -32,7 +36,12 @@ from agent_toolkit._atk.serve.sessions_models import (
     MAX_LIST_ENTRIES,
     OPERATION_TIMEOUT_SEC,
     REMOTE_BOOTSTRAP,
+    REMOTE_LIST_LATE_REUSE_SEC,
+    REMOTE_LIST_SAVE_SEC,
+    REMOTE_LIST_WAIT_SEC,
     STDERR_EXCERPT_MAX_CHARS,
+    HostSessions,
+    RemoteList,
     SessionNotFoundError,
     SessionsContext,
     SessionsState,
@@ -121,10 +130,60 @@ async def list_sessions(context: SessionsContext) -> tuple[list[SessionSummary],
     return list(entries), list(warnings)
 
 
+async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSessions:
+    kept = context.state.remote_lists.get(host)
+    if kept is None:
+        kept = context.state.remote_lists[host] = await _saved_remote_list(context, host)
+    if kept.late is not None and not kept.changed and time.monotonic() < kept.late_until:
+        return kept.late
+    if kept.read is None:
+        kept.changed, kept.overdue, kept.late = False, False, None
+        kept.read = asyncio.create_task(_remote_sessions(context, host))
+        kept.read.add_done_callback(lambda done: _finish_remote_list(context.state, kept, done))
+    read = kept.read
+    if kept.shown is None:
+        return await asyncio.shield(read)
+    await asyncio.wait({read}, timeout=REMOTE_LIST_WAIT_SEC)
+    if read.done():
+        return read.result()
+    kept.overdue = True
+    return kept.shown
+
+
+async def _saved_remote_list(context: SessionsContext, host: str) -> RemoteList:
+    path = (
+        (context.state_dir or _state_paths.state_dir())
+        / "serve"
+        / "remote-session-lists"
+        / f"{urllib.parse.quote(host, safe='')}.json"
+    )
+    entries = await read_thread.run(_load_local_list, path)
+    kept = RemoteList(path, None if entries is None else (entries, None))
+    return context.state.remote_lists.setdefault(host, kept)
+
+
+def _finish_remote_list(state: SessionsState, kept: RemoteList, done: asyncio.Task[HostSessions]) -> None:
+    kept.read = None
+    if done.cancelled() or done.exception() is not None:
+        return
+    result = done.result()
+    outdated = kept.changed or (kept.overdue and result != kept.shown)
+    kept.shown = result
+    entries, warning = result
+    if kept.overdue and warning is None:
+        kept.late, kept.late_until = result, time.monotonic() + REMOTE_LIST_LATE_REUSE_SEC
+    if warning is None and time.monotonic() - kept.saved_at >= REMOTE_LIST_SAVE_SEC:
+        kept.saved_at = time.monotonic()
+        threading.Thread(target=_save_local_list, args=(kept.path, entries), name="atk-serve-remote-list", daemon=True).start()
+    if outdated:
+        # 取得の途中の変更は結果に入らないことがあるため、画面に読み直させる。 pyfltr: allow-comment(判断の理由)
+        schedule_delivery(state, asyncio.get_running_loop(), lambda: deliver_refresh(state))
+
+
 async def _collect_sessions(context: SessionsContext) -> tuple[list[SessionSummary], list[dict[str, str]]]:
     local_entries, remote_results = await asyncio.gather(
         read_thread.run(list_local_sessions, context),
-        asyncio.gather(*(_remote_sessions(context, host) for host in context.remote_hosts)),
+        asyncio.gather(*(_recent_remote_sessions(context, host) for host in context.remote_hosts)),
     )
     entries: list[SessionSummary] = list(local_entries)
     warnings: list[dict[str, str]] = []

@@ -1,4 +1,5 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, STALL_MS} from "./common.js";
+import {connectionsReady, sendWhenConnected} from "./connection_recovery.js";
 import {recordUpdateSuccess, recoveryDelay, setUpdateError} from "./read_status.js";
 
 const DEFAULT_STALL_MS = 45000;
@@ -21,6 +22,7 @@ export function connectEvents(path, handlers) {
   let failures = 0;
   let subscribed = false;
   let shared = null;
+  let waiting = false;
   const touch = () => { lastSeen = Date.now(); };
   const broadcast = (name, data = "") => shared?.channel.postMessage([name, data]);
 
@@ -42,8 +44,21 @@ export function connectEvents(path, handlers) {
     reconnect();
   }
 
-  function resume() {
-    if (document.visibilityState !== "visible") return;
+  function pauseUntilConnected() {
+    if (waiting || !shared && !source) return;
+    waiting = true;
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    source?.close();
+    void connectionsReady().then(() => {
+      waiting = false;
+      if (shared || source) restart();
+    });
+  }
+
+  async function resume() {
+    await connectionsReady();
+    if (document.visibilityState !== "visible" || waiting) return;
     if (failures > 0 || source && Date.now() - lastSeen > limit) restart();
   }
 
@@ -52,7 +67,9 @@ export function connectEvents(path, handlers) {
     failures += 1;
     // `EventSource`は応答の状態コードを渡さないため、ログイン切れで閉じられたかを別の取得で確かめる。
     // pyfltr: allow-comment(外部制約)
-    void fetch(BASE_PATH + "/static/common.js", {method: "HEAD", cache: "no-store"}).catch(() => {});
+    void sendWhenConnected(resumed => fetch(BASE_PATH + "/static/common.js", {
+      method: "HEAD", cache: "no-store", signal: AbortSignal.any([AbortSignal.timeout(limit), resumed]),
+    })).catch(() => {});
     if (screen && failures >= 2) setUpdateError(screen, "sse", "更新情報を取得できません。", restart);
   }
 
@@ -90,7 +107,7 @@ export function connectEvents(path, handlers) {
   }
 
   function check() {
-    if (!source) return;
+    if (!source || waiting) return;
     if (source.readyState === EventSource.CLOSED || Date.now() - lastSeen > limit) {
       disconnected();
     }
@@ -183,6 +200,7 @@ export function connectEvents(path, handlers) {
 
   start();
   document.addEventListener("visibilitychange", resume);
+  document.addEventListener("atk-connections-lost", pauseUntilConnected);
   globalThis.addEventListener?.("pagehide", close);
   globalThis.addEventListener?.("pageshow", (event) => { if (event.persisted) start(); });
   return {close, reopen: start};

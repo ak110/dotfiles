@@ -1,4 +1,5 @@
 import {SERVE_HOST, setBusy} from "./common.js";
+import {sendWhenConnected} from "./connection_recovery.js";
 import {focusScreenContent} from "./shell.js";
 
 const updateErrors = new Map();
@@ -221,8 +222,55 @@ export function retryReadsNow(screen) {
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export function hiddenScreenHeaders(screen) {
-  return screen === document.body.dataset.screen ? {} : {"X-Atk-Hidden-Screen": "1"};
+function hiddenScreenHeaders(screen) {
+  return isHiddenRead(screen) ? {"X-Atk-Hidden-Screen": "1"} : {};
+}
+
+// HTTP/1.1では同じサイトへの接続が6本までで、更新通知が3本を使う。隠れた画面の遅い読み取りが残りを埋めると、
+// 見えている画面の読み取りが空きを待つため、隠れた画面の分は1つずつ送る。 pyfltr: allow-comment(外部制約)
+let hiddenReading = false;
+let turnChanged = Promise.withResolvers();
+
+function wakeHiddenReads() {
+  turnChanged.resolve();
+  turnChanged = Promise.withResolvers();
+}
+
+document.addEventListener("atk-screen-change", wakeHiddenReads);
+
+// WIの参照は、どの画面でもその上のダイアログに出る。 pyfltr: allow-comment(判断の理由)
+function isHiddenRead(screen) {
+  if (screen === "wi" && document.querySelector(".wi-reference-layer dialog[open]")) return false;
+  return screen !== document.body.dataset.screen;
+}
+
+async function takeReadTurn(screen, signal) {
+  while (hiddenReading && isHiddenRead(screen)) {
+    await turnChanged.promise;
+    signal?.throwIfAborted();
+  }
+  if (!isHiddenRead(screen)) return () => {};
+  hiddenReading = true;
+  return () => {
+    hiddenReading = false;
+    wakeHiddenReads();
+  };
+}
+
+export async function sendRead(screen, url, {signal, headers, ...options} = {}, timeoutMs = 45_000) {
+  const endTurn = await takeReadTurn(screen, signal);
+  try {
+    return await sendWhenConnected(async resumed => {
+      const response = await fetch(url, {
+        ...options, headers: {...headers, ...hiddenScreenHeaders(screen)},
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), resumed, ...(signal ? [signal] : [])]),
+      });
+      await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());
+      return response;
+    }, signal);
+  } finally {
+    endTurn();
+  }
 }
 
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
@@ -257,9 +305,7 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
         }
         read.controller.signal.throwIfAborted();
         try {
-          const timeout = AbortSignal.timeout(timeoutMs);
-          const headers = {...requestOptions.headers, ...hiddenScreenHeaders(screen)};
-          const response = await fetch(url, {...requestOptions, headers, signal: AbortSignal.any([timeout, read.controller.signal])});
+          const response = await sendRead(screen, url, {...requestOptions, signal: read.controller.signal}, timeoutMs);
           if (response.ok || readFailure(response.status, response.headers.get("X-Atk-Read-Failure")) !== "temporary") {
             readFailures.delete(key);
             return response;

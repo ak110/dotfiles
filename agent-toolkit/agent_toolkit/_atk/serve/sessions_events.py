@@ -45,6 +45,11 @@ def _notify_refresh(queue: NoticeQueue) -> None:
     queue.notify("refresh", json.dumps({"type": "refresh"}, ensure_ascii=False))
 
 
+def mark_remote_changed(state: SessionsState, host: str) -> None:
+    if (kept := state.remote_lists.get(host)) is not None:
+        kept.changed = True
+
+
 async def deliver_refresh(state: SessionsState) -> None:
     state.list_task = None
     async with state.lock:
@@ -69,6 +74,7 @@ async def deliver_record(state: SessionsState, host: str, engine: str, path: str
 async def _relay_remote_notification(state: SessionsState, host: str, event: dict[str, typing.Any]) -> None:
     kind = event.get("type")
     if kind == session_watch.REFRESH_TYPE:
+        mark_remote_changed(state, host)
         await deliver_refresh(state)
         return
     if kind == session_watch.RECORD_TYPE:
