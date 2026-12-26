@@ -296,6 +296,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "監査担当にはその保存先を直接渡せる。"
             "dependabotはstatus（available・disabled・unauthorized）とalertsを持ち、openのアラートが1件以上ある取得成功時は、default_branchとrevisionに対象ブランチ名と固定SHAを返し、各アラートは番号、manifest_path、パッケージ、エコシステム、修正済みのバージョン（ない場合はnull）、判定区分categoryを持つ。"
             "categoryはマニフェストがGitHub APIの`default_branch`で指定されたブランチに実在しなければinaccurate（誤検知）、実在すればmanifest_presentとする。"
+            "修正済みのバージョンがなくマニフェストが実在するアラートは、未完了のAWIのfrontmatterの`alert_keys`に`github-dependabot:<番号>`がある間は出さない。"
             "Dependabotアラート機能が無効なリポジトリはstatus=disabled、権限不足の403はstatus=unauthorizedと応答本文のmessageを出力し、いずれも件数0で終了コード0とする。"
             "その他の取得失敗、応答の不正とpagination未終了は非0で終了する。"
             "記録と対象リポジトリは変更しない。\n"
@@ -308,7 +309,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "Dependabotの却下（誤検知・是正済みと判定したアラート）:\n\n"
             "  gh api --method PATCH 'repos/<owner>/<repo>/dependabot/alerts/<番号>' -f state=dismissed -f dismissed_reason=inaccurate -F dismissed_comment=@<コメントのファイル>\n\n"
             "応答のnumberが番号と一致しstateがdismissedであることを確かめてから、`atk review-audit mark --repo=<owner>/<repo> --revision <dependabot.revision> dependabot:<番号>`で記録する。"
-            "反映待ち・要修正はopenのまま同じ形でmarkする。"
+            "反映待ちと、修正済みのバージョンがある要修正は、openのまま同じ形でmarkする。"
         ),
     },
     "atk review-audit mark": {
