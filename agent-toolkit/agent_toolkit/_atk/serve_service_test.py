@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
@@ -109,6 +110,55 @@ def test_an_update_checks_the_users_choice_again_before_restarting(monkeypatch: 
         service_state.mark_stopped("user")
     assert service.restart_for_update() is False
     assert service_state.stopped_by() == ("user" if meanwhile == "stopped" else None)
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("ActiveState=activating\nSubState=auto-restart", "Cannot assign requested address"),
+        ("ActiveState=failed\nSubState=failed", "exit-code"),
+        ("ActiveState=active\nSubState=running", None),
+    ],
+)
+def test_linux_start_distinguishes_a_crash_from_slow_startup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str, expected: str | None
+) -> None:
+    elapsed = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "journalctl":
+            assert "_SYSTEMD_INVOCATION_ID=4dcbdd5aaebe43b89b2ddba78bf009fe" in argv
+            if state.startswith("ActiveState=failed"):
+                raise FileNotFoundError("journalctl")
+            output = "OSError: Cannot assign requested address"
+        elif argv[2] == "show":
+            output = "ActiveState=active\nSubState=running\nResult=success"
+            if elapsed >= 0.2 and expected:
+                output = f"{state}\nResult=exit-code\nExecMainStatus=1\nInvocationID=4dcbdd5aaebe43b89b2ddba78bf009fe"
+        else:
+            assert argv[2] == "start"
+            output = ""
+        return subprocess.CompletedProcess(argv, 0, output, "")
+
+    monkeypatch.setattr(service.sys, "platform", "linux")
+    monkeypatch.setattr(service, "time", types.SimpleNamespace(monotonic=lambda: elapsed, sleep=sleep))
+    monkeypatch.setattr(serve_config, "resolve_config", lambda: _CONFIG)
+    monkeypatch.setattr(service, "_linux_unit_registered", lambda _action: True)
+    monkeypatch.setattr(service, "_answers", lambda _config: expected is None and elapsed >= 179)
+    monkeypatch.setattr(service.process_tree, "run_with_timeout", run)
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    code = command.dispatch(parser.parse_args(["start"]), home=pathlib.Path.home())
+    output = capsys.readouterr()
+    if expected:
+        assert code == 1 and elapsed < 5
+        assert expected in output.err and "atk serve logs" in output.err
+    else:
+        assert code == 0 and 179 <= elapsed <= 180
 
 
 def test_a_start_that_never_answers_tells_how_to_apply_a_changed_port(monkeypatch: pytest.MonkeyPatch) -> None:
