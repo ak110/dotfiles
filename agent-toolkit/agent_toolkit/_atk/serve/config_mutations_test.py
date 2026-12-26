@@ -13,7 +13,6 @@ from agent_toolkit._testing.serve_support import (
     _BATCH_TEXT,
     _disable_wi_git,
     _patch_batch_repo_operations,
-    _patch_comment_edit_dependencies,
     _session_review_awi,
 )
 from agent_toolkit._testing.wi_entry_files import entry_path
@@ -168,7 +167,7 @@ async def test_user_comment_api_returns_edit_conflict_without_losing_latest_cont
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_comment_edit_dependencies(monkeypatch)
+    _disable_wi_git(monkeypatch)
     original = _session_review_awi("取得時本文\n").replace("---\n", "---\nstate: inbox\n", 1)
     latest = _session_review_awi("外部更新後の本文\n").replace("---\n", "---\nstate: inbox\n", 1)
     path = entry_path(tmp_path, "awi.md")

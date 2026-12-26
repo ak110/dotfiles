@@ -177,7 +177,7 @@ def test_web_and_cli_keep_dependency_reasons_when_branch_cannot_be_confirmed(
     assert all(not cli[name]["ready"] for name in reasons)
     assert {row["filename"] for row in web if row["blocked"] and not row["ready"]} == set(reasons)
     assert {row["filename"] for row in web if row["waiting_for_answer"]} == {"wait-uwi.md"}
-    snapshot = tuple(entries.iter_entries(tmp_path, ("inbox",), repo))
+    snapshot = tuple(entries.iter_entries(tmp_path, ("inbox",), repo, archive_states=()))
     result = readiness.calculate_readiness(tmp_path, repo, snapshot=snapshot, branch_settings=branches.registry())
     assert {record[0].name for record in listing.selection_candidates(snapshot, result)} == {"prerequisite.md"}
 
@@ -398,7 +398,7 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, mon
         rows, warnings = operations.entries_with_warnings(filters)
         assert not warnings
         selected = listing_candidates.selection_candidates(
-            tuple(entries.iter_entries(tmp_path, ["inbox", "processing"], target)),
+            tuple(entries.iter_entries(tmp_path, ["inbox", "processing"], target, archive_states=())),
             readiness.calculate_readiness(tmp_path, target),
         )
         assert {entry[0].name for entry in selected} == {

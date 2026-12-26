@@ -246,7 +246,7 @@ def _prepare_alert_submission(monkeypatch: pytest.MonkeyPatch, notes: pathlib.Pa
 
 def _saved_awis_by_heading(notes: pathlib.Path) -> dict[str, str]:
     awis: dict[str, str] = {}
-    for _path, _repo, content, _state, _kind in _wi_entries.iter_entries(notes, ("inbox",), None, "awi"):
+    for _path, _repo, content, _state, _kind in _wi_entries.iter_entries(notes, ("inbox",), None, "awi", archive_states=()):
         heading = next(line for line in content.splitlines() if line.startswith("# "))
         awis[heading] = content
     return awis

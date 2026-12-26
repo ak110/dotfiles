@@ -2,6 +2,7 @@ import contextlib
 import json
 import pathlib
 import re
+import socket
 import subprocess
 import threading
 import types
@@ -171,17 +172,6 @@ def _session_review_awi(
     return f"---\nstate: inbox\ntype: {entry_type}\ntarget_repo: example/repo\n{source_line}---\n\n{body}"
 
 
-def _patch_comment_edit_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-
-
 def _disable_wi_git(monkeypatch: pytest.MonkeyPatch) -> None:
     @contextlib.contextmanager
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
@@ -191,3 +181,28 @@ def _disable_wi_git(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
     monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
+
+
+def _failed_ssh(returncode: int, stderr: bytes) -> typing.Callable[..., typing.Awaitable[tuple[int, bytes, bytes]]]:
+
+    async def run(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
+        del cmd, timeout
+        return returncode, b"", stderr
+
+    return run
+
+
+@contextlib.contextmanager
+def _held_port() -> typing.Generator[tuple[socket.socket, int]]:
+    """ポート0でbindしたソケットを試験の間保持し、ソケットと割り当てられたポートを返す。
+    空きポートを調べて手放してからbindすると、その間に並列の他の試験が同じポートを取り、bindが失敗する。
+    pyfltr: allow-comment(判断の理由)
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+        held.bind(("127.0.0.1", 0))
+        yield held, int(held.getsockname()[1])
+
+
+def _bind_target(held: socket.socket) -> str:
+    """hypercornは渡した記述子を閉じるため、起動ごとに複製を渡す。 pyfltr: allow-comment(外部制約)"""
+    return f"fd://{held.dup().detach()}"

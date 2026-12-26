@@ -61,13 +61,19 @@ _WORKER = textwrap.dedent(
 
 class _Host:
     def __init__(
-        self, directory: pathlib.Path, *, idle: float = 300.0, environment: dict[str, str] | None = None, leave: float = 10.0
+        self,
+        directory: pathlib.Path,
+        *,
+        idle: float = 300.0,
+        environment: dict[str, str] | None = None,
+        leave: float = 10.0,
+        interpreter: str = sys.executable,
     ) -> None:
         self.record = directory / "worker.jsonl"
         self.directory = directory
         worker = directory / "worker.py"
         worker.write_text(_WORKER, encoding="utf-8")
-        command = [sys.executable, str(worker), str(self.record)]
+        command = [interpreter, str(worker), str(self.record)]
         self.code = directory / "plugin" / "agent_toolkit" / "tools.py"
         if not self.code.exists():
             self.code.parent.mkdir(parents=True)
@@ -294,12 +300,25 @@ def test_a_worker_that_ends_during_a_request_leaves_the_outcome_unknown(tmp_path
         assert host.call(3)["result"]["pid"] != first
 
 
-def test_a_worker_that_cannot_start_has_executed_nothing(tmp_path: pathlib.Path) -> None:
+def test_a_first_request_that_ends_the_worker_leaves_the_outcome_unknown(tmp_path: pathlib.Path) -> None:
+    with _Host(tmp_path) as host:
+        host.send("tools/call", 1, name="crash", _meta={"io.modelcontextprotocol/protocolVersion": "2026-07-28"})
+        message = host.receive()["error"]["message"]
+        assert [row["message"]["params"]["name"] for row in host.records() if "message" in row] == ["crash"]
+        assert "tools/call(crash)の成否を確定できません" in message and "再送せず" in message
+
+
+def test_a_worker_that_cannot_be_created_has_executed_nothing(tmp_path: pathlib.Path) -> None:
+    with _Host(tmp_path, interpreter=str(tmp_path / "missing")) as host:
+        message = host.call(2)["error"]["message"]
+        assert "tools/callは実行していません" in message and "`atk agents`" in message
+
+
+def test_the_next_request_works_after_a_worker_that_ended_at_startup(tmp_path: pathlib.Path) -> None:
     with _Host(tmp_path, idle=0.2) as host:
         _wait_ended(host.initialize())
         (tmp_path / "broken").touch()
-        message = host.call(2)["error"]["message"]
-        assert "tools/call(echo)は実行していません" in message and "`atk agents`" in message
+        assert "error" in host.call(2)
         (tmp_path / "broken").unlink()
         assert host.call(3)["result"]["initialized"]
 

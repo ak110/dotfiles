@@ -9,7 +9,7 @@
 
 - 担当の操作は`atk agents`に一本化: 担当の起動・追送・中断・破棄・一覧・詳細・引き取り・待機は`atk agents`のCLIだけで行う。
   対象のサブコマンドは`start`・`start-submit`・`start-status`・`send-message`・`kill`・`stop`・`list`・`show`・`transfer-ownership`・`wait`である。
-  MCPサーバー`agents_server`には、会話そのものに作用するためCLIから実行できない5つのツールだけを残す。
+  MCPサーバー`agents_server`には、会話そのものに作用するためCLIから実行できない4つのツールだけを残す。
   残すツールは`permissions`・`send_to_user`・`compact_conversation`・`apply_runtime_changes`である。
 - Codexだけの例外: Codexのメイン会話には、`atk agents`をそのままサンドボックスの外で実行する`atk_agents`も示す。
   `workspace-write`と`approval_policy = "never"`の組では、シェルの`atk`が書き込みを拒否されて動かず、承認も求められない。
@@ -770,9 +770,9 @@ labelが`-review`で終わるセッションの`completed`結果には、受領�
 
 ## `explore`・`shell`・`write`
 
-### `explore`と`delegate`の選び方の所在
+### 役割の選び方の所在
 
-`explore`と`delegate`を選ぶ目安は`tool_descriptions.py`の`MODE_DESCRIPTION`だけが持つ。
+`explore`・`write`・`shell`・役割名と、役割を省く通常の委譲を選ぶ目安は、`tool_arguments.py`の`role`引数（`--role`）の説明だけが持つ。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
 探索の意味上の完了は委譲元が検収する。
 

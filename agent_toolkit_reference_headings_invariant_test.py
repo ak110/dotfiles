@@ -46,9 +46,6 @@ _QUALIFIED_SKILL_SECTION_PATTERN = re.compile(
 _SECTION_QUALIFIER = r"[^\s、。，,（）()「」『』`]+"
 
 
-_EXTENDED_HEADING_REFERENCE_DOCS = re.compile(r"docs/development/(?:design[^/]*|architecture|operations)\.md")
-
-
 def _normative_markdown_paths(sources: list[pathlib.Path]) -> list[pathlib.Path]:
     return [
         path
@@ -61,8 +58,8 @@ def _extended_heading_reference_sources(sources: list[pathlib.Path]) -> list[pat
     return [
         path
         for path in sources
-        if (path.suffix == ".py" and not path.name.endswith("_test.py"))
-        or _EXTENDED_HEADING_REFERENCE_DOCS.fullmatch(path.as_posix())
+        if (path.suffix in {".py", ".ts"} and not path.stem.endswith(("_test", ".test")))
+        or (path.suffix == ".md" and path.is_relative_to("docs/development"))
     ]
 
 
@@ -189,7 +186,8 @@ def test_normative_heading_references_resolve() -> None:
 
 @pytest.mark.cpu_limit(
     2.25,
-    reason="追跡Pythonと設計文書全量の節参照を照合する。元データの走査を省くと追随漏れを検出できない（Linux CI CPU0.902秒）",
+    reason="追跡するPython・TypeScriptと開発文書の節参照を全て照合する。"
+    "元データの走査を省くと追随漏れを検出できない（Linux CI CPU0.902秒）",
 )
 def test_code_and_design_heading_references_resolve() -> None:
     root = pathlib.Path(__file__).resolve().parent
@@ -197,7 +195,8 @@ def test_code_and_design_heading_references_resolve() -> None:
     markdown_paths = [path for path in tracked if path.suffix == ".md"]
     sources = _extended_heading_reference_sources(tracked)
     assert any(path.suffix == ".py" for path in sources)
-    assert any(path.as_posix().startswith("docs/development/design") for path in sources)
+    assert any(path.name == "output-policy.ts" for path in sources)
+    assert any(path.as_posix().startswith("docs/development/audit-records") for path in sources)
     unresolved = _unresolved_heading_references(root, sources, markdown_paths)
     assert not unresolved, _format_unresolved(unresolved)
 
@@ -234,17 +233,18 @@ def test_heading_reference_without_skill_name_is_not_resolved_from_context(tmp_p
     ]
 
 
-def test_extended_heading_reference_sources_exclude_tests_and_records() -> None:
+def test_extended_heading_reference_sources_exclude_tests_and_guides() -> None:
     paths = [
         pathlib.Path("src/sample.py"),
-        pathlib.Path("src/sample_test.py"),
+        pathlib.Path("src/policy.ts"),
         pathlib.Path("docs/development/design-hosts.md"),
-        pathlib.Path("docs/development/architecture.md"),
-        pathlib.Path("docs/development/operations.md"),
+        pathlib.Path("docs/development/operations-update.md"),
         pathlib.Path("docs/development/concepts-codex-context.md"),
+        pathlib.Path("docs/development/audit-records-wi.md"),
     ]
+    excluded = [pathlib.Path(name) for name in ("src/sample_test.py", "src/policy.test.ts", "docs/guide/sample.md")]
 
-    assert _extended_heading_reference_sources(paths) == [paths[0], paths[2], paths[3], paths[4]]
+    assert _extended_heading_reference_sources([*paths, *excluded]) == paths
 
 
 def test_heading_reference_fails_after_heading_removal(tmp_path: pathlib.Path) -> None:

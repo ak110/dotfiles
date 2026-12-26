@@ -110,7 +110,7 @@ def test_import_and_reopen(
         assert len(commands) == 1
         return
     actual: dict[int, str] = {}
-    for path, _repo, text, _state, _type in entries.iter_entries(tmp_path, WI_STATES, _REPO):
+    for path, _repo, text, _state, _type in entries.iter_entries(tmp_path, WI_STATES, _REPO, archive_states=()):
         parsed = parse_frontmatter(text)
         assert parsed is not None
         metadata, body = parsed

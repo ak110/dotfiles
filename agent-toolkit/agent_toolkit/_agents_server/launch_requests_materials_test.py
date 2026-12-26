@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from unittest.mock import AsyncMock
 
@@ -324,7 +325,18 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
 
 @pytest.mark.parametrize(
     "template",
-    ["{path}を見る", "{path}:12-15", "{path}#節", "{path}。", "記録は{path}。次を見る", "「{path}」", "{path}，{path}"],
+    [
+        "{path}を見る",
+        "{path}:12-15",
+        "{path}#節",
+        "{path}。",
+        "記録は{path}。次を見る",
+        "「{path}」",
+        "{path}，{path}",
+        "{path}.",
+        "{path} を見る",
+        "{path}(2節)",
+    ],
 )
 def test_material_path_ends_before_japanese_punctuation(tmp_path: pathlib.Path, template: str) -> None:
     material = tmp_path / "material.md"
@@ -333,3 +345,124 @@ def test_material_path_ends_before_japanese_punctuation(tmp_path: pathlib.Path, 
     paths = launch_requests_materials.material_paths("成果物", template.format(path=material))
 
     assert set(paths) == {material}
+
+
+_SIMILAR_NAMES = [
+    ("report.md.bak", "report.md"),
+    ("report.md~", "report.md"),
+    ("報告書.md", "報告"),
+    ("報告の控え.md", "報告"),
+    ("report final.md", "report"),
+    ("report.md old.md", "report.md"),
+    ("report.md 控え.txt", "report.md"),
+    ("report.md の控え.md", "report.md"),
+    ("report.mdの控え.md", "report.md"),
+    ("report.md（控え）.md", "report.md"),
+    ("report(1).md", "report"),
+    ("報告（控え）.md", "報告"),
+    ("設計、案.md", "設計"),
+]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="ドライブ付きの絶対パスは、行の全体を1つの名前として読む")
+@pytest.mark.parametrize("form", ["{path}", '["{path}"]', "`{path}`を見る"])
+@pytest.mark.parametrize(("shown", "similar"), _SIMILAR_NAMES)
+def test_a_missing_material_is_not_replaced_by_a_similar_name(
+    tmp_path: pathlib.Path, shown: str, similar: str, form: str
+) -> None:
+    (tmp_path / similar).write_text("別の資料\n", encoding="utf-8")
+    value = form.format(path=tmp_path / shown)
+
+    for check in (launch_requests_materials.material_paths, launch_requests_materials.check_shown_paths):
+        with pytest.raises(LaunchInputError) as raised:
+            check("成果物", value)
+        assert str(tmp_path / shown) in str(raised.value)
+
+    (tmp_path / shown).write_text("示した資料\n", encoding="utf-8")
+    assert launch_requests_materials.material_paths("成果物", value) == [tmp_path / shown]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="ドライブ付きの絶対パスは、行の全体を1つの名前として読む")
+@pytest.mark.parametrize("form", ["{path}", '["{path}"]', "{path}を見る", "{path} を見る"])
+@pytest.mark.parametrize(
+    ("shown", "similar"),
+    [
+        ("lane-54", "lane-5"),
+        ("session-123", "session-12"),
+        ("plan2.md", "plan"),
+        ("plans", "plan"),
+        ("plan.md", "plan"),
+        ("plan(1).md", "plan"),
+        ("work-old", "work"),
+        ("work_old", "work"),
+    ],
+)
+def test_a_missing_material_is_not_replaced_by_a_similar_directory(
+    tmp_path: pathlib.Path, shown: str, similar: str, form: str
+) -> None:
+    (tmp_path / similar).mkdir()
+    value = form.format(path=tmp_path / shown)
+
+    for check in (launch_requests_materials.material_paths, launch_requests_materials.check_shown_paths):
+        with pytest.raises(LaunchInputError) as raised:
+            check("成果物", value)
+        assert str(tmp_path / shown) in str(raised.value)
+
+    (tmp_path / shown).mkdir()
+    assert launch_requests_materials.check_shown_paths("成果物", value) == [tmp_path / shown]
+
+
+@pytest.mark.parametrize("continuation", [False, True])
+def test_reader_materials_reject_a_missing_name_with_a_similar_file(tmp_path: pathlib.Path, continuation: bool) -> None:
+    (tmp_path / "report.md").write_text("別の資料\n", encoding="utf-8")
+    with pytest.raises(LaunchInputError, match=r"report\.md\.bak"):
+        launch_requests_materials.prepare_reader_materials(
+            {"成果物": str(tmp_path / "report.md.bak")}, continuation=continuation
+        )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="ドライブ付きの絶対パスは、行の全体を1つの名前として読む")
+@pytest.mark.parametrize(
+    ("shown", "similar"),
+    [
+        ("報告書.md", "報告"),
+        ("報告の控え.md", "報告"),
+        ("報告（控え）.md", "報告"),
+        ("report(1).md", "report"),
+        ("report.md（控え）.md", "report.md"),
+        ("report.md.bak", "report.md"),
+    ],
+)
+def test_a_missing_name_in_prose_is_not_replaced_by_a_similar_file(tmp_path: pathlib.Path, shown: str, similar: str) -> None:
+    (tmp_path / similar).write_text("別の資料\n", encoding="utf-8")
+    with pytest.raises(LaunchInputError) as raised:
+        launch_requests_materials.check_shown_paths("比較資料", f"{tmp_path / shown}を見る")
+    assert str(tmp_path / shown) in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("shown", "tail"),
+    [
+        ("work", "配下の差分"),
+        ("work", "内のファイル"),
+        ("work", "以下"),
+        ("work", "直下"),
+        ("work", "のdesign.md"),
+        ("work", " 変更 app.py"),
+        ("work", "（app.pyを含む）"),
+        ("Makefile", "参照"),
+        ("Makefile", "参照。app.pyも見る"),
+        ("a.md", "(b.mdを参照)"),
+        ("a.md", "の説明をb.mdへ移す"),
+        ("a.md", " 変更 design.md"),
+        ("a.md", " see b.md"),
+        ("a.md", "とb.mdの差"),
+        ("a.md", "、b.md"),
+    ],
+)
+def test_prose_after_an_existing_path_is_accepted(tmp_path: pathlib.Path, shown: str, tail: str) -> None:
+    (tmp_path / "work").mkdir()
+    for name in ("Makefile", "a.md"):
+        (tmp_path / name).write_text("本文\n", encoding="utf-8")
+
+    assert launch_requests_materials.check_shown_paths("比較資料", f"{tmp_path / shown}{tail}") == [tmp_path / shown]

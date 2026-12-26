@@ -26,7 +26,8 @@ from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._common import display_time, wi_archive
-from agent_toolkit._common.markdown_headings import normalize_newlines, top_level_atx_headings
+from agent_toolkit._common.frontmatter import normalize_newlines
+from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 lazy from agent_toolkit._atk.wi import listing as wi_listing

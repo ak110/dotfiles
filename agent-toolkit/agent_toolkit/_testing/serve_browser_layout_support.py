@@ -124,34 +124,5 @@ async def assert_identifiers_unbroken(
     assert not broken, f"{context}: 識別子が途中で折れた: " + "; ".join(broken)
 
 
-_LINE_EDGES_SCRIPT = """element => {
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  const lines = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    for (let index = 0; index < node.data.length; index += 1) {
-      const range = document.createRange();
-      range.setStart(node, index);
-      range.setEnd(node, index + 1);
-      const rect = [...range.getClientRects()].find(item => item.width > 0);
-      if (!rect || !node.data[index].trim()) continue;
-      const line = lines.find(item => Math.abs(item.top - rect.top) <= 2);
-      if (line) line.text += node.data[index];
-      else lines.push({top: rect.top, text: node.data[index]});
-    }
-  }
-  return lines.sort((a, b) => a.top - b.top).map(line => line.text);
-}"""
-
-_LINE_START_FORBIDDEN = "）」』】〕］｝〉》、。，．：；！？"
-_LINE_END_FORBIDDEN = "（「『【〔［｛〈《"
-
-
-async def assert_no_brackets_at_line_edges(locator: playwright.async_api.Locator, *, context: str) -> list[str]:
-    lines: list[str] = await measure(locator, _LINE_EDGES_SCRIPT)
-    broken = [line for line in lines if line[0] in _LINE_START_FORBIDDEN or line[-1] in _LINE_END_FORBIDDEN]
-    assert not broken, f"{context}: 行頭か行末に括弧・句読点が残った: {broken}（行: {lines}）"
-    return lines
-
-
 def _rect(box: dict[str, typing.Any]) -> str:
     return f"x={box['left']:.1f} y={box['top']:.1f} w={box['width']:.1f} h={box['height']:.1f}"

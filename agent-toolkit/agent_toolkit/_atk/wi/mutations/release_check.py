@@ -156,7 +156,7 @@ def _repoint(private_notes: pathlib.Path, original: str, observing: str) -> list
     pyfltr: allow-comment(判断の理由)
     """
     changed = []
-    for path, _, text, _, _ in entries.iter_entries(private_notes, WI_ACTIVE_STATES, None, WI_TYPE_AWI):
+    for path, _, text, _, _ in entries.iter_entries(private_notes, WI_ACTIVE_STATES, None, WI_TYPE_AWI, archive_states=()):
         parsed = frontmatter.parse_frontmatter(text)
         if parsed is None:
             continue

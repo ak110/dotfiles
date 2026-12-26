@@ -58,7 +58,7 @@ def awaits_detail(meta: Mapping[str, object]) -> bool:
 
 
 def _sections(body: str) -> list[tuple[str, list[str]]]:
-    text = markdown_headings.normalize_newlines(body)
+    text = frontmatter.normalize_newlines(body)
     lines = text.split("\n")
     starts = [
         (token.map[0], level, content.strip())

@@ -69,8 +69,8 @@ def _refresh_reset(now: float) -> None:
                     return
             except FileNotFoundError, ValueError:
                 pass
-            atomic_write(record, str(now))
             claude_usage_refresh.refresh_claude(weekly_account.subscription_connection(), None)
+            atomic_write(record, str(now))
         finally:
             file_lock.release_lock(lock)
 

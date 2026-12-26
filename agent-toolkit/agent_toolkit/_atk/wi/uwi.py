@@ -386,7 +386,7 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if args.target_repo is not None:
             filter_repo = resolve_repo_id(args.target_repo)
         for path, _repo, text, _state, _kind in _wi_entries.iter_entries(
-            private_notes, WI_PROCESSABLE_STATES, filter_repo, WI_TYPE_UWI
+            private_notes, WI_PROCESSABLE_STATES, filter_repo, WI_TYPE_UWI, archive_states=()
         ):
             if _wi_uwi_scan.answer_label(text) == "unanswered":
                 targets.append(path)
