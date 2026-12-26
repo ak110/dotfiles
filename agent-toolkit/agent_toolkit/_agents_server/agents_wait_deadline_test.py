@@ -76,6 +76,57 @@ def test_agents_wait_contention_uses_derived_deadline_and_preserves_results(
     assert not journal.exists()
 
 
+@pytest.mark.parametrize(
+    ("released_after", "exit_code", "result", "waited"),
+    [(3, "0", "acquired", 3.0), (200, "0", "acquired", 200.0), (None, "8", "expired", 270.0)],
+    ids=["short", "long", "expired"],
+)
+def test_preceding_wait_logs_only_its_start_and_end(
+    monkeypatch: pytest.MonkeyPatch,
+    wait_environment: pathlib.Path,
+    tmp_path: pathlib.Path,
+    released_after: int | None,
+    exit_code: str,
+    result: str,
+    waited: float,
+) -> None:
+    _set_ttl_environment(monkeypatch, {})
+    _write_own_status(wait_environment, [{"session_id": "session-1"}])
+    wait_environment.mkdir(parents=True, exist_ok=True)
+    (wait_environment / "session-1.json").write_text(
+        json.dumps({"status": "completed", "agent_message": "本文"}), encoding="utf-8"
+    )
+    lock_path = _wait_lock_path(tmp_path)
+    lock_path.parent.mkdir(parents=True)
+    log_path = tmp_path / "agents-server.log"
+    clock = [0.0]
+    sizes: list[int] = []
+    with lock_path.open("a+b") as lock_file:
+        agents_wait.acquire_lock(lock_file, blocking=False)
+
+        def advance(seconds: float) -> None:
+            clock[0] += seconds
+            sizes.append(log_path.stat().st_size)
+            if len(sizes) == released_after:
+                release_lock(lock_file)
+
+        monkeypatch.setattr(agents_wait.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(agents_wait.time, "sleep", advance)
+        try:
+            with pytest.raises(SystemExit, match=exit_code):
+                atk.main(["agents", "wait"])
+        finally:
+            if released_after is None:
+                release_lock(lock_file)
+
+    assert len(sizes) == waited
+    assert len(set(sizes)) == 1, "待つ間にログが増えている"
+    lines = [line for line in log_path.read_text(encoding="utf-8").splitlines() if "wait_lock_" in line]
+    assert len(lines) == 2
+    assert "wait_lock_wait_start" in lines[0]
+    assert f"wait_lock_wait_end result={result} waited_seconds={waited:.3f}" in lines[1]
+
+
 @pytest.mark.parametrize("contended", [False, True], ids=["uncontended", "contended"])
 def test_agents_wait_shares_deadline_with_result_wait_and_added_target(
     monkeypatch: pytest.MonkeyPatch,
