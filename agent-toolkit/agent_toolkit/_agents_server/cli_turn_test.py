@@ -5,7 +5,7 @@ import pathlib
 import sys
 from asyncio.subprocess import Process
 from textwrap import indent
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
@@ -320,8 +320,8 @@ if TYPE_CHECKING:
         cli_turn.finalize_turn(session, {"status": "unknown", "agent_message": "", "error": None})  # ty: ignore[invalid-argument-type]
 
 
-def _held_session(manager: CliTurnManager) -> SessionState:
-    session = SessionState(session_id="conv-1", cwd=".", engine=manager.ENGINE, status="completed", turn_seq=1)
+def _held_session(manager: Any, engine: str | None = None) -> SessionState:
+    session = SessionState(session_id="conv-1", cwd=".", engine=engine or manager.ENGINE, status="completed", turn_seq=1)
     session.live_child_session_ids.add("child")
     session.agent_message = "待機中: child"
     cli_turn.hold_for_children(session)
@@ -374,14 +374,14 @@ async def test_failed_followup_restores_the_hold_only_before_the_next_turn(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["agy", "opencode", "codex"])
 @pytest.mark.parametrize("taken_by", ["followup", "interrupt"])
 async def test_auto_resume_leaves_a_turn_changed_while_it_waited(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, taken_by: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, taken_by: str, engine: str
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = manager._backend("agy")
-        assert isinstance(backend, CliTurnManager)
-        session = _held_session(backend)
+        backend = manager._backend(engine)
+        session = _held_session(backend, engine)
         session.cwd = str(tmp_path)
         session.live_child_session_ids.clear()
         session.record_child_completion("child")
@@ -389,7 +389,7 @@ async def test_auto_resume_leaves_a_turn_changed_while_it_waited(
         async def unexpected(*_args: object, **_kwargs: object) -> SessionState:
             raise AssertionError("別の操作が決めた後に自動再開した")
 
-        monkeypatch.setattr(backend, "_start_turn", unexpected)
+        monkeypatch.setattr(backend, "_start_reply_locked" if engine == "codex" else "_start_turn", unexpected)
         async with session.turn_control_lock:
             resume = asyncio.create_task(manager._advance_child_session_wait(session))
             while not session.turn_control_lock._waiters:

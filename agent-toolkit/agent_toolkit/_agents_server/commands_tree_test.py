@@ -141,6 +141,21 @@ def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
     assert normal.endswith("59m58s · running")
 
 
+def test_narrow_tree_drops_usage_before_the_name() -> None:
+    now = datetime.datetime(2026, 9, 13, 1, tzinfo=datetime.UTC)
+    row: session_listing.ListingRow = {
+        "session_id": "a2-11111111-1111-4111-8111-111111111111",
+        "status": "running",
+        "label": "lane-52-exec",
+        "started_at": "2026-09-13T00:00:00+00:00",
+        "result_available": False,
+        **{"context_tokens": 153_500, "context_window": 1_000_000},
+    }
+    narrow, wide = (commands._human_tree([("root-a", [row])], columns=columns, now=now) for columns in (80, 160))
+    assert "lane-52-exec" in narrow and "153.5k" not in narrow
+    assert "lane-52-exec" in wide and "153.5k" in wide
+
+
 def test_human_tree_reports_empty_list() -> None:
     now = datetime.datetime(2026, 9, 13, tzinfo=datetime.UTC)
 

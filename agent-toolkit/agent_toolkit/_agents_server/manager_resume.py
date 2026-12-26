@@ -25,7 +25,7 @@ from agent_toolkit._agents_server import (
     unread_sends,
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
-from agent_toolkit._agents_server.cli_turn import AUTO_RESUME_RESULT, CliTurnManager, HeldResultTakenError
+from agent_toolkit._agents_server.cli_turn import CliTurnManager
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.launch_requests import (
@@ -363,13 +363,13 @@ class ManagerResume(responses.ManagerResponses):
                 await self._advance_claude_child_completion(session, prompt, attempt)
                 return
             try:
-                with AUTO_RESUME_RESULT.set(pending_result):
+                with resume_waits.AUTO_RESUME_RESULT.set(pending_result):
                     delivery = await self._send_with_resources(session, prompt)
                 if delivery.get("delivery") == "reply_failed":
                     if repair_message:
                         session.codex_self_message_repair_consumed = False
                     return
-            except HeldResultTakenError:
+            except resume_waits.HeldResultTakenError:
                 return
             except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
                 session.clear_hold()

@@ -314,11 +314,12 @@ def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.d
         return "\n".join(str(row) for row in rows)
     left_width = max(_display_width(left) for left, _ in session_rows)
     names = {id(session): session_listing.session_name(session) for _, session in session_rows}
-    parts = {id(session): session_listing.status_parts(session, now) for _, session in session_rows}
     available = columns - left_width - _COLUMN_GAP
-    right_width = max(_display_width(right_text) for _, right_text in parts.values())
-
-    shared = available - right_width - 2 * _COLUMN_GAP
+    for with_usage in (True, False):
+        parts = {id(session): session_listing.status_parts(session, now, with_usage=with_usage) for _, session in session_rows}
+        shared = available - max(_display_width(right_text) for _, right_text in parts.values()) - 2 * _COLUMN_GAP
+        if shared >= _MIN_NAME_WIDTH:
+            break
     name_width = min(
         max(_display_width(name) for name in names.values()),
         max(shared - _MIN_DESCRIPTION_WIDTH, min(shared, _MIN_NAME_WIDTH), 0),
@@ -409,9 +410,10 @@ def _show_conversation(
                 data = stream.read()
                 if data:
                     pending += data
-                    complete, _, pending = pending.rpartition(b"\n")
-                    if not follow and not session_record_format.parse_records(pending)[1]:
-                        complete, pending = b"\n".join((complete, pending)), b""
+                    if follow:
+                        complete, _, pending = pending.rpartition(b"\n")
+                    else:
+                        complete, pending = session_record_format.split_unfinished_line(pending)
                     if complete:
                         records, broken = session_record_format.parse_records(complete, history=history)
                         for item in logs_export.text_items(engine, records, path, verbose=verbose, since=since):
