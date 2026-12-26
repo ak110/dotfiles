@@ -48,7 +48,7 @@ def test_expired_area_stops_its_service_and_keeps_others(tmp_path: pathlib.Path)
 
 
 def test_regular_file_named_like_the_service_directory_counts_as_an_update() -> None:
-    area = _area("trial-file", days=8, files={"note.txt": "x", "agent-toolkit/services": "利用者のファイル"})
+    area = _area("trial-file", days=8, files={"note.txt": "x", "agent-toolkit/services": "通常のファイル"})
     os.utime(area / "agent-toolkit/services", (_NOW.timestamp(), _NOW.timestamp()))
 
     result = sweep.sweep_managed_temp(now=_NOW, force=True)

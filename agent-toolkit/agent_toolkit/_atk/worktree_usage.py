@@ -592,7 +592,7 @@ def _ignore_query(worktree: pathlib.Path) -> Generator[Callable[[str], bool]]:
     pipe = subprocess.PIPE
     with (
         tempfile.TemporaryFile() as errors,
-        subprocess.Popen(
+        process_tree.process_scope(
             git_command.command_line(arguments), cwd=worktree, stdin=pipe, stdout=pipe, stderr=errors, bufsize=0
         ) as process,
     ):
@@ -617,7 +617,6 @@ def _ignore_query(worktree: pathlib.Path) -> Generator[Callable[[str], bool]]:
             answer = b""
             while answer.count(b"\0") < 4:
                 if not select.select([stdout], [], [], _GIT_SECONDS)[0]:
-                    process.kill()
                     raise subprocess.TimeoutExpired(process.args, _GIT_SECONDS)
                 if not (chunk := os.read(stdout.fileno(), 65536)):
                     raise failure()
@@ -626,6 +625,8 @@ def _ignore_query(worktree: pathlib.Path) -> Generator[Callable[[str], bool]]:
             return bool(source) and not pattern.startswith(b"!")
 
         yield ignored
+        stdin.close()
+        process.wait(timeout=_GIT_SECONDS)
 
 
 def prepare_unignored(worktree: pathlib.Path) -> None:
