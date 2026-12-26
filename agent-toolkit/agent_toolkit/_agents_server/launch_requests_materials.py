@@ -371,15 +371,23 @@ def prepare_lane_owner_inputs(
 def full_review_head(value: str, cwd: str | None, *, undelivered: str) -> str:
     value = value.strip()
     next_action = f"対象の作業ツリーで`git rev-parse {value or '<対象HEAD>'}`を実行し、`対象HEAD`へ完全OIDを渡して再発行する"
-    result = git_command.run(
-        ["rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}"],
-        cwd=cwd or None,
-        capture_output=True,
-        text=True,
-        timeout=PREFLIGHT_TIMEOUT,
-        check=False,
-    )
-    if not value or result.returncode != 0:
+    if not value:
+        raise LaunchInputError(Check.MISTAKE.explain(f"`対象HEAD`が空です。{undelivered}"), next_action=next_action)
+    try:
+        result = git_command.run(
+            ["rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}"],
+            cwd=cwd or None,
+            capture_output=True,
+            text=True,
+            timeout=PREFLIGHT_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ActionableError(
+            f"`対象HEAD`を解決するGitを実行できない: {value}: {error}。{undelivered}",
+            next_action=f"作業ディレクトリ（{cwd or 'カレントディレクトリ'}）の実在とGitの応答を確かめる。{next_action}",
+        ) from error
+    if result.returncode != 0:
         raise LaunchInputError(
             f"`対象HEAD`を一意なコミットの完全OIDへ解決できない: {value}: {result.stderr.strip()}。{undelivered}",
             next_action=next_action,
