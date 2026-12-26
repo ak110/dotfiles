@@ -272,6 +272,8 @@ def test_a_connection_that_refused_the_handshake_works_after_the_worker_stops(
         host.send("initialize", 2)
         refused = host.receive()
         assert (refused["id"], refused["error"]["code"]) == (2, -32600)
+        with host.door._state:  # noqa: SLF001
+            host.door._state.wait_for(lambda: not host.door._pending)  # noqa: SLF001
         host.pass_idle_limit()
         _wait_ended(first)
         host.send("tools/call", 3, name="list", _meta=envelope)

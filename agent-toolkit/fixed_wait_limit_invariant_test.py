@@ -10,7 +10,7 @@ _GAP = r"(?:\s|#[^\n]*\n)*"
 _LIMIT = rf"{_GAP}(?!None\b)(?:\d|\.\d|_?[A-Z]|[a-z_]*(?:timeout|limit|seconds|delay))"
 _CANDIDATE = re.compile(
     rf"wait_for\s*\(|to_thread\s*\(|fail_after|asyncio\.timeout|timeout\s*={_LIMIT}|\b(?:sleep|wait_for_timeout)\s*\(|"
-    rf"\.\s*(?:wait|join|poll|result)\s*\({_LIMIT}|\.\s*get\s*\({_GAP}(?:True|False)\b|"
+    rf"\.\s*(?:wait|join|poll|result)\s*\({_LIMIT}|\.\s*(?:communicate|acquire)\s*\(|\.\s*get\s*\({_GAP}(?:True|False)\b|"
     rf"(?:monotonic|perf_counter|time)\(\)\s*[-+]|\+\s*[\w.()]{{0,60}}(?:monotonic|perf_counter|time)\(\)"
 )
 _SUBPROCESS_ATTRS = frozenset({"run", "call", "check_call", "check_output"})
@@ -71,7 +71,7 @@ def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
     if attr == "get":
         blocking = bool(node.args) and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, bool)
         return _argument(node, "timeout", 1 if blocking else None), attr
-    return _argument(node, "timeout", 0 if attr in _POSITIONAL_WAIT_ATTRS else None), attr
+    return _argument(node, "timeout", 0 if attr in _POSITIONAL_WAIT_ATTRS else 1), attr
 
 
 def _is_clock(node: ast.AST) -> bool:
@@ -293,6 +293,16 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("def t():\n    assert not event.wait(0.2)\n", []),
         ("async def t():\n    assert await asyncio.to_thread(event.wait, 5)\n", [(2, 5.0)]),
         ("async def t():\n    await asyncio.to_thread(process.wait, timeout=2)\n", [(2, 2.0)]),
+        ("async def t():\n    await asyncio.to_thread(lock.acquire, True, 5)\n", [(2, 5.0)]),
+        ("async def t():\n    await asyncio.to_thread(lock.acquire, timeout=5)\n", [(2, 5.0)]),
+        ("async def t():\n    await asyncio.to_thread(p.communicate, None, 5)\n", [(2, 5.0)]),
+        ("async def t():\n    await asyncio.to_thread(p.communicate, timeout=5)\n", [(2, 5.0)]),
+        ("async def t():\n    await asyncio.to_thread(p.communicate, data)\n", []),
+        ("async def t():\n    assert not await asyncio.to_thread(lock.acquire, True, 5)\n", []),
+        (
+            "async def t():\n    with pytest.raises(subprocess.TimeoutExpired):\n        await asyncio.to_thread(p.communicate, None, 5)\n",
+            [],
+        ),
         ("async def t():\n    await asyncio.to_thread(event.wait)\n", []),
         ("async def t():\n    await asyncio.to_thread(event.wait, 30)\n", []),
         ("async def t():\n    assert not await asyncio.to_thread(event.wait, 0.2)\n", []),
