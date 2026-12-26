@@ -78,6 +78,60 @@ def test_budget_wait_survives_restart_until_a_turn_fits(tmp_path, monkeypatch, b
     assert len(ops.notified) == 1
 
 
+@pytest.mark.parametrize("change", ["cost", "week"])
+@pytest.mark.parametrize("interrupted", [None, "close", "open"])
+def test_outdated_budget_question_is_replaced_by_one_that_resumes(tmp_path, monkeypatch, budget, change, interrupted):
+    ops = FakeOps(tmp_path)
+    questions: dict[str, dict] = {}
+
+    def open_failure(proposal, _title, *, context=None):
+        assert context is not None and not questions
+        questions[proposal] = dict(context["weekly_budget"])
+        return f"{len(ops.notified)}.md"
+
+    monkeypatch.setattr(ops, "open_failure", open_failure)
+    monkeypatch.setattr(ops, "close_failure", lambda proposal, _name: questions.pop(proposal, None))
+    loop, first = _started(tmp_path, ops)
+    ops.quota[first] = dataclasses.replace(_waiting(NOW + 86400), waits=True, limit_type="seven_day")
+    ops.server_start = lambda *_: _no_candidates(("codex", "model", _LIMITED))
+    now = NOW + 10
+    loop.step(now, "gen-1")
+    ((original, question),) = questions.items()
+    assert question["amount"] == 104
+    budget[0] = dataclasses.replace(budget[0], used_usd=89)
+    loop.step(now := now + supervisor_payg.CHECK_SECONDS, "gen-1")
+    budget[0] = dataclasses.replace(budget[0], used_usd=90)
+    loop.step(now := now + supervisor_payg.CHECK_SECONDS, "gen-1")
+    assert list(questions) == [original]
+
+    if change == "cost":
+        budget[0] = dataclasses.replace(budget[0], used_usd=98, budget_usd=104)
+    else:
+        week = budget[0].week_start + datetime.timedelta(days=7)
+        budget[0] = dataclasses.replace(budget[0], used_usd=0, budget_usd=5, week_start=week)
+    if interrupted is not None:
+        with monkeypatch.context() as patch:
+
+            def fail(*_args, **_kwargs):
+                raise OSError("保存できない")
+
+            patch.setattr(ops, f"{interrupted}_failure", fail)
+            loop.step(now := now + supervisor_payg.CHECK_SECONDS, "gen-1")
+        assert len(questions) == (1 if interrupted == "close" else 0)
+        loop = supervisor.Supervisor(loop.directory, ops)
+    loop.step(now := now + supervisor_payg.CHECK_SECONDS, "gen-1")
+    ((replaced, question),) = questions.items()
+    assert replaced != original
+    until = (budget[0].week_start + datetime.timedelta(days=7)).isoformat()
+    assert (question["amount"], question["until"]) == (112 if change == "cost" else 14, until)
+
+    budget[0] = dataclasses.replace(budget[0], budget_usd=question["amount"])
+    ops.server_start = None
+    loop.step(now + supervisor_payg.CHECK_SECONDS, "gen-1")
+    assert loop.state.generation == 2
+    assert loop.state.budget_wait is None and not questions
+
+
 def test_regular_quota_or_missing_credentials_do_not_request_a_budget(tmp_path, monkeypatch, budget):
     ops = FakeOps(tmp_path)
     loop, first = _started(tmp_path, ops)

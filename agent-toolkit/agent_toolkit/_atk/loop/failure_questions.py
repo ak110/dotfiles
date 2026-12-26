@@ -130,7 +130,7 @@ def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> None
             filenames=[name],
             action="adopt",
             target_repo=_repository(),
-            note="操作の失敗が続かなくなったため、確認は不要になりました。",
+            note="操作の失敗が続かなくなったか、新しい依頼に替わったため、確認は不要になりました。",
             now=datetime.datetime.now(datetime.UTC),
             actor_is_agent=True,
         )

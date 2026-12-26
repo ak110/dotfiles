@@ -55,6 +55,18 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
             )
             return
         if change is not None:
+            if wait is not None and (change[0] > wait["amount"] or change[1] != wait["until"]):
+                # 新しい依頼を保存する前に閉じ、途中で落ちても開いている依頼を2件にしない。 pyfltr: allow-comment(判断の理由)
+                try:
+                    ops.close_failure(str(wait["proposal"]), wait.get("uwi"))
+                except (Exception, SystemExit) as error:  # noqa: BLE001
+                    print(
+                        "WARNING process-loop: "
+                        f"週予算の古い承認依頼を終了できない。次の点検で再試行する: {redact_secrets(str(error))}",
+                        flush=True,
+                    )
+                    return
+                wait = None
             if wait is None:
                 print(NOTICE, flush=True)
                 amount, until = change
