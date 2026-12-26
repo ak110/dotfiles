@@ -87,11 +87,11 @@ async def test_stop_local_watchers_releases_observer(tmp_path: pathlib.Path, ind
     root = tmp_path / "plans"
     root.mkdir()
     context = _context(root)
-    plans.start_local_watchers(context)
+    await plans.start_local_watchers_async(context)
     observer = context.state.local_observer
     assert observer is not None
 
-    plans.stop_local_watchers(context)
+    await plans.stop_local_watchers_async(context)
 
     assert context.state.local_observer is None
     assert not observer.is_alive()

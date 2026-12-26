@@ -31,7 +31,7 @@ def _owner(**changes: object) -> lease.Owner:
 
 def _legacy(**changes: object) -> lease.Lease:
     base = lease.Lease(
-        "a" * 32, "here", "lane", delegated=False, process_loop=False, acquired=_NOW, expires=_NOW + lease.LEGACY_TTL
+        "a" * 32, "here", "lane", delegated=False, process_loop=False, acquired=_NOW, expires=_NOW + datetime.timedelta(hours=6)
     )
     return dataclasses.replace(base, **changes)
 

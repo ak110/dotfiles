@@ -358,19 +358,6 @@ def merge(shared: Repositories, local: Repositories, short_names: dict[str, str]
     return result
 
 
-def split(repositories: Repositories) -> tuple[Repositories, Repositories]:
-    shared: Repositories = {}
-    local: Repositories = {}
-    for repo_id, item in repositories.items():
-        if not is_shared_id(repo_id):
-            local[repo_id] = item.copy()
-            continue
-        shared[repo_id] = shared_attributes(item)
-        if item.get("path") or "process_loop" in item:
-            local[repo_id] = host_attributes(item)
-    return shared, local
-
-
 def parse(value: str, *, check_paths: bool = True) -> Repositories:
     repositories: Repositories = {}
     for key, raw in _load_object(value).items():

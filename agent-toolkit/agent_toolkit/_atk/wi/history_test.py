@@ -1,9 +1,10 @@
+import datetime
 import pathlib
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import attachments, history, section_ranges, sync
+from agent_toolkit._atk.wi import attachments, history
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_entry_files import entry_path
 
@@ -11,7 +12,6 @@ leaf_git_commands = git.leaf_git_commands
 pytestmark = pytest.mark.usefixtures("leaf_git_commands")
 _NAME = "20261210-040000-001.md"
 _HEADER = "---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: inbox\n---\n\n"
-_STORAGE = sync.Storage(local_only=True)
 
 
 def _prepare(tmp_path: pathlib.Path, body: str) -> tuple[pathlib.Path, pathlib.Path]:
@@ -22,50 +22,29 @@ def _prepare(tmp_path: pathlib.Path, body: str) -> tuple[pathlib.Path, pathlib.P
     return notes, item
 
 
-def test_migrate_only_reviewed_sections_and_recover(tmp_path: pathlib.Path) -> None:
-    kept = "# 仕様\n\n## 追記: ユーザー補足\n\n対象を維持\n\n## 処理結果\n\n判断\n"
-    current = "## ユーザーコメント\n\n補足\n"
-    notes, item = _prepare(tmp_path, kept + "## 延期\n\n旧方針\n" + current)
-    original = item.read_bytes()
-    sections = section_ranges.sections(original.decode())
-    reviewed = frozenset(s.start for s in sections if s.heading == "延期")
-    assert history.migrate(notes, item, original, reviewed, storage=_STORAGE)
-    assert item.read_bytes() == (_HEADER + kept + current).encode()
-    saved = attachments.read_attachment(notes, _NAME, "history.md")[0].decode()
-    assert "旧方針" in saved and "ユーザー" not in saved
-    assert not history.migrate(notes, item, original, reviewed, storage=_STORAGE)
-    assert not history.migrate(notes, item, item.read_bytes(), frozenset(), storage=_STORAGE)
-    assert git.git_output(notes, "status", "--porcelain") == ""
-    git.run_git(notes, "revert", "--no-edit", "HEAD")
-    assert item.read_bytes() == original and not attachments.paths(notes, item.name)
+def _append(tmp_path: pathlib.Path, item: pathlib.Path, content: str, *options: str) -> None:
+    draft = tmp_path / "append.md"
+    draft.write_text(content, encoding="utf-8")
+    arguments = ["wi", "edit", item.name, "--target-repo", "github.com/example/foo", "--body-file", str(draft), "--append"]
+    with pytest.raises(SystemExit) as result:
+        atk.main([*arguments, *options], home=tmp_path)
+    assert result.value.code == 0
 
 
-def test_migration_skips_reclaimed_or_changed_item(tmp_path: pathlib.Path) -> None:
-    notes, item = _prepare(tmp_path, "# 要求\n\n## 延期\n記録\n")
-    original = item.read_bytes()
-    start = section_ranges.sections(original.decode())[0].start
-    item.write_bytes(original.replace(b"state: inbox", b"state: processing\nowner:\n  id: new"))
-    git.commit_all(notes, "着手")
-    for expected in (original, item.read_bytes()):
-        assert not history.migrate(notes, item, expected, frozenset({start}), storage=_STORAGE)
-    assert not attachments.paths(notes, item.name)
-
-
-def test_history_secret_is_saved_hidden(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_history_secret_is_saved_hidden(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     value = "k7Qz" * 5
-    notes, item = _prepare(tmp_path, f"# 要求\n\n## 延期\nAPI_TOKEN={value}\n")
-    original = item.read_bytes()
-    start = section_ranges.sections(original.decode())[0].start
-    assert history.migrate(notes, item, original, frozenset({start}), storage=_STORAGE)
+    notes, item = _prepare(tmp_path, "# 要求\n")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    _append(tmp_path, item, f"## 延期\nAPI_TOKEN={value}\n")
     saved = attachments.read_attachment(notes, _NAME, "history.md")[0].decode()
     assert value not in saved and "API_TOKEN=[伏せた秘匿値: " in saved
     assert f"秘匿値を伏せて保存した: {_NAME}の経緯" in capsys.readouterr().err
 
 
 def test_history_rolls_back_when_body_write_fails(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    notes, item = _prepare(tmp_path, "# 要求\n\n## 延期\n記録\n")
-    original = item.read_bytes()
-    start = section_ranges.sections(original.decode())[0].start
+    notes, item = _prepare(tmp_path, "# 要求\n")
     write = attachments.atomic_write
 
     def fail(path: pathlib.Path, data: bytes) -> None:
@@ -73,13 +52,17 @@ def test_history_rolls_back_when_body_write_fails(tmp_path: pathlib.Path, monkey
             raise OSError("書込失敗")
         write(path, data)
 
+    def save() -> list[str]:
+        now = datetime.datetime(2026, 12, 10, tzinfo=datetime.UTC)
+        return attachments.write_histories(notes, {item: b"new"}, {_NAME: ["## 延期\n記録\n"]}, now)
+
     with monkeypatch.context() as context:
         context.setattr(attachments, "atomic_write", fail)
         with pytest.raises(OSError, match="書込失敗"):
-            history.migrate(notes, item, original, frozenset({start}), storage=_STORAGE)
+            save()
     assert git.git_output(notes, "status", "--porcelain") == ""
     assert not attachments.paths(notes, item.name)
-    assert history.migrate(notes, item, original, frozenset({start}), storage=_STORAGE)
+    assert len(save()) == 2
 
 
 def test_append_archives_history_and_shows_it_on_request(
@@ -88,30 +71,9 @@ def test_append_archives_history_and_shows_it_on_request(
     notes, item = _prepare(tmp_path, "# 要求\n\n## 処理結果\n\n判断\n")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("AI_AGENT", "1")
-    draft = tmp_path / "append.md"
-
-    def append(content: str, *options: str) -> None:
-        draft.write_text(content, encoding="utf-8")
-        with pytest.raises(SystemExit) as result:
-            atk.main(
-                [
-                    "wi",
-                    "edit",
-                    item.name,
-                    "--target-repo",
-                    "github.com/example/foo",
-                    "--body-file",
-                    str(draft),
-                    "--append",
-                    *options,
-                ],
-                home=tmp_path,
-            )
-        assert result.value.code == 0
-
-    append("## 経緯: 試行\n失敗\n", "--dry-run")
+    _append(tmp_path, item, "## 経緯: 試行\n失敗\n", "--dry-run")
     assert not attachments.paths(notes, item.name)
-    append("## 経緯\n前提\n\n## 経緯: 試行\n失敗\n")
+    _append(tmp_path, item, "## 経緯\n前提\n\n## 経緯: 試行\n失敗\n")
     capsys.readouterr()
     for options in ([], ["--history"]):
         with pytest.raises(SystemExit) as result:
@@ -133,7 +95,6 @@ def test_requirements_remain_in_body_with_mixed_history(heading: str) -> None:
     current = f"## 経緯: 仕様\n\n### {heading}（追加）\n\n追加分\n"
     past = "## 経緯: 実測\n\n旧測定\n"
     assert history.split(current + past) == (current, [past])
-    assert history.split(current, reviewed=frozenset({0})) == (current, [])
 
 
 @pytest.mark.parametrize(
@@ -156,12 +117,7 @@ def test_appended_requirements_stay_in_shown_body(
         f"## {history.RELEASE_HEADING}\n\n理由C\n",
         "## 経緯: 試行\n\n理由D\n",
     ]
-    draft = tmp_path / "append.md"
-    draft.write_text(appended + "\n" + "\n".join(archived), encoding="utf-8")
-    edit = ["wi", "edit", item.name, "--target-repo", "github.com/example/foo", "--body-file", str(draft), "--append"]
-    with pytest.raises(SystemExit) as result:
-        atk.main(edit, home=tmp_path)
-    assert result.value.code == 0
+    _append(tmp_path, item, appended + "\n" + "\n".join(archived))
     capsys.readouterr()
     with pytest.raises(SystemExit) as result:
         atk.main(["wi", "show", item.name, "--skip-pull"], home=tmp_path)

@@ -149,7 +149,7 @@ async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Pa
     (tmp_path / "state").mkdir()
     context = _context(tmp_path, state_dir=tmp_path / "state")
     (tmp_path / "claude" / "projects").mkdir(parents=True)
-    sessions.start_local_watch(context)
+    await sessions.start_local_watch_async(context)
     queue = await sessions.subscribe(context.state)
     try:
         path = _write(tmp_path / "claude" / "projects" / "repo" / "new.jsonl", [{"type": "user", "message": {"content": "a"}}])
@@ -165,5 +165,5 @@ async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Pa
         assert message == {"type": "record", "host": "local-host", "engine": "claude", "path": str(path)}
     finally:
         await sessions.unsubscribe(context.state, queue)
-        sessions.stop_local_watch(context)
+        await sessions.stop_local_watch_async(context)
     assert context.state.record_watch is None

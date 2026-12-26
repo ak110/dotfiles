@@ -15,7 +15,7 @@ _SUPERVISOR = "supervisor-session"
 def _notes(tmp_path: pathlib.Path) -> tuple[pathlib.Path, lease.Lease]:
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
-    held = lease.Lease("a" * 32, lease.host_name(), _SUPERVISOR, False, True, _NOW, _NOW + lease.LEGACY_TTL)
+    held = lease.Lease("a" * 32, lease.host_name(), _SUPERVISOR, False, True, _NOW, _NOW + datetime.timedelta(hours=6))
     path = notes / "2026" / "12" / _NAME
     path.parent.mkdir(parents=True)
     data = {
@@ -46,7 +46,7 @@ def test_supervisor_check_moves_its_legacy_lease_to_an_owner_that_outlives_the_o
     assert git_repository.git_output(notes, "log", "-1", "--format=%s") == "chore: update 1 processing owner(s)"
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(notes, "rev-parse", "@{u}")
 
-    later = _NOW + 2 * lease.LEGACY_TTL
+    later = _NOW + datetime.timedelta(hours=12)
     assert leases.reconcile(_SUPERVISOR, later, notes) == lease.Result()
     orchestrator = dataclasses.replace(lease.observer({}), sessions=frozenset({"orchestrator"}))
     assert lease.reconcile(notes, now=later, observer=orchestrator) == lease.Result()

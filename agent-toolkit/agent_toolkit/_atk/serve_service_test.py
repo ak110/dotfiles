@@ -22,7 +22,7 @@ _CONFIG = serve_config.ServeConfig("127.0.0.1", 28766)
 @pytest.mark.parametrize("saved", ["false", "true"])
 def test_the_former_setting_name_keeps_its_value(monkeypatch: pytest.MonkeyPatch, saved: str) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", raising=False)
-    path = config.process_loop_configuration_path()
+    path = config_settings.config_file_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"serve_installed": saved, "serve_port": "28999"}), encoding="utf-8")
 
@@ -35,7 +35,7 @@ def test_the_former_setting_name_keeps_its_value(monkeypatch: pytest.MonkeyPatch
 
 
 def test_the_new_name_wins_over_the_former_one() -> None:
-    path = config.process_loop_configuration_path()
+    path = config_settings.config_file_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"serve_service": "true", "serve_installed": "false"}), encoding="utf-8")
     assert config_settings.load_config()["serve_service"] == "true"

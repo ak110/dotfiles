@@ -95,7 +95,6 @@ __all__ = [
     "OPENINGS",
     "OPEN_STATES",
     "REPLACES_ENV",
-    "REPORTS",
     "REQUESTS",
     "RETENTION",
     "RUN_ENV",
@@ -191,7 +190,6 @@ GIVE_WAY_SECONDS = 30.0
 FRESH_RUN = "fresh-"
 
 REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close", "effort")
-REPORTS: tuple[Kind, ...] = ("result", "notice")
 REFUSAL_PREFIX = "refused:"
 
 

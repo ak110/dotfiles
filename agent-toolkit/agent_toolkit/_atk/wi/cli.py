@@ -414,7 +414,6 @@ def dispatch(
         or sub in {"edit", "answer"}
         and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
     ) and not getattr(args, "dry_run", False)
-    _atk_git_sync.reset_sync_attempt()
     try:
         with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts():
             exit_code = commands[sub]() or 0

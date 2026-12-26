@@ -260,8 +260,4 @@ class AntigravityManager(CliTurnManager):
             await self._notify_waiters()
 
 
-def check_dependencies() -> None:
-    AntigravityManager.build_command("", None, None, None)
-
-
-__all__ = ["AntigravityManager", "SessionOwnerGoneError", "check_dependencies", "decode_event"]
+__all__ = ["AntigravityManager", "SessionOwnerGoneError", "decode_event"]

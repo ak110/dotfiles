@@ -479,15 +479,6 @@ async def render_file_html(context: PlansContext, host: str, source_id: str, rel
     return await plan_links_html(context, host, source_id, rel) + rendered
 
 
-def start_local_watchers(context: PlansContext) -> None:
-    """実在するルートだけをウォッチドッグへ登録する。
-    private-notesを解決できなかった場合のルートのように、実体を持たないルートを`schedule`へ渡すと監視の起動自体が失敗する
-    ためである。 pyfltr: allow-comment(外部制約)
-    """
-    context.state.loop = asyncio.get_running_loop()
-    context.state.local_observer = _start_local_observer(context)
-
-
 def _start_local_observer(context: PlansContext) -> watchdog.observers.api.BaseObserver | None:
     specs = [spec for spec in context.roots if spec.path.is_dir()]
     if not specs:
@@ -532,16 +523,6 @@ def _stop_local_observer(observer: watchdog.observers.api.BaseObserver) -> None:
         raise errors[0]
     if errors:
         raise BaseExceptionGroup("ローカル計画監視の停止に失敗した", errors)
-
-
-def stop_local_watchers(context: PlansContext) -> None:
-    context.state.loop = None
-    context.local_scans.watch(())
-    observer = context.state.local_observer
-    if observer is None:
-        return
-    _stop_local_observer(observer)
-    context.state.local_observer = None
 
 
 def start_remote_watchers(context: PlansContext) -> None:
