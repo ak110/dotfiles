@@ -5,7 +5,7 @@ import {EDIT_CONFLICT_RECOVERY, detailRead, failureKey, reloadOpenDetailFromExte
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
-  answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, commentDraft, decisionDraft, editDraftSaved,
+  answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, editDraftSaved,
   offerCommentDraft, offerDecisionDraft
 } from "./wi_drafts.js";
 import {api, clearDetailInputFailure, detailFailureMessage, reportFailure, setFieldError, setTextMessage} from "./wi_feedback.js";

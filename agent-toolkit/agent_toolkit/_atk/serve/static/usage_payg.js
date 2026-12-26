@@ -31,16 +31,6 @@ function setRate(value) {
   if (value) rateExpiry = setTimeout(renderPayg, Math.max(0, value.expiresAt - Date.now()));
 }
 
-function amount(value) {
-  return Number.isFinite(value) ? formatUsd(value) : "—";
-}
-
-function budgetText(value) {
-  if (value === "unlimited") return "無制限";
-  if (typeof value !== "string" || !value.trim() || !Number.isFinite(Number(value))) return "—";
-  return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value));
-}
-
 function unknownSpend(budget) {
   return budget.usage_state === "unknown" || (budget.used_usd === 0 && !["zero", "positive"].includes(budget.usage_state));
 }

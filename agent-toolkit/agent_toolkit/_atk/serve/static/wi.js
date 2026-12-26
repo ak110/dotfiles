@@ -5,7 +5,7 @@ import {
   showKeptList, syncNotificationButton
 } from "./wi_list.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, bindSearchScopeTooltip, connectEvents, diagnostic, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
+  beginOperation, bindSearchScopeTooltip, connectEvents, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {

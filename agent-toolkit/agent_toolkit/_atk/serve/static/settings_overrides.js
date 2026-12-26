@@ -3,7 +3,7 @@ import {confirmAction} from "./confirm_dialog.js";
 import {createDraftOffer, draftInField, focusRestored, hasRestorableValues, leaveField, readDraft, restoreValues, storeValues} from "./drafts.js";
 import {button, control, createRowSummary, element, hostLabel, onItemClose, setValue} from "./settings_parts.js";
 
-export function createOverrideSections({sections, temporaries, data, ready, getState, actions}) {
+export function createOverrideSections({sections, temporaries, data, ready, actions}) {
   function renderTemporary(host) {
     const group = sections.get("temporary");
     let block = temporaries.get(host);
