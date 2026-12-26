@@ -127,12 +127,8 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
 
         tasks = [*sessions_context.state.tasks, *plans_context.state.remote_tasks]
         current_state.request_shutdown()
-        for _ in range(500):
-            if not sessions_context.state.tasks and not plans_context.state.remote_tasks:
-                break
+        while sessions_context.state.tasks or plans_context.state.remote_tasks:
             await asyncio.sleep(0.01)
-        assert not sessions_context.state.tasks
-        assert not plans_context.state.remote_tasks
         count = len(started)
         assert all(task.done() for task in tasks)
 

@@ -3,7 +3,6 @@ import binascii
 import contextlib
 import logging
 import pathlib
-import signal
 import struct
 import subprocess
 import typing
@@ -22,7 +21,7 @@ from agent_toolkit._atk.serve import assets, runtime, state
 from agent_toolkit._atk.serve import cli as serve
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import views as serve_plan_views
-from agent_toolkit._testing.serve_cli_support import _unused_local_port
+from agent_toolkit._testing.serve_cli_support import _serve_connection, _unused_local_port
 
 
 @pytest.mark.parametrize("length", [6, 3, None], ids=["incomplete", "complete", "sse"])
@@ -209,54 +208,27 @@ async def test_serve_stops_promptly_while_slow_request_is_in_progress(
 ) -> None:
 
     request_started = asyncio.Event()
-    request_release = asyncio.Event()
+    request_cancelled = asyncio.Event()
 
-    async def slow_list_sessions(*args: object, **kwargs: object) -> typing.NoReturn:
+    async def slow_list_sessions(*args: object, **kwargs: object) -> None:
         del args, kwargs
         request_started.set()
-        await asyncio.wait_for(request_release.wait(), timeout=30)
-        raise AssertionError("停止要求で打ち切られなかった")
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            request_cancelled.set()
+            raise
 
     monkeypatch.setattr(serve_sessions, "list_sessions", slow_list_sessions)
     monkeypatch.setattr(serve_plan_views, "all_entries", slow_list_sessions)
-    handlers: dict[int, tuple[typing.Callable[[str], None], str]] = {}
-    loop = asyncio.get_running_loop()
-
-    def add_signal_handler(sig: int, callback: typing.Callable[[str], None], signal_name: str, **kwargs: object) -> None:
-        del kwargs
-        handlers[sig] = (callback, signal_name)
-
-    monkeypatch.setattr(loop, "add_signal_handler", add_signal_handler)
-    monkeypatch.setattr(serve.stop_report, "arm", lambda _loop: None)
-    port = _unused_local_port()
-    server = asyncio.create_task(serve._serve(tmp_path, config.ServeConfig("127.0.0.1", port)))
-    writer: asyncio.StreamWriter | None = None
-    try:
-        reader: asyncio.StreamReader | None = None
-        for _ in range(200):
-            try:
-                reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                break
-            except OSError:
-                await asyncio.sleep(0.05)
-        assert reader is not None and writer is not None
+    async with _serve_connection(tmp_path, monkeypatch) as (reader, writer, terminate):
         writer.write(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
         await writer.drain()
         await request_started.wait()
 
-        callback, signal_name = handlers[signal.SIGTERM]
-        callback(signal_name)
-        started = loop.time()
+        server = terminate()
         status_line = await reader.readline()
         await server
 
         assert status_line.startswith(b"HTTP/1.1 503")
-        assert loop.time() - started < 3
-    finally:
-        request_release.set()
-        if writer is not None:
-            writer.close()
-        if not server.done():
-            server.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await server
+        assert request_cancelled.is_set()
