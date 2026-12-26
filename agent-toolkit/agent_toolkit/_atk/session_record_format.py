@@ -454,6 +454,11 @@ def parse_records(
     return records, record_rows.lost(skipped)
 
 
+def split_unfinished_line(data: bytes) -> tuple[bytes, bytes]:
+    complete, _, last = data.rpartition(b"\n")
+    return (complete, last) if parse_records(last)[1] else (data, b"")
+
+
 def is_subagent_record(path: pathlib.Path) -> bool:
     return path.parent.name == _record_paths.SUBAGENT_DIRECTORY
 

@@ -186,7 +186,7 @@ def _missing(item: str, detail: str | None = None) -> int:
         print(reason, file=sys.stderr)
         _next_action.record_failure(summary, next_action="保存先の詳細にある次の操作を確認する")
     else:
-        _next_action.report_failure(reason, preview_reason=summary, next_action=_MISSING_NEXT_ACTIONS[item])
+        _next_action.report_unprefixed_failure(reason, preview_reason=summary, next_action=_MISSING_NEXT_ACTIONS[item])
     return 2
 
 

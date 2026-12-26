@@ -1,3 +1,4 @@
+import itertools
 import os
 import re
 import subprocess
@@ -232,6 +233,22 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
         assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
 
 
+def test_every_junit_xml_is_annotated_on_failure() -> None:
+    found: set[str] = set()
+    for path in sorted((REPO_ROOT / ".github").rglob("*.y*ml")):
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        holders = [document["runs"]] if "runs" in document else list(document.get("jobs", {}).values())
+        for holder in holders:
+            steps = holder.get("steps", [])
+            for step, following in itertools.pairwise([*steps, {}]):
+                if "--junitxml" not in step.get("run", ""):
+                    continue
+                found.add(path.name if path.name != "action.yml" else path.parent.name)
+                assert "scripts/ci_annotations.py junit" in following.get("run", ""), path
+                assert f"failure() && steps.{step['id']}.outcome == 'failure'" in following["if"], path
+    assert found == {"common-checks.yaml", "ci-test-linux", "ci-test-windows", "ci-browser-e2e"}
+
+
 def test_root_pytest_uses_job_local_memory_for_dependencies(workflow_data: dict[str, object]) -> None:
     root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
     mount = str(workflow_mapping(root["container"])["options"])
@@ -266,7 +283,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert e2e["with"] == {"shard": "${{ matrix.shard }}"}
     names = [step.get("name") for step in steps]
     pytest_index = names.index("ブラウザーE2E")
-    pytest_step, failure, upload = steps[pytest_index : pytest_index + 3]
+    pytest_step, _, failure, upload = steps[pytest_index : pytest_index + 4]
     assert pytest_step["id"] == "pytest"
     assert pytest_step["env"] == {"TEST_SHARD": "${{ inputs.shard }}", "PYTEST_REPORT_FAILURES_IMMEDIATELY": "1"}
     assert "continue-on-error" not in pytest_step
@@ -298,7 +315,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
         "path": "${{ steps.pytest.outputs.junit }}",
         "if-no-files-found": "ignore",
     }
-    summary = steps[pytest_index + 3]
+    summary = steps[pytest_index + 4]
     assert summary["continue-on-error"] == "true"
     assert summary["if"] == "${{ !cancelled() }}"
     values = workflow_mapping(summary["env"])

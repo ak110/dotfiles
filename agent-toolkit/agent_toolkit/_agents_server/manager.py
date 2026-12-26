@@ -57,7 +57,11 @@ class AgentsServerManager(manager_send.ManagerSend):
             await self._advance_child_session_wait(session)
 
     async def _await_start_outcome(self, session: SessionState, timeout: float | None = None) -> None:
-        await super()._await_start_outcome(session, START_AVAILABILITY_TIMEOUT if timeout is None else timeout)
+        if timeout is None:
+            timeout = START_AVAILABILITY_TIMEOUT
+            if session.engine == "agy":
+                timeout = min(timeout, state.AGY_START_AVAILABILITY_TIMEOUT)
+        await super()._await_start_outcome(session, timeout)
 
     async def _kill_result_response_async(self, session: SessionState, *, kill_requested: bool) -> manager_types.Kill:
         response: dict[str, Any] = await self._result_response_async(session, include_progress=False)

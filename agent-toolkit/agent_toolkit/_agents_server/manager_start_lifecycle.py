@@ -13,6 +13,7 @@ from typing import Protocol
 from agent_toolkit._agents_server import (
     backends,
     engine_availability,
+    gemini,
     launch_models,
     launch_requests,
     manager_resume,
@@ -82,6 +83,20 @@ def _covered_by_subscription(candidates: list[ModelCandidate]) -> list[ModelCand
         "claude", lambda: claude_usage_refresh.refresh_claude(claude_connection.configured_connection("subscription"), None)
     )
     return covered()
+
+
+_WRITE_NEXT_ACTION = "別のモデルを起動せず、自分で文章を仕上げて、その理由を報告に残す"
+
+
+def write_unavailable() -> bool:
+    if (limit := connection_limit.current()) is None:
+        return False
+    try:
+        candidates = _atk_config.parse_unresolved_model_candidates("write", launch_kind="write")
+    except ValueError:
+        return False
+    matching = [candidate for candidate in candidates if candidate[0] == limit.engine]
+    return not (_covered_by_subscription(matching) if matching and limit.kind == "subscription" else matching)
 
 
 def _selects_configured_candidates(model_type: str, phase: str | None, launch_kind: LaunchKind) -> bool:
@@ -311,14 +326,16 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             if not candidates:
                 raise ActionableError(
                     Check.AUTHORITY.explain(f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。"),
-                    next_action=f"{limit.engine} のモデル候補を指定する",
+                    next_action=_WRITE_NEXT_ACTION if model_type == "write" else f"{limit.engine} のモデル候補を指定する",
                 )
             if limit.kind == "subscription":
                 covered = await run_file_operation(_covered_by_subscription, candidates)
                 if not covered:
                     raise ActionableError(
                         Check.AUTHORITY.explain("サブスクリプションの枠で使えると確認できたモデルの候補がありません。"),
-                        next_action="`atk config usage --refresh`で枠を取り直すか、枠に含まれるモデルの候補を指定する",
+                        next_action=_WRITE_NEXT_ACTION
+                        if model_type == "write"
+                        else "`atk config usage --refresh`で枠を取り直すか、枠に含まれるモデルの候補を指定する",
                     )
                 candidates = covered
         preferred = candidates[0] if candidates else None
@@ -424,6 +441,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             and candidate != last_candidate
             and reason is not None
             and not candidate_exclusions.recovers_by_record(predecessor.engine, reason)
+            and not gemini.credits_depleted(predecessor.gemini_connection, reason)
             else {}
         )
         prepare = (
@@ -563,11 +581,14 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         """
         if self._start_outcome_observed(session):
             return
+        now = asyncio.get_running_loop().time()
+        if session.start_outcome_deadline is None:
+            session.start_outcome_deadline = now + timeout
         with contextlib.suppress(TimeoutError):
             async with self._condition:
                 await asyncio.wait_for(
                     self._condition.wait_for(lambda: self._start_outcome_observed(session)),
-                    timeout=timeout,
+                    timeout=max(0.0, session.start_outcome_deadline - now),
                 )
 
     @staticmethod

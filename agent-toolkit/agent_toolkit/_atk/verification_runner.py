@@ -67,7 +67,7 @@ def main() -> int:
     options = parser.parse_args()
     executable = shutil.which("uv")
     if executable is None:
-        next_action.report_failure("uvが見つからない", next_action="uvを導入し、同じ検証を実行してください。")
+        next_action.report_unprefixed_failure("uvが見つからない", next_action="uvを導入し、同じ検証を実行してください。")
         return 127
     launcher = ["run", "--frozen"] if options.launcher == "uv-run" else ["tool", "run", "--from", "pyfltr2"]
     command = [executable, *launcher, "pyfltr", options.mode]
