@@ -51,12 +51,14 @@ runs:
         UV_PYTHON: '3.15'
       run: |
         junit="$RUNNER_TEMP/linux-vm-junit.xml"
-        echo "junit=$junit" >> "$GITHUB_OUTPUT"
+        code=0
         bash scripts/ci_linux_phase.sh vm-tests 5m \
-          uv run --all-groups --all-extras pytest -v -m linux_vm --maxfail=0 --junitxml="$junit"
+          uv run --all-groups --all-extras pytest -v -m linux_vm --maxfail=0 --junitxml="$junit" || code=$?
+        if [[ -f "$junit" ]]; then echo "junit=$junit" >> "$GITHUB_OUTPUT"; fi
+        exit "$code"
       shell: bash
     - name: 失敗した試験を注釈に出す
-      if: ${{ failure() && steps.vm-tests.outcome == 'failure' }}
+      if: ${{ failure() && steps.vm-tests.outcome == 'failure' && steps.vm-tests.outputs.junit != '' }}
       working-directory: ${{ github.workspace }}/dotfiles
       env:
         JUNIT: ${{ steps.vm-tests.outputs.junit }}

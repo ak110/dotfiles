@@ -1,19 +1,21 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from agent_toolkit import perf_regression_test
 
 from _test_helpers import (
-    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがフィクスチャとして収集する。
-)
-from _test_helpers import (
+    REPO_ROOT,
     expanded_workflow_steps,
     workflow_jobs,
     workflow_mapping,
     workflow_step_source,
+)
+from _test_helpers import (
+    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがフィクスチャとして収集する。
 )
 
 
@@ -227,3 +229,72 @@ def test_windows_mozilla_step_disables_only_mozilla_tasks(
     for line in expected_lines:
         assert line in lines
     assert unexpected not in result.stdout
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
+def test_windows_diagnostic_artifact_redacts_home_and_service_logs(
+    workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
+    collection = next(step for step in steps if step.get("shell") == "pwsh" and "ci_copy_diagnostic.py" in str(step.get("run")))
+    _, upload = _windows_step(steps, "Windowsの伏字化した診断ログの保存")
+    destination = tmp_path / str(workflow_mapping(upload["with"])["path"]).removeprefix("${{ runner.temp }}/")
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("RUNNER_OS", "Windows")
+    monkeypatch.setenv("GITHUB_ACTION_PATH", str(REPO_ROOT / ".github/actions/upload-diagnostic-logs"))
+    monkeypatch.setenv("UV_PYTHON", sys.executable)
+    logs = ["install.log", "services/agents-server-1/stderr.log.1"]
+    for log in logs:
+        source = tmp_path / "local/agent-toolkit" / log
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("token=example-install-value", encoding="utf-8")
+    result = subprocess.run(["pwsh", "-NoProfile", "-Command", str(collection["run"])], capture_output=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    for log in logs:
+        saved = (destination / log).read_text(encoding="utf-8")
+        assert "example-install-value" not in saved and "[REDACTED]" in saved
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
+@pytest.mark.parametrize("generated", [False, True])
+def test_windows_failed_pytest_publishes_only_generated_junit(
+    workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, generated: bool
+) -> None:
+    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
+    _, step = _windows_step(steps, "Windows境界テスト")
+    _, upload = _windows_step(steps, "Windows境界テストのJUnit XMLを保存")
+    assert upload["if"] == "${{ !cancelled() && steps.pytest.outputs.name != '' }}"
+    output = tmp_path / "output"
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("TEST_SHARD", "1/2")
+    name = "pytest-windows-junit-1-of-2"
+    if generated:
+        (tmp_path / f"{name}.xml").touch()
+    script = tmp_path / "test.ps1"
+    script.write_text("function uv { $global:LASTEXITCODE = 7 }\n" + str(step["run"]), encoding="utf-8")
+    result = subprocess.run(["pwsh", "-NoProfile", "-File", script], capture_output=True, check=False)
+    assert result.returncode == 7, result.stderr
+    if generated:
+        assert output.read_text(encoding="utf-8").strip() == f"name={name}"
+    else:
+        assert not output.exists()
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
+def test_windows_install_stops_before_reading_config(
+    workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-install"]))
+    _, step = _windows_step(steps, "install.ps1から初回導入とバックアップを検証")
+    for key in ("USERPROFILE", "DOTFILES_DIR", "LOCALAPPDATA"):
+        monkeypatch.setenv(key, str(tmp_path))
+    (tmp_path / "install.ps1").write_text("exit 27", encoding="utf-8")
+    script = tmp_path / "step.ps1"
+    script.write_text(str(step["run"]), encoding="utf-8")
+    result = subprocess.run(["pwsh", "-NoProfile", "-File", script], capture_output=True, check=False)
+    assert result.returncode == 27, result.stderr

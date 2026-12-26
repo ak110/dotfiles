@@ -1,17 +1,17 @@
-"""ロックを待ち切れなかった時などの、ロックの外で終わる更新は、`write_finish`がほかの更新の実行中の記録を残すことで、動
-いている側の結果を消さない。
-`libexec/update_dotfiles.py`はPEP 723スクリプトとして`--no-project`で起動され、リポジトリ直下を`sys.path`へ加えて
-`pytools._internal`から本モジュールを読み込む。
-そのスクリプトの依存（`filelock`・`platformdirs`・`psutil`）だけで動くよう、本モジュールでは標準ライブラリ、
-`platformdirs`、標準ライブラリだけで動くリポジトリ内の診断抜粋を使う。 pyfltr: allow-comment(判断の理由)
+"""更新のロック外で終わる処理もあるため、同期報告の読み書きを別に直列化し、別の更新の実行中記録を保護する。
+`libexec/update_dotfiles.py`はPEP 723スクリプトとして`--no-project`で起動するため、
+依存はそのスクリプトで使える`filelock`・`platformdirs`と標準ライブラリに限る。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
 import datetime
+import functools
 import json
 import pathlib
+from collections.abc import Callable
 from typing import Literal, TypedDict
 
+import filelock
 import platformdirs
 from agent_toolkit._common import json_file
 from agent_toolkit._common.atomic_file import atomic_write
@@ -51,11 +51,23 @@ def read() -> dict[str, object]:
     return json_file.read_object(REPORT_PATH) or {}
 
 
+def _serialized[**P](write: Callable[P, None]) -> Callable[P, None]:
+    @functools.wraps(write)
+    def save(*args: P.args, **kwargs: P.kwargs) -> None:
+        with (
+            contextlib.suppress(OSError),
+            filelock.FileLock(REPORT_PATH.with_suffix(".lock"), timeout=5, preserve_lock_file=True),
+        ):
+            write(*args, **kwargs)
+
+    return save
+
+
 def _write(payload: dict[str, object]) -> None:
-    with contextlib.suppress(OSError):
-        atomic_write(REPORT_PATH, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    atomic_write(REPORT_PATH, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
+@_serialized
 def write_start(run_id: str, started_at: str) -> None:
     _write(
         {
@@ -72,6 +84,7 @@ def write_start(run_id: str, started_at: str) -> None:
     )
 
 
+@_serialized
 def write_finish(
     run_id: str,
     *,
@@ -103,8 +116,11 @@ def write_finish(
     _write(payload)
 
 
+@_serialized
 def write_post_apply(run_id: str, post_apply: PostApplyReport) -> None:
     current = read()
+    if current.get("run_id") != run_id and current.get("status") == "running":
+        return
     payload = current if current.get("run_id") == run_id else {"schema": SCHEMA, "run_id": run_id}
     payload["post_apply"] = post_apply
     _write(payload)

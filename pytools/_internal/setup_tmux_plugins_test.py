@@ -93,14 +93,17 @@ def test_skips_when_git_dir_missing(branch_env: tuple[Path, list[list[str]]]) ->
 def test_returns_false_when_subprocess_fails(
     branch_env: tuple[Path, list[list[str]]],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     _, calls = branch_env
 
-    def fake_run(cmd: list[str], **_kwargs: object) -> None:
+    def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, "details", "fatal")
 
     monkeypatch.setattr(common, "run_subprocess", fake_run)
     assert setup_tmux_plugins.run().changed is False
+    assert "stderr: fatal / stdout: details" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -178,6 +181,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
     monkeypatch.delenv("DOTFILES_TMUX_PLUGIN_ORIGIN_BASE", raising=False)
     monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
     assert setup_tmux_plugins.run().changed
+    assert not setup_tmux_plugins.run().changed
     assert git_output(dest, "rev-parse", "HEAD") == first
     assert git_output(dest, "remote", "get-url", "origin") == origin
     (remote / "plugin").write_text("new\n", encoding="utf-8")

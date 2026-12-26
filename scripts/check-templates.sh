@@ -53,11 +53,11 @@ for file in "$@"; do
         ;;
     *.ps1.tmpl)
         if command -v pwsh >/dev/null 2>&1; then
-            if ! pwsh -NoProfile -NonInteractive -Command "
+            if ! RENDERED_TEMPLATE="$rendered" pwsh -NoProfile -NonInteractive -Command "
                     \$ErrorActionPreference = 'Stop'
                     \$tokens = \$null
                     \$errors = \$null
-                    [System.Management.Automation.Language.Parser]::ParseFile('$rendered', [ref]\$tokens, [ref]\$errors) | Out-Null
+                    [System.Management.Automation.Language.Parser]::ParseFile(\$env:RENDERED_TEMPLATE, [ref]\$tokens, [ref]\$errors) | Out-Null
                     if (\$errors) {
                         \$errors | ForEach-Object { Write-Error \$_.Message }
                         exit 1

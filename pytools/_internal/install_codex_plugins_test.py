@@ -625,3 +625,26 @@ def test_plugin_add_failure_guides_to_existing_diagnostic(
         record.getMessage().lstrip().startswith("codex: ") and "plugin add agent-toolkit@ak110-dotfiles" in record.getMessage()
         for record in caplog.records
     )
+
+
+def test_wrapper_replaces_old_file_without_overwriting_it(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = install_codex_plugins._hook_bin() / "atk-hook"
+    wrapper.write_bytes(b"old")
+    old = wrapper.with_suffix(".old")
+    old.hardlink_to(wrapper)
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
+    assert install_codex_plugins.run().changed
+    assert old.read_bytes() == b"old"
+    assert wrapper.read_bytes() == (plugin_env / "agent-toolkit/scripts/atk-hook").read_bytes()
+    if sys.platform != "win32":
+        assert wrapper.stat().st_mode & 0o777 == 0o755
+
+
+def test_failed_wrapper_write_keeps_previous_version(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = install_codex_plugins._hook_bin() / "atk-hook"
+    wrapper.write_bytes(b"old")
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
+    monkeypatch.setattr(common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
+    with pytest.raises(OSError, match="atk-hook"):
+        install_codex_plugins.run()
+    assert wrapper.read_bytes() == b"old"

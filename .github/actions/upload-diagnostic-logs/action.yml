@@ -3,8 +3,6 @@ description: agent-toolkitの状態領域にある診断ログをartifactへ保�
 # 管理サービスの標準エラーとupdate-dotfilesの永続ログはランナーの破棄とともに消え、
 # ジョブ出力が示す診断ファイルを後から読めないため、失敗したジョブの原因調査用に保存する。
 # 対象はCIのホームの状態領域と、更新検証（check_update_dotfiles_upgrade.py）がrunner.tempに作る検証ホームの状態領域である。
-# Windowsではホーム（C:）とrunner.temp（D:）のドライブが異なり、upload-artifactは1回の保存で複数ドライブの
-# パターンを扱えない（共通の親を求められず失敗する）ため、保存元ごとにステップを分ける。
 # pytestなどログを作る前の工程で失敗した場合は対象が無いため、警告を出さずに終える。
 runs:
   using: composite
@@ -46,18 +44,7 @@ runs:
         include-hidden-files: true
         if-no-files-found: ignore
         retention-days: 7
-    - name: 診断ログの保存 (Windows)
-      if: runner.os == 'Windows'
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: diagnostic-logs-${{ github.job }}-${{ github.run_attempt }}
-        path: |
-          ~/AppData/Local/agent-toolkit/*.log*
-          ~/AppData/Local/agent-toolkit/services/agents-server*/*
-        include-hidden-files: true
-        if-no-files-found: ignore
-        retention-days: 7
-    - name: 更新検証homeの診断ログを伏字化して収集
+    - name: Windowsのホームと更新検証homeの診断ログを伏字化して収集
       if: always()
       shell: pwsh
       run: |
@@ -73,27 +60,34 @@ runs:
           }
         }
 
+        function Copy-DiagnosticState($state, $target) {
+          if (-not (Test-Path -LiteralPath $state -PathType Container)) { return }
+          foreach ($file in Get-ChildItem -LiteralPath $state -File -Filter '*.log*' -Force) {
+            Copy-DiagnosticFile $file.FullName $target
+          }
+          $report = Join-Path $state 'sync-report.json'
+          if (Test-Path -LiteralPath $report -PathType Leaf) {
+            Copy-DiagnosticFile $report $target
+          }
+          $services = Join-Path $state 'services'
+          if (-not (Test-Path -LiteralPath $services -PathType Container)) { return }
+          foreach ($service in Get-ChildItem -LiteralPath $services -Directory -Filter 'agents-server*' -Force) {
+            foreach ($file in Get-ChildItem -LiteralPath $service.FullName -File -Filter '*.log*' -Force) {
+              $serviceTarget = Join-Path $target "services/$($service.Name)"
+              Copy-DiagnosticFile $file.FullName $serviceTarget
+            }
+          }
+        }
+
+        if ($env:RUNNER_OS -eq 'Windows') {
+          Copy-DiagnosticState (Join-Path $env:LOCALAPPDATA 'agent-toolkit') (Join-Path $env:RUNNER_TEMP 'windows-diagnostics')
+        }
         $destination = Join-Path $env:RUNNER_TEMP 'upgrade-diagnostics'
         foreach ($root in Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'update-dotfiles-upgrade-*') {
           foreach ($relative in @('home/AppData/Local/agent-toolkit', 'home/.local/state/agent-toolkit')) {
             $state = Join-Path $root.FullName $relative
-            if (-not (Test-Path -LiteralPath $state -PathType Container)) { continue }
             $target = Join-Path $destination "$($root.Name)/$relative"
-            foreach ($file in Get-ChildItem -LiteralPath $state -File -Filter '*.log*' -Force) {
-              Copy-DiagnosticFile $file.FullName $target
-            }
-            $report = Join-Path $state 'sync-report.json'
-            if (Test-Path -LiteralPath $report -PathType Leaf) {
-              Copy-DiagnosticFile $report $target
-            }
-            $services = Join-Path $state 'services'
-            if (-not (Test-Path -LiteralPath $services -PathType Container)) { continue }
-            foreach ($service in Get-ChildItem -LiteralPath $services -Directory -Filter 'agents-server*' -Force) {
-              foreach ($file in Get-ChildItem -LiteralPath $service.FullName -File -Filter '*.log*' -Force) {
-                $serviceTarget = Join-Path $target "services/$($service.Name)"
-                Copy-DiagnosticFile $file.FullName $serviceTarget
-              }
-            }
+            Copy-DiagnosticState $state $target
           }
           # miseが照合に失敗した取得物はdownloadsに残る。公開アセットと比較するため、大きさとSHA-256を記録する。
           # 検証ホームはWindowsでも`XDG_DATA_HOME`を`home/.local/share`へ向けるため、両OSとも`.local/share/mise`を使う。
@@ -121,6 +115,15 @@ runs:
             }
           }
         }
+    - name: Windowsの伏字化した診断ログの保存
+      if: ${{ always() && runner.os == 'Windows' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: diagnostic-logs-${{ github.job }}${{ strategy.job-total > 1 && format('-{0}', strategy.job-index) || '' }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/windows-diagnostics/
+        include-hidden-files: true
+        if-no-files-found: ignore
+        retention-days: 7
     - name: 更新検証homeの伏字化した診断ログの保存
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
