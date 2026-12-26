@@ -666,6 +666,46 @@ def test_resumed_failure_does_not_overwrite_week_started_during_execution(weekly
     assert weekly_schedule.read_record(mode) == current
 
 
+@pytest.mark.parametrize("mode", ["meta", "research"])
+@pytest.mark.parametrize("code", [0, 5])
+@pytest.mark.parametrize("new_week", [False, True])
+def test_resumed_work_without_a_required_result_is_recorded(weekly, monkeypatch, tmp_path, mode, code, new_week):
+    _clock(monkeypatch, _at(2026, 11, 29 if new_week else 22, 15))
+    slot = f"{mode}@2026-11-22"
+    current = {"slot": f"{mode}@2026-11-29" if new_week else slot, "started_at": "2026-11-22T15:00:00+09:00"}
+    weekly_schedule.write_record(mode, current)
+    record = types.SimpleNamespace(
+        input=types.SimpleNamespace(
+            skill="review-session", arguments=mode, batch_manifest=None, target_repo=_REPO, run_id="run-1"
+        ),
+        status="interrupted",
+        weekly_slot=slot,
+        work_dir=tmp_path,
+        remaining=60,
+        isolated_private_notes=None,
+    )
+    monkeypatch.setattr(run_skill_state, "load", lambda _identifier: record)
+    committed, reports = [], []
+    monkeypatch.setattr(research_sources, "commit_positions", committed.append)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", lambda key, _body: reports.append(key) or True)
+    weekly.update(code=code, save=False)
+    parser = argparse.ArgumentParser()
+    run_skill.build_parser(parser)
+
+    assert run_skill.dispatch(parser.parse_args(["--resume", "run-1"])) == code
+
+    assert weekly["calls"] == [slot]
+    saved = weekly_schedule.read_record(mode)
+    assert committed == ([slot] if mode == "research" and not code else [])
+    if new_week:
+        assert saved == current
+    elif not code:
+        assert saved["completed_slot"] == slot
+    else:
+        assert "completed_slot" not in saved and saved["failure_stage"] == "execution-5"
+    assert len(reports) == int(mode == "meta" and bool(code) and not new_week)
+
+
 @pytest.mark.parametrize("failure", ["fetch", "reset", "account"])
 def test_continued_skips_are_reported_once_until_they_end(weekly, monkeypatch, failure):
     reports = []
