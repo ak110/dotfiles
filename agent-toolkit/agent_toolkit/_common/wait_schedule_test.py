@@ -17,6 +17,8 @@ _ALL_ENV = (
     _ONE_HOUR,
     "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
     "CLAUDECODE",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CODEX_THREAD_ID",
     "AGENT_TOOLKIT_DELEGATED_SESSION",
     "AGENT_TOOLKIT_OWNER_SESSION",
 )
@@ -186,9 +188,11 @@ def test_unconfirmed_subscription_status_uses_five_minute_ttl(
         ({"CLAUDECODE": "1", _MAIN_ENV: "1h"}, 1740.0),
         ({"CLAUDECODE": "1", _MAIN_ENV: "5m"}, 270.0),
         ({_MAIN_ENV: "1h"}, 270.0),
+        ({"CODEX_THREAD_ID": "thread", _MAIN_ENV: "1h"}, 270.0),
+        ({"ANTIGRAVITY_CONVERSATION_ID": "conversation", _MAIN_ENV: "5m"}, 1740.0),
         ({"CLAUDECODE": "1", _MAIN_ENV: "1h", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 1740.0),
     ],
-    ids=["1h", "5m", "unknown-host", "delegated-1h"],
+    ids=["1h", "5m", "unknown-host", "codex", "agy", "delegated-1h"],
 )
 def test_wait_timeout_follows_ttl_and_host(
     monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], expected: float

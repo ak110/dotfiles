@@ -111,6 +111,7 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
     config = types.SimpleNamespace(
         rootpath=tmp_path,
         stash=pytest.Stash(),
+        args_source=pytest.Config.ArgsSource.TESTPATHS,
         pluginmanager=pytest.PytestPluginManager(),
         option=types.SimpleNamespace(basetemp=None, collectonly=False),
         getoption=lambda *_args, **_kwargs: None,

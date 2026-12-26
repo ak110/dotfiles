@@ -23,11 +23,6 @@ from pytools._internal.post_apply_test_helpers import _isolate_update_log as _is
 from pytools._internal.post_apply_test_helpers import _make_step
 
 
-def _endless_update() -> post_apply_outcome.PostApplyOutcome:
-    common.run_subprocess([sys.executable, "-c", "import time; time.sleep(600)"], timeout=None)
-    return pytest.fail("期限で止まらなかった")
-
-
 @pytest.mark.real_host
 @pytest.mark.parametrize("usable", [True, False])
 def test_endless_update_is_postponed_after_every_required_step(
@@ -36,11 +31,26 @@ def test_endless_update_is_postponed_after_every_required_step(
     calls: list[str] = []
     updates: list[str] = []
     steps = []
+    advanced = [0.0]
+    codex_started = threading.Event()
+
+    def endless_update(target: str) -> post_apply_outcome.PostApplyOutcome:
+        if target == "Codex CLI":
+            limit = common.current_deadline()
+            assert limit is not None and limit > time.monotonic() + 500
+            advanced[0] = limit - time.monotonic() - 0.8
+            codex_started.set()
+        assert codex_started.wait(30)
+        common.run_subprocess([sys.executable, "-c", "import time; time.sleep(600)"], timeout=None)
+        return pytest.fail("期限で止まらなかった")
+
     for step in post_apply.DEFAULT_STEPS:
         if isinstance(step.run, functools.partial):
             spec = step.run.args[0]
             updates.append(spec.target)
-            spec = post_apply._Update(spec.target, _endless_update, lambda: True, lambda: usable)  # noqa: SLF001
+            spec = post_apply._Update(  # noqa: SLF001
+                spec.target, functools.partial(endless_update, spec.target), lambda: True, lambda: usable
+            )
             run = functools.partial(step.run.func, spec)
         else:
             run = _make_step(step.name, calls)
@@ -48,15 +58,9 @@ def test_endless_update_is_postponed_after_every_required_step(
     monkeypatch.setattr(post_apply, "DEFAULT_STEPS", steps)
     margin = post_apply._AFTER_UPDATES_SECONDS  # noqa: SLF001
     monkeypatch.setenv("UPDATE_DOTFILES_STAGE_DEADLINE", str(time.time() + margin + 600))
-    update_deadline = post_apply._update_deadline  # noqa: SLF001
-
-    @functools.cache
-    def soon() -> float:
-        given = update_deadline()
-        assert given is not None and given > time.monotonic() + 500
-        return time.monotonic() + 0.8
-
-    monkeypatch.setattr(post_apply, "_update_deadline", soon)
+    shared_deadline = post_apply._update_deadline()  # noqa: SLF001
+    monkeypatch.setattr(post_apply, "_update_deadline", lambda: shared_deadline)
+    monkeypatch.setattr(common, "time", types.SimpleNamespace(monotonic=lambda: time.monotonic() + advanced[0]))
 
     with pytest.raises(SystemExit) as ended:
         post_apply.main(runner=post_apply.run)

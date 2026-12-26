@@ -5,7 +5,7 @@ import dataclasses
 import re
 import time
 from types import TracebackType
-from typing import Literal
+from typing import Literal, cast
 
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -69,14 +69,15 @@ class Connection:
 
 
 def start_order(model: str | None, effort: str | None) -> tuple[config_resolution.ConnectionKind, ...]:
-    kinds = _without_exhausted_subscription(model, config_resolution.agy_payments(model))
-    return tuple(kind for kind in kinds if config_resolution.agy_offers(kind, model, effort)) or kinds
+    return _usable(config_resolution.agy_payments(model), model, effort)
 
 
-def _without_exhausted_subscription[K: str](model: str | None, kinds: tuple[K, ...]) -> tuple[K, ...]:
+def _usable(
+    kinds: tuple[config_resolution.ConnectionKind, ...], model: str | None, effort: str | None
+) -> tuple[config_resolution.ConnectionKind, ...]:
     if len(kinds) > 1 and antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
-        return tuple(kind for kind in kinds if kind != "subscription")
-    return kinds
+        kinds = tuple(kind for kind in kinds if kind != "subscription")
+    return tuple(kind for kind in kinds if config_resolution.agy_offers(kind, model, effort)) or kinds
 
 
 def acquire(
@@ -93,8 +94,13 @@ def acquire(
             previous = info.gemini_connection if info else None
         if previous is None:
             return None
-        kinds = _without_exhausted_subscription(
-            model, (previous, *(kind for kind in config_resolution.agy_payments(model) if kind != previous))
+        kinds = _usable(
+            (
+                cast("config_resolution.ConnectionKind", previous),
+                *(kind for kind in config_resolution.agy_payments(model) if kind != previous),
+            ),
+            model,
+            effort,
         )
     else:
         kinds = start_order(model, effort)

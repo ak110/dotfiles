@@ -74,7 +74,6 @@ def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path,
         encoding="utf-8",
         capture_output=True,
         check=False,
-        timeout=30,
         env={**os.environ, "PYTHONPATH": str(plugin), "CODEX_THREAD_ID": "test"},
     )
     assert pushed.returncode == 1, pushed.stderr

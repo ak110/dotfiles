@@ -104,7 +104,7 @@ def _quota_windows(buckets: list[dict[str, Any]]) -> list[usage_observation.Quot
 def read_antigravity_usage() -> list[dict[str, Any]]:
     try:
         buckets = _antigravity_buckets() or []
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, subprocess.TimeoutExpired, process_tree.ReclaimError) as error:
         usage_refresh.record_antigravity_failure(error)
         raise
     usage_refresh.record_antigravity_failure(None)

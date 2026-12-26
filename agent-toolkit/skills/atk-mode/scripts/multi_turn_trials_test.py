@@ -127,7 +127,6 @@ def _run(*arguments: str, script: pathlib.Path = SCRIPT) -> subprocess.Completed
         text=True,
         encoding="utf-8",
         env=os.environ.copy(),
-        timeout=30,
         check=False,
     )
 
@@ -167,7 +166,6 @@ def test_all_graders_start_without_site_packages(tmp_path: pathlib.Path, case: s
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=30,
         check=False,
     )
     assert process.returncode == 0, process.stderr

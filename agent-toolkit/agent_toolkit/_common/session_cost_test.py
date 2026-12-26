@@ -194,7 +194,12 @@ def test_added_models_use_published_rates(model: str, count: int, short_write: i
             20,
             10,
         ),
-        ("opencode", [{"type": "step_finish", "part": {"cost": 0, "tokens": {"input": 20, "output": 10}}}], 20, 10),
+        (
+            "opencode",
+            [{"type": "step_finish", "part": {"cost": 0, "tokens": {"input": 20, "output": 7, "reasoning": 3}}}],
+            20,
+            10,
+        ),
     ],
 )
 def test_unknown_model_is_not_zero_cost(

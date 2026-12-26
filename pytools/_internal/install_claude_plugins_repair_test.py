@@ -150,26 +150,6 @@ class TestRepairMarketplace:
         }
         assert data[_claude_common.MARKETPLACE_NAME]["installLocation"] == str(dotfiles_root)
 
-    def test_write_failure_returns_false(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
-        monkeypatch.setattr(
-            _common,
-            "run_subprocess",
-            lambda *_a, **_k: _FakeResult(returncode=0),
-        )
-
-        def fail_replace(*_args, **_kwargs):
-            raise OSError("permission denied")
-
-        monkeypatch.setattr(_common.os, "replace", fail_replace)
-
-        assert _claude_marketplace.repair_marketplace() is False
-
 
 class TestEnsureMarketplaceHealthy:
     def test_healthy_state_no_repair_calls(

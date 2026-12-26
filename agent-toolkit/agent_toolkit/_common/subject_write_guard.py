@@ -48,7 +48,7 @@ def codex_disable_agents_server_config() -> str:
     return f'plugins={{"{CODEX_PLUGIN_ID}"={{mcp_servers={{agents_server={{disabled_tools=[{tools}]}}}}}}}}'
 
 
-type DenialReason = Literal["delegation", "no_sandbox", "outside"]
+type DenialReason = Literal["delegation", "no_sandbox", "outside", "unchecked_shell_rm"]
 
 
 class _Command(TypedDict):
@@ -118,6 +118,7 @@ _DENIAL_REASONS: dict[str, DenialReason] = {
     "担当の起動・追送・停止は許可されていない": "delegation",
     "名前空間を作れないため、被験のBashは許可されていない": "no_sandbox",
     "作業領域の外への書き込みは許可されていない": "outside",
+    "This command passes a shell -c script that runs rm, and Claude Code could not check": "unchecked_shell_rm",
 }
 _PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
 _DEVICES = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
@@ -236,7 +237,7 @@ def decide(
         for directory in session_temp:
             if directory.is_dir() and not directory.is_symlink():
                 sandbox.allow_writes(directory)
-        # 境界はOSが守るので、包んだ形をホストの許可ルールの判定に掛けずに通す。 pyfltr: allow-comment(判断の理由)
+        # allowでもClaude Code本体は包んだ命令の削除を検査する。 pyfltr: allow-comment(外部制約)
         updated = {**tool_input, "command": sandbox.wrap(str(tool_input.get("command", "")), base)}
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": updated}}
     if outside := outside_paths(tool_name, tool_input, base, roots):

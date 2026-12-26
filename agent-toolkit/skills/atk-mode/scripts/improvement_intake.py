@@ -19,8 +19,17 @@ from agent_toolkit._common.state_paths import state_dir
 from agent_toolkit._git.remote import canonical_repo
 from filelock import FileLock, Timeout
 
-_REQUIRED = {"target_repo", "intent", "observation", "impact"}
-_OPTIONAL = {"evidence", "proposal", "origin"}
+_REQUIRED = {"observation": "起きたこと、気付いた改善点"}
+_OPTIONAL = {
+    "target_repo": "対象リポジトリの識別子（URLか作業ツリーのパス）",
+    "intent": "使う人が果たしたい目的",
+    "impact": "起きる害",
+    "evidence": "根拠の所在",
+    "proposal": "改善案",
+    "origin": "見つけた会話か作業",
+}
+_FIELDS = _REQUIRED | _OPTIONAL
+_EXAMPLE = json.dumps({key: f"<{text}>" for key, text in _FIELDS.items()}, ensure_ascii=False, indent=2)
 _WI = re.compile(r"\d{8}-\d{6}-\d{3}\.md")
 _MAX_BYTES = 16_384
 
@@ -51,12 +60,20 @@ def _read_report(path: Path) -> dict[str, str]:
         report = json.loads(raw.decode("utf-8"))
     except ValueError, RecursionError:
         raise _IntakeError("原稿の形式が不正。UTF-8のJSON原稿に直して受付を再実行する。") from None
-    if (
-        not isinstance(report, dict)
-        or not _REQUIRED <= report.keys() <= _REQUIRED | _OPTIONAL
-        or any(not isinstance(value, str) or not value.strip() for value in report.values())
-    ):
-        raise _IntakeError("対象リポジトリ、利用意図、観測、影響を空でない文字列で指定する。")
+    if not isinstance(report, dict):
+        raise _IntakeError(f"原稿がJSONのオブジェクトでない。次の形に直す。\n{_EXAMPLE}")
+    problems = {
+        "足りない項目": [key for key in _REQUIRED if key not in report],
+        "空か、文字列でない項目": [
+            key for key, value in report.items() if key in _FIELDS and not (isinstance(value, str) and value.strip())
+        ],
+        "知らない項目": [key for key in report if key not in _FIELDS],
+    }
+    if found := [f"{label}: {', '.join(keys)}" for label, keys in problems.items() if keys]:
+        raise _IntakeError(
+            f"原稿の項目を直す。{'。'.join(found)}。"
+            f"必須は{', '.join(_REQUIRED)}、任意は{', '.join(_OPTIONAL)}で、値は空でない文字列にする。"
+        )
     return {key: value.strip() for key, value in report.items()}
 
 
@@ -109,7 +126,8 @@ def _record_event(args: argparse.Namespace, row: dict[str, Any]) -> dict[str, An
 def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos: dict[str, str | None]) -> object:
     if args.operation == "capture":
         report = _read_report(args.body_file)
-        report["target_repo"] = _repo(report["target_repo"], repos)
+        if "target_repo" in report:
+            report["target_repo"] = _repo(report["target_repo"], repos)
         encoded = json.dumps(report, ensure_ascii=False, sort_keys=True).encode("utf-8")
         identifier = hashlib.sha256(encoded).hexdigest()
         records.setdefault(identifier, {"report": report, "captured_at": _now()})
@@ -179,14 +197,25 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atk run-script improvement-intake", description=__doc__)
     operations = parser.add_subparsers(dest="operation", required=True, help="保存・照会・処置から操作を選ぶ")
-    capture = operations.add_parser("capture", help="観測を保存する")
-    capture.add_argument("--body-file", required=True, type=Path, metavar="PATH", help="観測原稿のJSONファイル")
+    capture = operations.add_parser(
+        "capture",
+        help="観測を保存する",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="原稿の項目（値は空でない文字列）:\n"
+        + "".join(f"  {key}（{'必須' if key in _REQUIRED else '任意'}）: {text}\n" for key, text in _FIELDS.items())
+        + f"\n記入例:\n{_EXAMPLE}",
+    )
+    capture.add_argument(
+        "--body-file", required=True, type=Path, metavar="PATH", help="観測の原稿（UTF-8のJSON。項目は下に示す）"
+    )
     listing = operations.add_parser("list", help="観測と処置を照会する")
     listing.add_argument(
         "--target-repo",
         help="照会するリポジトリの識別子（URLか作業ツリーのパス。表記によらず同じリポジトリの受付を返す）。省略すると全リポジトリ",
     )
-    listing.add_argument("--undecided", action="store_true", help="処置が無いか処置が保留（waiting）の受付だけを返す")
+    scope = listing.add_mutually_exclusive_group()
+    scope.add_argument("--undecided", action="store_true", help="処置なしと、見直せるか条件を読めない保留を返す")
+    scope.add_argument("--open", action="store_true", help="処置なしと保留の全件を返す")
     decide = operations.add_parser("decide", help="メインが確定した処置を保存する")
     decide.add_argument("--id", action="append", required=True, help="処置する受付ID（反復可）")
     decide.add_argument(
@@ -220,8 +249,13 @@ def main(argv: list[str] | None = None) -> int:
                     {"id": identifier, **_row(row, wall_now)}
                     for identifier, row in records.items()
                     if (target is None or _repo(row["report"].get("target_repo") or "", repos) == target)
-                    and (not args.undecided or (row.get("decision") or {}).get("status", "waiting") == "waiting")
+                    and (not (args.undecided or args.open) or (row.get("decision") or {}).get("status", "waiting") == "waiting")
                 ]
+                if args.undecided:
+                    actionable = [row for row in result if row.get("reconsideration_state") != "pending"]
+                    if omitted := len(result) - len(actionable):
+                        print(f"見直し前の保留{omitted}件を省略。保留をすべて含めるには list --open", file=sys.stderr)
+                    result = actionable
             else:
                 result = _change(args, records, repos)
                 atomic_write(path, json.dumps(records, ensure_ascii=False), fsync=True)

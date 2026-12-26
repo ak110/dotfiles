@@ -26,7 +26,9 @@ def _block(role: str, **block: object) -> dict:
     return {"type": role, "message": {"content": [block]}}
 
 
-@pytest.mark.parametrize("case", ["missing", "request", "hypothesis", "analysis", "written", "failed", "dry", "merge", "uwi"])
+@pytest.mark.parametrize(
+    "case", ["missing", "request", "hypothesis", "analysis", "written", "edited", "failed", "dry", "merge", "uwi"]
+)
 def test_add_after_correction(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
@@ -45,16 +47,17 @@ def test_add_after_correction(
         _human("あとさっきのWI以外にも長時間滞留してるのたくさんあるのでは？"),
         _block("assistant", type="text", text="分類: 質問"),
     ]
-    if case in {"written", "failed"}:
+    if case in {"written", "edited", "failed"}:
         record = tmp_path / "bugfix.md"
         content = plan_fixture.cause_record()
         if case == "written":
             record.write_text(content, encoding="utf-8")
+        name, fields = "Write", {"content": content}
+        if case == "edited":
+            name, fields = "MultiEdit", {"edits": [{"old_string": "", "new_string": "前"}, {"new_string": content}]}
         entries.extend(
             [
-                _block(
-                    "assistant", type="tool_use", id="write", name="Write", input={"file_path": str(record), "content": content}
-                ),
+                _block("assistant", type="tool_use", id="write", name=name, input={"file_path": str(record), **fields}),
                 _block("user", type="tool_result", tool_use_id="write", is_error=case == "failed"),
             ]
         )

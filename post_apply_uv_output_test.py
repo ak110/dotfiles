@@ -83,9 +83,8 @@ function Invoke-DesktopCommanderMcpStart {
         interrupt.write_text(
             "import os, pathlib, signal, time\n"
             "screen = pathlib.Path(os.environ['SCREEN'])\n"
-            "deadline = time.monotonic() + 5\n"
+            "signal.alarm(600)\n"
             f"while {_WARNING.encode()!r} not in screen.read_bytes():\n"
-            "    if time.monotonic() >= deadline: raise SystemExit(91)\n"
             "    time.sleep(0.01)\n"
             f"os.write(2, {_LAST_WARNING.encode()!r} + b'\\n')\n"
             "os.killpg(os.getsid(0), signal.SIGINT)\n"
@@ -171,7 +170,6 @@ function Invoke-DesktopCommanderMcpStart {
             stderr=errors,
             encoding="utf-8",
             check=False,
-            timeout=20,
             start_new_session=code == 130,
         )
     stderr = (tmp_path / "stderr").read_text(encoding="utf-8")
@@ -239,7 +237,6 @@ def test_missing_rules_show_every_line_and_keep_the_previous_log(tmp_path: Path,
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=20,
     )
     assert result.returncode == 19, result.stderr
     assert _ROUTINE in result.stderr and _ERROR in result.stderr

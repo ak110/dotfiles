@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
-import time
 
 import pytest
 
@@ -246,7 +246,8 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
 
 @pytest.mark.parametrize(("other", "posted", "room"), [(80, 10, 10), (0, 85, 15), (80, 3, 10)])
 def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, posted, room):
-    spending = payg_spending.Spending(tmp_path / "wallet", "host-a")
+    now = datetime.datetime(2026, 12, 9, 12, tzinfo=datetime.UTC)
+    spending = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=lambda: now)
     monkeypatch.setattr(payg_spending, "_default", spending)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
     monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
@@ -255,7 +256,7 @@ def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, 
     monkeypatch.setattr(spending, "estimate_usd", lambda engine, model, role: amounts[model])
 
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_args, **_kwargs: other)
-    charges = payg_ledgers.Charges({"r": (time.time() + 1, posted)}, True)
+    charges = payg_ledgers.Charges({"r": (now.timestamp(), posted)}, True)
     monkeypatch.setattr(payg_ledgers, "session_charges", lambda *_args, **_kwargs: {"s": charges})
     running = config_resolution.open_payg_turn(
         "claude", launch="running", turn="1", model="running", role="delegate", session_id="s"

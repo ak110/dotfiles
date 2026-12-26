@@ -50,7 +50,7 @@ export const wiState = {
   cooldownTimer: null,
   entryStateDisplays: new Map(),
   currentPage: 1,
-  pagination: {page: 1, page_size: ENTRY_PAGE_SIZE, page_count: 1, total_count: 0},
+  pagination: {page: 1, page_size: ENTRY_PAGE_SIZE, page_count: 1, total_count: null},
   knownEntryBaselineReady: false,
   unknownBaselineFilenames: new Set(),
   unknownBaselineDirectories: new Set(),

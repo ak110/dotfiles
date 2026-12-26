@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, append_agent_post
@@ -122,7 +123,7 @@ async def test_second_post_follows_the_first_and_choices_keep_the_attachment(bro
     await detail.get_by_role("button", name="B", exact=True).click()
     await answer.press("Meta+Enter")
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
-    assert _bodies(path) == ["A attachment:mine.txt", "B attachment:mine-2.txt\nattachment:agent-2.txt"]
+    assert _bodies(path) == ["A attachment:mine.txt", "B\n\nattachment:mine-2.txt\nattachment:agent-2.txt"]
     assert _names(harness.root) == ["agent-2.txt", "agent.txt", "mine-2.txt", "mine.txt"]
 
 
@@ -266,3 +267,33 @@ async def test_hidden_secret_is_shown_after_answering(browser_harness: _BrowserH
     await _expect(detail.locator("#detail-status")).to_have_text("秘匿値を伏せて保存した添付: server.log")
     await _expect(detail.locator("#detail-status")).to_be_in_viewport()
     assert len(_bodies(path)) == 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_choosing_after_writing_keeps_the_written_text(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness.root)
+    detail = await _open(harness)
+    answer = detail.locator("#answer-input")
+    first, second = (detail.get_by_role("button", name=name, exact=True) for name in ("A", "B"))
+    await first.click()
+    await _expect(answer).to_have_value("A")
+    await second.click()
+    await _expect(answer).to_have_value("B")
+    await answer.fill("Aだと遅いと思う。\n理由は後で書く")
+    await answer.fill("\n".join(["長い理由"] * 40))
+    await first.click()
+    assert await measure(answer, "element => element.scrollTop") == 0
+    await answer.fill("Aだと遅いと思う。\n理由は後で書く")
+    await first.click()
+    await _expect(answer).to_have_value("A\n\nAだと遅いと思う。\n理由は後で書く")
+    await second.click()
+    await _expect(answer).to_be_focused()
+    await _screenshot(page, "choice-after-text")
+    await detail.get_by_role("button", name="送信", exact=True).click()
+    await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+    assert _bodies(path) == ["B\n\nAだと遅いと思う。\n理由は後で書く"]
+    await detail.locator("#edit-answer-button").click()
+    await _expect(answer).to_have_value("B\n\nAだと遅いと思う。\n理由は後で書く")
+    await first.click()
+    await _expect(answer).to_have_value("A\n\nAだと遅いと思う。\n理由は後で書く")

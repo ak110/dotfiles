@@ -27,6 +27,7 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
         _create_git_pair,
         _dirty_snapshot,
         _FakePopen,
+        _PacedTime,
         _prepare_dirty,
         _wait_process_ready,
     )
@@ -43,6 +44,14 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 def _fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.02)
     monkeypatch.setattr(stale_lock, "POLL_MAX_SECONDS", 0.05)
+
+
+def _pace(monkeypatch: pytest.MonkeyPatch) -> _PacedTime:
+    clock = _PacedTime()
+    for module in (stale_lock, update_dotfiles_git, update_dotfiles_process):
+        monkeypatch.setattr(module, "time", clock)
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.5)
+    return clock
 
 
 def _repository(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -224,9 +233,11 @@ def test_update_keeps_lock_and_explains_when_owner_is_not_gone(
         monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([_FakeUpdater("python", None)]))
     if cause == "unnamed":
         monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([_FakeUpdater(None, None)]))
+    clock = _pace(monkeypatch)
     with update_dotfiles_runtime.configure_persistent_log("test"):
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=1) == 1
         log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
+    assert clock.offset == pytest.approx(1)
     err = capsys.readouterr().err
     assert str(lock) in err
     assert "回収しませんでした" in err
@@ -428,7 +439,11 @@ def test_update_deducts_lock_wait_from_timeout(monkeypatch: pytest.MonkeyPatch, 
 
 
 def _fake_plugin_pulls(
-    monkeypatch: pytest.MonkeyPatch, lock: pathlib.Path, codes: list[int], timeouts: list[int | None] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    lock: pathlib.Path,
+    codes: list[int],
+    clock: _PacedTime,
+    timeouts: list[int | None] | None = None,
 ) -> list[list[str]]:
     pulls: list[list[str]] = []
     real_popen = subprocess.Popen
@@ -444,7 +459,7 @@ def _fake_plugin_pulls(
             communicate_timeouts=timeouts,
             **kwargs,
         )
-        time.sleep(0.3)
+        clock.sleep(0.3)
         return process
 
     monkeypatch.setattr(subprocess, "Popen", popen)
@@ -457,15 +472,13 @@ def test_plugin_pull_recovers_from_stale_lock_and_shares_deadline(
     plugin, lock = _repository(monkeypatch, tmp_path)
     lock.write_bytes(b"")
     timeouts: list[int | None] = []
-    pulls = _fake_plugin_pulls(monkeypatch, lock, [1, 0], timeouts)
+    pulls = _fake_plugin_pulls(monkeypatch, lock, [1, 0], _pace(monkeypatch), timeouts)
 
     assert update_dotfiles_process.run_git_pull(1, 3, timeout=10, plugin=plugin) == 0
 
     assert len(pulls) == 2
     assert not lock.exists()
-    assert timeouts[0] is not None and timeouts[1] is not None
-    assert 0 < timeouts[0] <= 10
-    assert timeouts[1] < 9.7
+    assert timeouts == [10, pytest.approx(10 - 0.3 - stale_lock.POLL_INITIAL_SECONDS)]
 
 
 def test_plugin_pull_does_not_retry_when_lock_is_live(
@@ -474,10 +487,12 @@ def test_plugin_pull_does_not_retry_when_lock_is_live(
     plugin, lock = _repository(monkeypatch, tmp_path)
     lock.write_bytes(b"")
     _live_record(lock)
-    pulls = _fake_plugin_pulls(monkeypatch, lock, [128, 0])
+    clock = _pace(monkeypatch)
+    pulls = _fake_plugin_pulls(monkeypatch, lock, [128, 0], clock)
 
     assert update_dotfiles_process.run_git_pull(1, 3, timeout=1, plugin=plugin) == 128
 
     assert len(pulls) == 1
+    assert clock.offset == pytest.approx(1)
     assert "回収しませんでした" in capsys.readouterr().err
     assert lock.exists()

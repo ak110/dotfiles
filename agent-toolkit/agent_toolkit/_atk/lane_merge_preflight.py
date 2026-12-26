@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 import pathlib
-import re
 from typing import NamedTuple
 
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.wi import branches, frontmatter, user_comment
+from agent_toolkit._atk.wi import branches, frontmatter, prevention, user_comment
 from agent_toolkit._git import command as git_command
 
 _SHARED_BRANCHES = frozenset({"main", "master", "develop"})
-_PREVENTION_LINE = re.compile(r"^[ \t*+`-]*再発防止[*`]*[:：][ \t*`]*(?:\n[ \t]+[-*+` \t]*)?[^\s*`]", re.MULTILINE)
 
 
 def shared_branches(worktree: pathlib.Path, base_branch: str, repository: object) -> set[str]:
@@ -52,7 +50,7 @@ def problem(name: str, text: str, worktree: pathlib.Path, base_branch: str) -> P
             f"{name}: ユーザーコメントがある",
             f"`atk wi show {name}`でユーザーコメントを読み、`agent-toolkit:process-user-comments/SKILL.md`で本文へ反映する",
         )
-    if data.get("kind") == "bug" and data.get("source") != "revert" and not _PREVENTION_LINE.search(body):
+    if prevention.missing(data, body):
         return Problem(
             f"{name}: 不具合の記録の行がないか、中身が空: 再発防止",
             "`再発防止: <再び起きる条件 → 防ぐ方法>`の行を書いた原稿を作り、"

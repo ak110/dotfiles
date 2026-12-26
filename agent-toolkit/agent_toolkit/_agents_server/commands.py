@@ -78,7 +78,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="未回収結果を持たない終了済みセッションも、会話ごとに終わりが新しい10件まで含める。",
     )
     list_format = list_.add_mutually_exclusive_group()
-    list_format.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する。")
+    list_format.add_argument("--json", action="store_true", help="直近の操作や開始時刻も含む詳しい一覧をJSONで出力する。")
     list_format.add_argument(
         "--watch",
         action="store_true",
@@ -211,7 +211,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             groups, omitted = session_listing.limit_ended(
                 session_views.groups(viewer, human=False, include_terminated=args.include_terminated)
             )
-            print(_dump(session_views.listing(groups, omitted), env))
+            print(_dump(session_views.listing(groups, omitted, compact=not args.json), env))
         return 0
     if args.agents_subcommand == "logs":
         selected = sum((args.session_id is not None, args.all_sessions, args.project_dir is not None))

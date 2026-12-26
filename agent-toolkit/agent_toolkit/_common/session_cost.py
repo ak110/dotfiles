@@ -9,7 +9,7 @@ from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import display_time, model_pricing
 from agent_toolkit._common.agy_records import recorded_at, response_model, usage_tokens
-from agent_toolkit._common.record_operations import token_count
+from agent_toolkit._common.record_operations import opencode_usage, token_count
 from agent_toolkit._common.record_rows import is_codex_event, original_id
 
 
@@ -200,14 +200,12 @@ def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[_UsageSamp
         if not isinstance(body, dict):
             continue
         if engine == "opencode" and entry.get("type") == "step_finish" and isinstance(body.get("tokens"), dict):
-            usage = body["tokens"]
-            cache = usage.get("cache")
-            cache = cache if isinstance(cache, dict) else {}
+            usage = opencode_usage(body["tokens"])
             normalized: _NormalizedUsage = {
-                "input_tokens": _number(usage.get("input")),
-                "output_tokens": _number(usage.get("output")),
-                "cache_creation_input_tokens": _number(cache.get("write")),
-                "cache_read_input_tokens": _number(cache.get("read")),
+                "input_tokens": _number(usage["input_tokens"]),
+                "output_tokens": _number(usage["output_tokens"]),
+                "cache_creation_input_tokens": _number(usage["cache_creation_input_tokens"]),
+                "cache_read_input_tokens": _number(usage["cache_read_input_tokens"]),
             }
             samples.append((line, entry, None, normalized))
     return samples

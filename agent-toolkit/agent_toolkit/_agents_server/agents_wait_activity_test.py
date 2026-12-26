@@ -17,7 +17,7 @@ from agent_toolkit._agents_server import (
     wait_status,
     wait_targets,
 )
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, wait_schedule
 from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
@@ -133,12 +133,21 @@ def test_agents_wait_keeps_waiting_after_stall_threshold(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _write_own_status(wait_environment, [{"session_id": "session-1", "updated_at": "2000-01-01T00:00:00+00:00"}])
-    last_value = 300 + 1.0
-    monotonic_values = iter((0.0, 1.0, last_value))
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 300 + 100.0)
-    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values, last_value))
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "root-session")
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", wait_schedule.get_cli_wait_timeout)
+    now = 0.0
 
-    monkeypatch.setattr(agents_wait.time, "sleep", _publish_result_on_sleep(wait_environment))
+    def advance(seconds: float) -> None:
+        nonlocal now
+        if not now:
+            now = 301.0
+        else:
+            assert now == 301.0
+            now += seconds
+            _publish_result_on_sleep(wait_environment)(seconds)
+
+    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: now)
+    monkeypatch.setattr(agents_wait.time, "sleep", advance)
 
     assert _wait_for_session_1_result(wait_environment) == 0
     response = json.loads(capsys.readouterr().out)

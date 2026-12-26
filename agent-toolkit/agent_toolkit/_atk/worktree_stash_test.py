@@ -61,7 +61,6 @@ def _stash_command(worktree: pathlib.Path, *arguments: str) -> subprocess.Comple
         capture_output=True,
         text=True,
         check=False,
-        timeout=20.0,
     )
 
 

@@ -151,3 +151,11 @@ class TestParsedRecords:
         text = ending.join(["", *(json.dumps(record, ensure_ascii=False) for record in records), ""])
         assert session_record_format.parse_records(text + trailing) == (records, 0)
         assert session_record_format.parse_records(text + ending + "{broken") == (records, 1)
+
+
+def test_opencode_output_includes_reasoning() -> None:
+    tokens = {"total": 172, "input": 100, "output": 45, "reasoning": 20, "cache": {"read": 5, "write": 2}}
+    (event,) = session_record_format.opencode_events([{"type": "step_finish", "part": {"tokens": tokens, "cost": 0}}])
+    assert event.usage is not None
+    assert event.usage["output_tokens"] == 65
+    assert sum(value for key, value in event.usage.items() if key.endswith("_tokens")) == tokens["total"]

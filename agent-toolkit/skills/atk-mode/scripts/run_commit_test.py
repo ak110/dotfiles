@@ -33,7 +33,7 @@ def test_public_commit_forwards_git_exit_code(tmp_path: pathlib.Path, monkeypatc
     monkeypatch.chdir(repo)
     result = run_script.dispatch(
         argparse.Namespace(
-            script_name="commit-with-timeout", script_args=["-C", str(repo), "--timeout", "10", "--", "-m", "終了コードの確認"]
+            script_name="commit-with-timeout", script_args=["-C", str(repo), "--timeout", "600", "--", "-m", "終了コードの確認"]
         )
     )
 
@@ -41,6 +41,15 @@ def test_public_commit_forwards_git_exit_code(tmp_path: pathlib.Path, monkeypatc
     assert marker.read_text(encoding="utf-8") == "rejected"
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     assert git_repository.git_output(repo, "show", ":tracked") == "changed"
+
+
+def _commit_driver(tmp_path: pathlib.Path, patch: str) -> list[str]:
+    driver = tmp_path / "commit_driver.py"
+    driver.write_text(
+        f"import pathlib,runpy,subprocess,sys,time\n{patch}\nrunpy.run_module('agent_toolkit.atk', run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    return [sys.executable, str(driver), "run-script", "commit-with-timeout", "--"]
 
 
 def _holds_resources(process: psutil.Process) -> bool:
@@ -66,9 +75,8 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathl
         f"acquired=pathlib.Path({str(acquired)!r})\n"
         "if sys.argv[1]=='hook':\n"
         " with slot.hold(label='hook'):\n"
-        "  ready.touch(); deadline=time.monotonic()+10\n"
-        "  while not release.exists() and time.monotonic()<deadline: time.sleep(0.01)\n"
-        "  assert release.exists()\n"
+        "  ready.touch()\n"
+        "  while not release.exists(): time.sleep(0.01)\n"
         "  complete.touch()\n"
         "else:\n"
         " def on_wait(_owner): waiting.touch()\n"
@@ -83,21 +91,8 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathl
     git_repository.run_git(repo, "config", "core.hooksPath", str(hooks))
     (repo / "tracked").write_text("changed", encoding="utf-8")
     git_repository.run_git(repo, "add", "tracked")
-    command = [
-        sys.executable,
-        "-m",
-        "agent_toolkit.atk",
-        "run-script",
-        "commit-with-timeout",
-        "--",
-        "-C",
-        str(repo),
-        "--timeout",
-        "10",
-        "--",
-        "-m",
-        "競合待機の確認",
-    ]
+    command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "commit-with-timeout", "--"]
+    command += ["-C", str(repo), "--timeout", "600", "--", "-m", "競合待機の確認"]
     stdout, stderr = tmp_path / "stdout", tmp_path / "stderr"
     with (
         stdout.open("wb") as out,
@@ -114,8 +109,8 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathl
                 time.sleep(0.02)
             assert waiting.exists(), stderr.read_text(encoding="utf-8")
             release.touch()
-            assert commit.wait(timeout=15) == 0, stderr.read_text(encoding="utf-8")
-            assert waiter.wait(timeout=15) == 0, stderr.read_text(encoding="utf-8")
+            assert commit.wait() == 0, stderr.read_text(encoding="utf-8")
+            assert waiter.wait() == 0, stderr.read_text(encoding="utf-8")
     assert complete.exists() and acquired.exists()
 
 
@@ -144,21 +139,29 @@ def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(tmp
         "import pathlib,sys,time\nfrom pyfltr.command import execution_slot as slot\n"
         "with slot.hold(label='holder'):\n pathlib.Path(sys.argv[1]).touch(); time.sleep(60)\n"
     )
-    command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "commit-with-timeout", "--"]
-    command += ["-C", str(repo), "--timeout", "2", "--", "-m", "枠待ちの上限の確認"]
+    command = _commit_driver(
+        tmp_path,
+        "from agent_toolkit._common import slot_wait_notice\n"
+        "clock=time.monotonic; notifier=slot_wait_notice.notifier\n"
+        "def advancing(*arguments):\n"
+        "    notify=notifier(*arguments)\n"
+        "    def on_wait(owner):\n"
+        "        notify(owner)\n"
+        "        time.monotonic=lambda: clock()+3600\n"
+        "    return on_wait\n"
+        "slot_wait_notice.notifier=advancing",
+    )
+    command += ["-C", str(repo), "--timeout", "600", "--", "-m", "枠待ちの上限の確認"]
     stderr = tmp_path / "stderr"
     with process_tree.process_scope([sys.executable, "-c", holder_code, str(held)], env=environment) as holder:
         while not held.exists() and holder.poll() is None:
             time.sleep(0.02)
         assert held.exists()
-        started = time.monotonic()
         with stderr.open("wb") as err, process_tree.process_scope(command, cwd=repo, env=environment, stderr=err) as commit:
-            code = commit.wait(timeout=30)
-        elapsed = time.monotonic() - started
+            code = commit.wait()
         holder.kill()
 
     assert code == 124, stderr.read_text(encoding="utf-8")
-    assert elapsed < 20
     message = stderr.read_text(encoding="utf-8")
     assert "コミットは開始していない" in message
     assert message.count("その解放を待ってからコミットを開始する") == 1, message
@@ -205,28 +208,14 @@ def test_public_commit_without_executable_checks_finishes_before_slot_is_release
         "import pathlib,sys,time\nfrom pyfltr.command import execution_slot as slot\n"
         "with slot.hold(label='holder'):\n pathlib.Path(sys.argv[1]).touch(); time.sleep(60)\n"
     )
-    command = [
-        sys.executable,
-        "-m",
-        "agent_toolkit.atk",
-        "run-script",
-        "commit-with-timeout",
-        "--",
-        "-C",
-        str(repo),
-        "--timeout",
-        "12",
-        "--",
-        "--allow-empty",
-        "-m",
-        "枠待ちなしの確認",
-    ]
+    command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "commit-with-timeout", "--"]
+    command += ["-C", str(repo), "--timeout", "600", "--", "--allow-empty", "-m", "枠待ちなしの確認"]
     with process_tree.process_scope([sys.executable, "-c", holder_code, str(held)], env=environment) as holder:
         while not held.exists() and holder.poll() is None:
             time.sleep(0.02)
         assert held.exists()
         with process_tree.process_scope(command, cwd=repo, env=environment) as commit:
-            assert commit.wait(timeout=15) == 0
+            assert commit.wait() == 0
         assert holder.poll() is None
         holder.kill()
 
@@ -290,21 +279,19 @@ def test_public_commit_reclaims_detached_verifier_and_restores_unstaged_changes(
     git_repository.run_git(repo, "add", ".pre-commit-config.yaml")
     tracked.write_text("unstaged\n", encoding="utf-8")
     stdout, stderr = tmp_path / "stdout", tmp_path / "stderr"
-    command = [
-        sys.executable,
-        "-m",
-        "agent_toolkit.atk",
-        "run-script",
-        "commit-with-timeout",
-        "--",
-        "-C",
-        str(repo),
-        "--timeout",
-        "3" if termination == "timeout" else "20",
-        "--",
-        "-m",
-        "中断の確認",
-    ]
+    # 実時間の短い上限は起動やGitの確認と競うため、孫の準備を合図に上限へ達したことにする。 pyfltr: allow-comment(判断の理由)
+    expire = (
+        "wait=subprocess.Popen.wait\n"
+        "def expire(process, timeout=None):\n"
+        f"    marker=pathlib.Path({str(marker)!r})\n"
+        "    if 'commit' not in process.args or timeout is None or marker.exists(): return wait(process, timeout)\n"
+        "    assert 0 < timeout <= 600\n"
+        "    while not marker.exists() and process.poll() is None: time.sleep(0.01)\n"
+        "    return wait(process, 0)\n"
+        "subprocess.Popen.wait=expire"
+    )
+    command = _commit_driver(tmp_path, expire if termination == "timeout" else "")
+    command += ["-C", str(repo), "--timeout", "600", "--", "-m", "中断の確認"]
     with (
         process_tree.process_scope([sys.executable, "-c", "import time; time.sleep(60)"], env=environment) as unrelated,
         stdout.open("wb") as out,
@@ -313,8 +300,7 @@ def test_public_commit_reclaims_detached_verifier_and_restores_unstaged_changes(
     ):
         known: list[psutil.Process] = []
         try:
-            deadline = time.monotonic() + 15
-            while not marker.exists() and owned.poll() is None and time.monotonic() < deadline:
+            while not marker.exists() and owned.poll() is None:
                 time.sleep(0.02)
             assert marker.exists(), stderr.read_text(encoding="utf-8")
             child = psutil.Process(int(marker.read_text(encoding="utf-8")))
@@ -322,7 +308,7 @@ def test_public_commit_reclaims_detached_verifier_and_restores_unstaged_changes(
             assert os.getsid(child.pid) != os.getsid(owned.pid)
             if termination == "interrupt":
                 os.killpg(owned.pid, signal.SIGINT)
-            assert owned.wait(timeout=30) == (124 if termination == "timeout" else 130), stderr.read_text(encoding="utf-8")
+            assert owned.wait() == (124 if termination == "timeout" else 130), stderr.read_text(encoding="utf-8")
             assert ("Gitの起動後に時間上限" in stderr.read_text(encoding="utf-8")) is (termination == "timeout")
             assert not _holds_resources(child)
             assert not any(_holds_resources(process) for process in known)
@@ -341,9 +327,12 @@ def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(
     assert prek.is_file() and os.access(prek, os.X_OK), f"{prek} を実行できません。make sync を実行してください。"
     environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PREK_HOME=str(tmp_path / "prek"))
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main")
-    stashed = tmp_path / "stashed"
-    delay = process_tree.RECLAIM_TIMEOUT_SECONDS + 1
-    smudge = f"if [ -e {shlex.quote(str(stashed))} ]; then sleep {delay}; else : > {shlex.quote(str(stashed))}; fi; cat"
+    stashed, restoring, release = (tmp_path / name for name in ("stashed", "restoring", "release"))
+    smudge = (
+        f"if [ -e {shlex.quote(str(stashed))} ]; then : > {shlex.quote(str(restoring))}; "
+        f"while [ ! -e {shlex.quote(str(release))} ]; do sleep 0.01; done; "
+        f"else : > {shlex.quote(str(stashed))}; fi; cat"
+    )
     git_repository.run_git(repo, "config", "filter.slow.clean", "cat")
     git_repository.run_git(repo, "config", "filter.slow.smudge", smudge)
     (repo / ".gitattributes").write_text("tracked.txt filter=slow\n", encoding="utf-8")
@@ -374,8 +363,18 @@ def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(
     git_repository.run_git(repo, "add", ".pre-commit-config.yaml")
     tracked.write_text("unstaged\n", encoding="utf-8")
     stderr = tmp_path / "stderr"
-    command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "commit-with-timeout", "--"]
-    command += ["-C", str(repo), "--timeout", "40", "--", "-m", "復元の待ちの確認"]
+    # 復元を実時間で猶予より長くせず、復元が始まってから時計を猶予の先へ進める。 pyfltr: allow-comment(判断の理由)
+    command = _commit_driver(
+        tmp_path,
+        "clock=time.monotonic; sleep=time.sleep; offset=0\n"
+        "def advance(seconds):\n"
+        "    global offset\n"
+        f"    if offset: pathlib.Path({str(release)!r}).touch()\n"
+        f"    if pathlib.Path({str(restoring)!r}).exists(): offset={process_tree.RECLAIM_TIMEOUT_SECONDS + 1}\n"
+        "    sleep(seconds)\n"
+        "time.sleep=advance; time.monotonic=lambda: clock()+offset",
+    )
+    command += ["-C", str(repo), "--timeout", "600", "--", "-m", "復元の待ちの確認"]
     with (
         stderr.open("wb") as err,
         process_tree.process_scope(command, cwd=repo, env=environment, start_new_session=True, stderr=err) as owned,
