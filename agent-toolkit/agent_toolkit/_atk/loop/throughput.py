@@ -77,10 +77,10 @@ def _history_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, str] | 
 
 
 def read_history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> History | None:
-    args = ["log", f"--since=@{int(now - WINDOW)}", "--max-count=257", "--no-renames", "--diff-filter=AM"]
+    args = ["log", f"--since=@{int(now - WINDOW)}", "--no-renames", "--diff-filter=AM"]
     args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
     raw = _git_read(notes, [*args, revision, "--"])
-    if raw is None or len(raw) > 512 * 1024 or raw.count(b"\x1e") > 256:
+    if raw is None or len(raw) > 512 * 1024:
         return None
     added: dict[str, int] = {}
     changed: dict[str, int] = {}

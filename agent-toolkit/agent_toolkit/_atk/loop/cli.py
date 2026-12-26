@@ -17,6 +17,7 @@ from agent_toolkit._atk.loop import (
     neglect,
     orchestrator_status,
     periodic,
+    release_items,
     report_history,
     runner,
     selection,
@@ -485,7 +486,8 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         checked = min(checked.astimezone(datetime.UTC), now)
         directory, session = runner.root(), _own_session()
         try:
-            releases = snapshot.collect()["next_release"]
+            entries = snapshot.scan_entries(private_notes.default_private_notes())
+            releases = None if entries is None else release_items.collect(entries)
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
         bare_wi_name = re.search(r"(?<![0-9])(?<!lane-)\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text)

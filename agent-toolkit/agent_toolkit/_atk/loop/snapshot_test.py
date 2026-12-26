@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import pathlib
+import subprocess
 from unittest import mock
 
 import pytest
@@ -176,6 +177,14 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
 ) -> None:
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
+    history = []
+    for index in range(300):
+        history.append(f"commit refs/heads/busy\ncommitter Test <test@example.org> {now} +0000\ndata 4\ntick\n")
+        if not index:
+            history.append("from HEAD\n")
+        history.append(f"M 100644 inline busy.txt\ndata 3\n{index:03}\n\n")
+    subprocess.run(["git", "fast-import", "--quiet"], input="".join(history).encode(), cwd=notes, check=True)
+    subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/busy"], cwd=notes, check=True)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
     monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
 
