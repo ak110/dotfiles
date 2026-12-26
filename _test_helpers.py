@@ -8,7 +8,6 @@ import http.server
 import json
 import os
 import pathlib
-import re
 import shlex
 import shutil
 import socketserver
@@ -423,34 +422,6 @@ def _workflow_fixture() -> dict[str, object]:
 @pytest.fixture(name="raw_base_url", scope="module")
 def raw_base_url_fixture() -> typing.Iterator[str]:
     yield from serve_repository()
-
-
-_FENCE_PATTERN = re.compile(r"^\s*(`{3,}|~{3,})")
-_HEADING_LINE_PATTERN = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-
-
-def markdown_section_body(text: str, heading_name: str | None) -> str:
-    lines = text.splitlines()
-    headings: list[tuple[int, int, str]] = []
-    fence = ""
-    for index, line in enumerate(lines):
-        if marker := _FENCE_PATTERN.match(line):
-            if not fence:
-                fence = marker[1]
-            elif marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
-                fence = ""
-            continue
-        if not fence and (heading := _HEADING_LINE_PATTERN.match(line)):
-            headings.append((index, len(heading[1]), heading[2]))
-    if heading_name is None:
-        end = next((index for index, level, _ in headings if level == 2), len(lines))
-        return "\n".join(lines[:end])
-    matches = [position for position, (_, _, title) in enumerate(headings) if title == heading_name]
-    if len(matches) != 1:
-        raise ValueError(f"見出し「{heading_name}」が{len(matches)}件ある")
-    start, level, _ = headings[matches[0]]
-    end = next((line for line, depth, _ in headings[matches[0] + 1 :] if depth <= level), len(lines))
-    return "\n".join(lines[start + 1 : end])
 
 
 POSIX_UPDATE_STAGE_JOB = """Add-Type -TypeDefinition @'

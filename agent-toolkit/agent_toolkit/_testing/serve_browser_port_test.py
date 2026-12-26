@@ -7,7 +7,8 @@ import socket
 import pytest
 import quart
 
-from agent_toolkit._testing.serve_browser_support import _bind_target, _held_port, _wait_for_server
+from agent_toolkit._testing.serve_browser_support import _wait_for_server
+from agent_toolkit._testing.serve_support import _bind_target, _held_port
 
 
 @pytest.mark.asyncio
