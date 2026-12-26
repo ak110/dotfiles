@@ -72,7 +72,10 @@ _FOLDERID_PROFILE = "5e6c858f-0e22-4760-9afe-ea3317b67173"
 
 
 class UserStorageRefused(next_action.ActionableError):
-    pass
+    def __init__(self, reason: str, *, next_action: str) -> None:
+        super().__init__(reason, next_action=next_action)
+        # `atk`の入口を通らない単発のPythonとpytestでは、注記だけが次の操作を表示する。 pyfltr: allow-comment(判断の理由)
+        self.add_note(self.message.removeprefix(f"{reason}\n"))
 
 
 def home() -> pathlib.Path:
