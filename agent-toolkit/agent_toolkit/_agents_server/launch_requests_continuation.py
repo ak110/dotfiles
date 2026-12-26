@@ -139,7 +139,7 @@ def continuation_prompt(
         params = dict(extra_params or {})
     params = renamed_fields.with_accepted_names(params, contract.accepted)
     missing = [name for name in contract.required if not params.get(name)]
-    minimal = {name: params.get(name, f"<{name}>") for name in contract.required}
+    minimal = {name: params.get(name) or f"<{name}>" for name in contract.required}
     if missing and prompt is not None:
         if documents[0].name == "exec-review.subagent.md":
             _check_review_responses(launch_prompt, documents[0], None, cwd)

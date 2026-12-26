@@ -112,7 +112,7 @@ _START_VISIBLE = (
         "handoff_from",
         str | None,
         "終了した前任のsession_id。役割・作業場・起動時の依頼と進捗を引き継いだ後任を起動する。"
-        "ほかに渡せるのは`prompt`・`cwd`・`step`・`model_override`だけで、`cwd`と`step`は変える時だけ渡す。"
+        "ほかに渡せるのは本文・`cwd`・`step`・`model_override`だけで、`cwd`と`step`は変える時だけ渡す。"
         "実行中の前任は、終了を待つか`atk agents kill`してから指定する。応答の`session_id`は後任である。"
         + HANDOFF_MODEL_INPUTS,
         flags=("--handoff-from",),
@@ -216,7 +216,7 @@ SEND = (
     Argument(
         "params",
         dict[str, Any] | None,
-        '定型の指示の名前付きの入力。例: `{"round": 2}`。値は文字列のほか、数値・真偽値・配列も渡せる。'
+        "定型の指示の名前付きの入力。例: `--param round=2`。値は文字列のほか、数値・真偽値・配列も渡せる。"
         f"入力の名前は{_INPUT_NAMES}で確かめる。",
         flags=("--param",),
         metavar="NAME=VALUE",

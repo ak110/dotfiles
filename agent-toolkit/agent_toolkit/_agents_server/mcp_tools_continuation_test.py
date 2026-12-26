@@ -292,6 +292,11 @@ async def test_continuation_input_errors_return_reason_and_next_action(
     cases = [
         ("send_message", {"session_id": session_id}, "どちらかが必要"),
         ("send_message", {"session_id": session_id, "prompt": "続行する", "instruction": "再レビューせよ"}, "入力がありません"),
+        (
+            "send_message",
+            {"session_id": session_id, "instruction": "再レビューせよ", "params": {"round": ""}},
+            "入力がありません",
+        ),
         ("send_message", {"session_id": session_id, "instruction": "宣言されていない指示"}, "宣言された継続指示ではありません"),
         ("send_message", {"session_id": session_id, "prompt": "   "}, "prompt must be a non-empty string"),
         ("send_message", {"session_id": "", "prompt": "続行する"}, "unknown session"),
