@@ -147,9 +147,9 @@ def _section(title: str) -> str:
     return f"== {title} =="
 
 
-def _doctor_listen() -> tuple[str, bool]:
+def _doctor_listen(port: int) -> tuple[str, bool]:
     script = (
-        f"$c = Get-NetTCPConnection -State Listen -LocalPort {DEFAULT_PORT} -ErrorAction SilentlyContinue; "
+        f"$c = Get-NetTCPConnection -State Listen -LocalPort {port} -ErrorAction SilentlyContinue; "
         "if ($c) { "
         "$c | ForEach-Object { "
         '[Console]::Out.WriteLine("$($_.LocalAddress):$($_.LocalPort) (PID=$($_.OwningProcess))") '
@@ -158,7 +158,7 @@ def _doctor_listen() -> tuple[str, bool]:
     stdout, _ = _ps(script)
     text = stdout.strip()
     listening = text not in ("", "NONE")
-    body = text if listening else "未起動（ポート29123でlistenしていない）"
+    body = text if listening else f"未起動（ポート{port}でlistenしていない）"
     return f"{_section('listen')}\n{body}\n", listening
 
 
@@ -216,18 +216,18 @@ def _doctor_url(args: argparse.Namespace) -> str:
     return f"{_section('url')}\n{url}\n"
 
 
-def _doctor_recommendations(listening: bool, has_rule: bool, has_public: bool) -> str:
+def _doctor_recommendations(port: int, listening: bool, has_rule: bool, has_public: bool) -> str:
     lines: list[str] = []
     if not listening:
         lines.append(
             "- サーバー未起動。起動方法:\n"
-            '    Start-Process "$env:USERPROFILE\\.local\\bin\\dotfiles-media-remote.exe" -ArgumentList "serve"'
+            f'    Start-Process "$env:USERPROFILE\\.local\\bin\\dotfiles-media-remote.exe" -ArgumentList "serve --port {port}"'
         )
     if not has_rule:
         lines.append(
             "- FW規則未登録。管理者PowerShellで以下を実行:\n"
             "    New-NetFirewallRule -DisplayName 'dotfiles-media-remote' -Direction Inbound "
-            f"-Action Allow -Protocol TCP -LocalPort {DEFAULT_PORT} -Profile Private"
+            f"-Action Allow -Protocol TCP -LocalPort {port} -Profile Private"
         )
     if has_public:
         lines.append(
@@ -249,7 +249,7 @@ def _doctor_command(args: argparse.Namespace) -> int:
         )
         return 1
     sections: list[str] = []
-    listen_text, listening = _doctor_listen()
+    listen_text, listening = _doctor_listen(args.port)
     sections.append(listen_text)
     sections.append(_doctor_process())
     profile_text, has_public = _doctor_profile()
@@ -257,7 +257,7 @@ def _doctor_command(args: argparse.Namespace) -> int:
     fw_text, has_rule = _doctor_firewall()
     sections.append(fw_text)
     sections.append(_doctor_url(args))
-    sections.append(_doctor_recommendations(listening, has_rule, has_public))
+    sections.append(_doctor_recommendations(args.port, listening, has_rule, has_public))
     print("\n".join(sections))
     return 0
 
