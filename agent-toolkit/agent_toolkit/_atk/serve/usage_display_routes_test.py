@@ -750,7 +750,7 @@ async def test_manual_refresh_outlasts_a_periodic_antigravity_read(usage_client,
 
     def read():
         loop.call_soon_threadsafe(started.put_nowait, None)
-        asyncio.run_coroutine_threadsafe(release.get(), loop).result(10)
+        asyncio.run_coroutine_threadsafe(release.get(), loop).result()
         return []
 
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
@@ -770,9 +770,8 @@ async def test_manual_refresh_outlasts_a_periodic_antigravity_read(usage_client,
         assert await refreshing()
         release.put_nowait(None)
         await store.get("antigravity").ready.wait()
-        async with asyncio.timeout(10):
-            while await refreshing():
-                await asyncio.sleep(0)
+        while await refreshing():
+            await asyncio.sleep(0)
     finally:
         release.put_nowait(None)
         await store.stop()

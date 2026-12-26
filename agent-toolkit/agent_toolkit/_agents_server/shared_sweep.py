@@ -212,7 +212,7 @@ def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
         except OSError as exc:
             _LOG.warning(
                 "参照先のない別名を回収できませんでした: path=%s error=%s。"
-                "次の操作: ファイルの使用状況と書込権限を確認する。次回の掃除でも回収を試みる。",
+                "次の操作: ファイルの使用状況と書込権限を確認する。次回の回収でも削除を試みる。",
                 path,
                 exc,
             )

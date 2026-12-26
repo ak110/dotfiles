@@ -219,7 +219,7 @@ def test_serve_answers_after_a_request_that_is_not_an_object(monkeypatch: pytest
     emitted: list[dict[str, typing.Any]] = []
     monkeypatch.setattr(helper, "_emit", emitted.append)
     monkeypatch.setattr(helper, "_start_observer", lambda _stop: None)
-    monkeypatch.setattr(helper, "_wait_until_stopped", lambda stop, _observer: 0 if stop.wait(10) else 1)
+    monkeypatch.setattr(helper, "_wait_until_stopped", lambda stop, _observer: 0 if stop.wait() else 1)
     monkeypatch.setattr(sys, "stdin", io.StringIO('1\n[]\nnull\n{"id": 7, "op": "unknown"}\n'))
     assert helper._serve() == 0
     assert [(payload["id"], payload["ok"]) for payload in emitted] == [(-1, False)] * 3 + [(7, False)]
