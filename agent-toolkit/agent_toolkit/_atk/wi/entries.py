@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
+    WI_MERGE_KEYS,
     WI_STATES,
     WI_TYPES,
     normalized_wi_type,
@@ -78,6 +79,14 @@ def append_result_lines(body: str, additions: list[str]) -> str:
             rest = "\n".join(lines[boundary:])
             return first + "\n" + "\n".join(additions) + "\n" + ("\n" + rest if rest else "")
     return body.rstrip("\n") + "\n\n## 処理結果\n\n" + "\n".join(additions) + "\n"
+
+
+def forget_landed_branch(data: dict[str, object]) -> None:
+    """採用済みのWIを`inbox`へ戻す時に、入ったブランチの指定を消す。残すと、取り込む担当が、直していないWIをまた採用する。
+    pyfltr: allow-comment(判断の理由)
+    """
+    for key in WI_MERGE_KEYS:
+        data.pop(key, None)
 
 
 def without_last_result_section(body: str) -> str:

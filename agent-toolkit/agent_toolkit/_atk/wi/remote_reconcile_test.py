@@ -40,20 +40,25 @@ class _Runner:
         return subprocess.CompletedProcess([], self.returncode, b"", b"")
 
 
+_SLOW = place_status.Problem("時間内に答えなかった", "負荷を確かめる")
+
 type _Given = str | tuple[str, str] | None
 
 
-def _answer(monkeypatch: pytest.MonkeyPatch, given: dict[str, _Given]) -> list[tuple[str, ...]]:
+def _answer(
+    monkeypatch: pytest.MonkeyPatch, given: dict[str, _Given], *, later: dict[str, _Given] | None = None
+) -> list[tuple[str, ...]]:
     asked: list[tuple[str, ...]] = []
 
     def one(value: _Given) -> place_status.Answer:
         if value is None:
-            return place_status.Answer()
+            return place_status.Answer(problem=_SLOW)
         return place_status.Answer(False, *((value, None) if isinstance(value, str) else value))
 
-    def query(hosts: list[str]) -> dict[str, place_status.Answer]:
+    def query(hosts: list[str], *, timeout: float) -> dict[str, place_status.Answer]:
         asked.append(tuple(hosts))
-        return {host: one(given[host]) for host in hosts}
+        answers = given if timeout == place_status.RUNNING_SECONDS else {**given, **(later or {})}
+        return {host: one(answers[host]) for host in hosts}
 
     monkeypatch.setattr(place_status, "query_running", query)
     return asked
@@ -119,16 +124,20 @@ def test_an_owner_behind_an_ssh_alias_is_found_by_the_name_it_gives(
     assert "helios（stheno）" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("silent", [True, False], ids=["silent", "all-answered"])
 def test_an_owner_matching_no_place_is_left_processing(
-    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], silent: bool
 ) -> None:
     path = _write(notes, "helios")
     before = path.read_text(encoding="utf-8")
-    _answer(monkeypatch, {"stheno": None, "eco@circe": "eco@circe"})
+    _answer(monkeypatch, {"stheno": None if silent else "ms@STHENO", "eco@circe": "eco@circe"})
     runner = _Runner()
     assert _run(notes, runner) == 1
     assert not runner.calls and path.read_text(encoding="utf-8") == before
-    assert "helios" in capsys.readouterr().err
+    told = capsys.readouterr().err
+    assert "helios" in told
+    assert all((text in told) is silent for text in ("stheno", *_SLOW))
+    assert ("remote_hostsの設定を確かめて" in told) is not silent
 
 
 def test_nothing_to_ask_without_other_host_items(notes: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -158,7 +167,7 @@ def test_match_hosts_compares_the_host_and_the_named_user(
 
 
 def _matched(owner: Place, hosts: list[str]) -> list[str]:
-    return [state.host for state in remote_reconcile.match_hosts([owner], hosts)[owner]]
+    return [state.host for state in remote_reconcile.match_hosts([owner], hosts)[0][owner]]
 
 
 _WINDOWS = Place("circe", "ms", "Windows")
@@ -211,3 +220,47 @@ def test_a_silent_entry_is_tried_but_not_reported_as_the_owners_place(
     captured = capsys.readouterr()
     assert [host for host, _, _ in runner.calls] == ["eco@circe"]
     assert "照合した: " not in captured.out and "所有者の場所かは確かめていない" in captured.err
+    assert all(text in captured.err for text in _SLOW)
+
+
+@pytest.mark.parametrize(
+    ("later", "used"),
+    [
+        ({"eco@circe": "eco@circe"}, "eco@circe"),
+        ({"eco@circe": "eco@helios"}, None),
+        ({"stheno": "eco@circe", "eco@circe": "eco@helios"}, "stheno"),
+    ],
+    ids=["owner", "another-place", "alias"],
+)
+def test_a_place_silent_only_at_first_is_asked_again_with_a_longer_limit(
+    notes: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    later: dict[str, _Given],
+    used: str | None,
+) -> None:
+    path = _write(notes, "circe")
+    before = path.read_text(encoding="utf-8")
+    asked = _answer(monkeypatch, {"stheno": None, "eco@circe": None}, later=later)
+    runner = _Runner()
+    assert _run(notes, runner) == (1 if used is None else 0)
+    assert asked == [("stheno", "eco@circe")] * 2
+    assert [host for host, _, _ in runner.calls] == ([] if used is None else [used])
+    captured = capsys.readouterr()
+    assert (f"circe（{used}）" in captured.out) is (used is not None)
+    assert ("戻していない" in captured.err) is (used is None)
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_the_reason_a_place_did_not_answer_is_told_apart() -> None:
+    async def answer(host: str, _operation: str, _args: list[str]) -> str:
+        if host == "slow":
+            raise TimeoutError
+        if host == "refused":
+            raise OSError("Connection refused")
+        return "壊れた応答"
+
+    answers = place_status.query_running(["slow", "refused", "broken"], answer)
+    problems = [found.problem for found in answers.values()]
+    assert None not in problems and len({found.next_action for found in problems if found}) == 3
+    assert "Connection refused" in (problems[1].reason if problems[1] else "")

@@ -20,7 +20,6 @@ from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
-    WI_MERGE_KEYS,
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
     WI_OBSERVED_BY_KEY,
@@ -167,10 +166,7 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
             if _wi_entries.entry_state_of(path) == WI_STATE_ADOPTED:
-                # 入ったブランチの指定を残すと、取り込む担当が、直していないWIをまた採用する。
-                # pyfltr: allow-comment(判断の理由)
-                for key in WI_MERGE_KEYS:
-                    data.pop(key, None)
+                _wi_entries.forget_landed_branch(data)
         if handoff and path.name in handoff:
             data["merge_branch"], result = handoff[path.name]
             data[WI_REWORK_KEY] = rework.handed_off()

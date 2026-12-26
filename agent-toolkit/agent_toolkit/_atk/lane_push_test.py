@@ -64,7 +64,9 @@ def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
     head = git(tree, "rev-parse", "HEAD")
     report = flow.tmp / "result"
     report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
-    args = _submit(flow, head, "--result", str(report), *(["--leave", wis[-1]] if incomplete else []))
+    args = _submit(
+        flow, head, "--result", str(report), "--note", f"{wis[0]}=採用の根拠", *(["--leave", wis[-1]] if incomplete else [])
+    )
     outcomes: list[Exception | merge_verification.Verification | None] = []
 
     def ci(text: str, *, head: str) -> merge_verification.Verification:
@@ -116,6 +118,7 @@ def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
             assert "merge_branch" not in data
         else:
             assert data["merge_branch"] == payload["branch"] and head in body
+            assert ("採用の根拠" in body) is (wi == wis[0])
     assert flow.atk(*args)[0] == 0
     assert len(sent) == 1
     assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]

@@ -30,6 +30,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     git_subcommand_tokens,
 )
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_process import (
+    _check_bash_ignored_errexit,
     _check_bash_process_kill_by_pattern,
     _check_bash_self_matching_pgrep,
     _check_bash_waits_on_newest_output,
@@ -44,6 +45,7 @@ __all__ = [
     "_GIT_GREP_PATTERN_OPTIONS",
     "_GIT_GREP_VALUED_OPTIONS",
     "_GLOBAL_OPTIONS_LOCATING_REPOSITORY",
+    "_check_bash_ignored_errexit",
     "_check_bash_option_after_terminator",
     "_check_bash_process_kill_by_pattern",
     "_check_bash_self_matching_pgrep",

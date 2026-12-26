@@ -159,7 +159,8 @@ def _amended(
     tree: pathlib.Path,
 ) -> tuple[list[lane_treatments.Row], dict[str, lane_treatments.Facts]]:
     rows = {row["name"]: row for row in state["input"]["wis"]}
-    requested = {name: row for name, row in requested.items() if not lane_treatments.same_choice(row, rows.get(name))}
+    changed = {name: row for name, row in requested.items() if not lane_treatments.same_choice(row, rows.get(name))}
+    requested = {name: row for name, row in lane_treatments.combined(rows, changed).items() if name in changed}
     lane_treatments.require(
         [f"{name}: この取り込みに含まれないWIには扱いを指定できない" for name in sorted(requested.keys() - rows.keys())]
         + [
@@ -575,15 +576,15 @@ def _judge(
         return _Judged(target, worktree, target_head, rows, _labels(rows), settled=saved)
     if current != head:
         raise _changed_while_checking(head, current)
-    carried: list[lane_treatments.Row] = []
+    carried: dict[str, lane_treatments.Row] = {}
     unverified = unprepared = False
     interrupted = state if state is not None and state["phase"] not in {"git-integrated", "finalized"} else None
     if interrupted is not None:
-        carried = [row for row in interrupted["input"]["wis"] if row.get("chosen") and row["name"] in names]
+        carried = lane_treatments.carried(row for row in interrupted["input"]["wis"] if row["name"] in names)
         unprepared = _PREPARE_KEY in interrupted
         unverified = "merge_verification_required" in interrupted and not (request.confirmed or request.force)
     no_merge = _lane_records.is_ancestor(worktree, head, target_head)
-    chosen = {row["name"]: row for row in carried} | {name: row for name, row in request.chosen.items() if name not in closing}
+    chosen = lane_treatments.combined(carried, {name: row for name, row in request.chosen.items() if name not in closing})
     lane_treatments.resolve(chosen, worktree, head, target_head, no_merge=no_merge)
     facts, orphans = lane_treatments.read_facts(
         names,
