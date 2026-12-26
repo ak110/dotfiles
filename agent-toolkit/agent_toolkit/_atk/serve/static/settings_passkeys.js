@@ -1,5 +1,6 @@
 import {BASE_PATH, SIGNED_IN_PASSKEY, formatDisplayTime, setBusy} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
+import {holdFocus} from "./focus_keeper.js";
 import {deletePasskey, localhostUrl, registerPasskey, signOut, unusableReason} from "./passkey.js";
 import {button, createRowSummary, element, hostLabel, nextFieldId} from "./settings_parts.js";
 
@@ -177,10 +178,12 @@ export function createPasskeyCard({getState, data, actions}) {
     shown = signature;
     current.textContent = hosts.filter(([, found]) => found.error || found.items.length).map(([host, found]) =>
       `${hosts.length > 1 ? `${hostLabel(host)}: ` : ""}${found.error ? "読めません" : `${found.items.length}件`}`).join("\n");
+    const restoreFocus = holdFocus(lists, {fallback: () => summary});
     lists.replaceChildren(...hosts.map(([host, found]) => hostList(host, found)));
     if (hosts.length > 1) {
       lists.append(element("p", "別のホストのパスキーの登録と削除は、そのホストのatk serveで行います。", "secondary-text"));
     }
+    restoreFocus();
   }
 
   return {render};

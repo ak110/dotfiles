@@ -67,8 +67,9 @@ def build_parser(
         parser.add_argument("filename", help="保存済みWIのファイル名")
         if name == "attach":
             parser.add_argument("paths", type=pathlib.Path, nargs="+", help="添付するファイルのパス")
+            parser.add_argument("--replace", action="store_true", help="同名の添付を新しい中身に差し替える")
         elif name == "detach":
-            parser.add_argument("name", help="削除する添付名")
+            parser.add_argument("names", metavar="name", nargs="+", help="削除する添付名")
     merge = _atk_help.add_command(sub, "verify-merge", **_atk_help.HELP["atk wi verify-merge"])
     merge.add_argument("filename", metavar="FILENAME", help="確認するマージ用WIのファイル名")
     merge.add_argument("--head", required=True, metavar="OID", help="取込み候補の取得済み完全OID")

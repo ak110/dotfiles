@@ -621,9 +621,6 @@ async def test_declared_role_continuations_keep_required_inputs(
             subagent_md_path=role,
             extra_params=_observed_input_params(f"{role}.subagent.md", tmp_path),
         )
-        if role == "exec":
-            initial_writers = _observed_input_params("exec.subagent.md", tmp_path)["書込担当一覧"]
-            assert f"書込担当一覧: {initial_writers}" in backend.prompts[-1]
         await agent_calls.call(
             "send_message",
             {
@@ -670,7 +667,6 @@ async def test_repair_request_delivers_without_prior_decision_ceremony(
             "subagent_md_path": "exec",
             "extra_params": {
                 "担当種別": "レビュー修正担当",
-                "書込担当一覧": lane_inputs["書込担当一覧"],
                 "引き継ぎ記録先": lane_inputs["引き継ぎ記録先"],
                 **extra,
             },

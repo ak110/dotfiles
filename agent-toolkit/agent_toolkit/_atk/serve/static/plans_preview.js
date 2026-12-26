@@ -1,6 +1,7 @@
 import {BASE_PATH, beginOperation, diagnostic, timedFetch} from "./common.js";
 import {bindCopyButton, resetCopyButton} from "./copy_button.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
+import {holdFocus} from "./focus_keeper.js";
 import {decorateWiReferences} from "./wi_reference.js";
 
 export function createPlanPreview({
@@ -84,11 +85,13 @@ export function createPlanPreview({
     hideSelectionStatus();
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
+    const restoreFocus = holdFocus(preview, {fallback: () => document.getElementById("plan-title")});
     preview.innerHTML = html;
     decorateWiReferences(preview);
     for (const link of preview.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
+    restoreFocus();
     if (opening) previewRead.moveTo(0);
     renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
     const mermaid = preview.querySelectorAll(".mermaid-output");

@@ -57,6 +57,8 @@ def resolve(argv: list[str]) -> list[str]:
         return resolved
     if argv[:1] == ["config"] and (resolved := _resolve_config(argv[1:])) is not None:
         return resolved
+    if argv[:2] == ["wi", "attach"] and "--replace" in argv:
+        return ["wi", "attach", "--replace", *(argument for argument in argv[2:] if argument != "--replace")]
     for guessed, actual in ALIASES.items():
         if tuple(argv[: len(guessed)]) == guessed:
             return [*actual, *argv[len(guessed) :]]

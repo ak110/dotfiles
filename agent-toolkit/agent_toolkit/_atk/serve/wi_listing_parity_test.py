@@ -13,6 +13,7 @@ from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import entry_index, frontmatter, sections
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._common import file_times
 
 _REPO = "github.com/example/repo"
 _OTHER_REPO = "github.com/example/other"
@@ -178,6 +179,7 @@ async def test_bom_preserves_cli_and_web_summaries(
     path = notes / "2026" / "01" / name
     original = path.read_text(encoding="utf-8")
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
+    monkeypatch.setattr(file_times, "settled", lambda *_stamps, **_read: False)
     outputs: list[list[str]] = []
     summaries: list[object] = []
     original_parse = frontmatter.parse_frontmatter

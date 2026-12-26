@@ -8,7 +8,6 @@ import re
 import shlex
 import stat
 import subprocess
-import sys
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -23,7 +22,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
-from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
+from agent_toolkit._common import delegated_session, module_launch, plugin_environment, process_tree, runtime_environment
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
@@ -95,17 +94,18 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
             next_action="`atk agents logs <前任session_id>`で記録の所在を確かめ、解消後に同じ引き継ぎ起動を再発行する",
         )
     directory = managed_temp.create_output_temp("session-handoff")
-    entry = plugin_root.SERVER_PLUGIN_ROOT / "agent_toolkit" / "atk.py"
+    root = plugin_root.SERVER_PLUGIN_ROOT
+    entry = root / "agent_toolkit" / "atk.py"
     if session.engine in {"agy", "opencode"}:
-        command = [sys.executable, str(entry), "agents", "logs", session.session_id, "--format", "markdown"]
+        command = module_launch.command(root, entry, "agents", "logs", session.session_id, "--format", "markdown")
         conversation = directory / "conversation.md"
     else:
         selector = (
             ["--codex-thread-id", session.session_id] if session.engine == "codex" else ["--transcript", str(record.paths[0])]
         )
-        command = [
-            sys.executable,
-            str(entry),
+        command = module_launch.command(
+            root,
+            entry,
             "run-script",
             "session-review-prepare",
             "--",
@@ -113,7 +113,7 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
             "--work-dir",
             str(directory),
             "--conversation-only",
-        ]
+        )
         conversation = directory / "conversation.md"
     try:
         completed = process_tree.run_with_timeout(
@@ -124,7 +124,7 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
             errors="replace",
             timeout=270,
             check=False,
-            env=plugin_environment.direct_environment(plugin_root.SERVER_PLUGIN_ROOT, runtime_environment.environment()),
+            env=plugin_environment.launch_environment(root, runtime_environment.environment()),
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         (directory / "prepare.stderr").write_text(redact_secrets(str(error)), encoding="utf-8")

@@ -51,6 +51,7 @@ def record_console(root, stage):
 
 if os.environ.get("AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"):
     root = Path(os.environ["REVIEW_TEST_ROOT"])
+    launched = sys.orig_argv[5] if sys.orig_argv[1:3] == ["-P", "-c"] else ""
     if sys.orig_argv[1] == "-c":
         record_console(root, "relay")
         deadline = time.monotonic() + 30
@@ -58,7 +59,7 @@ if os.environ.get("AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"):
             if time.monotonic() >= deadline:
                 os._exit(90)
             time.sleep(0.02)
-    elif sys.orig_argv[1:3] == ["-m", "agent_toolkit._atk.session_review_launch"]:
+    elif launched == "agent_toolkit._atk.session_review_launch":
         record_console(root, "launcher")
         if os.environ["REVIEW_TEST_VISIBLE_CONSOLE"] == "1":
             original_run = subprocess.run
@@ -68,7 +69,7 @@ if os.environ.get("AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"):
                 return original_run(*args, **kwargs)
 
             subprocess.run = run_with_visible_console
-    elif Path(sys.orig_argv[1]).name == "atk.py":
+    elif Path(launched).name == "atk.py":
         record_console(root, "atk")
         if os.environ["REVIEW_TEST_OUTCOME"] == "failure":
             os._exit(17)

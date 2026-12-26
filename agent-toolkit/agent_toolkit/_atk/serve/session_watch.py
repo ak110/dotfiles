@@ -9,6 +9,7 @@ import typing
 
 from agent_toolkit._atk import session_scan
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX
+from agent_toolkit._common import file_times
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common import watch_observer
 
@@ -22,11 +23,6 @@ DEFAULT_DEBOUNCE_SEC = 0.5
 REFRESH_TYPE = "refresh"
 RECORD_TYPE = "record"
 
-_TRUSTED_AGE_NS = 2_000_000_000
-"""更新時刻の精度が1秒または2秒（FAT）のファイルシステムでも書き換えを区別できる値とする。
-pyfltr: allow-comment(判断の理由)
-"""
-
 
 @dataclasses.dataclass(frozen=True)
 class _IndexedRecord:
@@ -39,11 +35,7 @@ class _IndexedRecord:
 
 
 class RecordSummaryIndex:
-    """再利用の条件はワークアイテム一覧の`EntryIndex`と同じく、更新時刻（ナノ秒）とサイズが一致し、解析を始めた時点が更
-    新時刻より2秒以上後であることとする。
-    秒精度のファイルシステムで同じ秒に同じサイズのまま追記された記録を、更新時刻とサイズだけでは区別できない
-    ためである。
-    固定の上限を置くと、巡回する記録数が上限を超えた時点でLRUが全件を順に破棄し、再利用が止まる。
+    """固定の上限を置くと、巡回する記録数が上限を超えた時点でLRUが全件を順に破棄し、再利用が止まる。
     pyfltr: allow-comment(判断の理由)
     """
 
@@ -152,7 +144,7 @@ class RecordSummaryIndex:
         record = _IndexedRecord(
             mtime_ns=st.st_mtime_ns,
             size=st.st_size,
-            trusted=analysis_started_ns - st.st_mtime_ns >= _TRUSTED_AGE_NS,
+            trusted=file_times.settled(st.st_mtime_ns, read_started_ns=analysis_started_ns),
             fields=scan.fields,
             delegated_ids=scan.delegated_ids,
             labels=scan.labels,

@@ -9,7 +9,6 @@ result_heads:
 required_inputs:
 - 担当種別
 - 引き継ぎ記録先
-- 書込担当一覧
 optional_inputs:
 - レーン識別子
 - 所有登録

@@ -16,6 +16,7 @@ leaf_git_commands = git.leaf_git_commands
 
 _NAME = "20261125-101303-001.md"
 _MIB = 1024 * 1024
+_SECRET = "k7Qz" * 5
 _RETIRED_RECORD = f"{500 * _MIB} {'0' * 32}\n"
 
 
@@ -69,6 +70,116 @@ def test_attachments_sync_and_remove(
         sync.pull(second)
     assert not attachments.paths(second, _NAME)
     assert not git.git_output(second, "status", "--porcelain")
+
+
+@pytest.fixture(name="notes")
+def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    notes = git.init_repository(tmp_path / "notes", initial_branch="main")
+    wi = entry_path(notes, _NAME, state="inbox")
+    wi.write_text("---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: inbox\n---\n\n# 本文\n", encoding="utf-8")
+    git.commit_all(notes, "WI")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    return notes
+
+
+def _atk(notes: pathlib.Path, *args: str) -> int:
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["wi", *args], home=notes.parent)
+    assert isinstance(exited.value.code, int)
+    return exited.value.code
+
+
+def _source(notes: pathlib.Path, name: str, content: bytes) -> str:
+    source = notes.parent / name
+    source.write_bytes(content)
+    return str(source)
+
+
+def _saved(notes: pathlib.Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in attachments.paths(notes, _NAME)}
+
+
+def _commits(notes: pathlib.Path) -> int:
+    return int(git.git_output(notes, "rev-list", "--count", "HEAD"))
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_attach_replaces_only_when_asked(notes: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _atk(notes, "attach", _NAME, _source(notes, "a.txt", b"old")) == 0
+    before = _commits(notes)
+    sources = [_source(notes, "a.txt", b"new"), _source(notes, "b.txt", b"added")]
+
+    capsys.readouterr()
+    assert _atk(notes, "attach", _NAME, *sources) != 0
+    assert _saved(notes) == {"a.txt": b"old"}
+    assert _commits(notes) == before
+    rejected = capsys.readouterr().err
+    assert "a.txt" in rejected and rejected.index("--replace") < rejected.index("別の名前")
+
+    assert _atk(notes, "attach", "--replace", _NAME, *sources) == 0
+    assert _saved(notes) == {"a.txt": b"new", "b.txt": b"added"}
+    assert _commits(notes) == before + 1
+    assert not git.git_output(notes, "status", "--porcelain")
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_attach_skips_files_already_saved_with_the_same_content(notes: pathlib.Path) -> None:
+    log = _source(notes, "log.txt", f"password={_SECRET}\n".encode())
+    assert _atk(notes, "attach", _NAME, log) == 0
+    saved = _saved(notes)
+    assert _SECRET.encode() not in saved["log.txt"]
+
+    assert _atk(notes, "attach", _NAME, log, _source(notes, "b.txt", b"added")) == 0
+    assert _saved(notes) == {**saved, "b.txt": b"added"}
+    before = _commits(notes)
+    assert _atk(notes, "attach", _NAME, log) == 0
+    assert _commits(notes) == before
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    "content",
+    [b"x" * (5 * _MIB + 1), b"\x00\x01\xff" + f"password={_SECRET}\n".encode() + b"\x00"],
+    ids=["file-limit", "secret"],
+)
+def test_failed_replacement_keeps_the_old_attachment(notes: pathlib.Path, content: bytes) -> None:
+    assert _atk(notes, "attach", _NAME, _source(notes, "a.bin", b"old")) == 0
+    sources = [_source(notes, "b.txt", b"added"), _source(notes, "a.bin", content)]
+    assert _atk(notes, "attach", "--replace", _NAME, *sources) != 0
+    assert _saved(notes) == {"a.bin": b"old"}
+    assert not git.git_output(notes, "status", "--porcelain")
+
+
+def test_replacement_is_measured_by_the_total_after_replacing(tmp_path: pathlib.Path) -> None:
+    _prepare(tmp_path, existing=20 * _MIB, stored=500 * _MIB)
+    replacement = tmp_path / "existing.bin"
+    replacement.write_bytes(b"new")
+    sources = [*_sources(tmp_path, [5 * _MIB]), replacement]
+    attachments._add(tmp_path, _NAME, sources, replace=True)  # noqa: SLF001
+    assert {name: len(data) for name, data in _saved(tmp_path).items()} == {"existing.bin": 3, "log0.txt": 5 * _MIB}
+
+
+def test_history_is_not_replaced(tmp_path: pathlib.Path) -> None:
+    history = tmp_path / "attachments" / _NAME.removesuffix(".md") / "history.md"
+    history.parent.mkdir(parents=True)
+    content = b"<!-- atk:history:2026-12-26T00:00:00+00:00 -->\nrecord\n"
+    history.write_bytes(content)
+    source = tmp_path / "history.md"
+    for data in (b"new", content):
+        source.write_bytes(data)
+        with pytest.raises(WebInputError, match="別の添付名を指定"):
+            attachments._add(tmp_path, _NAME, [source], replace=True)  # noqa: SLF001
+    assert history.read_bytes() == content
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_detach_removes_all_names_or_none(notes: pathlib.Path) -> None:
+    sources = [_source(notes, name, name.encode()) for name in ("a.txt", "b.txt", "c.txt")]
+    assert _atk(notes, "attach", _NAME, *sources) == 0
+    assert _atk(notes, "detach", _NAME, "a.txt", "missing.txt") != 0
+    assert list(_saved(notes)) == ["a.txt", "b.txt", "c.txt"]
+    assert _atk(notes, "detach", _NAME, "a.txt", "b.txt") == 0
+    assert list(_saved(notes)) == ["c.txt"]
 
 
 def _sources(directory: pathlib.Path, sizes: list[int]) -> list[pathlib.Path]:
@@ -125,9 +236,6 @@ def test_accepts_up_to_fixed_limit(tmp_path: pathlib.Path) -> None:
     written = attachments._add(tmp_path, _NAME, _sources(tmp_path, [1]))  # noqa: SLF001
     assert [path.name for path in written] == ["log0.txt"]
     assert (tmp_path / "attachments/cumulative-bytes").read_text(encoding="ascii") == _RETIRED_RECORD
-
-
-_SECRET = "k7Qz" * 5
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp932", "utf-16", "utf-16-be", "utf-32", "utf-32-be"])

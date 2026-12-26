@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import pathlib
+import subprocess
 import sys
 import threading
 import typing
@@ -21,9 +22,9 @@ from agent_toolkit._atk import (
     usage_refresh,
     weekly_schedule,
 )
-from agent_toolkit._common import state_paths, usage_observation, usage_settings, windows_job
+from agent_toolkit._common import file_lock, process_tree, state_paths, usage_observation, usage_settings, windows_job
 from agent_toolkit._common.claude_connection import Connection
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import claude_usage, isolation
 
 
 @pytest.fixture(autouse=True)
@@ -141,7 +142,7 @@ def test_refresh_cache_reuses_one_observation_until_expiry(monkeypatch: pytest.M
 
     def refresh(**kwargs):
         calls.append(kwargs)
-        return []
+        return usage_refresh.RefreshResult([])
 
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
     usage_refresh.ensure_fresh()
@@ -178,7 +179,7 @@ def test_failed_refresh_preserves_verified_identity_unless_account_changed(
     monkeypatch.setattr(usage_refresh.claude_connection, "isolation_keys", lambda *_args: frozenset())
     monkeypatch.setattr(claude_usage_refresh.claude_settings, "merge_settings", lambda *_args, **_kwargs: "{}")
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
-    assert usage_refresh.refresh(quiet=True)
+    assert usage_refresh.refresh(quiet=True).failures
     windows = usage_observation.snapshot()["windows"]
     assert windows[0]["observed_at"] == 100
     changed = auth is not None and auth.startswith('{"email"')
@@ -200,7 +201,7 @@ def test_refresh_uses_explicit_authentication_after_parent_isolation(monkeypatch
         content = (
             '{"email":"synthetic@example.test","subscriptionType":"plan"}'
             if "auth" in argv
-            else '{"usage_report":{"rate_limits":{"limits":[{"kind":"weekly","percent":75}]}}}'
+            else claude_usage.usage_output({"limits": [{"kind": "weekly", "percent": 75}]})
         )
         return SimpleNamespace(returncode=0, stdout=content)
 
@@ -227,7 +228,7 @@ def test_claude_refresh_shares_only_fresh_matching_account_and_respects_force(
             )
         calls.append("usage")
         limit = {"kind": "weekly_all", "percent": calls.count("usage"), "resets_at": 135}
-        return SimpleNamespace(returncode=0, stdout=json.dumps({"usage_report": {"rate_limits": {"limits": [limit]}}}))
+        return SimpleNamespace(returncode=0, stdout=claude_usage.usage_output({"limits": [limit]}))
 
     monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0])
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
@@ -267,7 +268,7 @@ def test_concurrent_claude_refresh_for_one_account_reads_usage_once(
             )
         return SimpleNamespace(
             returncode=0,
-            stdout='{"usage_report":{"rate_limits":{"limits":[{"kind":"weekly_all","percent":75,"resets_at":1000}]}}}',
+            stdout=claude_usage.usage_output({"limits": [{"kind": "weekly_all", "percent": 75, "resets_at": 1000}]}),
         )
 
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
@@ -277,7 +278,7 @@ def test_concurrent_claude_refresh_for_one_account_reads_usage_once(
         futures = [pool.submit(claude_usage_refresh.refresh_claude, chosen, environment) for _ in range(2)]
         first, second = [future.result() for future in futures]
     assert first == second and first[0].used_percent == 75
-    assert sum("/usage" in argv for argv in requests) == 1
+    assert sum("--input-format" in argv for argv in requests) == 1
     assert sum("auth" in argv for argv in requests) == 2
 
 
@@ -289,7 +290,7 @@ def test_claude_refresh_separates_proxy_configuration(tmp_path: pathlib.Path, mo
             )
         observed.append(kwargs["env"]["HTTPS_PROXY"])
         limit = {"kind": "weekly_all", "percent": len(observed)}
-        return SimpleNamespace(returncode=0, stdout=json.dumps({"usage_report": {"rate_limits": {"limits": [limit]}}}))
+        return SimpleNamespace(returncode=0, stdout=claude_usage.usage_output({"limits": [limit]}))
 
     observed: list[str] = []
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
@@ -322,6 +323,115 @@ def test_failed_claude_usage_is_not_sent_twice(tmp_path: pathlib.Path, monkeypat
     with pytest.raises(OSError, match="synthetic failure"):
         claude_usage_refresh.refresh_claude(Connection("subscription"), {"CLAUDE_CONFIG_DIR": str(tmp_path)})
     assert attempts == 1
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize(
+    ("failure", "timed_out"),
+    [
+        (subprocess.TimeoutExpired("claude", 30), True),
+        (process_tree.ReclaimError([], [], context="試験"), True),
+        (ValueError("synthetic failure"), False),
+    ],
+)
+def test_claude_refreshes_waiting_for_a_failed_one_do_not_start_another(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, force: bool, failure: Exception, timed_out: bool
+) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0])
+    everyone_asked = threading.Barrier(3)
+    starts: list[float] = []
+
+    def run(argv, **_kwargs):
+        if "auth" in argv:
+            if clock[0] == 100:
+                everyone_asked.wait()
+            return SimpleNamespace(returncode=0, stdout='{"email":"same@example.test","subscriptionType":"pro"}')
+        starts.append(clock[0])
+        if len(starts) == 1:
+            clock[0] = 130
+            raise failure
+        return SimpleNamespace(returncode=0, stdout=claude_usage.usage_output({"limits": [{"kind": "weekly_all"}]}))
+
+    monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
+
+    def refresh() -> list[usage_observation.QuotaWindow]:
+        return claude_usage_refresh.refresh_claude(
+            Connection("subscription"), {"CLAUDE_CONFIG_DIR": str(tmp_path)}, force=force
+        )
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        errors = [future.exception() for future in [pool.submit(refresh) for _ in range(3)]]
+    assert starts == [100]
+    assert all(isinstance(error, claude_usage_refresh.TIMEOUT_ERRORS) is timed_out for error in errors)
+    assert all(isinstance(error, (*claude_usage_refresh.TIMEOUT_ERRORS, ValueError)) for error in errors)
+    clock[0] = 131
+    assert refresh()
+    assert starts == [100, 131]
+
+
+def test_claude_refresh_does_not_start_beside_one_that_keeps_the_lock(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    starts: list[list[str]] = []
+
+    def run(argv, **_kwargs):
+        if "auth" not in argv:
+            starts.append(argv)
+        return SimpleNamespace(returncode=0, stdout='{"email":"same@example.test","subscriptionType":"pro"}')
+
+    monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(claude_usage_refresh, "_CLAUDE_USAGE_TIMEOUT_SECONDS", 0)
+    usage_settings.record_metadata("claude", {})
+    with usage_settings.settings_path().with_suffix(".claude-refresh.lock").open("a+b") as held:
+        file_lock.acquire_lock(held)
+        with pytest.raises(TimeoutError):
+            claude_usage_refresh.refresh_claude(Connection("subscription"), {"CLAUDE_CONFIG_DIR": str(tmp_path)})
+        file_lock.release_lock(held)
+    assert not starts
+
+
+def _refresh_with_outputs(monkeypatch: pytest.MonkeyPatch, *outputs: str) -> tuple[list[list[str]], list[typing.Any]]:
+    remaining = iter(outputs)
+    starts: list[list[str]] = []
+    clock = [0.0]
+    monkeypatch.setattr(claude_usage_refresh.time, "monotonic", lambda: clock[0])
+
+    def run(argv, timeout, **_kwargs):
+        if "auth" in argv:
+            return SimpleNamespace(returncode=0, stdout='{"email":"same@example.test","subscriptionType":"pro"}')
+        starts.append(argv)
+        clock[0] += 10
+        assert clock[0] - 10 + timeout == 30
+        return SimpleNamespace(returncode=0, stdout=next(remaining))
+
+    monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
+    return starts, claude_usage_refresh.refresh_claude(Connection("subscription"), {})
+
+
+def test_model_limit_stays_one_window_across_both_report_shapes(monkeypatch: pytest.MonkeyPatch) -> None:
+    limit = {"kind": "weekly_scoped", "percent": 10, "scope": {"model": {"display_name": "Fable"}, "surface": None}}
+    usage_settings.record_metadata("claude", {"contract": "pro"})
+    response = {**limit, "percent": 12, "scope_key": "fable"}
+    response["scope"] = {"model": {"id": None, "display_name": "Fable"}, "surface": None}
+    _starts, windows = _refresh_with_outputs(monkeypatch, claude_usage.usage_output({"limits": [response]}))
+    (reported,) = usage_refresh.record_claude_report({"rate_limits": {"limits": [limit]}})
+    assert [(window.window_id, window.scope, window.account) for window in windows] == [
+        (reported.window_id, reported.scope, reported.account)
+    ]
+
+
+def test_claude_code_without_the_usage_request_falls_back_to_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    report = {"message": {"usage_report": {"rate_limits": {"limits": [{"kind": "weekly_all", "percent": 7}]}}}}
+    starts, windows = _refresh_with_outputs(monkeypatch, claude_usage.UNSUPPORTED_OUTPUT, json.dumps(report))
+    assert [window.used_percent for window in windows] == [7]
+    assert [argv[-1] for argv in starts] == ["stream-json", "/usage"]
+
+
+@pytest.mark.parametrize("output", [claude_usage.usage_output(None), ""])
+def test_claude_response_without_limits_is_a_failure(monkeypatch: pytest.MonkeyPatch, output: str) -> None:
+    with pytest.raises(ValueError, match="利用枠を取得できない"):
+        _refresh_with_outputs(monkeypatch, output)
 
 
 @pytest.mark.parametrize(
@@ -405,18 +515,11 @@ def test_weekly_restarts_from_the_observed_reset_when_claude_does_not_report_pla
 
     def run(argv, **_kwargs):
         if "auth" in argv:
-            content = data
+            content = json.dumps(data)
         else:
-            content = {
-                "usage_report": {
-                    "rate_limits": {
-                        "limits": [
-                            {"kind": "weekly_all", "percent": 1, "resets_at": reset.isoformat()},
-                        ]
-                    }
-                }
-            }
-        return SimpleNamespace(returncode=0, stdout=json.dumps(content))
+            limit = {"kind": "weekly_all", "percent": 1, "resets_at": reset.isoformat()}
+            content = claude_usage.usage_output({"limits": [limit]})
+        return SimpleNamespace(returncode=0, stdout=content)
 
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
     selected = usage_refresh.claude_connection.Connection("inherit")
@@ -438,7 +541,7 @@ def test_claude_account_key_ignores_the_config_directory(tmp_path: pathlib.Path,
             return SimpleNamespace(
                 returncode=0, stdout='{"email":"same@example.test","organization":"test","subscriptionType":"pro"}'
             )
-        return SimpleNamespace(returncode=0, stdout=json.dumps({"usage_report": {"rate_limits": {"limits": []}}}))
+        return SimpleNamespace(returncode=0, stdout=claude_usage.usage_output({"limits": []}))
 
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
     profiles = []
@@ -601,7 +704,9 @@ def test_launch_refresh_failure_does_not_hold_back_display_refresh(monkeypatch: 
 
     for product in ("claude", "codex", "agy"):
         launch_refresh.refresh_for_launch(product, failing)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **kwargs: refreshed.append(kwargs["force"]) or [])
+    monkeypatch.setattr(
+        usage_refresh, "refresh", lambda **kwargs: refreshed.append(kwargs["force"]) or usage_refresh.RefreshResult([])
+    )
     usage_refresh.refresh_for_display(force=True)
     assert refreshed == [True]
 

@@ -22,7 +22,7 @@ import sys
 from collections.abc import Generator, Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._common import storage_locations
+from agent_toolkit._common import module_launch, storage_locations
 
 _MS_RDONLY, _MS_NOSUID, _MS_NODEV, _MS_NOEXEC = 0x1, 0x2, 0x4, 0x8
 _MS_BIND, _MS_REC, _MS_PRIVATE = 0x1000, 0x4000, 0x40000
@@ -35,12 +35,8 @@ _SIOCSIFFLAGS = 0x8914
 _IFF_UP_RUNNING = 0x41
 _PRIVATE_TEMPORARY = ("/tmp", "/var/tmp", "/dev/shm")  # noqa: S108 -- 名前空間の中だけの空の領域を重ねる先
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
-# `-I`は`PYTHONPATH`も読まないため、配布ルートを引数で渡して`sys.path`の先頭へ入れてから起動する。
-# pyfltr: allow-comment(外部制約)
-_BOOTSTRAP = (
-    "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
-    "runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)"
-)
+
+_ALLOW_WRITES = "--allow-writes"
 
 
 class SandboxError(RuntimeError):
@@ -62,26 +58,28 @@ class Sandbox:
 
     def allow_writes(self, directory: pathlib.Path) -> None:
         """会話の開始後に決まる場所を、動いている名前空間の中で書けるようにする。
-        権限は別のプログラムを起動すると失われるため、`nsenter`でなく自分の子プロセスで入る。
+        権限は別のプログラムを起動すると失われるため、`nsenter`は使えない。
+        スレッドのある呼び出し元は名前空間に入れず、`os.fork`も安全に使えないため、新しいプロセスに入らせる。
         pyfltr: allow-comment(外部制約)
         """
         if sys.platform != "linux":
             return
-        with open(f"/proc/{self.pid}/ns/user", "rb") as user, open(f"/proc/{self.pid}/ns/mnt", "rb") as mount:
-            child = os.fork()
-            if child == 0:
-                code = 1
-                try:
-                    os.setns(user.fileno(), os.CLONE_NEWUSER)
-                    os.setns(mount.fileno(), os.CLONE_NEWNS)
-                    _make_writable(str(directory))
-                    code = 0
-                except OSError as error:
-                    os.write(2, f"{error}\n".encode())
-                finally:
-                    os._exit(code)
-        if os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]):
-            raise SandboxError(f"被験の一時領域を書けるようにできない: {directory}")
+        command = module_command("agent_toolkit._common.subject_sandbox", _ALLOW_WRITES, str(self.pid), str(directory))
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        if result.returncode:
+            raise SandboxError(f"被験の一時領域を書けるようにできない: {directory}: {result.stderr.strip()}")
+
+
+def _allow_writes(pid: str, directory: str) -> int:
+    try:
+        with open(f"/proc/{pid}/ns/user", "rb") as user, open(f"/proc/{pid}/ns/mnt", "rb") as mount:
+            os.setns(user.fileno(), os.CLONE_NEWUSER)
+            os.setns(mount.fileno(), os.CLONE_NEWNS)
+        _make_writable(directory)
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
 
 
 def _make_writable(directory: str) -> None:
@@ -93,11 +91,7 @@ def _make_writable(directory: str) -> None:
 
 
 def module_command(module: str, *arguments: str) -> list[str]:
-    """作業領域の模造モジュールを読まないよう`-I`で起動する。
-    共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布ルートを明示して読み込む。
-    pyfltr: allow-comment(判断の理由)
-    """
-    return [sys.executable, "-I", "-c", _BOOTSTRAP, str(_PACKAGE_ROOT), module, *arguments]
+    return module_launch.command(_PACKAGE_ROOT, module, *arguments, options=module_launch.ISOLATED)
 
 
 def _tool_caches(environment: Mapping[str, str]) -> list[pathlib.Path]:
@@ -231,6 +225,8 @@ def _hold(workspace: str, caches: Sequence[str], sockets: set[str]) -> None:
 def main(arguments: Sequence[str]) -> int:
     if sys.platform != "linux":
         return 2
+    if arguments[0] == _ALLOW_WRITES:
+        return _allow_writes(*arguments[1:])
     workspace, *caches = [os.path.realpath(path) for path in arguments]
     uid, gid = os.getuid(), os.getgid()
     try:

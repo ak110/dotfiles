@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from agent_toolkit._common import derived_index, session_launchers, session_layout, session_registry
+from agent_toolkit._common import derived_index, file_times, session_launchers, session_layout, session_registry
 from agent_toolkit._common import state_paths as _state_paths
 lazy from agent_toolkit._common import agents_db
 
@@ -156,7 +156,7 @@ class CollectedResults:
             with contextlib.suppress(FileNotFoundError), os.scandir(directory) as listed:
                 marks = [item.stat().st_mtime_ns for item in listed if item.name.startswith(prefix)]
             if marks:
-                if max(marks) >= self._read_ns - derived_index.RECENT_NS:
+                if not file_times.settled(max(marks), read_started_ns=self._read_ns):
                     del self._pending
                 return session_id not in self._pending
         return False

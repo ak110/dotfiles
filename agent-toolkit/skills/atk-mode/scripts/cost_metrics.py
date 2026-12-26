@@ -30,6 +30,7 @@ from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
     background_priority,
     diagnostic_redaction,
+    file_times,
     host_homes,
     launch_tree,
     model_pricing,
@@ -363,7 +364,7 @@ def _scan_sessions(
         for path in sorted([*records, *archives]):
             included = True
             try:
-                included = path.stat().st_mtime >= since.timestamp()
+                included = file_times.maybe_written_after(path.stat(), since.timestamp())
                 meta = summaries[path] if reuse_metadata else _scan_record_metadata(path)
                 if not included:
                     identity = (

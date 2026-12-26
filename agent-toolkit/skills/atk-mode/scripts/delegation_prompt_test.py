@@ -202,7 +202,6 @@ def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, c
     params = {
         "担当種別": "レーン担当",
         "引き継ぎ記録先": str(tmp_path / "引継ぎ 記録.md"),
-        "書込担当一覧": '["session-main"]',
         "所有登録": str(tmp_path / "lane-01.json"),
         "統合先worktree": str(tmp_path),
         "統合先branch": "develop",
