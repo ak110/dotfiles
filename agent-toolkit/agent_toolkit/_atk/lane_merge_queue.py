@@ -165,10 +165,8 @@ def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str
         if copies := conflict_copy.pending(notes, name):
             kept = "、".join(copies)
             return f"{name}: 別の場所での変更と重なったバージョンが添付に残る（{kept}）。{conflict_copy.next_action(name)}"
-        try:
-            lane_merge_preflight.preflight(text, tree, base_branch)
-        except ValueError as error:
-            return f"{name}: {error}"
+        if (problem := lane_merge_preflight.problem(name, text, tree, base_branch)) is not None:
+            return problem.reason
         recorded = _recorded_head(text)
         if recorded is None:
             return f"{name}: レビューを通した先端（`先端: <完全OID>`の行）が本文にない"

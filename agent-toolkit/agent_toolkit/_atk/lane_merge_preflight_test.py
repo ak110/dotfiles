@@ -7,11 +7,11 @@ from agent_toolkit._atk import lane_merge_preflight
 _REST = "- 確認: 直った\n"
 
 
-def _check(prevention: str, source: str = "process-loop") -> None:
+def _check(prevention: str, source: str = "process-loop") -> lane_merge_preflight.Problem | None:
     text = (
         f"---\ntarget_repo: example.com/a/b\nkind: bug\nsource: {source}\nmerge_branch: handoff/x\n---\n\n{prevention}{_REST}"
     )
-    lane_merge_preflight.preflight(text, pathlib.Path.cwd(), "develop")
+    return lane_merge_preflight.problem("20261226-000000-001.md", text, pathlib.Path.cwd(), "develop")
 
 
 @pytest.fixture(autouse=True)
@@ -28,14 +28,15 @@ def _no_shared_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_accepts_written_prevention(line: str) -> None:
-    _check(line)
+    assert _check(line) is None
 
 
 @pytest.mark.parametrize("line", ["", "- 再発防止:\n", "- **再発防止:** \n", "- 再発防止: ``\n"])
 def test_rejects_missing_or_empty_prevention(line: str) -> None:
-    with pytest.raises(ValueError, match="再発防止"):
-        _check(line)
+    problem = _check(line)
+    assert problem is not None
+    assert problem.reason.startswith("20261226-000000-001.md: ") and "再発防止" in problem.reason
 
 
 def test_reverts_need_no_prevention() -> None:
-    _check("", source="revert")
+    assert _check("", source="revert") is None

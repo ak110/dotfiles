@@ -272,6 +272,7 @@ def _merge_texts(
     if not target:
         raise ValueError("originから対象リポジトリを確定できない")
     checks: dict[str, str] = {}
+    problems: list[lane_merge_preflight.Problem] = []
     for wi in plan.finished:
         data, body = frontmatter.parse_frontmatter(texts[wi]) or ({}, "")
         if (
@@ -282,13 +283,23 @@ def _merge_texts(
         ):
             raise ValueError(f"ブランチで渡せるのは、同じリポジトリで処理中の通常のAWIだけである: {wi}")
         text = frontmatter.serialize_frontmatter({**data, "merge_branch": branch}, body)
-        lane_merge_preflight.preflight(f"{text}\n\n{report}\n", tree, record["base_branch"])
+        problem = lane_merge_preflight.problem(wi, f"{text}\n\n{report}\n", tree, record["base_branch"])
+        if problem is not None:
+            problems.append(problem)
+            continue
         inputs = merge_verification.merge_input(text)
         assert inputs is not None
         _, _, local, workflow = merge_verification.validate_input(inputs)
         if local is not None:
             raise ValueError("ブランチで渡す時は、手元の検証でCIを代替できない")
         checks[workflow] = text
+    if problems:
+        raise ActionableError(
+            "\n".join(problem.reason for problem in problems),
+            next_action="\n".join(
+                [*(problem.next_action for problem in problems), "直したら、同じ`atk lane submit`を再実行する"]
+            ),
+        )
     return checks
 
 

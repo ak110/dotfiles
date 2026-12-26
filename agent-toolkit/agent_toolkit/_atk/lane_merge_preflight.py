@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+from typing import NamedTuple
 
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import branches, frontmatter, user_comment
@@ -17,13 +18,27 @@ def shared_branches(worktree: pathlib.Path, base_branch: str, repository: object
     return {base_branch, remote, *_SHARED_BRANCHES, *registered}
 
 
-def preflight(text: str, worktree: pathlib.Path, base_branch: str) -> tuple[str, str]:
+class Problem(NamedTuple):
+    """断る理由。どのWIのことか分かるよう、理由の文は必ずWIの名前で始める。 pyfltr: allow-comment(判断の理由)"""
+
+    reason: str
+    next_action: str
+
+
+def problem(name: str, text: str, worktree: pathlib.Path, base_branch: str) -> Problem | None:
     data, body = frontmatter.parse_frontmatter(text) or ({}, "")
     branch = str(data.get("merge_branch", "")).strip()
     if branch.startswith("release/") or branch in shared_branches(worktree, base_branch, data.get("target_repo")):
-        raise ValueError(f"merge_branchが共有ブランチ: {branch}")
+        return Problem(f"{name}: merge_branchが共有ブランチ: {branch}", f"{name}の変更を、共有しないブランチに移してから渡す")
     if user_comment.has_user_comment(text):
-        raise ValueError("ユーザーコメントがある")
+        return Problem(
+            f"{name}: ユーザーコメントがある",
+            f"`atk wi show {name}`でユーザーコメントを読み、`agent-toolkit:process-user-comments/SKILL.md`で本文へ反映する",
+        )
     if data.get("kind") == "bug" and data.get("source") != "revert" and not _PREVENTION_LINE.search(body):
-        raise ValueError("不具合の記録の行がないか、中身が空: 再発防止")
-    return branch, body
+        return Problem(
+            f"{name}: 不具合の記録の行がないか、中身が空: 再発防止",
+            "`再発防止: <再び起きる条件 → 防ぐ方法>`の行を書いた原稿を作り、"
+            f"`atk wi edit {name} --append --body-file <原稿>`で足す",
+        )
+    return None

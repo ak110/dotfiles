@@ -636,3 +636,23 @@ def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.M
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     code, deleted = _delete(flow, record)
     assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
+def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
+    record = _create_lane(flow, "lane-01", *wis)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = [_implement(flow, record, wi) for wi in wis][-1]
+    for wi in wis[:2]:
+        path = entries.entry_path(locations.private_notes_root(), wi)
+        path.write_text(path.read_text(encoding="utf-8").replace("\nstate:", "\nkind: bug\nstate:", 1), encoding="utf-8")
+    git_repository.commit_all(locations.private_notes_root(), "test: kind")
+    code, _, err = flow.atk(*_submit(flow, head), "--check-only")
+    assert code == 2, err
+    failure, _, action = err.partition("次の操作:")
+    for wi in wis[:2]:
+        assert f"{wi}: 不具合の記録の行がない" in failure
+        assert f"`atk wi edit {wi} --append" in action and "再発防止:" in action
+    assert f"{wis[2]}: 不具合" not in failure
+    assert _states(flow, wis) == ["processing"] * 3

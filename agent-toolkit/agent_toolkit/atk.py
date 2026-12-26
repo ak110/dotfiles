@@ -57,7 +57,6 @@ lazy from agent_toolkit._atk.loop import commands as _loop_commands
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
-lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import grep as _wi_grep
 lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
@@ -65,44 +64,6 @@ lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
 lazy from agent_toolkit._common import runtime_environment as _runtime_environment
 lazy from agent_toolkit._git import command as _git_command
-
-
-def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
-    if len(argv) < 2 or (argv[0], argv[1]) != ("wi", "add"):
-        return argv, None
-    candidate_index = 2
-    value_options = {
-        "--type",
-        "--source",
-        "--scope",
-        "--question-type",
-        "--question-file",
-        "--target-repo",
-        "--depends-on",
-        "--cooldown-until",
-        "--cooldown-reason",
-        "--body-file",
-    }
-    while candidate_index < len(argv) and argv[candidate_index].startswith("-"):
-        option = argv[candidate_index].split("=", 1)[0]
-        if "=" not in argv[candidate_index] and option in value_options:
-            candidate_index += 2
-        else:
-            candidate_index += 1
-    if candidate_index >= len(argv):
-        return argv, None
-    candidate = argv[candidate_index]
-    if candidate.startswith("-") or not candidate:
-        # 空文字列は`Path("").expanduser()`がカレントディレクトリ（常に実在）へ解決され、
-        # 本文としての空メッセージ（UWIの空質問等）を誤ってREPO_PATHと誤認するため除外する。
-        # pyfltr: allow-comment(外部制約)
-        return argv, None
-    candidate_path = pathlib.Path(candidate).expanduser()
-    if not _wi_cli_input.is_existing_dir(candidate_path):
-        return argv, None
-    new_argv = argv[:candidate_index] + argv[candidate_index + 1 :]
-    return new_argv, str(candidate_path)
-
 
 _PROCESSING_LIST_COMMAND = "wi-processing-lists"
 
@@ -367,7 +328,6 @@ def _main(
         import argcomplete  # noqa: PLC0415
 
         argcomplete.autocomplete(parser)
-    raw_argv, repo_path_override = _extract_legacy_repo_path(raw_argv)
     if not _output_capture_active and is_agent_environment() and any(flag in raw_argv for flag in ("--help", "-h")):
         with _output_file.auto_save(lambda: _managed_temp.create_output_temp("atk-output")):
             main(argv, home=home, now=now, _output_capture_active=True)
@@ -424,7 +384,6 @@ def _main(
         now = datetime.datetime.now()
     if not _skips_managed_temp_sweep(args):
         _auto_sweep.schedule(now)
-    args.repo_path_override = repo_path_override
     if args.command == "wi":
         _wi_cli.validate_args(args)
     command = _COMMANDS.get(args.command)
