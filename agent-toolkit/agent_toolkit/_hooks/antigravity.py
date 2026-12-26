@@ -8,7 +8,7 @@ import json
 import pathlib
 import re
 import shlex
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import (
@@ -178,20 +178,26 @@ def _enqueue(session_id: str, contexts: list[str]) -> None:
         raise OSError("Antigravityの遅延通知を保存できない")
 
 
-def _consume(session_id: str) -> list[str]:
+def _pending_texts(pending: object, *, recorded: Collection[str] = ()) -> list[str]:
+    contexts: list[str] = []
+    for item in pending if isinstance(pending, list) else []:
+        if isinstance(item, str):
+            contexts.append(item)
+        elif isinstance(item, dict) and isinstance(item.get("text"), str):
+            contexts.append(item["text"])
+            if item["text"] not in recorded:
+                notice.restore_delivery_receipts(item.get("receipts"))
+    return contexts
+
+
+def _consume(session_id: str, *, recorded: Collection[str] = ()) -> list[str]:
     contexts: list[str] = []
 
     def take(state: dict) -> dict | None:
         pending = state.pop(PENDING_CONTEXTS, None)
         if pending is None:
             return None
-        if isinstance(pending, list):
-            for item in pending:
-                if isinstance(item, str):
-                    contexts.append(item)
-                elif isinstance(item, dict) and isinstance(item.get("text"), str):
-                    contexts.append(item["text"])
-                    notice.restore_delivery_receipts(item.get("receipts"))
+        contexts.extend(_pending_texts(pending, recorded=recorded))
         return state
 
     if session_state.read_state(session_id).get(PENDING_CONTEXTS) is not None and not session_state.update_state(
@@ -346,7 +352,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
         session_activity.record_activity(normalized)
         return {}
     if event in {"PreInvocation", "PostInvocation"}:
-        contexts = _consume(session_id)
+        recorded: list[str] = []
         if event == "PreInvocation":
             step, _ = _latest_steps(normalized["transcript_path"])
             if step is not None and _claim_user_step(session_id, step):
@@ -354,17 +360,14 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
                 source = step.get("source")
                 normalized["source"] = "user" if source in {None, "USER_EXPLICIT"} else str(source)
                 # 発話の処理は、届けたものとの差を記録から求めるため、一緒に届ける保留中の通知を先に記録する。
+                # 途中で止まっても次の機会に届くように、通知を取り出すのは出力の直前にする。
                 # pyfltr: allow-comment(判断の理由)
-                for text in contexts:
+                recorded = _pending_texts(session_state.read_state(session_id).get(PENDING_CONTEXTS))
+                for text in recorded:
                     notice.record_delivery(text)
-                try:
-                    _enqueue(session_id, _invoke("user_prompt_submit", normalized).contexts())
-                except Exception:
-                    _enqueue(session_id, contexts)
-                    raise
-                contexts += _consume(session_id)
+                _enqueue(session_id, _invoke("user_prompt_submit", normalized).contexts())
                 session_activity.record_activity(normalized)
-        return _injections(contexts)
+        return _injections(_consume(session_id, recorded=recorded))
     if event == "PreToolUse":
         response = _invoke("pretooluse", normalized)
         session_activity.record_activity(normalized)

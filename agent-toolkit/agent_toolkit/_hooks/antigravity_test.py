@@ -129,18 +129,14 @@ state: inbox
 """
 
 
-def _broken(*_: object) -> _Response:
-    raise ValueError("発話の処理の失敗")
-
-
 @pytest.mark.parametrize("changed", [False, True])
-@pytest.mark.parametrize("fails_once", [False, True])
+@pytest.mark.parametrize("interruption", [None, ValueError, KeyboardInterrupt])
 def test_start_policies_are_delivered_once_with_the_first_utterance(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     changed: bool,
-    fails_once: bool,
+    interruption: type[BaseException] | None,
 ) -> None:
     kept, revised = "2026/12/20261213-111111-001.md", "2026/12/20261213-111111-002.md"
     files = {kept: _policy("集計日を書く"), revised: _policy("締め日を書く")}
@@ -162,10 +158,14 @@ def test_start_policies_are_delivered_once_with_the_first_utterance(
     assert _run(raw, "SessionStart", capsys) == {}
     if changed:
         revise("締め時刻を書く")
-    if fails_once:
+    if interruption is not None:
+
+        def interrupted(*_: object) -> _Response:
+            raise interruption
+
         with monkeypatch.context() as patched:
-            patched.setattr(antigravity, "_invoke", _broken)
-            with pytest.raises(ValueError, match="発話の処理の失敗"):
+            patched.setattr(antigravity, "_invoke", interrupted)
+            with pytest.raises(interruption):
                 speak(1)
     delivered = speak(2)
     assert "全件" in delivered[0] and sum("集計日を書く" in text for text in delivered) == 1
