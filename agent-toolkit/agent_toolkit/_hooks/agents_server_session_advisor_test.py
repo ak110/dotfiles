@@ -463,3 +463,10 @@ def test_background_wait_covers_the_gap_before_lock_acquisition(finish: str) -> 
     else:
         entries.append({"type": "user", "message": {"content": notice}})
     assert advisor.stop_advice(payload, entries)[0] == [_CHILD]
+
+
+def test_runner_can_wait_for_all_children_without_starting_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    monkeypatch.setenv(agents_db.AGENT_ENV, "a2-parent")
+    agent_rows.start(_CHILD, _OWNER, parent_id="a2-parent")
+    assert f"待機中: {_CHILD}" in _stop()

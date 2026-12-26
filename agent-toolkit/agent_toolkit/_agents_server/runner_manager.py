@@ -1,15 +1,23 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Any, override
 
 from agent_toolkit._agents_server import (
+    agents_wait,
     manager_types,
     result_contract,
+    resume_waits,
+    runner_wait,
+    shared_layout,
     unstarted_switch,
+    wait_output,
+    wait_summary,
 )
+from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.resume_waits import has_pending_auto_resume_targets
 from agent_toolkit._agents_server.session_state import SessionState
@@ -112,3 +120,58 @@ class RunnerManager(AgentsServerManager):
             self._publish_pending_result(session)
             return
         await super()._advance_pending_result(session)
+
+    @override
+    def _pending_child_notices(self, session: SessionState) -> set[str]:
+        if session.live_tasks or resume_waits.cli_turn_may_continue(session):
+            return set()
+        return {
+            report["agent_id"]
+            for report in agents_db.pending_reports(self._connection, session.live_child_session_ids)
+            if report["kind"] == "notice"
+        }
+
+    @override
+    async def _resume_children(
+        self, session: SessionState, identifiers: list[str], unobserved: set[str], notices: set[str]
+    ) -> None:
+        children = sorted(
+            child
+            for child in notices.union(identifiers)
+            if agents_db.is_agent_id(child) and shared_layout.valid_session_id(child)
+        )
+        if not children:
+            await super()._resume_children(session, identifiers, unobserved, notices)
+            return
+        assert self._root_session_id is not None
+        pending = session.pending_result
+        with contextlib.ExitStack() as locks, contextlib.ExitStack() as files:
+            route = agents_wait.resume_route(self._root_session_id, session.session_id, files)
+
+            def prepare() -> tuple[runner_wait.Batch | None, str]:
+                if not all(runner_wait.reserve(locks, child) for child in children):
+                    return None, ""
+                with agents_db.connect() as connection:
+                    batch = runner_wait.prepare(connection, children, route.runner_result_row, parent=self._agent_id)
+                if batch is None:
+                    return None, "結果の本文を保存できませんでした。未回収の結果は`atk agents wait`で受け取ってください。"
+                rows = [wait_output.public_wait_response(row) for row in batch.rows]
+                reference, _ = wait_summary.prepare_notices_reference(
+                    rows, lambda body: route.body_writer.write("notices", body)
+                )
+                return batch, wait_summary.render(rows, notices_reference=reference)
+
+            batch, summary = await run_file_operation(prepare)
+            if session.pending_result is not pending or session.interrupt_requested:
+                return
+            if batch is None:
+                if summary:
+                    await self._deliver_child_results(session, identifiers, unobserved, summary)
+                return
+            if not summary and not identifiers:
+                return
+            if await self._deliver_child_results(session, identifiers, unobserved, summary):
+                files.pop_all()
+                if batch.consumed:
+                    agents_db.consume(self._connection, batch.consumed)
+                    await run_file_operation(route.record_runner_rows, batch.items())

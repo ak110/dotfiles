@@ -762,6 +762,7 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
             "DELETE FROM settings WHERE key GLOB ? AND json_extract(value, '$.at')<?", (f"{REFUSAL_PREFIX}*", limit)
         )
     files = [_lock_path(lock_name(row["id"]), state_root) for row in removed]
+    files += [_lock_path(f"report-{row['id']}", state_root) for row in removed]
     files += [event_log_path(conversation, engine, state_root) for conversation in logs for engine in ("agy", "opencode")]
     for path in files:
         with contextlib.suppress(OSError):

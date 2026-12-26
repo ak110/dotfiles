@@ -225,6 +225,7 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[list[str], d
     item = agents_server_pending_results(
         pending=pending,
         awaiting={agent_id: seconds for agent_id, (_, seconds) in awaiting.items()},
+        auto_resume=_continuation_owned(payload) and bool(os.environ.get(agents_db.AGENT_ENV)),
         background_wait=not (is_codex_payload(payload) or is_antigravity_payload(payload)),
         recover_wait=bool(entries and wait_ids and _wait_output_needs_recovery(entries, wait_ids)),
     )

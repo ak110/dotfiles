@@ -438,9 +438,24 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
             assert agents_db.read(parent)["status"] == "running" and agents_db.pending_reports(connection, [parent]) == []  # ty: ignore[not-subscriptable]
             assert runner_wait.targets("root-session", "root.json", None, parent=parent) == ["a2-child"]
             agents_db.answer(connection, request, {})
-            agents_db.finish_turn(connection, "a2-child", turn_seq=1, row=child["row"], result={"status": "completed"})
+            agents_db.finish_turn(
+                connection,
+                "a2-child",
+                turn_seq=1,
+                row=child["row"],
+                result={
+                    "status": "completed",
+                    "turn_seq": 1,
+                    "finalized_at": agents_db.now(),
+                    "agent_message": "調査の回答",
+                    "next_action": "調査を確認する",
+                },
+            )
         await ended(parent)
         assert len(place.prompts) == 2 and "a2-child" in place.prompts[1]
+        assert "調査の回答" in place.prompts[1] and "agent_message_path=" in place.prompts[1]
+        assert "調査を確認する" in place.prompts[1]
+        assert not runner_wait.targets("root-session", "root.json", None, parent=parent)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "依頼2件" in out and "依頼1件" not in out, out
 

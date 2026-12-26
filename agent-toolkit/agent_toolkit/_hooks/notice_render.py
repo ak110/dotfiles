@@ -87,7 +87,7 @@ def compact_wait(pending: Sequence[str], own_wait: Sequence[str], missing: Seque
 
 
 def agents_server_pending_results(
-    *, pending: Sequence[str], awaiting: dict[str, int], background_wait: bool, recover_wait: bool
+    *, pending: Sequence[str], awaiting: dict[str, int], background_wait: bool, recover_wait: bool, auto_resume: bool
 ) -> NoticeText:
     lines: list[str] = []
     actions: list[str] = []
@@ -95,6 +95,8 @@ def agents_server_pending_results(
         lines.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART"].format(pending=", ".join(pending)))
         if recover_wait:
             actions.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART_2"])
+        elif auto_resume:
+            actions.append(templates.ASSEMBLY["AGENTS_SERVER_WAIT_ALL"].format(pending=", ".join(pending)))
         elif background_wait:
             actions.append(templates.ASSEMBLY["AGENTS_SERVER_PENDING_RESULTS_PART_3"])
         else:
