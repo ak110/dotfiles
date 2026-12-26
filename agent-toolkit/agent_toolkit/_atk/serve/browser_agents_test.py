@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import usage_refresh
-from agent_toolkit._atk.serve import sessions_local, sessions_remote
+from agent_toolkit._atk.serve import retained, sessions_local, sessions_remote
 from agent_toolkit._atk.ssh import remote
 from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import (
@@ -85,6 +85,8 @@ async def test_agent_record_link_and_independent_remote_failure(
         )
 
     monkeypatch.setattr(sessions_local, "MAX_LIST_ENTRIES", 0)
+    monkeypatch.setattr(retained, "BACKOFF_INITIAL_SEC", 0.05)
+    monkeypatch.setattr(retained, "BACKOFF_MAX_SEC", 0.2)
     _write_session_records(tmp_path)
     plans = tmp_path / "plans"
     plans.mkdir()
