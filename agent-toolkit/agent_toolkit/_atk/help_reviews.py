@@ -105,6 +105,19 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
         ),
         "epilog": "実行例:\n\n  atk review-table init <レビュー指摘管理表の絶対パス>",
     },
+    "atk review-table list": {
+        "summary": "作業先にあるレビュー指摘管理表のパスを表示する",
+        "description": (
+            "作業先にあるレビュー指摘管理表のパスを表示する。\n\n"
+            "目的: 表を作る前と、続きを書く前に、表のパスを知る。\n"
+            "利用場面: ほかの担当が作った表を開くとき。新しい表の置き場所を確かめるとき。\n"
+            "対象と出力: 更新の新しい順に、絶対パス・最終更新時刻のTSVを出力する。"
+            "該当する表がなければ、新しい表を置くディレクトリの絶対パスを1行で示し、終了0とする。\n"
+            "前提: `atk review-table init`が前提に示す作業先だけが対象で、private-notesへ保存した表は出ない。\n"
+            "復元・後始末: 読み取り専用のため不要。"
+        ),
+        "epilog": "実行例:\n\n  atk review-table list\n  atk review-table list <WIのファイル名>",
+    },
     "atk review-table add": {
         "summary": "レビュー担当の指摘を追加する",
         "description": (

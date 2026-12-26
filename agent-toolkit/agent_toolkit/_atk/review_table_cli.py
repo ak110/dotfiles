@@ -11,6 +11,7 @@ from agent_toolkit._atk.review_table import (
     _read_table_text,
     add,
     init,
+    list_tables,
     recheck,
     record_decision,
     respond,
@@ -139,6 +140,10 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     )
     init_parser = _atk_help.add_command(sub, "init", **_atk_help.HELP["atk review-table init"])
     init_parser.add_argument("path", help="前提に示した書式で、新しく作るレビュー指摘管理表の絶対パスを指定する。")
+    list_parser = _atk_help.add_command(sub, "list", **_atk_help.HELP["atk review-table list"])
+    list_parser.add_argument(
+        "wi", nargs="?", metavar="WI", help="WIのファイル名。指定すると、名前にそのWIを含む表だけを示す（省略すると全部）。"
+    )
     path_help = "記録済みのレビュー指摘管理表の絶対パス。旧名の表を使う場合も、そのパスを指定する。"
     add_command_parser = _atk_help.add_command(
         sub,
@@ -287,6 +292,8 @@ def dispatch(args: argparse.Namespace) -> int:
     if command == "init":
         _require_writable_exec_review(args.path)
         return init(args.path)
+    if command == "list":
+        return list_tables(args.wi)
     if command == "show":
         return show(args.path, args.track, args.format, args.round, row_id=args.row_id, field=args.field)
     if command == "validate":
