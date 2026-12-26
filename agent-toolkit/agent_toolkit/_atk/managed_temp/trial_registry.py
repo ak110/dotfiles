@@ -37,6 +37,7 @@ class Record:
     discard: bool = False
     inactive_since: int | None = None
     directory: tuple[int, int] | None = None
+    contents: frozenset[str] | None = None
 
 
 def exists(path: pathlib.Path) -> bool:
@@ -94,6 +95,7 @@ def save(file: pathlib.Path, record: Record) -> None:
         "discard": record.discard,
         "inactive_since": record.inactive_since,
         "directory": record.directory,
+        "contents": sorted(record.contents) if record.contents is not None else None,
     }
     atomic_file.atomic_write(file, json.dumps(value) + "\n", fsync=True)
 
@@ -133,6 +135,11 @@ def load(file: pathlib.Path) -> Record:
         if not isinstance(directory_id, list) or len(directory_id) != 2 or any(type(item) is not int for item in directory_id):
             raise ValueError("回収中のディレクトリの記録が不正")
         directory_id = (directory_id[0], directory_id[1])
+    contents = value.get("contents")
+    if contents is not None:
+        if not isinstance(contents, list) or any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in contents):
+            raise ValueError("処分対象の指紋が不正")
+        contents = frozenset(contents)
     if (phase == "creating" and (owner is None or snapshot is not None)) or (
         phase == "removing" and (hold or owner is not None or snapshot is None)
     ):
@@ -149,6 +156,7 @@ def load(file: pathlib.Path) -> Record:
         discard,
         inactive_since,
         directory_id,
+        contents,
     )
 
 
