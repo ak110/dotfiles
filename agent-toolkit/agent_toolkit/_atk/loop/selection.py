@@ -546,12 +546,33 @@ def _arrange(
     )
 
 
+def _submitting_lines(queue: _Queue) -> list[str]:
+    joining = {
+        (group.target, lane): [row.name for other in queue.groups if other.lane == lane for row in other.members]
+        for group in queue.groups
+        if (lane := group.lane) is not None
+    }
+    return [
+        f"{registered.title}は取り込みの検証中（{lane.submitting_since}に開始）で、終わるまでWIを足せない"
+        + (f"。終わった後に足すWI: {'、'.join(names)}" if (names := joining.get((target, lane))) else "")
+        for target in dict.fromkeys(group.target for group in queue.groups)
+        for lane, registered in queue.own[target].items()
+        if lane.submitting_since is not None and not registered.subscription_only
+    ]
+
+
 def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> str:
     if queue.draining:
         return "次の割り当て: なし（終了待ちの間は新しいWIを割り当てない）"
     if (found := queue.following) is None:
-        reason = "どの対象も、レーンが上限で、追加を受けられるレーンもない" if queue.groups else "割り当てられるWIがない"
-        return f"次の割り当て: なし（{reason}）"
+        busy = _submitting_lines(queue)
+        if busy:
+            reason = "今始められるものがない。検証中のレーンの取り込みが終わったら表を取り直す"
+        elif queue.groups:
+            reason = "どの対象も、レーンが上限で、追加を受けられるレーンもない"
+        else:
+            reason = "割り当てられるWIがない"
+        return "\n".join([f"次の割り当て: なし（{reason}）", *busy])
     item = snapshots[found.target]
     own = queue.own
     lane = None if found.lane is None else own[found.target][found.lane]
@@ -559,10 +580,12 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
     if lane is not None:
         lines.append(f"足すWI: {'、'.join(found.names)}")
         if others := [
-            entry.title for key, entry in own[found.target].items() if key != found.lane and not entry.subscription_only
+            entry.title
+            for key, entry in own[found.target].items()
+            if key != found.lane and key.submitting_since is None and not entry.subscription_only
         ]:
             lines.append(f"ほかに追加を受けられるレーン: {'、'.join(sorted(others))}")
-    return "\n".join([*lines, selection_lanes.command(item.repository, found.names, lane)])
+    return "\n".join([*lines, *_submitting_lines(queue), selection_lanes.command(item.repository, found.names, lane)])
 
 
 def table(
