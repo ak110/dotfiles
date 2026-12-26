@@ -328,10 +328,7 @@ _install_codex_basics() {
         echo "Codex側のagent-basics は無効に設定されているため、更新しません。"
         return 0
     fi
-    if ! expected_version=$(_codex_expected_plugin_version); then
-        echo "次の操作: codex plugin marketplace remove ak110-dotfiles で登録を消してから、install-claude.shを再実行してください。解消しない場合は、表示された内容をdotfilesの作者へ報告してください。" >&2
-        return 1
-    fi
+    expected_version=$(_codex_expected_plugin_version) || return 1
     if ! _snapshot_codex_plugin_caches "$CODEX_SAVED_ROOT" "$expected_version"; then
         echo "Codexプラグイン更新前の旧キャッシュを退避できませんでした。" >&2
         _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 0 || echo "$CODEX_SAVED_CACHE_RETRY 退避先: $CODEX_SAVED_ROOT" >&2
@@ -376,6 +373,10 @@ _install_codex_basics() {
     echo "Codex側のagent-basics プラグインを設定しました。"
 }
 
+_show_codex_next_action() {
+    echo "次の操作: 上の診断から原因を解消し、install-claude.shを再実行してください。診断がak110-dotfilesの登録先のパスを読めないと示していれば、先に codex plugin marketplace remove ak110-dotfiles で登録を消してください。解消しない場合は、表示された内容をdotfilesの作者へ報告してください。" >&2
+}
+
 main() {
     if [ "${1:-}" != "--basics-only" ]; then
         echo "install-claude.shはagent-basicsだけを導入します。--basics-only を付けて実行してください。" >&2
@@ -386,7 +387,9 @@ main() {
     _require_command codex "Codex" "https://developers.openai.com/codex/cli/"
     _require_command python3 "Python 3" "https://www.python.org/downloads/"
     _install_agent_basics
+    trap _show_codex_next_action EXIT
     _install_codex_basics
+    trap - EXIT
     echo "Claude Code・Codexのagent-basics設定が完了しました。"
 }
 
