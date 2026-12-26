@@ -204,6 +204,8 @@ def test_guessed_filters_match_the_original_spelling(
     everything = "--target-repo=all"
     for guessed, original, found in (
         ("held", "hold", [3]),
+        ("waiting", "hold", [3]),
+        ("inbox,processing,waiting,hold", "inbox,processing,hold", [1, 2, 3]),
         ("unprocessed", "active", [1, 2, 3]),
         ("unresolved", "active", [1, 2, 3]),
         ("pending", "active", [1, 2, 3]),
@@ -217,8 +219,30 @@ def test_guessed_filters_match_the_original_spelling(
     assert len(run("--all-repos", "--state=all")[1]) == len(states)
     for option in ("--since", "--created-since"):
         assert run(everything, "--state=all", f"{option}=2026-12-04") == (0, ["20261204", "20261205"]), option
-    for unknown in ("waiting", "finished"):
-        assert run(everything, f"--state={unknown}")[0] == 2
+    assert run(everything, "--state=finished")[0] == 2
+    assert run(everything, "--all-states") == run(everything, "--all-status") == run(everything, "--all")
+
+
+@pytest.mark.parametrize("output", ["--jsonl", "--summary-only", "--no-jsonl"])
+def test_list_limit_follows_display_order(
+    output: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="init")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    for number in (3, 1, 2):
+        wi_entry_files.write_awi(notes, f"20261201-000000-00{number}.md", state="inbox", target_repo="github.com/example/repo")
+    args = ["wi", "list", "--all-repos", "--skip-pull", output]
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main([*args, "--limit=1"], home=tmp_path)
+    limited = capsys.readouterr()
+    assert "001.md" in limited.out and "002.md" not in limited.out and "003.md" not in limited.out
+    assert "残り2件" in limited.err
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main([*args, "--limit=3"], home=tmp_path)
+    full = capsys.readouterr()
+    assert full.out.startswith(limited.out) and "003.md" in full.out and "残り" not in full.err
+    with pytest.raises(SystemExit, match="^2$"):
+        atk.main([*args, "--limit=-1"], home=tmp_path)
 
 
 @pytest.mark.parametrize("option", ["--repo", "--repository"])

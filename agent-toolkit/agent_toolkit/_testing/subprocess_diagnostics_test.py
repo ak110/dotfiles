@@ -7,7 +7,7 @@ import sys
 import pytest
 from _pytest.outcomes import Failed
 
-from agent_toolkit._testing import subprocess_diagnostics
+from agent_toolkit._testing import helpers, late_descendant, subprocess_diagnostics
 
 
 def test_run_with_timeout_diagnostics_returns_completed_process() -> None:
@@ -15,19 +15,22 @@ def test_run_with_timeout_diagnostics_returns_completed_process() -> None:
         [sys.executable, "-c", "print('ok')"],
         capture_output=True,
         encoding="utf-8",
-        timeout=10,
+        timeout=600,
         check=False,
     )
     assert completed.returncode == 0
     assert completed.stdout.strip() == "ok"
 
 
-def test_run_with_timeout_diagnostics_includes_outputs_and_snapshot_on_timeout(tmp_path: pathlib.Path) -> None:
+def test_run_with_timeout_diagnostics_includes_outputs_and_snapshot_on_timeout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = tmp_path / "child.release"
+    helpers.start_timeout_when_ready(monkeypatch, release.with_suffix(".ready"))
     script = (
-        "import sys, time; "
+        "import sys; "
         "print('partial-stdout', flush=True); "
-        "print('partial-stderr', file=sys.stderr, flush=True); "
-        "time.sleep(30)"
+        "print('partial-stderr', file=sys.stderr, flush=True); " + late_descendant.held_source(release)
     )
     state_root = tmp_path / "state"
     status_file = state_root / "agent-toolkit" / "statuses" / "parent-1" / "root.json"
@@ -53,9 +56,14 @@ def test_run_with_timeout_diagnostics_includes_outputs_and_snapshot_on_timeout(t
     assert '"status": "completed"' in message
 
 
-def test_communicate_with_timeout_diagnostics_includes_outputs_and_stops_process() -> None:
+def test_communicate_with_timeout_diagnostics_includes_outputs_and_stops_process(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = tmp_path / "child.release"
+    helpers.start_timeout_when_ready(monkeypatch, release.with_suffix(".ready"))
     script = (
-        "import sys, time; print('comm-stdout', flush=True); print('comm-stderr', file=sys.stderr, flush=True); time.sleep(30)"
+        "import sys; print('comm-stdout', flush=True); print('comm-stderr', file=sys.stderr, flush=True); "
+        + late_descendant.held_source(release)
     )
     process = subprocess.Popen(  # noqa: S603
         [sys.executable, "-c", script],

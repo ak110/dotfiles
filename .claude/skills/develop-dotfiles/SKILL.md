@@ -44,7 +44,7 @@ description: >
 守ることは次のとおり。
 
 - 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
-  広い範囲の試験（`make test`など）と画面の試験のファイル全体は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
+  広い範囲の試験（`make test`など）と試験が6件以上になる画面の試験のファイル指定は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
   候補のCI全体は、`実行レビュー`の結果を待つ間は始めない（例外は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。

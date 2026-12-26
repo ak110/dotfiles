@@ -224,7 +224,7 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
             monkeypatch.setattr(
                 launch_admission.antigravity_usage, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99
             )
-            launch_admission.check_antigravity_quota(_MODEL)
+            launch_admission.check_antigravity_quota(_MODEL, "medium")
         async with antigravity.AntigravityManager() as backend:
             session = await backend.start("通常の作業", str(tmp_path), _MODEL, "medium", model_type="execute")
             while not session.terminal:

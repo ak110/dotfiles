@@ -48,6 +48,13 @@ def _run(payload: dict[str, Any], event: str, capsys: pytest.CaptureFixture[str]
         ("write_file", {"Content": '"1"'}, "Write", "content", "1"),
         ("edit_file", {"Replacement": '"新しい本文"'}, "Edit", "new_string", "新しい本文"),
         (
+            "edit_file",
+            {"Edits": '[{"Target": "前", "Replacement": "後"}]'},
+            "MultiEdit",
+            "edits",
+            [{"old_string": "前", "new_string": "後"}],
+        ),
+        (
             "ask_question",
             {"questions": '[{"question":"質問"}]'},
             "AskUserQuestion",
@@ -68,6 +75,34 @@ def test_normalize_protojson(tmp_path: pathlib.Path, tool: str, args: dict, name
     assert normalized["tool_response"] == {"stdout": "本文"}
     assert host.is_antigravity_payload(normalized)
     assert not host.is_codex_payload({**normalized, "prompt": "本文"})
+
+
+@pytest.mark.parametrize("several", [False, True])
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("[伏せた秘匿値: MYCORP_API_KEY]", "値の元の場所"),
+        ("\ufffd", "U+FFFD"),
+        ("x\n</content>\n</invoke>\n", "ツール境界タグ"),
+    ],
+)
+def test_every_edit_form_is_checked(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    several: bool,
+    written: str,
+    expected: str,
+) -> None:
+    monkeypatch.setenv("MYCORP_API_KEY", "fx-corp-31")
+    path = tmp_path / "a.py"
+    path.write_text("first\nlast\n", encoding="utf-8")
+    edit = {"Target": "last\n", "Replacement": written}
+    args = {"Edits": [{"Target": "first", "Replacement": "1"}, edit]} if several else edit
+    raw = _payload(tmp_path, toolCall={"name": "edit_file", "args": {"Path": str(path), **args}})
+    response = _run(raw, "PreToolUse", capsys)
+    pending = session_state.read_state(raw["conversationId"]).get(antigravity.PENDING_CONTEXTS)
+    assert expected in json.dumps([response, pending], ensure_ascii=False)
 
 
 def test_real_pretooluse_blocks_pattern_kill(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:

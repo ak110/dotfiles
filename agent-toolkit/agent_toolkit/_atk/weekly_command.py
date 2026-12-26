@@ -16,7 +16,7 @@ from agent_toolkit._common import file_lock, session_review, storage_locations, 
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import for_error
-from agent_toolkit._common.process_tree import run_with_timeout
+from agent_toolkit._common.process_tree import ReclaimError, run_with_timeout
 from agent_toolkit._common.rejection import Check
 
 UNIT_NAME = "atk-weekly"
@@ -83,7 +83,7 @@ def run_due() -> int:
     if enabled and not session_review.consultation_open():
         try:
             _refresh_reset(now)
-        except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, StopIteration, subprocess.SubprocessError, ReclaimError) as error:
             weekly_account.warn_reset_unavailable(error)
             return 1
         if weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC)) is None:

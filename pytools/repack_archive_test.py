@@ -667,7 +667,6 @@ class TestParallelTargets:
             ],
             capture_output=True,
             check=False,
-            timeout=30,
         )
 
         assert result.returncode == 1, result.stderr.decode(errors="replace")

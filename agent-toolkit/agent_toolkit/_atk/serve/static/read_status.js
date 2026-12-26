@@ -1,7 +1,9 @@
 import {SERVE_HOST, setBusy} from "./common.js";
+import {sendWhenConnected} from "./connection_recovery.js";
 import {focusScreenContent} from "./shell.js";
 
 const updateErrors = new Map();
+const shownScreens = new Set();
 const updateStatus = document.getElementById("update-status");
 
 let lastFocus;
@@ -31,7 +33,7 @@ export function hostCheck(host) {
   return `${host}の電源とSSHの接続を確かめてください。`;
 }
 
-function updateAdvice(errors) {
+function updateAdvice(screen, errors) {
   const keys = [...errors.keys()];
   if (keys.includes("place")) return errors.get("place").check ?? "";
   const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
@@ -39,7 +41,9 @@ function updateAdvice(errors) {
   const next = check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
     `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
-  return `表示は最新でないことがあります。自動でやり直しています。続く時は、${next}`;
+  const stale = [...errors.values()].some(item => item.shown ?? shownScreens.has(screen));
+  const state = stale ? "表示は最新でないことがあります。" : "まだ表示できていない内容があります。";
+  return `${state}自動でやり直しています。続く時は、${next}`;
 }
 
 export function unansweredText(action, check) {
@@ -134,7 +138,7 @@ function renderUpdateStatus() {
   updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
-  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(updateErrors.get(screen));
+  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(screen, updateErrors.get(screen));
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();
@@ -183,15 +187,15 @@ export function retryDisplayedRead(screen, key, retry, manual = retry) {
   return () => run(manual);
 }
 
-export function setDisplayedReadError(screen, key, message, retry, manual = retry, check = undefined) {
-  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual), check);
+export function setDisplayedReadError(screen, key, message, retry, {shown, manual = retry, check} = {}) {
+  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual), {shown, check});
 }
 
-export function setUpdateError(screen, key, message, retry, check) {
+export function setUpdateError(screen, key, message, retry, {shown, check} = {}) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
   if (message) {
-    errors.set(key, {message, retry, check, located: key === "place" || key.startsWith("host:")});
+    errors.set(key, {message, retry, shown, check, located: key === "place" || key.startsWith("host:")});
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);
@@ -200,6 +204,7 @@ export function setUpdateError(screen, key, message, retry, check) {
 }
 
 export function recordUpdateSuccess(screen, key) {
+  shownScreens.add(screen);
   setUpdateError(screen, key);
 }
 
@@ -221,8 +226,55 @@ export function retryReadsNow(screen) {
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export function hiddenScreenHeaders(screen) {
-  return screen === document.body.dataset.screen ? {} : {"X-Atk-Hidden-Screen": "1"};
+function hiddenScreenHeaders(screen) {
+  return isHiddenRead(screen) ? {"X-Atk-Hidden-Screen": "1"} : {};
+}
+
+// HTTP/1.1では同じサイトへの接続が6本までで、更新通知が3本を使う。隠れた画面の遅い読み取りが残りを埋めると、
+// 見えている画面の読み取りが空きを待つため、隠れた画面の分は1つずつ送る。 pyfltr: allow-comment(外部制約)
+let hiddenReading = false;
+let turnChanged = Promise.withResolvers();
+
+function wakeHiddenReads() {
+  turnChanged.resolve();
+  turnChanged = Promise.withResolvers();
+}
+
+document.addEventListener("atk-screen-change", wakeHiddenReads);
+
+// WIの参照は、どの画面でもその上のダイアログに出る。 pyfltr: allow-comment(判断の理由)
+function isHiddenRead(screen) {
+  if (screen === "wi" && document.querySelector(".wi-reference-layer dialog[open]")) return false;
+  return screen !== document.body.dataset.screen;
+}
+
+async function takeReadTurn(screen, signal) {
+  while (hiddenReading && isHiddenRead(screen)) {
+    await turnChanged.promise;
+    signal?.throwIfAborted();
+  }
+  if (!isHiddenRead(screen)) return () => {};
+  hiddenReading = true;
+  return () => {
+    hiddenReading = false;
+    wakeHiddenReads();
+  };
+}
+
+export async function sendRead(screen, url, {signal, headers, ...options} = {}, timeoutMs = 45_000) {
+  const endTurn = await takeReadTurn(screen, signal);
+  try {
+    return await sendWhenConnected(async resumed => {
+      const response = await fetch(url, {
+        ...options, headers: {...headers, ...hiddenScreenHeaders(screen)},
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), resumed, ...(signal ? [signal] : [])]),
+      });
+      await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());
+      return response;
+    }, signal);
+  } finally {
+    endTurn();
+  }
 }
 
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
@@ -257,9 +309,7 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
         }
         read.controller.signal.throwIfAborted();
         try {
-          const timeout = AbortSignal.timeout(timeoutMs);
-          const headers = {...requestOptions.headers, ...hiddenScreenHeaders(screen)};
-          const response = await fetch(url, {...requestOptions, headers, signal: AbortSignal.any([timeout, read.controller.signal])});
+          const response = await sendRead(screen, url, {...requestOptions, signal: read.controller.signal}, timeoutMs);
           if (response.ok || readFailure(response.status, response.headers.get("X-Atk-Read-Failure")) !== "temporary") {
             readFailures.delete(key);
             return response;

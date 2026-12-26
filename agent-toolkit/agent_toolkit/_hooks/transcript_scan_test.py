@@ -2,7 +2,6 @@ import collections.abc
 import json
 import os
 import pathlib
-import time
 import types
 
 import pytest
@@ -59,6 +58,7 @@ class _ClockAndReads:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, steps: list[collections.abc.Callable[[], None]]) -> None:
         self.reads = 0
         self.polls = 0
+        self.now = 0.0
         self._steps = steps
         original = _transcript.read_transcript_snapshot
 
@@ -66,13 +66,14 @@ class _ClockAndReads:
             self.reads += 1
             return original(path)
 
-        def sleep(_seconds: float) -> None:
+        def sleep(seconds: float) -> None:
             if self.polls < len(self._steps):
                 self._steps[self.polls]()
             self.polls += 1
+            self.now += seconds
 
         monkeypatch.setattr(_transcript, "read_transcript_snapshot", counting_read)
-        monkeypatch.setattr(_transcript_scan, "time", types.SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+        monkeypatch.setattr(_transcript_scan, "time", types.SimpleNamespace(monotonic=lambda: self.now, sleep=sleep))
 
 
 @pytest.mark.usefixtures("real_end_turn_wait")
@@ -133,9 +134,8 @@ def test_wait_for_end_turn_late_arrival_and_timeout(tmp_path: pathlib.Path, monk
 
     pending = tmp_path / "pending.jsonl"
     pending.write_text(_jsonl([_assistant("tool_use")]), encoding="utf-8")
-    started = time.monotonic()
     _transcript_scan.wait_for_end_turn(str(pending), timeout=0.1)
-    assert time.monotonic() - started >= 0.1
+    assert counter.now == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("record_kind", ["claude", "agy", "joined"])

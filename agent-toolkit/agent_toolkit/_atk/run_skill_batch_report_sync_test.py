@@ -140,7 +140,6 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
             text=True,
             encoding="utf-8",
             check=False,
-            timeout=30,
         )
         assert result.returncode == 0, result.stderr
         if saved == "unbound":

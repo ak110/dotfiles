@@ -109,6 +109,7 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
     result: dict[str, Any] = {**data, "places": places}
     if args.at is None:
+        result["directory"] = str(runner.root())
         index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path())
         result["repositories"] = repository_counts.repositories(private_notes, lambda: index.scan(constants.WI_STATES), now)
         result["stages"] = config_usage_view.stage_models_view()

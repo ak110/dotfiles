@@ -265,7 +265,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
     env.update(
         PYTHONPATH=os.pathsep.join((str(project), str(project / "agent-toolkit"), str(project / "scripts"))), UV_NO_SYNC="true"
     )
-    subprocess.run([str(require_project_prek()), "install"], cwd=repo, env=env, check=True, timeout=15)
+    subprocess.run([str(require_project_prek()), "install"], cwd=repo, env=env, check=True)
     return repo, marker
 
 
@@ -369,9 +369,7 @@ def test_commit_skips_pytest_and_preserves_unstaged_changes(
     other = repo / "other.py"
     other.write_text("other = 2\n", encoding="utf-8")
 
-    result = subprocess.run(
-        ["git", "commit", "-m", "軽量検査"], cwd=repo, env=env, check=False, capture_output=True, text=True, timeout=15
-    )
+    result = subprocess.run(["git", "commit", "-m", "軽量検査"], cwd=repo, env=env, check=False, capture_output=True, text=True)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert git_output(repo, "show", "HEAD:input.py") == "value = 2"

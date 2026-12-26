@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable
 RETENTION_SECONDS = 7 * 86400.0
 SWEEP_INTERVAL_SECONDS = 3600.0
 
-SUPERVISOR_EXPIRING = ("events", "launch", "handoffs", "work", "commands")
+SUPERVISOR_EXPIRING = ("events", "launch", "handoffs", "work", "commands", "audit/history")
 
 Report = Callable[[str], None]
 

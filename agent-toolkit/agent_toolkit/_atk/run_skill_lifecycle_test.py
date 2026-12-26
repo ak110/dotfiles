@@ -19,7 +19,7 @@ import pytest
 from agent_toolkit._atk import run_skill, run_skill_batch, run_skill_state
 from agent_toolkit._atk.managed_temp import sweep
 from agent_toolkit._common import process_tree, reclaim_records, session_activity, session_review
-from agent_toolkit._testing import git_repository, late_descendant, process_state, subprocess_diagnostics
+from agent_toolkit._testing import git_repository, helpers, late_descendant, process_state, subprocess_diagnostics
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, set_orchestrate_environment
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -431,13 +431,19 @@ def test_same_skill_is_not_started_twice_but_other_skill_runs(
     assert first.returncode == 0
 
 
+def _expire_when_published(monkeypatch: pytest.MonkeyPatch, path: pathlib.Path) -> None:
+    monotonic = time.monotonic
+    monkeypatch.setattr(time, "monotonic", lambda: monotonic() + (3600 if helpers.read_published(path) else 0))
+
+
 def test_timeout_terminates_session_and_descendants(
     engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pid_file = tmp_path / "grandchild.pid"
     monkeypatch.setenv("FAKE_SESSION_SPAWN_PID_FILE", str(pid_file))
+    _expire_when_published(monkeypatch, pid_file)
 
-    code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "3", "my-skill"], capsys)
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "600", "my-skill"], capsys)
 
     assert code == run_skill.TIMEOUT_EXIT_CODE
     assert err.startswith("失敗: ")
@@ -451,7 +457,7 @@ def test_timeout_terminates_session_and_descendants(
         psutil.STATUS_DEAD,
     ):
         time.sleep(0.05)
-    assert "時間上限（3秒）を超えたため終了させた" in _log_files(engine_env)[0].read_text(encoding="utf-8")
+    assert "時間上限（600秒）を超えたため終了させた" in _log_files(engine_env)[0].read_text(encoding="utf-8")
 
 
 def test_unreclaimed_timeout_is_failure_and_resume_reclaims_same_descendant(
@@ -459,6 +465,7 @@ def test_unreclaimed_timeout_is_failure_and_resume_reclaims_same_descendant(
 ) -> None:
     pid_file = tmp_path / "grandchild.pid"
     monkeypatch.setenv("FAKE_SESSION_SPAWN_PID_FILE", str(pid_file))
+    _expire_when_published(monkeypatch, pid_file)
     real_stop = process_tree.stop_tree_by_pid
 
     def leave_grandchild(pid: int, **kwargs: typing.Any) -> process_tree.TreeStopResult | None:
@@ -470,7 +477,7 @@ def test_unreclaimed_timeout_is_failure_and_resume_reclaims_same_descendant(
 
     monkeypatch.setattr(process_tree, "stop_tree_by_pid", leave_grandchild)
     monkeypatch.setattr(run_skill, "OUTPUT_DRAIN_SECONDS", 0.2)
-    code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "3", "my-skill"], capsys)
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "600", "my-skill"], capsys)
     monkeypatch.setattr(process_tree, "stop_tree_by_pid", real_stop)
     grandchild = psutil.Process(int(pid_file.read_text(encoding="utf-8")))
     reclaim_dir = reclaim_records.path(0, 0.0).parent

@@ -131,3 +131,45 @@ def test_add_saves_undetermined_cause_in_uwi(
 
     assert "原因が未確定のまま保存しようとした" not in capsys.readouterr().err
     assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize(
+    ("source", "analysis", "warn_draft", "warn_start"),
+    [
+        ("test", "## 原因分析\n原因: 設定", True, True),
+        ("test", "## 原因分析\n再発防止: ", True, True),
+        ("test", "## 原因分析\n- **再発防止:** 別の入口 → 共通の検査", False, False),
+        ("test", "", False, True),
+        ("revert", "## 原因分析\n原因: 設定", False, False),
+    ],
+)
+def test_bug_prevention_notice_before_submission(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+    analysis: str,
+    *,
+    warn_draft: bool,
+    warn_start: bool,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    body = f"{_AGENT_AWI_BODY}\n\n{analysis}\n"
+    for dry_run in (True, False):
+        args = _cmd_add_args(tmp_path, f"---\nkind: bug\n---\n\n{body}", source=source, dry_run=dry_run)
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        assert ("再発防止:" in capsys.readouterr().err) == warn_draft
+
+    [path] = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    draft = tmp_path / "edit.md"
+    draft.write_text(body + "\n補足\n", encoding="utf-8")
+    for options in (["--dry-run"], []):
+        with pytest.raises(SystemExit) as edited:
+            atk.main(["wi", "edit", path.name, "--body-file", str(draft), *options], home=tmp_path)
+        assert edited.value.code == 0
+        assert ("再発防止:" in capsys.readouterr().err) == warn_draft
+    with pytest.raises(SystemExit) as started:
+        atk.main(["wi", "start-processing", path.name], home=tmp_path)
+    assert started.value.code == 0
+    assert ("再発防止:" in capsys.readouterr().err) == warn_start

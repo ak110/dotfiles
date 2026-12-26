@@ -22,13 +22,23 @@ _AUTHORIZATION = re.compile(
     r"""(?:(?:Bearer|Basic|Digest|Negotiate)[ \t]+)?[^\s,;}\]&]+)""",
     re.IGNORECASE,
 )
-_NAMED_SECRET = re.compile(
-    r"""(\b[\w.-]*(?:api[ _-]?key|token|secret|password|passwd)[\w.-]*(?:\\?["'])?""" + _SEPARATOR + r""")""" + _VALUE,
+# `<ファイル>:<行番号>`と`<ファイル>::<試験名>`では、ファイル名に`token`があっても、続きはその値ではない。
+# `db.password:123456`のような設定の項目名と分けるため、拡張子を限る。
+# pyfltr: allow-comment(判断の理由)
+_LOCATION = re.compile(
+    r"\.(?:py|pyi|js|mjs|cjs|jsx|ts|tsx|mts|cts|svelte|vue|css|html|rs|go|java|kt|swift|rb|php|lua|cs|c|h|cc|cpp|hpp"
+    r"|sh|bash|zsh|ps1|psm1|psd1|bat|cmd|sql|md|txt|log|json|jsonl|yaml|yml|toml|ini|cfg|conf|xml|lock|tmpl|csv|tsv)"
+    r":(?:[0-9]{1,6}(?!-?[A-Za-z0-9_]):?|:(?:\w+::)*)",
     re.IGNORECASE,
 )
-_SECRET_NAME = re.compile(
-    r"(?:(?:proxy[-_])?authorization|[\w.-]*(?:api[ _-]?key|token|secret|password|passwd)[\w.-]*)", re.IGNORECASE
+_SECRET_WORD = r"(?:api[ _-]?key|token(?!(?-i:i[sz](?:e|ing|ation)|I[SZ](?:E|ING|ATION)))|secret|password|passwd)"
+_NUMBER = r"""(?:"[0-9]+(?:\.[0-9]+)?"|[0-9]+(?:\.[0-9]+)?(?=["'.:]?(?:[\s,;}\])&]|\Z)))"""
+_NAMED_SECRET = re.compile(
+    r"""(?<![\w.-])[\w.-]*(?:""" + _LOCATION.pattern + r"""|tokens(?:\\?["'])?""" + _SEPARATOR + _NUMBER + r""")"""
+    r"""|((?<![\w.-])[\w.-]*""" + _SECRET_WORD + r"""[\w.-]*(?:\\?["'])?""" + _SEPARATOR + r""")""" + _VALUE,
+    re.IGNORECASE,
 )
+_SECRET_NAME = re.compile(r"(?:(?:proxy[-_])?authorization|[\w.-]*" + _SECRET_WORD + r"[\w.-]*)", re.IGNORECASE)
 _SCHEME_CREDENTIAL = re.compile(r"((?<![A-Za-z0-9_])(?:Bearer|Basic)[ \t]+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
 
 _URL_USERINFO = re.compile(r"((?<![A-Za-z0-9_])[a-z][a-z0-9+.-]*://)[^\s/@:]*(?::[^\s/@]*)?@", re.IGNORECASE)
@@ -53,9 +63,6 @@ GITHUB_TOKEN = re.compile(
 
 _ESCAPE = re.compile(r"""\\+[nrtu"']""")
 _EXPRESSION = re.compile(r"(?:[A-Za-z_][\w.]*)?[(\[{]")
-# `<ファイル>:<行番号>:<行>`と`<ファイル>::<試験名>`では、ファイル名に`token`があっても、続きはその値ではない。
-# pyfltr: allow-comment(判断の理由)
-_LOCATION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,9}:(?:[0-9]{1,6}[:-]|:)")
 _ASCII_VALUE = re.compile(r"[^\w -~]*([ -~]+)")
 _UNQUOTED_HEADER = re.compile(r"""[^\r\n"']{0,1000}""")
 
@@ -77,7 +84,8 @@ def _candidates(text: str) -> Iterator[str]:
             yield from re.split(r"[\s,;=]+", part)
     for pattern in (_NAMED_SECRET, _SCHEME_CREDENTIAL, _QUERY_CREDENTIAL):
         for match in pattern.finditer(text):
-            yield from _written_values(match[0][len(match[1]) :])
+            if match[1] is not None:
+                yield from _written_values(match[0][len(match[1]) :])
     for match in _URL_USERINFO.finditer(text):
         yield from match[0][len(match[1]) : -1].split(":")
 
@@ -91,7 +99,7 @@ def credential_values(text: str) -> Iterator[str]:
 def redact_secrets(text: str) -> str:
     text = _PRIVATE_KEY.sub(REDACTED, text)
     text = _AUTHORIZATION.sub(rf'\1"{REDACTED}"', text)
-    text = _NAMED_SECRET.sub(rf'\1"{REDACTED}"', text)
+    text = _NAMED_SECRET.sub(lambda match: match[0] if match[1] is None else f'{match[1]}"{REDACTED}"', text)
     text = _SCHEME_CREDENTIAL.sub(rf"\1{REDACTED}", text)
     text = _URL_USERINFO.sub(rf"\1{REDACTED}@", text)
     text = _QUERY_CREDENTIAL.sub(rf"\1{REDACTED}", text)

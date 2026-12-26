@@ -14,6 +14,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _BrowserHarness,
+    _observe_screen_requests,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -134,9 +136,11 @@ async def test_only_missing_registered_branch_has_reason_in_list(
     )
     _write_entry(harness, "removed.md", _REGISTERED, branch="old")
     _write_entry(harness, "explicit.md", _PLAIN, branch="old")
+    await _observe_screen_requests(page)
     for width in [1280, 320]:
         async with _at_viewport(page, width, 800):
             await page.goto(harness.base_url + "/")
+            await _wait_wi_initial_load(page)
             rows = page.locator("#entry-list .entry-row")
             removed = rows.filter(has_text="removed.md")
             explicit = rows.filter(has_text="explicit.md")

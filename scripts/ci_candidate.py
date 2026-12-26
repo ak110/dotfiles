@@ -21,7 +21,7 @@ _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
-_POLL_SECONDS = 30
+_POLL_SECONDS = 60
 _VIEW_FAILURES = 3
 _DESCRIPTION = (
     "HEADのコミットをoriginの一時ブランチへプッシュし、GitHub ActionsのCI全体の結果を返す。"
@@ -30,7 +30,7 @@ _DESCRIPTION = (
     "手元の検査（pyfltr_precommit.py --review-static）の成功記録がない候補は、プッシュの前に検査し、"
     "落ちたらプッシュせずに終了1を返す。"
     "実行レビューの結果を待つ間は始めない（指摘を直すと出し直しになるため）。収束した先端は`atk lane submit`が確かめる。"
-    "レビューの前に使うのは、画面の試験のファイル全体のように手元で動かさない検証の結果が要る時と、--required-onlyの時に限る。"
+    "レビューの前に使うのは、CIだけで起きる失敗の直し方を決めるのに結果が要る時と、--required-onlyの時に限る。"
     "--required-onlyは、手元で確かめられない変更がある時だけ候補のCIを待つ。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
@@ -296,7 +296,7 @@ def verify(
         if base is None:
             print("ci-candidate: --required-onlyには統合先のコミットを指定する。")
             return wait_ci.EXIT_USAGE
-        changed = _run("git", "diff", "--name-only", "--no-renames", base, candidate).splitlines()
+        changed = _run("git", "diff", "--name-only", "--no-renames", "-z", base, candidate).split("\0")[:-1]
         reasons = ci_only_reasons(changed)
         if not reasons:
             print(
@@ -343,7 +343,7 @@ def verify(
         replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
         print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}CI全体を待つ。", flush=True)
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
-    common = ["--timeout", str(timeout), "--poll-interval", "30", "--registration-grace", "180"]
+    common = ["--timeout", str(timeout), "--poll-interval", str(_POLL_SECONDS), "--registration-grace", "180"]
     with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(
         f"残りのジョブは同じ候補を再プッシュせず、`gh run list --commit {candidate}`で既存のrunを特定し、"
         "`gh run view <run-id>`で確認する"

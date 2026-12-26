@@ -75,8 +75,7 @@ class Inbox(Audits):
                     "notice": True,
                     "body": self._keep_body(entry["seq"], row.get("notice_path")),
                 }
-                if unsaved := _capture_improvements(session, notices=item["body"]):
-                    item["unsaved_improvements"] = unsaved
+                _capture_improvements(item, notices=item["body"])
                 st.pending.append(item)
             elif session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
                 item = {
@@ -91,8 +90,7 @@ class Inbox(Audits):
                     item["diagnostic"] = dict(diagnostic)
                 if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
                     item["notices"] = notices
-                if unsaved := _capture_improvements(session, item["body"], notices):
-                    item["unsaved_improvements"] = unsaved
+                _capture_improvements(item, item["body"], notices)
                 st.pending.append(item)
             st.ingested = entry["seq"]
         claimed = self._claim_messages(now)
@@ -259,7 +257,8 @@ class Inbox(Audits):
         return str(target)
 
 
-def _capture_improvements(session: object, result: str | None = None, notices: str | None = None) -> int:
+def _capture_improvements(item: PendingItem, result: str | None = None, notices: str | None = None) -> None:
+    session = item.get("session")
     found: list[tuple[str, str]] = []
     for body in (result, notices):
         if body is None:
@@ -275,16 +274,15 @@ def _capture_improvements(session: object, result: str | None = None, notices: s
         )
         found.extend((line, body) for line in lines)
     if not found:
-        return 0
+        return
     try:
-        intake_status.capture_unsorted(str(session), found)
+        item["improvement_ids"] = intake_status.capture_unsorted(str(session), found)
     except (OSError, ValueError, filelock.Timeout) as error:
         print(
             f"WARNING process-loop: 改善点を受付へ保存できない: {type(error).__name__}: {redact_secrets(str(error))}",
             flush=True,
         )
-        return len({line for line, _ in found})
-    return 0
+        item["unsaved_improvements"] = len({line for line, _ in found})
 
 
 def _notice(entry: Mapping[str, Any]) -> bool:

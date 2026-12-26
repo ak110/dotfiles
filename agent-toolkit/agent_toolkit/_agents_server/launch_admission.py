@@ -182,8 +182,11 @@ def _claude_block(candidate: ModelCandidate, model_type: str, *, new_work: bool,
     return Admission(candidate, blocked, review_at=review_at, cause="reached" if decision.reason == "reached" else "pace")
 
 
-def check_antigravity_quota(model: str | None) -> None:
-    if _config_resolution.agy_payments(model) != ("subscription",):
+def check_antigravity_quota(model: str | None, effort: str | None) -> None:
+    if any(
+        kind != "subscription" and _config_resolution.agy_offers(kind, model, effort)
+        for kind in _config_resolution.agy_payments(model)
+    ):
         return
     now = datetime.datetime.now(datetime.UTC)
     resets_at = antigravity_usage.antigravity_exhausted_until(model, now=now.timestamp())
@@ -223,7 +226,7 @@ def judge(
             review_at = None if blocked is None else _timestamp(codex_weekly_reserve.block_reset())
             return Admission(candidate, blocked, review_at=review_at)
         if engine == "agy":
-            check_antigravity_quota(candidate[1])
+            check_antigravity_quota(candidate[1], candidate[2])
     except backends.StartCandidateUnavailable as error:
         return Admission(candidate, error)
     return Admission(candidate, None)

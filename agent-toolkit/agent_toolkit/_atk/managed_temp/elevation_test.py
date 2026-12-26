@@ -119,3 +119,13 @@ def test_windows_deletion_removes_read_only_files_and_links_without_following(tm
     assert result.returncode == 0, result.stderr
     assert not list(root.iterdir())
     assert (outside / "kept").read_text(encoding="utf-8") == "kept"
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_elevation_uses_the_default_system_directory(monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+    if value is None:
+        monkeypatch.delenv("SYSTEMROOT", raising=False)
+    else:
+        monkeypatch.setenv("SYSTEMROOT", value)
+    expected = pathlib.PureWindowsPath(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+    assert pathlib.PureWindowsPath(subject._windows_command(["target"])[0]) == expected

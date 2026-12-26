@@ -1,28 +1,38 @@
 """マージキューの候補（HEAD）を、CI全体とCIが動かさない検査に通す。
 
 `atk lane land`と`atk lane submit`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
-終了コードは、0が合格、1が不合格、75がまだ終わっていない、3が判定できない（CIの障害など、変更が原因と言えない）。
+終了コードは、0が合格、1が不合格、75がまだ終わっていない、4が候補の作り直し（検証の間にリリースが入った）、
+3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
 `--precheck`は、`atk lane submit --check-only`が呼ぶ。短い時間で決まる前提だけを確かめ、検査もCIも動かさない。
+`--carry`は、`atk lane land`が検証の前後に呼び、今の`develop`へ候補を入れられるかを返す。
 """
 
 import argparse
 import pathlib
 import subprocess
 import sys
+import time
 
 import check_function_hooks_types
 import ci_candidate
+import ci_owner
 import pyfltr_precommit
 from agent_toolkit import wait_ci
+from agent_toolkit._atk import lane_records
 from agent_toolkit._git import command as git
 
-PASSED, FAILED, UNKNOWN, PENDING = 0, 1, 3, 75
+PASSED, FAILED, UNKNOWN, REBUILD, PENDING = 0, 1, 3, 4, 75
 _PREFIX = "ci-candidate/"
 _CI_SECONDS = 2400.0
 """候補のCIの成功88件（2026年12月26日まで）は中央値11分・最長32分で、1回の起動で待ち切れる長さにする。
 延ばす時は、常駐が止まりとみなす時間（`merge_queue_worker.py`）も合わせる。 pyfltr: allow-comment(判断の理由)
 """
+_RELEASE_SECONDS = 600.0
+"""`master`へのマージから`develop`への戻しまでは、直近8回のリリースで14〜98秒だった（コミット時刻）。
+pyfltr: allow-comment(判断の理由)
+"""
+_RELEASE_POLL_SECONDS = 20.0
 _CI_RESULTS = {
     wait_ci.EXIT_SUCCESS: PASSED,
     wait_ci.EXIT_CI_FAILED: FAILED,
@@ -90,37 +100,84 @@ def _lacks_release(candidate: str) -> bool:
     return True
 
 
+def _ci_usable(candidate: str) -> bool:
+    """一時ブランチは、CIの結果が出るまで候補を指す。落ちたrunの残りのジョブを、待てるCIと取り違えない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if candidate in ci_candidate._remote_heads(f"{_PREFIX}*").values():
+        return True
+    return ci_candidate._succeeded(ci_candidate._repository(), _PREFIX, candidate) is not None
+
+
+def carry(root: pathlib.Path, base: str, candidate: str) -> int:
+    """`master`だけに入ったリリースより先に候補を入れると、`develop`への戻しのプッシュが断られるため、戻しを待つ。
+    pyfltr: allow-comment(判断の理由)
+    """
+    deadline = time.monotonic() + _RELEASE_SECONDS
+    while True:
+        released = ci_candidate._missing_released(candidate)
+        git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
+        tip = git.output(["rev-parse", "origin/develop"], root)
+        if released is None or lane_records.is_ancestor(root, released, tip):
+            break
+        if (rest := deadline - time.monotonic()) <= 0:
+            print("merge-queue: リリースの戻しのマージが、まだ`develop`に入っていない。同じ引数で再実行し、続きを待つ。")
+            return PENDING
+        time.sleep(min(_RELEASE_POLL_SECONDS, rest))
+    # 差分がバージョンの値だけなら、候補の検証の結果は変わらない。 pyfltr: allow-comment(判断の理由)
+    if tip != base and ci_owner._version_changes(base, tip) is None:
+        print(f"merge-queue: `develop`の{base}から{tip}までに、リリースの採番以外の変更がある。")
+        return REBUILD
+    print(f"統合先: {tip}")
+    return PASSED
+
+
 def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int:
     if git.output(["rev-parse", "HEAD"], root) != candidate:
         print(f"merge-queue: HEADが候補{candidate}でない。候補をチェックアウトした作業ツリーで実行する。")
         return UNKNOWN
     git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
     base = git.output(["merge-base", candidate, "origin/develop"], root)
-    if _lacks_release(candidate):
-        return UNKNOWN
     if precheck:
-        return PASSED
+        return UNKNOWN if _lacks_release(candidate) else PASSED
+    changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
+    needs_ci = bool(ci_candidate.required_reasons(changed))
+    if needs_ci and not _ci_usable(candidate) and _lacks_release(candidate):
+        return REBUILD
     if _failed_local_check(root, base):
         return FAILED
-    changed = git.output(["diff", "--name-only", "--no-renames", base, candidate], root).splitlines()
     if result := _function_hooks_result(root, changed):
         return result
-    if ci_candidate.required_reasons(changed):
+    if needs_ci:
         # ブランチをまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、マージキューの全員が遅れる。
         # pyfltr: allow-comment(判断の理由)
         code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS, local_check=False)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
-            # 手元の検査の間にリリースが入った候補は、待っても終わらない。 pyfltr: allow-comment(判断の理由)
-            return UNKNOWN if result == PENDING and _lacks_release(candidate) else result
+            # リリースを含まない候補は、更新の試験が変更と関係なく落ちる。 pyfltr: allow-comment(判断の理由)
+            stale = result == FAILED or (result == PENDING and not _ci_usable(candidate))
+            return REBUILD if stale and _lacks_release(candidate) else result
     return PASSED if pyfltr_precommit.main(["--integration", base]) == 0 else FAILED
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("candidate", help="候補の完全OID。HEADと同じでなければならない。")
+    parser.add_argument("candidate", nargs="?", help="候補の完全OID。HEADと同じでなければならない。")
     parser.add_argument("--precheck", action="store_true", help="短い時間で決まる前提だけを確かめる。")
+    parser.add_argument(
+        "--carry",
+        nargs=2,
+        metavar=("BASE", "CANDIDATE"),
+        help=(
+            "BASEから作った候補を今のdevelopへ入れられれば、最後の行に`統合先: <developの完全OID>`を出して終了0を返す。"
+            "作り直しが要れば終了4、リリースの戻しが10分待っても入らなければ終了75を返す。"
+        ),
+    )
     args = parser.parse_args(argv)
+    if (args.candidate is None) == (args.carry is None):
+        parser.error("候補の完全OIDか--carryのどちらか1つを指定する")
     try:
+        if args.carry is not None:
+            return carry(pathlib.Path.cwd(), *args.carry)
         return verify(pathlib.Path.cwd(), args.candidate, precheck=args.precheck)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"merge-queue: 候補を確かめられない: {error}", file=sys.stderr)
