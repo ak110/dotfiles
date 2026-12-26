@@ -16,14 +16,19 @@ _RECOVERY_CONTRACT_POINTS = (
     ("codex", "response", "notified"),
     [(True, _TRUNCATED, True), (True, "全文の出力\n", False), (False, {"stdout": _TRUNCATED, "stderr": ""}, False)],
 )
-def test_truncated_codex_output_gets_recovery_notice(tmp_path, codex: bool, response: object, notified: bool) -> None:
+@pytest.mark.parametrize(
+    ("tool_name", "field"), [("Bash", "command"), ("exec_command", "cmd"), ("functions.exec_command", "cmd")]
+)
+def test_truncated_codex_output_gets_recovery_notice(
+    tmp_path, codex: bool, response: object, notified: bool, tool_name: str, field: str
+) -> None:
     payload = {
         "session_id": "codex-truncation",
         "cwd": str(tmp_path),
         "hook_event_name": "PostToolUse",
         "tool_use_id": "call-1",
-        "tool_name": "Bash",
-        "tool_input": {"command": "cat large.log"},
+        "tool_name": tool_name,
+        "tool_input": {field: "cat large.log"},
         "tool_response": response,
         **({"turn_id": "turn"} if codex else {}),
     }

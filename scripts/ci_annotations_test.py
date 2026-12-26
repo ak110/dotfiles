@@ -5,6 +5,7 @@ import tomllib
 
 import check_file_lines
 import ci_annotations
+import golden_paths
 import pytest
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
@@ -132,3 +133,27 @@ def test_file_lines_error_pattern_parses_the_diagnostic(tmp_path: pathlib.Path, 
     match = re.match(pattern, output[0])
     assert match is not None
     assert (match["file"], match["line"]) == ("big.py", "1")
+
+
+@pytest.mark.parametrize("skipped", [True, False])
+def test_skipped_golden_path_is_named_instead_of_a_startup_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], skipped: bool
+) -> None:
+    ledger = {"paths": {"loop": {"owners": ["loop/**"], "tests": ["loop/run_test.py::test_run"]}}}
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / golden_paths.LEDGER_PATH).write_text(json.dumps(ledger), encoding="utf-8")
+    junit = tmp_path / "junit.xml"
+    result = "<skipped />" if skipped else ""
+    junit.write_text(
+        '<testsuites><testsuite><testcase classname="loop.run_test" name="test_run">'
+        f"{result}</testcase></testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert ci_annotations.main(["junit", str(junit)]) == 0
+
+    output = capsys.readouterr().out
+    assert output.count("::error") == 1
+    assert ("検査の起動前の失敗など" in output) is not skipped
+    assert ("流れloopの試験loop/run_test.py::test_runがスキップされた" in output) is skipped

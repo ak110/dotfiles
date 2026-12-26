@@ -9,10 +9,13 @@ import threading
 import typing
 
 import pytest
+import quart
+import quart.testing.app
 
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_remote, state, timings, wi_operations
 from agent_toolkit._atk.serve.plans import remote as serve_plan_remote
@@ -135,6 +138,86 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     assert len(started) == count
     assert len(masters) == (1 if os.name == "posix" else 0)
     assert all(process.poll() is not None for process in masters)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failing", "slow"),
+    [
+        (("sessions",), False),
+        (("plans",), False),
+        (("sessions", "plans"), False),
+        (("sessions",), True),
+        (("plans",), True),
+    ],
+)
+async def test_shutdown_request_releases_both_remote_watches_after_failures(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    failing: tuple[str, ...],
+    slow: bool,
+) -> None:
+    closing = asyncio.Event()
+    stop_reads = serve_runtime.remote_reads.stop
+
+    async def stop_reads_after_marking(app: quart.Quart) -> None:
+        closing.set()
+        await stop_reads(app)
+
+    monkeypatch.setattr(serve_runtime.remote_reads, "stop", stop_reads_after_marking)
+
+    async def watch(error: Exception | None) -> None:
+        if error is not None:
+            raise error
+        try:
+            await asyncio.Event().wait()
+        finally:
+            if slow:
+                await closing.wait()
+
+    def tasks(name: str) -> list[asyncio.Task[None]]:
+        errors = [ValueError(f"{name}の一件目"), OSError(f"{name}の二件目")] if name in failing else [None]
+        return [asyncio.create_task(watch(error)) for error in errors]
+
+    current_state = state.ServeState(tmp_path)
+    sessions_context = serve_sessions.create_context(
+        hostname="local-host", claude_home=tmp_path / "claude", codex_home=tmp_path / "codex", remote_hosts=[]
+    )
+    plans_context = serve_plans.create_context(root=tmp_path / "plans", hostname="local-host", remote_hosts=[])
+    app = serve_app.create_app(
+        tmp_path,
+        config.ServeConfig("127.0.0.1", 28766),
+        current_state,
+        plans_context=plans_context,
+        sessions_context=sessions_context,
+    )
+    with pytest.raises(quart.testing.app.LifespanError):
+        async with serving(app):
+            sessions_context.state.tasks.extend(tasks("sessions"))
+            sessions_context.state.clients["remote-host"] = serve_sessions.RemoteSessionClient(
+                "remote-host", sessions_context.state
+            )
+            plans_context.state.remote_tasks.extend(tasks("plans"))
+            plans_context.state.remote_watchers["remote-host"] = serve_plan_remote.RemoteWatcher(
+                "remote-host", plans_context.state
+            )
+            await asyncio.sleep(0)
+            current_state.request_shutdown()
+            remaining = {"sessions": sessions_context.state.tasks, "plans": plans_context.state.remote_tasks}
+            while any(remaining[name] for name in (failing if slow else remaining)):
+                await asyncio.sleep(0.01)
+            assert any(remaining.values()) is slow
+        assert not sessions_context.state.clients and not plans_context.state.remote_watchers
+
+    def messages(error: BaseException) -> list[str]:
+        if isinstance(error, BaseExceptionGroup):
+            return [message for nested in error.exceptions for message in messages(nested)]
+        return [str(error)]
+
+    logged = [record.exc_info[1] for record in caplog.records if record.exc_info and record.exc_info[1]]
+    assert len(logged) == 1
+    assert messages(logged[0]) == [f"{name}の{order}" for name in failing for order in ("一件目", "二件目")]
 
 
 @pytest.mark.asyncio
