@@ -280,7 +280,10 @@ def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(
     with agents_db.connect() as connection:
         connection.execute("UPDATE agents SET row=? WHERE id='a2-orchestrator'", ('{"model_type": "orchestrate"}',))
     script = "import os; print(os.getpriority(0, 0))"
-    child = f"import subprocess, sys, time; time.sleep(0.5); subprocess.run([sys.executable, '-c', {script!r}])"
+    release = tmp_path / "priority.release"
+    child = (
+        late_descendant.held_source(release) + f"\nimport subprocess, sys; subprocess.run([sys.executable, '-c', {script!r}])"
+    )
     output = tmp_path / "priority"
     start: Any = steward.windows_job.start_independent_process
 
@@ -292,7 +295,9 @@ def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(
     own = os.getpriority(os.PRIO_PROCESS, 0)
     observed = {}
     for name, arguments in (("steward", ()), ("runner", ("a2-worker",)), ("orchestrator", ("a2-orchestrator",))):
+        release.unlink(missing_ok=True)
         process = steward.spawn("steward" if name == "steward" else "runner", *arguments)
+        release.touch()
         while process.poll() is None:
             time.sleep(0.02)
         observed[name] = int(output.read_bytes())

@@ -15,7 +15,7 @@ from agent_toolkit._agents_server.cli_turn import CliTurnManager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import helpers, late_descendant
 
 _ACP_OPEN = """
 import json, sys
@@ -123,7 +123,10 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         "directory = pathlib.Path(sys.argv[1])\n"
         "leaf = len(sys.argv) > 2\n"
-        "(directory / ('leaf.pid' if leaf else 'runtime.pid')).write_text(str(os.getpid()))\n"
+        "ready = directory / ('leaf.pid' if leaf else 'runtime.pid')\n"
+        "pending = ready.with_suffix('.tmp')\n"
+        "pending.write_text(str(os.getpid()))\n"
+        "pending.replace(ready)\n"
         "if not leaf:\n"
         "    subprocess.Popen([sys.executable, __file__, str(directory), 'leaf'],\n"
         "        stdout=subprocess.DEVNULL, start_new_session=True)\n"
@@ -142,13 +145,16 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
         try:
             await manager.start("停止試験", str(tmp_path), "test-model", "low")
 
-            async def ready() -> None:
-                while not (tmp_path / "leaf.pid").exists():
+            async def read_pid(name: str) -> int:
+                while (published := helpers.read_published(tmp_path / name)) is None:
                     await asyncio.sleep(0.01)
+                return int(published)
 
-            await ready()
-            runtime_pid = int((tmp_path / "runtime.pid").read_text())
+            async with asyncio.timeout(30):
+                runtime_pid = await read_pid("runtime.pid")
+                leaf_pid = await read_pid("leaf.pid")
             targets = [psutil.Process(runtime_pid), *process_tree.collect_descendants(runtime_pid)]
+            assert leaf_pid in {target.pid for target in targets}
             wait = Process.wait
             calls: list[int] = []
 
