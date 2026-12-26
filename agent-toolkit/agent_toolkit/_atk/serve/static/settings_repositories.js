@@ -217,7 +217,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     if (!local) return;
     const restoreFocus = holdFocus(group, {
       items: recordItems(repositories, record => record.block),
-      fallback: item => [firstControl(item), addRepositoryEditor().querySelector("summary")],
+      fallback: (item, near) => [firstControl(item), ...near(), addRepositoryEditor().querySelector("summary")],
     });
     for (const [repo, record] of repositories) {
       if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending && !record.publisherRow.pending) {

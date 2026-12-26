@@ -202,7 +202,7 @@ function appendRoot(list, root) {
 function renderRoots(content, roots, heading) {
   const restoreFocus = holdFocus(content, {
     items: itemsWith("data-agent-id"),
-    fallback: item => [item?.querySelector(":scope > .agent-row :is(.agent-name[href], summary)"), heading],
+    fallback: (item, near) => [item?.querySelector(":scope > .agent-row :is(.agent-name[href], summary)"), ...near(), heading],
   });
   const opened = new Set([...content.querySelectorAll(".agent-action-detail[open]")].map(
     detail => detail.closest("[data-agent-id]").dataset.agentId,
@@ -367,9 +367,11 @@ let listening;
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind !== "hosts" || !listening) return;
   listening.abort();
+  const restoreFocus = holdFocus(hosts, {fallback: () => hosts.querySelector(".agent-host-heading")});
   hosts.replaceChildren();
   delete hosts.dataset.initialized;
   void init();
+  restoreFocus();
 });
 
 async function init() {

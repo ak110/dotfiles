@@ -238,14 +238,9 @@ export function isSelected(selection, candidate) {
 
 
 export function renderList(container, items, keyOf, render, {whenEmpty = () => []} = {}) {
-  const rows = childItems(container);
-  const keys = [...container.children].map(rows.key);
-  const focused = rows.of(document.activeElement);
-  const position = focused ? keys.indexOf(rows.key(focused)) : -1;
-  // 消えた行の代わりは、次の行、なければ前の行とする。 pyfltr: allow-comment(判断の理由)
-  const near = () => [...keys.slice(position + 1), ...keys.slice(0, position).reverse()]
-    .map(key => firstControl(rows.find(container, key)));
-  const restoreFocus = holdFocus(container, {items: rows, fallback: row => [firstControl(row), ...near(), whenEmpty()].flat()});
+  const restoreFocus = holdFocus(container, {
+    items: childItems(container), fallback: (row, near) => [firstControl(row), ...near(), whenEmpty()].flat(),
+  });
   const existing = new Map();
   for (const node of container.children) {
     if (node.dataset.key) existing.set(node.dataset.key, node);

@@ -732,7 +732,8 @@ export function createSettingsView({content, navigation, actions}) {
     }
     const section = sections.get("usage");
     const restoreFocus = holdFocus(section, {
-      items: recordItems(accounts, record => record.group), fallback: item => [firstControl(item), firstControl(section)],
+      items: recordItems(accounts, record => record.group),
+      fallback: (item, near) => [firstControl(item), ...near(), firstControl(section)],
     });
     for (const [id, record] of accounts) {
       if (!groups.has(id)) {
@@ -927,10 +928,15 @@ export function createSettingsView({content, navigation, actions}) {
       if (previous && previous.nextElementSibling !== block) previous.after(block);
       previous = block;
     }
+    const section = sections.get("temporary");
+    const restoreFocus = holdFocus(section, {
+      items: itemsWith("data-temporary-host"), fallback: (_item, near) => [...near(), firstControl(section)],
+    });
     for (const [host, block] of temporaries) if (!state.names.includes(host)) {
       block.remove();
       temporaries.delete(host);
     }
+    restoreFocus();
     actions.changed();
   }
 

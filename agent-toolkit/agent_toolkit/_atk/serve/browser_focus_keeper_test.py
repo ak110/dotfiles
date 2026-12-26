@@ -58,8 +58,33 @@ def _render_list_source() -> str:
             "pressed.hidden = true; restore();",
             "a:a",
         ),
+        (
+            'draw(["a", "b"]); const pressed = control("a", "button"); pressed.focus();'
+            "const restore = holdFocus(list, {items: childItems(list), fallback: item => firstControl(item)});"
+            'pressed.style.visibility = "hidden"; restore();',
+            "a:a",
+        ),
+        (
+            'draw(["a", "b", "c"]); const records = new Map('
+            '["c", "b", "a"].map(key => [key, list.querySelector(`[data-key="${key}"]`)]));'
+            'control("b", "a").focus();'
+            "const restore = holdFocus(list, {items: recordItems(records, node => node), fallback: (_item, near) => near()});"
+            'records.get("b").remove(); records.delete("b"); restore();',
+            "c:a",
+        ),
     ],
-    ids=["moved", "recreated", "removed", "removed-last", "emptied", "outside", "left-while-drawing", "hidden"],
+    ids=[
+        "moved",
+        "recreated",
+        "removed",
+        "removed-last",
+        "emptied",
+        "outside",
+        "left-while-drawing",
+        "hidden",
+        "invisible",
+        "removed-record",
+    ],
 )
 async def test_focus_stays_with_the_same_operation(browser: playwright.async_api.Browser, scenario: str, expected: str) -> None:
     context = await browser.new_context()

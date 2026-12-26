@@ -4,6 +4,7 @@ import {detailRead} from "./wi_detail.js";
 import {AWI_SETTINGS, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {editAttachments, enterAnswerEdit} from "./wi_detail_inputs.js";
 import {setFieldError} from "./wi_feedback.js";
+import {holdFocus} from "./focus_keeper.js";
 import {renderDestinationOptions} from "./wi_list.js";
 import {entryStateText} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
@@ -223,6 +224,7 @@ function renderAnswerChoices(entry) {
   const container = byId('answer-choices');
   const choices = !choicesInUse(entry) ? [] : entry.question_type === 'yes-no' ? ['はい', 'いいえ'] :
     ['choice', 'post-approval'].includes(entry.question_type) && Array.isArray(entry.choices) ? entry.choices : [];
+  const restoreFocus = holdFocus(container, {fallback: () => byId('answer-input')});
   container.replaceChildren(...choices.map(value => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -235,6 +237,7 @@ function renderAnswerChoices(entry) {
     });
     return button;
   }));
+  restoreFocus();
 }
 
 export function answerWord(entry) {
