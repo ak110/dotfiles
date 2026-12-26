@@ -654,11 +654,17 @@ async def test_antigravity_failure_is_shown_by_the_age_of_its_own_values(screen_
         "resets_at": now + 3600,
         "duration_seconds": 18000,
     }
-    quota = {"group": "Gemini Models", "name": "Weekly Remaining", "remaining_fraction": 0.6, "resets_at": now + 3600}
-    observed_at = now - 7200
+    quota: dict[str, object] = {
+        "group": "Gemini Models",
+        "name": "Weekly Remaining",
+        "remaining_fraction": 0.6,
+        "resets_at": now + 3600,
+    }
+    quotas: list[dict[str, object]] = []
+    observed_at = None
 
     async def usage(route: playwright.async_api.Route) -> None:
-        antigravity = {"windows": [quota], "observed_at": observed_at, "stale": True}
+        antigravity = {"windows": quotas, "observed_at": observed_at, "stale": True}
         payload = {"windows": [codex], "refresh_failures": ["agy: 取得失敗"], "manual": False, "antigravity": antigravity}
         response = await route.fetch()
         await route.fulfill(json={**await response.json(), **payload})
@@ -668,6 +674,11 @@ async def test_antigravity_failure_is_shown_by_the_age_of_its_own_values(screen_
     expect = playwright.async_api.expect
     notice = page.locator("#update-status")
     await page.goto(screen_harness.base_url + "/usage")
+    await expect(notice).to_contain_text("Antigravityの利用枠を取得できません。")
+    quotas = [quota]
+    observed_at = now - 7200
+    await page.reload()
+    await expect(page.locator("#usage-antigravity")).to_contain_text("40%")
     await expect(notice).to_contain_text("Antigravityの利用枠を取得できません。")
     observed_at = now - 60
     await page.reload()

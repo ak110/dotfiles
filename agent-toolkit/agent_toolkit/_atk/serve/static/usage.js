@@ -107,8 +107,7 @@ function observedRecently(usage, engine) {
 function quietFailure(usage) {
   const reported = usage?.refresh_failures?.length ? providers.filter(engine => refreshFailure(usage, engine)) : [];
   if (usage?.antigravity && usage.refresh_failures?.some(message => message.startsWith("agy:"))) {
-    const {windows, observed_at: observedAt} = usage.antigravity;
-    if (windows.length && !recentlyObserved(observedAt * 1000)) return false;
+    if (!recentlyObserved(usage.antigravity.observed_at * 1000)) return false;
     if (!reported.length) return true;
   }
   const engines = reported.length ? reported : providers.filter(engine => usage?.windows?.some(window => window.engine === engine));
