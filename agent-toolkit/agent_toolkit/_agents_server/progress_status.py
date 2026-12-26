@@ -29,7 +29,7 @@ from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
 from agent_toolkit._atk.loop import lane_presence, runner, selection, surplus
-from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
+from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, sync, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import (
     display_time,
@@ -603,10 +603,7 @@ def collect(
         )
     else:
         report.freshness["wi_queue"] = "pulled" if pull else "local"
-    try:
-        fetched = (private_notes / ".git/FETCH_HEAD").stat().st_mtime
-    except OSError:
-        fetched = None
+    fetched = sync.last_pull_time(private_notes)
     report.freshness["wi_fetch_at"] = (
         datetime.datetime.fromtimestamp(fetched).astimezone().isoformat() if fetched is not None else None
     )
@@ -710,7 +707,8 @@ def format_text(report: Report) -> str:
         lines.append(f"WIキュー: 共有ロック中のため、ローカルの確定記録 {report.freshness['wi_queue_revision']} を参考表示。")
         if fetched := report.freshness.get("wi_fetch_at"):
             lines.append(
-                f"Gitの最終フェッチ: {display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
+                "共有先から最後に取り込んだ時刻: "
+                f"{display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
             )
     lines.append("リポジトリ・ブランチ:")
     for row in report.repositories:
