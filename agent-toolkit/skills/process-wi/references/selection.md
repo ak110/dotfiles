@@ -25,8 +25,14 @@
     末尾に`GLATasks:`の行がある`source: process-loop`のUWIは、`agent-toolkit:process-loop/references/upkeep.md`「GLATasksの取り込み」で続ける。
   - マージ用AWIと、担当がいない処理中のWI。
   - `公開後の確認`のAWI: レーンに入れず、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」でまとめて1つの担当に渡す。
+- レーンの外の担当に渡すAWI（`公開後の確認`と、コードを変えない`high`）は、担当を起動する直前に自分で`atk wi start-processing <WI>...`を実行し、成功したWIだけを渡す（別の場所も同じ候補を見ており、着手するまで二重に起動しうるため）。
+  担当は同じコマンドで所有を引き継ぐ。
+  - 1件でも先に着手されていると、全件が着手されずに断られる。
+    候補を取り直し、残ったWIで着手し直す（残らなければ起動しない）。
+  - 担当の起動を断られたら、`atk wi return-to-inbox <WI>... --next-step '担当の起動を断られた。空いたら着手から始める'`で戻す（期日の延期に数えられる`--cooldown-until`と、1日候補から外れる`--recheck`は使わない）。
+    頼み直す時は、候補の取り直しと着手から始める。
 - `high`は、着手できてから1時間以内に担当が動くようにする。
-  コードを変えないものはレーンの外の担当に渡し（最初に`atk wi start-processing <WI>`で所有を引き継がせる）、変えるものは追加できるか次に空くレーンの最初に入れる。
+  コードを変えないものはレーンの外の担当に渡し、変えるものは追加できるか次に空くレーンの最初に入れる。
   `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」に当たらなければ`normal`に戻す。
 - ツールのWIは、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で、直す費用より損失が大きいものだけをレーンに入れ、ほかは理由を書いて`atk wi reject`で閉じる。
   `surplus-improvement`と、実装を始めたものは、費用では閉じない。
