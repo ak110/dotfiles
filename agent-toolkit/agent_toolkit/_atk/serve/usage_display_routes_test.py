@@ -19,6 +19,7 @@ from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, us
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import (
+    antigravity_cli,
     network_retry,
     payg_budget,
     payg_spending,
@@ -172,7 +173,7 @@ async def test_rate_survives_failed_refresh_and_is_retried_without_waiting_for_n
 
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: next(answers))
     monkeypatch.setattr(usage_routes, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: elapsed))
-    loop = types.SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop)
+    loop = types.SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop, Event=asyncio.Event)
     monkeypatch.setattr(retained, "asyncio", loop)
     store = retained.for_app(usage_client.app)
     sample = store.samples["rate", ""] = retained.Sample()
@@ -511,6 +512,63 @@ async def test_antigravity_refresh_keeps_the_other_providers_independent(usage_c
     failure = False
     assert (await request(True))["stale"] is False
     assert calls == [["agy-fixture", "-p", "/usage", "--output-format=json"]] * 4
+
+
+@pytest.mark.asyncio
+async def test_each_refresh_launches_agy_once_for_the_screen_and_the_record(
+    usage_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launches = 0
+    failure = False
+    bucket = {"id": "gemini-week", "window": "weekly", "name": "Weekly Remaining", "remaining_fraction": 0.25}
+    groups = [{"name": "Gemini Models", "buckets": [bucket]}]
+    report = json.dumps({"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": groups}}})
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal launches
+        launches += 1
+        return subprocess.CompletedProcess(argv, int(failure), report, "")
+
+    async def codex(_read):
+        return None
+
+    monkeypatch.setattr(shutil, "which", lambda _command: "agy-fixture")
+    monkeypatch.setattr(antigravity_usage.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(usage_refresh.codex_models, "with_app_server", codex)
+    monkeypatch.setattr(usage_refresh.claude_usage_refresh, "refresh_claude", lambda *_args, **_kwargs: [])
+    store = retained.for_app(usage_client.app)
+    store.sources = {name: store.sources[name] for name in ("antigravity", "local-usage")}
+
+    async def usage():
+        return await (await usage_client.get("/api/usage")).get_json()
+
+    async def press():
+        await usage_client.post("/api/usage/refresh", json={"force": True})
+        while (payload := await usage())["refreshing"] or payload["antigravity_refreshing"]:
+            await asyncio.sleep(0.01)
+        return payload
+
+    await store.start()
+    try:
+        for source in store.sources:
+            await store.get(source).ready.wait()
+        assert launches == 1
+        (window,) = usage_observation.latest_windows("agy", antigravity_cli.USAGE_ACCOUNT)
+        assert window["used_percent"] == 75
+        payload = await press()
+        assert launches == 2
+        assert payload["antigravity"]["windows"][0]["remaining_fraction"] == 0.25
+        assert payload["refresh_failures"] == []
+        failure = True
+        payload = await press()
+        assert payload["antigravity"]["stale"] and payload["refresh_failures"] == ["agy: 取得失敗"]
+        (recorded,) = usage_settings.read_settings()["refresh_failures"]
+        assert recorded.startswith("agy: ValueError")
+        failure = False
+        assert (await press())["refresh_failures"] == []
+        assert usage_settings.read_settings()["refresh_failures"] == []
+    finally:
+        await store.stop()
 
 
 @pytest.mark.asyncio
@@ -880,7 +938,7 @@ async def test_earlier_manual_antigravity_read_does_not_end_a_later_one(usage_cl
         return []
 
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda *, force: {})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
     store = retained.for_app(usage_client.app)
     store.sources = {name: store.sources[name] for name in ("antigravity", "local-usage")}
 

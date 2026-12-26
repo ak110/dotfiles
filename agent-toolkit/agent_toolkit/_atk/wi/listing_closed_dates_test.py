@@ -1,14 +1,17 @@
 import datetime
 import json
+import subprocess
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import background_sync, entries, lease, snapshot
+from agent_toolkit._atk.wi import background_sync, entries, frontmatter, lease, snapshot, uwi, uwi_thread
 from agent_toolkit._atk.wi.layout import entry_path
+from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
+from agent_toolkit._testing.wi_bodies import question_json
 
 _REPO = "github.com/example/foo"
 _SINCE = "--closed-since=2026-12-14T00:00:00+09:00"
@@ -155,6 +158,32 @@ def test_explicit_pull_is_forwarded_in_ranged_listing(tmp_path, capsys, closed_n
     output, _ = _list(tmp_path, capsys, "--pull", "--count", _SINCE, _UNTIL)
     assert output.strip() == "3"
     assert calls == [(closed_notes, False, True)]
+
+
+def test_reopened_uwi_is_listed_by_its_last_closing_time(tmp_path, capsys, monkeypatch):
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+    path = _case(notes, 1, "inbox", kind="uwi")
+    metadata = {"type": "uwi", "state": "inbox", "target_repo": _REPO, "question_type": "choice"}
+    path.write_text(
+        frontmatter.serialize_frontmatter(metadata, uwi_thread.new_question_thread(question).render()), encoding="utf-8"
+    )
+    for answer, closed in (("A", "2026-12-13T12:00:00+09:00"), ("やはりB", "2026-12-14T12:00:00+09:00")):
+        uwi.answer_uwi(notes, filename=path.name, answer=answer)
+        assert entries.entry_state_of(path) == "inbox"
+        last = uwi_thread.last_user_post(path.read_text(encoding="utf-8"))
+        assert last is not None
+        transitions.transition_entries(
+            notes,
+            action="adopt",
+            filenames=[path.name],
+            answer_dispositions=json.dumps({path.name: {"reason": "確かめた", "post": last.id}}),
+            now=datetime.datetime.fromisoformat(closed),
+        )
+    assert path.read_text(encoding="utf-8").count("- 採否: adopted") == 2
+    assert _rows(_list(tmp_path, capsys, "--summary-only", _SINCE, _UNTIL)[0]) == {path.name}
+    assert not _rows(_list(tmp_path, capsys, "--summary-only", _UNTIL.replace("12-15", "12-14"))[0])
 
 
 def test_day_window_reduces_synthetic_history_output(tmp_path, capsys):

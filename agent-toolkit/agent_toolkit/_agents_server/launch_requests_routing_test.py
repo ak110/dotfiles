@@ -188,7 +188,7 @@ def test_lane_owner_launch_without_lane_input_is_rejected(missing: str, tmp_path
     [
         ("所有登録", "lane-01.json", "所有登録", "所有登録ファイルを絶対パスで読めない"),
         ("所有登録", "{root}/missing.json", "所有登録", "所有登録ファイルを絶対パスで読めない"),
-        ("所有登録", "{root}/other-lane.json", "レーン識別子", "`lane`（lane-02）と一致しない"),
+        ("所有登録", "{root}/other-lane.json", "レーン識別子", "所有登録のレーン（`lane-02`）と一致しない"),
         ("統合先branch", "main", "統合先branch", "`base_branch`（develop）と一致しない"),
         ("統合先worktree", "{root}/missing", "統合先worktree", "実在するディレクトリの絶対パスではない"),
     ],
@@ -204,6 +204,31 @@ def test_lane_owner_launch_with_wrong_value_is_rejected(
 
     with pytest.raises(ActionableError, match=rf"レーン担当の入力が不成立です: {rejected}: .*{re.escape(reason)}"):
         launch_requests._validate_required_prompt_inputs(task_document, extra_params)
+
+
+@pytest.mark.parametrize("kind", ["レーン担当", "CI修正担当"])
+@pytest.mark.asyncio
+async def test_lane_starts_by_display_number_and_delivers_the_assigned_lane(
+    kind: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lane = "lane-20261226-195649-740"
+    params = {**_observed_input_params("exec.subagent.md", tmp_path), "担当種別": kind}
+    record = {"lane": lane, "display_lane": "lane-53", "base_branch": "develop", "worktree": str(tmp_path)}
+    pathlib.Path(params["所有登録"]).write_text(json.dumps(record), encoding="utf-8")
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "s", "status": "running", "label": "lane-53-exec"}))
+    manager_conversation.use(monkeypatch, manager)
+
+    with pytest.raises(ActionableError, match="レーン識別子") as rejected:
+        await agent_operations.start(str(tmp_path), subagent_md_path="exec", extra_params={**params, "レーン識別子": "lane-54"})
+    manager.start.assert_not_awaited()
+    assert "`lane-53`" in rejected.value.next_action and f"`{lane}`" in rejected.value.next_action
+    assert "。。" not in rejected.value.message
+
+    for name in ("lane-53", lane):
+        manager.start.reset_mock()
+        await agent_operations.start(str(tmp_path), subagent_md_path="exec", extra_params={**params, "レーン識別子": name})
+        assert f"レーン識別子: {lane}\n" in manager.start.await_args.args[1]
+        assert manager.start.await_args.kwargs["startup_inputs"]["レーン識別子"] == lane
 
 
 def test_lane_launch_does_not_deliver_a_start_timestamp(tmp_path: pathlib.Path) -> None:

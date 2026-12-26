@@ -277,7 +277,7 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
         agent = {"id": "fixture", "name": "検証用エージェント", "action": f"{filename} の状態を確認", "children": []}
         await route.fulfill(json={"roots": [agent]})
 
-    await page.route("**/api/agents/list?*", listing)
+    await page.route("**/api/agents/list*", listing)
     await page.goto(screen_harness.base_url + "/agents")
     agents = page.locator("#screen-agents")
     await agents.locator(".agent-action-detail > summary").click()

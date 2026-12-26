@@ -10,7 +10,7 @@ import math
 import os
 import subprocess
 import time
-from collections.abc import Awaitable, Callable, Generator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -353,7 +353,9 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
     return raw
 
 
-def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False) -> list[str]:
+def refresh(
+    *, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False, antigravity: bool = True
+) -> list[str]:
     if refresh_disabled():
         return []
     errors = []
@@ -361,10 +363,11 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
         asyncio.run(codex_models.with_app_server(read_codex_usage))
     except (OSError, RuntimeError, ValueError) as error:
         errors.append(f"Codex: {type(error).__name__}: {error}")
-    try:
-        antigravity_usage.refresh_antigravity()
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        errors.append(f"agy: {type(error).__name__}: {error}")
+    if antigravity:
+        try:
+            antigravity_usage.refresh_antigravity()
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            errors.append(_antigravity_failure(error))
     try:
         selected = claude_connection.observation_connection()
         claude_usage_refresh.refresh_claude(selected, environment, force=force)
@@ -391,16 +394,54 @@ def _migrate_host_account_settings(*, quiet: bool) -> None:
         print("端末の保存値からアカウントの設定へ移した: " + "、".join(moved))
 
 
+_ANTIGRAVITY_FAILURE = "agy: "
+
+
+def _antigravity_failure(error: Exception) -> str:
+    return f"{_ANTIGRAVITY_FAILURE}{type(error).__name__}: {error}"
+
+
+def split_failures(failures: Iterable[str]) -> tuple[list[str], list[str]]:
+    rows = list(failures)
+    return (
+        [row for row in rows if not row.startswith(_ANTIGRAVITY_FAILURE)],
+        [row for row in rows if row.startswith(_ANTIGRAVITY_FAILURE)],
+    )
+
+
+def record_antigravity_failure(error: Exception | None) -> None:
+    """`atk serve`だけが取得する時も、CLIの利用枠の表示へ失敗を示す。 pyfltr: allow-comment(判断の理由)"""
+    if refresh_disabled():
+        return
+    path = usage_settings.settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
+        acquire_lock(lock)
+        try:
+            state = usage_settings.read_settings()
+            others, recorded = split_failures(state.get("refresh_failures", []))
+            current = [] if error is None else [_antigravity_failure(error)]
+            if current != recorded:
+                state["refresh_failures"] = [*others, *current]
+                atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")
+        finally:
+            release_lock(lock)
+
+
 def ensure_fresh(*, force: bool = False, environment: Mapping[str, str] | None = None) -> None:
     _refresh_locked(force=force, environment=environment)
 
 
-def refresh_for_display(*, force: bool = False) -> dict[str, Any]:
-    return _refresh_locked(force=force, requested_at=time.time())
+def refresh_for_display(*, force: bool = False, antigravity: bool = True) -> dict[str, Any]:
+    return _refresh_locked(force=force, requested_at=time.time(), antigravity=antigravity)
 
 
 def _refresh_locked(
-    *, force: bool, environment: Mapping[str, str] | None = None, requested_at: float | None = None
+    *,
+    force: bool,
+    environment: Mapping[str, str] | None = None,
+    requested_at: float | None = None,
+    antigravity: bool = True,
 ) -> dict[str, Any]:
     if refresh_disabled():
         return usage_settings.read_settings()
@@ -425,11 +466,13 @@ def _refresh_locked(
                 )
             ):
                 return state
-            errors = refresh(quiet=True, environment=environment, force=force)
+            errors = refresh(quiet=True, environment=environment, force=force, antigravity=antigravity)
             with path.with_suffix(".lock").open("a+", encoding="utf-8") as settings_lock:
                 acquire_lock(settings_lock)
                 try:
                     state = usage_settings.read_settings()
+                    if not antigravity:
+                        errors += split_failures(state.get("refresh_failures", []))[1]
                     state.update(
                         last_refresh_at=time.time(),
                         refresh_failures=errors,

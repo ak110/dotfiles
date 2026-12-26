@@ -180,6 +180,7 @@ def test_terminal_edit(notes: Path) -> None:
     assert mutations.edit_entry_content(
         notes,
         state="adopted",
+        draft=None,
         filename=_AWI,
         content=_TEXT.replace("元の本文", "訂正した本文"),
         allow_terminal=True,

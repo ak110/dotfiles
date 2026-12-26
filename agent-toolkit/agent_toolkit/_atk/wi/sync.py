@@ -187,12 +187,15 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
     )
 
 
-def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
+def pull_remote(
+    private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None, fetch_timeout: float | None = None
+) -> None:
     assert_repo_lock_held(private_notes)
     _atk_git_sync.pull(
         private_notes,
         run_git=run_git,
         before_update=before_update,
+        fetch_timeout=fetch_timeout,
     )
 
 

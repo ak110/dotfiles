@@ -282,8 +282,8 @@ def _tree_sessions(sessions: list[ListingRow]) -> list[BranchRow]:
     return rows
 
 
-def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
-    groups = list_groups(human=True, root_session_id=None, include_terminated=include_terminated)
+def serve_agent_listing() -> list[RootRow]:
+    groups = list_groups(human=True, root_session_id=None, include_terminated=False)
     now = datetime.datetime.now(datetime.UTC)
     roots: list[RootRow] = []
     supervisor = orchestrator_identity.supervisor()

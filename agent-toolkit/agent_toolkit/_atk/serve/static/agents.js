@@ -1,6 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setBusy, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
+import {writeRequest} from "./write_request.js";
 
 const hosts = document.getElementById("agents-hosts");
 const rootStatuses = {"稼働中": "running", "終了": "terminated", "不明": "unknown"};
@@ -268,12 +269,11 @@ function watchHost(content, host, heading, signal) {
     clearTimeout(timer);
     if (pending || signal.aborted) return;
     pending = true;
-    if (!failure.hidden) setBusy(button, true);
-    const params = new URLSearchParams({terminated: "0"});
-    if (host !== null) params.set("host", host);
+    const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
     try {
-      const payload = await fetchJson("/api/agents/list?" + params, signal, host === null && !failed && lastSuccess === undefined);
+      const payload = await fetchJson(url, signal, host === null && !failed && lastSuccess === undefined);
       if (signal.aborted) return;
+      if (payload.pending) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
       const next = withoutElapsed(payload.roots);
@@ -291,34 +291,53 @@ function watchHost(content, host, heading, signal) {
     } catch (error) {
       if (signal.aborted) return;
       failed = true;
-      if (lastSuccess === undefined) content.replaceChildren();
       if (host === null) {
+        if (lastSuccess === undefined) content.replaceChildren();
         setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
         return;
       }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
+      if (temporary && !error?.kind) {
+        if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
+        failure.hidden = true;
+        message.textContent = "";
+        retryDisplayedRead("agents", key, refresh);
+        return;
+      }
+      if (lastSuccess === undefined) content.replaceChildren();
       const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
-      const text = temporary ? summary : `${summary} ${error.message}`;
+      const text = `${summary} ${error.message}` + (temporary ? ` ${hostCheck(host)}` : "");
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
-      if (temporary) {
-        button.onclick = retryDisplayedRead("agents", key, refresh);
-      } else {
-        stopDisplayedRetry("agents", key);
-        button.onclick = refresh;
-      }
+      if (temporary) retryDisplayedRead("agents", key, refresh);
+      else stopDisplayedRetry("agents", key);
     } finally {
       pending = false;
-      setBusy(button, false);
       if (!failed && !signal.aborted) {
         const foreground = document.body.dataset.screen === "agents" && !document.hidden;
         timer = setTimeout(refresh, foreground ? 2000 : 30_000);
       }
     }
   }
+  function showLatest() {
+    retryReadsNow("agents");
+    void refresh();
+  }
+  button.addEventListener("click", async () => {
+    if (button.getAttribute("aria-busy")) return;
+    setBusy(button, true);
+    try {
+      await writeRequest(`${BASE_PATH}/api/agents/refresh?${new URLSearchParams({host})}`, {method: "POST"});
+    } catch {
+      // 届かない時は、続く読み直しが理由を示す。 pyfltr: allow-comment(判断の理由)
+    } finally {
+      setBusy(button, false);
+      if (!signal.aborted) showLatest();
+    }
+  });
   if (host !== null) {
     document.addEventListener("atk-observation", ({detail}) => {
-      if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) void refresh();
+      if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) showLatest();
     }, {signal});
   }
   document.addEventListener("atk-screen-change", ({detail}) => {

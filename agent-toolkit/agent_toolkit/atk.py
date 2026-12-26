@@ -207,8 +207,8 @@ _EARLY_COMMANDS: dict[str, Callable[[argparse.Namespace], int | None]] = {
 }
 
 
-def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
-    return [dict(row) for row in _agent_listing(include_terminated=include_terminated)]
+def serve_agent_listing() -> list[dict[str, Any]]:
+    return [dict(row) for row in _agent_listing()]
 
 
 def _dispatch_wi(invocation: _Invocation) -> int:
