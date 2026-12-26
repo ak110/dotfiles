@@ -50,10 +50,12 @@ runs:
         UV_FROZEN: '1'
         UV_PYTHON: '3.15'
       run: |
+        # 全部の試験を読み込むと約1分かかるため、印を書いたファイルと、印を受け取りうる共通の補助を使うファイルに限定する。
+        mapfile -t files < <(git grep -lE 'linux_vm|^(from|import) _test_helpers' -- '*_test.py')
         junit="$RUNNER_TEMP/linux-vm-junit.xml"
         code=0
         bash scripts/ci_linux_phase.sh vm-tests 5m \
-          uv run --all-groups --all-extras pytest -v -m linux_vm --maxfail=0 --junitxml="$junit" || code=$?
+          uv run --all-groups --all-extras pytest -v -m linux_vm --maxfail=0 --junitxml="$junit" "${files[@]}" || code=$?
         if [[ -f "$junit" ]]; then echo "junit=$junit" >> "$GITHUB_OUTPUT"; fi
         exit "$code"
       shell: bash
