@@ -12,6 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -116,13 +117,13 @@ async def test_late_source_warning_does_not_move_the_records(screen_harness: _Sc
         await page.goto(screen_harness.base_url + "/plans")
         await _expect(records).to_have_count(count)
         await _expect(warning).to_be_hidden()
-        before = await records.first.bounding_box()
+        before = await measured_box(records.first)
     finally:
         release.set()
     await _expect(warning).to_be_in_viewport(ratio=1)
-    assert await records.first.bounding_box() == before
+    assert await measured_box(records.first) == before
     await records.last.focus()
-    last, notice = await records.last.bounding_box(), await warning.bounding_box()
+    last, notice = await measured_box(records.last), await measured_box(warning)
     assert last is not None and notice is not None
     assert last["y"] + last["height"] <= notice["y"]
 
