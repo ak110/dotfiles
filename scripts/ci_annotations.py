@@ -101,6 +101,14 @@ def from_pyfltr_jsonl(text: str) -> list[str]:
     return _limit(summaries, details)
 
 
+def _junit_reason(element: ET.Element) -> str:
+    message, text = element.get("message") or "", element.text or ""
+    if message != "collection failure":
+        return message or text
+    raised = [line.removeprefix("E").strip() for line in text.splitlines() if line.startswith("E ")]
+    return "\n".join(["収集のエラー", *raised]) if raised else f"収集のエラー\n{text}"
+
+
 def from_junit(text: str) -> list[str]:
     root = ET.fromstring(text)
     details = []
@@ -109,13 +117,14 @@ def from_junit(text: str) -> list[str]:
             element = case.find(kind)
             if element is None:
                 continue
-            name = f"{case.get('classname', '')}::{case.get('name', '')}"
-            body = element.get("message") or element.text or kind
+            name = "::".join(part for part in (case.get("classname"), case.get("name")) if part)
+            # `gh run view`は題名を表示しないため、名前を本文にも入れる。 pyfltr: allow-comment(外部制約)
+            body = _junit_reason(element) or kind
             line = case.get("line")
             details.append(
                 annotation(
                     f"pytest {kind}: {name}",
-                    _head(body),
+                    f"{name}\n{_head(body)}",
                     file=case.get("file"),
                     line=int(line) + 1 if line and line.isdigit() else None,
                 )

@@ -33,6 +33,7 @@ from agent_toolkit._common import (
     task_documents,
 )
 from agent_toolkit._common.agents_server_tools import StartMode
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agents_server_support, legacy_registry, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
 
@@ -561,3 +562,23 @@ async def test_connection_limit_filters_parent_and_grandchild_without_affecting_
     await start(child, selection, "claude")
     with pytest.raises(ValueError, match="一致する起動候補がありません"):
         await start(child, "codex:test/medium", "codex")
+
+
+@pytest.mark.parametrize(
+    ("limit", "noticed"), [("claude:subscription", True), ("claude:credits", True), ("agy:credits", False), (None, False)]
+)
+@pytest.mark.asyncio
+async def test_limited_connection_tells_the_worker_to_write_by_itself(tmp_path, monkeypatch, limit, noticed):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODELS", "agy:test/medium")
+    engine = limit.partition(":")[0] if limit else "codex"
+    environment = {**os.environ, **({connection_limit.ENV: limit} if limit else {})}
+    with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
+        async with manager.AgentsServerManager() as current:
+            backend = ObservedBackend(current.sessions, engine)
+            agents_server_support.install_backend(current, engine, backend)
+            await current.start(f"{engine}:test/medium", "AWIを起草する", str(tmp_path))
+            assert (launch_prompts.WRITE_UNAVAILABLE_NOTICE in backend.prompts[0]) is noticed
+            if noticed:
+                with pytest.raises(ActionableError, match="一致する起動候補がありません") as refused:
+                    await current.start("write", "起草する", str(tmp_path), launch_kind="write")
+                assert "自分で文章を仕上げ" in refused.value.next_action

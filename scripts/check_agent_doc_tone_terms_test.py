@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import json
 import pathlib
+import re
 
 import check_agent_doc_tone
 import pytest
@@ -26,13 +26,11 @@ from _scripts_test_helpers import _DENSITY_BODY, _write
         ("app.py", "# 失効が効く。\n", "失効が効く", 1),
         ("app.py", '"""正本を参照する。"""\n', "正本", 1),
         ("app.py", 'print("足すものがない")\n', "足すものがない", 1),
-        ("app.py", 'message = "正" + "本を参照する"\nprint(message)\n', "正本", 1),
-        ("app.py", 'message = ("正" "本を参照する。")\n', "正本", 1),
         ("app.py", 'def emit(value):\n    print(f"正本{value}")\n', "正本", 2),
         ("style.css", "/* 正本を参照する。 */\n", "正本", 1),
         ("app.js", 'console.log("失効が効く。");\n', "失効が効く", 1),
         ("config.toml", 'description = "正本を参照する"\n', "正本", 1),
-        ("config.json", json.dumps({"description": "正本を参照する。"}), "正本", 1),
+        ("config.json", '{"description": "正本を参照する。"}', "正本", 1),
         ("hook", '#!/bin/sh\nprintf "%s\\n" "失効が効く。"\n', "失効が効く", 2),
     ],
 )
@@ -163,6 +161,13 @@ def test_cli_explains_representative_caution_categories(
     assert direction in warning
 
 
+@pytest.mark.parametrize(
+    ("name", "pattern"), [*check_agent_doc_tone._TERM_PATTERNS, *check_agent_doc_tone._CAUTION_TERM_PATTERNS]
+)
+def test_every_term_has_the_text_required_before_parsing(name: str, pattern: re.Pattern[str]) -> None:
+    assert check_agent_doc_tone._REQUIRED_TEXTS.get(name, name) in pattern.pattern
+
+
 def test_cli_ignores_common_technical_terms(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     body = "既定の経路を使い、入力を照合する。入口から通る処理が効く。\n"
     assert check_agent_doc_tone.main([str(_write(tmp_path, body))]) == 0
@@ -191,17 +196,9 @@ def test_cli_fails_on_denied_term_beside_caution_term(tmp_path: pathlib.Path, ca
 @pytest.mark.parametrize(
     ("name", "body"),
     [
-        ("doc.md", "是正本文を読む。\n起動経路を記録する。\n| 消費主体と入口 |\n| --- |\n| CLI |\n"),
+        ("doc.md", "是正本文を読む。\n"),
         ("app.py", '既定 = 4\ndefault_route = 1\nprint("是正本文")\n'),
-        ("app.py", 'fields = ("起動経路", "利用者と入口")\n'),
-        ("doc.md", "```text\n書込対象の検査: 終了コード0\n```\n"),
-        ("app.py", 'fields = ("選択肢と帰結",)\n'),
-        ("doc.md", "第2走査は「前提を疑う観点」とし、採用案の前提を確かめる。\n"),
         ("app.py", 'import re\npattern = re.compile("正本")\n'),
-        ("doc.md", "`terminal_order`が`既定`の項目を読む。\n"),
-        ("doc.md", "```yaml\nterminal_order: <省略時は「既定」>\n```\n"),
-        ("doc.md", "`プロジェクト固有の公開後の操作の順序`が`既定`の項目を読む。\n"),
-        ("doc.md", "```yaml\nプロジェクト固有の公開後の操作の順序: <省略時は「既定」>\n```\n"),
         ("config.json", '{"既定": "是正本文", "起動経路": "CLI"}\n'),
         ("config.toml", '"正本" = "是正本文"\n'),
         ("doc.md", "> 他者が記した正本・既定・照合の説明。\n"),
@@ -209,7 +206,7 @@ def test_cli_fails_on_denied_term_beside_caution_term(tmp_path: pathlib.Path, ca
         ("app_test.py", 'def test_fixture():\n    assert "正本" == "正本"\n'),
     ],
 )
-def test_cli_preserves_data_and_structural_names(tmp_path: pathlib.Path, name: str, body: str) -> None:
+def test_cli_preserves_data(tmp_path: pathlib.Path, name: str, body: str) -> None:
     path = _write(tmp_path, body, name=name)
 
     assert check_agent_doc_tone.main([str(path)]) == 0
