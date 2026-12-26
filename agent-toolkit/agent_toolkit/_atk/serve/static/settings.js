@@ -1,7 +1,7 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
-import {changesRepositoryField, isProtectionSetting, readFailing, rowDirty, rowSavable, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
+import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultBelow, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -198,6 +198,7 @@ function progressText(message) {
 const missingCandidates = /に(?:claudeとcodex|claude|codex)の候補がありません/;
 
 function showResult(row, message, failed, warning, single) {
+  returnResult(row.result);
   row.candidateError = failed && row.stageControls && missingCandidates.test(message)
     ? message : null;
   if (failed) {
@@ -207,6 +208,11 @@ function showResult(row, message, failed, warning, single) {
       const [input] = row.inputs;
       input.focus({preventScroll: true});
       input.scrollIntoView({block: "center"});
+      return;
+    }
+    const field = row.element.contains(row.result) ? null : focusedField(row.element);
+    if (field) {
+      showResultBelow(row.result, field);
       return;
     }
     revealResult(row.result, row.item);
@@ -274,6 +280,8 @@ function saveRows(rows) {
 }
 
 async function runAction(host, payload, output, successMessage = "保存しました。") {
+  const field = focusedField(output.closest(".settings-add-repository"));
+  returnResult(output);
   output.setAttribute("role", "status");
   output.replaceChildren(progressText("保存中"));
   return enqueue(host, async () => {
@@ -287,6 +295,7 @@ async function runAction(host, payload, output, successMessage = "保存しま�
       output.classList.add("settings-long-result");
       output.setAttribute("role", "alert");
       output.textContent = error.message;
+      if (field) showResultBelow(output, field);
     }
     const form = output.closest(".settings-temporary-form");
     if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {

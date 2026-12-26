@@ -323,6 +323,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         if (!saved) return;
         for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
         draft.store();
+        if (!output.classList.contains("settings-long-result")) output.textContent = "";
+        if (form.contains(document.activeElement)) addRepository.querySelector("summary").focus();
         addRepository.open = false;
       });
     });

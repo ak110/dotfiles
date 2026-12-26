@@ -297,6 +297,7 @@
   text-align: end;
 }
 .settings-content .settings-item-result[role="alert"] { color: var(--color-warning); }
+.settings-content .settings-field + .settings-item-result { scroll-margin-block: var(--space-1); text-align: start; }
 @media (width <= 48rem) {
   .settings-content .settings-form-actions:has(.settings-long-result:not(:empty)) {
     flex-wrap: wrap;

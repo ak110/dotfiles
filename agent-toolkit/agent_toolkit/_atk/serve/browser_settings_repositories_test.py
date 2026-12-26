@@ -211,6 +211,62 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_adding_a_missing_path_keeps_the_input_and_shows_what_to_enter(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path
+) -> None:
+    missing = str(tmp_path / "missing")
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    async with _at_viewport(page, 320, 640):
+        await page.goto(screen_harness.base_url + "/settings")
+        await page.get_by_label("分類", exact=True).select_option("repos")
+        adding = page.locator("[data-repository-add]")
+        await adding.get_by_text("リポジトリを追加", exact=True).click()
+        repo = adding.get_by_label("repo", exact=True)
+        await repo.fill(missing)
+        await repo.press("Enter")
+        alert = adding.get_by_role("alert")
+        await expect(alert).to_contain_text("repoに指定したパスが存在しない")
+        for element in (alert, repo):
+            await expect(element).to_be_in_viewport(ratio=1)
+        await expect(repo).to_have_value(missing)
+        await expect(repo).to_be_focused()
+        await repo.fill("github.com/example/added")
+        await repo.press("Enter")
+        await expect(page.locator('[data-repository="github.com/example/added"]')).to_have_count(1)
+        heading = adding.locator("summary")
+        await expect(heading).to_be_focused()
+        await heading.press("Enter")
+        await expect(repo).to_be_visible()
+        await expect(repo).to_have_value("")
+        await expect(adding.locator(".settings-item-result")).to_have_text("")
+    assert list(config_settings.repository_settings(check_paths=False)) == ["github.com/example/added"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_repository_change_is_shown_beside_the_field_being_edited(screen_harness: _ScreenHarness) -> None:
+    repo = "github.com/example/project"
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    async with _at_viewport(page, 320, 640):
+        item = await _open_repository(page, screen_harness.base_url, repo)
+        branch = item.get_by_label("default_branch", exact=True)
+        await branch.fill("missing")
+        await branch.press("Enter")
+        alert = item.get_by_role("alert")
+        await expect(alert).to_contain_text("default_branch")
+        for element in (alert, branch):
+            await expect(element).to_be_in_viewport(ratio=1)
+        await expect(branch).to_be_focused()
+        await branch.fill("")
+        await item.get_by_label("edit", exact=True).select_option("allow")
+        await item.get_by_role("button", name="保存", exact=True).click()
+        await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect(alert).to_have_count(0)
+
+
 async def _open_repository(page: playwright.async_api.Page, base_url: str, repo: str) -> playwright.async_api.Locator:
     await page.goto(base_url + "/settings")
     categories = page.get_by_role("navigation", name="設定の分類")

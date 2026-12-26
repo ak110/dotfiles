@@ -137,6 +137,27 @@ export function createRow(item, host, rowElement) {
   return row;
 }
 
+const resultHomes = new WeakMap();
+
+export function focusedField(container) {
+  const field = document.activeElement?.closest(".settings-field");
+  return container?.contains(field) ? field : null;
+}
+
+export function returnResult(result) {
+  resultHomes.get(result)?.replaceWith(result);
+  resultHomes.delete(result);
+}
+
+export function showResultBelow(result, field) {
+  returnResult(result);
+  const home = document.createComment("");
+  result.before(home);
+  resultHomes.set(result, home);
+  field.after(result);
+  result.scrollIntoView({block: "nearest"});
+}
+
 export function rowDirty(row) {
   return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
 }
