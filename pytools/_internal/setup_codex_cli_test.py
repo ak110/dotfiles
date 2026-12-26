@@ -171,14 +171,16 @@ def _forbid_migration(monkeypatch) -> None:
     )
 
 
-@pytest.mark.parametrize("use_environment", [False, True])
-def test_nvm_bin_directories_use_existing_version_directories(monkeypatch, tmp_path: Path, use_environment: bool) -> None:
+@pytest.mark.parametrize("configured", ["configured", "", None])
+def test_nvm_bin_directories_use_existing_version_directories(monkeypatch, tmp_path: Path, configured: str | None) -> None:
+    (tmp_path / "versions/node/v1/bin").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    nvm_dir = tmp_path / "configured" if use_environment else tmp_path / "home" / ".nvm"
-    if use_environment:
-        monkeypatch.setenv("NVM_DIR", str(nvm_dir))
-    else:
+    nvm_dir = tmp_path / configured if configured else tmp_path / "home" / ".nvm"
+    if configured is None:
         monkeypatch.delenv("NVM_DIR", raising=False)
+    else:
+        monkeypatch.setenv("NVM_DIR", str(nvm_dir) if configured else "")
     first = nvm_dir / "versions" / "node" / "v22" / "bin"
     second = nvm_dir / "versions" / "node" / "v24" / "bin"
     first.mkdir(parents=True)

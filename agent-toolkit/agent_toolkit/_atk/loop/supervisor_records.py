@@ -274,7 +274,7 @@ class Operations(Protocol):
 
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
-    def close_failure(self, proposal: str, name: str | None) -> None: ...
+    def close_failure(self, proposal: str, name: str | None) -> bool: ...
     def registered_lanes(self) -> set[str] | None:
         pass
 
@@ -384,6 +384,7 @@ class PendingItem(TypedDict, total=False):
     next_action: str
     diagnostic: dict[str, Any]
     notices: str
+    improvement_ids: list[str]
     unsaved_improvements: int
     uwi_answered: str
     choice_only: bool

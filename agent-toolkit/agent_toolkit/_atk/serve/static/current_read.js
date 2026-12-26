@@ -152,7 +152,9 @@ export function createCurrentRead(spec) {
     if (key && (kind === "temporary" || !spec.refuse)) {
       const after = spec.beforeNotice?.(error, context);
       const text = typeof message === "function" ? message(error) : message;
-      setDisplayedReadError(screen, key, text, () => refresh(), spec.retryManually, error.check);
+      setDisplayedReadError(screen, key, text, () => refresh(), {
+        shown: error.shown ?? !mine.opening, manual: spec.retryManually, check: error.check,
+      });
       after?.();
       return;
     }

@@ -68,6 +68,7 @@ def test_success_pushes_candidate_waits_for_ci_and_removes_branch(
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
     assert f"refs/heads/{_own_branch()}" in calls[0]
+    assert calls[1][calls[1].index("--poll-interval") + 1] == "60"
     assert _branches(origin) == ""
 
 
@@ -78,7 +79,7 @@ def test_candidate_that_fails_local_checks_is_not_pushed(tmp_path: pathlib.Path,
     # 基点が統合先に含まれない記録は、検査を省く根拠にしない。 pyfltr: allow-comment(判断の理由)
     verification_records.record_review_static_success(repository, sha, sha)
     assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
-    assert checks == [["--review-static", git_output(repository, "rev-parse", "develop")]]
+    assert checks == [["--review-static", git_output(repository, "rev-parse", "develop"), "--whole"]]
     assert calls == [] and _branches(origin) == ""
 
 
@@ -245,6 +246,31 @@ def test_rerun_that_outlasts_the_wait_is_followed_without_another_rerun(
     assert run.reruns == 1, "続きの待機は、やり直しを増やさない"
     assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
     assert run.reruns == 2, "結果を返した後の起動は、新しいやり直しである"
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+def test_rate_limit_while_waiting_for_the_rerun_is_waited_out_until_the_deadline(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, recovers: bool
+) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    _fake_ci(monkeypatch, origin, [])
+    run = _FakeRun(monkeypatch, "failure", "success")
+    fake, now, refused = ci_candidate._run, [0.0], [0]
+
+    def limited(*argv: str) -> str:
+        if argv[:3] == ("gh", "run", "view") and run.reruns and (not recovers or refused[0] < 5):
+            refused[0] += 1
+            raise subprocess.CalledProcessError(1, argv, stderr="HTTP 403: API rate limit exceeded for user ID 1.")
+        return fake(*argv)
+
+    monkeypatch.setattr(ci_candidate, "_run", limited)
+    monkeypatch.setattr(ci_candidate.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(ci_candidate.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    assert ci_candidate.main([]) == (0 if recovers else 3)
+    assert refused[0] >= 5
+    if not recovers:
+        error = capsys.readouterr().err
+        assert "利用制限" in error and "ghの認証を確かめて" not in error
 
 
 @pytest.mark.parametrize("case", ["cancelled", "refused"])
@@ -500,9 +526,14 @@ def test_required_only_skips_push_when_no_condition_matches(tmp_path: pathlib.Pa
     assert calls == [] and _branches(origin) == ""
 
 
-def test_required_only_waits_for_ci_when_a_condition_matches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("name", ["setup.ps1", "設定.ps1", ".github/設定.yaml"])
+def test_required_only_waits_for_ci_when_a_condition_matches(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     repository, origin, base = _candidate(tmp_path, monkeypatch)
-    (repository / "setup.ps1").write_text("Write-Output 1\n", encoding="utf-8")
+    run_git(repository, "config", "core.quotePath", "true")
+    (repository / name).parent.mkdir(exist_ok=True)
+    (repository / name).write_text("変更\n", encoding="utf-8")
     commit_all(repository, "Windowsの経路")
     calls = _fake_ci(monkeypatch, origin, [0])
     assert ci_candidate.main([base, "--required-only"]) == 0

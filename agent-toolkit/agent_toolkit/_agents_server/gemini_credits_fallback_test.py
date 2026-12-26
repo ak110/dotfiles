@@ -14,7 +14,16 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import gemini, manager_types, session_errors, session_handoff, state
+from agent_toolkit._agents_server import (
+    backends,
+    configured_model,
+    gemini,
+    launch_admission,
+    manager_types,
+    session_errors,
+    session_handoff,
+    state,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import (
     candidate_exclusions,
@@ -30,6 +39,7 @@ from agent_toolkit._common import (
     effort,
     model_catalog,
     payg_budget,
+    payg_spending,
     stop_reasons,
     storage_locations,
     usage_observation,
@@ -411,6 +421,41 @@ async def test_gemini_candidate_after_exhausted_non_gemini_starts(
     assert not any(launch["api"] for launch in agy.launches()[:-1]), "Gemini系以外は特典の経路で起動しない"
 
 
+@pytest.mark.parametrize(("kind", "fallback"), [("payg", _CLAUDE[1]), ("credits", "gemini-4-hydrogen")])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_gemini_api_refusal_only_skips_that_candidate_for_this_launch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str, fallback: str
+) -> None:
+    _Agy(tmp_path, monkeypatch)
+    _use_candidates(monkeypatch, "decision", f"agy:gemini-4-neon/medium,agy:{fallback}/medium")
+    monkeypatch.setattr(model_catalog, "cached", lambda _scope: {_GEMINI[1]: ["medium"], fallback: ["medium"]})
+    config_settings.save_config({f"gemini_{kind}_api_key": _KEY})
+
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise payg_spending.Refused("Gemini PAYG budget reached")
+
+    async with _manager() as manager:
+        with monkeypatch.context() as refusal:
+            refusal.setattr(gemini, "start_order", lambda model, _effort: (kind,) if model == _GEMINI[1] else ("subscription",))
+            refusal.setattr(usage_materials, "credits_available", lambda _key: False)
+            refusal.setattr(payg_budget, "gemini_models", lambda: ({_GEMINI[1]: None}, None))
+            refusal.setattr(config_resolution, "open_payg_turn", refuse)
+            response = await manager.start("execute", "作業", str(tmp_path))
+            session = await _finished(manager, response)
+            assert (session.engine, session.model, session.gemini_connection, session.status) == (
+                "agy",
+                fallback,
+                None,
+                "completed",
+            )
+            (excluded,) = response["excluded_candidates"]
+            assert excluded["model"] == _GEMINI[1]
+            assert _GEMINI not in stop_reasons.load_stops("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
+        recovered = await _finished(manager, await manager.start("execute", "次の作業", str(tmp_path)))
+        assert (recovered.model, recovered.status) == (_GEMINI[1], "completed")
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("trouble", ["rejected", "depleted", "mid-turn"])
@@ -435,6 +480,50 @@ async def test_a_conversation_started_with_credits_continues_on_the_subscription
     retried = trouble in {"depleted", "mid-turn"}
     turns = [(launch["api"], launch.get("loaded")) for launch in agy.launches()]
     assert turns == [(True, None), *([(True, session.session_id)] if retried else []), (False, session.session_id)]
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payg", [False, True])
+async def test_a_continued_conversation_skips_a_connection_without_its_model(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, payg: bool
+) -> None:
+    _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _reject_credits()
+    monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: payg)
+    opened = gemini._open
+
+    def open_connection(resources: contextlib.AsyncExitStack, kind: str, *args: Any) -> gemini.Connection:
+        return gemini.Connection("payg", "dummy-payg") if kind == "payg" else opened(resources, kind, *args)
+
+    monkeypatch.setattr(gemini, "_open", open_connection)
+    monkeypatch.setattr(model_catalog, "cached", lambda scope: {"other": None} if scope == "agy" else {_GEMINI[1]: ["medium"]})
+    async with contextlib.AsyncExitStack() as resources:
+        connection = gemini.acquire(resources, *_GEMINI[1:], "conversation", "credits", 2)
+    assert (connection and connection.kind) == ("payg" if payg else None)
+
+
+@pytest.mark.parametrize("credits", ["usable", "not-listed", "other-effort"])
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_exhausted_gemini_counts_as_another_candidate_only_when_credits_offer_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, credits: str
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
+    _exhaust(agy, "observation")
+    _exhaust(agy, "record")
+    offered = {"usable": {_GEMINI[1]: ["medium"]}, "not-listed": {"other": None}, "other-effort": {_GEMINI[1]: ["high"]}}
+    scope = config_stage_models.connection_scope("agy", "credits")
+    monkeypatch.setattr(model_catalog, "cached", lambda asked: offered[credits] if asked == scope else {_GEMINI[1]: ["medium"]})
+    usable = credits == "usable"
+    session = state.SessionState("limited", str(tmp_path), engine="claude", model="opus", model_type="execute")
+    assert configured_model.has_other_pass1_candidate(session) is usable
+    assert (await configured_model.changed_model_error(session) is not None) is usable
+    with contextlib.nullcontext() if usable else pytest.raises(backends.StartCandidateUnavailable):
+        launch_admission.check_antigravity_quota(*_GEMINI[1:])
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

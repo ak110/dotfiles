@@ -439,6 +439,12 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     ranged = since is not None or until is not None
     filenames = getattr(args, "staleness_for", None)
     candidate_only = getattr(args, "selection_candidates", False)
+    limit = getattr(args, "limit", None)
+    if limit is not None:
+        if limit < 0:
+            args.subparser.error("--limitには0以上の件数を指定する")
+        if candidate_only or filenames or args.count:
+            args.subparser.error("--limitを使う時は--selection-candidates・--staleness-for・--countを外す")
     if candidate_only and (
         filenames
         or args.count
@@ -525,6 +531,27 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         output=output,
         configured_output=configured,
     )
+    jsonl = getattr(args, "jsonl", False) or (is_agent_environment() and not getattr(args, "no_jsonl", False))
+    total = 0
+
+    def displayed(entries: list[_wi_entries.EntryRecord]) -> list[_wi_entries.EntryRecord]:
+        nonlocal total
+        previous = total
+        total += len(entries)
+        if limit is None or total <= limit:
+            return entries
+        if previous >= limit:
+            return []
+        order = (*WI_TYPES, None)
+        entries.sort(key=lambda entry: (0 if jsonl or args.summary_only else order.index(entry[4]), entry[0].name))
+        return entries[: limit - previous]
+
+    def finish() -> None:
+        if args.count:
+            print(total)
+        elif limit is not None and total > limit:
+            print(f"残り{total - limit}件を省略。全件を見るには--limitを外す。", file=sys.stderr)
+
     if configured:
         configured_branches = _wi_branches.registry()
         if output is not None and not recorded:
@@ -532,7 +559,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if candidate_only:
             _print_candidates(snapshots)
             return
-        total = 0
         for snapshot in snapshots:
             states = _wi_filters.resolve_states(args.status)
             kinds = {args.type} if isinstance(args.type, str) else set(args.type)
@@ -551,13 +577,12 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                     or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
                 )
             ]
-            selected = _filter_dates(selected, created_since, since, until)
-            total += len(selected)
+            selected = displayed(_filter_dates(selected, created_since, since, until))
             if args.count:
                 continue
             if args.summary_only:
                 _print_summary_entries(selected)
-            elif getattr(args, "jsonl", False) or (is_agent_environment() and not getattr(args, "no_jsonl", False)):
+            elif jsonl:
                 _print_json_entries(
                     selected,
                     snapshot.readiness,
@@ -567,8 +592,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 )
             else:
                 print_entries(selected, snapshot.readiness, configured_branches)
-        if args.count:
-            print(total)
+        finish()
         return
     readiness_target = resolved_repos[0] if len(resolved_repos) == 1 else None
     branch_settings = _wi_branches.registry()
@@ -608,16 +632,16 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _print_candidates((RepositorySnapshot(repository, tuple(selected), readiness, private_notes),))
         return
 
-    selected = _filter_dates(selected, created_since, since, until)
+    selected = displayed(_filter_dates(selected, created_since, since, until))
+    finish()
     if args.count:
-        print(len(selected))
         return
 
     if args.summary_only:
         _print_summary_entries(selected)
         return
 
-    if getattr(args, "jsonl", False) or (is_agent_environment() and not getattr(args, "no_jsonl", False)):
+    if jsonl:
         include_staleness = getattr(args, "with_staleness", False)
         _print_json_entries(
             selected,

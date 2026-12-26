@@ -27,7 +27,7 @@ def test_backends_pass_launch_kind_to_delegate_environment(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", None])
 async def test_codex_app_server_environment_carries_launch_kind(
-    monkeypatch: pytest.MonkeyPatch, launch_kind: codex_backend.LaunchKind | None
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind: codex_backend.LaunchKind | None
 ) -> None:
     captured: list[dict[str, str]] = []
 
@@ -46,5 +46,5 @@ async def test_codex_app_server_environment_carries_launch_kind(
             if launch_kind is None:
                 await manager._ensure_client()
             else:
-                await manager._acquire_owned_client("session", launch_kind)
+                await manager._acquire_owned_client("session", launch_kind, cwd=str(tmp_path))
         assert captured[0].get(_LAUNCH_KIND) == launch_kind

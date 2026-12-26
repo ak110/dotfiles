@@ -175,7 +175,7 @@ raise SystemExit(update_dotfiles._post_update(sys.argv[1:]))
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         assert argv[-2:] == ["_post-update", "--no-sudo"]
         kwargs.pop("timeout")
-        return subprocess.run([sys.executable, "-c", child, argv[-1]], timeout=30, **kwargs)
+        return subprocess.run([sys.executable, "-c", child, argv[-1]], **kwargs)
 
     monkeypatch.setattr(update_dotfiles.process_tree, "run_with_timeout", run)
     assert update_dotfiles.main(["--no-sudo"]) == 0
@@ -314,7 +314,6 @@ def test_update_parent_and_post_apply_child_can_rotate_the_same_log(
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            timeout=30,
             check=False,
         )
         update_dotfiles_runtime.logger.info("parent-after")

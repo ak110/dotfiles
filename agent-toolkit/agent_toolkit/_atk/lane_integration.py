@@ -243,6 +243,7 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: boo
             next_action=(
                 "レーンの作業ツリーで競合を解消してコミットし、"
                 f"{prepare if prepares else _RESUME_AFTER_CONFLICT}{_REVIEW_AFTER_CONFLICT}"
+                f"{'' if configured else f'。{_VERIFICATION_SCOPE}'}"
             ),
         ) from error
     merged = _lane_records.git(worktree, "rev-parse", "HEAD")
@@ -278,9 +279,14 @@ def _record_verification_skipped(state: dict[str, typing.Any], reason: str) -> N
         state.setdefault("results", {})["verification-skipped"] = {"skipped": reason}
 
 
+_VERIFICATION_SCOPE = (
+    "検証では、レーンが変えた全ファイルを、文書とスキルも含めて調べる。"
+    "チェックの設定がレーンか統合先で変わっていれば、もう一方が変えたファイルも、取り込んだ後の設定で調べる"
+    "（取り込みの前の合格は代わりにならない）"
+)
 _MISSING_VERIFICATION = (
     "統合先の取り込みの後に動かす検証がない。プロジェクトの設定（[tool.agent-toolkit.lane-integration]のverification）に書くか、"
-    "`--run-verification '<コマンド>'`で渡す"
+    f"`--run-verification '<コマンド>'`で渡す。{_VERIFICATION_SCOPE}"
 )
 
 
@@ -322,7 +328,8 @@ def _checked(
         raise ActionableError(
             _conflicting(judged.target_head, judged.conflicts),
             next_action=f"レーンの作業ツリーで`git merge {judged.target_head}`を実行し、"
-            f"競合を解いて{prepare}検証とコミットをする。{_REVIEW_AFTER_CONFLICT}",
+            f"競合を解いて{prepare}検証とコミットをする。{_REVIEW_AFTER_CONFLICT}"
+            f"{'' if judged.configured else f'。{_VERIFICATION_SCOPE}'}",
         )
     worktree, target_head = judged.worktree, judged.target_head
     project = (
@@ -347,7 +354,7 @@ def _checked(
         action += (
             f"。任せる時は、実行する検証のコマンドを{_verification_option(configured=False)}で渡す"
             "（プロジェクトの設定（[tool.agent-toolkit.lane-integration]のverification）がないため、"
-            "コマンドを省いた`--run-verification`は断られる）"
+            f"コマンドを省いた`--run-verification`は断られる）。{_VERIFICATION_SCOPE}"
         )
     result |= {
         "target_contained": not judged.merging,
@@ -439,6 +446,7 @@ def _verify(
                     f"統合先を取り込んだ先端（{pending}）を検証していないため、統合先を更新していない。"
                     f"レーンの作業ツリーで検証し、成功したら同じ指定に`--reviewed-head {pending}`を足して再実行する。"
                     "コマンドに検証を任せる時は`--run-verification '<コマンド>'`を足す"
+                    + ("" if required else f"。{_VERIFICATION_SCOPE}")
                 ),
             )
         _record_verification_skipped(state, "担当が先に検証した先端のため、検証を実行しなかった")

@@ -199,3 +199,82 @@ def test_reads_codex_record(tmp_path) -> None:
     )
     payload = {"session_id": _SESSION, "transcript_path": path, "turn_id": "turn-1"}
     assert repeated_test_failures.repeated_failures(payload, 0.0) == {_A: 2}
+
+
+@pytest.mark.parametrize(
+    ("command", "output", "expected"),
+    [
+        (f"git checkout -q HEAD -- src; {_RUN_A}; git apply fix.diff; {_RUN_A}", (_pytest(1.1, _A), _pytest(1.2)), {}),
+        (f"{_RUN_A} 2>&1 | tail -3\n{_RUN_B} \\\n  -q", (_pytest(1.1, _A), "5 passed in 1.2s"), {_A: 2}),
+        ('t() { pytest "$@"; }; t tests/a_test.py; t tests/a_test.py', (_pytest(1.1, _A), _pytest(1.2)), {}),
+        ('t() { pytest "$@"; }; t tests/a_test.py; t tests/b_test.py', (_pytest(1.1, _A), "5 passed in 1.2s"), {_A: 2}),
+        (
+            't() { pytest -v "$@"; }; t $OLD; t tests/a_test.py tests/b_test.py',
+            (_pytest(1.1, _A), f"{_A} PASSED [ 50%]\n{_B} PASSED [100%]\n2 passed in 1.2s"),
+            {},
+        ),
+        (f"{_RUN_A}; git apply mutant.diff; {_RUN_A}", (_pytest(1.1), _pytest(1.2, _A)), {}),
+        (f"{_RUN_A}; {_RUN_A}; {_RUN_A}", (_pytest(1.1, _A), _pytest(1.2), _pytest(1.3, _A)), {}),
+        (f"{_RUN_A}; {_RUN_A}", (_pytest(1.1, _A), _pytest(1.2, "tests/a_test.py::test_z")), {}),
+        (f"for i in 1 2 3; do {_RUN_A}; done", [_pytest(n / 10, _A) for n in (11, 12, 13)], {_A: 2}),
+    ],
+    ids=[
+        "fixed",
+        "other-file",
+        "fixed-by-function",
+        "other-file-by-function",
+        "shown-as-passed",
+        "broken-again",
+        "fixed-then-broken",
+        "other-test-still-fails",
+        "loop",
+    ],
+)
+def test_runs_in_one_output_are_read_in_order(tmp_path, command, output, expected) -> None:
+    runs = [(_RUN_A, _pytest(1.0, _A)), (command, "\n".join(output))]
+    assert _failures(tmp_path, *runs) == expected
+
+
+def test_the_same_result_shown_again_is_not_a_later_pass(tmp_path) -> None:
+    output = "\n".join(("90 passed in 9.0s", _pytest(1.1, _A), "90 passed in 9.0s"))
+    assert _failures(tmp_path, (f"tail -1 all.log; {_RUN_A}; tail -1 all.log", output), (_RUN_A, _pytest(1.2, _A))) == {_A: 2}
+
+
+@pytest.mark.parametrize(
+    ("runner", "start"),
+    [
+        ("playwright", ""),
+        ("vitest", ""),
+        ("playwright-all-failed", "Running 1 test using 1 worker\n"),
+        ("cargo", "    Finished `test` profile [unoptimized] target(s) in 0.02s\n"),
+    ],
+)
+def test_other_runners_fixed_in_one_output_are_not_reported(tmp_path, runner, start) -> None:
+    name, failed, passed = _RUNNERS[runner]
+    both = "\n".join((start + failed.format(1.2), start + passed.format(1.3)))
+    assert _failures(tmp_path, ("make test", failed.format(1.1)), ("make test; git apply fix; make test", both)) == {}
+    assert _failures(tmp_path, ("make test", failed.format(1.1)), ("make test", failed.format(1.2))) == {name: 2}
+
+
+def test_the_result_being_reported_is_read_before_it_is_recorded(tmp_path) -> None:
+    rows = [row for at in (1, 2) for row in _run(at, _RUN_A, _pytest(1 + at / 10, _A))]
+    payload = {
+        "session_id": _SESSION,
+        "transcript_path": _write(tmp_path / f"{_SESSION}.jsonl", rows),
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_use_id": "t3",
+        "tool_input": {"command": _RUN_A},
+        "tool_response": {"stdout": _pytest(1.3), "stderr": "", "interrupted": False},
+    }
+    assert repeated_test_failures.repeated_failures(payload, 0.0) == {}
+    read = {
+        **payload,
+        "tool_name": "Read",
+        "tool_input": {"file_path": "$M/a.log"},
+        "tool_response": {"type": "text", "file": {"filePath": "$M/a.log", "content": _pytest(1.3)}},
+    }
+    _write(tmp_path / f"{_SESSION}.jsonl", [*rows, *_run(2.5, _RUN_A + " > $M/a.log", "")])
+    assert repeated_test_failures.repeated_failures(read, 0.0) == {}
+    recorded = {**payload, "tool_use_id": "t2", "tool_response": {"stdout": _pytest(1.2, _A), "stderr": ""}}
+    assert repeated_test_failures.repeated_failures(recorded, 0.0) == {_A: 2}

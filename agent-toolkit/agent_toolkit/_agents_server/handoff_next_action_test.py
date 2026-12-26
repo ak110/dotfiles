@@ -127,7 +127,7 @@ def test_result_guidance_offers_the_handoff_for_runner_agents() -> None:
         "agent_message": "続行できない区分: context_handoff\n続行できない理由: 容量の区切り",
     }
     guided = wait_output.with_result_next_action(ended)["next_action"]
-    assert "`atk agents start --handoff-from`で後任へ" in guided
+    assert "`atk agents start --handoff-from`で後任を起動する" in guided
 
 
 def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:

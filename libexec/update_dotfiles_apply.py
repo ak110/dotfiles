@@ -24,6 +24,10 @@ class _Stopped(Exception):
     pass
 
 
+class _IgnoredInTheWay(_Stopped):
+    pass
+
+
 class _LocalConflict(Exception):
     def __init__(self, files: list[str]) -> None:
         super().__init__()
@@ -36,6 +40,15 @@ def apply_upstream(branch: str, upstream: str) -> int:
     except _Stopped as stopped:
         update_dotfiles_stashing.record_git_recovery(str(stopped))
         return 1
+
+
+def keeps_ignored_files(base: str, result: str) -> bool:
+    try:
+        _refuse_hidden_ignored(base, result)
+    except _Stopped as stopped:
+        update_dotfiles_stashing.record_git_recovery(str(stopped))
+        return False
+    return True
 
 
 def _commit(revision: str, *, worktree: pathlib.Path | None = None) -> str:
@@ -61,17 +74,22 @@ def _apply(branch: str, upstream: str) -> int:
     recovery_branch = f"update-dotfiles-recovery-{suffix}"
     if target is None:
         _keep_original(recovery_branch, head)
-        ignored = _hidden_ignored(head, upstream_head)
-        if not ignored and _move(head, upstream_head, commit=upstream_head, head=head):
+        try:
+            moved = _move(head, upstream_head, commit=upstream_head, head=head)
+        except _IgnoredInTheWay:
+            _discard_branch(recovery_branch)
+            raise
+        if moved:
             _report_local_commits(branch, upstream, recovery_branch, conflicted)
             return 0
         if update_dotfiles_process.git_value("status", "--porcelain=v1", "--untracked-files=all") == "":
-            raise _refused(ignored, recovery_branch)
+            _discard_branch(recovery_branch)
+            raise _edited_just_before()
     copied = update_dotfiles_stashing.copy_worktree(f"update-dotfiles-{suffix}")
     if copied is None:
         return 1
     ref, everything = copied
-    ignored, moving = list[str](), False
+    merged, moving = None, False
     try:
         merged = _merge_changes(ref, target) if target is not None else None
         if merged is not None and target is not None:
@@ -81,9 +99,13 @@ def _apply(branch: str, upstream: str) -> int:
         else:
             if target is not None:
                 _keep_original(recovery_branch, head)
-            ignored = _hidden_ignored(everything, upstream_head)
             moving = True
-            moved = not ignored and _move(everything, upstream_head, commit=upstream_head, head=head, index=upstream_head)
+            moved = _move(everything, upstream_head, commit=upstream_head, head=head, index=upstream_head)
+    except _IgnoredInTheWay:
+        update_dotfiles_stashing.drop_worktree(ref)
+        if merged is None:
+            _discard_branch(recovery_branch)
+        raise
     except BaseException:
         if moving:
             update_dotfiles_stashing.record_git_recovery(
@@ -94,7 +116,9 @@ def _apply(branch: str, upstream: str) -> int:
         raise
     if not moved:
         update_dotfiles_stashing.drop_worktree(ref)
-        raise _refused(ignored, recovery_branch if merged is None else None)
+        if merged is None:
+            _discard_branch(recovery_branch)
+        raise _edited_just_before()
     if merged is None:
         _report_local_commits(branch, upstream, recovery_branch, conflicted)
         _report_changes(branch, recovery_branch, ref)
@@ -109,14 +133,11 @@ def _apply(branch: str, upstream: str) -> int:
     return 0
 
 
-def _refused(ignored: list[str], recovery_branch: str | None) -> _Stopped:
-    if recovery_branch is not None:
-        update_dotfiles_process.run_git_change("branch", "-D", recovery_branch, quiet=True)
-    if ignored:
-        return _Stopped(
-            f"Gitの無視対象のファイル（{'、'.join(ignored)}）を、更新で加わる同じ名前のファイルが上書きするため、"
-            "作業ツリーを変えずに更新をやめました。別の場所へ移してから、update-dotfilesを再実行してください。"
-        )
+def _discard_branch(branch: str) -> None:
+    update_dotfiles_process.run_git_change("branch", "-D", branch, quiet=True)
+
+
+def _edited_just_before() -> _Stopped:
     return _Stopped(
         "更新が書き換えるファイルが反映の直前に編集されたため、作業ツリーを変えずに更新をやめました。"
         "編集が終わってから、update-dotfilesを再実行してください。"
@@ -226,6 +247,7 @@ def _temporary_worktree(commit: str) -> Generator[pathlib.Path]:
 
 def _move(base: str, result: str, *, commit: str, head: str, index: str | None = None) -> bool:
     """作業ツリーを`base`から`result`へ動かす。書き換えるファイルに`base`と違う内容があれば、何も変えずにFalseを返す。
+    無視対象のファイルを上書きする時は、何も変えずに`_IgnoredInTheWay`を送出する。
 
     途中で止まってもインデックスを元のまま残すため、写しのインデックスで進め、終えてから置き換える。
     HEADはインデックスの後に進める。逆の順では、間で止まると上流の変更を打ち消す差分がインデックスに残り、次の更新でも消えない。
@@ -243,6 +265,7 @@ def _move(base: str, result: str, *, commit: str, head: str, index: str | None =
         if index is not None and not change("read-tree", "-m", "-i", base):
             return False
         change("update-index", "-q", "--refresh", quiet=True)
+        _refuse_hidden_ignored(base, result)
         if not _movable(base, result):
             if index is not None:
                 return False
@@ -275,13 +298,51 @@ def _move(base: str, result: str, *, commit: str, head: str, index: str | None =
             path.unlink(missing_ok=True)
 
 
-def _hidden_ignored(base: str, result: str) -> list[str]:
-    """`git read-tree -u`は無視対象のファイルを断らずに上書きする。 pyfltr: allow-comment(外部制約)"""
-    added = update_dotfiles_process.git_value(
-        "diff-tree", "-r", "-z", "--no-renames", "--name-only", "--diff-filter=A", base, result, strip=False
+def _refuse_hidden_ignored(base: str, result: str) -> None:
+    """`git read-tree -u`も`git merge`も、無視対象のファイルを断らずに上書きする。 pyfltr: allow-comment(外部制約)"""
+    git_value = update_dotfiles_process.git_value
+    raw = git_value("diff-tree", "-r", "-z", "--no-renames", "--raw", "--diff-filter=A", base, result, strip=False)
+    if raw is None:
+        raise _Stopped("更新で加わるファイルを調べられません。update-dotfiles logsでGitのエラーを確認してください。")
+    fields = raw.split("\0")
+    added = {path: header.split(" ")[3] for header, path in zip(fields[::2], fields[1::2], strict=False)}
+    root = update_dotfiles_runtime.DOTFILES_ROOT
+    current = _hash_files([path for path in added if (root / path).is_file() and not (root / path).is_symlink()])
+    in_the_way = {
+        name
+        for path, oid in added.items()
+        if current.get(path) != oid
+        for name in (path, *(parent.as_posix() for parent in pathlib.PurePosixPath(path).parents[:-1]))
+        if os.path.lexists(root / name) and (name == path or not (root / name).is_dir() or (root / name).is_symlink())
+    }
+    if not in_the_way:
+        return
+    listed = git_value(
+        "--literal-pathspecs",
+        "ls-files",
+        "-z",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--",
+        *sorted(in_the_way),
+        strip=False,
     )
-    paths = (added or "").split("\0")
-    return [path for path in paths if path and os.path.lexists(update_dotfiles_runtime.DOTFILES_ROOT / path)]
+    if listed is None:
+        raise _Stopped("Gitの無視対象のファイルを調べられません。update-dotfiles logsでGitのエラーを確認してください。")
+    if ignored := [path for path in listed.split("\0") if path]:
+        raise _IgnoredInTheWay(
+            f"Gitの無視対象のファイル（{'、'.join(ignored)}）を、更新で加わる同じ名前のファイルが上書きするため、"
+            "作業ツリーを変えずに更新をやめました。別の場所へ移してから、update-dotfilesを再実行してください。"
+        )
+
+
+def _hash_files(paths: list[str]) -> dict[str, str]:
+    named = [path for path in paths if "\n" not in path]
+    if not named:
+        return {}
+    hashed = update_dotfiles_process.git_value("hash-object", "--stdin-paths", data="".join(f"{path}\n" for path in named))
+    return dict(zip(named, (hashed or "").split(), strict=False))
 
 
 def _movable(base: str, result: str) -> bool:
@@ -300,8 +361,7 @@ def _accept_written(base: str, result: str) -> None:
     wanted = {path: header.split(" ")[3] for header, path in zip(fields[::2], fields[1::2], strict=False) if path in unstaged}
     root = update_dotfiles_runtime.DOTFILES_ROOT
     present = [path for path in wanted if (root / path).is_file() and "\n" not in path]
-    hashed = git_value("hash-object", "--stdin-paths", data="".join(f"{path}\n" for path in present)) if present else ""
-    current = dict(zip(present, (hashed or "").split(), strict=False))
+    current = _hash_files(present)
     written = [path for path, oid in wanted.items() if oid == current.get(path, _NO_OBJECT if path not in present else None)]
     if written:
         update_dotfiles_process.run_git_change(

@@ -17,6 +17,7 @@ lazy import _pyfltr_precommit_rerun as rerun
 lazy import _pyfltr_precommit_selection as selection
 lazy import _pyfltr_precommit_static as static_record
 lazy import check_comments
+lazy import verification_records
 lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._testing import pytest_timeout_floor
@@ -56,7 +57,13 @@ def main(argv: list[str] | None = None) -> int:
             "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
             "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
             "リポジトリ全体の型検査、変わった試験と横断の不変条件の試験を初回実行レビューの前に実行する。"
+            "同じブランチで成功した後の実行は、その後に変えたファイルのlintと変わった試験だけにし、成功記録を作らない。"
         ),
+    )
+    parser.add_argument(
+        "--whole",
+        action="store_true",
+        help="--review-staticと組で指定し、同じブランチで成功した後も全部を実行して成功記録を作る。",
     )
     parser.add_argument(
         "--integration",
@@ -92,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             or args.integration
             or args.verification_manages_slot
             or args.list_checks
+            or args.whole
         ):
             parser.error(Check.MISTAKE.explain("--comment-checkには対象パスだけを指定する"))
         config = load_config()
@@ -102,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(Check.MISTAKE.explain("検証方法を同時に指定できない"))
     if args.verification_manages_slot and args.integration is None:
         parser.error(Check.MISTAKE.explain("--verification-manages-slotは--integrationと組で指定する"))
+    if args.whole and args.review_static is None:
+        parser.error(Check.MISTAKE.explain("--wholeは--review-staticと組で指定する"))
     if args.list_checks and args.integration is None:
         parser.error(Check.MISTAKE.explain("--list-checksは--integrationと組で指定する"))
     if args.hook and (not args.files or args.static_record is not None or base is not None):
@@ -118,7 +128,13 @@ def main(argv: list[str] | None = None) -> int:
         label = "統合時の検証" if args.integration is not None else "レビュー前チェック"
         try:
             run = functools.partial(
-                _run_changed, pathlib.Path.cwd(), pyfltr, base, label=label, tests=args.integration is not None
+                _run_changed,
+                pathlib.Path.cwd(),
+                pyfltr,
+                base,
+                label=label,
+                tests=args.integration is not None,
+                whole=args.whole,
             )
             return listing.run(run) if args.list_checks else run()
         except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as exc:
@@ -186,7 +202,7 @@ def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
     return 0
 
 
-def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, tests: bool) -> int:
+def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, tests: bool, whole: bool) -> int:
     for comparison in ([], ["--cached", "HEAD"]):
         result = git_command.run(["diff", "--quiet", *comparison, "--"], root, timeout=_QUERY_TIMEOUT_SECONDS)
         if result.returncode == 1:
@@ -207,16 +223,12 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     )
     ci_record = None
     if tests:
-        import verification_records  # noqa: PLC0415
-
         ci_record = verification_records.exact_ci_record(root, commit)
         if listing.active():
             listing.add_preconditions(root, commit, ci_passed=ci_record is not None, timeout=_QUERY_TIMEOUT_SECONDS)
         elif impact_error := verification_records.check_integration_impact_record(root, commit):
             return impact_error
     else:
-        import verification_records  # noqa: PLC0415
-
         verification_records.start_review_static(root)
     changes = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
@@ -230,6 +242,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         print(f"{label}: HEADは候補のCI全体に成功済みのため、CIが実行した検査を省く（成功記録: {ci_record}）", flush=True)
         return _run_tests_outside_ci(root, executable, paths, label=label)
     deleted = False
+    previous = None
     lint_paths = paths
     if tests:
         selected = selection.importing_tests(root, commit)
@@ -242,6 +255,18 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             print(text)
         if removed.blocking:
             return 1
+        if not whole and (previous := verification_records.previous_review_static_head(root)) is not None:
+            since = verification_records.own_files_changed_since(root, previous)
+            paths = [path for path in paths if pathlib.Path(path).relative_to(root).as_posix() in since]
+            print(
+                f"{label}: {previous}で全部に成功しているため、その後に変えた{len(paths)}件だけを調べる。"
+                "リポジトリ全体の型検査と横断の試験は、`atk lane submit`が候補を確かめる時に動く"
+                "（今すぐ全部を動かして成功記録を作る時だけ`--whole`を足す）",
+                flush=True,
+            )
+            if not paths:
+                verification_records.finish_review_static(root)
+                return 0
         deleted = bool(
             git_command.run(
                 ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", commit, "HEAD", "--"],
@@ -254,8 +279,6 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     if not paths and not deleted:
         print(f"{label}: 検査対象の変更ファイルなし")
         if not tests:
-            import verification_records  # noqa: PLC0415
-
             verification_records.record_review_static_for_head(root, commit)
         return 0
     config = load_config(config_dir=root)
@@ -265,10 +288,12 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if name in _STAGED_LINTERS or (tool.type != "linter" and not (tests and name == "pytest"))
     ]
     if not tests:
-        if (code := _run_review_static(root, executable, excluded, paths, config, label=label)) == 0:
-            import verification_records  # noqa: PLC0415
-
-            verification_records.record_review_static_for_head(root, commit)
+        code = _run_review_static(root, executable, excluded, paths, config, label=label, whole=previous is None)
+        if code == 0:
+            if previous is None:
+                verification_records.record_review_static_for_head(root, commit)
+            else:
+                verification_records.finish_review_static(root)
         return code
     changed_tests = [path for path in paths if path.endswith("_test.py")]
     print(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}", flush=True)
@@ -281,8 +306,8 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         else:
             if lint := _run_pyfltr(root, executable, [*excluded, "pytest", *_WHOLE_TREE_LINTERS], lint_paths):
                 return lint
-            if whole := _run_whole_tree_linters(root, executable, config):
-                return whole
+            if failed := _run_whole_tree_linters(root, executable, config):
+                return failed
         if same_head and narrowed is not None and narrowed.marked:
             return _run_marked_tests(root, executable, others, narrowed.targets, label=label)
         patterns = [] if same_head else config.values.get("pytest-always-targets", [])
@@ -309,17 +334,19 @@ def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str],
 
 
 def _run_review_static(
-    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str
+    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str, whole: bool
 ) -> int:
     """変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更
     名から選ばれないため、プッシュ後のCIで初めて落ちていた。 pyfltr: allow-comment(判断の理由)
     """
     with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
-        if paths and (lint := _run_pyfltr(root, executable, [*excluded, *_WHOLE_TREE_LINTERS], paths)):
+        # 直したファイルの中で崩れた型は、対象を限っても見つかる。 pyfltr: allow-comment(判断の理由)
+        skipped = _WHOLE_TREE_LINTERS if whole else ("arid",)
+        if paths and (lint := _run_pyfltr(root, executable, [*excluded, *skipped], paths)):
             return lint
-        if whole := _run_whole_tree_linters(root, executable, config):
-            return whole
-        always = _always_tests(root, config.values.get("pytest-always-targets", []))
+        if whole and (failed := _run_whole_tree_linters(root, executable, config)):
+            return failed
+        always = _always_tests(root, config.values.get("pytest-always-targets", [])) if whole else []
         tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *always]))
         # 既定の印で全件が外れるファイルだけを渡すとpytestが終了5になるため、外す。 pyfltr: allow-comment(外部制約)
         selected = _collected_files(root, tests, []) if tests else set()

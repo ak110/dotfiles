@@ -509,7 +509,6 @@ def test_bootstrap_executes_from_readonly_root_and_preserves_process_contract(
             encoding="utf-8",
             errors="replace",
             check=False,
-            timeout=30,
         )
         print(
             json.dumps(
@@ -550,7 +549,6 @@ def _relock_offline(uv: str, root: Path, environment: dict[str, str]) -> None:
             encoding="utf-8",
             errors="replace",
             check=False,
-            timeout=15,
         )
         assert completed.returncode == 0, completed.stderr
 
@@ -638,7 +636,6 @@ def test_session_start_hook_separates_real_uv_and_restores_child_environment(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=15,
         check=False,
     )
     assert created.returncode == 0, created.stderr
@@ -680,7 +677,6 @@ def test_session_start_hook_separates_real_uv_and_restores_child_environment(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=30,
         check=False,
     )
     assert launched.returncode == 0, launched.stderr
@@ -845,7 +841,6 @@ def test_prepared_python_is_found_from_inside_shared_environment(tmp_path: Path)
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(python)

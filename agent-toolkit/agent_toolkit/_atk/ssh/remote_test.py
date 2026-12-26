@@ -15,7 +15,7 @@ import threading
 import typing
 import uuid
 import zipfile
-from collections.abc import Generator
+from collections.abc import Awaitable, Callable, Generator
 
 import pytest
 
@@ -372,14 +372,33 @@ async def test_command_trace_of_remote_shell_is_not_taken_for_helper_start(
 _UNRESPONSIVE = "import time; time.sleep(120)"
 
 
+def _advance_clock_during_waits(monkeypatch: pytest.MonkeyPatch, elapsed: Callable[[float], float]) -> None:
+    loop = asyncio.get_running_loop()
+    now, wait_for = loop.time, asyncio.wait_for
+    offset = 0.0
+
+    def advance(seconds: float) -> None:
+        nonlocal offset
+        offset += seconds
+
+    async def wait_and_advance[T](awaitable: Awaitable[T], timeout: float) -> T:
+        # `wait_for`が期限を登録してから時計を進める。 pyfltr: allow-comment(判断の理由)
+        loop.call_soon(advance, elapsed(timeout))
+        return await wait_for(awaitable, timeout)
+
+    monkeypatch.setattr(loop, "time", lambda: now() + offset)
+    monkeypatch.setattr(serve_remote.asyncio, "wait_for", wait_and_advance)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("resolve_timeout", "remote_code", "ssh_runs"),
+    ("resolve_timeout", "terminate_timeout", "remote_code", "ssh_runs"),
     [
-        pytest.param(10.0, _UNRESPONSIVE, 1, id="deadline-in-listing"),
-        pytest.param(0.3, _UNRESPONSIVE, 2, id="deadline-in-launch"),
+        pytest.param(1000.0, 1.0, _UNRESPONSIVE, 1, id="deadline-in-listing"),
+        pytest.param(300.0, 1.0, _UNRESPONSIVE, 2, id="deadline-in-launch"),
         pytest.param(
-            0.5,
+            300.0,
+            500.0,
             "import signal, pathlib; signal.signal(signal.SIGTERM, signal.SIG_IGN); pathlib.Path({ready!r}).touch(); "
             + _UNRESPONSIVE,
             1,
@@ -389,9 +408,16 @@ _UNRESPONSIVE = "import time; time.sleep(120)"
     ],
 )
 async def test_one_shot_to_unresponsive_host_ends_within_its_timeout(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, resolve_timeout: float, remote_code: str, ssh_runs: int
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    resolve_timeout: float,
+    terminate_timeout: float,
+    remote_code: str,
+    ssh_runs: int,
 ) -> None:
     monkeypatch.setattr(serve_remote, "_RESOLVE_TIMEOUT_SEC", resolve_timeout)
+    monkeypatch.setattr(serve_remote, "_SSH_TERMINATE_TIMEOUT_SEC", terminate_timeout)
+    _advance_clock_during_waits(monkeypatch, lambda timeout: timeout)
     real_exec = asyncio.create_subprocess_exec
     runs: list[tuple[str, ...]] = []
 
@@ -405,13 +431,13 @@ async def test_one_shot_to_unresponsive_host_ends_within_its_timeout(
 
     monkeypatch.setattr(serve_remote.asyncio, "create_subprocess_exec", unresponsive)
     request = serve_remote.run_remote_helper(
-        sessions.REMOTE_BOOTSTRAP, f"unresponsive-{uuid.uuid4().hex}", "read", ["x"], ssh_options=(), timeout=1
+        sessions.REMOTE_BOOTSTRAP, f"unresponsive-{uuid.uuid4().hex}", "read", ["x"], ssh_options=(), timeout=700
     )
 
     with pytest.raises(subprocess.TimeoutExpired) as error:
         await request
 
-    assert error.value.timeout == 1
+    assert error.value.timeout == 700
     assert len(runs) == ssh_runs
 
 
@@ -530,12 +556,12 @@ async def test_helper_launch_writes_only_its_own_uv_cache_and_starts_offline_onc
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="応答の遅いPythonの代わりに、PATHの後方へシェルスクリプトを置く")
 @pytest.mark.parametrize(
-    ("responds_after", "minor_launches"),
-    [(None, True), (2.0, False)],
+    "minor_launches",
+    [True, False],
     ids=["stalled-listing", "slow-listing-on-elevated-ssh"],
 )
 async def test_one_shot_launches_when_python_listing_stalls(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, responds_after: float | None, minor_launches: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, minor_launches: bool
 ) -> None:
     home = tmp_path / "home"
     helper = home / "dotfiles" / "agent-toolkit" / "scripts" / "atk_serve_sessions_remote_helper.py"
@@ -557,30 +583,41 @@ async def test_one_shot_launches_when_python_listing_stalls(
     )
     (stalled / "python3.15").chmod(0o755)
     environment["PATH"] += os.pathsep + str(stalled)
-    if not minor_launches:
-        routed = asyncio.create_subprocess_exec
+    routed = asyncio.create_subprocess_exec
+    listings = 0
+    elapsed = 0.0
 
-        async def elevated(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.Process:
-            if "--python 3.15 " in " ".join(cmd):
-                cmd = (*cmd[:2], "sh", "-c", "'echo \"error: Failed to query Python interpreter (os error 448)\" >&2; exit 2'")
-            return await routed(*cmd, **kwargs)
+    async def observed(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.Process:
+        nonlocal elapsed, listings
+        line = " ".join(cmd)
+        if " python list " in line:
+            listings += 1
+            elapsed = serve_remote._RESOLVE_TIMEOUT_SEC + 1
+            if listings == 2:
+                release.touch()
+        elif not minor_launches and "--python 3.15 " in line:
+            cmd = (*cmd[:2], "sh", "-c", "'echo \"error: Failed to query Python interpreter (os error 448)\" >&2; exit 2'")
+        return await routed(*cmd, **kwargs)
 
-        monkeypatch.setattr(serve_remote.asyncio, "create_subprocess_exec", elevated)
-    monkeypatch.setattr(serve_remote, "_RESOLVE_TIMEOUT_SEC", 0.5)
-    responds = None if responds_after is None else asyncio.get_running_loop().call_later(responds_after, release.touch)
+    def take_elapsed(_timeout: float) -> float:
+        nonlocal elapsed
+        seconds, elapsed = elapsed, 0.0
+        return seconds
+
+    monkeypatch.setattr(serve_remote.asyncio, "create_subprocess_exec", observed)
+    _advance_clock_during_waits(monkeypatch, take_elapsed)
 
     try:
         with _package_index(wheels) as index_url:
             environment["UV_DEFAULT_INDEX"] = index_url
             output = await serve_remote.run_remote_helper(
-                sessions.REMOTE_BOOTSTRAP, f"stalled-{uuid.uuid4().hex}", "list", [], ssh_options=(), timeout=20
+                sessions.REMOTE_BOOTSTRAP, f"stalled-{uuid.uuid4().hex}", "list", [], ssh_options=(), timeout=120
             )
     finally:
-        if responds is not None:
-            responds.cancel()
         release.touch()
 
     assert output.strip() == "[]"
+    assert listings == (1 if minor_launches else 2)
 
 
 def _route_ssh_to_local_shell(monkeypatch: pytest.MonkeyPatch, home: pathlib.Path, environment: dict[str, str]) -> None:

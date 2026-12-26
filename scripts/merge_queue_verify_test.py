@@ -15,7 +15,7 @@ from agent_toolkit._testing.git_repository import commit_all, git_output, init_r
 @pytest.fixture(name="calls")
 def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     calls: list[str] = []
-    outputs = {"rev-parse": "head", "merge-base": "base", "diff": "a.py\nb.md"}
+    outputs = {"rev-parse": "head", "merge-base": "base", "diff": "a.py\0b.md\0"}
     monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[0]])
     monkeypatch.setattr(verify.git, "run", lambda *_a, **_kw: None)
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
@@ -33,6 +33,27 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_pass_needs_local_checks_ci_and_checks_outside_ci(calls: list[str]) -> None:
     assert verify.main(["head"]) == verify.PASSED
     assert calls == ["local base", "ci", "--integration base"]
+
+
+@pytest.mark.parametrize("name", ["設定.ps1", ".github/設定.yaml"])
+def test_non_ascii_name_needs_ci(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    origin = tmp_path / "origin.git"
+    run_git(tmp_path, "init", "--bare", str(origin))
+    repository = init_repository(tmp_path / "repo", commit_message="統合先")
+    run_git(repository, "config", "core.quotePath", "true")
+    run_git(repository, "remote", "add", "origin", str(origin))
+    run_git(repository, "push", "--quiet", "origin", "HEAD:refs/heads/develop")
+    (repository / name).parent.mkdir(exist_ok=True)
+    (repository / name).write_text("変更\n", encoding="utf-8")
+    candidate = commit_all(repository, "候補")
+    waited: list[str] = []
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: waited.append("ci") or 0)
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate: True)
+    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: False)
+    monkeypatch.setattr(verify.pyfltr_precommit, "main", lambda _argv: 0)
+    assert verify.main([candidate]) == verify.PASSED
+    assert waited == ["ci"]
 
 
 @pytest.mark.parametrize(
@@ -214,7 +235,7 @@ def test_unknown_does_not_blame_the_change(calls: list[str], monkeypatch: pytest
 def test_missing_hook_types_do_not_blame_the_change(
     calls: list[str], monkeypatch: pytest.MonkeyPatch, changed: str, has_types: bool, code: int, expected: int
 ) -> None:
-    outputs = {"rev-parse": "head", "merge-base": "base", "diff": changed}
+    outputs = {"rev-parse": "head", "merge-base": "base", "diff": f"{changed}\0"}
     monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[0]])
     monkeypatch.setattr(check_function_hooks_types, "worktree_definitions", lambda _root: [])
     types = [pathlib.Path("claude-code.d.ts")] if has_types else []

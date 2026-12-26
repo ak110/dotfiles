@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._agents_server.state import ModelCandidate, SessionState
 from agent_toolkit._atk import (
     candidate_exclusions,
     claude_connection,
@@ -99,14 +99,10 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
             continue
         if candidate[:2] == (session.engine, session.model):
             return None
-        if candidate in recorded and not (
-            engine == "claude" and recorded[candidate] == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON
-        ):
+        if candidate in recorded and not await run_file_operation(_usable_despite_record, candidate, recorded[candidate]):
             continue
         if engine != session.engine and not await run_file_operation(
-            functools.partial(_engine_pass1_available, model=candidate[1], new_work=session_new_work(session)),
-            engine,
-            model_type,
+            functools.partial(_engine_pass1_available, candidate, model_type, new_work=session_new_work(session))
         ):
             continue
         error_result: ChangedModelError = {
@@ -166,7 +162,14 @@ def session_new_work(session: SessionState) -> bool:
     return session.claude_quota_new_work and not session.has_started_work
 
 
-def _engine_pass1_available(engine: str, model_type: str, *, model: str | None = None, new_work: bool = False) -> bool:
+def _usable_despite_record(candidate: ModelCandidate, reason: str) -> bool:
+    return (
+        candidate[0] == "claude" and reason == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON
+    ) or config_resolution.agy_credits_replace_exhausted(*candidate, reason)
+
+
+def _engine_pass1_available(candidate: ModelCandidate, model_type: str, *, new_work: bool = False) -> bool:
+    engine = candidate[0]
     if engine == "codex" and codex_connection.managed():
         entries = codex_connection.provider_entries(codex_connection.role_of(model_type), payg_mode="exclude")
         if not any(kind == "subscription" for kind, _ in entries):
@@ -180,7 +183,7 @@ def _engine_pass1_available(engine: str, model_type: str, *, model: str | None =
     from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415  # 判定の側がこのモジュールを読み込むため
 
     with config_resolution.payg_mode_scope("exclude"):
-        return launch_admission.judge((engine, model or "", ""), model_type, new_work=new_work).blocked is None
+        return launch_admission.judge(candidate, model_type, new_work=new_work).blocked is None
 
 
 def has_other_pass1_candidate(session: SessionState) -> bool:
@@ -204,11 +207,11 @@ def has_other_pass1_candidate(session: SessionState) -> bool:
             if engine == session.engine:
                 continue
             if candidate in recorded and not (
-                (engine == "claude" and recorded[candidate] == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON)
+                _usable_despite_record(candidate, recorded[candidate])
                 or (engine == "codex" and candidate_exclusions.codex_quota_exclusion(recorded[candidate]))
             ):
                 continue
-            if _engine_pass1_available(engine, model_type, model=candidate[1], new_work=session_new_work(session)):
+            if _engine_pass1_available(candidate, model_type, new_work=session_new_work(session)):
                 return True
     except OSError, ValueError:
         # 観測を読めない間は、動いている会話を失敗させず、別の候補がないものとして扱う。 pyfltr: allow-comment(判断の理由)

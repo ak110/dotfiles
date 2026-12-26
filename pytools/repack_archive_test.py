@@ -1,19 +1,17 @@
 import contextlib
 import os
 import pathlib
-import struct
 import subprocess
 import sys
 import threading
 import types
 import typing
 import zipfile
-import zlib
 
 import pytest
 
 from pytools import repack_archive
-from pytools._internal.repack_archive_test_helpers import _make_tar, _make_zip, _run_main, _zip_entries
+from pytools._internal.repack_archive_test_helpers import _make_tar, _make_zip, _png_bytes, _run_main, _zip_entries
 
 
 def _make_source(tmp_path: pathlib.Path, source_kind: str, files: dict[str, bytes]) -> pathlib.Path:
@@ -510,20 +508,12 @@ class TestProcessDirectory:
 
 
 class TestIgnoredWrapperFallback:
-    @staticmethod
-    def _unconvertible_png() -> bytes:
-        def chunk(kind: bytes, payload: bytes) -> bytes:
-            return struct.pack("!I", len(payload)) + kind + payload + struct.pack("!I", zlib.crc32(kind + payload))
-
-        header = struct.pack("!IIBBBBB", 20000, 20000, 8, 2, 0, 0, 0)
-        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\x00")) + chunk(b"IEND", b"")
-
     @pytest.mark.parametrize("source_kind", ["zip", "tar", "directory"])
     def test_ignored_wrapper_is_kept_when_kept_side_fails(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source_kind: str
     ) -> None:
         source = _make_source(
-            tmp_path, source_kind, {"wrapper/trash/keep.txt": b"valid content", "wrapper/broken.png": self._unconvertible_png()}
+            tmp_path, source_kind, {"wrapper/trash/keep.txt": b"valid content", "wrapper/broken.png": _png_bytes()[:40]}
         )
         original = None if source_kind == "directory" else source.read_bytes()
         config = tmp_path / "rules.yaml"
@@ -667,7 +657,6 @@ class TestParallelTargets:
             ],
             capture_output=True,
             check=False,
-            timeout=30,
         )
 
         assert result.returncode == 1, result.stderr.decode(errors="replace")

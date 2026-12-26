@@ -5,7 +5,7 @@ import {
   showKeptList, syncNotificationButton
 } from "./wi_list.js";
 import {
-  beginOperation, bindSearchScopeTooltip, connectEvents, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
+  beginOperation, bindSearchScopeTooltip, connectEvents, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, setUpdateError
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
@@ -212,8 +212,11 @@ function bindEvents() {
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
   byId('notification-button').addEventListener('click', () => { void enableNotifications(); });
-  byId('create-target').addEventListener('change', () => {
+  byId('create-target').addEventListener('input', () => {
     clearCreateTargetError();
+    const branch = byId('create-branch');
+    delete branch.dataset.wanted;
+    branch.value = '';
     updateCreateBranchChoices();
   });
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
@@ -341,7 +344,7 @@ function subscribeEvents() {
     },
     'sync-ok': () => {
       syncFailures = 0;
-      recordUpdateSuccess('wi', 'sync');
+      setUpdateError('wi', 'sync');
     },
   });
 }

@@ -432,9 +432,13 @@ def _check_eager_load() -> list[str]:
     problems: list[str] = []
     loads: list[Callable[[], list[str]]] = []
     for entry in _ENTRIES:
-        scripts = [_REPO_ROOT / script for script in entry.scripts]
-        if not all(path.is_file() for path in scripts):
-            continue
+        scripts = [path for script in entry.scripts if (path := _REPO_ROOT / script).is_file()]
+        if not entry.stdlib_only:
+            problems += [
+                f"{script}: 検査対象のスクリプトが無い（{entry.name}）。次の操作: _ENTRIESのパスを実在するものへ直す"
+                for script in entry.scripts
+                if not (_REPO_ROOT / script).is_file()
+            ]
         payload: dict[str, object] = {
             "paths": [str(_REPO_ROOT / path) for path in entry.paths],
             "allowed_edges": list(_STDLIB_ALLOWED_EDGES) if entry.stdlib_only else [],

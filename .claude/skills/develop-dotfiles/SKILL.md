@@ -44,15 +44,16 @@ description: >
 守ることは次のとおり。
 
 - 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
-  広い範囲の試験（`make test`など）と画面の試験のファイル全体は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
+  広い範囲の試験（`make test`など）と試験が6件以上になる画面の試験のファイル指定は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
   候補のCI全体は、`実行レビュー`の結果を待つ間は始めない（例外は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の`実行レビュー`の前に、未コミットの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
   このチェックは、別のチェックや別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
-  レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（プッシュの前に、`scripts/merge_queue_verify.py`が候補を確かめる）。
+  レビュー指摘を直した後は、同じコマンドが、前の成功の後に変えたファイルのlintと変わった試験だけを調べる。
+  直しに関係する試験だけを足して`再レビュー`を頼み、統合先を取り込んだだけなら実行しない（リポジトリ全体の型チェックと横断テストは、`atk lane submit`がプッシュの前に`scripts/merge_queue_verify.py`で候補を確かめる時に動く）。
   Pythonか役割文書などを変えた候補は、CI全体の成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`にある）。
-  プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで実行し直す。
+  プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで`--whole`を足して全部を実行し直す。
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。
   CIのpyfltrがこのチェックを無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
   同じツリーでそのチェック自身が成功した記録があれば省ける。

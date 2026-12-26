@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
+import json
 import pathlib
 from types import SimpleNamespace
 from typing import Any, cast
@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import claude, codex, launch_prompts, plugin_root, state
+from agent_toolkit._agents_server import claude, codex, launch_prompts, plugin_root, service_state, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._common import delegated_session, message_format, runtime_environment
@@ -100,25 +100,29 @@ class _CapturingResumeBackend(FakeBackend):
         return await super().resume(session_id, prompt, *args, **kwargs)
 
 
-@pytest.mark.parametrize("inherited", [True, False])
+@pytest.mark.parametrize("saved", ["same", "changed", "missing", "broken", "malformed"])
 @pytest.mark.asyncio
-async def test_resume_inherits_record_only_within_the_same_process(tmp_path: pathlib.Path, inherited: bool) -> None:
+async def test_resume_reuses_only_readable_matching_records(tmp_path: pathlib.Path, saved: str) -> None:
     async with server_manager.AgentsServerManager() as manager:
         backend = _CapturingResumeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", backend)
         original = state.SessionState("resumed", str(tmp_path), engine="codex", status="completed", turn_seq=1)
-        await manager._send_with_resources(
-            state.SessionState("probe", str(tmp_path), engine="codex", status="running"), "記録の取得"
-        )
         prefix = launch_prompts.resource_prefix(
             original.context_deliveries, "server", plugin_root.SERVER_PLUGIN_ROOT, "codex", str(tmp_path)
         )
-        original.context_deliveries.record(prefix)
-        resume_state = state.SessionResumeState.from_session(original)
-        if not inherited:
-            resume_state = dataclasses.replace(resume_state, context_deliveries=())
+        if saved == "changed":
+            prefix = original.context_deliveries.prefix("server", "旧版")
+        if saved != "missing":
+            original.context_deliveries.record(prefix)
+        codec = service_state._StateCodec()
+        payload = json.loads(json.dumps(codec.encode(state.SessionResumeState.from_session(original))))
+        if saved == "broken":
+            payload["fields"]["context_deliveries"] = {"kind": "tuple"}
+        if saved == "malformed":
+            payload["fields"]["context_deliveries"] = codec.encode(("invalid",))
+        resume_state = codec.decode(payload)
         session = await manager._run_resume(resume_state, state.ResumePrompt("再開"))
-        assert _counts(backend.resumed) == [0 if inherited else 1]
+        assert _counts(backend.resumed) == [0 if saved == "same" else 1]
         await manager._send_with_resources(session, "継続")
         assert _counts(backend.prompts[-1:]) == [0]
 

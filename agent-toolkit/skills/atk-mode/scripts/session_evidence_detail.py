@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import re
 from pathlib import Path
@@ -21,6 +22,7 @@ from session_evidence_extract import (
     _error_event,
     _events_with_record,
     _Record,
+    _record_timestamp,
     _scannable_records,
     _text_blocks,
     _unresolved_events,
@@ -32,10 +34,16 @@ _RANGE_TEXT_LENGTH = 1000
 _LINE_RANGE = re.compile(r"(?:(?P<record>.+):)?(?P<start>[0-9]+)-(?P<end>[0-9]+)")
 
 
-def _grep_events(records: list[_Record], pattern: re.Pattern[str]) -> list[dict[str, Any]]:
+def _grep_events(
+    records: list[_Record], pattern: re.Pattern[str], since: datetime.datetime | None, boundary: datetime.datetime | None
+) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     matched = 0
     for record in _scannable_records(records):
+        if since is not None:
+            timestamp = _record_timestamp(record)
+            if timestamp is None or timestamp <= since or (boundary is not None and timestamp > boundary):
+                continue
         matched_lines = _matched_lines(record.raw_entry, pattern)
         events.extend(
             {"kind": "match", "line": record.line, "timestamp": _entry_timestamp(record.entry), "text": _clip(line_text)}
@@ -362,12 +370,16 @@ def _tool_hint(entry: dict[str, Any]) -> str | None:
 
 
 def _grep_collection_events(
-    collected: list[_CollectedRecord], unresolved: list[_UnresolvedRecord], pattern: re.Pattern[str]
+    collected: list[_CollectedRecord],
+    unresolved: list[_UnresolvedRecord],
+    pattern: re.Pattern[str],
+    since: datetime.datetime | None = None,
+    boundary: datetime.datetime | None = None,
 ) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     total = 0
     for item in collected:
-        record_events = _grep_events(item.records, pattern)
+        record_events = _grep_events(item.records, pattern, since, boundary)
         record_count = record_events[-1]["count"]
         total += record_count
         events.extend(_events_with_record(record_events[:-1], item.record_id))

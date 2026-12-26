@@ -46,6 +46,7 @@ export function syncDetailMutationAvailability() {
   }
   emphasizeAnswerAction();
   byId('reload-edit-button').hidden = byId('edit-panel').hidden || !wiState.detailRefreshRequired;
+  byId('detail-alert').dataset.pinned = byId('reload-edit-button').hidden ? '' : 'compact';
   renderWaitingNavigation();
 }
 

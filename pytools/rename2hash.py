@@ -9,6 +9,7 @@ import os
 import pathlib
 import sys
 
+from pytools._internal import file_ops
 from pytools._internal.cli import enable_completion, setup_logging
 
 logger = logging.getLogger(__name__)
@@ -45,12 +46,11 @@ def rename_to_hash(
     dry_run: bool = False,
     log_fp: io.TextIOBase | None = None,
 ) -> int:
-    failures = 0
+    scan_errors = file_ops.Failures()
     log_stat = os.fstat(log_fp.fileno()) if isinstance(log_fp, io.TextIOWrapper) else None
-    iterator = path.rglob(pattern) if recursive else path.glob(pattern)
-    for file in iterator:
-        if not file.is_file():
-            continue
+    files = file_ops.scan_files(path, scan_errors, pattern, recursive=recursive)
+    failures = scan_errors.count
+    for file in files:
         try:
             if log_stat is not None and os.path.samestat(file.stat(), log_stat):
                 continue
@@ -76,6 +76,9 @@ def rename_to_hash(
                 if log_stat is not None and os.path.samestat(new_path.stat(), log_stat):
                     failures += 1
                     logger.warning("%s: 改名先はログです。別のログを指定して再実行してください。", file)
+                    continue
+                if file.is_symlink() and file.samefile(new_path):
+                    logger.info("%s: 改名先の%sと同じファイルを指すリンクのため、両方を保持します。", file, new_name)
                     continue
                 if _md5_of_file(new_path) != digest:
                     failures += 1

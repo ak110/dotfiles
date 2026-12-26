@@ -146,6 +146,22 @@ def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, 
     assert listed("--undecided", "--target-repo", str(worktree)) == {by_path["id"]}
 
 
+def test_report_without_repository_is_listed_only_without_a_repository_filter(tmp_path, monkeypatch, capsys):
+    from agent_toolkit._testing import git_repository
+
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
+    worktree = git_repository.init_repository(tmp_path / "repo", origin="https://github.com/example/repo.git")
+    body = tmp_path / "input.json"
+    body.write_text('{"observation": "停止した"}', encoding="utf-8")
+    assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
+    identifier = json.loads(capsys.readouterr().out)["id"]
+    monkeypatch.chdir(worktree)
+
+    for options, expected in ((["--target-repo", "github.com/example/repo"], []), ([], [identifier])):
+        assert improvement_intake.main(["list", *options]) == 0
+        assert [row["id"] for row in json.loads(capsys.readouterr().out)] == expected
+
+
 def test_list_shows_capture_and_decision_times(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
     times = iter(["2026-12-10T10:00:00+09:00", "2026-12-10T11:00:00+09:00", "2026-12-10T12:00:00+09:00"])
@@ -194,10 +210,12 @@ def test_waiting_conditions_and_recorded_event_are_read_without_changing_the_dec
     decide("future", "--review-at", "2090-01-01T00:00:00+09:00")
     decide("unset")
 
-    def listed():
-        return {row["id"]: row for row in command("list", "--undecided")}
+    def listed(scope="--undecided"):
+        return {row["id"]: row for row in command("list", scope)}
 
-    assert {row: item["reconsideration_state"] for row, item in listed().items()} == {
+    assert listed().keys() == {"past", "unset"}
+
+    assert {row: item["reconsideration_state"] for row, item in listed("--open").items()} == {
         "event": "pending",
         "past": "ready",
         "future": "pending",
@@ -216,7 +234,8 @@ def test_waiting_conditions_and_recorded_event_are_read_without_changing_the_dec
     assert event["decision"]["status"] == "waiting" and event["decision"]["wi"] is None
     assert event["decision"]["reconsideration"] == first
     decide("event", "--review-event", "mr:project/43")
-    assert listed()["event"]["reconsideration_state"] == "pending"
+    assert "event" not in listed()
+    assert listed("--open")["event"]["reconsideration_state"] == "pending"
 
 
 @pytest.mark.parametrize(
@@ -349,3 +368,14 @@ def test_unsorted_improvements_are_listed_and_decided_together(tmp_path, monkeyp
     ids = [argument for row in rows for argument in ("--id", row["id"])]
     assert improvement_intake.main(["decide", *ids, "--status", "discarded", "--reason", "既に直っている"]) == 0
     assert intake_status.unsorted_count() == 0
+    assert (
+        improvement_intake.main(
+            ["decide", *ids, "--status", "waiting", "--reason", "後日", "--review-at", "2090-01-01T00:00:00Z"]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert improvement_intake.main(["list", "--undecided"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out) == []
+    assert "2件" in output.err and "--open" in output.err

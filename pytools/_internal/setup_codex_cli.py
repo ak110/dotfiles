@@ -209,7 +209,7 @@ def restore_native_launcher(native: Path, *, windows: bool) -> None:
 
 
 def _nvm_bin_directories() -> tuple[Path, ...]:
-    nvm_dir = Path(os.environ.get("NVM_DIR", Path.home() / ".nvm"))
+    nvm_dir = Path(os.environ.get("NVM_DIR") or Path.home() / ".nvm")
     versions = nvm_dir / "versions" / "node"
     if not versions.is_dir():
         return ()

@@ -174,7 +174,6 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
         capture_output=True,
         text=True,
         check=False,
-        timeout=15,
     )
     assert missing.returncode == 1
     assert "update-dotfiles" in missing.stderr

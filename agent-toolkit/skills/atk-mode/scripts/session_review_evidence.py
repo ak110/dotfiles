@@ -239,14 +239,15 @@ def main(
         )
     if (
         args.since is not None
+        and args.grep is None
         and not args.user_events
         and not args.delivery_reposts
         and not args.tool_calls
         and catalog_root is None
     ):
         return _print_error(
-            "--sinceは--user-events・--delivery-reposts・--tool-callsまたはカタログ走査と併用する",
-            next_action="`--user-events`・`--delivery-reposts`・`--tool-calls`かカタログ走査の引数を付けるか、`--since`を外して再実行する",
+            "--sinceは--grep・--user-events・--delivery-reposts・--tool-callsまたはカタログ走査と併用する",
+            next_action="対象の照会を指定するか、`--since`を外して再実行する",
         )
     if catalog_root is not None and args.since is None:
         return _print_error("カタログ走査には--sinceが必要", next_action=_SINCE_NEXT_ACTION)
@@ -475,9 +476,9 @@ def main(
         return exit_code
     events: list[dict[str, Any]] = []
     exit_code = 0
+    if (args.delivery_reposts or args.grep is not None) and since is not None and boundary is not None and boundary < since:
+        return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
     if args.delivery_reposts:
-        if since is not None and boundary is not None and boundary < since:
-            return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
         deliveries = delivery_events(collected, since=since, boundary=boundary)
         events.extend(comparison_output(deliveries))
         events.append(delivery_summary(deliveries, since=since, boundary=boundary))
@@ -489,7 +490,7 @@ def main(
             return _print_error(
                 f"正規表現が不正: {error}", next_action="`--grep`の正規表現の構文（括弧の対応、エスケープ）を直して再実行する"
             )
-        events.extend(_grep_collection_events(collected, unresolved, pattern))
+        events.extend(_grep_collection_events(collected, unresolved, pattern, since, boundary))
     if args.detail is not None:
         results, exit_code = _detail_collection_events(collected, args.detail)
         events.extend(results)

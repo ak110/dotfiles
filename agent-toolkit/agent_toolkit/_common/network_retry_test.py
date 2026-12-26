@@ -3,6 +3,7 @@ import email.message
 import io
 import subprocess
 import time
+import types
 import urllib.error
 
 import pytest
@@ -44,7 +45,25 @@ def test_classifies_http_and_does_not_retry_a_hard_process_timeout():
     assert not network_retry.is_transient_error(subprocess.TimeoutExpired(["ssh"], 1))
 
 
-def test_retry_uses_one_deadline_and_keeps_redacted_diagnostic(caplog):
+@pytest.fixture(name="clock")
+def _virtual_clock(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
+    clock = types.SimpleNamespace(now=100.0)
+    yield_to_loop = asyncio.sleep
+
+    def sleep(seconds: float) -> None:
+        clock.now += seconds
+
+    async def sleep_async(seconds: float) -> None:
+        sleep(seconds)
+        await yield_to_loop(0)
+
+    monkeypatch.setattr(network_retry, "time", types.SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(asyncio, "sleep", sleep_async)
+    return clock
+
+
+def test_retry_uses_one_deadline_and_keeps_redacted_diagnostic(caplog, clock):
     seen = []
 
     def attempt(remaining):
@@ -53,13 +72,13 @@ def test_retry_uses_one_deadline_and_keeps_redacted_diagnostic(caplog):
             raise subprocess.CalledProcessError(128, ["git", "pull"], stderr=b"Connection reset by peer\ntoken=secretvalue")
         return "finished"
 
-    assert network_retry.retry_call(attempt, deadline=time.monotonic() + 2, initial_delay=0.01) == "finished"
-    assert 0 < seen[2] < seen[1] < seen[0] <= 2
+    assert network_retry.retry_call(attempt, deadline=clock.now + 2, initial_delay=0.01) == "finished"
+    assert 0 < seen[2] < seen[1] < seen[0] == 2
     assert caplog.text.count("Connection reset by peer") == 2
     assert "secretvalue" not in caplog.text
 
 
-def test_does_not_retry_outside_deadline_and_propagates_the_original_failure():
+def test_does_not_retry_outside_deadline_and_propagates_the_original_failure(clock):
     error = subprocess.CalledProcessError(128, ["git", "fetch"], stderr=b"Connection reset by peer")
     seen = []
 
@@ -68,12 +87,12 @@ def test_does_not_retry_outside_deadline_and_propagates_the_original_failure():
         raise error
 
     with pytest.raises(subprocess.CalledProcessError) as caught:
-        network_retry.retry_call(attempt, deadline=time.monotonic() + 0.25)
+        network_retry.retry_call(attempt, deadline=clock.now + 0.25)
     assert caught.value is error
     assert len(seen) == 1
 
 
-def test_without_project_dependencies_keeps_original_failure(monkeypatch):
+def test_without_project_dependencies_keeps_original_failure(monkeypatch, clock):
     monkeypatch.setattr(network_retry, "_retry_functools", None)
     error = subprocess.CalledProcessError(128, ["git", "fetch"], stderr=b"Connection reset by peer")
     seen = []
@@ -83,11 +102,11 @@ def test_without_project_dependencies_keeps_original_failure(monkeypatch):
         raise error
 
     with pytest.raises(subprocess.CalledProcessError) as caught:
-        network_retry.retry_call(attempt, deadline=time.monotonic() + 3)
+        network_retry.retry_call(attempt, deadline=clock.now + 3)
     assert caught.value is error and len(seen) == 1
 
 
-def test_async_uses_same_policy_for_one_shot_read():
+def test_async_uses_same_policy_for_one_shot_read(clock):
     async def test():
         loop_observed_wait = asyncio.Event()
         attempts = []
@@ -103,7 +122,7 @@ def test_async_uses_same_policy_for_one_shot_read():
         assert (
             await network_retry.retry_call_async(
                 read,
-                deadline=time.monotonic() + 2,
+                deadline=clock.now + 2,
                 max_retries=2,
                 initial_delay=0.01,
                 retry_if=lambda error: (
@@ -113,6 +132,6 @@ def test_async_uses_same_policy_for_one_shot_read():
             )
             == "value"
         )
-        assert 0 < attempts[1] < attempts[0] <= 2
+        assert 0 < attempts[1] < attempts[0] == 2
 
     asyncio.run(test())

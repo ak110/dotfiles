@@ -17,7 +17,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import child_environment, codex_quota, lifetime
+from agent_toolkit._agents_server import child_environment, clone_trust, codex_quota, lifetime
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.codex_mcp_recovery import McpRecovery
@@ -87,6 +87,7 @@ class JsonRpcProcess:
         root_session_id: str | None = None,
         launch_kind: LaunchKind | None = None,
         handoff_prompt: str = "",
+        session_cwd: str | None = None,
     ) -> None:
         self._on_notification = on_notification
         self._on_server_request = on_server_request
@@ -94,6 +95,7 @@ class JsonRpcProcess:
         self._root_session_id = root_session_id
         self._launch_kind = launch_kind
         self._handoff_prompt = handoff_prompt
+        self._session_cwd = session_cwd
         self._working_directory = app_server_working_directory()
         self.process: asyncio.subprocess.Process | None = None
         self.parent_environment: Mapping[str, str] | None = None
@@ -157,6 +159,8 @@ class JsonRpcProcess:
             owner_session_id = self._root_session_id
             if owner_session_id is not None:
                 environment[_delegated_session.OWNER_SESSION_ENV] = owner_session_id
+            if self._session_cwd is not None:
+                environment.update(await run_file_operation(clone_trust.environment, self._session_cwd))
             self.parent_environment = environment
             creation_options: dict[str, Any] = {}
             if sys.platform == "win32":

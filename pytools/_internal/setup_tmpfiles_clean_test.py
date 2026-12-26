@@ -129,11 +129,12 @@ def test_post_apply_reports_removal_failure_and_next_action(
     assert not any(cmd[2] == "enable" for cmd in calls)
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_tmpfiles_enabled_without_old_units(monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
-    calls = _stub_systemctl(monkeypatch, {"is-enabled": 0 if enabled else 1})
-    assert setup_tmpfiles_clean.run().changed is not enabled
-    assert (any(cmd[2] == "enable" for cmd in calls)) is not enabled
+@pytest.mark.parametrize(("enabled", "active"), [(True, True), (True, False), (False, False)])
+def test_tmpfiles_runs_without_old_units(monkeypatch: pytest.MonkeyPatch, enabled: bool, active: bool) -> None:
+    calls = _stub_systemctl(monkeypatch, {"is-enabled": 0 if enabled else 1, "is-active": 0 if active else 3})
+    assert setup_tmpfiles_clean.run().changed is not active
+    started = ["systemctl", "--user", "enable", "--now", "systemd-tmpfiles-clean.timer"] in calls
+    assert started is not active
     assert not any(cmd[2] in {"disable", "daemon-reload"} for cmd in calls)
 
 

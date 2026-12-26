@@ -31,7 +31,19 @@ dialog.wi-reference-dialog[data-depth] {
 .detail-more { min-inline-size: 0; }
 .detail-more[open] { flex-basis: 100%; }
 .detail-footer { align-items: center; }
-.detail-footer-answer { flex: 1 0 100%; }
+/* 選択肢・回答・添付が伸びても、問いを読める高さを本文に残し、入り切らない分は操作欄の中でスクロールする。
+   入力中は、書いている行の下に「送信」の行が残る位置まで送る。 pyfltr: allow-comment(判断の理由) */
+dialog.detail-dialog[open]:has(.answer-panel:not([hidden])) {
+  grid-template-rows: [banner] auto [header] auto [body] minmax(var(--question-room, 10.25rem), 1fr) [footer] minmax(0, auto);
+}
+/* 失敗の帯が高さを取る間は、本文を譲って、書いている行と「送信」を残す。 pyfltr: allow-comment(判断の理由) */
+dialog.detail-dialog:has(> .update-status:not([hidden])) { --question-room: clamp(0rem, 100svh - 27rem, 10.25rem); }
+.detail-footer:has(.answer-panel:not([hidden])) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-2) calc(var(--control-height) + var(--space-4));
+}
+.detail-footer-answer { flex: 1 1 100%; min-inline-size: 0; }
 @media (width > 48rem) {
   .detail-footer-answer > [role="group"] { order: -2; }
   .detail-footer-answer > .answer-attachment-list { order: -1; }
@@ -69,6 +81,7 @@ dialog.wi-reference-dialog[data-depth] {
 .answer-attachment-list .attachment-preview { inline-size: 3rem; block-size: 2.5rem; }
 .answer-attachment-list .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (width <= 27rem) {
+  .ui-notice[data-pinned="compact"]:not([hidden]) ~ .edit-panel .edit-content { min-block-size: 20svh; }
   .attachment-list:not(.answer-attachment-list) > .attachment-row:has(.attachment-preview) {
     display: grid;
     grid-template-columns: 1fr auto;

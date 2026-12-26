@@ -100,21 +100,28 @@ def test_ci_action_bounds_release_retries(
                 self.wfile.write(body)
 
     bin_dir, github_path = _set_ci_environment(tmp_path, monkeypatch, "X64")
+    slept = tmp_path / "slept"
+    slept.touch()
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    _write_executable(fake_bin / "sleep", f"#!/bin/sh\necho \"$1\" >> '{slept}'\n")
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     with ThreadingHTTPServer(("127.0.0.1", 0), ReleaseHandler) as server:
-        thread = Thread(target=server.serve_forever)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             script = _action_script_with_fixture_digest(archive)
             script = script.replace("https://github.com", f"http://127.0.0.1:{server.server_port}").replace(
                 "'=https'", "'=http'"
             )
-            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=15)
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
         finally:
             server.shutdown()
             thread.join()
 
     assert received == expected_statuses
+    assert slept.read_text(encoding="utf-8").split() == ["2"] * (len(expected_statuses) - 1)
     assert not list(tmp_path.glob("chezmoi.*"))
     if status == 504:
         assert result.returncode == 0, result.stderr
@@ -128,6 +135,31 @@ def test_ci_action_bounds_release_retries(
             assert "配信元の利用制限" in result.stderr
         assert not github_path.exists()
         assert not (bin_dir / "chezmoi").exists()
+
+
+@pytest.mark.parametrize(
+    ("curl_exit", "http_status", "failures", "attempts"),
+    [(6, "000", 1, 2), (6, "000", 9, 3), (7, "000", 1, 2), (35, "000", 1, 2), (56, "200", 1, 2), (22, "404", 9, 1)],
+    ids=["dns-recovers", "dns-keeps-failing", "refused", "tls", "cut-off", "not-found"],
+)
+def test_ci_action_retries_broken_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, curl_exit: int, http_status: str, failures: int, attempts: int
+) -> None:
+    archive = tmp_path / "official.tar.gz"
+    _write_release_archive(archive)
+    monkeypatch.setenv("CURL_FAILURE", f"{curl_exit} {http_status}")
+    monkeypatch.setenv("CURL_FAILURES", str(failures))
+
+    result, bin_dir, github_path = _run_ci_action(tmp_path, monkeypatch, _action_script_with_fixture_digest(archive), 200)
+
+    assert len((tmp_path / "curl_args").read_text(encoding="utf-8").splitlines()) == attempts
+    if attempts > failures:
+        assert result.returncode == 0, result.stderr
+        assert (bin_dir / "chezmoi").exists()
+    else:
+        assert result.returncode != 0
+        assert f"curl {curl_exit}" in result.stderr
+        assert not github_path.exists()
 
 
 def _write_release_archive(archive: Path) -> None:
@@ -148,6 +180,10 @@ def _run_ci_action(
         fake_bin / "curl",
         """#!/bin/sh
 printf '%s\\n' "$*" >>"$CURL_ARGS"
+if [ "$(wc -l <"$CURL_ARGS")" -le "${CURL_FAILURES:-0}" ]; then
+    printf %s "${CURL_FAILURE#* }"
+    exit "${CURL_FAILURE% *}"
+fi
 for arg do
     case "$arg" in
         get.chezmoi.io*)

@@ -44,7 +44,7 @@ for file in "$@"; do
             continue
         fi
         if command -v shellcheck >/dev/null 2>&1; then
-            if ! shellcheck --severity=error "$rendered" 2>"$errfile"; then
+            if ! shellcheck --severity=error "$rendered" >"$errfile" 2>&1; then
                 echo "FAIL [shellcheck on rendered $file]: 次の操作: 以下のShellCheck診断を原本へ反映し、scripts/check-templates.shを同じ対象へ再実行してください。" >&2
                 cat "$errfile" >&2
                 fail=1

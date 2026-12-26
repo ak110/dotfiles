@@ -133,6 +133,8 @@ def test_attach_skips_files_already_saved_with_the_same_content(notes: pathlib.P
     assert _saved(notes) == {**saved, "b.txt": b"added"}
     before = _commits(notes)
     assert _atk(notes, "attach", _NAME, log) == 0
+    assert _atk(notes, "attach", _NAME, _source(notes, "Log.txt", pathlib.Path(log).read_bytes())) == 0
+    assert _saved(notes) == {**saved, "b.txt": b"added"}
     assert _commits(notes) == before
 
 
@@ -155,7 +157,8 @@ def test_replacement_is_measured_by_the_total_after_replacing(tmp_path: pathlib.
     replacement = tmp_path / "existing.bin"
     replacement.write_bytes(b"new")
     sources = [*_sources(tmp_path, [5 * _MIB]), replacement]
-    attachments._add(tmp_path, _NAME, sources, replace=True)  # noqa: SLF001
+    changed = attachments._add(tmp_path, _NAME, sources, replace=True)  # noqa: SLF001
+    assert sorted(path.name for path in changed) == ["existing.bin", "log0.txt"]
     assert {name: len(data) for name, data in _saved(tmp_path).items()} == {"existing.bin": 3, "log0.txt": 5 * _MIB}
 
 

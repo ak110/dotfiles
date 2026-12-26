@@ -73,6 +73,9 @@ def resolve(argv: list[str]) -> list[str]:
 
 
 def _resolve_command(argv: list[str]) -> list[str]:
+    if argv[:2] == ["agents", "status"]:
+        command = "show" if len(argv) > 2 and not argv[2].startswith("-") else "list"
+        return ["agents", command, *argv[2:]]
     if argv[:2] == ["wi", "list"] and (resolved := _resolve_wi_list(argv[2:])) is not None:
         return resolved
     if argv[:1] == ["config"] and (resolved := _resolve_config(argv[1:])) is not None:

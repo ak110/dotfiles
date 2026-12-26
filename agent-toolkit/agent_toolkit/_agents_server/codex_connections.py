@@ -57,7 +57,7 @@ class CodexConnectionsMixin:
                 error,
             )
         await self._release_owned_client(session.session_id)
-        client = await self._acquire_owned_client(session.session_id, session.launch_kind, handoff_prompt)
+        client = await self._acquire_owned_client(session.session_id, session.launch_kind, handoff_prompt, cwd=session.cwd)
         await session.attach_executor_async(_client_pid(client))
         return client, await self._resume_thread(session, client, writer_session_id)
 
