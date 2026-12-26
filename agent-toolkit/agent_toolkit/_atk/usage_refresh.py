@@ -12,7 +12,7 @@ import subprocess
 import time
 from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from agent_toolkit._atk import antigravity_usage, claude_connection, claude_usage_refresh, config_usage
 from agent_toolkit._common import (
@@ -353,16 +353,23 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
     return raw
 
 
+class RefreshResult(NamedTuple):
+    failures: list[str]
+    timed_out: bool = False
+
+
 def refresh(
     *, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False, antigravity: bool = True
-) -> list[str]:
+) -> RefreshResult:
     if refresh_disabled():
-        return []
+        return RefreshResult([])
     errors = []
+    timed_out = False
     try:
         asyncio.run(codex_models.with_app_server(read_codex_usage))
     except (OSError, RuntimeError, ValueError) as error:
         errors.append(f"Codex: {type(error).__name__}: {error}")
+        timed_out = isinstance(error, TimeoutError)
     if antigravity:
         try:
             antigravity_usage.refresh_antigravity()
@@ -373,11 +380,12 @@ def refresh(
         claude_usage_refresh.refresh_claude(selected, environment, force=force)
     except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
         errors.append(f"Claude: {type(error).__name__}: {error}")
+        timed_out = timed_out or isinstance(error, (TimeoutError, subprocess.TimeoutExpired))
     if not quiet:
         for error in errors:
             print(f"利用枠の取得失敗（過去の観測は保持）: {error}")
     _migrate_host_account_settings(quiet=quiet)
-    return errors
+    return RefreshResult(errors, timed_out)
 
 
 def _migrate_host_account_settings(*, quiet: bool) -> None:
@@ -466,7 +474,7 @@ def _refresh_locked(
                 )
             ):
                 return state
-            errors = refresh(quiet=True, environment=environment, force=force, antigravity=antigravity)
+            errors, timed_out = refresh(quiet=True, environment=environment, force=force, antigravity=antigravity)
             with path.with_suffix(".lock").open("a+", encoding="utf-8") as settings_lock:
                 acquire_lock(settings_lock)
                 try:
@@ -476,6 +484,7 @@ def _refresh_locked(
                     state.update(
                         last_refresh_at=time.time(),
                         refresh_failures=errors,
+                        refresh_timed_out=timed_out,
                         refresh_context=usage_settings.context_id(),
                     )
                     atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
@@ -141,7 +142,8 @@ def refresh_claude(
         key,
         identity,
         contract,
-        requested_at if force else None,
+        requested_at,
+        force,
         lambda: _request_claude_usage(settings, environment, identity, contract),
     )
 
@@ -150,7 +152,8 @@ def _share_claude_usage(
     key: str,
     identity: str,
     contract: str,
-    requested_at: float | None,
+    requested_at: float,
+    force: bool,
     request: Callable[[], list[usage_observation.QuotaWindow]],
 ) -> list[usage_observation.QuotaWindow]:
     path = usage_settings.settings_path().with_suffix(".claude-refresh.lock")
@@ -158,23 +161,47 @@ def _share_claude_usage(
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             lock = resources.enter_context(path.open("a+b"))
+        except OSError:
+            return request()
+        try:
             acquire_with_deadline(
                 lambda: acquire_lock(lock, blocking=False),
                 timeout=_CLAUDE_USAGE_TIMEOUT_SECONDS,
                 poll_interval=0.1,
                 target=str(path),
             )
-        except OSError:
-            return request()
+        except OSError as error:
+            raise TimeoutError(f"ほかの取得が{_CLAUDE_USAGE_TIMEOUT_SECONDS}秒以内に終わらない") from error
         resources.callback(release_lock, lock)
         now = time.time()
         cached = _shared_claude_windows(key, identity, contract, now)
-        if cached and (requested_at is None or all(window.observed_at > requested_at for window in cached)):
+        if cached and (not force or all(window.observed_at > requested_at for window in cached)):
             return cached
-        windows = request()
+        _raise_shared_failure(key, requested_at, now)
+        try:
+            windows = request()
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            failure = {
+                "at": time.time(),
+                "timed_out": isinstance(error, (TimeoutError, subprocess.TimeoutExpired)),
+                "error": type(error).__name__,
+            }
+            usage_settings.record_metadata(key, {"failure": failure})
+            raise
         if windows:
             usage_settings.record_metadata(key, {"windows": [asdict(window) for window in windows]})
         return windows
+
+
+def _raise_shared_failure(key: str, requested_at: float, now: float) -> None:
+    """待つ間に終わった取得の失敗を受け取り、待っていた数だけ起動が続くのを防ぐ。 pyfltr: allow-comment(判断の理由)"""
+    failure = usage_settings.read_metadata(key).get("failure")
+    if not isinstance(failure, dict):
+        return
+    failed_at = failure.get("at")
+    if isinstance(failed_at, (int, float)) and requested_at <= failed_at <= now:
+        message = f"同時に行ったほかの取得が失敗した: {failure.get('error')}"
+        raise TimeoutError(message) if failure.get("timed_out") else ValueError(message)
 
 
 def _shared_claude_windows(key: str, identity: str, contract: str, now: float) -> list[usage_observation.QuotaWindow]:
@@ -197,6 +224,67 @@ def _shared_claude_windows(key: str, identity: str, contract: str, now: float) -
 def _request_claude_usage(
     settings: str, environment: Mapping[str, str], identity: str, contract: str
 ) -> list[usage_observation.QuotaWindow]:
+    """`/usage`は使い方の内訳を作るために会話の記録を全部読む（2026-12-26の測定で約5.3GB、CPU 12秒）ため、
+    内訳を省ける`get_usage`で取る。 pyfltr: allow-comment(外部制約)
+    """
+    request = {
+        "type": "control_request",
+        "request_id": "usage",
+        "request": {"subtype": "get_usage", "skip_behaviors": True},
+    }
+    events = _run_claude(settings, environment, ["--input-format", "stream-json"], json.dumps(request) + "\n")
+    responses = [event["response"] for event in events if isinstance(event.get("response"), dict)]
+    if any(response.get("error_code") == "unsupported_request" for response in responses):
+        reports = _slash_usage_reports(settings, environment)
+    else:
+        reports = [_response_report(response.get("response")) for response in responses]
+    windows = None
+    for report in reports:
+        if report is not None:
+            windows = usage_refresh.record_claude_report(report, account=identity, contract=contract)
+    if windows is None:
+        raise ValueError("Claude Codeから構造化した利用枠を取得できない")
+    return windows
+
+
+def _response_report(response: object) -> dict[str, Any] | None:
+    if not isinstance(response, dict) or not isinstance(limits := response.get("rate_limits"), dict):
+        return None
+    rows = limits.get("limits")
+    if not isinstance(rows, list):
+        return {"rate_limits": limits}
+    return {"rate_limits": {**limits, "limits": [_report_row(row) for row in rows]}}
+
+
+def _report_row(row: object) -> object:
+    """観測は`scope`の全体を枠の鍵にするため、`usage_report`にない項目を除き、同じ枠を2つに分けない。
+    pyfltr: allow-comment(外部制約)
+    """
+    if not isinstance(row, dict) or not isinstance(scope := row.get("scope"), dict):
+        return row
+    model = scope.get("model")
+    return {
+        **row,
+        "scope": {
+            "model": {"display_name": model.get("display_name")} if isinstance(model, dict) else model,
+            "surface": scope.get("surface"),
+        },
+    }
+
+
+def _slash_usage_reports(settings: str, environment: Mapping[str, str]) -> list[dict[str, Any] | None]:
+    reports: list[dict[str, Any] | None] = []
+    for event in _run_claude(settings, environment, ["--", "/usage"], None):
+        report = event.get("usage_report")
+        if report is None and isinstance(event.get("message"), dict):
+            report = event["message"].get("usage_report")
+        reports.append(report if isinstance(report, dict) else None)
+    return reports
+
+
+def _run_claude(
+    settings: str, environment: Mapping[str, str], arguments: list[str], content: str | None
+) -> list[dict[str, Any]]:
     result = process_tree.run_with_timeout(
         [
             "claude",
@@ -211,10 +299,10 @@ def _request_claude_usage(
             "--output-format",
             "stream-json",
             "--verbose",
-            "--",
-            "/usage",
+            *arguments,
         ],
         env=environment,
+        input=content,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -223,16 +311,11 @@ def _request_claude_usage(
         check=False,
     )
     if result.returncode != 0:
-        raise ValueError(f"/usageが終了{result.returncode}で失敗した")
-    windows = None
+        raise ValueError(f"Claude Codeの利用枠の取得が終了{result.returncode}で失敗した")
+    events = []
     for line in json_lines.split_lines(result.stdout):
         with contextlib.suppress(json.JSONDecodeError):
             event = json.loads(line)
-            report = event.get("usage_report") if isinstance(event, dict) else None
-            if report is None and isinstance(event, dict) and isinstance(event.get("message"), dict):
-                report = event["message"].get("usage_report")
-            if isinstance(report, dict):
-                windows = usage_refresh.record_claude_report(report, account=identity, contract=contract)
-    if windows is None:
-        raise ValueError("/usageから構造化した利用枠を取得できない")
-    return windows
+            if isinstance(event, dict):
+                events.append(event)
+    return events
