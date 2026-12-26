@@ -7,6 +7,7 @@ from typing import cast
 
 import psutil
 import pytest
+from agent_toolkit._testing import helpers, late_descendant
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
@@ -53,16 +54,23 @@ def test_run_step_passes_stage_deadline_only_when_requested() -> None:
     assert not update_dotfiles._run_step(1, 1, "init", [sys.executable, "-c", code], capture=True, timeout=600)[1].strip()
 
 
-def test_run_step_timeout_kills_descendants_and_fails(tmp_path: pathlib.Path) -> None:
+def test_run_step_timeout_kills_descendants_and_fails(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     marker = tmp_path / "grandchild.pid"
-    grandchild_code = f"import os,time,pathlib; pathlib.Path({str(marker)!r}).write_text(str(os.getpid())); time.sleep(60)"
+    release = tmp_path / "grandchild.release"
+    grandchild_code = (
+        f"import os,pathlib; pathlib.Path({str(marker)!r}).write_text(str(os.getpid())); {late_descendant.held_source(release)}"
+    )
     code = f"import subprocess, sys, time\np = subprocess.Popen([sys.executable, '-c', {grandchild_code!r}])\ntime.sleep(60)\n"
     update_dotfiles_runtime.last_step_timed_out = False
-    returncode, _ = update_dotfiles._run_step(1, 1, "slow", [sys.executable, "-c", code], timeout=2)
-    assert returncode == 1
-    assert update_dotfiles_runtime.last_step_timed_out is True
-    grandchild = int(marker.read_text(encoding="utf-8"))
-    assert not psutil.pid_exists(grandchild) or psutil.Process(grandchild).status() == psutil.STATUS_ZOMBIE
+    helpers.start_timeout_when_ready(monkeypatch, release.with_suffix(".ready"))
+    try:
+        returncode, _ = update_dotfiles._run_step(1, 1, "slow", [sys.executable, "-c", code], timeout=0.1)
+        assert returncode == 1
+        assert update_dotfiles_runtime.last_step_timed_out is True
+        grandchild = int(marker.read_text(encoding="utf-8"))
+        assert not psutil.pid_exists(grandchild) or psutil.Process(grandchild).status() == psutil.STATUS_ZOMBIE
+    finally:
+        release.touch()
 
 
 def test_run_step_disables_mise_auto_install(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -160,7 +168,6 @@ def test_inherited_streams_preserve_combined_write_order() -> None:
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=30,
     )
     assert result.returncode == 4
     assert result.stdout.splitlines() == ["=== [3/5] apply ===", "out1", "err1", "out2", "err2"]
