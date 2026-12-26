@@ -79,11 +79,11 @@ def load_config() -> dict[str, str]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError, OSError:
+        if not isinstance(data, dict):
+            return {}
+        return local_setting_strings(_revealed_secrets(_with_current_names(data)))
+    except OSError, ValueError:
         return {}
-    if not isinstance(data, dict):
-        return {}
-    return local_setting_strings(_revealed_secrets(_with_current_names(data)))
 
 
 def check_renamed(key: str) -> None:
@@ -186,6 +186,8 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
             except TypeError, ValueError:
                 del data[key]
         for key, value in data.items():
+            if key in MODEL_DEFAULTS:
+                continue
             if not isinstance(value, str):
                 raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
             if key == "repositories":
@@ -250,11 +252,7 @@ def config_env_name(key: str) -> str:
 
 
 def config_environment_variable_names() -> tuple[str, ...]:
-    return tuple(
-        config_env_name(key)
-        for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
-        if key not in (*env_values.GEMINI_KEYS, "ops_sources", "private_terms")
-    )
+    return tuple(config_env_name(key) for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS) if key not in SAVED_ONLY_KEYS)
 
 
 def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:

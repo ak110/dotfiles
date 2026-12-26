@@ -89,7 +89,6 @@ class _Setting(TypedDict):
     source: str
     pinned: NotRequired[bool]
     shared: bool
-    shared_sync: bool
     description: str
     environment: NotRequired[bool]
     storage: NotRequired[str]
@@ -166,7 +165,6 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "source": source,
             **({"pinned": _pinned(key, local, shared)} if config_defaults.follows_default(key) else {}),
             "shared": shared_key,
-            "shared_sync": shared_key and shared_sync,
             "description": description,
             **(
                 {

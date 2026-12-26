@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import pathlib
 import sys
@@ -109,19 +110,17 @@ _ACCOUNT_REPAIR = "対象のキーとアカウントの指定を直して再実�
 
 def save_mutable_settings(updates: dict[str, str]) -> bool:
     key = _config_settings.PROCESS_LOOP_SERVICE_SETTING
-    if key in updates:
-        _config_settings.validate_mutable_setting(key, updates[key])
-        with _loop_service.saving(_config_settings.normalize_setting(key, updates[key])) as restore:
-            try:
-                changed = _save_mutable_settings(updates)
-            except BaseException as error:
-                _loop_service.undo(restore, error)
-                raise
-    elif updates.get(auth_store.SETTING) == "true":
-        with auth_store.enabling():
+    with auth_store.enabling() if updates.get(auth_store.SETTING) == "true" else contextlib.nullcontext():
+        if key in updates:
+            _config_settings.validate_mutable_setting(key, updates[key])
+            with _loop_service.saving(_config_settings.normalize_setting(key, updates[key])) as restore:
+                try:
+                    changed = _save_mutable_settings(updates)
+                except BaseException as error:
+                    _loop_service.undo(restore, error)
+                    raise
+        else:
             changed = _save_mutable_settings(updates)
-    else:
-        changed = _save_mutable_settings(updates)
     if claude_code_mode.SETTING in updates:
         claude_code_mode.sync_user_settings()
     return changed
