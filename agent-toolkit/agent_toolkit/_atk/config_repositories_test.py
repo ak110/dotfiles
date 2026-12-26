@@ -31,6 +31,29 @@ def test_unknown_user_home_is_refused_with_a_reason(tmp_path: pathlib.Path, caps
         assert f"ユーザーがこのホストにいない: {unknown}" in capsys.readouterr().err
 
 
+def test_adding_a_missing_local_path_is_refused_without_registering(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    missing = str(tmp_path / "missing")
+    for value in (missing, "./missing", "~/missing-repository-for-test"):
+        assert _main(tmp_path, "config", "repos", "add", value, "--edit", "awi") == 2
+        assert "repoに指定したパスが存在しない" in capsys.readouterr().err
+        with pytest.raises(ValueError, match="パスが存在しない"):
+            config_screen.update_settings({"action": "repo", "operation": "add", "repo": value, "edit": "awi"})
+    assert config_settings.repository_settings(check_paths=False) == {}
+
+
+def test_registration_whose_path_disappeared_can_be_changed_and_removed(tmp_path: pathlib.Path) -> None:
+    repository = git.init_repository(tmp_path / "repo", commit_message="初期履歴")
+    assert _main(tmp_path, "config", "repos", "add", str(repository), "--edit", "awi") == 0
+    repository.rename(tmp_path / "moved")
+    assert _main(tmp_path, "config", "repos", "set", str(repository), "--edit", "deny") == 0
+    assert config_settings.repository_settings(check_paths=False)[str(repository)]["edit"] == "deny"
+    assert _main(tmp_path, "config", "repos", "remove", str(repository)) == 0
+    assert config_settings.repository_settings(check_paths=False) == {}
+
+
 def test_repository_cli_round_trip(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     repo_id = "example.test/team/repo"
     assert _main(tmp_path, "config", "repos", "add", "git@example.test:team/repo.git", "--edit", "awi") == 0

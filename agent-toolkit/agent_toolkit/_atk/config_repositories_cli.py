@@ -18,6 +18,7 @@ from agent_toolkit._atk import (
     publisher,
 )
 from agent_toolkit._atk.environment import is_human_terminal
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 
@@ -94,6 +95,11 @@ def update_repositories(
     exists = repo_id in repositories
     if args.repos_subcommand == "add" and exists:
         raise ValueError(Check.MISTAKE.explain(f"登録済み: {repo_id}。`atk config repos set`で属性を変更する"))
+    if args.repos_subcommand == "add" and located is None and pathlib.Path(repo_id).is_absolute():
+        raise ActionableError(
+            Check.MISTAKE.explain(f"repoに指定したパスが存在しない: {repo_id}"),
+            next_action="実在するGit作業ツリーのパスか、リポジトリのURLを指定する",
+        )
     if args.repos_subcommand != "add" and not exists:
         raise ValueError(Check.MISTAKE.explain(f"未登録: {repo_id}。現在の登録: {', '.join(repositories) or 'なし'}"))
     if (destination := getattr(args, "publisher", None)) is not None:
