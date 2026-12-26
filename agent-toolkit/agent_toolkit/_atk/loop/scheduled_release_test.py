@@ -2,6 +2,7 @@ import json
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -99,6 +100,41 @@ class _Submitted:
         path.parent.mkdir(exist_ok=True)
         path.write_text("{}", encoding="utf-8")
         return self.launch
+
+
+def test_timed_out_command_is_recorded_and_retried(tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del repo
+    run, late = schedule.git.run, True
+
+    def timed_out(args: list[str], **kwargs: Any) -> Any:
+        if late:
+            raise subprocess.TimeoutExpired(["git", *args], 10)
+        return run(args, **kwargs)
+
+    monkeypatch.setattr(schedule.git, "run", timed_out)
+    ops = _Submitted(tmp_path, supervisor_records.Launch("started", "publication"))
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
+    [row] = _rows(tmp_path)
+    assert "TimeoutExpired" in str(row["status"]) and row["retry"] == _NOW + 60 and not ops.keys
+
+    late = False
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 61)
+    assert len(ops.keys) == 1
+
+
+def test_timeout_while_checking_the_result_keeps_the_backoff(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del repo
+    ops = _Submitted(tmp_path, supervisor_records.Launch("started", "publication"))
+    operations = Mock(start=ops.start)
+    schedule.advance(tmp_path, operations, "owner", _NOW)
+    operations.info.return_value = supervisor_records.SessionInfo("completed")
+    monkeypatch.setattr(schedule, "verdict", Mock(side_effect=subprocess.TimeoutExpired(["git"], 10)))
+    schedule.advance(tmp_path, operations, "owner", _NOW + 61)
+    [row] = _rows(tmp_path)
+    assert row["failures"] == 1 and row["retry"] == _NOW + 61 + 120
+    assert "結果の記録不備を確認" in str(row["status"])
 
 
 def test_repeated_launch_failures_back_off_then_stop_with_the_reason(tmp_path: Path, repo: Path) -> None:
