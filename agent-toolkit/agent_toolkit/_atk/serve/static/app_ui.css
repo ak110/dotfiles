@@ -251,8 +251,12 @@
     .ui-disclosure-row > summary > .ui-disclosure-row-line { padding-inline-start: calc(var(--space-3) + var(--disclosure-mark-size)); }
     .ui-disclosure-row-body { padding-inline-start: var(--space-2); }
   }
-  /* ラベルの列と値の列の格子。列の幅は使う側が決める。 pyfltr: allow-comment(判断の理由) */
+  /* ラベルの列と値の列の格子。列の幅は使う側が決める。狭い幅ではラベルを欄の上に積むため、組（ui-field）どうしを組の中より広く離す。
+     pyfltr: allow-comment(判断の理由) */
   .ui-field-grid { display: grid; gap: var(--space-2) var(--space-3); align-items: baseline; }
+  @media (width <= 48rem) {
+    .ui-field-grid { row-gap: var(--space-3); }
+  }
   /* 区画の中で小見出しを持つまとまり。前の内容から離し、小見出しを中身に付ける。 pyfltr: allow-comment(判断の理由) */
   .ui-subsection { margin-block-start: var(--space-4); }
   .ui-subsection > :is(h3, h4, h5) { margin-block: 0 var(--space-2); }

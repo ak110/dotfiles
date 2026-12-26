@@ -219,7 +219,7 @@ export async function saveEntry() {
   if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
   const sent = sentFromDetail();
   const content = byId('edit-content').value;
-  setFieldError(byId('edit-content'), byId('edit-content-error'), content.trim() ? '' : 'ファイル全体を入力してください。');
+  setFieldError(byId('edit-content'), byId('edit-content-error'), content.trim() ? '' : '全文を入力してください。');
   if (firstInvalid([byId('edit-content')])) return;
   const key = entryKey(wiState.currentEntry);
   const path = `/api/entries/${encodeURIComponent(wiState.currentEntry.filename)}`;
