@@ -470,9 +470,13 @@ class RequestHandler:
 
     async def _effort(self, message_id: int, body: Mapping[str, Any]) -> None:
         try:
-            deadline = time.monotonic() + body["deadline"] - time.time()
-            if deadline <= time.monotonic():
-                raise ValueError("変更を頼んだ側の待つ時間が過ぎたため、変えていない")
+            deadline = await _effort_deadline(body)
+
+            def check_deadline() -> None:
+                if deadline <= time.monotonic() or "deadline_file" in body and not pathlib.Path(body["deadline_file"]).exists():
+                    raise ValueError("変更を頼んだ側の待つ時間が過ぎたため、変えていない")
+
+            check_deadline()
             self._restore()
             assert self.conv_id is not None
             session = self.session or self.manager.expired_sessions[self.conv_id]
@@ -480,10 +484,12 @@ class RequestHandler:
             actor = self.conv_id if body["actor"] == self.agent_id else body["actor"]
             if isinstance(session, SessionState):
                 async with session.turn_control_lock:
+                    check_deadline()
                     response = await effort_control.change(
                         session, body["direction"], actor, levels, self.manager._apply_effort, deadline
                     )
             else:
+                check_deadline()
                 resume, response = effort_control.change_ended(session, body["direction"], actor, levels)
                 self.manager.expired_sessions[self.conv_id] = resume
                 row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
@@ -515,3 +521,18 @@ class RequestHandler:
     def _recorded(self, message_id: int) -> bool | None:
         assert self.conv_id is not None
         return conversation_inputs.recorded(json.loads(self.agent["row"])["engine"], self.conv_id, message_id)
+
+
+async def _effort_deadline(body: Mapping[str, Any]) -> float:
+    if "deadline_file" not in body:
+        return time.monotonic() + body["deadline"] - time.time()
+    path = pathlib.Path(body["deadline_file"])
+    async with asyncio.timeout(30):
+        while path.parent.exists():
+            try:
+                expires = float(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                await asyncio.sleep(0.05)
+            else:
+                return time.monotonic() + expires - time.time()
+    return 0.0
