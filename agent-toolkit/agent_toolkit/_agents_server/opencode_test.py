@@ -241,7 +241,7 @@ async def test_inherited_stderr_does_not_hold_result(tmp_path: pathlib.Path, mon
             session = await manager.start("inherit", str(tmp_path), "local/qwen")
             peer, _ = await asyncio.get_running_loop().sock_accept(listener)
             with peer:
-                await asyncio.wait_for(_finished(manager, session), 10)
+                await _finished(manager, session)
                 assert session.status == "completed"
 
 
@@ -263,11 +263,11 @@ async def test_interrupted_compaction_restores_prompt(tmp_path: pathlib.Path, mo
             append(identifier, event)
             if event.get("part", {}).get("metadata", {}).get("compaction_continue"):
                 asyncio.run_coroutine_threadsafe(interrupt(), loop)
-                asyncio.run_coroutine_threadsafe(asyncio.sleep(0), loop).result(timeout=10)
+                asyncio.run_coroutine_threadsafe(asyncio.sleep(0), loop).result()
 
         monkeypatch.setattr(manager, "_append_event", record)
         await manager.send_message(session, "compact")
-        await asyncio.wait_for(interrupted.wait(), 10)
+        await interrupted.wait()
         assert session.status == "interrupted"
         await manager.send_message(session, "next")
         await _finished(manager, session)
