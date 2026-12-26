@@ -9,8 +9,8 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
@@ -245,10 +245,28 @@ async def test_unknown_counts_are_not_shown_before_the_first_list(browser_harnes
     await expect(page.locator("#pagination")).to_be_visible()
     await expect(status).to_have_text("")
     await expect(page.get_by_text("0件")).to_have_count(0)
-    failed = await measured_box(page.locator("#next-page-button"))
+    failed = await _pagination_boxes(page)
     await page.unroute("**/api/entries?*")
     await page.reload()
     await expect(status).to_have_text(re.compile(r"^ページ 1 / 1（全[1-9][0-9]*件）$"))
-    loaded = await measured_box(page.locator("#next-page-button"))
-    assert failed is not None and loaded is not None
-    assert failed["height"] == loaded["height"]
+    loaded = await _pagination_boxes(page)
+    # 上に出る失敗の帯の分だけ、縦の位置は変わる。 pyfltr: allow-comment(判断の理由)
+    assert failed == loaded
+
+
+_PAGINATION_BOXES = """() => {
+  const names = ['pagination', 'previous-page-button', 'next-page-button'];
+  const boxes = names.map(id => document.getElementById(id).getBoundingClientRect());
+  return boxes[0].height ? boxes.map(box => [box.x, box.y - boxes[0].y, box.width, box.height]) : null;
+}"""
+
+
+async def _pagination_boxes(page: playwright.async_api.Page) -> list[list[list[float]]]:
+    """自動のやり直しの間は欄が隠れるため、出ている時に3つの要素を一度に測る。 pyfltr: allow-comment(判断の理由)"""
+    result = []
+    for width, height in ((1280, 800), (320, 640)):
+        async with _at_viewport(page, width, height):
+            boxes = await (await page.wait_for_function(_PAGINATION_BOXES)).json_value()
+            assert boxes[1][1] == boxes[2][1], "前後のボタンは同じ行に並ぶ"
+            result.append(boxes)
+    return result
