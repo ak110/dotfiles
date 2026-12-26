@@ -192,19 +192,31 @@ def _doctor_profile() -> tuple[str, bool]:
     return f"{_section('profile')}\n{body}\n", has_public
 
 
-def _doctor_firewall() -> tuple[str, bool]:
+def _covers(ports: str, port: int) -> bool:
+    for part in ports.split(","):
+        first, _, last = part.strip().partition("-")
+        if first == "Any" or (first.isdecimal() and int(first) <= port <= int(last or first)):
+            return True
+    return False
+
+
+def _doctor_firewall(port: int) -> tuple[str, bool]:
     script = (
         "$r = Get-NetFirewallRule -DisplayName '*media-remote*' -ErrorAction SilentlyContinue; "
         "if ($r) { "
         "$r | ForEach-Object { "
         '[Console]::Out.WriteLine("$($_.DisplayName) [Enabled=$($_.Enabled) Action=$($_.Action) "+'
-        '"Profile=$($_.Profile) Direction=$($_.Direction)]") '
+        '"Profile=$($_.Profile) Direction=$($_.Direction) '
+        "LocalPort=$(($_ | Get-NetFirewallPortFilter).LocalPort -join ',')]\") "
         "} } else { [Console]::Out.WriteLine('NONE') }"
     )
     stdout, _ = _ps(script)
     text = stdout.strip()
-    has_rule = text not in ("", "NONE")
-    body = text if has_rule else "該当するFW規則なし"
+    found = text not in ("", "NONE")
+    has_rule = any(_covers(line.rpartition("LocalPort=")[2].removesuffix("]"), port) for line in text.splitlines())
+    body = text if found else "該当するFW規則なし"
+    if found and not has_rule:
+        body += f"\nポート{port}を許可するFW規則なし"
     return f"{_section('firewall')}\n{body}\n", has_rule
 
 
@@ -225,7 +237,7 @@ def _doctor_recommendations(port: int, listening: bool, has_rule: bool, has_publ
         )
     if not has_rule:
         lines.append(
-            "- FW規則未登録。管理者PowerShellで以下を実行:\n"
+            f"- ポート{port}のFW規則未登録。管理者PowerShellで以下を実行:\n"
             "    New-NetFirewallRule -DisplayName 'dotfiles-media-remote' -Direction Inbound "
             f"-Action Allow -Protocol TCP -LocalPort {port} -Profile Private"
         )
@@ -254,7 +266,7 @@ def _doctor_command(args: argparse.Namespace) -> int:
     sections.append(_doctor_process())
     profile_text, has_public = _doctor_profile()
     sections.append(profile_text)
-    fw_text, has_rule = _doctor_firewall()
+    fw_text, has_rule = _doctor_firewall(args.port)
     sections.append(fw_text)
     sections.append(_doctor_url(args))
     sections.append(_doctor_recommendations(args.port, listening, has_rule, has_public))
