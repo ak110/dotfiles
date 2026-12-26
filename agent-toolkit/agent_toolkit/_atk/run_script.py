@@ -5,6 +5,7 @@ import os
 import pathlib
 import runpy
 import sys
+import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import background_priority
@@ -75,7 +76,15 @@ def _dedicated_process() -> bool:
     return path is not None and pathlib.Path(path).resolve() == PLUGIN_ROOT / "agent_toolkit" / "atk.py"
 
 
+class _ListScripts(argparse.Action):
+    @typing.override
+    def __call__(self, parser: argparse.ArgumentParser, *_args: object, **_kwargs: object) -> typing.NoReturn:
+        print("\n".join(sorted(SCRIPT_PATHS)))
+        parser.exit()
+
+
 def build_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--list", action=_ListScripts, nargs=0, help="登録済みスクリプトの公開名を1行に1つ出力して終える。")
     parser.add_argument(
         "script_name",
         choices=sorted(SCRIPT_PATHS),

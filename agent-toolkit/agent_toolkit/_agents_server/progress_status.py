@@ -30,6 +30,7 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
 from agent_toolkit._atk.loop import lane_presence, runner, selection, surplus
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
+from agent_toolkit._atk.wi.arguments import READ_TARGET_REPO_OPTIONS
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import (
     display_time,
@@ -733,7 +734,11 @@ def _local_queue_lock_details(error: RepoLockTimeoutError) -> tuple[str, dict[st
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはリモートURL。既定は全登録対象")
+    parser.add_argument(
+        *READ_TARGET_REPO_OPTIONS,
+        metavar="REPO",
+        help="照会するリポジトリのローカルパスまたはリモートURL。既定は全登録対象",
+    )
     parser.add_argument("--pull", action="store_true", help="候補の取得前にprivate-notesを同期する")
     parser.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する")
 
