@@ -357,20 +357,22 @@ class ManagerResume(responses.ManagerResponses):
         self, session: SessionState, identifiers: list[str], unobserved: set[str], summary: str
     ) -> bool:
         repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
-        prompt = wrap_delivery_body(
-            (
+        if summary:
+            instruction = (
+                "途中の通知に対応し、残りの子を待ってください。"
+                if session.live_child_session_ids
+                else "結果を確認し、残る工程を続けてください。"
+            )
+        elif identifiers:
+            instruction = (
                 "あなたが起動した子は終了した。\n"
                 f"終了したセッション・スレッド: {', '.join(identifiers)}\n"
-                + (
-                    "残る工程を続けてください。"
-                    if summary
-                    else "各子の結果を受け取り、残る工程を続けて所定の返却形式を返してください。"
-                )
-                if identifiers
-                else "子から通知が届いた。内容を確認して続けてください。"
-                if summary
-                else "直前のターンの返却本文を確認してください。"
+                "各子の結果を受け取り、残る工程を続けて所定の返却形式を返してください。"
             )
+        else:
+            instruction = "直前のターンの返却本文を確認してください。"
+        prompt = wrap_delivery_body(
+            instruction
             + (
                 "\n`atk agents send-message`で自分宛てに送った本文は委譲元へ届いていない。"
                 "送ろうとした内容の全文を最終応答へ書いて返してください。"

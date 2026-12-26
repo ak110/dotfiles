@@ -159,7 +159,11 @@ class RunnerManager(AgentsServerManager):
                 reference, _ = wait_summary.prepare_notices_reference(
                     rows, lambda body: route.body_writer.write("notices", body)
                 )
-                return batch, wait_summary.render(rows, notices_reference=reference)
+                summary = wait_summary.render(rows, notices_reference=reference, for_resume=True)
+                other = sorted(set(identifiers).difference(row["session_id"] for row in rows))
+                if summary and other:
+                    summary += f"別に結果を確認するセッション・スレッド: {', '.join(other)}\n"
+                return batch, summary
 
             batch, summary = await run_file_operation(prepare)
             if session.pending_result is not pending or session.interrupt_requested:

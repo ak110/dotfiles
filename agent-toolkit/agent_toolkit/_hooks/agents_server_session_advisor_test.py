@@ -469,4 +469,5 @@ def test_runner_can_wait_for_all_children_without_starting_wait(monkeypatch: pyt
     monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
     monkeypatch.setenv(agents_db.AGENT_ENV, "a2-parent")
     agent_rows.start(_CHILD, _OWNER, parent_id="a2-parent")
-    assert f"待機中: {_CHILD}" in _stop()
+    for message in (_stop(), advisor.compact_wait_notice(_OWNER)):
+        assert f"待機中: {_CHILD}" in message and message.count(_CHILD) == 1

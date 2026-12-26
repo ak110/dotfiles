@@ -82,6 +82,7 @@ def compact_wait_notice(session_id: str) -> str:
         unread if waited else [],
         [] if waited else unread,
         {child: seconds for child, (_, seconds) in awaiting.items()},
+        auto_resume=_delegated_session.is_delegated(os.environ) and bool(os.environ.get(agents_db.AGENT_ENV)),
     )
 
 
