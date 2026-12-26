@@ -36,12 +36,7 @@ _AGENT_TOOLKIT_SCRIPTS = _REPO_ROOT / "agent-toolkit" / "scripts"
 
 _MARKER = "# PYTHON_ARGCOMPLETE_OK"
 
-_HEADER_PYTOOLS = """\
-# 自動生成ファイル。`scripts/gen_completions.py`を直し、`uv run --frozen python scripts/sync_generated_files.py`で作り直す。
-# 手編集禁止。 pyfltr: allow-comment(連動先)
-"""
-
-_HEADER_ATK = """\
+_HEADER = """\
 # 自動生成ファイル。`scripts/gen_completions.py`を直し、`uv run --frozen python scripts/sync_generated_files.py`で作り直す。
 # 手編集禁止。 pyfltr: allow-comment(連動先)
 """
@@ -88,10 +83,10 @@ def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(description="bash補完ファイルを生成する。").parse_args(argv)
 
     pytools_commands = sorted(_collect_pytools_commands())
-    _write_if_changed(_PYTOOLS_OUTPUT, _render(_HEADER_PYTOOLS, pytools_commands), len(pytools_commands))
+    _write_if_changed(_PYTOOLS_OUTPUT, _render(_HEADER, pytools_commands), len(pytools_commands))
 
     atk_commands = sorted(_collect_agent_toolkit_commands())
-    _write_if_changed(_ATK_OUTPUT, _render(_HEADER_ATK, atk_commands), len(atk_commands))
+    _write_if_changed(_ATK_OUTPUT, _render(_HEADER, atk_commands), len(atk_commands))
     return 0
 
 
