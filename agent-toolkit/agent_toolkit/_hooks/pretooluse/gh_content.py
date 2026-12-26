@@ -206,11 +206,16 @@ def _value_flags(positionals: list[str]) -> set[str]:
     if positionals[0] == "label":
         return {"--description", "-d", "--color", "-c", "--name", "-n"}
     if positionals[0] == "repo":
-        return {
-            "--description",
-            "-d",
-            "--homepage",
-            "-h",
+        common = {"--description", "-d", "--homepage", "-h"}
+        if positionals[1:2] == ["edit"]:
+            return common | {
+                "--add-topic",
+                "--remove-topic",
+                "--default-branch",
+                "--squash-merge-commit-message",
+                "--visibility",
+            }
+        return common | {
             "--gitignore",
             "-g",
             "--license",
@@ -223,11 +228,6 @@ def _value_flags(positionals: list[str]) -> set[str]:
             "-t",
             "--template",
             "-p",
-            "--add-topic",
-            "--remove-topic",
-            "--default-branch",
-            "--squash-merge-commit-message",
-            "--visibility",
         }
     flags |= {"--attach", "-b", "-t"}
     if positionals[1:2] in (["review"], ["merge"], ["comment"]):

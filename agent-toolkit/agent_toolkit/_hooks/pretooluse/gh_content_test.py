@@ -312,6 +312,14 @@ def test_operation_without_unread_public_text_is_silent(command: str, public_pos
     assert gh_content.check_posts(command, str(public_post)) == ("", None)
 
 
+@pytest.mark.parametrize("powershell", [False, True])
+def test_repo_template_takes_a_value_only_on_creation(public_post: Path, powershell: bool) -> None:
+    for command in ("gh repo edit --template --help", "gh repo edit -d Qz --template --help"):
+        assert gh_content.check_posts(command, str(public_post), powershell=powershell) == ("", None)
+    blocked, _ = gh_content.check_posts("gh repo create --template --help -d Qz", str(public_post), powershell=powershell)
+    assert blocked
+
+
 @pytest.mark.parametrize(
     ("command", "blocked", "warned"),
     [
