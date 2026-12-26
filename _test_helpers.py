@@ -380,7 +380,7 @@ def resolve_plugin_reference(value: str, root: pathlib.Path) -> pathlib.Path | N
     return root / plugin / "skills" / rest if "/" in rest else root / plugin / "skills" / rest / "SKILL.md"
 
 
-_SOURCE_SUFFIXES = frozenset({".json", ".md", ".py"})
+_SOURCE_SUFFIXES = frozenset({".json", ".md", ".py", ".ts"})
 
 
 _AUDIT_RECORDS = pathlib.Path("docs/development/audit-records.md")
