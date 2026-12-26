@@ -186,6 +186,8 @@ def _match(root: pathlib.Path) -> tuple[str, dict[str, Policy]]:
         ):
             raise RuntimeError("private-notesのHEADが照合済みのバージョンより古い")
         changes = _git(root, "diff", "--no-renames", "--name-status", previous, head, "--", "20*/*/*.md")
+    except subprocess.TimeoutExpired:
+        raise
     except OSError, ValueError, TypeError, AttributeError, subprocess.CalledProcessError:
         changes = None
     if changes is None or len(changes.splitlines()) > 32:

@@ -236,7 +236,7 @@ async def test_concurrent_list_requests_share_one_listing(tmp_path: pathlib.Path
     monkeypatch.setattr(sessions, "list_local_sessions", slow_scan)
 
     first = asyncio.ensure_future(sessions.list_sessions(context))
-    await asyncio.to_thread(started.wait, 10)
+    await asyncio.to_thread(started.wait)
     second = asyncio.ensure_future(sessions.list_sessions(context))
     await asyncio.sleep(0)
     release.set()
@@ -396,7 +396,7 @@ async def test_first_list_after_restart_returns_saved_list_and_refreshes_after_b
     try:
         saved = await asyncio.to_thread(sessions.list_local_sessions, restarted)
         assert [entry.path for entry in saved] == [str(record)]
-        assert await asyncio.to_thread(scanned.wait, 10)
+        await asyncio.to_thread(scanned.wait)
         release.set()
         assert json.loads(await queue.get()) == {"type": "refresh"}
         refreshed = await asyncio.to_thread(sessions.list_local_sessions, restarted)

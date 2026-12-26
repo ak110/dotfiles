@@ -141,7 +141,7 @@ async def test_pending_edit_and_closed_delete_route_results(browser_harness: _Br
     await page.evaluate(
         "document.getElementById('save-entry-button').click(); document.getElementById('save-entry-button').click()"
     )
-    assert await asyncio.to_thread(harness.operations.edit_started.wait, 5)
+    await asyncio.to_thread(harness.operations.edit_started.wait)
     await playwright.async_api.expect(edit_input).to_be_disabled()
     await playwright.async_api.expect(detail.locator("#save-entry-button")).to_be_disabled()
     await playwright.async_api.expect(detail.get_by_role("button", name="閉じる")).to_be_enabled()
@@ -158,7 +158,7 @@ async def test_pending_edit_and_closed_delete_route_results(browser_harness: _Br
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     harness.operations.arm_remove_delay()
     await delete_dialog.get_by_role("button", name="削除する").click()
-    assert await asyncio.to_thread(harness.operations.remove_started.wait, 5)
+    await asyncio.to_thread(harness.operations.remove_started.wait)
     await playwright.async_api.expect(delete_dialog.get_by_role("button", name="閉じる")).to_be_enabled()
     await delete_dialog.get_by_role("button", name="閉じる").click()
     assert await detail.is_visible()

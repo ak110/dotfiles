@@ -68,7 +68,7 @@ async def _start_settings_read(app: quart.Quart, read: _SlowRead, monkeypatch: p
 async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
     def usage(_host: str) -> dict[str, typing.Any]:
         read.block()
-        return {"error": "偽物"}
+        raise OSError("偽物")
 
     monkeypatch.setattr(usage_routes, "_remote_usage", usage)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: (_HOST,))

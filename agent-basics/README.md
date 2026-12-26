@@ -20,7 +20,7 @@ claude plugin install agent-basics@ak110-dotfiles
 ```
 
 プロジェクトの`.claude/settings.json`で`enabledPlugins`の`agent-basics@ak110-dotfiles`を`true`にする。
-プロジェクト規範では、作成・修正時にwriting-standards、レビュー・指摘採否時にreview-standardsを起動する条件を明示する。
+プロジェクト規範では、作成・修正時にwriting-standards、レビュー時にreview-standards、受けた指摘の採否を決める時にreviewee-standardsを起動する条件を明示する。
 agent-toolkitを導入すると、同じマーケットプレイスのagent-basicsも依存として導入される。
 
 ## Codexへの導入

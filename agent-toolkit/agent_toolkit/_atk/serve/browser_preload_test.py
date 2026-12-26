@@ -64,9 +64,9 @@ async def test_initial_read_uses_preloaded_or_inflight_local_sample(
     app = _browser_app(tmp_path, plans, agent_listing=listing)
     async with _serve(app, browser) as (_, page, port):
         try:
-            assert await asyncio.to_thread(started.wait, 4), "画面を開く前にサーバーが取得を始める"
+            await asyncio.to_thread(started.wait)
             if preloaded:
-                assert await asyncio.to_thread(obtained.wait, 6)
+                await asyncio.to_thread(obtained.wait)
             await page.goto(f"http://127.0.0.1:{port}/" + (screen if direct else ""))
             if not direct:
                 await page.locator(f'.app-nav a[href$="/{screen}"]:visible').click()

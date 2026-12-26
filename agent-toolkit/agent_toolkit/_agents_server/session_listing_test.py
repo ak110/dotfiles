@@ -231,3 +231,36 @@ def test_listing_connects_no_more_when_conversations_pile_up(monkeypatch: pytest
     monkeypatch.setattr(agents_db_reads, "connect", counted)
     session_listing.list_groups(human=True, root_session_id=None, include_terminated=False)
     assert len(connections) == 1
+    connections.clear()
+    released = [_release(index) for index in range(20)]
+    [(_, rows)] = session_listing.with_released([("root", [])])
+    assert sorted(row["session_id"] for row in rows) == released
+    assert len(connections) == 1
+
+
+def _release(index: int) -> str:
+    session_id = f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}"
+    legacy_registry.publish(
+        session_id,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
+        engine="claude",
+        claude_connection="subscription",
+        cwd="/work",
+        turn_seq=1,
+        owner_root_session_id="root",
+    )
+    legacy_registry.release(session_id, reason="retention_expired")
+    return session_id
+
+
+@pytest.mark.parametrize("current", [True, False], ids=["current", "former"])
+def test_released_record_of_an_adopted_agent_is_not_listed_twice(current: bool) -> None:
+    adopted, other = _release(0), _release(1)
+    with agents_db.connect() as connection:
+        _create_agent(connection, "a2-one", root="root", started_at="2026-12-25T00:00:00Z")
+        if current:
+            connection.execute("UPDATE agents SET conv_id=? WHERE id='a2-one'", (adopted,))
+        else:
+            connection.execute("INSERT INTO conversations(conv_id, agent_id) VALUES(?, 'a2-one')", (adopted,))
+    [(_, rows)] = session_listing.with_released([("root", [])])
+    assert [row["session_id"] for row in rows] == [other]

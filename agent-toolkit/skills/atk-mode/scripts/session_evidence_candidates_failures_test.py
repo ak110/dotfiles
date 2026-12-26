@@ -308,3 +308,20 @@ def test_public_bundle_excludes_claude_wait_continuations(tmp_path: pathlib.Path
 def test_powershell_arguments_keep_their_quote_and_path_contract(command: str, expected: list[str] | None) -> None:
     actual = evidence_candidates._powershell_inner_args(["pwsh", "-Command", command])
     assert actual == expected
+
+
+def test_japanese_separator_keeps_the_cause_after_it() -> None:
+    def signature(diagnostic: str) -> str:
+        event = {"tool": "Bash", "exit_code": 2, "text": diagnostic}
+        return evidence_candidates.failure_signature("tool-failure", event)[0]
+
+    assert signature("作成/更新を続行できない。原因は権限不足") != signature("作成/更新を続行できない。原因は空き容量不足")
+    assert signature("ユーザーに/interveneの利用を促す") != signature("ユーザーに/reviewの利用を促す")
+    for first, second in (
+        ("出力は/home/one/a.txt", "出力は/home/two/b.txt"),
+        ("出力は~/a.txt", "出力は~/b.txt"),
+        ("出力は C:\\a.txt", "出力は C:\\b.txt"),
+        ("出力はC:\\a.txt", "出力はC:\\b.txt"),
+        ("open /a.txt failed", "open /b.txt failed"),
+    ):
+        assert signature(first) == signature(second)

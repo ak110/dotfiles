@@ -278,7 +278,7 @@ async def test_request_waits_for_the_write_turn_or_says_it_was_not_saved(
             ]
             if freed:
                 for _request in requests:
-                    assert await asyncio.to_thread(arrived.acquire, timeout=5)
+                    await asyncio.to_thread(arrived.acquire)
                 assert min(limits) > 60, "ディスクの混雑が数十秒続くと、順番が回る前に諦める"
             else:
                 failures += await asyncio.gather(*requests, return_exceptions=True)

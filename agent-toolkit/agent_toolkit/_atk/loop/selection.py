@@ -381,6 +381,7 @@ class _Table:
     waiting_for: list[str]
     following: str
     idle: bool
+    draining: bool
     kept: dict[str, str]
 
 
@@ -482,14 +483,15 @@ def idle_surplus(
     here = observer(directory)
     if not here.lanes_readable or here.supervisor_id is None:
         return []
-    if not _queue(read(directory), snapshots, divisions, directory, here.supervisor_id).idle:
+    queue = _queue(read(directory), snapshots, divisions, directory, here.supervisor_id)
+    if queue.draining:
         return []
-    return [item for item in surplus.find(here.supervisor_id) if item.short]
+    return [item for item in surplus.find(here.supervisor_id, idle=queue.idle) if item.short]
 
 
-def _surplus_lines(supervisor_id: str) -> list[str]:
+def _surplus_lines(supervisor_id: str, *, idle: bool) -> list[str]:
     try:
-        found = surplus.find(supervisor_id)
+        found = surplus.find(supervisor_id, idle=idle)
     except surplus.UNREADABLE as error:
         return [surplus.unreadable(error)]
     if not found:
@@ -539,6 +541,7 @@ def _arrange(
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
         _following(queue, {item.repository.key: item for item in snapshots}),
         queue.idle,
+        queue.draining,
         {
             **dict.fromkeys(held, "先行の終了を待つ"),
             **dict.fromkeys(immediate, "すぐ処置する"),
@@ -619,8 +622,8 @@ def table(
     if undecided:
         lines += ["", f"## {UNDECIDED} {len(undecided)}件（{UNDECIDED_ACTION}）", *sorted(undecided)]
     lines += ["", f"## {found.following}"]
-    if found.idle and here.supervisor_id is not None:
-        lines += _surplus_lines(here.supervisor_id)
+    if not found.draining and here.supervisor_id is not None:
+        lines += _surplus_lines(here.supervisor_id, idle=found.idle)
     if found.immediate:
         replies = {entry[0].name: _reply_guidance(entry) for item in snapshots for entry in item.candidates}
         lines += ["", f"## すぐ処置するもの {len(found.immediate)}件"]

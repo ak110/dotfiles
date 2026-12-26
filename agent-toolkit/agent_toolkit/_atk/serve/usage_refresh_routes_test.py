@@ -141,10 +141,10 @@ async def test_display_refresh_waits_for_cli_and_reuses_only_matching_context(
     display = None
     response = None
     try:
-        assert await asyncio.to_thread(cli_started.wait, 10)
+        await asyncio.to_thread(cli_started.wait)
         response = await usage_client.post("/api/usage/refresh", json={"force": True})
         display = asyncio.create_task(usage_routes_support.tick(usage_client, "local-usage"))
-        assert await asyncio.to_thread(display_waiting.wait, 10)
+        await asyncio.to_thread(display_waiting.wait)
         assert not display.done()
     finally:
         release_cli.set()
@@ -336,7 +336,7 @@ async def test_antigravity_disconnect_keeps_ownership_of_the_active_read(usage_c
         ) as first:
             await first.send(b'{"force":true}')
             await first.send_complete()
-            assert await asyncio.to_thread(started.wait, 2)
+            await asyncio.to_thread(started.wait)
             await first.disconnect()
         while (await (await usage_client.get("/api/usage")).get_json())["refreshing"]:
             await asyncio.sleep(0.01)

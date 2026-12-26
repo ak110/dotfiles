@@ -288,6 +288,11 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     assert not check_plugin_version._pre_push(checkout, args)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"(delete) {'0' * 40} refs/heads/ci-candidate/x {old}\n"))
+    monkeypatch.setattr(
+        check_plugin_version.subprocess, "run", lambda *_args, **_options: pytest.fail("削除だけの送信を照合した")
+    )
+    assert not check_plugin_version._pre_push(checkout, args)
 
 
 def test_starts_without_installed_packages() -> None:

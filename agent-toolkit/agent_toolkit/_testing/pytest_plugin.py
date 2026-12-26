@@ -578,7 +578,8 @@ def _check_lane_targets(config: pytest.Config) -> None:
             raise pytest.UsageError(
                 "画面の試験は、並んだ担当がファイルごと動かすとホストのCPUを使い切るため、手元では直している試験だけを動かします。"
                 f"試験の名前（<ファイル>::<試験>）を{short_pytest.MAX_TARGETS}件まで指定するか、-kで絞ってください。"
-                "ファイル全体は、コミットした後に次のコマンドでCIに動かして確かめます: "
+                "ファイル全体は、実行レビューの後に`atk lane submit`がCIで確かめます。"
+                "レビューの前に結果が要る時だけ、コミットして次のコマンドでCIに動かします: "
                 "uv run --frozen python scripts/ci_candidate.py"
             )
         raise pytest.UsageError(
