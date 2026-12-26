@@ -1,3 +1,4 @@
+import json
 import pathlib
 import subprocess
 import sys
@@ -262,3 +263,28 @@ def test_only_failed_local_check_shows_its_output(
     shown = capfd.readouterr()
     assert "passed-" not in (shown.out + shown.err).partition("merge-queue:")[0]
     assert ("last-out last-err " in shown.out) is fails
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_failed_plugin_check_ends_with_its_reasons(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], *, readable: bool
+) -> None:
+    skill = {"file": "SKILL.md", "errors": [{"path": "frontmatter", "message": "壊れている"}], "warnings": []}
+    manifest = {"file": "plugin.json", "errors": [], "warnings": [{"path": "icon", "message": "足りない"}]}
+    report = json.dumps({"manifest": manifest, "contents": [skill]}).encode()
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        output = (report if readable else b"unknown option") if "--json" in argv else "長い警告\n".encode() * 1000
+        return subprocess.CompletedProcess(argv, 1, output)
+
+    monkeypatch.setattr(verify.subprocess, "run", run)
+    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: [["bash", verify._PLUGIN_CHECK, "a/plugin.json"]])
+
+    assert verify._failed_local_check(tmp_path, "base")
+
+    shown = capfd.readouterr().out[-3000:]
+    reasons = (
+        ["SKILL.md: frontmatter: 壊れている", "plugin.json: icon: 足りない"] if readable else ["--strict --json a/plugin.json"]
+    )
+    assert all(reason in shown for reason in reasons)
+    assert "merge-queue: 手元の検査に落ちた（終了1）" in shown
