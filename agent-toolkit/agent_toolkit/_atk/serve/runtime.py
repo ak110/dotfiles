@@ -364,6 +364,9 @@ def register_lifecycle(
         # systemdがcgroup全体へSIGTERMを送る停止では常駐SSHが同時に終わるため、停止要求の時点で停止を始める。
         # pyfltr: allow-comment(判断の理由)
         await runtime.state.shutdown_requested.wait()
+        await stop_remote_connections()
+
+    async def stop_remote_connections() -> None:
         errors = failures(
             await asyncio.gather(
                 serve_sessions.stop_remote_clients(sessions),
@@ -381,11 +384,16 @@ def register_lifecycle(
     async def stop_all() -> None:
         runtime.state.stop_requested.set()
         background: list[asyncio.Task[typing.Any]] = []
-        if runtime.remote_stop_task is not None:
-            if not runtime.remote_stop_task.done():
+        # 始まった停止を取り消すと、先に終わった監視の失敗が失われるため、その完了を待つ。
+        # pyfltr: allow-comment(判断の理由)
+        if runtime.remote_stop_task is not None and runtime.state.shutdown_requested.is_set():
+            remote_stop = runtime.remote_stop_task
+        else:
+            if runtime.remote_stop_task is not None:
                 runtime.remote_stop_task.cancel()
-            background.append(runtime.remote_stop_task)
-            runtime.remote_stop_task = None
+                background.append(runtime.remote_stop_task)
+            remote_stop = asyncio.create_task(stop_remote_connections())
+        runtime.remote_stop_task = None
         if runtime.background_task is not None:
             runtime.background_task.cancel()
             background.append(runtime.background_task)
@@ -397,9 +405,8 @@ def register_lifecycle(
         previous = asyncio.gather(*background, return_exceptions=True)
         try:
             outcomes = await asyncio.gather(
-                serve_sessions.stop_remote_clients(sessions),
+                remote_stop,
                 serve_sessions.stop_local_watch_async(sessions),
-                serve_plans.stop_remote_watchers(plans),
                 serve_plans.stop_local_watchers_async(plans),
                 remote_reads.stop(app),
                 return_exceptions=True,

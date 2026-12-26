@@ -9,11 +9,13 @@ import threading
 import typing
 
 import pytest
+import quart
 import quart.testing.app
 
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_remote, state, timings, wi_operations
 from agent_toolkit._atk.serve.plans import remote as serve_plan_remote
@@ -143,14 +145,40 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failing", [("sessions",), ("plans",), ("sessions", "plans")], ids="-".join)
+@pytest.mark.parametrize(
+    ("failing", "slow"),
+    [
+        (("sessions",), False),
+        (("plans",), False),
+        (("sessions", "plans"), False),
+        (("sessions",), True),
+        (("plans",), True),
+    ],
+)
 async def test_shutdown_request_releases_both_remote_watches_after_failures(
-    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, failing: tuple[str, ...]
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    failing: tuple[str, ...],
+    slow: bool,
 ) -> None:
+    closing = asyncio.Event()
+    stop_reads = serve_runtime.remote_reads.stop
+
+    async def stop_reads_after_marking(app: quart.Quart) -> None:
+        closing.set()
+        await stop_reads(app)
+
+    monkeypatch.setattr(serve_runtime.remote_reads, "stop", stop_reads_after_marking)
+
     async def watch(error: Exception | None) -> None:
         if error is not None:
             raise error
-        await asyncio.Event().wait()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            if slow:
+                await closing.wait()
 
     def tasks(name: str) -> list[asyncio.Task[None]]:
         errors = [ValueError(f"{name}の一件目"), OSError(f"{name}の二件目")] if name in failing else [None]
@@ -180,12 +208,11 @@ async def test_shutdown_request_releases_both_remote_watches_after_failures(
             )
             await asyncio.sleep(0)
             current_state.request_shutdown()
-            for _ in range(500):
-                if not plans_context.state.remote_tasks and not sessions_context.state.tasks:
-                    break
+            remaining = {"sessions": sessions_context.state.tasks, "plans": plans_context.state.remote_tasks}
+            while any(remaining[name] for name in (failing if slow else remaining)):
                 await asyncio.sleep(0.01)
-            assert not sessions_context.state.tasks and not sessions_context.state.clients
-            assert not plans_context.state.remote_tasks and not plans_context.state.remote_watchers
+            assert any(remaining.values()) is slow
+        assert not sessions_context.state.clients and not plans_context.state.remote_watchers
 
     def messages(error: BaseException) -> list[str]:
         if isinstance(error, BaseExceptionGroup):
