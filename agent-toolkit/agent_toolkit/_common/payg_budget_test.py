@@ -12,6 +12,7 @@ import typing
 import pytest
 
 from agent_toolkit._common import (
+    agy_usage_models,
     payg_budget,
     payg_ledgers,
     payg_spending,
@@ -284,15 +285,27 @@ def test_gemini_models_rereads_only_changed_files_even_after_restart(
     assert payg_budget.gemini_models() == expected
 
     read: list[str] = []
-    read_record = payg_ledgers.read_record
-    monkeypatch.setattr(payg_ledgers, "read_record", lambda path: read.append(path.stem) or read_record(path))
+    read_record = agy_usage_models.read_record
+    monkeypatch.setattr(agy_usage_models, "read_record", lambda path: read.append(path.stem) or read_record(path))
     assert payg_budget.gemini_models() == expected
     assert read == [], "残した結果を使わず、変わらない記録を読み直した"
+
+    with monkeypatch.context() as unpriced:
+        unpriced.setattr(payg_ledgers.model_pricing, "MODEL_PRICES", {"gemini-helium": {}})
+        assert payg_budget.gemini_models()[0] == frozenset(), "残した結果にも、今の単価の表を当てる"
+    assert read == []
 
     with (tmp_path / "priced.jsonl").open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({**_RESPONSE, "usage": {}}) + "\n")
     assert payg_budget.gemini_models()[1] == "agyの記録に、使用量か単価を読めない応答があります。"
     assert read == ["priced"]
+
+
+def test_only_the_parsing_modules_decide_whether_the_kept_result_is_used() -> None:
+    source = pathlib.Path(agy_usage_models.__file__).read_text(encoding="utf-8")
+    assert [line for line in source.splitlines() if "agent_toolkit" in line] == [
+        "from agent_toolkit._common import agy_records, record_rows"
+    ]
 
 
 def test_a_record_that_failed_to_open_once_is_read_again(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

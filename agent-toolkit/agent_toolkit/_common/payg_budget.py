@@ -280,10 +280,10 @@ def gemini_models() -> tuple[frozenset[str], str]:
     try:
         sessions = {path: session_id for session_id, path in session_record_paths.payg_record_paths("gemini")}
         for path, models in payg_ledgers.gemini_record_models(list(sessions)).items():
-            if models.names is None:
+            if models is None:
                 unreadable = True
-            elif models.names:
-                measured.update(models.names)
+            elif models:
+                measured.update(models)
                 recorded.add(sessions[path])
         if payg_spending.default().ended_sessions("gemini") - recorded:
             return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"

@@ -4,23 +4,15 @@ import contextlib
 import datetime
 import pathlib
 import time
+from collections.abc import Iterable
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import agy_records, record_operations, record_rows, session_record_paths
+from agent_toolkit._common import agy_records, agy_usage_models, record_operations, record_rows, session_record_paths
+from agent_toolkit._common.agy_usage_models import read_record
 lazy from agent_toolkit._common import derived_index, model_pricing, session_cost, state_paths
 
 _CODE_CHARS = 16
 _UNUSED_SECONDS = 24 * 3600.0
-
-
-def read_record(path: pathlib.Path) -> tuple[list[dict[str, Any]], bool]:
-    skipped: list[record_rows.Skipped] = []
-    try:
-        with path.open("rb") as stream:
-            entries = [row.entry for row in record_rows.rows(stream, skipped=skipped)]
-    except OSError:
-        return [], False
-    return entries, not record_rows.lost(skipped)
 
 
 class Charges(NamedTuple):
@@ -109,29 +101,29 @@ def _listed(paths: list[pathlib.Path]) -> list[tuple[str, pathlib.Path, list[int
     return listed
 
 
-class RecordModels(NamedTuple):
-    names: list[str] | None
-
-
-def gemini_record_models(paths: list[pathlib.Path]) -> dict[pathlib.Path, RecordModels]:
+def gemini_record_models(paths: list[pathlib.Path]) -> dict[pathlib.Path, set[str] | None]:
     """`atk serve`は更新のたびに再起動し、設定画面は表示のたびに全件を照会するため、解析の結果をファイルに残す。
+    解析に関係しない変更で捨てないよう、単価を当てる前の名前を残し、解析のモジュールだけで有効性を決める。
     pyfltr: allow-comment(判断の理由)
     """
     directory = state_paths.state_dir() / "payg-budget"
-    code = derived_index.code_version(__name__)
+    code = derived_index.code_version(agy_usage_models.__name__)
     kind = "models-gemini"
     index = directory / f"{kind}-{code[:_CODE_CHARS]}.json"
     _discard_unused(directory, kind, kind, index)
-
-    def derive(_key: str, path: pathlib.Path) -> RecordModels | None:
-        entries, complete = read_record(path)
-        if not complete:
-            return RecordModels([]) if entries else None
-        models = gemini_usage_models(entries)
-        return RecordModels(None if models is None else sorted(models))
-
-    values = derived_index.refreshed(index, code, _listed(paths), derive, list, lambda fields: RecordModels(*fields))
-    return {path: values[str(path)] for path in paths if str(path) in values}
+    values = derived_index.refreshed(
+        index,
+        code,
+        _listed(paths),
+        lambda _key, path: agy_usage_models.record_models(path),
+        list,
+        lambda fields: agy_usage_models.RecordModels(*fields),
+    )
+    return {
+        path: None if (names := values[str(path)].names) is None else _priced_names(names)
+        for path in paths
+        if str(path) in values
+    }
 
 
 def _decode_charges(fields: list[Any]) -> Charges:
@@ -177,28 +169,10 @@ def valid_usage(engine: str, entry: dict[str, Any]) -> bool:
 
 
 def gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
-    models: set[str] = set()
-    for entry in entries:
-        body = entry.get("step_update", entry)
-        if not isinstance(body, dict) or body.get("type", body.get("step_type")) not in ("agent_response", "PLANNER_RESPONSE"):
-            continue
-        model = agy_records.response_model(entry)
-        stamp = agy_records.recorded_at(entry)
-        usage = body.get("usage", body)
-        if (
-            model is None
-            or not model.startswith("gemini-")
-            or (name := model_pricing.priced_name(model, model_pricing.MODEL_PRICES)) is None
-            or not isinstance(usage, dict)
-            or not all(type(usage.get(key)) is int and usage[key] >= 0 for key in ("input_tokens", "output_tokens"))
-            or type(usage.get("cache_read_tokens", 0)) is not int
-            or usage.get("cache_read_tokens", 0) < 0
-            or not isinstance(stamp, str)
-        ):
-            return None
-        try:
-            datetime.datetime.fromisoformat(stamp)
-        except ValueError:
-            return None
-        models.add(name)
-    return models
+    models = agy_usage_models.usage_models(entries)
+    return None if models is None else _priced_names(models)
+
+
+def _priced_names(models: Iterable[str]) -> set[str] | None:
+    names = {model_pricing.priced_name(model, model_pricing.MODEL_PRICES) for model in models}
+    return None if None in names else {name for name in names if name is not None}
