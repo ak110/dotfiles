@@ -1,19 +1,23 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import time
+import typing
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._agents_server import commands
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import worktree_usage as _lane_activity
-from agent_toolkit._common import session_layout, session_registry, state_paths
+from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository, legacy_registry
@@ -203,11 +207,15 @@ def test_lane_preserves_session_when_running_or_owner_unresponsive(
         cwd=record["worktree"],
         processes=(owner,),
     )
-    monkeypatch.setattr(_lane_activity, "get_wait_timeout", lambda _bucket: 0.02)
+    monkeypatch.setattr(_lane_activity, "_RELEASE_WAIT_SECONDS", 0.02)
     code, held, _stderr = _invoke(capsys, "delete")
     assert code == 1
     reason = held["retained"][0]["reason"]
-    assert "held-session" in reason and "stop" in reason and "lane delete" in reason
+    command = "atk agents stop held-session" if terminal else "atk agents kill held-session --stop"
+    assert f"`{command}`" in reason and "`atk lane delete`" in reason
+    parser = argparse.ArgumentParser()
+    commands.build_parser(parser)
+    assert parser.parse_args(command.split()[2:]).agents_subcommand == command.split()[2]
     if not terminal:
         assert reason.index("自然終了") < reason.index("atk agents wait") < reason.index("stop") < reason.index("lane delete")
         assert session_registry.resolve("held-session").state is session_registry.Resolution.RUNNING
@@ -257,7 +265,7 @@ def test_lane_skips_owner_release_only_for_exited_and_collected_session(
             (session_layout.published_markers_directory(results, "reviewer") / f"2-{'0' * 64}").touch()
             if condition == "uncollected":
                 (results / "reviewer.json").write_text('{"status":"completed","turn_seq":2}', encoding="utf-8")
-            monkeypatch.setattr(_lane_activity, "get_wait_timeout", lambda _bucket: 0.02)
+            monkeypatch.setattr(_lane_activity, "_RELEASE_WAIT_SECONDS", 0.02)
 
             activity = lane._worktree_activity(worktree)
         finally:
@@ -293,10 +301,13 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
             processes=(owner,),
         )
 
-    def unexpected_wait(_bucket: str) -> float:
-        pytest.fail("自動終了が終了資源の解放待機へ進んだ")
+    original_request = session_release.request_release
 
-    monkeypatch.setattr(_lane_activity, "get_wait_timeout", unexpected_wait)
+    def immediate(*args: typing.Any, deadline: float, **kwargs: typing.Any) -> str | None:
+        assert deadline <= time.monotonic(), "自動終了が終了資源の解放待機へ進んだ"
+        return original_request(*args, deadline=deadline, **kwargs)
+
+    monkeypatch.setattr(session_release, "request_release", immediate)
     with held_registry_lock("unresponsive-0"):
         monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
         with pytest.raises(SystemExit) as ended:
@@ -498,25 +509,6 @@ def test_process_activity_resolves_registered_roots_once_per_scan(
     assert len(preparations) == 1
 
 
-@pytest.mark.parametrize(
-    ("environment", "expected_timeout"),
-    [
-        ({"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"}, 1740.0),
-        ({"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 240.0),
-    ],
-    ids=["main", "delegated"],
-)
-def test_release_deadline_keeps_delegated_cap(
-    monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], expected_timeout: float
-) -> None:
-    for name in ("CLAUDECODE", "AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "FORCE_PROMPT_CACHING_5M"):
-        monkeypatch.delenv(name, raising=False)
-    for name, value in environment.items():
-        monkeypatch.setenv(name, value)
-
-    assert lane.get_wait_timeout("main") == expected_timeout
-
-
 @pytest.mark.parametrize("entrypoint", ["delete", "cli", "residual"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -532,7 +524,7 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
     settle(record)
-    monkeypatch.setattr(_lane_activity, "get_wait_timeout", lambda _bucket: 5.0)
+    monkeypatch.setattr(_lane_activity, "_RELEASE_WAIT_SECONDS", 5.0)
     async with retained_executor(
         pathlib.Path(record["worktree"]),
         dict(os.environ),

@@ -20,7 +20,6 @@ from agent_toolkit._common import (
     state_paths,
 )
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
 lazy from agent_toolkit._atk import claude_bash_wrapper
@@ -228,7 +227,8 @@ class LeftoverDelegate:
         sessions = f"（完了の登録: session_id={','.join(self.session_ids)}）" if self.session_ids else ""
         return (
             f"pid={self.process.pid}は終了済みの委譲先{sessions}だけが使った作業ツリーに残った"
-            f"管理サービス（pid={self.service_pid}）の子のCLIで、所有が別の管理サービスへ移っていればagents_serverのstopでは止まらない。"
+            f"管理サービス（pid={self.service_pid}）の子のCLIで、"
+            "所有が別の管理サービスへ移っていれば`atk agents stop`では止まらない。"
             "`atk lane delete`はこのCLIを止めてから回収する"
         )
 
@@ -494,12 +494,13 @@ def worktree_activity(
         info = resolution.resume_info
         if info is None or not info.cwd or git_worktrees.owning_resolved_worktree(pathlib.Path(info.cwd), resolved) != target:
             continue
-        instruction = f"agents_serverのstopへsession_id={path.stem}を渡し、同じlane deleteを再実行する"
+        retry = "同じ`atk lane delete`を再実行する"
+        instruction = f"`atk agents stop {path.stem}`で破棄し、{retry}"
         if resolution.phase in session_registry.ACTIVE_PHASES:
             return (
                 f"担当の終了を確認できない: session_id={path.stem}。"
                 "自然終了を確認し、atk agents waitで結果を回収して再開する予定が無ければ、"
-                f"{instruction}"
+                f"`atk agents kill {path.stem} --stop`で止めて破棄し、{retry}"
             )
         if agents_db.is_agent_id(path.stem):
             continue
@@ -516,7 +517,7 @@ def worktree_activity(
                     return f"session_id={path.stem}: {reason}"
                 continue
             if deadline is None:
-                deadline = time.monotonic() + (min(get_wait_timeout("main"), _RELEASE_WAIT_SECONDS) if wait_release else 0)
+                deadline = time.monotonic() + (_RELEASE_WAIT_SECONDS if wait_release else 0)
             reason = session_release.request_release(
                 path.stem, worktree, deadline=deadline, worktree_paths=tuple(entry.path for entry in entries)
             )
@@ -546,8 +547,8 @@ def worktree_activity(
             else None
         )
     if activity and released:
-        identifiers = ",".join(released)
-        return f"{activity}。session_id={identifiers}。agents_serverのstopへ各session_idを渡し、同じlane deleteを再実行する"
+        commands = "、".join(f"`atk agents stop {session_id}`" for session_id in released)
+        return f"{activity}。{commands}で破棄し、同じ`atk lane delete`を再実行する"
     return activity
 
 

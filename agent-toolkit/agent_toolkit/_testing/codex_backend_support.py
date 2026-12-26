@@ -243,7 +243,6 @@ def _create_integrated_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> pathlib.Path:
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
-    monkeypatch.setattr(lane, "get_wait_timeout", lambda _bucket: 5.0)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     code, record, stderr = _invoke_lane(capsys, *_create_args(repo))
     assert code == 0, stderr
