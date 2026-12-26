@@ -95,6 +95,17 @@ class ReclaimError(RuntimeError):
         self.residual = residual + [f"生成の停止を確認できない: {reason}" for reason in self.unresolved]
         return self.residual
 
+    def only_waits_in_kernel(self) -> bool:
+        """残るものが全て、強制終了を受けて消えるのを待つだけなら真。
+        多スレッドの対象では、代表のスレッドがゾンビになった後もほかのスレッドがカーネル内の待ちで残る。
+        pyfltr: allow-comment(外部制約)
+        """
+        return (
+            bool(self.processes)
+            and not self.unresolved
+            and all(not _holds_resources(process) or _killed_in_kernel(process) for process in self.processes)
+        )
+
     def _child_pid(self) -> int | None:
         return None if self.child is None else self.child.pid
 
