@@ -204,8 +204,8 @@ jobs:
         run: uv run --frozen python scripts/interleaving_checks.py run --full "$NAME"
 
   rust-audit:
-    # cargo-auditの導入はソースからのビルドでCリンカーを要し、pyfltrイメージには含まれない。
-    # ci-rust-lintと同じく、コンテナーを使わずホストのランナーでmiseのRustを使う。
+    # cargo-auditは、mise.lockがバージョンとチェックサムを固定した配布バイナリを、mise-actionが導入してキャッシュする。
+    # Rustはpyfltrイメージに含まれないため、ci-rust-lintと同じく、ホストのランナーでmiseのRustを使う。
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Rustの検出はCode Scanningへ送らず、ジョブの失敗とログに残すため書き込み権限は要らない。
@@ -221,9 +221,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-
-      - name: Rust監査ツールの導入
-        run: mise exec -- cargo install --locked --no-default-features cargo-audit
 
       - name: Rust依存の監査
         run: |
