@@ -281,39 +281,50 @@ function saveRows(rows) {
   updateUnsaved();
 }
 
+function showActions(output, {running, operation, failures}) {
+  const failure = [...new Set(failures.values())].join(" ");
+  output.setAttribute("role", failure ? "alert" : "status");
+  output.classList.toggle("settings-long-result", Boolean(failure));
+  output.replaceChildren(...[failure, running ? progressText(`${operation}中`) : ""].filter(Boolean).flatMap(part => [" ", part]).slice(1));
+}
+
 async function runAction(host, payload, output, operation = "保存") {
   const field = focusedField(output.closest(".settings-add-repository"));
-  const running = runningActions.get(output) ?? 0;
-  if (!running || output.getAttribute("role") !== "alert") {
-    returnResult(output);
-    output.setAttribute("role", "status");
-    output.replaceChildren(progressText(`${operation}中`));
-  }
-  runningActions.set(output, running + 1);
+  const pending = runningActions.get(output);
+  const actions = pending?.unsettled ? pending : {running: 0, unsettled: 0, failures: new Map()};
+  runningActions.set(output, actions);
+  const forgetFailures = () => payload.action === "temporary-clear" ? actions.failures.clear() : actions.failures.delete(payload.key);
+  forgetFailures();
+  actions.running++;
+  actions.unsettled++;
+  actions.operation = operation;
+  if (!actions.failures.size) returnResult(output);
+  showActions(output, actions);
   return enqueue(host, async () => {
     let result;
     try {
       result = await send(host, payload, operation);
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      // 前の操作の失敗の理由と、後の操作の処理中の表示を、この操作の成功の文で消さない。 pyfltr: allow-comment(判断の理由)
-      if (output.getAttribute("role") !== "alert" && runningActions.get(output) === 1) {
-        output.textContent = `${operation}しました。` + (result.warning ?? "");
-        output.classList.toggle("settings-long-result", Boolean(result.warning));
-      }
+      forgetFailures();
     } catch (error) {
-      const earlier = output.getAttribute("role") === "alert" ? output.textContent : "";
-      output.classList.add("settings-long-result");
-      output.setAttribute("role", "alert");
-      output.textContent = earlier && earlier !== error.message ? `${earlier} ${error.message}` : error.message;
-      if (field) showResultIn(output, field);
-    } finally {
-      runningActions.set(output, runningActions.get(output) - 1);
+      actions.failures.set(payload.key, error.message);
+    }
+    actions.running--;
+    showActions(output, actions);
+    if (!result && field) showResultIn(output, field);
+    if (result && !actions.running && !actions.failures.size) {
+      output.textContent = `${operation}しました。` + (result.warning ?? "");
+      output.classList.toggle("settings-long-result", Boolean(result.warning));
     }
     const form = output.closest(".settings-temporary-form");
     if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {
       output.parentElement.scrollIntoView({block: "nearest"});
     }
-    await reloadSaved([host], payload, result);
+    try {
+      await reloadSaved([host], payload, result);
+    } finally {
+      actions.unsettled--;
+    }
     return Boolean(result);
   });
 }

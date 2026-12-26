@@ -559,19 +559,23 @@ async def test_consecutive_temporary_removals_show_every_failure(
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("pressed", ["other", "failed", "other-while-reloading"])
 async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failure(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, pressed: str
 ) -> None:
     keys = ["claude_code_mode", "codex_payg_weekly_budget_usd", "claude_payg_weekly_budget_usd"]
     for key, value in zip(keys, [config_settings.MUTABLE_KEY_DEFAULTS[keys[0]], "5", "5"], strict=True):
         config_usage.update_temporary(key, value, None)
     page = screen_harness.page
     expect = playwright.async_api.expect
-    first, second = asyncio.Event(), asyncio.Event()
+    first, second, reloaded = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    retried = pressed == "failed"
     sent: list[str] = []
 
     async def save(route: playwright.async_api.Route) -> None:
         if route.request.method != "POST":
+            if second.is_set():
+                await reloaded.wait()
             await route.continue_()
             return
         payload = route.request.post_data_json
@@ -600,13 +604,22 @@ async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failur
         await remove(keys[0])
         await remove(keys[1])
         first.set()
-        await expect(result).to_have_text("合成の失敗1。")
-        await remove(keys[2])
-        await expect(result).to_have_text("合成の失敗1。")
+        await expect(result).to_have_text("合成の失敗1。 解除中")
+        if pressed == "other-while-reloading":
+            second.set()
+            await expect(result).to_have_text("合成の失敗1。")
+        await remove(keys[0] if retried else keys[2])
+        await expect(result).to_have_text("解除中" if retried else "合成の失敗1。 解除中")
     finally:
         first.set()
         second.set()
+        reloaded.set()
     await expect(item.locator("summary")).to_contain_text("1件")
+    if retried:
+        await expect(result).to_have_text("解除しました。")
+        await expect(result).to_have_attribute("role", "status")
+        assert sent == [*keys[:2], keys[0]]
+        return
     await expect(result).to_have_text("合成の失敗1。")
     await expect(result).to_have_attribute("role", "alert")
     await expect(result).to_be_visible()
