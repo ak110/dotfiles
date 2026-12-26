@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import datetime
 import hashlib
 import itertools
@@ -489,15 +488,31 @@ def test_concurrent_claude_report_fetches_keep_each_accounts_boundary(
     usage_observation.observe(
         [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 1)],
     )
-    barrier = threading.Barrier(2, timeout=0.3)
+    rival_stopped = threading.Event()
+    first_update = threading.Lock()
+    reads = threading.local()
     read = usage_settings.read_settings
+    acquire_lock = usage_settings.acquire_lock
 
     def paired_read() -> dict:
-        with contextlib.suppress(threading.BrokenBarrierError):
-            barrier.wait()
-        return read()
+        state = read()
+        reads.count = getattr(reads, "count", 0) + 1
+        if reads.count == 2:
+            if first_update.acquire(blocking=False):
+                rival_stopped.wait()
+            else:
+                rival_stopped.set()
+        return state
+
+    def observe_contention(handle: typing.IO[str]) -> None:
+        try:
+            acquire_lock(handle, blocking=False)
+        except OSError:
+            rival_stopped.set()
+            acquire_lock(handle)
 
     monkeypatch.setattr(usage_settings, "read_settings", paired_read)
+    monkeypatch.setattr(usage_settings, "acquire_lock", observe_contention)
     complete = [{"kind": "session", "percent": 1}, {"kind": "weekly_all", "percent": 2}]
     reports = {"account-a": complete, "account-b": complete if second_complete else [{"percent": 3}]}
     with ThreadPoolExecutor(2) as pool:
