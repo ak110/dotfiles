@@ -210,7 +210,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             default=None,
             help="対象リポジトリの作業ツリー。landでは候補をチェックアウトした作業ツリー。省略すると現在の場所。",
         )
-        queued.add_argument("--target-branch", required=True, help="統合先ブランチ。")
+        queued.add_argument("--target-branch", required=name != "queue", help="統合先ブランチ。")
         queued.set_defaults(session_id=None)
         if name == "land":
             queued.add_argument("--base", required=True, help="候補を作った時の統合先の完全OID（atk lane queueのbase）。")

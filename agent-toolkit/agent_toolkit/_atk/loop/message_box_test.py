@@ -418,6 +418,36 @@ def test_a_delegated_auditor_reads_the_mark_but_cannot_send(hosts, monkeypatch: 
     assert len(message_box.read_messages(circe.notes)) == 1
 
 
+def test_only_an_orchestrator_sends_a_note_to_another_place_as_its_own(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
+    circe, euryale = hosts("eco@circe", "aki@euryale")
+    supervisor = circe.start()
+    euryale.start()
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    note = ("--to", "aki@euryale", "--note", "Codexの週の枠が余っている")
+
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: "worker-a")
+    code, out = circe.tell(*note)
+    assert code == tell_cli.USAGE_ERROR and "委譲元へ伝え" in out
+    assert "ユーザーに" not in out and "課金" not in out
+
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: supervisor.state.orchestrator)
+    refused = (("止める", *note), (*note, "--keep"), note[2:], ("--to", "eco@circe", *note[2:]))
+    for argv in refused:
+        code, out = circe.tell(*argv)
+        assert code == tell_cli.USAGE_ERROR and "委譲元へ伝え" not in out, argv
+    assert not message_box.read_messages(circe.notes)
+
+    code, out = circe.tell(*note)
+    assert code == 0, out
+    delivered = euryale.deliver(NOW + 10)
+    assert delivered is not None and "ユーザーの指示（/intervene経由" not in delivered
+    assert (
+        f"{supervisor_lines.NOTE_HEADING}: オーケストレーター（eco@circe）の連絡・依頼: Codexの週の枠が余っている" in delivered
+    )
+    euryale.deliver(NOW + 20)
+    assert _deliveries([circe, euryale], "Codexの週の枠が余っている") == 1
+
+
 @pytest.mark.parametrize(
     ("field", "expected"),
     [

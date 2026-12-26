@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import wait_ci_failed_tests
+from agent_toolkit._atk import wait_ci_failed_tests, wait_ci_forge
 from agent_toolkit._testing.wait_ci_support import (
     _FULL_SHA,
     _job,
@@ -245,19 +245,52 @@ class TestFailureClassifications:
         [
             ("failed", True),
             ("cancelled", False),
-            ("manual", False),
             ("skipped", False),
-            ("running", False),
             ("unknown", False),
         ],
     )
     def test_gitlab_non_early_failure_waits_for_pipeline_conclusion(self, status, allow_failure):
-        assert _run_wait(
-            lambda _s: [_run()],
-            forge="gitlab",
-            registration_grace=0.0,
-            job_list_fn=lambda _r: [_job(status=status, conclusion=status, allow_failure=allow_failure)],
-        ) == (wait_ci.EXIT_TIMEOUT if status == "running" else wait_ci.EXIT_SUCCESS)
+        assert (
+            _run_wait(
+                lambda _s: [_run()],
+                forge="gitlab",
+                registration_grace=0.0,
+                job_list_fn=lambda _r: [_job(status=status, conclusion=status, allow_failure=allow_failure)],
+            )
+            == wait_ci.EXIT_SUCCESS
+        )
+
+    @pytest.mark.parametrize("status", ["running", "waiting_for_resource", "waiting_for_callback", "canceling"])
+    def test_gitlab_pending_job_keeps_waiting_after_pipeline_completion(self, status):
+        assert (
+            _run_wait(
+                lambda _s: [_run()],
+                forge="gitlab",
+                registration_grace=0.0,
+                timeout=5.0,
+                job_list_fn=lambda _r: [_job(status=status, conclusion=status)],
+            )
+            == wait_ci.EXIT_TIMEOUT
+        )
+
+    @pytest.mark.parametrize("pending", [True, False])
+    def test_gitlab_reports_only_blocking_manual_jobs(self, pending, capsys):
+        payload = [
+            {"id": 21, "name": "deploy", "status": "manual", "allow_failure": False},
+            {"id": 22, "name": "preview", "status": "manual", "allow_failure": True},
+        ]
+        run = _run(status="in_progress", conclusion=None) if pending else _run(conclusion="action_required")
+        with mock.patch.object(wait_ci_forge, "run_forge_json_command", return_value=payload):
+            result = _run_wait(
+                lambda _s: [run],
+                forge="gitlab",
+                registration_grace=0.0,
+                job_list_fn=lambda r: wait_ci.glab_job_list("group/repository", r, 1.0),
+            )
+        assert result == (wait_ci.EXIT_NEW_FAILURE if pending else wait_ci.EXIT_CI_FAILED)
+        output = capsys.readouterr().out
+        assert "job deploy: action_required" in output
+        assert "preview" not in output
 
 
 class TestRegistrationGrace:

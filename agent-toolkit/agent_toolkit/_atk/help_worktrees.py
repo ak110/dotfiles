@@ -210,8 +210,11 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
         "description": (
             "渡された変更を、取り込む順に並べて返す。\n\n"
             "目的: マージキュー担当が、次に取り込む変更を決める。\n"
+            "`--target-branch`を省くと、対象リポジトリに登録した既定ブランチを使う。"
+            "ブランチ登録がなければ、process-loopに登録した作業ツリーが追跡するoriginのブランチを使う。"
+            "決められない時は`--target-branch`で指定する。\n"
             "利用場面: マージキューを使う設定のリポジトリで、候補を作る前と、入れるのを断られた後。\n"
-            "対象と出力: 統合先の先端（base）と、入れられる変更（entries。"
+            "対象と出力: 統合先（target_branch）とその先端（base）と、入れられる変更（entries。"
             "取り消し、high、古い順）、担当へ戻す変更（unfit）、割り当て中・保留・待ちのある変更（waiting）をJSONで返す。"
             "entriesのlandedは、統合先に入ったがWIの採用が残る変更を示し、landで終える。\n"
             "前提: originから取得できる。"

@@ -44,7 +44,7 @@ def read(environment: Mapping[str, str]) -> ConnectionLimit | None:
     if value is None:
         return None
     engine, separator, kind = value.partition(":")
-    if not separator or engine not in {"claude", "codex"} or kind not in {"subscription", "credits", "payg"}:
+    if not separator or engine not in {"claude", "codex", "agy"} or kind not in {"subscription", "credits", "payg"}:
         raise ValueError("起点の接続指定が不正です。モデル起動コマンドから起動し直してください。")
     return ConnectionLimit(engine, kind)
 

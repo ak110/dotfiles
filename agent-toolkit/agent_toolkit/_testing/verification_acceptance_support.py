@@ -14,8 +14,6 @@ from typing import Any
 import watchdog.utils
 from pyfltr.command import execution_slot
 
-from agent_toolkit._atk import serve_config as config
-from agent_toolkit._atk.serve import app, plans, sessions, state, wi_operations
 from agent_toolkit._common.atomic_file import atomic_write
 
 _WAIT_MARKER_ENV = "ATK_VERIFICATION_TEST_WAIT_MARKER"
@@ -75,16 +73,18 @@ def _entry(root: pathlib.Path, label: str, argv: list[str]) -> None:
         runpy.run_path(argv[0], run_name="__main__")
 
 
-class _OfflineOperations(wi_operations.Operations):
-    def sync(self) -> bool:
-        return True
-
-    def background_sync(self, stop: threading.Event, *, archive: bool = False) -> bool | None:
-        del archive
-        return None if stop.is_set() else False
-
-
 async def _serve(root: pathlib.Path, failure: bool) -> None:
+    from agent_toolkit._atk import serve_config as config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import app, plans, sessions, state, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    class _OfflineOperations(wi_operations.Operations):
+        def sync(self) -> bool:
+            return True
+
+        def background_sync(self, stop: threading.Event, *, archive: bool = False) -> bool | None:
+            del archive
+            return None if stop.is_set() else False
+
     existing_threads = set(threading.enumerate())
     notes = root / "notes"
     plan_root = root / "plans"

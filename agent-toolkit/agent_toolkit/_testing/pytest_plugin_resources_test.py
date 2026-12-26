@@ -353,7 +353,7 @@ _SLOT_PROBE = """\
 import json, os, pathlib, time
 import pytest
 
-@pytest.mark.parametrize("index", range(6))
+@pytest.mark.parametrize("index", range(int(os.environ["SLOT_CASES"])))
 def test_slow(index):
     evidence = pathlib.Path(os.environ["SLOT_EVIDENCE"])
     queued = pathlib.Path(os.environ["SLOT_QUEUED"])
@@ -363,8 +363,8 @@ def test_slow(index):
     while list(evidence.glob("test-*.json")) and not queued.exists():
         assert time.monotonic() < deadline, "待機者が待ち列へ並ばない"
         time.sleep(0.02)
-    started = time.time()
-    (evidence / f"test-{index}.json").write_text(json.dumps({"started": started, "ended": time.time()}), encoding="utf-8")
+    result = {"pid": os.getpid(), "queued": queued.exists(), "ended": time.monotonic_ns()}
+    (evidence / f"test-{index}.json").write_text(json.dumps(result), encoding="utf-8")
     assert os.environ.get("SLOT_FAIL") != str(index)
     if os.environ.get("SLOT_INTERRUPT") == str(index):
         raise KeyboardInterrupt
@@ -382,11 +382,13 @@ def mark(_owner=None):
     queued.write_text("", encoding="utf-8")
 
 with execution_slot.hold(label="waiter-probe", on_wait=mark):
-    mark()
-    started = time.time()
+    waited = queued.exists()
+    started = time.monotonic_ns()
+    if not waited:
+        mark()
     output = pathlib.Path(sys.argv[1])
     temporary = output.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"started": started, "ended": time.time()}), encoding="utf-8")
+    temporary.write_text(json.dumps({"started": started, "waited": waited}), encoding="utf-8")
     temporary.replace(output)
 """
 
@@ -419,8 +421,8 @@ raise SystemExit(code)
         (0, "direct", "pass"),
         (2, "direct", "fail"),
         (0, "direct", "interrupt"),
-        (2, "inherited", "pass"),
-        (2, "pyfltr", "pass"),
+        (0, "inherited", "pass"),
+        (0, "pyfltr", "pass"),
         (2, "run-command", "pass"),
         pytest.param(2, "idle-fork", "pass", marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="フォーク未対応")),
     ],
@@ -445,17 +447,19 @@ def test_pytest_holds_slot_until_all_tests_finish(tmp_path: pathlib.Path, worker
     (tmp_path / "run_command.py").write_text(_SLOT_RUN_COMMAND, encoding="utf-8")
     environment = dict(os.environ)
     environment.pop("PYTEST_ADDOPTS", None)
+    cases = max(workers, 1) + 1
     environment.update(
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
         PYFLTR_CACHE_DIR=str(tmp_path / "pyfltr"),
+        SLOT_CASES=str(cases),
         SLOT_EVIDENCE=str(evidence),
         SLOT_QUEUED=str(tmp_path / "queued"),
         SLOT_RECORD=str(tmp_path / "run-command.json"),
     )
     if mode == "fail":
-        environment["SLOT_FAIL"] = "5"
+        environment["SLOT_FAIL"] = str(cases - 1)
     elif mode == "interrupt":
-        environment["SLOT_INTERRUPT"] = "5"
+        environment["SLOT_INTERRUPT"] = str(cases - 1)
     argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "addopts=", "-p", pytest_plugin.__name__]
     argv += [
         "-p",
@@ -498,10 +502,13 @@ def test_pytest_holds_slot_until_all_tests_finish(tmp_path: pathlib.Path, worker
     assert waiter.returncode == 0
     assert child.returncode == {"pass": 0, "fail": 1, "interrupt": 2}[mode], output
     if mode != "interrupt":
-        assert len(ET.parse(tmp_path / "pytest.xml").findall(".//testcase")) == 6
+        assert len(ET.parse(tmp_path / "pytest.xml").findall(".//testcase")) == cases
     tests = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(evidence.glob("test-*.json"))]
-    assert len(tests) == 6
+    assert len(tests) == cases
+    assert len({test["pid"] for test in tests}) == max(workers, 1), tests
+    assert any(test["queued"] for test in tests), tests
     window = json.loads(waited.read_text(encoding="utf-8"))
+    assert window["waited"], window
     assert max(test["ended"] for test in tests) <= window["started"], (window, tests)
     if route == "run-command":
         record = json.loads((tmp_path / "run-command.json").read_text(encoding="utf-8"))

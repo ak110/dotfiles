@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from agent_toolkit._common import commit_hook_environment
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
@@ -18,6 +19,20 @@ def _hook_text(result) -> str:
         return ""
     specific = json.loads(result.stdout)["hookSpecificOutput"]
     return specific.get("permissionDecisionReason", "") + specific.get("additionalContext", "")
+
+
+@pytest.mark.parametrize(("host", "warned"), [({}, False), ({"runtime": "agy"}, True)], ids=["claude", "antigravity"])
+def test_only_hosts_without_a_commit_hook_warn_before_commit(
+    tmp_path: pathlib.Path, host: dict[str, str], warned: bool
+) -> None:
+    hooks = commit_hook_environment.claude_directory(pathlib.Path.home())
+    hooks.mkdir(parents=True, exist_ok=True)
+    (hooks / "commit-msg").touch()
+    repo = git_repository.init_repository(tmp_path / "repo", commit_message="基点")
+    command = "git commit --allow-empty -m 試験 -m 20261226-123456-001.md"
+    result = _run_git_commit_message_hook(repo, tmp_path, command, host)
+    assert "deny" not in result.stdout
+    assert ("20261226-123456-001.md" in _hook_text(result)) is warned
 
 
 @pytest.mark.parametrize(
