@@ -403,7 +403,7 @@ def _failure_exit_code(event: dict[str, Any]) -> int | None:
     value = event.get("exit_code")
     if isinstance(value, int) and not isinstance(value, bool):
         return value
-    match = re.search(r"\bExit code (\d+)\b", str(event.get("text", "")))
+    match = re.search(r"\bExit code (\d+)\b", str(event.get("text", "")), re.ASCII)
     return int(match.group(1)) if match else None
 
 

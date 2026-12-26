@@ -459,14 +459,16 @@ def _run_gh_json_read(
             stderr = (error.stderr or "").lower()
             if any(marker.lower() in stderr for marker in network_failures.AUTH_FAILURE_MARKERS):
                 return False
-            if status := re.search(r"\bhttp\s+(\d{3})\b", stderr):
+            if status := re.search(r"\bhttp\s+(\d{3})\b", stderr, re.ASCII):
                 code = int(status[1])
                 return (
                     (retry_not_found and code == 404)
                     or 500 <= code <= 599
                     or code in network_failures.TRANSIENT_HTTP_STATUS_CODES
                 )
-            if re.search(r"\b(?:timeout|timed out|connection reset|connection refused|temporary failure|eof)\b", stderr):
+            if re.search(
+                r"\b(?:timeout|timed out|connection reset|connection refused|temporary failure|eof)\b", stderr, re.ASCII
+            ):
                 return True
         return network_retry.is_transient_error(error)
 

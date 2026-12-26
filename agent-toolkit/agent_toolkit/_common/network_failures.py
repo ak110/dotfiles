@@ -53,7 +53,7 @@ _NETWORK_ERRNOS = frozenset(
     {errno.ECONNABORTED, errno.ECONNREFUSED, errno.ECONNRESET, errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT}
 )
 TRANSIENT_HTTP_STATUS_CODES = (408, 429, 500, 502, 503, 504, 529)
-_HTTP_STATUS = re.compile(r"\b(?:http(?:/\d(?:\.\d)?)? |the requested url returned error: )(\d{3})\b")
+_HTTP_STATUS = re.compile(r"\b(?:http(?:/\d(?:\.\d)?)? |the requested url returned error: )(\d{3})\b", re.ASCII)
 
 
 def is_transient_process_failure(returncode: int, stderr: str | bytes | None, *, ssh: bool = False) -> bool:

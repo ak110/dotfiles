@@ -11,7 +11,7 @@ lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
 
 _TAIL_BYTES = 1024 * 1024
 _SOURCE_LOOKUP_BYTES = 16 * _TAIL_BYTES
-CLAUDE_ORIGIN = re.compile(r"(?<![\w-])claude:([0-9a-zA-Z_.-]+):([1-9][0-9]{0,8})(?![0-9])")
+CLAUDE_ORIGIN = re.compile(r"(?<![\w-])claude:([0-9a-zA-Z_.-]+):([1-9][0-9]{0,8})(?![0-9])", re.ASCII)
 
 
 def _reverse_lines(path: str) -> Iterator[bytes]:

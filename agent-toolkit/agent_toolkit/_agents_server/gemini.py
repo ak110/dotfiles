@@ -13,7 +13,9 @@ from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._atk import antigravity_usage, config_resolution, usage_materials
 from agent_toolkit._common import file_lock, payg_budget, payg_spending, session_registry, state_paths
 
-_PAYMENT_REQUIRED = re.compile(r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 Payment Required|\bError 402\b)", re.I)
+_PAYMENT_REQUIRED = re.compile(
+    r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 Payment Required|\bError 402\b)", re.I | re.ASCII
+)
 
 
 def payment_required(message: str) -> bool:

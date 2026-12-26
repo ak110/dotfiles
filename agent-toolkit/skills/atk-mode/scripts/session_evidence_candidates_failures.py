@@ -25,13 +25,13 @@ _PERMISSION_DENIAL_MARKER = "denied by the Claude Code auto mode classifier"
 _TRANSIENT_CLASSIFIER_ERROR = "The server-side auto mode classifier gave no verdict (error)"
 
 
-_FAILURE_PATH = re.compile(r"(?<!\w)(?:~?/|[A-Za-z]:[\\/])[^\s'\"`]+")
+_FAILURE_PATH = re.compile(r"(?<!\w)(?:~?/|[A-Za-z]:[\\/])[^\s'\"`]+", re.ASCII)
 
 
-_FAILURE_RECORD_ID = re.compile(r"\b(?:codex|claude|agy|opencode):[A-Za-z0-9_-]+(?::\d+)?")
+_FAILURE_RECORD_ID = re.compile(r"\b(?:codex|claude|agy|opencode):[A-Za-z0-9_-]+(?::\d+)?", re.ASCII)
 
 
-_FAILURE_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
+_FAILURE_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE | re.ASCII)
 
 
 FAILURE_CANDIDATE_KINDS = frozenset({"command-failure", "tool-failure"})

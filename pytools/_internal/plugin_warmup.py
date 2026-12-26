@@ -423,7 +423,7 @@ def _uv_dependency_failure(error: Exception) -> bool:
         or not re.search(r"^ *(?:cause: |[├╰]─▶ )Failed to fetch: ", stderr, re.MULTILINE)
     ):
         return False
-    if status := re.search(r"HTTP status (?:client|server) error \((\d{3})\b", stderr):
+    if status := re.search(r"HTTP status (?:client|server) error \((\d{3})\b", stderr, re.ASCII):
         return int(status[1]) in network_failures.TRANSIENT_HTTP_STATUS_CODES
     return network_failures.is_transient_process_failure(error.returncode, stderr)
 

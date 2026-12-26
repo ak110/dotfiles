@@ -25,10 +25,10 @@ _FAILED = (
 _RESULT_LINE = re.compile(
     r"^(?:.*\b\d+ (?:failed|passed|errors?)\b.* in [\d.]+s.*|.*test result: .*|\s*Tests\s+\d.*|\s*Duration\s+[\d.]+m?s.*"
     r"|\s*\d+ (?:failed|passed)(?:\s+\([\d.]+m?s?\))?\s*)$",
-    re.MULTILINE,
+    re.MULTILINE | re.ASCII,
 )
-_COUNT = re.compile(r"\b(\d+) (failed|passed|errors?)\b")
-_TEST_FILE = re.compile(r"[\w.-]*(?:test|spec)[\w.-]*\.(?:py|[cm]?[jt]sx?)\b")
+_COUNT = re.compile(r"\b(\d+) (failed|passed|errors?)\b", re.ASCII)
+_TEST_FILE = re.compile(r"[\w.-]*(?:test|spec)[\w.-]*\.(?:py|[cm]?[jt]sx?)\b", re.ASCII)
 _SELECTOR = re.compile(r"\s(?:-k|-t|-g|--grep)[\s=]")
 _EXPANSION = re.compile(r"[*${]")
 _REDIRECT = re.compile(r">{1,2}\s*[\"']?([^\s\"'&|;>]+)")

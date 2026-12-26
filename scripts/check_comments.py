@@ -26,7 +26,7 @@ _HIDDEN_MARK = MARK.upper()
 _MARKED = re.compile(re.escape(_HIDDEN_MARK) + r"(?:[(（]([^)）\n]*)[)）])?")
 _DIRECTIVE = re.compile(r"PYTHON_ARGCOMPLETE_OK|agent-doc-tone: test-data|MIT License")
 _QUOTED = re.compile(r"`([^`\n]+)`")
-_SKILL_REFERENCE = re.compile(r"^([\w-]+):(?=[\w-]+/)")
+_SKILL_REFERENCE = re.compile(r"^([\w-]+):(?=[\w-]+/)", re.ASCII)
 _NAME = re.compile(r"[^\W\d][\w.-]{2,}")
 REMOVE = (
     "説明を消してください。動作・手順・試験の内容は、名前と型とコードで表します。コードで表せない次の種類だけは、"

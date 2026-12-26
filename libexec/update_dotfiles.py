@@ -58,7 +58,7 @@ _REQUEST_ENV = "UPDATE_DOTFILES_REQUEST_ID"
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 _START_MESSAGE = "update-dotfiles開始: "
 
-_LOCAL_SKILL_REFERENCE = re.compile(r"(?<![\w-])(?<!plugin:)(agent-toolkit|agent-basics):([A-Za-z0-9_-]+)")
+_LOCAL_SKILL_REFERENCE = re.compile(r"(?<![\w-])(?<!plugin:)(agent-toolkit|agent-basics):([A-Za-z0-9_-]+)", re.ASCII)
 
 
 def _warn_missing_local_skill_references(root: pathlib.Path) -> None:

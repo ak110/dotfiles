@@ -17,7 +17,7 @@ SECRET_MARKER_PREFIX = "[伏せた秘匿値: "
 
 DELEGATE_NOTICE_HEADING = "委譲を受けた担当であることの通知"
 _CLOSING_AUTO = f"</{AUTO_INSERTED_ELEMENT}>"
-_AUTO_OPENING = re.compile(rf"<{AUTO_INSERTED_ELEMENT}\b[^>]*>")
+_AUTO_OPENING = re.compile(rf"<{AUTO_INSERTED_ELEMENT}\b[^>]*>", re.ASCII)
 
 
 _REQUEST_MARKER = re.compile(r"\n<!-- atk m\d+ -->\Z")
