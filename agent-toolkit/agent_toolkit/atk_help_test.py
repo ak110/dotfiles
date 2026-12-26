@@ -253,6 +253,9 @@ def _required_arguments(parser: argparse.ArgumentParser) -> tuple[list[str], arg
             continue
         action = group._group_actions[0]
         value = _sample_value(action)
+        if not action.option_strings:
+            arguments.append(value)
+            continue
         option = next(option for option in action.option_strings if option.startswith("--"))
         arguments.extend((option, value))
     return arguments, parser
