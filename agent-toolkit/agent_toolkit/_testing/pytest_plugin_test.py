@@ -17,7 +17,14 @@ import pytest
 
 from agent_toolkit._agents_server import antigravity, backends
 from agent_toolkit._common import storage_locations
-from agent_toolkit._testing import browser_evidence, late_descendant, network_isolation, pytest_plugin, screen_test_selection
+from agent_toolkit._testing import (
+    browser_evidence,
+    git_repository,
+    late_descendant,
+    network_isolation,
+    pytest_plugin,
+    screen_test_selection,
+)
 from agent_toolkit._testing.pytest_plugin_support import _config, _run_child_pytest
 
 
@@ -901,7 +908,7 @@ def test_lane_decides_browser_files_by_the_number_of_tests(
             f"import pytest\n\npytestmark = [pytest.mark.browser]\n{tests}", encoding="utf-8"
         )
     (tmp_path / "pyproject.toml").write_text("[tool.pytest.ini_options]\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", "-b", "lane"], cwd=tmp_path, check=True)
+    git_repository.init_repository(tmp_path, initial_branch="lane")
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner")
     monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
