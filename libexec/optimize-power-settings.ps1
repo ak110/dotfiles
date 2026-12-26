@@ -39,7 +39,8 @@ function Invoke-SelfElevate {
         '-File', ('"{0}"' -f $PSCommandPath),
         '-AutoElevated'
     )
-    Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments
+    $process = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments -Wait -PassThru
+    return $process.ExitCode
 }
 
 function Get-RegistryValue {
@@ -191,8 +192,7 @@ function Show-CurrentState {
 
 if (-not (Test-IsAdministrator)) {
     Write-Host "管理者権限が必要です。UAC で再起動します。電源設定を変更する場合はUACを承認してください。キャンセルした場合は変更せず、管理者権限の端末からoptimize-power-settingsを再実行できます。"
-    Invoke-SelfElevate
-    exit 0
+    exit (Invoke-SelfElevate)
 }
 
 try {

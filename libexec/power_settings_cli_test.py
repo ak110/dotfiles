@@ -111,12 +111,57 @@ def test_elevation_keeps_a_script_path_with_spaces_as_one_argument(tmp_path: Pat
     script = tmp_path / "with space" / "power.ps1"
     script.parent.mkdir()
     stubs = """
-function Start-Process { param($FilePath, $Verb, $ArgumentList) Write-Output ($ArgumentList -join ' ') }
-Invoke-SelfElevate
+function Start-Process { param($FilePath, $Verb, $ArgumentList, [switch]$Wait, [switch]$PassThru)
+    Write-Host ($ArgumentList -join ' '); [pscustomobject]@{ ExitCode = 0 } }
+$null = Invoke-SelfElevate
 """
     result = _run_functions(script, stubs, {})
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert f'-File "{script}" -AutoElevated' in result.stdout
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize(("child", "code"), [("", 0), ("throw 'child failed'", 1), ("exit 7", 7)])
+def test_elevation_returns_the_exit_code_after_the_child_ends(tmp_path: Path, child: str, code: int) -> None:
+    assert _POWERSHELL is not None
+    source = Path(__file__).with_name("optimize-power-settings.ps1")
+    prefix, found, body = source.read_text(encoding="utf-8-sig").partition("if (-not (Test-IsAdministrator)) {")
+    assert found
+    # UACの代わりに、同じ引数の子プロセスを昇格なしで起動する。 pyfltr: allow-comment(外部制約)
+    stubs = f"""
+function Test-IsAdministrator {{ $AutoElevated }}
+function Start-Process {{ param($FilePath, $Verb, $ArgumentList, [switch]$Wait, [switch]$PassThru)
+    Microsoft.PowerShell.Management\\Start-Process -FilePath $env:CHILD_SHELL -ArgumentList $ArgumentList -NoNewWindow `
+        -Wait:$Wait -PassThru:$PassThru }}
+function Read-Host {{}}
+function Disable-FastStartup {{ Start-Sleep -Milliseconds 300; Set-Content -Path $env:CHILD_DONE -Value 'done'; {child} }}
+function Disable-UsbSelectiveSuspend {{}}
+function Disable-PerDeviceUsbPowerManagement {{}}
+function Show-CurrentState {{}}
+"""
+    script = tmp_path / "with space" / "libexec" / source.name
+    script.parent.mkdir(parents=True)
+    script.write_bytes((prefix + stubs + found + body).encode("utf-8-sig"))
+    command = [_POWERSHELL, "-NoProfile", "-File", str(script)]
+    if os.name == "nt":
+        entry = script.parents[1] / "bin" / "optimize-power-settings.cmd"
+        entry.parent.mkdir()
+        shutil.copyfile(source.parents[1] / "bin" / entry.name, entry)
+        command = [str(entry)]
+    done = tmp_path / "done"
+    result = subprocess.run(
+        command,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "CHILD_SHELL": _POWERSHELL, "CHILD_DONE": str(done)},
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == code, (result.stdout, result.stderr)
+    assert done.exists()
 
 
 def _run_functions(script: Path, body: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
