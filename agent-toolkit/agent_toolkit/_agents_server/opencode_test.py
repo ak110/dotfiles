@@ -42,6 +42,14 @@ emit("step_start", part=dict(type="step-start", padding="x" * 200_000))
 prompt = sys.stdin.buffer.read().decode("utf-8")
 with open(os.environ["OPENCODE_CAPTURE"], "a", encoding="utf-8") as capture:
     capture.write(json.dumps(dict(args=args, stdin=prompt)) + "\\n")
+if prompt.endswith("noisy") or prompt.endswith("noisy-failure"):
+    sys.stderr.buffer.write(b"warning\\n" * 125000 + b"FINAL-ERROR")
+    if prompt.endswith("noisy-failure"):
+        sys.exit(2)
+if prompt.endswith("compact"):
+    emit("text", part=dict(synthetic=True, metadata=dict(compaction_continue=True)))
+    emit("step_finish", part=dict(reason="stop"))
+    emit("step_start")
 if prompt.endswith("auth-failure") or "\\nauth-failure\\n" in prompt:
     emit("error", error=dict(name="ProviderAuthError", data=dict(message="authentication failed")))
     sys.exit(1)
@@ -143,7 +151,7 @@ async def test_long_multiline_prompt_reaches_cli_through_stdin(tmp_path: pathlib
         assert session.status == "completed", session.error
     system = opencode.system_prompt("delegate")
     received = _received(capture)
-    assert [entry["stdin"] for entry in received] == [f"{system}\n\n{prompt}" for prompt in prompts]
+    assert [entry["stdin"] for entry in received] == [f"{system}\n\n{prompts[0]}", prompts[1]]
     options = ["run", "--model", "local/qwen", "--format", "json", "--auto", "--variant", "high"]
     assert [entry["args"] for entry in received] == [options, [*options, "--session", "ses_example"]]
 
@@ -198,18 +206,49 @@ async def test_missing_cli_and_missing_model_fail_start(tmp_path: pathlib.Path, 
 
 
 @pytest.mark.asyncio
-async def test_cli_receives_all_plugin_and_user_rules(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.windows
+@pytest.mark.parametrize("fail", [True, False])
+async def test_cli_drains_large_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fail: bool) -> None:
+    _install_cli(tmp_path, monkeypatch)
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("noisy-failure" if fail else "noisy", str(tmp_path), "local/qwen")
+        await _finished(manager, session)
+        if fail:
+            assert session.status == "failed"
+            assert session.error and "FINAL-ERROR" in str(session.error)
+        else:
+            assert session.status == "completed"
+            assert session.agent_message.endswith("noisy")
+
+
+@pytest.mark.asyncio
+async def test_cli_receives_all_plugin_and_user_rules(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     capture = _install_cli(tmp_path, monkeypatch)
     custom = tmp_path / "claude" / "rules" / "nested" / "custom.md"
     custom.parent.mkdir(parents=True)
     custom.write_text("この規範の配送を観測する。", encoding="utf-8")
+    broken = custom.with_name("broken.md")
+    broken.write_bytes(b"\xff")
     legacy = tmp_path / "claude" / "rules" / "agent-toolkit" / "legacy.md"
     legacy.parent.mkdir(parents=True)
     legacy.write_text("回収対象の旧い規範。", encoding="utf-8")
     async with opencode.OpenCodeManager() as manager:
         session = await manager.start("規範の配送を確認", str(tmp_path), "local/qwen")
         await _finished(manager, session)
-    prompt = _received(capture)[0]["stdin"]
+        assert str(broken) in caplog.text
+        await manager.send_message(session, "追送")
+        await _finished(manager, session)
+        broken.write_text("復旧した規範", encoding="utf-8")
+        await manager.send_message(session, "compact")
+        await _finished(manager, session)
+        await manager.send_message(session, "圧縮後")
+        await _finished(manager, session)
+    prompt, reply, changed, restored = [record["stdin"] for record in _received(capture)]
+    assert reply == "追送"
+    assert "復旧した規範" in changed
+    assert "復旧した規範" in restored and launch_prompts.launch_prompt("delegate") in restored
     assert launch_prompts.launch_prompt("delegate") in prompt
     assert custom.read_text(encoding="utf-8") in prompt
     assert legacy.read_text(encoding="utf-8") not in prompt

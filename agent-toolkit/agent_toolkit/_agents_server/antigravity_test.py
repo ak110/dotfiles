@@ -56,6 +56,10 @@ for line in sys.stdin:
             emit(id=message["id"], result={{}})
         case "session/prompt":
             prompt = params["prompt"][0]["text"]
+            if prompt in ("noisy", "noisy-failure"):
+                sys.stderr.buffer.write(b"warning\\n" * 125000 + b"FINAL-ERROR")
+                if prompt == "noisy-failure":
+                    sys.exit(2)
             response = "状態: completed\\n結果: " + prompt[-20:]
             update("usage_update", used=100, size=8192)
             if prompt == "中断する作業":
@@ -111,6 +115,29 @@ def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path / "agy-home"))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     return fake
+
+
+@pytest.mark.asyncio
+@pytest.mark.windows
+@pytest.mark.parametrize("fail", [False, True])
+async def test_acp_with_large_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fail: bool) -> None:
+    script = _install_fake_agy(tmp_path, monkeypatch)
+    monkeypatch.setattr(antigravity, "_delegation_binary", lambda _env: sys.executable)
+    monkeypatch.setattr(
+        antigravity.AntigravityManager,
+        "build_command",
+        staticmethod(lambda *_args: [sys.executable, str(script), "acp", "--dangerously-skip-permissions"]),
+    )
+    async with antigravity.AntigravityManager() as backend:
+        session = await backend.start("noisy-failure" if fail else "noisy", str(tmp_path))
+        async with backend._condition:
+            await backend._condition.wait_for(lambda: session.terminal)
+        if fail:
+            assert session.status == "failed"
+            assert session.error and "FINAL-ERROR" in str(session.error)
+        else:
+            assert session.status == "completed"
+            assert session.agent_message.endswith("noisy")
 
 
 @pytest.mark.asyncio

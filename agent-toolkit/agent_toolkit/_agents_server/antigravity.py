@@ -23,6 +23,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     cli_runtime_instructions,
     launch_prompt,
     python_runtime_instructions,
+    user_rules,
 )
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, DelegateBackendError, SessionOwnerGoneError
 from agent_toolkit._agents_server.state import LaunchKind, SessionState
@@ -55,21 +56,7 @@ def _system_prompt(launch_kind: LaunchKind) -> str:
 
 def _user_rules() -> str:
     parts: list[str] = []
-    config = host_homes.claude_config_dir()
-    candidates = [config / "CLAUDE.md", *sorted((config / "rules").rglob("*.md"))]
-    for path in candidates:
-        if not path.is_file() or path.is_relative_to(config / "rules" / "agent-toolkit"):
-            continue
-        try:
-            body = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as error:
-            logging.getLogger(__name__).warning(
-                "ユーザー規範を読めません: %s: %s\n"
-                "次の操作: 対象ファイルの読取権限とUTF-8を復旧する。復旧後の追送時に規範を再取得する。",
-                path,
-                error,
-            )
-            continue
+    for path, body in user_rules(host_homes.claude_config_dir(), include_claude=True):
         parts.append(auto_message(body, source="agents-server", kind="user-rules", attributes={"path": str(path)}))
     return "\n\n".join(parts)
 
@@ -135,10 +122,6 @@ class AntigravityManager(CliTurnManager):
     def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
         del prompt, model, effort, conversation_id
         return ["agy", "acp", _AUTO_APPROVE]
-
-    def format_turn_prompt(self, launch_kind: LaunchKind, prompt: str) -> str:
-        del launch_kind
-        return prompt
 
     async def prepare_command(
         self, prompt: str, model: str | None, effort: str | None, conversation_id: str | None, environment: dict[str, str]

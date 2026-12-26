@@ -48,16 +48,8 @@ def system_prompt(launch_kind: LaunchKind) -> str:
     root = plugin_roots.SERVER_PLUGIN_ROOT
     sections = [launch_prompts.launch_prompt(launch_kind), launch_prompts.cli_runtime_instructions(root)]
     sections.append(f"agent-toolkit plugin root: {root}\nagent-toolkitのスキルと内部資源はこのルートから読む。")
-    user_rules = host_homes.claude_config_dir() / "rules"
-    if user_rules.is_dir():
-        for path in sorted(user_rules.rglob("*.md")):
-            if not path.is_file() or path.is_relative_to(user_rules / "agent-toolkit"):
-                continue
-            sections.append(
-                message_format.auto_message(
-                    path.read_text(encoding="utf-8"), source="agents-server", kind="rules", attributes={"path": str(path)}
-                )
-            )
+    for path, body in launch_prompts.user_rules(host_homes.claude_config_dir()):
+        sections.append(message_format.auto_message(body, source="agents-server", kind="rules", attributes={"path": str(path)}))
     return "\n\n".join(sections)
 
 
@@ -192,6 +184,8 @@ class OpenCodeManager(CliTurnManager):
             if isinstance(tokens, dict):
                 total = context_usage.valid_number(tokens.get("total"))
                 context_usage.record_context_usage(session, total, None)
+        if turn.compacting or (turn.steps and turn.steps[-1].summary):
+            session.cli_prompt_digest = None
         session.agent_message = turn.message
         return False
 
@@ -212,6 +206,8 @@ class OpenCodeManager(CliTurnManager):
                 )
             error = dict(_LOST_RESULT) if turn.lost else None
         if error is not None:
+            if stderr:
+                error["stderr"] = stderr
             finalize_turn(session, {"status": "failed", "agent_message": turn.message, "error": error})
             return
         finalize_turn(session, {"status": "completed", "agent_message": turn.message, "error": None})
