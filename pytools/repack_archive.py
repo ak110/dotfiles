@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import sys
 import typing
 import zipfile
@@ -713,6 +714,15 @@ def _create_extraction_path(dest: pathlib.Path, normalized: str, *, is_dir: bool
     return out_path
 
 
+def _open_new(path: pathlib.Path, *, is_link: bool) -> typing.BinaryIO:
+    if is_link:
+        raise OSError("リンクは展開できません")
+    try:
+        return path.open("xb")
+    except FileExistsError as error:
+        raise OSError("同じ場所へ展開する項目が書庫内に複数あります") from error
+
+
 def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
     dest.mkdir(parents=True, exist_ok=True)
     failures: list[EntryFailure] = []
@@ -738,7 +748,7 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
                     out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                     if out_path is None:
                         continue
-                    with zf.open(info) as src, out_path.open("wb") as fp:
+                    with zf.open(info) as src, _open_new(out_path, is_link=stat.S_ISLNK(info.external_attr >> 16)) as fp:
                         shutil.copyfileobj(src, fp)
                 except OSError as e:
                     _record_extraction_failure(archive, entry_path, e, failures)
@@ -788,7 +798,7 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
                 out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                 if out_path is None:
                     continue
-                with out_path.open("wb") as fp:
+                with _open_new(out_path, is_link=entry.islnk or entry.issym) as fp:
                     for block in entry.get_blocks():
                         fp.write(block)
             except OSError as e:
