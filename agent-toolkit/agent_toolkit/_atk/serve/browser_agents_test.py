@@ -684,12 +684,20 @@ async def test_agent_changes_keep_the_selection_press_and_place_in_other_rows(sc
         await expect(text).to_be_visible()
         await expect(summary).to_be_focused()
 
+    roots[:] = [root(_agent("other", "確認6"), {**held, "usage": "46k/5%"})]
+    await page.clock.fast_forward(2100)
+    await expect(row.locator(".agent-usage")).to_contain_text("46k/5%")
+    assert await page.evaluate("getSelection().toString()") == selected, "その行の使用量の変化"
+    await expect(summary).to_be_focused()
+
     roots[:] = [root(_agent("other", "確認6"), {**held, "record": record})]
     await page.clock.fast_forward(2100)
     link = row.get_by_role("link", name="担当held")
     await link.hover()
     await page.mouse.down()
-    await show(root(_agent("other", "確認7"), {**held, "record": record}), shown="確認7")
+    await show(
+        root(_agent("other", "確認7"), {**held, "action": "別の動作", "usage": "47k/5%", "record": record}), shown="確認7"
+    )
     await page.mouse.up()
     await expect(page.locator("#screen-sessions")).to_be_visible()
 

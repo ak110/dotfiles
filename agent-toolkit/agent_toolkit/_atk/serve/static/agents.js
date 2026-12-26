@@ -181,6 +181,17 @@ function agentTree(roots) {
   return top;
 }
 
+// 名前のリンクと詳細の本文は、選択中の文字とクリックを失わないよう、中身が変わった時だけ入れ替える。
+// pyfltr: allow-comment(判断の理由)
+function updateRow(row, fresh) {
+  const identity = row.querySelector(":scope > .agent-identity");
+  const shown = [...identity.children];
+  const parts = [...fresh.querySelector(":scope > .agent-identity").children];
+  placeNodes(identity, parts.map(part => shown.find(node => node.isEqualNode(part)) ?? part));
+  placeNodes(row, [identity, ...[...fresh.children].slice(1)]);
+  row.toggleAttribute("data-attention", fresh.hasAttribute("data-attention"));
+}
+
 const shownValues = new WeakMap();
 
 function updateItem(item, agent, depth) {
@@ -192,9 +203,12 @@ function updateItem(item, agent, depth) {
     const fresh = agentRow(agent);
     const detail = fresh.querySelector(".agent-action-detail");
     if (detail) detail.open = Boolean(row?.querySelector(".agent-action-detail[open]"));
-    if (row) row.replaceWith(fresh);
-    else item.prepend(fresh);
-    row = fresh;
+    if (row) {
+      updateRow(row, fresh);
+    } else {
+      item.prepend(fresh);
+      row = fresh;
+    }
     shownValues.set(item, values);
   }
   row.dataset.depth = String(depth);
