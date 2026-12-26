@@ -1,3 +1,4 @@
+import datetime
 import json
 import pathlib
 import re
@@ -22,6 +23,7 @@ def _candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
     monkeypatch.setattr(ci_candidate, "_runs", lambda _repository, _prefix, _sha: [])
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: None)
     _fake_local_check(monkeypatch)
     return repository, origin, sha
 
@@ -99,6 +101,97 @@ def test_queue_candidate_is_pushed_without_the_local_check(tmp_path: pathlib.Pat
     calls = _fake_ci(monkeypatch, origin, [0])
     assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1.0, local_check=False) == 0
     assert checks == [] and [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def _sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    slept: list[float] = []
+    monkeypatch.setattr(ci_candidate.time, "monotonic", lambda: sum(slept))
+    monkeypatch.setattr(ci_candidate.time, "sleep", slept.append)
+    return slept
+
+
+def test_lane_candidate_starts_after_the_waiting_priority_runs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    slept = _sleeps(monkeypatch)
+    answers = iter(["開始待ち", "開始待ち", None])
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: next(answers))
+    assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1800.0) == 0
+    assert len(slept) == 2 and min(slept) >= 180
+    # 待った分は、CIを待つ時間から引く。 pyfltr: allow-comment(判断の理由)
+    assert calls[-1][calls[-1].index("--timeout") + 1] == str(1800.0 - sum(slept))
+
+
+def test_lane_candidate_starts_eventually_while_priority_runs_continue(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    _fake_ci(monkeypatch, origin, [0])
+    slept = _sleeps(monkeypatch)
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: "開始待ち")
+    assert ci_candidate.main([]) == 0
+    assert 0 < sum(slept) < 1800
+
+
+def test_queue_candidate_does_not_wait_for_priority_runs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    run_git(repository, "checkout", "--detach", "develop")
+    run_git(repository, "merge", "--no-ff", "--no-edit", sha)
+    _fake_ci(monkeypatch, origin, [0])
+    slept = _sleeps(monkeypatch)
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: "開始待ち")
+    assert ci_candidate.main([]) == 0
+    assert slept == []
+
+
+_FIRST = "common-ci-owner"
+_LATER = "common-checks / test-linux"
+
+
+@pytest.mark.parametrize(
+    ("branch", "title", "status", "ended_ago", "jobs", "handoff", "waits"),
+    [
+        ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "completed"), (_LATER, "queued")], True, True),
+        ("ci-candidate/a", "queue", "queued", 0, [], True, True),
+        ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "in_progress")], True, True),
+        ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "completed")], True, True),
+        ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "completed"), (_LATER, "in_progress")], True, False),
+        ("release/2026-12-27-02", "便を採番する", "in_progress", 0, [(_LATER, "queued")], False, True),
+        ("ci-candidate/b", "別のレーン", "queued", 0, [(_LATER, "queued")], True, False),
+        ("develop", "queue", "queued", 0, [(_LATER, "queued")], True, False),
+        ("ci-candidate/a", "queue", "completed", 60, [], True, True),
+        ("ci-candidate/a", "queue", "completed", 60, [], False, False),
+        ("ci-candidate/a", "queue", "completed", 3600, [], True, False),
+    ],
+)
+def test_only_unstarted_or_imminent_priority_runs_are_waited_for(
+    monkeypatch: pytest.MonkeyPatch,
+    branch: str,
+    title: str,
+    status: str,
+    ended_ago: int,
+    jobs: list[tuple[str, str]],
+    handoff: bool,
+    waits: bool,
+) -> None:
+    updated = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=ended_ago)
+    run = {
+        "databaseId": 1,
+        "status": status,
+        "url": "https://example.com/1",
+        "headBranch": branch,
+        "displayTitle": f"Merge commit '{'a' * 40}' into HEAD" if title == "queue" else title,
+        "updatedAt": updated.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+    def answer(*argv: str) -> str:
+        return json.dumps(
+            [run] if argv[:3] == ("gh", "run", "list") else {"jobs": [{"name": name, "status": job} for name, job in jobs]}
+        )
+
+    monkeypatch.setattr(ci_candidate, "_run", answer)
+    monkeypatch.setattr(ci_candidate, "_remote_heads", lambda _pattern: {"handoff/x": "b" * 40} if handoff else {})
+    assert (ci_candidate._waiting_priority("example/dotfiles") is not None) is waits
 
 
 def test_new_candidate_replaces_the_previous_one_of_the_same_worktree(
