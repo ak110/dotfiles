@@ -269,11 +269,22 @@ export function renderWarnings(element, lines) {
 
 // タブの表示とウィンドウのフォーカスは別々に変わる（PWAのウィンドウはフォーカスだけが変わる）。
 // pyfltr: allow-comment(外部制約)
+// 1回の復帰で両方が続けて届いた時は、先の1回だけで読み直す。読み直しを始めた後の変更は、更新通知で届く。
+// pyfltr: allow-comment(判断の理由)
+const SAME_RETURN_MS = 1000;
+
 export function resyncWhenVisible(resync, {focus = true} = {}) {
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void resync();
+  let started = null;
+  const returned = ({type, timeStamp}) => {
+    const repeated = started !== null && started.type !== type && timeStamp - started.timeStamp < SAME_RETURN_MS;
+    started = repeated ? null : {type, timeStamp};
+    if (!repeated) void resync();
+  };
+  document.addEventListener("visibilitychange", event => {
+    if (document.visibilityState === "visible") returned(event);
+    else started = null;
   });
-  if (focus) globalThis.addEventListener?.("focus", () => { void resync(); });
+  if (focus) globalThis.addEventListener?.("focus", returned);
 }
 
 const TIMING_FLUSH_MS = 5000;
