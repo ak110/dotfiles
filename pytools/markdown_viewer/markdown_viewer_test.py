@@ -13,6 +13,7 @@ from pytools.markdown_viewer import _cli, _render
     ("filename", "content", "exit_code", "expected_substrs", "unexpected_substr"),
     [
         ("sample.md", "# 見出し\n\n本文段落\n", 0, ("<h1>見出し</h1>",), None),
+        ("bom.md", "\ufeff# 見出し\n\n本文段落\n", 0, ("<h1>見出し</h1>",), "\ufeff"),
         ("README", "本文のみ", 0, ("<p>本文のみ</p>",), None),
         ("日本語名.md", "# 日本語タイトル", 0, ("<h1>日本語タイトル</h1>",), None),
         ("empty.md", "", 0, (), None),
