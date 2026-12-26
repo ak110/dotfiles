@@ -106,8 +106,11 @@ def test_a_running_server_keeps_its_version_while_the_checkout_changes(dotfiles:
 
         for path in ("/", "/plans", "/sessions", "/agents", "/process-loop", "/usage", "/settings"):
             assert _get(port, path)[0] == 200, path
-        # 起動の直後は、どちらもまだ読み込んでいないモジュールを使う。 pyfltr: allow-comment(判断の理由)
-        assert json.loads(_get(port, "/api/process-loop/repositories")[1])["state"] == "ok"
+        deadline = time.monotonic() + _START_SECONDS
+        while (state := json.loads(_get(port, "/api/process-loop/repositories")[1])["state"]) == "reading":
+            assert process.is_running() and time.monotonic() < deadline, "リポジトリ一覧の読み取りが終わらない"
+            time.sleep(0.1)
+        assert state == "ok"
         assert _get(port, "/api/settings")[0] == 200
         for name in ("process_loop.js", "settings_view.js"):
             assert _get(port, f"/static/{name}")[1] == (release / _STATIC / name).read_bytes()
