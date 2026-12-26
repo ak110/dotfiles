@@ -9,8 +9,17 @@
 - 全端末で共有する分は`~/.ssh/conf.d/`にchezmoiが配る
 - `~/.ssh/config`は毎回作り直すため、変更は`localconfig`に書く。
   最初の1回だけ、前の内容を`config.bk`に残す
-- `authorized_keys`には足りない鍵だけを足す。
-  鍵を消す時は、`~/.ssh/authorized_keys`の行を自分で消す
+
+### 公開鍵を削除する
+
+`update-ssh-config`は不足した鍵を追加するだけである。
+次の更新で鍵が戻らないように、登録した場所すべてから対象の鍵を消してから、反映済みの鍵も消す。
+
+1. 端末固有の鍵は、その端末の`~/.ssh/local_authorized_keys`から消す。
+2. 共有の鍵は、dotfilesの配布元`.chezmoi-source/private_dot_ssh/conf.d/private_authorized_keys`から消す。
+   この変更は配布先の全端末に及ぶ。
+   各端末で変更を取り込み、`chezmoi apply`で`~/.ssh/conf.d/authorized_keys`に反映する。
+3. 鍵を反映した各端末で、`~/.ssh/authorized_keys`からも対象の鍵の行をすべて消す。
 
 ## 公開直後のパッケージを避ける
 
