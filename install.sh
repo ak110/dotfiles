@@ -64,6 +64,8 @@ backup_existing_dotfiles() {
     local backup_dir
     backup_dir="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
     local count=0
+    local managed
+    managed=$(chezmoi managed --source="$source_dir")
 
     while IFS= read -r target; do
         local src="$HOME/$target"
@@ -73,7 +75,7 @@ backup_existing_dotfiles() {
         mkdir -p "$dest_dir"
         cp -a "$src" "$dest_dir/"
         count=$((count + 1))
-    done < <(chezmoi managed --source="$source_dir")
+    done <<<"$managed"
 
     if [ "$count" -gt 0 ]; then
         echo "Backed up $count existing files to: $backup_dir"
