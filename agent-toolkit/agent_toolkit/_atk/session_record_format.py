@@ -525,15 +525,7 @@ def opencode_events(records: typing.Iterable[dict[str, typing.Any]]) -> list[Ses
         elif kind == "step_finish":
             tokens = part.get("tokens")
             if isinstance(tokens, dict):
-                cache = tokens.get("cache")
-                cache = cache if isinstance(cache, dict) else {}
-                usage = {
-                    "input_tokens": tokens.get("input"),
-                    "output_tokens": tokens.get("output"),
-                    "cache_read_input_tokens": cache.get("read"),
-                    "cache_creation_input_tokens": cache.get("write"),
-                    "cost_usd": part.get("cost"),
-                }
+                usage = record_operations.opencode_usage(tokens) | {"cost_usd": part.get("cost")}
                 events.append(SessionEvent(kind="usage", timestamp=timestamp, usage=usage))
         elif kind == "error":
             events.append(SessionEvent(kind="error", timestamp=timestamp, text=_stringify(record.get("error"))))
