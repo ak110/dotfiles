@@ -1,3 +1,4 @@
+import ctypes
 import errno
 import os
 import pathlib
@@ -52,7 +53,9 @@ def test_running_rg_retains_only_its_own_release(monkeypatch: pytest.MonkeyPatch
     current = _release(tmp_path, "standalone", "0.162.1")
     old = _release(tmp_path, "standalone", "0.150.0")
     (current.parent.parent / "current").symlink_to(current, target_is_directory=True)
-    executable = (old if inside else tmp_path) / "codex-path" / "rg"
+    alias = tmp_path / "alias"
+    alias.symlink_to(old if inside else tmp_path, target_is_directory=True)
+    executable = alias / "codex-path" / "rg"
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
     monkeypatch.setattr(prune_codex_packages.psutil, "pids", lambda: [123])
     monkeypatch.setattr(prune_codex_packages.psutil, "Process", lambda _pid: types.SimpleNamespace(exe=lambda: str(executable)))
@@ -91,15 +94,15 @@ def test_windows_lock_uses_exclusive_open(
 
     def create(*args):
         calls.append(args)
-        return 42 if error_code is None else prune_codex_packages.ctypes.c_void_p(-1).value
+        return 42 if error_code is None else ctypes.c_void_p(-1).value
 
     def close(handle):
         closed.append(handle)
         return 1
 
     kernel = types.SimpleNamespace(CreateFileW=create, CloseHandle=close)
-    monkeypatch.setattr(prune_codex_packages.ctypes, "WinDLL", lambda *args, **kwargs: kernel, raising=False)
-    monkeypatch.setattr(prune_codex_packages.ctypes, "get_last_error", lambda: error_code, raising=False)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: kernel, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: error_code, raising=False)
     result = prune_codex_packages.prune(home=tmp_path, windows=True)
     assert calls[0][1:5] == (0xC0000000, 0, None, 4)
     assert bool(result.deferred) == (error_code == 32)
@@ -152,3 +155,15 @@ def test_windows_native_open_conflict(
         assert prune_codex_packages.prune(home=tmp_path).deferred
         assert old.is_dir()
     assert prune_codex_packages.prune(home=tmp_path).removed == [old]
+
+
+def test_auto_update_junction_blocks_pruning(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    current = _release(tmp_path, "standalone", "0.162.1")
+    old = _release(tmp_path, "standalone", "0.150.0")
+    root = current.parent.parent
+    (root / "current").symlink_to(current, target_is_directory=True)
+    (root / "auto-update-version").write_text(old.name, encoding="utf-8")
+    monkeypatch.setattr(pathlib.Path, "is_junction", lambda path: path == old)
+    result = prune_codex_packages.prune(home=tmp_path)
+    assert "auto-update-versionの選択先が不在またはリンク" in result.failures[0]
+    assert old.is_dir()

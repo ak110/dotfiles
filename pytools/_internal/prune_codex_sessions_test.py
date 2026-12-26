@@ -1,9 +1,11 @@
+import json
 import os
 import subprocess
 import time
 from pathlib import Path
 
 import filelock
+import pytest
 
 from pytools._internal import common, prune_codex_sessions, prune_installation
 
@@ -167,3 +169,16 @@ def test_delete_expired_keeps_session_resumed_while_waiting(tmp_path, monkeypatc
     monkeypatch.setattr(common, "run_subprocess", delete)
     result, deleted, _detail = prune_codex_sessions.delete_expired()
     assert (result, deleted, calls) == (prune_codex_sessions.Result.COMPLETED, 1, [_ID_OLD])
+
+
+@pytest.mark.parametrize("deleted", [None, "3", 1.5, True, -1])
+def test_invalid_deleted_count_reports_unreadable_record(tmp_path, monkeypatch, deleted):
+    _isolate(tmp_path, monkeypatch, codex=False)
+    path = prune_codex_sessions.record_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"result": "completed", "finished_at": "2026-01-01", "deleted": deleted, "detail": ""}), encoding="utf-8"
+    )
+    outcome = prune_codex_sessions.run()
+    assert len(outcome.notices) == 1
+    assert outcome.notices[0].log == path

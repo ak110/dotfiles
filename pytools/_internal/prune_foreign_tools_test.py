@@ -155,8 +155,8 @@ def _host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Host:
     def write_user_env_var(name: str, value: str, _reg_type: int) -> None:
         registry[name] = value
 
-    def delete_user_env_var(name: str) -> None:
-        registry.pop(name, None)
+    def delete_user_env_var(name: str) -> bool:
+        return registry.pop(name, None) is not None
 
     def broadcast_environment_change() -> None:
         pass
@@ -300,3 +300,23 @@ def test_run_keeps_unreadable_pnpm_home_with_retry_guidance(
     assert "内容を読めない" in caplog.text
     assert "列挙した項目" not in caplog.text
     assert "`update-dotfiles`を再実行" in caplog.text
+
+
+@pytest.mark.parametrize("denied", [False, True])
+def test_windows_pnpm_cleanup_before_clearing_environment(host, monkeypatch, caplog, denied):
+    monkeypatch.setattr(prune_foreign_tools.sys, "platform", "win32")
+    _executable(host.pnpm_home / "pnpm.exe")
+    monkeypatch.setattr(prune_foreign_tools, "_managed_names", lambda mise: {"pnpm"})
+    host.registry["Path"] = r"%PNPM_HOME%\;C:\keep"
+    if denied:
+
+        def deny(name):
+            raise PermissionError("registry denied")
+
+        monkeypatch.setattr(winutils, "read_user_env_var", deny)
+    assert prune_foreign_tools.run().changed
+    assert "PNPM_HOME" not in os.environ
+    if denied:
+        assert "registry denied" in caplog.text
+    else:
+        assert host.registry == {"Path": r"C:\keep"}

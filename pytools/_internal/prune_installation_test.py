@@ -8,6 +8,7 @@ import pytest
 
 from pytools._internal import (
     _test_helpers,
+    common,
     prune_installation,
 )
 from pytools._internal.prune_installation_test_helpers import UV_CACHE_MAINTENANCE, maintain, prepare
@@ -90,6 +91,7 @@ def test_full_keeps_project_development_tools_and_old_environments(tmp_path, mon
     assert "actionlint" not in prune_installation.excluded_tools(root, minimal=False)
     result = prune_installation.run()
     assert result.failure is None
+    assert not result.changed
     assert all("uninstall" not in command for command in calls)
     assert UV_CACHE_MAINTENANCE in calls
     assert not [command for command in calls if command[1:2] in (["cache"], ["store"])]
@@ -185,3 +187,22 @@ def test_shared_mcp_defers_installation_cleanup(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(prune_installation.setup_desktop_commander_mcp, "needs_shared_tools", lambda: True)
     assert prune_installation._remove_installation().failure is None
     assert not calls
+
+
+def test_prune_detects_removed_mise_version(tmp_path, monkeypatch):
+    version = tmp_path / "old"
+    version.mkdir()
+    prepare(tmp_path, monkeypatch, "full", installed={"tool": [{"version": "1", "install_path": str(version)}]})
+    monkeypatch.setattr(prune_installation.setup_mise_tools, "prune_arguments", lambda mise: ["prune", "-y"])
+    run = common.run_subprocess
+
+    def execute(command, **kwargs):
+        if command[1:] == ["prune", "-y"]:
+            version.rmdir()
+        return run(command, **kwargs)
+
+    monkeypatch.setattr(common, "run_subprocess", execute)
+    outcome = prune_installation.run()
+    assert outcome.failure is None
+    assert outcome.changed
+    assert not version.exists()

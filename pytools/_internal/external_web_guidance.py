@@ -69,6 +69,24 @@ def _is_installed(host: str, listing: claude_common.PluginListing | None) -> boo
         return False
 
 
+def _remove_tree(root: Path) -> None:
+    def remove_readonly(function, path, error):
+        target = Path(path)
+        metadata = target.lstat()
+        if (
+            function is not os.unlink
+            or not isinstance(error, PermissionError)
+            or not stat.S_ISREG(metadata.st_mode)
+            or not getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_READONLY
+            or not target.parent.resolve().is_relative_to(root.resolve())
+        ):
+            raise error
+        target.chmod(metadata.st_mode | stat.S_IWRITE)
+        function(path)
+
+    shutil.rmtree(root, onexc=remove_readonly)
+
+
 def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
     home = _home(host)
     registry = home / "plugins/installed_plugins.json"
@@ -82,13 +100,13 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
             raise ValueError("Claude対象プラグインの登録形式が不正なため更新を保留します")
     root = home / "plugins/cache/googlechrome/modern-web-guidance"
     paths = (
-        [path for path in root.iterdir() if path.is_dir() and not path.is_symlink()]
-        if root.is_dir() and not root.is_symlink()
+        [path for path in root.iterdir() if path.is_dir() and not common.is_link_like(path)]
+        if root.is_dir() and not common.is_link_like(root)
         else []
     )
     # Codexの公開一覧が示すgit marketplace実体も、upgradeで直接書き換えられる。 pyfltr: allow-comment(外部制約)
     marketplace = home / ".tmp/marketplaces/googlechrome"
-    if host == "codex" and marketplace.is_dir() and not marketplace.is_symlink():
+    if host == "codex" and marketplace.is_dir() and not common.is_link_like(marketplace):
         paths.append(marketplace)
     saved = private_directory.make_temporary(home, ".web-guidance-backup-") if paths else None
     try:
@@ -102,10 +120,12 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
         for number, path in enumerate(paths):
             if not success or not path.exists():
                 assert saved is not None
-                if path.is_symlink() or path.is_file():
+                if common.is_link_like(path):
+                    common.remove_link_like(path)
+                elif path.is_file():
                     path.unlink()
                 elif path.is_dir():
-                    shutil.rmtree(path)
+                    _remove_tree(path)
                 shutil.copytree(saved / str(number), path, symlinks=True)
         if not success and host == "claude":
             _restore_claude_registration(registry, previous)
@@ -116,23 +136,7 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
         raise
     else:
         if saved is not None:
-
-            def remove_readonly_backup(function, path, error):
-
-                target = Path(path)
-                metadata = target.lstat()
-                if (
-                    function is not os.unlink
-                    or not isinstance(error, PermissionError)
-                    or not stat.S_ISREG(metadata.st_mode)
-                    or not getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_READONLY
-                    or not target.parent.resolve().is_relative_to(saved.resolve())
-                ):
-                    raise error
-                target.chmod(metadata.st_mode | stat.S_IWRITE)
-                function(path)
-
-            shutil.rmtree(saved, onexc=remove_readonly_backup)
+            _remove_tree(saved)
     return success
 
 
@@ -285,7 +289,7 @@ def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.
                 latest = claude_common.advertised_version(markets, "googlechrome", PLUGIN.partition("@")[0])
                 if latest is not None and all(entry.get("version") == latest for entry in installed):
                     post_apply_cache.mark_external_refreshed(refresh_record)
-                    return True
+                    return False
                 operation = []
             changed = _preserve_cache(
                 host,

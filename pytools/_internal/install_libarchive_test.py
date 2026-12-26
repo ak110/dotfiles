@@ -121,6 +121,7 @@ def windows_env_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch)
     repository = _Repository()
     path_writes: list[str] = []
     monkeypatch.setattr(install_libarchive, "_INSTALL_DIR", install_dir)
+    monkeypatch.setattr(install_libarchive.winutils, "broadcast_environment_change", lambda: None)
     monkeypatch.setattr(install_libarchive, "_ROOT_PACKAGE", "pkg-archive")
     monkeypatch.setattr(install_libarchive, "_persist_libarchive_env_var", lambda: False)
     monkeypatch.setattr(install_libarchive.winutils, "append_user_path", path_writes.append)
@@ -463,3 +464,16 @@ def test_resume_only_verified_packages(windows_env: tuple[pathlib.Path, _Reposit
     expected = b"next" if change == "new-version" else b"libarchive-13.dll"
     assert (directory / "libarchive-13.dll").read_bytes() == expected
     assert not list(directory.glob(".download-*"))
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize(("path_changed", "dll_changed"), [(True, False), (False, True), (True, True), (False, False)])
+def test_broadcast_after_environment_changes(
+    windows_env, monkeypatch: pytest.MonkeyPatch, path_changed: bool, dll_changed: bool
+) -> None:
+    events = []
+    monkeypatch.setattr(install_libarchive.winutils, "append_user_path", lambda path: events.append("path") or path_changed)
+    monkeypatch.setattr(install_libarchive, "_persist_libarchive_env_var", lambda: events.append("dll") or dll_changed)
+    monkeypatch.setattr(install_libarchive.winutils, "broadcast_environment_change", lambda: events.append("broadcast"))
+    assert install_libarchive.run().changed
+    assert events == ["path", "dll"] + (["broadcast"] if path_changed or dll_changed else [])

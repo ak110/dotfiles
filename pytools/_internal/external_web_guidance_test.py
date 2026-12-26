@@ -82,8 +82,8 @@ def test_failed_codex_marketplace_upgrade_restores_verified_source(monkeypatch, 
     assert not (root / "partial").exists()
 
 
-@pytest.mark.parametrize("readonly", [True, False])
-def test_backup_cleanup_does_not_treat_all_access_denials_as_readonly(monkeypatch, tmp_path, caplog, readonly):
+@pytest.mark.parametrize(("readonly", "rollback"), [(True, False), (False, False), (True, True)])
+def test_cleanup_retries_only_readonly_files(monkeypatch, tmp_path, caplog, readonly, rollback):
     root = tmp_path / ".codex/.tmp/marketplaces/googlechrome"
     root.mkdir(parents=True)
     original = root / "verified"
@@ -96,6 +96,9 @@ def test_backup_cleanup_does_not_treat_all_access_denials_as_readonly(monkeypatc
     monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
 
     def execute(args, **_kwargs):
+        if rollback and args[1:4] == ["plugin", "marketplace", "upgrade"]:
+            original.write_text("partial")
+            return subprocess.CompletedProcess(args, 1, "", "offline")
         output = json.dumps(
             {"installed": [{"pluginId": guidance.PLUGIN, "enabled": True, "version": "1.0.0", "path": str(root)}]}
         )
@@ -107,8 +110,10 @@ def test_backup_cleanup_does_not_treat_all_access_denials_as_readonly(monkeypatc
     lstat = Path.lstat
     denied = PermissionError("backup unlink denied")
 
+    rmtree = guidance.shutil.rmtree
+
     def remove_backup(path, *, onexc):
-        target = path / "0/verified"
+        target = original if path == root else path / "0/verified"
         metadata = lstat(target)
         with monkeypatch.context() as changed:
             changed.setattr(
@@ -125,9 +130,10 @@ def test_backup_cleanup_does_not_treat_all_access_denials_as_readonly(monkeypatc
             )
             onexc(os.unlink, str(target), denied)
         assert not target.exists()
+        rmtree(path)
 
     monkeypatch.setattr(guidance.shutil, "rmtree", remove_backup)
-    assert guidance.run("codex") is readonly
+    assert guidance.run("codex") is (readonly and not rollback)
     if not readonly:
         assert str(denied) in caplog.text
     assert original.read_text() == "old"
@@ -238,7 +244,7 @@ def test_claude_plugin_update_runs_only_for_new_version(monkeypatch, tmp_path, a
     monkeypatch.setattr(guidance.common, "run_subprocess", execute)
     entry = {"id": guidance.PLUGIN, "enabled": True, "version": "1.0.0", "scope": "user", "installPath": str(cache)}
     listing = claude_common.PluginListing([entry], [{"name": "googlechrome", "installLocation": str(location)}])
-    assert guidance.run("claude", listing)
+    assert guidance.run("claude", listing) is updated
     assert calls.count(["plugin", "marketplace", "update", "googlechrome"]) == 1
     assert (["plugin", "update", guidance.PLUGIN, "--scope=user"] in calls) is updated
     assert not list((tmp_path / ".claude").glob(".web-guidance-backup-*"))
