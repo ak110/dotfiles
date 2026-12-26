@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
+import subprocess
+import sys
 import types
+import typing
 import uuid
 from typing import Any
 
@@ -19,16 +24,20 @@ from agent_toolkit._agents_server import (
     launch_requests,
     launch_requests_preflight,
     legacy_service,
+    operation_results,
     runner_answers,
     runner_client,
     service_owner_lookup,
     service_rpc,
+    service_start_requests,
     service_transport,
+    session_errors,
     tool_call_metrics,
     tool_commands,
 )
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted, StartInputError
+from agent_toolkit._atk.loop import children, launches, supervisor_records
 from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -394,3 +403,26 @@ def test_body_file_options_deliver_the_same_text(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", command, *target, option, str(body)])
     assert received == ["続きを頼む\n"]
+
+
+def test_supervisor_reads_the_full_refusal_the_command_prints(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    refusal = operation_results.OperationResult(
+        {session_errors.START_NOT_CREATED_NEXT_ACTION_KEY: "空きを待つ"}, "同時に動く担当の上限に達した"
+    )
+    response = service_start_requests._Full(refusal).response(launches.request_id("supervisor", "key"))
+
+    async def refuse(*_args: object) -> operation_results.OperationResult:
+        return response
+
+    def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), pytest.raises(SystemExit) as ended:
+            print("警告: 別の行", file=sys.stderr)
+            atk.main(args)
+        return subprocess.CompletedProcess(args, int(ended.value.code or 0), out.getvalue(), err.getvalue())
+
+    monkeypatch.setattr(tool_commands, "_perform", refuse)
+    monkeypatch.setattr(children, "atk", run)
+    arguments = typing.cast("supervisor_records.LaunchArguments", {})
+    for _attempt in range(2):
+        assert launches.ensure("supervisor", "key", lambda _replaced: arguments, tmp_path).state == "full"
