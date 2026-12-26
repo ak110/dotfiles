@@ -21,6 +21,10 @@ def payment_required(message: str) -> bool:
     return _PAYMENT_REQUIRED.search(message) is not None
 
 
+def credits_depleted(connection: str | None, reason: str) -> bool:
+    return connection == "credits" and payment_required(reason)
+
+
 def payment_required_notice(message: str) -> bool:
     return message.lstrip(" \n").startswith("⚠") and payment_required(message)
 

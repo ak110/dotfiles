@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     logs_export,
     logs_since,
     session_listing,
+    tool_arguments,
     tool_commands,
     wait_exit,
 )
@@ -145,6 +146,8 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     with_next_action(f"--body-fileをUTF-8で読めません: {error}", "UTF-8で保存した本文ファイルを指定する")
                 )
         assert body is not None
+        if (broken := tool_arguments.undecodable(body)) is not None:
+            args.error_parser.error(tool_arguments.undecodable_error("本文", broken))
         return send_notification(body)
     env = os.environ if environment is None else environment
     if args.agents_subcommand in tool_commands.TOOLS:

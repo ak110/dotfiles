@@ -19,7 +19,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     WRITE_USE_POLICY,
 )
 from agent_toolkit._common import agents_server_tools
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, with_next_action
 from agent_toolkit._common.rejection import Check
 
 REQUIRED = object()
@@ -382,6 +382,40 @@ def given(args: argparse.Namespace, arguments: Sequence[Argument]) -> dict[str, 
             for name in dict(named)
         }
     return values
+
+
+def undecodable(value: Any) -> str | None:
+    """OSから受け取った引数のうちUTF-8として読めないバイトは、Pythonでは単独のサロゲートになる。
+    pyfltr: allow-comment(外部制約)
+    """
+    if isinstance(value, str):
+        return value if any("\ud800" <= char <= "\udfff" for char in value) else None
+    if isinstance(value, Mapping):
+        value = [item for pair in value.items() for item in pair]
+    if isinstance(value, (list, tuple)):
+        return next((found for item in value if (found := undecodable(item)) is not None), None)
+    return None
+
+
+def undecodable_error(name: str, value: str) -> str:
+    position = next(index for index, char in enumerate(value) if "\ud800" <= char <= "\udfff")
+    around = value[max(0, position - 20) : position + 21].encode("utf-8", "backslashreplace").decode("utf-8")
+    return with_next_action(
+        f"{name}の値にUTF-8として読めない文字がある: {around}",
+        "値を作ったコマンドが文字の途中で切ったり区切ったりしていないかを確かめ、出力を直してから出し直す",
+    )
+
+
+def check_text(arguments: Mapping[str, Any], declared: Sequence[Argument]) -> str | None:
+    flags = {item.name: item.flags[0] for item in declared if item.flags}
+    for name, value in arguments.items():
+        label = flags.get(name, name)
+        entries = value.items() if isinstance(value, Mapping) else ((None, value),)
+        for key, item in entries:
+            if (broken := undecodable(key)) is not None or (broken := undecodable(item)) is not None:
+                shown = "" if key is None else f" {str(key).encode('utf-8', 'backslashreplace').decode('utf-8')}"
+                return undecodable_error(f"`{label}{shown}`", broken)
+    return None
 
 
 def _members(annotation: Any) -> tuple[Any, ...]:

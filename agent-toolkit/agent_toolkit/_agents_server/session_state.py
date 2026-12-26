@@ -121,6 +121,7 @@ class SessionState:
     result_contract_recovery_consumed: bool = False
 
     availability_checked: bool = False
+    start_outcome_deadline: float | None = dataclasses.field(default=None, repr=False)
 
     _overload_retry: contracts.RetryChain | None = None
     usage_limit: claude_usage_limit.UsageLimitState | None = None

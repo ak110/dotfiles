@@ -13,6 +13,7 @@ from typing import Protocol
 from agent_toolkit._agents_server import (
     backends,
     engine_availability,
+    gemini,
     launch_models,
     launch_requests,
     manager_resume,
@@ -424,6 +425,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             and candidate != last_candidate
             and reason is not None
             and not candidate_exclusions.recovers_by_record(predecessor.engine, reason)
+            and not gemini.credits_depleted(predecessor.gemini_connection, reason)
             else {}
         )
         prepare = (
@@ -563,11 +565,14 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         """
         if self._start_outcome_observed(session):
             return
+        now = asyncio.get_running_loop().time()
+        if session.start_outcome_deadline is None:
+            session.start_outcome_deadline = now + timeout
         with contextlib.suppress(TimeoutError):
             async with self._condition:
                 await asyncio.wait_for(
                     self._condition.wait_for(lambda: self._start_outcome_observed(session)),
-                    timeout=timeout,
+                    timeout=max(0.0, session.start_outcome_deadline - now),
                 )
 
     @staticmethod
