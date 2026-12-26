@@ -1,6 +1,6 @@
 import {identifierElement, orderedRepositories, repositoryShortName, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {UNKNOWN, keptFor, readPlace, tabTops} from "./process_loop_places.js";
+import {UNKNOWN, keptFor, keptLoading, readPlace, tabTops} from "./process_loop_places.js";
 
 // ワークアイテム画面の一覧の上にある件数（`wi_list.js`）と同じ名前・順・数え方にする。
 // 並びは`index.html`の表の列と合わせる。 pyfltr: allow-comment(連動先)
@@ -100,7 +100,7 @@ function applyRepositories(data) {
 }
 
 const repositoriesRead = createCurrentRead({
-  kept: true, keptLoading: () => [repositoryTable, "リポジトリごとの件数を取得中"],
+  kept: true, keptLoading: keptLoading("リポジトリごとの件数を取得中"),
   read: (host, {signal, kept}) => readPlace("repositories", host, {signal, fresh: true, kept}),
   show: (data, {kept}) => {
     if (data.state === "reading") return;

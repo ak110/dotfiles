@@ -3,8 +3,11 @@ import {BASE_PATH, SERVE_HOST} from "./common.js";
 // 各画面が最初に出す読み取り。設定の応答は、古い値のまま保存するおそれがあるため控えない。
 // pyfltr: allow-comment(判断の理由)
 const OPENING_READS = /^\/api\/(?:entries|repos|branches|plans\/(?:files|root-info|root-status|host-status)|process-loop\/(?:status|reports|directives|repositories|transcript)|agents\/(?:hosts|list)|sessions\/list|usage)$/;
+const DETAIL_READS = /^\/api\/(?:sessions\/detail|plans\/file)$/;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 const KEEP_COUNT = 60;
+// 詳細は1件が大きく、開き直しで要るのは直前に開いていたものだけである。 pyfltr: allow-comment(判断の理由)
+const KEEP_DETAIL_COUNT = 5;
 const WRITE_INTERVAL_MS = 5000;
 const KEPT_AT = "X-Atk-Kept-At";
 
@@ -24,7 +27,7 @@ function pathOf(url) {
 }
 
 function isOpeningRead(url) {
-  return OPENING_READS.test(pathOf(url)) && !/[?&](?:before|after)=/.test(url);
+  return DETAIL_READS.test(pathOf(url)) || (OPENING_READS.test(pathOf(url)) && !/[?&](?:before|after)=/.test(url));
 }
 
 // 同じ`localhost`のURLが、つなぎ先の違う別のホストを指すことがある。 pyfltr: allow-comment(判断の理由)
@@ -35,7 +38,7 @@ function keyOf(url) {
 }
 
 export async function keptResponse(url) {
-  const response = await (await caches.open(cacheName())).match(keyOf(url));
+  const response = await caches.match(keyOf(url), {cacheName: cacheName()});
   if (!response || Date.now() - Number(response.headers.get(KEPT_AT)) >= KEEP_MS) throw new Error("前回の内容はありません。");
   return response;
 }
@@ -49,9 +52,10 @@ async function write() {
     const key = keyOf(url);
     // 別のタブが、後から始めた読み取りの新しい応答を先に控えていることがある。 pyfltr: allow-comment(判断の理由)
     const newer = Number((await cache.match(key))?.headers.get(KEPT_AT)) > requestedAt;
-    if (forgotten) return;
+    if (forgotten) break;
     if (newer || INCOMPLETE.test(body)) continue;
     await cache.put(key, new Response(body, {headers: {"Content-Type": "application/json", [KEPT_AT]: String(requestedAt)}}));
+    if (DETAIL_READS.test(pathOf(url))) pruned = false;
   }
   if (forgotten) await caches.delete(cacheName());
   else if (!pruned) await prune(cache);
@@ -65,7 +69,11 @@ async function prune(cache) {
     if (at) kept.push({request, at});
   }
   kept.sort((first, second) => second.at - first.at);
-  await Promise.all(kept.filter(({at}, index) => index >= KEEP_COUNT || Date.now() - at >= KEEP_MS)
+  const isDetail = ({request}) => DETAIL_READS.test(pathOf(request.url));
+  const recent = [
+    ...kept.filter(isDetail).slice(0, KEEP_DETAIL_COUNT), ...kept.filter(entry => !isDetail(entry)).slice(0, KEEP_COUNT),
+  ];
+  await Promise.all(kept.filter(entry => !recent.includes(entry) || Date.now() - entry.at >= KEEP_MS)
     .map(({request}) => cache.delete(request)));
 }
 
@@ -95,14 +103,18 @@ function stopKeeping() {
   waiting.clear();
 }
 
-// ほかのタブが、消した後に届いた応答を控え直すのを止める。 pyfltr: allow-comment(判断の理由)
+// 別のタブが消してから知らせが届くまでの間に控えた分も消す。 pyfltr: allow-comment(判断の理由)
 const forgetting = typeof BroadcastChannel === "function" ? new BroadcastChannel("atk-kept-forget") : null;
-forgetting?.addEventListener("message", ({data}) => { if (data === cacheName()) stopKeeping(); });
+forgetting?.addEventListener("message", ({data}) => { if (data === cacheName()) void drop(); });
+
+async function drop() {
+  stopKeeping();
+  await globalThis.caches?.delete(cacheName()).catch(() => {});
+}
 
 export async function forgetKept() {
-  stopKeeping();
   forgetting?.postMessage(cacheName());
-  await globalThis.caches?.delete(cacheName()).catch(() => {});
+  await drop();
 }
 
 document.addEventListener("visibilitychange", () => {

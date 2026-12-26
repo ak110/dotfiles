@@ -229,7 +229,7 @@ function setupSentinelObserver() {
 
 const filesRead = createCurrentRead({
   screen: "plans", key: "list", message: "レビューの記録を取得できません。", target: "files", kept: true,
-  keptLoading: () => [document.getElementById("files"), "レビューの記録を読み込み中"],
+  keptLoading: () => [document.getElementById("plans-filter").parentElement, "レビューの記録を読み込み中"],
   read: async (_target, {signal, options, kept}) => {
     if (kept) return (await timedFetch("plans", BASE_PATH + "/api/plans/files", {kept})).json();
     await subscribed;
@@ -498,10 +498,11 @@ async function init() {
     .then(() => { initialLoadStarted = true; });
   const listed = refreshFiles();
   await subscribed;
+  const matches = files.filter(file => file.host === selection?.host && file.path === selection?.path);
   let explicitPreview;
   if (selection && !planPreview.used) {
     document.getElementById("plans-app").dataset.view = "detail";
-    if (selection.source) {
+    if (selection.source || matches.length === 1) {
       explicitPreview = planPreview.openFile(selection.host, selection.path, selection.source, false);
     } else {
       preview.replaceChildren();

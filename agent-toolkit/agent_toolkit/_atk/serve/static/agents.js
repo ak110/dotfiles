@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, showKeptLoading, stopDisplayedRetry} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {keptResponse} from "./kept_reads.js";
 import {registerScreen} from "./shell.js";
@@ -274,9 +274,8 @@ function watchHost(content, host, heading, signal) {
       const {roots} = await (await keptResponse(BASE_PATH + url)).json();
       if (lastSuccess !== undefined || signal.aborted || !roots) return;
       if (host === null) contentShown("agents", {kept: true});
-      keptMark = content.lastElementChild;
       renderRoots(content, roots, heading);
-      content.append(keptMark);
+      keptMark = showKeptLoading(heading, "エージェント一覧を取得中");
     } catch {
       // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
     }
@@ -291,6 +290,7 @@ function watchHost(content, host, heading, signal) {
       if (payload.pending) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
+      keptMark?.remove();
       if (host === null) contentShown("agents");
       const next = withoutElapsed(payload.roots);
       if (snapshot !== next) {
@@ -305,6 +305,7 @@ function watchHost(content, host, heading, signal) {
       message.textContent = "";
       recordUpdateSuccess("agents", key);
     } catch (error) {
+      await keptShown;
       if (signal.aborted) return;
       failed = true;
       if (host === null) {
@@ -359,11 +360,14 @@ function watchHost(content, host, heading, signal) {
   document.addEventListener("atk-screen-change", ({detail}) => {
     if (detail === "agents") void refresh();
   }, {signal});
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && document.body.dataset.screen === "agents") void refresh();
+  }, {signal});
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
     stopDisplayedRetry("agents", key);
   });
-  void showKept();
+  const keptShown = showKept();
   void refresh();
 }
 
@@ -392,6 +396,7 @@ function addHost(hostname, listeningSignal) {
 }
 
 let listening;
+let keptHosts;
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind !== "hosts" || !listening) return;
   listening.abort();
@@ -402,6 +407,17 @@ document.addEventListener("atk-observation", ({detail}) => {
   restoreFocus();
 });
 
+async function showKeptHosts(signal) {
+  const shown = new Map();
+  try {
+    const names = remoteHosts(await (await keptResponse(BASE_PATH + "/api/agents/hosts")).json());
+    if (!signal.aborted) for (const hostname of names) shown.set(hostname, addHost(hostname, signal));
+  } catch {
+    // 前回の一覧がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+  }
+  return shown;
+}
+
 async function init() {
   if (hosts.dataset.initialized) return;
   hosts.dataset.initialized = "true";
@@ -409,20 +425,17 @@ async function init() {
     listening = new AbortController();
     addHost(null, listening.signal);
     hosts.append(loadingState("ホスト一覧を取得中"));
+    keptHosts = showKeptHosts(listening.signal);
   }
   const signal = listening.signal;
-  const keptHosts = new Map();
-  const showKeptHosts = keptResponse(BASE_PATH + "/api/agents/hosts").then(async response => {
-    for (const hostname of remoteHosts(await response.json())) keptHosts.set(hostname, addHost(hostname, signal));
-  }).catch(() => {});
   try {
     const data = await fetchJson("/api/agents/hosts", signal);
-    await showKeptHosts;
+    const shown = await keptHosts;
     if (signal.aborted) return;
     recordUpdateSuccess("agents", "hosts");
     const names = remoteHosts(data);
-    for (const [hostname, remove] of keptHosts) if (!names.includes(hostname)) remove();
-    for (const hostname of names) if (!keptHosts.has(hostname)) addHost(hostname, signal);
+    for (const [hostname, remove] of shown) if (!names.includes(hostname)) remove();
+    for (const hostname of names) if (!shown.has(hostname)) addHost(hostname, signal);
   } catch {
     if (signal.aborted) return;
     setDisplayedReadError("agents", "hosts", LIST_FAILURE, init);

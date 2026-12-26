@@ -8,9 +8,11 @@ import typing
 
 import playwright.async_api
 import pytest
+import quart
 
 from agent_toolkit._atk.loop import host_status
 from agent_toolkit._atk.serve import process_loop_remote, retained, wi_operations
+from agent_toolkit._atk.serve.browser_kept_content_test import KEPT
 from agent_toolkit._atk.serve.browser_process_loop_test import (
     _app,
     _summary_value,
@@ -25,6 +27,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
     _serve,
+    _wait_async_condition,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -189,6 +192,97 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
         await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
         await expect(events).to_have_count(len(hosts["host-b"][1]))
         await expect(page.locator("#process-loop-transcript")).not_to_contain_text("host-a")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_utterances_of_the_new_host_show_before_its_status_replaces_the_kept_one(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    hosts = {"host-a": _host_records(tmp_path, "host-a", 7, 2), "host-b": _host_records(tmp_path, "host-b", 1, 3)}
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    current = "host-a"
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places(current)
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        return process_loop_remote.payload(op, args, directory=hosts[host][0])
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    app = typing.cast(quart.Quart, _app(tmp_path))
+    store = retained.for_app(app)
+    statuses = asyncio.Event()
+    statuses.set()
+
+    @app.before_request
+    async def hold() -> None:
+        if quart.request.path == "/api/process-loop/status":
+            await statuses.wait()
+
+    async with _serve(app, browser) as (_context, page, port):
+        try:
+            await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=log")
+            events = page.locator("#process-loop-transcript > .event")
+            await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
+            await _wait_async_condition(page, KEPT, ["/api/shell", "/api/process-loop/status", "/api/process-loop/transcript"])
+            current = "host-b"
+            store.request("loop-host")
+            statuses.clear()
+            await page.reload()
+            await expect(events).to_have_count(len(hosts["host-b"][1]))
+            await expect(events.last).to_contain_text(hosts["host-b"][1][-1])
+        finally:
+            statuses.set()
+        await expect(page.locator("#process-loop-status[aria-busy], #process-loop-transcript[aria-busy]")).to_have_count(0)
+        await expect(events).to_have_count(len(hosts["host-b"][1]))
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_kept_place_is_shown_but_not_used_as_a_destination(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    hosts = {"host-a": _host_records(tmp_path, "host-a", 7, 2), "host-b": _host_records(tmp_path, "host-b", 1, 3)}
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places("host-a", "host-b")
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        return process_loop_remote.payload(op, args, directory=hosts[host][0])
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    app = typing.cast(quart.Quart, _app(tmp_path))
+    statuses = asyncio.Event()
+    statuses.set()
+
+    @app.before_request
+    async def hold() -> None:
+        if quart.request.path == "/api/process-loop/status":
+            await statuses.wait()
+
+    async with _serve(app, browser) as (_context, page, port):
+        destination = page.locator("#process-loop-tell-destination")
+        try:
+            await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=intervene")
+            await expect(destination).to_contain_text("host-a")
+            await _wait_async_condition(page, KEPT, ["/api/shell", "/api/process-loop/status"])
+            statuses.clear()
+            await page.reload()
+            await expect(page.locator("#process-loop-place")).to_have_value("host-a")
+            await expect(destination).to_be_hidden()
+        finally:
+            statuses.set()
+        await expect(destination).to_contain_text("host-a")
 
 
 @routed_responses

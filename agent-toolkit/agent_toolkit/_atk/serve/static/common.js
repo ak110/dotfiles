@@ -97,7 +97,7 @@ function requestShell(worker) {
 const serviceWorker = globalThis.isSecureContext && globalThis.navigator?.serviceWorker;
 if (serviceWorker) {
   serviceWorker.addEventListener("message", ({data}) => {
-    if (data?.type !== "atk-shell") return;
+    if (data?.type !== "atk-shell" || data.scope !== `${BASE_PATH}/`) return;
     shellRequestedAt = -Infinity;
     if (data.bootstrap ? JSON.stringify(data.bootstrap) === JSON.stringify(bootstrap) : !keptPage) return;
     assetsChanged = true;
@@ -508,6 +508,15 @@ export function loadingState(label) {
   mark.className = "loading-state";
   mark.setAttribute("role", "progressbar");
   mark.setAttribute("aria-label", label);
+  return mark;
+}
+
+// 前回の内容を出している間の印。内容の位置を変えずに、スクロールしなくても目に入る所へ重ねる（`app.css`の`.kept-loading`）。
+// pyfltr: allow-comment(判断の理由)
+export function showKeptLoading(place, label) {
+  const mark = loadingState(label);
+  mark.className = "inline-loading kept-loading";
+  place.append(mark);
   return mark;
 }
 

@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, contentShown, formatDisplayTime, identifierElement, loadingState, readFailure} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, formatDisplayTime, identifierElement, readFailure, showKeptLoading} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
@@ -279,6 +279,7 @@ function showListWarnings(warnings) {
 }
 
 let keptMark;
+let keptListShown;
 
 async function showKeptList() {
   try {
@@ -288,8 +289,7 @@ async function showKeptList() {
     sessions = payload.sessions;
     renderSessions();
     document.getElementById("sessions-list-loading").hidden = true;
-    keptMark = loadingState("セッション一覧を読み込み中");
-    document.getElementById("sessions").after(keptMark);
+    keptMark = showKeptLoading(filterEl.parentElement, "セッション一覧を読み込み中");
   } catch {
     // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
   }
@@ -340,6 +340,7 @@ async function fetchList(timing = {}) {
   } catch (error) {
     if (error.name !== "AbortError") setDisplayedReadError("sessions", "list", "セッション一覧を取得できません。", loadList);
   } finally {
+    await keptListShown;
     document.getElementById("sessions-list-loading").hidden = true;
     keptMark?.remove();
   }
@@ -576,7 +577,7 @@ async function init() {
   });
   const fromUrl = selectedRecordFromUrl();
   if (location.pathname === `${BASE_PATH}/sessions` && restoreSearch(filterEl)) queryText = filterEl.value.trim().toLowerCase();
-  void showKeptList();
+  keptListShown = showKeptList();
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;

@@ -1,4 +1,4 @@
-import {loadingState, readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./common.js";
+import {readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError, showKeptLoading} from "./common.js";
 
 export function responseFailure(response, message = `HTTP ${response.status}`) {
   return Object.assign(new Error(message), {status: response.status, kind: response.headers.get("X-Atk-Read-Failure")});
@@ -121,7 +121,7 @@ export function createCurrentRead(spec) {
         await followed;
         return {outcome: "ok"};
       }
-      const kept = opening ? undefined : position?.current();
+      const kept = opening && !context.replacesKept ? undefined : position?.current();
       drawing = request;
       const drawn = spec.show(value, context);
       if (visit === mine) {
@@ -156,11 +156,9 @@ export function createCurrentRead(spec) {
       if (visit !== mine || running !== request) return null;
       drawing = request;
       await spec.show(value, keptContext);
+      context.replacesKept = true;
       if (!spec.keptLoading) return null;
-      const [content, label] = spec.keptLoading();
-      const mark = loadingState(label);
-      content.after(mark);
-      return mark;
+      return showKeptLoading(...spec.keptLoading());
     } catch {
       // 控えがないか、控えた時と画面のファイルが違って描けない。続く応答で描く。 pyfltr: allow-comment(判断の理由)
       return null;

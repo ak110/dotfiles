@@ -247,6 +247,16 @@ button.choice-button[aria-current="page"] {
   animation: spin 0.8s linear infinite;
   content: "";
 }
+.kept-loading { position: absolute; margin-inline-start: var(--space-2); pointer-events: none; }
+.ui-search > .kept-loading { inset-block-start: calc(50% - 0.5lh); inset-inline-end: var(--space-2); }
+.process-loop-summary > :first-child { anchor-name: --loop-summary; }
+h2 > .kept-loading { font-size: inherit; }
+.process-loop-status-tools > .kept-loading {
+  position-anchor: --loop-summary;
+  align-self: anchor-center;
+  inset-inline-end: anchor(start);
+  inset-block: anchor(start) anchor(end);
+}
 button[aria-busy="true"] { opacity: 1; cursor: progress; }
 button[aria-busy="true"] > .app-icon { display: none; }
 button[aria-busy="true"]:has(> .app-icon)::before {

@@ -1,4 +1,4 @@
-import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, setBusy} from "./common.js";
+import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, readFailure, setBusy} from "./common.js";
 import {api, reportFailure, resolveFailure, setGlobalError, showToast} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
@@ -7,6 +7,7 @@ let registration;
 let publicKey;
 let subscription;
 let pushInitialization;
+let setupRetried = false;
 let busy = false;
 let changing;
 let checks = Promise.resolve();
@@ -74,7 +75,15 @@ function showFailure() {
 }
 
 export function initializePush() {
-  pushInitialization ??= setup().catch(() => setGlobalError('Web Pushを準備できませんでした。' + subscriptionRetry));
+  pushInitialization ??= setup().catch(error => {
+    // 通信できない時は、画面の帯が失敗を示している。次に確かめる時にやり直す。 pyfltr: allow-comment(判断の理由)
+    if (!setupRetried && readFailure(error.status) === 'temporary') {
+      setupRetried = true;
+      if (!publicKey) pushInitialization = undefined;
+      return;
+    }
+    setGlobalError('Web Pushを準備できませんでした。' + subscriptionRetry);
+  });
 }
 
 async function setup() {
@@ -181,6 +190,7 @@ export async function showPageNotifications(notices) {
 // 新しいUWIを受け取った時の確認は、サーバーの送信より先に終わるため、最初の1件が断られたことはここで分かる。
 // pyfltr: allow-comment(判断の理由)
 export async function recheckPush() {
+  if (setupRetried) initializePush();
   await pushInitialization;
   // 購読のないタブも調べる。別のタブが購読し直す途中で調べていると、購読がないと覚えたままになる。 pyfltr: allow-comment(判断の理由)
   if (!publicKey) return;

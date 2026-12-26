@@ -13,13 +13,14 @@ from agent_toolkit._testing.serve_browser_support import (
     _wait_async_condition,
     browser_timing_records,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
 
 _expect = playwright.async_api.expect
 
-_KEPT = """async paths => {
+KEPT = """async paths => {
     const cache = await caches.open("atk-kept:/");
     const kept = new Set((await cache.keys()).map(request => new URL(request.url).pathname));
     return paths.every(path => kept.has(path));
@@ -62,7 +63,7 @@ async def test_every_screen_shows_its_last_content_before_any_answer(browser, tm
             for screen, (content, path) in _CONTENTS.items():
                 await page.goto(f"http://127.0.0.1:{port}/{screen}")
                 await _expect(page.locator(content).first).to_be_visible()
-                await _wait_async_condition(page, _KEPT, ["/api/shell", path])
+                await _wait_async_condition(page, KEPT, ["/api/shell", path])
                 answers.arriving.clear()
                 await _reload(page)
                 await _expect(page.locator(content).first).to_be_visible()
@@ -92,7 +93,7 @@ async def test_new_assets_arrive_behind_the_last_content(browser, tmp_path, monk
         try:
             await page.goto(f"http://127.0.0.1:{port}/")
             await _expect(page.get_by_text("表示する項目")).to_be_visible()
-            await _wait_async_condition(page, _KEPT, ["/api/shell", "/api/entries"])
+            await _wait_async_condition(page, KEPT, ["/api/shell", "/api/entries"])
             monkeypatch.setattr(assets, "ASSET_VERSION", "newer")
             monkeypatch.setitem(assets.SCRIPTS, "shell.js", assets.SCRIPTS["shell.js"] + "\nwindow.newerAssets = true;\n")
             answers.arriving.clear()
@@ -121,3 +122,101 @@ async def test_new_assets_arrive_behind_the_last_content(browser, tmp_path, monk
         await page.evaluate("window.settled = true")
         await page.evaluate("fetch('/api/branches').then(response => response.text())")
         assert await page.evaluate("window.settled === true")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_retrying_the_host_list_does_not_repeat_the_kept_hosts(browser, tmp_path, monkeypatch):
+    answered = True
+
+    async def hosts(route: playwright.async_api.Route) -> None:
+        if answered:
+            await route.fulfill(json={"local": "serve", "remote": ["other"]})
+        else:
+            await route.fulfill(status=500, json={"error": "失敗"})
+
+    async with _serve(_app(tmp_path, monkeypatch), browser) as (_, page, port):
+        await page.route("**/api/agents/hosts", hosts)
+        await page.route("**/api/agents/list?host=*", lambda route: route.fulfill(json={"roots": []}))
+        other = page.locator("#agents-hosts").get_by_role("heading", name="other")
+        await page.goto(f"http://127.0.0.1:{port}/agents")
+        await _expect(other).to_have_count(1)
+        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/agents/hosts"])
+        answered = False
+        await _reload(page)
+        await _expect(page.locator("#agents-hosts > .loading-state")).to_have_count(0)
+        await _expect(other).to_have_count(1)
+        answered = True
+        async with page.expect_response("**/api/agents/hosts") as retried:
+            await page.get_by_role("button", name="再取得").click()
+        assert (await retried.value).ok
+        await _expect(page.get_by_role("button", name="再取得")).to_have_count(0)
+        await _expect(other).to_have_count(1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_content_kept_before_another_tabs_logout_notice_arrives_is_removed(browser, tmp_path, monkeypatch):
+    async with _serve(_app(tmp_path, monkeypatch), browser) as (_, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/")
+        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/entries"])
+        await page.evaluate("new BroadcastChannel('atk-kept-forget').postMessage('atk-kept:/')")
+        await _wait_async_condition(page, "async () => (await caches.keys()).length === 0", None)
+
+
+@pytest.mark.cpu_limit(2.0, reason="セッションとレビューの記録の詳細を、応答を止めて読み直す。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_opened_detail_shows_its_last_content_before_any_answer(browser, tmp_path, monkeypatch):
+    _write_session_records(tmp_path)
+    app = _app(tmp_path, monkeypatch)
+    (tmp_path / "plans" / "plan.md").write_text("# 計画の本文\n", encoding="utf-8")
+    answers = _Answers(app)
+    async with _serve(app, browser) as (_, page, port):
+        await page.set_viewport_size({"width": 390, "height": 844})
+        try:
+            for screen, item, content, path in (
+                ("plans", "#files [data-key]", "#preview h1", "/api/plans/file"),
+                ("sessions", "#sessions [data-key]", "#detail .event", "/api/sessions/detail"),
+            ):
+                await page.goto(f"http://127.0.0.1:{port}/{screen}")
+                await page.locator(item).first.click()
+                await _expect(page.locator(content).first).to_be_visible()
+                await _wait_async_condition(page, KEPT, ["/api/shell", path])
+                answers.arriving.clear()
+                await _reload(page)
+                await _expect(page.locator(content).first).to_be_visible()
+                answers.arriving.set()
+                await _expect(page.locator("#detail + .loading-state, #preview[aria-busy=true]")).to_have_count(0)
+                await _expect(page.locator(content).first).to_be_visible()
+        finally:
+            answers.arriving.set()
+
+
+@pytest.mark.parametrize(("screen", "path"), [("agents", "/api/agents/list"), ("process-loop", "/api/process-loop/status")])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_returning_reads_the_screen_again_without_waiting_for_the_interval(browser, tmp_path, monkeypatch, screen, path):
+    app = _app(tmp_path, monkeypatch)
+    read: list[str] = []
+
+    @app.before_request
+    async def count() -> None:
+        read.append(quart.request.path)
+
+    async with _serve(app, browser) as (_, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/{screen}")
+        await _expect(page.locator(_CONTENTS[screen][0]).first).to_be_visible()
+        # 定期の取得が動かないように、時計を止める。 pyfltr: allow-comment(判断の理由)
+        await page.clock.pause_at(await page.evaluate("Date.now() + 20_000"))
+        await page.wait_for_load_state("networkidle")
+        read.clear()
+        for state in ("hidden", "visible"):
+            await page.evaluate(
+                """state => {
+                    Object.defineProperty(document, "visibilityState", {configurable: true, get: () => state});
+                    Object.defineProperty(document, "hidden", {configurable: true, get: () => state === "hidden"});
+                    document.dispatchEvent(new Event("visibilitychange", {bubbles: true}));
+                }""",
+                state,
+            )
+        while path not in read:
+            await asyncio.sleep(0.05)

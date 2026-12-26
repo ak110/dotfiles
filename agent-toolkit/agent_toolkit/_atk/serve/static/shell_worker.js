@@ -11,10 +11,18 @@
   // 開いた後に控えが新しくなっても、読み込みの途中の画面へは、雛形と同じ時のスクリプトを渡す。
   // pyfltr: allow-comment(判断の理由)
   const served = new Map();
-  const SERVED_LIMIT = 4;
+  const SERVED_LIMIT = 20;
   const passed = new WeakSet();
   let refreshing = null;
   let leavesNext = false;
+  let forgotten = 0;
+
+  // ログアウトの前に始めた取得は、画面が控えを消した後に終わることがある。 pyfltr: allow-comment(判断の理由)
+  new BroadcastChannel('atk-kept-forget').addEventListener('message', ({data}) => {
+    if (data !== cacheName) return;
+    forgotten += 1;
+    void caches.delete(cacheName);
+  });
 
   function send(url) {
     const init = {cache: 'no-store'};
@@ -23,7 +31,7 @@
 
   async function readShell() {
     try {
-      const response = await (await caches.open(cacheName)).match(shellUrl);
+      const response = await caches.match(shellUrl, {cacheName});
       const shell = response ? await response.json() : null;
       // 暗号化の有無が今と違う控えを出すと、画面がこのService Workerを外して読み直し、入れ直しと繰り返しになる。
       // pyfltr: allow-comment(判断の理由)
@@ -34,6 +42,7 @@
   }
 
   async function fetchShell() {
+    const before = forgotten;
     const kept = await readShell();
     const response = await send(kept ? `${shellUrl}?have=${kept.version}` : shellUrl);
     // 401・403・404は、ログインの期限切れ、暗号化の設定の変更、この応答のないバージョンへ戻したことを表し、控えのままでは動かない。
@@ -47,6 +56,10 @@
     if (shell.version === kept?.version) return kept.bootstrap;
     shell.policy = response.headers.get('content-security-policy');
     await (await caches.open(cacheName)).put(shellUrl, new Response(JSON.stringify(shell)));
+    if (forgotten !== before) {
+      await caches.delete(cacheName);
+      return null;
+    }
     return shell.bootstrap;
   }
 
@@ -54,7 +67,7 @@
     refreshing ??= fetchShell().then(async bootstrap => {
       if (bootstrap === undefined) return;
       for (const client of await self.clients.matchAll({type: 'window', includeUncontrolled: true})) {
-        client.postMessage({type: 'atk-shell', bootstrap});
+        client.postMessage({type: 'atk-shell', scope, bootstrap});
       }
     }).catch(() => {}).finally(() => { refreshing = null; });
     return refreshing;
@@ -86,7 +99,7 @@
     const shell = await readShell();
     event.waitUntil(refresh());
     if (!shell) return passOn(event);
-    served.set(event.resultingClientId, shell);
+    served.set(event.resultingClientId, [...served.values()].find(({version}) => version === shell.version) ?? shell);
     if (served.size > SERVED_LIMIT) served.delete(served.keys().next().value);
     const screen = shell.pages[page];
     const html = shell.html.replaceAll('__INITIAL_SCREEN__', () => screen)
