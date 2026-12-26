@@ -351,6 +351,39 @@ def _delete(flow: _Flow, record: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return code, json.loads(out)
 
 
+def test_cleanup_keeps_lane_when_one_returned_wi_is_restarted(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    _implement(flow, record, first)
+    head = _implement(flow, record, second)
+    branch = json.loads(flow.ok(*_submit(flow, head)))["branch"]
+    reason = flow.tmp / "reason"
+    reason.write_text("競合した", encoding="utf-8")
+    flow.ok(
+        "lane",
+        "unqueue",
+        "--worktree",
+        str(flow.repo),
+        "--target-branch",
+        "main",
+        "--branch",
+        branch,
+        "--reason-file",
+        str(reason),
+    )
+    flow.ok("wi", "start-processing", second, "--target-repo", str(flow.repo))
+    assert _states(flow, [first, second]) == ["inbox", "processing"]
+    row = json.loads(flow.ok("lane", "list", "--summary"))
+    assert row["delete_action"] == "retained" and second in row["reason"]
+    assert _delete(flow, record)[0] == 1
+    code, out, _ = flow.atk("lane", "delete")
+    assert code == 1 and second in json.loads(out)["retained"][0]["reason"]
+    assert pathlib.Path(record["record_path"]).is_file()
+    assert lane_records.git(pathlib.Path(record["worktree"]), "rev-parse", record["branch"]) == head
+
+
 @pytest.mark.parametrize("progress", ["claimed", "adopted"])
 def test_handed_off_lane_is_removed_whatever_the_publisher_does(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, progress: str
