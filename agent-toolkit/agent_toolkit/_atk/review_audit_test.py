@@ -85,6 +85,40 @@ def test_mark_keeps_other_repository_records(
     assert set(records["owner/second"]) == {"10"}
 
 
+@pytest.mark.parametrize("marked", ["Owner/Repo", "owner/repo", None])
+def test_judgments_are_shared_by_every_spelling_of_the_repository(
+    marked: str | None, record_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(review_audit, "resolve_repo_id", lambda _path: "github.com/owner/repo")
+    _fake_gh(
+        monkeypatch,
+        {
+            _ALERTS_PATH: (0, json.dumps([[_alert(40, "uv.lock", "2.14.0"), _alert(41, "uv.lock", "2.14.0")]])),
+            "repos/owner/repo": (0, json.dumps({"default_branch": "main"})),
+            f"repos/owner/repo/contents/uv.lock?ref={_REVISION}": (0, "{}"),
+        },
+    )
+    old = {"recorded_at": "2026-12-01T00:00:00+09:00", "revision": "0" * 40}
+    new = {"recorded_at": "2026-12-02T00:00:00+09:00", "revision": _REVISION}
+    record_path.parent.mkdir(parents=True)
+    record_path.write_text(
+        json.dumps({"OWNER/Repo": {"7": old["recorded_at"], "dependabot:41": new}, "owner/repo": {"dependabot:41": old}}),
+        encoding="utf-8",
+    )
+
+    def run(subcommand: str, repository: str | None, *arguments: str) -> str:
+        spelled = () if repository is None else ("--repo", repository)
+        with pytest.raises(SystemExit) as ended:
+            atk.main(["review-audit", subcommand, *spelled, *arguments])
+        assert ended.value.code == 0
+        return capsys.readouterr().out
+
+    run("mark", marked, "--revision", _REVISION, "9", "dependabot:40")
+    for repository in ("Owner/Repo", "owner/repo", None):
+        assert run("list", repository, "--revision", _REVISION) == "7\n9\ndependabot:40\ndependabot:41\n"
+        assert json.loads(run("pending", repository))["dependabot"]["alerts"] == []
+
+
 @pytest.mark.parametrize("repository", ("owner", "owner/repo/extra", ""))
 def test_invalid_repository_is_rejected(repository: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert _dispatch("list", repository) == 1
