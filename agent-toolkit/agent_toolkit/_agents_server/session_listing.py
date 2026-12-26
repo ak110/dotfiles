@@ -407,13 +407,12 @@ def session_status(session: Mapping[str, Any], now: datetime.datetime) -> Sessio
     return SessionStatus(" ".join(description.split()), status, elapsed, tokens, retry_detail, retry_count)
 
 
-def status_parts(session: Mapping[str, Any], now: datetime.datetime, *, with_usage: bool = True) -> tuple[str, str]:
+def status_parts(session: Mapping[str, Any], now: datetime.datetime) -> tuple[str, str]:
     fields = session_status(session, now)
-    usage = fields.usage if with_usage else None
     if fields.retry_detail is not None:
-        right = (fields.retry_detail or "HTTP ?", fields.elapsed or "?", fields.retry_count, usage)
+        right = (fields.retry_detail or "HTTP ?", fields.elapsed or "?", fields.retry_count, fields.usage)
     else:
-        right = (fields.elapsed, usage, idle_status(session) or fields.status)
+        right = (fields.elapsed, fields.usage, idle_status(session) or fields.status)
     return fields.action, _RIGHT_SEPARATOR.join(part for part in right if part)
 
 

@@ -141,19 +141,25 @@ def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
     assert normal.endswith("59m58s · running")
 
 
-def test_narrow_tree_drops_usage_before_the_name() -> None:
+@pytest.mark.parametrize("columns", [80, 90, 120])
+def test_every_width_shows_the_name_and_the_usage(columns: int) -> None:
     now = datetime.datetime(2026, 9, 13, 1, tzinfo=datetime.UTC)
-    row: session_listing.ListingRow = {
-        "session_id": "a2-11111111-1111-4111-8111-111111111111",
-        "status": "running",
-        "label": "lane-52-exec",
-        "started_at": "2026-09-13T00:00:00+00:00",
-        "result_available": False,
-        **{"context_tokens": 153_500, "context_window": 1_000_000},
-    }
-    narrow, wide = (commands._human_tree([("root-a", [row])], columns=columns, now=now) for columns in (80, 160))
-    assert "lane-52-exec" in narrow and "153.5k" not in narrow
-    assert "lane-52-exec" in wide and "153.5k" in wide
+    base = {"started_at": "2026-09-13T00:00:00+00:00", "result_available": False, "context_tokens": 153_500}
+    parent = "a2-11111111-1111-4111-8111-111111111111"
+    error = {"type": "overloaded", "http_status": 529, "first_at": "2026-09-13T00:59:00+00:00", "count": 3}
+    rows: list[Any] = [
+        {**base, "session_id": parent, "label": "lane-52-exec", "status": "running", "context_window": 1_000_000},
+        {**base, "session_id": parent[:-1] + "2", "label": "lane-52-review", "status": "running", "host_session_id": parent}
+        | {"context_window": 1_000_000, "progress": "差分を読む"},
+        {**base, "session_id": parent[:-1] + "3", "label": "lane-53-exec", "status": "completed", "context_window": 1_000_000}
+        | {"last_action": session_listing.RELEASED_ACTION, "released": {"at": None}},
+        {**base, "session_id": parent[:-1] + "4", "label": "lane-54-exec", "status": "running", "context_window": 1_000_000}
+        | {"api_error": error},
+    ]
+    tree = commands._human_tree([("root-a", rows)], columns=columns, now=now)
+    assert all(commands._display_width(line) <= columns for line in tree.splitlines())
+    assert tree.count("1h0m · 153.5k/15% · running") == 2 and tree.count("153.5k/15%") == 4
+    assert all(name in tree for name in ("lane-52-exe", "lane-52-rev", "lane-53-exe", "lane-54-exe"))
 
 
 def test_human_tree_reports_empty_list() -> None:

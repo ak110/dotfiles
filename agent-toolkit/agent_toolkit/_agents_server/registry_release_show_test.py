@@ -167,7 +167,8 @@ def test_watch_omits_the_oldest_released_sessions_to_fit_the_screen(
     shown = [session_id for session_id in sessions if session_id in frame]
     assert shown and shown == sessions[-len(shown) :], "解放が新しいものを残す"
     assert f"解放が古い委譲先{len(sessions) - len(shown)}件を省いた" in frame
-    assert sum(max(commands._line_count(line, columns), 1) for line in frame.split("\n")) == lines
+    used = sum(max(commands._line_count(line, columns), 1) for line in frame.split("\n"))
+    assert used == (lines - 1 if columns == 80 else lines), "80桁は1件が2行のため1行余る"
     assert all("lane-01" in line for line in frame.split("\n") if any(item in line for item in shown))
 
 

@@ -39,7 +39,8 @@ lazy from agent_toolkit._agents_server import agents_wait, runner_client, sessio
 _WATCH_INTERVAL_SECONDS = 2.0
 _COLUMN_GAP = 2
 _MIN_DESCRIPTION_WIDTH = 20
-_MIN_NAME_WIDTH = 16
+_MIN_NAME_WIDTH = 12
+_MAX_ROW_LINES = 2
 _ELLIPSIS = "…"
 _CLEAR_SCREEN = "\x1b[H\x1b[2J"
 
@@ -266,13 +267,14 @@ def _human_list(
 ) -> str:
     groups, omitted = session_views.groups(viewer, human=True, include_terminated=include_terminated)
     columns = shutil.get_terminal_size().columns
-    note = _released_note(groups, omitted)
-    if height is not None and (excess := len(session_listing.tree_rows(groups)) + _line_count(note, columns) - height) > 0:
-        excess += _line_count(_released_note(groups, omitted + excess), columns) - _line_count(note, columns)
-        groups, dropped = session_listing.drop_oldest_released(groups, excess)
-        note = _released_note(groups, omitted + dropped)
-    tree = _human_tree(groups, columns=columns, now=now)
-    return f"{tree}\n{note}" if note else tree
+    while True:
+        tree = _human_tree(groups, columns=columns, now=now)
+        note = _released_note(groups, omitted)
+        excess = 0 if height is None else len(tree.splitlines()) + _line_count(note, columns) - height
+        groups, dropped = session_listing.drop_oldest_released(groups, -(-excess // _MAX_ROW_LINES))
+        if not dropped:
+            return f"{tree}\n{note}" if note else tree
+        omitted += dropped
 
 
 def _released_note(groups: session_listing.Groups, omitted: int) -> str:
@@ -315,11 +317,8 @@ def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.d
     left_width = max(_display_width(left) for left, _ in session_rows)
     names = {id(session): session_listing.session_name(session) for _, session in session_rows}
     available = columns - left_width - _COLUMN_GAP
-    for with_usage in (True, False):
-        parts = {id(session): session_listing.status_parts(session, now, with_usage=with_usage) for _, session in session_rows}
-        shared = available - max(_display_width(right_text) for _, right_text in parts.values()) - 2 * _COLUMN_GAP
-        if shared >= _MIN_NAME_WIDTH:
-            break
+    parts = {id(session): session_listing.status_parts(session, now) for _, session in session_rows}
+    shared = available - max(_display_width(right_text) for _, right_text in parts.values()) - 2 * _COLUMN_GAP
     name_width = min(
         max(_display_width(name) for name in names.values()),
         max(shared - _MIN_DESCRIPTION_WIDTH, min(shared, _MIN_NAME_WIDTH), 0),
@@ -331,6 +330,12 @@ def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.d
             continue
         left, session = row
         description, right_text = parts[id(session)]
+        if shared < _MIN_NAME_WIDTH:
+            name = _truncate(names[id(session)], columns - _display_width(left) - _COLUMN_GAP)
+            branch = left.removesuffix(session["session_id"]).replace("├─", "│ ").replace("└─", "  ")
+            detail = _status_line("", description, right_text, columns - _display_width(branch), 0)
+            lines += [f"{left}{' ' * _COLUMN_GAP}{name}".rstrip(), f"{branch}{detail}"]
+            continue
         status = _status_line(names[id(session)], description, right_text, available, name_width)
         if not status:
             lines.append(left)

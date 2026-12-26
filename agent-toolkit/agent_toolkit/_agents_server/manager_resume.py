@@ -370,6 +370,8 @@ class ManagerResume(responses.ManagerResponses):
                         session.codex_self_message_repair_consumed = False
                     return
             except resume_waits.HeldResultTakenError:
+                if repair_message:
+                    session.codex_self_message_repair_consumed = False
                 return
             except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
                 session.clear_hold()
