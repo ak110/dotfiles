@@ -185,30 +185,88 @@ def test_edit_just_before_the_move_stays_in_the_worktree(
 
 
 @pytest.mark.windows
-@pytest.mark.parametrize("dirty", [False, True])
-def test_ignored_file_is_not_overwritten_while_recovering_from_a_conflict(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], dirty: bool
+@pytest.mark.parametrize("changed", ["behind", "local-commit", "combined", "conflict", "dirty-conflict", "published"])
+def test_ignored_file_is_not_overwritten_by_an_added_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], changed: str
 ) -> None:
     local, seed = _pair(tmp_path, monkeypatch)
+    if changed == "combined":
+        _write(seed / "tracked.txt", "1\n2\n3\n4\n5\n")
+        _git(seed, "commit", "-am", "lines")
+        _git(seed, "push")
+        _git(local, "pull", "--quiet")
+        _write(seed / "tracked.txt", "一\n2\n3\n4\n5\n")
+        _write(local / "tracked.txt", "1\n2\n3\n4\n五\n")
     _write(seed / "ignored.txt", "上流\n")
-    _git(seed, "add", "ignored.txt")
+    _git(seed, "add", ".")
     _git(seed, "commit", "-m", "ignored")
     _git(seed, "push")
     _write(local / ".git" / "info" / "exclude", "ignored.txt\n")
     _write(local / "ignored.txt", "手元\n")
-    _write(local / "tracked.txt", "手元のコミット\n")
-    _git(local, "commit", "-am", "local")
-    head = _git(local, "rev-parse", "HEAD")
-    if dirty:
+    if changed == "local-commit":
+        _write(local / "other.txt", "手元のコミット\n")
+    if "conflict" in changed:
+        _write(local / "tracked.txt", "手元のコミット\n")
+    if changed not in {"behind", "combined", "published"}:
+        _git(local, "commit", "-am", "local")
+    if changed == "dirty-conflict":
         _write(local / "memo.txt", "更新前の変更\n")
+    published = _git(seed, "rev-parse", "HEAD") if changed == "published" else None
+    if published:
+        _git(local, "fetch", "--quiet")
+    before = _git(local, "rev-parse", "HEAD"), _git(local, "status", "--porcelain")
+    tracked = (local / "tracked.txt").read_text(encoding="utf-8")
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30, published_head=published) == 1
+
+    assert (local / "ignored.txt").read_text(encoding="utf-8") == "手元\n"
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == tracked
+    assert (_git(local, "rev-parse", "HEAD"), _git(local, "status", "--porcelain")) == before
+    assert not _left(local)
+    assert "無視対象のファイル（ignored.txt）" in capsys.readouterr().err
+
+    (local / "ignored.txt").rename(tmp_path / "moved.txt")
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30, published_head=published) == 0
+    assert (local / "ignored.txt").read_text(encoding="utf-8") == "上流\n"
+    assert _git(local, "merge-base", "HEAD", "@{upstream}") == _git(seed, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize(
+    ("added", "kept"), [("cache/new.txt", "cache"), ("cache", "cache/kept.txt")], ids=["file-to-directory", "directory-to-file"]
+)
+def test_ignored_file_is_kept_when_a_directory_and_a_file_have_the_same_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], added: str, kept: str
+) -> None:
+    local, seed = _pair(tmp_path, monkeypatch)
+    for root, name, content in ((seed, added, "上流\n"), (local, kept, "手元\n")):
+        (root / name).parent.mkdir(exist_ok=True)
+        _write(root / name, content)
+    _git(seed, "add", ".")
+    _git(seed, "commit", "-m", "cache")
+    _git(seed, "push")
+    _write(local / ".git" / "info" / "exclude", "cache\n")
 
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
 
-    assert (local / "ignored.txt").read_text(encoding="utf-8") == "手元\n"
-    assert _git(local, "rev-parse", "HEAD") == head
-    assert _git(local, "status", "--porcelain") == ("?? memo.txt" if dirty else "")
-    assert not _left(local)
-    assert "無視対象のファイル（ignored.txt）" in capsys.readouterr().err
+    assert (local / kept).read_text(encoding="utf-8") == "手元\n"
+    assert f"無視対象のファイル（{kept}）" in capsys.readouterr().err
+
+
+def test_ignored_file_with_the_same_content_does_not_stop_the_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    local, seed = _pair(tmp_path, monkeypatch)
+    _write(seed / "ignored.txt", "同じ内容\n")
+    _git(seed, "add", ".")
+    _git(seed, "commit", "-m", "ignored")
+    _git(seed, "push")
+    _write(local / ".git" / "info" / "exclude", "ignored.txt\n")
+    _write(local / "ignored.txt", "同じ内容\n")
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
+
+    assert _git(local, "rev-parse", "HEAD") == _git(seed, "rev-parse", "HEAD")
+    assert _git(local, "status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize("failed", ["copy", "branch"])

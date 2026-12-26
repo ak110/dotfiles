@@ -88,5 +88,14 @@ def test_origin_url_and_remote_urls_read_configured_remotes(tmp_path: pathlib.Pa
     assert _git_remote.remote_urls(outside, timeout=30) == []
 
 
+def test_empty_identifier_is_not_the_repository_of_the_current_directory(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git_repository.init_repository(tmp_path, origin="git@github.com:Example/Repo.git")
+    monkeypatch.chdir(tmp_path)
+
+    assert _git_remote.resolve_repo_identifier("") is None
+
+
 def test_resolve_repo_identifier_returns_none_for_unknown_user_home() -> None:
     assert _git_remote.resolve_repo_identifier("~no-such-user-for-test/repo") is None

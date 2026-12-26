@@ -29,6 +29,10 @@ _WILDCARD_CHARS = ("*", "?", "[")
 
 _NON_JPEG_TARGET_MODES = frozenset({"L", "LA", "RGB", "RGBA"})
 
+_SIGNATURES_OF_IMAGES_READ_ONLY_BY_PILLOW = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+_BROKEN_DATA_MESSAGES = ("cannot load this image", "broken data stream", "unrecognized data stream contents", "buffer overrun")
+_OUT_OF_MEMORY_MESSAGE = "out of memory"
+
 _LUMINANCE_MODES = frozenset({"1", "L", "LA", "La", "I", "I;16", "F"})
 
 OutputType = typing.Literal["jpeg", "png", "webp"]
@@ -53,7 +57,10 @@ def open_image_with_exif(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
         else:
             try:
                 img.load()
-            except OSError, SyntaxError:
+            except (OSError, SyntaxError) as error:
+                # 破損を許す読み直しは、メモリ不足で欠けた画像も成功として返す。 pyfltr: allow-comment(外部制約)
+                if str(error).startswith(_OUT_OF_MEMORY_MESSAGE):
+                    raise
                 images.close()
                 used_fallback = True
         if used_fallback:
@@ -257,15 +264,25 @@ def _convert_one(
     save_path = path.with_suffix(suffix)
     temp_path = path.parent / f"{secrets.token_urlsafe(8)}{suffix}"
     temp_png_path = path.parent / f"{secrets.token_urlsafe(8)}.png"
-    repacking = False
+    repacking = loading = False
     try:
         in_place = save_path.exists() and save_path.samefile(path)
-        if repack_png and path.suffix.lower() == ".png":
+        multiple = _has_multiple_frames(path)
+        if multiple and in_place:
+            message = (
+                "複数のコマかページを持ち、変換すると1枚目以外を失うため変換していない。"
+                "原本を保持します。"
+                "1枚目だけの画像が必要なら、別の形式を--output-typeに指定して再実行してください。"
+            )
+            tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
+            return (path, "warning", message), False
+        if repack_png and not multiple and path.suffix.lower() == ".png":
             repacking = True
             _repack_png(path, temp_png_path)
             temp_png_path.replace(path)
             repacking = False
 
+        loading = True
         try:
             img, used_fallback = open_image_with_exif(path)
         except PIL.UnidentifiedImageError:
@@ -278,6 +295,7 @@ def _convert_one(
             )
             tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
             return (path, "warning", message), False
+        loading = False
         with contextlib.ExitStack() as images:
             images.enter_context(img)
             if save_path.exists() and not in_place:
@@ -305,32 +323,67 @@ def _convert_one(
     except Exception as e:  # noqa: BLE001  # 変換失敗を記録して失敗件数へ数える
         temp_path.unlink(missing_ok=True)
         temp_png_path.unlink(missing_ok=True)
-        if not _is_corrupt_png(e) if repacking else isinstance(e, OSError) and e.errno is not None:
-            remove_failed = False
-        disposition = ("原本を削除します。バックアップから復元してください。") if remove_failed else "原本を保持します。"
-        message = (
-            f"convert failed ({e})。"
-            f"{disposition}画像と保存先の権限を確認し、原本を保持するにはpy-imageconverter "
-            f"--no-remove-failedで再実行してください。"
-        )
-        tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: {message}")
+        corrupt = _is_corrupt_png(e) if repacking else loading and _is_corrupt_image(e, path)
+        remove_failed = remove_failed and corrupt
+        if remove_failed:
+            disposition = (
+                "画像が壊れているため、原本を削除します。バックアップから復元してください。"
+                "壊れた原本を残すには、py-imageconverterに--no-remove-failedを指定してください。"
+            )
+        elif corrupt:
+            disposition = "画像が壊れています。原本を保持します。バックアップから復元するか、再取得してください。"
+        else:
+            disposition = (
+                "画像が壊れているとは確かめられないため、原本を保持します。"
+                "示した失敗の原因を確認し、直してから再実行するか、別のアプリで変換してください。"
+            )
+        message = f"convert failed ({type(e).__name__}: {e})。{disposition}"
+        unreadable = loading and not corrupt and not (isinstance(e, OSError) and e.errno is not None)
+        severity: EventSeverity = "warning" if unreadable else "error"
+        tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: {severity} ({message})")
         if remove_failed:
             path.unlink()
-        return (path, "error", message), False
+        return (path, severity, message), False
 
     temp_path.replace(save_path)
-    if not in_place:
+    if not in_place and not multiple:
         path.unlink()
     tqdm.tqdm.write(_format_log_path(save_path, log_root))
+    notes = []
+    if multiple:
+        notes.append(
+            f"複数のコマかページを持つ画像の1枚目だけを{save_path.name}へ変換した。"
+            f"原本の{path.name}を保持します。"
+            "2枚目以降が不要なら原本を手動で削除してください。"
+        )
     if used_fallback:
-        message = (
+        notes.append(
             "LOAD_TRUNCATED_IMAGES フォールバックで読み込んだ。"
             "変換は完了しました。"
             "出力画像を開いて欠損を確認し、欠損があればバックアップから原本を再取得してください。"
         )
+    if notes:
+        message = "".join(notes)
         tqdm.tqdm.write(f"{_format_log_path(save_path, log_root)}: warning ({message})")
         return (save_path, "warning", message), True
     return None, True
+
+
+def _has_multiple_frames(path: pathlib.Path) -> bool:
+    for mode in (contextlib.nullcontext(), _truncated_images_enabled()):
+        with mode:
+            try:
+                image = PIL.Image.open(path)
+            except Exception:  # noqa: BLE001, S112  # 読めない理由は、変換の読み込みが判定して知らせる
+                continue
+            with image:
+                if image.format == "MPO":
+                    return False
+                try:
+                    return getattr(image, "n_frames", 1) > 1
+                except Exception:  # noqa: BLE001  # 2枚目以降の有無が分からない画像は、原本を残す側に倒す
+                    return True
+    return False
 
 
 def _format_log_path(path: pathlib.Path, log_root: pathlib.Path | None) -> str:
@@ -353,6 +406,22 @@ def _require_wand() -> None:
         ) from None
 
 
+def _is_corrupt_image(error: Exception, path: pathlib.Path) -> bool:
+    """Pillowは、破損と、画素数の上限・メモリ不足・部品の不足を、例外の型では分けない。
+    「読めるデータがない」などの文は、PNGとJPEG以外では、対応していない圧縮方式でも出る。
+    pyfltr: allow-comment(外部制約)
+    """
+    if isinstance(error, OSError) and error.errno is not None:
+        return False
+    message = str(error)
+    if isinstance(error, SyntaxError) or (isinstance(error, (OSError, ValueError)) and "truncated" in message.lower()):
+        return True
+    with path.open("rb") as stream:
+        if not stream.read(8).startswith(_SIGNATURES_OF_IMAGES_READ_ONLY_BY_PILLOW):
+            return False
+    return isinstance(error, UnicodeDecodeError) or (isinstance(error, OSError) and message.startswith(_BROKEN_DATA_MESSAGES))
+
+
 def _is_corrupt_png(error: Exception) -> bool:
     import wand.exceptions
 
@@ -363,7 +432,6 @@ def _is_corrupt_png(error: Exception) -> bool:
             wand.exceptions.CorruptImageFatalError,
             wand.exceptions.CoderError,
             wand.exceptions.CoderFatalError,
-            wand.exceptions.WandRuntimeError,
         ),
     )
 
