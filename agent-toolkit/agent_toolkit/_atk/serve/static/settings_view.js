@@ -83,6 +83,7 @@ export function createSettingsView({content, navigation, actions}) {
   let categoryOptions = [];
   let glatasksCard = null;
   let glatasksBusy = false;
+  let glatasksRead = null;
 
   function setGlatasksMessage(text, kind) {
     if (!glatasksCard) return;
@@ -167,13 +168,21 @@ export function createSettingsView({content, navigation, actions}) {
     glatasksCard = {card, summaryValue, statusText, message, connectButton, disconnectButton, retryButton, connectDisabled: true};
   }
 
+  function syncGlatasksStatus({fresh = false} = {}) {
+    if (fresh) glatasksRead = null;
+    if (!glatasksCard || document.hidden || document.body.dataset.screen !== "settings") return;
+    if (glatasksRead && glatasksRead.url === data("").settings.glatasks_url?.effective) return;
+    void refreshGlatasksStatus();
+  }
+
   async function refreshGlatasksStatus() {
-    if (!glatasksCard) return;
+    const read = glatasksRead = {url: data("").settings.glatasks_url?.effective};
     let response;
     try {
       response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
       if (!response.ok) throw new Error();
       const info = await response.json();
+      if (glatasksRead !== read) return;
       glatasksCard.retryButton.hidden = true;
       if (!info.url) {
         glatasksCard.summaryValue.textContent = "未設定";
@@ -202,6 +211,8 @@ export function createSettingsView({content, navigation, actions}) {
       }
       if (!glatasksBusy) glatasksCard.connectButton.disabled = glatasksCard.connectDisabled;
     } catch {
+      if (glatasksRead !== read) return;
+      glatasksRead = null;
       if (!response || readFailing(state.entries.get(""))) {
         if (glatasksCard.retryButton.hidden) return;
         glatasksCard.summaryValue.textContent = "確認中…";
@@ -889,7 +900,7 @@ export function createSettingsView({content, navigation, actions}) {
     reconcileRepositories();
     if (items.has("serve_auth")) passkeyCard.render(items.get("serve_auth").block);
     ensureGlatasksCard();
-    void refreshGlatasksStatus();
+    syncGlatasksStatus();
     renderWarnings();
     renderPaths();
     for (const host of state.names) renderTemporary(host);
@@ -944,7 +955,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   return {
-    render, showGroup, allRows, closeItems,
+    render, showGroup, allRows, closeItems, syncGlatasksStatus,
     records: () => [...items.values(), ...accounts.values(), ...repositories.values()],
     setActiveGroup(id) {
       if (GROUPS.some(([group]) => group === id)) selectGroup(id);
