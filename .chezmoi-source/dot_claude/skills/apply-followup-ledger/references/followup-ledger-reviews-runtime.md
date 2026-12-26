@@ -15,7 +15,7 @@
 - 適用方法:
   - 同じ資源を操作する処理を列挙し、IDの昇順など入力に依存しない順でロックを取る
   - 待たない取得だけで循環待ちが起きない処理は理由を残して除く
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/references/data-contracts.md`「DBスキーマ・マイグレーション設計」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/references/data-contracts.md`「DBトランザクション設計」
 - 適用済みの見分け方: 同じ資源の取得を待つすべての処理が、入力の並びによらず共通の順序でロックを取る。
   除いた処理には待たず循環待ちにならない根拠がある
 
@@ -90,7 +90,7 @@
   - WebのUI要素では、文字の計算値が役割に応じた段または下限を満たすようにする。
     ネイティブGUIでは視認性劣化を防ぐため用途がある等幅指定などを一律に変えず、既存のデザインシステム・ユーザー指定・OS既定値を参照する
 - 参照先:
-  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`agent-basics/skills/ui-ux-standards/references/web-ui.md`
+  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/references/ui-ux.md`「業務画面の起点」
   - 同じリポジトリの`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`の文字サイズのトークン
 - 適用済みの見分け方: 描画したWebのUI要素は役割に応じた段または下限を満たす。
   ネイティブGUIは対象OSで文字と表示倍率の設定を尊重し、倍率を変えても文字を読めて操作できる
