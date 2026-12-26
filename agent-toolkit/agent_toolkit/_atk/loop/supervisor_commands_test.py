@@ -295,3 +295,17 @@ def test_glatasks_request_survives_an_older_delivery(tmp_path: pathlib.Path, ops
     ((_, text),) = ops.sent
     assert "未完了タスクが1件ある" in text and "古い本文" not in text
     assert _done(tmp_path)["glatasks"] == NOW + 1
+
+
+def test_older_request_preserves_newer_periodic_result(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, session = _started(tmp_path, ops)
+    periodic.record_command(tmp_path / "supervisor", "glatasks", NOW - 24 * 3600)
+    ops.results["glatasks"] = CommandState.RUNNING
+    supervisor.step(NOW + 60, "gen-1")
+    _request(tmp_path, NOW + 55)
+    ops.results["glatasks"] = CommandResult(True, "あとから見つけたタスク")
+    ops.status[session] = "completed"
+    supervisor.step(NOW + 90, "gen-1")
+    ((_, text),) = ops.sent
+    assert "あとから見つけたタスク" in text and "未完了タスクが1件ある" in text
+    assert _done(tmp_path)["glatasks"] == NOW + 60
