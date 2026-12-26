@@ -447,7 +447,7 @@ def _hand_off(
         "finished": plan.finished,
         "unfinished": plan.returned,
         "wis": lane_records.allocation(record)["lane_wis"],
-        "chosen": [row for row in plan.rows if row.get("chosen")],
+        "chosen": [row for row in plan.rows if row.get("chosen") or "note" in row],
         "rows": plan.rows,
         "treatments": plan.described,
         "completed": list(judged.completed),
@@ -572,6 +572,7 @@ def _return(
     now = datetime.datetime.now().astimezone()
     timestamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
     section = f"## 実装と検証の結果（{timestamp}）\n\n{report}"
+    notes_of = {row["name"]: row.get("note") for row in plan.rows}
 
     def unchanged() -> bool:
         if plan.finished and _remote_head(tree, ref) != head:
@@ -596,7 +597,10 @@ def _return(
             actor_is_agent=True,
             target_repo=remote.resolve_repo_identifier(str(tree)),
             validate_start=unchanged,
-            handoff={wi: (branch, section) for wi in plan.finished},
+            handoff={
+                wi: (branch, f"{section}\n### 採用のメモ\n\n{note}\n" if (note := notes_of.get(wi)) else section)
+                for wi in plan.finished
+            },
         )
 
 

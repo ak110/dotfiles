@@ -4,10 +4,12 @@ import asyncio
 import dataclasses
 import json
 import logging
+import subprocess
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
 
 from agent_toolkit._atk import place
+from agent_toolkit._common.diagnostic_redaction import exception_excerpt
 lazy from agent_toolkit._atk.ssh import remote
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,27 @@ def _parse(name: str) -> place.Place:
     return place.Place(host, user or None)
 
 
+class Problem(NamedTuple):
+    reason: str
+    next_action: str
+
+
+_CONNECTION_CHECK = "接続先の電源・SSH接続と、remote_hostsの設定を確かめて再実行する"
+
+_UNREADABLE_THERE = Problem(
+    "接続先が稼働の記録を読めなかった",
+    "少し待って再実行する。続く時は、接続先で`atk wi process-loop status --local`の結果を確かめる",
+)
+
+
+def _problem(error: Exception, seconds: float) -> Problem:
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return Problem(f"{seconds:g}秒以内に答えなかった", "少し待って再実行する。続く時は、接続先の負荷とSSH接続を確かめる")
+    if isinstance(error, ValueError):
+        return Problem("応答を読めない", "接続先の`atk`を更新してから再実行する")
+    return Problem(f"照会に失敗した（{exception_excerpt(error)}）", _CONNECTION_CHECK)
+
+
 @dataclasses.dataclass(frozen=True)
 class RemoteState:
     host: str
@@ -37,6 +60,7 @@ class RemoteState:
     system: str | None = None
 
     audit: dict[str, Any] | None = None
+    problem: Problem | None = None
 
     def at(self, other: place.Place) -> bool:
         return place.addressed(self.name, other) and (None in (self.system, other.system) or self.system == other.system)
@@ -73,33 +97,39 @@ def find_destination(target: str) -> Destination:
     return Destination([], problem)
 
 
-async def _run_helper(host: str, op: str, args: list[str]) -> str:
-    return await remote.run_remote_read(remote.SESSIONS_BOOTSTRAP, host, op, args, timeout=RUNNING_SECONDS)
-
-
 class Answer(NamedTuple):
     running: bool | None = None
     name: str | None = None
     system: str | None = None
     audit: dict[str, Any] | None = None
+    problem: Problem | None = None
 
 
 def query_running(
-    hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
+    hosts: Sequence[str],
+    runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None,
+    *,
+    timeout: float = RUNNING_SECONDS,
 ) -> dict[str, Answer]:
     """応答しない・読めないホストは確かめていないとし、稼働していないことと区別する。
     pyfltr: allow-comment(判断の理由)
     """
-    call = _run_helper if runner is None else runner
+
+    async def run_helper(host: str, op: str, args: list[str]) -> str:
+        return await remote.run_remote_read(remote.SESSIONS_BOOTSTRAP, host, op, args, timeout=timeout)
+
+    call = run_helper if runner is None else runner
 
     async def one(host: str) -> Answer:
         try:
             data = json.loads(await call(host, RUNNING_OPERATION, []))
         except Exception as error:  # noqa: BLE001
             logger.debug("process-loopのスーパーバイザーの単発照会に失敗 host=%s: %s", host, error)
-            return Answer()
-        if not isinstance(data, dict) or not isinstance(running := data.get("running"), bool) or "read_failure" in data:
-            return Answer()
+            return Answer(problem=_problem(error, timeout))
+        if isinstance(data, dict) and "read_failure" in data:
+            return Answer(problem=_UNREADABLE_THERE)
+        if not isinstance(data, dict) or not isinstance(running := data.get("running"), bool):
+            return Answer(problem=_problem(ValueError(), timeout))
         return Answer(
             running,
             *(value if isinstance(value := data.get(key), str) else None for key in ("place", "system")),
@@ -112,14 +142,14 @@ def query_running(
     return dict(zip(hosts, asyncio.run(gather()), strict=True))
 
 
-def remote_states(hosts: Sequence[str] | None = None) -> list[RemoteState]:
+def remote_states(hosts: Sequence[str] | None = None, *, timeout: float = RUNNING_SECONDS) -> list[RemoteState]:
     hosts = _remote_hosts() if hosts is None else hosts
     if not hosts:
         return []
     labels = {True: RUNNING, False: STOPPED, None: UNANSWERED}
     return [
-        RemoteState(host, answer.name or host, labels[answer.running], answer.system, answer.audit)
-        for host, answer in query_running(hosts).items()
+        RemoteState(host, answer.name or host, labels[answer.running], answer.system, answer.audit, answer.problem)
+        for host, answer in query_running(hosts, timeout=timeout).items()
     ]
 
 

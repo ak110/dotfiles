@@ -16,15 +16,16 @@
 git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 ```
 
-以後のコマンドには、例のとおり`<記録先>/tree`を指定する。
-省くと現在の場所が使われ、統合先の作業ツリーを動かすか、正しい候補が断られる。
+以後のコマンドには、例のとおり場所を指定する。
+候補を作る・取り込む・戻すコマンドで`<記録先>/tree`を省くと、統合先の作業ツリーを動かすか、正しい候補が断られる。
+マージキューを読む`atk lane queue`だけは、候補用の作業ツリーがなくても読めるように`REPO`を指定する。
 終わる時に`git -C <REPO> worktree remove --force <記録先>/tree`で消す。
 1つ進むたびに（候補を作った、検証の結果が出た、取り込んだ、戻した）、記録先の`progress.log`へ時刻と結果を1行足す。
 1時間足されないと、止まったとみなされて知らせが出る。
 
 ## 繰り返すこと
 
-1. `atk lane queue --worktree <記録先>/tree --target-branch develop`でマージキューを読む。
+1. `atk lane queue --worktree <REPO> --target-branch develop`でマージキューを読む。
    - `entries`の`landed`が`true`のブランチは、既に`develop`に入っている。
      ほかより先に、そのブランチだけを`--branch`に渡して手順5を実行し、採用を終える。
    - `unfit`のブランチは、`reason`を理由に書いて、本書「戻す」で戻す。

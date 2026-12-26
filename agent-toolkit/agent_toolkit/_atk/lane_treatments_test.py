@@ -105,6 +105,32 @@ def test_choice_for_unassigned_wi_is_rejected() -> None:
     assert "割当に無いWI" in lane_treatments.decide([_WI], {"other.md": row}, {_WI: Facts()}).problems[0]
 
 
+@pytest.mark.parametrize(
+    ("facts", "accepted"),
+    [
+        pytest.param(Facts(commits=1), True, id="コミットから採用"),
+        pytest.param(Facts("adopted", commits=1), True, id="終了済み"),
+        pytest.param(Facts(), False, id="手を付けていない"),
+        pytest.param(Facts("hold", commits=1), False, id="保留"),
+    ],
+)
+def test_note_alone_follows_the_treatment_decided_from_the_facts(facts: Facts, accepted: bool) -> None:
+    chosen = lane_treatments.requested(_args(note=[f"{_WI}=根拠"]))
+    decision = lane_treatments.decide([_WI], chosen, {_WI: facts})
+    [row] = decision.rows
+    assert row["treatment"] == lane_treatments.decide([_WI], {}, {_WI: facts}).rows[0]["treatment"]
+    assert bool(decision.problems) is not accepted
+    assert (row.get("note") == "根拠") is (row["treatment"] == "adopt")
+
+
+def test_note_added_on_resume_keeps_the_treatment_chosen_before() -> None:
+    note = lane_treatments.requested(_args(note=["a.md=根拠"]))
+    saved: dict[str, Row] = {"a.md": {"name": "a.md", "treatment": "adopt", "chosen": True, "commit": _OID}}
+    assert lane_treatments.combined(saved, note)["a.md"] == {**saved["a.md"], "note": "根拠"}
+    with pytest.raises(ValueError, match="前の実行で「"):
+        lane_treatments.combined({"a.md": {"name": "a.md", "treatment": "continue", "chosen": True}}, note)
+
+
 def _args(**options: list[str]) -> argparse.Namespace:
     return argparse.Namespace(**options)
 
@@ -136,8 +162,7 @@ def test_options_are_read_into_rows(tmp_path: pathlib.Path) -> None:
         ({"adopt": ["a.md"], "reject": ["a.md=理由"]}, "扱いを2回指定"),
         ({"reject": ["a.md"]}, "不採用には理由が要る"),
         ({"reject": ["a.md=理由"], "note": ["a.md=別"]}, "メモを2回指定"),
-        ({"continue_wi": ["a.md"], "note": ["a.md=根拠"]}, "指定したWIにだけ"),
-        ({"note": ["a.md=根拠"]}, "指定したWIにだけ"),
+        ({"continue_wi": ["a.md"], "note": ["a.md=根拠"]}, "採用か不採用にするWIにだけ"),
         ({"continue_wi": ["a.md=理由"]}, "ファイル名だけを受け取る"),
         ({"note_file": ["a.md=/nonexistent/note.md"]}, "メモのファイルを読めない"),
     ],
