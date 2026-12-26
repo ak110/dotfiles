@@ -560,7 +560,7 @@ def cmd_append(
         current, archived = _history.split(message)
         draft = current.encode("utf-8")
     if entry_type == WI_TYPE_UWI:
-        updated, inserted = _uwi_body.append_progress(original, message)
+        updated, inserted = _uwi_body.append_progress(original, message, filename=path.name)
         content, insertion = updated.encode("utf-8"), inserted.encode("utf-8")
     elif archived and not draft.strip():
         content, insertion = base.encode("utf-8"), b""

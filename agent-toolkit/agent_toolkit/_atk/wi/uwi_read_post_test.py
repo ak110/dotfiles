@@ -8,10 +8,12 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import failure_questions
-from agent_toolkit._atk.wi import entries, uwi_thread
+from agent_toolkit._atk.serve import uwi_thread_view
+from agent_toolkit._atk.wi import entries, partial_record, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import plugin_manifest
 from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit._testing.wi_entry_files import entry_path
@@ -103,6 +105,56 @@ def test_answer_changed_after_reading_is_shown_and_the_suggested_command_succeed
     assert _atk(notes, *suggested[2:]) == 0
     state = {"adopt": "adopted", "all": "adopted", "reject": "rejected", "reply": "inbox"}[operation]
     assert entries.entry_state_of(path) == state
+
+
+@pytest.mark.parametrize("extra", [(), ("--dry-run",)], ids=["save", "dry-run"])
+def test_append_to_a_thread_is_refused_and_leads_to_the_reply(
+    notes: pathlib.Path, capsys: pytest.CaptureFixture[str], extra: tuple[str, ...]
+) -> None:
+    path = _question(notes)
+    _answer(notes, "A")
+    _shown_id(notes, capsys)
+    _answer(notes, "やはりBで、名前順にしてください")
+    before = path.read_bytes()
+    assert _atk(notes, "edit", _UWI, "--append", f"--body-file={notes.parent / 'reply.md'}", *extra) == 1
+    assert f"atk wi reply {_UWI}" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
+def test_agent_post_cannot_be_added_without_reading_the_answer(notes: pathlib.Path) -> None:
+    path = _question(notes)
+    _answer(notes, "A")
+    text = path.read_text(encoding="utf-8")
+    post = uwi_thread.agent_post("その形で進めます。", kind=uwi_thread.KIND_REPLY)
+    with pytest.raises(WebInputError, match="読んだと確かめられない"):
+        uwi_thread.add_agent_post(text, post, read_post=None)
+    last = uwi_thread.last_user_post(text)
+    assert last is not None
+    updated, _inserted = uwi_thread.add_agent_post(text, post, read_post=last.id)
+    assert not uwi_scan.has_pending_user_post(updated)
+
+
+def test_partial_record_stays_out_of_the_conversation(notes: pathlib.Path) -> None:
+    path = _question(notes)
+    _answer(notes, "A")
+    record = notes.parent / "record.md"
+    heads = ("a" * 40, "b" * 40)
+    before = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
+    for head in heads:
+        record.write_text(partial_record.body(head), encoding="utf-8")
+        assert _atk(notes, "edit", _UWI, "--append", f"--body-file={record}") == 0
+    text = path.read_text(encoding="utf-8")
+    assert uwi_thread.parse(uwi_thread.body_of(text)).posts == before
+    assert uwi_scan.has_pending_user_post(text)
+    assert partial_record.heads(text) == set(heads)
+
+    last = uwi_thread.last_user_post(text)
+    assert last is not None
+    assert _operate(notes, "adopt", last.id) == 0
+    text = path.read_text(encoding="utf-8")
+    assert partial_record.heads(text) == set(heads)
+    shown = uwi_thread_view.detail_fields(uwi_thread.body_of(text), lambda markdown: markdown, closed=True)
+    assert "- 採否: adopted" in str(shown) and "a" * 40 not in str(shown) and "途中成果の統合記録" not in str(shown)
 
 
 @pytest.mark.parametrize("operation", ["adopt", "reject", "reply"])
