@@ -35,15 +35,21 @@ def settings_path() -> pathlib.Path:
     return state_paths.state_dir() / "usage-settings.json"
 
 
+def _broken_settings() -> next_action.ActionableError:
+    return next_action.ActionableError(
+        "利用枠の一時設定を読めない", next_action=f"`{settings_path()}`をUTF-8のJSONのオブジェクトに直す"
+    )
+
+
 def read_settings() -> dict[str, Any]:
     try:
         value = json.loads(settings_path().read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
+    except ValueError as error:
+        raise _broken_settings() from error
     if not isinstance(value, dict):
-        raise next_action.ActionableError(
-            "利用枠の一時設定を読めない", next_action=f"`{settings_path()}`をJSONのオブジェクトに直す"
-        )
+        raise _broken_settings()
     value.pop("decisions", None)
     return value
 

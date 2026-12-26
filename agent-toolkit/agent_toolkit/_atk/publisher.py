@@ -59,6 +59,13 @@ def _path(settings: Path, repo: str) -> Path:
     return settings.with_name("atk-repository-publishers") / filename
 
 
+def _broken(path: Path) -> ActionableError:
+    return ActionableError(
+        Check.DATA.explain("公開担当の記録を読めない"),
+        next_action=f"`{path}`を、空でない文字列の`host`・`user`・`system`だけを持つJSONのオブジェクトに直す",
+    )
+
+
 def _read(path: Path) -> Publisher | None:
     if path.parent.is_symlink() or path.is_symlink():
         raise ValueError(Check.DATA.explain(f"公開担当にシンボリックリンクは使えない: {path}"))
@@ -66,12 +73,14 @@ def _read(path: Path) -> Publisher | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
+    except ValueError as error:
+        raise _broken(path) from error
     if (
         not isinstance(data, dict)
         or data.keys() != {"host", "user", "system"}
         or not all(isinstance(field, str) and field.strip() for field in data.values())
     ):
-        raise ValueError(Check.DATA.explain(f"公開担当のホスト名・ユーザー・OSを確認する: {path}"))
+        raise _broken(path)
     return Publisher(**data)
 
 
