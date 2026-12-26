@@ -254,6 +254,34 @@ def test_git_outside_any_repository_does_not_keep_lock(tmp_path: pathlib.Path) -
         running.communicate(b"")
 
 
+@pytest.mark.real_host
+@pytest.mark.skipif(sys.platform == "win32", reason="Git for WindowsにはUnixソケットの認証デーモンがない")
+@pytest.mark.parametrize("location", [{"GIT_DIR": ".git"}, {"GIT_DIR": ".git", "GIT_WORK_TREE": "."}])
+def test_credential_daemon_left_by_another_repository_does_not_keep_lock(
+    tmp_path: pathlib.Path, tmp_path_factory: pytest.TempPathFactory, location: dict[str, str]
+) -> None:
+    repo, other = (
+        git_repository.init_repository(tmp_path / name, files={"a": "本文"}, commit_message="初版")
+        for name in ("repo", "other")
+    )
+    lock = repo / ".git/index.lock"
+    lock.touch()
+    sockets = tmp_path_factory.mktemp("c")
+    sockets.chmod(0o700)
+    with subprocess.Popen(
+        ["git", "credential-cache--daemon", str(sockets / "s")],
+        cwd=other,
+        env={**os.environ, **location},
+        stdout=subprocess.PIPE,
+    ) as daemon:
+        try:
+            assert daemon.stdout is not None and daemon.stdout.readline() == b"ok\n"
+            assert pathlib.Path(psutil.Process(daemon.pid).cwd()) == sockets.resolve()
+            assert daemon.pid not in {item.pid for item in stale_lock.command_context(lock, repo).scan_git().processes}
+        finally:
+            daemon.terminate()
+
+
 def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     fake = _FakeProcess(4321, "git.exe", ["C:\\Program Files\\Git\\cmd\\git.exe", "-C", "C:\\repo", "-c", "a=b", "commit"])
     monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([fake]))

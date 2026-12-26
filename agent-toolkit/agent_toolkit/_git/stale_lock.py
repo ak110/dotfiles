@@ -34,6 +34,10 @@ POLL_INITIAL_SECONDS = 0.5
 POLL_MAX_SECONDS = 2.0
 
 _GIT_NAMES = frozenset({"git", "git.exe"})
+_CREDENTIAL_DAEMON = "credential-cache--daemon"
+"""リポジトリを使わず、認証の後に15分ほど残る。起動元の相対パスの`GIT_DIR`を受け継いで別の場所へ移るため、照会では見分けられない。
+pyfltr: allow-comment(外部制約)
+"""
 _LOCATION_ENVS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
 _MOVED_INFIX = ".reclaim-"
 _UPDATER_STEMS = frozenset({"update_dotfiles", "update-dotfiles", "update_dotfiles_job"})
@@ -347,7 +351,7 @@ def scan_git_processes(
     for process in psutil.process_iter(["name", "cmdline"]):
         try:
             argv = process.info["cmdline"] or []
-            if not argv or _basename(argv[0]).lower() not in _GIT_NAMES:
+            if not argv or _basename(argv[0]).lower() not in _GIT_NAMES or argv[1:2] == [_CREDENTIAL_DAEMON]:
                 continue
 
             env = dict(base_env()) if base_env is not None else dict(os.environ)
