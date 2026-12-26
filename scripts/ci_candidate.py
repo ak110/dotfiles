@@ -295,7 +295,7 @@ def verify(
         if base is None:
             print("ci-candidate: --required-onlyには統合先のコミットを指定する。")
             return wait_ci.EXIT_USAGE
-        changed = _run("git", "diff", "--name-only", "--no-renames", base, candidate).splitlines()
+        changed = _run("git", "diff", "--name-only", "--no-renames", "-z", base, candidate).split("\0")[:-1]
         reasons = ci_only_reasons(changed)
         if not reasons:
             print(

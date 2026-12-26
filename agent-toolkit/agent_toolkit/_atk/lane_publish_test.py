@@ -501,3 +501,29 @@ def test_publication_outside_a_repository_explains_the_failure(
         ]
     )
     assert code == 1 and "次の操作: " in capsys.readouterr().err
+
+
+def test_publication_keeps_other_fetch_results_when_a_branch_is_missing_locally(site: _Site) -> None:
+    clone = site.flow.tmp / "clone"
+    git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.repo), str(clone))
+    (clone / "unpublished").write_text("候補にない変更\n", encoding="utf-8")
+    git_repository.run_git(clone, "add", "unpublished")
+    trees = {"rebased": f"{site.candidate}^{{tree}}", "unmerged": git_repository.git_output(clone, "write-tree")}
+    heads = {
+        branch: git_repository.git_output(clone, "commit-tree", tree, "-p", site.base, "-m", "ほかの複製の変更")
+        for branch, tree in trees.items()
+    }
+    git_repository.run_git(
+        clone, "push", "--quiet", str(site.bare), *(f"{oid}:refs/heads/{name}" for name, oid in heads.items())
+    )
+    for number, (branch, head) in enumerate(heads.items(), 1):
+        assert git_command.run(["cat-file", "-e", head], site.flow.repo, capture_output=True).returncode
+        _record_wi(site, number, "adopted", branch, head)
+    fetched = pathlib.Path(git_repository.git_output(site.flow.repo, "rev-parse", "--absolute-git-dir")) / "FETCH_HEAD"
+    fetched.write_text("ほかの担当が取得した結果\n", encoding="utf-8")
+
+    code, _, err = site.publish()
+
+    assert code == 0, err
+    assert _remaining(site) == {"unmerged"}, err
+    assert fetched.read_text(encoding="utf-8") == "ほかの担当が取得した結果\n"
