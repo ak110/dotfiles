@@ -18,6 +18,7 @@ from agent_toolkit._atk import (
     agents_exit_session,
     git_sync_lock,
     lane,
+    lane_claims,
     lane_records,
     managed_temp,
     trial_worktree,
@@ -673,6 +674,28 @@ def test_delete_collects_lane_mixing_decided_and_explicitly_returned_wis(
     assert not pathlib.Path(record["record_path"]).exists()
     assert _entries(notes) == before
     assert "state: inbox" in before[_RETURNED], "返したWIはinboxのまま別のレーンで着手できる"
+
+
+def test_refused_assignment_keeps_lane_with_returned_wi_collectable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
+) -> None:
+    repo, record, _worktree, _notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"})
+    lane_records.record_returns({_RETURNED}, time.time())
+    path = pathlib.Path(record["record_path"])
+    before = json.loads(path.read_text(encoding="utf-8"))
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("別の会話が処理中")
+
+    monkeypatch.setattr(lane_claims, "claim", refuse)
+    target = ("--repo", str(repo), "--base-branch", record["base_branch"], "--lane", "lane-01")
+    wis = [argument for name in (*before["wis"], "20261207-100000-099.md") for argument in ("--wi", name)]
+    code, _created, stderr = _invoke(capsys, "create", *target, *wis)
+    assert code == 2 and "別の会話が処理中" in stderr
+    assert json.loads(path.read_text(encoding="utf-8")) == before
+
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
 
 def _return_from_processing(notes: pathlib.Path, entry: str, how: str) -> list[str]:

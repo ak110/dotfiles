@@ -438,16 +438,21 @@ def run_quiet(
     result = run(args, cwd, check=False, capture_output=True, text=True)
     if result.returncode == 0:
         return
-    if forward_error_output and result.stdout:
-        print(result.stdout, file=sys.stderr, end="")
-    if forward_error_output and result.stderr:
-        print(result.stderr, file=sys.stderr, end="")
-    raise subprocess.CalledProcessError(
+    error = subprocess.CalledProcessError(
         result.returncode,
         command_line(args),
         output=result.stdout,
         stderr=result.stderr,
     )
+    if forward_error_output:
+        forward_output(error)
+    raise error
+
+
+def forward_output(error: subprocess.CalledProcessError) -> None:
+    for text in (error.output, error.stderr):
+        if text:
+            print(text, file=sys.stderr, end="")
 
 
 def output(args: list[str], cwd: str | pathlib.Path) -> str:

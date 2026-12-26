@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime
 import json
 import pathlib
@@ -369,16 +370,18 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 _reopen(existing, reopened)
                 current = _lane_records.allocation(existing)
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
-                saved = json.loads(path.read_text(encoding="utf-8"))
+                original = json.loads(path.read_text(encoding="utf-8"))
+                saved = copy.deepcopy(original)
                 saved["wis"] = existing["wis"]
                 for key in ("selection_file", _lane_records.RETURNED_KEY):
                     saved.pop(key, None)
                 _reopen(saved, reopened)
+                changed = {"wis"} | {key for key in original | saved if original.get(key) != saved.get(key)}
                 _lane_records.save(path, saved)
             try:
                 claims = _claim(callers, existing, requested=set(current["lane_wis"]) - set(previous_wis))
             except BaseException as error:
-                if note := _restore_wis(common, scope, path, previous_wis, existing["wis"]):
+                if note := _restore_allocation(common, scope, path, original, changed, existing["wis"]):
                     raise ValueError(f"{str(error).rstrip('。')}。{note}") from error
                 raise
             if _drop_taken(existing, claims):
@@ -409,7 +412,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 )
             except BaseException as error:
                 _lane_claims.release(claims.started, callers)
-                notes = [_restore_wis(common, scope, path, previous_wis, existing["wis"])]
+                notes = [_restore_allocation(common, scope, path, original, changed, existing["wis"])]
                 if not set(previous_wis) <= set(args.wi):
                     notes.append(
                         f"既存の割当（{len(previous_wis)}件）を全て--wiへ含めて足すと、ブランチを動かさずに割当だけを増やせる"
@@ -726,8 +729,10 @@ def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
     return not _lane_records.is_ancestor(worktree, head, base)
 
 
-def _restore_wis(common: str, scope: str | None, path: pathlib.Path, previous: list[str], attempted: list[str]) -> str | None:
-    """失敗した作成が先に保存した割当のWIを戻し、戻せなければ理由を返す。 pyfltr: allow-comment(判断の理由)"""
+def _restore_allocation(
+    common: str, scope: str | None, path: pathlib.Path, original: dict[str, typing.Any], changed: set[str], attempted: list[str]
+) -> str | None:
+    """失敗した作成が先に保存した割当の項目を戻し、戻せなければ理由を返す。 pyfltr: allow-comment(判断の理由)"""
     with _lane_records.placement_locked(common, scope):
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
@@ -735,7 +740,11 @@ def _restore_wis(common: str, scope: str | None, path: pathlib.Path, previous: l
             return f"割当のWIを実行前へ戻せない（登録を読めない: {error}）"
         if saved.get("wis") != attempted:
             return f"割当のWIは他の操作が書き換えたため戻していない（現在: {saved.get('wis')}）"
-        saved["wis"] = previous
+        for key in changed:
+            if key in original:
+                saved[key] = original[key]
+            else:
+                saved.pop(key, None)
         _lane_records.save(path, saved)
     return None
 
