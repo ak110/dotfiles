@@ -68,6 +68,8 @@
 {{-   $config = setValueAtPath "shell_environment_policy.set.GIT_CONFIG_COUNT" "1" $config -}}
 {{-   $config = setValueAtPath "shell_environment_policy.set.GIT_CONFIG_KEY_0" "grep.patternType" $config -}}
 {{-   $config = setValueAtPath "shell_environment_policy.set.GIT_CONFIG_VALUE_0" "basic" $config -}}
+{{- end -}}
+{{- if eq (dig "shell_environment_policy" "set" "GIT_CONFIG_KEY_0" "" $config) "grep.patternType" -}}
 {{-   $includes := dig "shell_environment_policy" "include_only" (list) $config -}}
 {{-   if $includes -}}
 {{-     $config = setValueAtPath "shell_environment_policy.include_only" (uniq (concat $includes (list "GIT_CONFIG_COUNT" "GIT_CONFIG_KEY_0" "GIT_CONFIG_VALUE_0"))) $config -}}

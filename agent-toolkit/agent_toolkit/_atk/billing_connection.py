@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from agent_toolkit._atk import claude_connection, claude_usage_refresh, launch_refresh, usage_refresh
 from agent_toolkit._common import codex_models, usage_observation, usage_permissions, usage_settings
 
+_ACCEPTED = "accepted_without_waiting"
+
 
 def _identified(profile: Mapping[str, object]) -> bool:
     return profile.get("billing_account") == profile.get("account") and bool(profile.get("billing_account"))
@@ -32,7 +34,7 @@ def _permits_without_waiting(engine: str, profile: Mapping[str, object]) -> bool
 
 
 def continuation(engine: str, profile: Mapping[str, object]) -> tuple[usage_permissions.Payment, ...] | None:
-    if not _fresh(profile) and not _permits_without_waiting(engine, profile):
+    if not _fresh(profile) and profile.get(_ACCEPTED) is not True:
         return None
     if engine == "claude":
         return () if profile.get("extra_usage_enabled") is False else None
@@ -90,7 +92,8 @@ def profile_for_launch(engine: str) -> Mapping[str, object]:
     if not _fresh(profile) and not usage_refresh.refresh_disabled():
         if _permits_without_waiting(engine, profile):
             claude_usage_refresh.refresh_claude_later()
-            return profile
+            # 途中でログインの記録や時刻が変わっても、取り直さずに断らない。 pyfltr: allow-comment(判断の理由)
+            return {**profile, _ACCEPTED: True}
         _refresh_billing(engine)
         return usage_settings.read_metadata(engine)
     return profile

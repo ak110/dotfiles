@@ -374,7 +374,7 @@ _WI = "20261207-100700-001.md"
 _BRANCH = f"handoff/lane-09-{'a' * 40}"
 
 
-@pytest.mark.parametrize("registered", [True, False])
+@pytest.mark.parametrize(("registered", "reused"), [(True, False), (True, True), (False, False)])
 @pytest.mark.parametrize(
     ("state", "branch", "adopted_ago", "counted"),
     [
@@ -392,6 +392,7 @@ def test_handed_lane_is_listed_only_after_its_branch_enters(
     adopted_ago: int,
     counted: bool,
     registered: bool,
+    reused: bool,
 ) -> None:
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -412,6 +413,7 @@ def test_handed_lane_is_listed_only_after_its_branch_enters(
         record |= {"lane": "lane-09", "display_lane": "lane-09", "handoff": {"head": "a" * 40, "merge_branch": _BRANCH}}
         record["selection"] = {"lane_wis": [_WI], "processed_wis": []}
         record.pop("integration", None)
+        record["lane_started_at"] = now - (30 if reused else 25_000)
         (lane_dir / "lane-09.json").write_text(json.dumps(record), encoding="utf-8")
     else:
         event = sup_dir / "events" / "2.md"
@@ -422,7 +424,7 @@ def test_handed_lane_is_listed_only_after_its_branch_enters(
 
     assert data["recent_integrated_lanes"] is not None
     rows = [lane for lane in data["recent_integrated_lanes"] if lane["lane"] == "lane-09"]
-    assert [row["timeline"]["integrated_at"] for row in rows] == ([now - 600] if counted else [])
+    assert [row["timeline"]["integrated_at"] for row in rows] == ([now - 600] if counted and not reused else [])
     assert all(row["wi_count"] == 1 for row in rows)
 
 

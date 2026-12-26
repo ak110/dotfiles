@@ -86,6 +86,14 @@ def test_a_permitted_launch_does_not_wait_for_the_refresh(usage: _Usage) -> None
         assert not usage.judge(), "次の判定は新しい観測を使う"
 
 
+def test_a_login_record_replaced_during_the_judgement_does_not_refuse(usage: _Usage, monkeypatch: pytest.MonkeyPatch) -> None:
+    usage.now += claude_quota_guard.STALE_SECONDS + 60
+    answers = iter([True])
+    monkeypatch.setattr(claude_usage_refresh, "same_login", lambda _profile: next(answers, False))
+    with launch_refresh.waiting("leave"):
+        assert "subscription" in config_resolution.allocation_kinds("claude")
+
+
 def test_a_caller_that_ends_soon_leaves_the_refresh_to_the_runner(usage: _Usage) -> None:
     usage.now += claude_quota_guard.STALE_SECONDS + 60
     with launch_refresh.waiting("leave"):

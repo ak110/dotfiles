@@ -80,7 +80,7 @@ _TABLE_SUFFIX = ".exec-review.tsv"
 _NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
 
 
-type Adoptions = dict[str, tuple[str | None, datetime.datetime]]
+type Adoptions = dict[str, tuple[str, datetime.datetime]]
 """採用されたWIの名前から、渡したブランチと採用の時刻を引く。 pyfltr: allow-comment(判断の理由)"""
 type _Layout = dict[pathlib.Path, tuple[int, ...]]
 

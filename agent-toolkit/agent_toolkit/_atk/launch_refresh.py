@@ -46,6 +46,7 @@ class _AsyncLaunchFlight:
 _LAUNCH_GUARD = threading.Lock()
 _LAUNCH_FAILED_AT: dict[_LaunchKey, float] = {}
 _LAUNCH_SKIP_LOGGED: set[_LaunchKey] = set()
+_LATER: set[tuple[str, _LaunchKey | None]] = set()
 _LAUNCH_FLIGHTS: dict[_LaunchKey, _LaunchFlight] = {}
 _ASYNC_LAUNCH_FLIGHTS: dict[tuple[asyncio.AbstractEventLoop, _LaunchKey], _AsyncLaunchFlight] = {}
 
@@ -78,11 +79,20 @@ def refresh_later(product: str, fetch: Callable[[], object]) -> None:
         return
     key = _launch_key(product)
     with _LAUNCH_GUARD:
-        if key is not None and (_retrying(key) or key in _LAUNCH_FLIGHTS):
+        if (product, key) in _LATER or key is not None and (_retrying(key) or key in _LAUNCH_FLIGHTS):
             return
+        _LATER.add((product, key))
+
+    def run() -> None:
+        try:
+            refresh_for_launch(product, fetch)
+        finally:
+            with _LAUNCH_GUARD:
+                _LATER.discard((product, key))
+
     # 担当の終了を取得の終わりまで待たせないよう、daemonにする。 pyfltr: allow-comment(判断の理由)
     context = contextvars.copy_context()
-    threading.Thread(target=context.run, args=(refresh_for_launch, product, fetch), name="usage-refresh", daemon=True).start()
+    threading.Thread(target=context.run, args=(run,), name="usage-refresh", daemon=True).start()
 
 
 def _launch_key(product: str) -> _LaunchKey | None:

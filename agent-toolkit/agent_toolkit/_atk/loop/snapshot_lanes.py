@@ -130,6 +130,13 @@ def _in_window(moment: float | None, now: float) -> bool:
     return moment is not None and now - throughput.WINDOW < moment <= now
 
 
+def _handed(record: dict[str, Any], handed: dict[str, lane_handoffs.Entered]) -> lane_handoffs.Entered | None:
+    """同じ識別子で作り直したレーンに、前のレーンの取り込みを付けない。 pyfltr: allow-comment(判断の理由)"""
+    found = handed.get(str(record.get("lane") or ""))
+    started = lane_timeline.stamp_of(record.get("lane_started_at"))
+    return None if found is None or started is not None and found.at < started else found
+
+
 def _retired_row(
     lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float, handed: lane_handoffs.Entered | None
 ) -> LaneRow:
@@ -196,7 +203,7 @@ def _collect_lanes(
         if record.get("ready") is not True or lane_records.recovered(record):
             continue
         record_path = pathlib.Path(record_path_raw)
-        lane_handed = handed.get(str(record.get("lane") or ""))
+        lane_handed = _handed(record, handed)
         lane_wis = _active_wis(record, callers, sessions.supervisor_lanes) if callers else None
         if _fully_processed(record) or lane_wis is None and lane_handed is not None:
             finished = _latest(_integrated_at(record, record_path, now), lane_handed.at if lane_handed else None)
@@ -218,10 +225,10 @@ def _collect_lanes(
     }
     reviews = sessions.reviews
     lanes = [_lane_row(record, path, wis, now, reviews) for record, path, wis in active]
+    for row, (record, _path, _wis) in zip(lanes, active, strict=True):
+        if (lane_handed := _handed(record, handed)) is not None:
+            row["timeline"]["integrated_at"] = _latest(row["timeline"]["integrated_at"], lane_handed.at)
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
-    for row in lanes:
-        if row["lane"] in handed:
-            row["timeline"]["integrated_at"] = _latest(row["timeline"]["integrated_at"], handed[row["lane"]].at)
     recent = [row for row in lanes if _in_window(row["timeline"]["integrated_at"], now)]
     for record, path, wis, finished in integrated:
         row = _lane_row(record, path, wis, now, reviews)

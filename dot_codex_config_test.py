@@ -53,6 +53,17 @@ def test_config_template_keeps_users_git_config() -> None:
     assert {name: settings[name] for name in own} == own
 
 
+def test_config_template_allows_grep_settings_when_the_filter_is_added_later() -> None:
+    applied = tomllib.loads(_render_config(""))["shell_environment_policy"]["set"]
+    grep = {
+        name: value for name, value in applied.items() if name.startswith("GIT_CONFIG_") and name != "GIT_CONFIG_PARAMETERS"
+    }
+    content = '[shell_environment_policy]\ninclude_only = ["PATH"]\n[shell_environment_policy.set]\n'
+    content += "".join(f'{name} = "{value}"\n' for name, value in grep.items())
+    policy = tomllib.loads(_render_config(content))["shell_environment_policy"]
+    assert grep.keys() <= set(policy["include_only"])
+
+
 def _agent_git_environment(agent: str) -> dict[str, str]:
     if agent == "claude":
         managed = json.loads((REPO_ROOT / "share/claude_settings_json_managed.json").read_text(encoding="utf-8"))

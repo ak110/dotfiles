@@ -129,8 +129,16 @@ def lane_instances(
     return instances
 
 
-def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetime.datetime) -> list[dict[str, Any]]:
+def processed_wis(
+    wi_dir: pathlib.Path,
+    since: datetime.datetime,
+    until: datetime.datetime,
+    adoptions: Adoptions | None = None,
+) -> list[dict[str, Any]]:
     """採用か不採用にした作業項目。束ねた代表は、費用を取り込みへ分けるために残し、`counted`で採用の件数から外す。
+
+    `adoptions`には、期間によらず、渡したブランチを持つ採用を入れる。
+    期間より前の取り込みも、同じ登録を使うレーンの1回分を分ける区切りになるためである。
     pyfltr: allow-comment(判断の理由)
     """
     found = []
@@ -147,6 +155,10 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
         at = display_time.parse_or_utc(stamps[-1]) if stamps else None
         if state is None or state[1] not in {"adopted", "rejected"} or at is None:
             continue
+        if adoptions is not None and state[1] == "adopted" and "\nmerge_branch:" in text:
+            handed = wi_frontmatter.parse_frontmatter(text)
+            if handed is not None and wi_frontmatter.has_merge_branch(handed[0]):
+                adoptions[path.name] = (handed[0]["merge_branch"], at)
         if since - _ATTRIBUTION_BEFORE <= at <= until + _ATTRIBUTION_BEFORE:
             repo = re.search(r"^target_repo: (\S+)$", text, re.MULTILINE)
             parsed = wi_frontmatter.parse_frontmatter(text)
@@ -461,8 +473,8 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
         homes.orchestrators = {sid for sid, _ in orchestrator_rows}
     load_records(homes, cache, {sid for sid, item in sessions.items() if item.role == _LANE_ROLE})
-    processed = processed_wis(args.wi_dir, *period) if args.wi_dir else []
-    adoptions = {wi["name"]: (wi["branch"], wi["at"]) for wi in processed if wi["state"] == "adopted"}
+    adoptions: Adoptions = {}
+    processed = processed_wis(args.wi_dir, *period, adoptions) if args.wi_dir else []
     instances = lane_instances(sessions, homes, cache, adoptions=adoptions)
     if args.wi_dir is None and any(usage.handoffs for usage in cache.values()):
         warnings.append(

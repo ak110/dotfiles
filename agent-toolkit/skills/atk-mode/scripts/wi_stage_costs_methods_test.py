@@ -188,3 +188,29 @@ def test_unknown_adoption_of_handed_lanes_is_warned(homes: dict[str, pathlib.Pat
     _hand_over(homes, _submitted(_at(3), "submitted", "lane-b", "handoff/new", f"{WI_2}: 採用"), branch="handoff/new")
     report = _run(homes, capsys, "period", *PERIOD)
     assert any("渡したレーンを取り込みの集計から外した" in warning for warning in report["warnings"])
+
+
+def test_handoff_adopted_before_the_period_still_separates_lanes(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    earlier = "20261201-000000-001.md"
+    _wi(homes["notes"], earlier, "adopted", "2026-12-01T08:00:00Z")
+    path = homes["notes"] / "2026" / "12" / earlier
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("state:", "merge_branch: handoff/old\nstate:", 1), encoding="utf-8"
+    )
+    first = "30000000-0000-4000-8000-000000000001"
+    prompt = "所有登録: /state/lanes/x/lane-b.json\n"
+    role: dict[str, Any] = {"task_role": "exec.subagent.md", "launcher_session_id": ORCHESTRATOR, "prompt": prompt}
+    _register(homes["state"], first, created_at="2026-12-01T00:00:00+00:00", **role)
+    _register(homes["state"], OTHER_LANE, created_at="2026-12-06T00:00:00+00:00", **role)
+    old = "2026-12-01T01:00:00Z"
+    events = [
+        _started(old),
+        _usage(old, 1_000, 1_001),
+        _submitted(old, "submitted", "lane-b", "handoff/old", f"{earlier}: 採用"),
+    ]
+    _rollout(homes["codex"], first, events)
+    _hand_over(homes, _submitted(_at(3), "submitted", "lane-b", "handoff/new", f"{WI_2}: 採用"), branch="handoff/new")
+    report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+    assert [OTHER_LANE] in [lane["lane_sessions"] for lane in report["lanes"]]
