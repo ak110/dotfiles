@@ -185,6 +185,26 @@ async def test_rate_survives_failed_refresh_and_is_retried_without_waiting_for_n
 
 
 @pytest.mark.asyncio
+async def test_rate_failure_does_not_make_screens_read_again(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = {"jpy_per_usd": 150.0, "reference_date": "2026-12-24"}
+    latest = {"jpy_per_usd": 151.0, "reference_date": "2026-12-25"}
+    answers = iter([None, None, None, first, None, None, None, first, latest])
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: next(answers))
+    store = retained.for_app(usage_client.app)
+    notified = []
+
+    async def publish(kind: str, _host: str) -> None:
+        value = store.get(kind).value
+        assert value is not None
+        notified.append(value["rate"])
+
+    monkeypatch.setattr(store, "publish", publish)
+    for _ in range(9):
+        await _tick(usage_client, "rate")
+    assert notified == [first, latest]
+
+
+@pytest.mark.asyncio
 async def test_usage_view_returns_only_observations_already_obtained(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     next_week = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=7)

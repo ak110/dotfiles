@@ -2,9 +2,7 @@ import asyncio
 import datetime
 import json
 import re
-import time
 from collections.abc import Callable
-from typing import Any
 
 import playwright.async_api
 import pytest
@@ -345,9 +343,10 @@ async def test_weekly_payg_editor_keeps_focused_input_visible_in_a_short_viewpor
     await expect(value).to_be_in_viewport(ratio=1)
 
 
+@routed_responses
 @pytest.mark.parametrize("passive", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
+async def test_weekly_payg_rate_expires_only_while_the_server_is_unreachable(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, passive: bool
 ) -> None:
     page = screen_harness.page
@@ -362,15 +361,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     exchange_requests = 0
     release = asyncio.Event()
 
-    issued: list[dict[str, Any]] = []
-
     async def exchange(_host: str):
         nonlocal exchange_requests
         exchange_requests += 1
         if exchange_requests == 2:
             await release.wait()
-        issued.append({"rate": rate, "expires": time.monotonic() + 8})
-        return issued[-1]
+        return {"rate": rate}
+
+    async def unreachable(route: playwright.async_api.Route) -> None:
+        await route.abort()
 
     screen_harness.observations.register("rate", exchange, 1800)
     await screen_harness.prepare_values()
@@ -381,14 +380,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     try:
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
         before = exchange_requests
-        issued[-1]["expires"] = time.monotonic()
-        await page.clock.fast_forward(8_001)
-        assert exchange_requests == before
+        await page.route("**/api/usage", unreachable)
+        await page.clock.fast_forward(1_800_001)
+        await expect(section.locator(".metric-reading[data-tooltip]")).to_have_count(0)
+        await page.unroute("**/api/usage", unreachable)
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await page.go_back()
         async with page.expect_response(re.compile("/api/usage$")):
             await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
-        await expect(section.locator(".metric-reading[data-tooltip]")).to_have_count(0)
+        await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
         assert exchange_requests == before
         refresh = page.locator("#usage-refresh")
         await press_usage_refresh(page)
