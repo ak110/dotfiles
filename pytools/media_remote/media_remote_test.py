@@ -617,6 +617,28 @@ def test_doctor_counts_only_rules_for_the_port(monkeypatch: pytest.MonkeyPatch, 
     assert ("ポート29999を許可するFW規則なし" in text) is not covered
 
 
+@pytest.mark.parametrize(
+    ("enabled", "action", "direction", "allowed"),
+    [
+        ("True", "Allow", "Inbound", True),
+        ("False", "Allow", "Inbound", False),
+        ("True", "Block", "Inbound", False),
+        ("True", "Allow", "Outbound", False),
+    ],
+)
+def test_doctor_counts_only_enabled_inbound_allow_rules(
+    monkeypatch: pytest.MonkeyPatch, enabled: str, action: str, direction: str, allowed: bool
+) -> None:
+    rule = f"media-remote [old] [Enabled={enabled} Action={action} Profile=Private Direction={direction} LocalPort=29999]"
+    monkeypatch.setattr(_cli, "_ps", lambda _script: (rule + "\r\n", 0))
+
+    text, has_rule = _cli._doctor_firewall(29999)
+
+    assert has_rule is allowed
+    assert ("ポート29999を許可するFW規則なし" in text) is not allowed
+    assert ("New-NetFirewallRule" in _cli._doctor_recommendations(29999, True, has_rule, False)) is not allowed
+
+
 def test_assets_index_html_references_all_keys():
     # test-copy-contract: 手書きHTMLのdata-keyが、別モジュールのWindows送出側が受理する全操作名へ接続することを保つ。
     for name in _keys.VK_CODES:

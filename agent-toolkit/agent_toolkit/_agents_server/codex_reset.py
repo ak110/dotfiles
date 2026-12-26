@@ -52,7 +52,7 @@ class CodexResetMixin:
         }
         session.error = error
         wait = should_wait("codex", limit.limit_type)
-        auto_reset = auto_reset and limit.limit_type != "five_hour"
+        auto_reset = auto_reset and codex_auto_reset.resettable(limit)
         if session.interrupt_requested or not (wait or auto_reset):
             return False
         delay = AUTO_RESET_DEADLINE if auto_reset else limit.delay_seconds(time.time())
@@ -86,7 +86,8 @@ class CodexResetMixin:
         error = result["error"]
         limit = await self._read_usage_limit_failure(session, error)
         if limit is not None:
-            return not should_wait("codex", limit.limit_type) and not await self._auto_reset_configured(session)
+            resets = codex_auto_reset.resettable(limit) and await self._auto_reset_configured(session)
+            return not should_wait("codex", limit.limit_type) and not resets
         subscription = session.codex_model_provider in {None, session.codex_subscription_provider}
         return not subscription and codex_providers.connection_rejected(error)
 

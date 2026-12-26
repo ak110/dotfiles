@@ -158,7 +158,7 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
         merged = _git(repo, "merge", "--no-ff", "--no-edit", "-m", f"Merge {master[:12]} into release", master, check=False)
         if merged.returncode:
             _git(repo, "merge", "--abort", check=False)
-            raise ValueError(f"公開済みmasterの取り込みが競合した: {merged.stdout.strip()}")
+            raise ValueError(f"公開済みmasterを取り込めない: {(merged.stdout + merged.stderr).strip()}")
     for bump in bumps:
         plugin, _, kind = bump.partition("=")
         if kind not in _BUMP_KINDS:
@@ -264,8 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             publication_mark.begin(repo)
             result = prepare(repo, args.candidate, args.branch, args.bump)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError, check_plugin_version.CheckError) as error:
-        detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else ""
-        print(f"{error} {detail}".strip(), file=sys.stderr)
+        print(release_verification.error_detail(error), file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("candidate", True) and result.get("published", True) else 1

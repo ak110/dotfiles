@@ -200,6 +200,12 @@ def _covers(ports: str, port: int) -> bool:
     return False
 
 
+def _allows(rule: str, port: int) -> bool:
+    fields = dict(part.partition("=")[::2] for part in rule.rpartition("[")[2].removesuffix("]").split(" "))
+    active = (fields.get("Enabled"), fields.get("Action"), fields.get("Direction")) == ("True", "Allow", "Inbound")
+    return active and _covers(fields.get("LocalPort", ""), port)
+
+
 def _doctor_firewall(port: int) -> tuple[str, bool]:
     script = (
         "$r = Get-NetFirewallRule -DisplayName '*media-remote*' -ErrorAction SilentlyContinue; "
@@ -213,7 +219,7 @@ def _doctor_firewall(port: int) -> tuple[str, bool]:
     stdout, _ = _ps(script)
     text = stdout.strip()
     found = text not in ("", "NONE")
-    has_rule = any(_covers(line.rpartition("LocalPort=")[2].removesuffix("]"), port) for line in text.splitlines())
+    has_rule = any(_allows(line, port) for line in text.splitlines())
     body = text if found else "該当するFW規則なし"
     if found and not has_rule:
         body += f"\nポート{port}を許可するFW規則なし"

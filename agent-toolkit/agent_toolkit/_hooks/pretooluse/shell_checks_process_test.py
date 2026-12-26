@@ -385,6 +385,10 @@ class TestBashIgnoredErrexit:
             "set -o errexit; a | b; c",
             "set -e\nfoo > out 2>&1\nbar",
             "set -e\nfor f in x; do a; b; done",
+            "set -eo pipefail; a; b",
+            "set -u -o errexit; a; b",
+            "set -e; if a; then b; fi; c",
+            "set -e; if a; then b; else c; d; fi",
         ],
     )
     def test_is_told_before_the_first_run_of_each_actor(self, command: str) -> None:
@@ -405,6 +409,12 @@ class TestBashIgnoredErrexit:
             "set +e; a; b",
             "echo set -e; a; b",
             "a; b; set -e",
+            "set -- -e foo; echo $1; echo done",
+            "set -- -o errexit; echo $1; echo done",
+            "set - -e; a; b",
+            "set foo -e; a; b",
+            "set -e; if test -f x; then echo ok; fi",
+            "set -e\nif a\nthen b\nelif c; then d\nelse e\nfi",
         ],
     )
     def test_commands_that_do_not_rely_on_it_run(self, command: str) -> None:
