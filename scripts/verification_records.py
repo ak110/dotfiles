@@ -67,8 +67,7 @@ def _record_success(path: pathlib.Path, record: dict[str, Any], now: float | Non
         kept = [
             item
             for item in _read_records(path)
-            if float(item.get("recorded_at") or 0) >= cutoff
-            and (item.get("head"), item.get("base")) != (record["head"], record.get("base"))
+            if float(item.get("recorded_at") or 0) >= cutoff and not record.items() <= item.items()
         ]
         kept.append({**record, "recorded_at": timestamp})
         atomic_write(path, json.dumps({"records": kept}, ensure_ascii=False, indent=2) + "\n")

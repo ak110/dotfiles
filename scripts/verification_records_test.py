@@ -182,7 +182,11 @@ def test_success_survives_other_lanes_until_expiry(tmp_path: pathlib.Path) -> No
     assert not verification_records.needs_review_static(repo, head)
     assert verification_records.previous_review_static_head(repo) == head
     assert verification_records.ci_passed(repo, base)
-    expired = 14 * 86400 + 1
+    run_git(other, "checkout", "-b", "same-head", head)
+    verification_records.record_review_static_success(other, head, base, now=101)
+    assert verification_records.previous_review_static_head(repo) == head
+    assert verification_records.previous_review_static_head(other) == head
+    expired = 14 * 86400 + 102
     verification_records.record_review_static_success(other, base, base, now=expired)
     verification_records.record_impact_success(other, base, now=expired)
     assert verification_records.needs_review_static(repo, head)
