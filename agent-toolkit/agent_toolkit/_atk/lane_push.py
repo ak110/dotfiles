@@ -391,7 +391,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         "finished": plan.finished,
         "unfinished": plan.returned,
         "wis": lane_records.allocation(record)["lane_wis"],
-        "chosen": [row for row in plan.rows if row.get("chosen")],
+        "chosen": [row for row in plan.rows if row.get("chosen") or "note" in row],
         "rows": plan.rows,
         "treatments": plan.described,
         # 更新の前のバージョンが残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)

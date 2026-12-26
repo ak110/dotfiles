@@ -159,7 +159,8 @@ def _amended(
     tree: pathlib.Path,
 ) -> tuple[list[lane_treatments.Row], dict[str, lane_treatments.Facts]]:
     rows = {row["name"]: row for row in state["input"]["wis"]}
-    requested = {name: row for name, row in requested.items() if not lane_treatments.same_choice(row, rows.get(name))}
+    changed = {name: row for name, row in requested.items() if not lane_treatments.same_choice(row, rows.get(name))}
+    requested = {name: row for name, row in lane_treatments.combined(rows, changed).items() if name in changed}
     lane_treatments.require(
         [f"{name}: この取り込みに含まれないWIには扱いを指定できない" for name in sorted(requested.keys() - rows.keys())]
         + [
@@ -538,16 +539,16 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
         return _output(request, record, saved, bypass_warnings)
     if current != head:
         raise _changed_while_checking(head, current)
-    carried: list[lane_treatments.Row] = []
+    carried: dict[str, lane_treatments.Row] = {}
     unverified = unprepared = False
     if state is not None:
         if state["phase"] != "finalized":
-            carried = [row for row in state["input"]["wis"] if row.get("chosen") and row["name"] in names]
+            carried = lane_treatments.carried(row for row in state["input"]["wis"] if row["name"] in names)
             unprepared = _PREPARE_KEY in state
             unverified = "merge_verification_required" in state and not (request.confirmed or request.force)
         record["previous_integration"] = _lane_records.integration_receipt(state)
     no_merge = _lane_records.is_ancestor(worktree, head, target_head)
-    chosen = {row["name"]: row for row in carried} | dict(request.chosen)
+    chosen = lane_treatments.combined(carried, request.chosen)
     lane_treatments.resolve(chosen, worktree, head, target_head, no_merge=no_merge)
     facts, orphans = lane_treatments.read_facts(
         names,
