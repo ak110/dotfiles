@@ -273,9 +273,9 @@ def test_agy_counts_as_another_candidate_only_with_quota_left(monkeypatch, exhau
     monkeypatch.setattr(configured_model.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(config_resolution, "agy_credits_ready", lambda _model: False)
     monkeypatch.setattr(antigravity_usage, "antigravity_exhausted_until", lambda *_a, **_kw: _RESET if exhausted else None)
-    assert configured_model._engine_pass1_available("agy", "execute", model="gemini-3-pro") is not exhausted  # noqa: SLF001
+    assert configured_model._engine_pass1_available(("agy", "gemini-3-pro", "medium"), "execute") is not exhausted  # noqa: SLF001
     monkeypatch.setattr(config_resolution, "agy_credits_ready", lambda _model: True)
-    assert configured_model._engine_pass1_available("agy", "execute", model="gemini-3-pro")  # noqa: SLF001
+    assert configured_model._engine_pass1_available(("agy", "gemini-3-pro", "medium"), "execute")  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
