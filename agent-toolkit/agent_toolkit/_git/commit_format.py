@@ -93,6 +93,12 @@ def publication_violations(
         excluded = [] if _ZERO_OID.fullmatch(remote_oid) else [remote_oid]
         listed = git("rev-list", "--reverse", local_oid, "--not", *excluded, "--remotes")
         commits.update(dict.fromkeys(listed.split()))
+    return _format_violations(commits, git, cwd=cwd, env=env)
+
+
+def _format_violations(
+    commits: Iterable[str], git: Callable[..., str], *, cwd: pathlib.Path | None, env: dict[str, str] | None
+) -> list[tuple[str, str, list[str]]]:
     found = []
     for oid in commits:
         message = git("log", "-1", "--format=%B", oid).rstrip("\n")
@@ -104,7 +110,7 @@ def publication_violations(
     return found
 
 
-def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destination_branch: str) -> dict[str, str]:
+def _candidate_git(worktree: pathlib.Path) -> tuple[dict[str, str], Callable[..., str]]:
     env = git_command.repository_environment(GIT_NO_LAZY_FETCH="1")
 
     def git(*args: str) -> str:
@@ -112,21 +118,37 @@ def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destina
             list(args), worktree, env=env, capture_output=True, check=True, text=True, recover_stale_lock=False
         ).stdout
 
+    return env, git
+
+
+def candidate_violations(worktree: pathlib.Path, candidate: str, base: str, *, remote: str = "origin") -> list[str]:
+    """同じリモートの別のブランチは、候補のCIや受け渡しで送っただけのものがあるため、公開済みとみなさない。
+    別のリモートから届くコミットは、取り込んだ他リポジトリの公開済みの履歴である。
+    pyfltr: allow-comment(判断の理由)
+    """
+    env, git = _candidate_git(worktree)
+    if check_disabled(env, worktree=worktree):
+        return []
+    listed = git("rev-list", "--reverse", candidate, "--not", base, f"--exclude={remote}/*", "--remotes")
+    return diagnostic_lines(_format_violations(listed.split(), git, cwd=worktree, env=env))
+
+
+def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destination_branch: str) -> dict[str, str]:
+    env, git = _candidate_git(worktree)
     try:
         if check_disabled(env, worktree=worktree):
             return {"status": "unverified", "reason": f"{_PUSH_CHECK_KEY}がfalse"}
         destination = f"refs/heads/{destination_branch}"
-        tracking = git("for-each-ref", "--format=%(upstream)", destination).strip()
+        upstream = git("for-each-ref", "--format=%(upstream:remotename) %(upstream)", destination)
+        remote, _, tracking = upstream.strip().partition(" ")
         if not tracking.startswith("refs/remotes/"):
             return {"status": "unverified", "reason": "公開先のリモート追跡refを確定できない"}
         base = git("rev-parse", "--verify", f"{tracking}^{{commit}}").strip()
-        found = publication_violations([(candidate, base)], git, cwd=worktree, env=env)
+        found = candidate_violations(worktree, candidate, base, remote=remote)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise ValueError(f"公開候補のコミット書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
     if found:
-        raise ValueError(
-            f"公開候補の未公開コミットの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(diagnostic_lines(found))
-        )
+        raise ValueError(f"公開候補の未公開コミットの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(found))
     return {"status": "passed", "tracking_ref": tracking, "base": base, "candidate": candidate}
 
 

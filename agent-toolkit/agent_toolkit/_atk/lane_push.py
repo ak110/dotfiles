@@ -31,7 +31,7 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
-from agent_toolkit._git import remote
+from agent_toolkit._git import commit_format, remote
 from agent_toolkit._plan import locations
 
 _POLL_SECONDS = 20.0
@@ -251,6 +251,14 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
     traced = lane_settlement.wi_commits(tree, base, head)
     if outside := sorted(traced.keys() - set(names)):
         problems.append(f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。そのコミットを除いて再レビューする")
+    # `atk`は会話のGitフックを外して動くため、`atk`の中のプッシュではフックの書式の検査が働かない。
+    # pyfltr: allow-comment(判断の理由)
+    if malformed := commit_format.candidate_violations(tree, head, base):
+        problems.append(
+            f"渡すコミットの本文の書式に誤りがある（基点: origin/{record['base_branch']}の{base[:10]}）:\n"
+            + "\n".join(f"  {line}" for line in malformed)
+            + "\n  先端なら`git commit --amend`、ほかは`git rebase -i <最も古い該当コミット>^`の`reword`で本文を直す"
+        )
     if not finished and not lane_records.is_ancestor(tree, head, base):
         problems.append("未公開のコミットがあるのに、渡すWIがない。コミットに`WI: <ファイル名>`の行を付けるか、コミットを除く")
     lane_treatments.require(problems)

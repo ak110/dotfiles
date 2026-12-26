@@ -409,6 +409,46 @@ def test_a_conflict_with_the_latest_base_stops_before_anything_is_handed_off(
     assert _states(flow, [wi, dropped]) == ["inbox", "rejected"]
 
 
+def test_every_malformed_commit_is_named_before_anything_is_handed_off(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    stamp = "Co-Authored-By: テスト用モデル <noreply@example.com>"
+    wi = _add_awi(flow, "first")
+    record = _create_lane(flow, "lane-01", wi)
+    tree = pathlib.Path(record["worktree"])
+    bare = _bare_origin(flow, monkeypatch)
+
+    def commit(name: str, message: str) -> str:
+        (tree / name).write_text(name, encoding="utf-8")
+        return git_repository.commit_all(tree, message)
+
+    published = commit("published", f"feat: 公開済み\n空行がない\n\n{stamp}")
+    git_repository.run_git(tree, "push", "--quiet", str(bare), f"{published}:refs/heads/main")
+    imported = commit("imported", f"feat: 別のリポジトリの公開済みの履歴\n空行がない\n\n{stamp}")
+    git_repository.run_git(tree, "update-ref", "refs/remotes/upstream/main", imported)
+    named = commit("named", f"feat: 名前\n\n{wi}の続き。\n\nWI: {wi}\n{stamp}")
+    apart = commit("apart", f"feat: 離れた行\n\nWI: {wi}\n\n本文\n\n{stamp}")
+    git_repository.run_git(tree, "update-ref", "refs/remotes/origin/ci-candidate/lane", apart)
+    checked: list[str] = []
+
+    def check(_text: str, *, head: str) -> merge_verification.Verification:
+        checked.append(head)
+        return merge_verification.Verification(f"CI成功: {head}")
+
+    monkeypatch.setattr(merge_verification, "check", check)
+    args = _submit(flow, apart)
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk(*args, *options)
+        assert code == 2 and named[:12] in err and apart[:12] in err, err
+        assert "ファイル名" in err and "トレーラーとして読まれない" in err
+        assert published[:12] not in err and imported[:12] not in err
+    assert not checked and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    assert _states(flow, [wi]) == ["processing"]
+
+    git_repository.run_git(tree, "reset", "--quiet", "--soft", imported)
+    fixed = git_repository.commit_all(tree, f"feat: 直した\n\nWI: {wi}\n{stamp}")
+    flow.ok(*_submit(flow, fixed))
+    assert checked == [fixed] and _finished(record) == [wi]
+
+
 def test_handoff_of_a_missing_worktree_names_the_command_that_lets_the_rerun_finish(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
