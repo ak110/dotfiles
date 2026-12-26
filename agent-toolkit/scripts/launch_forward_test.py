@@ -318,6 +318,8 @@ def test_forked_hook_runs_like_a_started_python(tmp_path: pathlib.Path) -> None:
     spawned_state, forked_state = json.loads(started.stdout), json.loads(forked.stdout)
     assert not forked_state.pop("agent_toolkit_loaded")
     spawned_state.pop("agent_toolkit_loaded")
+    # 編集可能な導入の`.pth`は、後から`sys.path`へ足した配布ルートをもう1度加える。 pyfltr: allow-comment(外部制約)
+    spawned_state["path"] = list(dict.fromkeys(spawned_state["path"]))
     assert forked_state == spawned_state
     assert forked_state["session_leader"] and forked_state["marker"] == "環境"
     assert json.loads(forked_state["stdin"])["marker"] == "入力"
