@@ -28,11 +28,13 @@ input[type=checkbox] { width: 24px; min-height: 24px; margin-inline-end: 10px; }
 table { border-collapse: collapse; width: 100%; background: white; }
 th, td { padding: 12px; text-align: start; border-bottom: 1px solid #c4ced4; vertical-align: top; }
 th { background: #e9eff2; } td { font-variant-numeric: tabular-nums; }
-td:first-child { min-width: 128px; } .num { white-space: nowrap; }
+td:first-child { min-width: 128px; } .num { white-space: nowrap; text-align: end; }
 .note { margin-top: 4px; font-size: 0.875rem; color: #526371; }
-#treemap { position: relative; height: 320px; background: #e4eaed; }
-.tile { position: absolute; box-sizing: border-box; border: 1px solid #f5f7f8; overflow: hidden; overflow-wrap: anywhere; background: #24647b; color: white; padding: 6px; font-size: 0.875rem; }
-.tile:nth-child(2n) { background: #4a637d; } .tile:nth-child(3n) { background: #306b5b; }
+#treemap { position: relative; height: 320px; background: #e4eaed; overflow: hidden; }
+.tile { position: absolute; box-shadow: inset 0 0 0 1px #f5f7f8; overflow: hidden; background: #24647b; color: white; font-size: 0.875rem; }
+.tile:nth-child(2n) { background: #4a637d; } .tile:nth-child(3n) { background: #306b5b; } .tile.group { background: #526371; }
+.tile div { margin-inline: 7px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tile div:first-child { margin-top: 5px; font-weight: 650; }
+.tile.row { display: flex; } .tile.row div:first-child { margin-top: 4px; } .tile.row div:nth-child(2) { flex: none; margin: 4px 7px 0 0; }
 .skip { position: absolute; top: -60px; } .skip:focus { top: 0; background: white; padding: 12px; }
 #candidate { border: 1px solid #a4b6bf; padding: 16px; background: white; }
 .candidate-intro code { font-size: 0.875rem; }
@@ -68,18 +70,22 @@ details { margin: 16px 0; } li { overflow-wrap: anywhere; margin-block: 8px; }
 <label for="scope">表示範囲<select id="scope"><option value="all">すべて</option><option value="directory">ディレクトリ</option><option value="file">ファイル</option><option value="issues">除外・未取得</option></select></label>
 </div>
 <p id="count" role="status"></p>
-<div class="table-wrap" role="region" aria-label="パス別の容量の表" tabindex="0"><table><thead><tr><th scope="col">パス / 種類</th><th scope="col">サイズ</th><th scope="col" id="delta-heading">前回比</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="table-wrap" role="region" aria-label="パス別の容量の表" tabindex="0"><table><thead><tr><th scope="col">パス / 種類</th><th scope="col" class="num">サイズ</th><th scope="col" class="num" id="delta-heading">前回比</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev" type="button">前のページ</button><span id="page"></span><button id="next" type="button">次のページ</button></div>
 <h2>整理候補とスクリプト</h2>
+<div id="candidate-guide" hidden>
 <p class="candidate-intro">uvキャッシュ全体を選んだ場合だけ、<code>uv cache prune</code>のスクリプトを生成できる。
 未使用キャッシュとuvのキャッシュ内に保存されたPython実行環境を整理する操作で、表示した総容量がそのまま回収される保証はない。
 次回の再取得・環境再作成が必要になる場合があり、オフライン時は再取得できない。</p>
+</div>
 <div id="candidate"><p id="candidate-reason"></p><label id="candidate-label" hidden><input type="checkbox" id="choose">uvキャッシュルート全体を選択 <span id="candidate-path"></span></label></div>
 <p>mise・npm・pip、AIセッション履歴・ローカルモデル・Docker・作業ツリー・用途不明の対象は要確認。
 各ツールの作用範囲と再取得の影響を確認する。個別ディレクトリからuv全体の操作への変換や汎用削除は行わない。</p>
+<div id="downloads" hidden>
 <div class="controls"><button id="shell" type="button" disabled>Shellをダウンロード</button><button id="powershell" type="button" disabled>PowerShellをダウンロード</button></div>
 <p id="download-status" role="status">候補を選択するとダウンロードできる。HTMLとdirsizeは整理処理を実行しない。</p>
 <pre id="preview" aria-label="生成コマンドのプレビュー" hidden></pre>
+</div>
 <noscript>一覧と候補選択にはJavaScriptを有効にする必要がある。</noscript>
 </main>
 <script id="report-data" type="application/json">__REPORT_DATA__</script>
@@ -148,35 +154,97 @@ const previousPage = byId("prev"), nextPage = byId("next");
 previousPage.addEventListener("click", () => movePage(-1, previousPage, nextPage));
 nextPage.addEventListener("click", () => movePage(1, nextPage, previousPage));
 renderRows();
-const minimumTileArea = 14 * 14; // 余白と枠があるタイルは14px四方より小さく描けない。 pyfltr: allow-comment(外部制約)
-function drawMap() {
-  const map = byId("treemap"); map.replaceChildren();
-  const files = report.nodes.filter(n => n.kind === "file" && n.size > 0);
-  byId("map-empty").textContent = files.length ? "" : "容量を表示できる通常ファイルがない。空ディレクトリ・未取得パスは一覧を確認する。";
-  const mapWidth = map.clientWidth, mapHeight = map.clientHeight;
-  const stack = [{items: files, x: 0, y: 0, w: 100, h: 100}];
-  while (stack.length) {
-    const r = stack.pop(); if (!r.items.length) continue;
-    const total = r.items.reduce((s,n) => s+n.size,0);
-    if (r.items.length === 1 || r.w * mapWidth * r.h * mapHeight / 10000 < minimumTileArea) {
-      const tile = document.createElement("div"); tile.className = "tile";
-      const grouped = r.items.length > 1, name = grouped ? "小さいファイル" + r.items.length + "件 計" : shown(r.items[0].path);
-      Object.assign(tile.style, {left:r.x+"%", top:r.y+"%", width:r.w+"%", height:r.h+"%"});
-      tile.textContent = name + " " + sizes(total); tile.title = (grouped ? name : r.items[0].path) + " " + sizes(total); tile.setAttribute("aria-hidden", "true"); map.append(tile); continue;
-    }
-    const mid = Math.ceil(r.items.length / 2), left = r.items.slice(0,mid), right = r.items.slice(mid);
-    const ratio = left.reduce((s,n) => s+n.size,0) / total;
-    if (r.w * mapWidth >= r.h * mapHeight) {
-      stack.push({items:right,x:r.x+r.w*ratio,y:r.y,w:r.w*(1-ratio),h:r.h}, {items:left,x:r.x,y:r.y,w:r.w*ratio,h:r.h});
-    } else {
-      stack.push({items:right,x:r.x,y:r.y+r.h*ratio,w:r.w,h:r.h*(1-ratio)}, {items:left,x:r.x,y:r.y,w:r.w,h:r.h*ratio});
+const separator = /^([A-Za-z]:|\\\\)/.test(report.target) ? "\\" : "/";
+function buildTree() {
+  const root = {path: report.target, size: 0, files: 0, children: new Map()};
+  for (const file of report.nodes) {
+    if (file.kind !== "file" || !file.size) continue;
+    const parts = relative(file.path).split(separator);
+    let folder = root;
+    for (const [index, name] of parts.entries()) {
+      folder.size += file.size; folder.files += 1;
+      if (index === parts.length - 1) { folder.children.set(name, {path: file.path, size: file.size, files: 1}); break; }
+      if (!folder.children.has(name)) folder.children.set(name, {path: folder.path.replace(/[\\/]$/, "") + separator + name, size: 0, files: 0, children: new Map()});
+      folder = folder.children.get(name);
     }
   }
+  const stack = [root];
+  while (stack.length) {
+    const folder = stack.pop();
+    folder.children = [...folder.children.values()].sort((a,b) => b.size - a.size);
+    stack.push(...folder.children.filter(child => child.children));
+  }
+  return root;
+}
+const tree = buildTree();
+function squarify(items, {x, y, w, h}) {
+  const placed = [];
+  let remaining = items.reduce((sum,item) => sum + item.size, 0), start = 0;
+  while (start < items.length) {
+    const side = Math.min(w, h), scale = w * h / remaining;
+    let end = start, size = 0, worst = Infinity;
+    while (end < items.length) {
+      const next = size + items[end].size, thickness = next * scale / side;
+      const ratio = Math.max(...items.slice(start, end + 1).map(item => { const length = item.size * scale / thickness; return Math.max(length / thickness, thickness / length); }));
+      if (ratio > worst) break;
+      worst = ratio; size = next; end += 1;
+    }
+    const thickness = end === items.length ? Math.max(w, h) : size * scale / side;
+    let offset = 0;
+    for (const item of items.slice(start, end)) {
+      const length = side * item.size / size;
+      placed.push({item, ...(w >= h ? {x, y: y + offset, w: thickness, h: length} : {x: x + offset, y, w: length, h: thickness})});
+      offset += length;
+    }
+    if (w >= h) { x += thickness; w -= thickness; } else { y += thickness; h -= thickness; }
+    remaining -= size; start = end;
+  }
+  return placed;
+}
+const least = 0.64; // 面積が1以上なら、低いタイルには名前とサイズを1行で、狭いタイルには名前だけを出せる下限。 pyfltr: allow-comment(判断の理由)
+function divide(folder, area) {
+  const items = folder.children, share = area.w * area.h / folder.size;
+  let count = items.findIndex(item => item.size * share < 1);
+  if (count < 0) count = items.length;
+  for (; count > 0; count -= 1) {
+    const rest = items.slice(count), shownItems = items.slice(0, count);
+    if (rest.length) shownItems.push({path: folder.path, size: rest.reduce((sum,item) => sum + item.size, 0), files: rest.reduce((sum,item) => sum + item.files, 0), rest: true});
+    const placed = squarify(shownItems.sort((a,b) => b.size - a.size), area);
+    if (placed.every(({item, w, h}) => item.rest || (w >= least && h >= least))) return placed;
+  }
+  return null;
+}
+function drawMap() {
+  const map = byId("treemap"), tiles = [];
+  byId("map-empty").textContent = tree.files ? "" : "容量を表示できる通常ファイルがない。空ディレクトリ・未取得パスは一覧を確認する。";
+  const width = map.clientWidth, height = map.clientHeight, em = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const unit = {w: em * 7, h: em * 2.75}; // 名前とサイズを2行で出せるタイルを1とする縦横の単位。 pyfltr: allow-comment(判断の理由)
+  const stack = tree.files ? [{item: tree, x: 0, y: 0, w: width / unit.w, h: height / unit.h}] : [];
+  while (stack.length) {
+    const {item, ...area} = stack.pop();
+    const placed = item.children && divide(item, area);
+    if (placed) { stack.push(...placed.reverse()); continue; }
+    const tile = document.createElement("div"), grouped = item.rest || item.children;
+    const parts = shown(item.path).split(separator), name = parts.pop();
+    const amount = numbers.format(item.files) + "件";
+    const lines = item.rest ? ["ほか" + amount, sizes(item.size), shown(item.path)] : [name + (item.children ? separator + " " + amount : ""), sizes(item.size), parts.slice(-2).join(separator)];
+    tile.className = grouped ? "tile group" : "tile"; tile.setAttribute("aria-hidden", "true");
+    tile.title = item.path + (item.rest ? " のほか" + amount + " 計 " : item.children ? " の" + amount + " 計 " : " ") + sizes(item.size);
+    Object.assign(tile.style, {left:area.x*unit.w/width*100+"%", top:area.y*unit.h/height*100+"%", width:area.w*unit.w/width*100+"%", height:area.h*unit.h/height*100+"%"});
+    if (area.w >= least && area.h >= least) {
+      const row = area.h < 1, count = area.h * unit.h >= em * 4.5 ? 3 : area.w < (row ? 1.5 : 1) ? 1 : 2;
+      tile.classList.toggle("row", row);
+      for (const text of lines.slice(0, count)) { const line = document.createElement("div"); line.textContent = text; tile.append(line); }
+      if (area.w < 1 && count === 3) tile.children[1].remove();
+    }
+    tiles.push(tile);
+  }
+  map.replaceChildren(...tiles);
 }
 drawMap();
 window.addEventListener("resize", drawMap);
 if (report.candidate) {
-  byId("candidate-label").hidden = false;
+  for (const id of ["candidate-guide", "candidate-label", "downloads"]) byId(id).hidden = false;
   byId("candidate-path").textContent = report.candidate.path;
   byId("candidate-reason").textContent = "再生成可能な整理候補（作用範囲は次のルート全体）";
 } else { byId("candidate-reason").textContent = "生成可能な項目なし: " + report.candidate_reason; }
