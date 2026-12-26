@@ -12,12 +12,15 @@ import markdown_it
 import markdown_it.renderer
 import markdown_it.token
 import markdown_it.utils
-import watchdog.events
-import watchdog.observers
-import watchdog.observers.api
 
 from agent_toolkit._atk.serve import read_thread
-from agent_toolkit._atk.serve.plans.local_scan import LocalScans, PlansEventHandler, scan_files, search_files
+from agent_toolkit._atk.serve.plans.local_scan import (
+    LocalScans,
+    PlansEventHandler,
+    notify_change,
+    scan_files,
+    search_files,
+)
 from agent_toolkit._atk.serve.plans.remote import (
     RemoteSearchCoordinator,
     RemoteSearchSuperseded,
@@ -40,6 +43,7 @@ from agent_toolkit._atk.ssh.remote import read_failure_payload
 from agent_toolkit._common import watch_observer as _watch_observer
 from agent_toolkit._common.async_operations import cancel_all, run_sync_operation
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
+from agent_toolkit._common.root_watches import RootWatches
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan.creation_times import cleanup_creation_time_temporaries
 from agent_toolkit._plan.structure import parse_plan_metadata
@@ -479,48 +483,59 @@ async def render_file_html(context: PlansContext, host: str, source_id: str, rel
     return await plan_links_html(context, host, source_id, rel) + rendered
 
 
-def _start_local_observer(context: PlansContext) -> watchdog.observers.api.BaseObserver | None:
-    # private-notesを解決できなかった場合のルートのように、実体を持たないルートを`schedule`へ渡すと監視の起動自体が失敗する。
-    # pyfltr: allow-comment(外部制約)
-    specs = [spec for spec in context.roots if spec.path.is_dir()]
-    if not specs:
+def _start_local_observer(context: PlansContext) -> RootWatches | None:
+    # private-notesを解決できなかった場合のルートは、後からできても読まない。 pyfltr: allow-comment(判断の理由)
+    handlers = {
+        spec.path: PlansEventHandler(spec.path, context.state, spec.source_id, context.local_scans)
+        for spec in context.roots
+        if spec.warning is None
+    }
+    if not handlers:
         return None
 
-    def schedule(observer: watchdog.observers.api.BaseObserver) -> None:
-        for spec in specs:
-            handler = PlansEventHandler(spec.path, context.state, spec.source_id, context.local_scans)
-            observer.schedule(handler, str(spec.path), recursive=True)
+    def keep_scans() -> None:
+        for path, error in watches.failures().items():
+            logger.warning("レビューの記録の保存先の変更を監視できません。`atk serve`を再起動してください: %s: %s", path, error)
+        # ポーリング監視は変更の通知が数秒遅れるため、走査の結果を使い回さない。 pyfltr: allow-comment(判断の理由)
+        if not polling:
+            context.local_scans.watch(watches.watched())
 
-    # ポーリング監視は変更の通知が数秒遅れるため、走査の結果を使い回さない。 pyfltr: allow-comment(判断の理由)
+    def changed() -> None:
+        keep_scans()
+        notify_change(context.state)
+
     polling: list[OSError] = []
-    observer = _watch_observer.start_observer(schedule, on_fallback=polling.append)
+    watches = RootWatches(handlers, changed)
+    _watch_observer.start_observer(watches.attach, on_fallback=polling.append)
     if polling:
         logger.warning("%s", _watch_observer.fallback_message(polling[0], restart="`atk serve`"))
-    else:
-        context.local_scans.watch(spec.path for spec in specs)
-    return observer
+    watches.recheck()
+    keep_scans()
+    return watches
 
 
 async def start_local_watchers_async(context: PlansContext) -> None:
     context.state.loop = asyncio.get_running_loop()
     await run_sync_operation(
-        _start_local_observer, context, on_success=lambda observer: setattr(context.state, "local_observer", observer)
+        _start_local_observer, context, on_success=lambda watches: setattr(context.state, "local_watches", watches)
     )
 
 
 async def stop_local_watchers_async(context: PlansContext) -> None:
     context.state.loop = None
-    context.local_scans.watch(())
-    observer = context.state.local_observer
-    if observer is None:
+    watches = context.state.local_watches
+    if watches is None:
         return
-    await run_sync_operation(
-        _stop_local_observer, observer, on_success=lambda _result: setattr(context.state, "local_observer", None)
-    )
+    try:
+        await run_sync_operation(
+            _stop_local_watches, watches, on_success=lambda _result: setattr(context.state, "local_watches", None)
+        )
+    finally:
+        context.local_scans.watch(())
 
 
-def _stop_local_observer(observer: watchdog.observers.api.BaseObserver) -> None:
-    errors = _watch_observer.stop_observer(observer)
+def _stop_local_watches(watches: RootWatches) -> None:
+    errors = watches.stop()
     if len(errors) == 1:
         raise errors[0]
     if errors:

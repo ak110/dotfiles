@@ -88,13 +88,13 @@ async def test_stop_local_watchers_releases_observer(tmp_path: pathlib.Path, ind
     root.mkdir()
     context = _context(root)
     await plans.start_local_watchers_async(context)
-    observer = context.state.local_observer
-    assert observer is not None
+    watches = context.state.local_watches
+    assert watches is not None and watches.observer is not None
 
     await plans.stop_local_watchers_async(context)
 
-    assert context.state.local_observer is None
-    assert not observer.is_alive()
+    assert context.state.local_watches is None
+    assert not watches.observer.is_alive()
 
 
 @pytest.mark.asyncio
