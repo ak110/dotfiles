@@ -282,7 +282,7 @@ function saveRows(rows) {
 }
 
 function showActions(output, {running, operation, failures}) {
-  const failure = [...new Set(failures.values())].join(" ");
+  const failure = [...failures.values()].join(" ");
   output.setAttribute("role", failure ? "alert" : "status");
   output.classList.toggle("settings-long-result", Boolean(failure));
   output.replaceChildren(...[failure, running ? progressText(`${operation}中`) : ""].filter(Boolean).flatMap(part => [" ", part]).slice(1));
@@ -307,7 +307,7 @@ async function runAction(host, payload, output, operation = "保存") {
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       forgetFailures();
     } catch (error) {
-      actions.failures.set(payload.key, error.message);
+      actions.failures.set(payload.key, payload.key ? `${payload.key}: ${error.message}` : error.message);
     }
     actions.running--;
     showActions(output, actions);

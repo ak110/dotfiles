@@ -543,7 +543,7 @@ async def test_consecutive_temporary_removals_show_every_failure(
     if not failed:
         await expect(result).to_have_text("解除しました。")
     else:
-        await expect(result).to_have_text(" ".join(f"合成の失敗{number}。" for number in failed))
+        await expect(result).to_have_text(" ".join(f"{sent[number - 1]}: 合成の失敗{number}。" for number in failed))
         await expect(result).to_have_attribute("role", "alert")
         await expect(result).to_be_visible()
     assert sent == list(values)
@@ -604,12 +604,12 @@ async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failur
         await remove(keys[0])
         await remove(keys[1])
         first.set()
-        await expect(result).to_have_text("合成の失敗1。 解除中")
+        await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。 解除中")
         if pressed == "other-while-reloading":
             second.set()
-            await expect(result).to_have_text("合成の失敗1。")
+            await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。")
         await remove(keys[0] if retried else keys[2])
-        await expect(result).to_have_text("解除中" if retried else "合成の失敗1。 解除中")
+        await expect(result).to_have_text("解除中" if retried else f"{keys[0]}: 合成の失敗1。 解除中")
     finally:
         first.set()
         second.set()
@@ -620,7 +620,7 @@ async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failur
         await expect(result).to_have_attribute("role", "status")
         assert sent == [*keys[:2], keys[0]]
         return
-    await expect(result).to_have_text("合成の失敗1。")
+    await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。")
     await expect(result).to_have_attribute("role", "alert")
     await expect(result).to_be_visible()
     assert sent == keys
