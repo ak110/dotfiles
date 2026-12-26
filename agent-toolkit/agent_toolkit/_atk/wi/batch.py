@@ -23,7 +23,12 @@ from agent_toolkit._atk.wi import repo as _wi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
+from agent_toolkit._atk.wi.add import (
+    body_is_effectively_empty,
+    mark_creation_written,
+    read_body_files,
+    validate_report_destination,
+)
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
@@ -576,6 +581,8 @@ def _save_batch_entries(
                         rollback.callback(path.unlink, missing_ok=True)
                         file.write(data)
             rollback.pop_all()
+        if contents:
+            mark_creation_written()
         warnings = _dependency_warnings(
             imported,
             assignments=assignments,

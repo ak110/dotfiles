@@ -18,6 +18,7 @@ from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.ssh.remote import read_failure_status
+from agent_toolkit._atk.wi import add as awi_add
 from agent_toolkit._atk.wi import attachments, history_view
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -407,7 +408,7 @@ class _Creations:
     _LIMIT = 200
 
     def __init__(self) -> None:
-        self._tasks: dict[str, asyncio.Task[typing.Any]] = {}
+        self._tasks: dict[str, tuple[asyncio.Task[typing.Any], awi_add.CreationProgress]] = {}
         self._started = time.monotonic()
 
     async def run[**P, R](
@@ -420,15 +421,23 @@ class _Creations:
         request_id = quart.request.headers.get("X-Atk-Creation-Id")
         if request_id is None:
             return await workers.run(function, *args, **kwargs)
-        if (task := self._tasks.get(request_id)) is None:
+        if (previous := self._tasks.get(request_id)) is None:
             age = quart.request.headers.get("X-Atk-Creation-Age", type=float)
             if age is not None and time.monotonic() - self._started < age / 1000 + _CLOCK_MARGIN_SECONDS:
                 raise request_parts.RestartedError
-            task = self._tasks[request_id] = asyncio.create_task(workers.run(function, *args, **kwargs))
-            task.add_done_callback(lambda done: done.cancelled() or done.exception())
-            finished = [key for key, value in self._tasks.items() if value.done()]
-            for key in finished[: max(0, len(self._tasks) - self._LIMIT)]:
-                del self._tasks[key]
+        else:
+            task, progress = previous
+            if not task.done() or task.cancelled() or progress.written or task.exception() is None:
+                return await asyncio.shield(task)
+            del self._tasks[request_id]
+        progress = awi_add.CreationProgress()
+        with awi_add.CREATION_PROGRESS.set(progress):
+            task = asyncio.create_task(workers.run(function, *args, **kwargs))
+        self._tasks[request_id] = task, progress
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        finished = [key for key, (value, _) in self._tasks.items() if value.done()]
+        for key in finished[: max(0, len(self._tasks) - self._LIMIT)]:
+            del self._tasks[key]
         return await asyncio.shield(task)
 
 

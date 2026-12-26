@@ -2,14 +2,18 @@ import asyncio
 import contextlib
 import datetime
 import pathlib
+import subprocess
 import threading
 import typing
 
+import filelock
 import pytest
 
+from agent_toolkit._atk import git_sync
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state, wi_operations
+from agent_toolkit._atk.wi import add as awi_add
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_path
@@ -89,6 +93,67 @@ async def test_add_replaces_half_of_a_cut_emoji(tmp_path: pathlib.Path, monkeypa
     assert response.status_code == 201
     (filename,) = (await response.get_json())["filenames"]
     assert "切れた\ufffd 残った😀" in entry_path(tmp_path, filename).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])
+@pytest.mark.parametrize("failure", ["lock", "rebase", "commit", "commit-rebase"])
+@pytest.mark.asyncio
+async def test_resent_creation_retries_only_before_write(tmp_path, monkeypatch, path, failure):
+    _patch_single_add_operations(monkeypatch)
+    client = _serve_app(tmp_path).test_client()
+    payload = (
+        {"type": "awi", "messages": ["本文"], "target_repo": "github.com/example/foo"}
+        if path == "/api/entries"
+        else {"text": _BATCH_TEXT}
+    )
+    headers = {"X-Atk-Creation-Id": "retry"}
+
+    def fail(*_args, **_kwargs):
+        if failure == "lock":
+            raise filelock.Timeout("lock")
+        if failure == "commit":
+            raise subprocess.CalledProcessError(1, ["git", "commit"])
+        raise git_sync.RebaseInProgressError("リベース中", tmp_path)
+
+    saved = failure.startswith("commit")
+    with monkeypatch.context() as patch:
+        patch.setattr(_wi_sync, "commit_and_push" if saved else "repo_lock", fail)
+        first = await client.post(path, json=payload, headers=headers)
+    assert first.status_code == (500 if failure == "commit" else 409)
+    assert len(_saved_files(tmp_path)) == int(saved)
+
+    headers["X-Atk-Creation-Age"] = "30000"
+    resent = await client.post(path, json=payload, headers=headers)
+    assert resent.status_code == (first.status_code if saved else 201)
+    if saved:
+        assert await resent.get_json() == await first.get_json()
+    else:
+        assert (await resent.get_json())["filenames"] == list(_saved_files(tmp_path))
+    assert len(_saved_files(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.asyncio
+async def test_resent_creation_after_write_denied(tmp_path, monkeypatch, partial):
+    _patch_single_add_operations(monkeypatch)
+    client = _serve_app(tmp_path).test_client()
+    payload = {"type": "awi", "messages": ["先頭", "本文"] if partial else ["本文"], "target_repo": "github.com/example/foo"}
+    headers = {"X-Atk-Creation-Id": "write-denied"}
+    write = awi_add.atomic_write
+
+    def deny(path, content):
+        if "先頭" in content:
+            return write(path, content)
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(awi_add, "atomic_write", deny)
+        first = await client.post("/api/entries", json=payload, headers=headers)
+    assert first.status_code == 403
+    assert len(_saved_files(tmp_path)) == int(partial)
+    resent = await client.post("/api/entries", json=payload, headers=headers)
+    assert resent.status_code == (403 if partial else 201)
+    assert len(_saved_files(tmp_path)) == 1
 
 
 @pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])

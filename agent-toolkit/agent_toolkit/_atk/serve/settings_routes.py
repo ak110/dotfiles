@@ -118,7 +118,10 @@ def _unconfirmed_remote_save(detail: str = "") -> WebInputError:
 def _request_host() -> str:
     host = quart.request.args.get("host", "")
     if host and host not in config_access.remote_hosts():
-        raise ValueError("このホストの設定のremote_hostsに登録したホストを選んでください")
+        raise WebInputError(
+            "指定したホストはこのホストのremote_hostsに登録されていません",
+            next_action="設定画面を再読み込みし、登録済みのホストを選び直す",
+        )
     return host
 
 
