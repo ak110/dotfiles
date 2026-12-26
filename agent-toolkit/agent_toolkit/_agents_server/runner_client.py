@@ -57,12 +57,12 @@ REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_
 REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("runner_reply_awaited", default=True)
 ON_ACCEPTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar("runner_on_accepted", default=None)
 POLL_SECONDS = 0.2
+STEWARD_CHECK_SECONDS = 2.0
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
 EFFORT_SECONDS = 30.0
 DIRECT_SECONDS = 10.0
 REQUIRED_DIRECT_SECONDS = 120.0
-STEWARD_CHECK_SECONDS = 2.0
 """常駐は値なしで始めるため、`TAKE_SECONDS`より長くする。 pyfltr: allow-comment(連動先)"""
 _CHILD_NEXT_ACTION = (
     "しばらく待って同じ依頼で1回だけ起動し直す。続けて失敗する時は、作業を自分で行うか、"
