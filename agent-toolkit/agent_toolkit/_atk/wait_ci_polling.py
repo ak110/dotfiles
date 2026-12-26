@@ -272,8 +272,6 @@ def wait_for_ci(
     registration_at = start + registration_grace
 
     while True:
-        failure: RunListError | None = None
-        pending_registration: tuple[str, ...] = ()
         try:
             runs, jobs, superseded_ids, issues, pending_registration = _fetch_snapshot(
                 sha, run_list_fn, job_list_fn, excluded_ids=baseline_ids
@@ -288,17 +286,15 @@ def wait_for_ci(
             failures.clear()
         except RunListError as exc:
             failures.add(str(exc))
-            failure = exc
             elapsed = now_fn() - start
             print_progress(elapsed, f"run list error (attempt {failures.count}): {exc}")
             if failures.gives_up(timeout - elapsed):
                 return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc, fallback=discovery_recovery))
-            if failures.limited:
-                sleep_fn(failures.pause(poll_interval, timeout - elapsed))
-                continue
+            sleep_fn(failures.pause(poll_interval, timeout - elapsed))
+            continue
         current = now_fn()
         elapsed = current - start
-        if pending_registration and failure is None:
+        if pending_registration:
             print_progress(elapsed, "登録の反映待ち: " + "; ".join(pending_registration))
             stop_at = min(timeout_at, registration_at)
             if current >= stop_at:
@@ -309,9 +305,6 @@ def wait_for_ci(
             sleep_fn(min(poll_interval, stop_at - current))
             continue
         if elapsed >= registration_grace:
-            if failure is not None:
-                print_progress(elapsed, "CI実行一覧またはジョブ一覧の取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                return finish(EXIT_GH_ERROR, forge_error_next_action(repository, failure, fallback=discovery_recovery))
             if not expected_ids:
                 print_progress(elapsed, f"run未登録のまま登録猶予{registration_grace:.0f}秒超過")
                 return finish(EXIT_NO_RUNS, _NEXT_ACTION_NO_RUNS)
@@ -394,14 +387,19 @@ def _follow_cancelled(
         detected = False
         candidates: list[RunRecord] = []
         while True:
-            failure: RunListError | None = None
-            pending_registration: tuple[str, ...] = ()
             try:
                 target = follow_target_fn(original_sha)
                 if target.relation == "diverged":
                     print_progress(now_fn() - start, f"プッシュ先のブランチの先端が{original_sha}を祖先に持たない")
                     return finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
                 follow_shas.update(target.follow_shas)
+                if follow_shas != judged_shas and not detected:
+                    detected = True
+                    grace_start = now_fn()
+                    print_progress(
+                        grace_start - start,
+                        f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始",
+                    )
                 candidates, jobs, superseded_ids, issues, pending_registration = _fetch_follow_snapshot(
                     follow_shas,
                     run_list_fn,
@@ -418,22 +416,16 @@ def _follow_cancelled(
                 failures.clear()
             except RunListError as exc:
                 failures.add(str(exc))
-                failure = exc
                 elapsed = now_fn() - start
                 print_progress(elapsed, f"後続run取得失敗 (attempt {failures.count}): {exc}")
                 if failures.gives_up(remaining_timeout - elapsed):
                     return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc))
-                if failures.limited:
-                    sleep_fn(failures.pause(poll_interval, remaining_timeout - elapsed))
-                    continue
+                sleep_fn(failures.pause(poll_interval, remaining_timeout - elapsed))
+                continue
             elapsed = now_fn() - start
-            if pending_registration and failure is None:
+            if pending_registration:
                 print_progress(elapsed, "後続runの登録の反映待ち: " + "; ".join(pending_registration))
-            if follow_shas != judged_shas and not detected:
-                detected = True
-                grace_start = now_fn()
-                print_progress(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
-            if pending_registration and failure is None and grace_start is not None:
+            if pending_registration and grace_start is not None:
                 current = now_fn()
                 registration_at = grace_start + registration_grace
                 stop_at = min(timeout_at, registration_at)
@@ -445,9 +437,6 @@ def _follow_cancelled(
                 sleep_fn(min(poll_interval, stop_at - current))
                 continue
             if grace_start is not None and (now_fn() - grace_start) >= registration_grace:
-                if failure is not None:
-                    print_progress(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                    return finish(EXIT_GH_ERROR, forge_error_next_action(repository, failure))
                 print_progress(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
                 break
             if elapsed >= remaining_timeout:

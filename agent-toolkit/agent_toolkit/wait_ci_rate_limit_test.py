@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import wait_ci_records
+from agent_toolkit._atk import wait_ci_polling, wait_ci_records
 from agent_toolkit._testing.wait_ci_support import _next_action, _run
 
 # 2026年12月27日の公開の待機で、`gh run list`が返した文。 pyfltr: allow-comment(外部制約)
@@ -21,6 +21,7 @@ class _Forge:
         self.error, self.since, self.until, self.partial, self.done = error, since, until, partial, done
         self.now = 0.0
         self.refused: list[float] = []
+        self.grace = 60.0
 
     def runs(self, sha: str) -> list[dict[str, Any]] | wait_ci_records.RunDiscovery:
         if self.since <= self.now < self.until:
@@ -41,7 +42,7 @@ class _Forge:
             "sha1",
             timeout,
             20.0,
-            60.0,
+            self.grace,
             follow,
             10.0,
             repository="owner/repository",
@@ -95,3 +96,49 @@ def test_other_failures_still_end_after_three_queries(capsys: pytest.CaptureFixt
     assert forge.wait() == wait_ci.EXIT_GH_ERROR
     assert forge.refused == [0.0, 20.0, 40.0]
     assert "gh auth status" in _next_action(capsys.readouterr().err)
+
+
+@pytest.mark.parametrize(("grace", "failed_at"), [(60.0, 60.0), (0.0, 0.0)])
+@pytest.mark.parametrize("follow", [False, True])
+@pytest.mark.parametrize("partial", [False, True])
+def test_one_failure_when_the_registration_grace_ends_does_not_end_the_wait(
+    grace: float, failed_at: float, follow: bool, partial: bool
+) -> None:
+    forge = _Forge("HTTP 502", since=failed_at, until=failed_at + 1.0, partial=partial, done=300.0)
+    forge.grace = grace
+
+    def runs(sha: str) -> Any:
+        return [_run(conclusion="cancelled")] if follow and sha == "sha1" else forge.runs(sha)
+
+    if follow:
+        # 後続の待機は、取り消された実行の猶予が終わった時に始まる。 pyfltr: allow-comment(判断の理由)
+        forge.since, forge.until = failed_at + grace, failed_at + grace + 1.0
+    assert forge.wait(runs, follow=follow) == wait_ci.EXIT_SUCCESS
+    assert forge.refused == [forge.since]
+
+
+def test_one_failure_of_a_fixed_pipeline_does_not_end_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    forge = _Forge("HTTP 502", since=0.0, until=1.0, partial=False, done=300.0)
+    monkeypatch.setattr(wait_ci_polling, "glab_named_pipeline", lambda sha, **_kwargs: forge.runs(sha))
+
+    def sleep(seconds: float) -> None:
+        forge.now += seconds
+
+    result = wait_ci.wait_for_ci(
+        "sha1",
+        1800.0,
+        20.0,
+        60.0,
+        False,
+        10.0,
+        repository="group/repository",
+        ref="refs/heads/main",
+        baseline_ids=frozenset(),
+        forge="gitlab",
+        pipeline_id=1,
+        sleep_fn=sleep,
+        now_fn=lambda: forge.now,
+        job_list_fn=lambda _run_record: [],
+    )
+    assert result == wait_ci.EXIT_SUCCESS
+    assert forge.refused == [0.0]

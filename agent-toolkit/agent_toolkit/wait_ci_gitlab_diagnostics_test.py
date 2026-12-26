@@ -94,7 +94,7 @@ def test_override_does_not_suggest_another_host(
     assert "--repo lab.example.test/team/project" not in err
 
 
-def test_follow_grace_keeps_gitlab_404_diagnostic(
+def test_follow_failures_past_grace_keep_gitlab_404_diagnostic(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     calls = _setup_fake_glab(tmp_path, monkeypatch, {"lab.example.test": _AUTHORITY}, code=1, stderr=b"HTTP 404")
@@ -127,7 +127,7 @@ def test_follow_grace_keeps_gitlab_404_diagnostic(
         == wait_ci.EXIT_GH_ERROR
     )
     captured = capsys.readouterr()
-    assert "登録猶予が経過" in captured.err
+    assert now == 2.0
     assert "--repo lab.example.test/team/project" in captured.err
     assert calls == ["config"]
 
