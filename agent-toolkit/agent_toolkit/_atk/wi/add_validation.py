@@ -1,5 +1,6 @@
 import datetime
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 
 import markdown_it
@@ -101,22 +102,22 @@ def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
     ]
 
 
-def _temporary_paths(body: str) -> dict[str, int]:
-    found: dict[str, int] = {}
-    for number, line in _unquoted_lines(body):
-        for match in _TEMPORARY_PATH.finditer(line):
-            found.setdefault(match.group(), number)
-    return found
+def _temporary_paths(body: str) -> Counter[str]:
+    return Counter(match.group() for _, line in _unquoted_lines(body) for match in _TEMPORARY_PATH.finditer(line))
 
 
-def warn_temporary_paths(body: str, *, target: str, saved: str = "") -> None:
+def warn_temporary_paths(body: str, *, target: str, saved: str = "", adding: bool = False) -> None:
     known = _temporary_paths(saved)
-    if found := {path: number for path, number in _temporary_paths(body).items() if path not in known}:
-        locations = "、".join(f"{number}行目の{path}" for path, number in found.items())
+    if found := {path: count for path, count in _temporary_paths(body).items() if path not in known}:
+        # 原稿のファイルとは行番号がずれるため、検索できるパスと数だけを示す。 pyfltr: allow-comment(判断の理由)
+        locations = "、".join(path if count == 1 else f"{path}（{count}か所）" for path, count in found.items())
+        attach = "`atk wi attach <WI> <ファイル>`で添付し"
+        if adding:
+            attach = f"投入前なら原稿と同じディレクトリに置き、投入後なら{attach}"
         outcome.report_warning(
-            f"{target}に、7日で消える一時領域のファイルのパスがある: {locations}",
-            next_action="後の担当が読むファイルは、`atk wi attach <WI> <ファイル>`で添付し、"
-            "本文のパスを`attachment:<名前>`に直す。添付済みか、消えても困らない記録なら対応は要らない",
+            f"{target}に、7日で消える一時領域のパスがある: {locations}",
+            next_action=f"後の担当が読むファイル（ディレクトリなら中のファイル）は、{attach}、"
+            "本文のパスを`attachment:<名前>`に直す。添付済みなら本文だけを直す。消えても困らない記録なら対応は要らない",
         )
 
 
@@ -383,7 +384,7 @@ def _validate_add_entries(
                 ),
             )
         if agent_cli:
-            warn_temporary_paths(body, target=f"{input_name}の本文")
+            warn_temporary_paths(body, target=f"{input_name}の本文", adding=True)
             _normalize_agent_source(
                 frontmatter, source, draft_sources[index - 1] if draft_sources and len(messages) > 1 else None
             )

@@ -139,7 +139,7 @@ def test_append_accepts_any_requirement_heading(stored: pathlib.Path, tmp_path: 
 
 
 _TEMPORARY = "/home/user/.cache/agent-toolkit/managed-temp/session-1/draft.html"
-_EXPIRES = "7日で消える一時領域のファイルのパスがある"
+_EXPIRES = "7日で消える一時領域のパスがある"
 
 
 @pytest.mark.parametrize(
@@ -149,6 +149,7 @@ _EXPIRES = "7日で消える一時領域のファイルのパスがある"
         (f"試作は`{_TEMPORARY}`。", _TEMPORARY),
         ("試作は`managed-temp/session-1/dir/`にある。", "managed-temp/session-1/dir"),
         (r"`C:\Users\user\AppData\managed-temp\session-1\draft.html`", r"managed-temp\session-1\draft.html"),
+        (f"{_TEMPORARY}を読む。\n\n再び{_TEMPORARY}を読む。", f"{_TEMPORARY}（2か所）"),
         ("一時ファイルはmanaged-tempへ置き、`managed-temp/session-1`を消す。", None),
         (f"```sh\ncat {_TEMPORARY}\n```", None),
         (f"## ユーザー発言の逐語引用\n\n> {_TEMPORARY}を見て", None),
@@ -165,7 +166,7 @@ def test_agent_add_warns_about_expiring_paths(
     assert add(_awi("", sections=f"\n{extra}\n")) == 0
     err = capsys.readouterr().err
     assert err.count(_EXPIRES) == (path is not None)
-    assert path is None or (path in err and "atk wi attach" in err)
+    assert path is None or (path in err and "原稿と同じディレクトリ" in err)
 
 
 def test_edit_warns_only_about_newly_written_expiring_paths(
@@ -178,4 +179,4 @@ def test_edit_warns_only_about_newly_written_expiring_paths(
             atk.main(_edit_body_args(tmp_path, "edit.md", message, append=append), home=tmp_path)
         assert result.value.code == 0
         (line,) = [line for line in capsys.readouterr().err.splitlines() if _EXPIRES in line]
-        assert (f"{_TEMPORARY}2" if append else other) in line and f"行目の{_TEMPORARY}、" not in line
+        assert (f"{_TEMPORARY}2" if append else other) in line and f"{_TEMPORARY}、" not in line

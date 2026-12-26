@@ -335,8 +335,8 @@ def report_dry_run_result(check: str, target: str = "") -> None:
         _outcome.report_success(f"{check}が成立した（--dry-runのため保存していない）{suffix}")
         return
     _outcome.report_warning(
-        f"ドライランで警告が{len(warnings)}件出たため、{check}は成立していない（--dry-runのため保存していない）{suffix}",
-        next_action="上の警告の原因を除いてドライランをやり直す",
+        f"{check}で警告が{len(warnings)}件出た（--dry-runのため保存していない）{suffix}",
+        next_action="上の警告ごとの次の操作に従い、原稿を直した時はドライランをやり直す",
     )
 
 
