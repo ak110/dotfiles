@@ -168,6 +168,11 @@ PROCESS_SEARCH_MATCHES_SELF = NoticeText(
     "ホストのバックグラウンド実行・`atk agents wait`の識別子で待ってください。"
     "プロセスの一覧が必要なら、`[p]ytest`のように先頭の1文字を文字クラスで書き、パターンが本文に一致しない形にしてください。",
 )
+NEWEST_OUTPUT_IS_OWN = NoticeText(
+    "一番新しい`tasks/*.output`を選んで待つと、このコマンド自身の出力が選ばれ、待つ処理が終わっても待ちが終わらない。",
+    "バックグラウンド実行の完了はホストが知らせるため、待たずに別の作業を進めるかターンを終えてください。"
+    "途中の出力を見る時は、起動の結果に出たパスを指定してください。",
+)
 REPOSITORY_AUTHORIZATION_UNAVAILABLE = NoticeText(
     "リポジトリの編集可否を確認できない。",
     "`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。"
