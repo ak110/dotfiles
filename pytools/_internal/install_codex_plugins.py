@@ -97,6 +97,7 @@ def _command(args: list[str]) -> bool:
 @log_format.timed(logger, "Codexのフックの確認")
 def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[str, Any] | None:
     known: list[psutil.Process] = []
+    listing = None
     try:
         with (
             process_tree.ProcessIdentityPins() as pins,
@@ -113,9 +114,13 @@ def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[st
                 pins=pins,
             ) as process,
         ):
-            return codex_hook_trust.query_hooks(process, timeout=_TIMEOUT, known=known, pins=pins, registration=registration)
+            listing = codex_hook_trust.query_hooks(process, timeout=_TIMEOUT, known=known, pins=pins, registration=registration)
     except OSError:
         return None
+    except process_tree.ReclaimError as error:
+        if listing is None or not error.only_waits_in_kernel():
+            raise
+    return listing
 
 
 def _local_source(root: Path, plugin_name: str) -> tuple[str, Path] | None:

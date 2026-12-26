@@ -4,8 +4,6 @@
 ヘルプの文章は、別々の文を直した並行の変更が競合しないよう、1文か1改行ごとに1行で書く。 pyfltr: allow-comment(判断の理由)
 """
 
-# ruff: noqa: E501
-
 from __future__ import annotations
 
 import argparse

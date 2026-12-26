@@ -918,6 +918,23 @@ def test_unconfirmed_final_wait_keeps_reclaim_error(monkeypatch, failing_call, f
     assert raised.value.residual == ["1234: child"]
 
 
+@pytest.mark.parametrize(
+    ("status", "kill_error", "unresolved", "expected"),
+    [
+        (psutil.STATUS_DISK_SLEEP, None, [], True),
+        (psutil.STATUS_ZOMBIE, None, [], True),
+        (psutil.STATUS_RUNNING, None, [], False),
+        (psutil.STATUS_DISK_SLEEP, psutil.AccessDenied(900001), [], False),
+        (psutil.STATUS_DISK_SLEEP, None, ["一時停止できない"], False),
+    ],
+    ids=["kernel-wait", "zombie-leader", "running", "kill-refused", "unresolved"],
+)
+def test_reclaim_error_tells_a_late_exit_from_a_process_that_keeps_running(status, kill_error, unresolved, expected):
+    process = _unkillable_process(status, kill_error=kill_error)
+    error = process_tree.ReclaimError(["900001: 回収未確認"], [process], context="fixture", unresolved=unresolved)
+    assert error.only_waits_in_kernel() is expected
+
+
 def test_retry_keeps_unconfirmed_generation_stop(monkeypatch):
     target = mock.Mock(pid=1234)
     error = process_tree.ReclaimError(["1234: child"], [target], context="fixture")

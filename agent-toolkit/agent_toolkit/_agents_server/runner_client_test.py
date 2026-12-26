@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     runner_manager,
     runner_requests,
     runner_wait,
+    session_errors,
     session_handoff,
     state,
 )
@@ -26,6 +27,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_db_storage,
     delegated_session,
+    delivery_class,
     message_format,
     session_registry,
     task_documents,
@@ -213,7 +215,6 @@ async def test_kill_result_survives_a_runner_that_stops_before_the_end(
 async def test_agent_survives_a_long_write_of_another_process(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.05)
     writing = threading.Event()
     run = runner.Runner.run
     timeouts: list[int] = []
@@ -235,6 +236,7 @@ async def test_agent_survives_a_long_write_of_another_process(
             place.release.set()
             assert await asyncio.to_thread(writing.wait, 15)
             with agents_db.connect() as contender, pytest.raises(sqlite3.OperationalError, match="database is locked"):
+                contender.execute("PRAGMA busy_timeout=0")
                 contender.execute("BEGIN IMMEDIATE")
             assert timeouts[0] > 1000
             writer.execute("ROLLBACK")
@@ -243,6 +245,54 @@ async def test_agent_survives_a_long_write_of_another_process(
             selected = agents_db.agent(connection, agent_id)
     assert selected is not None and (selected["state"], selected["fail_count"]) == ("done", 0)
     assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("freed", [True, False], ids=["freed", "stuck"])
+async def test_request_waits_for_the_write_turn_or_says_it_was_not_saved(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, freed: bool
+) -> None:
+    async with conversation(tmp_path, monkeypatch) as asker:
+        place.release.set()
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        await ended(agent_id)
+        if not freed:
+            monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.05)
+        arrived = threading.Semaphore(0)
+        limits: list[float] = []
+        connect = agents_db_storage.sqlite3.connect
+
+        def observed(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+            connection = connect(*args, **kwargs)
+            limits.append(kwargs["timeout"])
+            connection.set_trace_callback(lambda sql: arrived.release() if sql == "BEGIN IMMEDIATE" else None)
+            return connection
+
+        failures: list[Any] = []
+        with agents_db.connect() as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            monkeypatch.setattr(agents_db_storage.sqlite3, "connect", observed)
+            requests = [
+                asyncio.create_task(start_explore(asker, caller)),
+                asyncio.create_task(runner_client.call("send_message", {"session_id": agent_id, "prompt": "追送"})),
+            ]
+            if freed:
+                for _request in requests:
+                    assert await asyncio.to_thread(arrived.acquire, timeout=5)
+                assert min(limits) > 60, "ディスクの混雑が数十秒続くと、順番が回る前に諦める"
+            else:
+                failures += await asyncio.gather(*requests, return_exceptions=True)
+            writer.execute("ROLLBACK")
+        if freed:
+            started, _sent = await asyncio.gather(*requests)
+            await ended(started["session_id"])
+        else:
+            assert all(isinstance(failure, ActionableError) and "保存していない" in str(failure) for failure in failures)
+            assert session_errors.start_not_created_evidence(failures[0]) is not None
+            assert delivery_class.parse(str(failures[1])) == delivery_class.RESENDABLE
+    with agents_db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM agents").fetchone()[0] == (2 if freed else 1)
+        assert connection.execute("SELECT count(*) FROM messages WHERE kind='send'").fetchone()[0] == int(freed)
 
 
 @pytest.mark.asyncio

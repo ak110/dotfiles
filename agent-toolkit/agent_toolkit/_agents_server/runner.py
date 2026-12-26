@@ -41,7 +41,6 @@ MAX_FAILURES = 5
 HANDOVER_SECONDS = 30.0
 REPLACEMENT_SECONDS = state.DEFAULT_KILL_TIMEOUT + 120.0
 MAX_SWEEPS = 5
-WRITE_WAIT_SECONDS = 300.0
 _CONTINUE = (
     "この担当を動かすプロセスが途中で止まったため、同じ会話を続きから再開した。裏で動いていたコマンドも止まっている。\n"
     "この会話に残る操作と成果物を確かめ、済んだ操作を繰り返さずに残りを進め、所定の返却を返してください。"
@@ -377,7 +376,7 @@ def _await_previous(agent_id: str) -> None:
 def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
     if withheld:
         _await_previous(agent_id)
-    with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect(wait=WRITE_WAIT_SECONDS) as connection:
+    with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect() as connection:
         if handle is None:
             return 0
         reruns = False

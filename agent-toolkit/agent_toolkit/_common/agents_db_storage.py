@@ -97,7 +97,11 @@ def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path |
     return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
 
 
-WRITE_WAIT_SECONDS = 20.0
+WRITE_WAIT_SECONDS = 300.0
+
+
+def write_turn_missed(error: sqlite3.Error) -> bool:
+    return (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF == sqlite3.SQLITE_BUSY
 
 
 def _create_database(path: pathlib.Path) -> None:
@@ -138,12 +142,12 @@ def _schema_version(connection: sqlite3.Connection) -> int:
 
 
 @contextlib.contextmanager
-def connect(state_root: pathlib.Path | None = None, *, wait: float | None = None) -> Generator[sqlite3.Connection]:
+def connect(state_root: pathlib.Path | None = None) -> Generator[sqlite3.Connection]:
     path = database_path(state_root)
     path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
     if not path.exists():
         _create_database(path)
-    connection = sqlite3.connect(path, timeout=WRITE_WAIT_SECONDS if wait is None else wait, isolation_level=None)
+    connection = sqlite3.connect(path, timeout=WRITE_WAIT_SECONDS, isolation_level=None)
     try:
         connection.row_factory = sqlite3.Row
         sqlite_sync.configure(connection)
