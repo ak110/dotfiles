@@ -10,7 +10,7 @@ import math
 import os
 import subprocess
 import time
-from collections.abc import Awaitable, Callable, Generator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -367,7 +367,7 @@ def refresh(
         try:
             antigravity_usage.refresh_antigravity()
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-            errors.append(f"agy: {type(error).__name__}: {error}")
+            errors.append(_antigravity_failure(error))
     try:
         selected = claude_connection.observation_connection()
         claude_usage_refresh.refresh_claude(selected, environment, force=force)
@@ -392,6 +392,40 @@ def _migrate_host_account_settings(*, quiet: bool) -> None:
         return
     if moved and not quiet:
         print("端末の保存値からアカウントの設定へ移した: " + "、".join(moved))
+
+
+_ANTIGRAVITY_FAILURE = "agy: "
+
+
+def _antigravity_failure(error: Exception) -> str:
+    return f"{_ANTIGRAVITY_FAILURE}{type(error).__name__}: {error}"
+
+
+def split_failures(failures: Iterable[str]) -> tuple[list[str], list[str]]:
+    rows = list(failures)
+    return (
+        [row for row in rows if not row.startswith(_ANTIGRAVITY_FAILURE)],
+        [row for row in rows if row.startswith(_ANTIGRAVITY_FAILURE)],
+    )
+
+
+def record_antigravity_failure(error: Exception | None) -> None:
+    """`atk serve`だけが取得する時も、CLIの利用枠の表示へ失敗を示す。 pyfltr: allow-comment(判断の理由)"""
+    if refresh_disabled():
+        return
+    path = usage_settings.settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
+        acquire_lock(lock)
+        try:
+            state = usage_settings.read_settings()
+            others, recorded = split_failures(state.get("refresh_failures", []))
+            current = [] if error is None else [_antigravity_failure(error)]
+            if current != recorded:
+                state["refresh_failures"] = [*others, *current]
+                atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")
+        finally:
+            release_lock(lock)
 
 
 def ensure_fresh(*, force: bool = False, environment: Mapping[str, str] | None = None) -> None:
@@ -437,6 +471,8 @@ def _refresh_locked(
                 acquire_lock(settings_lock)
                 try:
                     state = usage_settings.read_settings()
+                    if not antigravity:
+                        errors += split_failures(state.get("refresh_failures", []))[1]
                     state.update(
                         last_refresh_at=time.time(),
                         refresh_failures=errors,

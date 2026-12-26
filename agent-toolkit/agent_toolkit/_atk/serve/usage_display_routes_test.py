@@ -562,6 +562,11 @@ async def test_each_refresh_launches_agy_once_for_the_screen_and_the_record(
         failure = True
         payload = await press()
         assert payload["antigravity"]["stale"] and payload["refresh_failures"] == ["agy: 取得失敗"]
+        (recorded,) = usage_settings.read_settings()["refresh_failures"]
+        assert recorded.startswith("agy: ValueError")
+        failure = False
+        assert (await press())["refresh_failures"] == []
+        assert usage_settings.read_settings()["refresh_failures"] == []
     finally:
         await store.stop()
 
