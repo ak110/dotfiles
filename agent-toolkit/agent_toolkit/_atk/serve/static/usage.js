@@ -1,4 +1,4 @@
-import {hiddenScreenHeaders, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry} from "./common.js";
+import {orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry, sendRead} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -298,9 +298,10 @@ function render(payload, reportFailure = lastReportFailure) {
 }
 
 async function request(path, body) {
-  const response = await fetch(BASE_PATH + path, {signal: AbortSignal.timeout(90_000), ...(body ? {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
-  } : {headers: hiddenScreenHeaders("usage")})});
+  const url = BASE_PATH + path;
+  const response = await (body ? fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
+  }) : sendRead("usage", url, {}, 90_000));
   const result = await response.json();
   if (!response.ok) throw new Error([result.error, result.next_action].filter(Boolean).join(" "));
   return result;

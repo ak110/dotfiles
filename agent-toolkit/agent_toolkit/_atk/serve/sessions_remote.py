@@ -7,7 +7,11 @@ import typing
 
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import process_loop_remote, resident_client
-from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification, deliver_refresh
+from agent_toolkit._atk.serve.sessions_events import (
+    _relay_remote_notification,
+    deliver_refresh,
+    mark_remote_changed,
+)
 from agent_toolkit._atk.serve.sessions_models import (
     _NO_FALLBACK_ON_RPC_TIMEOUT,
     BACKOFF_INITIAL_SEC,
@@ -68,6 +72,7 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
                 await self._set_status("connected")
                 if self.state.host_connected is not None:
                     self.state.host_connected(self.host)
+                mark_remote_changed(self.state, self.host)
                 await deliver_refresh(self.state)
                 continue
             if event.get("type") == "response":

@@ -4,6 +4,7 @@ import dataclasses
 import datetime
 import json
 import logging
+import math
 import os
 import pathlib
 import threading
@@ -93,6 +94,21 @@ OPERATION_TIMEOUT_SEC = {
 # 単発SSHは同じ走査を索引のないプロセスで最初からやり直すためRPCより先に終わらず、
 # 打ち切られずに走査を続ける常駐ヘルパーとCPUを奪い合う。 pyfltr: allow-comment(判断の理由)
 _NO_FALLBACK_ON_RPC_TIMEOUT = frozenset({"list", "search"})
+
+
+REMOTE_LIST_WAIT_SEC = 3.0
+"""前回の一覧がある時に、別の端末の一覧を待つ秒数。再起動の直後は、記録の多い端末の走査が40秒を超える（2026-12-27に41.6秒）。
+平常時は約2秒で返る。 pyfltr: allow-comment(判断の理由)
+"""
+
+
+REMOTE_LIST_LATE_REUSE_SEC = 5.0
+"""遅れて届いた一覧を、画面へ知らせた後の読み直しに使う秒数。読み直しのたびに取り直すと、また遅れて知らせることを繰り返す。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
+REMOTE_LIST_SAVE_SEC = 300.0
 
 
 REMOTE_STREAM_LIMIT_BYTES = 128 * 1024 * 1024
@@ -329,6 +345,21 @@ class _LocalListCache:
     scanned_at: float
 
 
+type HostSessions = tuple[list[SessionSummary], dict[str, str] | None]
+
+
+@dataclasses.dataclass(slots=True)
+class RemoteList:
+    path: pathlib.Path
+    shown: HostSessions | None = None
+    saved_at: float = -math.inf
+    read: asyncio.Task[HostSessions] | None = None
+    overdue: bool = False
+    changed: bool = False
+    late: HostSessions | None = None
+    late_until: float = -math.inf
+
+
 @dataclasses.dataclass(slots=True)
 class SessionsState:
     record_changed: typing.Callable[[str], None] | None = None
@@ -372,6 +403,7 @@ class SessionsState:
     local_rescan_again: bool = False
 
     watch_loop: asyncio.AbstractEventLoop | None = None
+    remote_lists: dict[str, RemoteList] = dataclasses.field(default_factory=dict)
     list_task: asyncio.Future[tuple[list[SessionSummary], list[dict[str, str]]]] | None = None
     detail_cache: collections.OrderedDict[tuple[str, pathlib.Path], tuple[tuple[int, bytes], dict[str, typing.Any]]] = (
         dataclasses.field(default_factory=collections.OrderedDict)
