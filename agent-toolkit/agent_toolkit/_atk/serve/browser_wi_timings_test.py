@@ -104,7 +104,7 @@ _TIMED_UPDATES = """async () => {
     const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     for (const name of ["visible", "hidden", "hiding"]) {
         if (name === "hidden") show(false);
-        await (await timedFetch("test", "/api/usage/payg-hosts", {}, {operation: `fetch:${name}`})).json();
+        await (await timedFetch("test", "/api/glatasks/status", {}, {operation: `fetch:${name}`})).json();
         beginOperation("test", `operation:${name}`).end();
         await tick();
         if (name === "hiding") show(false);
