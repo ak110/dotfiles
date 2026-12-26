@@ -24,7 +24,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
@@ -188,6 +188,8 @@ def _inbox_content(content: str) -> str:
         return "---\nstate: inbox\n" + content[4:]
     if metadata["state"] == WI_STATE_INBOX:
         return content
+    if metadata["state"] == WI_STATE_ADOPTED:
+        _wi_entries.forget_landed_branch(metadata)
     metadata["state"] = WI_STATE_INBOX
     return _frontmatter.serialize_frontmatter(metadata, body)
 

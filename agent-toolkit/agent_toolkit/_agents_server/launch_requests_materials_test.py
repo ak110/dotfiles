@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,7 +15,7 @@ from agent_toolkit._common import delivery_class, task_documents
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
-from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
+from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -69,6 +70,38 @@ def test_rereview_with_missing_cwd_is_rejected_before_delivery(tmp_path: pathlib
             cwd=str(tmp_path / "missing"),
         )
     assert delivery_class.classify(failed.value) == delivery_class.REJECTED
+
+
+def test_review_does_not_start_on_a_head_whose_commit_failed(tmp_path: pathlib.Path) -> None:
+    repo = init_repository(tmp_path / "repo")
+    (repo / "code").write_text("1", encoding="utf-8")
+    head = commit_all(repo, "initial")
+    lane = tmp_path / "lane"
+    run_git(repo, "worktree", "add", "--quiet", "--detach", str(lane), head)
+    (lane / "untracked").write_text("", encoding="utf-8")
+    document, inputs = repo / "exec-review.subagent.md", {"対象HEAD": head}
+    assert launch_requests_materials.prepare_exec_review_head(document, inputs, str(lane)) == inputs
+    for tree in (lane, repo):
+        (tree / "code").write_text("2", encoding="utf-8")
+    with pytest.raises(LaunchInputError, match="コミットしていない変更がある"):
+        launch_requests_materials.prepare_exec_review_head(document, inputs, str(lane))
+    assert launch_requests_materials.prepare_exec_review_head(document, inputs, str(repo)) == inputs
+
+
+@pytest.mark.parametrize(("code", "stopped"), [(0, False), (1, True), (2, False)])
+def test_review_asks_the_project_whether_the_head_passed_its_check(tmp_path: pathlib.Path, code: int, stopped: bool) -> None:
+    repo = init_repository(tmp_path)
+    (repo / "check.py").write_text(f"import sys\nprint('検査が失敗した', sys.argv[1])\nsys.exit({code})\n", encoding="utf-8")
+    command = json.dumps([sys.executable, "check.py"])
+    (repo / "pyproject.toml").write_text(f"[tool.agent-toolkit.exec-review]\nhead-check = {command}\n", encoding="utf-8")
+    head = commit_all(repo, "initial")
+    launch = _review_launch("WI", tmp_path)
+    params = {"round": "2", "対象HEAD": head}
+    if stopped:
+        with pytest.raises(LaunchInputError, match=f"検査が失敗した {head}.*未配送"):
+            continuation_prompt(launch, instruction="再レビューせよ", extra_params=params, cwd=str(repo))
+    else:
+        assert head in continuation_prompt(launch, instruction="再レビューせよ", extra_params=params, cwd=str(repo))
 
 
 def _review_launch(basis: str, tmp_path: pathlib.Path) -> str:

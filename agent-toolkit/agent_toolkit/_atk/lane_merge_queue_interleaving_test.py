@@ -48,7 +48,6 @@ class _World:
         self.contents = {_BASE: frozenset[str]()}
         self.develop = _BASE
         self.wis = dict.fromkeys(_CHANGES.values(), "inbox")
-        self.fetched: dict[str, str] = {}
         self.passed: set[str] = set()
         self.canceled_unverified = False
         self.killed = False
@@ -56,12 +55,10 @@ class _World:
 
     def git(self, tree: pathlib.Path, *argv: str) -> str:
         actor = tree.name
-        if argv[0] == "fetch":
+        if argv[0] == "ls-remote":
             modelcheck.step("develop", write=False, label="fetch")
-            self.fetched[actor] = self.develop
-        elif argv == ("rev-parse", "FETCH_HEAD"):
-            return self.fetched[actor]
-        elif argv == ("rev-parse", "HEAD"):
+            return f"{self.develop}\t{argv[-1]}"
+        if argv == ("rev-parse", "HEAD"):
             return actor
         elif argv[0] == "push":
             modelcheck.step("develop", write=True, label="push")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import tomllib
 from collections.abc import Mapping
 
+from agent_toolkit._atk import config_values
 from agent_toolkit._common import host_homes
 
 BUILTIN_PROVIDERS = frozenset({"openai", "ollama", "lmstudio"})
@@ -14,13 +15,10 @@ def provider_warnings(providers: Mapping[str, str], env: Mapping[str, str]) -> l
     configured = {key: value for key, value in providers.items() if value}
     if not configured:
         return []
-    warnings: list[dict[str, str]] = []
-    values = list(configured.values())
-    for key, value in configured.items():
-        if values.count(value) > 1:
-            warnings.append(
-                {"key": key, "state": "conflict", "message": f"{key}が別の種別と同じプロバイダーID（{value}）を指している"}
-            )
+    warnings = [
+        {"key": key, "state": "conflict", "message": message}
+        for key, message in config_values.provider_conflicts(configured).items()
+    ]
     pending = {key: value for key, value in configured.items() if value not in BUILTIN_PROVIDERS}
     if not pending:
         return warnings
