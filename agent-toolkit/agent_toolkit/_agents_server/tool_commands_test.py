@@ -346,7 +346,12 @@ def test_refusals_are_recorded_and_only_unexpected_failures_are_logged(
         (["send-message", _SESSION, "続けて\udce3"], "prompt"),
         (["start-submit", "--label", "a\udce3", str(uuid.uuid4()), "調べる"], "--label"),
         (["start", "--arguments", r'{"prompt": "\udce3"}'], "prompt"),
-        (["notify", "進捗\udce3"], "本文"),
+        (["notify", "進捗\udce3"], "message"),
+        (["effort", "up", "a2-\udce3"], "session_id"),
+        (["show", "a2-\udce3"], "session_id"),
+        (["logs", "a2-\udce3"], "session_id"),
+        (["logs", "--project-dir", "/tmp/\udce3"], "project_dir"),
+        (["wait", "a2-\udce3"], "session_id"),
     ],
 )
 def test_undecodable_values_are_refused_before_the_operation(

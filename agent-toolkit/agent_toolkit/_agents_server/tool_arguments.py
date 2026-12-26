@@ -9,6 +9,7 @@ import argparse
 import dataclasses
 import functools
 import json
+import pathlib
 import types
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, get_args, get_origin
@@ -388,6 +389,8 @@ def undecodable(value: Any) -> str | None:
     """OSから受け取った引数のうちUTF-8として読めないバイトは、Pythonでは単独のサロゲートになる。
     pyfltr: allow-comment(外部制約)
     """
+    if isinstance(value, pathlib.PurePath):
+        value = str(value)
     if isinstance(value, str):
         return value if any("\ud800" <= char <= "\udfff" for char in value) else None
     if isinstance(value, Mapping):

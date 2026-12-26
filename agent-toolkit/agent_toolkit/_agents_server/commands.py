@@ -56,6 +56,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
         epilog=f"{wait_exit.help_section()}\n\n{wait_help['epilog']}",
     )
+    wait.set_defaults(error_parser=wait)
     wait.add_argument("session_id", nargs="?", help="待機対象に含まれるかを確認する担当のID。ほかの担当も待つ。")
     wait.add_argument(
         "--root-session-id",
@@ -79,9 +80,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=f"人が端末で一覧の変化を追跡するため、約{_WATCH_INTERVAL_SECONDS:g}秒ごとに画面を描き替える。Ctrl-Cで終了する。",
     )
     show = _help.add_command(sub, "show", **_help.HELP["atk agents show"])
+    show.set_defaults(error_parser=show)
     show.add_argument("session_id", help="表示するセッション識別子。")
     show.add_argument("--delivery-id", help="指定した配送IDの配送結果を`delivery`へ含める。")
     effort = _help.add_command(sub, "effort", **_help.HELP["atk agents effort"])
+    effort.set_defaults(error_parser=effort)
     effort.add_argument("direction", choices=("up", "down"), help="推論量を1段上げるか下げる。")
     effort.add_argument("session_id", nargs="?", help="直接の子のID。省略時は自身。")
     tool_commands.build_parsers(sub)
@@ -126,6 +129,8 @@ def _dump(payload: Any, environment: Mapping[str, str]) -> str:
 
 
 def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None = None) -> int:
+    if args.agents_subcommand not in tool_commands.TOOLS and (broken := tool_arguments.check_text(vars(args), ())) is not None:
+        args.error_parser.error(broken)
     if args.agents_subcommand == "wait":
         return agents_wait.wait_for_result(
             environment=environment,
@@ -146,8 +151,6 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     with_next_action(f"--body-fileをUTF-8で読めません: {error}", "UTF-8で保存した本文ファイルを指定する")
                 )
         assert body is not None
-        if (broken := tool_arguments.undecodable(body)) is not None:
-            args.error_parser.error(tool_arguments.undecodable_error("本文", broken))
         return send_notification(body)
     env = os.environ if environment is None else environment
     if args.agents_subcommand in tool_commands.TOOLS:
