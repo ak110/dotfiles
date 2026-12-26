@@ -36,6 +36,7 @@ _SCAN_INTERVAL_SECONDS = 5.0
 # 406は、WNSが送信の頻度の超過を知らせる番号。 pyfltr: allow-comment(外部制約)
 _RETRY_STATUSES = frozenset({*network_failures.TRANSIENT_HTTP_STATUS_CODES, 406})
 WORKER_SCRIPT = Path(__file__).with_name("static") / "wi_push_worker.js"
+SHELL_WORKER_SCRIPT = Path(__file__).with_name("static") / "shell_worker.js"
 
 
 def _endpoint(value: object) -> str:
@@ -442,7 +443,7 @@ def register(
     async def push_worker():
         # Quartのファイル応答は別スレッドで開くため、開く途中で取り消されるとファイルが残る。
         # pyfltr: allow-comment(外部制約)
-        script = await read_thread.run(WORKER_SCRIPT.read_bytes)
+        script = await read_thread.run(lambda: SHELL_WORKER_SCRIPT.read_bytes() + WORKER_SCRIPT.read_bytes())
         return await quart.send_file(
             io.BytesIO(script),
             mimetype="text/javascript",

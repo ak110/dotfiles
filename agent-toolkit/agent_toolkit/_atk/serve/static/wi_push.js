@@ -80,8 +80,7 @@ export function initializePush() {
 async function setup() {
   const subscribe = byId('push-subscribe-button');
   const unsubscribe = byId('push-unsubscribe-button');
-  if (LEAVING_TRANSPORT || !subscribe || !unsubscribe || !window.isSecureContext ||
-      !('Notification' in window) || !('serviceWorker' in navigator)) return;
+  if (LEAVING_TRANSPORT || !window.isSecureContext || !('serviceWorker' in navigator)) return;
 
   if (ENCRYPTED_TRANSPORT) {
     registration = await navigator.serviceWorker.ready;
@@ -96,7 +95,7 @@ async function setup() {
     if (ready.scope !== installed.scope) return;
     registration = ready;
   }
-  if (!('PushManager' in window)) return;
+  if (!subscribe || !unsubscribe || !('Notification' in window) || !('PushManager' in window)) return;
   publicKey = (await api(route)).public_key;
   subscribe.addEventListener('click', () => { startChange(false); });
   unsubscribe.addEventListener('click', () => { startChange(true); });

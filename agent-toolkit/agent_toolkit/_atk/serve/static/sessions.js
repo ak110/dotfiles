@@ -1,9 +1,10 @@
-import {bindSearchScopeTooltip, formatDisplayTime, identifierElement, readFailure} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, formatDisplayTime, identifierElement, loadingState, readFailure} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
+import {keptResponse} from "./kept_reads.js";
 import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
 import {isPlainPrimaryClick} from "./wi_state.js";
@@ -277,11 +278,29 @@ function showListWarnings(warnings) {
   remoteRetry = setTimeout(() => void loadList(), delay);
 }
 
+let keptMark;
+
+async function showKeptList() {
+  try {
+    const payload = await (await keptResponse(BASE_PATH + "/api/sessions/list")).json();
+    if (listLoaded) return;
+    contentShown("sessions", {kept: true});
+    sessions = payload.sessions;
+    renderSessions();
+    document.getElementById("sessions-list-loading").hidden = true;
+    keptMark = loadingState("セッション一覧を読み込み中");
+    document.getElementById("sessions").after(keptMark);
+  } catch {
+    // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+  }
+}
+
 async function fetchList(timing = {}) {
   try {
     const response = await (timedFetch("sessions", BASE_PATH + "/api/sessions/list", {}, timing));
     if (!response.ok) throw new Error(`一覧を取得できません (${response.status})`);
     const payload = await (response.json());
+    contentShown("sessions");
     const previousSessions = sessions;
     const previousKeys = new Set(sessions.map(sessionKey));
     const hadMetadataMatch = queryText && sessions.some(matchesMetadata);
@@ -322,6 +341,7 @@ async function fetchList(timing = {}) {
     if (error.name !== "AbortError") setDisplayedReadError("sessions", "list", "セッション一覧を取得できません。", loadList);
   } finally {
     document.getElementById("sessions-list-loading").hidden = true;
+    keptMark?.remove();
   }
 }
 
@@ -556,6 +576,7 @@ async function init() {
   });
   const fromUrl = selectedRecordFromUrl();
   if (location.pathname === `${BASE_PATH}/sessions` && restoreSearch(filterEl)) queryText = filterEl.value.trim().toLowerCase();
+  void showKeptList();
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;

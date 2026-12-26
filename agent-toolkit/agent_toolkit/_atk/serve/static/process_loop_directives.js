@@ -95,11 +95,11 @@ function renderDirectiveRow(row, {releasable}) {
   return item;
 }
 
-function renderDirectives(kept, laneReasonState, laneReason) {
+function renderDirectives(kept, laneReasonState, laneReason, releasable) {
   directivesBody.hidden = false;
   keptEmpty.hidden = kept.length > 0;
   const restoreFocus = holdFocus(keptList, {items: itemsWith("data-directive-id"), fallback: (_item, near) => [...near(), directivesButton]});
-  keptList.replaceChildren(...kept.map(row => renderDirectiveRow(row, {releasable: true})));
+  keptList.replaceChildren(...kept.map(row => renderDirectiveRow(row, {releasable})));
   restoreFocus();
   const recorded = laneReasonState === "ok" && laneReason !== null && typeof laneReason === "object";
   laneReasonEmpty.hidden = recorded;
@@ -111,17 +111,18 @@ function renderDirectives(kept, laneReasonState, laneReason) {
   showDirectivesCount();
 }
 
-function applyDirectives(data) {
+function applyDirectives(data, {kept: earlier = false} = {}) {
   directivesState.hidden = true;
   directivesState.textContent = "";
-  const key = JSON.stringify({kept: data.kept, laneReasonState: data.lane_reason_state, laneReason: data.lane_reason});
+  const key = JSON.stringify({kept: data.kept, laneReasonState: data.lane_reason_state, laneReason: data.lane_reason, earlier});
   if (key === lastDirectivesKey) return;
   lastDirectivesKey = key;
-  renderDirectives(data.kept, data.lane_reason_state, data.lane_reason ?? null);
+  renderDirectives(data.kept, data.lane_reason_state, data.lane_reason ?? null, !earlier);
 }
 
 const directivesRead = createCurrentRead({
-  read: (host, {signal, opening}) => readPlace("directives", host, {signal, fresh: !opening}),
+  kept: true, keptLoading: () => [directivesBody, "指示を取得中"],
+  read: (host, {signal, opening, kept}) => readPlace("directives", host, {signal, fresh: !opening, kept}),
   show: applyDirectives,
   refuse: directivesUnavailable,
 });

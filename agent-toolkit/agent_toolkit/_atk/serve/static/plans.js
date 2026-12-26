@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, readFailure} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, readFailure} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery
@@ -228,8 +228,11 @@ function setupSentinelObserver() {
 }
 
 const filesRead = createCurrentRead({
-  screen: "plans", key: "list", message: "レビューの記録を取得できません。", target: "files",
-  read: async (_target, {signal, options}) => {
+  screen: "plans", key: "list", message: "レビューの記録を取得できません。", target: "files", kept: true,
+  keptLoading: () => [document.getElementById("files"), "レビューの記録を読み込み中"],
+  read: async (_target, {signal, options, kept}) => {
+    if (kept) return (await timedFetch("plans", BASE_PATH + "/api/plans/files", {kept})).json();
+    await subscribed;
     try {
       const response = await timedFetch("plans", BASE_PATH + "/api/plans/files", {fresh: true, signal}, options.timing);
       if (!response.ok) throw responseFailure(response);
@@ -238,7 +241,9 @@ const filesRead = createCurrentRead({
       document.getElementById("plans-list-loading").hidden = true;
     }
   },
-  show: next => {
+  show: (next, {kept}) => {
+    contentShown("plans", {kept});
+    document.getElementById("plans-list-loading").hidden = true;
     files = next;
     listLoaded = true;
     renderFiles();
@@ -404,6 +409,7 @@ const INITIAL_SUBSCRIBE_WAIT_MS = 300;
 let initialLoadStarted = false;
 let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
+let subscribed = Promise.resolve();
 
 function subscribeEvents() {
   connectEvents("/api/plans/events", {
@@ -488,8 +494,10 @@ async function init() {
   const selection = fileSelectionFromUrl();
   if (isPlanPagePath(location.pathname) && restoreSearch(document.getElementById("plans-filter"))) scheduleFullTextSearch();
   subscribeEvents();
-  await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
-  initialLoadStarted = true;
+  subscribed = Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))])
+    .then(() => { initialLoadStarted = true; });
+  const listed = refreshFiles();
+  await subscribed;
   let explicitPreview;
   if (selection && !planPreview.used) {
     document.getElementById("plans-app").dataset.view = "detail";
@@ -500,7 +508,6 @@ async function init() {
       planPreview.showLoading();
     }
   }
-  const listed = refreshFiles();
   void refreshSourceStates();
   await listed;
   setupSentinelObserver();

@@ -110,7 +110,8 @@ function applyReports(data) {
 }
 
 const reportRead = createCurrentRead({
-  read: (host, {signal, opening}) => readPlace("reports", host, {signal, fresh: !opening}),
+  kept: true, keptLoading: () => [reportBody, "点検報告を取得中"],
+  read: (host, {signal, opening, kept}) => readPlace("reports", host, {signal, fresh: !opening, kept}),
   show: applyReports,
   refuse: reportUnavailable,
 });

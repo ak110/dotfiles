@@ -1,6 +1,6 @@
 import {formatDisplayTime} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {REFRESH_SIZE, SCREEN, fetchPage, keepTranscript, keptFor, tabTops, view} from "./process_loop_places.js";
+import {REFRESH_SIZE, SCREEN, fetchPage, keepOpeningTranscript, keepTranscript, keptFor, tabTops, view} from "./process_loop_places.js";
 import {renderSessionEvent} from "./session_event.js";
 
 const scroller = document.getElementById("process-loop-app");
@@ -117,9 +117,13 @@ function showLatest(page) {
 }
 
 const latestRead = createCurrentRead({
-  screen: SCREEN, key: "transcript", message: error => error.message,
-  read: (_target, {signal, opening}) => fetchPage(null, {signal, fresh: !opening}),
-  show: page => {
+  screen: SCREEN, key: "transcript", message: error => error.message, kept: true,
+  read: (_target, {signal, opening, kept}) => fetchPage(null, {signal, fresh: !opening, kept}),
+  show: (page, {kept}) => {
+    if (kept) {
+      if (acceptable(page)) showLatest(page);
+      return;
+    }
     if (!acceptable(page)) {
       showSwitching(view.wanted);
       if (mismatchRetried) return;
@@ -182,6 +186,7 @@ const tailRead = createCurrentRead({
     transcript.querySelector(":scope > .empty-state")?.remove();
     transcript.append(renderEvents(fresh));
     keepTranscript(shownHost, page);
+    keepOpeningTranscript(shownHost);
     newest = fresh.at(-1).position;
     if (followingTail) followTail();
   },

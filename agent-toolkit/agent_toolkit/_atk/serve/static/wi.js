@@ -351,11 +351,8 @@ function initializeApp() {
   syncNotificationButton();
   initializePush();
   const subscribed = Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
-  initialization = subscribed
-    .then(() => {
-      initialLoadStarted = true;
-      return Promise.all([loadEntries(), loadTargetRepos(), loadBranchRegistry()]);
-    })
+  wiState.subscribed = subscribed.then(() => { initialLoadStarted = true; });
+  initialization = Promise.all([loadEntries(), loadTargetRepos(), loadBranchRegistry()])
     .then(() => refreshKnownEntries({notify: false}))
     .catch((error) => {
       if (error.wiReason === undefined || readFailure(error.status) !== 'temporary') setGlobalError(error.message);

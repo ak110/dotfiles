@@ -1,6 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
+import {keptResponse} from "./kept_reads.js";
 import {registerScreen} from "./shell.js";
 import {writeRequest} from "./write_request.js";
 
@@ -262,17 +263,35 @@ function watchHost(content, host, heading, signal) {
   failure.append(line);
   content.before(failure);
   let snapshot;
+  let keptMark;
+  const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
+  function clearLoading() {
+    if (keptMark) keptMark.remove();
+    else if (lastSuccess === undefined) content.replaceChildren();
+  }
+  async function showKept() {
+    try {
+      const {roots} = await (await keptResponse(BASE_PATH + url)).json();
+      if (lastSuccess !== undefined || signal.aborted || !roots) return;
+      if (host === null) contentShown("agents", {kept: true});
+      keptMark = content.lastElementChild;
+      renderRoots(content, roots, heading);
+      content.append(keptMark);
+    } catch {
+      // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+    }
+  }
   async function refresh() {
     clearTimeout(timer);
     if (pending || signal.aborted) return;
     pending = true;
-    const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
     try {
       const payload = await fetchJson(url, signal, host === null && !failed && lastSuccess === undefined);
       if (signal.aborted) return;
       if (payload.pending) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
+      if (host === null) contentShown("agents");
       const next = withoutElapsed(payload.roots);
       if (snapshot !== next) {
         renderRoots(content, payload.roots, heading);
@@ -289,7 +308,7 @@ function watchHost(content, host, heading, signal) {
       if (signal.aborted) return;
       failed = true;
       if (host === null) {
-        if (lastSuccess === undefined) content.replaceChildren();
+        clearLoading();
         setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
         return;
       }
@@ -301,8 +320,8 @@ function watchHost(content, host, heading, signal) {
         retryDisplayedRead("agents", key, refresh);
         return;
       }
-      if (lastSuccess === undefined) content.replaceChildren();
-      const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
+      clearLoading();
+      const summary = lastSuccess === undefined && !keptMark ? "一覧を取得できません。" : "一覧を更新できません。";
       const text = `${summary} ${error.message}` + (temporary ? ` ${hostCheck(host)}` : "");
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
@@ -344,10 +363,15 @@ function watchHost(content, host, heading, signal) {
     clearTimeout(timer);
     stopDisplayedRetry("agents", key);
   });
+  void showKept();
   void refresh();
 }
 
-function addHost(hostname, signal) {
+const remoteHosts = data => orderedHosts(data.remote, null).filter(hostname => hostname !== null);
+
+function addHost(hostname, listeningSignal) {
+  const removal = new AbortController();
+  const signal = AbortSignal.any([listeningSignal, removal.signal]);
   const section = document.createElement("section");
   section.className = "agents-host ui-panel ui-stack";
   section.dataset.plain = "";
@@ -361,6 +385,10 @@ function addHost(hostname, signal) {
   section.append(heading, content);
   hosts.append(section);
   watchHost(content, hostname, heading, signal);
+  return () => {
+    removal.abort();
+    section.remove();
+  };
 }
 
 let listening;
@@ -383,13 +411,18 @@ async function init() {
     hosts.append(loadingState("ホスト一覧を取得中"));
   }
   const signal = listening.signal;
+  const keptHosts = new Map();
+  const showKeptHosts = keptResponse(BASE_PATH + "/api/agents/hosts").then(async response => {
+    for (const hostname of remoteHosts(await response.json())) keptHosts.set(hostname, addHost(hostname, signal));
+  }).catch(() => {});
   try {
     const data = await fetchJson("/api/agents/hosts", signal);
+    await showKeptHosts;
     if (signal.aborted) return;
     recordUpdateSuccess("agents", "hosts");
-    for (const hostname of orderedHosts(data.remote, null)) {
-      if (hostname !== null) addHost(hostname, signal);
-    }
+    const names = remoteHosts(data);
+    for (const [hostname, remove] of keptHosts) if (!names.includes(hostname)) remove();
+    for (const hostname of names) if (!keptHosts.has(hostname)) addHost(hostname, signal);
   } catch {
     if (signal.aborted) return;
     setDisplayedReadError("agents", "hosts", LIST_FAILURE, init);

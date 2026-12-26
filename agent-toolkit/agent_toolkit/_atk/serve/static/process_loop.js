@@ -1,4 +1,4 @@
-import {SERVE_HOST, formatDisplayTime, identifierElement, recoverRead, setUpdateError, textWithIdentifiers} from "./common.js";
+import {SERVE_HOST, contentShown, formatDisplayTime, identifierElement, recoverRead, setUpdateError, textWithIdentifiers} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen, replaceUrl} from "./shell.js";
 import "./process_loop_drain.js";
@@ -169,6 +169,7 @@ function displayStatus(data) {
     ["オーケストレーター", lastOrchestrator ?? UNKNOWN, ordinary.includes(lastOrchestrator)],
     ...(data.drain ? [["終了待ち", drainText(data.drain)]] : []),
   ]));
+  if (data.earlier) return;
   document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
     host: data.host ?? "",
     running: data.actions[SUPERVISOR_STOPPED] === false,
@@ -258,13 +259,13 @@ function applyStatus(data, switched) {
   refreshReports(host);
   refreshDirectives(host);
   refreshRepositories(host);
-  prepareOtherPlaces();
+  if (!data.earlier) prepareOtherPlaces();
 }
 
 const statusRead = createCurrentRead({
-  screen: SCREEN, key: "status", message: error => error.message, target: null,
-  read: async (_target, {signal, opening}) => {
-    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
+  screen: SCREEN, key: "status", message: error => error.message, target: null, kept: true,
+  read: async (_target, {signal, opening, kept}) => {
+    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening, kept});
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       if (view.wanted === null && !view.switching && body?.places) showPlaces(body.places, body.host, false);
@@ -272,7 +273,12 @@ const statusRead = createCurrentRead({
     }
     return response.json();
   },
-  show: data => {
+  show: (data, {kept: earlier}) => {
+    contentShown(SCREEN, {kept: earlier});
+    if (earlier) {
+      applyStatus({...data, earlier}, false);
+      return;
+    }
     const switched = view.switching !== null;
     if (switched) endSwitching();
     kept.set(`status ${data.host ?? ""}`, data);

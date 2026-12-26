@@ -100,10 +100,11 @@ function applyRepositories(data) {
 }
 
 const repositoriesRead = createCurrentRead({
-  read: (host, {signal}) => readPlace("repositories", host, {signal, fresh: true}),
-  show: data => {
+  kept: true, keptLoading: () => [repositoryTable, "リポジトリごとの件数を取得中"],
+  read: (host, {signal, kept}) => readPlace("repositories", host, {signal, fresh: true, kept}),
+  show: (data, {kept}) => {
     if (data.state === "reading") return;
-    repositoriesCurrent = true;
+    repositoriesCurrent = !kept;
     applyRepositories(data);
   },
   refuse: () => repositoriesUnavailable(repositoriesRead.target),
