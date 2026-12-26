@@ -1,6 +1,7 @@
 import asyncio
 import json
 import pathlib
+import subprocess
 import types
 import typing
 
@@ -56,7 +57,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
     context = _context(tmp_path, remote_hosts=["zeta", "alpha"], ssh_runner=ssh)
     monkeypatch.setattr(process_loop_remote, "running_places", locate)
     monkeypatch.setattr(process_loop_remote, "read", read)
-    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: [])
+    monkeypatch.setattr(repository_counts, "read", lambda *_args: [])
     monkeypatch.setattr(config_access, "remote_hosts", lambda: context.remote_hosts)
     monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: context.remote_hosts)
@@ -420,3 +421,43 @@ async def test_reread_waits_for_a_read_that_starts_after_the_request() -> None:
     await store.configure()
     await removed
     await store.stop()
+
+
+@pytest.mark.asyncio
+async def test_failed_reads_leave_their_reason_in_the_log_once(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger=retained.logger.name)
+    outcomes: list[Exception | None] = []
+
+    async def read(_host: str) -> dict[str, typing.Any]:
+        if (error := outcomes.pop(0)) is not None:
+            raise error
+        return {}
+
+    async def refresh(*planned: Exception | None) -> list[tuple[str, str]]:
+        caplog.clear()
+        outcomes.extend(planned)
+        for _ in planned:
+            await store.refresh("kind", "peer", sample)
+        return [(record.levelname, record.getMessage()) for record in caplog.records]
+
+    store = retained.Observations(quart.Quart(__name__))
+    store.register("kind", read, 600)
+    sample = retained.Sample()
+
+    def slow(seconds: float) -> Exception:
+        error = subprocess.TimeoutExpired(["ssh", "peer", "長いスクリプト"], seconds)
+        error.add_note("設定取得")
+        return error
+
+    [(level, message)] = await refresh(slow(4.9), slow(5.0), slow(5.1))
+    assert level == "WARNING", "値が1つもない間は、1回目から画面に失敗を出す"
+    assert "kind=kind host=peer: TimeoutExpired: 4.9秒で時間切れ。設定取得" in message and "長いスクリプト" not in message
+    [(level, message)] = await refresh(None, None)
+    assert level == "INFO" and "回復" in message
+    rows = await refresh(OSError("切断"), OSError("切断"), OSError("切断"), PermissionError("拒否"), OSError("切断"))
+    assert [level for level, _ in rows] == ["INFO", "WARNING", "WARNING"]
+    assert "Traceback" not in caplog.text and __file__ not in caplog.text
+    await refresh(None)
+    [(level, message)] = await refresh(ValueError("password=dummy-value"))
+    assert level == "INFO"
+    assert "ValueError" in message and __file__ in message and "dummy-value" not in message

@@ -88,6 +88,23 @@ def failure_calls(collected: list[_CollectedRecord], events: list[dict[str, Any]
     return selected
 
 
+_MTIME_MARGIN_SECONDS = 2.0
+"""更新時刻は、書いた記録の時刻より数ミリ秒、時刻を2秒単位で持つファイルシステムでは最大2秒古くなる。
+pyfltr: allow-comment(外部制約)
+"""
+
+
+def _written_forms(phrase: str) -> tuple[bytes, ...]:
+    """記録に必ず含まれる部分を、JSONでの書かれ方ごとに返す。
+    引用符・改行・記号は書き手により表記が変わるため、表記の決まる最も長い部分だけで探す。
+    pyfltr: allow-comment(外部制約)
+    """
+    fragment = max(re.findall(r"[A-Za-z0-9 _.,:;-]+|[^\x00-\x7f]+", phrase), key=len, default="")
+    escaped = json.dumps(fragment)[1:-1]
+    upper = re.sub(r"\\u([0-9a-f]{4})", lambda match: "\\u" + match[1].upper(), escaped)
+    return tuple({fragment.encode("utf-8", "surrogatepass"), escaped.encode(), upper.encode()})
+
+
 def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
     root = Path(args.scan_claude_projects or args.scan_codex_history)
     if not root.is_absolute() or not root.is_dir():
@@ -100,10 +117,12 @@ def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
     output: list[dict[str, Any]] = []
     code = 0
     candidates = 0
+    forms = _written_forms(args.failure_fixed_string)
     for path in sorted(root.rglob("*.jsonl")):
+        if path.stat().st_mtime + _MTIME_MARGIN_SECONDS < since.timestamp():
+            continue
         raw = path.read_bytes()
-
-        if args.failure_fixed_string.encode("utf-8") not in raw and b"\\" not in raw and b"persisted" not in raw:
+        if b"persisted" not in raw and not any(form in raw for form in forms):
             continue
         candidates += 1
         loaded = _load_records_checked(str(path))

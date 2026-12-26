@@ -1,6 +1,5 @@
 import asyncio
 import datetime
-import subprocess
 import time
 from collections.abc import Mapping
 from typing import Any, Literal, Never, NotRequired, TypedDict
@@ -86,14 +85,15 @@ class _Rate(TypedDict):
     rate: dict[str, str | float]
 
 
-def _payg_budgets() -> dict[str, _Budget]:
-    budgets: dict[str, _Budget] = {}
+def _payg_budgets() -> dict[str, _Budget | Exception]:
+    budgets: dict[str, _Budget | Exception] = {}
     hosts = _payg_remote_hosts() or ()
     for engine in payg_budget.ENGINES:
         try:
             budget = config.payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False)
-        except OSError, ValueError:
-            budgets[engine] = {}
+        except (OSError, ValueError) as error:
+            error.add_note(engine)
+            budgets[engine] = error
         else:
             display = budget.to_json()
             stored = payg_peers.stored_peers(engine, budget.account, display["week_start"]) if budget.account else {}
@@ -171,18 +171,19 @@ def _legacy_usage(snapshot: dict[str, Any]) -> _LegacyUsage | None:
     }
 
 
-def _remote_usage(host: str) -> _UsageSample | _UsageFailure:
-    try:
-        snapshot, _runner = config_access.remote_snapshot(host, read_only=True, observe_usage=True)
-    except config_access.ReadOnlyUnsupported:
-        return {"error": "SSH先のatkを更新してください"}
-    except (ValueError, TypeError, OSError, subprocess.TimeoutExpired, WebInputError) as error:
-        return {"error": settings_routes._read_failure_reason(error)}
+def _remote_usage(host: str) -> _UsageSample:
+    snapshot, _runner = config_access.remote_snapshot(host, read_only=True, observe_usage=True)
     display = snapshot.get("usage_display")
     usage = display if isinstance(display, dict) and isinstance(display.get("windows"), list) else _legacy_usage(snapshot)
     if usage is None:
-        return {"error": "SSH先のatkを更新してください"}
+        raise config_access.ReadOnlyUnsupported from ValueError("SSH先の応答に利用枠がありません")
     return {"usage": usage}
+
+
+def _remote_usage_failure(error: Exception) -> str:
+    if isinstance(error, config_access.ReadOnlyUnsupported):
+        return "SSH先のatkを更新してください"
+    return settings_routes._read_failure_reason(error)
 
 
 def register_usage_routes(app: quart.Quart) -> None:
@@ -216,13 +217,10 @@ def register_usage_routes(app: quart.Quart) -> None:
             raise
         return {"windows": windows, "observed_at": time.time() if windows else None}
 
-    async def refresh_remote_usage(host: str) -> _RemoteUsage:
-        result = await remote_reads.run(app, _remote_usage, host)
-        if "error" in result:
-            raise OSError(result["error"])
-        return result
+    async def refresh_remote_usage(host: str) -> _UsageSample:
+        return await remote_reads.run(app, _remote_usage, host)
 
-    async def refresh_local(_host: str) -> _LocalUsage:
+    async def refresh_local(_host: str) -> retained.PartialValue:
         nonlocal manual, refreshing
         force, manual = manual, False
         try:
@@ -233,14 +231,17 @@ def register_usage_routes(app: quart.Quart) -> None:
             if failed and not force and not state.get("refresh_timed_out"):
                 await asyncio.sleep(1.5)
                 state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=False, antigravity=False)
-            return {**await read_thread.run(_display_data, state), "manual": force}
+            display: _LocalUsage = {**await read_thread.run(_display_data, state), "manual": force}
+            return retained.PartialValue(display, usage_refresh.split_failures(display.get("refresh_failures", []))[0])
         finally:
             if force:
                 refreshing = False
 
-    async def refresh_budget(_host: str) -> _Budgets:
+    async def refresh_budget(_host: str) -> retained.PartialValue:
         now = time.time()
-        current = await read_thread.run(_payg_budgets)
+        read = await read_thread.run(_payg_budgets)
+        failures = [budget for budget in read.values() if isinstance(budget, Exception)]
+        current = {engine: budget for engine, budget in read.items() if not isinstance(budget, Exception)}
         last = store.get("budget").value or {}
         snapshots = dict(last.get("budgets", {}))
         observed = dict(last.get("budget_observed_at", {}))
@@ -251,11 +252,12 @@ def register_usage_routes(app: quart.Quart) -> None:
             elif observed.get(engine, 0) < payg_budget.week_start_jst().timestamp():
                 snapshots.pop(engine, None)
                 observed.pop(engine, None)
-        return {
+        budgets: _Budgets = {
             "budgets": snapshots,
             "budget_observed_at": observed,
             "budget_failures": [engine for engine in payg_budget.ENGINES if not current.get(engine)],
         }
+        return retained.PartialValue(budgets, failures)
 
     async def refresh_rate(_host: str) -> _Rate:
         rate = await read_thread.run(usage_exchange.fetch_daily_rate)
@@ -272,7 +274,7 @@ def register_usage_routes(app: quart.Quart) -> None:
     def cached_remote(host: str) -> _RemoteUsage:
         sample = store.get("usage", host)
         if sample.error:
-            return {**(sample.value or {}), "error": str(sample.error)}
+            return {**(sample.value or {}), "error": _remote_usage_failure(sample.error)}
         if not sample.value:
             return {"pending": True}
         return {**sample.value, "usage": sample.value["usage"]}
