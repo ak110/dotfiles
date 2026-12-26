@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-import argparse
 import pathlib
 
 import pytest
-from agent_toolkit._atk import run_script
+from agent_toolkit import atk
 from PIL import Image
 
 
 def _run(*args: str) -> int:
-    return run_script.dispatch(argparse.Namespace(script_name="image-grid", script_args=list(args)))
+    with pytest.raises(SystemExit) as result:
+        atk.main(["run-script", "image-grid", "--", *args])
+    assert isinstance(result.value.code, int)
+    return result.value.code
 
 
+@pytest.mark.windows
 def test_grid_preserves_scale_order_and_only_the_selected_rows(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     Image.new("RGB", (320, 60), "red").save("before.png")
