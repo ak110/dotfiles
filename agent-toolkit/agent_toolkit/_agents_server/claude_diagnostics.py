@@ -4,14 +4,17 @@ import asyncio
 import datetime
 import logging
 import pathlib
+import uuid
 from typing import Any, Literal, TypedDict
 
+import filelock
 lazy import psutil
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._common import process_scan, process_tree
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import DiagnosticTail
 
 _INITIALIZATION_STDERR_LIMIT_CHARS = 4000
@@ -26,7 +29,8 @@ _INITIALIZATION_MESSAGE_SUMMARY_LIMIT_CHARS = 200
 _DEBUG_LOG_DIR_NAME = "delegate-debug"
 
 
-_DEBUG_LOG_RETENTION = 20
+_DEBUG_LOG_BYTES = 64 * 1024 * 1024
+_LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
 
 type _Stage = Literal[
@@ -161,48 +165,70 @@ def _owned_runtime_processes(
 
 def _prepare_debug_file(launch_kind: LaunchKind) -> pathlib.Path | None:
     directory = _state_paths.state_dir() / _DEBUG_LOG_DIR_NAME
-    logger = logging.getLogger("agent-toolkit.agents-server.claude")
     try:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        logger.warning(
+        _LOG.warning(
             "診断ログの保存先を準備できません。デバッグ指定なしで再開します。"
             "%sがディレクトリかと書込権限・空き容量を確認してください: %s",
             directory,
             exc,
         )
         return None
-    existing: list[tuple[float, pathlib.Path]] = []
-    try:
-        for path in directory.glob("*.log"):
-            try:
-                existing.append((path.stat().st_mtime, path))
-            except FileNotFoundError:
-                continue
-            except OSError as exc:
-                logger.warning("診断ログを整理できません。%sの読取権限を確認してください: %s", path, exc)
-    except OSError as exc:
-        logger.warning("診断ログの一覧を取得できません。%sの読取権限を確認してください: %s", directory, exc)
-    existing.sort(key=lambda item: item[0])
-    for _mtime, stale in existing[: max(0, len(existing) - _DEBUG_LOG_RETENTION + 1)]:
-        try:
-            stale.unlink()
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            logger.warning("古い診断ログを整理できません。%sの削除権限を確認してください: %s", stale, exc)
+    _prune_debug_logs(directory)
     stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
-    return directory / f"{stamp}-{launch_kind}.log"
+    return directory / f"{stamp}-{uuid.uuid4().hex}-{launch_kind}.log"
 
 
-def rename_debug_file_for_session(debug_file: pathlib.Path, session_id: str, launch_kind: LaunchKind) -> pathlib.Path:
-    stamp = debug_file.name.split("-", 1)[0]
-    renamed = debug_file.with_name(f"{stamp}-{session_id}-{launch_kind}.log")
+def debug_lock(path: pathlib.Path) -> filelock.BaseFileLock:
+    return filelock.FileLock(path.with_suffix(".active"), timeout=0, thread_local=False)
+
+
+def finish_debug_log(path: pathlib.Path, lock: filelock.BaseFileLock, failed: bool) -> None:
     try:
-        debug_file.rename(renamed)
-    except OSError:
-        return debug_file
-    return renamed
+        try:
+            if failed and path.exists():
+                path.with_suffix(".failed").touch()
+                if path.stat().st_size > _DEBUG_LOG_BYTES:
+                    with path.open("rb") as stream:
+                        stream.seek(-_DEBUG_LOG_BYTES, 2)
+                        tail = stream.read()
+                    atomic_write(path, tail)
+        finally:
+            lock.release()
+        path.with_suffix(".active").unlink(missing_ok=True)
+        _prune_debug_logs(path.parent)
+    except OSError as error:
+        _LOG.warning("診断ログを整理できません: %s", error)
+
+
+def _prune_debug_logs(directory: pathlib.Path) -> None:
+    closed: list[tuple[bool, float, pathlib.Path, int]] = []
+    for path in directory.glob("*.log"):
+        try:
+            active = path.with_suffix(".active")
+            if active.exists():
+                with debug_lock(path):
+                    pass
+                active.unlink(missing_ok=True)
+            stat = path.stat()
+            marker = path.with_suffix(".failed")
+            failed_at = marker.stat().st_mtime if marker.exists() else None
+            closed.append((failed_at is not None, failed_at or stat.st_mtime, path, max(1, stat.st_size)))
+        except filelock.Timeout, FileNotFoundError:
+            continue
+        except OSError as error:
+            _LOG.warning("診断ログを確認できません: %s", error)
+    remaining = _DEBUG_LOG_BYTES
+    for _failed, _mtime, path, size in sorted(closed, reverse=True):
+        if size <= remaining:
+            remaining -= size
+            continue
+        try:
+            path.unlink(missing_ok=True)
+            path.with_suffix(".failed").unlink(missing_ok=True)
+        except OSError as error:
+            _LOG.warning("古い診断ログを整理できません: %s", error)
 
 
 def _message_name(message: Any) -> str:
