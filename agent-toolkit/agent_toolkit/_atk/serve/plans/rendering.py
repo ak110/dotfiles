@@ -13,6 +13,7 @@ import pygments
 from pygments.util import ClassNotFound
 lazy from pygments.lexers import get_lexer_by_name
 
+from agent_toolkit._atk.serve import markdown_tables
 from agent_toolkit._atk.serve.plans.roots import (
     _PYGMENTS_CSS_CLASS,
     _PYGMENTS_FORMATTER,
@@ -68,7 +69,7 @@ def make_md_renderer() -> markdown_it.MarkdownIt:
     renderer = markdown_it.MarkdownIt(
         "gfm-like",
         {"html": False, "highlight": _highlight_code, "linkify": False},
-    )
+    ).use(markdown_tables.plugin)
     renderer.add_render_rule("fence", _render_fence)
     return renderer
 
