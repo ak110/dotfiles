@@ -11,11 +11,23 @@ const reportState = document.getElementById("process-loop-report-state");
 let reportIndex = 0;
 let reports = [];
 
+function titleNodes(title) {
+  const parts = title.split("`");
+  if (parts.length % 2 === 0) return [title];
+  return parts.map((part, index) => {
+    if (index % 2 === 0) return part;
+    const code = document.createElement("code");
+    code.textContent = part;
+    return code;
+  });
+}
+
 function renderReleases(releases) {
   const heading = [...reportBody.querySelectorAll("h2")].find(node => node.textContent.trim() === "次のリリース");
   if (!heading) return;
   let end = heading.nextElementSibling;
-  while (end && end.tagName !== "H2") end = end.nextElementSibling;
+  let written = "";
+  for (; end && end.tagName !== "H2"; end = end.nextElementSibling) written += `${end.textContent}\n`;
   const body = heading.parentElement;
   if (releases === null) {
     const notice = document.createElement("p");
@@ -23,14 +35,15 @@ function renderReleases(releases) {
     body.insertBefore(notice, end);
     return;
   }
-  for (const [repo, items] of Object.entries(releases)) {
+  for (const [repo, listed] of Object.entries(releases)) {
+    const items = listed.filter(item => !written.includes(item.filename));
     if (!items.length) continue;
     const title = document.createElement("h3");
     title.textContent = repo;
     const list = document.createElement("ul");
     for (const item of items) {
       const line = document.createElement("li");
-      line.append(wiLink(item.filename), " ", item.title);
+      line.append(wiLink(item.filename), " ", ...titleNodes(item.title));
       list.append(line);
     }
     body.insertBefore(title, end);
