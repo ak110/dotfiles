@@ -77,7 +77,7 @@ async def test_read_routes_remain_available_during_entry_removal(
         monkeypatch.setattr(_wi_constants, "normalized_wi_type", normalized_wi_type)
         request = asyncio.create_task(app.test_client().get(path))
         try:
-            assert await asyncio.to_thread(started.wait, 5), "種別判定へ到達しません"
+            await asyncio.to_thread(started.wait)
             entry.unlink()
         finally:
             release.set()

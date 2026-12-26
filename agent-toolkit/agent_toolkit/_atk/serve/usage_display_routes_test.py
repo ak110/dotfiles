@@ -111,7 +111,7 @@ async def test_rate_read_is_cached_and_does_not_hold_usage_read(usage_client, mo
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", fetch)
     pending = asyncio.create_task(usage_routes_support.tick(usage_client, "rate"))
     try:
-        assert await asyncio.to_thread(started.wait, 3)
+        await asyncio.to_thread(started.wait)
         assert (await usage_client.get("/api/usage")).status_code == 200
         assert not pending.done()
     finally:

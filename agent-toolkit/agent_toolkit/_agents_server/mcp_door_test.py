@@ -10,7 +10,7 @@ import sys
 import textwrap
 import threading
 import time
-from typing import Any
+from typing import Any, Self
 
 import psutil
 import pytest
@@ -112,7 +112,7 @@ class _Host:
         for line in self.process.stdout:
             self._lines.put(line)
 
-    def __enter__(self) -> _Host:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -150,6 +150,52 @@ class _Host:
 
     def records(self) -> list[dict[str, Any]]:
         return [json.loads(line) for line in self.record.read_text(encoding="utf-8").splitlines()]
+
+
+class _LocalHost(_Host):
+    def __init__(  # pylint: disable=super-init-not-called
+        self, directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._monkeypatch = monkeypatch
+        self.record = directory / "worker.jsonl"
+        worker = directory / "worker.py"
+        worker.write_text(_WORKER, encoding="utf-8")
+        answers = mcp_answers.Answers(directory / "plugin", {}, directory / "answers.json")
+        self.door = mcp_door.Door([sys.executable, str(worker), str(self.record)], answers=answers, idle_seconds=0.0)
+        self._lines: queue.Queue[bytes] = queue.Queue()
+        monkeypatch.setattr(self.door, "_write", self._lines.put)
+        self._threads = set(threading.enumerate())
+
+    def __exit__(self, *_exc: object) -> None:
+        with self.door._state:  # noqa: SLF001
+            self.door._closed = True  # noqa: SLF001
+            running = self.door._worker  # noqa: SLF001
+            self.door._state.notify_all()  # noqa: SLF001
+        if running is not None:
+            running.stop()
+        for thread in set(threading.enumerate()) - self._threads:
+            thread.join(_WAIT)
+
+    def raw(self, line: bytes) -> None:
+        self.door._receive(line)  # noqa: SLF001
+
+    def pass_idle_limit(self) -> None:
+        judged = threading.Event()
+        state = self.door._state  # noqa: SLF001
+        wait = state.wait
+        waits = 0
+
+        def observe(_timeout: float | None = None) -> bool:
+            nonlocal waits
+            waits += 1
+            if waits == 1 or self.door._closed:  # noqa: SLF001
+                return wait(0)
+            judged.set()
+            return wait()
+
+        self._monkeypatch.setattr(state, "wait", observe)
+        threading.Thread(target=self.door._stop_when_idle, daemon=True).start()  # noqa: SLF001
+        judged.wait()
 
 
 def _wait_ended(pid: int) -> None:
@@ -216,13 +262,19 @@ def test_an_idle_worker_stops_and_the_next_request_sees_an_initialized_one(tmp_p
         assert sent == ["initialize", "notifications/initialized", "tools/call"]
 
 
-def test_a_connection_that_refused_the_handshake_works_after_the_worker_stops(tmp_path: pathlib.Path) -> None:
+def test_a_connection_that_refused_the_handshake_works_after_the_worker_stops(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
-    with _Host(tmp_path, idle=0.2) as host:
+    with _LocalHost(tmp_path, monkeypatch) as host:
         host.send("server/discover", 1, _meta=envelope)
         first = host.receive()["result"]["pid"]
         host.send("initialize", 2)
-        assert host.receive()["id"] == 2
+        refused = host.receive()
+        assert (refused["id"], refused["error"]["code"]) == (2, -32600)
+        with host.door._state:  # noqa: SLF001
+            host.door._state.wait_for(lambda: not host.door._pending)  # noqa: SLF001
+        host.pass_idle_limit()
         _wait_ended(first)
         host.send("tools/call", 3, name="list", _meta=envelope)
         second = host.receive()["result"]["pid"]
@@ -282,12 +334,13 @@ def test_a_call_sent_as_soon_as_the_handshake_is_answered_is_not_refused(
             thread.join(_WAIT)
 
 
-def test_a_running_request_keeps_the_worker_beyond_the_idle_limit(tmp_path: pathlib.Path) -> None:
-    with _Host(tmp_path, idle=0.2) as host:
+def test_a_running_request_keeps_the_worker_beyond_the_idle_limit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _LocalHost(tmp_path, monkeypatch) as host:
         first = host.initialize()
         host.send("tools/call", 2, name="slow")
-        with pytest.raises(queue.Empty):
-            host._lines.get(timeout=1.0)  # noqa: SLF001
+        host.pass_idle_limit()
         assert host.call(3)["result"]["pid"] == first
 
 

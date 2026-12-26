@@ -515,7 +515,6 @@ async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harnes
     await read.wait()
     async with page.expect_response("**/api/plans/root-status"):
         await page.evaluate(resync)
-    await page.wait_for_timeout(100)
     release.set()
     await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
 
@@ -539,17 +538,23 @@ async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harn
     await page.route("**/api/plans/file?*", hold_first)
     await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
     await started.wait()
-    async with page.expect_response("**/api/plans/files"):
-        await serve_plans.schedule_broadcast(screen_harness.plans_state)
+
+    async def list_changed(route: playwright.async_api.Route) -> None:
+        files = await (await route.fetch()).json()
+        await route.fulfill(json=[*files, {**files[0], "path": "added-later.md"}])
+
+    # 一覧の表示と本文の読み直しの予約は、画面の同じ処理の中で続けて行われる。 pyfltr: allow-comment(判断の理由)
+    await page.route("**/api/plans/files", list_changed)
+    await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
     await page.evaluate(
-        """() => new Promise(resolve => {
+        """() => {
             globalThis.previewDraws = 0;
             new MutationObserver(records => {
                 const added = records.flatMap(record => [...record.addedNodes]);
                 globalThis.previewDraws += added.filter(node => node.tagName === "H1").length;
             }).observe(document.getElementById("preview"), {childList: true});
-            setTimeout(resolve, 100);
-        })"""
+        }"""
     )
     bodies: list[playwright.async_api.Response] = []
     page.on("response", lambda response: bodies.append(response) if is_body(response) else None)

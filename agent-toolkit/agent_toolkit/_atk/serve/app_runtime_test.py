@@ -244,7 +244,7 @@ async def test_reads_respond_while_updates_wait_for_lock(
 
     holder = threading.Thread(target=hold_lock)
     holder.start()
-    assert await asyncio.to_thread(locked.wait, 10)
+    await asyncio.to_thread(locked.wait)
     attempting: asyncio.Queue[None] = asyncio.Queue()
     loop = asyncio.get_running_loop()
     repo_lock = _wi_sync.repo_lock

@@ -37,12 +37,12 @@ def fetch_daily_rate() -> dict[str, str | float] | None:
             session.trust_env = False
             with session.get(_DAILY_RATES_URL, timeout=(2, 3), stream=True, allow_redirects=False) as response:
                 if response.status_code != 200:
-                    return None
+                    raise ValueError(f"HTTP {response.status_code}")
                 data = bytearray()
                 for chunk in response.iter_content(chunk_size=8192):
                     data.extend(chunk)
                     if len(data) > _MAX_RESPONSE_BYTES:
-                        return None
+                        raise ValueError(f"応答が{_MAX_RESPONSE_BYTES}バイトを超えました")
             return parse_daily_rate(bytes(data))
-    except OSError, ValueError, requests.RequestException, ET.ParseError:
-        return None
+    except (OSError, ValueError, requests.RequestException, ET.ParseError) as error:
+        raise OSError("為替レートを取得できません") from error

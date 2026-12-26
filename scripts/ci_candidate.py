@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
@@ -42,7 +43,7 @@ _DESCRIPTION = (
 
 def _run(*argv: str) -> str:
     return process_tree.run_with_timeout(
-        argv, check=True, capture_output=True, text=True, encoding="utf-8", timeout=_COMMAND_TIMEOUT
+        argv, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_COMMAND_TIMEOUT
     ).stdout.strip()
 
 
@@ -249,12 +250,16 @@ def _check_locally(candidate: str) -> int:
     return wait_ci.EXIT_CI_FAILED
 
 
+def _delete_command(branch: str, candidate: str) -> list[str]:
+    ref = f"refs/heads/{branch}"
+    return ["git", "push", f"--force-with-lease={ref}:{candidate}", "origin", "--delete", ref]
+
+
 def _delete(branch: str, candidate: str) -> None:
     remote = _remote_head(branch)
     if remote == candidate:
-        ref = f"refs/heads/{branch}"
         try:
-            _run("git", "push", f"--force-with-lease={ref}:{candidate}", "origin", "--delete", ref)
+            _run(*_delete_command(branch, candidate))
         except subprocess.CalledProcessError:
             remote = _remote_head(branch)
             if remote == candidate:
@@ -263,6 +268,10 @@ def _delete(branch: str, candidate: str) -> None:
             return
     if remote:
         print(f"ci-candidate: 一時ブランチ {branch} は別のコミット {remote} を指すため削除しなかった。")
+
+
+def _detail(error: Exception) -> object:
+    return error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else error
 
 
 def verify(
@@ -362,8 +371,6 @@ def verify(
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へプッシュして確かめる。", flush=True)
         return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
-    if branch == own:
-        _delete(branch, candidate)
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
@@ -371,6 +378,16 @@ def verify(
         print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、プッシュし直す。")
     else:
         print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したコミットで再実行する。")
+    if branch == own:
+        try:
+            _delete(branch, candidate)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(
+                f"ci-candidate: 一時ブランチ {branch} を消せずに残した。上の合否は変わらない。"
+                "新しいコミットの候補は、このブランチを置き換える。"
+                f"同じコミットのCIをやり直す時は、先に`{shlex.join(_delete_command(branch, candidate))}`で消す。"
+                f"理由: {_detail(error)}"
+            )
     return code
 
 
@@ -391,8 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return verify(args.base, prefix=args.branch_prefix, timeout=args.timeout, required_only=args.required_only)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else error
-        print(f"ci-candidate: 候補のCIを確かめられない: {detail}", file=sys.stderr)
+        print(f"ci-candidate: 候補のCIを確かめられない: {_detail(error)}", file=sys.stderr)
         print("次の操作: originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。", file=sys.stderr)
         return 3
 

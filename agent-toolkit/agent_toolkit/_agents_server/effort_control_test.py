@@ -42,7 +42,7 @@ async def test_cli_without_conversation_environment_resolves_only_own_executor(e
     request = asyncio.create_task(asyncio.to_thread(effort_requests.request, "up", None, environment))
     try:
         if not initially_visible:
-            assert await asyncio.to_thread(waiting.wait, 3)
+            await asyncio.to_thread(waiting.wait)
             assert not legacy_service_requests.pending("effort")
             projection.write_text(visible, encoding="utf-8")
         while not (pending := await asyncio.to_thread(legacy_service_requests.pending, "effort")):

@@ -33,6 +33,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_replacement,
     delivery_class,
+    file_lock,
     runtime_environment,
     startup_features,
 )
@@ -470,9 +471,13 @@ class RequestHandler:
 
     async def _effort(self, message_id: int, body: Mapping[str, Any]) -> None:
         try:
-            deadline = time.monotonic() + body["deadline"] - time.time()
-            if deadline <= time.monotonic():
-                raise ValueError("変更を頼んだ側の待つ時間が過ぎたため、変えていない")
+            deadline = await asyncio.to_thread(_effort_deadline, body)
+
+            def check_deadline() -> None:
+                if deadline <= time.monotonic() or "deadline_file" in body and not pathlib.Path(body["deadline_file"]).exists():
+                    raise ValueError("変更を頼んだ側の待つ時間が過ぎたため、変えていない")
+
+            check_deadline()
             self._restore()
             assert self.conv_id is not None
             session = self.session or self.manager.expired_sessions[self.conv_id]
@@ -480,10 +485,12 @@ class RequestHandler:
             actor = self.conv_id if body["actor"] == self.agent_id else body["actor"]
             if isinstance(session, SessionState):
                 async with session.turn_control_lock:
+                    check_deadline()
                     response = await effort_control.change(
                         session, body["direction"], actor, levels, self.manager._apply_effort, deadline
                     )
             else:
+                check_deadline()
                 resume, response = effort_control.change_ended(session, body["direction"], actor, levels)
                 self.manager.expired_sessions[self.conv_id] = resume
                 row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
@@ -515,3 +522,15 @@ class RequestHandler:
     def _recorded(self, message_id: int) -> bool | None:
         assert self.conv_id is not None
         return conversation_inputs.recorded(json.loads(self.agent["row"])["engine"], self.conv_id, message_id)
+
+
+def _effort_deadline(body: Mapping[str, Any]) -> float:
+    if "deadline_file" not in body:
+        return time.monotonic() + body["deadline"] - time.time()
+    try:
+        with pathlib.Path(body["deadline_file"]).open("r+b") as handle:
+            file_lock.acquire_until(handle, time.monotonic() + 30)
+            expires = handle.read()
+    except FileNotFoundError:
+        return 0.0
+    return time.monotonic() + float(expires) - time.time() if expires else 0.0

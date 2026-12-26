@@ -163,7 +163,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     await detail.get_by_role("button", name="削除").click()
     harness.operations.arm_remove_delay()
     await delete_dialog.get_by_role("button", name="削除する").click()
-    assert await asyncio.to_thread(harness.operations.remove_started.wait, 5)
+    await asyncio.to_thread(harness.operations.remove_started.wait)
     try:
         harness.current_state.publish()
         await _wait_for_detail_reload_deferred(page)

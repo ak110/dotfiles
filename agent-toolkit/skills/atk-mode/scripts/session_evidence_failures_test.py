@@ -1,7 +1,10 @@
+import datetime
 import json
+import os
 import pathlib
 
 import pytest
+import session_evidence_failures
 import session_review_evidence as evidence
 import session_review_prepare as prepare
 
@@ -236,3 +239,36 @@ def test_partial_detail_reads_original_once(tmp_path: pathlib.Path, capsys, monk
     assert [event["line"] for event in events if event["kind"] == "detail"] == [3, 1]
     assert any(event["kind"] == "record-gap" for event in events) == damaged
     assert reads == 1
+
+
+@pytest.mark.parametrize("ensure_ascii", [False, True])
+def test_scan_parses_only_records_that_can_match(
+    tmp_path: pathlib.Path, capsys, monkeypatch: pytest.MonkeyPatch, ensure_ascii: bool
+) -> None:
+    since = datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC).timestamp()
+    for name, text, modified in (
+        ("matched", '失敗文言の"引用"\nExit code 2', None),
+        ("other", 'ほかの"理由"\nExit code 2', None),
+        ("finished", '失敗文言の"引用"', since - 60),
+        ("boundary", '失敗文言の"引用"', since - 0.01),
+    ):
+        entries = _entries()
+        entries[1]["message"]["content"][0]["content"] = text
+        path = tmp_path / f"{name}.jsonl"
+        path.write_text("\n".join(json.dumps(entry, ensure_ascii=ensure_ascii) for entry in entries), encoding="utf-8")
+        if modified is not None:
+            os.utime(path, (modified, modified))
+    parsed = []
+    load = session_evidence_failures._load_records_checked
+
+    def counted(path: str):
+        parsed.append(pathlib.Path(path).stem)
+        return load(path)
+
+    monkeypatch.setattr(session_evidence_failures, "_load_records_checked", counted)
+    args = ["--scan-claude-projects", str(tmp_path), "--tool-calls", "--failure-fixed-string", '失敗文言の"引用"']
+    window = ["--since", "2026-11-01T00:00:00Z", "--observation-boundary", "2026-11-01T02:00:00Z"]
+    assert evidence.main([*args, *window]) == 0
+    assert parsed == ["boundary", "matched"]
+    calls = [row for row in _rows(capsys) if row["kind"] == "tool-call"]
+    assert [pathlib.Path(row["record"]).stem for row in calls] == ["boundary", "matched"]

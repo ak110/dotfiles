@@ -1,6 +1,6 @@
 import {orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {showPageNotifications} from "./wi_push.js";
+import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
   ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
 } from "./wi_state.js";
@@ -327,8 +327,14 @@ async function updateKnownEntries(payload, notify) {
 
 export async function enableNotifications() {
   if (typeof Notification === 'undefined') return;
+  const button = byId('notification-button');
+  const focused = document.activeElement === button;
   await (Notification.requestPermission());
   syncNotificationButton();
+  await recheckPush();
+  if (!focused || !button.hidden) return;
+  const subscribe = byId('push-subscribe-button');
+  (subscribe.hidden ? byId('refresh-button') : subscribe).focus();
 }
 
 function repositoryOptionNames(values, shortNames = wiState.repoNames) {

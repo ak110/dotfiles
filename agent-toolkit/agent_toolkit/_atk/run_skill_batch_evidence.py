@@ -443,7 +443,7 @@ def failure_message(failure_key: str, reason: str, manifest: dict[str, Any], tar
         "## 完成条件\n\n"
         "下記の診断を使って失敗を再現するテストを作り、是正前の失敗と是正後の成功を確認する。"
         "再現テストで準備から失敗した工程までの成功を確認する。"
-        "準備以降に失敗した場合は、子の結果回収、振り返り、報告の同期とsession-review-state finishまで完了する。"
+        "準備以降に失敗した場合は、子の結果回収、振り返り、報告用UWIの手元のコミットとsession-review-state finishまで完了する。"
         "起票ホストでの実際の再試行は是正を含むバージョンの配布後に行い、処理担当は観測しなくてよい。"
         "手動で再試行する場合は`atk run-skill agent-toolkit:review-session --args batch`を使う。"
         "このAWIの終了後、`session_review_auto_start=true`で開始条件を満たす場合に限り、"
