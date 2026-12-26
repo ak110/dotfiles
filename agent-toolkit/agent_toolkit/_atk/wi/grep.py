@@ -77,6 +77,7 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         _next_action.record_failure("検索の正規表現が不正です", next_action=next_action)
         args.subparser.error(_next_action.with_next_action(f"正規表現が不正です: {error}", next_action))
         raise AssertionError("unreachable") from error  # pragma: no cover - args.subparser.error()はSystemExitを送出する
+    literal = args.fixed_strings and not args.ignore_case
     per_pattern = args.summary_only and len(set(patterns)) > 1
     lines_only = not (args.count or args.files_with_matches or args.summary_only)
     default_lines = _DefaultLines() if lines_only and args.status is None and not args.all_states else None
@@ -101,14 +102,17 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
             continue
         if ranged and not _wi_filters.closed_matches(text, state, entry_type, closed_since, closed_until):
             continue
+        present = [(p, regex) for p, regex in zip(patterns, compiled, strict=True) if not literal or p in text]
+        if not present:
+            continue
         match_count = 0
         hits: set[str] = set()
         for line_no, line in enumerate(text.splitlines(), start=1):
             if per_pattern:
-                line_hits = [pattern for pattern, regex in zip(patterns, compiled, strict=True) if regex.search(line)]
+                line_hits = [pattern for pattern, regex in present if regex.search(line)]
                 hits.update(line_hits)
                 match_count += bool(line_hits)
-            elif any(regex.search(line) for regex in compiled):
+            elif any(regex.search(line) for _pattern, regex in present):
                 match_count += 1
                 if default_lines is not None:
                     default_lines.add(path.name, line_no, line)

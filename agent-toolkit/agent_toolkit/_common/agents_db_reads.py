@@ -256,16 +256,15 @@ def rows_by_owner(state_root: pathlib.Path | None = None, *, unsettled: bool) ->
     return found
 
 
-def owners(owner_root: str, state_root: pathlib.Path | None = None) -> set[tuple[str, str]]:
+def owners(state_root: pathlib.Path | None = None) -> set[tuple[str, str, str]]:
     if not exists(state_root):
         return set()
     with connect(state_root) as connection:
         found = connection.execute(
-            f"SELECT DISTINCT owner_writer, parent_id FROM {_LISTED}"  # noqa: S608
-            " WHERE owner_root=? AND parent_id IS NOT NULL AND state<>'closed'",
-            (owner_root,),
+            f"SELECT DISTINCT owner_root, owner_writer, parent_id FROM {_LISTED}"  # noqa: S608
+            " WHERE parent_id IS NOT NULL AND state<>'closed'"
         ).fetchall()
-    return {(row["owner_writer"], row["parent_id"]) for row in found}
+    return {(row["owner_root"], row["owner_writer"], row["parent_id"]) for row in found}
 
 
 def _full(connection: sqlite3.Connection, agent_id: str) -> sqlite3.Row:

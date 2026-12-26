@@ -377,6 +377,7 @@ class _Table:
     immediate: list[_Row]
     entrusted: list[_Row]
     surplus: list[_Row]
+    surplus_lanes: list[str]
     waiting: list[_Row]
     waiting_for: list[str]
     following: str
@@ -537,6 +538,7 @@ def _arrange(
         [row for name, row in rows.items() if name in immediate],
         [row for name, row in rows.items() if name in away and name not in immediate],
         [row for name, row in rows.items() if name in queue.surplus - away],
+        _surplus_lanes(queue),
         waiting,
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
         _following(queue, {item.repository.key: item for item in snapshots}),
@@ -552,18 +554,38 @@ def _arrange(
     )
 
 
+def _targets_of(queue: _Queue, names: set[str]) -> dict[str, RepositorySnapshot]:
+    return {snapshot.repository.key: snapshot for snapshot, entry in queue.entries if entry[0].name in names - queue.away}
+
+
+def _surplus_lanes(queue: _Queue) -> list[str]:
+    if queue.draining:
+        return []
+    lines = []
+    for target, snapshot in _targets_of(queue, queue.surplus).items():
+        lanes = [
+            f"{registered.title}（{registered.record['subscription_only']}）"
+            for lane, registered in queue.own[target].items()
+            if registered.subscription_only and lane.submitting_since is None
+        ]
+        place = f"{target_name(snapshot)}で今足せる" if len(queue.own) > 1 else "今足せる"
+        lines.append(f"{place}余り枠のレーン: {'、'.join(sorted(lanes)) or 'なし（始める時は新しいレーン）'}")
+    return lines
+
+
 def _submitting_lines(queue: _Queue) -> list[str]:
     joining = {
         (group.target, lane): [row.name for other in queue.groups if other.lane == lane for row in other.members]
         for group in queue.groups
         if (lane := group.lane) is not None
     }
+    outside = _targets_of(queue, queue.surplus | queue.immediate)
     return [
         f"{registered.title}は取り込みの検証中（{lane.submitting_since}に開始）で、終わるまでWIを足せない"
         + (f"。終わった後に足すWI: {'、'.join(names)}" if (names := joining.get((target, lane))) else "")
-        for target in dict.fromkeys(group.target for group in queue.groups)
+        for target in dict.fromkeys([*(group.target for group in queue.groups), *outside])
         for lane, registered in queue.own[target].items()
-        if lane.submitting_since is not None and not registered.subscription_only
+        if lane.submitting_since is not None and (target in outside or not registered.subscription_only)
     ]
 
 
@@ -572,7 +594,11 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
         return "次の割り当て: なし（終了待ちの間は新しいWIを割り当てない）"
     if (found := queue.following) is None:
         busy = _submitting_lines(queue)
-        if busy:
+        if any(
+            lane.submitting_since is not None and not registered.subscription_only
+            for group in queue.groups
+            for lane, registered in queue.own[group.target].items()
+        ):
             reason = "今始められるものがない。検証中のレーンの取り込みが終わったら表を取り直す"
         elif queue.groups:
             reason = "どの対象も、レーンが上限で、追加を受けられるレーンもない"
@@ -660,7 +686,7 @@ def table(
         lines += [row.line for row in found.entrusted]
     if found.surplus:
         lines += ["", f"## 余った利用枠だけで進めるもの（通常のレーンへ入れない） {len(found.surplus)}件"]
-        lines += [row.line for row in found.surplus]
+        lines += [*found.surplus_lanes, *(row.line for row in found.surplus)]
     if found.waiting:
         lines += ["", f"{WAITING}: {len(found.waiting)}件（先行: {'、'.join(found.waiting_for)}）"]
     if unreleased := sorted({name for item in snapshots for name in item.readiness.release_waits}):

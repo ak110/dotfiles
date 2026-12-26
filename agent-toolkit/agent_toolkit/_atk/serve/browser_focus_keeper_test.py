@@ -34,7 +34,8 @@ const focused = () => {
 def _render_list_source() -> str:
     source = assets.SCRIPTS["common.js"]
     start = source.index("export function renderList(")
-    return source[start : source.index("\n}\n", start) + 3].removeprefix("export ")
+    end = source.index("\n}\n", source.index("export function placeNodes(")) + 3
+    return source[start:end].replace("export function", "function")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -92,3 +93,27 @@ async def test_focus_stays_with_the_same_operation(browser: playwright.async_api
     await page.set_content(_BODY)
     source = _module_body(assets.SCRIPTS["focus_keeper.js"]) + _render_list_source() + _LIST
     assert await page.evaluate(f"() => {{ {source}\n{scenario}\nreturn focused(); }}") == expected
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("abc", "bc"), ("bc", "abc"), ("abc", "cab"), ("abc", "bca"), ("abcd", "bd")],
+    ids=["removed-before", "added-before", "last-to-first", "first-to-last", "removed-around"],
+)
+async def test_list_keeps_text_selected_in_a_row_that_stays_in_order(
+    browser: playwright.async_api.Browser, before: str, after: str
+) -> None:
+    context = await browser.new_context()
+    page = await context.new_page()
+    await page.set_content(_BODY)
+    source = _module_body(assets.SCRIPTS["focus_keeper.js"]) + _render_list_source() + _LIST
+    shown = await page.evaluate(
+        f"""([before, after]) => {{ {source}
+        draw([...before], {{reuse: true}});
+        getSelection().selectAllChildren(control("b", "a"));
+        draw([...after], {{reuse: true}});
+        return [getSelection().toString(), [...list.children].map(node => node.dataset.key).join("")]; }}""",
+        [before, after],
+    )
+    assert shown == ["開く", after]
