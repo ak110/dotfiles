@@ -210,13 +210,13 @@ def test_keeps_version_in_use_and_finishes_interrupted_removal(plugin_env: Path,
         original_rmtree(path, ignore_errors=ignore_errors)
 
     monkeypatch.setattr(Path, "rename", rename)
-    monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
     _run_without_update(plugin_env, monkeypatch)
 
     assert _remaining() == {"1.0.0", "1.1.0~removing", "1.2.0", "1.2.1", "1.2.3"}
     assert (locked / "marker").read_text(encoding="utf-8") == "1.0.0"
 
-    monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", original_rmtree)
+    monkeypatch.setattr(shutil, "rmtree", original_rmtree)
     _run_without_update(plugin_env, monkeypatch)
 
     assert _remaining() == {"1.0.0", "1.2.0", "1.2.1", "1.2.3"}

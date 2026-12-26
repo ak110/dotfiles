@@ -4,6 +4,7 @@ import contextvars
 import dataclasses
 import json
 import logging
+import math
 import ntpath
 import os
 import re
@@ -48,6 +49,11 @@ def mise_shim_directories() -> set[Path]:
         if local_app_data:
             candidates.append(Path(local_app_data) / "mise" / "shims")
     return {safe_resolve(candidate) for candidate in candidates if candidate.is_dir()}
+
+
+def executable_name(value: str) -> str:
+    name = PureWindowsPath(value).name
+    return name[:-4] if name.lower().endswith(".exe") else name
 
 
 def resolve_executable(name: str, *, preferred_directories: Sequence[Path] = ()) -> Path | None:
@@ -111,6 +117,14 @@ def deadline(at: float | None) -> Generator[None]:
         yield
     finally:
         _deadline.reset(token)
+
+
+def update_stage_deadline() -> float | None:
+    try:
+        value = float(os.environ.get("UPDATE_DOTFILES_STAGE_DEADLINE", ""))
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
 
 
 def current_deadline() -> float | None:

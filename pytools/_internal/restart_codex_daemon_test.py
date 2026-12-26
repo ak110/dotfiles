@@ -20,7 +20,7 @@ def _restarts(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> list[f
         os.utime(manifest, (installed_at, installed_at))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.delenv("UPDATE_DOTFILES_STAGE_DEADLINE", raising=False)
-    monkeypatch.setattr(restart_codex_daemon.shutil, "which", lambda name: name)
+    monkeypatch.setattr(restart_codex_daemon.common, "resolve_executable", lambda name: name)
     calls: list[float] = []
 
     def run(args: list[str], *, timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -88,3 +88,11 @@ def test_restart_failure_is_a_warning_and_not_a_step_failure(monkeypatch: pytest
     assert outcome.failure is None and not outcome.changed
     (notice,) = outcome.notices
     assert notice.warning and "再起動の失敗" in notice.message
+
+
+@pytest.mark.parametrize("deadline", ["", "invalid"])
+def test_invalid_deadline_is_ignored(monkeypatch: pytest.MonkeyPatch, restarts: list[float], deadline: str) -> None:
+    _daemon(monkeypatch, "no-clients")
+    monkeypatch.setenv("UPDATE_DOTFILES_STAGE_DEADLINE", deadline)
+    assert restart_codex_daemon.run().changed
+    assert restarts == [120.0]

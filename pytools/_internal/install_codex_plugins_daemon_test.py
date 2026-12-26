@@ -345,3 +345,12 @@ def test_same_version_trusts_hooks_only_for_unmodified_bundle(
 
 
 __all__ = ["plugin_env_fixture"]
+
+
+def test_last_installation_ignores_removed_manifests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest = tmp_path / "remaining"
+    manifest.touch()
+    monkeypatch.setattr(Path, "glob", lambda *_args: iter([tmp_path / "removed", manifest]))
+    assert codex_plugin_cache.last_installed_at(tmp_path) == manifest.stat().st_mtime
+    manifest.unlink()
+    assert codex_plugin_cache.last_installed_at(tmp_path) is None

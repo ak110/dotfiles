@@ -47,7 +47,7 @@ def test_endless_update_is_postponed_after_every_required_step(
         steps.append(dataclasses.replace(step, run=run, platforms=(), host_resources=False))
     monkeypatch.setattr(post_apply, "DEFAULT_STEPS", steps)
     margin = post_apply._AFTER_UPDATES_SECONDS  # noqa: SLF001
-    monkeypatch.setenv(post_apply._STAGE_DEADLINE_ENV, str(time.time() + margin + 5))  # noqa: SLF001
+    monkeypatch.setenv("UPDATE_DOTFILES_STAGE_DEADLINE", str(time.time() + margin + 5))
 
     with pytest.raises(SystemExit) as ended:
         post_apply.main(runner=post_apply.run)
@@ -67,7 +67,7 @@ def test_endless_update_is_postponed_after_every_required_step(
 
 
 def _run_after_deadline(monkeypatch: pytest.MonkeyPatch, platform: str) -> set[str]:
-    monkeypatch.setenv(post_apply._STAGE_DEADLINE_ENV, str(time.time()))  # noqa: SLF001
+    monkeypatch.setenv("UPDATE_DOTFILES_STAGE_DEADLINE", str(time.time()))
     steps = [
         step
         for step in post_apply.DEFAULT_STEPS

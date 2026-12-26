@@ -516,7 +516,9 @@ def _uninstall_deprecated(name: str, raw_data: object) -> bool:
     """
     if not _is_installed(name, raw_data):
         return False
-    result = claude_common.run_claude(["plugin", "uninstall", f"{name}@{claude_common.MARKETPLACE_NAME}", "--keep-data"])
+    result = claude_common.run_claude(
+        ["plugin", "uninstall", f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user", "--keep-data"]
+    )
     if result is not None and result.returncode == 0:
         logger.info(log_format.format_status(name, "deprecated のためアンインストールしました"))
         return True
@@ -524,7 +526,7 @@ def _uninstall_deprecated(name: str, raw_data: object) -> bool:
         log_format.format_status(
             name,
             f"アンインストールに失敗: {common.format_cli_error(result)}。"
-            f"`claude plugin uninstall {name}@{claude_common.MARKETPLACE_NAME} --keep-data`を実行する",
+            f"`claude plugin uninstall {name}@{claude_common.MARKETPLACE_NAME} --scope=user --keep-data`を実行する",
         ),
         extra=log_format.SHOW,
     )

@@ -1,10 +1,11 @@
 import collections
 import dataclasses
 import os
-import pathlib
 import typing
 
 import psutil
+
+from pytools._internal import common
 
 _ACCESS_DENIED = object()
 _CODEX_LABEL_SUBCOMMANDS = frozenset({"app-server", "exec", "exec-server", "mcp-server", "remote-control"})
@@ -92,19 +93,13 @@ def _process_role(arguments: list[str]) -> CodexRole:
 
 
 def _process_label(name: str, exe: str, cmdline_values: list[str], pid: int) -> str:
-    candidates = (_executable_name(value) for value in (name, exe, cmdline_values[0] if cmdline_values else ""))
+    candidates = (common.executable_name(value) for value in (name, exe, cmdline_values[0] if cmdline_values else ""))
     executable = next((candidate for candidate in candidates if candidate), "")
     if not executable:
         return f"pid {pid}"
     if len(cmdline_values) >= 2 and cmdline_values[1] in _CODEX_LABEL_SUBCOMMANDS:
         return f"{executable} {cmdline_values[1]}"
     return executable
-
-
-def _executable_name(value: str) -> str:
-    if not value:
-        return ""
-    return pathlib.PurePosixPath(value.replace("\\", "/")).name.removesuffix(".exe")
 
 
 def format_running_processes(labels: tuple[str, ...]) -> str:
@@ -114,12 +109,12 @@ def format_running_processes(labels: tuple[str, ...]) -> str:
 
 def _is_codex_process_value(value: str) -> bool:
     normalized = value.replace("\\", "/").lower()
-    stem = _executable_name(normalized)
+    stem = common.executable_name(normalized)
     return stem == "codex" or stem.startswith("codex-") or "@openai/codex" in normalized
 
 
 def _is_node_executable(name: str, exe: str) -> bool:
-    return any(_executable_name(value.replace("\\", "/").lower()) in _NODE_EXECUTABLE_NAMES for value in (name, exe))
+    return any(common.executable_name(value).lower() in _NODE_EXECUTABLE_NAMES for value in (name, exe))
 
 
 def _is_codex_argument_value(value: str) -> bool:

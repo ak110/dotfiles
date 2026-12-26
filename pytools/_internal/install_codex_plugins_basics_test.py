@@ -137,7 +137,7 @@ def test_plugin_list_queries_are_limited_to_marketplace(codex_fixture: pathlib.P
 def test_run_stops_after_invalid_basics_and_keeps_previous_cache(codex_fixture: pathlib.Path, fault: str) -> None:
     (codex_fixture / "fault").write_text(fault)
     outcome = install_codex_plugins.run()
-    assert not outcome.changed
+    assert (codex_fixture / "registered").exists() and outcome.changed
     calls = [json.loads(line) for line in (codex_fixture / "calls").read_text().splitlines()]
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] not in calls
     assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/0.9.0/marker").read_text() == "旧バージョン"

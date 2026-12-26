@@ -3,7 +3,6 @@ import itertools
 import json
 import logging
 import os
-import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -293,10 +292,9 @@ def _install_hook_wrapper(root: Path) -> bool:
         data = source.read_bytes()
         if destination.is_file() and destination.read_bytes() == data:
             continue
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-        if name == "atk-hook":
-            destination.chmod(0o755)
+        mode = 0o755 if name == "atk-hook" else None
+        if not common.atomic_write_bytes(destination, data, mode=mode, tag="codex plugins"):
+            raise OSError(f"フックの配置に失敗: {destination}")
         changed = True
     if (plugin_root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
         directory = host_homes.commit_hook_directory(Path.home(), "codex")
@@ -517,7 +515,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     with log_format.timed(logger, "Web品質ガイドの同期"):
-        external_changed = external_web_guidance.run("codex")
+        changed = external_web_guidance.run("codex")
     codex = common.resolve_executable("codex")
     if codex is None:
         logger.info(
@@ -525,18 +523,19 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 "codex plugins", "codex CLIが見つからずスキップ。Codexを使わない場合は対応不要です（処理は継続した）。"
             )
         )
-        return _outcome(False, [])
+        return _outcome(changed, [])
 
     token = _CODEX_EXECUTABLE.set(codex)
     notices: list[post_apply_outcome.PostApplyNotice] = []
+    deferred = False
     try:
         unused_outcome = _remove_unused_plugins()
-        changed = unused_outcome.changed or external_changed
+        changed = unused_outcome.changed or changed
         notices.extend(unused_outcome.notices)
-        unused_deferred = unused_outcome.deferred
+        deferred = unused_outcome.deferred
         root = common.find_dotfiles_root()
         if root is None:
-            return _outcome(changed, notices, deferred=unused_deferred)
+            return _outcome(changed, notices, deferred=deferred)
         root = codex_plugin_manifests.local_marketplace(root)
         targets = tuple(_target(root, name) for name in _MANAGED_PLUGINS)
         if any(target is None for target in targets):
@@ -548,7 +547,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "dotfilesの作者へ報告してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=unused_deferred)
+            return _outcome(changed, notices, deferred=deferred)
         resolved_targets = tuple(target for target in targets if target is not None)
         marketplace_name = resolved_targets[0][0]
         if marketplace_name.endswith(codex_plugin_manifests.DEVELOPMENT_MARKETPLACE_SUFFIX):
@@ -559,7 +558,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "update-dotfilesを再実行して正規の配布物を生成してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=unused_deferred)
+            return _outcome(changed, notices, deferred=deferred)
         if any(_plugin_source(root, name, plugin) is None for name, plugin, _version in resolved_targets):
             logger.warning(
                 log_format.format_status(
@@ -568,14 +567,14 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "sourceが作業ツリー内の実在するディレクトリを指すか確認し、update-dotfilesを再実行してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=unused_deferred)
+            return _outcome(changed, notices, deferred=deferred)
         marketplace_data = _codex_json(["plugin", "marketplace", "list", "--json"])
         if marketplace_data is None:
-            return _outcome(changed, notices, deferred=unused_deferred)
+            return _outcome(changed, notices, deferred=deferred)
         registered_root = _marketplace_root(marketplace_data, marketplace_name)
         if registered_root is None:
             if not _command(["plugin", "marketplace", "add", str(root)]):
-                return _outcome(changed, notices, deferred=unused_deferred)
+                return _outcome(changed, notices, deferred=deferred)
             changed = True
         elif registered_root != root.resolve():
             if _migrate_cached_marketplace(root, marketplace_name, registered_root):
@@ -590,7 +589,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                         f'codex plugin marketplace add "{root}"で登録してupdate-dotfilesを再実行する。',
                     )
                 )
-                return _outcome(changed, notices, deferred=unused_deferred)
+                return _outcome(changed, notices, deferred=deferred)
 
         before = _codex_json(plugin_list_args(marketplace_name))
         if before is None:
@@ -601,7 +600,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "取得できる状態にしてからupdate-dotfilesを再実行してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=unused_deferred)
+            return _outcome(changed, notices, deferred=deferred)
         if not all(_installed(before, f"{plugin}@{marketplace_name}")[0] for _name, plugin, _version in resolved_targets):
             logger.error(
                 log_format.format_status(
@@ -610,15 +609,13 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "取得できる状態にしてからupdate-dotfilesを再実行してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=unused_deferred)
-        local_changed = False
-        deferred = False
+            return _outcome(changed, notices, deferred=deferred)
         for _name, plugin_name, version in resolved_targets:
             _known, current = _installed(before, f"{plugin_name}@{marketplace_name}")
             plugin_changed, plugin_deferred = _sync_local_plugin(root, marketplace_name, plugin_name, version, current, notices)
-            local_changed = local_changed or plugin_changed
+            changed = changed or plugin_changed
             deferred = deferred or plugin_deferred
-        return _outcome(changed or local_changed, notices, deferred=deferred or unused_deferred)
+        return _outcome(changed, notices, deferred=deferred)
     except RuntimeError as error:
         logger.warning(
             log_format.format_status(
@@ -627,7 +624,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 "表示された原因を解消してからupdate-dotfilesを再実行してください。",
             )
         )
-        return _outcome(False, notices)
+        return _outcome(changed, notices, deferred=deferred)
     except Exception as error:
         _append_notices_to_exception(error, notices)
         raise

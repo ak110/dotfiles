@@ -24,7 +24,7 @@ from agent_toolkit._common import (
     session_review,
 )
 
-from pytools._internal import claude_common, common, install_codex_plugins, log_format, post_apply_outcome
+from pytools._internal import claude_common, common, install_codex_plugins, log_format
 
 logger = logging.getLogger(__name__)
 
@@ -120,62 +120,6 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
     return candidate
 
 
-def run(
-    targets: Callable[[], list[Path]],
-    *,
-    tag: str,
-    arguments: Sequence[str] = (),
-    readiness: Callable[[Sequence[str]], bool] | None = None,
-) -> post_apply_outcome.PostApplyOutcome:
-    resolved = resolve_targets(targets, tag=tag)
-    if resolved is None:
-        return post_apply_outcome.PostApplyOutcome()
-    paths, python = resolved
-    startup_failures: list[str] = []
-    prepared: set[Path] = set()
-    for target in paths:
-        if (
-            warmup(target, python, tag=tag, arguments=arguments, prepared=prepared)
-            and readiness is not None
-            and not readiness([*_bootstrap(target, python), str(target)])
-        ):
-            startup_failures.append(str(target))
-    if startup_failures:
-        return post_apply_outcome.PostApplyOutcome(
-            failure="準備後の起動確認に失敗: " + ", ".join(startup_failures),
-            next_action=post_apply_outcome.CHECK_UPDATE_LOG,
-        )
-    return post_apply_outcome.PostApplyOutcome()
-
-
-def resolve_targets(targets: Callable[[], list[Path]], *, tag: str) -> tuple[list[Path], Path] | None:
-    uv = _resolve_uv()
-    if uv is None:
-        logger.warning(
-            log_format.format_status(
-                tag,
-                "uv CLI が見つからず環境構築を開始できない。"
-                "https://docs.astral.sh/uv/getting-started/installation/ "
-                "の手順でuvを導入して`update-dotfiles`を再実行する",
-            ),
-        )
-        return None
-    resolved = targets()
-    if not resolved:
-        logger.info(
-            log_format.format_status(
-                tag,
-                "準備対象なし。候補解決時の診断を参照し、未導入・無効なら対応不要。"
-                "一覧の取得失敗や配布物欠損は、その原因を修復してから`update-dotfiles`を再実行する",
-            ),
-        )
-        return None
-    python = _resolve_python(uv, tag)
-    if python is None:
-        return None
-    return resolved, python
-
-
 @dataclass(frozen=True)
 class PreparedTargets:
     commands: list[list[str]]
@@ -209,7 +153,7 @@ def prepare_targets(targets: Callable[[], list[Path]], *, tag: str) -> PreparedT
             legacy.append(target)
             continue
         if key not in prepared:
-            result = _run_command([*bootstrap, "--prepare", str(target)], retry_dependencies=True)
+            result = _run_command([*bootstrap, "--prepare", str(target)])
             result.report(target=log_format.home_short(target), tag=tag)
             prepared[key] = result
         result = prepared[key]
@@ -374,36 +318,6 @@ def claude_plugin_scripts(
     return candidates
 
 
-def warmup(
-    path: Path,
-    python: Path,
-    *,
-    tag: str,
-    arguments: Sequence[str] = (),
-    prepared: set[Path] | None = None,
-) -> bool:
-    bootstrap = _bootstrap(path, python)
-    try:
-        key = _environment_key(Path(bootstrap[-1]), python, target=path, tag=tag)
-    except FileNotFoundError as error:
-        logger.warning(
-            log_format.format_status(
-                tag,
-                f"依存の固定内容が見つからず準備を省略: {path}: {error}。"
-                "プラグインの導入・更新手順で配布物を回復してから`update-dotfiles`を再実行する",
-            )
-        )
-        return False
-    if key is None:
-        return False
-    if prepared is None or key not in prepared:
-        if not run_command([*bootstrap, "--prepare", str(path)], target=log_format.home_short(path), tag=tag):
-            return False
-        if prepared is not None:
-            prepared.add(key)
-    return run_command([*bootstrap, str(path), *arguments], target=log_format.home_short(path), tag=tag)
-
-
 def _environment_key(root: Path, python: Path, *, target: Path, tag: str) -> Path | None:
     try:
         return plugin_environment.project_environment(root, os.environ, python_executable=python)
@@ -422,18 +336,6 @@ def _environment_key(root: Path, python: Path, *, target: Path, tag: str) -> Pat
 
 def _resolve_uv() -> Path | None:
     return common.resolve_executable("uv", preferred_directories=(Path.home() / ".local" / "bin",))
-
-
-def _resolve_python(uv: Path, tag: str) -> Path | None:
-    try:
-        return _find_python(uv)
-    except ValueError as error:
-        logger.warning(
-            log_format.format_status(
-                tag, f"agent-toolkit用Pythonを解決できないため環境構築を除外: {error}。`update-dotfiles`を再実行する"
-            )
-        )
-        return None
 
 
 def _find_python(uv: Path) -> Path:
@@ -461,19 +363,13 @@ def _bootstrap(path: Path, python: Path) -> list[str]:
     ]
 
 
-def run_command(cmd: Sequence[str], *, target: str, tag: str) -> bool:
-    return _run_command(cmd).report(target=target, tag=tag)
-
-
-def _run_command(cmd: Sequence[str], *, retry_dependencies: bool = False) -> CommandOutcome:
+def _run_command(cmd: Sequence[str]) -> CommandOutcome:
     started = time.monotonic()
 
     def run(remaining: float) -> subprocess.CompletedProcess[str] | None:
         return common.run_subprocess(list(cmd), timeout=remaining, tag=Path(cmd[0]).stem)
 
-    result = (
-        run_with_uv_dependency_retry(run, deadline=started + _WARMUP_TIMEOUT) if retry_dependencies else run(_WARMUP_TIMEOUT)
-    )
+    result = run_with_uv_dependency_retry(run, deadline=started + _WARMUP_TIMEOUT)
     return CommandOutcome(list(cmd), result, time.monotonic() - started)
 
 
@@ -580,6 +476,7 @@ async def check_command(
                     residual = await asyncio.to_thread(process_tree.reclaim_processes, descendants)
                     if residual:
                         output.cancel()
+                        await asyncio.gather(output, return_exceptions=True)
                         raise process_tree.ReclaimError(
                             [process_tree.describe(item) for item in residual], residual, context="依存確認"
                         )

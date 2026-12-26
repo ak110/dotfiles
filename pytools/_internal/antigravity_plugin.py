@@ -88,8 +88,7 @@ def _split_skills(result: dict[Path, tuple[bytes, int]], target: Path) -> None:
         full_path = relative.parent / "references/antigravity-full-instructions.md"
         instruction = (
             f"---\n{metadata}\n---\n\n"
-            f"このスキルを起動したら、`{target / full_path}`を全文読み、その指示に従う。\n"
-            f"Codexでは次の行範囲を順に、範囲ごとに別のセルで取得する。他の規範やWIと同じセルにまとめない。\n"
+            f"このスキルを起動したら、`{target / full_path}`を次の行範囲の順に全文読み、その指示に従う。\n"
             f"行範囲（両端を含む）: {_reading_ranges(body)}\n"
             f"本文の相対パスはスキルディレクトリ`{target / relative.parent}`を基準に解決する。\n"
         )
