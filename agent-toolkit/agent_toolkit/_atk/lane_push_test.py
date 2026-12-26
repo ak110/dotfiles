@@ -196,6 +196,15 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     git_repository.git_output(tree, "merge", "--quiet", "--no-edit", "FETCH_HEAD")
     merged = _submit(flow, git_repository.git_output(tree, "rev-parse", "HEAD"))
     assert json.loads(flow.ok(*merged, "--check-only"))["treatments"] == checked["treatments"]
+    landed = git_repository.git_output(bare, "rev-parse", "refs/heads/main")
+    elsewhere = _add_awi(flow, "third")
+    flow.ok("wi", "start-processing", elsewhere, "--target-repo", str(flow.repo))
+    path.write_text(
+        json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"wis": [following, elsewhere]}), encoding="utf-8"
+    )
+    adopted = json.loads(flow.ok(*merged, "--check-only", "--adopt", f"{elsewhere}={landed}"))["treatments"]
+    assert any(row.startswith(f"{elsewhere}: 採用") for row in adopted)
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"wis": [following]}), encoding="utf-8")
     git_repository.run_git(tree, "reset", "--quiet", "--hard", successor)
     git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
     assert json.loads(flow.ok(*args))["branch"] == f"handoff/lane-01-{successor}"

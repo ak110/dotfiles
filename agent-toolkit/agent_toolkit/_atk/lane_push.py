@@ -205,14 +205,14 @@ def _plan(
     tree: pathlib.Path,
     head: str,
     handed: frozenset[str] = frozenset(),
-    published: tuple[str, ...] = (),
+    published: tuple[str] | tuple[()] = (),
 ) -> Plan:
     base = request.base
     names = lane_records.allocation(json.loads(json.dumps(record)))["remaining_wis"]
     chosen = dict(request.chosen)
     # ブランチはまだ統合先に入らないため、採用の根拠に示せるのは公開済みのコミットだけである。
     # pyfltr: allow-comment(判断の理由)
-    lane_treatments.resolve(chosen, tree, head, base, no_merge=True)
+    lane_treatments.resolve(chosen, tree, head, *(published or (base,)), no_merge=True)
     facts, orphans = lane_treatments.read_facts(names, tree, record["initial_head"], base, head, published, no_merge=False)
     names = [name for name in names if name not in handed or name in chosen or facts[name].commits]
     decision = lane_treatments.decide(names, chosen, facts, orphans)
