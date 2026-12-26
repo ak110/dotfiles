@@ -113,6 +113,18 @@ def test_done_agent_with_request_is_runnable(tmp_path, kind):
         assert [row["id"] for row in agents_db.runnable(connection, 10)] == ["a2-one"]
 
 
+@pytest.mark.parametrize("first", ["send", "effort"])
+def test_effort_and_send_preserve_direct_launch_grace(tmp_path, first):
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        agents_db.answer(connection, start, {})
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        for kind in (first, "send" if first == "effort" else "effort"):
+            agents_db.post(connection, "a2-one", kind, {}, steward_after=120 if kind == "send" else 10)
+        assert not agents_db.runnable(connection, 10)
+        assert [row["id"] for row in agents_db.runnable(connection, 120)] == ["a2-one"]
+
+
 def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.Path) -> None:
     with agents_db.connect(tmp_path) as connection:
         for agent_id, send_first in (("a2-before", True), ("a2-after", False)):

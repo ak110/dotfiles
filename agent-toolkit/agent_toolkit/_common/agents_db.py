@@ -325,7 +325,8 @@ def post(
                     return previous["id"]
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
         if steward_after is not None and selected["state"] == "done":
-            connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
+            after = max(steward_after, selected["retry_at"] or 0.0)
+            connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (after, agent_id))
         if plugin_root is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET plugin_root=? WHERE id=?", (plugin_root, agent_id))
         return insert_message(
