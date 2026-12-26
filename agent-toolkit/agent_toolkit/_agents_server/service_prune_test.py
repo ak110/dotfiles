@@ -148,25 +148,30 @@ def test_forget_unpublished_counts_only_generations_with_a_deletion(
     assert {path.name for path in (receipt, load) if path.exists()} == set(blocked)
 
 
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("bad_name", ["a", "b"])
 @pytest.mark.parametrize("broken", ["{}", "[]", '{"process":null}', '{"process":"invalid"}'])
 def test_prune_all_protects_unreadable_successor_and_continues(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str, bad_name: str, *, published: bool
 ) -> None:
     monkeypatch.setattr(service_prune, "_service_processes", list)
     base, other = _isolated(tmp_path)
     registry = OldRegistry(base)
-    for name in ("old", "current"):
+    for name in ("a", "b", "current"):
         registry.reserve(name, tmp_path, "1")
-        registry.publish(name, endpoint="unused", process=_DEAD)
-    receipt = base / "old.json"
-    load = base / "old.load.json"
-    receipt.write_text(broken, encoding="utf-8")
-    load.write_text("{}", encoding="utf-8")
+        if published or name == "current":
+            registry.publish(name, endpoint="unused", process=_DEAD)
+    files = {}
+    for name in ("a", "b"):
+        files[base / f"{name}.json"] = broken if name == bad_name else json.dumps({"process": _DEAD})
+        files[base / f"{name}.load.json"] = "{}"
+    for path, content in files.items():
+        path.write_text(content, encoding="utf-8")
 
     results = dict(service_prune.prune_all(base, wait_seconds=0.0))
 
     assert isinstance(results[base], ValueError)
-    assert receipt.read_text(encoding="utf-8") == broken and load.exists()
+    assert {path: path.read_text(encoding="utf-8") for path in files} == files
     report = results[other]
     assert isinstance(report, service_prune.PruneReport) and report.removed
 

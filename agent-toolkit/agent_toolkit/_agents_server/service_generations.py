@@ -44,6 +44,7 @@ class GenerationRegistry:
     def forget_exited(self) -> int:
         removed = 0
         with self._locked(write=False) as data:
+            candidates = []
             for name, entry in data["generations"].items():
                 if name == data["current"]:
                     continue
@@ -56,8 +57,16 @@ class GenerationRegistry:
                     continue
                 if ready_process != process and agents_generation_index.generation_process_alive(ready_process):
                     continue
+                candidates.append((name, receipt, ready_process, not process or ready_process == process))
+
+            for name, receipt, expected, remove_receipt in candidates:
+                try:
+                    if _ready_process(receipt) != expected:
+                        continue
+                except OSError, ValueError:
+                    continue
                 found = False
-                if not process or _ready_process(receipt) == process:
+                if remove_receipt:
                     with contextlib.suppress(OSError):
                         receipt.unlink()
                         found = True
