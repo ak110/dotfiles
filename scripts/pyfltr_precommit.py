@@ -91,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             or args.review_static
             or args.integration
             or args.verification_manages_slot
+            or args.list_checks
         ):
             parser.error(Check.MISTAKE.explain("--comment-checkには対象パスだけを指定する"))
         config = load_config()

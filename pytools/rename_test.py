@@ -264,3 +264,18 @@ class TestExitCode:
 
         assert self._run_main(monkeypatch, "-f", str(pf), "-t", str(target)) == 1
         assert sorted(path.read_text(encoding="utf-8") for path in target.iterdir()) == ["1", "2"]
+
+
+def test_pattern_file_applies_an_additional_rule_that_removes_text(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "foo_bar.txt").touch()
+    rules = tmp_path / "rules.tsv"
+    rules.write_text("bar\tbaz\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["py-rename", "-f", str(rules), "-t", str(target), "foo_", ""])
+    with pytest.raises(SystemExit) as exc_info:
+        rename.main()
+    assert exc_info.value.code == 0
+    assert [path.name for path in target.iterdir()] == ["baz.txt"]

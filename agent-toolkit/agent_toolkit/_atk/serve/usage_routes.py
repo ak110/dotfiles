@@ -191,14 +191,17 @@ def register_usage_routes(app: quart.Quart) -> None:
     agy_reclaim: process_tree.ReclaimError | None = None
     manual = False
     refreshing = False
+    agy_manual = False
     agy_refreshing = False
 
     async def refresh_antigravity(_host: str) -> _Antigravity:
-        nonlocal agy_refreshing
+        nonlocal agy_manual, agy_refreshing
+        force, agy_manual = agy_manual, False
         try:
             return await read_antigravity(_host)
         finally:
-            agy_refreshing = False
+            if force:
+                agy_refreshing = agy_manual
 
     async def read_antigravity(_host: str) -> _Antigravity:
         nonlocal agy_reclaim
@@ -325,10 +328,11 @@ def register_usage_routes(app: quart.Quart) -> None:
         payload = await quart.request.get_json(silent=True)
         if not isinstance(payload, dict) or not isinstance(payload.get("force"), bool):
             raise WebInputError("取得方法を指定してください", next_action="利用枠画面を開き直して再取得する")
-        nonlocal manual, refreshing, agy_refreshing
+        nonlocal manual, refreshing, agy_manual, agy_refreshing
         if payload["force"] and not refreshing:
-            manual = refreshing = agy_refreshing = True
             await store.configure()
+        if payload["force"] and not refreshing and store.started:
+            manual = refreshing = agy_manual = agy_refreshing = True
             for source in ("local-usage", "usage", "budget", "antigravity", "settings", "rate"):
                 store.request(source)
         return await usage_view()

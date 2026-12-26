@@ -216,14 +216,7 @@ def _bash_word(command: str, start: int) -> tuple[BashToken, int]:
             quote = char
         elif quote is None and (char.isspace() or char in ";&|()<>"):
             break
-        elif (
-            quote != "'"
-            and char == "$"
-            and index + 1 < len(command)
-            and (command[index + 1].isalnum() or command[index + 1] in "{_@*#?!-$")
-            or quote is None
-            and (char in "*?[" or (char == "~" and index == start))
-        ):
+        elif quote is None and (char in "*?[" or (char == "~" and index == start)):
             known = False
         if quote is None:
             unquoted.append(char)

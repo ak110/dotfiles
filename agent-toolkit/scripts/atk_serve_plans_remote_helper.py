@@ -128,6 +128,14 @@ def _emit(payload: dict[str, typing.Any]) -> None:
 
 
 def _start_observer(stop_event: threading.Event) -> typing.Any:
+    """行プロトコル（行区切りJSON）:
+    - {"type":"snapshot","entries":[{"path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}, ...],
+    "host_info":{"root":..., "home":..., "os_type":..., "os_name":...}}
+    - {"type":"upsert","path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}
+    - {"type":"deleted","path":...}
+    - {"type":"ping"}  ※30秒間隔。
+    SSHの切断後は書き込みがSIGPIPEを起こすため、生存確認に使う pyfltr: allow-comment(外部制約)
+    """
     import watchdog.events
     from agent_toolkit._common import watch_observer
 
@@ -140,6 +148,17 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
 
     specs = _root_specs()
     root_status: dict[str, dict[str, str]] = {}
+    # `agent_toolkit/_atk/serve/plans/remote.py`の`_handle_snapshot`は一覧を置き換えるため、走査中の変更は後に送る。
+    # pyfltr: allow-comment(連動先)
+    held: list[dict[str, typing.Any]] | None = []
+    held_lock = threading.Lock()
+
+    def publish(payload: dict[str, typing.Any]) -> None:
+        with held_lock:
+            if held is not None:
+                held.append(payload)
+                return
+        _emit(payload)
 
     class Handler(watchdog.events.FileSystemEventHandler):
         def __init__(self, spec: viewer_files.RootSpec) -> None:
@@ -154,31 +173,26 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
             src = pathlib.Path(str(event.src_path))
             if isinstance(event, watchdog.events.FileMovedEvent):
                 dest = pathlib.Path(str(event.dest_path))
-                src_ok = viewer_files.is_target_path(src, self.spec.path, self.spec.source_id)
-                dest_ok = viewer_files.is_target_path(dest, self.spec.path, self.spec.source_id)
-                if not (src_ok or dest_ok):
-                    return
-                if src_ok and not dest_ok:
-                    payload: dict[str, typing.Any] = {
-                        "type": "deleted",
-                        "path": src.relative_to(self.spec.path).as_posix(),
-                    }
-                    if self.spec.source_id:
-                        payload["source_id"] = self.spec.source_id
-                    _emit(payload)
-                    return
-                target = dest if dest_ok else src
-                self._emit_upsert(target)
+                if self._is_target(src):
+                    self._emit_deleted(src)
+                if self._is_target(dest):
+                    self._emit_upsert(dest)
                 return
-            if not viewer_files.is_target_path(src, self.spec.path, self.spec.source_id):
+            if not self._is_target(src):
                 return
             if isinstance(event, watchdog.events.FileDeletedEvent):
-                payload = {"type": "deleted", "path": src.relative_to(self.spec.path).as_posix()}
-                if self.spec.source_id:
-                    payload["source_id"] = self.spec.source_id
-                _emit(payload)
+                self._emit_deleted(src)
                 return
             self._emit_upsert(src)
+
+        def _is_target(self, path: pathlib.Path) -> bool:
+            return viewer_files.is_target_path(path, self.spec.path, self.spec.source_id)
+
+        def _emit_deleted(self, path: pathlib.Path) -> None:
+            payload = {"type": "deleted", "path": path.relative_to(self.spec.path).as_posix()}
+            if self.spec.source_id:
+                payload["source_id"] = self.spec.source_id
+            publish(payload)
 
         def _emit_upsert(self, path: pathlib.Path) -> None:
             try:
@@ -204,7 +218,7 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
             }
             if self.spec.source_id:
                 payload["source_id"] = self.spec.source_id
-            _emit(payload)
+            publish(payload)
 
     def ping_loop() -> None:
         while not stop_event.wait(_PING_INTERVAL_SEC):
@@ -243,6 +257,10 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
             "root_status": scanned_status,
         }
     )
+    with held_lock:
+        for payload in held:
+            _emit(payload)
+        held = None
 
     ping_thread = threading.Thread(target=ping_loop, daemon=True)
     ping_thread.start()
@@ -263,26 +281,10 @@ def _wait_until_stopped(stop_event: threading.Event, observer: typing.Any) -> in
     return 0
 
 
-def _watch_files() -> int:
-    """行プロトコル（行区切りJSON）:
-    - {"type":"snapshot","entries":[{"path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}, ...],
-    "host_info":{"root":..., "home":..., "os_type":..., "os_name":...}}
-    - {"type":"upsert","path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}
-    - {"type":"deleted","path":...}
-    - {"type":"ping"}  ※30秒間隔。
-    SSHの切断後は書き込みがSIGPIPEを起こすため、生存確認に使う pyfltr: allow-comment(外部制約)
-    """
-    stop_event = threading.Event()
-    observer = _start_observer(stop_event)
-
-    return _wait_until_stopped(stop_event, observer)
-
-
-def _handle_request(req: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    req_id = req.get("id")
+def _handle_request(req: typing.Any) -> dict[str, typing.Any]:
+    if not isinstance(req, dict) or not isinstance(req_id := req.get("id"), int):
+        return {"type": "response", "id": -1, "ok": False, "error": "invalid request"}
     op = req.get("op")
-    if not isinstance(req_id, int):
-        return {"type": "response", "id": -1, "ok": False, "error": "invalid id"}
     try:
         if op == "read":
             source_id = str(req.get("source_id", ""))
@@ -379,8 +381,6 @@ def main() -> int:
             payload = _read_failure(error)
         json.dump(payload, sys.stdout, ensure_ascii=False)
         return 0
-    if op == "watch":
-        return _watch_files()
     if op == "serve":
         return _serve()
     sys.stderr.write(f"unknown operation: {op}\n")

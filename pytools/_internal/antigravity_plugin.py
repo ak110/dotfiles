@@ -26,7 +26,6 @@ _SOURCE_DIRECTORIES = ("skills", "agents", "agent_toolkit", "scripts")
 # agent-toolkitの`task_documents.ROLE_DOCUMENT_DIRECTORY`と同じ値を保つ（試験が確かめる）。
 # pyfltr: allow-comment(連動先)
 ROLE_DOCUMENT_DIRECTORY = "skills/delegate/roles"
-_EXCLUDED = frozenset({"__pycache__", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 
 
 def _json(value: object) -> bytes:
@@ -110,7 +109,7 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
             relative = path.relative_to(source)
             if (
                 not path.is_file()
-                or _EXCLUDED.intersection(relative.parts)
+                or common.RUNTIME_CACHE_DIRECTORIES.intersection(relative.parts)
                 or not published_distribution.is_distributed(relative)
             ):
                 continue
@@ -122,7 +121,9 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
         result[Path(name)] = ((source / name).read_bytes(), 0o644)
     _split_skills(result, target)
     result[Path("plugin.json")] = (_json(summary), 0o644)
-    result[Path(".claude-plugin/plugin.json")] = ((source / ".claude-plugin/plugin.json").read_bytes(), 0o644)
+    manifest = json.loads((source / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    manifest.pop("types", None)
+    result[Path(".claude-plugin/plugin.json")] = (_json(manifest), 0o644)
     if plugin_name == "agent-basics":
         result[PROJECTION_MANIFEST] = projection_manifest(target.name, result)
         return result
@@ -167,7 +168,12 @@ def check_diagnostics(root: Path, plugin_name: str = "agent-toolkit") -> tuple[s
     expected = outputs(root, plugin_name)
     directory = plugin_directory(plugin_name)
     target = root / directory
-    existing = {path.relative_to(target) for path in target.rglob("*") if path.is_file() or path.is_symlink()}
+    existing = {
+        relative
+        for path in target.rglob("*")
+        if (path.is_file() or path.is_symlink())
+        and not common.RUNTIME_CACHE_DIRECTORIES.intersection((relative := path.relative_to(target)).parts)
+    }
     diagnostics = []
     for relative in sorted(existing | set(expected)):
         path = target / relative
@@ -193,7 +199,7 @@ def sync(root: Path, plugin_name: str = "agent-toolkit") -> bool:
         if (path.is_file() or path.is_symlink()) and path.relative_to(target) not in expected:
             path.unlink()
 
-            if not _EXCLUDED.intersection(path.relative_to(target).parts):
+            if not common.RUNTIME_CACHE_DIRECTORIES.intersection(path.relative_to(target).parts):
                 changed = True
 
     for path in sorted(target.rglob("*"), reverse=True):

@@ -1,118 +1,73 @@
 import json
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from agent_toolkit._common import connection_limit, startup_features
 lazy from agent_toolkit._atk import claude_code_mode
 lazy from agent_toolkit._common import claude_connection, codex_models
 
+from pytools._internal import codex_arguments
+
 type TerminalChecker = Callable[[int], bool]
 
-
-_CLAUDE_LAUNCH_HIDDEN_VALUE_OPTIONS = {"--append-system-prompt-file", "--system-prompt-file"}
+_CLAUDE_HIDDEN_VALUE_OPTIONS = frozenset({"--append-system-prompt-file", "--system-prompt-file"})
 _CLAUDE_VALUE_OPTIONS = frozenset(
     {
-        *_CLAUDE_LAUNCH_HIDDEN_VALUE_OPTIONS,
-        "--add-dir",
         "--agent",
         "--agents",
         "--append-system-prompt",
-        "--betas",
+        "--autocompact",
         "--debug-file",
-        "--disallowedTools",
-        "--disallowed-tools",
         "--effort",
+        "--environment",
         "--fallback-model",
         "--input-format",
         "--json-schema",
         "--max-budget-usd",
-        "--mcp-config",
-        "--name",
+        "--model",
         "-n",
+        "--name",
         "--output-format",
         "--permission-mode",
+        "--permission-prompts",
         "--plugin-dir",
-        "--resume",
-        "-r",
+        "--plugin-url",
+        "--remote-control-session-name-prefix",
         "--session-id",
         "--setting-sources",
         "--settings",
         "--system-prompt",
-        "--tools",
-        "--allowedTools",
-        "--allowed-tools",
+        "--system-prompt-snapshot",
     }
 )
-
-
-def has_claude_model(arguments: list[str]) -> bool:
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        if token == "--":
-            return False
-        name, equal, _value = token.partition("=")
-        if name == "--model":
-            return True
-        if (
-            name in _CLAUDE_VALUE_OPTIONS
-            and not equal
-            and (name not in {"--resume", "-r"} or (index + 1 < len(arguments) and not arguments[index + 1].startswith("-")))
-        ):
-            index += 1
-        index += 1
-    return False
-
-
-_CLAUDE_LAUNCH_VALUE_OPTIONS = {
-    "--agent",
-    "--agents",
-    "--append-system-prompt",
-    "--autocompact",
-    "--cloud",
-    "-d",
-    "--debug",
-    "--debug-file",
-    "--effort",
-    "--environment",
-    "--fallback-model",
-    "--from-pr",
-    "--input-format",
-    "--json-schema",
-    "--max-budget-usd",
-    "--model",
-    "-n",
-    "--name",
-    "--output-format",
-    "--permission-mode",
-    "--permission-prompts",
-    "--plugin-dir",
-    "--plugin-url",
-    "--prompt-suggestions",
-    "--remote-control",
-    "--remote-control-session-name-prefix",
-    "-r",
-    "--resume",
-    "--session-id",
-    "--setting-sources",
-    "--settings",
-    "--system-prompt",
-    "--system-prompt-snapshot",
-    "--teleport",
-    "-w",
-    "--worktree",
-}
-_CLAUDE_LAUNCH_VARIADIC_OPTIONS = {
-    "--add-dir",
-    "--allowedTools",
-    "--allowed-tools",
-    "--betas",
-    "--disallowedTools",
-    "--disallowed-tools",
-    "--file",
-    "--mcp-config",
-    "--tools",
-}
+_CLAUDE_OPTIONAL_VALUE_OPTIONS = frozenset(
+    {
+        "--cloud",
+        "-d",
+        "--debug",
+        "--from-pr",
+        "--prompt-suggestions",
+        "--remote-control",
+        "-r",
+        "--resume",
+        "--teleport",
+        "-w",
+        "--worktree",
+    }
+)
+_CLAUDE_VARIADIC_OPTIONS = frozenset(
+    {
+        "--add-dir",
+        "--allowedTools",
+        "--allowed-tools",
+        "--betas",
+        "--disallowedTools",
+        "--disallowed-tools",
+        "--file",
+        "--mcp-config",
+        "--tools",
+    }
+)
 _CLAUDE_MANAGEMENT_COMMANDS = {
     "agents",
     "attach",
@@ -151,55 +106,85 @@ _CLAUDE_NONTERMINAL_OPTIONS = {
 }
 
 
-def can_retain_claude_output(argv: list[str], isatty: TerminalChecker) -> bool:
-    if not (isatty(0) and isatty(1)):
-        return False
-    separator = argv.index("--") if "--" in argv else len(argv)
-    options = argv[:separator]
-    if any(token.partition("=")[0] in _CLAUDE_NONTERMINAL_OPTIONS for token in options):
-        return False
+def _claude_values_end(arguments: list[str], index: int) -> int:
+    token = arguments[index]
+    end = index + 1
+    if end == len(arguments) or arguments[end] == "--":
+        return end
+    if token in _CLAUDE_VALUE_OPTIONS | _CLAUDE_HIDDEN_VALUE_OPTIONS | _CLAUDE_VARIADIC_OPTIONS or (
+        token in _CLAUDE_OPTIONAL_VALUE_OPTIONS and not arguments[end].startswith("-")
+    ):
+        end += 1
+    if token in _CLAUDE_VARIADIC_OPTIONS:
+        while end < len(arguments) and not arguments[end].startswith("-"):
+            end += 1
+    return end
 
+
+def _claude_options(arguments: list[str]) -> Iterator[str]:
     index = 0
-    while index < len(options):
-        token = options[index]
+    while index < len(arguments) and arguments[index] != "--":
+        if arguments[index].startswith("-"):
+            yield arguments[index]
+        index = _claude_values_end(arguments, index)
+
+
+def _is_claude_management(arguments: list[str]) -> bool:
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        if token == "--":
+            # Claude CLIは -- の直後の位置引数も管理コマンド名として解釈する。 pyfltr: allow-comment(外部制約)
+            return index + 1 < len(arguments) and arguments[index + 1] in _CLAUDE_MANAGEMENT_COMMANDS
         if not token.startswith("-"):
-            return token not in _CLAUDE_MANAGEMENT_COMMANDS
-        index += 1
-        if (
-            token in (_CLAUDE_LAUNCH_VALUE_OPTIONS | _CLAUDE_LAUNCH_HIDDEN_VALUE_OPTIONS)
-            and index < len(options)
-            and not options[index].startswith("-")
-        ):
-            index += 1
-        elif token in _CLAUDE_LAUNCH_VARIADIC_OPTIONS:
-            while index < len(options) and not options[index].startswith("-"):
-                index += 1
-    # Claude CLIは -- の直後の位置引数も管理コマンド名として解釈する。 pyfltr: allow-comment(外部制約)
-    return separator + 1 >= len(argv) or argv[separator + 1] not in _CLAUDE_MANAGEMENT_COMMANDS
+            return token in _CLAUDE_MANAGEMENT_COMMANDS
+        index = _claude_values_end(arguments, index)
+    return False
+
+
+def has_claude_model(arguments: list[str]) -> bool:
+    return any(option.partition("=")[0] == "--model" for option in _claude_options(arguments))
+
+
+def claude_conversation(arguments: list[str]) -> bool:
+    return not _is_claude_management(arguments) and not {"--version", "-v"}.intersection(_claude_options(arguments))
+
+
+def can_retain_claude_output(argv: list[str], isatty: TerminalChecker) -> bool:
+    return (
+        isatty(0)
+        and isatty(1)
+        and not any(option.partition("=")[0] in _CLAUDE_NONTERMINAL_OPTIONS for option in _claude_options(argv))
+        and not _is_claude_management(argv)
+    )
+
+
+def _values_end(command_name: str, arguments: list[str], index: int) -> int:
+    if command_name == "claude":
+        return _claude_values_end(arguments, index)
+    end = index + 1
+    takes_value = arguments[index] in codex_arguments.VALUE_OPTIONS and end < len(arguments) and arguments[end] != "--"
+    return end + takes_value
 
 
 def connection_arguments(command_name: str, arguments: list[str]) -> tuple[connection_limit.ConnectionLimit | None, list[str]]:
-    value_options = (
-        (_CLAUDE_VALUE_OPTIONS - {"-r", "--resume"}) | {"--model"} if command_name == "claude" else _CODEX_VALUE_OPTIONS
-    )
     result: list[str] = []
     selected = None
     index = 0
     while index < len(arguments):
         token = arguments[index]
-        index += 1
         if token == "--":
-            result.extend(arguments[index - 1 :])
+            result.extend(arguments[index:])
             break
         if token in {"--payg", "--subscription", "--credits"}:
             if selected is not None:
                 raise ValueError("--payg・--subscription・--credits は同時に指定できません。")
             selected = connection_limit.ConnectionLimit(command_name, token[2:])
-            continue
-        result.append(token)
-        if token in value_options and index < len(arguments) and arguments[index] != "--":
-            result.append(arguments[index])
             index += 1
+            continue
+        end = _values_end(command_name, arguments, index)
+        result.extend(arguments[index:end])
+        index = end
     return selected, result
 
 
@@ -220,95 +205,20 @@ def require_codex_connection_arguments(arguments: list[str]) -> None:
             key, sep, _ = setting.partition("=")
             if not sep or key.strip() not in {"model", "model_reasoning_effort"}:
                 raise ValueError("Codexの接続指定と併用できる -c の項目は model と model_reasoning_effort です。")
-        elif name in _CODEX_VALUE_OPTIONS and not equals:
+        elif name in codex_arguments.VALUE_OPTIONS and not equals:
             next(tokens, None)
 
 
-_CODEX_CONFIG_OPTIONS = frozenset({"-c", "--config", "--enable", "--disable", "-p", "--profile"})
-_CODEX_CWD_OPTIONS = frozenset({"-C", "--cd"})
 _CODEX_CATALOG_SWITCHES = frozenset({"--ignore-user-config", "--strict-config"})
-_CODEX_VALUE_OPTIONS = (
-    _CODEX_CONFIG_OPTIONS
-    | _CODEX_CWD_OPTIONS
-    | {
-        "--remote",
-        "--remote-auth-token-env",
-        "-i",
-        "--image",
-        "-s",
-        "--sandbox",
-        "-a",
-        "--ask-for-approval",
-        "--add-dir",
-        "--color",
-        "--thread-source",
-        "--cyber-access-program",
-        "--output-schema",
-        "-o",
-        "--output-last-message",
-    }
-)
-_CODEX_MANAGEMENT = frozenset(
-    {
-        "a",
-        "agents",
-        "app-server",
-        "apply",
-        "archive",
-        "cloud",
-        "completion",
-        "debug",
-        "delete",
-        "doctor",
-        "exec-server",
-        "features",
-        "help",
-        "login",
-        "logout",
-        "mcp",
-        "migrate-nfs-db",
-        "migrate-rollouts",
-        "plugin",
-        "queue",
-        "remote-control",
-        "sandbox",
-        "unarchive",
-        "update",
-    }
-)
 
 
 def has_wrapper_help(command_name: str, arguments: list[str]) -> bool:
-    value_options = (
-        (_CLAUDE_VALUE_OPTIONS - {"-r", "--resume"}) | {"--model"}
-        if command_name == "claude"
-        else _CODEX_VALUE_OPTIONS | {"-m", "--model"}
-    )
-    tokens = iter(arguments)
-    for token in tokens:
-        if token == "--":
-            break
-        if token in {"-h", "--help"}:
+    index = 0
+    while index < len(arguments) and arguments[index] != "--":
+        if arguments[index] in {"-h", "--help"}:
             return True
-        if token in value_options:
-            value = next(tokens, None)
-            if value == "--":
-                break
+        index = _values_end(command_name, arguments, index)
     return False
-
-
-def claude_conversation(arguments: list[str]) -> bool:
-    tokens = iter(arguments)
-    for token in tokens:
-        if token == "--":
-            return True
-        if token in {"--version", "-v", "auth", "agents", "mcp", "plugin", "doctor", "install", "update"}:
-            return False
-        if token in _CLAUDE_VALUE_OPTIONS | {"--model"} and token not in {"-r", "--resume"}:
-            next(tokens, None)
-        elif not token.startswith("-"):
-            return True
-    return True
 
 
 def _settings_value(value: str) -> dict[str, object]:
@@ -348,10 +258,9 @@ def claude_conversation_arguments(
             settings.update(_settings_value(argv[index]))
             index += 1
         else:
-            remaining.append(token)
-            if token in _CLAUDE_VALUE_OPTIONS | {"--model"} and index < len(argv) and not argv[index].startswith("-"):
-                remaining.append(argv[index])
-                index += 1
+            end = _claude_values_end(argv, index - 1)
+            remaining.extend(argv[index - 1 : end])
+            index = end
     if connection is None:
         merged = claude_connection.merge_settings(
             json.dumps(settings), claude_code_mode.settings_env(), None, force_file=user_settings, isolate_auth=False
@@ -403,13 +312,13 @@ def codex_model_args(
             remote = True
         if token in _CODEX_CATALOG_SWITCHES:
             settings.append(token)
-        if option in _CODEX_VALUE_OPTIONS:
+        if option in codex_arguments.VALUE_OPTIONS:
             if not equal:
                 index += 1
                 if index == len(argv) or argv[index].startswith("-"):
                     return ()
                 value = argv[index]
-            if option in _CODEX_CONFIG_OPTIONS:
+            if option in codex_arguments.CONFIG_OPTIONS:
                 settings.extend((option, value))
                 if option in {"-c", "--config"}:
                     key, separator, raw = value.partition("=")
@@ -417,14 +326,14 @@ def codex_model_args(
                         provider = raw.strip().strip("\"'")
                     if separator and key.strip() == "model":
                         return ()
-            elif option in _CODEX_CWD_OPTIONS:
+            elif option in codex_arguments.CWD_OPTIONS:
                 cwd = value
         elif exec_subcommand and not option.startswith("-"):
             if option == "help":
                 return ()
             exec_subcommand = False
         elif first_positional and not option.startswith("-"):
-            if option in _CODEX_MANAGEMENT:
+            if option in codex_arguments.MANAGEMENT_COMMANDS:
                 return ()
             exec_subcommand = option in {"exec", "e"}
             first_positional = False

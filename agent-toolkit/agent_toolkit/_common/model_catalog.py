@@ -16,10 +16,6 @@ type Catalog = dict[str, list[str] | None]
 _MAX_AGE = 3600
 
 
-def state_dir() -> Path:
-    return state_paths.state_dir()
-
-
 def scope(engine: str, connection: str = "subscription", reference: str = "") -> str:
     try:
         profile = usage_settings.read_metadata(engine)
@@ -40,7 +36,7 @@ def scope(engine: str, connection: str = "subscription", reference: str = "") ->
 def _path(engine: str) -> Path:
     if engine in {"codex", "agy"}:
         engine = scope(engine)
-    return state_dir() / "model-catalog" / f"{engine}.json"
+    return state_paths.state_dir() / "model-catalog" / f"{engine}.json"
 
 
 def cached(engine: str) -> Catalog | None:

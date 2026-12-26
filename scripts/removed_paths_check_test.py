@@ -68,3 +68,14 @@ def test_merged_reference_to_a_function_moved_by_the_other_lane_is_found(tmp_pat
     )
     report = removed_names_check.check(repo, target)
     assert {removed.label for removed in report.blocking} == {"pkg.runner.is_running"}
+
+
+def test_reference_to_a_removed_non_ascii_path_is_found_with_quoted_paths(tmp_path: pathlib.Path) -> None:
+    repo = init_repository(tmp_path / "repo", initial_branch="main")
+    run_git(repo, "config", "core.quotePath", "true")
+    (repo / "旧ファイル.txt").write_text("旧\n", encoding="utf-8")
+    base = commit_all(repo, "基点")
+    (repo / "旧ファイル.txt").unlink()
+    (repo / "案内.md").write_text("旧ファイル.txtを読む\n", encoding="utf-8")
+    commit_all(repo, "削除")
+    assert removed_paths_check.references(repo, base) == {"旧ファイル.txt": ["案内.md:1"]}

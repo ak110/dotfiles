@@ -1,73 +1,26 @@
 from __future__ import annotations
 
-import contextlib
 import os
 import pathlib
-import tempfile
-from collections.abc import Iterable
 
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk.wi import web_input as _wi_web_input
+from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._plan import locations as _plan_file
 
 
-def copy_working_bundle(
-    private_notes: pathlib.Path,
-    relative_main: pathlib.Path,
-    working_bundle: tuple[pathlib.Path, ...],
-    *,
-    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
-) -> tuple[tuple[pathlib.Path, ...], dict[pathlib.Path, tuple[tuple[int, int], bytes]]]:
-    root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
-    destination_directory = (root / relative_main.parent).resolve(strict=False)
-    if not destination_directory.is_relative_to(root):
-        raise _wi_web_input.WebInputError(
-            "保存先が許可されたディレクトリの外を指しています", next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
-        )
-    destination_directory.mkdir(parents=True, exist_ok=True)
-    snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]] = {}
-    destinations: list[pathlib.Path] = []
-    for source in working_bundle:
-        source_stat = source.stat(follow_symlinks=False)
-        content = source.read_bytes()
-        snapshots[source] = ((source_stat.st_dev, source_stat.st_ino), content)
-        destination = destination_directory / source.name
-        if destination.exists():
-            if destination.is_symlink() or not destination.is_file() or destination.read_bytes() != content:
-                raise _wi_web_input.WebInputError(
-                    _plans_bundle.SAVED_BUNDLE_CONFLICT_MESSAGE.format(destination=destination),
-                    next_action=_plans_bundle.SAVED_BUNDLE_CONFLICT_NEXT_ACTION,
-                )
-            destinations.append(destination)
-            continue
-        descriptor, raw_temporary = tempfile.mkstemp(prefix=f".{source.name}.", suffix=".tmp", dir=destination_directory)
-        temporary = pathlib.Path(raw_temporary)
-        try:
-            with contextlib.ExitStack() as descriptors:
-                descriptors.callback(os.close, descriptor)
-                output = os.fdopen(descriptor, "wb")
-                descriptors.pop_all()
-                with output:
-                    output.write(content)
-                    output.flush()
-                    os.fsync(output.fileno())
-            try:
-                os.link(temporary, destination)
-            except FileExistsError:
-                if destination.is_symlink() or not destination.is_file() or destination.read_bytes() != content:
-                    raise _wi_web_input.WebInputError(
-                        _plans_bundle.SAVED_BUNDLE_CONFLICT_MESSAGE.format(destination=destination),
-                        next_action=_plans_bundle.SAVED_BUNDLE_CONFLICT_NEXT_ACTION,
-                    ) from None
-            if destination.read_bytes() != content:
-                raise _wi_web_input.WebInputError(
-                    f"保存したファイルの読戻し内容が一致しません: {destination}",
-                    next_action=_plans_bundle.READBACK_NEXT_ACTION,
-                )
-        finally:
-            temporary.unlink(missing_ok=True)
-        destinations.append(destination)
-    return tuple(sorted(destinations)), snapshots
+def require_regular(private_notes: pathlib.Path, saved_files: tuple[pathlib.Path, ...]) -> None:
+    for saved_file in saved_files:
+        if os.path.lexists(saved_file) and (saved_file.is_symlink() or not saved_file.is_file()):
+            raise _wi_web_input.WebInputError(
+                f"保存先の記録が通常ファイルではありません: {saved_file}",
+                next_action=recover_from_failure(
+                    component="記録の保存先",
+                    evidence="診断と管理リポジトリの状態",
+                    first_step=f"`git -C {private_notes} status`で保存先の状態を確認する",
+                    retry="保存済みの内容を確認し、未反映の処理だけを再実行する",
+                ),
+            )
 
 
 def _require_unchanged(
@@ -102,10 +55,6 @@ def remove_checked_out_working_bundle(
     for source in sorted(working_bundle, key=lambda path: (path.name == relative_main.name, path.name)):
         source.unlink()
     _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
-
-
-def bundle_contents(bundle: Iterable[pathlib.Path]) -> dict[str, bytes]:
-    return {path.name: path.read_bytes() for path in bundle}
 
 
 def update_saved_bundle(

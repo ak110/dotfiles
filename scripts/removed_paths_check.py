@@ -23,13 +23,13 @@ def _git(root: pathlib.Path, *args: str) -> str:
 
 
 def removed_paths(root: pathlib.Path, base: str) -> list[str]:
-    output = _git(root, "diff", "--name-status", "--no-renames", "--diff-filter=D", f"{base}..HEAD")
-    return [line.split("\t", 1)[1] for line in output.splitlines() if line.startswith("D\t")]
+    output = _git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=D", f"{base}..HEAD")
+    return output.split("\0")[:-1]
 
 
 def changed_files(root: pathlib.Path, base: str) -> list[str]:
-    output = _git(root, "diff", "--name-only", "--no-renames", "--diff-filter=AM", f"{base}..HEAD")
-    return [path for path in output.splitlines() if path and not path.startswith(_EXCLUDED_PREFIXES)]
+    output = _git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AM", f"{base}..HEAD")
+    return [path for path in output.split("\0")[:-1] if not path.startswith(_EXCLUDED_PREFIXES)]
 
 
 def references(root: pathlib.Path, base: str) -> dict[str, list[str]]:
@@ -37,7 +37,7 @@ def references(root: pathlib.Path, base: str) -> dict[str, list[str]]:
     changed = changed_files(root, base)
     if not removed or not changed:
         return {}
-    remaining = {pathlib.PurePosixPath(path).name for path in _git(root, "ls-files").splitlines()}
+    remaining = {pathlib.PurePosixPath(path).name for path in _git(root, "ls-files", "-z").split("\0")[:-1]}
     found: dict[str, list[str]] = {}
     for path in removed:
         name = pathlib.PurePosixPath(path).name
@@ -71,7 +71,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"消したファイル{path}への参照が残る: {', '.join(hits)}")
     if found:
         print("参照先を残ったファイルへ付け替えるか、参照を除いてから統合時の検証を始める。")
-    if found:
         print(Check.MISTAKE, file=sys.stderr)
     return 1 if found else 0
 

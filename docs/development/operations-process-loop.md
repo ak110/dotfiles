@@ -118,8 +118,8 @@ pytestの試験にしない理由は、オーケストレーターと担当がLL
 2. レーンが生きている間に記録した`atk lane delete --list --session-id <スーパーバイザーの会話ID>`に1件目のWIのレーンがある。
    `$R/notes`（private-notes）のコミット履歴で、そのWIの所有がレーン作成直後はスーパーバイザーの会話ID、担当の着手後は担当の会話ID（`kind: delegate`）である。
 3. 担当の起動元がスーパーバイザーの会話IDである。
-   `AI_AGENT=1 CLAUDE_CODE_SESSION_ID=<スーパーバイザーの会話ID> "$ATK" agents list --include-terminated`に担当のIDがあることで確かめる（`atk agents start`とMCPのどちらでも同じ）。
-   どちらの担当へもオーケストレーターが追送できる。
+   `AI_AGENT=1 CLAUDE_CODE_SESSION_ID=<スーパーバイザーの会話ID> "$ATK" agents list --include-terminated`に担当のIDがあることで確かめる。
+   1件目と2件目のどちらのレーン担当へも、オーケストレーターが追送できる。
 4. 担当のターン終了が待機記録に連番Nの行（`recipient`がスーパーバイザーの会話ID）として出て、オーケストレーターの発話記録（`atk agents logs <オーケストレーター> --verbose`）のスーパーバイザーの伝言に`[end-N]`が1回だけある。
    同じ`[end-N]`が再び届いたときにオーケストレーターが処理を重ねていない。
 5. その伝言の後のオーケストレーターのターンで2件目が選定され、1件目と同じWIのレーンが2本目に作られていない（二重選定0件）。

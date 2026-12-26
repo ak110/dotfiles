@@ -6,7 +6,6 @@ import functools
 import json
 import os
 import shutil
-import socket
 import stat
 import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
@@ -29,6 +28,7 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import browser_evidence, pytest_cpu_budget, serve_browser_transport, serve_layout_guard
+from agent_toolkit._testing.serve_support import _bind_target, _held_port
 
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
@@ -388,22 +388,6 @@ class _BrowserHarness:
     current_state: serve_state.ServeState
     operations: _BrowserOperations
     base_url: str
-
-
-@contextlib.contextmanager
-def _held_port() -> Generator[tuple[socket.socket, int]]:
-    """ポート0でbindしたソケットを試験の間保持し、ソケットと割り当てられたポートを返す。
-    空きポートを調べて手放してからbindすると、その間に並列の他の試験が同じポートを取り、bindが失敗する。
-    pyfltr: allow-comment(判断の理由)
-    """
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
-        held.bind(("127.0.0.1", 0))
-        yield held, int(held.getsockname()[1])
-
-
-def _bind_target(held: socket.socket) -> str:
-    """hypercornは渡した記述子を閉じるため、起動ごとに複製を渡す。 pyfltr: allow-comment(外部制約)"""
-    return f"fd://{held.dup().detach()}"
 
 
 async def _wait_for_server(port: int) -> None:

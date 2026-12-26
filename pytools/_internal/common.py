@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 COMMAND_TIMEOUT = 30
+RUNTIME_CACHE_DIRECTORIES = frozenset({"__pycache__", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 
 _ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 

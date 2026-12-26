@@ -74,13 +74,18 @@ function createStream(path, limit) {
 
 let reachable;
 function checkReachable() {
-  reachable ??= fetch(self.location.href, {cache: "no-store"}).then(response => response.ok, () => false);
+  reachable ??= fetch(self.location.href, {cache: "no-store"}).then(response => response.ok, () => false).then(ok => {
+    if (!ok) reachable = undefined;
+    return ok;
+  });
   return reachable;
 }
 
 self.addEventListener("connect", ({ports: [port]}) => {
   let stream;
+  let closed = false;
   function detach() {
+    closed = true;
     const active = stream;
     stream = undefined;
     active?.detach(port);
@@ -95,11 +100,14 @@ self.addEventListener("connect", ({ports: [port]}) => {
     else if (action === "retry") stream?.reconnect();
     else if (action === "subscribe" && !stream && paths.has(path) && Number.isFinite(limit) && limit > 0) {
       if (!encrypted) subscribe(path, limit);
-      else void checkReachable().then(ok => ok ? subscribe(path, limit) : port.postMessage(["unsupported", ""]));
+      else void checkReachable().then(ok => {
+        if (ok) subscribe(path, limit);
+        else if (!closed) port.postMessage(["unsupported", ""]);
+      });
     }
   });
   function subscribe(path, limit) {
-    if (stream) return;
+    if (closed || stream) return;
     if (!streams.has(path)) streams.set(path, createStream(path, limit));
     stream = streams.get(path);
     stream.attach(port);

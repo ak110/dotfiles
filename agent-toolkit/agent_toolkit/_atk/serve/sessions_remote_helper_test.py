@@ -523,7 +523,7 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
         return None, None
 
     monkeypatch.setattr(helper, "_start_watch", no_watch)
-    monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n{"id": 2, "op": "list"}\n'))
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n[]\nnull\n{"id": 2, "op": "list"}\n'))
     output = io.StringIO()
     monkeypatch.setattr(sys, "stdout", output)
     opened = _count_record_opens(monkeypatch)
@@ -531,6 +531,8 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
     assert helper._serve() == 0
 
     responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
+    assert [response["ok"] for response in responses if response["id"] == -1] == [False, False]
+    responses = [response for response in responses if response["id"] != -1]
     assert [response["id"] for response in responses] == [1, 2]
     assert responses[0]["entries"] == responses[1]["entries"]
     assert [entry["path"] for entry in responses[1]["entries"]] == [str(record)]

@@ -83,7 +83,7 @@ def _check(gitlab: _GitLab, notes: pathlib.Path, *registered: str) -> alerts.Ale
 
 
 def _saved(notes: pathlib.Path) -> list[str]:
-    return [text for _, _, text, _, _ in _wi_entries.iter_entries(notes, WI_STATES, None, "awi")]
+    return [text for _, _, text, _, _ in _wi_entries.iter_entries(notes, WI_STATES, None, "awi", archive_states=())]
 
 
 @pytest.mark.parametrize("status", ["success", "failed"])
@@ -105,9 +105,9 @@ def test_same_job_of_the_same_request_is_filed_only_once(gitlab: _GitLab, tmp_pa
     assert _check(gitlab, tmp_path).submitted == 1
     gitlab.jobs[7] = [gitlab.job(700)]
     assert _check(gitlab, tmp_path).submitted == 0
-    ((entry, *_rest),) = _wi_entries.iter_entries(tmp_path, WI_STATES, None, "awi")
+    ((entry, *_rest),) = _wi_entries.iter_entries(tmp_path, WI_STATES, None, "awi", archive_states=())
     entry.write_text(entry.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
-    assert not list(_wi_entries.iter_entries(tmp_path, ("inbox",), None, "awi"))
+    assert not list(_wi_entries.iter_entries(tmp_path, ("inbox",), None, "awi", archive_states=()))
     assert _check(gitlab, tmp_path).submitted == 0
     gitlab.add(_request(8))
     assert _check(gitlab, tmp_path).submitted == 1

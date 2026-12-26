@@ -202,12 +202,10 @@ def test_listing_links_claude_start_result_and_excluded_candidate(tmp_path: path
 
 @pytest.mark.parametrize(
     ("first", "expected"),
-    [({"message": {"content": "1行目\n2行目"}}, "1行目"), ({}, None)],
-    ids=["first-line-only", "missing"],
+    [({"message": {"content": "1行目\n2行目"}}, "1行目"), ({}, "後続の発話")],
+    ids=["first-line-only", "empty-first"],
 )
-def test_listing_reports_first_line_of_first_user_message_or_none(
-    tmp_path: pathlib.Path, first: dict, expected: str | None
-) -> None:
+def test_listing_reports_first_line_of_first_user_message_with_text(tmp_path: pathlib.Path, first: dict, expected: str) -> None:
     path = _write(
         tmp_path / "claude" / "projects" / "encoded-path" / "first.jsonl",
         [

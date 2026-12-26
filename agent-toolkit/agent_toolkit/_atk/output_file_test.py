@@ -221,7 +221,7 @@ def test_long_agents_logs_failure_keeps_full_body_and_action(
     code, stdout, stderr = run_atk(["agents", "logs", session_id, "--format", "markdown"], capsys)
     assert code == 2
     assert stdout == ""
-    reason = f"セッションの記録が見つかりません: {session_id}"
+    reason = f"失敗: セッションの記録が見つかりません: {session_id}"
     action = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
     body = next_action.with_next_action(reason, action) + "\n"
     if not agent:

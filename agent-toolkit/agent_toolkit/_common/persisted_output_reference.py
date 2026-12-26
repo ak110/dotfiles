@@ -21,11 +21,7 @@ def reference_path(body: str) -> pathlib.Path | None:
             body,
         )
     else:
-        match = re.match(
-            rf'<(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})\b(?=[^>]*\bsource="pretooluse")'
-            rf'(?=[^>]*\bkind="warn")[^>]*>\r?\n{re.escape(CODEX_NOTICE_REFERENCE_PREFIX)}(?P<path>[^\r\n]+)',
-            body,
-        )
+        match = _CODEX_REFERENCE_OPENING.match(body)
     if match is None:
         return None
     path = pathlib.Path(match["path"].strip())

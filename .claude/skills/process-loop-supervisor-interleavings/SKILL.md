@@ -5,7 +5,7 @@ description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`audit_requests.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役と終了待ちの扱い（`loop_state/drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに取り込んだ後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  定時便の状態遷移（`scheduled_release.py`・`publication_workers.py`）、監査役と終了待ちの扱い（`loop_state/drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに取り込んだ後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 ---
 
@@ -30,7 +30,7 @@ dotfilesの作業ツリーのルートで実行する。
 uv run --frozen python scripts/interleaving_checks.py run --full process-loop-supervisor
 ```
 
-- 全範囲の所要は約13〜36分である（ホストの負荷で変わる）。
+- 全範囲の所要は約16〜39分である（ホストの負荷で変わる）。
   毎日のAuditも全範囲を動かす。
 - 変数がないとき（通常の試験と候補のCI）は、全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
   初期値を固定した試験は、毎回実行する。
@@ -87,12 +87,36 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   - 前のバージョンが見限った起動の後始末（`Operations.retire`）は起こさない。
   - 従量課金の指定を受けたagents_serverが従量課金の巡だけで監査役を起動し、結果がオーケストレーターへ届くことは、モデルの外である。
 
+## 定時便
+
+`agent-toolkit/agent_toolkit/_atk/loop/scheduled_release_interleaving_test.py`は、実際の`scheduled_release.advance`と、公開の前の確認（`confirmed_evidence`）を動かす。
+公開担当が公開のたびにこの確認を通すことは`.claude/skills/release-dotfiles/scheduled.md`が定め、モデルはそれを守るものとして扱う。
+
+| 対象 | 列挙する値 |
+| --- | --- |
+| 時間の経過 | 61秒、30分余り、次の便の締切まで（1回だけ） |
+| 担当の出来事 | 確定待ちの起動が始まる、公開して記録、公開の直後に停止、候補なし、修正の反映待ち、途中の工程で終了、候補・結果・進捗の記録の破損、何も残さず失敗 |
+| 外の出来事 | 待つ修正の反映、別の公開担当の開始と公開 |
+| 起動 | 成功、確定待ち、満員、失敗、利用枠の不足、受付の直後に常駐が強制終了 |
+| 照会 | 成功、照会不能 |
+
+- 範囲は、点検3回・失敗2個（`short`、毎回）と、点検5回・失敗3個（`deep`、約3分）である。
+  どの状態からも、失敗のない続きを動かして、便が終わるか再試行をやめることを確かめる。
+- 確定待ちの起動は、何秒たっても見限らない。
+  30分余り後に始まる順序も列挙する。
+- 次は範囲の外である。
+  - 終了待ち（`draining`）、既知の退行の結末、同じ理由の失敗を6回数えて止める判定（`scheduled_release_test.py`が確かめる）。
+  - 常駐が、起動の受付の直後に止まったまま次の便の締切を過ぎる順序。
+  - この確認から公開までの間に試行が入れ替わる順序。
+  - 反映待ちに、存在しないコミットか取り込まれないコミットを書いた便（未処理の理由に出続ける）。
+  - 別の公開担当が、定時便の担当の稼働中に始まる順序。
+
 ## 性質と害、試験が働く証拠
 
 試験ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
 
 ```bash
-uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervisor_interleaving_test.py
+uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervisor_interleaving_test.py --file scheduled_release_interleaving_test.py
 ```
 
 `--list`と`--file`の代わりに変異の名前を渡すと、その変異を当てて検出を確かめる。
