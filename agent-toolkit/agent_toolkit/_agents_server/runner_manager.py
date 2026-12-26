@@ -54,7 +54,7 @@ class RunnerManager(AgentsServerManager):
             return prompt
         if not self._absent_logged:
             self._absent_logged = True
-            _LOG.warning("withheld_environment_absent agent=%s names=%s", self._agent_id, ",".join(self.absent))
+            _LOG.info("withheld_environment_absent agent=%s names=%s", self._agent_id, ",".join(self.absent))
         return f"{prompt}\n\n{_ABSENT_VALUES.format(names='、'.join(self.absent))}"
 
     def _marked(self, prompt: str) -> str:

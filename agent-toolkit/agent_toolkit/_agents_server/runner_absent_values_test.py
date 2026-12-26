@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import pathlib
 from typing import Any
 
@@ -21,6 +22,16 @@ from agent_toolkit._testing.runner_support import _place as _place
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.asyncio]
 
 _NAME, _VALUE, _RECORD = "SERVICE_API_KEY", "dummy-value", "withheld_environment_absent"
+
+
+@pytest.fixture(autouse=True)
+def _keep_information(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger=runner_manager._LOG.name)  # noqa: SLF001
+
+
+def _assert_ordinary(caplog: pytest.LogCaptureFixture) -> None:
+    levels = {record.levelno for record in caplog.records if _RECORD in record.getMessage()}
+    assert levels == {logging.INFO}, "仕様どおりの動作を、ログの点検が障害の候補にする"
 
 
 def _assert_not_stored(caplog: pytest.LogCaptureFixture) -> None:
@@ -87,6 +98,7 @@ async def test_absent_values_are_named_to_the_agent_until_they_are_supplied(
         await ended(agent_id)
     assert "値を渡して続ける" in place.prompts[3] and _NAME not in place.prompts[3]
     assert caplog.text.count(_RECORD) == 2
+    _assert_ordinary(caplog)
     _assert_not_stored(caplog)
 
 

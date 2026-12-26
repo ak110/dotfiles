@@ -1,18 +1,22 @@
 import asyncio
 import contextlib
+import json
+import logging
 import pathlib
 import shlex
 import subprocess
 import sys
 import threading
+import time
 import typing
 
 import filelock
 import pytest
 
+from agent_toolkit._atk import operations as operations_check
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import state, wi_operations, wi_routes
+from agent_toolkit._atk.serve import log_file, state, wi_operations, wi_routes
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
@@ -60,6 +64,41 @@ async def test_wi_mutation_logs_operation_without_body(
     assert "WI更新失敗: 操作=edit_entry 対象=entry.md HTTP=400" in messages
     assert "WI更新失敗: 操作=hold 対象=entry.md HTTP=400" in messages
     assert "秘匿本文" not in messages
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "reported"), [(400, False), (409, False), (500, True)])
+async def test_only_server_failures_of_mutations_become_operation_candidates(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    reported: bool,
+) -> None:
+    operations = wi_operations.Operations(tmp_path)
+    app = serve_app.create_app(
+        tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path), operations=operations
+    )
+
+    async def respond() -> tuple[dict[str, str], int]:
+        return {"error": "失敗"}, status
+
+    monkeypatch.setitem(app.view_functions, "hold", respond)
+    client = app.test_client()
+    with caplog.at_level("INFO", logger=wi_routes.logger.name):
+        for index in range(3):
+            response = await client.post("/api/entries/hold", json={"filenames": [f"20261226-00000{index}-001.md"]})
+            assert response.status_code == status
+    formatter = logging.Formatter(log_file.FORMAT)
+    entries = [
+        {"MESSAGE": formatter.format(record), "PRIORITY": "6", "__REALTIME_TIMESTAMP": str(int(record.created * 1_000_000))}
+        for record in caplog.records
+        if record.name == wi_routes.logger.name
+    ]
+    assert len(entries) == 3
+    monkeypatch.setattr(operations_check, "_run", lambda _argv: "\n".join(map(json.dumps, entries)))
+    events = operations_check._events("serve", [], 0, time.time() + 1)
+    assert bool(operations_check._candidates(events)) is reported
 
 
 @pytest.mark.asyncio
