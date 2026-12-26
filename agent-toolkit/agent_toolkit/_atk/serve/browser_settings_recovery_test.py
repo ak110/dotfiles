@@ -543,7 +543,7 @@ async def test_consecutive_temporary_removals_show_every_failure(
     if not failed:
         await expect(result).to_have_text("解除しました。")
     else:
-        await expect(result).to_have_text(" ".join(f"{sent[number - 1]}: 合成の失敗{number}。" for number in failed))
+        await expect(result).to_have_text(" ".join(f"{list(values)[number - 1]}: 合成の失敗{number}。" for number in failed))
         await expect(result).to_have_attribute("role", "alert")
         await expect(result).to_be_visible()
     assert sent == list(values)
