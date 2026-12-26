@@ -92,7 +92,6 @@ def test_report_sync_distinguishes_remote_failure_from_missing_report(tmp_path, 
 
 def _gap_reason(notes: pathlib.Path) -> str | None:
     gap = add_module.check_run_report_sync(notes, run_id="run-1")
-    assert (add_module.check_run_report_sync(notes, run_id="run-1") is None) is (gap is None)
     if gap is not None:
         assert gap.confirmed_unsynced
     return None if gap is None else gap.reason

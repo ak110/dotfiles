@@ -480,6 +480,8 @@ async def render_file_html(context: PlansContext, host: str, source_id: str, rel
 
 
 def _start_local_observer(context: PlansContext) -> watchdog.observers.api.BaseObserver | None:
+    # private-notesを解決できなかった場合のルートのように、実体を持たないルートを`schedule`へ渡すと監視の起動自体が失敗する。
+    # pyfltr: allow-comment(外部制約)
     specs = [spec for spec in context.roots if spec.path.is_dir()]
     if not specs:
         return None
