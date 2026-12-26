@@ -379,6 +379,7 @@ def _tool_summary(name: str, raw_input: typing.Any) -> str:
     value = inputs.get(keys.get(name, ""))
     if not isinstance(value, str):
         return name
+    value = " ".join(value.split())
     if name == "Bash" and len(value) > 80:
         value = value[:77] + "..."
     if name in {"Agent", "TaskCreate"}:

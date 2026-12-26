@@ -150,7 +150,7 @@ def test_a_released_session_without_resume_information_stays_unknown(capsys: pyt
 def test_watch_omits_the_oldest_released_sessions_to_fit_the_screen(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], columns: int
 ) -> None:
-    sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.RELEASED_LIMIT)]
+    sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.ENDED_LIMIT)]
     for session_id in sessions:
         _publish_released(session_id=session_id)
     lines = 11
@@ -166,7 +166,7 @@ def test_watch_omits_the_oldest_released_sessions_to_fit_the_screen(
     frame = capsys.readouterr().out.split(commands._CLEAR_SCREEN)[1].removesuffix("\n")
     shown = [session_id for session_id in sessions if session_id in frame]
     assert shown and shown == sessions[-len(shown) :], "解放が新しいものを残す"
-    assert f"解放が古い委譲先{len(sessions) - len(shown)}件を省いた" in frame
+    assert f"終了が古い担当{len(sessions) - len(shown)}件を省いた" in frame
     used = sum(max(commands._line_count(line, columns), 1) for line in frame.split("\n"))
     assert used == (lines - 1 if columns == 80 else lines), "80桁は1件が2行のため1行余る"
     assert all("lane-01" in line for line in frame.split("\n") if any(item in line for item in shown))
@@ -176,7 +176,7 @@ def test_watch_omits_the_oldest_released_sessions_to_fit_the_screen(
 def test_list_keeps_only_the_recently_released_sessions(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.RELEASED_LIMIT + 5)]
+    sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.ENDED_LIMIT + 5)]
     for session_id in sessions:
         _publish_released(session_id=session_id)
 
@@ -184,7 +184,7 @@ def test_list_keeps_only_the_recently_released_sessions(
         atk.main(["agents", "list", "--include-terminated"])
     out = capsys.readouterr().out
     assert [session_id for session_id in sessions if session_id in out] == sessions[5:], "解放が新しいものを残す"
-    assert f"解放が古い委譲先5件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}" in out
+    assert f"終了が古い担当5件を省いた。{session_listing.ENDED_OMITTED_NEXT_ACTION}" in out
 
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     monkeypatch.setenv("AI_AGENT", "1")
@@ -192,7 +192,7 @@ def test_list_keeps_only_the_recently_released_sessions(
         atk.main(["agents", "list", "--include-terminated"])
     listed = json.loads(capsys.readouterr().out)
     assert sorted(row["session_id"] for row in listed["sessions"] if "released" in row) == sessions[5:]
-    assert listed["released_omitted"] == {"count": 5, "next_action": session_listing.RELEASED_OMITTED_NEXT_ACTION}
+    assert listed["ended_omitted"] == {"count": 5, "next_action": session_listing.ENDED_OMITTED_NEXT_ACTION}
 
 
 @pytest.mark.asyncio

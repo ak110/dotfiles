@@ -428,7 +428,7 @@ async def test_public_transfer_of_a_grandchild(tmp_path, monkeypatch, capsys, ol
     row = {"session_id": "grandchild", "status": "running", "owner_status_file": "root.json"}
     _write_own_status(shared_layout.results_directory("middle", tmp_path), [row])
     viewer = session_views.viewer({"CLAUDE_CODE_SESSION_ID": "parent"})
-    listed = session_views.listing(*session_views.groups(viewer, human=False, include_terminated=False))
+    listed = session_views.listing(session_views.groups(viewer, human=False, include_terminated=False))
     assert [item["session_id"] for item in listed["sessions"]] == ["grandchild"]
     for root in ("parent", "middle"):
         (shared_layout.status_directory(root, tmp_path) / "root.json").unlink()
