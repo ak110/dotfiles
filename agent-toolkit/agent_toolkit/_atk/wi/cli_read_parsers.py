@@ -87,6 +87,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         ),
     )
     _arguments.add_all_states_arg(list_)
+    list_.add_argument("--limit", type=int, metavar="N", help="先頭からN件まで表示し、残りの件数を標準エラーに出す。")
     list_.add_argument(
         "--answered",
         choices=("all", "yes", "no"),
