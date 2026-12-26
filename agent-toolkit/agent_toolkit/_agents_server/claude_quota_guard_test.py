@@ -537,7 +537,6 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
                 "担当種別": "実装担当",
                 "対象WI": "20261213-202736-002.md",
                 "実装範囲": "候補解決の修正",
-                "書込担当一覧": "[]",
                 "引き継ぎ記録先": f"{record_file}（新規）",
             },
             model_type="execute",
