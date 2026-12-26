@@ -33,9 +33,18 @@ def test_listed_tables_are_newest_first_filtered_by_wi_and_open_with_show(capsys
     (current / "25-以前の一覧.md").write_text("本文\n", encoding="utf-8")
     capsys.readouterr()
 
+    wi = "20261225-000000-001.md"
+    with pytest.raises(SystemExit) as failed:
+        atk.main(["review-table", "show", wi, "--round", "1"])
+    assert failed.value.code == 1
+    error = capsys.readouterr().err
+    assert "`atk review-table list`" in error
+    assert "atk review-table list <先頭WIのファイル名>" in error
+
     assert _listed(capsys) == [str(newest), str(middle), str(older)]
-    assert _listed(capsys, "20261225-000000-001.md") == [str(older)]
-    _run("show", str(older))
+    matches = _listed(capsys, wi)
+    assert matches == [str(older)]
+    _run("show", matches[0])
 
 
 @pytest.mark.parametrize("arguments", [(), ("20261225-000000-001.md",)])
