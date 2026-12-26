@@ -714,9 +714,11 @@ def _create_extraction_path(dest: pathlib.Path, normalized: str, *, is_dir: bool
     return out_path
 
 
-def _open_new(path: pathlib.Path, *, is_link: bool) -> typing.BinaryIO:
-    if is_link:
+def _open_new(path: pathlib.Path, mode: int, *, is_hardlink: bool = False) -> typing.BinaryIO:
+    if is_hardlink or stat.S_ISLNK(mode):
         raise OSError("リンクは展開できません")
+    if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+        raise OSError("通常のファイルではないため展開できません")
     try:
         return path.open("xb")
     except FileExistsError as error:
@@ -748,7 +750,7 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
                     out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                     if out_path is None:
                         continue
-                    with zf.open(info) as src, _open_new(out_path, is_link=stat.S_ISLNK(info.external_attr >> 16)) as fp:
+                    with zf.open(info) as src, _open_new(out_path, info.external_attr >> 16) as fp:
                         shutil.copyfileobj(src, fp)
                 except OSError as e:
                     _record_extraction_failure(archive, entry_path, e, failures)
@@ -798,7 +800,7 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
                 out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                 if out_path is None:
                     continue
-                with _open_new(out_path, is_link=entry.islnk or entry.issym) as fp:
+                with _open_new(out_path, entry.filetype, is_hardlink=entry.islnk) as fp:
                     for block in entry.get_blocks():
                         fp.write(block)
             except OSError as e:
@@ -816,7 +818,7 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
     for item in file_ops.scan(src, scan_errors):
         with scan_errors.keep_going(item):
             is_dir = file_ops.is_dir(item)
-            if is_dir or (file_ops.is_file(item) and not compiled.should_ignore_file(item.name)):
+            if is_dir or not compiled.should_ignore_file(item.name):
                 candidates.append((item.relative_to(src), is_dir))
     failures: list[EntryFailure] = [(path.relative_to(src).as_posix(), "error", reason) for path, reason in scan_errors.details]
     unreadable = {path for path, _ in scan_errors.details}
@@ -829,7 +831,11 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
         try:
             target = dest / rel
             if is_dir:
+                if (src / rel).is_symlink():
+                    raise OSError("フォルダを指すリンクはコピーできません")
                 target.mkdir(parents=True, exist_ok=True)
+            elif not file_ops.is_file(src / rel):
+                raise OSError("リンク先がないか、通常のファイルではないためコピーできません")
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src / rel, target)
