@@ -17,6 +17,7 @@ from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, send_delivery_ids
 from agent_toolkit._common.next_action import with_next_action
 lazy from agent_toolkit._agents_server import agent_operations, direct, operation_results
+lazy from agent_toolkit._atk import launch_refresh
 
 TOOLS = {
     "start": "start",
@@ -56,7 +57,8 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     call = tool_call_metrics.Call.start(None, tool)
     outcome: tool_call_metrics.Result = "unexpected_error"
     try:
-        result = asyncio.run(_until_terminated(_perform(operation_results.OperationRequest(tool, arguments), environment)))
+        with launch_refresh.waiting("leave"):
+            result = asyncio.run(_until_terminated(_perform(operation_results.OperationRequest(tool, arguments), environment)))
         outcome = result.result
     except asyncio.CancelledError:
         outcome = "cancelled"

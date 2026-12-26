@@ -248,13 +248,18 @@ def subscription_covers_model(engine: str, model: str) -> bool:
     """同じTeamでもFableは席種で課金先が変わるため、直近の内数の観測を必要とする。 pyfltr: allow-comment(外部制約)"""
     if engine != "claude" or not model.removesuffix("[1m]").startswith(("fable", "claude-fable-")):
         return True
-    from agent_toolkit._atk import config_usage
+    from agent_toolkit._atk import claude_usage_refresh, config_usage, launch_refresh
 
-    account = usage_settings.read_metadata("claude").get("account")
+    profile = usage_settings.read_metadata("claude")
+    account = profile.get("account")
     fetch = config_usage.report_fetch(account)
     now = time.time()
-    if not account or not fetch or not 0 <= now - fetch["at"] <= usage_observation.FRESH_SECONDS:
+    if not account or not fetch:
         return False
+    if not 0 <= now - fetch["at"] <= usage_observation.FRESH_SECONDS:
+        if not launch_refresh.usable_without_waiting(fetch["at"]) or not claude_usage_refresh.same_login(profile):
+            return False
+        claude_usage_refresh.refresh_claude_later()
     for row in usage_observation.latest_windows("claude", account):
         if row["window_id"] != "weekly_scoped" or row["observed_at"] < fetch["at"]:
             continue

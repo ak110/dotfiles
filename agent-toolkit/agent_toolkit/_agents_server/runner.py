@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.runner_requests import RequestHandler
 from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._agents_server.state_publication import add_touch_listener, remove_touch_listener
+from agent_toolkit._atk import launch_refresh
 from agent_toolkit._common import (
     agents_db,
     environment_usage,
@@ -420,6 +421,7 @@ def main() -> int:
                 uses.enter_context(environment_usage.lock(pathlib.Path(sys.prefix)))
         with contextlib.suppress(OSError), plugin_root_leases.plugin_root_lock(root.parent):
             plugin_root_leases.register_plugin_root_use(root.parent)
+        uses.enter_context(launch_refresh.waiting("background"))
         return run(sys.argv[1], withheld)
 
 
