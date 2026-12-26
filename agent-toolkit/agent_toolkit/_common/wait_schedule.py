@@ -6,7 +6,6 @@ lazy import pytilpack.jsonc
 
 from agent_toolkit._common import claude_connection as _claude_connection
 from agent_toolkit._common import host_homes as _host_homes
-from agent_toolkit._common.delegated_session import is_delegated
 
 # 同コマンドは外側の`timeout`を付けずにBashツールの背景実行で待つため、Claude CodeのBashツールの背景実行で上限を指定し
 # ない場合の1800秒（Claude Code 2.1.285の実装では`max(1800000, BASH_DEFAULT_TIMEOUT_MS)`ミリ秒）も下回る必要がある。
@@ -19,7 +18,6 @@ _WAIT_TIMEOUT_FOR_1H_TTL = 1740.0
 # ため、この上限より短い値とする。 pyfltr: allow-comment(外部制約)
 _WAIT_TIMEOUT_FOR_UNKNOWN_HOST = 270.0
 _WAIT_TIMEOUT_FOR_FOREGROUND = 540.0
-_WAIT_TIMEOUT_FOR_DELEGATED_SESSION = 240.0
 _BUCKET_TTL_ENV = {
     "main": "CLAUDE_CODE_PROMPT_CACHE_TTL",
     "subagent": "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
@@ -109,13 +107,6 @@ def get_prompt_cache_ttl(request_bucket: str) -> str:
     return "5m"
 
 
-def _ttl_wait_timeout(request_bucket: str) -> float:
-    timeout = _WAIT_TIMEOUT_FOR_1H_TTL if get_prompt_cache_ttl(request_bucket) == "1h" else _WAIT_TIMEOUT_FOR_5M_TTL
-    if "CLAUDECODE" not in os.environ:
-        timeout = min(timeout, _WAIT_TIMEOUT_FOR_UNKNOWN_HOST)
-    return timeout
-
-
 BACKGROUND_TASKS_DISABLED_ENV = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
 
 
@@ -128,14 +119,9 @@ def background_tasks_disabled() -> bool:
 
 
 def get_cli_wait_timeout(request_bucket: str) -> float:
-    timeout = _ttl_wait_timeout(request_bucket)
-    if "CLAUDECODE" in os.environ and background_tasks_disabled():
+    timeout = _WAIT_TIMEOUT_FOR_1H_TTL if get_prompt_cache_ttl(request_bucket) == "1h" else _WAIT_TIMEOUT_FOR_5M_TTL
+    if "CLAUDECODE" not in os.environ:
+        timeout = min(timeout, _WAIT_TIMEOUT_FOR_UNKNOWN_HOST)
+    elif background_tasks_disabled():
         timeout = min(timeout, _WAIT_TIMEOUT_FOR_FOREGROUND)
-    return timeout
-
-
-def get_wait_timeout(request_bucket: str) -> float:
-    timeout = _ttl_wait_timeout(request_bucket)
-    if is_delegated(os.environ):
-        timeout = min(timeout, _WAIT_TIMEOUT_FOR_DELEGATED_SESSION)
     return timeout

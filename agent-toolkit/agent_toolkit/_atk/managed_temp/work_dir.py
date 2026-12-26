@@ -66,7 +66,8 @@ def _mark(directory: pathlib.Path, owner_pid: int | None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="現在のセッションで作った作業用ディレクトリに、利用するプロセスを所有者として記録する。"
+        prog="atk run-script work-dir",
+        description="現在のセッションで作った作業用ディレクトリに、利用するプロセスを所有者として記録する。",
     )
     parser.add_argument(
         "directory", type=pathlib.Path, metavar="DIR", help="印を付ける、現在のセッションで作った作業用ディレクトリの絶対パス。"

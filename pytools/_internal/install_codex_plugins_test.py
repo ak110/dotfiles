@@ -72,6 +72,35 @@ def test_source_outside_worktree_is_skipped_with_warning(
     assert "マニフェストが不正なためスキップ" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("listed", "command"),
+    [
+        ((1, ""), "codex plugin marketplace list --json"),
+        ((0, "not json"), "codex plugin marketplace list --json"),
+        ((0, '{"marketplaces": []}'), "codex plugin marketplace add "),
+    ],
+    ids=["list-fails", "not-json", "add-fails"],
+)
+def test_marketplace_failure_shows_a_warning_with_the_next_action(
+    plugin_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    listed: tuple[int, str],
+    command: str,
+) -> None:
+    def run_subprocess(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        returncode, stdout = listed if cmd[1:4] == ["plugin", "marketplace", "list"] else (1, "")
+        return subprocess.CompletedProcess(cmd, returncode, stdout, "")
+
+    monkeypatch.setattr(common, "run_subprocess", run_subprocess)
+
+    outcome = install_codex_plugins.run()
+
+    assert not outcome.changed
+    (warning,) = (record.getMessage() for record in caplog.records if record.levelname == "WARNING")
+    assert command in warning and "update-dotfilesを再実行" in warning
+
+
 def test_empty_codex_home_updates_default_directory(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "home", lambda: plugin_env.parent)
     monkeypatch.setenv("CODEX_HOME", "")

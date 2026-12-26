@@ -59,6 +59,7 @@ class CodexRepliesMixin:
     async def send_message(self: CodexManager, session: SessionState, prompt: str) -> codex_types.SendResult:
         validate_prompt(prompt)
         async with self._input_turn_control(session):
+            resume_waits.require_unchanged_hold(session)
             if session.turn_start_ambiguous and not session.turn_id:
                 return {"delivery": "reply_ambiguous", "previous_result": {}, **_reply_status(session)}
             if (

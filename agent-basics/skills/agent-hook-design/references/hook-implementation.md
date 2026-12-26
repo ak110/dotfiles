@@ -67,10 +67,10 @@ Codexでは未確認ツールでのハンドラー起動を防ぐため対象ツ
 
 ### 組織向け設定
 
-Claude Code 2.1.304以降の`cc-plugin-sec-default`有効環境では、未登録プラグインの一部Function hooksが省略される。
-そのため全配布先で必須の処理は、`hooks.json`のコマンドフックか省略対象外のイベントへ置く。
-省略対象外は`classic.*`・`prompt.*`・`skill.prompt`・`attribution.text`・`session.compact`・`settings.read`・指定doorの`session.append`である。
-任意の最適化だけで省略対象イベントを登録すると組織環境で毎セッション省略通知が出るため控え、残す要件がある時は理由と代替保証を記録する（[公式の組織向け設定](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods-and-set-the-order)）。
+Claude Code 2.1.304以降の`cc-plugin-sec-default`有効環境では、組織のプラグインとして認識されないプラグインが、`classic.Stop`や`session.compact`など特定のイベントに登録したFunction hooksは実行されない。
+実行されないイベントは[公式の組織向け設定](https://code.claude.com/docs/en/plugins/mods/admin)の「Know which hooks of a user's mod don't run」の表で確かめる（バージョンで増えるため、登録の前に読む）。
+全配布先で必須の処理は、`hooks.json`のコマンドフックか、この表にないイベントへ置く。
+任意の最適化だけで表のイベントを登録すると、組織環境で実行されないことの通知が出るため控え、残す要件がある時は理由と代替保証を記録する。
 
 ### Stop/SubagentStopフック
 

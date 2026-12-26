@@ -426,7 +426,11 @@ function Main {
     Assert-Command claude 'Claude Code' 'https://docs.anthropic.com/ja/docs/claude-code/overview'
     Assert-Command codex 'Codex' 'https://developers.openai.com/codex/cli/'
     Install-AgentBasicsPlugin
-    Install-CodexBasicsPlugin
+    try {
+        Install-CodexBasicsPlugin
+    } catch {
+        throw (@($_.Exception.Message, '次の操作: 上の診断から原因を解消し、install-claude.ps1を再実行してください。診断がak110-dotfilesの登録先のパスを読めないと示していれば、先に codex plugin marketplace remove ak110-dotfiles で登録を消してください。解消しない場合は、表示された内容をdotfilesの作者へ報告してください。') -join [Environment]::NewLine)
+    }
     Write-Output 'Claude Code・Codexのagent-basics設定が完了しました。'
 }
 

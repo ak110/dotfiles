@@ -27,6 +27,7 @@ class RemovedPathIfContent:
     path: Path
     registered: datetime.date
     expected: bytes | str
+    windows_only: bool = False
 
 
 def _report_failure(failures: list[str] | None, message: str) -> None:

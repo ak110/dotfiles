@@ -30,22 +30,27 @@ class _Issue:
     warning: bool = False
 
 
+def _record_code(state: markdown_it.rules_inline.StateInline, silent: bool) -> bool:
+    start, count = state.pos, len(state.tokens)
+    accepted = markdown_it.rules_inline.backtick(state, silent)
+    if not silent and len(state.tokens) > count and state.tokens[-1].type == "code_inline" and state.src == state.env["text"]:
+        state.env["spans"].append((start, state.pos))
+    return accepted
+
+
+_BLOCKS = markdown_it.MarkdownIt("commonmark").enable("table")
+_INLINE = markdown_it.MarkdownIt("commonmark")
+_INLINE.inline.ruler.at("backticks", _record_code)
+
+
 def _mask(text: str) -> str:
-
-    masked = list(text)
-
-    def record_code(state: markdown_it.rules_inline.StateInline, silent: bool) -> bool:
-        start, count = state.pos, len(state.tokens)
-        accepted = markdown_it.rules_inline.backtick(state, silent)
-        if not silent and len(state.tokens) > count and state.tokens[-1].type == "code_inline" and state.src == text:
-            masked[start : state.pos] = re.sub(r"[^\r\n]", " ", text[start : state.pos])
-        return accepted
-
-    parser = markdown_it.MarkdownIt("commonmark")
-
-    parser.inline.ruler.at("backticks", record_code)
-    parser.inline.parse(text, parser, {}, [])
-    text = "".join(masked)
+    if "`" in text:
+        spans: list[tuple[int, int]] = []
+        _INLINE.inline.parse(text, _INLINE, {"text": text, "spans": spans}, [])
+        masked = list(text)
+        for start, stop in spans:
+            masked[start:stop] = re.sub(r"[^\r\n]", " ", text[start:stop])
+        text = "".join(masked)
     for pattern in (_COMMENT, re.compile(r"<[^>\n]+>")):
         text = pattern.sub(lambda m: re.sub(r"[^\r\n]", " ", m[0]), text)
     return text
@@ -102,7 +107,7 @@ def _inspect(text: str, *, sentences: bool, python_examples: bool = False) -> tu
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line))
-    tokens = markdown_it.MarkdownIt("commonmark").enable("table").parse(source)
+    tokens = _BLOCKS.parse(source)
     issues: list[_Issue] = []
     insertions: dict[int, str] = {}
     quote_depth = 0

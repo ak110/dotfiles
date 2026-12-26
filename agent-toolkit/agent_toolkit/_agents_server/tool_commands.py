@@ -100,10 +100,12 @@ def _load_arguments(args: argparse.Namespace, tool: str) -> dict[str, Any]:
             args.error_parser.error(
                 with_next_action(f"--prompt-fileをUTF-8で読めません: {error}", "UTF-8で保存した本文のファイルを指定する")
             )
+    written = _json_arguments(args)
+    if (broken := tool_arguments.check_text({**written, **given}, tool_arguments.OPERATIONS[tool])) is not None:
+        args.error_parser.error(broken)
     if tool == "start_submit":
         identifier = given.pop("request_id", None)
         given = {**({"request_id": identifier} if identifier else {}), **({"arguments": given} if given else {})}
-    written = _json_arguments(args)
     if not (merged := {**written, **given}):
         args.error_parser.error(with_next_action("引数がない", "`--help`で引数を確かめて指定する"))
     return merged

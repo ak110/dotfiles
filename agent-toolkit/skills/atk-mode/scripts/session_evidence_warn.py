@@ -738,7 +738,9 @@ def _codex_stop_warnings(
 
 
 def warning_count_main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="このホストで記録した警告・遮断を発行元と期間で集計する。")
+    parser = argparse.ArgumentParser(
+        prog="atk run-script warning-count", description="このホストで記録した警告・遮断を発行元と期間で集計する。"
+    )
     parser.add_argument("--source", action="append", required=True, help="発行元。複数回指定できる。")
     parser.add_argument("--since", required=True, help="開始日またはISO 8601日時。開始を含む。")
     parser.add_argument("--until", required=True, help="終了日（その日を含む）またはISO 8601日時（終了を含まない）。")

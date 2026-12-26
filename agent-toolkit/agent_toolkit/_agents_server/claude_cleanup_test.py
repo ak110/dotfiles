@@ -5,7 +5,7 @@ import contextlib
 import pathlib
 import subprocess
 import sys
-import time
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -66,13 +66,13 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
     disconnect_cancelled = asyncio.Event()
     loop = asyncio.get_running_loop()
     collect = claude._owned_runtime_processes
-    collection_delayed = False
+    collecting = asyncio.Event()
+    child_published = threading.Event()
 
     def observed_collect(root, known=(), **_kwargs):
-        nonlocal collection_delayed
-        if delay_collection and first_snapshot.is_set() and not collection_delayed:
-            collection_delayed = True
-            time.sleep(1)
+        if delay_collection and known:
+            loop.call_soon_threadsafe(collecting.set)
+            assert child_published.wait(15)
         targets = collect(root, known, **_kwargs)
         loop.call_soon_threadsafe(first_snapshot.set)
         published = helpers.read_published(child_pid)
@@ -82,12 +82,14 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
 
     monkeypatch.setattr(claude_stream, "_owned_runtime_processes", observed_collect)
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
-    monkeypatch.setattr(claude_runtime, "_DISCONNECT_TIMEOUT", 0.8)
+    monkeypatch.setattr(claude_runtime, "_DISCONNECT_TIMEOUT", 30.0)
     wait = asyncio.wait
 
     async def wait_after_preparation(tasks, *, timeout=None, **kwargs):
-        if timeout == 0.8:
+        if timeout == claude_runtime._DISCONNECT_TIMEOUT:
             await asyncio.wait_for(disconnect_prepared.wait(), 15)
+            if outcome == "timeout":
+                timeout = 0
         return await wait(tasks, timeout=timeout, **kwargs)
 
     monkeypatch.setattr(claude.asyncio, "wait", wait_after_preparation)
@@ -119,12 +121,15 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
             async def disconnect(self) -> None:
                 disconnect_entered.set()
                 await first_snapshot.wait()
+                if delay_collection:
+                    await collecting.wait()
                 assert process.stdin is not None
                 process.stdin.write(b"spawn\n")
                 process.stdin.flush()
                 while (published := helpers.read_published(child_pid)) is None:
                     await asyncio.sleep(0.005)
                 targets.append(psutil.Process(int(published)))
+                child_published.set()
                 await asyncio.wait_for(child_observed.wait(), 15)
                 process.stdin.write(b"exit\n")
                 process.stdin.flush()

@@ -43,6 +43,7 @@ from agent_toolkit._common import (
     registry_index,
     session_activity,
     session_review_storage,
+    session_state,
 )
 from agent_toolkit._common.next_action import for_error
 lazy from agent_toolkit._common import service_processes
@@ -831,8 +832,13 @@ def _sweep_locked(
     if daily:
         with contextlib.suppress(OSError):
             legacy_state.sweep_legacy_state(state_root)
-        if retry_trials is not None and trials is not None:
-            _save_sweep_time(state_root, now_ns)
+        if retry_trials is not None:
+            with contextlib.suppress(OSError):
+                session_state.sweep_stale_states(
+                    now=now_ns / _NANOSECONDS_PER_SECOND, protected_sessions=_finished.protected_state_sessions
+                )
+            if trials is not None:
+                _save_sweep_time(state_root, now_ns)
     still_failed = {path for path, _reason in failed}
     candidates = tuple(path for path in permission_candidates if path in still_failed)
     return SweepResult(deleted, failed, pressure, candidates, path_limited)
