@@ -33,6 +33,7 @@ from agent_toolkit._agents_server import (
     unsettled_children,
 )
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     agents_db,
@@ -41,6 +42,7 @@ from agent_toolkit._common import (
     connection_limit,
     delegated_session,
     delivery_class,
+    file_lock,
     runtime_environment,
     startup_features,
 )
@@ -735,7 +737,7 @@ def effort_target(target: str | None, environment: Mapping[str, str]) -> str | N
 
 
 async def change_effort(agent_id: str, direction: str, environment: Mapping[str, str]) -> dict[str, Any]:
-    def request() -> int | None:
+    def request() -> tuple[int, float]:
         with agents_db.connect() as connection:
             selected = agents_db.agent(connection, agent_id)
             if selected is None:
@@ -747,27 +749,43 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
             ended = selected["state"] == "done"
             root = _own_root() if ended else None
             withheld = _resupplied(selected, environment)
-            body = {"direction": direction, "actor": caller, "deadline": time.time() + EFFORT_SECONDS}
-            message_id = agents_db.post(
-                connection,
-                agent_id,
-                "effort",
-                body,
-                plugin_root=root,
-                steward_delay=DIRECT_SECONDS if ended else None,
-            )
-        if root is not None and message_id is not None:
+            # 旧ランナーは本文の期限だけを読む。保存後の期限をDBへ追記すると再び書き込み待ちが入る。 pyfltr: allow-comment(判断の理由)
+            body = {
+                "direction": direction,
+                "actor": caller,
+                "deadline": time.time() + EFFORT_SECONDS,
+                "deadline_file": str(path),
+            }
+            with path.open("xb") as handle:
+                file_lock.acquire_lock(handle)
+                message_id = agents_db.post(
+                    connection,
+                    agent_id,
+                    "effort",
+                    body,
+                    plugin_root=root,
+                    steward_delay=DIRECT_SECONDS if ended else None,
+                )
+                if message_id is None:
+                    raise _closed(agent_id)
+                deadline = time.time() + EFFORT_SECONDS
+                handle.write(str(deadline).encode("ascii"))
+        if root is not None:
             _spawn_directly(agent_id, root, withheld)
-        return message_id
+        return message_id, deadline
 
-    if (message_id := await asyncio.to_thread(request)) is None:
-        raise _closed(agent_id)
+    area = await asyncio.to_thread(managed_temp.create_managed_temp, "effort")
+    path = area / "deadline"
     try:
-        response = await _response(message_id, EFFORT_SECONDS)
-    except TimeoutError:
-        refusal = {"error": {"type": "Expired", "message": "段の変更を頼んだ側の待つ時間が過ぎた"}}
-        await asyncio.to_thread(_answer, message_id, refusal)
-        raise
+        message_id, deadline = await asyncio.to_thread(request)
+        try:
+            response = await _response(message_id, deadline - time.time())
+        except TimeoutError:
+            refusal = {"error": {"type": "Expired", "message": "段の変更を頼んだ側の待つ時間が過ぎた"}}
+            await asyncio.to_thread(_answer, message_id, refusal)
+            raise
+    finally:
+        await asyncio.to_thread(managed_temp.cleanup_managed_temp, area)
     if (error := response.get("error")) is not None:
         return {"session_id": agent_id, "error": error["message"], "next_action": "`atk agents show`で対象と現在値を確かめる"}
     return {"session_id": agent_id, **response}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import sqlite3
@@ -447,6 +448,16 @@ def seat(session_id: str, state_root: pathlib.Path | None = None) -> str | None:
         return None if selected is None else selected["id"]
 
 
+def seated_conversations(state_root: pathlib.Path | None = None) -> frozenset[str]:
+    if not exists(state_root):
+        return frozenset()
+    with connect(state_root) as connection:
+        rows = connection.execute(
+            "SELECT conv_id FROM agents WHERE conv_id IS NOT NULL UNION SELECT conv_id FROM conversations"
+        )
+        return frozenset(row["conv_id"] for row in rows)
+
+
 def same_worker(session_id: str, state_root: pathlib.Path | None = None) -> frozenset[str]:
     if (agent_id := seat(session_id, state_root)) is None:
         return frozenset({session_id})
@@ -579,6 +590,27 @@ def working_environment(launcher: str, name: str, state_root: pathlib.Path | Non
             )
             if row["value"] and working(connection, row)
         ]
+
+
+def working_spans(
+    launcher: str, name: str, value: str, now: float, state_root: pathlib.Path | None = None
+) -> list[tuple[float, float]]:
+    if not exists(state_root):
+        return []
+    with connect(state_root) as connection:
+        rows = connection.execute(
+            """SELECT created_at, state, json_extract(row, '$.finalized_at') AS ended FROM agents
+               WHERE launcher=? AND json_extract(caller, ?)=?""",
+            (launcher, f"$.environment.{name}", value),
+        ).fetchall()
+    return [
+        (
+            datetime.datetime.fromisoformat(row["created_at"]).timestamp(),
+            now if row["state"] == "active" else datetime.datetime.fromisoformat(row["ended"]).timestamp(),
+        )
+        for row in rows
+        if row["state"] == "active" or row["ended"]
+    ]
 
 
 def launch_text(

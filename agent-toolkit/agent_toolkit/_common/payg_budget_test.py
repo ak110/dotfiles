@@ -5,12 +5,14 @@ import datetime
 import json
 import os
 import pathlib
+import time
 import types
 import typing
 
 import pytest
 
 from agent_toolkit._common import (
+    agy_usage_models,
     payg_budget,
     payg_ledgers,
     payg_spending,
@@ -229,7 +231,9 @@ def _gemini_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, rec
         "payg_record_paths",
         lambda _engine: [(name, tmp_path / f"{name}.jsonl") for name in records],
     )
-    monkeypatch.setattr(payg_budget.payg_ledgers, "read_record", lambda path: (records[path.stem], True))
+    monkeypatch.setattr(payg_ledgers.state_paths, "state_dir", lambda: tmp_path / "state")
+    for name, entries in records.items():
+        (tmp_path / f"{name}.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
 
 
 _RESPONSE = {
@@ -266,32 +270,48 @@ def test_gemini_models_returns_the_candidate_name_for_a_record_with_effort(
     assert payg_budget.gemini_models() == (frozenset(), "agyの記録に、使用量か単価を読めない応答があります。")
 
 
-def test_gemini_models_rereads_only_changed_files(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    record = tmp_path / "priced.jsonl"
-    record.write_text(json.dumps(_RESPONSE) + "\n", encoding="utf-8")
-    monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("priced", record)])
-    monkeypatch.setattr(payg_budget, "_unchanged_files", {})
+def _settle(record: pathlib.Path, seconds_ago: float) -> None:
+    moment = time.time() - seconds_ago
+    os.utime(record, (moment, moment))
+
+
+def test_gemini_models_rereads_only_changed_files_even_after_restart(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    _gemini_records(monkeypatch, tmp_path, {"priced": [_RESPONSE], "broken": [{**_RESPONSE, "usage": {}}]})
+    for name in ("priced", "broken"):
+        _settle(tmp_path / f"{name}.jsonl", 60)
+    expected = (frozenset({"gemini-4-neon"}), "")
+    assert payg_budget.gemini_models() == expected
+
     read: list[str] = []
-    read_record = payg_budget.payg_ledgers.read_record
+    read_record = agy_usage_models.read_record
+    monkeypatch.setattr(agy_usage_models, "read_record", lambda path: read.append(path.stem) or read_record(path))
+    assert payg_budget.gemini_models() == expected
+    assert read == [], "残した結果を使わず、変わらない記録を読み直した"
 
-    def counting_record(path: pathlib.Path) -> tuple[list[dict], bool]:
-        read.append(path.stem)
-        return read_record(path)
+    with monkeypatch.context() as unpriced:
+        unpriced.setattr(payg_ledgers.model_pricing, "MODEL_PRICES", {"gemini-helium": {}})
+        assert payg_budget.gemini_models()[0] == frozenset(), "残した結果にも、今の単価の表を当てる"
+    assert read == []
 
-    monkeypatch.setattr(payg_budget.payg_ledgers, "read_record", counting_record)
-    assert payg_budget.gemini_models() == payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
-    assert read == ["priced"]
-
-    with record.open("a", encoding="utf-8") as handle:
+    with (tmp_path / "priced.jsonl").open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({**_RESPONSE, "usage": {}}) + "\n")
     assert payg_budget.gemini_models()[1] == "agyの記録に、使用量か単価を読めない応答があります。"
-    assert read == ["priced"] * 2
+    assert read == ["priced"]
+
+
+def test_only_the_parsing_modules_decide_whether_the_kept_result_is_used() -> None:
+    source = pathlib.Path(agy_usage_models.__file__).read_text(encoding="utf-8")
+    assert [line for line in source.splitlines() if "agent_toolkit" in line] == [
+        "from agent_toolkit._common import agy_records, record_rows"
+    ]
 
 
 def test_a_record_that_failed_to_open_once_is_read_again(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "ended.json"
-    path.write_text(json.dumps(_RESPONSE) + "\n", encoding="utf-8")
-    monkeypatch.setattr(payg_budget, "_unchanged_files", {})
+    _gemini_records(monkeypatch, tmp_path, {"ended": [_RESPONSE]})
+    path = tmp_path / "ended.jsonl"
+    _settle(path, 60)
     opened: list[pathlib.Path] = []
     real_open = pathlib.Path.open
 
@@ -303,8 +323,8 @@ def test_a_record_that_failed_to_open_once_is_read_again(monkeypatch: pytest.Mon
         return real_open(self, *args, **kwargs)
 
     monkeypatch.setattr(pathlib.Path, "open", failing_once)
-    read_models = [payg_budget._read_unless_unchanged(path, lambda: payg_budget._gemini_record_models(path)) for _ in range(3)]
-    assert read_models == [set(), {"gemini-4-neon"}, {"gemini-4-neon"}]
+    models = [payg_budget.gemini_models()[0] for _ in range(3)]
+    assert models == [frozenset(), {"gemini-4-neon"}, {"gemini-4-neon"}]
     assert len(opened) == 2
 
 
@@ -312,7 +332,7 @@ def test_a_payg_session_that_ended_without_usage_is_noticed(monkeypatch: pytest.
     record = tmp_path / "priced.jsonl"
     record.write_text(json.dumps(_RESPONSE) + "\n", encoding="utf-8")
     monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("priced", record)])
-    monkeypatch.setattr(payg_budget, "_unchanged_files", {})
+    monkeypatch.setattr(payg_ledgers.state_paths, "state_dir", lambda: tmp_path / "state")
     spending = payg_spending.Spending(tmp_path / "wallet", "host-a")
     monkeypatch.setattr(payg_spending, "_default", spending)
     monkeypatch.setattr(spending, "estimate_usd", lambda *_: 1.0)

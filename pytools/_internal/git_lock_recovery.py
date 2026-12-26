@@ -21,6 +21,5 @@ def run_git_with_lock_recovery(
         return common.run_subprocess(cmd, tag=tag, timeout=timeout)
     if recovery.diagnosis is None:
         return result
-    guidance = "所有者が終了していることを確かめ、ロックを削除してから再実行してください。"
-    stderr = f"{result.stderr}\n{recovery.diagnosis.text(guidance)}"
+    stderr = f"{result.stderr}\n{recovery.diagnosis.text()}"
     return subprocess.CompletedProcess(cmd, result.returncode, result.stdout, stderr)

@@ -642,8 +642,14 @@ async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatc
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stage", ["SSH接続の準備", "非昇格の設定取得"])
-async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, stage):
+@pytest.mark.parametrize(
+    ("stage", "logged"),
+    [
+        ("SSH接続の準備", "SSH先に接続できません ← TimeoutExpired: 5.0秒"),
+        ("非昇格の設定取得", "非昇格の設定取得が時間内に"),
+    ],
+)
+async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, stage, logged):
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
@@ -660,7 +666,7 @@ async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, 
         monkeypatch.setattr(config_access, "run_unelevated", lambda *_args: failure)
     await observations.refresh("settings", "host", sample)
     assert sample.error is not None
-    assert f"{stage}で時間切れ" in caplog.text and "private-input" not in caplog.text
+    assert logged in caplog.text and "private-input" not in caplog.text
 
 
 @pytest.mark.asyncio

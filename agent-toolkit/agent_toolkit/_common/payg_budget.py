@@ -3,16 +3,13 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import math
-import pathlib
 import threading
 import time
-from collections.abc import Callable
 from time import monotonic
-from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
+from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import (
-    derived_index,
     model_pricing,
     payg_ledgers,
     payg_spending,
@@ -274,32 +271,6 @@ UNREADABLE_GEMINI_RESPONSE = "agyの記録に、使用量か単価を読めな�
 NO_GEMINI_RECORD = "agyの記録から単価のあるモデルの使用量を確認できません。"
 
 
-_unchanged_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
-
-
-def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bool]]) -> T:
-    """開けなかった結果を残すと、ファイルが変わらない限り誤った使用額が続くため、次の照会で読み直す。
-    `atk serve`の設定画面は30秒ごとに使用額と`gemini_models`を照会するため、変わらない全件の読み直しが常時の
-    負荷になる。 pyfltr: allow-comment(判断の理由)
-    """
-    try:
-        stamp = derived_index.identity(path.stat())
-    except OSError:
-        return read()[0]
-    kept = _unchanged_files.get(path)
-    if kept is not None and kept[0] == stamp:
-        return kept[1]
-    value, opened = read()
-    if opened:
-        _unchanged_files[path] = (stamp, value)
-    return value
-
-
-def _gemini_record_models(path: pathlib.Path) -> tuple[set[str] | None, bool]:
-    entries, complete = payg_ledgers.read_record(path)
-    return payg_ledgers.gemini_usage_models(entries if complete else []), complete or bool(entries)
-
-
 def gemini_models() -> tuple[frozenset[str], str]:
     if not any(name.startswith("gemini-") for name in model_pricing.MODEL_PRICES):
         return frozenset(), "Geminiのモデル単価がないため従量課金を使えません。"
@@ -307,13 +278,13 @@ def gemini_models() -> tuple[frozenset[str], str]:
     recorded: set[str] = set()
     unreadable = False
     try:
-        for session_id, path in session_record_paths.payg_record_paths("gemini"):
-            models = _read_unless_unchanged(path, lambda path=path: _gemini_record_models(path))
+        sessions = {path: session_id for session_id, path in session_record_paths.payg_record_paths("gemini")}
+        for path, models in payg_ledgers.gemini_record_models(list(sessions)).items():
             if models is None:
                 unreadable = True
             elif models:
                 measured.update(models)
-                recorded.add(session_id)
+                recorded.add(sessions[path])
         if payg_spending.default().ended_sessions("gemini") - recorded:
             return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
     except OSError, ValueError:

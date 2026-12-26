@@ -59,6 +59,7 @@ from agent_toolkit._common.agents_db_reads import (
     runnable,
     same_worker,
     seat,
+    seated_conversations,
     sent,
     stop_requested,
     unread_kinds,
@@ -67,6 +68,7 @@ from agent_toolkit._common.agents_db_reads import (
     with_conversations,
     working,
     working_environment,
+    working_spans,
 )
 from agent_toolkit._common.agents_db_storage import (
     RETENTION,
@@ -164,6 +166,7 @@ __all__ = [
     "runnable",
     "same_worker",
     "seat",
+    "seated_conversations",
     "sent",
     "set_setting",
     "setting",
@@ -181,6 +184,7 @@ __all__ = [
     "unsettled",
     "unsettled_children",
     "working_environment",
+    "working_spans",
     "untake",
     "update",
     "with_conversations",

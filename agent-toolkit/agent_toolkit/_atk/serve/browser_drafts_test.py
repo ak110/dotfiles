@@ -1,6 +1,7 @@
 import asyncio
 import json
 import pathlib
+import re
 import typing
 
 import playwright.async_api
@@ -17,7 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _open_detail_more_if_needed, _restore_draft
 from agent_toolkit._testing.serve_layout_guard import GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
@@ -643,3 +644,37 @@ async def test_settings_explain_a_proxy_error(screen_harness: _ScreenHarness) ->
     await page.reload()
     await _expect(page.locator("#update-status")).to_contain_text("設定を取得できません。")
     await _expect(page.locator("body")).not_to_contain_text("Unexpected token")
+
+
+@pytest.mark.cpu_limit(2.0, reason="新規追加と詳細の編集で、本物のファイル選択の取り消しを実ブラウザーで起こす。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_cancelling_the_file_picker_keeps_the_dialog_and_the_draft(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    _entry_path(browser_harness.root, "target.md").write_text(_AWI, encoding="utf-8")
+    cdp = await page.context.new_cdp_session(page)
+    await page.goto(browser_harness.base_url + "/")
+    for opener, dialog, field, picker in (
+        (page.get_by_role("button", name="新規追加"), "#create-dialog", "#create-content", "#create-attachment-input"),
+        (page.locator("#edit-button"), "#detail-dialog", "#edit-content", "#edit-attachment-input"),
+    ):
+        shown = page.locator(dialog)
+        if dialog == "#detail-dialog":
+            await page.locator("#entry-list .entry-row", has_text="target.md").click()
+            await _open_detail_more_if_needed(page, "#edit-button")
+        await opener.click()
+        await shown.locator(field).fill("書きかけ ")
+        await shown.locator(picker).set_input_files({"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"})
+        await _expect(shown.locator(field)).to_have_value(re.compile("書きかけ .*attachment:note.txt"))
+        await cdp.send("Page.setInterceptFileChooserDialog", {"enabled": True, "cancel": True})
+        assert await shown.locator(picker).evaluate(
+            """input => new Promise(resolve => {
+              input.addEventListener('cancel', event => setTimeout(() => resolve(event.isTrusted)), {once: true});
+              input.click();
+            })"""
+        )
+        await cdp.send("Page.setInterceptFileChooserDialog", {"enabled": False})
+        await _expect(shown).to_be_visible()
+        await _expect(shown.locator(field)).to_have_value(re.compile("書きかけ .*attachment:note.txt"))
+        await _expect(shown.locator(".attachment-name")).to_have_text(["note.txt"])
+        await shown.locator(field).press("Escape")
+        await _expect(shown).to_be_hidden()

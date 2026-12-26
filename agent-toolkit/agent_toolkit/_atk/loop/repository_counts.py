@@ -56,31 +56,35 @@ def _counts(rows: list[dict[str, Any]], repo: str, branch: str | None) -> dict[s
     )
 
 
+def read(notes: pathlib.Path, scan: Scan, now: float) -> list[Repository]:
+    entries, warnings = scan()
+    if warnings:
+        raise ValueError(f"件数を読めない: {warnings[0]['path']}: {warnings[0]['reason']}")
+    registry = branches.registry()
+    observed = queue_progress.observe(notes, entries, registry, now=datetime.datetime.fromtimestamp(now, tz=datetime.UTC))
+    queue = snapshot.scan_queue(notes, now, entries, lane_rows=lane_presence.resources()[0], observed=observed)
+    if queue is None or queue["repositories"] is None:
+        raise ValueError("件数を読めない: リポジトリの設定かキューを読めない")
+    targets = {item.key: item for item in config_settings.resolve_configured_repositories()}
+    names = config_settings.repository_choices()[1]
+    listed = _active_rows(observed, entries, registry)
+    return [
+        {
+            "name": row["name"],
+            "summary": row["summary"],
+            "repo": (target := targets[row["target"]]).repo_id,
+            "branch": target.branch,
+            "short_name": names.get(target.repo_id),
+            "counts": _counts(listed, target.repo_id, target.branch),
+            "lanes": row["lanes"],
+        }
+        for row in queue["repositories"]
+    ]
+
+
 def repositories(notes: pathlib.Path, scan: Scan, now: float) -> list[Repository] | None:
     try:
-        entries, warnings = scan()
-        if warnings:
-            return None
-        registry = branches.registry()
-        observed = queue_progress.observe(notes, entries, registry, now=datetime.datetime.fromtimestamp(now, tz=datetime.UTC))
-        queue = snapshot.scan_queue(notes, now, entries, lane_rows=lane_presence.resources()[0], observed=observed)
-        if queue is None or queue["repositories"] is None:
-            return None
-        targets = {item.key: item for item in config_settings.resolve_configured_repositories()}
-        names = config_settings.repository_choices()[1]
-        listed = _active_rows(observed, entries, registry)
-        return [
-            {
-                "name": row["name"],
-                "summary": row["summary"],
-                "repo": (target := targets[row["target"]]).repo_id,
-                "branch": target.branch,
-                "short_name": names.get(target.repo_id),
-                "counts": _counts(listed, target.repo_id, target.branch),
-                "lanes": row["lanes"],
-            }
-            for row in queue["repositories"]
-        ]
+        return read(notes, scan, now)
     except OSError, ValueError, KeyError, TypeError:
         logger.warning("process_loop_repositories_unavailable", exc_info=True)
         return None

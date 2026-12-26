@@ -607,8 +607,10 @@ def _behind_proxy(inner: Any, base_path: str) -> Any:
 async def _start_transport(context: playwright.async_api.BrowserContext, port: int, base_path: str) -> None:
     """初回だけ出る読み込み用のページで、試験の操作が始まらないようにする。 pyfltr: allow-comment(判断の理由)"""
     page = await context.new_page()
-    await page.goto(f"http://127.0.0.1:{port}{base_path}/agents")
-    await page.wait_for_function("() => document.title !== '読み込み中' && navigator.serviceWorker.controller !== null")
+    await page.goto(f"http://127.0.0.1:{port}{base_path}/favicon.svg")
+    await page.wait_for_function(
+        "() => document.contentType === 'image/svg+xml' && navigator.serviceWorker.controller !== null"
+    )
     await page.close()
 
 

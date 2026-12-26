@@ -144,15 +144,19 @@ def fonts_root() -> pathlib.Path:
     )
 
 
-@pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
-async def _shared_serve_browser_fixture() -> Any:
+def _launch_options() -> dict[str, Any]:
     launch: dict[str, Any] = {"ignore_default_args": ["--hide-scrollbars"]}
     if sys.platform.startswith("linux"):
         fonts = fonts_root()
         browser_fonts.ensure(fonts)
         launch["env"] = browser_fonts.chromium_environment(fonts)
+    return launch
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
+async def _shared_serve_browser_fixture() -> Any:
     async with playwright.async_api.async_playwright() as instance:
-        browser = await instance.chromium.launch(**launch)
+        browser = await instance.chromium.launch(**_launch_options())
         try:
             yield browser
         finally:
@@ -163,7 +167,7 @@ async def _shared_serve_browser_fixture() -> Any:
 async def _shared_notification_browser_fixture() -> AsyncGenerator[playwright.async_api.Browser]:
     # 通知の権限はChromium Headless Shellでは常にdeniedになる。 pyfltr: allow-comment(外部制約)
     async with playwright.async_api.async_playwright() as instance:
-        browser = await instance.chromium.launch(channel="chromium")
+        browser = await instance.chromium.launch(channel="chromium", **_launch_options())
         try:
             yield browser
         finally:
