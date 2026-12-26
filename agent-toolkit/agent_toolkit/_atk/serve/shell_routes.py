@@ -8,7 +8,6 @@ import subprocess
 import typing
 
 import filelock
-import pytilpack.quart
 import pytilpack.sse
 import quart
 
@@ -114,7 +113,6 @@ def register_error_handlers(app: quart.Quart) -> None:
         if (
             quart.request.method in {"POST", "PUT"}
             and quart.request.path.startswith("/api/entries")
-            and mutation != "commit"
             and isinstance(command, list)
             and len(command) > 1
             and command[0] == "git"
@@ -232,19 +230,6 @@ def register_shell_routes(app: quart.Quart) -> None:
             content_type="image/svg+xml; charset=utf-8",
             headers={"Cache-Control": "public, max-age=3600"},
         )
-
-    def png_response(content: bytes) -> quart.Response:
-        response = quart.Response(content, content_type="image/png")
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return response
-
-    @app.get("/static/icon-192.png")
-    async def icon_192() -> quart.Response:
-        return png_response(assets.ICON_192_PNG)
-
-    @app.get("/static/icon-512.png")
-    async def icon_512() -> quart.Response:
-        return png_response(assets.ICON_512_PNG)
 
 
 def no_store(body: str | bytes, content_type: str, *, status: int = 200) -> quart.Response:

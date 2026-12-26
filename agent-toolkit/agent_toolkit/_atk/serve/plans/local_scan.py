@@ -144,11 +144,6 @@ def scan_files(
     return collected, warning
 
 
-def list_files(root: pathlib.Path, host: str, source_id: str = "") -> list[FileEntry]:
-    entries, _ = scan_files(root, host, source_id)
-    return entries
-
-
 def search_files(root: pathlib.Path, query: str, source_id: str = "", *, stop: threading.Event | None = None) -> set[str]:
     return _viewer_files.search_root(root, query, source_id, check_stop=lambda: _atk_serve_remote.raise_if_stopping(stop))
 

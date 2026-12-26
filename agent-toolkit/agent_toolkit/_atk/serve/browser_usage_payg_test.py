@@ -289,7 +289,6 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     healthy = True
     await press_usage_refresh(page)
     await expect(message).to_be_empty()
-    assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
 
 
 @routed_responses
@@ -327,8 +326,6 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
         await expect(section).to_contain_text(re.compile(r"USD\s+8"))
         await expect(section).not_to_contain_text("の値を表示しています。")
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
-        for path in ("/api/usage/payg-budget", "/api/usage/exchange-rate"):
-            assert sum(url.endswith(path) for url in screen_harness.requests) <= 1, "裏の準備の1回だけで、切替では取得しない"
     finally:
         release.set()
 
@@ -452,9 +449,9 @@ async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
-    response = await page.request.get(screen_harness.base_url + "/api/usage/payg-budget")
+    response = await page.request.get(screen_harness.base_url + "/api/usage")
     assert response.status == 200
-    payload = await response.json()
+    payload = (await response.json())["payg_snapshot"]["budgets"]
     assert payload["claude"]["used_usd"] == 0.0
     assert payload["claude"]["usage_state"] == "zero"
 
@@ -493,6 +490,6 @@ async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     payg_spending.default().open(status, launch="s", turn="1", model="opus", role="delegate", session_id="no-record")
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     await screen_harness.prepare_values()
-    broken_response = await page.request.get(screen_harness.base_url + "/api/usage/payg-budget")
-    broken_payload = await broken_response.json()
+    broken_response = await page.request.get(screen_harness.base_url + "/api/usage")
+    broken_payload = (await broken_response.json())["payg_snapshot"]["budgets"]
     assert broken_payload["claude"]["usage_state"] == "unknown"

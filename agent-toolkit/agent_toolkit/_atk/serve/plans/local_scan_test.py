@@ -29,9 +29,9 @@ def test_first_observed_time_is_kept_across_updates(tmp_path: pathlib.Path, inde
     root.mkdir()
     path = _plan(root, "plan.md", mtime=1_000.0)
 
-    first = plans_local_scan.list_files(root, "local-host")[0]
+    first = plans_local_scan.scan_files(root, "local-host")[0][0]
     os.utime(path, (9_000.0, 9_000.0))
-    second = plans_local_scan.list_files(root, "local-host")[0]
+    second = plans_local_scan.scan_files(root, "local-host")[0][0]
 
     assert first.ctime_epoch == 1_000.0
     assert second.ctime_epoch == 1_000.0
@@ -46,7 +46,7 @@ def test_migrates_matching_legacy_entry(tmp_path: pathlib.Path, index_path: path
     legacy = _legacy_cache_path(index_path, "local-host", "plan.md")
     _write_legacy_cache(legacy, "local-host", "plan.md", 500.0)
 
-    entry = plans_local_scan.list_files(root, "local-host")[0]
+    entry = plans_local_scan.scan_files(root, "local-host")[0][0]
 
     assert entry.ctime_epoch == 500.0
     assert not legacy.exists()

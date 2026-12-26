@@ -79,7 +79,6 @@ async def test_wi_mutation_logs_operation_without_body(
             "/api/entries/answer",
             {"filename": "question.md", "state": "inbox", "answer": "その対応で問題無い", "expected_content": _REBASE_UWI},
         ),
-        ("post", "/api/entries/commit", {}),
         ("post", "/api/sync", None),
         ("post", "/api/entries/start-processing", {"filenames": ["entry.md"]}),
         ("post", "/api/entries/return-to-inbox", {"filenames": ["working.md"]}),
@@ -158,33 +157,6 @@ async def test_mutation_waits_for_sync_lock(
 
     assert response.status_code == 200
     assert "変更後の本文" in _fixed_path(notes, "entry.md").read_text(encoding="utf-8")
-
-
-@pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.cpu_limit(
-    1.25,
-    reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.737秒。"),
-)
-@pytest.mark.asyncio
-async def test_commit_api_keeps_changed_boolean(
-    tmp_path: pathlib.Path,
-    make_clean_repo: typing.Callable[..., pathlib.Path],
-) -> None:
-    notes = make_clean_repo(tmp_path, "notes")
-    setup = notes / "setup.txt"
-    setup.write_text("初期状態\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(notes), "add", setup.name], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(notes), "commit", "-m", "local setup"], check=True, capture_output=True)
-    client = _serve_app(notes).test_client()
-    empty = await client.post("/api/entries/commit", json={})
-    assert empty.status_code == 200
-    assert await empty.get_json() == {"changed": False}
-    setup.write_text("外部編集\n", encoding="utf-8")
-    changed = await client.post("/api/entries/commit", json={})
-    assert changed.status_code == 200
-    assert await changed.get_json() == {"changed": True}
-    repeated = await client.post("/api/entries/commit", json={})
-    assert await repeated.get_json() == {"changed": False}
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

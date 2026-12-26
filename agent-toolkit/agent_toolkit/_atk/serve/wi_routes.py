@@ -260,10 +260,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
     async def wi_reference_names() -> quart.Response:
         return quart.jsonify(names=await workers.run(ops.reference_names))
 
-    @app.get("/api/uwi-closing-notices")
-    async def uwi_closing_notices() -> quart.Response:
-        return quart.jsonify(entries=[])
-
     @app.get("/api/uwi-notices")
     async def uwi_notices() -> quart.Response:
         entries, warnings = await workers.run(ops.notification_entries)
@@ -686,11 +682,6 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
     for action, allowed in transition_specs.items():
         endpoint = action.replace("-", "_")
         app.add_url_rule(f"/api/entries/{action}", endpoint, make_transition_handler(action, allowed), methods=["POST"])
-
-    @app.post("/api/entries/commit")
-    async def commit_entries() -> quart.Response:
-        _json_object(await _request_json(), allowed=set())
-        return quart.jsonify(changed=await workers.run(ops.commit))
 
 
 def register_wi_routes(

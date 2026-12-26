@@ -5,7 +5,6 @@ import typing
 
 import pytilpack.quart
 import pytilpack.secrets
-import pytilpack.sse
 import quart
 import quart.json.provider
 

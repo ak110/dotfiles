@@ -76,8 +76,8 @@ async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pyte
     store.sources = {"usage": store.sources["usage"]}
     await app.startup()
     await read.started.wait()
-    response = await app.test_client().post("/api/usage/remote", json={"host": _HOST, "force": False})
-    assert (await response.get_json())["pending"]
+    response = await app.test_client().get("/api/usage")
+    assert (await response.get_json())["remote_usage"][_HOST] == {"pending": True}
 
 
 async def _start_local_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:

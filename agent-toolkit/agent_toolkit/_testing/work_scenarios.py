@@ -327,7 +327,6 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     screens = (
         "/api/settings",
         "/api/usage",
-        "/api/usage/payg-budget",
         "/api/agents/list",
         "/api/process-loop/status",
         "/api/entries",
