@@ -1,7 +1,9 @@
+import contextlib
+import contextvars
 import logging
 import subprocess
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
 from types import ModuleType
 
 from agent_toolkit._common import network_failures
@@ -33,6 +35,21 @@ def is_transient_error(error: Exception) -> bool:
     return network_failures.is_transient_exception(error) or (
         not isinstance(error, subprocess.CalledProcessError) and network_failures.is_transient_process_failure(1, str(error))
     )
+
+
+_in_background: contextvars.ContextVar[bool] = contextvars.ContextVar("retry_in_background", default=False)
+
+
+@contextlib.contextmanager
+def background_reads() -> Generator[None]:
+    """繰り返す取得では、つながらない間に再試行の行がログを埋めるため、途中の再試行をDEBUGで書く。
+    pyfltr: allow-comment(判断の理由)
+    """
+    token = _in_background.set(True)
+    try:
+        yield
+    finally:
+        _in_background.reset(token)
 
 
 class _RetryFailure(Exception):
@@ -81,7 +98,7 @@ class _Schedule:
             diagnostic = diagnostic.decode("utf-8", errors="replace")
         summary = diagnostic_excerpt(diagnostic or str(error.original), prefix_chars=240, collapse_whitespace=True)
         self.logger.log(
-            self.loglevel,
+            logging.DEBUG if _in_background.get() else self.loglevel,
             "通信を再試行する（%d/%d回、待ち最大%.1f秒）: %s",
             self.count,
             self.max_retries,

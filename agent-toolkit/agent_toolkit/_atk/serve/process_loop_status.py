@@ -88,7 +88,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             else await read_thread.run(repository_counts.read, operations.private_notes, operations.scan_entries, clock())
         )
         if rows is None or any("counts" not in row for row in rows):
-            raise ValueError("件数を読めない")
+            raise OSError("件数を読めない: 相手のatkが件数を返さない。相手のatkを更新する")
         return {"repositories": rows}
 
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)

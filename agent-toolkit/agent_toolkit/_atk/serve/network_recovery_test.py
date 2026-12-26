@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import json
 import re
 import subprocess
@@ -216,6 +217,39 @@ async def test_agents_list_reports_and_recovers_from_a_remote_failure(tmp_path, 
     await store.refresh("agents-list", "peer", sample)
     assert (await client.get(url)).status_code == 200
     assert caplog.text.count("取得が回復しました") == 2
+
+
+@pytest.mark.asyncio
+async def test_background_read_logs_a_remote_defect_or_an_unreachable_host_once(tmp_path, monkeypatch, caplog):
+    failure = {"read_failure": 500, "read_failure_kind": "unknown", "error": "RuntimeError: 模擬原因"}
+    outcomes: list[object] = [json.dumps(failure)] * 3
+
+    async def run(*_args, **_kwargs):
+        if isinstance(outcome := outcomes.pop(0), Exception):
+            raise outcome
+        return outcome
+
+    retry = network_retry.retry_call_async
+    monkeypatch.setattr(network_retry, "retry_call_async", functools.partial(retry, initial_delay=0.001))
+    monkeypatch.setattr(remote, "run_remote_helper", run)
+    state = sessions_models.SessionsState()
+    context = sessions_models.SessionsContext("local", tmp_path, tmp_path, ("peer",), sessions_remote.default_ssh_runner, state)
+    app = quart.Quart(__name__)
+    agent_routes.register_agent_routes(app, context, None)
+    store = retained.for_app(app)
+    sample = retained.Sample()
+    caplog.set_level("INFO")
+    for _ in range(3):
+        await store.refresh("agents-list", "peer", sample)
+    [message] = [record.getMessage() for record in caplog.records]
+    assert "kind=agents-list host=peer: RuntimeError: 模擬原因" in message and "raise_read_failure" not in message
+
+    caplog.clear()
+    outcomes.extend(remote.RemoteHelperError(255, b"ssh: connect: Connection timed out") for _ in range(9))
+    for _ in range(3):
+        await store.refresh("agents-list", "peer", sample)
+    [message] = [record.getMessage() for record in caplog.records]
+    assert "Connection timed out" in message and not outcomes
 
 
 @pytest.mark.parametrize("path", ["/api/sessions/list", "/api/sessions/detail?host=peer&engine=codex&path=/fake.jsonl"])

@@ -192,4 +192,6 @@ def _collect(at: float | None, previous: object) -> dict[str, typing.Any]:
     data = json.loads(result.stdout)
     if not isinstance(data, dict):
         raise ValueError("atk wi process-loop status --jsonの出力がオブジェクトではない")
+    if at is None and data.get("repositories") is None:
+        raise OSError(f"atk wi process-loop status --jsonが件数を読めない: {result.stderr.strip()[-500:]}")
     return data

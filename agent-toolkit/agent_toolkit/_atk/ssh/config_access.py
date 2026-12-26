@@ -269,7 +269,9 @@ class ReadOnlyUnsupported(Exception):
 def is_posix_host(host: str) -> bool:
     platform = run_posix(host, "uname -s")
     if platform.returncode == 255:
-        raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
+        raise WebInputError(
+            "SSH先に接続できません", next_action="接続先とSSHの接続を確認する"
+        ) from subprocess.CalledProcessError(platform.returncode, platform.args, stderr=platform.stderr)
     return platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}
 
 
@@ -323,7 +325,7 @@ def remote_snapshot(
     if read_only:
         capability = runner(host, "atk config snapshot --help", None)
         if capability.returncode == 2 or (capability.returncode == 0 and b"--read-only" not in capability.stdout):
-            raise ReadOnlyUnsupported
+            raise ReadOnlyUnsupported from ValueError("SSH先のatkが`--read-only`に対応していません")
         raise ValueError(f"SSH先の読み取り専用の設定取得に失敗しました。{failure_reason(result)}")
     legacy = runner(host, "atk config show", None)
     if legacy.returncode != 0:

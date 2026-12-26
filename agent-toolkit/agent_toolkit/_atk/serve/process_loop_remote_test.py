@@ -638,6 +638,15 @@ def test_remote_repositories_are_the_current_ones(monkeypatch: pytest.MonkeyPatc
     assert process_loop_remote.payload(process_loop_remote.REPOSITORIES, args) == {"repositories": [{"name": "repo"}]}
     assert commands == [["/bin/atk", "wi", "process-loop", "status", "--json", "--local"]]
 
+    def unreadable(_command: list[str], **_kwargs: object) -> object:
+        return types.SimpleNamespace(
+            returncode=0, stdout='{"repositories": null}', stderr="ValueError: 件数を読めない: broken.md"
+        )
+
+    monkeypatch.setattr(process_loop_remote, "run_with_timeout", unreadable)
+    with pytest.raises(OSError, match="broken.md"):
+        process_loop_remote.payload(process_loop_remote.REPOSITORIES, args)
+
 
 @pytest.mark.usefixtures("no_repository_counts")
 @pytest.mark.asyncio

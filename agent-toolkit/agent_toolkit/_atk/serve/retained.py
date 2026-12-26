@@ -8,13 +8,14 @@ import logging
 import re
 import subprocess
 import traceback
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import quart
 
 from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC, SHOWN_FAILURES
 from agent_toolkit._atk.ssh import remote
+from agent_toolkit._common import network_retry
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.next_action import ActionableError
 
@@ -31,6 +32,12 @@ _FOREMOST_LIMIT_SECONDS = 10.0
 
 _FAILURES_NOT_SHOWN = frozenset({"rate"})
 """取得の失敗を画面に出さない種類。知らせると、表示の変わらない読み直しだけが増える。 pyfltr: allow-comment(判断の理由)"""
+
+
+class PartialValue(dict[str, Any]):
+    def __init__(self, value: Mapping[str, Any], failures: Sequence[Exception | str]) -> None:
+        super().__init__(value)
+        self.failures = failures
 
 
 @dataclasses.dataclass
@@ -261,20 +268,25 @@ class Observations:
         previous = sample.value, str(sample.error)
         sample.reading = True
         try:
-            value = await read(host)
+            with network_retry.background_reads():
+                value = await read(host)
         except Exception as error:  # noqa: BLE001  # 1台の失敗で他の値の観測を止めない
             if revision != sample.revision:
                 return
             sample.error = error
             sample.failures += 1
-            _log_failure(kind, host, sample, error)
+            level = logging.WARNING if sample.shown_error is not None else logging.INFO
+            _log_failure(kind, host, sample, error, level)
         else:
             if revision != sample.revision:
                 return
             sample.value = value
             sample.error = None
             sample.failures = 0
-            if sample.logged:
+            failures = value.failures if isinstance(value, PartialValue) else ()
+            for failure in failures:
+                _log_failure(kind, host, sample, failure, logging.WARNING)
+            if sample.logged and not failures:
                 sample.logged.clear()
                 logger.info("画面の値の取得が回復しました kind=%s host=%s", kind, host or _THIS_HOST)
             sample.refreshed_at = asyncio.get_running_loop().time()
@@ -304,27 +316,47 @@ _REASON_CHARS = 1000
 _SHOWN_FRAMES = 3
 
 
-def _log_failure(kind: str, host: str, sample: Sample, error: Exception) -> None:
-    """失敗が続く間は、水準か理由が変わった時だけ書く。所要の秒数だけが違う理由は、同じ理由とみなす。
-    pyfltr: allow-comment(判断の理由)
-    """
-    level = logging.WARNING if sample.shown_error is not None else logging.INFO
+def _message(error: BaseException) -> str:
+    if isinstance(error, subprocess.TimeoutExpired):
+        # 時間切れと終了コードの例外の文は、起動したコマンドの全文を含む。 pyfltr: allow-comment(外部制約)
+        return f"{error.timeout:.1f}秒で時間切れ"
+    if isinstance(error, subprocess.CalledProcessError):
+        stderr = error.stderr.decode("utf-8", errors="replace") if isinstance(error.stderr, bytes) else error.stderr
+        return f"終了コード{error.returncode}: {stderr or '標準エラー出力はありません'}"
+    return str(error)
+
+
+def _reason(error: Exception | str) -> str:
+    def excerpt(text: str) -> str:
+        return diagnostic_excerpt(text, collapse_whitespace=True, tail_chars=_REASON_CHARS)
+
+    if isinstance(error, str):
+        return excerpt(error)
+    if remote.is_remote_defect(error):
+        return remote.read_failure_diagnostic(error)
     reasons = []
     current: BaseException | None = error
     while current is not None:
-        # 時間切れの文は起動したコマンドの全文を含む。 pyfltr: allow-comment(外部制約)
-        message = f"{current.timeout:.1f}秒で時間切れ" if isinstance(current, subprocess.TimeoutExpired) else str(current)
-        text = "。".join([message, *getattr(current, "__notes__", ())])
-        reasons.append(
-            f"{type(current).__name__}: {diagnostic_excerpt(text, collapse_whitespace=True, tail_chars=_REASON_CHARS)}"
-        )
+        text = "。".join([_message(current), *getattr(current, "__notes__", ())])
+        reasons.append(f"{type(current).__name__}: {excerpt(text)}")
         current = current.__cause__
-    reason = " ← ".join(reasons)
+    return " ← ".join(reasons)
+
+
+def _log_failure(kind: str, host: str, sample: Sample, error: Exception | str, level: int) -> None:
+    """失敗が続く間は、水準か理由が変わった時だけ書く。所要の秒数だけが違う理由は、同じ理由とみなす。
+    pyfltr: allow-comment(判断の理由)
+    """
+    reason = _reason(error)
     key = level, re.sub(r"\d+", "0", reason)
     if key in sample.logged:
         return
     sample.logged.add(key)
-    if not isinstance(error, (OSError, subprocess.SubprocessError, ActionableError, remote.RemoteHelperError)):
+    if (
+        isinstance(error, Exception)
+        and not isinstance(error, (OSError, subprocess.SubprocessError, ActionableError, remote.RemoteHelperError))
+        and not remote.is_remote_defect(error)
+    ):
         frames = traceback.extract_tb(error.__traceback__)[-_SHOWN_FRAMES:]
         reason += f"（発生箇所: {' > '.join(f'{frame.filename}:{frame.lineno} {frame.name}' for frame in frames)}）"
     logger.log(level, "画面の値を取得できません kind=%s host=%s: %s", kind, host or _THIS_HOST, reason)

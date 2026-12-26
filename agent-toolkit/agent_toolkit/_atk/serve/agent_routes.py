@@ -4,10 +4,10 @@ from collections.abc import Callable
 
 import quart
 
-from agent_toolkit._atk.serve import read_thread, retained
+from agent_toolkit._atk.serve import read_thread, retained, sessions_remote
 from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, record_id, single_record
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
-from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
+from agent_toolkit._atk.serve.sessions_remote import is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 
@@ -39,7 +39,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
     observations = retained.for_app(app)
 
     async def read_remote(host: str) -> dict[str, typing.Any]:
-        result = await _remote_call(context, host, "agents-list", {})
+        result = await sessions_remote.read_remote(context, host, "agents-list", {})
         if not isinstance(result.get("roots"), list):
             raise ValueError("一覧の形式が不正です")
         return result
