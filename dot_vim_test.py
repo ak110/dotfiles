@@ -157,6 +157,18 @@ def test_sudo_changes_only_the_edited_line(tmp_path: pathlib.Path, content: byte
         assert target.read_bytes() == lines[0] + b"edited" + (b"\r\n" if b"\r\n" in content else b"\n")
 
 
+@pytest.mark.parametrize(
+    "content", [b"a\nb", b"a\r\nb", b"a\rb", b"a\rb\r", b"a\r\nb\nc\n"], ids=["lf", "crlf", "cr", "cr-end", "mixed"]
+)
+def test_sudo_saves_line_endings_like_a_plain_edit(tmp_path: pathlib.Path, content: bytes) -> None:
+    plain, target = tmp_path / "plain.conf", tmp_path / "target.conf"
+    for path, command in ((plain, f"edit {plain}"), (target, f"edit sudo:{target}")):
+        path.write_bytes(content)
+        _edit_with_sudo(tmp_path, tmp_path / "unused", command, "call setline(1, getline(1) . 'x')", "write")
+    assert plain.read_bytes() != content
+    assert target.read_bytes() == plain.read_bytes()
+
+
 def test_sudo_opens_names_with_shell_characters(tmp_path: pathlib.Path) -> None:
     target = tmp_path / "a'b$c.conf"
     target.write_bytes(b"before\n")

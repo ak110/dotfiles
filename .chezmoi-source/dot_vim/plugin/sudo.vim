@@ -68,7 +68,12 @@ function! s:Restorable(content) abort
 	try
 		let before = readfile(a:content, 'b')
 		if !empty(before) && before[-1] !=# ''
-			call add(before, '')
+			if &fileformat !=# 'unix' && before[-1] !~# '\r$'
+				let before[-1] .= "\r"
+			endif
+			if &fileformat !=# 'mac'
+				call add(before, '')
+			endif
 		endif
 		return s:Save(saved) && readfile(saved, 'b') ==# before
 	finally
