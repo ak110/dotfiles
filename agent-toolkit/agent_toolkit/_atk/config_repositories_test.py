@@ -59,7 +59,7 @@ def test_repository_cli_round_trip(tmp_path: pathlib.Path, capsys: pytest.Captur
         ({"action": "temporary-value", "key": "claude_payg_weekly_budget_usd", "value": "zz"}, "0以上の数値（USD）"),
         (
             {"action": "temporary", "key": "claude_code_mode", "value": "true", "until": "2020-01-01T00:00:00Z"},
-            "今より後の日時を指定する",
+            "一時指定の期限が過ぎている。今より後の日時を指定する",
         ),
         ({"action": "temporary", "key": "claude_code_mode", "value": "true", "until": "x"}, "時差付きの日時で指定する"),
     ],

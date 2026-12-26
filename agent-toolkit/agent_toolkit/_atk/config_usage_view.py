@@ -258,7 +258,7 @@ def validate_temporary(key: str | None, value: str | None, until: str | None, *,
             ) from error
         if past:
             if settings_form:
-                raise ValueError(f"一時指定の期限が過ぎている: {until}。今より後の日時を指定する")
+                raise ValueError("一時指定の期限が過ぎている。今より後の日時を指定する")
             raise ActionableError(
                 Check.MISTAKE.explain(f"一時指定の期限が過ぎている: {until}"),
                 next_action="今より後の日時を --until へ指定して `atk config temporary set` を再実行する",
