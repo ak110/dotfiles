@@ -438,6 +438,43 @@ def _checked(path: pathlib.Path) -> pathlib.Path:
     return path
 
 
+def refuse_one_off_write(directory: pathlib.Path) -> None:
+    """関数を`python -c`・標準入力・一時領域のスクリプトから試す呼び出しが、実ユーザーの状態を書くのを断る。
+    読むだけの調査は止めないよう、保存先を求める時でなく、書く直前に呼ぶ。 pyfltr: allow-comment(判断の理由)
+    """
+    if not _one_off_program() or _flag(ALLOW_USER_STORAGE_ENV) or _key(directory) not in real_user_locations():
+        return
+    example = (
+        f"$env:{STORAGE_ROOT_ENV} = (New-Item -ItemType Directory (Join-Path $env:TEMP (New-Guid))).FullName; <同じコマンド>"
+        if _HOST_PLATFORM == "win32"
+        else f'{STORAGE_ROOT_ENV}="$(mktemp -d)" <同じコマンド>'
+    )
+    raise UserStorageRefused(
+        f"単発のPythonから、実ユーザーの保存先へ会話の状態を書こうとした: {directory}",
+        next_action=f"保存先を一時領域へ付け替えて試す: `{example}`",
+    )
+
+
+def _one_off_program() -> bool:
+    program = getattr(sys.modules.get("__main__"), "__file__", None)
+    if program is None or program == "<stdin>":
+        return True
+    # 配布物そのものが一時領域に置かれることもある。 pyfltr: allow-comment(判断の理由)
+    path = _key(program)
+    package = _key(pathlib.Path(__file__).parents[2])
+    if path.startswith(package + os.sep):
+        return False
+    return any(path.startswith(root + os.sep) for root in _temporary_roots())
+
+
+def _temporary_roots() -> list[str]:
+    roots = [_key(tempfile.gettempdir())]
+    if os.name == "posix":
+        roots.extend(_key(path) for path in ("/tmp", "/var/tmp"))  # noqa: S108
+    roots.extend(path for path in real_user_locations() if path.endswith(os.sep + "managed-temp"))
+    return roots
+
+
 def _temporarily_relocated() -> tuple[str, ...]:
     environment = runtime_environment.environment()
     caller = runtime_environment.current()
@@ -453,10 +490,7 @@ def _temporarily_relocated() -> tuple[str, ...]:
 @functools.lru_cache(maxsize=16)
 def _relocated_for(_key_values: tuple[object, ...]) -> tuple[str, ...]:
     real = real_user_locations()
-    temporary = [_key(tempfile.gettempdir())]
-    if os.name == "posix":
-        temporary.extend(_key(path) for path in ("/tmp", "/var/tmp"))  # noqa: S108
-    temporary.extend(path for path in real if path.endswith(os.sep + "managed-temp"))
+    temporary = _temporary_roots()
     relocated: list[str] = []
     for label, resolve in (
         ("state", _state_dir),

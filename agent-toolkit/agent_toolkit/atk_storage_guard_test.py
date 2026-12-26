@@ -286,3 +286,90 @@ def test_storage_root_alone_isolates_from_real_home(
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(root))
     resolved = _kind_a()
     assert {name: path.is_relative_to(root) for name, path in resolved.items()} == dict.fromkeys(resolved, True)
+
+
+_ONE_OFF = """
+import io, json, os, pathlib, runpy, sys
+from agent_toolkit._common import storage_locations as s
+home = pathlib.Path(os.environ["FAKE_ACCOUNT"])
+s.account_home = lambda: home
+s.known_local_app_data = lambda: home / "AppData" / "Local"
+SESSION = "11111111-2222-3333-4444-555555555555"
+PAYLOAD = {"hook_event_name": "PostToolUse", "session_id": SESSION, "tool_name": "Skill", "tool_use_id": "one",
+           "tool_input": {"skill": "agent-toolkit:process-wi"}, "tool_response": {"success": True}, "cwd": str(home)}
+"""
+_RECORD = "from agent_toolkit._hooks import permission_denial_notice as p\np.record({'tool_use_id': 'one'}, SESSION, 'Bash')\n"
+_POSTTOOLUSE = "from agent_toolkit._hooks import posttooluse as p\np.main(json.dumps(PAYLOAD))\n"
+_READ = "from agent_toolkit._common import session_state as p\nassert p.read_state(SESSION) == {}\n"
+_REGISTERED = (
+    "sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(PAYLOAD).encode()))\n"
+    "sys.argv = ['hook.py', 'posttooluse']\n"
+    f"runpy.run_path({str(pathlib.Path(atk.__file__).with_name('hook.py'))!r}, run_name='__main__')\n"
+)
+
+
+def _run_one_off(home: pathlib.Path, code: str, *, launch: str = "command", **changed: str) -> subprocess.CompletedProcess[str]:
+    removed = {*_DIRECTORY_NAMES, *storage_locations.TEST_ENVS, storage_locations.STORAGE_ROOT_ENV}
+    environment = {name: value for name, value in os.environ.items() if name not in removed}
+    environment |= {
+        "FAKE_ACCOUNT": str(home),
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "LOCALAPPDATA": str(home / "AppData" / "Local"),
+        "PYTHONPATH": str(pathlib.Path(atk.__file__).parents[1]),
+        **changed,
+    }
+    script = home / "try.py"
+    script.write_text(_ONE_OFF + code, encoding="utf-8")
+    arguments = {"command": ["-c", _ONE_OFF + code], "stdin": ["-"], "temporary": [str(script)]}[launch]
+    return subprocess.run(
+        [sys.executable, *arguments],
+        input=_ONE_OFF + code if launch == "stdin" else "",
+        env=environment,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=60,
+    )
+
+
+def _saved_sessions(root: pathlib.Path) -> list[str]:
+    return sorted(path.name for path in root.rglob("hook-sessions/claude-agent-toolkit-*"))
+
+
+@pytest.mark.parametrize(
+    ("code", "launch"),
+    [(_RECORD, "command"), (_RECORD, "stdin"), (_RECORD, "temporary"), (_POSTTOOLUSE, "command")],
+    ids=["record", "stdin", "temporary-script", "posttooluse"],
+)
+def test_one_off_python_cannot_write_real_session_state(code: str, launch: str, tmp_path: pathlib.Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    refused = _run_one_off(home, code, launch=launch)
+    assert refused.returncode != 0
+    assert "UserStorageRefused" in refused.stderr
+    assert not list(home.rglob("hook-sessions"))
+
+    relocated = _run_one_off(home, code, launch=launch, AGENT_TOOLKIT_STORAGE_ROOT=str(tmp_path / "trial"))
+    assert relocated.returncode == 0, relocated.stderr
+    assert _saved_sessions(tmp_path / "trial")
+    assert not list(home.rglob("hook-sessions"))
+
+
+def test_one_off_python_reads_and_registered_hook_writes(tmp_path: pathlib.Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    read = _run_one_off(home, _READ)
+    assert read.returncode == 0, read.stderr
+    hook = _run_one_off(home, _REGISTERED)
+    assert hook.returncode == 0, hook.stderr
+    assert _saved_sessions(home)
+
+
+def test_one_off_refusal_shows_the_isolating_command(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setattr(storage_locations, "real_user_locations", lambda: frozenset({storage_locations._key(tmp_path)}))
+    monkeypatch.delattr(sys.modules["__main__"], "__file__", raising=False)
+    with pytest.raises(storage_locations.UserStorageRefused) as refused:
+        storage_locations.refuse_one_off_write(tmp_path)
+    assert storage_locations.STORAGE_ROOT_ENV in refused.value.next_action
