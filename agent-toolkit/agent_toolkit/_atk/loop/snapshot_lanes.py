@@ -140,7 +140,10 @@ def _handed(record: dict[str, Any], handed: dict[str, lane_handoffs.Entered]) ->
 def _retired_row(
     lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float, handed: lane_handoffs.Entered | None
 ) -> LaneRow:
-    saved = retired_lane_metrics.read(entries, now)
+    reported = [stamp for stamp, phase, _path in entries if phase == "integrated"]
+    entered = _latest(*reported, handed.at if handed else None) or now
+    # 作り直したレーンが次を渡した後も、統合先に入った変更の値を出す。 pyfltr: allow-comment(判断の理由)
+    saved = retired_lane_metrics.read([entry for entry in entries if entry[0] <= entered], now)
     metrics = saved[0] if saved is not None else None
     started = metrics.started_at if metrics is not None else None
     if saved is not None:
