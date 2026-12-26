@@ -355,10 +355,9 @@ ServiceWorkerRegistration.prototype.showNotification = async (title, options) =>
         await publish_and_wait()
         await page.wait_for_function("window.__notificationCalls.length === 2")
         assert await page.evaluate("window.__notificationCalls.pop().body") == control.name
-        await page.wait_for_timeout(100)
-        assert await page.evaluate("window.__notificationCalls.length") == 1
         control.unlink()
         await publish_and_wait()
+        assert await page.evaluate("window.__notificationCalls.length") == 1
 
     marker = "<!-- ユーザーはこの行以降に回答を追記する -->"
     new_path = _entry_path(harness.root, "new-question.md")

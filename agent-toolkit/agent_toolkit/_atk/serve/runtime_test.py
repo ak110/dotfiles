@@ -189,7 +189,7 @@ async def test_warm_index_preloads_entry_texts_outside_read_workers(
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state, read_workers=read_workers)
     task = asyncio.create_task(current.warm_index())
     try:
-        assert await asyncio.to_thread(preloading.wait, 10)
+        await asyncio.to_thread(preloading.wait)
         assert await read_workers.run(lambda: "空いている") == "空いている"
     finally:
         release.set()

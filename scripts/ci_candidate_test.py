@@ -1,6 +1,7 @@
 import json
 import pathlib
 import re
+import shlex
 import subprocess
 import typing
 
@@ -309,12 +310,35 @@ def test_cleanup_preserves_a_replaced_candidate(tmp_path: pathlib.Path, monkeypa
     assert _branches(origin) == (f"{ref} {replacement}" if replacement else "")
 
 
-def test_failed_deletion_of_the_candidate_is_reported(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _repository, origin, sha = _candidate(tmp_path, monkeypatch)
-    run_git(origin, "config", "receive.denyDeletes", "true")
-    _fake_ci(monkeypatch, origin, [0])
-    assert ci_candidate.main([sha]) == 3
+@pytest.mark.parametrize("code", [0, ci_candidate.wait_ci.EXIT_CI_FAILED])
+def test_failed_deletion_of_the_candidate_keeps_the_ci_result(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], code: int
+) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    hook = repository / ".git/hooks/pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(
+        "#!/bin/sh\nwhile read -r _ oid _; do case $oid in *[!0]*) ;; *) printf 'broken-tree\\377' >&2; exit 1;; esac; done\n"
+    )
+    hook.chmod(0o755)
+    _fake_ci(monkeypatch, origin, [code])
+    assert ci_candidate.main([sha]) == code
     assert _branches(origin) == f"refs/heads/{_own_branch()} {sha}"
+    assert verification_records.has_impact_success(repository, sha) is (code == 0)
+    captured = capsys.readouterr()
+    assert f"一時ブランチ {_own_branch()} を消せずに残した" in captured.out and "broken-tree" in captured.out
+    assert "確かめられない" not in captured.err and "認証" not in captured.err
+    hook.unlink()
+    command = re.search(r"`git (push [^`]+)`", captured.out)
+    assert command
+    arguments = shlex.split(command[1])
+    ref = f"refs/heads/{_own_branch()}"
+    run_git(repository, "push", "--force", "origin", f"develop:{ref}")
+    assert run_git(repository, *arguments, check=False).returncode != 0
+    assert _branches(origin) == f"{ref} {git_output(repository, 'rev-parse', 'develop')}"
+    run_git(repository, "push", "origin", f"{sha}:{ref}")
+    run_git(repository, *arguments)
+    assert _branches(origin) == ""
 
 
 def test_timeout_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
