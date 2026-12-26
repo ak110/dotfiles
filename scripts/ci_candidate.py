@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
@@ -40,7 +41,7 @@ _DESCRIPTION = (
 
 def _run(*argv: str) -> str:
     return process_tree.run_with_timeout(
-        argv, check=True, capture_output=True, text=True, encoding="utf-8", timeout=_COMMAND_TIMEOUT
+        argv, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_COMMAND_TIMEOUT
     ).stdout.strip()
 
 
@@ -247,12 +248,16 @@ def _check_locally(candidate: str) -> int:
     return wait_ci.EXIT_CI_FAILED
 
 
+def _delete_command(branch: str, candidate: str) -> list[str]:
+    ref = f"refs/heads/{branch}"
+    return ["git", "push", f"--force-with-lease={ref}:{candidate}", "origin", "--delete", ref]
+
+
 def _delete(branch: str, candidate: str) -> None:
     remote = _remote_head(branch)
     if remote == candidate:
-        ref = f"refs/heads/{branch}"
         try:
-            _run("git", "push", f"--force-with-lease={ref}:{candidate}", "origin", "--delete", ref)
+            _run(*_delete_command(branch, candidate))
         except subprocess.CalledProcessError:
             remote = _remote_head(branch)
             if remote == candidate:
@@ -374,11 +379,11 @@ def verify(
     if branch == own:
         try:
             _delete(branch, candidate)
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
                 f"ci-candidate: 一時ブランチ {branch} を消せずに残した。上の合否は変わらない。"
                 "新しいコミットの候補は、このブランチを置き換える。"
-                f"同じコミットのCIをやり直す時は、先に`git push origin --delete refs/heads/{branch}`で消す。"
+                f"同じコミットのCIをやり直す時は、先に`{shlex.join(_delete_command(branch, candidate))}`で消す。"
                 f"理由: {_detail(error)}"
             )
     return code
