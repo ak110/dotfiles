@@ -540,8 +540,9 @@ def test_check_only_runs_the_precheck_and_shows_its_reason(flow: _Flow, monkeypa
 
     config = merge_queue_settings.Settings(never, "guide.md", (sys.executable, "-c", ""))
     flow.ok(*args)
-    config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md", precheck)
+    config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md", (sys.executable, "-c", ""))
     flow.ok(*args[:-1])
+    config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md", precheck)
     following = _submit(flow, _implement(flow, record, second))
     code, _, err = flow.atk(*following, "--check-only")
     assert code == 2 and "次の操作: リリースを取り込む" in err and "まだ取り込まれていない" in err, err

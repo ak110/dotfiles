@@ -121,7 +121,7 @@ list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--lis
 # この設定があると、developへ取り込むのはマージキュー担当だけになる。設計は docs/development/design-release.md「マージキュー」。
 # verificationの末尾には、候補の完全OIDが付く。
 verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py"]
-# atk lane submit --check-onlyが、同じ前提のうち短い時間で決まる分だけを確かめる。
+# atk lane submitが、何も変える前に（--check-onlyでも）、同じ前提のうち短い時間で決まる分だけを確かめる。
 precheck = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--precheck"]
 guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
 
