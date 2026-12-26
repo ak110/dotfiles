@@ -363,6 +363,13 @@ def _validate_add_entries(
         reject_incomplete_policy(
             {"source": source, _constants.DETAILED_KEY: detailed, **frontmatter}, body, entry_type=entry_type
         )
+        if recheck or wait_releases:
+            _waits.require_recheck_procedure(
+                body,
+                draft_sources[index - 1] if draft_sources else input_name,
+                option="--recheck" if recheck else "--wait-release",
+                unsaved=True,
+            )
         if body_scope is not None:
             frontmatter["scope"] = body_scope
         parsed_messages.append((frontmatter, body))
