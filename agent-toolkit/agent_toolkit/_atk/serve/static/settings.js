@@ -289,8 +289,11 @@ async function runAction(host, payload, output, successMessage = "保存しま�
     try {
       result = await send(host, payload);
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      output.textContent = successMessage + (result.warning ?? "");
-      output.classList.toggle("settings-long-result", Boolean(result.warning));
+      // 待つ間に前の操作が失敗していれば、その理由を成功の文で消さない。 pyfltr: allow-comment(判断の理由)
+      if (output.getAttribute("role") !== "alert") {
+        output.textContent = successMessage + (result.warning ?? "");
+        output.classList.toggle("settings-long-result", Boolean(result.warning));
+      }
     } catch (error) {
       output.classList.add("settings-long-result");
       output.setAttribute("role", "alert");

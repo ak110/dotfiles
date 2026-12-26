@@ -496,3 +496,52 @@ async def test_merged_host_caption_wraps_between_host_names(screen_harness: _Scr
                 names,
             )
             assert clipped == ["・".join(names), names, 0]
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("failed", [None, 1, 2])
+async def test_consecutive_temporary_removals_show_every_failure(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, failed: int | None
+) -> None:
+    values = {"claude_code_mode": config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], "codex_payg_weekly_budget_usd": "5"}
+    for key, value in values.items():
+        config_usage.update_temporary(key, value, None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+    sent: list[str] = []
+
+    async def save(route: playwright.async_api.Route) -> None:
+        if route.request.method != "POST":
+            await route.continue_()
+            return
+        payload = route.request.post_data_json
+        assert isinstance(payload, dict)
+        sent.append(payload["key"])
+        number = len(sent)
+        await release.wait()
+        if number == failed:
+            await route.fulfill(status=400, json={"error": "合成の失敗。"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/settings", save)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    for key in values:
+        await item.get_by_label("key", exact=True).select_option(key)
+        await item.get_by_role("button", name="選択した1件を解除").click()
+    release.set()
+    result = item.locator(".settings-item-result")
+    left = 0 if failed is None else 1
+    await expect(item.locator("summary")).to_contain_text(f"{left}件" if left else "なし")
+    if failed is None:
+        await expect(result).to_have_text("解除しました。")
+    else:
+        await expect(result).to_contain_text("合成の失敗")
+        await expect(result).to_have_attribute("role", "alert")
+        await expect(result).to_be_visible()
+    assert sent == list(values)
+    assert len(config_screen.settings_snapshot(tmp_path)["temporary"]["values"]) == left
