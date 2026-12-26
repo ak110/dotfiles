@@ -380,6 +380,8 @@ async def test_status_changes_keep_the_tabs_in_place_and_show_the_whole_text(
             changes.update(values)
             await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'loop-status'}}))")
             await playwright.async_api.expect(summary).to_contain_text(text)
+            if "drain" not in values:
+                await playwright.async_api.expect(summary).not_to_contain_text("残りの担当")
             return await _status_layout(page)
 
         await page.goto(f"http://127.0.0.1:{port}/process-loop")

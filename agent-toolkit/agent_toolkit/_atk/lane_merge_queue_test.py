@@ -236,6 +236,58 @@ def test_moved_base_needs_a_new_candidate(queue: _Queue) -> None:
     assert queue.land(second[1])[0] == 0
 
 
+_CARRY = """import subprocess, sys
+base, candidate = sys.argv[1:]
+subprocess.run(["git", "fetch", "--quiet", {origin!r}, "main"], check=True)
+def git(*argv):
+    return subprocess.run(["git", *argv], check=True, capture_output=True, text=True).stdout.strip()
+tip = git("rev-parse", "FETCH_HEAD")
+changed = git("diff", "--name-only", base, tip).split()
+if "wait" in changed:
+    sys.exit(75)
+if set(changed) - {{"version"}}:
+    sys.exit(4)
+print("統合先:", tip)
+"""
+
+
+@pytest.mark.parametrize("during", [False, True], ids=["before", "during"])
+@pytest.mark.parametrize("changed, lands", [("version", True), ("shared", False), ("wait", False), ("conflict", False)])
+def test_verified_candidate_lands_on_a_base_moved_only_by_versions(
+    queue: _Queue, monkeypatch: pytest.MonkeyPatch, changed: str, *, lands: bool, during: bool
+) -> None:
+    (queue.repo / "carry.py").write_text(_CARRY.format(origin=str(queue.origin)), encoding="utf-8")
+    config = queue.repo / "pyproject.toml"
+    config.write_text(f'{config.read_text(encoding="utf-8")}carry = ["{sys.executable}", "carry.py"]\n', encoding="utf-8")
+    queue.base = git_repository.commit_all(queue.repo, "chore: 引き継ぎの設定")
+    queue.git("push", "--quiet", "origin", f"{queue.base}:refs/heads/main")
+    wi, branch, head = queue.add("first", {"version" if changed == "conflict" else "a": "1"})
+    name = "version" if changed == "conflict" else changed
+    queue.git("checkout", "--quiet", "--detach", queue.base)
+    (queue.repo / name).write_text("1.1.0\n", encoding="utf-8")
+    moved = git_repository.commit_all(queue.repo, "chore: リリース")
+    candidate = queue.merge(head)
+
+    def move() -> None:
+        queue.git("push", "--quiet", "origin", f"{moved}:refs/heads/main")
+
+    if during:
+        verify = lane_merge_queue.verify
+        monkeypatch.setattr(lane_merge_queue, "verify", lambda *args, **options: (verify(*args, **options), move())[1])
+    else:
+        move()
+    code, _, err = queue.land(branch)
+    tip = queue.tip()
+    assert (code == 0) is lands, err
+    assert queue.wi(wi)[0]["state"] == ("adopted" if lands else "inbox")
+    if lands:
+        assert queue.git("show", "-s", "--format=%P", tip).split() == [moved, candidate]
+        assert queue.git("diff", "--name-only", candidate, tip) == "version"
+    else:
+        assert tip == moved
+        assert ("続きを待つ" if changed == "wait" else "候補を作り直し") in err
+
+
 @pytest.mark.parametrize("change", ["branch", "comment", "hold", "record"])
 def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
     wi, branch, head = queue.add("first", {"a": "1"})
@@ -275,6 +327,19 @@ def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: 
     monkeypatch.setattr(lane_merge_queue, "verify", commented)
     assert queue.land(branch)[0] == 2
     assert queue.tip() == queue.base
+
+
+def test_refused_push_is_retried_with_the_same_candidate(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, branch, head = queue.add("first", {"a": "1"})
+    candidate = queue.merge(head)
+    with monkeypatch.context() as patch:
+        # 判定の後に統合先が動いたのと同じく、期待値を外す。 pyfltr: allow-comment(判断の理由)
+        patch.setattr(lane_merge_queue, "_carried_tip", lambda *_args: head)
+        patch.setattr(lane_merge_queue, "_joined", lambda *_args: candidate)
+        code, _, err = queue.land(branch)
+    assert code == 2 and "候補は作り直さず、同じ引数で1回再実行する" in err
+    assert queue.tip() == queue.base
+    assert queue.land(branch)[0] == 0
 
 
 def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:

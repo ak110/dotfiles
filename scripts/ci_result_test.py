@@ -430,6 +430,86 @@ def test_develop_reuses_both_parents_only_when_a_release_changed_versions(
     assert output.read_text(encoding="utf-8").splitlines() == [f"owns={str(not reuses).lower()}", "lint_base="]
 
 
+@pytest.mark.parametrize(
+    ("case", "reuses"),
+    [
+        ("carried", True),
+        ("next-release", True),
+        ("candidate-has-release", True),
+        ("candidate-failed", False),
+        ("release-failed", False),
+        ("other-file", False),
+        ("unverified-version", False),
+    ],
+)
+def test_develop_reuses_the_candidate_joined_with_a_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, reuses: bool
+) -> None:
+    repository = init_repository(tmp_path / "repository", initial_branch="develop")
+    monkeypatch.chdir(repository)
+    manifest = repository / "agent-toolkit/plugin.json"
+    manifest.parent.mkdir()
+
+    def commit(message: str, *, version: str | None = None, code: str | None = None) -> str:
+        if version is not None:
+            manifest.write_text(f'{{\n  "version": "{version}",\n  "name": "a"\n}}\n', encoding="utf-8")
+        if code is not None:
+            (repository / f"{message}.py").write_text(code, encoding="utf-8")
+        return commit_all(repository, message)
+
+    def release(version: str) -> str:
+        """`develop`からリリースブランチを切り、`master`を経て`develop`へ戻す。 pyfltr: allow-comment(判断の理由)"""
+        run_git(repository, "switch", "--quiet", "-c", f"release/{version}")
+        head = commit(version, version=version)
+        run_git(repository, "switch", "--quiet", "master")
+        run_git(repository, "merge", "--quiet", "--no-ff", "--no-edit", f"release/{version}")
+        run_git(repository, "switch", "--quiet", "develop")
+        return head
+
+    base = commit("base", version="1.0.0")
+    run_git(repository, "branch", "master")
+    released = release("1.1.0")
+    run_git(repository, "switch", "--quiet", "--detach", base)
+    if case == "candidate-has-release":
+        run_git(repository, "merge", "--quiet", "--no-edit", "master")
+    candidate = commit("candidate", code="1\n")
+    run_git(repository, "switch", "--quiet", "develop")
+    run_git(repository, "merge", "--no-ff", "--no-commit", "master")
+    tip = commit(
+        "back",
+        code="2\n" if case == "other-file" else None,
+        version="1.2.0" if case == "unverified-version" else None,
+    )
+    run_git(repository, "merge", "--quiet", "--no-ff", "--no-edit", candidate)
+    sha = joined = run_git(repository, "rev-parse", "HEAD").stdout.strip()
+
+    everything = list(_complete_jobs().values())
+    everything[2] = _job("lint", steps=_lint_steps(base))
+    found = {(candidate, "ci-candidate/"): everything, (released, "release/"): everything}
+    if case == "next-release":
+        found[(release("1.2.0"), "release/")] = everything
+        run_git(repository, "merge", "--quiet", "--no-ff", "--no-edit", "master")
+        sha = run_git(repository, "rev-parse", "HEAD").stdout.strip()
+        tip = joined
+        found[(joined, "develop")] = [_job("common-ci-owner"), _job("common-checks", "skipped")]
+    found.pop(
+        {"candidate-failed": (candidate, "ci-candidate/"), "release-failed": (released, "release/")}.get(case, ("", "")), None
+    )
+
+    def runs(_repository: str, oid: str, prefix: str) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+        jobs = found.get((oid, prefix))
+        run = {"head_branch": "develop", "html_url": f"{prefix}{oid}", "run_attempt": 1}
+        return [] if jobs is None else [(run, jobs)]
+
+    monkeypatch.setattr(ci_owner, "_successful_runs", runs)
+    monkeypatch.setattr(ci_owner.ci_scope, "compare_base", lambda _event, _sha: tip)
+    output = _owner_input(tmp_path, monkeypatch, sha)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
+    ci_owner.main()
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    assert values["owns"] == str(not reuses).lower()
+
+
 def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:
     bases = {1: "d" * 40, 2: "c" * 40}
     runs = [

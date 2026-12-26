@@ -129,6 +129,7 @@ READ_ONLY_COMMANDS = frozenset(
         "atk agents logs",
         "atk agents show",
         "atk agents start-status",
+        "atk review-table list",
         "atk review-table show",
         "atk review-table validate",
         "atk review-audit list",

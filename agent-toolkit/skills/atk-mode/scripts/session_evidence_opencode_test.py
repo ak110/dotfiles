@@ -49,7 +49,7 @@ def test_opencode_log_and_parent_evidence(
                     "type": "step-finish",
                     "reason": "stop",
                     "cost": 0.01,
-                    "tokens": {"input": 20, "output": 10, "total": 35, "cache": {"read": 5, "write": 0}},
+                    "tokens": {"input": 20, "output": 7, "reasoning": 3, "total": 35, "cache": {"read": 5, "write": 0}},
                 },
             },
         ],

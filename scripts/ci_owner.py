@@ -177,14 +177,39 @@ def _reusable_release_merge_runs(repository: str, sha: str) -> tuple[dict[str, t
     if develop is None:
         return None
     run, jobs = develop
-    if not _ran_all_checks(jobs, release=False) and not any(
-        _ran_all_checks(candidate, release=False) for _, candidate in _successful_runs(repository, first, "ci-candidate/")
+    if (
+        not _ran_all_checks(jobs, release=False)
+        and not any(
+            _ran_all_checks(candidate, release=False) for _, candidate in _successful_runs(repository, first, "ci-candidate/")
+        )
+        and _reusable_carried_run(repository, first) is None
     ):
         return None
     # `develop`へ取り込むのは`master`のマージコミットで、検証したリリースブランチの先端はその第二親である。
     # pyfltr: allow-comment(判断の理由)
     release = _reusable_release_run(repository, second)
     return None if release is None else (run, release)
+
+
+def _reusable_carried_run(repository: str, sha: str) -> tuple[dict[str, typing.Any], bool] | None:
+    """マージキューは、検証の間にリリースの採番だけが`develop`へ戻ると、検証済みの候補とその採番を合わせて入れる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if (parents := _merge_parents(sha)) is None:
+        return None
+    tip, candidate = parents
+    base = _git("merge-base", tip, candidate)
+    if _git("rev-parse", f"{sha}^{{tree}}") != _git("rev-parse", f"{candidate}^{{tree}}"):
+        carried = _version_changes(base, tip)
+        if carried is None or carried != _version_changes(candidate, sha):
+            return None
+        if (released := _merge_parents(tip)) is None:
+            return None
+        if carried != _version_changes(_git("merge-base", *released), released[1]):
+            return None
+        if _reusable_release_run(repository, released[1]) is None:
+            return None
+    return _reusable_candidate_run(repository, candidate, base)
 
 
 def main() -> None:
@@ -207,7 +232,9 @@ def main() -> None:
             else:
                 base = ci_scope.compare_base("push", sha)
                 valid = re.fullmatch(r"[0-9a-f]{40}", base) and base.strip("0")
-                if valid and (found := _reusable_candidate_run(repository, sha, base)) is not None:
+                if valid and (
+                    found := _reusable_candidate_run(repository, sha, base) or _reusable_carried_run(repository, sha)
+                ):
                     run, same_base = found
                     owns = False
                     reason = f"同じ内容を全体検証済み: 統合候補のCI {run['html_url']} を再利用する。"

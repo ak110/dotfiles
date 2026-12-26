@@ -60,6 +60,51 @@ def test_non_secret_diagnostics_are_kept() -> None:
     assert diagnostic_redaction.redact_secrets(text) == text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "FAILED agent_toolkit/_common/shell_tokens_test.py::test_quotes - AssertionError",
+        "FAILED tests/secret_values_test.py::TestToken::test_quotes[a:b] - AssertionError",
+        "agent_toolkit/_common/bash_tokens.py:114: ValueError",
+        "_atk/secret_values.py:356",
+        "bash_tokens.py:114で失敗した",
+        "src/tokens.ts:12:34 - error TS2322",
+        "max_tokens: 200000 > 64000, which is the maximum allowed",
+        '{"message": "max_tokens: 200000", "input_tokens": 1234, "output_tokens":5}',
+        "max_tokens=200000.",
+        "micromark-util-subtokenize: 2.1.0",
+        "tokenizer=cl100k_base",
+    ],
+)
+def test_locations_token_counts_and_other_words_are_kept(text: str) -> None:
+    assert diagnostic_redaction.redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("token=12345678", "12345678"),
+        ("password: 12345678", "12345678"),
+        ("db.password:123456", "123456"),
+        ("app.token.prod:123456", "123456"),
+        (f"auth_tokens: {_SECRET}", _SECRET),
+        ("auth_tokens: 1234abcd", "1234abcd"),
+        (f"tokenizer_secret={_SECRET}", _SECRET),
+        (f"tokenIssuer={_SECRET}", _SECRET),
+        (f"GITHUBTOKEN={_SECRET}", _SECRET),
+        (f"bash_tokens.py:114:token={_SECRET}", _SECRET),
+        (f"bash_tokens.py:114-token={_SECRET}", _SECRET),
+        (f"--token={_SECRET}", _SECRET),
+        (f"config.py::password={_SECRET}", _SECRET),
+        (f"password: secret.py:12:{_SECRET}", _SECRET),
+    ],
+)
+def test_values_that_only_resemble_locations_or_counts_are_redacted(text: str, value: str) -> None:
+    redacted = diagnostic_redaction.redact_secrets(text)
+    assert value not in redacted
+    assert diagnostic_redaction.REDACTED in redacted
+
+
 def test_redaction_keeps_line_structure_and_surrounding_text() -> None:
     redacted = diagnostic_redaction.redact_secrets(f"stage=fetch\nAuthorization: Bearer {_SECRET}\nexit=128")
     assert redacted.splitlines()[0] == "stage=fetch"
