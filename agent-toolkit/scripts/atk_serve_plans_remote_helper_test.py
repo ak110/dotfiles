@@ -1,13 +1,17 @@
 import base64
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import threading
 import typing
 
 import pytest
+import watchdog.events
+from agent_toolkit._common import watch_observer
 from agent_toolkit._plan import viewer_files
 
 _HELPER_PATH = pathlib.Path(__file__).resolve().with_name("atk_serve_plans_remote_helper.py")
@@ -170,3 +174,52 @@ def test_read_error_type_is_shared_by_rpc_and_single_command(monkeypatch, tmp_pa
     assert helper.main() == 0
     assert json.loads(capsys.readouterr().out)["error_type"] == kind
     assert helper._handle_request({"id": 1, "op": operation})["error_type"] == kind
+
+
+class _Observer:
+    def __init__(self) -> None:
+        self.handlers: dict[str, typing.Any] = {}
+
+    def schedule(self, handler: typing.Any, path: str, *, recursive: bool) -> None:
+        assert recursive
+        self.handlers[path] = handler
+
+    def start(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("source", "destination", "expected"),
+    [
+        ("old.md", "new.md", [("deleted", "old.md"), ("upsert", "new.md")]),
+        ("old.md", "new.tmp", [("deleted", "old.md")]),
+        ("old.tmp", "new.md", [("upsert", "new.md")]),
+        ("old.tmp", "new.tmp", []),
+    ],
+)
+def test_moved_file_leaves_no_old_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, source: str, destination: str, expected: list[tuple[str, str]]
+) -> None:
+    _, root = _isolate(monkeypatch, tmp_path)
+    observer = _Observer()
+    emitted: list[dict[str, typing.Any]] = []
+    monkeypatch.setattr(watch_observer, "new_observer", lambda: observer)
+    monkeypatch.setattr(helper, "_emit", emitted.append)
+    stop = threading.Event()
+    helper._start_observer(stop)
+    stop.set()
+    emitted.clear()
+    handler = next(handler for path, handler in observer.handlers.items() if pathlib.Path(path) == root)
+    (root / destination).write_text("本文\n", encoding="utf-8")
+    handler.on_any_event(watchdog.events.FileMovedEvent(str(root / source), str(root / destination)))
+    assert [(payload["type"], payload["path"]) for payload in emitted] == expected
+
+
+def test_serve_answers_after_a_request_that_is_not_an_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    emitted: list[dict[str, typing.Any]] = []
+    monkeypatch.setattr(helper, "_emit", emitted.append)
+    monkeypatch.setattr(helper, "_start_observer", lambda _stop: None)
+    monkeypatch.setattr(helper, "_wait_until_stopped", lambda stop, _observer: 0 if stop.wait(10) else 1)
+    monkeypatch.setattr(sys, "stdin", io.StringIO('1\n[]\nnull\n{"id": 7, "op": "unknown"}\n'))
+    assert helper._serve() == 0
+    assert [(payload["id"], payload["ok"]) for payload in emitted] == [(-1, False)] * 3 + [(7, False)]

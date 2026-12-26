@@ -289,15 +289,14 @@ def _read_failure(error: Exception) -> ReadFailure:
 
 
 def _handle_request(
-    req: dict[str, typing.Any],
+    req: typing.Any,
     tracker: session_watch.RecordChangeTracker | None = None,
     index: session_watch.RecordSummaryIndex | None = None,
     record_index: agent_records.AgentRecordIndex | None = None,
 ) -> dict[str, typing.Any]:
-    req_id = req.get("id")
+    if not isinstance(req, dict) or not isinstance(req_id := req.get("id"), int):
+        return {"type": "response", "id": -1, "ok": False, "error": "invalid request"}
     op = req.get("op")
-    if not isinstance(req_id, int):
-        return {"type": "response", "id": -1, "ok": False, "error": "invalid id"}
     try:
         if op == "list":
             return {"type": "response", "id": req_id, "ok": True, **_list_payload(tracker, index)}
@@ -366,7 +365,7 @@ def _serve() -> int:
     interventions = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     closed = threading.Event()
 
-    def respond(req: dict[str, typing.Any]) -> None:
+    def respond(req: typing.Any) -> None:
         try:
             _emit(_handle_request(req, tracker, index, record_index))
         except BrokenPipeError:

@@ -205,9 +205,17 @@ def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
     except OSError:
         return
     for path in paths:
-        target = (json_file.read_object(path) or {}).get("root_session_id")
-        if isinstance(target, str) and valid_session_id(target) and not status_directory(target, state_root).is_dir():
-            path.unlink(missing_ok=True)
+        try:
+            target = (json_file.read_object(path) or {}).get("root_session_id")
+            if isinstance(target, str) and valid_session_id(target) and not status_directory(target, state_root).is_dir():
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            _LOG.warning(
+                "参照先のない別名を回収できませんでした: path=%s error=%s。"
+                "次の操作: ファイルの使用状況と書込権限を確認する。次回の掃除でも回収を試みる。",
+                path,
+                exc,
+            )
 
 
 def _result_server_instances(base: pathlib.Path) -> set[str]:
