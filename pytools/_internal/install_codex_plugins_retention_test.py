@@ -249,12 +249,14 @@ def test_update_keeps_live_hook_available(
     monkeypatch.setattr(install_codex_plugins, "_hooks_list", lambda **_kwargs: {"data": []})
     sync = install_codex_plugins._sync_local_plugin
     args = (plugin_env, "ak110-dotfiles", "agent-toolkit", "1.2.4", {"version": "1.2.3", "enabled": True})
+    progress = install_codex_plugins._SyncProgress(False)
     if failure == "success":
-        assert sync(*args, []) is True
+        sync(*args, progress)
+        assert progress.changed
         assert (target / "agent_toolkit/hook.py").read_text(encoding="utf-8") == "new"
     else:
         with caplog.at_level("INFO"), pytest.raises(RuntimeError) as raised:
-            sync(*args, [])
+            sync(*args, progress)
         if failure != "missing":
             operation = "plugin marketplace add" if failure == "marketplace" else "plugin add"
             assert f"{operation}を含む" in str(raised.value)
