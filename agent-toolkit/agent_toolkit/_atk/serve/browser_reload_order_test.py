@@ -16,8 +16,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
+    _observe_screen_requests,
     _open_filters,
     _wait_connected,
+    _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -29,6 +31,9 @@ pytestmark = [
 _expect = playwright.async_api.expect
 
 _RETURN_TO_TAB = """() => {
+    Object.defineProperty(document, "hidden", {value: true, configurable: true});
+    window.dispatchEvent(new Event("focus"));
+    delete document.hidden;
     for (const state of ["hidden", "visible"]) {
         Object.defineProperty(document, "visibilityState", {value: state, configurable: true});
         document.dispatchEvent(new Event("visibilitychange"));
@@ -90,6 +95,40 @@ async def test_late_source_information_updates_the_displayed_records(screen_harn
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.parametrize("count", [2, 40])
+async def test_late_source_warning_does_not_move_the_records(screen_harness: _ScreenHarness, width: int, count: int) -> None:
+    page = screen_harness.page
+    listed = [{"host": "remote", "path": f"record-{index:02}.md", "ctime": "", "mtime": 0} for index in range(count)]
+    warned = {"remote": {"one": {"status": "warning", "message": "保存先を読めません。" * 8}}}
+    release = asyncio.Event()
+
+    async def root_status(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.fulfill(json=warned)
+
+    await page.set_viewport_size({"width": width, "height": 640})
+    await page.route("**/api/plans/files", lambda route: route.fulfill(json=listed))
+    await page.route("**/api/plans/root-status", root_status)
+    records = page.locator("#files .file")
+    warning = page.locator("#root-warnings")
+    try:
+        await page.goto(screen_harness.base_url + "/plans")
+        await _expect(records).to_have_count(count)
+        await _expect(warning).to_be_hidden()
+        before = await records.first.bounding_box()
+    finally:
+        release.set()
+    await _expect(warning).to_be_in_viewport(ratio=1)
+    assert await records.first.bounding_box() == before
+    await records.last.focus()
+    last, notice = await records.last.bounding_box(), await warning.bounding_box()
+    assert last is not None and notice is not None
+    assert last["y"] + last["height"] <= notice["y"]
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("operation", ["clear", "sync", "create"])
 async def test_work_items_appear_before_slow_candidates(browser_harness: _BrowserHarness, operation: str) -> None:
     page = browser_harness.page
@@ -122,8 +161,10 @@ async def test_work_items_appear_before_slow_candidates(browser_harness: _Browse
 @pytest.mark.asyncio(loop_scope="session")
 async def test_returning_to_the_records_reads_the_list_once(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
+    await _observe_screen_requests(page)
     await page.goto(screen_harness.base_url + "/plans")
     await _expect(page.locator("#preview h1")).to_have_text("初回")
+    await _wait_screen_requests_consumed(page, ("/api/plans/events",))
     names = iter(("first.md", "second.md", "third.md", "fourth.md"))
 
     async def list_files(route: playwright.async_api.Route) -> None:

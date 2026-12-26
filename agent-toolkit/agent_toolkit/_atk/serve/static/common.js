@@ -284,7 +284,8 @@ export function resyncWhenVisible(resync, {focus = true} = {}) {
     if (document.visibilityState === "visible") returned(event);
     else started = null;
   });
-  if (focus) globalThis.addEventListener?.("focus", returned);
+  // 隠れたままの通知は数えない。読み直しは、この後の表示の通知で行う。 pyfltr: allow-comment(判断の理由)
+  if (focus) globalThis.addEventListener?.("focus", event => { if (!document.hidden) returned(event); });
 }
 
 const TIMING_FLUSH_MS = 5000;
