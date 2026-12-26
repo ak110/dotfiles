@@ -202,7 +202,11 @@ def account_setting_guidance(key: str) -> str:
 
 
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
-    changed = config_shared_migration.update_shared_settings(path, lambda current: current | updates)
+    changed = config_shared_migration.update_shared_settings(
+        path,
+        lambda current: current | updates,
+        read_values=lambda target: _config_settings.load_shared_settings(target, defer_accounts="account_settings" in updates),
+    )
     if _config_settings.SHARED_COPY.keys & updates.keys():
         config_local_migration.copy_saved_weekly(path)
     return changed

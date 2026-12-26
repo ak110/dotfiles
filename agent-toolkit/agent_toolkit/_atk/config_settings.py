@@ -168,7 +168,7 @@ def shared_storage_path() -> pathlib.Path | None:
     return path if path is not None and (path.parent / ".git").exists() else None
 
 
-def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
+def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) -> dict[str, str]:
     try:
         if path.is_symlink():
             raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
@@ -186,6 +186,8 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
                 continue
             if not isinstance(value, str):
                 raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
+            if key == "account_settings" and defer_accounts:
+                continue
             if key == "repositories":
                 config_repositories.parse_shared(value)
             else:
@@ -369,7 +371,7 @@ def _merged_repositories(
     if not isinstance(local, str):
         raise ValueError(Check.MISTAKE.explain("repositoriesの保存値はJSON文字列で指定する"))
     path = shared_settings_path(fetch_if_stale=fetch_if_stale)
-    shared = load_shared_settings(path).get("repositories") if path is not None else None
+    shared = load_shared_settings(path, defer_accounts=True).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
     shared_entries = config_repositories.parse_shared(shared or "{}")
     short_names = {}
@@ -402,7 +404,7 @@ def repository_scopes() -> dict[str, str]:
     local = load_config_strict().get("repositories", "{}")
     path = shared_storage_path()
     shared = config_repositories.parse_shared(
-        (load_shared_settings(path).get("repositories") if path is not None else None) or "{}"
+        (load_shared_settings(path, defer_accounts=True).get("repositories") if path is not None else None) or "{}"
     )
     scopes = {}
     for repo_id in config_repositories.merge(
@@ -456,7 +458,7 @@ def raw_mutable_setting(
     if key in SHARED_SETTING_KEYS:
         if shared is None:
             path = shared_settings_path(fetch_if_stale=True)
-            shared = load_shared_settings(path) if path is not None else {}
+            shared = load_shared_settings(path, defer_accounts=True) if path is not None else {}
         if key in shared:
             return shared[key]
     if key in local:

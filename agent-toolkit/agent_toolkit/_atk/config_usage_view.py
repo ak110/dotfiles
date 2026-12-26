@@ -265,6 +265,27 @@ def validate_temporary(key: str | None, value: str | None, until: str | None, *,
             )
 
 
+def temporary_for_edit(state: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    errors = {}
+    clean = dict(state)
+    for name in ("until", usage_settings.CLAUDE_RESERVE_UNTIL):
+        value = state.get(name)
+        if value is None:
+            continue
+        try:
+            if not isinstance(value, str):
+                raise ValueError
+            deadline(value)
+        except ValueError:
+            errors[name] = f"{name}（{value}）が時差付きの日時ではありません。"
+            clean.pop(name)
+    values = temporary_settings(clean)
+    release = usage_settings.claude_reserve_release(state)
+    if release and any(release["until"] == state[name] for name in errors):
+        values[usage_settings.CLAUDE_RESERVE_KEY] = "off"
+    return values, errors
+
+
 def update_temporary(
     key: str | None, value: str | None, until: str | None, *, keep_until: bool = False, settings_form: bool = False
 ) -> tuple[str | None, tuple[str, ...]] | None:
@@ -279,9 +300,15 @@ def update_temporary(
         try:
             state = read_settings()
             values: dict[str, str] = {}
+            errors: dict[str, str] = {}
             shared_until = release = None
             if key is not None:
-                values = temporary_settings(state)
+                if settings_form:
+                    values, errors = temporary_for_edit(state)
+                    if "until" in errors and value is not None and (not until or (values and key not in values)):
+                        raise ValueError(errors["until"])
+                else:
+                    values = temporary_settings(state)
                 shared_until, _ = usage_settings.temporary_deadlines(state)
                 release = usage_settings.claude_reserve_release(state) if usage_settings.CLAUDE_RESERVE_KEY in values else None
                 values.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
@@ -293,7 +320,9 @@ def update_temporary(
                 if keep_until:
                     until = shared_until if values else None
                 others = tuple(sorted(values.keys() - {key}))
-                old_time = deadline(shared_until) if isinstance(shared_until, str) and others else None
+                old_time = (
+                    deadline(shared_until) if isinstance(shared_until, str) and others and "until" not in errors else None
+                )
                 new_time = deadline(until) if until is not None else None
                 if others and old_time != new_time:
                     changed_deadline = (shared_until, others)
@@ -565,7 +594,9 @@ def _display_window(window: DisplayWindow) -> dict[str, Any]:
     return {key: fields[key] for key in USAGE_WINDOW_FIELDS if key in fields}
 
 
-def usage_display_snapshot(observed: usage_observation.Snapshot, state: dict[str, Any]) -> UsageDisplay:
+def usage_display_snapshot(
+    observed: usage_observation.Snapshot, state: dict[str, Any], *, include_accounts: bool = True
+) -> UsageDisplay:
     profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
     observed_windows = [window for window in profile_windows(observed) if window["engine"] in USAGE_METADATA_FIELDS]
     windows = display_windows(observed_windows, observed.get("history"))
@@ -581,7 +612,7 @@ def usage_display_snapshot(observed: usage_observation.Snapshot, state: dict[str
             "codex": {"key": _account_key("codex", profiles["codex"].get("account"))},
         },
         "report_fetch": report_fetch(claude_account),
-        "account_settings": account_settings_view(profiles),
+        "account_settings": account_settings_view(profiles) if include_accounts else {},
     }
     if state.get("refresh_context") == usage_settings.context_id():
         result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))

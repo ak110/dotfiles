@@ -15,7 +15,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       return;
     }
     const signature = JSON.stringify([hostData.temporary, Object.entries(hostData.settings).map(([key, item]) =>
-      [key, item.temporary, item.read_only, item.effective])]);
+      [key, item.temporary, item.read_only, item.effective, item.error])]);
     const active = document.activeElement;
     if (block && (block.dataset.signature === signature || (block.contains(active) && active.matches("input, select, textarea")))) return;
     const replacement = element("details", "", "settings-row ui-disclosure-row");
@@ -23,7 +23,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
     replacement.dataset.signature = signature;
     replacement.open = block?.open ?? false;
     let {values} = hostData.temporary;
-    const deadline = hostData.temporary.until;
+    const {until: deadline, errors = {}} = hostData.temporary;
     const reserveKey = "claude_weekly_reserve";
     const {summary, current: count} = createRowSummary(hostLabel(host));
     const showCount = () => {
@@ -33,9 +33,10 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
     showCount();
     replacement.append(summary);
     const body = element("div", "", "settings-row-body ui-disclosure-row-body");
+    for (const error of Object.values(errors)) body.append(element("p", error, "settings-host-error"));
     const shownRelease = block?.querySelector(".settings-temporary-release")?.textContent;
     const released = Object.hasOwn(values, reserveKey);
-    if (released || shownRelease) {
+    if (!errors.claude_weekly_reserve_until && (released || shownRelease)) {
       const until = formatCliTime(hostData.temporary[`${reserveKey}_until`] ?? deadline);
       const text = released ? `${reserveKey}: ${values[reserveKey]}（until: ${until}）` : shownRelease;
       const release = element("p", text, "settings-row-note settings-temporary-release");
@@ -48,6 +49,13 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
     });
     const output = block?.querySelector(".settings-item-result") ?? element("p", "", "settings-item-result");
     if (!output.hasAttribute("role")) output.setAttribute("role", "status");
+    if (errors.claude_weekly_reserve_until && released) {
+      const actionsRow = element("div", "", "form-actions");
+      actionsRow.append(button("claude_weekly_reserveを解除", () => {
+        void actions.run(host, {action: "temporary-remove", key: reserveKey}, output, "解除");
+      }, "button-secondary"));
+      body.append(actionsRow);
+    }
     if (keys.length) {
       const form = element("form", "", "settings-temporary-form ui-stack");
       form.addEventListener("input", () => {
@@ -59,7 +67,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
         const selected = keyField.value;
         keyField.replaceChildren();
         const current = element("optgroup");
-        current.label = "有効な一時指定";
+        current.label = errors.until ? "期限を読めない一時指定" : "有効な一時指定";
         const available = element("optgroup");
         available.label = "新規追加";
         for (const key of keys) {
@@ -94,6 +102,8 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
         const caption = element("label", "value");
         caption.htmlFor = valueField.id;
         valueWrapper.replaceChildren(caption, valueField);
+        const item = hostData.settings[keyField.value];
+        if (!errors.until && item.source === "一時指定" && item.error) valueWrapper.append(element("p", item.error, "settings-host-error"));
       };
       renderValue();
       keyField.addEventListener("change", () => {
@@ -105,7 +115,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       until.type = "datetime-local";
       until.step = "1";
       const hasShared = () => Object.keys(values).some(key => key !== reserveKey);
-      if (hasShared() && deadline) until.value = formatCliTime(deadline).slice(0, 19);
+      if (hasShared() && deadline && !errors.until) until.value = formatCliTime(deadline).slice(0, 19);
       setValue(until, until.value);
       const warning = element("p", "", "settings-row-note");
       warning.setAttribute("role", "status");
@@ -113,10 +123,12 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       if (notice) warning.dataset.notice = notice;
       const showWarning = () => {
         const except = Object.hasOwn(values, reserveKey) ? `（${reserveKey}を除く）` : "";
-        warning.textContent = hasShared() && until.value !== until.dataset.initialValue ?
+        warning.textContent = errors.until && !until.value ? "untilに今より後の日時を指定するか、一時指定を解除してください。" :
+          hasShared() && until.value !== until.dataset.initialValue ?
           `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
         if (warning.textContent) warning.dataset.notice = warning.textContent;
       };
+      showWarning();
       until.addEventListener("input", showWarning);
       for (const kind of ["keydown", "input"]) until.addEventListener(kind, () => until.scrollIntoView({block: "nearest"}));
       // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)

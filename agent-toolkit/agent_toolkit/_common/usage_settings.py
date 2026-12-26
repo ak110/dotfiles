@@ -124,6 +124,18 @@ def expired(until: object) -> bool:
     return until is not None and (not isinstance(until, str) or deadline(until) <= time.time())
 
 
+def temporary_for_key(key: str) -> dict[str, str]:
+    if key == CLAUDE_RESERVE_KEY:
+        return temporary_settings()
+    if key not in TEMPORARY_KEYS:
+        return {}
+    state = read_settings()
+    values = _saved_values(state)
+    if key not in values or expired(state.get("until")):
+        return {}
+    return {key: values[key]}
+
+
 def temporary_settings(state: dict[str, Any] | None = None) -> dict[str, str]:
     if state is None:
         state = read_settings()
