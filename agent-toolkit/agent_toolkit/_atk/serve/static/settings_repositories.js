@@ -1,6 +1,7 @@
 import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
+import {firstControl, holdFocus, recordItems} from "./focus_keeper.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, onItemClose, place, rowDirty, setValue, nextFieldId, returnResult} from "./settings_parts.js";
 
 // 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。 pyfltr: allow-comment(判断の理由)
@@ -147,7 +148,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.footer.after(shared.result);
     record.sharedRow = shared;
     const remove = button("登録を削除", async () => {
-      if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
+      if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome, "削除");
     }, "button-danger settings-form-start form-actions-start");
     record.footer.prepend(remove);
     record.collect = () => [shared, owner, ...record.hostRows.values()];
@@ -214,6 +215,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const local = data("")?.repositories;
     const group = sections.get("repos");
     if (!local) return;
+    const restoreFocus = holdFocus(group, {
+      items: recordItems(repositories, record => record.block),
+      fallback: (item, near) => [firstControl(item), ...near(), addRepositoryEditor().querySelector("summary")],
+    });
     for (const [repo, record] of repositories) {
       if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending && !record.publisherRow.pending) {
         record.block.remove();
@@ -266,6 +271,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       place(group, record.block, first + position);
     }
     place(group, addRepositoryEditor(), first + repositories.size);
+    restoreFocus();
   }
 
   let addRepository;

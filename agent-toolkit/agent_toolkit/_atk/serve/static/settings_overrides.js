@@ -1,6 +1,7 @@
 import {formatCliTime} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {createDraftOffer, draftInField, focusRestored, hasRestorableValues, leaveField, readDraft, restoreValues, storeValues} from "./drafts.js";
+import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {button, control, createRowSummary, element, hostLabel, onItemClose, setValue} from "./settings_parts.js";
 
 export function createOverrideSections({sections, temporaries, data, ready, actions}) {
@@ -75,7 +76,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       showKeys();
       const remove = button("選択した1件を解除", () => {
         const key = keyField.value;
-        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除しました。");
+        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除");
       }, "button-secondary");
       const keyWrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const keyLabel = element("label", "key");
@@ -133,7 +134,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
         const size = Object.keys(values).length;
         if (!size) return;
         if (await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
-          action: "全解除する", danger: true})) void actions.run(host, {action: "temporary-clear"}, output);
+          action: "全解除する", danger: true})) void actions.run(host, {action: "temporary-clear"}, output, "解除");
       }, "button-danger settings-form-start form-actions-start");
       const showClear = () => clear.classList.toggle("settings-reserved", !Object.keys(values).length);
       showClear();
@@ -216,9 +217,10 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       body.append(form);
     } else body.append(output);
     replacement.append(body);
+    const restoreFocus = holdFocus(group, {items: itemsWith("data-temporary-host"), fallback: () => summary});
     if (block) block.replaceWith(replacement);
     else group.append(replacement);
-    if (block?.contains(active)) summary.focus({preventScroll: true});
+    restoreFocus();
     temporaries.set(host, replacement);
   }
 

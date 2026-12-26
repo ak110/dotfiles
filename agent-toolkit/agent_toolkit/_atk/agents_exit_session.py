@@ -16,8 +16,8 @@ from typing import Any, Literal
 lazy import psutil
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._common import file_times, process_identity
 from agent_toolkit._common import host_homes as _host_homes
-from agent_toolkit._common import process_identity
 from agent_toolkit._common.atomic_file import atomic_write
 
 type LaneCleanup = Callable[[pathlib.Path | None], dict[str, Any]]
@@ -307,7 +307,9 @@ def _request_hook_exit(target: Target, session_id: str | None) -> bool:
         return False
     marker, request = paths
     try:
-        if marker.read_text(encoding="utf-8") != "ready" or marker.stat().st_mtime <= target.create_time:
+        if marker.read_text(encoding="utf-8") != "ready" or not file_times.maybe_written_after(
+            marker.stat(), target.create_time
+        ):
             return False
         atomic_write(request, "requested")
     except OSError:

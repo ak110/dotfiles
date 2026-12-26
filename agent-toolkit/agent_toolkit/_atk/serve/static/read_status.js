@@ -34,7 +34,7 @@ export function hostCheck(host) {
 
 function updateAdvice(errors) {
   const keys = [...errors.keys()];
-  if (keys.includes("place")) return "";
+  if (keys.includes("place")) return errors.get("place").check ?? "";
   const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
   const [check, ...others] = new Set([...errors.values()].map(item => item.check));
   const next = check && !others.length ? check : host ? hostCheck(host) :
@@ -104,7 +104,7 @@ function renderUpdateStatus() {
   const failures = settling ? [] : [...(updateErrors.get(screen)?.values() ?? [])];
   const button = updateStatus.querySelector("button");
   const panel = document.getElementById(`screen-${screen}`);
-  const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
+  const dialog = [...document.querySelectorAll("dialog[open]:not([data-confirmation])")].at(-1);
   const anchor = panel?.querySelector(".app-header");
   const retryFocused = document.activeElement === button;
   if (dialog && updateStatus.parentElement !== dialog) dialog.prepend(updateStatus);

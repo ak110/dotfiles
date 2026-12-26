@@ -55,7 +55,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "処理中のまま同じレーンで続けるWI。ブランチで渡す時はコミットのないWIだけ。",
         ),
         ("--leave", "leave", "WI", "今回は扱わないWI。"),
-        ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
+        ("--note", "note", "WI=TEXT", "採用のメモ。採用に決まるWIなら--adoptなしで付けられる。省くと定型の文を記録する。"),
         ("--note-file", "note_file", "WI=PATH", "採用のメモか不採用の理由を書いたファイル。"),
     ):
         parser.add_argument(option, dest=dest, action="append", metavar=metavar, help=f"{text}反復できる。")
@@ -252,10 +252,10 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         reason=(args.reason or "").strip() or None,
     )
     target = f"refs/heads/{record['base_branch']}"
-    if not args.check_only and lane_integration.in_progress(record, tree):
+    if lane_integration.in_progress(record, tree):
         result = lane_integration.integrate(request, callers, head)
         if lane_records.is_ancestor(tree, head, target):
-            return _integrated(path, record, result)
+            return _checked(result, None) if args.check_only else _integrated(path, record, result)
         record = json.loads(path.read_text(encoding="utf-8"))
     pushes = _pushes(args, record, tree)
     if pushes and args.run_verification is not None:

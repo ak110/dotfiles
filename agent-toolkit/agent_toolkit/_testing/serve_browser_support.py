@@ -421,7 +421,7 @@ async def _browser_fixture(
     if os.name != "posix":
         pytest.skip("ブラウザー試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: usage_refresh.RefreshResult([]))
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     async with browser_evidence.recorded(request, shared_serve_browser, browser_evidence_root) as browser:
         yield browser

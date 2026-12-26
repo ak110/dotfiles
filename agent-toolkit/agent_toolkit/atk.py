@@ -350,7 +350,7 @@ def _main(
             if flags & {"--grep", "--tool-calls"} and not flags & {"--summary-only", "--fixed-string"}:
                 after_save = _user_events_summary.summarize_saved_matches
         if args.command == "wi" and args.wi_subcommand == "grep" and args.summary_only:
-            after_save = _wi_grep.report_saved_active
+            after_save = _wi_grep.report_saved_summary
         show_fields: list[str] | None = None
         if args.command == "wi" and args.wi_subcommand == "show" and not args.summary_only and args.section is None:
             show_fields = []

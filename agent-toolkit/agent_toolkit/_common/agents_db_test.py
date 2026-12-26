@@ -31,7 +31,7 @@ from agent_toolkit._common import (
 from agent_toolkit._testing.agents_server_fixtures import synced_connect
 
 
-def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
+def _create(connection: sqlite3.Connection, agent_id: str = "a2-one", steward_delay: float | None = None) -> int:
     return agents_db.create(
         connection,
         agent_id=agent_id,
@@ -44,6 +44,7 @@ def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
         plugin_root="/plugin",
         launch={"mode": "explore", "reply_awaited": False},
         row={"turn_seq": 1},
+        steward_delay=steward_delay,
     )
 
 
@@ -108,9 +109,40 @@ def test_done_agent_with_request_is_runnable(tmp_path, kind):
         start = _create(connection)
         agents_db.answer(connection, start, {})
         agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
-        agents_db.post(connection, "a2-one", kind, {}, steward_after=10)
-        assert bool(agents_db.runnable(connection, 5)) is (kind in ("interrupt", "close"))
-        assert [row["id"] for row in agents_db.runnable(connection, 10)] == ["a2-one"]
+        posted = time.time()
+        agents_db.post(connection, "a2-one", kind, {}, steward_delay=100)
+        assert bool(agents_db.runnable(connection, posted + 50)) is (kind in ("interrupt", "close"))
+        assert [row["id"] for row in agents_db.runnable(connection, time.time() + 100)] == ["a2-one"]
+
+
+@pytest.mark.parametrize("operation", ["create", "post", "replace"])
+def test_direct_launch_grace_starts_when_the_write_turn_comes(tmp_path, monkeypatch, operation):
+    transaction = agents_db.transaction
+    clock = [1000.0]
+
+    @contextlib.contextmanager
+    def delayed(connection):
+        with transaction(connection):
+            clock[0] += 250
+            yield connection
+
+    with agents_db.connect(tmp_path) as connection:
+        if operation != "create":
+            agents_db.answer(connection, _create(connection), {})
+            agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        monkeypatch.setattr(agents_db, "transaction", delayed)
+        monkeypatch.setattr(agents_db.time, "time", lambda: clock[0])
+        if operation == "create":
+            _create(connection, steward_delay=10)
+        elif operation == "post":
+            agents_db.post(connection, "a2-one", "send", {}, steward_delay=10)
+        else:
+            request = functools.partial(agents_replacement.request_replacement, connection, "a2-one", {}, caller=None)
+            assert request(
+                owner_root="root", owner_writer="r", launcher=None, parent_id=None, plugin_root="/", steward_delay=10
+            )
+        assert agents_db.runnable(connection, clock[0] + 9) == []
+        assert len(agents_db.runnable(connection, clock[0] + 10)) == 1
 
 
 @pytest.mark.parametrize("first", ["send", "effort"])
@@ -120,9 +152,9 @@ def test_effort_and_send_preserve_direct_launch_grace(tmp_path, first):
         agents_db.answer(connection, start, {})
         agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
         for kind in (first, "send" if first == "effort" else "effort"):
-            agents_db.post(connection, "a2-one", kind, {}, steward_after=120 if kind == "send" else 10)
-        assert not agents_db.runnable(connection, 10)
-        assert [row["id"] for row in agents_db.runnable(connection, 120)] == ["a2-one"]
+            agents_db.post(connection, "a2-one", kind, {}, steward_delay=1200 if kind == "send" else 10)
+        assert not agents_db.runnable(connection, time.time() + 600)
+        assert [row["id"] for row in agents_db.runnable(connection, time.time() + 1200)] == ["a2-one"]
 
 
 def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.Path) -> None:
@@ -300,10 +332,11 @@ def test_failed_transaction_leaves_no_change(tmp_path: pathlib.Path) -> None:
         assert len(agents_db.open_requests(connection, "a2-one")) == 1
 
 
-def test_second_writer_is_refused_before_it_reads(tmp_path: pathlib.Path) -> None:
+def test_second_writer_is_refused_before_it_reads(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.0)
     with (
         agents_db.connect(tmp_path) as first,
-        agents_db.connect(tmp_path, wait=0) as second,
+        agents_db.connect(tmp_path) as second,
         agents_db.transaction(first),
         pytest.raises(sqlite3.OperationalError, match="locked"),
         agents_db.transaction(second),
@@ -555,7 +588,8 @@ def test_process_that_waited_behind_the_upgrade_writes_nothing(tmp_path: pathlib
         assert agents_db_storage._schema_version(connection) == agents_db_storage.SCHEMA_VERSION
         statements.clear()
         connection.execute("BEGIN IMMEDIATE")
-        with agents_db.connect(tmp_path, wait=0) as reader:
+        monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.0)
+        with agents_db.connect(tmp_path) as reader:
             assert agents_db.agent(reader, "a2-none") is None
         connection.execute("ROLLBACK")
 

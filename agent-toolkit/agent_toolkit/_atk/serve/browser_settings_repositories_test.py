@@ -30,7 +30,7 @@ _WIDTH_AND_LEFT = "node => { const box = node.getBoundingClientRect(); return [b
 
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 @pytest.mark.cpu_limit(

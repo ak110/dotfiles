@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import sqlite3
 import uuid
 from typing import Any
 
@@ -23,7 +24,7 @@ from agent_toolkit._atk.loop import supervisor
 from agent_toolkit._atk.loop.supervisor_records import Delivery
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._atk.loop_state import orchestrator_identity
-from agent_toolkit._common import agents_db, delivery_class, runtime_environment, session_record_paths
+from agent_toolkit._common import agents_db, agents_db_storage, delivery_class, runtime_environment, session_record_paths
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, until
@@ -86,6 +87,15 @@ def test_a_message_is_saved_once_and_its_state_is_read(response: dict[str, Any] 
     with agents_db.connect() as connection:
         assert connection.execute("SELECT count(*) FROM messages WHERE kind='send'").fetchone()[0] == 1
         assert agents_db.pending_reports(connection, [_ID]) == [], "行を読む側へ、失敗を待機でも知らせない"
+
+
+def test_a_wake_that_misses_the_write_turn_is_not_taken_for_a_missing_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    _ended_agent()
+    with monkeypatch.context() as patched, agents_db.connect() as writer, agents_db.transaction(writer):
+        patched.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.05)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            _deliver("起こし")
+    assert _deliver("起こし") == "reserved"
 
 
 @pytest.mark.parametrize("checked", [True, False])

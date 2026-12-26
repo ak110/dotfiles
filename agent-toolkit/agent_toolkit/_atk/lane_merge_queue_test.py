@@ -103,7 +103,12 @@ def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
     line = re.search("`(取り消すcommit: .*?)`", HELP["atk lane queue"]["description"])
     assert line is not None
     revert = queue.add("revert", {"c": "1"}, extra=line[1].replace("<完全OID>", queue.base))
+    fetched = pathlib.Path(queue.git("rev-parse", "--absolute-git-dir")) / "FETCH_HEAD"
+    fetched.write_text("ほかの担当が取得した結果\n", encoding="utf-8")
     listed = queue.listed()
+    assert fetched.read_text(encoding="utf-8") == "ほかの担当が取得した結果\n", (
+        "共用の作業ツリーで読んでも、ほかの担当の取得を変えない"
+    )
     assert [item["branch"] for item in listed["entries"]] == [revert[1], high[1], old[1]]
     assert [item["revert"] for item in listed["entries"]] == [True, False, False]
     assert listed["base"] == queue.base and not listed["unfit"] and not listed["waiting"]
@@ -204,7 +209,7 @@ def test_failure_unrelated_to_the_place_does_not_blame_it(queue: _Queue) -> None
     queue.merge(head)
     queue.origin = queue.flow.tmp / "unreachable.git"
     code, _, err = queue.land(branch)
-    assert code == 2 and "git fetch" in err and "--worktree" not in err
+    assert code == 2 and "unreachable.git" in err and "--worktree" not in err
 
 
 def test_commit_of_another_wi_inside_a_branch_does_not_land(queue: _Queue) -> None:

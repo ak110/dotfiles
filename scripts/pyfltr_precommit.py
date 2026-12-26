@@ -214,6 +214,10 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             listing.add_preconditions(root, commit, ci_passed=ci_record is not None, timeout=_QUERY_TIMEOUT_SECONDS)
         elif impact_error := verification_records.check_integration_impact_record(root, commit):
             return impact_error
+    else:
+        import verification_records  # noqa: PLC0415
+
+        verification_records.start_review_static(root)
     changes = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
         root,

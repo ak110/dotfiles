@@ -10,6 +10,7 @@ X投稿を`pytilpack fetch`で取得した出力では不足する場面（`agen
 | 記事内の画像 | `status.article.media_entities[].media_info.original_img_url` など |
 | 記事内の画像の位置 | `content.blocks[].entityRanges[].key`で引いた`entityMap`の値の`data.mediaItems[].mediaId`と一致する`media_entities[].media_id`を探す |
 | 投稿の写真 | `status.media.photos[].url` |
+| 投稿の動画 | `status.media.videos[].url`（mp4）、`duration`（秒）。引用先の動画は`status.quote.media.videos[]` |
 | 投稿本文のリンクの展開先 | `status.raw_text.facets[]`のうち`type`が`url`の要素の`replacement` |
 | 返信先 | `status.replying_to.status`、`status.replying_to.screen_name`。明示的な `null` は返信先なし |
 | 引用先 | `status.quote.id`、`status.quote.url` |
@@ -118,3 +119,36 @@ photo_url=$(jq -er --arg continuation_id "$continuation_id" --argjson index "$ph
 ```
 
 Windowsの`curl`でSSL証明書の失効確認エラーが出た環境では、`--ssl-no-revoke`で通信できる。
+
+## 動画の保存と切り出しの例
+
+動画のURLは、写真の例の`.media.photos[$index].url`を`.media.videos[$index].url`に替えて取り出し、同じ`curl`で保存する。
+次を`frames.py`として保存し、動画、書き出し先、間隔の秒を渡す。
+
+```python
+import pathlib
+import sys
+
+import av
+
+video, output, step = sys.argv[1], pathlib.Path(sys.argv[2]), float(sys.argv[3])
+output.mkdir(parents=True, exist_ok=True)
+with av.open(video) as container:
+    print("音声:", "あり" if container.streams.audio else "なし")
+    due = 0.0
+    for frame in container.decode(video=0):
+        if frame.time >= due:
+            image = frame.to_image()
+            image.thumbnail((1600, 1600))
+            image.save(output / f"{frame.time:08.2f}.png")
+            due += step
+```
+
+```sh
+uv run --no-project --with av --with pillow python -I frames.py '<動画の絶対パス>' '<書き出し先>' 1
+```
+
+- 間隔は1秒から始め、長い動画は書き出す枚数が20枚ほどになるまで広げる。
+  話の中身を映った字幕から読む時は、広げると字幕が抜けるため1秒ほどのままにする。
+  動きの途中が判断に要る時は、間隔を縮めてもう一度書き出す。
+- 書き出した画像は、時刻の順に全部を開いて読む。

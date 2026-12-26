@@ -19,6 +19,17 @@ url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924919"
 provenance = "github-attestations"
 
+[[tools.cargo-audit]]
+version = "0.23.0"
+backend = "aqua:rustsec/rustsec/cargo-audit"
+specifiers = ["latest"]
+
+[tools.cargo-audit."platforms.linux-x64"]
+checksum = "sha256:b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731640338"
+
 [[tools."github:editorconfig-checker/editorconfig-checker"]]
 version = "4.0.2"
 backend = "github:editorconfig-checker/editorconfig-checker"

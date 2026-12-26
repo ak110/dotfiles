@@ -205,6 +205,16 @@ def test_a_stopped_finalization_is_resumed_by_the_same_command(
     assert code == 2 and stopped["phase"] == "git-integrated", stderr
     assert "同じ`atk lane submit`を再実行する" in stderr
 
+    path, worktree = pathlib.Path(record["record_path"]), pathlib.Path(record["worktree"])
+    saved = path.read_text(encoding="utf-8")
+    code, checked, stderr = _invoke(capsys, *args, "--check-only")
+    assert code == 0 and checked["treatments"] == [f"{_WI}: 採用"], stderr
+    following = _integration_args(record, repo, _commit(worktree, "following.txt", _OTHER), "--check-only")
+    code, checked, stderr = _invoke(capsys, *following)
+    assert code == 0 and checked["target_contained"], f"入った変更の後に足したコミットも確かめる: {stderr}"
+    git_repository.run_git(worktree, "reset", "--quiet", "--hard", head)
+    assert path.read_text(encoding="utf-8") == saved
+
     marker.touch()
     code, result, stderr = _invoke(capsys, *args)
     assert code == 0 and result["phase"] == "finalized", stderr

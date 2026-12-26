@@ -26,6 +26,7 @@ from agent_toolkit._atk.wi import add
 from agent_toolkit._common import (
     diagnostic_process,
     mcp_environment,
+    module_launch,
     private_notes,
     session_activity,
     session_review,
@@ -63,16 +64,11 @@ def hosted_review(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _capture_batch_launches(monkeypatch, *, mode="batch"):
     requests = []
-    expected = [
-        sys.executable,
-        str(pathlib.Path(run_skill.__file__).resolve().parents[1] / "atk.py"),
-        "run-skill",
-        "--args",
-        mode,
-        "agent-toolkit:review-session",
-    ]
+    script = pathlib.Path(run_skill.__file__).resolve().parents[1] / "atk.py"
+    arguments = ("run-skill", "--args", mode, "agent-toolkit:review-session")
+    expected = [sys.executable, str(script), *arguments]
 
-    wrapped = diagnostic_process.command(expected)
+    wrapped = diagnostic_process.command(module_launch.command(script.parents[1], script, *arguments))
 
     def spawn(argv, **kwargs):
         assert list(argv) == wrapped

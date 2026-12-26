@@ -4,6 +4,7 @@ import contextlib
 import json
 import os
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
@@ -26,11 +27,23 @@ pytestmark = [
 
 _STATIC = pathlib.PurePath("agent_toolkit", "_atk", "serve", "static")
 _START_SECONDS = 60.0
+_SUBMIT_SECONDS = 20.0
 
 
 def _get(port: int, path: str) -> tuple[int, bytes]:
     with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=30) as response:
         return response.status, response.read()
+
+
+def _intercept_weekly_submission(tmp_path: pathlib.Path, environment: dict[str, str]) -> pathlib.Path:
+    submitted = tmp_path / "systemd-run.log"
+    directory = tmp_path / "host-commands"
+    directory.mkdir()
+    command = directory / "systemd-run"
+    command.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(submitted))}\n', encoding="utf-8")
+    command.chmod(0o755)
+    environment["PATH"] = f"{directory}{os.pathsep}{environment['PATH']}"
+    return submitted
 
 
 @contextlib.contextmanager
@@ -43,6 +56,7 @@ def _serve(dotfiles: pathlib.Path, tmp_path: pathlib.Path, *options: str) -> Gen
     prepare_plugin_environment(dotfiles / "agent-toolkit", environment)
     notes = git_repository.init_repository(tmp_path / "private-notes")
     environment["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
+    submitted = _intercept_weekly_submission(tmp_path, environment)
     launch = dotfiles / "agent-toolkit" / "scripts" / "launch.py"
     command = [sys.executable, str(launch), "agent_toolkit/atk.py", "serve", "--host", "127.0.0.1", "--port", str(port)]
     log = tmp_path / "serve.log"
@@ -63,6 +77,10 @@ def _serve(dotfiles: pathlib.Path, tmp_path: pathlib.Path, *options: str) -> Gen
             assert process.poll() is None and time.monotonic() < deadline, log.read_text(encoding="utf-8")
             time.sleep(0.1)
         yield port, psutil.Process(process.pid)
+        deadline = time.monotonic() + _SUBMIT_SECONDS
+        while not (submitted.exists() and "weekly run" in submitted.read_text(encoding="utf-8")):
+            assert process.poll() is None and time.monotonic() < deadline, "週次の作業の投入が偽のsystemd-runへ届かない"
+            time.sleep(0.1)
 
 
 @pytest.fixture(name="dotfiles")
@@ -82,7 +100,7 @@ def _dotfiles(tmp_path: pathlib.Path, share_package_caches: None) -> pathlib.Pat
 def test_a_running_server_keeps_its_version_while_the_checkout_changes(dotfiles: pathlib.Path, tmp_path: pathlib.Path) -> None:
     release = distribution_files.release(dotfiles, "a")
     with _serve(dotfiles, tmp_path) as (port, process):
-        assert process.cmdline()[1] == str(release / "agent_toolkit" / "atk.py")
+        assert str(release / "agent_toolkit" / "atk.py") in process.cmdline()
 
         distribution_files.replace_code_with_raising(dotfiles / "agent-toolkit")
 
@@ -101,7 +119,7 @@ def test_a_running_server_keeps_its_version_while_the_checkout_changes(dotfiles:
 
 def test_launched_code_serves_the_checkout(dotfiles: pathlib.Path, tmp_path: pathlib.Path) -> None:
     with _serve(dotfiles, tmp_path, "--launched-code") as (port, process):
-        assert process.cmdline()[1] == str(dotfiles / "agent-toolkit" / "agent_toolkit" / "atk.py")
+        assert str(dotfiles / "agent-toolkit" / "agent_toolkit" / "atk.py") in process.cmdline()
         identity = versions.serve_identity("127.0.0.1", port)
         assert identity is not None
         assert identity.generation == published_distribution.serving_generation(dotfiles / "agent-toolkit")
