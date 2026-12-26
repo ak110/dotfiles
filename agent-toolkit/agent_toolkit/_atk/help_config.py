@@ -1,5 +1,3 @@
-# ruff: noqa: E501
-
 from agent_toolkit._common import env_values
 
 CONNECTION_GUIDE_URL = "https://github.com/ak110/dotfiles/blob/master/docs/guide/connections.md#接続の使い分け"

@@ -26,17 +26,14 @@ function render() {
   view.render({names, entries});
 }
 
-const REMOVALS = new Set(["temporary-remove", "temporary-clear"]);
 const runningActions = new WeakMap();
 
-async function send(host, payload) {
+async function send(host, payload, operation = "保存") {
   const query = host ? "?" + new URLSearchParams({host}) : "";
   const {state, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
     timeoutMs: 400_000,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  }), REMOVALS.has(payload.action)
-    ? {action: "解除でき", check: "一時指定が残っていれば、もう一度解除してください。"}
-    : {action: "保存でき", check: "入力は残っています。もう一度保存してください。"});
+  }), {action: `${operation}でき`, check: `${operation === "保存" ? "入力は残っています。" : ""}もう一度${operation}してください。`});
   if (state === "done") return data;
   if (state === "unknown") throw Object.assign(new Error(message), {outcomeUnknown: true});
   throw new Error(reason);
@@ -284,20 +281,20 @@ function saveRows(rows) {
   updateUnsaved();
 }
 
-async function runAction(host, payload, output, successMessage = "保存しました。") {
+async function runAction(host, payload, output, operation = "保存") {
   const field = focusedField(output.closest(".settings-add-repository"));
   returnResult(output);
   output.setAttribute("role", "status");
-  output.replaceChildren(progressText("保存中"));
+  output.replaceChildren(progressText(`${operation}中`));
   runningActions.set(output, (runningActions.get(output) ?? 0) + 1);
   return enqueue(host, async () => {
     let result;
     try {
-      result = await send(host, payload);
+      result = await send(host, payload, operation);
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      // 前の操作の失敗の理由と、後の操作の「保存中」を、この操作の成功の文で消さない。 pyfltr: allow-comment(判断の理由)
+      // 前の操作の失敗の理由と、後の操作の処理中の表示を、この操作の成功の文で消さない。 pyfltr: allow-comment(判断の理由)
       if (output.getAttribute("role") !== "alert" && runningActions.get(output) === 1) {
-        output.textContent = successMessage + (result.warning ?? "");
+        output.textContent = `${operation}しました。` + (result.warning ?? "");
         output.classList.toggle("settings-long-result", Boolean(result.warning));
       }
     } catch (error) {

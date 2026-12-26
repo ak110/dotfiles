@@ -452,7 +452,9 @@ def main(argv: list[str] | None = None) -> int:
                 resume_stopped_services()
                 return _retrieve(job, wait=False)
         code = _retrieve(job, wait=True, worker=worker)
-        worker.wait(timeout=30)
+        # 結果は受け取り済みなので、終了の遅れを更新の失敗にしない。 pyfltr: allow-comment(判断の理由)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            worker.wait(timeout=30)
         return code
     except (OSError, ValueError, KeyError) as error:
         print(f"更新ジョブを取得・開始できません: {error}。表示された保存先とジョブIDを確認してください。", file=sys.stderr)

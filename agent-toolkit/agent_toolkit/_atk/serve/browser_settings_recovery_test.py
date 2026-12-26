@@ -536,7 +536,7 @@ async def test_consecutive_temporary_removals_show_every_failure(
     first.set()
     result = item.locator(".settings-item-result")
     await expect(item.locator("summary")).to_contain_text(f"{1 + (1 in failed)}件")
-    await expect(result).to_contain_text("合成の失敗1。" if 1 in failed else "保存中")
+    await expect(result).to_contain_text("合成の失敗1。" if 1 in failed else "解除中")
     release.set()
     left = len(failed)
     await expect(item.locator("summary")).to_contain_text(f"{left}件" if left else "なし")

@@ -1,5 +1,3 @@
-# ruff: noqa: E501
-
 from agent_toolkit._review import table_inputs
 
 REVIEWS_HELP: dict[str, dict[str, str]] = {

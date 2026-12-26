@@ -583,6 +583,8 @@ line-length = 128
 
 [tool.ruff.lint]
 select = ["E", "F", "UP", "B", "SIM", "ICN", "I", "S102", "S110", "S112", "S301", "S306", "S307", "S602", "S604", "S605", "S608", "BLE001", "TID251"]
+# コードの折り返しは`line-length`で`ruff format`が保つ。折り返せない長い文字列とコメントだけのために、コミットを止めない。
+ignore = ["E501"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # 読み取りの通知を除かない監視は、ファイルを読む処理がそのプロセスを起こし続け、CPUを使い続ける。

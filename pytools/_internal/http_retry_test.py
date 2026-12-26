@@ -1,5 +1,5 @@
-import concurrent.futures
 import socket
+import threading
 import time
 
 import httpx
@@ -53,8 +53,7 @@ def test_permanent_status_is_not_retried(status: int, _no_wait: list[float]) -> 
     "sent", [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nbo"], ids=["before_response", "within_body"]
 )
 def test_server_disconnect_is_retried(sent: bytes) -> None:
-    with socket.create_server(("127.0.0.1", 0)) as server, concurrent.futures.ThreadPoolExecutor(1) as pool:
-        server.settimeout(5)
+    with socket.create_server(("127.0.0.1", 0)) as server:
 
         def serve() -> None:
             for reply in (sent, b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbody"):
@@ -63,10 +62,12 @@ def test_server_disconnect_is_retried(sent: bytes) -> None:
                     connection.recv(65536)
                     connection.sendall(reply)
 
-        served = pool.submit(serve)
+        # 再試行しない不具合が入ると受け付けが終わらないため、終了を妨げないスレッドで動かす。 pyfltr: allow-comment(判断の理由)
+        serving = threading.Thread(target=serve, daemon=True)
+        serving.start()
         with httpx.Client(trust_env=False) as client:
             assert http_retry.get(client, f"http://127.0.0.1:{server.getsockname()[1]}/file").content == b"body"
-        served.result()
+        serving.join()
 
 
 def test_certificate_failure_is_not_retried(_no_wait: list[float]) -> None:

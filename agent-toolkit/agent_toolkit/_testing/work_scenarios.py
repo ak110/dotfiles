@@ -252,6 +252,9 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
         )
         logs = home / ".gemini" / "antigravity-cli" / "brain" / session / ".system_generated" / "logs"
         put(logs / "transcript_full.jsonl", json.dumps(answer) + "\n")
+    # 監視する場所が無いと親の`.codex`を見張り、利用枠の照会で動く`codex`がそこへディレクトリを作った時に、一覧を全件読み直す。
+    # pyfltr: allow-comment(外部制約)
+    (home / ".codex" / "archived_sessions").mkdir()
     return notes, placed
 
 
@@ -278,7 +281,7 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
     from agent_toolkit._atk.serve import runtime, state, web_push  # noqa: PLC0415
     from agent_toolkit._atk.serve.plans import views  # noqa: PLC0415
-    from agent_toolkit._atk.wi import background_sync, entry_index, readiness, sync  # noqa: PLC0415
+    from agent_toolkit._atk.wi import background_sync, entry_index, readiness  # noqa: PLC0415
     from agent_toolkit._common import payg_budget  # noqa: PLC0415
 
     # 試験の環境は裏の同期を止めている。この測定では、送受信先の一時のリポジトリを照会させる。
@@ -289,7 +292,6 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     vars(runtime)["_BACKGROUND_SYNC_INTERVAL_SECONDS"] = 0.2
     vars(entry_index)["_RESCAN_SECONDS"] = 0.2
     vars(web_push)["_SCAN_INTERVAL_SECONDS"] = 0.2
-    vars(sync)["PULL_MIN_INTERVAL_SECONDS"] = 0.0
     logging.disable(logging.CRITICAL)
     timing = workdir / "timing.jsonl"
     opened: list[str] = []
@@ -349,6 +351,10 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
                         statuses[loop_status] = (await client.get(loop_status)).status_code
                 await until(1, "index-text-preload")
                 await until(1, *synced)
+                sessions = app.config["SESSIONS_CONTEXT"].state
+                async with asyncio.timeout(30):
+                    while (await client.get("/api/sessions/list")).status_code != 200 or sessions.local_rescan_running:
+                        await asyncio.sleep(0.02)
                 before, started, cpu = recorded(*synced), len(opened), time.process_time()
                 calls["plan_scan"] = 0
                 for _ in range(2):
@@ -383,7 +389,7 @@ SCENARIOS = {
 
 # 数える仕事の内容を変えた時だけ上げる。番号が違うバージョンとは比べない。関数の移動や改名では上げない（上げると比較が抜ける）。
 # pyfltr: allow-comment(判断の理由)
-CONTENT_NUMBERS = {"serve_idle": 1, "session_end": 1, "lifetime": 1, "managed_temp_startup": 1}
+CONTENT_NUMBERS = {"serve_idle": 2, "session_end": 1, "lifetime": 1, "managed_temp_startup": 1}
 
 
 def prepare_fake_environment(runtime: pathlib.Path, python: pathlib.Path) -> None:

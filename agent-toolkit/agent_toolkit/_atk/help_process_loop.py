@@ -1,5 +1,3 @@
-# ruff: noqa: E501
-
 PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
     "atk wi glatasks": {
         "summary": "GLATasksの対象リストの未完了タスク照会と状態更新を行う",
