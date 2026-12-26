@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import (
     codex_resume_state,
     codex_types,
     connection_kind,
+    launch_prompts,
     session_identity,
     shared_roots,
 )
@@ -461,7 +462,7 @@ class CodexStartMixin:
                 self._writer_session_ids[session.session_id] = writer_session_id
 
             async def start_resumed_turn(value: str) -> None:
-                await self._start_turn(session, value, client)
+                await self._start_turn(session, f"{launch_prompts.CODEX_RESUMED_TURN_NOTICE}\n\n{value}", client)
 
             await prompt.deliver(start_resumed_turn)
         except asyncio.CancelledError as exc:

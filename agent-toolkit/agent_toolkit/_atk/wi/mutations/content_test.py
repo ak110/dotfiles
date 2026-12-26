@@ -488,6 +488,34 @@ def test_human_append_inserts_before_first_result_boundary(
     assert text.index("元の要求") < text.index("追加要求") < text.index("## 処理結果")
 
 
+@pytest.mark.parametrize("result", ["", "## 処理結果\n\n処理メモ\n\n"])
+def test_human_append_keeps_user_comment_last_for_later_agent_edits(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    result: str,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    comment = "## ユーザーコメント\n\n要求"
+    path = _write_awi_file(notes, "fb.md", body=f"元の要求\n\n{result}{comment}")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as human:
+        atk.main(_edit_body_args(tmp_path, "fb.md", "## 追記: 主題\n\n追加要求", append=True), home=tmp_path)
+    assert human.value.code == 0
+    text = path.read_text(encoding="utf-8")
+    assert text.index("元の要求") < text.index("## 追記: 主題") < text.index("## 処理結果" if result else comment)
+    assert text.endswith(f"\n\n{comment}\n")
+
+    monkeypatch.setenv("AI_AGENT", "1")
+    for message, append in (("エージェントの追記", True), ("置き換えた本文", False)):
+        with pytest.raises(SystemExit) as agent:
+            atk.main(_edit_body_args(tmp_path, "fb.md", message, append=append), home=tmp_path)
+        assert agent.value.code == 0
+        text = path.read_text(encoding="utf-8")
+        assert message in text
+        assert text.endswith(f"\n\n{comment}\n")
+
+
 def test_agent_environment_rejects_malformed_user_comment_structure(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
