@@ -165,26 +165,41 @@ def test_updater_scan_understands_windows_command_lines(
 
 @pytest.mark.real_host
 @pytest.mark.parametrize(
-    ("start", "options"),
+    ("start", "options", "location", "outer"),
     [
-        (".", []),
-        (".", ["--attr-source", "HEAD"]),
-        (".", ["--attr-source=HEAD"]),
-        ("..", ["-C", "repo"]),
-        ("sub", ["-C", ".."]),
-        ("..", ["-C", "repo", "-C", "sub"]),
-        ("..", ["-C", "repo", "--git-dir=.git"]),
-        ("..", ["-C", "repo", "--git-dir", ".git"]),
+        (".", [], {}, False),
+        (".", ["--attr-source", "HEAD"], {}, False),
+        (".", ["--attr-source=HEAD"], {}, False),
+        ("..", ["-C", "repo"], {}, False),
+        ("sub", ["-C", ".."], {}, False),
+        ("..", ["-C", "repo", "-C", "sub"], {}, False),
+        ("..", ["-C", "repo", "--git-dir=.git"], {}, False),
+        ("..", ["-C", "repo", "--git-dir", ".git"], {}, False),
+        ("sub", ["--git-dir=../.git", "--work-tree=.."], {}, False),
+        ("sub", [], {"GIT_DIR": "../.git", "GIT_WORK_TREE": ".."}, False),
+        ("..", ["--git-dir=repo/.git", "--work-tree=repo"], {}, False),
+        ("..", ["--git-dir", "repo/.git", "--work-tree", "separate"], {}, False),
+        ("sub", ["--git-dir=../.git", "--work-tree=.."], {}, True),
+        ("sub", [], {"GIT_DIR": "../.git", "GIT_WORK_TREE": ".."}, True),
     ],
 )
-def test_running_git_keeps_lock_with_any_global_option(tmp_path: pathlib.Path, start: str, options: list[str]) -> None:
+def test_running_git_keeps_lock_however_its_repository_is_named(
+    tmp_path: pathlib.Path, start: str, options: list[str], location: dict[str, str], outer: bool
+) -> None:
+    if outer:
+        git_repository.init_repository(tmp_path, files={"outer": "本文"}, commit_message="外側")
+    (tmp_path / "separate").mkdir()
     repo = tmp_path / "repo"
     git_repository.init_repository(repo, files={"a": "本文", "sub/b": "本文"}, commit_message="初版")
     lock = repo / ".git/index.lock"
     lock.touch()
     context = stale_lock.command_context(lock, repo)
     with subprocess.Popen(
-        ["git", *options, "cat-file", "--batch"], cwd=repo / start, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        ["git", *options, "cat-file", "--batch"],
+        cwd=repo / start,
+        env={**os.environ, **location},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
     ) as running:
         assert running.stdin is not None and running.stdout is not None
         running.stdin.write(b"HEAD\n")
@@ -194,6 +209,48 @@ def test_running_git_keeps_lock_with_any_global_option(tmp_path: pathlib.Path, s
         running.stdin.close()
         running.stdout.read()
     assert running.pid not in {item.pid for item in context.scan_git().processes}
+
+
+@pytest.mark.real_host
+@pytest.mark.parametrize(
+    ("options", "location"),
+    [([], {}), (["--git-dir=.git"], {}), (["--git-dir=.git", "--work-tree=."], {}), ([], {"GIT_DIR": ".git"})],
+)
+def test_git_in_another_repository_does_not_keep_lock(
+    tmp_path: pathlib.Path, options: list[str], location: dict[str, str]
+) -> None:
+    repo, other = (
+        git_repository.init_repository(tmp_path / name, files={"a": "本文"}, commit_message="初版")
+        for name in ("repo", "other")
+    )
+    lock = repo / ".git/index.lock"
+    lock.touch()
+    with subprocess.Popen(
+        ["git", *options, "cat-file", "--batch"],
+        cwd=other,
+        env={**os.environ, **location},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as running:
+        assert running.stdin is not None and running.stdout is not None
+        running.stdin.write(b"HEAD\n")
+        running.stdin.flush()
+        assert running.stdout.readline()
+        assert running.pid not in {item.pid for item in stale_lock.command_context(lock, repo).scan_git().processes}
+        running.stdin.close()
+        running.stdout.read()
+
+
+@pytest.mark.real_host
+def test_git_outside_any_repository_does_not_keep_lock(tmp_path: pathlib.Path) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={"a": "本文"}, commit_message="初版")
+    lock = repo / ".git/index.lock"
+    lock.touch()
+    with subprocess.Popen(
+        ["git", "hash-object", "--stdin"], cwd=tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as running:
+        assert running.pid not in {item.pid for item in stale_lock.command_context(lock, repo).scan_git().processes}
+        running.communicate(b"")
 
 
 def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

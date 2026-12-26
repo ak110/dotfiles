@@ -14,7 +14,7 @@ import re
 import socket
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 import psutil
@@ -34,6 +34,7 @@ POLL_INITIAL_SECONDS = 0.5
 POLL_MAX_SECONDS = 2.0
 
 _GIT_NAMES = frozenset({"git", "git.exe"})
+_LOCATION_ENVS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
 _MOVED_INFIX = ".reclaim-"
 _UPDATER_STEMS = frozenset({"update_dotfiles", "update-dotfiles", "update_dotfiles_job"})
 _UPDATER_EXECUTABLE_PREFIXES = ("python", "uv", "update-dotfiles", "update_dotfiles")
@@ -295,6 +296,50 @@ def _options_after_chdir(argv: Sequence[str]) -> list[str]:
     return options
 
 
+def _location_values(argv: Sequence[str], env: Mapping[str, str]) -> list[str]:
+    values = [env[name] for name in _LOCATION_ENVS if name in env]
+    for position, argument in enumerate(argv):
+        name, separator, value = argument.partition("=")
+        if name in ("--git-dir", "--work-tree"):
+            values.append(value if separator else "".join(argv[position + 1 : position + 2]))
+    return values
+
+
+def _operates_on(
+    target: Target, argv: Sequence[str], cwd: str, probe_cwd: pathlib.Path, env: dict[str, str], process_env: Mapping[str, str]
+) -> bool:
+    """Gitは作業ツリーの最上位へ移ってから動くため、起動時の相対パスは今のディレクトリからは別の場所を指しうる。
+    そこで今のディレクトリのリポジトリも照会し、場所の指定を解決できない時は対象を操作中とみなす。
+    pyfltr: allow-comment(外部制約)
+    """
+
+    def query(options: Sequence[str], location: Mapping[str, str]) -> bool | None:
+        arguments = ["--absolute-git-dir"]
+        if target.common_dir is not None:
+            arguments += ["--path-format=absolute", "--git-common-dir"]
+        result = command.run(
+            ["-C", cwd, *options, "rev-parse", *arguments],
+            probe_cwd,
+            env={**env, **location},
+            capture_output=True,
+            text=True,
+            recover_stale_lock=False,
+        )
+        if result.returncode != 0:
+            return None
+        lines = result.stdout.splitlines()
+        return pathlib.Path(lines[0].strip()).resolve() == target.git_dir or (
+            target.common_dir is not None and pathlib.Path(lines[1].strip()).resolve() == target.common_dir
+        )
+
+    location = {name: process_env[name] for name in _LOCATION_ENVS if name in process_env}
+    values = _location_values(argv, location)
+    found = query(_options_after_chdir(argv), location)
+    if found or found is not None and all(os.path.isabs(value) for value in values):
+        return bool(found)
+    return bool(query([], {})) or found is None and bool(values)
+
+
 def scan_git_processes(
     target: Target, *, probe_cwd: pathlib.Path, base_env: Callable[[], dict[str, str]] | None = None
 ) -> ProcessScan:
@@ -305,33 +350,11 @@ def scan_git_processes(
             if not argv or _basename(argv[0]).lower() not in _GIT_NAMES:
                 continue
 
-            options = _options_after_chdir(argv)
             env = dict(base_env()) if base_env is not None else dict(os.environ)
-            process_env = process.environ()
-            for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
+            for name in _LOCATION_ENVS:
                 env.pop(name, None)
-                if name in process_env:
-                    env[name] = process_env[name]
             env["GIT_OPTIONAL_LOCKS"] = "0"
-            query = ["--absolute-git-dir"]
-            if target.common_dir is not None:
-                query += ["--path-format=absolute", "--git-common-dir"]
-
-            result = command.run(
-                ["-C", process.cwd(), *options, "rev-parse", *query],
-                probe_cwd,
-                env=env,
-                capture_output=True,
-                text=True,
-                recover_stale_lock=False,
-            )
-            if result.returncode != 0:
-                continue
-            lines = result.stdout.splitlines()
-            related = pathlib.Path(lines[0].strip()).resolve() == target.git_dir
-            if not related and target.common_dir is not None:
-                related = pathlib.Path(lines[1].strip()).resolve() == target.common_dir
-            if related:
+            if _operates_on(target, argv, process.cwd(), probe_cwd, env, process.environ()):
                 found.append(ProcessInfo(process.pid, process.info.get("name") or "git"))
         except psutil.NoSuchProcess, psutil.ZombieProcess:
             continue
