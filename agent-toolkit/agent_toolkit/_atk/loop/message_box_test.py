@@ -331,7 +331,7 @@ def test_an_address_is_checked_against_the_names_places_give(
     sender = hosts("aki@circe")[0]
     queried: list[tuple[str, ...]] = []
 
-    def query(names: list[str]) -> dict[str, place_status.Answer]:
+    def query(names: list[str], **_options: float) -> dict[str, place_status.Answer]:
         assert len(message_box.read_messages(sender.notes)) == 1, "照会の前に伝言を保存する"
         queried.append(tuple(names))
         return {name: place_status.Answer(*_PLACES[name]) for name in names}

@@ -37,8 +37,13 @@ _SINGLE = Property(
 )
 _SUPERSEDED = Property(
     "入れ替わった試行は公開できない",
-    "便の担当として記録された試行だけが、公開の前の照合を通る",
+    "便の今の試行だけが、公開の前の照合を通る",
     "見限った担当が後任と並んで公開する",
+)
+_PROMPT = Property(
+    "起動した担当は待たずに始められる",
+    "動いている今の試行の担当は、常駐が次の点検で記録する前でも、公開の前の照合を通る",
+    "担当が始めた直後に断られ、待ってからやり直す",
 )
 _CONTINUED = Property(
     "始まった便を見送らない",
@@ -205,8 +210,18 @@ class _World:
         self.state["killed"] = False
         self.state["jumped"] |= move.seconds == _SLOT
         self.happen(move.event)
+        self.admit()
         self.advance()
+        self.admit()
         self.judge()
+
+    def admit(self) -> None:
+        for key, worker in self.state["workers"].items():
+            if worker == "running":
+                try:
+                    self.confirm(key)
+                except ValueError as error:
+                    raise _Violated(_PROMPT.violated(f"動いている{key}が断られた: {error}")) from error
 
     def advance(self) -> None:
         self.state["now"] += self.move.seconds
@@ -333,7 +348,9 @@ class _World:
                 self.confirm(key)
             except ValueError:
                 continue
-            if rows[key.split("-")[1]].get("session") != launches.session_id(_OWNER, key):
+            row = rows[key.split("-")[1]]
+            replaced = key != f"release-{key.split('-')[1]}-{row['attempt']}"
+            if replaced or row.get("session") not in (None, launches.session_id(_OWNER, key)):
                 raise _Violated(_SUPERSEDED.violated(f"担当でない{key}が照合を通った"))
 
     def finish(self) -> None:
@@ -408,9 +425,20 @@ def _strict_finish(real: Any) -> Any:
 def _without_attempt(_real: Any) -> Any:
     def run(receipt: pathlib.Path, cutoff: datetime.datetime) -> dict[str, Any] | None:
         row = schedule._read(receipt.parent.parent / "scheduled-releases.json")[str(int(cutoff.timestamp()))]
-        if not row.get("session"):
+        if row.get("done"):
             raise ValueError
         return row.get("evidence")
+
+    return run
+
+
+def _wait_for_record(real: Any) -> Any:
+    def run(receipt: pathlib.Path, cutoff: datetime.datetime) -> dict[str, Any] | None:
+        evidence = real(receipt, cutoff)
+        row = schedule._read(receipt.parent.parent / "scheduled-releases.json")[str(int(cutoff.timestamp()))]
+        if not row.get("session"):
+            raise ValueError("担当が確定していない")
+        return evidence
 
     return run
 
@@ -455,6 +483,12 @@ MUTANTS = Mutants(
             "公開の前の照合で、試行の番号を比べない。",
             _SUPERSEDED,
             (Swap(schedule, "confirmed_evidence", _without_attempt),),
+        ),
+        Mutant(
+            "wait-for-record",
+            "公開の前の照合で、常駐が次の点検で担当を記録するまで断る。",
+            _PROMPT,
+            (Swap(schedule, "confirmed_evidence", _wait_for_record),),
         ),
         Mutant(
             "forget-candidate",

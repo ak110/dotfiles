@@ -36,6 +36,10 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "_check_bash_unquoted_heredoc_substitution",
     ): "文書のバッククォートが本文の文字列ではなくコマンドとして実行される時だけ止める",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
+    ("shell_checks_process", "_check_bash_ignored_errexit"): (
+        "効かない`set -e`を頼りに、失敗の後の操作が進むのを防ぐ。警告は実行の後に届く。"
+        "会話で1回だけ止め、もう一度の実行で解消する"
+    ),
     ("shell_checks_git", "duplicate_autosquash_subject"): (
         "統合先を一意に決められないfixupを止め、未公開の履歴の誤った統合を防ぐ。`fixup! <完全OID>`の件名で作り直して解消する"
     ),

@@ -7,7 +7,7 @@ import tomllib
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk import config, config_resolution
+from agent_toolkit._atk import config, config_resolution, config_values
 from agent_toolkit._common import host_homes, process_tree
 from agent_toolkit._common.rejection import Check
 
@@ -44,15 +44,17 @@ def role_of(model_type: str | None) -> config_resolution.ConnectionRole:
     return "delegate"
 
 
+def _conflicts() -> dict[str, str]:
+    return config_values.provider_conflicts({key: config.resolve_mutable_setting(key) for key in _PROVIDER_KEYS.values()})
+
+
 def _api_providers() -> dict[ConnectionKind, str]:
     providers = {kind: config.resolve_mutable_setting(key) for kind, key in _PROVIDER_KEYS.items()}
-    if providers["credits"] and providers["credits"] == providers["payg"]:
-        raise ValueError(
-            Check.AUTHORITY.explain(
-                f"codex_credits_providerとcodex_payg_providerに同じプロバイダーID（{providers['credits']}）を設定している。"
-                "接続先とキーが別のプロバイダーを`config.toml`へ定義し、それぞれへ設定する"
-            )
-        )
+    conflicts = _conflicts()
+    # `openai`だけの重なりは、保存済みの環境の自動の選択を止めない。明示の指定と新しい保存だけを断る。
+    # pyfltr: allow-comment(判断の理由)
+    if conflicts.keys() == set(_PROVIDER_KEYS.values()):
+        raise ValueError(Check.AUTHORITY.explain(conflicts[_PROVIDER_KEYS["credits"]]))
     return {kind: provider for kind, provider in providers.items() if provider}
 
 
@@ -89,10 +91,8 @@ def _configured_provider(kind: ConnectionKind) -> str:
         key = "codex_credits_provider"
     if not (provider := config.resolve_mutable_setting(key)):
         raise ValueError(Check.AUTHORITY.explain(f"atk config set {key}で専用プロバイダーを指定してください。"))
-    if kind == "credits" and provider in {SUBSCRIPTION_PROVIDER, config.resolve_mutable_setting("codex_payg_provider")}:
-        raise ValueError(
-            Check.AUTHORITY.explain("--creditsにはサブスクリプション・従量課金とは別の専用プロバイダーが必要です。")
-        )
+    if kind == "credits" and (conflict := _conflicts().get(key)):
+        raise ValueError(Check.AUTHORITY.explain(conflict))
     return provider
 
 

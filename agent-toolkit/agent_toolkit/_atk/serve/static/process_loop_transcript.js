@@ -60,19 +60,23 @@ function renderEvents(events) {
   return fragment;
 }
 
+function showNotice(text) {
+  const notice = document.createElement("p");
+  notice.className = "empty-state";
+  notice.textContent = text;
+  transcript.replaceChildren(notice);
+}
+
 function showSwitching(host) {
   shownHost = null;
   followingTail = true;
   tabTops.log = 0;
   before = null;
   newest = null;
-  const notice = document.createElement("p");
-  notice.className = "empty-state";
   const name = view.names.get(host) ?? (host || "serveのホスト");
-  notice.textContent = host === view.selected
+  showNotice(host === view.selected
     ? `${name}の発話を読み込んでいます。`
-    : `スーパーバイザーのホストが${name}へ替わったため、発話を読み直しています。`;
-  transcript.replaceChildren(notice);
+    : `スーパーバイザーのホストが${name}へ替わったため、発話を読み直しています。`);
 }
 
 function switchHost(host) {
@@ -127,6 +131,9 @@ const latestRead = createCurrentRead({
     keepTranscript(page.host ?? "", page);
     showLatest(page);
     loadOlderNearTop();
+  },
+  beforeNotice: () => {
+    if (shownHost === null) showNotice("発話を取得できません。");
   },
   onBusy: ({reading}) => {
     if (reading) transcript.setAttribute("aria-busy", "true");
@@ -192,8 +199,8 @@ export function keepTail() {
   if (followingTail) followTail();
 }
 
-export function followHost(host, previous) {
-  if (shownHost !== host && (shownHost !== null || (previous !== null && previous !== host))) switchHost(host);
+export function followHost(host, previous, switched) {
+  if (shownHost !== host && (shownHost !== null || switched || (previous !== null && previous !== host))) switchHost(host);
 }
 
 export function loadIfEmpty() {

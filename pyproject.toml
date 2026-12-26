@@ -117,6 +117,10 @@ verification = [
 # atk lane submit --check-onlyが末尾に統合先OIDを渡し、上のverificationが選ぶ検査の名前を、実行せずに取得する。
 list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--list-checks", "--integration"]
 
+[tool.agent-toolkit.exec-review]
+# 実行レビューの起動と再レビューの前に、末尾へ対象HEADの完全OIDを付けて動く。終了1なら、標準出力を理由にして頼まずに止まる。
+head-check = ["uv", "run", "--no-project", "python", "scripts/review_ready.py"]
+
 [tool.agent-toolkit.merge-queue]
 # この設定があると、developへ取り込むのはマージキュー担当だけになる。設計は docs/development/design-release.md「マージキュー」。
 # verificationの末尾には、候補の完全OIDが付く。
@@ -578,6 +582,8 @@ exclude = [
 
 [tool.ruff]
 line-length = 128
+# ruffを直接起動した時も、上流から取り込んだファイルを変えない（pyfltrの除外は、直接の起動では効かない）。
+extend-exclude = ["pytools/desktop_commander_mcp/server.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "UP", "B", "SIM", "ICN", "I", "S102", "S110", "S112", "S301", "S306", "S307", "S602", "S604", "S605", "S608", "BLE001", "TID251"]

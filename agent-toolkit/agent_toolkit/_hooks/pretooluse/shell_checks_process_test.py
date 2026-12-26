@@ -375,6 +375,47 @@ class TestBashSelfMatchingPgrep:
         assert "`pgrep -f`のパターン" not in result.stdout + result.stderr
 
 
+class TestBashIgnoredErrexit:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "set -e; false\necho x",
+            "cd /x && set -euo pipefail\na\nb",
+            "(set -e; false; echo x)",
+            "set -o errexit; a | b; c",
+            "set -e\nfoo > out 2>&1\nbar",
+            "set -e\nfor f in x; do a; b; done",
+        ],
+    )
+    def test_is_told_before_the_first_run_of_each_actor(self, command: str) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "errexit"}
+        assert "`set -e`は、`Bash`ツールでは無視される" in _denial_reason(_run(payload))
+        assert "deny" not in _run(payload).stdout
+        assert "`set -e`は、`Bash`ツールでは無視される" in _denial_reason(_run({**payload, "agent_id": "child"}))
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "bash -c 'set -e; false; echo x'",
+            "bash <<'EOF'\nset -e\na\nb\nEOF",
+            "cat > a.sh <<'EOF'\nset -e\na\nb\nEOF\nbash a.sh",
+            "set -e; a && b && c",
+            "set -e; a",
+            "set -u; a; b",
+            "set +e; a; b",
+            "echo set -e; a; b",
+            "a; b; set -e",
+        ],
+    )
+    def test_commands_that_do_not_rely_on_it_run(self, command: str) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "errexit"}
+        assert "deny" not in _run(payload).stdout
+
+    def test_other_shells_are_not_stopped(self) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": "set -e; a; b"}, "session_id": "errexit", "turn_id": "t"}
+        assert "deny" not in _run(payload).stdout
+
+
 _NEWEST = "$(ls -t /tmp/claude-1000/p/s/tasks/*.output | head -1)"
 
 
