@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import review_audit
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import private_notes, state_paths
 
 
 @pytest.fixture(name="record_path", autouse=True)
@@ -578,6 +578,50 @@ def test_public_revision_records_recheck_legacy_and_default_branch_updates(
     capsys.readouterr()
     assert _dispatch("pending", "owner/repo") == 0
     assert not json.loads(capsys.readouterr().out)["dependabot"]["alerts"]
+
+
+def test_unpatched_alert_is_silent_only_while_an_open_wi_waits_for_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    notes = tmp_path / "private-notes"
+    month = notes / "2026" / "12"
+    month.mkdir(parents=True)
+    monkeypatch.setenv(private_notes.PRIVATE_NOTES_ENV, str(notes))
+
+    def save(state: str, *, repo: str = "github.com/owner/repo") -> None:
+        (month / "20261225-040234-790.md").write_text(
+            f"---\ntarget_repo: {repo}\ntype: awi\nstate: {state}\n"
+            "alert_keys: github-dependabot:40, github-dependabot:42\n---\n\n# 修正版を待つ\n",
+            encoding="utf-8",
+        )
+
+    responses = {
+        "repos/owner/repo": (0, json.dumps({"default_branch": "main"})),
+    }
+    for revision in (_REVISION, "b" * 40):
+        responses[f"repos/owner/repo/contents/uv.lock?ref={revision}"] = (0, json.dumps({"type": "file"}))
+        responses[f"repos/owner/repo/contents/old/uv.lock?ref={revision}"] = (1, json.dumps({"status": "404"}))
+    _fake_gh(monkeypatch, responses)
+
+    def pending(patched: str | None = None) -> list[int]:
+        alerts = [_alert(40, "uv.lock", patched), _alert(41, "uv.lock", None), _alert(42, "old/uv.lock", None)]
+        responses[_ALERTS_PATH] = (0, json.dumps([alerts]))
+        assert _dispatch("pending", "owner/repo") == 0
+        output = json.loads(capsys.readouterr().out)
+        numbers = [alert["number"] for alert in output["dependabot"]["alerts"]]
+        assert output["counts"]["dependabot"] == len(numbers)
+        return numbers
+
+    for state in ("inbox", "processing", "hold"):
+        save(state)
+        assert pending() == [41, 42]
+    responses["repos/owner/repo/commits/main"] = (0, json.dumps({"sha": "b" * 40}))
+    assert pending() == [41, 42]
+    assert pending("13.1.0") == [40, 41, 42]
+    save("inbox", repo="github.com/owner/other")
+    assert pending() == [40, 41, 42]
+    save("adopted")
+    assert pending() == [40, 41, 42]
 
 
 @pytest.mark.parametrize("revision", ("main", "../main", "a" * 39, "g" * 40))

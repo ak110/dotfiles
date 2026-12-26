@@ -12,6 +12,8 @@
 機能無効・権限不足は未取得として報告する。
 1件以上か取得・解釈失敗なら、`role`に`copilot-review-audit`を指定して選定と並行して起動し、公開候補に影響し得る監査は公開前に処置を確定する。
 返却の却下結果はAPI成功・番号一致・`state=dismissed`を確かめ、要修正は同じ実行で直すかAWIへつなぐ。
+修正済みのバージョン（`first_patched_version`）のないアラートを待つAWIには、frontmatterに`alert_keys: github-dependabot:<番号>`（複数はカンマ区切り）を書き、既存のAWIが待っていれば`atk wi edit`でそこへ足す。
+この値があり、AWIが未完了の間は、`pending`は修正済みのバージョンが出るまでそのアラートを出さない。
 
 ## 入力
 

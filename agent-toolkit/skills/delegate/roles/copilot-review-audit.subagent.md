@@ -39,7 +39,8 @@ writes_worktree: false
   却下理由は280文字以内でマニフェスト・パッケージ・確認SHA・両バージョンまたは不在を示し、`agent-toolkit:review-external-writes`で点検する。
   API成功・番号一致・`state=dismissed`で確定し、誤却下は`open`に戻す。
 - ベースだけ修正済みなら反映待ち、脆弱なバージョンが残るか修正済みバージョン不明・比較不能なら要修正として開いたまま報告する。
-- 却下確定・反映待ち・要修正だけ`atk review-audit mark --repo <owner/repo> --revision <確認SHA> dependabot:<番号>`で記録する。
+- 却下確定・反映待ちと、`first_patched_version`がある要修正だけを`atk review-audit mark --repo <owner/repo> --revision <確認SHA> dependabot:<番号>`で記録する。
+  `first_patched_version`がない要修正は、記録すると、待つAWIが閉じた時や修正済みのバージョンが出た時の知らせも止まるため、記録せずに返す（待つAWIがある間は`pending`に出ない）。
   却下失敗と未判定は再取得へ残す。
 
 ### 判定済みの記録
