@@ -524,6 +524,31 @@ def test_queue_repository_decides_the_handoff_with_its_own_command(
         assert head in sent and "検証コマンドに合格" in body and f"先端: {head}" in body
 
 
+def test_check_only_runs_the_precheck_and_shows_its_reason(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    never = [sys.executable, "-c", "raise SystemExit(1)"]
+    precheck = (sys.executable, "-c", "import sys; print('次の操作: リリースを取り込む', sys.argv[1]); sys.exit(3)")
+    head = _implement(flow, record, first)
+    args = [*_submit(flow, head), "--continue", second, "--check-only"]
+    config = merge_queue_settings.Settings(never, "guide.md", precheck)
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: config)
+    code, _, err = flow.atk(*args)
+    assert code == 2 and f"次の操作: リリースを取り込む {head}" in err, err
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+    config = merge_queue_settings.Settings(never, "guide.md", (sys.executable, "-c", ""))
+    flow.ok(*args)
+    config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md", precheck)
+    flow.ok(*args[:-1])
+    following = _submit(flow, _implement(flow, record, second))
+    code, _, err = flow.atk(*following, "--check-only")
+    assert code == 2 and "次の操作: リリースを取り込む" in err and "まだ取り込まれていない" in err, err
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: None)
+    assert "waiting" in json.loads(flow.ok(*following, "--check-only"))
+
+
 def _use_queue(monkeypatch: pytest.MonkeyPatch) -> None:
     config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md")
     monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: config)

@@ -72,6 +72,15 @@ def _require_mergeable(tree: pathlib.Path, base_branch: str, base: str, head: st
     )
 
 
+def _precheck(tree: pathlib.Path, published: str, head: str) -> None:
+    if lane_merge_queue.settings(tree, published) is None:
+        return
+    # コマンドはレーンの作業ツリーのものを動かすため、指定も同じ先端から読む。 pyfltr: allow-comment(判断の理由)
+    config = lane_merge_queue.settings(tree, head)
+    if config is not None and config.precheck:
+        lane_merge_queue.verify(tree, list(config.precheck), head)
+
+
 def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
     if queue is not None:
         lane_merge_queue.verify(tree, queue.verification, head)
@@ -381,6 +390,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     branch, ref, report, texts, checks = _prepare(plan, request, record, tree, head, notes)
     if plan.finished:
         _require_mergeable(tree, record["base_branch"], published, head)
+        if request.check_only:
+            _precheck(tree, published, head)
     if request.check_only:
         return {"head": head, "merge_branch": branch if plan.finished else None, "treatments": plan.described}
     _continue(record, plan.rows, callers)
@@ -463,6 +474,7 @@ def _check_next(
         lambda: lane_records.require_integrable_leases(own, callers),
         decide,
         lambda: _require_mergeable(tree, record["base_branch"], published, head),
+        lambda: _precheck(tree, published, head),
     ):
         try:
             check()
