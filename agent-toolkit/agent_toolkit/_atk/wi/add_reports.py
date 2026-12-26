@@ -29,7 +29,6 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
-from agent_toolkit._git import refs as _git_refs
 
 
 @dataclasses.dataclass(frozen=True)
@@ -42,68 +41,16 @@ class RunReportGap:
 _CANDIDATE_LIMIT = 5
 
 
-def _report_communication_gap(error: OSError | subprocess.SubprocessError) -> RunReportGap:
-    stderr = getattr(error, "stderr", None)
-    if isinstance(stderr, bytes):
-        stderr = stderr.decode("utf-8", errors="replace")
-    return RunReportGap("リモートとの通信結果を確認できない", {"diagnostic": redact_secrets(stderr or str(error))})
-
-
 def check_run_report_sync(
     private_notes: pathlib.Path,
     *,
     run_id: str | None,
     sync_report: bool = False,
-    local_only: bool = False,
     weekly_slot: str | None = None,
 ) -> RunReportGap | None:
     if not private_notes.is_dir():
         return RunReportGap("private-notesが無い", {"private_notes": str(private_notes)})
     with _wi_sync.repo_lock(private_notes, timeout=30):
-        remote = merge_ref = ""
-        remote_revision: str | None = None
-        if not local_only and _wi_sync.has_remote(private_notes):
-            branch = _git_refs.resolve_branch(private_notes, git_fn=lambda path, args: _git_command.output(args, path))
-            if branch is None:
-                return RunReportGap("追跡ブランチを解決できない", {"private_notes": str(private_notes)})
-            remote = _git_command.output(["config", f"branch.{branch.branch}.remote"], private_notes).strip()
-            merge_ref = _git_command.output(["config", f"branch.{branch.branch}.merge"], private_notes).strip()
-            try:
-                remote_query = _git_command.run(
-                    ["ls-remote", "--exit-code", remote, merge_ref],
-                    private_notes,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
-                if remote_query.returncode == 2:
-                    return RunReportGap("リモートの追跡先が無い", {"remote": remote, "merge_ref": merge_ref})
-                remote_query.check_returncode()
-            except (OSError, subprocess.SubprocessError) as error:
-                return _report_communication_gap(error)
-            remote_tip = remote_query.stdout.split()
-            if not remote_tip:
-                return RunReportGap("リモートの追跡先が無い", {"remote": remote, "merge_ref": merge_ref})
-            remote_revision = remote_tip[0]
-            known = _git_command.run(
-                ["cat-file", "-e", f"{remote_revision}^{{commit}}"],
-                private_notes,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            if known.returncode != 0:
-                try:
-                    _git_command.run(
-                        ["fetch", "--no-tags", remote, merge_ref],
-                        private_notes,
-                        check=True,
-                        capture_output=True,
-                        text=True,
-                        timeout=30,
-                    )
-                except (OSError, subprocess.SubprocessError) as error:
-                    return _report_communication_gap(error)
         gap: RunReportGap | None = None
         candidates: list[dict[str, object]] = []
         matched = 0
@@ -172,32 +119,7 @@ def check_run_report_sync(
                             confirmed_unsynced=head_state != "照会不能",
                         )
                     continue
-                if remote_revision is None:
-                    return None
-
-                commit = ""
-                for revision in _git_command.output(["log", "--format=%H", "--", relative], private_notes).splitlines():
-                    historical = _git_command.run(
-                        ["show", f"{revision}:{relative}"], private_notes, check=True, capture_output=True, text=True
-                    ).stdout
-                    if _run_report_content(historical) != report_content:
-                        break
-                    commit = revision
-                if not commit:
-                    continue
-                reached = _git_command.run(
-                    ["-C", str(private_notes), "merge-base", "--is-ancestor", commit, remote_revision],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if reached.returncode == 0:
-                    return None
-                gap = RunReportGap(
-                    "報告用UWIのコミットがリモートへ未到達",
-                    {"file": relative, "commit": commit, "remote_revision": remote_revision},
-                    confirmed_unsynced=reached.returncode == 1,
-                )
+                return None
         if read_errors:
             return RunReportGap("報告用UWIの保存先を確認できない", {"path": read_errors[0].filename})
         repaired = matched == 1 and len(unsaved) == 1
@@ -212,7 +134,7 @@ def check_run_report_sync(
                 return RunReportGap("報告の回復に失敗", {"段階": "commit", "診断": message})
     if repaired:
         background_sync.finish_local_save(private_notes, 0, skip=False)
-        return check_run_report_sync(private_notes, run_id=run_id, local_only=local_only, weekly_slot=weekly_slot)
+        return check_run_report_sync(private_notes, run_id=run_id, weekly_slot=weekly_slot)
     if gap is not None:
         return gap
     if matched == 0:
@@ -228,7 +150,7 @@ def check_run_report_sync(
 
 
 def has_committed_run_report(private_notes: pathlib.Path, *, run_id: str) -> bool:
-    return check_run_report_sync(private_notes, run_id=run_id, local_only=True) is None
+    return check_run_report_sync(private_notes, run_id=run_id) is None
 
 
 def _run_report_content(content: str) -> tuple[dict[str, object], str] | None:
