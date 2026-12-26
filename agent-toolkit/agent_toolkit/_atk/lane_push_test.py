@@ -240,7 +240,8 @@ def test_a_change_of_another_lane_is_kept_until_it_is_published(flow: _Flow, mon
     for options in (["--check-only"], []):
         code, _, err = flow.atk(*args, *options)
         assert code == 2 and "20261001-000000-009.md" in err, err
-        assert "origin/main）に入ったこと" in err and "誤って含めたなら" in err, err
+        assert "origin/main）に入るまで待つ" in err and "誤って含めたなら" in err, err
+        assert "直して" not in err and err.count("`atk lane submit`を再実行") == 1, err
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     git_repository.run_git(tree, "push", "--quiet", str(bare), f"{other}:refs/heads/main")
     assert [row.partition(":")[0] for row in json.loads(flow.ok(*args, "--check-only"))["treatments"]] == [wi]

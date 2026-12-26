@@ -265,8 +265,8 @@ def _plan(
     if outside := sorted(traced.keys() - {*names, *handed}):
         problems.append(
             f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。"
-            f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（origin/{record['base_branch']}）に入ったことを"
-            "確かめてから、同じ`atk lane submit`を再実行する。誤って含めたなら、そのコミットを除いて再レビューする"
+            f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（origin/{record['base_branch']}）に入るまで待つ。"
+            "誤って含めたなら、そのコミットを除いて再レビューする"
         )
     # `atk`は会話のGitフックを外して動くため、`atk`の中のプッシュではフックの書式の検査が働かない。
     # pyfltr: allow-comment(判断の理由)
