@@ -71,7 +71,12 @@ _PLACEHOLDER = re.compile(r"\{\{(?!key:)[^{}\n]+\}\}")
 _LITERAL_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
 
 
-def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
+_TEMPORARY_PATH = re.compile(
+    r"[A-Za-z0-9_.~:@%+/\\-]*\bmanaged-temp[/\\][A-Za-z0-9_.~@%+-]+[/\\][A-Za-z0-9_.~@%+/\\-]*[A-Za-z0-9_~@%+-]"
+)
+
+
+def _unquoted_lines(body: str) -> list[tuple[int, str]]:
     normalized = _frontmatter.normalize_newlines(body)
     lines = normalized.split("\n")
     excluded = [False] * len(lines)
@@ -85,12 +90,34 @@ def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
         following = headings[index + 1][0].map if index + 1 < len(headings) else None
         end = following[0] if following is not None else len(lines)
         excluded[token.map[0] : end] = [True] * (end - token.map[0])
+    return [(number, line) for number, line in enumerate(lines, start=1) if not excluded[number - 1]]
+
+
+def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
     return [
         (number, match.group())
-        for number, line in enumerate(lines, start=1)
-        if not excluded[number - 1]
+        for number, line in _unquoted_lines(body)
         for match in _PLACEHOLDER.finditer(requirement_units.INLINE_CODE.sub("", line))
     ]
+
+
+def _temporary_paths(body: str) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for number, line in _unquoted_lines(body):
+        for match in _TEMPORARY_PATH.finditer(line):
+            found.setdefault(match.group(), number)
+    return found
+
+
+def warn_temporary_paths(body: str, *, target: str, saved: str = "") -> None:
+    known = _temporary_paths(saved)
+    if found := {path: number for path, number in _temporary_paths(body).items() if path not in known}:
+        locations = "、".join(f"{number}行目の{path}" for path, number in found.items())
+        outcome.report_warning(
+            f"{target}に、7日で消える一時領域のファイルのパスがある: {locations}",
+            next_action="後の担当が読むファイルは、`atk wi attach <WI> <ファイル>`で添付し、"
+            "本文のパスを`attachment:<名前>`に直す。添付済みか、消えても困らない記録なら対応は要らない",
+        )
 
 
 def _applies_agent_awi_checks(frontmatter: Mapping[str, object], *, entry_type: str | None, source: str | None) -> bool:
@@ -356,6 +383,7 @@ def _validate_add_entries(
                 ),
             )
         if agent_cli:
+            warn_temporary_paths(body, target=f"{input_name}の本文")
             _normalize_agent_source(
                 frontmatter, source, draft_sources[index - 1] if draft_sources and len(messages) > 1 else None
             )

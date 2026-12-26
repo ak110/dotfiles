@@ -386,6 +386,8 @@ def _cmd_edit(
                 entry_type=_wi_entries.entry_type_of(path, original),
                 target=f"{path.name}の本文",
             )
+            if is_agent_environment():
+                _add_validation.warn_temporary_paths(body, target=f"{path.name}の本文", saved=original)
     except WebInputError as error:
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
@@ -549,6 +551,8 @@ def cmd_append(
         entry_type=entry_type,
         target="追記する本文",
     )
+    if is_agent_environment():
+        _add_validation.warn_temporary_paths(message, target="追記する本文", saved=normalized)
     archived: list[str] = []
     draft = message.encode("utf-8")
     if entry_type == WI_TYPE_AWI:
