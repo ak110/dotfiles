@@ -273,3 +273,106 @@ async def test_preload_reads_again_when_the_unwatched_agents_sample_is_stale(tmp
         assert len(calls) == 2
     finally:
         await app.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("saved", [False, True])
+async def test_requests_during_a_stale_reread_share_it_unless_a_save_discards_it(saved: bool) -> None:
+    app = quart.Quart(__name__)
+    store = retained.for_app(app)
+    started: asyncio.Queue[asyncio.Future[int]] = asyncio.Queue()
+
+    async def read(_host: str) -> dict[str, typing.Any]:
+        result = asyncio.get_running_loop().create_future()
+        started.put_nowait(result)
+        return {"version": await result}
+
+    async def preload(asked: asyncio.Event) -> typing.Any:
+        async with app.test_request_context("/", headers={"X-Atk-Preload": "1"}):
+            asked.set()
+            return await store.local("listing")
+
+    store.register("listing", read, 10, watched_only=True)
+    await store.start()
+    try:
+        (await started.get()).set_result(1)
+        sample = store.get("listing")
+        await sample.ready.wait()
+        assert sample.refreshed_at is not None
+        sample.refreshed_at -= 100
+        first = asyncio.create_task(preload(asyncio.Event()))
+        reread = await started.get()
+        asked = asyncio.Event()
+        second = asyncio.create_task(preload(asked))
+        await asked.wait()
+        if saved:
+            store.request("listing", invalidate=True)
+        reread.set_result(2)
+        if saved:
+            (await started.get()).set_result(3)
+        assert await asyncio.gather(first, second) == [{"version": 3 if saved else 2}] * 2
+        assert started.empty()
+    finally:
+        await store.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["success", "failure", "asked", "slow"])
+async def test_after_a_restart_the_agents_listing_is_read_before_other_local_values(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    if outcome == "slow":
+        monkeypatch.setattr(retained, "_FOREMOST_LIMIT_SECONDS", 0.05)
+    app = quart.Quart(__name__)
+    store = retained.for_app(app)
+    order: list[str] = []
+    release = asyncio.Event()
+
+    async def agents(_host: str) -> dict[str, typing.Any]:
+        order.append("agents")
+        await release.wait()
+        order.append("agents-end")
+        if outcome == "failure":
+            raise OSError("読めない")
+        return {}
+
+    def other(name: str) -> typing.Callable[[str], typing.Awaitable[dict[str, typing.Any]]]:
+        async def read(host: str) -> dict[str, typing.Any]:
+            order.append(name + host)
+            return {}
+
+        return read
+
+    async def texts() -> None:
+        await store.after_foremost()
+        order.append("texts")
+
+    store.register("budget", other("budget"), 300)
+    store.register("settings", other("settings@"), 300, lambda: ("zeta",))
+    store.register("local-agents", agents, 300)
+    await store.start()
+    warmup = asyncio.create_task(texts())
+    try:
+        await store.get("settings", "zeta").ready.wait()
+        while "agents" not in order:
+            await asyncio.sleep(0)
+        if outcome == "asked":
+            async with app.test_request_context("/", headers={"X-Atk-Preload": "1"}):
+                await store.local("budget")
+        elif outcome == "slow":
+            await store.get("budget").ready.wait()
+            await warmup
+        else:
+            assert set(order) == {"agents", "settings@zeta"}
+        before = list(order)
+        release.set()
+        await store.get("local-agents").ready.wait()
+        await store.get("budget").ready.wait()
+        await warmup
+        ended = order.index("agents-end")
+        assert ("budget" in before) == (outcome in {"asked", "slow"})
+        assert (order.index("texts") < ended) == (outcome == "slow")
+        assert order.count("budget") == 1
+    finally:
+        await store.stop()
+        warmup.cancel()
