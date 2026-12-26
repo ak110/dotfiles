@@ -72,15 +72,12 @@ def _quota_origin(
     }
 
 
-def _same_recovered_quota(origin: codex_types.QuotaOrigin, latest: codex_types.QuotaOrigin, resets_at: float | None) -> bool:
-    """`resets_at`は、上限に達した枠の今の解除時刻。枠が応答からなくなっていれば`None`。
-    5時間枠がなくなると週の枠の位置（`weekly_id`）が変わるため、位置は比べない。 pyfltr: allow-comment(判断の理由)
+def _same_recovered_quota(origin: codex_types.QuotaOrigin, latest: codex_types.QuotaOrigin) -> bool:
+    """予定より早い回復では解除時刻が変わり、5時間枠がなくなると週の枠の位置（`weekly_id`）が変わるため、どちらも比べない。
+    pyfltr: allow-comment(外部制約)
     """
-    if any(origin[key] != latest[key] for key in ("provider", "account", "contract")):
-        return False
-    observed = latest["observed_at"]
-    return observed > origin["observed_at"] and (
-        resets_at is None or codex_providers.same_or_next_window(origin["resets_at"], resets_at, observed)
+    return latest["observed_at"] > origin["observed_at"] and all(
+        origin[key] == latest[key] for key in ("provider", "account", "contract")
     )
 
 
@@ -112,10 +109,7 @@ def _observed_quota_recovered(origin: codex_types.QuotaOrigin, now: float) -> bo
         or metadata_at != weekly.observed_at
     ):
         return False
-    window = short if origin.get("limit_type") == "five_hour" else weekly
-    return _same_recovered_quota(
-        origin, {**origin, "observed_at": weekly.observed_at}, None if window is None else window.resets_at
-    )
+    return _same_recovered_quota(origin, {**origin, "observed_at": weekly.observed_at})
 
 
 class CodexQuotaUnavailable(StartCandidateUnavailable):
@@ -175,11 +169,7 @@ class CodexStartMixin:
                     resources.push_async_callback(self._discard_client, client)
                 selection = await codex_providers.select(client.request, cwd, role=role, client=client, recovery_windows=True)
                 latest = _quota_origin(client, selection.primary, selection.weekly_resets_at, "seven_day")
-                five_hour = origin.get("limit_type") == "five_hour"
-                resets_at = selection.short_resets_at if five_hour else selection.weekly_resets_at
-                return (
-                    selection.ordinary_windows_clear and latest is not None and _same_recovered_quota(origin, latest, resets_at)
-                )
+                return selection.ordinary_windows_clear and latest is not None and _same_recovered_quota(origin, latest)
         except OSError, RuntimeError, ValueError, KeyError, TypeError:
             return False
 

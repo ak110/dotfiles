@@ -227,7 +227,8 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
         ("weekly-only-other-contract", False),
         ("weekly-only-after-five-hour", True),
         ("new-week", True),
-        ("future-week", False),
+        ("early-week", True),
+        ("weekly-only-early", True),
         ("other-account", False),
         ("other-contract", False),
         ("old-observation", False),
@@ -236,7 +237,7 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
         ("expired-short-window", False),
         ("same-short-window", True),
         ("next-short-window", True),
-        ("premature-short-window", False),
+        ("early-short-window", True),
         ("other-account-short-window", False),
         ("unavailable", False),
     ],
@@ -285,9 +286,7 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
         "weekly_id": "codex:primary" if scenario == "weekly-only" else "codex:secondary",
         "observed_at": now - 10,
         "resets_at": (
-            int(now - 1)
-            if scenario in {"new-week", "next-short-window"}
-            else client.resets_at - int(scenario in {"future-week", "premature-short-window"})
+            int(now - 1) if scenario in {"new-week", "next-short-window"} else client.resets_at - 1800 * ("early" in scenario)
         ),
     }
     if scenario.endswith("short-window") and scenario not in {"wrong-short-window", "expired-short-window"}:

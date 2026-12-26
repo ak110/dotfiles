@@ -39,12 +39,6 @@ def recovered_window(used: object, resets_at: object, observed_at: float) -> boo
     )
 
 
-def same_or_next_window(previous_reset: int | float, current_reset: int | float, observed_at: float) -> bool:
-    return observed_at < current_reset and (
-        current_reset == previous_reset or (current_reset > previous_reset and observed_at >= previous_reset)
-    )
-
-
 class ObservedWindow(NamedTuple):
     duration_seconds: object
     used_percent: object
@@ -91,7 +85,6 @@ class ProviderSelection:
     auth_observed_at: datetime.datetime | None = dataclasses.field(default=None, repr=False, compare=False)
     weekly_resets_at: int | None = None
     ordinary_windows_clear: bool = False
-    short_resets_at: float | None = None
 
 
 def has_provider_configuration() -> bool:
@@ -253,7 +246,6 @@ async def select(
     usage_limit_resets_at = None
     weekly_resets_at = None
     ordinary_windows_clear = False
-    short_resets_at = None
     prior_binding = client.quota_binding if tracked is not None else None
     if tracked is not None:
         client.quota_binding = None
@@ -302,9 +294,6 @@ async def select(
                         and weekly.window_id is not None
                         and recovered_subscription_windows(bucket, weekly.window_id, observed_at)
                     )
-                    short = bucket.get("secondary" if weekly.window_id == "codex:primary" else "primary")
-                    if ordinary_windows_clear and short is not None:
-                        short_resets_at = short["resetsAt"]
             if allowed is None and limit.limit_type is not None:
                 allowed = False
             usage_limit_type, usage_limit_resets_at = limit.limit_type, limit.resets_at
@@ -321,7 +310,6 @@ async def select(
         auth_observed_at=auth_observed_at,
         weekly_resets_at=weekly_resets_at,
         ordinary_windows_clear=ordinary_windows_clear,
-        short_resets_at=short_resets_at,
     )
 
 
