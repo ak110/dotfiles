@@ -116,7 +116,7 @@ def test_a_released_session_without_resume_information_stays_unknown(capsys: pyt
 
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "show", RELEASED])
-    assert capsys.readouterr().err.startswith(f"unknown session: {RELEASED}\n{Check.MISTAKE}\n{NEXT_ACTION_PREFIX}")
+    assert capsys.readouterr().err.startswith(f"失敗: unknown session: {RELEASED}\n{Check.MISTAKE}\n{NEXT_ACTION_PREFIX}")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list", "--include-terminated"])
     assert RELEASED not in capsys.readouterr().out

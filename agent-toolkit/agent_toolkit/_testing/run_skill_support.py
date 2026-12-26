@@ -241,11 +241,13 @@ if os.environ.get("FAKE_SESSION_LIMIT_COUNT"):
     else:
         assert "--json" in args
         thread = "01234567-89ab-cdef-0123-456789abcdef"
-        print(json.dumps({{"type": "thread.started", "thread_id": thread}}))
+        if not (count and os.environ.get("FAKE_RESUME_WITHOUT_THREAD_STARTED")):
+            print(json.dumps({{"type": "thread.started", "thread_id": thread}}))
+        weekly_window = {{"window_minutes": 10080}} if os.environ.get("FAKE_LIMIT_TYPE") == "seven_day" else {{}}
         directory = pathlib.Path(os.environ["CODEX_HOME"]) / "sessions/2026/10/16"
         directory.mkdir(parents=True, exist_ok=True)
         events = [{{"type": "event_msg", "payload": {{"type": "token_count", "rate_limits": {{
-            "primary": {{"used_percent": 100, "resets_at": 1010}}
+            "primary": {{"used_percent": 100, "resets_at": 1010, **weekly_window}}
         }}}}}}, {{"type": "event_msg", "payload": {{"type": "task_complete", "error": {{
             "codex_error_info": "usage_limit_exceeded" if rejected else "other"
         }}}}}}]

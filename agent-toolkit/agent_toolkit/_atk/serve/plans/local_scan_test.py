@@ -17,11 +17,11 @@ from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._plan import viewer_files as plan_viewer_files
 from agent_toolkit._testing.serve_plans_support import (
     _context,
-    _failed_ssh,
     _legacy_cache_path,
     _plan,
     _write_legacy_cache,
 )
+from agent_toolkit._testing.serve_support import _failed_ssh
 
 
 def test_first_observed_time_is_kept_across_updates(tmp_path: pathlib.Path, index_path: pathlib.Path) -> None:

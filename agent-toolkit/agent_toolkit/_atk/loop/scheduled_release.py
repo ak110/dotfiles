@@ -94,11 +94,27 @@ def verdict(repo: pathlib.Path, cutoff: str, evidence: dict[str, Any], result: d
     return None
 
 
-def _busy(supervisor_id: str, repo: pathlib.Path) -> bool:
+def confirmed_evidence(receipt: pathlib.Path, cutoff: datetime.datetime) -> dict[str, Any] | None:
+    base = receipt.parent
+    stamp = str(int(cutoff.timestamp()))
+    row = _read(base.parent / "scheduled-releases.json").get(stamp, {})
+    if base.name != f"release-{stamp}-{row.get('attempt')}":
+        raise ValueError("定時便の試行が交代した。公開せず終了する")
+    if not row.get("session"):
+        raise ValueError("この試行には定時便の担当が確定していない")
+    return row.get("evidence")
+
+
+def _busy(supervisor_id: str, repo: pathlib.Path, key: str) -> bool:
+    """起動の受付と保存の間で常駐が止まると、始まった自分の担当を記録していない。
+    それをほかの公開担当と数えると、終わるまで引き取れない。 pyfltr: allow-comment(判断の理由)
+    """
     response = children.atk(["agents", "list", "--json"], session_id=supervisor_id, timeout=15)
     if response.returncode:
         raise ValueError("公開担当を照会できない")
-    return publication_workers.covers(publication_workers.running(children.json_output(response)["sessions"]), repo)
+    own = launches.session_id(supervisor_id, key)
+    rows = [row for row in children.json_output(response)["sessions"] if row.get("session_id") != own]
+    return publication_workers.covers(publication_workers.running(rows), repo)
 
 
 def _published(repo: pathlib.Path, slot: str) -> str | None:
@@ -232,7 +248,7 @@ def _advance_one(
         row["done"] = True
         row["status"] = f"公開済み {head}（別の担当が公開した）"
         return
-    if "since" not in row and _busy(supervisor_id, repo):
+    if "since" not in row and _busy(supervisor_id, repo, key):
         row["status"] = "未処理（公開担当の終了待ち）"
         return
     base.mkdir(exist_ok=True)

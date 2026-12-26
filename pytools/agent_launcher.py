@@ -23,8 +23,8 @@ from pytools._internal.cli import enable_completion
 lazy from pytools import codex_launcher
 
 _LONG_OPTION_PATTERN = re.compile(r"(?<!\S)(--[A-Za-z0-9][A-Za-z0-9-]*)")
+_COMPLETION_WRAPPERS = frozenset({"opus", "sonnet", "fable"})
 
-type CommandResolver = Callable[[str], str | None]
 type ExecutableResolver = Callable[[str, tuple[pathlib.Path, ...]], pathlib.Path | None]
 type CommandRunner = Callable[[list[str]], int]
 type HelpRunner = Callable[[list[str]], subprocess.CompletedProcess[str] | None]
@@ -75,13 +75,8 @@ def _resolve_command(name: str, home: pathlib.Path, resolve: ExecutableResolver)
     return str(resolved) if resolved is not None else None
 
 
-def _resolve_claude_bin(os_name: str, home: pathlib.Path, resolve: ExecutableResolver) -> str | None:
-    del os_name
-    return _resolve_command("claude", home, resolve)
-
-
 def _complete_claude_options(prefix: str, **_: object) -> list[str]:
-    claude_bin = _resolve_claude_bin(os.name, pathlib.Path.home(), _resolve_executable)
+    claude_bin = _resolve_command("claude", pathlib.Path.home(), _resolve_executable)
     if claude_bin is None:
         return []
     return [option for option in _get_claude_options(claude_bin) if option.startswith(prefix)]
@@ -155,7 +150,7 @@ def _run_selected_model(
     os_name: str,
     family: str | None,
     full: bool,
-    wrapper: str | None,
+    wrapper: str,
     isatty: agent_launcher_arguments.TerminalChecker,
 ) -> int:
     prefix = argv[: argv.index("--")] if "--" in argv else argv
@@ -183,7 +178,7 @@ def _run_selected_model(
             )
             command = [command_bin, *model_args, *argv]
             with settings_file if settings_file is not None else contextlib.nullcontext():
-                if wrapper is not None and agent_launcher_arguments.can_retain_claude_output(argv, isatty):
+                if wrapper in _COMPLETION_WRAPPERS and agent_launcher_arguments.can_retain_claude_output(argv, isatty):
                     return _run_completion_launcher(
                         command, wrapper, home, os_name, environment=environment, flag=selection.kind
                     )
@@ -221,6 +216,14 @@ def _run_selected_model(
         return 2
 
 
+def _report_missing(command_name: str) -> int:
+    print(
+        f"{command_name}コマンドが見つかりません。~/.local/binとPATHの導入先を確認し、update-dotfilesを再実行してください。",
+        file=sys.stderr,
+    )
+    return 127
+
+
 def _run_model(
     command_name: str,
     model_args: tuple[str, ...],
@@ -228,27 +231,18 @@ def _run_model(
     *,
     os_name: str,
     home: pathlib.Path,
-    which: CommandResolver,
     resolve: ExecutableResolver,
     run: CommandRunner,
     isatty: agent_launcher_arguments.TerminalChecker,
     family: str | None = None,
     full: bool = True,
-    wrapper: str | None = None,
+    wrapper: str,
     selection: connection_limit.ConnectionLimit | None = None,
 ) -> int:
     command_bin = _resolve_command(command_name, home, resolve)
     if command_bin is None:
-        print(
-            (
-                f"{command_name}コマンドが見つかりません。"
-                f"~/.local/binとPATHの導入先を確認し、update-dotfilesを再実行してください。"
-            ),
-            file=sys.stderr,
-        )
-        return 127
+        return _report_missing(command_name)
 
-    del which
     if command_name == "claude" and agent_launcher_arguments.has_claude_model(argv):
         model_args = tuple(option for option in model_args if not option.startswith("--model="))
     if selection is not None:
@@ -276,16 +270,13 @@ def _run_model(
             with settings_file:
                 command = [command_bin, *model_args, *argv]
                 try:
-                    if wrapper in {"opus", "sonnet", "fable"} and agent_launcher_arguments.can_retain_claude_output(
-                        argv, isatty
-                    ):
+                    if wrapper in _COMPLETION_WRAPPERS and agent_launcher_arguments.can_retain_claude_output(argv, isatty):
                         return _run_completion_launcher(command, wrapper, home, os_name)
                     if os_name == "nt" and run is not _run_command:
                         return run(command)
                     status = _wait_for_claude(command, dict(os.environ))
                 except FileNotFoundError:
-                    print(f"{command_name}コマンドが見つかりません。", file=sys.stderr)
-                    return 127
+                    return _report_missing(command_name)
                 return status if os_name == "nt" or status >= 0 else 128 - status
     if family is not None:
         try:
@@ -297,31 +288,22 @@ def _run_model(
             return codex_launcher.run_interactive(pathlib.Path(command_bin), [*model_args, *argv], full=full)
         if not full and codex_launcher.uses_startup_features(argv):
             model_args = (*startup_features.codex_arguments(), *model_args)
-    if wrapper in {"opus", "sonnet", "fable"} and agent_launcher_arguments.can_retain_claude_output(argv, isatty):
-        assert wrapper is not None
+    if wrapper in _COMPLETION_WRAPPERS and agent_launcher_arguments.can_retain_claude_output(argv, isatty):
         try:
             return _run_completion_launcher([command_bin, *model_args, *argv], wrapper, home, os_name)
         except FileNotFoundError:
-            return 127
+            return _report_missing(command_name)
     if os_name != "nt":
         try:
             os.execv(command_bin, [command_name, *model_args, *argv])
         except FileNotFoundError:
-            print(
-                (
-                    f"{command_name}コマンドが見つかりません。"
-                    f"~/.local/binとPATHの導入先を確認し、update-dotfilesを再実行してください。"
-                ),
-                file=sys.stderr,
-            )
-            return 127
+            return _report_missing(command_name)
     return run([command_bin, *model_args, *argv])
 
 
 class _LaunchOptions(TypedDict, total=False):
     os_name: str
     home: pathlib.Path | None
-    which: CommandResolver
     resolve: ExecutableResolver
     run: CommandRunner
     isatty: agent_launcher_arguments.TerminalChecker
@@ -335,7 +317,6 @@ def _main(
     wrapper: str,
     os_name: str = os.name,
     home: pathlib.Path | None = None,
-    which: CommandResolver = shutil.which,
     resolve: ExecutableResolver = _resolve_executable,
     run: CommandRunner = _run_command,
     isatty: agent_launcher_arguments.TerminalChecker = os.isatty,
@@ -366,7 +347,6 @@ def _main(
             actual_argv,
             os_name=os_name,
             home=actual_home,
-            which=which,
             resolve=resolve,
             run=run,
             isatty=isatty,

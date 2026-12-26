@@ -22,7 +22,7 @@ _PROGRESS_TABLE_FIX = (
 
 def progress_log_rows(content: str) -> list[tuple[str, str, str]]:
     body = list(iter_markdown_body_lines(content))
-    headings = extract_headings(content)
+    headings = extract_headings(body)
     progress_index = find_heading_index(headings, 2, PLAN_H2_PROGRESS)
     if progress_index is None:
         raise ActionableError(f"`## {PLAN_H2_PROGRESS}`が無い", next_action=_PROGRESS_TABLE_FIX)

@@ -27,9 +27,10 @@ def test_markdown_table_keeps_first_and_last_row_locations() -> None:
 )
 def test_bom_structure_matches_plain_input(content: str) -> None:
     marked = "\ufeff" + content
-    assert plan_markdown.extract_headings(marked) == plan_markdown.extract_headings(content)
     assert plan_markdown.markdown_body_start_index(marked) == plan_markdown.markdown_body_start_index(content)
-    assert list(plan_markdown.iter_markdown_body_lines(marked)) == list(plan_markdown.iter_markdown_body_lines(content))
+    lines = list(plan_markdown.iter_markdown_body_lines(marked))
+    assert lines == list(plan_markdown.iter_markdown_body_lines(content))
+    assert [heading.text for heading in plan_markdown.extract_headings(lines)] == ["主題" if "# 主題" in content else "節"]
     for level in (1, 2):
         before = [(token.map, title) for token, title in markdown_headings.top_level_atx_headings(content, level)]
         after = [(token.map, title) for token, title in markdown_headings.top_level_atx_headings(marked, level)]

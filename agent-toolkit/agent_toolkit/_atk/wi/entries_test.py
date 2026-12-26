@@ -25,7 +25,9 @@ class TestIterEntriesRepoFilter:
         write_uwi(tmp_path, "current.md", target_repo="github.com/example/repo", question="現行形式")
         write_uwi(tmp_path, "missing.md", target_repo=str(tmp_path / "missing"), question="対象外")
 
-        entries = list(_wi_entries.iter_entries(tmp_path, ("inbox",), str(local_repo), _wi_constants.WI_TYPE_UWI))
+        entries = list(
+            _wi_entries.iter_entries(tmp_path, ("inbox",), str(local_repo), _wi_constants.WI_TYPE_UWI, archive_states=())
+        )
         assert {entry[0].name for entry in entries} == {"legacy.md", "current.md"}
 
 
@@ -165,7 +167,7 @@ def test_acquired_text_preserves_literal_scalars_and_typed_schedule(tmp_path: pa
         "queue_schedule:\n  carry_count: 2\n  enabled: true\n---\n\n本文\n",
         encoding="utf-8",
     )
-    selected = list(_wi_entries.iter_entries(tmp_path, ("inbox",), None))
+    selected = list(_wi_entries.iter_entries(tmp_path, ("inbox",), None, archive_states=()))
     parsed = entry_text.parse_frontmatter(selected[0][2])
     assert parsed == (
         {
@@ -186,6 +188,6 @@ def test_undecodable_entry_is_named(tmp_path: pathlib.Path) -> None:
     broken.write_bytes(b"\xff\xfe\x00")
 
     with pytest.raises(ActionableError, match=f"UTF-8として読み取れないWIがある: {re.escape(str(broken))}") as error:
-        list(_wi_entries.iter_entries(tmp_path, _wi_constants.WI_STATES, None))
+        list(_wi_entries.iter_entries(tmp_path, _wi_constants.WI_STATES, None, archive_states=()))
 
     assert str(broken) in error.value.next_action

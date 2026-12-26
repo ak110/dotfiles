@@ -58,13 +58,6 @@ PLAN_METADATA_MAIN_FIELDS: tuple[str, ...] = (
     "ベースコミット",
 )
 
-PLAN_METADATA_CURRENT_FIELDS: tuple[str, ...] = (
-    "起動経路",
-    "対象リポジトリ",
-    PLAN_METADATA_RELATED_WI_FIELD,
-    "作業種別",
-)
-
 PLAN_METADATA_BUG_FIELD: str = "計画ファイル（バグ）"
 
 PLAN_METADATA_FALLBACK_H2: tuple[str, ...] = ("目的", "実装契約", "背景")

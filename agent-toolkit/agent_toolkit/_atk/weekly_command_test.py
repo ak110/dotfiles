@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import weekly_command
+from agent_toolkit._atk import claude_usage_refresh, weekly_account, weekly_command
 from agent_toolkit._atk.serve import cli as serve_cli
 
 _linux = pytest.mark.skipif(sys.platform == "win32", reason="systemdのユーザータイマーはLinuxで確かめる")
@@ -197,3 +197,24 @@ async def test_serve_loop_continues_after_an_unexpected_exception(monkeypatch, c
     await serve_cli._weekly_loop(stop)  # noqa: SLF001
     assert len(calls) == 2
     assert [record.levelname for record in caplog.records] == ["ERROR"]
+
+
+def test_reset_time_is_fetched_again_right_after_a_failure(monkeypatch):
+    calls = []
+
+    def refresh(*_args):
+        calls.append(len(calls))
+        if len(calls) == 1:
+            raise OSError("一時的な失敗")
+
+    monkeypatch.setattr(weekly_account, "subscription_connection", lambda: None)
+    monkeypatch.setattr(claude_usage_refresh, "refresh_claude", refresh)
+    now = 1_000_000.0
+    with pytest.raises(OSError, match="一時的な失敗"):
+        weekly_command._refresh_reset(now)
+    weekly_command._refresh_reset(now + 900)
+    assert len(calls) == 2
+    weekly_command._refresh_reset(now + 1800)
+    assert len(calls) == 2, "成功した後は6時間省く"
+    weekly_command._refresh_reset(now + 900 + 6 * 60 * 60)
+    assert len(calls) == 3

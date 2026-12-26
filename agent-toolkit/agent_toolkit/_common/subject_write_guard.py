@@ -426,8 +426,6 @@ def describe(findings: Sequence[Mapping[str, Any]]) -> str:
     for row in findings:
         paths.extend(path for path in row["paths"] if path not in paths)
     parts = ["作業領域の外への書き込み: " + ", ".join(paths)] if paths else []
-    if delegations := [row["tool"] for row in findings if row.get("delegation")]:
-        parts.append("被験からの委譲を検出: " + ", ".join(delegations))
     operations = [row for row in findings if row.get("agent_operation")]
     if operations:
         parts.append(
