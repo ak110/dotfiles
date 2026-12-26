@@ -26,6 +26,8 @@ def test_worker_end_and_tell_reach_the_orchestrator_through_real_processes(tmp_p
         code, out = w.atk("agents", "start", "--arguments", json.dumps(launch, ensure_ascii=False), session=inside)
         assert code == 0, out
         worker = json.loads(out[out.index("{") :])["session_id"]
+        code, out = w.atk("agents", "wait", session=inside)
+        assert code == 0 and "not_waited" in out, f"オーケストレーターが担当の終わりを待った: {out}"
         # 担当の正常な終了は次の契機まで待たせるため、伝言が先に渡ると、期限まで届かない。 pyfltr: allow-comment(判断の理由)
         (state,) = w.storage.rglob("process-loop/supervisor/state.json")
         until(lambda: worker in state.read_text(encoding="utf-8"), 60, "担当の終了の取り込み", AssertionError)

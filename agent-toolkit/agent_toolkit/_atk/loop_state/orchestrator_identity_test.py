@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 
 import pytest
 
 from agent_toolkit._atk.loop import children
-from agent_toolkit._atk.loop_state import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import agents_db, plugin_environment, storage_locations
 from agent_toolkit._testing import dependency_only_python, subprocess_diagnostics
 
@@ -73,3 +74,45 @@ def test_generations_split_the_conversations_of_an_unchanged_agent(tmp_path: pat
         request = {"session_id": agent_id, "conversation_id": conversation}
         assert orchestrator_identity.requested_by_current(request, state, tmp_path) is expected, conversation
     assert not orchestrator_identity.requested_by_current({"session_id": "legacy"}, state, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("caller", "running", "arguments", "waits"),
+    [
+        ("orchestrator", True, [], False),
+        ("orchestrator", True, ["--root-session-id", "supervisor"], False),
+        ("orchestrator", True, ["--help"], True),
+        ("orchestrator", False, [], True),
+        ("supervisor", True, [], True),
+        ("lane", True, [], True),
+    ],
+    ids=["オーケストレーター", "ルートの指定", "ヘルプ", "スーパーバイザーの停止中", "スーパーバイザーの待機", "ほかの委譲先"],
+)
+def test_only_the_orchestrator_of_a_running_supervisor_ends_its_wait_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caller: str,
+    running: bool,
+    arguments: list[str],
+    waits: bool,
+) -> None:
+    directory = orchestrator_identity.supervisor_directory()
+    directory.mkdir(parents=True)
+    (directory / state_file.NAME).write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrator": "orchestrator"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(state_file, "is_running", lambda _directory: running)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", caller)
+    reruns: list[list[str]] = []
+    monkeypatch.setattr(
+        orchestrator_identity.subprocess,
+        "run",
+        lambda command, **_options: reruns.append(command) or subprocess.CompletedProcess(command, 3),
+    )
+    code = orchestrator_identity.rerun_as_supervisor(["agents", "wait", *arguments])
+    if waits:
+        assert code == (3 if caller == "orchestrator" else None) and len(reruns) == int(caller == "orchestrator")
+        return
+    assert code == 0 and not reruns
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["status"] == "not_waited" and "ターンを終える" in answer["next_action"]

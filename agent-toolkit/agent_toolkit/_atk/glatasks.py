@@ -22,7 +22,6 @@ OAUTH_STATE_TTL_SECONDS = 600.0
 REQUEST_TIMEOUT_SECONDS = 30.0
 VALID_TASK_STATUSES = frozenset({"active", "running", "completed", "archived"})
 OPEN_TASK_STATUSES = ("active", "running")
-MATERIAL_WAIT = "資料待ち: "
 _PROTOCOL_VERSION = "2025-03-26"
 
 
@@ -431,10 +430,6 @@ def _task_text(task: dict[str, Any]) -> str:
     return f"{title}\n{notes}" if notes else title
 
 
-def _waits_for_material(text: str) -> bool:
-    return text.rstrip().rpartition("\n")[2].startswith(MATERIAL_WAIT)
-
-
 def list_open_tasks(
     base_url: str,
     list_name: str,
@@ -453,7 +448,6 @@ def list_open_tasks(
         {
             "id": int(task["id"]),
             "text": _task_text(task),
-            "waits_for_material": _waits_for_material(_task_text(task)),
             "status": str(task.get("status", "")),
             "tags": task.get("tags", []),
             "kind": str(task.get("kind", "normal")),
@@ -484,10 +478,6 @@ def update_task_status(
             raise GlatasksError(f"GLATasksの対象タスクが見つかりません（list_id={list_id}, task_id={task_id}）")
         current_text = _task_text(current)
         note_line = append_note.strip()
-        if note_line.startswith(MATERIAL_WAIT):
-            recorded = current_text.rstrip().rpartition("\n")[2] == note_line
-        else:
-            recorded = note_line in current_text
-        if note_line and not recorded:
+        if note_line and note_line not in current_text:
             arguments["text"] = f"{current_text.rstrip()}\n{note_line}" if current_text.strip() else note_line
     return call_mcp_tool(base_url, "tasks.update", arguments, client=client)

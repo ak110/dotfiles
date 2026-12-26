@@ -22,7 +22,7 @@
 
 ## 公開後の案内を受け取る利用環境
 
-使い方が変わる変更では、私用のstheno（Windows）・euryale・circe（Linux）と仕事のWindows・Linuxごとに実施済み・要操作・不要を示す。
+使い方が変わる変更と、直す前に生じたものの片付けが要る修正では、私用のstheno（Windows）・euryale・circe（Linux）と仕事のWindows・Linuxごとに実施済み・要操作・不要を示す。
 認可外の環境破壊を防ぐため、接続可能な私用ホストでも操作はそのホストの既存認可内に限定し、認可外の操作は案内へ回す。
 
 ## pytilpackに無い汎用処理の改善要望

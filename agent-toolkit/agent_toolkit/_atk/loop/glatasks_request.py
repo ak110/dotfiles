@@ -10,7 +10,7 @@ import dataclasses
 import json
 import pathlib
 from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import Any
 
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -40,22 +40,13 @@ def remove(directory: pathlib.Path) -> None:
     (directory / FILE).unlink(missing_ok=True)
 
 
-class Counts(NamedTuple):
-    unstarted: int
-    running: int
-    waiting: int
-
-
-def count(payload: Mapping[str, Any]) -> Counts:
-    tasks: Sequence[Mapping[str, Any]] = payload["tasks"]
-    running = sum(task["status"] == "running" for task in tasks)
-    waiting = sum(task["status"] != "running" and bool(task.get("waits_for_material")) for task in tasks)
-    return Counts(len(tasks) - running - waiting, running, waiting)
-
-
 def report(payload: Mapping[str, Any]) -> str | None:
-    unstarted, running, waiting = count(payload)
-    if not unstarted + running:
+    tasks: Sequence[Mapping[str, Any]] = payload["tasks"]
+    if not tasks:
         return None
-    also = f"。ほかに資料待ちが{waiting}件あり、着手しない" if waiting else ""
-    return f"未完了タスクが{unstarted + running}件ある（未着手{unstarted}件、処理中{running}件）{also}"
+    waiting = unstarted(payload)
+    return f"未完了タスクが{len(tasks)}件ある（未着手{waiting}件、処理中{len(tasks) - waiting}件）"
+
+
+def unstarted(payload: Mapping[str, Any]) -> int:
+    return sum(task["status"] != "running" for task in payload["tasks"])

@@ -20,7 +20,7 @@ class WaitExit(enum.IntEnum):
 _MEANINGS: dict[WaitExit, str] = {
     WaitExit.COLLECTED: (
         "終了時の結果・通知を回収した（オーケストレーターの信号を受けた場合を含む）か、"
-        "満員で断られた担当を始められる空きができた。"
+        "満員で断られた担当を始められる空きができた。process-loopのオーケストレーターでは、待たずに終わった。"
     ),
     WaitExit.UNEXPECTED: "想定外の例外で終わった。標準エラーの診断を確かめる。",
     WaitExit.USAGE: "引数が不正。",
