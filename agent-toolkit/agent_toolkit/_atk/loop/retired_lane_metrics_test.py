@@ -349,10 +349,13 @@ def _retired_rows(flow: _Flow) -> list[dict[str, Any]]:
     return [row for row in rows if row["lane"] == "lane-01"]
 
 
-@pytest.mark.parametrize("phase", sorted(retired_lane_metrics.DELIVERED_PHASES))
+@pytest.mark.parametrize(
+    ("phase", "remade_before_entering"),
+    [*((phase, False) for phase in sorted(retired_lane_metrics.DELIVERED_PHASES)), ("submitted", True)],
+)
 @pytest.mark.cpu_limit(8.0, reason="実Gitで、作成・受け渡し・回収・作り直しを通し、回収後の表示をCLIで読む。")
 def test_every_way_of_delivering_a_lane_keeps_its_values_after_cleanup(
-    flow: _Flow, monkeypatch: pytest.MonkeyPatch, phase: str
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, phase: str, remade_before_entering: bool
 ) -> None:
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
     monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
@@ -364,7 +367,7 @@ def test_every_way_of_delivering_a_lane_keeps_its_values_after_cleanup(
         lane_records, "git", lambda repo, *argv: git(repo, *(str(bare) if value == "origin" else value for value in argv))
     )
     git(flow.repo, "push", "--quiet", str(bare), "HEAD:refs/heads/main")
-    first, second = _add_awi(flow, "first"), _add_awi(flow, "second")
+    first, second, third = (_add_awi(flow, title) for title in ("first", "second", "third"))
 
     record = _create_lane(flow, "lane-01", first)
     started = _started_earlier(record, 1200)
@@ -379,26 +382,31 @@ def test_every_way_of_delivering_a_lane_keeps_its_values_after_cleanup(
         (pathlib.Path(record["worktree"]) / "src" / "first.py").write_text("VALUE = 2\n", encoding="utf-8")
         _deliver(flow, phase, git_repository.commit_all(pathlib.Path(record["worktree"]), f"fix: first\n\nWI: {first}"))
     assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]
-    entered = _enter_target(flow, first) if phase == "submitted" else None
-    (row,) = _retired_rows(flow)
-    assert row["registration"] == "retired" and row["wi_count"] == 1
-    assert row["timeline"]["stages"][0]["at"] == pytest.approx(started, abs=1.0)
-    assert row["timeline"]["verification_runs"] == (0 if phase == "submitted" else 1)
-    if entered is None:
+    if phase == "integrated":
+        (row,) = _retired_rows(flow)
+        assert row["registration"] == "retired" and row["wi_count"] == 1
+        assert row["timeline"]["stages"][0]["at"] == pytest.approx(started, abs=1.0)
+        assert row["timeline"]["verification_runs"] == 1
         return
-    assert row["timeline"]["integrated_at"] == pytest.approx(entered, abs=1.0)
 
-    again = _create_lane(flow, "lane-01", second)
-    restarted = time.time()
-    _started_earlier(again, 0)
-    _deliver(flow, phase, _implement(flow, again, second))
+    entered = None if remade_before_entering else _enter_target(flow, first)
+    again = _create_lane(flow, "lane-01", second, third)
+    restarted = _started_earlier(again, 0)
+    for wi in (second, third):
+        head = _implement(flow, again, wi)
+    _deliver(flow, phase, head)
     assert json.loads(flow.ok("lane", "delete", "--record", again["record_path"]))["removed"] == ["lane-01"]
+    entered = entered or _enter_target(flow, first)
     (row,) = _retired_rows(flow)
-    assert row["timeline"]["stages"][0]["at"] == pytest.approx(started, abs=1.0), "まだ入っていない作り直しの値を混ぜない"
-    entered = _enter_target(flow, second)
-    (row,) = _retired_rows(flow)
-    assert row["timeline"]["stages"][0]["at"] == pytest.approx(restarted, abs=1.0)
+    assert row["registration"] == "retired" and row["wi_count"] == 1, "まだ入っていない作り直しの値を混ぜない"
+    assert row["timeline"]["stages"][0]["at"] == pytest.approx(started, abs=1.0)
+    assert [stage["phase"] for stage in row["timeline"]["stages"]] == ["started", "submitted", "submitted"]
     assert row["timeline"]["integrated_at"] == pytest.approx(entered, abs=1.0)
+    entered = max(_enter_target(flow, wi) for wi in (second, third))
+    (row,) = _retired_rows(flow)
+    assert row["wi_count"] == 2 and row["timeline"]["integrated_at"] == pytest.approx(entered, abs=1.0)
+    assert row["timeline"]["stages"][0]["at"] == pytest.approx(restarted, abs=1.0)
+    assert [stage["phase"] for stage in row["timeline"]["stages"]] == ["started", "submitted"]
 
 
 def test_summary_follows_the_exact_report_and_is_pruned_at_24_hours(
@@ -433,7 +441,7 @@ def test_summary_follows_the_exact_report_and_is_pruned_at_24_hours(
     registration.replace(receipt)
     retired_lane_metrics.complete(registration, evidence)
     stored = retired_lane_metrics.read([owned], now)
-    assert stored == (summary, report.parent), "同じ取り込み報告での再試行は初回の証拠を保持する"
+    assert stored == (summary, report), "同じ取り込み報告での再試行は初回の証拠を保持する"
     assert retired_lane_metrics.read([owned, other], now) is None, "別リポジトリの新しい同名レーンへ転用しない"
     assert retired_lane_metrics.read([owned, (integrated, "integrated", unrelated)], now) is None, "曖昧な報告は保留する"
 

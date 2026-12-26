@@ -14,6 +14,7 @@ _BRANCH = re.compile(r"handoff/(?P<lane>.+)-[0-9a-f]{40}(?:[0-9a-f]{24})?")
 class Entered(NamedTuple):
     at: float
     wi_count: int
+    branch: str
 
 
 def entered(entries: Iterable[entry_index.IndexedEntry], now: float) -> dict[str, Entered]:
@@ -31,7 +32,7 @@ def entered(entries: Iterable[entry_index.IndexedEntry], now: float) -> dict[str
         if at is not None and at.timestamp() <= now:
             adopted.setdefault((match["lane"], branch), []).append(at.timestamp())
     lanes: dict[str, Entered] = {}
-    for (lane, _branch), moments in adopted.items():
-        found = Entered(max(moments), len(moments))
+    for (lane, branch), moments in adopted.items():
+        found = Entered(max(moments), len(moments), branch)
         lanes[lane] = max(found, lanes.get(lane, found))
     return lanes

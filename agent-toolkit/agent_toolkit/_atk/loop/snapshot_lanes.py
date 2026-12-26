@@ -140,16 +140,20 @@ def _handed(record: dict[str, Any], handed: dict[str, lane_handoffs.Entered]) ->
 def _retired_row(
     lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float, handed: lane_handoffs.Entered | None
 ) -> LaneRow:
-    reported = [stamp for stamp, phase, _path in entries if phase == "integrated"]
-    entered = _latest(*reported, handed.at if handed else None) or now
-    # 作り直したレーンが次を渡した後も、統合先に入った変更の値を出す。 pyfltr: allow-comment(判断の理由)
-    saved = retired_lane_metrics.read([entry for entry in entries if entry[0] <= entered], now)
+    integrated = [entry for entry in entries if entry[1] == "integrated"]
+    if handed is not None and all(entry[0] <= handed.at for entry in integrated):
+        saved = retired_lane_metrics.read_handoff(entries, now, handed.branch)
+    else:
+        saved = retired_lane_metrics.read(integrated, now)
     metrics = saved[0] if saved is not None else None
     started = metrics.started_at if metrics is not None else None
     if saved is not None:
-        report_directory = saved[1]
+        report = saved[1]
+        delivered = next(stamp for stamp, _phase, path in entries if path == report)
         entries = [
-            entry for entry in entries if entry[2].parent == report_directory and (started is None or entry[0] >= started)
+            entry
+            for entry in entries
+            if entry[2].parent == report.parent and (started is None or entry[0] >= started) and entry[0] <= delivered
         ]
     latest_stamp, latest_phase, _path = entries[-1]
     timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, entries)

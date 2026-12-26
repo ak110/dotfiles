@@ -120,14 +120,37 @@ def _fresh(capture: Capture, now: float) -> bool:
 
 
 def read(entries: list[tuple[float, str, pathlib.Path]], now: float) -> tuple[Metrics, pathlib.Path] | None:
-    if (latest := _latest_report(entries)) is None:
+    if (latest := _latest_report(entries)) is None or (stored := _saved(*latest, now)) is None:
         return None
-    delivered, report = latest
+    return stored.metrics, latest[1]
+
+
+def read_handoff(
+    entries: list[tuple[float, str, pathlib.Path]], now: float, branch: str
+) -> tuple[Metrics, pathlib.Path] | None:
+    """作り直したレーンが次を渡した後に、前のレーンの変更が入ることもあるため、時刻ではなくブランチで選ぶ。
+    pyfltr: allow-comment(判断の理由)
+    """
+    for stamp, phase, report in reversed(entries):
+        if (
+            phase == "submitted"
+            and (stored := _saved(stamp, report, now)) is not None
+            and stored.generation == _handoff_generation(branch, stored.metrics.started_at)
+        ):
+            return stored.metrics, report
+    return None
+
+
+def _saved(delivered: float, report: pathlib.Path, now: float) -> Capture | None:
     key = _key(report)
     stored = _archived(key) or _retired_capture(key) or _archived(key)
     if stored is None or stored.report_key != key or stored.report_at != delivered or not _fresh(stored, now):
         return None
-    return stored.metrics, report.parent
+    return stored
+
+
+def _handoff_generation(branch: str, started: float | None) -> str:
+    return hashlib.sha256(json.dumps([branch, started]).encode()).hexdigest()
 
 
 def _stamp(value: object) -> float | None:
@@ -158,8 +181,7 @@ def _handoff(record: dict[str, Any]) -> _Delivery | None:
     head, branch, started = handoff.get("head"), handoff.get("merge_branch"), _stamp(record.get("lane_started_at"))
     if not isinstance(head, str) or not _OID.fullmatch(head) or not isinstance(branch, str):
         return None
-    generation = hashlib.sha256(json.dumps([head, branch, started]).encode()).hexdigest()
-    return _Delivery(generation, "submitted", head, branch, None, started)
+    return _Delivery(_handoff_generation(branch, started), "submitted", head, branch, None, started)
 
 
 def _integration(record: dict[str, Any]) -> _Delivery | None:
