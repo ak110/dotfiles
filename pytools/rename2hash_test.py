@@ -69,7 +69,7 @@ def test_directory_at_the_new_name_does_not_stop_later_files(tmp_path: pathlib.P
     blocked.write_bytes(b"a")
     renamed.write_bytes(b"b")
     (tmp_path / _md5_name(b"a", ".txt")).mkdir()
-    monkeypatch.setattr(pathlib.Path, "glob", lambda *_args: iter([blocked, renamed]))
+    monkeypatch.setattr(rename2hash.file_ops, "scan_files", lambda *_args, **_kwargs: [blocked, renamed])
     assert _run_main(monkeypatch, str(tmp_path)) == 1
     assert blocked.read_bytes() == b"a"
     assert (tmp_path / _md5_name(b"b", ".txt")).read_bytes() == b"b"

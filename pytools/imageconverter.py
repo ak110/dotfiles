@@ -3,8 +3,8 @@
 import argparse
 import contextlib
 import dataclasses
-import glob
 import logging
+import os
 import pathlib
 import secrets
 import sys
@@ -18,6 +18,7 @@ lazy import PIL.ImageFile
 lazy import PIL.ImageOps
 lazy import tqdm
 
+from pytools._internal import file_ops
 from pytools._internal.cli import enable_completion
 
 logger = logging.getLogger(__name__)
@@ -94,8 +95,9 @@ def main() -> None:
 
     seen_keys: set[pathlib.Path] = set()
     files: list[pathlib.Path] = []
+    failures = file_ops.Failures()
     for target in args.targets:
-        expanded = _expand_target(target)
+        expanded = _expand_target(target, failures)
         if not expanded:
             logger.warning(
                 (
@@ -131,25 +133,25 @@ def main() -> None:
             "入力パス・画像形式と上の失敗理由を確認し、py-imageconverterを再実行してください。"
             "原本を保持するには--no-remove-failedを指定してください。"
         )
-    exit_code = 1 if (has_error or summary.success_count == 0) else 0
+    exit_code = 1 if (failures.count or has_error or summary.success_count == 0) else 0
     sys.exit(exit_code)
 
 
-def _expand_target(target: str) -> list[pathlib.Path]:
-    if any(c in target for c in _WILDCARD_CHARS):
-        results: list[pathlib.Path] = []
-        for raw in glob.glob(target, recursive=True):
-            path = pathlib.Path(raw)
-            if path.is_file():
-                results.append(path)
-        return results
-
+def _expand_target(target: str, failures: file_ops.Failures) -> list[pathlib.Path]:
     path = pathlib.Path(target)
+    for index, part in enumerate(path.parts):
+        if any(c in part for c in _WILDCARD_CHARS):
+            if not os.path.basename(target):
+                return []
+            root = pathlib.Path(*path.parts[:index])
+            return file_ops.scan_files(root, failures, str(path.relative_to(root)), shell_glob=True)
+    return _input_files(path, failures)
+
+
+def _input_files(path: pathlib.Path, failures: file_ops.Failures) -> list[pathlib.Path]:
     if path.is_file():
         return [path]
-    if path.is_dir():
-        return [child for child in path.glob("**/*") if child.is_file()]
-    return []
+    return file_ops.scan_files(path, failures, "*", recursive=True)
 
 
 def convert_directory(
@@ -164,12 +166,10 @@ def convert_directory(
     progress: tqdm.tqdm | None = None,
     log_root: pathlib.Path | None = None,
 ) -> ConvertSummary:
-    if target_path.is_file():
-        candidates: list[pathlib.Path] = [target_path]
-    else:
-        candidates = [p for p in target_path.glob("**/*") if p.is_file()]
+    failures = file_ops.Failures()
+    candidates = _input_files(target_path, failures)
     paths = [p for p in candidates if p.suffix.lower() not in _IGNORE_SUFFIXES]
-    return convert_paths(
+    summary = convert_paths(
         paths,
         output_type=output_type,
         max_width=max_width,
@@ -180,6 +180,9 @@ def convert_directory(
         progress=progress,
         log_root=log_root,
     )
+    for path, reason in failures.details:
+        summary.events.append((path, "error", reason))
+    return summary
 
 
 def convert_paths(

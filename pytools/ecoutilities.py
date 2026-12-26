@@ -43,7 +43,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     elif args.mode == "DisposeTCBookmarks":
         failures = dispose_tc_bookmarks(args.path)
     elif args.mode in ("RandomList", "RandomM3U8"):
-        random_list(args.dir, args.list_path, args.encoding)
+        failures = random_list(args.dir, args.list_path, args.encoding)
     elif args.mode == "DownloadCustom":
         failures = run_download_custom(args.sites_file)
     sys.exit(1 if failures else 0)
@@ -84,10 +84,12 @@ def year_month_folder_256(dirs: list[str]) -> int:
 
 
 def delete_empty_folders(dirs: list[str]) -> int:
-    failures = 0
+    failures = file_ops.Failures()
     for dir_str in dirs:
         base = Path(dir_str)
-        subdirs = [p for p in base.rglob("*") if p.is_dir() and not common.is_link_like(p)]
+        entries = file_ops.scan(base, failures)
+        unreadable = {path for path, _ in failures.details}
+        subdirs = [p for p in entries if p not in unreadable and p.is_dir() and not common.is_link_like(p)]
         subdirs.sort(key=str, reverse=True)
         for d in subdirs:
             try:
@@ -95,9 +97,9 @@ def delete_empty_folders(dirs: list[str]) -> int:
                 print(d)
             except OSError as e:
                 if e.errno != errno.ENOTEMPTY:
-                    failures += 1
+                    failures.count += 1
                     print(e, file=sys.stderr)
-    return failures
+    return failures.count
 
 
 def fix_gvb_by_file_name(gvb_dir: str, data_dir: str) -> int:
@@ -171,10 +173,14 @@ def dispose_tc_bookmarks(path_str: str) -> int:
     return failures.count
 
 
-def random_list(dir_str: str, list_path: str, encoding: str) -> None:
-    files = [str(p) for p in Path(dir_str).rglob("*") if p.is_file()]
+def random_list(dir_str: str, list_path: str, encoding: str) -> int:
+    failures = file_ops.Failures()
+    files = file_ops.scan_files(Path(dir_str), failures, "*", recursive=True)
+    if failures.count:
+        return failures.count
     selected = random.sample(files, min(_RANDOM_TAKE, len(files)))
-    Path(list_path).write_text(os.linesep.join(selected), encoding=encoding, newline="")
+    Path(list_path).write_text(os.linesep.join(map(str, selected)), encoding=encoding, newline="")
+    return 0
 
 
 class Site(pydantic.BaseModel):

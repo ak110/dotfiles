@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import fnmatch
 import logging
 import os
 import shutil
@@ -22,9 +23,11 @@ _LINK_LOOP = 1921
 class Failures:
     def __init__(self) -> None:
         self.count = 0
+        self.details: list[tuple[Path, str]] = []
 
     def add(self, path: Path, reason: object) -> None:
         self.count += 1
+        self.details.append((path, str(reason)))
         logger.warning(
             "処理できなかった項目を残しました: %s（%s）。ほかの項目の処理は続けます。原因を取り除いてから再実行してください。",
             path,
@@ -64,6 +67,46 @@ def scan(
             if recursive and stat.S_ISDIR(mode):
                 pending.append(path)
     return found
+
+
+def scan_files(
+    root: Path, failures: Failures, pattern: str, *, recursive: bool = False, shell_glob: bool = False
+) -> list[Path]:
+    relative = Path(pattern)
+    if relative.anchor:
+        raise ValueError("相対パターンを指定してください")
+    if not relative.parts or pattern.endswith(os.sep) or (os.altsep and pattern.endswith(os.altsep)):
+        return []
+    parts = ("**", *relative.parts) if recursive else relative.parts
+    pending = [(root, {0})]
+    files: list[Path] = []
+    while pending:
+        directory, positions = pending.pop()
+        for index in range(len(parts) - 1):
+            if index in positions and parts[index] == "**":
+                positions.add(index + 1)
+            if index in positions and parts[index] == "..":
+                pending.append((directory / "..", {index + 1}))
+        for path in scan(directory, failures, recursive=False):
+            matches = {
+                i
+                for i in positions
+                if fnmatch.fnmatch(path.name, parts[i])
+                and (not shell_glob or not path.name.startswith(".") or parts[i].startswith("."))
+            }
+            if not matches:
+                continue
+            with failures.keep_going(path):
+                mode = _mode(path)
+                if stat.S_ISREG(mode) and len(parts) - 1 in matches:
+                    files.append(path)
+                elif stat.S_ISDIR(mode):
+                    children = {i + 1 for i in matches if parts[i] != "**" and i + 1 < len(parts)}
+                    if shell_glob or not path.is_symlink():
+                        children.update(i for i in matches if parts[i] == "**")
+                    if children:
+                        pending.append((path, children))
+    return files
 
 
 def _mode(path: Path) -> int:

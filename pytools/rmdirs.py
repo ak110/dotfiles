@@ -6,7 +6,7 @@ import re
 import shutil
 import sys
 
-from pytools._internal import common
+from pytools._internal import common, file_ops
 from pytools._internal.cli import enable_completion
 
 
@@ -34,9 +34,11 @@ def main() -> None:
         flags |= re.IGNORECASE
     regex_list = [re.compile(pattern, flags=flags) for pattern in args.patterns]
 
-    failures = 0
-    for path in args.target.rglob("*"):
-        if common.is_link_like(path) or not path.is_dir():
+    failures = file_ops.Failures()
+    entries = file_ops.scan(args.target, failures)
+    unreadable = {path for path, _ in failures.details}
+    for path in entries:
+        if path in unreadable or common.is_link_like(path) or not path.is_dir():
             continue
         try:
             if args.fullpath:
@@ -49,13 +51,13 @@ def main() -> None:
             if not args.dry_run:
                 shutil.rmtree(path)
         except Exception as e:  # noqa: BLE001  # 削除失敗を数え、終了コードへ変換する
-            failures += 1
+            failures.count += 1
             print(
                 f"{path}: rmtree failed ({e})。"
                 f"後続の処理は続行します。"
                 f"残った内容と削除権限・使用中のアプリを確認して再実行してください。"
             )
-    sys.exit(1 if failures else 0)
+    sys.exit(1 if failures.count else 0)
 
 
 def _match(regex_list: list[re.Pattern], value: str) -> bool:
