@@ -13,6 +13,7 @@ from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._atk import claude_connection_plan
 from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry, startup_features
+lazy from agent_toolkit._agents_server import result_contract
 
 
 @dataclasses.dataclass(frozen=True)
@@ -331,7 +332,11 @@ class SessionState:
         self._progress_text = text
         if text.strip():
             self.output_updated_at = contracts.local_now()
-            self.last_action = progress_excerpt(text)
+            target = result_contract.wait_statement_target(text)
+            if target and result_contract.is_session_wait_statement(self, text):
+                self.last_action = f"待機中: {progress_excerpt(target)}"
+            else:
+                self.last_action = progress_excerpt(text)
         self.touch()
 
     @property

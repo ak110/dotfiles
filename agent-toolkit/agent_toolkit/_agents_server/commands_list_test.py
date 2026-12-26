@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import commands, delegation_ownership, shared_layout, shared_roots
+from agent_toolkit._agents_server import commands, delegation_ownership, shared_layout, shared_roots, state, status_rows
 from agent_toolkit._atk import environment
 from agent_toolkit._common import session_activity, session_registry, state_paths
 from agent_toolkit._testing import legacy_status_files
@@ -167,15 +167,27 @@ def test_compact_list_distinguishes_waiting_and_api_retries(
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    rows: list[dict[str, Any]] = [{"session_id": f"worker-{n}", "status": "running"} for n in range(10)]
-    rows[0]["last_action"] = "待機中: a2-child"
-    rows[1]["api_error"] = {"type": "retry", "http_status": 503}
+    workers = [state.SessionState(session_id=f"worker-{n}", cwd="/worktree") for n in range(10)]
+    workers[0].set_progress("待機中: a2-child")
+    workers[1].record_api_error("retry", 503)
+    workers[2].set_progress("子を待つ。\n待機中: a2-child")
+    workers[3].set_progress("調査中。" * 30 + "\n待機中: a2-child")
+    workers[4].set_progress("調査中。")
+    workers[5].set_progress("待機中: a2-child")
+    workers[5].record_tool_use_start("id", "Bash")
+    old = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=10)).isoformat()
+    for worker in workers:
+        worker.updated_at = worker.output_updated_at = old
+    rows = [dict(status_rows._serialize_session(worker)) for worker in workers]
     _write_root_sessions(state_paths.state_dir(), "root-session", rows)
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list"])
     result = {row["session_id"]: row for row in json.loads(capsys.readouterr().out)["sessions"]}
     assert result.keys() == {row["session_id"] for row in rows}
-    assert result["worker-0"]["display_status"] == "waiting"
+    for n in (0, 2, 3):
+        assert result[f"worker-{n}"]["display_status"] == "waiting"
+    for n in (4, 5):
+        assert result[f"worker-{n}"]["display_status"].startswith("idle(")
     assert result["worker-1"]["api_error"]["http_status"] == 503
 
 
