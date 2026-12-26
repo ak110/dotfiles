@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hiddenScreenHeaders, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -49,7 +49,7 @@ async function request(host, {selection, preload = false, wait = false, retry = 
   };
   const url = BASE_PATH + "/api/settings" + query;
   const response = await fetch(url, {
-    headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
+    headers: {...(preload ? {"X-Atk-Preload": "1"} : {}), ...hiddenScreenHeaders("settings")}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
   }).then(requireAnswer).catch(unanswered);
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {

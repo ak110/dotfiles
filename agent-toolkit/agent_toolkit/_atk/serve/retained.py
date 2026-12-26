@@ -139,7 +139,7 @@ class Observations:
 
     def get(self, kind: str, host: str = "") -> Sample:
         sample = self.samples.get((kind, host)) or Sample()
-        if not sample.ready.is_set() and not sample.reading:
+        if quart.has_request_context() and not self._hidden_screen() and not sample.ready.is_set() and not sample.reading:
             sample.wake.set()
         return sample
 
@@ -149,6 +149,8 @@ class Observations:
             return await self.sources[kind][0]("")
         if self._stale(kind, sample):
             sample.ready.clear()
+            if not sample.reading:
+                sample.wake.set()
         self.get(kind)
         while not sample.ready.is_set():
             await sample.ready.wait()
@@ -165,6 +167,14 @@ class Observations:
                     sample.value = None
                     sample.ready.clear()
                 sample.wake.set()
+
+    @staticmethod
+    def _hidden_screen() -> bool:
+        return quart.request.headers.get("X-Atk-Hidden-Screen") == "1"
+
+    async def hold_hidden_screen(self) -> None:
+        if self.started and self._hidden_screen():
+            await self.after_foremost()
 
     async def after_foremost(self) -> None:
         with contextlib.suppress(TimeoutError):

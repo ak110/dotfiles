@@ -221,6 +221,10 @@ export function retryReadsNow(screen) {
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+export function hiddenScreenHeaders(screen) {
+  return screen === document.body.dataset.screen ? {} : {"X-Atk-Hidden-Screen": "1"};
+}
+
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
   const {signal, fresh, ...requestOptions} = options;
   if (signal?.aborted) return Promise.reject(signal.reason);
@@ -254,7 +258,8 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
         read.controller.signal.throwIfAborted();
         try {
           const timeout = AbortSignal.timeout(timeoutMs);
-          const response = await fetch(url, {...requestOptions, signal: AbortSignal.any([timeout, read.controller.signal])});
+          const headers = {...requestOptions.headers, ...hiddenScreenHeaders(screen)};
+          const response = await fetch(url, {...requestOptions, headers, signal: AbortSignal.any([timeout, read.controller.signal])});
           if (response.ok || readFailure(response.status, response.headers.get("X-Atk-Read-Failure")) !== "temporary") {
             readFailures.delete(key);
             return response;
