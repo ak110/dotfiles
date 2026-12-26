@@ -11,7 +11,6 @@ from agent_toolkit._atk import plans_storage as _plans_storage
 from agent_toolkit._atk import plans_wi_review
 from agent_toolkit._atk.wi import background_sync as _background_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_file
 
@@ -80,7 +79,7 @@ def commit_plan(
         saved = _plan_file.saved_plan_path(private_notes, directory, relative)
         saved_files = tuple(saved.with_name(name) for name in sorted(names))
         _atk_git_sync.ensure_not_rebasing(private_notes)
-        _require_regular(private_notes, saved_files)
+        _plans_storage.require_regular(private_notes, saved_files)
         saved_contents = {member.name: member.read_bytes() for member in saved_files if member.is_file()}
         if recorded is not None:
             _require_same_origin(
@@ -164,20 +163,6 @@ def _commit_directory(
             f"同名の作業中の記録があります: {relative}", next_action="作業ファイルの絶対パスを指定してください"
         )
     return candidates[0] if candidates else _plan_file.NEW_PLANS_DIRECTORY
-
-
-def _require_regular(private_notes: pathlib.Path, saved_files: tuple[pathlib.Path, ...]) -> None:
-    for saved_file in saved_files:
-        if os.path.lexists(saved_file) and (saved_file.is_symlink() or not saved_file.is_file()):
-            raise _wi_web_input.WebInputError(
-                f"保存先の記録が通常ファイルではありません: {saved_file}",
-                next_action=recover_from_failure(
-                    component="記録の保存先",
-                    evidence="診断と管理リポジトリの状態",
-                    first_step=f"`git -C {private_notes} status`で保存先の状態を確認する",
-                    retry="保存済みの内容を確認し、未反映の処理だけを再実行する",
-                ),
-            )
 
 
 def _require_same_origin(
