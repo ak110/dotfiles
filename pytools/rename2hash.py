@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import io
 import logging
+import os
 import pathlib
 import sys
 
@@ -45,11 +46,14 @@ def rename_to_hash(
     log_fp: io.TextIOBase | None = None,
 ) -> int:
     failures = 0
+    log_stat = os.fstat(log_fp.fileno()) if isinstance(log_fp, io.TextIOWrapper) else None
     iterator = path.rglob(pattern) if recursive else path.glob(pattern)
     for file in iterator:
         if not file.is_file():
             continue
         try:
+            if log_stat is not None and os.path.samestat(file.stat(), log_stat):
+                continue
             digest = _md5_of_file(file)
         except OSError as e:
             failures += 1
@@ -69,6 +73,10 @@ def rename_to_hash(
             continue
         try:
             if new_path.exists():
+                if log_stat is not None and os.path.samestat(new_path.stat(), log_stat):
+                    failures += 1
+                    logger.warning("%s: 改名先はログです。別のログを指定して再実行してください。", file)
+                    continue
                 if _md5_of_file(new_path) != digest:
                     failures += 1
                     logger.warning(

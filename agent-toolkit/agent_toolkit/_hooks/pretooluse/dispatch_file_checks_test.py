@@ -63,59 +63,46 @@ class TestMojibakeCheck:
         assert specific.get("permissionDecision") != "deny"
 
 
-class TestPs1EolCheck:
-    def test_ps1_with_lf_only_warns(self):
-        content = "Set-StrictMode\nWrite-Host 'x'\n"
-        result = _run({"tool_name": "Write", "tool_input": {"file_path": "C:/x/a.ps1", "content": content}})
+class TestPs1BomCheck:
+    @pytest.mark.parametrize(
+        ("path", "content"),
+        [
+            ("a.ps1", "Write-Host '日本語'\n"),
+            ("a.ps1", "Write-Host '日本語'\r\n"),
+            ("a.ps1", "Write-Host '日本語'"),
+            ("a.ps1.tmpl", "Write-Host 'café'\n"),
+        ],
+    )
+    def test_non_ascii_write_without_bom_warns(self, tmp_path, path, content):
+        result = _run({"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": path, "content": content}})
         assert result.returncode == 0
         context = _additional_context(result)
-        assert "`LF`だけの内容" in context
-        assert "`UTF-8`の`BOM`が失われて日本語が文字化け" in context
-        assert "*.ps1 text eol=crlf" in context
-        assert "`agent-basics:coding-standards/SKILL.md`「文字の扱い」に従い" in context
-        assert "既存ファイルには`Edit`ツールを使" in context
+        assert auto_message_opening_attributes(context) == {"source": "pretooluse", "kind": "warn"}
+        assert path in context
+        assert "Windows PowerShell 5.1" in context
+        assert "BOM付きUTF-8" in context
+        assert "LF" not in context
 
-    def test_ps1_tmpl_edit_with_lf_only_allowed(self, tmp_path):
-        content = "Set-StrictMode\n{{ .chezmoi.homeDir }}\n"
+    @pytest.mark.parametrize(
+        ("path", "content"),
+        [
+            ("a.ps1", "Write-Host 'x'\n"),
+            ("a.ps1.tmpl", "{{ .chezmoi.homeDir }}\n"),
+            ("a.ps1", "\ufeffWrite-Host '日本語'\n"),
+            ("a.txt", "日本語\n"),
+        ],
+    )
+    def test_write_without_encoding_risk(self, tmp_path, path, content):
+        result = _run({"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": path, "content": content}})
+        assert result.returncode == 0
+        assert not _additional_context(result)
+
+    def test_edit_fragment_does_not_indicate_missing_bom(self, tmp_path):
         result = _run(
-            {"cwd": str(tmp_path), "tool_name": "Edit", "tool_input": {"file_path": "./a.ps1.tmpl", "new_string": content}}
+            {"cwd": str(tmp_path), "tool_name": "Edit", "tool_input": {"file_path": "a.ps1.tmpl", "new_string": "日本語\n"}}
         )
         assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_ps1_tmpl_write_with_lf_only_warns(self):
-        content = "Set-StrictMode\n{{ .chezmoi.homeDir }}\n"
-        result = _run({"tool_name": "Write", "tool_input": {"file_path": "./a.ps1.tmpl", "content": content}})
-        assert result.returncode == 0
-        assert "`LF`だけの内容" in _additional_context(result)
-
-    def test_ps1_with_crlf_allowed(self, tmp_path):
-        content = "Set-StrictMode\r\nWrite-Host 'x'\r\n"
-        result = _run({"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": "a.ps1", "content": content}})
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_non_ps1_with_lf_only_allowed(self, tmp_path):
-        result = _run(
-            {"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": "a.txt", "content": "hello\nworld\n"}}
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_ps1_single_line_edit_allowed(self, tmp_path):
-        result = _run(
-            {
-                "cwd": str(tmp_path),
-                "tool_name": "Edit",
-                "tool_input": {"file_path": "a.ps1", "old_string": "Old", "new_string": "New"},
-            }
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
+        assert not _additional_context(result)
 
 
 class TestUserFacingTextChecks:

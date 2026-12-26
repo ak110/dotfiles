@@ -14,6 +14,8 @@ from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import payg_budget, process_tree, usage_observation, usage_settings
 
+_RATE_INTERVAL_SEC = 1800
+
 
 class _Peer(TypedDict):
     host: str
@@ -81,8 +83,7 @@ class _LocalUsage(config_usage.UsageDisplay):
 
 
 class _Rate(TypedDict):
-    rate: dict[str, str | float] | None
-    expires: float
+    rate: dict[str, str | float]
 
 
 def _payg_budgets() -> dict[str, _Budget]:
@@ -255,13 +256,15 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     async def refresh_rate(_host: str) -> _Rate:
         rate = await read_thread.run(usage_exchange.fetch_daily_rate)
-        return {"rate": rate, "expires": time.monotonic() + (1800 if rate else 300)}
+        if rate is None:
+            raise OSError("為替レートを取得できません")
+        return {"rate": rate}
 
     store.register("usage", refresh_remote_usage, interval, lambda: _payg_remote_hosts() or ())
     store.register("local-usage", refresh_local, interval)
     store.register("antigravity", refresh_antigravity, interval)
     store.register("budget", refresh_budget, interval)
-    store.register("rate", refresh_rate, 1800)
+    store.register("rate", refresh_rate, _RATE_INTERVAL_SEC)
 
     def cached_remote(host: str) -> _RemoteUsage:
         sample = store.get("usage", host)
@@ -274,21 +277,6 @@ def register_usage_routes(app: quart.Quart) -> None:
     def cached_antigravity() -> _CachedAntigravity:
         sample = store.get("antigravity")
         return {"windows": [], "observed_at": None, **(sample.value or {}), "stale": sample.error is not None}
-
-    @app.post("/api/usage/remote")
-    async def usage_remote() -> quart.Response:
-        payload = await quart.request.get_json(silent=True)
-        host = payload.get("host") if isinstance(payload, dict) else None
-        if not isinstance(host, str) or not host or not isinstance(payload.get("force"), bool):
-            raise WebInputError("取得するホストを指定してください", next_action="利用枠画面を開き直して再取得する")
-        hosts = await read_thread.run(_payg_remote_hosts)
-        if hosts is None or host not in hosts:
-            raise WebInputError(
-                "remote_hostsに登録したホストを指定してください", next_action="設定画面でremote_hostsを確認する"
-            )
-        if payload["force"]:
-            store.request("usage", host)
-        return json_no_store({"host": host, **cached_remote(host)})
 
     @app.get("/usage")
     async def usage_index() -> quart.Response:
@@ -329,38 +317,11 @@ def register_usage_routes(app: quart.Quart) -> None:
         week_start = week.timestamp()
         if snapshot.get("budget_observed_at") and all(at < week_start for at in snapshot["budget_observed_at"].values()):
             snapshot.pop("budgets", None)
-        rate = store.get("rate").value or {}
-        ttl = rate.get("expires", 0) - time.monotonic()
-        if rate.get("rate") and ttl > 0:
-            snapshot.update(rate=rate["rate"], rate_ttl=ttl)
+        if rate := store.get("rate").value:
+            snapshot.update(rate=rate["rate"], rate_ttl=_RATE_INTERVAL_SEC)
         if snapshot:
             display["payg_snapshot"] = snapshot
         return json_no_store(display)
-
-    @app.get("/api/usage/payg-budget")
-    async def usage_payg_budget() -> quart.Response:
-        return json_no_store((store.get("budget").value or {}).get("budgets", {}))
-
-    @app.get("/api/usage/payg-hosts")
-    async def usage_payg_hosts() -> quart.Response:
-        return json_no_store({"hosts": await read_thread.run(_payg_remote_hosts)})
-
-    @app.get("/api/usage/exchange-rate")
-    async def usage_exchange_rate() -> quart.Response:
-        cached = store.get("rate").value or {}
-        response = json_no_store({"rate": cached.get("rate")})
-        if cached.get("rate"):
-            response.headers["X-Atk-Rate-Ttl"] = str(max(0.0, cached["expires"] - time.monotonic()))
-        return response
-
-    @app.post("/api/usage/antigravity")
-    async def usage_antigravity() -> quart.Response:
-        payload = await quart.request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("force"), bool):
-            raise WebInputError("取得方法を指定してください", next_action="利用枠画面を開き直して再取得する")
-        if payload["force"]:
-            store.request("antigravity")
-        return json_no_store(cached_antigravity())
 
     @app.post("/api/usage/refresh")
     async def usage_refresh_request() -> quart.Response:

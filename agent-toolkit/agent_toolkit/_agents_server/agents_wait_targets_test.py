@@ -204,10 +204,13 @@ def test_agents_wait_rejects_turn(capsys: pytest.CaptureFixture[str]) -> None:
     assert not capsys.readouterr().out
 
 
-def test_agents_wait_rejects_positional_session(capsys: pytest.CaptureFixture[str]) -> None:
+def test_agents_wait_rejects_unregistered_session(wait_environment: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write_own_status(wait_environment, [])
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "wait", "session-1"])
-    assert not capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "session-1" in captured.err and "待機対象" in captured.err
 
 
 @pytest.mark.parametrize(

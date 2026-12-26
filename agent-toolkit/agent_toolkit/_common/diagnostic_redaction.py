@@ -143,15 +143,6 @@ def diagnostic_line_excerpt(text: str, *, line_chars: int, select: Callable[[lis
     return [clipped[item] if isinstance(item, int) else item[:line_chars] for item in select(lines)]
 
 
-def diagnostic_head(data: bytes, *, limit_bytes: int, reached_read_limit: bool) -> str:
-    """読取の上限に達した時（`reached_read_limit`）だけ、末尾の行が認証値の途中で終わっているか判定できないため
-    転載しない。 pyfltr: allow-comment(判断の理由)
-    """
-    if reached_read_limit:
-        data = data.rpartition(b"\n")[0]
-    return diagnostic_excerpt(data.decode("utf-8", errors="replace").strip(), prefix_bytes=limit_bytes)
-
-
 class ByteDiagnosticLine:
     def __init__(self, text: str, *, line_bytes: int) -> None:
         self.text = diagnostic_excerpt(text, prefix_bytes=line_bytes)

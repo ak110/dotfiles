@@ -107,7 +107,7 @@ def test_tell_reaches_the_shared_box_only_from_a_user_conversation(
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "process-loop", "tell", "委譲先からの伝言"], home=tmp_path)
     assert exc_info.value.code == 2
-    assert "ユーザーが起動したセッションだけ" in capsys.readouterr().err
+    assert "委譲元へ伝え" in capsys.readouterr().err
     assert len(message_box.read_messages(notes)) == 1
 
 

@@ -313,7 +313,11 @@ pub(crate) fn threshold_color(percentage: f64) -> &'static str {
 }
 
 pub(crate) fn color(text: &str, code: &str) -> String {
-    format!("{code}{text}{RESET}")
+    if crate::NO_COLOR.get().is_some() {
+        text.to_owned()
+    } else {
+        format!("{code}{text}{RESET}")
+    }
 }
 
 pub(crate) fn get_nested_str(data: &Value, keys: &[&str]) -> Option<String> {

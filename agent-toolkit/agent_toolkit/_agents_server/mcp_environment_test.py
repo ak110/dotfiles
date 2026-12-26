@@ -2,7 +2,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, config_settings
-from agent_toolkit._common import env_values, mcp_environment
+from agent_toolkit._common import mcp_environment
 
 
 def test_mcp_setting_names_follow_public_config_keys(
@@ -22,8 +22,9 @@ def test_mcp_setting_names_follow_public_config_keys(
     setting_names = config.config_environment_variable_names()
     names = mcp_environment.environment_variable_names(setting_names)
     assert "AGENT_TOOLKIT_CONFIG_GOOGLE_CREDITS_PERMITTED" not in names
-    stored_only = {*env_values.GEMINI_KEYS, "ops_sources", "private_terms"}
+    stored_only = set(config_settings.SAVED_ONLY_KEYS)
     for key in stored_only:
+        assert config_settings.config_env_name(key) not in setting_names
         assert f"AGENT_TOOLKIT_CONFIG_{key.upper()}" not in names
     for key in keys - stored_only:
         assert f"AGENT_TOOLKIT_CONFIG_{key.upper()}" in names

@@ -73,3 +73,28 @@ def test_directory_at_the_new_name_does_not_stop_later_files(tmp_path: pathlib.P
     assert _run_main(monkeypatch, str(tmp_path)) == 1
     assert blocked.read_bytes() == b"a"
     assert (tmp_path / _md5_name(b"b", ".txt")).read_bytes() == b"b"
+
+
+@pytest.mark.parametrize("recursive", [False, True])
+def test_appends_only_input_renames(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, recursive: bool) -> None:
+    directory = tmp_path / "nested" if recursive else tmp_path
+    directory.mkdir(exist_ok=True)
+    log = directory / "changes.log"
+    args = ["-r"] if recursive else []
+    expected = []
+    for name in ("first", "second"):
+        source = directory / f"{name}.txt"
+        source.write_bytes(name.encode())
+        target = directory / _md5_name(name.encode(), ".txt")
+        assert _run_main(monkeypatch, *args, "-f", str(log), str(tmp_path)) == 0
+        assert target.read_bytes() == name.encode()
+        expected.append(f"{source}\t{target}")
+        assert log.read_text(encoding="utf-8").splitlines() == expected
+
+
+def test_preserves_log_as_destination_even_with_same_contents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "empty.log"
+    source.touch()
+    log = tmp_path / _md5_name(b"", ".log")
+    assert _run_main(monkeypatch, "-f", str(log), str(tmp_path)) == 1
+    assert source.read_bytes() == log.read_bytes() == b""

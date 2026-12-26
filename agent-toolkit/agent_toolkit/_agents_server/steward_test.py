@@ -14,7 +14,7 @@ from typing import Any
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import steward
+from agent_toolkit._agents_server import runner_wait, steward
 from agent_toolkit._common import (
     agents_db,
     background_priority,
@@ -62,16 +62,16 @@ def _create(agent_id: str, *, done: bool = False, root: pathlib.Path = pathlib.P
 
 def test_steward_is_started_only_when_needed(spawned: list[tuple[str, ...]]) -> None:
     steward.ensure()
-    steward.ensure_for_open_agents()
     assert spawned == [], "担当を使ったことのないホストで常駐を始めた"
     _create("a2-done", done=True)
-    steward.ensure_for_open_agents()
-    assert spawned == []
-    _create("a2-open")
-    with agents_db.hold(agents_db.lock_name("a2-open")):
-        steward.ensure_for_open_agents()
-        assert spawned == [], "動いている担当のために常駐を始めた"
-    steward.ensure_for_open_agents()
+    with agents_db.connect() as connection:
+        steward.ensure_for_open_agents(connection)
+        assert spawned == []
+        _create("a2-open")
+        with agents_db.hold(agents_db.lock_name("a2-open")):
+            steward.ensure_for_open_agents(connection)
+            assert spawned == [], "動いている担当のために常駐を始めた"
+        steward.ensure_for_open_agents(connection)
     assert spawned == [("steward",)]
     with agents_db.hold(steward.LOCK):
         steward.ensure()
@@ -398,3 +398,77 @@ def test_stopping_the_tree_of_a_launcher_keeps_what_it_spawned(module: str, tmp_
             command_release.touch()
     assert not process_tree.wait_until_released([started], timeout=30)
     assert (agents_db.directory() / f"{module}.log").exists(), "試験の保存先の外で始めた"
+
+
+def test_scope_probe_is_shared_across_spawns(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(steward, "_yields_cpu", lambda _: True)
+    monkeypatch.setattr(steward.process_tree, "run_with_timeout", lambda *a, **kw: calls.append(kw["env"]))
+    monkeypatch.setattr(steward.background_priority, "lower_delegate", lambda _: None)
+    monkeypatch.setattr(steward.windows_job, "start_independent_process", lambda *a, **kw: SimpleNamespace(pid=1))
+    for address in ("first", "first", "second"):
+        steward.spawn(
+            "runner", "a2-worker", environment={"XDG_RUNTIME_DIR": str(tmp_path), "DBUS_SESSION_BUS_ADDRESS": address}
+        )
+    assert [env["DBUS_SESSION_BUS_ADDRESS"] for env in calls] == ["first", "second"]
+
+
+def test_scope_failure_prompts_a_new_probe(monkeypatch, tmp_path):
+    commands = []
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(steward, "_yields_cpu", lambda _: True)
+    monkeypatch.setattr(steward.loop_cgroup, "in_agent_scope", lambda _: False)
+    monkeypatch.setattr(steward.loop_cgroup, "in_service", lambda _: False)
+    monkeypatch.setattr(steward.background_priority, "lower_delegate", lambda _: None)
+    monkeypatch.setattr(steward, "_environment", lambda: {"XDG_RUNTIME_DIR": str(tmp_path)})
+
+    def probe(*args, **kwargs):
+        if commands:
+            raise OSError
+
+    def launch(command, **kwargs):
+        commands.append(command)
+        return SimpleNamespace(pid=1, poll=lambda: 1)
+
+    monkeypatch.setattr(steward.process_tree, "run_with_timeout", probe)
+    monkeypatch.setattr(steward.windows_job, "start_independent_process", launch)
+    spawned = {}
+    for _ in range(2):
+        steward._start("a2-worker", tmp_path, spawned)
+    assert ["--scope" in command for command in commands] == [True, False]
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_collect_uses_one_snapshot(monkeypatch, spawned, running):
+    ids = ["a2-first", "a2-second"]
+    for agent_id in ids:
+        _create(agent_id)
+    connect = agents_db.connect
+    opened = []
+    pending = agents_db.pending_reports
+    result = {"status": "completed", "turn_seq": 1, "finalized_at": agents_db.now()}
+
+    def reports(connection, targets):
+        assert connection.in_transaction
+        if targets == ids[:1]:
+            with connect() as writer:
+                agents_db.finish_turn(writer, ids[1], turn_seq=1, row={"turn_seq": 1}, result=result)
+        return pending(connection, targets)
+
+    monkeypatch.setattr(agents_db, "connect", lambda *args: opened.append(args) or connect(*args))
+    monkeypatch.setattr(agents_db, "pending_reports", reports)
+    with agents_db.hold(steward.LOCK) if running else contextlib.nullcontext():
+        assert runner_wait.collect(ids, lambda *args: {}, lambda _: None) == 0
+    assert spawned == ([] if running else [("steward",)])
+    assert len(opened) == 1
+    with connect() as connection:
+        assert pending(connection, ids[1:])
+        agents_db.finish_turn(connection, ids[0], turn_seq=1, row={"turn_seq": 1}, result=result)
+    opened.clear()
+    monkeypatch.setattr(agents_db, "pending_reports", pending)
+    with agents_db.hold(steward.LOCK) if running else contextlib.nullcontext():
+        assert runner_wait.collect(ids, lambda agent_id, *_: {"id": agent_id}, lambda _: None) == 2
+    assert len(opened) == 1
+    with connect() as connection:
+        assert not pending(connection, ids)

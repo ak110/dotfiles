@@ -8,7 +8,7 @@ lazy from agent_toolkit._hooks import (
     tool_input as _hook_tool_input,
 )
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_render import powershell_line_endings, trailing_tool_boundary
+lazy from agent_toolkit._hooks.notice_render import trailing_tool_boundary
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 _REPLACEMENT_CHAR = "\ufffd"
@@ -43,11 +43,19 @@ def _collect_edit_operation_warnings(
                 trailing_tool_boundary(path=display_path),
                 tag=_WARN_TAG,
             )
+    content = operation.whole_after_text
+    bom_warning = None
+    if (
+        tool_name == "Write"
+        and display_path.lower().endswith((".ps1", ".ps1.tmpl"))
+        and content is not None
+        and not content.isascii()
+        and not content.startswith("\ufeff")
+    ):
+        bom_warning = _llm_notice(notice_render.powershell_missing_bom(path=display_path), tag=_WARN_TAG)
     candidates = [
         _warn_mojibake(tool_name, fields, subject=display_path),
-        # PowerShellの改行要件はパッチ断片のLF表現から判定できないため、Claudeの`Write`だけへ適用する。
-        # pyfltr: allow-comment(判断の理由)
-        _check_ps1_eol(tool_name, fields, display_path) if tool_name == "Write" and _is_ps1(display_path) else None,
+        bom_warning,
         boundary_warning,
     ]
     warnings = [warning for warning in candidates if warning is not None]
@@ -63,23 +71,5 @@ def _warn_mojibake(tool_name: str, fields: list[tuple[str, str]], *, subject: st
             notice_render.replacement_character(tool_name=tool_name, field=field, value=value, position=position),
             tag=_WARN_TAG,
             subject=subject,
-        )
-    return None
-
-
-def _is_ps1(file_path: str) -> bool:
-    lowered = file_path.lower()
-    return lowered.endswith(".ps1") or lowered.endswith(".ps1.tmpl")
-
-
-def _check_ps1_eol(tool_name: str, fields: list[tuple[str, str]], file_path: str) -> str | None:
-    for field, value in fields:
-        if "\n" not in value:
-            continue
-        if "\r\n" in value:
-            continue
-        return _llm_notice(
-            powershell_line_endings(tool_name=tool_name, field=field, path=file_path),
-            tag=_WARN_TAG,
         )
     return None

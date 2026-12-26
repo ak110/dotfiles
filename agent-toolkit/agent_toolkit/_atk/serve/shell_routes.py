@@ -8,7 +8,6 @@ import subprocess
 import typing
 
 import filelock
-import pytilpack.quart
 import pytilpack.sse
 import quart
 
@@ -43,9 +42,9 @@ def safe_base_path(raw: str) -> str:
     return candidate
 
 
-def _reason_without_cli_guidance(error: wi_web_input.WebInputError) -> str:
-    reason, separator, guidance = error.reason.rpartition("\n")
-    return reason if separator and guidance in Check else error.reason
+def reason_without_cli_guidance(text: str) -> str:
+    reason, separator, guidance = text.rpartition("\n")
+    return reason if separator and guidance in Check else text
 
 
 def register_error_handlers(app: quart.Quart) -> None:
@@ -53,7 +52,7 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(wi_web_input.MissingTargetRepoError)
     async def missing_target_repo(error: wi_web_input.MissingTargetRepoError) -> tuple[quart.Response, int]:
         return quart.jsonify(
-            error=_reason_without_cli_guidance(error),
+            error=reason_without_cli_guidance(error.reason),
             next_action="対象リポジトリを選ぶか、本文先頭のfrontmatterにtarget_repoを指定する",
             code="missing_target_repo",
         ), 400
@@ -61,7 +60,7 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(wi_web_input.WebInputError)
     async def input_error(error: wi_web_input.WebInputError) -> tuple[quart.Response, int]:
 
-        return quart.jsonify(error=_reason_without_cli_guidance(error), next_action=error.next_action), 400
+        return quart.jsonify(error=reason_without_cli_guidance(error.reason), next_action=error.next_action), 400
 
     @app.errorhandler(_wi_operations.WebApiInputError)
     async def web_api_input_error(error: _wi_operations.WebApiInputError) -> tuple[quart.Response, int]:
@@ -114,7 +113,6 @@ def register_error_handlers(app: quart.Quart) -> None:
         if (
             quart.request.method in {"POST", "PUT"}
             and quart.request.path.startswith("/api/entries")
-            and mutation != "commit"
             and isinstance(command, list)
             and len(command) > 1
             and command[0] == "git"
@@ -232,19 +230,6 @@ def register_shell_routes(app: quart.Quart) -> None:
             content_type="image/svg+xml; charset=utf-8",
             headers={"Cache-Control": "public, max-age=3600"},
         )
-
-    def png_response(content: bytes) -> quart.Response:
-        response = quart.Response(content, content_type="image/png")
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return response
-
-    @app.get("/static/icon-192.png")
-    async def icon_192() -> quart.Response:
-        return png_response(assets.ICON_192_PNG)
-
-    @app.get("/static/icon-512.png")
-    async def icon_512() -> quart.Response:
-        return png_response(assets.ICON_512_PNG)
 
 
 def no_store(body: str | bytes, content_type: str, *, status: int = 200) -> quart.Response:

@@ -123,8 +123,9 @@ WIへの保存、`方針確認`の合意、`投入前レビュー`は、レー�
 サブスクの余った利用枠だけで進めるWIを、従量課金を使わず、通常のWIを枠のリセットまで待たせずに進める。
 
 - 対象は、`source`が`surplus-improvement`のWIと、常駐で改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIである。
-- `surplus-improvement`のWIを選ぶのは、リセットまでに通常のWIが使う分を引いても、サブスクの枠が余る見込みの製品（ClaudeかCodex）がある時だけとする。
-  見込みは`atk config usage`で確かめる。
+- `surplus-improvement`のWIを選ぶのは、サブスクの枠が余る見込みの製品（ClaudeかCodex）がある時だけとする。
+  常駐では候補の表の「余る見込みの枠」に出た製品とする。
+  単回実行では、着手できる通常のWI（`low`を除く）がないか全部レーンに割り当て済みの時に限り、`atk config usage`の週の見込みがリセット時点で95%未満の製品とする。
   当たらない時は未着手のまま残し、単回実行ではその回の対象に含めない。
 - 通常のWIと別の新しい`--lane`を、`atk lane create`に`--subscription-only <claude|codex>`を付けて作る。
   このレーンを`cwd`にして起動した担当は、子と孫も含めてその製品のサブスクの枠だけで動き、枠が尽きたらリセットまで待つ。

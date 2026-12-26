@@ -5,11 +5,13 @@ import contextlib
 import datetime
 import functools
 import logging
+import pathlib
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     api_credits,
+    claude_diagnostics,
     claude_retry_record,
     claude_settings,
     configured_model,
@@ -262,7 +264,11 @@ class ClaudeStream(ClaudeTurns):
             if not initialized.done():
                 initialized.set_result(session)
 
+        log_path = pathlib.Path(diagnostic.debug_file) if diagnostic.debug_file else None
+        log_lock = claude_diagnostics.debug_lock(log_path) if log_path else None
         try:
+            if log_lock is not None:
+                await run_file_operation(log_lock.acquire)
             if prepared_reloader is None:
                 await reloader.prepare()
             diagnostic.stage = "creating_client"
@@ -524,6 +530,14 @@ class ClaudeStream(ClaudeTurns):
                     await reloader.close(retain_input=runtime_key in self._residual_processes)
 
                 async with contextlib.AsyncExitStack() as resources:
+                    if log_path and log_lock and log_lock.is_locked:
+                        resources.push_async_callback(
+                            run_file_operation,
+                            claude_diagnostics.finish_debug_log,
+                            log_path,
+                            log_lock,
+                            session is None or session.status == "failed",
+                        )
                     resources.push_async_callback(close_plugin_input)
                     resources.push_async_callback(run_file_operation, claude_settings.cleanup_settings, options)
                     resources.callback(channel.close)

@@ -74,7 +74,9 @@ def test_agents_wait_outputs_every_retained_result(
     assert not (wait_environment / "session-2.json").exists()
 
 
+@pytest.mark.parametrize("body_args", [[], ["--body"]], ids=["positional", "option"])
 def test_agy_shell_waits_for_child_and_notifies_its_parent(
+    body_args: list[str],
     wait_environment: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -99,20 +101,21 @@ def test_agy_shell_waits_for_child_and_notifies_its_parent(
         for key, value in shell.items():
             child_environment.setenv(key, value)
         with pytest.raises(SystemExit, match="^0$"):
-            atk.main(["agents", "wait"])
+            atk.main(["agents", "wait", "grandchild"])
         assert "終了行: session_id=grandchild label=なし status=completed" in capsys.readouterr().out
         with pytest.raises(SystemExit, match="^0$"):
-            atk.main(["agents", "notify", "--body", "委譲先から親への連絡"])
+            atk.main(["agents", "notify", *body_args, "委譲先から親への連絡"])
         (notice,) = shared_layout.notices_directory(root, tmp_path).glob("agy-conv.*.json")
         capsys.readouterr()
     (wait_environment / "agy-conv.json").write_text(
         json.dumps({"session_id": "agy-conv", "status": "completed", "owner_status_file": "root.json"}), encoding="utf-8"
     )
     with pytest.raises(SystemExit, match="^0$"):
-        atk.main(["agents", "wait"])
+        atk.main(["agents", "wait", "agy-conv"])
     output = json.loads(capsys.readouterr().out)
     assert output["session_id"] == "agy-conv"
-    assert "委譲先から親への連絡" in output["notices"][0]["body"]
+    (notice_row,) = output["notices"]
+    assert "委譲先から親への連絡" in notice_row["body"]
     assert not notice.exists()
 
 

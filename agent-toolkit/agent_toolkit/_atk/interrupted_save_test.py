@@ -32,7 +32,6 @@ def _clones(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pa
     other = tmp_path / "other"
     git.run_git(tmp_path, "clone", "--quiet", str(remote), str(other))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
     return remote, notes, other
 
 

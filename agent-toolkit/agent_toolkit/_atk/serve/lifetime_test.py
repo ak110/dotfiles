@@ -95,20 +95,14 @@ async def test_serve_state_context_cleans_acquisition_and_body_failure(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asynchronous", [False, True])
-async def test_direct_start_failure_releases_partial_watch(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, asynchronous: bool
-) -> None:
+async def test_direct_start_failure_releases_partial_watch(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     observer = _Observer(fail_start=True)
     polling = _Observer(fail_start=True)
     monkeypatch.setattr(state.watchdog.observers, "Observer", lambda: observer)
     monkeypatch.setattr(watch_observer.watchdog.observers.polling, "PollingObserver", lambda **_kwargs: polling)
     watched = state.ServeState(tmp_path)
     with pytest.raises(OSError, match="監視開始失敗"):
-        if asynchronous:
-            await watched.start_async(asyncio.get_running_loop())
-        else:
-            watched.start(asyncio.get_running_loop())
+        await watched.start_async(asyncio.get_running_loop())
     assert observer.stopped >= 1 and polling.stopped >= 1
     assert observer.joined == polling.joined == 0
 

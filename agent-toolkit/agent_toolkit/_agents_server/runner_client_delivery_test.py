@@ -177,7 +177,7 @@ async def test_credentials_reach_the_runner_without_being_stored(
         assert module == "runner" and (plugin_root / "agent_toolkit").is_dir()
         with agents_db.connect() as connection:
             assert agents_db.runnable(connection, time.time()) == [], "常駐も同じ担当を始める"
-            waiting = [row for row in agents_db.open_requests(connection, agent_id) if row["kind"] != "effort"]
+            waiting = agents_db.open_requests(connection, agent_id)
             assert len(agents_db.runnable(connection, time.time() + runner_client.DIRECT_SECONDS)) == len(waiting)
         direct.append(threading.Thread(target=runner.run, args=(agent_id, withheld)))
         direct[-1].start()
@@ -189,6 +189,7 @@ async def test_credentials_reach_the_runner_without_being_stored(
         seen.append(self.caller.environment.get("SERVICE_API_KEY"))
 
     monkeypatch.setattr(runner.Runner, "__init__", record)
+    monkeypatch.setattr(runner_client.allocation_trigger, "enabled", lambda: False)
     monkeypatch.setattr(steward, "spawn", spawn)
     place.takes = False
     place.release.set()

@@ -25,6 +25,7 @@ import time
 import typing
 from collections.abc import Generator, Mapping, Sequence
 
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._git.environment import repository_environment
 lazy import agent_toolkit._git.ssh as ssh
 lazy from agent_toolkit._common import network_failures, network_retry, process_tree
@@ -73,9 +74,6 @@ _LOCAL_QUERY_SUBCOMMANDS = frozenset(
         "version",
     }
 )
-_GLOBAL_OPTIONS_WITH_VALUE = frozenset(
-    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
-)
 
 _CWD_ATTRIBUTE = "git_cwd"
 
@@ -119,7 +117,7 @@ def default_timeout(args: Sequence[str]) -> float:
 def _command_index(args: Sequence[str]) -> int | None:
     words = iter(enumerate(args))
     for index, word in words:
-        if word in _GLOBAL_OPTIONS_WITH_VALUE:
+        if word in GLOBAL_OPTIONS_WITH_VALUE:
             next(words, None)
         elif not word.startswith("-"):
             return index

@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wait_ci_records import (
     _GH_JSON_FIELDS,
+    _GITLAB_PENDING_STATUSES,
     _INFERRED_GITLAB_HOST,
     FollowTarget,
     GitLabNotFound,
@@ -426,21 +427,6 @@ def gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> l
     return jobs
 
 
-# `canceling`は取り消しの進行中のため未完了として待機を継続する。 pyfltr: allow-comment(外部制約)
-_GITLAB_PENDING_STATUSES = frozenset(
-    {
-        "created",
-        "waiting_for_resource",
-        "preparing",
-        "waiting_for_callback",
-        "pending",
-        "running",
-        "canceling",
-        "scheduled",
-    }
-)
-
-
 # `canceled`（lが1つ）と`cancelled`（lが2つ）の綴り差を吸収しないと、待機側の全cancelled判定（`all_cancelled`
 # ）が成立しない。
 # `manual`は手動ジョブ待ちで自動進行しないため、完了かつ非成功として扱う（未完了とすると必ずタイムアウトへ至る。GitHub
@@ -647,12 +633,12 @@ def glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) ->
         status = item.get("status")
         if not isinstance(status, str):
             raise RunListError(f"glab api jobs returned unexpected job state: {item!r}")
-        normalized_status = "cancelled" if status == "canceled" else status
+        conclusion = _GITLAB_STATUS_TO_CONCLUSION.get(status, status)
         jobs.append(
             {
                 "name": item["name"],
-                "status": normalized_status,
-                "conclusion": "failure" if status == "failed" else normalized_status,
+                "status": conclusion if status == "canceled" else status,
+                "conclusion": conclusion,
                 "url": item.get("web_url", ""),
                 "databaseId": item["id"],
                 "allowFailure": allow_failure,

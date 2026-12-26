@@ -8,6 +8,8 @@ import pathlib
 import shutil
 import subprocess
 import threading
+import time
+import types
 
 import pytest
 import quart
@@ -69,7 +71,7 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
 
     async def budgets():
         await _tick(usage_client, "budget")
-        return await (await usage_client.get("/api/usage/payg-budget")).get_json()
+        return (await (await usage_client.get("/api/usage")).get_json())["payg_snapshot"]["budgets"]
 
     displays = await budgets()
     assert displays["claude"] == {
@@ -105,12 +107,15 @@ async def test_payg_host_inventory_is_independent_of_local_costs(usage_client, m
 
     monkeypatch.setattr(config, "resolve_mutable_setting", resolve)
     monkeypatch.setattr(usage_routes, "_payg_budgets", unexpected)
-    path = "/api/usage/payg-hosts"
-    assert await (await usage_client.get(path)).get_json() == {"hosts": ["fixture-one"]}
+
+    async def hosts():
+        return (await (await usage_client.get("/api/usage")).get_json())["payg_remote_hosts"]
+
+    assert await hosts() == ["fixture-one"]
     raw = "invalid"
-    assert await (await usage_client.get(path)).get_json() == {"hosts": None}
+    assert await hosts() is None
     raw = '["fixture-two"]'
-    assert await (await usage_client.get(path)).get_json() == {"hosts": ["fixture-two"]}
+    assert await hosts() == ["fixture-two"]
 
 
 @pytest.mark.asyncio
@@ -132,15 +137,71 @@ async def test_rate_read_is_cached_and_does_not_hold_usage_read(usage_client, mo
     pending = asyncio.create_task(_tick(usage_client, "rate"))
     try:
         assert await asyncio.to_thread(started.wait, 3)
-        assert (await usage_client.get("/api/usage/payg-budget")).status_code == 200
+        assert (await usage_client.get("/api/usage")).status_code == 200
         assert not pending.done()
     finally:
         release.set()
         await pending
-    response = await usage_client.get("/api/usage/exchange-rate")
-    assert await response.get_json() == {"rate": rate}
-    assert await (await usage_client.get("/api/usage/exchange-rate")).get_json() == {"rate": rate}
+    for _ in range(2):
+        display = await (await usage_client.get("/api/usage")).get_json()
+        assert display.get("payg_snapshot", {}).get("rate") == rate
     assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_rate_survives_failed_refresh_and_is_retried_without_waiting_for_next_interval(
+    usage_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = {"jpy_per_usd": 150.0, "reference_date": "2026-12-24"}
+    latest = {"jpy_per_usd": 151.0, "reference_date": "2026-12-25"}
+    answers = iter([None, first, None, None, latest])
+    elapsed = 0.0
+    shown = []
+    waits = []
+
+    async def advance(waiter, delay):
+        nonlocal elapsed
+        waiter.close()
+        elapsed += delay
+        waits.append(delay)
+        display = await (await usage_client.get("/api/usage")).get_json()
+        shown.append(display.get("payg_snapshot", {}).get("rate"))
+        if shown[-1] == latest:
+            raise asyncio.CancelledError
+        raise TimeoutError
+
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: next(answers))
+    monkeypatch.setattr(usage_routes, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: elapsed))
+    loop = types.SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop)
+    monkeypatch.setattr(retained, "asyncio", loop)
+    store = retained.for_app(usage_client.app)
+    sample = store.samples["rate", ""] = retained.Sample()
+    with pytest.raises(asyncio.CancelledError):
+        await store._observe("rate", "", sample)
+
+    assert shown == [None, first, first, first, latest]
+    assert waits[1] == 1800
+    assert all(delay <= 30 for index, delay in enumerate(waits[:4]) if index != 1)
+
+
+@pytest.mark.asyncio
+async def test_rate_failure_does_not_make_screens_read_again(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = {"jpy_per_usd": 150.0, "reference_date": "2026-12-24"}
+    latest = {"jpy_per_usd": 151.0, "reference_date": "2026-12-25"}
+    answers = iter([None, None, None, first, None, None, None, first, latest])
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: next(answers))
+    store = retained.for_app(usage_client.app)
+    notified = []
+
+    async def publish(kind: str, _host: str) -> None:
+        value = store.get(kind).value
+        assert value is not None
+        notified.append(value["rate"])
+
+    monkeypatch.setattr(store, "publish", publish)
+    for _ in range(9):
+        await _tick(usage_client, "rate")
+    assert notified == [first, latest]
 
 
 @pytest.mark.asyncio
@@ -160,26 +221,24 @@ async def test_usage_view_returns_only_observations_already_obtained(usage_clien
     monkeypatch.setattr(usage_routes, "_payg_budgets", budgets)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", exchange)
 
-    async def read(path):
-        response = await usage_client.get("/api/usage" + path)
+    async def read():
+        response = await usage_client.get("/api/usage")
         assert response.status_code == 200
         return await response.get_json()
 
-    assert "payg_snapshot" not in await read("")
+    assert "payg_snapshot" not in await read()
     assert calls == []
     await _tick(usage_client, "budget")
     await _tick(usage_client, "rate")
-    active_budget = await read("/payg-budget")
-    active_rate = await read("/exchange-rate")
-    snapshot = (await read(""))["payg_snapshot"]
-    assert snapshot["budgets"] == active_budget
-    assert snapshot["rate"] == active_rate["rate"]
+    snapshot = (await read())["payg_snapshot"]
+    assert snapshot["budgets"] == {"claude": {"budget_usd": 20, "used_usd": 7.5}, "codex": {"used_usd": 0}}
+    assert snapshot["rate"] == rate
     assert all(isinstance(value, float) for value in snapshot["budget_observed_at"].values())
     assert 0 < snapshot["rate_ttl"] <= 1800
 
     week_start = payg_budget.week_start_jst(next_week)
     monkeypatch.setattr(payg_budget, "week_start_jst", lambda: week_start)
-    next_snapshot = (await read(""))["payg_snapshot"]
+    next_snapshot = (await read())["payg_snapshot"]
     assert next_snapshot["rate"] == rate
     assert "budgets" not in next_snapshot
     assert calls == ["budget", "rate"]
@@ -198,29 +257,26 @@ async def test_usage_passive_observations_keep_independent_previous_values(
 
     monkeypatch.setattr(usage_routes, "_payg_budgets", budgets)
 
-    async def read(path):
-        return await (await usage_client.get("/api/usage" + path)).get_json()
+    async def read():
+        return await (await usage_client.get("/api/usage")).get_json()
 
     await _tick(usage_client, "budget")
-    first = await read("/payg-budget")
-    previous = (await read(""))["payg_snapshot"]
-    assert previous["budgets"] == first
+    previous = (await read())["payg_snapshot"]
+    assert previous["budgets"] == {engine: {"used_usd": 7.5} for engine in payg_budget.ENGINES}
     failing = failures
     amount = 9
     await _tick(usage_client, "budget")
-    active = await read("/payg-budget")
-    after = (await read(""))["payg_snapshot"]
+    after = (await read())["payg_snapshot"]
     assert set(after["budget_failures"]) == set(failures)
     for engine in payg_budget.ENGINES:
         if engine in failures:
-            assert active[engine] == first[engine]
-            assert after["budgets"][engine] == first[engine]
+            assert after["budgets"][engine] == previous["budgets"][engine]
             assert after["budget_observed_at"][engine] == previous["budget_observed_at"][engine]
         else:
-            assert after["budgets"][engine] == active[engine] == {"used_usd": 9}
+            assert after["budgets"][engine] == {"used_usd": 9}
     failing = ()
     await _tick(usage_client, "budget")
-    recovered = (await read(""))["payg_snapshot"]
+    recovered = (await read())["payg_snapshot"]
     assert not recovered["budget_failures"]
     assert all(item["used_usd"] == 9 for item in recovered["budgets"].values())
 
@@ -420,10 +476,10 @@ async def test_antigravity_refresh_keeps_the_other_providers_independent(usage_c
     async def request(force: bool):
         if force:
             await _tick(usage_client, "antigravity")
-        response = await usage_client.post("/api/usage/antigravity", json={"force": force})
+        response = await usage_client.get("/api/usage")
         assert response.status_code == 200
         assert "private diagnostic" not in await response.get_data(as_text=True)
-        return await response.get_json()
+        return (await response.get_json())["antigravity"]
 
     assert await request(False) == {"windows": [], "observed_at": None, "stale": False}
     assert not calls
@@ -477,13 +533,13 @@ async def test_antigravity_disconnect_keeps_ownership_of_the_active_read(usage_c
     second = None
     try:
         async with usage_client.request(
-            "/api/usage/antigravity", method="POST", headers={"Content-Type": "application/json"}
+            "/api/usage/refresh", method="POST", headers={"Content-Type": "application/json"}
         ) as first:
             await first.send(b'{"force":true}')
             await first.send_complete()
             assert await asyncio.to_thread(started.wait, 2)
             await first.disconnect()
-        second = asyncio.create_task(usage_client.post("/api/usage/antigravity", json={"force": True}))
+        second = asyncio.create_task(usage_client.post("/api/usage/refresh", json={"force": True}))
         assert (await usage_client.get("/api/usage")).status_code == 200
         assert not await asyncio.to_thread(overlap.wait, 0.3)
     finally:
@@ -514,9 +570,9 @@ async def test_antigravity_reclaims_the_same_child_before_retrying(usage_client,
 
     async def request():
         await _tick(usage_client, "antigravity")
-        response = await usage_client.post("/api/usage/antigravity", json={"force": True})
+        response = await usage_client.get("/api/usage")
         assert response.status_code == 200
-        return await response.get_json()
+        return (await response.get_json())["antigravity"]
 
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
     monkeypatch.setattr(pending, "retry", retry)
@@ -567,9 +623,9 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
 
     async def read(host: str) -> dict:
         await _tick(usage_client, "usage", host)
-        response = await usage_client.post("/api/usage/remote", json={"host": host, "force": True})
+        response = await usage_client.get("/api/usage")
         assert response.status_code == 200
-        return await response.get_json()
+        return (await response.get_json())["remote_usage"][host]
 
     assert (await read("new-host"))["usage"] == current
     legacy = (await read("old-host"))["usage"]
@@ -580,8 +636,6 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
     assert "usage" not in down and down["error"]
     view = await (await usage_client.get("/api/usage")).get_json()
     assert set(view["remote_usage"]) == {"new-host", "old-host", "down-host"}
-    rejected = await usage_client.post("/api/usage/remote", json={"host": "unknown", "force": True})
-    assert rejected.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -661,8 +715,8 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
     sample = retained.for_app(usage_client.app).get("usage", host)
     assert sample.value is None and sample.wake.is_set()
     await _tick(usage_client, "usage", host)
-    after = await usage_client.post("/api/usage/remote", json={"host": host, "force": True})
-    assert (await after.get_json())["usage"] == {"guard": "false"}
+    after = await usage_client.get("/api/usage")
+    assert (await after.get_json())["remote_usage"][host]["usage"] == {"guard": "false"}
 
 
 @pytest.mark.asyncio
@@ -689,14 +743,14 @@ async def test_display_payg_budget_reports_zero_without_turns_and_unknown_while_
     usage_client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _tick(usage_client, "budget")
-    shown = (await (await usage_client.get("/api/usage/payg-budget")).get_json())["claude"]
+    shown = (await (await usage_client.get("/api/usage")).get_json())["payg_snapshot"]["budgets"]["claude"]
     assert (shown["used_usd"], shown["usage_state"]) == (0.0, "zero")
 
     status = payg_budget.PaygBudgetStatus("claude", "unlimited", None, True, 0.0, payg_budget.week_start_jst(), True)
     payg_spending.default().open(status, launch="s", turn="1", model="opus", role="delegate", session_id="no-record")
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     await _tick(usage_client, "budget")
-    shown = (await (await usage_client.get("/api/usage/payg-budget")).get_json())["claude"]
+    shown = (await (await usage_client.get("/api/usage")).get_json())["payg_snapshot"]["budgets"]["claude"]
     assert shown["usage_state"] == "unknown"
 
 

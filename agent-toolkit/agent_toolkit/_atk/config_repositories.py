@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal, TypedDict
 import pydantic
 
 from agent_toolkit._common import runtime_environment, storage_locations
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 from agent_toolkit._git import remote
@@ -84,7 +85,7 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
     if not attributes.default_branch:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchでブランチを省略したWIの宛先にするブランチを指定する"
+                f"{key}はbranchesを登録する場合にdefault_branchが必要。ブランチを省略したWIの宛先にするブランチを指定する"
             )
         )
     unknown = sorted({attributes.default_branch, *attributes.merge_from, *attributes.merge_from.values()} - set(names))
@@ -147,7 +148,10 @@ def git_storage(path: pathlib.Path, *, git_options: Sequence[str] = ()) -> GitSt
         return None
     lines = result.stdout.splitlines()
     if len(lines) != 2:
-        raise ValueError(Check.MISTAKE.explain(f"Git実体を解決できない: {path}"))
+        raise ActionableError(
+            Check.MISTAKE.explain(f"Git実体を解決できない: {path}"),
+            next_action="このホストに実在するGitの作業ツリーのパスを指定する",
+        )
     worktree, common_dir = (pathlib.Path(line).resolve() for line in lines)
     origin_result = git.run(["--git-dir", str(common_dir), "remote", "get-url", "origin"], capture_output=True, text=True)
     origin = origin_result.stdout.strip() if origin_result.returncode == 0 else None
@@ -174,7 +178,10 @@ def identifier(value: str) -> tuple[str, str | None]:
             return normalized, None
         location = locate(pathlib.Path(normalized))
         if location is None:
-            raise ValueError(Check.MISTAKE.explain(f"Git作業ツリーを解決できない: {value}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"Git作業ツリーを解決できない: {value}"),
+                next_action="このホストに実在するGitの作業ツリーのパスを指定する",
+            )
         return location.repo_id, str(location.worktree)
     if any(char.isspace() for char in value):
         raise ValueError(Check.MISTAKE.explain("リポジトリ識別子には空白を含められない"))
@@ -315,7 +322,10 @@ def parse_local_entry(key: str, raw: Any) -> tuple[str, RepositoryEntry]:
         if "overrides" in item:
             overrides = item["overrides"]
             if not isinstance(overrides, dict) or not overrides.keys() <= set(SHARED_ATTRIBUTES):
-                raise ValueError(Check.MISTAKE.explain(f"{key}の端末側の上書き属性が不正"))
+                raise ActionableError(
+                    Check.MISTAKE.explain(f"{key}の端末側の上書き属性が不正"),
+                    next_action=f"設定`repositories`の`overrides`を、{'・'.join(SHARED_ATTRIBUTES)}だけのオブジェクトに直す",
+                )
             item["overrides"] = shared_attributes(
                 _parse_item(key, {"edit": "deny", **overrides}, None, check_paths=False, require_path=False)
             )
@@ -337,7 +347,10 @@ def parse_local(value: str) -> Repositories:
     for key, raw in local_entries(value).items():
         repo_id, item = parse_local_entry(key, raw)
         if repo_id in repositories:
-            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"),
+                next_action="設定`repositories`から、片方の登録を消す",
+            )
         repositories[repo_id] = item
     return repositories
 
@@ -363,11 +376,32 @@ def parse(value: str, *, check_paths: bool = True) -> Repositories:
     for key, raw in _load_object(value).items():
         repo_id, local = identifier(key)
         if repo_id in repositories:
-            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"),
+                next_action="設定`repositories`から、片方の登録を消す",
+            )
         repositories[repo_id] = _parse_item(
             key, raw, local, check_paths=check_paths, require_path=not is_shared_id(repo_id), repo_id=repo_id
         )
     return repositories
+
+
+def _attribute_errors(error: pydantic.ValidationError) -> str:
+    found: dict[str, str] = {}
+    for item in error.errors():
+        name = str(item["loc"][0]) if item["loc"] else "登録"
+        match item["type"]:
+            case "literal_error":
+                expected = "、".join(re.findall(r"'([^']*)'", item["ctx"]["expected"]))
+                reason = f"{name}に使える値は{expected}（渡した値: {item['input']}）"
+            case "missing" | "too_short":
+                reason = f"{name}の値が必要"
+            case "extra_forbidden":
+                reason = f"{name}は使えない属性"
+            case _:
+                reason = f"{name}: {item['msg']}"
+        found.setdefault(name, reason)
+    return "。".join(found.values())
 
 
 def _parse_item(
@@ -383,7 +417,7 @@ def _parse_item(
     try:
         attributes = RepositoryAttributes.model_validate(raw)
     except pydantic.ValidationError as error:
-        raise ValueError(Check.MISTAKE.explain(f"{key}のリポジトリ属性が不正: {error}")) from error
+        raise ValueError(Check.MISTAKE.explain(f"{key}のリポジトリ属性が不正: {_attribute_errors(error)}")) from error
     enabled = attributes.process_loop
     platforms = attributes.platforms
     if len(set(platforms)) != len(platforms):

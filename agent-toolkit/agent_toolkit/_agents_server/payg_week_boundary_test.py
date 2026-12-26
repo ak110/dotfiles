@@ -65,9 +65,9 @@ pytestmark = pytest.mark.usefixtures("subscription_only_backend")
 async def test_payg_week_boundary_corrects_accounting_and_permission(
     tmp_path, monkeypatch, capsys, engine, budget, used, remaining, total, allowed, first
 ) -> None:
-    monkeypatch.setattr(config_usage.time, "time", lambda: 100.0)
     monkeypatch.setattr(usage_refresh, "ensure_fresh", lambda **_kwargs: None)
     sunday = datetime.datetime(2026, 11, 29, 0, 0, tzinfo=payg_budget.JST)
+    monkeypatch.setattr(config_usage.time, "time", (sunday + datetime.timedelta(seconds=2)).timestamp)
     session_id = "86def2a3-00e4-4c3c-ba2f-955054203b6f"
     provider = "payg-test-provider"
     record_path = (
@@ -121,9 +121,9 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
     store = retained.for_app(app)
     sample = store.samples.setdefault(("budget", ""), retained.Sample())
     await store.refresh("budget", "", sample)
-    response = await app.test_client().get("/api/usage/payg-budget")
+    response = await app.test_client().get("/api/usage")
     assert response.status_code == 200
-    display = (await response.get_json())[engine]
+    display = (await response.get_json())["payg_snapshot"]["budgets"][engine]
     assert (display["used_usd"], display["remaining_usd"]) == (used, remaining)
     assert config.connection_order(engine, "worker", payg_mode="only") == (("payg",) if allowed else ())
 

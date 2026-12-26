@@ -51,10 +51,10 @@ def test_returns_the_mark_written_by_the_supervisor_between_queries(hosts, monke
     assert "euryaleのスーパーバイザー" in out and supervisor.supervisor_id in out
 
 
-def test_reports_undelivered_only_after_confirming_the_shared_history(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("wait_clock")
+def test_reports_undelivered_only_after_confirming_the_shared_history(hosts) -> None:
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-02を止める")[1])
-    monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 1.0)
 
     code, out = sender.tell("--status", sent, "--wait", "3")
 
@@ -107,6 +107,7 @@ def test_unpushed_local_history_is_unconfirmed_and_waiting_does_not_push_it(host
     assert _ahead(sender.notes) == 1, "待つための照会は未送信のコミットをプッシュしない"
 
 
+@pytest.mark.usefixtures("wait_clock")
 def test_unknown_id_and_wait_without_status_keep_the_usage_error(hosts) -> None:
     sender = hosts("circe")[0]
     code, out = sender.tell("--status", "msg-1765000000000000000-circe-1", "--wait", "1")
@@ -116,7 +117,15 @@ def test_unknown_id_and_wait_without_status_keep_the_usage_error(hosts) -> None:
     assert code == tell_cli.USAGE_ERROR and "--waitは--statusと一緒に渡す" in out
 
 
+@pytest.fixture(name="wait_clock")
+def _wait_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tell_cli, "time", _Clock())
+    monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 1.0)
+
+
 class _Clock:
+    time = staticmethod(tell_cli.time.time)
+
     def __init__(self) -> None:
         self.now = 1000.0
 
@@ -196,6 +205,7 @@ def test_a_remote_without_an_upstream_is_unconfirmed(hosts) -> None:
     assert code == tell_cli.WAIT_UNCONFIRMED and out.splitlines()[0] == "結果: 確認不能"
 
 
+@pytest.mark.usefixtures("wait_clock")
 def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts) -> None:
     sender = hosts("circe")[0]
     unknown = "msg-1765000000000000000-circe-1"
@@ -339,7 +349,8 @@ def test_a_release_before_any_mark_is_final_for_the_message_and_its_notice(hosts
     assert all("配達の印あり" not in text for text in (out, sender.tell("--status", notice)[1]))
 
 
-def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("wait_clock")
+def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(hosts) -> None:
     sender, receiver = hosts("circe", "euryale")
     sent = message_id(sender.tell("lane-12を止める", "--to", "euryale")[1])
     second = message_id(sender.tell("lane-13を止める", "--replace", sent)[1])
@@ -348,7 +359,6 @@ def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(ho
         code, out = sender.tell("--status", ident, "--wait", "20")
         assert code == tell_cli.WAIT_WITHDRAWN and out.splitlines()[0] == "結果: 取り下げ"
         assert f"代わりに{last}が届く" in out and f"--status {last}" in out
-    monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 1.0)
     assert sender.tell("--status", last, "--wait", "1")[0] == tell_cli.WAIT_UNDELIVERED
     receiver.start()
     assert "lane-14を止める" in receiver.deliver(NOW + 10)
@@ -356,10 +366,8 @@ def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(ho
 
 
 @pytest.mark.parametrize("replaced", [False, True])
-def test_a_release_of_a_received_message_is_waited_for_until_it_arrives(
-    hosts, monkeypatch: pytest.MonkeyPatch, replaced: bool
-) -> None:
-    monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 1.0)
+@pytest.mark.usefixtures("wait_clock")
+def test_a_release_of_a_received_message_is_waited_for_until_it_arrives(hosts, replaced: bool) -> None:
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
     sent = message_id(sender.tell("lane-12を止める")[1])

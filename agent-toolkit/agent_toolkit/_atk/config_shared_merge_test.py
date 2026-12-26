@@ -158,12 +158,11 @@ def _push_from_other(other: pathlib.Path, updates: dict[str, str], files: dict[s
     git_repository.run_git(other, "push", "--quiet")
 
 
-def _recover(notes: pathlib.Path, via: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def _recover(notes: pathlib.Path, via: str) -> None:
     if via == "push":
         with wi_sync.repo_lock(notes):
             wi_sync.push_pending_commits(notes)
     elif via == "background":
-        monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: notes.parent / "state")
         assert background_sync.run(notes)
         assert background_sync.read_status(notes)["state"] == "synced"
     else:
@@ -295,13 +294,13 @@ def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monke
 
 
 @pytest.mark.parametrize("via", ["push", "background", "config_set"])
-def test_offline_change_and_remote_change_of_other_keys_both_remain(clones, capsys, monkeypatch, via) -> None:
+def test_offline_change_and_remote_change_of_other_keys_both_remain(clones, capsys, via) -> None:
     remote, notes, other = clones
     _save_offline(notes, remote, {"review_model": _OFFLINE_VALUE})
     _push_from_other(other, {"write_model": _REMOTE_VALUE})
     capsys.readouterr()
 
-    _recover(notes, via, monkeypatch)
+    _recover(notes, via)
 
     shared = _shared(remote)
     assert (shared["review_model"], shared["write_model"]) == (_OFFLINE_VALUE, _REMOTE_VALUE)
@@ -311,13 +310,13 @@ def test_offline_change_and_remote_change_of_other_keys_both_remain(clones, caps
 
 
 @pytest.mark.parametrize("via", ["push", "background", "config_set"])
-def test_same_key_keeps_value_that_reached_remote_first_and_hides_values(clones, capsys, monkeypatch, via) -> None:
+def test_same_key_keeps_value_that_reached_remote_first_and_hides_values(clones, capsys, via) -> None:
     remote, notes, other = clones
     _save_offline(notes, remote, {"write_model": _OFFLINE_VALUE})
     _push_from_other(other, {"write_model": _REMOTE_VALUE})
     capsys.readouterr()
 
-    _recover(notes, via, monkeypatch)
+    _recover(notes, via)
 
     assert _shared(remote)["write_model"] == _REMOTE_VALUE
     assert git_repository.git_output(notes, "rev-list", "--count", "@{u}..HEAD") == "0"
@@ -335,7 +334,7 @@ def test_shared_settings_rebase_ignores_parent_editor(clones, monkeypatch: pytes
     _push_from_other(other, {"write_model": _REMOTE_VALUE})
     monkeypatch.setenv("GIT_EDITOR", "false")
 
-    _recover(notes, "push", monkeypatch)
+    _recover(notes, "push")
 
     shared = _shared(remote)
     assert (shared["review_model"], shared["write_model"]) == (_OFFLINE_VALUE, _REMOTE_VALUE)
@@ -346,7 +345,6 @@ def test_shared_settings_rebase_ignores_parent_editor(clones, monkeypatch: pytes
 
 def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> None:
     remote, notes, _ = clones
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: notes.parent / "state")
     held = threading.Event()
     release = threading.Event()
     contended = threading.Event()

@@ -28,13 +28,13 @@ function render() {
 
 async function send(host, payload) {
   const query = host ? "?" + new URLSearchParams({host}) : "";
-  const {state, status, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
+  const {state, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
     timeoutMs: 400_000,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
   }), {action: "保存でき", check: "入力は残っています。もう一度保存してください。"});
   if (state === "done") return data;
   if (state === "unknown") throw Object.assign(new Error(message), {outcomeUnknown: true});
-  throw new Error(status === 400 && isProtectionSetting(payload.key) && data.error || reason);
+  throw new Error(reason);
 }
 
 async function request(host, {selection, preload = false, wait = false, retry = false} = {}) {

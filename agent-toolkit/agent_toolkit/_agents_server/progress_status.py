@@ -28,7 +28,7 @@ from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
-from agent_toolkit._atk.loop import lane_presence, runner, selection
+from agent_toolkit._atk.loop import lane_presence, runner, selection, surplus
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import (
@@ -135,6 +135,20 @@ def _next_assignment(
     readable = tuple(scope for scope in scopes if scope.repository.key in divisions)
     if (found := selection.next_assignment(runner.root(), readable, divisions)) is not None:
         report.issue("next_assignment", found.target, wis=list(found.wis), place=found.place)
+
+
+def _idle_surplus(
+    report: Report,
+    scopes: tuple[listing.RepositorySnapshot, ...],
+    divisions: Mapping[str, listing_candidates.Divisions],
+) -> None:
+    try:
+        found = selection.idle_surplus(runner.root(), scopes, divisions)
+    except surplus.UNREADABLE as error:
+        report.unknown("surplus", f"余る見込みの利用枠を確かめられない: {exception_guidance(error)}")
+        return
+    for item in found:
+        report.issue("surplus_idle", engine=item.engine, description=item.description)
 
 
 LONG_PROCESSING_SECONDS = 24 * 3600
@@ -609,6 +623,9 @@ def collect(
             divisions[scope.repository.key] = observed.divisions
     if progress.deferred_lock is None:
         _next_assignment(report, progress.repositories, divisions)
+        # 一部の対象だけを見ると、ほかの対象に通常のWIがある時も余りの仕事を促す。 pyfltr: allow-comment(判断の理由)
+        if target is None and len(divisions) == len(progress.repositories):
+            _idle_surplus(report, progress.repositories, divisions)
     _registered_overrun_lanes(report, progress.registered, assigned)
     active_commands = progress_evidence_lifecycle.worktree_activity(assigned)
     _sessions(
@@ -636,6 +653,7 @@ _LABELS = {
     "scope_failed": "agents_serverをprocess-loopのサービスから分離できません。",
     "repository_unassigned": "対象の担当なし",
     "next_assignment": "次の割り当て:",
+    "surplus_idle": "余る見込みの利用枠を使う改善の仕事が足りない（始め方は`atk wi process-loop candidates`）:",
     "time_overrun": "見込み超過",
     "review_unresolved": "実行レビュー未収束",
     "handoff_pending": "完了返却・引き継ぎ待ち",

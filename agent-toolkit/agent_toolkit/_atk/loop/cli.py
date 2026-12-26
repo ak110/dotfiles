@@ -17,6 +17,7 @@ from agent_toolkit._atk.loop import (
     neglect,
     orchestrator_status,
     periodic,
+    release_items,
     report_history,
     runner,
     selection,
@@ -208,6 +209,10 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     print("工程別の候補（`atk config usage`と同じ判定）:")
     for line in config_usage_view.stage_model_lines():
         print(f"  {line}")
+    if state.get("supervisor_id"):
+        from agent_toolkit._atk.loop import surplus  # noqa: PLC0415
+
+        print("\n".join(surplus.status_lines(state["supervisor_id"])))
     if private_notes is not None:
         now = time.time()
         print_throughput(private_notes, now)
@@ -485,7 +490,8 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         checked = min(checked.astimezone(datetime.UTC), now)
         directory, session = runner.root(), _own_session()
         try:
-            releases = snapshot.collect()["next_release"]
+            entries = snapshot.scan_entries(private_notes.default_private_notes())
+            releases = None if entries is None else release_items.collect(entries)
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
         bare_wi_name = re.search(r"(?<![0-9])(?<!lane-)\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text)
