@@ -180,10 +180,10 @@ def test_agents_server_logging_reclaimed_before_next_test(tmp_path: pathlib.Path
     (tmp_path / "conftest.py").write_text(
         textwrap.dedent("""\
             import pathlib
-            from agent_toolkit._testing import pytest_plugin
+            from agent_toolkit._testing import pytest_plugin, shared_fixtures
 
             def pytest_configure(config):
-                pytest_plugin._PACKAGE_ROOT = pathlib.Path(__file__).parent / "sample"
+                shared_fixtures._PACKAGE_ROOT = pathlib.Path(__file__).parent / "sample"
         """),
         encoding="utf-8",
     )
