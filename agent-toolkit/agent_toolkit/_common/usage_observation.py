@@ -324,6 +324,14 @@ def _value(db: sqlite3.Connection, name: str, fallback: Any) -> Any:
     return json.loads(row[0]) if row is not None else fallback
 
 
+def _collected(db: sqlite3.Connection, value: str, source: str, order: str, parameters: tuple[object, ...] = ()) -> list[Any]:
+    """sqlite3は1行を取り出すたびにGILを手放す。計算を続けるスレッドが1つあるだけで、1万行の取り出しが0.3秒から12秒に
+    延びたため、全部の行を1つのJSONの配列で受け取る。 pyfltr: allow-comment(外部制約)
+    """
+    row = db.execute(f"SELECT json_group_array({value} ORDER BY {order}) FROM {source}", parameters).fetchone()  # noqa: S608  # 引数は全てこのモジュールの定数
+    return json.loads(row[0])
+
+
 def _set_value(db: sqlite3.Connection, name: str, value: Any) -> None:
     db.execute("INSERT OR REPLACE INTO values_store VALUES (?, ?)", (name, _encode(value)))
 
@@ -509,13 +517,14 @@ def _with_starts(db: sqlite3.Connection, windows: list[StoredWindow]) -> list[St
     keys = {_identity(window): _window_key(window) for window, _reset in live}
     earliest = min(reset - (window.get("duration_seconds") or _LONGEST_KNOWN_WINDOW_SECONDS) for window, reset in live)
     observations = defaultdict(list)
-    for identity, *values in db.execute(
-        """SELECT identity, stamp, json_extract(payload, '$.window.window_id'),
-                  json_extract(payload, '$.window.resets_at') AS reset, json_extract(payload, '$.window.used_percent') AS used,
-                  json_extract(payload, '$.last_observed_at')
-           FROM history WHERE identity IN (SELECT value FROM json_each(?)) AND stamp >= ?
-               AND reset IS NOT NULL AND used IS NOT NULL
-           ORDER BY stamp, seq""",
+    for identity, *values in _collected(
+        db,
+        """json_array(identity, stamp, json_extract(payload, '$.window.window_id'), json_extract(payload, '$.window.resets_at'),
+                      json_extract(payload, '$.window.used_percent'), json_extract(payload, '$.last_observed_at'))""",
+        """history WHERE identity IN (SELECT value FROM json_each(?)) AND stamp >= ?
+               AND json_extract(payload, '$.window.resets_at') IS NOT NULL
+               AND json_extract(payload, '$.window.used_percent') IS NOT NULL""",
+        "stamp, seq",
         (_encode(list(keys)), earliest),
     ):
         observations[keys[identity]].append(usage_consumption.Observation(*values))
@@ -556,12 +565,11 @@ def _read(*, include_history: bool) -> _History:
 
     def query(db: sqlite3.Connection) -> _History:
         latest = {
-            key: _settled_row(json.loads(payload))
-            for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
+            key: _settled_row(row) for key, row in _collected(db, "json_array(identity, json(payload))", "latest", "rowid")
         }
         _with_starts(db, [row["window"] for row in latest.values()])
         return {
-            "observations": [_settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")]
+            "observations": [_settled_row(row) for row in _collected(db, "json(payload)", "history", "seq")]
             if include_history
             else [],
             "latest": latest,
@@ -579,8 +587,8 @@ def latest_windows(engine: str, account: str) -> list[StoredWindow]:
         lambda db: _with_starts(
             db,
             [
-                _settled(json.loads(row[0])["window"])
-                for row in db.execute("SELECT payload FROM latest WHERE engine=? AND account=?", (engine, account))
+                _settled(row["window"])
+                for row in _collected(db, "json(payload)", "latest WHERE engine=? AND account=?", "rowid", (engine, account))
             ],
         ),
     )
@@ -592,9 +600,9 @@ def recent_history(engine: str, since: float) -> list[StoredWindow]:
         return []
     rows = _query_read_only(
         root,
-        lambda db: db.execute("SELECT payload FROM history WHERE stamp>=? ORDER BY stamp, seq", (since,)).fetchall(),
+        lambda db: _collected(db, "json(payload)", "history WHERE stamp>=?", "stamp, seq", (since,)),
     )
-    windows = [window for row in rows for window in observed_windows(json.loads(row[0]))]
+    windows = [window for row in rows for window in observed_windows(row)]
     return [window for window in windows if window["engine"] == engine]
 
 
@@ -606,11 +614,14 @@ def claude_weekly_history(account: str, *, observed_since: float) -> list[Stored
     identities = tuple(_encode(["claude", account, kind, "all"]) for kind in kinds)
 
     def query(db: sqlite3.Connection) -> list[StoredWindow]:
-        rows = db.execute(
-            "SELECT payload FROM history WHERE stamp>=? AND identity IN (?, ?) ORDER BY stamp DESC",
+        rows = _collected(
+            db,
+            "json(payload)",
+            "history WHERE stamp>=? AND identity IN (?, ?)",
+            "stamp DESC",
             (observed_since - HISTORY_SLOT_SECONDS, *identities),
         )
-        windows = [window for row in rows for window in observed_windows(json.loads(row[0]))]
+        windows = [window for row in rows for window in observed_windows(row)]
         windows = [window for window in windows if window["observed_at"] >= observed_since]
         return sorted(windows, key=lambda window: window["observed_at"], reverse=True)
 
@@ -712,10 +723,10 @@ def pacing_history(now: float) -> list[StoredWindow]:
         return []
 
     def query(db: sqlite3.Connection) -> list[StoredWindow]:
-        rows = db.execute(
-            "SELECT payload FROM history WHERE stamp BETWEEN ? AND ? ORDER BY stamp, seq", (since - HISTORY_SLOT_SECONDS, now)
+        rows = _collected(
+            db, "json(payload)", "history WHERE stamp BETWEEN ? AND ?", "stamp, seq", (since - HISTORY_SLOT_SECONDS, now)
         )
-        windows = [window for row in rows for window in observed_windows(json.loads(row[0]))]
+        windows = [window for row in rows for window in observed_windows(row)]
         windows = [window for window in windows if since <= window["observed_at"] <= now]
         return sorted(windows, key=lambda window: window["observed_at"])
 

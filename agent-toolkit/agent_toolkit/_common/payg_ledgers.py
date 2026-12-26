@@ -75,12 +75,6 @@ def _record_charges(
     week = f"{engine}-{int(start.timestamp())}"
     index = directory / f"{week}-{code[:_CODE_CHARS]}.json"
     _discard_unused(directory, engine, week, index)
-    listed = []
-    for path in paths:
-        try:
-            listed.append((str(path), path, derived_index.identity(path.stat())))
-        except OSError:
-            continue
 
     def derive(_key: str, path: pathlib.Path) -> Charges | None:
         entries, complete = read_record(path)
@@ -103,7 +97,40 @@ def _record_charges(
                     amounts[repr(price.identity)] = (price.moment.timestamp(), price.usd)
         return Charges(amounts, complete)
 
-    values = derived_index.refreshed(index, code, listed, derive, list, _decode_charges)
+    values = derived_index.refreshed(index, code, _listed(paths), derive, list, _decode_charges)
+    return {path: values[str(path)] for path in paths if str(path) in values}
+
+
+def _listed(paths: list[pathlib.Path]) -> list[tuple[str, pathlib.Path, list[int]]]:
+    listed = []
+    for path in paths:
+        with contextlib.suppress(OSError):
+            listed.append((str(path), path, derived_index.identity(path.stat())))
+    return listed
+
+
+class RecordModels(NamedTuple):
+    names: list[str] | None
+
+
+def gemini_record_models(paths: list[pathlib.Path]) -> dict[pathlib.Path, RecordModels]:
+    """`atk serve`は更新のたびに再起動し、設定画面は表示のたびに全件を照会するため、解析の結果をファイルに残す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    directory = state_paths.state_dir() / "payg-budget"
+    code = derived_index.code_version(__name__)
+    kind = "models-gemini"
+    index = directory / f"{kind}-{code[:_CODE_CHARS]}.json"
+    _discard_unused(directory, kind, kind, index)
+
+    def derive(_key: str, path: pathlib.Path) -> RecordModels | None:
+        entries, complete = read_record(path)
+        if not complete:
+            return RecordModels([]) if entries else None
+        models = gemini_usage_models(entries)
+        return RecordModels(None if models is None else sorted(models))
+
+    values = derived_index.refreshed(index, code, _listed(paths), derive, list, lambda fields: RecordModels(*fields))
     return {path: values[str(path)] for path in paths if str(path) in values}
 
 

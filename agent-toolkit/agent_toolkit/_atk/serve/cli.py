@@ -40,6 +40,11 @@ logger = logging.getLogger(__name__)
 
 _STOP_MARKER_SECONDS = 0.5
 
+_SWITCH_INTERVAL_SECONDS = 0.0005
+"""既定の5ミリ秒では、起動の直後に、ファイルを1件調べるたびに計算の多いスレッドからGILを取り戻すまで待ち、設定の画面が
+遅れる。 pyfltr: allow-comment(判断の理由)
+"""
+
 
 def _journal_available() -> bool:
     return shutil.which("journalctl") is not None and pathlib.Path("/run/systemd/system").is_dir()
@@ -206,6 +211,7 @@ def run(
     if service and os.name != "nt":
         # 止めた指定は、次のPCの起動か`atk serve start`までとする。 pyfltr: allow-comment(判断の理由)
         service_state.clear_stopped()
+    sys.setswitchinterval(_SWITCH_INTERVAL_SECONDS)
     try:
         with contextlib.redirect_stderr(log_files.StderrRecorder(console, handler, journal=journal)):
             resolved_home = storage_locations.process_home() if home is None else home
