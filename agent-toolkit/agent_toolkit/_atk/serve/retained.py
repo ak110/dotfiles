@@ -186,7 +186,7 @@ class Observations:
 
     async def _observe(self, kind: str, host: str, sample: Sample) -> None:
         backoff = BACKOFF_INITIAL_SEC
-        if kind != _FOREMOST and not host and not self._foremost_read.is_set():
+        if self.started and kind != _FOREMOST and not host and not self._foremost_read.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(sample.wake.wait(), _FOREMOST_LIMIT_SECONDS)
         while True:
