@@ -109,13 +109,24 @@ def find_records(lane: str, common_dir: str | None = None, base_branch: str | No
     return found
 
 
+def _find_displayed(display: str, common_dir: str | None, base_branch: str | None) -> list[pathlib.Path]:
+    found = []
+    for row in list_resources()["records"]:
+        record = row["record"]
+        if (
+            record.get("display_lane") == display
+            and (common_dir is None or record.get("common_dir") == common_dir)
+            and (base_branch is None or record.get("base_branch") == base_branch)
+        ):
+            found.append(pathlib.Path(row["record_path"]))
+    return sorted(found)
+
+
 def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
     if not LANE.fullmatch(lane):
-        raise ValueError(Check.MISTAKE.explain("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する"))
-    if repo is None:
-        found = find_records(lane)
-    else:
-        found = find_records(lane, common(repo), git(repo, "symbolic-ref", "--short", "HEAD"))
+        raise ValueError(Check.MISTAKE.explain("レーンは割当識別子（lane-<先頭WIのID>）か表示番号（lane-NN）で指定する"))
+    scope = (None, None) if repo is None else (common(repo), git(repo, "symbolic-ref", "--short", "HEAD"))
+    found = find_records(lane, *scope) or _find_displayed(lane, *scope)
     if len(found) == 1:
         return found[0]
     if not found:
@@ -133,7 +144,7 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
         Check.DATA.explain(
             f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
             "統合先worktreeの絶対パスを`--repo`に加えて1件に限定する"
-            "（同じ統合先に複数ある時は`--record <登録の絶対パス>`で指す）"
+            "（同じ統合先に複数ある時は、登録のファイル名の割当識別子か、`--record <登録の絶対パス>`で指す）"
         )
     )
 

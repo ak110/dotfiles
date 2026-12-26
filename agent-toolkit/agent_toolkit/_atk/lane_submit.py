@@ -28,7 +28,9 @@ _TARGET_ADVANCE_LIMIT = 5
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--lane", help="レーンの割当識別子。レーンの作業ツリーの中では要らない。", metavar="LANE")
+    parser.add_argument(
+        "--lane", help="レーンの割当識別子か表示番号（lane-NN）。レーンの作業ツリーの中では要らない。", metavar="LANE"
+    )
     parser.add_argument(
         "--repo", type=pathlib.Path, help="統合先worktreeの絶対パス。同じ--laneが複数のリポジトリにある時だけ指定する。"
     )
