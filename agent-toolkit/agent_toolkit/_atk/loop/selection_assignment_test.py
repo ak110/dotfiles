@@ -252,7 +252,8 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setattr(surplus, "find", lambda _supervisor: [surplus.Surplus("claude", 86, time.time() + 86400, running)])
+    item = surplus.Surplus("claude", 86, time.time() + 86400, running)
+    monkeypatch.setattr(surplus, "find", lambda _supervisor, *, idle: [item] if idle else [])
     if blocked in {"assignment", "normal_and_full"}:
         _write_awi_file(notes, _name(1))
     if blocked in {"low", "low_and_full"}:
@@ -271,6 +272,34 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
         atk.main(["status", "--json"], home=tmp_path)
     found = [row for row in json.loads(capsys.readouterr().out)["attention"] if row["kind"] == "surplus_idle"]
     assert [row["engine"] for row in found] == (["claude"] if reported else [])
+
+
+@pytest.mark.parametrize("draining", [False, True])
+def test_quota_before_a_global_reset_is_used_while_ordinary_wis_remain(
+    draining: bool,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    item = surplus.Surplus("codex", 27, time.time() + 86400, 1, 6, 0.82)
+    monkeypatch.setattr(surplus, "find", lambda _supervisor, *, idle: [] if idle else [item])
+    _write_awi_file(notes, _name(1))
+    git_repository.init_repository(notes, initial_branch="main")
+    git_repository.commit_all(notes, "queue")
+    if draining:
+        monkeypatch.setattr(drain, "read", lambda _directory: drain.Drain(time.time()))
+
+    table = run("candidates")
+    assert ("6人以上になるまで" in table) != draining
+    if not draining:
+        assert _wis(_next(table)) == [_name(1)], "通常のWIの割り当ては変えない"
+    with pytest.raises(SystemExit):
+        atk.main(["status", "--json"], home=tmp_path)
+    found = [row["engine"] for row in json.loads(capsys.readouterr().out)["attention"] if row["kind"] == "surplus_idle"]
+    assert found == ([] if draining else ["codex"])
 
 
 def test_a_wi_entrusted_to_another_place_returns_at_the_next_check_and_stays(
