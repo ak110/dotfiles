@@ -110,6 +110,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
   auto-merge、マージ失敗後の自動再試行、自動ロールバックは使わない。
 - CIかリリースのrunが失敗したら、run全体の終了状態と失敗ログを確かめ、`agent-basics:bugfix/references/prevention-and-ci.md`「分類」と`agent-toolkit:publish-changes`「CI失敗の証拠と対処」で分類する。
   再実行の要否と通った後の対処は、`agent-basics:bugfix/references/prevention-and-ci.md`「再実行と広域の障害」「試験の成否が揺れた時の扱い」に従う。
-  同書が先へ進む前に求める修正や記録を済ませてから、マージの検収を続ける。
+  マージ前に修正が要る時は、通常のPRなら修正後のheadで手順2から確かめ直し、リリースPRなら`release-dotfiles`の工程4に従って`develop`に修正を取り込み、新しい候補から作り直す。
+  記録だけで進める時は、記録を済ませてから検収を続ける。
 - 再実行の対象外、再実行でも失敗、ログを取得できない場合は、元のrunの失敗を保ったまま上と同じ内容を報告して停止する。
 - 必須CIの結果の所要時間の判定は`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」に従う。
