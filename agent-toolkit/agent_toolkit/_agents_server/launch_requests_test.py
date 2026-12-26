@@ -80,13 +80,15 @@ async def test_public_start_distinguishes_loaded_code_from_updated_role(
             )
         assert not backend.start_calls
     message = rejected.value.message if isinstance(rejected.value, ActionableError) else str(rejected.value)
+    next_action = rejected.value.next_action if isinstance(rejected.value, ActionableError) else ""
     if stage == "input":
         assert "対象" in message and "バージョン不一致" not in message
     else:
         assert f"root={str(root)!r}" in message and "2.1.0" in message
         assert "更新された構文を受理できない" in message
         assert ("バージョン不一致" in message) == updated
-        assert ("MCP再接続" in message) == updated
+        assert ("役割名" in next_action) == updated
+        assert "MCP" not in f"{message}{next_action}"
         assert runtime.version == "2.1.0"
 
 
