@@ -104,6 +104,46 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, publis
     assert (home / "observed-mode").read_text().strip() == mode
 
 
+@pytest.mark.linux_vm
+@pytest.mark.parametrize("linked", [True, False])
+def test_windows_install_continues_after_winget_adds_chezmoi(linked, tmp_path):
+    executable = shutil.which("pwsh")
+    if executable is None:
+        pytest.skip("pwshが未導入")
+    home = tmp_path / "home"
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    (home / "dotfiles").mkdir(parents=True)
+    links = home / "AppData/Local/Microsoft/WinGet/Links"
+    chezmoi = '#!/bin/sh\\nprintf "%s\\\\n" "$1" >> "$HOME/chezmoi-calls"\\n'
+    destination = links if linked else home / "elsewhere"
+    scripts = {
+        "git": "#!/bin/sh\n",
+        "uv": "#!/bin/sh\necho full\n",
+        "winget": f"#!/bin/sh\nmkdir -p '{destination}'\nprintf '{chezmoi}' > '{destination}/chezmoi'\n"
+        f"chmod 755 '{destination}/chezmoi'\n",
+    }
+    for name, body in scripts.items():
+        (stubs / name).write_text(body)
+        (stubs / name).chmod(0o755)
+    inherited = [part for part in os.environ["PATH"].split(os.pathsep) if not (Path(part) / "chezmoi").exists()]
+    environment = {
+        **os.environ,
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "LOCALAPPDATA": str(home / "AppData/Local"),
+        "PATH": os.pathsep.join([str(stubs), *inherited]),
+    }
+    arguments = [executable, "-NoProfile", "-File", str(ROOT / "install.ps1"), "-Mode", "full"]
+    result = subprocess.run(arguments, env=environment, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
+    if linked:
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert (home / "chezmoi-calls").read_text().split() == ["managed", "init"]
+    else:
+        assert result.returncode != 0
+        assert "新しい端末を開いて" in result.stdout + result.stderr
+
+
 def _render_global_mise_tools(mode, home, *, roles=None):
     chezmoi = shutil.which("chezmoi")
     if chezmoi is None:
