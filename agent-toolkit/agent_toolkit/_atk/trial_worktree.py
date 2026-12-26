@@ -30,6 +30,7 @@ lazy from agent_toolkit._atk.wi import assignments
 _PROOF = "atk-trial-owner"
 _PREPARE_TIMEOUT = 600
 _ARCHIVE_DAYS = 30
+_ARCHIVE_PREFIX = "refs/atk-trial-archive/"
 _COMMANDS_FILE = "scripts/lane-commands.json"
 _GIT_OPERATIONS = (
     "index.lock",
@@ -141,7 +142,7 @@ def _creation_lock(trial: registry.Trial) -> str:
     return f"atk-trial-creating:{trial.id}"
 
 
-def _verify_entry(record: registry.Record, repo: pathlib.Path) -> worktrees.Worktree | None:
+def _verify_entry(record: registry.Record, repo: pathlib.Path, *, allow_missing: bool = False) -> worktrees.Worktree | None:
     target, ref = record.trial.path, record.trial.ref
     target = paths.contained_target(target).resolve()
     entries = worktrees.list_worktrees(repo, timeout=command.LOCAL_QUERY_TIMEOUT_SECONDS)
@@ -149,7 +150,7 @@ def _verify_entry(record: registry.Record, repo: pathlib.Path) -> worktrees.Work
     for index, entry in enumerate(entries):
         path = entry.path.resolve()
         if path == target:
-            if index == 0 or entry.bare or entry.prunable:
+            if index == 0 or entry.bare or (entry.prunable and not allow_missing):
                 raise ValueError(Check.DATA.explain("主・ベア・所在不明のworktreeは回収しない"))
             matching.append(entry)
         elif path.is_relative_to(target) or (ref is not None and entry.head_ref == ref):
@@ -613,10 +614,8 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
     _git(repo, "update-ref", "--no-deref", "-d", ref, expected)
 
 
-def _archive(file: pathlib.Path, record: registry.Record, head: str) -> dict[str, str]:
-    trial = record.trial
-    path = trial.path
-    ref = "refs/atk-trial-archive/" + trial.id
+def _archive_place(file: pathlib.Path, record: registry.Record) -> tuple[pathlib.Path, str, int, dict[str, str]]:
+    ref = _ARCHIVE_PREFIX + record.trial.id
     expires = int(time.time()) + _ARCHIVE_DAYS * 86400
     saved_location = {
         "ref": ref,
@@ -625,7 +624,24 @@ def _archive(file: pathlib.Path, record: registry.Record, head: str) -> dict[str
             f"atk trial-worktree create <managed-temp内の未作成のパス> --repo {shlex.quote(str(record.common))} --base {ref}"
         ),
     }
-    manifest = file.parent.parent / "trial-archives" / file.name
+    return file.parent.parent / "trial-archives" / file.name, ref, expires, saved_location
+
+
+def _archive_tip(file: pathlib.Path, record: registry.Record, tip: str) -> dict[str, str]:
+    manifest, ref, expires, saved_location = _archive_place(file, record)
+    existing = _ref_oid(record.common, ref)
+    if existing not in (None, tip):
+        raise _Retained(Check.DATA.explain("既存の控えが試行と一致しない"))
+    atomic_file.atomic_write(manifest, json.dumps({"common": str(record.common), "oid": tip, "expires": expires}), fsync=True)
+    if existing is None:
+        _git(record.common, "update-ref", "--no-deref", ref, tip, "0" * len(tip))
+    return saved_location
+
+
+def _archive(file: pathlib.Path, record: registry.Record, head: str) -> dict[str, str]:
+    trial = record.trial
+    path = trial.path
+    manifest, ref, expires, saved_location = _archive_place(file, record)
     index = _admin(record) / ("atk-index-" + uuid.uuid4().hex)
     try:
         staged = registry.oid(_line(path, "write-tree"))
@@ -668,9 +684,12 @@ def _expire_archives(state: pathlib.Path) -> None:
             if time.time() < data["expires"]:
                 continue
             common = pathlib.Path(data["common"])
+            if common.is_absolute() and not registry.exists(common):
+                file.unlink()
+                continue
             if not common.is_absolute() or _common(common) != common:
                 continue
-            ref = "refs/atk-trial-archive/" + file.stem
+            ref = _ARCHIVE_PREFIX + file.stem
             if _ref_oid(common, ref) is not None:
                 _git(common, "update-ref", "--no-deref", "-d", ref, registry.oid(data["oid"]))
             file.unlink()
@@ -678,14 +697,49 @@ def _expire_archives(state: pathlib.Path) -> None:
             continue
 
 
+def _registered_head(repo: pathlib.Path, path: pathlib.Path) -> str:
+    for block in _line(repo, "worktree", "list", "--porcelain").split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if pathlib.Path(fields["worktree"]).resolve() == path.resolve():
+            return registry.oid(fields["HEAD"])
+    raise ValueError(Check.DATA.explain("試行のGit登録のHEADを確認できない"))
+
+
+def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.Path) -> Result:
+    trial = record.trial
+    entry = _verify_entry(record, repo, allow_missing=True)
+    if entry is not None and entry.locked and record.phase != "creating":
+        raise _Retained(Check.DATA.explain("Gitでロック中"))
+    if trial.ref is not None:
+        tip = _ref_oid(repo, trial.ref)
+    else:
+        tip = _registered_head(repo, trial.path) if entry is not None else None
+    archive = None
+    if tip is not None and (record.snapshot is None or record.snapshot[0] != tip):
+        archive = _archive_tip(file, record, tip)
+    if entry is not None:
+        force = ("--force", "--force") if entry.locked else ("--force",)
+        _git(repo, "worktree", "remove", *force, "--", str(trial.path))
+    if trial.ref is not None and tip is not None:
+        _delete_ref(repo, trial.ref, tip)
+    file.unlink()
+    return Result(trial.path, True, archive=archive)
+
+
 def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = False) -> Result:
     trial = record.trial
     _ensure_owners_gone(record)
-    if record.inactive_since is None and record.phase == "ready":
+    missing = not registry.exists(trial.path)
+    if missing and not registry.exists(record.common):
+        file.unlink()
+        return Result(trial.path, True)
+    if record.inactive_since is None and (missing or record.phase == "ready"):
         record = dataclasses.replace(record, inactive_since=int(time.time()))
         registry.save(file, record)
     expired = record.inactive_since is not None and time.time() - record.inactive_since >= paths.MAX_AGE_DAYS * 86400
     repo = _repo(record)
+    if missing and (expired or discard):
+        return _recover_missing(file, record, repo)
     archive = None
     entry = _verify_entry(record, repo)
     if entry is None:
