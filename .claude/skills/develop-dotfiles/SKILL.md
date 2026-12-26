@@ -44,7 +44,7 @@ description: >
 守ることは次のとおり。
 
 - 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
-  広い範囲の試験（`make test`など）と画面の試験のファイル全体は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
+  広い範囲の試験（`make test`など）と試験が6件以上になる画面の試験のファイル指定は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の`実行レビュー`の前に、未コミットの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。

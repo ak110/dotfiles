@@ -192,9 +192,6 @@ def pytest_terminal_summary(terminalreporter: TerminalReporter) -> None:
     browser_evidence.summarize(terminalreporter)
 
 
-_PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[1]
-
-
 def _target_plugin_root(config: pytest.Config) -> pathlib.Path | None:
     root = config.rootpath.resolve()
     if (root / "agent_toolkit" / "__init__.py").is_file():

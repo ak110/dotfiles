@@ -195,7 +195,7 @@ pytestの外の単発スクリプト（フック入力を再生する受入プ�
 2026年11月18日、managed-tempの状態だけを差し替えた受入プローブが`rules_context.main`へSessionStartを渡し、合成会話を実運用の振り返り待ちへ登録した。
 製品側へテスト用セッションIDの除外条件を加える案は、テストの都合を製品の分岐へ持ち込むため採らない。
 
-パッケージ内の共通フィクスチャは自動・明示要求型とも`agent_toolkit._testing.pytest_plugin`が起動時に登録する（定義は`shared_fixtures.py`）。
+パッケージ内の共通フィクスチャは自動・明示要求型とも`agent_toolkit._testing.pytest_plugin`が起動時に登録する。
 pytest 9.1.1では、パッケージ内・親ディレクトリ・パッケージ内の順にファイルを指定するとcollectorが再生成され、conftestに結び付いたフィクスチャが後半で失われる（[pytest #14997](https://github.com/pytest-dev/pytest/issues/14997)、[修正 #14645](https://github.com/pytest-dev/pytest/pull/14645)）。
 修正を含むpytestの安定リリースを採用し、プラグインの回避を外して同じ収集順と適用範囲・個別差し替えの契約が成立すれば、この登録方式と配置制約の回避を撤去できる。
 
