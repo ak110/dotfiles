@@ -203,7 +203,7 @@ def test_project_pytest_reports_skip_reasons(tmp_path: pathlib.Path) -> None:
             'print("是正本文")\n',
             "",
             "",
-            "{\n",
+            '{"正本":\n',
             False,
             1,
             ["入力の構文を読み取れない", "config.json", '"line": 2', '"rc": 2'],

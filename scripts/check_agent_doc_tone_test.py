@@ -310,7 +310,7 @@ def test_read_error_is_a_positioned_diagnostic(tmp_path: pathlib.Path, capsys: p
 
 
 def test_parse_error_is_a_positioned_diagnostic(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    path = _write(tmp_path, "{\n", name="config.json")
+    path = _write(tmp_path, '{"正本":\n', name="config.json")
 
     assert check_agent_doc_tone.main([str(path)]) == 2
 
