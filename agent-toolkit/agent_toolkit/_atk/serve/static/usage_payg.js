@@ -1,4 +1,5 @@
-import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, textWithIdentifiers} from "./common.js";
+import {orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, textWithIdentifiers} from "./common.js";
+import {recentlyObserved} from "./update_status.js";
 import {hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, meterRow, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 

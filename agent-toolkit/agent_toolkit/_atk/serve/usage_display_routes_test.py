@@ -173,7 +173,7 @@ async def test_rate_survives_failed_refresh_and_is_retried_without_waiting_for_n
 
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: next(answers))
     monkeypatch.setattr(usage_routes, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: elapsed))
-    loop = types.SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop)
+    loop = types.SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop, Event=asyncio.Event)
     monkeypatch.setattr(retained, "asyncio", loop)
     store = retained.for_app(usage_client.app)
     sample = store.samples["rate", ""] = retained.Sample()

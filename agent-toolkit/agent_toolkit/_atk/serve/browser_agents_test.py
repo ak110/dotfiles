@@ -94,7 +94,9 @@ async def test_agent_record_link_and_independent_remote_failure(
         panel = page.locator("#agents-hosts")
         expect = playwright.async_api.expect
         remote = panel.locator("section").filter(has=page.get_by_role("heading", name="old-host", exact=True))
-        await expect(remote.get_by_text("一覧を取得できません。", exact=True)).to_be_visible()
+        await expect(
+            remote.get_by_text(re.compile(r"一覧を取得できません。 .+。 old-hostの電源とSSHの接続を確かめてください。"))
+        ).to_be_visible()
         await expect(panel.get_by_role("button", name="再取得")).to_have_count(1)
         await expect(page.locator("#update-status")).to_be_hidden()
         await expect(page.get_by_role("region", name="ホストの注意")).to_have_count(0)
@@ -108,7 +110,7 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
         recovered.clear()
         retained.for_app(app).request("agents-list")
-        await expect(remote.get_by_text("一覧を更新できません。", exact=True)).to_be_visible(timeout=15_000)
+        await expect(remote.get_by_text("一覧を更新できません。")).to_be_visible(timeout=15_000)
         await expect(remote.locator('[data-agent-id="remote-recovered"]')).to_be_visible()
         recovered.set()
         await expect(remote.locator(".agent-host-failure")).to_be_hidden(timeout=45_000)
@@ -123,6 +125,46 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(
             page.locator("#screen-sessions").get_by_text("Claudeの発話", exact=True).first
         ).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_retry_reads_the_host_again_and_stays_pressable(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retained, "BACKOFF_INITIAL_SEC", 600.0)
+    monkeypatch.setattr(retained, "BACKOFF_MAX_SEC", 600.0)
+    names = ["before"]
+    failed = 0
+
+    async def peer(_host: str, op: str, _args: list[str]) -> str:
+        nonlocal failed
+        if op == "agents-list" and not names:
+            failed += 1
+            raise ConnectionError("接続が中断しました")
+        return json.dumps({"roots": [{"id": name, "status": "running", "children": []} for name in names], "records": {}})
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    app = _browser_app(tmp_path, plans, remote_hosts=("old-host",), ssh_runner=peer, agent_listing=list)
+    async with _serve(app, browser) as (_context, page, port):
+        expect = playwright.async_api.expect
+        await page.goto(f"http://127.0.0.1:{port}/agents")
+        await expect(page.locator('[data-agent-id="before"]')).to_be_visible()
+        names.clear()
+        store = retained.for_app(app)
+        await store.reread("agents-list", "old-host")
+        await store.reread("agents-list", "old-host")
+        retry = page.locator("#agents-hosts").get_by_role("button", name="再取得")
+        await expect(retry).to_be_enabled()
+        shown = failed
+        await retry.click()
+        await expect(retry).to_be_enabled()
+        assert failed == shown + 1
+        await expect(page.locator('[data-agent-id="before"]')).to_be_visible()
+        names.append("after")
+        await retry.click()
+        await expect(page.locator('[data-agent-id="after"]')).to_be_visible()
+        await expect(retry).to_be_hidden()
 
 
 @pytest.mark.cpu_limit(0.75, reason="保存状態を実ブラウザーへ通し、4幅のリンク操作と記録本文への遷移を確認する")

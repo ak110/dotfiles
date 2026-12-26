@@ -60,7 +60,7 @@
 | `atk agents start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |
 | `_agents_server/`の`codex_*.py`のうち接続先・利用上限・`thread/resume`の処理と、`_common/quota_failure.py`のCodexの判定 | `agent-toolkit/agent_toolkit/_agents_server/codex_usage_limit_integration_test.py`（CIでは動かない。`codex`のあるLinuxで実行し、スキップを成功とみなさない） |
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |
-| `_atk/serve/static/`の`common.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
+| `_atk/serve/static/`の`common.js`・`update_status.js`・`events.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
 | serveのAPIの辞書の項目 | 辞書全体を完全一致で比べる試験（`_atk/serve/`の`assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など） |
 | `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定 | `ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py`、`scripts/ci_result_test.py`（結果の再利用が読む名前と判定）、`scripts/interleaving_checks_test.py` |
 | `agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録、`hook.py`と各イベント処理が読むモジュール | `agent-toolkit/agent_toolkit/hook_test.py`（フック設定を新たに読む処理では、その処理を実行する試験のフィクスチャも） |

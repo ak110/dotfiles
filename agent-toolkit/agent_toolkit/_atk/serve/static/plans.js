@@ -1,8 +1,8 @@
-import {bindSearchScopeTooltip, readFailure} from "./common.js";
-import {
-  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
-  resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery
-} from "./common.js";
+import {bindSearchScopeTooltip} from "./common.js";
+import {readFailure} from "./update_status.js";
+import {BASE_PATH, diagnostic, isSelected, renderList, renderWarnings, resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges} from "./common.js";
+import {connectEvents, handleSseMessage} from "./events.js";
+import {recordUpdateSuccess, setUpdateError, createReadRecovery} from "./update_status.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {createPlanPreview} from "./plans_preview.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";

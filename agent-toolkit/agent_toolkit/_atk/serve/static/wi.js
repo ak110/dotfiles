@@ -4,9 +4,9 @@ import {
   isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, prepareOtherLists, refreshKnownEntries,
   showKeptList, syncNotificationButton
 } from "./wi_list.js";
-import {
-  beginOperation, bindSearchScopeTooltip, connectEvents, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
-} from "./common.js";
+import {beginOperation, bindSearchScopeTooltip, notifyDelayMs, resyncWhenVisible, attachScrollEdges} from "./common.js";
+import {connectEvents} from "./events.js";
+import {readFailure, recordUpdateSuccess, setUpdateError} from "./update_status.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
   api, closeOperationNotice, keepOperationNoticeSpace, resolveFailure, runPending, setGlobalError, showCopyFailure

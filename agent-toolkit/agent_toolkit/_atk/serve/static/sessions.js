@@ -1,8 +1,8 @@
-import {bindSearchScopeTooltip, formatDisplayTime, identifierElement, readFailure} from "./common.js";
-import {
-  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
-  resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
-} from "./common.js";
+import {bindSearchScopeTooltip, formatDisplayTime, identifierElement} from "./common.js";
+import {readFailure} from "./update_status.js";
+import {BASE_PATH, diagnostic, isSelected, renderList, renderWarnings, resyncWhenVisible, timedFetch, beginOperation} from "./common.js";
+import {connectEvents, handleSseMessage} from "./events.js";
+import {recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError} from "./update_status.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";

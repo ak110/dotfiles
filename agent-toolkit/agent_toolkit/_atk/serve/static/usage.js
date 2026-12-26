@@ -1,4 +1,5 @@
-import {orderedHosts, textWithIdentifiers, recentlyObserved, loadingState, runUpdateRetry, setBusy, BASE_PATH, SERVE_HOST} from "./common.js";
+import {orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST} from "./common.js";
+import {recentlyObserved, runUpdateRetry} from "./update_status.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -11,6 +12,11 @@ const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
+const localQuotas = [
+  {engine: "Claude", name: "Claude", command: "claude"},
+  {engine: "Codex", name: "Codex", command: "codex"},
+  {engine: "agy", name: "Antigravity", command: "agy"},
+];
 const SAME_WINDOW = 600;
 let timer;
 let data;
@@ -299,7 +305,7 @@ async function request(path, body) {
 
 let usageBusy = {reading: false, options: null, queued: null};
 const usageRead = createCurrentRead({
-  screen: "usage", key: "refresh", message: "利用枠を取得できません。", target: "usage",
+  screen: "usage", key: "refresh", message: error => error.quota ?? "利用枠を取得できません。", target: "usage",
   read: async (_target, {options}) => {
     const requestedAt = Date.now();
     const next = options.force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
@@ -317,7 +323,7 @@ const usageRead = createCurrentRead({
     data = next;
     render(data, reportsFailure(data));
   },
-  problem: ({next}) => reportsFailure(next) ? new Error("利用枠を取得できません。") : null,
+  problem: ({next}) => reportsFailure(next) ? quotaFailure(next.refresh_failures) : null,
   // 失敗の帯が出ると見出しの再取得は隠れるため、そこにあった操作位置を帯の再取得へ移す。
   // pyfltr: allow-comment(判断の理由)
   beforeNotice: () => {
@@ -335,6 +341,18 @@ const usageRead = createCurrentRead({
 
 function reportsFailure(usage) {
   return Boolean(usage.refresh_failures?.length) && (usage.manual || !quietFailure(usage));
+}
+
+function quotaFailure(failures) {
+  const failed = failures.map(message => localQuotas.find(({engine}) => message.startsWith(`${engine}:`)));
+  const error = new Error("利用枠を取得できません。");
+  if (failed.includes(undefined)) return error;
+  const quotas = localQuotas.filter(quota => failed.includes(quota));
+  const commands = quotas.map(quota => `「${quota.command}」`).join("");
+  return Object.assign(error, {
+    quota: `${quotas.map(quota => quota.name).join("・")}の利用枠を取得できません。`,
+    check: `${SERVE_HOST}で${commands}を起動し、利用枠を表示できるか確かめてください。`,
+  });
 }
 
 function update(force) {

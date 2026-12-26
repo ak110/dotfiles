@@ -1,4 +1,5 @@
-import {BASE_PATH, recoverRead} from "./common.js";
+import {BASE_PATH} from "./common.js";
+import {recoverRead} from "./update_status.js";
 
 export const SCREEN = "process-loop";
 export const PAGE_SIZE = 200;

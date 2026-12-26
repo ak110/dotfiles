@@ -597,7 +597,8 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card).not_to_contain_text("観測")
     await expect(card.get_by_text("60%", exact=True)).to_be_visible()
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
-    await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
+    await expect(page.locator("#update-status")).to_contain_text("Antigravityの利用枠を取得できません。")
+    await expect(page.locator("#update-status")).to_contain_text("browser-testで「agy」を起動し")
 
     mode = "available"
     await expect(page.locator("#update-status")).to_be_hidden(timeout=45_000)

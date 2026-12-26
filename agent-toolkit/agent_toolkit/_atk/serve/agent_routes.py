@@ -78,22 +78,32 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
     async def agent_hosts() -> quart.Response:
         return json_no_store({"local": context.hostname, "remote": list(context.remote_hosts)})
 
-    @app.get("/api/agents/list")
-    async def agents_list() -> quart.Response:
+    def requested_host() -> str | None:
         host = quart.request.args.get("host")
         if host is not None and host not in context.remote_hosts:
             raise WebInputError("ホストが不正です", next_action="設定済みのホストを選び直す")
+        return host
+
+    @app.post("/api/agents/refresh")
+    async def agents_refresh() -> quart.Response:
+        await observations.reread("agents-list", requested_host() or "")
+        return json_no_store({"requested": True})
+
+    @app.get("/api/agents/list")
+    async def agents_list() -> quart.Response:
+        host = requested_host()
         if host is None:
             payload = await observations.local("local-agents")
             roots = copy.deepcopy(payload["roots"])
             records = payload["records"]
         else:
+            entry = observations.get("agents-list", host)
+            if entry.value is None and entry.error is None:
+                return json_no_store({"pending": True})
             try:
-                entry = observations.get("agents-list", host)
                 if entry.shown_error is not None:
                     raise entry.shown_error
-                if entry.value is None:
-                    raise ConnectionError("エージェント一覧を取得中です")
+                assert entry.value is not None
                 payload = entry.value
                 roots = copy.deepcopy(payload["roots"])
             except Exception as error:  # noqa: BLE001  # リモート読取の失敗を分類して応答へ変換する

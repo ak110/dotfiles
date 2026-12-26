@@ -1,4 +1,4 @@
-import {readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./common.js";
+import {readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./update_status.js";
 
 export function responseFailure(response, message = `HTTP ${response.status}`) {
   return Object.assign(new Error(message), {status: response.status, kind: response.headers.get("X-Atk-Read-Failure")});
@@ -152,7 +152,7 @@ export function createCurrentRead(spec) {
     if (key && (kind === "temporary" || !spec.refuse)) {
       const after = spec.beforeNotice?.(error, context);
       const text = typeof message === "function" ? message(error) : message;
-      setDisplayedReadError(screen, key, text, () => refresh(), spec.retryManually);
+      setDisplayedReadError(screen, key, text, () => refresh(), spec.retryManually, error.check);
       after?.();
       return;
     }

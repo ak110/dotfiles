@@ -60,6 +60,8 @@ SCRIPTS = {
     for filename in (
         "shell.js",
         "common.js",
+        "update_status.js",
+        "events.js",
         "current_read.js",
         "write_request.js",
         "copy_button.js",
