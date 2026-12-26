@@ -31,7 +31,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "listは保持中の委譲先を表示し、showとlogsは指定した委譲先の詳細と記録を表示する。\n"
             "操作の分担: 開始はstart、追送はsend-message、実行中ターンの中断はkill、終了済みセッションの破棄はstop、終了した前任の子や孫の引き取りはtransfer-ownershipで行う。"
             "次の操作はMCPサーバーagents_serverのツールだけで行う。"
-            "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、表示前の確認はsend_to_user_preflight、セッションの圧縮の予約はcompact_conversation、同一セッションへの変更反映予約はapply_runtime_changesを使う。"
+            "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、セッションの圧縮の予約はcompact_conversation、同一セッションへの変更反映予約はapply_runtime_changesを使う。"
             "これらはMCPにつながっているセッションそのものに作用するため、CLIから実行できない。"
             "waitで自分が起動した子と、引き継いだか引き取った子の待機・回収、notifyで委譲元への通知、listで一覧、showで詳細、logsで記録を表示する。"
         ),

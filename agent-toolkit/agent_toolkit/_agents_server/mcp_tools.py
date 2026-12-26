@@ -218,9 +218,7 @@ _UNSANDBOXED_ATK = agents_server_tools.UNSANDBOXED_ATK
 （2026-12-25、Codex 0.180で確認）。 pyfltr: allow-comment(判断の理由)
 """
 
-_MAIN_ONLY_TOOLS = frozenset(
-    {"send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes", _UNSANDBOXED_ATK}
-)
+_MAIN_ONLY_TOOLS = frozenset({"send_to_user", "compact_conversation", "apply_runtime_changes", _UNSANDBOXED_ATK})
 
 
 async def list_tools_for(environment: Mapping[str, str], client: InitializeRequestParams | None = None) -> ListToolsResult:
@@ -237,24 +235,6 @@ mcp = AgentsServerMCP(
     instructions=instructions_for(os.environ),
     request_scope=_request_scope,
 )
-
-
-@mcp.tool(
-    name="send_to_user_preflight",
-    title="完了報告の事前確認",
-    description="メイン専用。引数なしで未読・未回収を確認する。改善点や見送りのある報告は送信前にdraftを渡し、処置や現物確認の漏れを調べる。送信は行わない。",
-    annotations=ToolAnnotations(read_only_hint=True),
-)
-async def send_to_user_preflight(
-    checked: Annotated[bool, Field(description="PreToolUse専用。呼出元は指定しない。")] = False,
-    ready: Annotated[bool, Field(description="PreToolUse専用。未読・未回収がなければ真。")] = False,
-    draft: Annotated[str | None, Field(description="送信前に改善点や見送りを確認する報告の原稿。")] = None,
-) -> dict[str, Any]:
-    del draft
-    caller = runtime_environment.current()
-    if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
-        raise ValueError(Check.MISTAKE.explain("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。"))
-    return dict(manager_types.Preflight(ready=ready))
 
 
 @mcp.tool(

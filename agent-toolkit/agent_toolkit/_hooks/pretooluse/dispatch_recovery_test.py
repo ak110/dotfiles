@@ -42,23 +42,6 @@ def test_language_warns_without_resend(tool: str, capsys) -> None:
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_preflight_returns_readiness_without_blocking(monkeypatch, capsys):
-    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
-    payload = {
-        "session_id": "preflight-readiness",
-        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user_preflight",
-        "tool_input": {"checked": True, "ready": True},
-    }
-    assert dispatch.main(json.dumps(payload)) == 0
-    specific = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
-    assert specific["permissionDecision"] == "allow"
-    response = await mcp_tools.mcp.call_tool("send_to_user_preflight", specific["updatedInput"])
-    assert isinstance(response, CallToolResult)
-    assert response.structured_content == {"ready": True}
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
 @pytest.mark.parametrize("call_prefix", ["toolu", "repl"])
 @pytest.mark.parametrize("kind", [None, "completion"])
 async def test_saved_report_uses_one_validated_snapshot(monkeypatch, tmp_path, capsys, call_prefix, kind):
@@ -93,8 +76,6 @@ async def test_saved_report_uses_one_validated_snapshot(monkeypatch, tmp_path, c
     for invalid in ({}, {"body_ref": reference, "message": visible}):
         with pytest.raises(ToolError, match="一方だけ"):
             await mcp_tools.mcp.call_tool("send_to_user", invalid)
-    with pytest.raises(ToolError, match="証明できない"):
-        await mcp_tools.mcp.call_tool("send_to_user_preflight", {})
     assert hook({"body_ref": reference}, identifier="other")["permissionDecision"] == "deny"
     for misplaced in (str(saved), "../" + reference, "%2e%2e/" + reference):
         assert hook({"body_ref": misplaced})["permissionDecision"] == "deny"

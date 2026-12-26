@@ -19,14 +19,8 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    `採用`の行は、本書「報告と終了」1でAWIを登録した後に、理由へWI名を書く。
    採否か理由が空の行、WI名のない`採用`の行、結論に扱いのない必須候補が残る間は、`finish`が完了を断り、足りないものを示す。
 2. 当期と前期の比較として、`実行レビュー`採否（`atk run-script review-adoption -- --since <開始日時> --until <終了日時>`）を集計する。
-   公開CIは`atk run-script cost-metrics -- --only ci --previous-since <前期開始> --since <当期開始> --until <次期開始の1マイクロ秒前>`で集計する。
-   MCPは各期に`--only mcp --since <開始> --until <次期開始>`を使う。
    日時は時差付きで渡す。
    終了コードと保存先の出力を確かめ、欠測と0件を分けて比べる。
-   合わせて、投入前・計画・読者別・画面・投稿前の各レビューの2回目合格率を集計する。
-   コマンドは`atk run-script review-second-round -- --since <開始日時> --until <終了日時> --release-date 2026-11-26 --draft-review --other-reviews`とする。
-   出力の`draft_review`と`other_reviews`を読む。
-   同じ出力にある実行レビューの率は週次のメタ分析で見るため、ここでは判定も報告もしない。
 3. オーケストレーターの会話が対象になくても、毎回「採用したAWIの不備の率」を集計する。
 
 ### 採用したAWIの不備の率

@@ -30,7 +30,6 @@ def test_agent_operations_are_offered_only_by_the_cli(capsys: pytest.CaptureFixt
     assert registered == {
         "permissions",
         "send_to_user",
-        "send_to_user_preflight",
         "compact_conversation",
         "apply_runtime_changes",
     }

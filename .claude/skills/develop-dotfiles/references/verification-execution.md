@@ -150,7 +150,7 @@ gh api --paginate "repos/{owner}/{repo}/actions/runs/<run ID>/jobs?per_page=100"
 
 `.github/workflows/`の各ジョブの`timeout-minutes`は、同じジョブの直近60 runの正常完了（実処理のステップを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
 正常完了が少ないジョブは前の同じ定義の実績で補い、範囲を変更記録に残す。
-構成や律速の処理を変えたら算出し直す。
+ジョブを足した時と、所要が上限に近づいたか超えた時に、そのジョブだけを算出し直す。
 pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles/references/verification.md`「pytest分割の所要記録更新」で記録を更新する。
 
 ## 共有枠の対応表

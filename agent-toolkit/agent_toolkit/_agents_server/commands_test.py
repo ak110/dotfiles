@@ -18,7 +18,6 @@ from agent_toolkit._testing import legacy_status_files
     [
         "permissions",
         "send_to_user",
-        "send_to_user_preflight",
         "compact_conversation",
         "apply_runtime_changes",
     ],

@@ -13,8 +13,7 @@ def test_pretooluse_matcher_covers_the_tools_that_deliver_to_the_user() -> None:
         "matcher"
     ]
     assert claude_matcher == "*"
-    for operation in ("send_to_user", "send_to_user_preflight"):
-        assert re.fullmatch(codex_matcher, f"mcp__agents_server__{operation}"), operation
+    assert re.fullmatch(codex_matcher, "mcp__agents_server__send_to_user")
 
 
 def test_codex_posttooluse_receives_every_tool_result_to_hide_secrets() -> None:

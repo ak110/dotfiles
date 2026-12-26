@@ -10,7 +10,7 @@
 - 担当の操作は`atk agents`に一本化: 担当の起動・追送・中断・破棄・一覧・詳細・引き取り・待機は`atk agents`のCLIだけで行う。
   対象のサブコマンドは`start`・`start-submit`・`start-status`・`send-message`・`kill`・`stop`・`list`・`show`・`transfer-ownership`・`wait`である。
   MCPサーバー`agents_server`には、会話そのものに作用するためCLIから実行できない5つのツールだけを残す。
-  残すツールは`permissions`・`send_to_user`・`send_to_user_preflight`・`compact_conversation`・`apply_runtime_changes`である。
+  残すツールは`permissions`・`send_to_user`・`compact_conversation`・`apply_runtime_changes`である。
 - Codexだけの例外: Codexのメイン会話には、`atk agents`をそのままサンドボックスの外で実行する`atk_agents`も示す。
   `workspace-write`と`approval_policy = "never"`の組では、シェルの`atk`が書き込みを拒否されて動かず、承認も求められない。
   この組でも、一本化の前はMCPの`start`と`send_message`で委譲できた（2026-12-25、Codex 0.180で確認）。

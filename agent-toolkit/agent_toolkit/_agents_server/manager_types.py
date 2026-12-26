@@ -172,10 +172,6 @@ class Kill(ResultState):
     error: NotRequired[object]
 
 
-class Preflight(TypedDict):
-    ready: bool
-
-
 class UserMessage(TypedDict):
     message: str
     kind: NotRequired[str]

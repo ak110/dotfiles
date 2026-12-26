@@ -55,8 +55,7 @@ basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で
 
 参照先の実在とagent-toolkitの名前空間・コマンドへの依存は`agent_basics_standalone_invariant_test.py`が検出するが、新しく持ち込んだ未定義の用語はこの確認で捉える。
 
-`agent-basics/skills/bugfix/`の`SKILL.md`か`references/`の確認観点を変えるときは、保護の退行を防ぐため、対象観点と`SKILL.md`だけを渡した独立コンテキストへ過去の失敗例を当てて同じ誤りへ進まないことを確かめる。
-文章を足す変更では、`agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」に従い、肥大化を防ぐため同じ変更で消すか統合する文章を示す。
+`agent-basics/skills/bugfix/`へ文章を足す変更では、`agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」に従い、肥大化を防ぐため同じ変更で消すか統合する文章を示す。
 
 ## エージェント向け文書の技術的条文
 

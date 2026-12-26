@@ -24,7 +24,6 @@ async def test_delegated_conversation_is_not_offered_tools_it_cannot_call(marker
     assert everything == {tool.name for tool in await mcp_tools.mcp.list_tools()}
     assert everything - offered == {
         "send_to_user",
-        "send_to_user_preflight",
         "compact_conversation",
         "apply_runtime_changes",
         "atk_agents",
