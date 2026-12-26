@@ -250,7 +250,7 @@ def test_scan_parses_only_records_that_can_match(
         ("matched", '失敗文言の"引用"\nExit code 2', None),
         ("other", 'ほかの"理由"\nExit code 2', None),
         ("finished", '失敗文言の"引用"', since - 60),
-        ("boundary", '失敗文言の"引用"', since - 1),
+        ("boundary", '失敗文言の"引用"', since - 0.01),
     ):
         entries = _entries()
         entries[1]["message"]["content"][0]["content"] = text
