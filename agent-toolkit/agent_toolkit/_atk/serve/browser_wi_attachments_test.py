@@ -14,7 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _write_entries,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measured_box
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -295,9 +295,11 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
     else:
         await page.set_viewport_size({"width": 320, "height": 640})
         await dialog.get_by_role("button", name="保存", exact=True).click()
-    await _expect(dialog.locator("#detail-alert")).to_contain_text("「最新の内容を読み込む」で本文を最新へ置き換え")
+    alert = dialog.locator("#detail-alert")
+    await _expect(alert).to_contain_text("本文をコピーして退避してください。最新の本文を読み込んでも添付の変更は残ります。")
+    await _expect(alert).to_be_in_viewport(ratio=1)
+    assert await measure(alert, "e => e.scrollHeight <= e.clientHeight + 1")
     if not notified:
-        alert = dialog.locator("#detail-alert")
         assert (await alert.inner_text()).count(_NAME) == 1
         await _expect(content).to_be_focused()
         for key, target in [("Tab", dialog.locator("#reload-edit-button")), ("Shift+Tab", content)]:
@@ -306,7 +308,7 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
             notice, focused = await measured_box(alert), await measured_box(target)
             assert notice and focused
             assert notice["y"] + notice["height"] < focused["y"], (notice, focused)
-            await _expect(target).to_be_in_viewport()
+            await _expect(target).to_be_in_viewport(ratio=1)
     await _expect(content).to_have_value(mine)
     await _expect(_rows(dialog)).to_have_text(["old.txt", image])
     assert path.read_text(encoding="utf-8") == latest

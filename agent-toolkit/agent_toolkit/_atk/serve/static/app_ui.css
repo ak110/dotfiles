@@ -371,7 +371,7 @@
     overflow-y: auto;
   }
   /* 通知を読みながら下の入力欄を使うときは、欄にも高さを残す。 pyfltr: allow-comment(判断の理由) */
-  .ui-notice[data-pinned="compact"] { max-block-size: 35%; }
+  .ui-notice[data-pinned="compact"] { max-block-size: 65%; }
   .ui-dialog-body:has(> .ui-notice[data-pinned="compact"]:not([hidden])) {
     scroll-padding-block-end: var(--space-2);
   }

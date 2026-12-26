@@ -269,8 +269,7 @@ export const DETAIL_CONFLICT_RECOVERY =
   DETAIL_REOPEN_RECOVERY + '書きかけの入力は、「前回の書きかけを戻す」を押すと戻ります。';
 
 export const EDIT_CONFLICT_RECOVERY =
-  '本文の入力はコピーして退避してください。' +
-  '「最新の内容を読み込む」で本文を最新へ置き換え、必要な変更だけを反映して保存してください。添付の変更は残ります。';
+  '本文をコピーして退避してください。最新の本文を読み込んでも添付の変更は残ります。';
 
 export const DELETE_CONFLICT_MESSAGE =
   '外部更新により削除確認を閉じました。詳細を閉じて開き直してから削除してください。';

@@ -69,6 +69,7 @@ dialog.wi-reference-dialog[data-depth] {
 .answer-attachment-list .attachment-preview { inline-size: 3rem; block-size: 2.5rem; }
 .answer-attachment-list .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (width <= 27rem) {
+  .ui-notice[data-pinned="compact"]:not([hidden]) ~ .edit-panel .edit-content { min-block-size: 20svh; }
   .attachment-list:not(.answer-attachment-list) > .attachment-row:has(.attachment-preview) {
     display: grid;
     grid-template-columns: 1fr auto;

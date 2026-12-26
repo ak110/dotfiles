@@ -273,9 +273,12 @@ export async function saveEntry() {
     if (!failure) return;
     failure.inputMode = 'edit';
     if (!reportUnconfirmedSave(key, error, byId('save-entry-button'), failure)) {
-      deliverOperationFailure(error, {
-        ...failure, prefix: `${failed} `, recovery: '', staleRecovery: mutationFailureRecovery(key, error)
-      });
+      const staleRecovery = mutationFailureRecovery(key, error);
+      if (error.payload?.code === 'edit_conflict') {
+        // 狭い画面でも退避手順まで読めるよう、診断パスは一覧の通知に残す。 pyfltr: allow-comment(判断の理由)
+        failure.staleMessage = `${failed} ${error.wiReason}${staleRecovery}`;
+      }
+      deliverOperationFailure(error, {...failure, prefix: `${failed} `, staleRecovery});
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusBelowAlert(byId('edit-content'), byId('detail-alert'));
   }
