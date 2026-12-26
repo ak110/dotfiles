@@ -32,10 +32,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     update.add_argument(
         "--append-note",
         default=None,
-        help=(
-            "タスク本文の末尾へ追記する1行（例: UWI: 20261216-090000-001.md）。既に含まれていれば追記しない。"
-            f"`{glatasks.MATERIAL_WAIT.strip()}`で始まる行が末尾にある間は、process-loopが取り込みを始めない。"
-        ),
+        help="タスク本文の末尾へ追記する1行（例: UWI: 20261216-090000-001.md）。既に含まれていれば追記しない。",
     )
 
 
@@ -72,8 +69,7 @@ def _cmd_check(as_json: bool) -> int:
         print(f"GLATasks「{list_name}」(list_id={result['list_id']}): 未完了のタスク {result['count']}件")
         for task in result["tasks"]:
             title = task["text"].splitlines()[0] if task["text"] else "(空)"
-            status = f"{task['status']}、資料待ち" if task["waits_for_material"] else task["status"]
-            print(f"  - [{task['id']}] ({status}) {title}")
+            print(f"  - [{task['id']}] ({task['status']}) {title}")
     return 0
 
 

@@ -449,7 +449,6 @@ def test_operations(context: periodic_commands.Context, atk: _Atk, candidates: l
         ("ok", ["active", "active", "running"], 0, "未着手2件、処理中1件"),
         ("ok", ["running"], 0, "未着手0件、処理中1件"),
         ("auth_required", [], 2, "再連携が必要"),
-        ("ok", ["active-waiting"], 0, None),
     ],
 )
 def test_glatasks(
@@ -458,10 +457,7 @@ def test_glatasks(
     payload = {
         "status": status,
         "count": len(tasks),
-        "tasks": [
-            {"id": index, "status": task.removesuffix("-waiting"), "waits_for_material": task.endswith("-waiting")}
-            for index, task in enumerate(tasks)
-        ],
+        "tasks": [{"id": index, "status": task} for index, task in enumerate(tasks)],
     }
     atk.reply("wi glatasks check --json", payload, code)
     result = periodic_commands.execute("glatasks", context)
