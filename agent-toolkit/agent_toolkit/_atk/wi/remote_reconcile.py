@@ -17,6 +17,8 @@ lazy from agent_toolkit._atk.ssh import config_access
 
 REMOTE_OPERATION = "atk wi list --count"
 TIMEOUT_SECONDS = 180
+CONFIRM_SECONDS = 60.0
+_CONNECTION_ACTION = "接続先とremote_hostsの設定を確かめて再実行する"
 
 type Runner = Callable[[str, str, int], subprocess.CompletedProcess[bytes]]
 
@@ -70,24 +72,44 @@ def cmd_reconcile_remote(
             next_action=for_error(error, known="atk config get remote_hostsで値を確かめる"),
         )
         return 1
-    failed: list[str] = []
+    failed: list[tuple[str, str]] = []
     done: list[str] = []
     for owner, states in match_hosts(owners, remote_hosts).items():
         names = "、".join(owners[owner])
         if not states:
-            failed.append(f"{owner}（{names}）: 応答した接続先の場所にも、応答しない接続先のremote_hostsの値にも当たらない")
+            failed.append(
+                (
+                    f"{owner}（{names}）: 応答した接続先の場所にも、応答しない接続先のremote_hostsの値にも当たらない",
+                    _CONNECTION_ACTION,
+                )
+            )
         for state in states:
             where = f"{owner}（{names}）: {state.host}"
             try:
                 result = runner(state.host, REMOTE_OPERATION, TIMEOUT_SECONDS)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
-                failed.append(f"{where}で照合を実行できない（{type(error).__name__}: {error}）")
+                failed.append((f"{where}で照合を実行できない（{type(error).__name__}: {error}）", _CONNECTION_ACTION))
                 continue
             if result.returncode != 0:
                 reason = config_access.failure_reason(result)
-                failed.append(f"{where}の`{REMOTE_OPERATION}`が終了コード{result.returncode}で失敗した（{reason}）")
-            elif state.state == _place_status.UNANSWERED:
-                failed.append(f"{where}で照合したが、稼働の照会に応答せず、所有者の場所かは確かめていない")
+                failed.append(
+                    (f"{where}の`{REMOTE_OPERATION}`が終了コード{result.returncode}で失敗した（{reason}）", _CONNECTION_ACTION)
+                )
+                continue
+            if state.state == _place_status.UNANSWERED:
+                # 最初の照会は画面にも使う短い上限で、混んだ場所では照合に成功しても間に合わない。
+                # pyfltr: allow-comment(判断の理由)
+                [state] = _place_status.remote_states([state.host], timeout=CONFIRM_SECONDS)
+            if state.state == _place_status.UNANSWERED:
+                reason, action = state.problem or ("理由は不明", _CONNECTION_ACTION)
+                failed.append((f"{where}で照合したが、場所の名前の照会は{reason}ため、所有者の場所かは確かめていない", action))
+            elif not state.at(owner):
+                failed.append(
+                    (
+                        f"{where}は別の場所（{state.name}）だった",
+                        "remote_hostsの設定で、所有者の場所につながる接続先を確かめて再実行する",
+                    )
+                )
             else:
                 done.append(f"{owner}（{state.host}）")
     if done:
@@ -97,8 +119,9 @@ def cmd_reconcile_remote(
         )
     if failed:
         _outcome.report_failure(
-            "所有者の場所で照合できたと確かめられない（このホストからは戻していない）: " + "；".join(failed),
-            next_action="接続先とremote_hostsの設定を確かめて再実行する。届かない間は戻さずに待つ",
+            "所有者の場所で照合できたと確かめられない（このホストからは戻していない）: "
+            + "；".join(text for text, _ in failed),
+            next_action="。".join(dict.fromkeys(action for _, action in failed)) + "。確かめられない間は戻さずに待つ",
             check=Check.OWNER,
         )
         return 1

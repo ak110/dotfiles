@@ -386,7 +386,8 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
 
     here = (str(place.current()), place.current().system)
     nothing = place_status.Answer()
-    assert result == {
+    assert all(result[host].problem for host in ("down", "failed"))
+    assert {host: answer._replace(problem=None) for host, answer in result.items()} == {
         "busy": place_status.Answer(True, *here),
         "idle": place_status.Answer(False, *here),
         "down": nothing,

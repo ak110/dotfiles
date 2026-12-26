@@ -40,20 +40,25 @@ class _Runner:
         return subprocess.CompletedProcess([], self.returncode, b"", b"")
 
 
+_SLOW = place_status.Problem("時間内に答えなかった", "負荷を確かめる")
+
 type _Given = str | tuple[str, str] | None
 
 
-def _answer(monkeypatch: pytest.MonkeyPatch, given: dict[str, _Given]) -> list[tuple[str, ...]]:
+def _answer(
+    monkeypatch: pytest.MonkeyPatch, given: dict[str, _Given], *, later: dict[str, _Given] | None = None
+) -> list[tuple[str, ...]]:
     asked: list[tuple[str, ...]] = []
 
     def one(value: _Given) -> place_status.Answer:
         if value is None:
-            return place_status.Answer()
+            return place_status.Answer(problem=_SLOW)
         return place_status.Answer(False, *((value, None) if isinstance(value, str) else value))
 
-    def query(hosts: list[str]) -> dict[str, place_status.Answer]:
+    def query(hosts: list[str], *, timeout: float) -> dict[str, place_status.Answer]:
         asked.append(tuple(hosts))
-        return {host: one(given[host]) for host in hosts}
+        answers = given if timeout == place_status.RUNNING_SECONDS else {**given, **(later or {})}
+        return {host: one(answers[host]) for host in hosts}
 
     monkeypatch.setattr(place_status, "query_running", query)
     return asked
@@ -211,3 +216,33 @@ def test_a_silent_entry_is_tried_but_not_reported_as_the_owners_place(
     captured = capsys.readouterr()
     assert [host for host, _, _ in runner.calls] == ["eco@circe"]
     assert "照合した: " not in captured.out and "所有者の場所かは確かめていない" in captured.err
+    assert all(text in captured.err for text in _SLOW)
+
+
+@pytest.mark.parametrize(("later", "code"), [("eco@circe", 0), ("eco@helios", 1)], ids=["owner", "another-place"])
+def test_a_place_silent_only_at_first_is_asked_again_after_it_reconciled(
+    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], later: str, code: int
+) -> None:
+    path = _write(notes, "circe")
+    before = path.read_text(encoding="utf-8")
+    asked = _answer(monkeypatch, {"stheno": None, "eco@circe": None}, later={"eco@circe": later})
+    assert _run(notes, _Runner()) == code
+    assert asked == [("stheno", "eco@circe"), ("eco@circe",)]
+    captured = capsys.readouterr()
+    assert ("circe（eco@circe）" in captured.out) is (code == 0)
+    assert ("eco@helios" in captured.err) is (code == 1)
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_the_reason_a_place_did_not_answer_is_told_apart() -> None:
+    async def answer(host: str, _operation: str, _args: list[str]) -> str:
+        if host == "slow":
+            raise TimeoutError
+        if host == "refused":
+            raise OSError("Connection refused")
+        return "壊れた応答"
+
+    answers = place_status.query_running(["slow", "refused", "broken"], answer)
+    problems = [found.problem for found in answers.values()]
+    assert None not in problems and len({found.next_action for found in problems if found}) == 3
+    assert "Connection refused" in (problems[1].reason if problems[1] else "")
