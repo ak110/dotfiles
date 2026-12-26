@@ -1,4 +1,4 @@
-from agent_toolkit._common import user_utterance
+from agent_toolkit._common import output_policy, user_utterance
 from agent_toolkit._hooks.notice import NoticeText
 
 APPROVED_SETTING_CHANGE = "接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。"
@@ -191,8 +191,8 @@ ENTRY_COMPACT_NOTICE = (
     "進めていた作業のスキルは、次に行う操作・判断の条件に該当した時に起動し直してください。"
 )
 CODEX_ENTRY_READ_NOTICE = (
-    "長い資料は範囲を分けて別のセルで読み、短い資料は出力の上限に収まる範囲でまとめてください。"
-    "上限の値と取り直し方は`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」にある。"
+    f"長い資料は範囲を分けて別のセルで読んでください。{output_policy.CODEX_BATCH_READING}してください。"
+    "省略された時の取り直し方は`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」にある。"
 )
 BACKGROUND_TASKS_DISABLED_NOTICE = (
     "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
