@@ -127,10 +127,7 @@ def fail_batch(
         diagnostics=dict(diagnostics) if diagnostics is not None else None,
     )
     sync_diagnostic = (failed_batch.get("failure_diagnostics") or {}).get("report_sync", {})
-    defer_push = sync_diagnostic.get("reason") in {
-        "報告の回復を保留",
-        "報告の回復に失敗",
-    }
+    defer_push = sync_diagnostic.get("reason") == "報告の回復に失敗"
     saved = save_failure_report(
         failure_key,
         lambda: run_skill_batch_evidence.failure_message(failure_key, reason, dict(failed_batch), plugin_repository()),

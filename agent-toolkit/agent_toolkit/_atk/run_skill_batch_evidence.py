@@ -39,7 +39,13 @@ _TARGET_FIELDS = ("host", "session_id", "target_repo", "started_at", "updated_at
 _STOP_LOG_LINES = 20
 _LOCAL_PATH_START = r"(?:/[^\s/'\\\"]|[A-Za-z]:[/\\]|\\\\)"
 _QUOTED_LOCAL_PATH = re.compile(r"""(['"])(?=""" + _LOCAL_PATH_START + r""")([^\r\n]*?)\1""")
-_LOCAL_PATH = re.compile(r"""(?<![\w:/\\])""" + _LOCAL_PATH_START + r"""[^\s'"<>,;|)\]}]*""")
+# 「入力/出力」のような日本語の区切りを残すため、日本語の直後では、2階層以上のパスだけを読む。
+# pyfltr: allow-comment(判断の理由)
+_LOCAL_PATH = re.compile(
+    r"""(?<![A-Za-z0-9_:/\\])(?:(?<!\w)"""
+    + _LOCAL_PATH_START
+    + r"""|/[A-Za-z0-9._~-]+/|[A-Za-z]:[/\\]|\\\\)[^\s'"<>,;|)\]}]*"""
+)
 
 
 def _portable_text(text: str) -> str:

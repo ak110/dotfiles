@@ -13,7 +13,7 @@ from agent_toolkit._hooks.notice_text import REDACTED_VALUE_WRITE
 _block = block_formatter("redacted-value-writes")
 _POWERSHELL_WRITE = re.compile(
     r"\b(?:(?:Set|Add)-Content|Out-File|Tee-Object|WriteAll(?:Text|Lines|Bytes))\b|(?<![-=])>{1,2}(?!>|&\d|\s*\$null\b)",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 

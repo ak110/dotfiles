@@ -1,4 +1,4 @@
-import {orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry} from "./common.js";
+import {hiddenScreenHeaders, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {holdFocus} from "./focus_keeper.js";
 import {registerScreen} from "./shell.js";
@@ -292,7 +292,7 @@ function render(payload, reportFailure = lastReportFailure) {
 async function request(path, body) {
   const response = await fetch(BASE_PATH + path, {signal: AbortSignal.timeout(90_000), ...(body ? {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
-  } : {})});
+  } : {headers: hiddenScreenHeaders("usage")})});
   const result = await response.json();
   if (!response.ok) throw new Error([result.error, result.next_action].filter(Boolean).join(" "));
   return result;

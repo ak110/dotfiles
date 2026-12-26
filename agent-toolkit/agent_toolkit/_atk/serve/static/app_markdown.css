@@ -11,6 +11,7 @@
 }
 .uwi-thread {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   margin: var(--space-3) 0 0;
   padding: 0;
@@ -129,9 +130,11 @@
   font-size: var(--font-size-base);
 }
 
+.markdown-body :is(table, .table-scroll) { margin-block: 0 var(--space-2); }
+.table-scroll { overflow-x: auto; }
+.markdown-body .table-scroll > table { margin-block: 0; }
 .markdown-body table {
   inline-size: 100%;
-  margin-block: 0 var(--space-2);
   border-collapse: collapse;
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
@@ -144,6 +147,16 @@
 .markdown-body th {
   font-weight: var(--weight-strong);
   text-align: start;
+}
+
+/* 印は`agent-toolkit/agent_toolkit/_atk/serve/markdown_tables.py`が付ける。--space-4はセルの左右の余白の合計。
+   pyfltr: allow-comment(連動先) */
+@media (width <= 48rem) {
+  .table-scroll [data-text] { box-sizing: border-box; min-inline-size: calc(var(--cell-text, 2.5em) + var(--space-4)); }
+  .table-scroll [data-text="short"] { min-inline-size: 0; white-space: nowrap; }
+  .table-scroll[data-crowded] [data-text="medium"] { --cell-text: 5em; }
+  .table-scroll[data-crowded] [data-text="long"] { --cell-text: 7em; }
+  .table-scroll[data-crowded] tr:has(> :nth-child(3)) > [data-text="long"] { --cell-text: 10em; }
 }
 
 .markdown-body hr {
@@ -166,7 +179,8 @@
 .markdown-body[data-density="compact"] h2 { font-size: var(--font-size-body); }
 .markdown-body[data-density="document"] :is(ul, ol) { padding-inline-start: calc(var(--space-3) + var(--space-1)); }
 .markdown-body[data-density="document"] h2 + h3 { margin-block-start: 0; }
-.markdown-body[data-density="document"] table:not(.review-table) { inline-size: auto; max-inline-size: 100%; margin-block: var(--space-2) var(--space-3); }
+.markdown-body[data-density="document"] .table-scroll { margin-block: var(--space-2) var(--space-3); }
+.markdown-body[data-density="document"] table:not(.review-table) { inline-size: auto; max-inline-size: 100%; }
 .markdown-body[data-density="document"] thead { background: transparent; }
 .markdown-body[data-density="document"] :is(th, td) {
   padding: var(--space-2) var(--space-4) var(--space-2) 0;

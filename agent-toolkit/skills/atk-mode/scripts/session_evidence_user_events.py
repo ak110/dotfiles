@@ -305,7 +305,7 @@ def _delegation_request(text: str) -> str | None:
     parts: list[str] = []
     depth = 0
     start = 0
-    for tag in re.finditer(rf"</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})\b[^>]*>", body):
+    for tag in re.finditer(rf"</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})\b[^>]*>", body, re.ASCII):
         if depth == 0:
             parts.append(body[start : tag.start()])
         depth += -1 if tag[0].startswith("</") else 0 if tag[0].endswith("/>") else 1

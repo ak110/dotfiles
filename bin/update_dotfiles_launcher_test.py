@@ -728,6 +728,7 @@ def _published_post_apply_probe(lock: pathlib.Path, marker: pathlib.Path) -> str
         (0, 0, ["--mode", "minimal"]),
         (0, 0, ["--help", "--prune"]),
         (0, 0, ["--prune", "-h"]),
+        (0, 0, ["logs", "--prune"]),
     ],
 )
 def test_public_launcher_prune_boundary_with_real_uv(
@@ -751,6 +752,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
         "assert os.environ.get('DOTFILES_PRUNE_OUTSIDE_UV') == '1'\n"
         f"{_LOCK_WAIT_ASSERTION}\n"
         "parser = argparse.ArgumentParser()\n"
+        "parser.add_argument('action', nargs='?')\n"
         "parser.add_argument('--prune', action='store_true')\n"
         "parser.add_argument('--mode', choices=['minimal', 'full'])\n"
         "parser.add_argument('--published-head')\n"
@@ -821,18 +823,19 @@ def test_public_launcher_prune_boundary_with_real_uv(
     result = subprocess.run(command, env=environment, capture_output=True, timeout=45, check=False)
 
     help_requested = "--help" in arguments or "-h" in arguments
-    prune = ("--prune" in arguments or "minimal" in arguments) and not help_requested
+    update_only = help_requested or arguments[0:1] == ["logs"]
+    prune = ("--prune" in arguments or "minimal" in arguments) and not update_only
     assert result.returncode == (run_exit or (prune_exit if prune else 0)), result.stdout + result.stderr
     observed = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
     expected = [] if help_requested else ["update"]
-    if not help_requested and not run_exit:
+    if not update_only and not run_exit:
         expected.append("post-apply")
         if prune:
             expected.append("prune")
     assert observed == expected
     assert (b"Installed 29 packages in 123ms" in result.stderr) is not help_requested
     notice = "更新本体の起動: uvキャッシュの整理中は待つ場合があります。Ctrl+Cで中断できます。"
-    assert (notice.encode() in result.stderr) is not help_requested
+    assert (notice.encode() in result.stderr) is not update_only
 
 
 @pytest.mark.parametrize("run_exit", [0, 23])

@@ -66,8 +66,8 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
             if event.get("type") == "ready":
                 self._mark_connected()
                 await self._set_status("connected")
-                if self.state.record_changed is not None:
-                    self.state.record_changed(self.host)
+                if self.state.host_connected is not None:
+                    self.state.host_connected(self.host)
                 await deliver_refresh(self.state)
                 continue
             if event.get("type") == "response":

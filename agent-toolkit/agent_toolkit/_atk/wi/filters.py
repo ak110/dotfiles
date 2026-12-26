@@ -10,6 +10,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
+    WI_STATE_HOLD,
     WI_STATE_REJECTED,
     WI_STATES,
     WI_TYPE_AWI,
@@ -37,8 +38,16 @@ def parse_state_filter(value: str) -> str:
     return ",".join(parts)
 
 
+_CLOSED_STATES = f"{WI_STATE_ADOPTED},{WI_STATE_REJECTED}"
+_READ_STATE_ALIASES = {
+    **dict.fromkeys(("open", "unprocessed", "unresolved", "pending"), "active"),
+    "held": WI_STATE_HOLD,
+    **dict.fromkeys(("closed", "done"), _CLOSED_STATES),
+}
+
+
 def parse_read_state_filter(value: str) -> str:
-    return parse_state_filter(",".join("active" if part.strip() == "open" else part for part in value.split(",")))
+    return parse_state_filter(",".join(_READ_STATE_ALIASES.get(part.strip(), part) for part in value.split(",")))
 
 
 def _values(value: str | Iterable[str]) -> tuple[str, ...]:

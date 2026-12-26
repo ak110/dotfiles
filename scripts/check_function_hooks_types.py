@@ -18,7 +18,7 @@ from pytools._internal.common import run_subprocess
 def _claude_version() -> str | None:
     claude = shutil.which("claude")
     result = run_subprocess([claude, "--version"], timeout=15) if claude else None
-    match = re.match(r"(\d+\.\d+\.\d+)\b", result.stdout.strip()) if result and result.returncode == 0 else None
+    match = re.match(r"(\d+\.\d+\.\d+)\b", result.stdout.strip(), re.ASCII) if result and result.returncode == 0 else None
     return match[1] if match else None
 
 

@@ -16,7 +16,14 @@ import pytest
 
 from agent_toolkit._agents_server import gemini, manager_types, session_errors, session_handoff, state
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import candidate_exclusions, config_resolution, config_settings, usage_control, usage_materials
+from agent_toolkit._atk import (
+    candidate_exclusions,
+    config_resolution,
+    config_settings,
+    config_stage_models,
+    usage_control,
+    usage_materials,
+)
 from agent_toolkit._common import (
     antigravity_cli,
     connection_limit,
@@ -66,6 +73,8 @@ for line in sys.stdin:
             ledger.write(json.dumps(record) + "\\n")
     if request["method"] == "session/load" and not api and os.path.isfile({ledger!r} + ".silent"):
         continue
+    if request["method"] == "session/new" and not api and os.path.isfile({ledger!r} + ".unknown"):
+        sys.exit("unknown model")
     if request["method"] == "session/prompt":
         exhausted = os.path.isfile({ledger!r} + ".exhausted")
         depleted = os.path.isfile({ledger!r} + ".depleted")
@@ -482,6 +491,27 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     assert "credits" not in row.connection_refs
     expected = [True] if subscription == "exhausted" else [True, False, False]
     assert [launch["api"] for launch in agy.launches()] == expected
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_model_rejected_after_the_switch_to_subscription_is_recorded_on_subscription(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")
+    usage_materials.synchronize(usage_control.local_store())
+    agy.deplete_credits()
+    agy.mark("unknown")
+    async with _manager() as manager:
+        assert (await manager.start("execute", "作業", str(tmp_path)))["engine"] == "claude"
+    assert [launch["api"] for launch in agy.launches()][:2] == [True, False]
+    rejected = {
+        kind: stop_reasons.rejected_models(config_stage_models.connection_scope("agy", kind))
+        for kind in ("credits", "subscription")
+    }
+    assert not rejected["credits"] and _GEMINI[1] in rejected["subscription"]
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

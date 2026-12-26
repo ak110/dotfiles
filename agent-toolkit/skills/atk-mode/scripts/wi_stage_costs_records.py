@@ -75,7 +75,7 @@ _INHERITED_KEYS = (
     renamed_fields.FORMER_NAMES[renamed_fields.VERIFICATION_RESULT_FILE],
 )
 _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子", "対象HEAD引継ぎ"})
-_WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
+_WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b", re.ASCII)
 _TABLE_SUFFIX = ".exec-review.tsv"
 _NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
 
@@ -629,7 +629,7 @@ def _read_files(
         if not since or is_lane:
             for record in records:
                 if ".md" in record.text:
-                    for suffix in re.finditer(r"\.md\b", record.text):
+                    for suffix in re.finditer(r"\.md\b", record.text, re.ASCII):
                         if suffix.start() >= 19 and (match := _WI_NAME.match(record.text, suffix.start() - 19)):
                             usage.mentions.add(match[1])
                 for _, output in _tool_output(record.entry, runtime):

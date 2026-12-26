@@ -286,3 +286,69 @@ def test_windows_owned_start_stop_exception_is_limited_to_its_resources():
     assert _violations(_WINDOWS_JOB_SOURCE, source.replace("process.pid", "other.pid"))
     nested = "def unrelated():\n" + "".join(f"    {line}\n" for line in source.splitlines())
     assert _violations(_WINDOWS_JOB_SOURCE, nested)
+
+
+_TIMEOUT_HANDLERS = frozenset({"TimeoutExpired", "SubprocessError", "Exception", "BaseException"})
+
+
+def _handled(handlers: list[ast.ExceptHandler]) -> set[str]:
+    names: set[str] = set()
+    for handler in handlers:
+        if handler.type is None:
+            return {"BaseException"}
+        kinds = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+        names.update(ast.unparse(kind).rpartition(".")[2] for kind in kinds)
+    return names
+
+
+def _uncaught_timeouts(path: pathlib.Path, source: str) -> list[str]:
+    """名前の定数で受ける節は、中身を読めないため対象にしない。 pyfltr: allow-comment(判断の理由)"""
+    if "subprocess" not in source or "timeout" not in source:
+        return []
+    failures: list[str] = []
+
+    def visit(node: ast.AST, *, os_error_only: bool) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            os_error_only = False
+        if isinstance(node, ast.Try):
+            names = _handled(node.handlers)
+            inner = os_error_only or "OSError" in names
+            if names & _TIMEOUT_HANDLERS or any(name.strip("_*").isupper() for name in names):
+                inner = False
+            for child in node.body:
+                visit(child, os_error_only=inner)
+            for child in [*node.handlers, *node.orelse, *node.finalbody]:
+                visit(child, os_error_only=os_error_only)
+            return
+        if os_error_only and isinstance(node, ast.Call) and any(keyword.arg == "timeout" for keyword in node.keywords):
+            call = ast.unparse(node.func)
+            if call.startswith("subprocess.") or call.endswith(".communicate"):
+                failures.append(f"{path}:{node.lineno}: {call}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, os_error_only=os_error_only)
+
+    visit(ast.parse(source, filename=str(path)), os_error_only=False)
+    return failures
+
+
+@pytest.mark.cpu_limit(8.0, reason="全追跡製品Pythonの構文木から時間切れの受け漏れを調べる全量走査が必要")
+def test_direct_subprocess_timeouts_are_not_left_to_os_error_handlers() -> None:
+    root = pathlib.Path(__file__).resolve().parent
+    failures = [
+        item for path in scan_files(__file__) for item in _uncaught_timeouts(path.relative_to(root), path.read_text("utf-8"))
+    ]
+    assert not failures, (
+        "`subprocess.TimeoutExpired`は`OSError`ではないため、`except OSError`から抜ける。"
+        "`process_tree.run_with_timeout`か`_git.command.run`を使うか、`subprocess.TimeoutExpired`も受ける:\n"
+        + "\n".join(failures)
+    )
+
+
+def test_uncaught_timeout_check_reads_the_enclosing_handlers() -> None:
+    path = pathlib.Path("tool.py")
+    source = "import subprocess\ntry:\n    subprocess.run(['a'], timeout=1)\nexcept OSError:\n    pass\n"
+    assert _uncaught_timeouts(path, source)
+    assert _uncaught_timeouts(path, source.replace("OSError", "(OSError, ValueError)"))
+    assert not _uncaught_timeouts(path, source.replace("OSError", "(OSError, subprocess.TimeoutExpired)"))
+    assert not _uncaught_timeouts(path, source.replace("OSError", "ValueError"))
+    assert not _uncaught_timeouts(path, source.replace("subprocess.run", "process_tree.run_with_timeout"))

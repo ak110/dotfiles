@@ -16,6 +16,17 @@ if (-not (Get-Command chezmoi -ErrorAction SilentlyContinue)) {
     Write-Host 'chezmoi をインストールします...'
     winget install --id=twpayne.chezmoi -e --source=winget
     if ($LASTEXITCODE -ne 0) { throw "winget install が失敗しました (exit=$LASTEXITCODE)" }
+    # wingetはレジストリのPATHへ導入先を足すが、実行中の端末のPATHは変わらない。 pyfltr: allow-comment(外部制約)
+    $installedPath = @(
+        $env:PATH
+        [Environment]::GetEnvironmentVariable('Path', 'Machine')
+        [Environment]::GetEnvironmentVariable('Path', 'User')
+        Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
+    )
+    $env:PATH = ($installedPath | Where-Object { $_ }) -join [IO.Path]::PathSeparator
+    if (-not (Get-Command chezmoi -ErrorAction SilentlyContinue)) {
+        throw 'chezmoi を導入しましたが、導入先が見つかりません。新しい端末を開いて install.ps1 を再実行してください。'
+    }
 }
 
 $dotfilesDir = Join-Path $env:USERPROFILE 'dotfiles'

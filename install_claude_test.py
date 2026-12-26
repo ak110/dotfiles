@@ -83,6 +83,7 @@ def test_basics_install_verifies_update_and_retains_previous_caches(kind: str, t
 
 _MIGRATION_SCRIPT = r"""
 param([string] $Installer)
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $null = $tokens = $errors = $null
 $script:utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -94,17 +95,17 @@ foreach ($name in 'Read-CodexMarketplaceResponse', 'Invoke-CodexMarketplaceScope
     }, $false)
     . ([scriptblock]::Create($found.Extent.Text))
 }
-Invoke-CodexMarketplaceScopeMigration
-"migrated"
+try { Invoke-CodexMarketplaceScopeMigration; "migrated" } catch { $_.Exception.Message }
 """
 
 _CODEX_SERVER = """
-import json, sys
+import json, os, sys
 source = {
     "source_type": "git",
     "source": "https://github.com/ak110/dotfiles.git",
     "sparse_paths": [".claude-plugin", "agent-toolkit", "agent-basics"],
 }
+source.pop(os.environ["MISSING_KEY"], None)
 user = {"name": {"type": "user"}, "config": {"marketplaces": {"ak110-dotfiles": source}}}
 for line in sys.stdin.buffer:
     if line[:1] != b"{":
@@ -117,7 +118,8 @@ for line in sys.stdin.buffer:
 
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要")
-def test_marketplace_migration_reaches_codex_from_a_utf8_console(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("missing", ["", "source_type", "source"])
+def test_marketplace_migration_reaches_codex_from_a_utf8_console(tmp_path: pathlib.Path, missing: str) -> None:
     (tmp_path / "server.py").write_text(_CODEX_SERVER, encoding="utf-8")
     (tmp_path / "codex.cmd").write_text(f'@"{sys.executable}" "{tmp_path / "server.py"}"\n', encoding="utf-8")
     script = tmp_path / "migrate.ps1"
@@ -126,7 +128,7 @@ def test_marketplace_migration_reaches_codex_from_a_utf8_console(tmp_path: pathl
     result = subprocess.run(
         f'cmd /d /s /c "chcp 65001 >nul & powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass'
         f' -File "{script}" "{installer}""',
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "MISSING_KEY": missing},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -134,4 +136,5 @@ def test_marketplace_migration_reaches_codex_from_a_utf8_console(tmp_path: pathl
         timeout=50,
         check=False,
     )
-    assert result.stdout.strip() == "migrated", result.stderr
+    expected = "正規のGitHub登録と設定が一致しないため、既存の登録を保持した。" if missing else "migrated"
+    assert result.stdout.strip() == expected, result.stderr

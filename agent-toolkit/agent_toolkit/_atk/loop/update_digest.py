@@ -13,11 +13,11 @@ from collections.abc import Iterator, Sequence
 _LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ run=\S+ ([A-Z]+) (.*)$")
 _COMPLETED = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 \d+ 件")
 _STEP_SECONDS = re.compile(r"^\[\d+/\d+\] (.+) \((\d+(?:\.\d+)?)秒\)$")
-_STAGE_SECONDS = re.compile(r"^stage終了: \d+/\d+ (.+?) exit=.*?\bduration=(\d+(?:\.\d+)?)")
+_STAGE_SECONDS = re.compile(r"^stage終了: \d+/\d+ (.+?) exit=.*?\bduration=(\d+(?:\.\d+)?)", re.ASCII)
 _TOTAL_SECONDS = re.compile(r" 所要(\d+)秒、")
 _GIT_RANGE = re.compile(r"^Updating [0-9a-f]+\.\.[0-9a-f]+$")
 _GIT_CHANGE = re.compile(r"^(?:Fast-forward$| \S)")
-_CHEZMOI_STATUS = re.compile(r"^=== .*chezmoi status\b")
+_CHEZMOI_STATUS = re.compile(r"^=== .*chezmoi status\b", re.ASCII)
 _CHEZMOI_CHANGE = re.compile(r"^[ ADMR]{2} \S")
 _CHEZMOI_DIFF = "chezmoi diffの出力:"
 _ALERTS = frozenset({"WARNING", "ERROR", "CRITICAL"})

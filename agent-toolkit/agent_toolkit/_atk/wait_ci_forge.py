@@ -661,7 +661,7 @@ def run_forge_json_command(
             kind = (
                 GitLabNotFound
                 if command[0] == "glab"
-                and re.search(r"\b(?:HTTP\s+404\b|404\s+(?:[a-z]+\s+)?Not Found\b)", failure.stderr, re.IGNORECASE)
+                and re.search(r"\b(?:HTTP\s+404\b|404\s+(?:[a-z]+\s+)?Not Found\b)", failure.stderr, re.IGNORECASE | re.ASCII)
                 else RunListError
             )
             return kind(f"{description} failed (exit={failure.returncode}): {failure.stderr.strip()}")

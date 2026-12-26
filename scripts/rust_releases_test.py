@@ -126,23 +126,59 @@ def test_artifacts_are_built_only_without_a_complete_release_of_the_same_source(
     assert list(values.values()) == ["true"]
 
 
-def test_only_the_changed_crate_gets_a_new_tag(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+@pytest.mark.parametrize(
+    ("branch", "stable", "develop", "listed"),
+    [
+        ("develop", "formal", None, False),
+        ("develop", None, "prerelease", False),
+        ("develop", None, None, True),
+        ("develop", None, "incomplete", True),
+        ("develop", None, "formal", True),
+        ("release/2026-12-09", "formal", None, False),
+        ("release/2026-12-09", None, "prerelease", True),
+        ("release/2026-12-09", "draft", None, True),
+        ("master", "formal", None, False),
+        ("master", None, None, True),
+        ("master", "incomplete", None, True),
+    ],
+)
+def test_release_jobs_run_only_for_crates_without_a_complete_release(
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    branch: str,
+    stable: str | None,
+    develop: str | None,
+    listed: bool,
 ) -> None:
-    before = {row["crate"]: row["tag"] for row in rust_releases.tags(repo, "release/x")}
-    (repo / _STATUSLINE.source / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
-    git_repository.run_git(repo, "add", ".")
-    git_repository.run_git(repo, "commit", "--quiet", "-m", "change")
+    oids = {binary: git_repository.git_output(repo, "rev-parse", f"HEAD:{binary.source}") for binary in rust_releases.BINARIES}
+    launcher = f"{_LAUNCHER.crate}-{oids[_LAUNCHER]}"
+    states = {launcher: stable, launcher.replace("-launcher-", "-launcher-develop-"): develop}
+    releases = {tag: _release(_LAUNCHER, state) for tag, state in states.items() if state}
+    _github(
+        monkeypatch, repo, releases=releases | {f"{_STATUSLINE.crate}-{oids[_STATUSLINE]}": _release(_STATUSLINE, "formal")}
+    )
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.chdir(repo)
 
-    assert rust_releases.main(["tags", "--branch", "develop"]) == 0
+    assert rust_releases.main(["tags", "--branch", branch]) == 0
 
-    after = json.loads(output.read_text(encoding="utf-8").removeprefix("releases="))
-    changed = {row["crate"]: row["tag"].replace("-develop-", "-") != before[row["crate"]] for row in after}
-    assert changed == {"atk-launcher": False, "claude-statusline": True}
-    assert all(re.fullmatch(rf"{row['crate']}-develop-[0-9a-f]{{40}}", row["tag"]) for row in after)
+    tag = f"{_LAUNCHER.crate}-{'develop-' if branch == 'develop' else ''}{oids[_LAUNCHER]}"
+    rows = json.loads(output.read_text(encoding="utf-8").removeprefix("releases="))
+    assert rows == ([{"crate": "atk-launcher", "tag": tag}] if listed else [])
+
+
+def test_only_the_changed_crate_gets_a_new_tag(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _github(monkeypatch, repo)
+    before = {row["crate"]: row["tag"] for row in rust_releases.tags(repo, "release/x")}
+    (repo / _STATUSLINE.source / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    git_repository.run_git(repo, "add", ".")
+    git_repository.run_git(repo, "commit", "--quiet", "-m", "change")
+
+    after = {row["crate"]: row["tag"] for row in rust_releases.tags(repo, "release/x")}
+
+    assert {crate: tag != before[crate] for crate, tag in after.items()} == {"atk-launcher": False, "claude-statusline": True}
 
 
 @pytest.mark.parametrize("binary", rust_releases.BINARIES, ids=lambda binary: binary.crate)
@@ -235,6 +271,8 @@ def test_release_workflow_publishes_every_crate_from_the_successful_ci_run() -> 
         "github.event.workflow_run.head_repository.full_name == github.repository",
     ]
     assert release["strategy"]["matrix"]["release"] == "${{ fromJSON(needs.source.outputs.releases) }}"
+    assert release["if"] == "needs.source.outputs.releases != '[]'"
+    assert source["permissions"] == {"contents": "read"} and "GH_TOKEN" in source["steps"][-1]["env"]
     assert release["permissions"] == {"actions": "read", "attestations": "read", "contents": "write"}
     for job in (source, release):
         assert job["steps"][0]["with"]["ref"] == "${{ github.event.workflow_run.head_sha }}"

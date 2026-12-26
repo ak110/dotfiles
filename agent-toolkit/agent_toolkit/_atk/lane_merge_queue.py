@@ -46,7 +46,7 @@ from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
 
 _HEAD_LINE = re.compile(r"^先端: ([0-9a-f]{40})\s*$", re.MULTILINE)
-_REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE)
+_REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE | re.ASCII)
 _RETURN_HEADING = "## 列から戻した変更"
 _CONTINUED = "続きのブランチ: `{branch}`"
 # 2026年12月25日までに戻したWIの本文に残る行。 pyfltr: allow-comment(外部制約)

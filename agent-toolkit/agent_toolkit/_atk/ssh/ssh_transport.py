@@ -15,7 +15,13 @@ import quart
 
 from agent_toolkit._atk.ssh import ssh_mux
 from agent_toolkit._common import private_directory
-from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested, run_with_timeout, stop_process_tree
+from agent_toolkit._common.process_tree import (
+    CommandTimeoutError,
+    ProcessCancelled,
+    cancellation_requested,
+    run_with_timeout,
+    stop_process_tree,
+)
 
 _APP_KEY = "atk_remote_ssh_transport"
 _CONNECT_TIMEOUT = 5.0
@@ -142,7 +148,7 @@ class _Transport:
                 peer = self._peers[host] = _Peer()
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not peer.lock.acquire(timeout=remaining):
-            raise subprocess.TimeoutExpired(command, timeout)
+            raise CommandTimeoutError(command, timeout)
         try:
             with self._lock:
                 if self._closed:
@@ -155,14 +161,14 @@ class _Transport:
                 return str(previous[0])
             self._stop(peer)
             if deadline <= time.monotonic():
-                raise subprocess.TimeoutExpired(command, timeout)
+                raise CommandTimeoutError(command, timeout)
             path = self._allocate()
             directory = path.parent
             if not _can_own_control(host, directory / "ssh-config-probe", deadline - time.monotonic()):
                 peer.opt_out_until = time.monotonic() + _IDLE_TIMEOUT
                 return None
             if deadline <= time.monotonic():
-                raise subprocess.TimeoutExpired(command, timeout)
+                raise CommandTimeoutError(command, timeout)
             with tempfile.TemporaryFile(dir=directory) as errors:
                 process = subprocess.Popen(
                     ["ssh", *_LEADER_FLAGS, "-S", str(path).replace("%", "%%"), "--", host],
@@ -298,5 +304,5 @@ def _wait_for_socket(path: pathlib.Path, process: subprocess.Popen[bytes], comma
             raise subprocess.CalledProcessError(returncode or 255, command)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise subprocess.TimeoutExpired(command, _CONNECT_TIMEOUT)
+            raise CommandTimeoutError(command, _CONNECT_TIMEOUT)
         time.sleep(min(0.025, remaining))

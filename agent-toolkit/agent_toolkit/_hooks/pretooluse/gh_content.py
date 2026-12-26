@@ -58,8 +58,8 @@ _ALIASES = {"new": "create"}
 _GAP = r"[\s\"',]+"
 _WORDS = {group: "|".join(sorted(actions | set(_ALIASES))) for group, actions in _ACTIONS.items()}
 _ACTION = "|".join(rf"{group}(?:{_GAP}(?:-R|--repo)[ =]\S+)*{_GAP}(?:{words})\b" for group, words in _WORDS.items())
-_ANY_ACTION = re.compile(rf"\b(?:{_ACTION}|api{_GAP})")
-_WRITTEN_POST = re.compile(rf"\bgh(?:\.exe)?(?:{_GAP}(?:-R|--repo|--hostname)[ =]\S+)*{_GAP}(?:{_ACTION}|api\b)")
+_ANY_ACTION = re.compile(rf"\b(?:{_ACTION}|api{_GAP})", re.ASCII)
+_WRITTEN_POST = re.compile(rf"\bgh(?:\.exe)?(?:{_GAP}(?:-R|--repo|--hostname)[ =]\S+)*{_GAP}(?:{_ACTION}|api\b)", re.ASCII)
 _LINE_CONTINUATION = re.compile(r"[\\`]\r?\n")
 _WITHOUT_TEXT = re.compile(
     r"--(?:(?:add|remove|enable|allow)-.+|repo|hostname|web|merge|squash|rebase|delete-branch|auto|disable-auto|admin"
@@ -388,7 +388,7 @@ def _may_mutate(query: str, post: _Post) -> bool:
     parts = list(_read(_file_content("query", query[1:], post) if query.startswith("@") else _known("query", query, post)))
     text = "\n".join(_UNREAD_VALUE.sub("", part.text) for part in parts if isinstance(part, Content)).lstrip()
     unread = any(isinstance(part, _Unread) for part in parts)
-    return "mutation" in text or unread and not re.match(r"query\b|\{", text)
+    return "mutation" in text or unread and not re.match(r"query\b|\{", text, re.ASCII)
 
 
 def _output(post: _Post) -> tuple[_Part, ...]:
@@ -527,7 +527,7 @@ def _hidden_action(args: tuple[str, ...], post: _Post) -> re.Pattern[str] | None
     if args[:1] == (_SPREAD,):
         return _ANY_ACTION
     if args[1:2] == (_SPREAD,) and args[0] in _WORDS:
-        return re.compile(rf"\b(?:{_WORDS[args[0]]})\b")
+        return re.compile(rf"\b(?:{_WORDS[args[0]]})\b", re.ASCII)
     return None
 
 

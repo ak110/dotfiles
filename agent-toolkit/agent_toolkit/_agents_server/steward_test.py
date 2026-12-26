@@ -350,6 +350,22 @@ def test_scope_is_not_used_where_the_user_manager_is_missing(tmp_path: pathlib.P
     assert not steward._agent_scopes_work({"PATH": str(tmp_path)})
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="スコープはLinuxだけで使う")
+def test_scope_is_probed_again_after_a_failure_but_not_after_a_success(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    results: list[BaseException | None] = [subprocess.TimeoutExpired("systemd-run", 10), None]
+
+    def run(*_args: Any, **_options: Any) -> None:
+        if (error := results.pop(0)) is not None:
+            raise error
+
+    monkeypatch.setattr(steward.process_tree, "run_with_timeout", run)
+    environment = {"PATH": str(tmp_path)}
+    assert [steward._agent_scopes_work(environment) for _ in range(3)] == [False, True, True]
+    assert not results
+
+
 def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
     _create("a2-done", done=True)
     with agents_db.connect() as connection:

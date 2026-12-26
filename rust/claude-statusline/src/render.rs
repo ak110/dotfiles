@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use unicode_width::UnicodeWidthChar;
 
@@ -71,8 +71,7 @@ pub(crate) fn render_line(
     }
 }
 
-pub(crate) fn format_elapsed(start_time: Option<&Value>, now: DateTime<Utc>) -> Option<String> {
-    let start = parse_start_time(start_time?)?;
+pub(crate) fn format_elapsed(start: DateTime<Utc>, now: DateTime<Utc>) -> Option<String> {
     let seconds = (now - start).num_seconds();
     if seconds < 0 {
         return None;
@@ -83,27 +82,6 @@ pub(crate) fn format_elapsed(start_time: Option<&Value>, now: DateTime<Utc>) -> 
         Some(format!("{}m{}s", seconds / 60, seconds % 60))
     } else {
         Some(format!("{seconds}s"))
-    }
-}
-
-fn parse_start_time(value: &Value) -> Option<DateTime<Utc>> {
-    match value {
-        Value::Number(n) => {
-            let ms = n.as_f64()?;
-            let secs = (ms / 1000.0).floor() as i64;
-            let nanos = ((ms / 1000.0 - secs as f64) * 1e9).round() as u32;
-            DateTime::from_timestamp(secs, nanos)
-        }
-        Value::String(s) => {
-            let normalized = s.replace('Z', "+00:00");
-            if let Ok(dt) = DateTime::parse_from_rfc3339(&normalized) {
-                return Some(dt.with_timezone(&Utc));
-            }
-            NaiveDateTime::parse_from_str(&normalized, "%Y-%m-%dT%H:%M:%S%.f")
-                .ok()
-                .map(|naive| naive.and_utc())
-        }
-        _ => None,
     }
 }
 
@@ -124,9 +102,6 @@ pub(crate) fn truncate(text: &str, budget: usize) -> String {
         return text.to_string();
     }
     let ellipsis_width = display_width(ELLIPSIS);
-    if budget < ellipsis_width {
-        return String::new();
-    }
     let mut result = String::new();
     let mut used = 0usize;
     for ch in text.chars() {

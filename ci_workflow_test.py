@@ -257,7 +257,7 @@ def test_every_junit_xml_is_annotated_on_failure() -> None:
                 found.add(path.name if path.name != "action.yml" else path.parent.name)
                 assert "scripts/ci_annotations.py junit" in following.get("run", ""), path
                 assert f"failure() && steps.{step['id']}.outcome == 'failure'" in following["if"], path
-    assert found == {"common-checks.yaml", "ci-test-linux", "ci-test-windows", "ci-browser-e2e"}
+    assert found == {"common-checks.yaml", "python-lint.yaml", "ci-test-linux", "ci-test-windows", "ci-browser-e2e"}
 
 
 def test_root_pytest_uses_job_local_memory_for_dependencies(workflow_data: dict[str, object]) -> None:

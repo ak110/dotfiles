@@ -14,6 +14,12 @@ from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOF
 Reader = Callable[[str], Awaitable[Mapping[str, Any]]]
 _WATCH_CHECK_SECONDS = 1.0
 
+_FOREMOST = "local-agents"
+"""起動の直後に、このホストのほかの値より先に読む種類。並べて読むと、ファイルを数千回調べるこの読み取りが、計算の多い
+読み取りにGILを渡すたびに待ち、単独で1秒ほどの所要が10〜20秒に延びた。 pyfltr: allow-comment(判断の理由)
+"""
+_FOREMOST_LIMIT_SECONDS = 10.0
+
 _FAILURES_NOT_SHOWN = frozenset({"rate"})
 """取得の失敗を画面に出さない種類。知らせると、表示の変わらない読み直しだけが増える。 pyfltr: allow-comment(判断の理由)"""
 
@@ -29,6 +35,7 @@ class Sample:
     revision: int = 0
     failures: int = 0
     refreshed_at: float | None = None
+    reading: bool = False
 
     @property
     def shown_error(self) -> Exception | None:
@@ -42,6 +49,7 @@ class Observations:
         self.samples: dict[tuple[str, str], Sample] = {}
         self.watched_only: set[str] = set()
         self.started = False
+        self._foremost_read = asyncio.Event()
         self.loop_hosts: tuple[str, ...] = ("",)
         app.before_serving(self.start)
         app.after_serving(self.stop)
@@ -63,6 +71,8 @@ class Observations:
 
     async def start(self) -> None:
         self.started = True
+        if _FOREMOST not in self.sources:
+            self._foremost_read.set()
         await self.configure()
 
     async def stop(self) -> None:
@@ -128,14 +138,20 @@ class Observations:
         await self.publish("hosts", "")
 
     def get(self, kind: str, host: str = "") -> Sample:
-        return self.samples.get((kind, host)) or Sample()
+        sample = self.samples.get((kind, host)) or Sample()
+        if quart.has_request_context() and not self._hidden_screen() and not sample.ready.is_set() and not sample.reading:
+            sample.wake.set()
+        return sample
 
     async def local(self, kind: str) -> Mapping[str, Any]:
         sample = self.samples.get((kind, ""))
         if sample is None or quart.request.headers.get("X-Atk-Preload") != "1":
             return await self.sources[kind][0]("")
         if self._stale(kind, sample):
-            self.request(kind, "", invalidate=True)
+            sample.ready.clear()
+            if not sample.reading:
+                sample.wake.set()
+        self.get(kind)
         while not sample.ready.is_set():
             await sample.ready.wait()
         if sample.error is not None:
@@ -152,6 +168,25 @@ class Observations:
                     sample.ready.clear()
                 sample.wake.set()
 
+    @staticmethod
+    def _hidden_screen() -> bool:
+        return quart.request.headers.get("X-Atk-Hidden-Screen") == "1"
+
+    async def hold_hidden_screen(self) -> None:
+        if self.started and self._hidden_screen():
+            await self.after_foremost()
+
+    async def after_foremost(self) -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._foremost_read.wait(), _FOREMOST_LIMIT_SECONDS)
+
+    def _finish_foremost(self) -> None:
+        if not self._foremost_read.is_set():
+            self._foremost_read.set()
+            for (kind, host), sample in self.samples.items():
+                if kind != _FOREMOST and not host and not sample.reading and not sample.ready.is_set():
+                    sample.wake.set()
+
     async def reread(self, kind: str, host: str) -> None:
         # 既に始まっている取得の結果は求めた時より古いことがあるため、次に始まる取得を待つ。
         # pyfltr: allow-comment(判断の理由)
@@ -163,6 +198,9 @@ class Observations:
 
     async def _observe(self, kind: str, host: str, sample: Sample) -> None:
         backoff = BACKOFF_INITIAL_SEC
+        if self.started and kind != _FOREMOST and not host and not self._foremost_read.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(sample.wake.wait(), _FOREMOST_LIMIT_SECONDS)
         while True:
             sample.wake.clear()
             finished, sample.finished = sample.finished, asyncio.Event()
@@ -170,6 +208,8 @@ class Observations:
                 await self.refresh(kind, host, sample)
             finally:
                 finished.set()
+            if kind == _FOREMOST:
+                self._finish_foremost()
             if sample.error is None:
                 delay = self.sources[kind][1]
                 backoff = BACKOFF_INITIAL_SEC
@@ -209,6 +249,7 @@ class Observations:
         read = self.sources[kind][0]
         revision = sample.revision
         previous = sample.value, str(sample.error)
+        sample.reading = True
         try:
             value = await read(host)
         except Exception as error:  # noqa: BLE001  # 1台の失敗で他の値の観測を止めない
@@ -223,6 +264,8 @@ class Observations:
             sample.error = None
             sample.failures = 0
             sample.refreshed_at = asyncio.get_running_loop().time()
+        finally:
+            sample.reading = False
         sample.ready.set()
         failure_changed = sample.failures in {SHOWN_FAILURES, 3} or previous[1] != str(sample.error)
         if (

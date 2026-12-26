@@ -309,7 +309,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a names <<< "$NAMES"
-          uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
+          uv run --frozen python scripts/interleaving_checks.py run --jobs "$(nproc)" "${names[@]}"
   python-lint:
     uses: ./.github/workflows/python-lint.yaml
     with:

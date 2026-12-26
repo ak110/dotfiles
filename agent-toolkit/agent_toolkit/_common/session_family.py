@@ -236,7 +236,7 @@ _AGENTS_SERVER_TOOL_NAMES = frozenset(
 )
 
 
-_TASK_RESULT_PATTERN = re.compile(r"<task-notification\b[^>]*>.*?<result>\s*(.*?)\s*</result>", re.DOTALL)
+_TASK_RESULT_PATTERN = re.compile(r"<task-notification\b[^>]*>.*?<result>\s*(.*?)\s*</result>", re.DOTALL | re.ASCII)
 
 
 def _thread_id_from_mapping(value: Any) -> str | None:

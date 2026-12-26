@@ -919,3 +919,15 @@ def test_named_tests_excluded_by_default_run_or_are_announced(
     assert outcome in (before if command else last), result.stdout + result.stderr
     assert command is None or command in last
     assert "動いていません" not in (before if command else result.stdout)
+
+
+def test_named_file_with_syntax_error_is_reported_by_collection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "broken_test.py").write_text("import os\n\ndef test_a(:\n    pass\n", encoding="utf-8")
+    (tmp_path / "plain_test.py").write_text("def test_plain():\n    pass\n", encoding="utf-8")
+    monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
+    monkeypatch.delenv("_PYFLTR_PYTEST_MARK_REPORT", raising=False)
+    result = _run_child_pytest(tmp_path, "-o", "addopts=-m 'not browser'", "broken_test.py", "plain_test.py")
+    assert result.returncode == pytest.ExitCode.INTERRUPTED, result.stdout + result.stderr
+    assert "ERROR collecting broken_test.py" in result.stdout and 'broken_test.py", line 3' in result.stdout

@@ -1,8 +1,10 @@
 import datetime
+import json
 
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _LONG_UNKNOWN_FRONTMATTER_KEY,
     _browser_harness_fixture,
@@ -699,3 +701,58 @@ async def test_row_link_reads_out_the_shown_repository_name(browser_harness: _Br
     assert "solo" in label.split("、"), label
     assert "example.test" not in label, label
     assert await cell.get_attribute("aria-label") == "target_repo: solo"
+
+
+_WIDE_TABLE = """\
+| 節（確かめたcommit） | ファイルの週コスト | 削れる見込みの理由 | 使えそうな題材 | 過去の結果 |
+| --- | ---: | --- | --- | --- |
+| `agent-toolkit/skills/work-contract/SKILL.md`の「復元」 | 19.0ドル | 起動し直しの定めと重なる | 小さな実装の委譲 | 未試行 |
+"""
+_FITTING_TABLE = """\
+| dotfilesのMarkdownでの回数 | 9月1日 | 12月1日 | 12月24日 |
+| --- | --- | --- | --- |
+| 正本 | 259 | 6 | 1 |
+"""
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("place", ["wi", "wi-thread", "review"])
+async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
+    screen_harness: _ScreenHarness, place: str
+) -> None:
+    text = f"{_FITTING_TABLE}\n段落\n\n{_WIDE_TABLE}"
+    page = screen_harness.page
+    if place == "review":
+        screen_harness.plan_path.write_text(f"# 記録\n\n{text}", encoding="utf-8")
+        address, body = "/plans?host=browser-test&path=plan.md", page.locator("#preview")
+    else:
+        kind, name, document = "awi", "awi.md", f"# 表\n\n{text}"
+        if place == "wi-thread":
+            choices = [{"label": label, "description": "説明"} for label in ("可", "不可")]
+            post = {"question": "可否", "choices": choices, "reason": "理由", "verification": "不要", "body": text}
+            question, _extra, _type = uwi_thread.question_input_from_json(json.dumps(post, ensure_ascii=False))
+            kind, name, document = "uwi", "question.md", uwi_thread.new_question_thread(question).render()
+        path = _entry_path(screen_harness.root.parent, name)
+        path.write_text(
+            f"---\ntype: {kind}\nstate: inbox\ntarget_repo: example/repo\nsource: agent\n---\n\n{document}", encoding="utf-8"
+        )
+        address, body = f"/?filename={path.name}", page.locator("#detail-content")
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await page.goto(screen_harness.base_url + address)
+    fitting, wide = body.locator(".table-scroll").first, body.locator(".table-scroll").last
+    await playwright.async_api.expect(wide).to_be_visible()
+    await playwright.async_api.expect(body.locator(".uwi-thread")).to_have_count(1 if place == "wi-thread" else 0)
+    for width in (390, 320):
+        async with _at_viewport(page, width, 844):
+            assert min(await measure_all(wide.locator("th"), "cells => cells.map(cell => cell.clientWidth)")) >= 80
+            assert await measure(wide, "element => element.scrollWidth > element.clientWidth")
+            assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert await measure(body, "element => element.scrollWidth <= element.clientWidth")
+            await wide.evaluate(
+                "element => { element.scrollIntoView({block: 'start'}); element.scrollLeft = element.scrollWidth; }"
+            )
+            await playwright.async_api.expect(wide.get_by_role("columnheader").last).to_be_in_viewport(ratio=1)
+            if width == 390:
+                assert await measure(fitting, "element => element.scrollWidth <= element.clientWidth")
+    async with _at_viewport(page, 1280, 800):
+        assert await measure(wide, "element => element.scrollWidth <= element.clientWidth")

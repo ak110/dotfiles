@@ -34,6 +34,23 @@ def test_credentials_are_redacted(text: str) -> None:
     assert diagnostic_redaction.REDACTED in redacted
 
 
+@pytest.mark.parametrize(
+    "credential",
+    [
+        f"Bearer {_SECRET}",
+        f"Basic {_SECRET}",
+        f"Authorization: {_SECRET}",
+        f"https://user:{_SECRET}@example.com/x",
+        f"API_TOKEN={_SECRET}",
+    ],
+)
+def test_credentials_after_japanese_are_redacted_like_after_a_space(credential: str) -> None:
+    redact = diagnostic_redaction.redact_secrets
+    spaced = redact(f"接続の設定は {credential}")
+    assert _SECRET not in spaced
+    assert redact(f"接続の設定は{credential}") == spaced.replace(" ", "", 1)
+
+
 def test_non_secret_diagnostics_are_kept() -> None:
     text = (
         "RuntimeError: HTTP 401 from https://api.example.com/v1/items?id=3&page=2\n"

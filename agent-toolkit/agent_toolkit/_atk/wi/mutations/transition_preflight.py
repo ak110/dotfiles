@@ -5,6 +5,7 @@ import os
 import pathlib
 import re
 import shlex
+import subprocess
 import sys
 import typing
 
@@ -226,6 +227,8 @@ def resolve_transition_paths(
         records, missing = _wi_entries.read_named_entries(
             private_notes, _wi_entries.validate_named_filenames(private_notes, filenames), target_repo=None
         )
+    except subprocess.TimeoutExpired:
+        raise
     except (OSError, UnicodeError) as error:
         if missing_is_conflict:
             raise RuntimeError("編集中に他プロセスが対象を変更しました") from error

@@ -177,6 +177,15 @@ SCANS: dict[str, dict[str, Scan]] = {
         "names": Scan(names=("*conftest.py",), mode="tracked-and-untracked"),
         "source": Scan(("", "agent-toolkit"), ("conftest.py",), recursive=False),
     },
+    "regex_word_boundary_invariant_test.py": {
+        "source": Scan(
+            ("agent-toolkit", "pytools", "libexec", "scripts"),
+            ("*.py",),
+            ("*_test.py", "*_test_helpers.py"),
+            ("_testing",),
+            mode="tracked",
+        ),
+    },
     "subprocess_stop_invariant_test.py": {
         "source": Scan(
             ("agent-toolkit", "pytools", "libexec", "scripts"),
