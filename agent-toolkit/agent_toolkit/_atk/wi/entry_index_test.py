@@ -187,7 +187,11 @@ def _report_fixed_stat(
 def _report_write_and_scans_in_same_second(monkeypatch: pytest.MonkeyPatch, path: pathlib.Path) -> None:
     mtime_ns = time.time_ns() // 1_000_000_000 * 1_000_000_000
     _report_fixed_stat(monkeypatch, path, mtime_ns)
-    clock = types.SimpleNamespace(time_ns=lambda: mtime_ns + 500_000_000, monotonic=time.monotonic)
+    _report_scans_at(monkeypatch, mtime_ns + 500_000_000)
+
+
+def _report_scans_at(monkeypatch: pytest.MonkeyPatch, now_ns: int) -> None:
+    clock = types.SimpleNamespace(time_ns=lambda: now_ns, monotonic=time.monotonic)
     monkeypatch.setattr(entry_index, "time", clock)
 
 
@@ -456,6 +460,7 @@ def test_tracked_index_rereads_only_pending_entries_after_write(
 ) -> None:
     _age(_write_entry(tmp_path, "inbox", "old.md", "本文1"))
     fresh = _write_entry(tmp_path, "inbox", "new.md", "書込直後")
+    _report_scans_at(monkeypatch, fresh.stat().st_mtime_ns)
     index = entry_index.EntryIndex(tmp_path)
     index.enable_change_tracking()
     walks = 0
