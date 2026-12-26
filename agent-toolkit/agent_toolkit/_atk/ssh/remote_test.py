@@ -719,12 +719,19 @@ def _isolate_environment(home: pathlib.Path, tmp_path: pathlib.Path, monkeypatch
     monkeypatch.setenv("PATH", "")
 
 
+def _held_child(pid_file: pathlib.Path) -> str:
+    return (
+        f"import os,pathlib; pid=pathlib.Path({str(pid_file)!r}); tmp=pid.with_suffix('.tmp'); "
+        "tmp.write_text(str(os.getpid()), encoding='utf-8'); tmp.replace(pid); "
+    ) + late_descendant.held_source(pid_file.with_name("ssh.release"))
+
+
 async def _wait_for_pid(pid_file: pathlib.Path) -> int:
-    for _ in range(500):
-        if pid_file.exists() and pid_file.read_text(encoding="utf-8").strip():
+    while True:
+        try:
             return int(pid_file.read_text(encoding="utf-8"))
-        await asyncio.sleep(0.01)
-    raise AssertionError("子プロセスが起動しなかった")
+        except OSError, ValueError:
+            await asyncio.sleep(0.01)
 
 
 def _process_exists(pid: int) -> bool:
@@ -738,9 +745,7 @@ def _process_exists(pid: int) -> bool:
 @pytest.mark.asyncio
 async def test_run_ssh_terminates_child_when_cancelled(tmp_path: pathlib.Path) -> None:
     pid_file = tmp_path / "pid"
-    script = f"import os,pathlib; pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); " + late_descendant.held_source(
-        tmp_path / "ssh.release"
-    )
+    script = _held_child(pid_file)
     task = asyncio.create_task(serve_remote.run_ssh([sys.executable, "-c", script], timeout=30))
     pid = await _wait_for_pid(pid_file)
 
@@ -754,9 +759,7 @@ async def test_run_ssh_terminates_child_when_cancelled(tmp_path: pathlib.Path) -
 @pytest.mark.asyncio
 async def test_run_ssh_terminates_child_on_timeout(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pid_file = tmp_path / "pid"
-    script = f"import os,pathlib; pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); " + late_descendant.held_source(
-        tmp_path / "ssh.release"
-    )
+    script = _held_child(pid_file)
     create_subprocess_exec = asyncio.create_subprocess_exec
     pids: list[int] = []
 

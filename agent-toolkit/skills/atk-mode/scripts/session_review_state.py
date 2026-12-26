@@ -153,7 +153,7 @@ def _decide_lines(prepared: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="atk run-script session-review-state", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, help="待ちの照会、範囲の成功確定、バッチ分析完了の記録。")
     show = commands.add_parser("show")
     show.add_argument(
@@ -198,11 +198,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"失敗: {error.message}", file=sys.stderr)
         return 1 if isinstance(error, _AnalysisIncomplete) else 2
     except (OSError, ValueError, KeyError, TypeError) as error:
-        recovery = (
-            "バッチの実行記録を確認し、読めない場合はログを保全して起動元へ返す"
-            if args.command == "finish"
-            else "--preparedの準備結果と元記録を確認し、成功した準備結果で再実行する"
-        )
+        recovery = {
+            "show": "振り返りの記録と、--targetを指定した場合はホスト名と会話IDを確認してshowを再実行する",
+            "prepare-analysis": "バッチのマニフェストと保存先のアクセス権を確認し、同じバッチでprepare-analysisを再実行する",
+            "finish": "バッチの実行記録を確認し、読めない場合はログを保全して起動元へ返す",
+            "complete": "--preparedの準備結果と元記録を確認し、成功した準備結果で再実行する",
+        }[args.command]
         print(f"失敗: {error}\n次の操作: {recovery}", file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False))

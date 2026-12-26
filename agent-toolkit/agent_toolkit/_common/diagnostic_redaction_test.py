@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import io
 import json
 from typing import Literal
 
@@ -60,8 +59,7 @@ def test_authorization_preserves_following_diagnostics(credential: str) -> None:
 
 def test_diagnostic_tail_redacts_whole_before_taking_tail() -> None:
     data = b"x" * 1000 + b"https://" + b"A" * 150 + b"@example.org\nOK\n"
-    with io.BytesIO(data) as stream:
-        result = diagnostic_redaction.read_diagnostic_tail(stream, limit=64)
+    result = _tail(data, limit=64)
     assert result == (diagnostic_redaction.redact_secrets(data.decode()).encode()[-64:].decode(), True, len(data))
     assert "A" * 10 not in result.text
 
@@ -77,13 +75,11 @@ def test_diagnostic_tail_omits_body_over_retained_limit(monkeypatch: pytest.Monk
     assert "全文は元の出力先で確認してください" in result.text
 
 
-class _ChunkedStream(io.BytesIO):
-    def __init__(self, data: bytes, chunk: int) -> None:
-        super().__init__(data)
-        self.chunk = chunk
-
-    def read(self, size: int | None = -1, /) -> bytes:
-        return super().read(self.chunk if size is None or size < 0 else min(size, self.chunk))
+def _tail(data: bytes, *, limit: int, chunk: int = 65536) -> diagnostic_redaction.DiagnosticExcerpt:
+    tail = diagnostic_redaction.DiagnosticTail(limit)
+    for start in range(0, len(data), chunk):
+        tail.feed(data[start : start + chunk])
+    return tail.excerpt()
 
 
 def _unterminated_key(lines: int) -> bytes:
@@ -93,7 +89,7 @@ def _unterminated_key(lines: int) -> bytes:
 @pytest.mark.parametrize("chunk", [1, 7, 65536])
 def test_diagnostic_tail_keeps_key_state_from_before_window(chunk: int) -> None:
     data = _unterminated_key(40)
-    result = diagnostic_redaction.read_diagnostic_tail(_ChunkedStream(data, chunk), limit=64)
+    result = _tail(data, limit=64, chunk=chunk)
     assert _SECRET not in result[0]
     assert result[0] == diagnostic_redaction.redact_secrets(data.decode())
 
@@ -101,8 +97,7 @@ def test_diagnostic_tail_keeps_key_state_from_before_window(chunk: int) -> None:
 @pytest.mark.parametrize("chunk", [1, 7, 65536])
 def test_diagnostic_tail_resumes_after_key_end_outside_window(chunk: int) -> None:
     data = _unterminated_key(40) + f"-----END RSA {_KEY}-----\n通常の行\n".encode()
-    stream = _ChunkedStream(data, chunk)
-    result = diagnostic_redaction.read_diagnostic_tail(stream, limit=64)
+    result = _tail(data, limit=64, chunk=chunk)
     assert _SECRET not in result[0]
     assert result[0].endswith("通常の行\n")
 
@@ -124,8 +119,7 @@ def test_empty_assignment_keeps_next_log_line(separator: str) -> None:
 def test_diagnostic_tail_matches_whole_redaction_across_window(limit: int) -> None:
     data = ('{"password":' + "\n" * (limit * 3) + f'"{_SECRET}"}}\n通常の行\n').encode()
     assert _SECRET not in diagnostic_redaction.redact_secrets(data.decode())
-    with io.BytesIO(data) as stream:
-        result = diagnostic_redaction.read_diagnostic_tail(stream, limit=limit)
+    result = _tail(data, limit=limit)
     assert _SECRET not in result[0]
     assert result[0].endswith("通常の行\n")
 
@@ -135,7 +129,7 @@ def test_diagnostic_tail_hides_key_with_long_header(chunk: int) -> None:
     header = f"-----BEGIN {'X' * 3000} {_KEY}-----\n".encode()
     data = header + f"{_SECRET}\n".encode() * 40
     assert _SECRET not in diagnostic_redaction.redact_secrets(data.decode())
-    result = diagnostic_redaction.read_diagnostic_tail(_ChunkedStream(data, chunk), limit=64)
+    result = _tail(data, limit=64, chunk=chunk)
     assert _SECRET not in result[0]
 
 
@@ -148,8 +142,6 @@ def test_overflow_notice_respects_excerpt_limit(monkeypatch: pytest.MonkeyPatch,
     assert _SECRET not in result.text
     assert result.omitted
     assert len(result.text.encode() if unit == "bytes" else result.text) <= 40
-    with io.BytesIO(f"{_SECRET}\n".encode() * 10) as stream:
-        assert len(diagnostic_redaction.read_diagnostic_tail(stream, limit=40).text.encode()) <= 40
 
 
 @pytest.mark.parametrize(

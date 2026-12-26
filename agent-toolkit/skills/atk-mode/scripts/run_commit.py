@@ -274,7 +274,9 @@ def _resolve_repository(value: str | None) -> tuple[pathlib.Path, str] | str:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__, epilog=f"実行例: {_USAGE_EXAMPLE}")
+    parser = argparse.ArgumentParser(
+        prog="atk run-script commit-with-timeout", description=__doc__, epilog=f"実行例: {_USAGE_EXAMPLE}"
+    )
     parser.add_argument(
         "-C",
         dest="repository",

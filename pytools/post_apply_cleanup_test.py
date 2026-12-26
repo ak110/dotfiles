@@ -215,6 +215,30 @@ def test_removed_ipython_profile_cleanup_preserves_symlink_target(
     assert outside_startup.is_dir()
 
 
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_cleanup_retires_only_unedited_windows_uv_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pytestconfig: pytest.Config, platform: str
+) -> None:
+    distributed = (pytestconfig.rootpath / ".chezmoi-source/dot_config/uv/uv.toml").read_bytes()
+    config = tmp_path / ".config"
+    monkeypatch.setattr(removed_paths.sys, "platform", platform)
+    monkeypatch.setattr(removed_paths, "_REMOVED_PATHS", {})
+    monkeypatch.setattr(
+        removed_paths,
+        "_REMOVED_PATHS_IF_CONTENT",
+        {config: removed_paths._REMOVED_PATHS_IF_CONTENT[_IMPORT_HOME / ".config"]},  # noqa: SLF001
+    )
+    target = config / "uv/uv.toml"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(distributed + b"# custom\n")
+    assert not removed_paths.cleanup().changed
+    assert target.read_bytes() == distributed + b"# custom\n"
+
+    target.write_bytes(distributed)
+    assert removed_paths.cleanup().changed == (platform == "win32")
+    assert target.exists() == (platform != "win32")
+
+
 def test_cleanup_removes_unedited_ipython_kernel_config(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

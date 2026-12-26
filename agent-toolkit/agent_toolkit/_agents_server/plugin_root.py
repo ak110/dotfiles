@@ -7,7 +7,6 @@ from pathlib import Path
 
 from agent_toolkit._agents_server import role_runtime
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root as release_stable_plugin_root
 from agent_toolkit._common import plugin_environment, plugin_manifest, plugin_root_leases, service_distribution
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.plugin-root")

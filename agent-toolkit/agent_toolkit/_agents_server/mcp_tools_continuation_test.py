@@ -29,6 +29,7 @@ from agent_toolkit._testing.agents_server_support import (
 )
 from agent_toolkit._testing.git_repository import commit_all, init_repository
 from agent_toolkit._testing.helpers import delivery_payload
+from agent_toolkit._testing.plugin_root_support import forget_own_use
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -701,7 +702,7 @@ async def test_launch_plugin_root_outlives_server_generation_until_expiry(
         session = manager.sessions[started["session_id"]]
         assert str(launch_root) in session.prompt.splitlines()[0]
 
-        plugin_root.release_stable_plugin_root(launch_root)
+        forget_own_use(launch_root)
         expiry = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=managed_temp.PLUGIN_ROOT_MAX_AGE_SECONDS)
         assert not managed_temp.sweep_managed_temp(now=expiry - datetime.timedelta(hours=1)).deleted
         _complete(session, message="完了")
