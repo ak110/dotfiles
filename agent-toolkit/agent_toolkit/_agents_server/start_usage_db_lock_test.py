@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import AsyncGenerator
+from types import SimpleNamespace
 
 import pytest
 
@@ -109,10 +110,13 @@ async def test_start_propagates_non_lock_usage_db_error_without_waiting(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
     db_path.write_bytes(b"not a valid sqlite3 database")
 
-    started = time.monotonic()
+    pauses: list[float] = []
+    monkeypatch.setattr(
+        usage_observation, "time", SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=pauses.append)
+    )
     with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
         async with _manager_with_fake("claude") as (manager, backend):
             with pytest.raises(ValueError, match="利用枠の観測DBを開けません:"):
                 await manager.start("execute", "異常伝達確認", str(tmp_path))
             assert not backend.start_calls
-    assert time.monotonic() - started < 3.0
+    assert not pauses

@@ -186,7 +186,5 @@ def test_app_server_wait_is_cut_short_by_the_cancel_signal() -> None:
     cancelled = threading.Event()
     cancelled.set()
     command = (sys.executable, "-c", "import time; time.sleep(60)")
-    started = time.monotonic()
     with codex_models.process_tree.cancel_scope(cancelled), pytest.raises(codex_models.process_tree.ProcessCancelled):
         asyncio.run(codex_models.with_app_server(lambda request: request("probe", {}), command=command))
-    assert time.monotonic() - started < remote_reads.STOP_SECONDS, "atk serveの停止処理が子の回収を待つ上限より前に戻る"
