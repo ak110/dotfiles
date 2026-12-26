@@ -231,17 +231,6 @@ def prepared_environment_python(selected: Path) -> Path | None:
     return None
 
 
-def direct_environment(root: Path, environment: Mapping[str, str], *, selected: Path | None = None) -> dict[str, str]:
-    result = launch_environment(root, environment, selected=selected)
-    caller = dict(result)
-    inherited_venv.strip_inherited_venv(caller)
-    root_text = str(root.resolve())
-    previous = result.get("PYTHONPATH")
-    result["PYTHONPATH"] = root_text + (os.pathsep + previous if previous else "")
-    inherited_venv.record_launch_changes(result, caller)
-    return result
-
-
 @contextmanager
 def prepare_lock(environment: Path) -> Generator[None]:
     lock = environment.with_name(environment.name + ".prepare-lock")

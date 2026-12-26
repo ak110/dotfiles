@@ -69,7 +69,6 @@ def test_agents_server_uses_the_door_only_when_the_root_has_it(
     monkeypatch.setattr(launch_runtime, "_run_agents_server", fake_run)
     monkeypatch.setattr(launch_runtime.environment_usage, "lock", fake_lock)
     monkeypatch.setattr(launch_runtime.plugin_environment, "launch_environment", fake_environment)
-    monkeypatch.setattr(launch_runtime.plugin_environment, "direct_environment", fake_environment)
     monkeypatch.setattr(launch_runtime.plugin_environment, "prepared_environment_python", fake_prepared_python)
     monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", fake_prepared_python)
     monkeypatch.setattr(launch_runtime.shutil, "which", fake_which)
@@ -126,10 +125,11 @@ def test_hook_starts_prepared_python_under_monitor(monkeypatch: pytest.MonkeyPat
         stdin: typing.BinaryIO,
         cwd: pathlib.Path,
         pass_fds: tuple[int, ...],
-        fork_site_packages: pathlib.Path | None,
+        fork: tuple[pathlib.Path, pathlib.Path] | None,
     ) -> typing.Generator[Process]:
-        assert arguments == [str(prepared_python), str(target), *subcommand]
-        assert fork_site_packages is None
+        assert arguments[0] == str(prepared_python)
+        assert arguments[-len(subcommand) - 2 :] == [str(tmp_path), str(target), *subcommand]
+        assert fork is None
         assert environment == direct_env
         assert cwd == tmp_path
         assert stdin.read() == raw
@@ -160,7 +160,7 @@ def test_hook_starts_prepared_python_under_monitor(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(launch_runtime.plugin_environment, "prepared_environment_python", python_for_key)
     monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", lambda *_: next(keys))
-    monkeypatch.setattr(launch_runtime.plugin_environment, "direct_environment", environment_for_key)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "launch_environment", environment_for_key)
     monkeypatch.setattr(launch_runtime.environment_usage, "lock", fake_lock)
     monkeypatch.setattr(launch_runtime.shutil, "which", lambda *_: "uv")
     monkeypatch.setattr(launch_runtime, "_server_lifetime", fake_lifetime)
@@ -281,8 +281,9 @@ spec.loader.exec_module(launch_runtime)
 launch_runtime._HOOK_TIMEOUT = float(sys.argv[2])
 selected = pathlib.Path(sys.prefix) if sys.argv[3] == "fork" else None
 probe = sys.argv[4]
-environment = {"PATH": "/usr/bin:/bin", "PYTHONPATH": sys.argv[5], "PROBE_MARKER": "環境"}
-sys.exit(launch_runtime._run_hook([sys.executable, probe, *sys.argv[6:]], environment, pass_fds=(), selected=selected))
+environment = {"PATH": "/usr/bin:/bin", "PROBE_MARKER": "環境"}
+arguments = [sys.executable, probe, *sys.argv[6:]]
+sys.exit(launch_runtime._run_hook(arguments, environment, pathlib.Path(sys.argv[5]), pass_fds=(), selected=selected))
 """
 
 

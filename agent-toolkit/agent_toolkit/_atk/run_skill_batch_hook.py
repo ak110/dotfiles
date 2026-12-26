@@ -21,6 +21,7 @@ lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import (
     delegated_session,
     diagnostic_process,
+    module_launch,
     plugin_environment,
     session_activity,
     session_registry,
@@ -86,15 +87,11 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
     else:
         return notice
     root = run_skill_batch_failures.PLUGIN_ROOT
-    env = plugin_environment.direct_environment(root, orchestrator.child_env(drop=(session_review.BATCH_ENV,)))
+    env = plugin_environment.launch_environment(root, orchestrator.child_env(drop=(session_review.BATCH_ENV,)))
 
     launch_id = uuid.uuid4().hex
     env[session_review.LAUNCH_ENV] = launch_id
-    program = (
-        ["-m", "agent_toolkit._atk.session_review_launch"]
-        if sys.platform == "win32"
-        else [str(root / "agent_toolkit" / "atk.py")]
-    )
+    program = "agent_toolkit._atk.session_review_launch" if sys.platform == "win32" else root / "agent_toolkit" / "atk.py"
     launch_path = session_review.directory() / "launches" / f"{launch_id}.json"
     log_path = launch_path.with_suffix(".log")
     with session_review.locked():
@@ -116,14 +113,7 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
             try:
                 process = windows_job.start_independent_process(
                     diagnostic_process.command(
-                        [
-                            sys.executable,
-                            *program,
-                            "run-skill",
-                            "--args",
-                            mode,
-                            "agent-toolkit:review-session",
-                        ]
+                        module_launch.command(root, program, "run-skill", "--args", mode, "agent-toolkit:review-session")
                     ),
                     cwd=root,
                     env=env,

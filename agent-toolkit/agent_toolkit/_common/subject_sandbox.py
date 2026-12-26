@@ -22,7 +22,7 @@ import sys
 from collections.abc import Generator, Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._common import storage_locations
+from agent_toolkit._common import module_launch, storage_locations
 
 _MS_RDONLY, _MS_NOSUID, _MS_NODEV, _MS_NOEXEC = 0x1, 0x2, 0x4, 0x8
 _MS_BIND, _MS_REC, _MS_PRIVATE = 0x1000, 0x4000, 0x40000
@@ -35,13 +35,6 @@ _SIOCSIFFLAGS = 0x8914
 _IFF_UP_RUNNING = 0x41
 _PRIVATE_TEMPORARY = ("/tmp", "/var/tmp", "/dev/shm")  # noqa: S108 -- 名前空間の中だけの空の領域を重ねる先
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
-# `-I`は`PYTHONPATH`も読まないため、配布ルートを引数で渡して`sys.path`の先頭へ入れてから起動する。
-# pyfltr: allow-comment(外部制約)
-_BOOTSTRAP = (
-    "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
-    "runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)"
-)
-
 
 _ALLOW_WRITES = "--allow-writes"
 
@@ -98,11 +91,7 @@ def _make_writable(directory: str) -> None:
 
 
 def module_command(module: str, *arguments: str) -> list[str]:
-    """作業領域の模造モジュールを読まないよう`-I`で起動する。
-    共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布ルートを明示して読み込む。
-    pyfltr: allow-comment(判断の理由)
-    """
-    return [sys.executable, "-I", "-c", _BOOTSTRAP, str(_PACKAGE_ROOT), module, *arguments]
+    return module_launch.command(_PACKAGE_ROOT, module, *arguments, options=module_launch.ISOLATED)
 
 
 def _tool_caches(environment: Mapping[str, str]) -> list[pathlib.Path]:

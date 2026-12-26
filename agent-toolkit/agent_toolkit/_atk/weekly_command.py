@@ -313,6 +313,7 @@ class ServeLauncher:
         from agent_toolkit._atk import orchestrator  # noqa: PLC0415
         from agent_toolkit._common import (  # noqa: PLC0415
             diagnostic_process,
+            module_launch,
             plugin_environment,
             session_review,
         )
@@ -325,10 +326,10 @@ class ServeLauncher:
         env = orchestrator.child_env(drop=(session_review.BATCH_ENV,))
         if sys.platform == "linux":
             env[plugin_environment.RUNTIME_DATA_ENV] = str(plugin_environment.runtime_data(env))
-            command = diagnostic_process.command([sys.executable, "-m", "agent_toolkit.atk", "weekly", "run"])
+            command = diagnostic_process.command(module_launch.command(root, "agent_toolkit.atk", "weekly", "run"))
             return _submit_user_service(command, root, log_path, env, session_review.BATCH_ENV)
-        env = plugin_environment.direct_environment(root, env)
-        command = diagnostic_process.command([sys.executable, str(root / "agent_toolkit" / "atk.py"), "weekly", "run"])
+        env = plugin_environment.launch_environment(root, env)
+        command = diagnostic_process.command(module_launch.command(root, root / "agent_toolkit" / "atk.py", "weekly", "run"))
         with log_path.open("ab") as log:
             self._process = subprocess.Popen(  # noqa: S603  # 自身の配布物のCLIを固定の引数で起動する。
                 command,

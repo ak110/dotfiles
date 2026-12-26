@@ -16,7 +16,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from agent_toolkit._agents_server import plugin_root as plugin_roots
-from agent_toolkit._common import plugin_environment, process_identity, state_paths
+from agent_toolkit._common import module_launch, plugin_environment, process_identity, state_paths
 from agent_toolkit._testing import service_lifetime
 from agent_toolkit._testing.codex_plugin_support import (
     _LEGACY_PLUGIN_ROOT_SOURCE,
@@ -64,8 +64,8 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
         prepare_plugin_environment(source, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
         python = plugin_environment.prepared_python(source, environment)
         assert python is not None
-        command = [str(python), str(source / "agent_toolkit/agents_server_mcp.py")]
-        direct_environment = plugin_environment.direct_environment(source, environment)
+        command = module_launch.command(source, source / "agent_toolkit/agents_server_mcp.py", python=python)
+        direct_environment = plugin_environment.launch_environment(source, environment)
         log = tmp_path / "legacy-mcp.stderr"
         log.touch()
         owned: dict[int, psutil.Process] = {}
@@ -157,7 +157,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                                 arguments = process.cmdline()
                             except psutil.NoSuchProcess:
                                 continue
-                            if len(arguments) > 1 and pathlib.Path(arguments[1]) == entrypoint:
+                            if str(entrypoint) in arguments:
                                 servers.append(process)
                                 ancestors = process_identity.parents(process)
                                 ancestor_pids.update(parent.pid for parent in ancestors)
@@ -177,13 +177,15 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                         assert not (area / ".agent-toolkit-plugin-root.json").exists()
                         leases = tmp_path / "runtime-state/agent-toolkit/plugin-root-leases"
                         assert not list(leases.glob("*.json"))
-                        direct_command = [str(python), str(area / version / "agent_toolkit/agents_server_mcp.py")]
+                        direct_command = module_launch.command(
+                            area / version, area / version / "agent_toolkit/agents_server_mcp.py", python=python
+                        )
                         direct_streams = await stack.enter_async_context(
                             stdio_client(
                                 StdioServerParameters(
                                     command=direct_command[0],
                                     args=direct_command[1:],
-                                    env=plugin_environment.direct_environment(area / version, environment),
+                                    env=plugin_environment.launch_environment(area / version, environment),
                                 ),
                                 errlog=errors,
                             )
