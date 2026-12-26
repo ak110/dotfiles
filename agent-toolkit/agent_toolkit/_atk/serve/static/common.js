@@ -1,6 +1,6 @@
 import {childItems, firstControl, holdFocus} from "./focus_keeper.js";
 import {forgetKept} from "./kept_reads.js";
-import {recoverRead} from "./read_status.js";
+import {markShown, recoverRead} from "./read_status.js";
 import {writeRequest} from "./write_request.js";
 
 export * from "./event_stream.js";
@@ -405,6 +405,7 @@ function recordShown(screen, operation, startedAt) {
 }
 
 export function contentShown(screen, {kept = false} = {}) {
+  if (kept) markShown(screen);
   if (screen !== document.body.dataset.screen) return;
   if (opened) {
     if (!opened.shown) recordShown(screen, kept ? "open-kept" : "open", 0);

@@ -204,6 +204,11 @@ export function setUpdateError(screen, key, message, retry, {shown, check} = {})
   renderUpdateStatus();
 }
 
+export function markShown(screen) {
+  shownScreens.add(screen);
+  renderUpdateStatus();
+}
+
 export function recordUpdateSuccess(screen, key) {
   shownScreens.add(screen);
   setUpdateError(screen, key);

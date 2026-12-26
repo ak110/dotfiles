@@ -256,3 +256,24 @@ async def test_failed_retries_keep_the_reading_position_in_the_last_content(brow
         await page.get_by_role("button", name="再取得").click()
         await _expect(page.get_by_role("button", name="再取得")).to_have_count(0)
         assert await measure(reading, "element => element.scrollTop") == 1500
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_of_update_notices_tells_that_the_last_content_may_be_old(browser, tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    answers = _Answers(app)
+    async with _serve(app, browser) as (_, page, port):
+        try:
+            await page.goto(f"http://127.0.0.1:{port}/")
+            await _expect(page.get_by_text("表示する項目")).to_be_visible()
+            await _wait_async_condition(page, KEPT, ["/api/shell", "/api/entries"])
+            answers.arriving.clear()
+            await _reload(page)
+            await _expect(page.get_by_text("表示する項目")).to_be_visible()
+            await page.evaluate(
+                """async () => (await import("/static/read_status.js"))
+                    .setUpdateError("wi", "sse", "更新情報を取得できません。", () => {})"""
+            )
+            await _expect(page.locator("#update-status")).to_contain_text("表示は最新でないことがあります")
+        finally:
+            answers.arriving.set()
