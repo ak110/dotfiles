@@ -681,6 +681,12 @@ async def test_the_chosen_place_survives_reload_new_tab_and_back(
         await expect(page.get_by_role("combobox", name="表示する場所")).to_have_value(name)
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts[name][1][-1])
 
+    async def reread_places(page: playwright.async_api.Page) -> None:
+        await store.reread("loop-host", "")
+        await page.evaluate(
+            "document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'loop-status', host: ''}}))"
+        )
+
     async with _serve(app, browser) as (context, page, port):
         base = f"http://127.0.0.1:{port}"
         initial = f"{base}/process-loop?tab=log"
@@ -715,13 +721,13 @@ async def test_the_chosen_place_survives_reload_new_tab_and_back(
         await shows(page, "stheno")
 
         running.remove("stheno")
-        store.request("loop-host")
+        await reread_places(page)
         await expect(page.get_by_role("combobox", name="表示する場所")).to_be_hidden(timeout=30_000)
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["euryale"][1][-1])
         await expect(page).to_have_url(chosen)
 
         running.append("stheno")
-        store.request("loop-host")
+        await reread_places(page)
         await expect(page.get_by_role("combobox", name="表示する場所")).to_have_value("stheno", timeout=30_000)
         await shows(page, "stheno")
 

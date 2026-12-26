@@ -161,9 +161,9 @@ async def _assert_wi_search_loading_keeps_in_place(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/")
     for width in _WIDTHS:
         async with _at_viewport(page, width, 900):
-            await page.goto(screen_harness.base_url + "/")
             await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
             controls = page.locator(
                 "#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, .wi-entry-head)"

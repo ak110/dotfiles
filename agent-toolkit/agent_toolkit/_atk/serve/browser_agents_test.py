@@ -87,6 +87,8 @@ async def test_agent_record_link_and_independent_remote_failure(
         )
 
     monkeypatch.setattr(sessions_local, "MAX_LIST_ENTRIES", 0)
+    monkeypatch.setattr(retained, "BACKOFF_INITIAL_SEC", 0.05)
+    monkeypatch.setattr(retained, "BACKOFF_MAX_SEC", 0.2)
     _write_session_records(tmp_path)
     plans = tmp_path / "plans"
     plans.mkdir()
