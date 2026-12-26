@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -339,3 +340,15 @@ def test_serve_error_with_details_is_one_candidate_before_and_after_severity_is_
 def test_warning_repeated_at_long_intervals_is_a_candidate(priority, message, times, expected):
     events = [(float(stamp), priority, message) for stamp in times]
     assert [(row["kind"], row["count"]) for row in operations._candidates(events)] == expected
+
+
+def test_update_failure_recorded_in_the_same_second_as_the_check_is_found_by_the_next_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    report = tmp_path / "sync-report.json"
+    report.write_text('{"exit_code":0}', encoding="utf-8")
+    os.utime(report, (900, 900))
+    assert not operations.check(tmp_path, [], 1000.3)[4]["candidates"]
+    report.write_text('{"exit_code":1}', encoding="utf-8")
+    os.utime(report, (1000, 1000))
+    assert [item["kind"] for item in operations.check(tmp_path, [], 11800.3)[4]["candidates"]] == ["error"]
+    assert not operations.check(tmp_path, [], 22600.3)[4]["candidates"]

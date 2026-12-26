@@ -15,14 +15,13 @@ import time
 import typing
 
 from agent_toolkit._atk import public_model_prices
-from agent_toolkit._common import inherited_venv, launch_tree, windows_job
+from agent_toolkit._common import file_times, inherited_venv, launch_tree, windows_job
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.model_pricing import PRICE_TABLE_ID
 
 logger = logging.getLogger(__name__)
 
-_TRUSTED_AGE_NS = 2_000_000_000
 
 _MAX_FAMILIES = 4000
 
@@ -137,7 +136,7 @@ class FamilyCostCache:
         save: bool = True,
     ) -> None:
         stamps = family_stamps(members)
-        if any(mtime is not None and started_ns - mtime < _TRUSTED_AGE_NS for _, mtime, _ in stamps):
+        if not file_times.settled(*(mtime for _, mtime, _ in stamps if mtime is not None), read_started_ns=started_ns):
             return
         with self._lock:
             self._families[str(root)] = {

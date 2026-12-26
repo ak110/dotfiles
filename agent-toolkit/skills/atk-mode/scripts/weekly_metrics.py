@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import filters, frontmatter, layout, uwi_thread
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
 from agent_toolkit._common import (
     background_priority,
+    file_times,
     host_homes,
     markdown_headings,
     private_notes,
@@ -94,7 +95,7 @@ def conversations(bounds: Bounds) -> dict[str, Any]:
     try:
         for product, files in zip(_PRODUCTS, paths, strict=True):
             for path in files:
-                if path.stat().st_mtime < bounds[0].timestamp():
+                if not file_times.maybe_written_after(path.stat(), bounds[0].timestamp()):
                     continue
                 with path.open("rb") as stream:
                     for row in (item.entry for item in record_rows.rows(stream)):

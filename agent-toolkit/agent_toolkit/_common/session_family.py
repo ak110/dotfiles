@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, cast
 
 from agent_toolkit._common import agents_server_tools as _agents_server_tool_names
-from agent_toolkit._common import json_file, launch_tree, record_rows
+from agent_toolkit._common import file_times, json_file, launch_tree, record_rows
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agents_db import is_agent_id, submitted_agent_id
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
@@ -552,7 +552,7 @@ def _subagent_records(
         return []
     selected: list[_CollectedRecord] = []
     for path in paths:
-        if modified_since is not None and path.stat().st_mtime < modified_since.timestamp():
+        if modified_since is not None and not file_times.maybe_written_after(path.stat(), modified_since.timestamp()):
             continue
         loaded = record_loader(str(path))
         records = loaded.records
@@ -663,7 +663,7 @@ def _collect_records(
         resolved = path.resolve()
         if resolved in seen_paths:
             return
-        if modified_since is not None and path.stat().st_mtime < modified_since.timestamp():
+        if modified_since is not None and not file_times.maybe_written_after(path.stat(), modified_since.timestamp()):
             return
         loaded = record_loader(str(path))
         records = loaded.records
