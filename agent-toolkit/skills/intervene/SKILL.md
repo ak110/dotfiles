@@ -15,7 +15,7 @@ description: >
 ## 主な手順
 
 1. **稼働ホストと実状態の確認**: `atk wi process-loop status`と`snapshot`で稼働ホスト・会話ID・待機理由・`audit/last.md`を確かめる。
-   別ホスト稼働時はその稼働ホスト上の`atk agents list`・`atk agents logs`・`atk config usage`を読む。
+   別ホスト稼働時はその稼働ホスト上の`atk agents logs`・`atk config usage`と、担当の一覧（`atk agents list`。別の会話の担当は、SSHで`--json`なしの時だけ出る）を読む。
    利用枠や仕事の状況は、`agent-toolkit:process-loop/SKILL.md`「制約」に従い、全部の場所の分を答える。
 2. **要望の実行と伝言**: オーケストレーターが稼働中であれば二重操作を避けるため`atk wi process-loop tell`で方針や優先指示を送り、次の反応や状態変化まで確かめる。
    新規起票は`atk wi add`、停止は「止め方の選び方」で選ぶコマンドで行う。

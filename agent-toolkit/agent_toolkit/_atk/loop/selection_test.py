@@ -772,6 +772,9 @@ def test_status_reports_the_same_next_assignment_as_the_table(
         (surplus.TARGET, None, True, False),
         (0, "assignment", False, False),
         (0, "draining", False, False),
+        (0, "low", True, True),
+        (0, "low_and_full", True, True),
+        (0, "normal_and_full", False, False),
     ],
 )
 def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assignable(
@@ -787,8 +790,12 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setattr(surplus, "find", lambda _supervisor: [surplus.Surplus("claude", 86, time.time() + 86400, running)])
-    if blocked == "assignment":
+    if blocked in {"assignment", "normal_and_full"}:
         _write_awi_file(notes, _name(1))
+    if blocked in {"low", "low_and_full"}:
+        _write_awi_file(notes, _name(1), source="agent\npriority: low")
+    if blocked in {"low_and_full", "normal_and_full"}:
+        monkeypatch.setattr(selection.selection_lanes, "full", lambda _snapshot: True)
     git_repository.init_repository(notes, initial_branch="main")
     git_repository.commit_all(notes, "queue")
     if blocked == "draining":

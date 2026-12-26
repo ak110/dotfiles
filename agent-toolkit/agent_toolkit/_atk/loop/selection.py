@@ -21,7 +21,6 @@ from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import exception_guidance
 from agent_toolkit._common.rejection import Check
 
 NAME = "selection.json"
@@ -389,7 +388,7 @@ class _Queue:
 
     @property
     def idle(self) -> bool:
-        return not self.groups and not self.draining
+        return not self.draining and all(row.priority == "low" for group in self.groups for row in group.members)
 
 
 def _queue(
@@ -479,7 +478,7 @@ def _surplus_lines(supervisor_id: str) -> list[str]:
     try:
         found = surplus.find(supervisor_id)
     except surplus.UNREADABLE as error:
-        return [f"余る見込みの枠: 確かめられない（{exception_guidance(error)}）"]
+        return [surplus.unreadable(error)]
     if not found:
         return []
     return [

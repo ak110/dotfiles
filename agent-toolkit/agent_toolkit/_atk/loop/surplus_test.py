@@ -52,3 +52,18 @@ def test_an_exhausted_agy_group_does_not_hide_the_other_group() -> None:
     assert not _found()
     _observe("agy", "gemini-weekly", 10, group="gemini-neon,gemini-helium")
     assert _found() == {"agy": 20}
+
+
+def test_status_shows_the_running_improvement_work_or_why_it_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert surplus.status_lines("sup") == ["余る見込みの枠: なし"]
+    _observe("claude", "weekly_all", 43, contract="team")
+    monkeypatch.setattr(surplus.agents_db, "working_environment", lambda *_args: ["claude:subscription", "claude:payg"])
+    [_, line] = surplus.status_lines("sup")
+    assert "約86%の見込み" in line and "担当は1人" in line
+
+    def refuse(_supervisor: str) -> None:
+        raise OSError("読めない")
+
+    monkeypatch.setattr(surplus, "find", refuse)
+    [line] = surplus.status_lines("sup")
+    assert "確かめられない" in line

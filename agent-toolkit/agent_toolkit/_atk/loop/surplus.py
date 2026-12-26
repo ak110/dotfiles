@@ -17,6 +17,7 @@ from agent_toolkit._common import (
     usage_forecast,
     usage_observation,
 )
+from agent_toolkit._common.next_action import exception_guidance
 
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "agy"}
 TARGET = 4
@@ -59,6 +60,22 @@ class Surplus:
             else "見込みが下がり続けるなら、範囲の重ならない改善の仕事を足す"
         )
         return f"- {self.description}。{action}（`--subscription-only {self.engine}`）"
+
+
+def unreadable(error: BaseException) -> str:
+    return f"余る見込みの枠: 確かめられない（{exception_guidance(error)}）"
+
+
+def status_lines(supervisor_id: str) -> list[str]:
+    try:
+        found = find(supervisor_id)
+    except UNREADABLE as error:
+        return [unreadable(error)]
+    return (
+        ["余る見込みの枠と、その枠だけで動く改善の仕事:", *(f"  {item.description}" for item in found)]
+        if found
+        else ["余る見込みの枠: なし"]
+    )
 
 
 def _windows(now: float) -> list[usage_observation.DisplayWindow]:
