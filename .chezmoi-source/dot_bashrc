@@ -364,7 +364,7 @@ if [ -n "$TMUX" ] && [ -n "$TMUX_PANE" ] && _dotfiles_tmux_executable >/dev/null
     }
     trap '_tmux_cmd_start' DEBUG
     PROMPT_COMMAND=${PROMPT_COMMAND//_tmux_cmd_idle;/}
-    [[ $PROMPT_COMMAND =~ \;[[:space:]]*$ ]] || PROMPT_COMMAND+=";"
+    [[ $PROMPT_COMMAND =~ [\;\&$'\n'][[:space:]]*$ ]] || PROMPT_COMMAND+=";"
     PROMPT_COMMAND+="_tmux_cmd_idle;"
 fi
 

@@ -737,7 +737,7 @@ def test_prompt_shows_exit_code_of_last_command(tmp_path: pathlib.Path) -> None:
     assert "Exit code: 3 0" in result.stdout
 
 
-@pytest.mark.parametrize("existing", ["kept", "kept;", "kept; "])
+@pytest.mark.parametrize("existing", ["kept", "kept ", "kept;", "kept; ", "kept &", "kept\n"])
 def test_tmux_prompt_hook_stays_separate_from_existing_command(tmp_path: pathlib.Path, existing: str) -> None:
     calls = tmp_path / "calls"
     tmux = tmp_path / "tmux"
@@ -750,7 +750,7 @@ def test_tmux_prompt_hook_stays_separate_from_existing_command(tmp_path: pathlib
             "--norc",
             "-i",
             "-c",
-            'kept() { echo KEPT; }\n. "$1"\n. "$1"\neval "$PROMPT_COMMAND"',
+            'kept() { echo KEPT; }\n. "$1"\n. "$1"\neval "$PROMPT_COMMAND"\nwait',
             "bash",
             str(BASHRC),
         ],
@@ -768,7 +768,7 @@ def test_tmux_prompt_hook_stays_separate_from_existing_command(tmp_path: pathlib
         cwd=tmp_path,
         check=False,
     )
-    assert result.stdout.splitlines()[-1] == "KEPT", result.stderr
+    assert result.stdout.splitlines().count("KEPT") == 1, result.stderr
     assert "-qu @cmd_running" in calls.read_text(encoding="utf-8")
 
 

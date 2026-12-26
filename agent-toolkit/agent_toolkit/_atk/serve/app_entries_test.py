@@ -228,7 +228,11 @@ def test_target_repos_keeps_recent_terminal_values(tmp_path: pathlib.Path) -> No
         "github.com/x/beta",
         "github.com/x/reopened",
     ]
-    assert "github.com/x/adopted-only" in operations.target_repos("adopted")
+    assert operations.target_repos("adopted") == [
+        "github.com/x/adopted-only",
+        "github.com/x/reopened",
+        "github.com/x/reopened-old",
+    ]
 
 
 @pytest.mark.parametrize("entry_type", ["", "type: foo\n", "type: [awi]\n"])
