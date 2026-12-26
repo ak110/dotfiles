@@ -16,6 +16,7 @@ lazy from agent_toolkit._common.bash_invocations import (
 )
 lazy from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 lazy from agent_toolkit._hooks.notice_text import (
+    NEWEST_OUTPUT_IS_OWN,
     PROCESS_OWNER_NOT_CONFIRMED,
     PROCESS_SEARCH_MATCHES_SELF,
 )
@@ -168,6 +169,44 @@ def _check_bash_self_matching_pgrep(command: str) -> str | None:
     if any(_matches_itself(item, command) for item in _loop_conditions_and_kill_arguments(extract_bash_effects(command))):
         return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn")
     return None
+
+
+_BACKGROUND_OUTPUTS_RE = re.compile(r"(?:^|/)tasks/[^/]*\.output$")
+_ONE_LINE = frozenset({("-1",), ("-n1",), ("-n", "1"), ("--lines=1",)})
+
+
+def _check_bash_waits_on_newest_output(command: str) -> str | None:
+    """Claude Codeは、実行中のコマンド自身の出力も同じ`tasks`に作る。 pyfltr: allow-comment(外部制約)"""
+    if ".output" not in command or "sleep" not in command:
+        return None
+    items = extract_bash_effects(command)
+    newest: set[str] = set()
+    watched: set[object] = set()
+    for item in items:
+        for binding in item.bindings:
+            (newest.add if _selects_newest_output(captured_in(binding.scopes, items)) else newest.discard)(binding.name)
+        scopes = [scope for found in item.token_substitutions for scope in found]
+        if not newest.isdisjoint(item.references) or _selects_newest_output(captured_in(scopes, items)):
+            watched.update(item.loops)
+    if any(_name(item) == "sleep" and not watched.isdisjoint(item.loops) for item in items):
+        return _llm_notice(NEWEST_OUTPUT_IS_OWN, tag="warn")
+    return None
+
+
+def _selects_newest_output(items: Sequence[BashInvocation]) -> bool:
+    if [_name(item) for item in items] not in (["ls", "head"], ["ls", "tail"]):
+        return False
+    listing, chosen = items
+    letters = "".join(token[1:] for token in listing.variable_tokens[1:] if re.fullmatch(r"-[A-Za-z1]+", token))
+    return (
+        "t" in letters
+        and ("r" in letters) == (_name(chosen) == "tail")
+        and tuple(chosen.variable_tokens[1:]) in _ONE_LINE
+        and any(
+            "*" in literal and _BACKGROUND_OUTPUTS_RE.search(token) is not None
+            for literal, token in zip(listing.literals, listing.variable_tokens, strict=True)
+        )
+    )
 
 
 def _loop_conditions_and_kill_arguments(items: Sequence[BashInvocation]) -> list[BashInvocation]:

@@ -17,7 +17,7 @@ from agent_toolkit._atk import config_resolution, config_settings, usage_control
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
-from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, storage_locations
+from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, storage_locations, usage_observation
 from agent_toolkit._testing import legacy_registry, limit_policies
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
@@ -263,9 +263,9 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
         assert usage_control.review_due()
         assert "credits" not in _refs()
         if trial == 0:
-            monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
+            monkeypatch.setattr(time, "time", lambda: now + usage_observation.CREDIT_SHORTAGE_TTL_SECONDS - 60)
             assert "credits" not in _refs()
-            monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
+            monkeypatch.setattr(time, "time", lambda: now + usage_observation.CREDIT_SHORTAGE_TTL_SECONDS + 60)
     assert _main(tmp_path, "config", "set", _KEY, "dummy-other") == 0
     assert "credits" in _refs()
     assert _main(tmp_path, "config", "set", _KEY, "--clear") == 0

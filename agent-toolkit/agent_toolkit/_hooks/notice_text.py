@@ -168,6 +168,11 @@ PROCESS_SEARCH_MATCHES_SELF = NoticeText(
     "ホストのバックグラウンド実行・`atk agents wait`の識別子で待ってください。"
     "プロセスの一覧が必要なら、`[p]ytest`のように先頭の1文字を文字クラスで書き、パターンが本文に一致しない形にしてください。",
 )
+NEWEST_OUTPUT_IS_OWN = NoticeText(
+    "一番新しい`tasks/*.output`を選んで待つと、このコマンド自身の出力が選ばれ、待つ処理が終わっても待ちが終わらない。",
+    "バックグラウンド実行の完了はホストが知らせるため、待たずに別の作業を進めるかターンを終えてください。"
+    "途中の出力を見る時は、起動の結果に出たパスを指定してください。",
+)
 REPOSITORY_AUTHORIZATION_UNAVAILABLE = NoticeText(
     "リポジトリの編集可否を確認できない。",
     "`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。"
@@ -362,10 +367,10 @@ ASSEMBLY: dict[str, str] = {
     "CODEX_NOTICE_UNAVAILABLE_BODY": "{cause} 詳細は未配送。",
     "CODEX_NOTICE_UNAVAILABLE_FIX": "`agent-toolkit:run-commands/references/managed-temp.md` を読み、{check}を確認してくださ"
     "い。{retry}",
-    "SKILL_REPORT_UNSAVED_BODY": "`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存（コミットと必要なプッ"
-    "シュ）を確認できない。\n作業の完了・未完了は判定していない。",
-    "SKILL_REPORT_UNSAVED_FIX": "残る工程を進めた上で、完了報告の手順書`{playbook}`を全文読み、その手順で報告用UWIを保存して"
-    "コミット・プッシュしてください。前提不足などで完了できない場合も、未完了の内容を報告用UWIへ保存してから終えてください。",
+    "SKILL_REPORT_UNSAVED_BODY": "`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存を"
+    "確認できない。\n作業の完了・未完了は判定していない。",
+    "SKILL_REPORT_UNSAVED_FIX": "残る工程を進めた上で、完了報告の手順書`{playbook}`を全文読み、その手順で報告用UWIを保存"
+    "してください。前提不足などで完了できない場合も、未完了の内容を報告用UWIへ保存してから終えてください。",
     "QUEUED_TASK_RESULTS_LISTED": "- task-id: {task_id} 出力ファイル: {path}",
     "QUEUED_TASK_RESULTS_BODY": "完了済みの`Agent`または`Task`の返却通知が未配送である。\n{listed}",
     "QUEUED_TASK_RESULTS_FIX": "返却通知が配送されたら、その本文を結果として扱ってください。再取得は不要です。",

@@ -58,10 +58,10 @@ async function synchronizeAndLoad() {
         syncFailure = error;
         syncFailed = true;
       }
-      await loadTargetRepos({timing});
-      await loadBranchRegistry({timing});
-      if (!isCurrentUserListOperation(operation)) return;
-      await loadEntries({announce: true, timing});
+      const listed = isCurrentUserListOperation(operation) ? loadEntries({announce: true, timing}) : null;
+      void loadTargetRepos({timing});
+      void loadBranchRegistry({timing});
+      await listed;
       if (!isCurrentUserListOperation(operation)) return;
       if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown || syncFailure.message.includes('Git同期に失敗しました') ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
     }));

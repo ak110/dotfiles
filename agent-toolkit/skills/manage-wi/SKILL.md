@@ -47,7 +47,7 @@ WIを閉じる時に残す記述（節`## 処理結果`）を「処理結果」�
 ### 対象リポジトリとprivate-notesの区別
 
 対象リポジトリとWI・レビューの記録を保管するprivate-notesリポジトリを混同しない。
-競合や履歴破損を防ぐため、private-notesの読み書きは直接編集や手作業Git操作をせず`atk wi`・`atk wi-processing-lists`経由で実行する（未プッシュ時は`atk wi commit`で同期する）。
+競合や履歴破損を防ぐため、private-notesの読み書きは直接編集や手作業Git操作をせず`atk wi`・`atk wi-processing-lists`経由で実行する。
 WI本文を更新する時は`agent-toolkit:draft-wi/SKILL.md`に従い現行結論だけを簡潔に保ち、時系列の作業履歴を追記して肥大化させない。
 
 ### 別のセッションが所有するWI

@@ -432,9 +432,9 @@ export async function clearFilters({timing, mode = 'normal'} = {}) {
   wiState.pagination.page = 1;
   writeListUrl();
   try {
-    await (loadTargetRepos({timing}));
-    if (!isCurrentUserListOperation(operation)) return;
-    await (loadEntries({announce: true, timing, visibleClearOrigin}));
+    const listed = loadEntries({announce: true, timing, visibleClearOrigin});
+    void loadTargetRepos({timing});
+    await listed;
   } finally {
     endUserListOperation(operation);
   }

@@ -344,7 +344,12 @@ async def test_cooldown_resyncs_after_changes_and_visibility(browser_harness: _B
     await page.evaluate("window.dispatchEvent(new Event('focus'))")
     await playwright.async_api.expect(badge).to_have_text("inbox")
     target.write_text(f"---\ntype: awi\nstate: inbox\ncooldown_until: '{future}'\n---\n\n# 件名\n", encoding="utf-8")
-    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    await page.evaluate("""() => {
+        for (const state of ['hidden', 'visible']) {
+            Object.defineProperty(document, 'visibilityState', {value: state, configurable: true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        }
+    }""")
     await playwright.async_api.expect(badge).to_have_text("cooldown")
     row_count = await page.locator("#entry-list .entry-select").count()
     await page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true})")
