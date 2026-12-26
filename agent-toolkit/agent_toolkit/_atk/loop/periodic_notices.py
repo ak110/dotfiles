@@ -24,7 +24,11 @@ NOTICES = {
         "上流の新しいバージョンの確認",
         "着手できるようになったWIはキューの再判定で割り当て、続けて読めないパッケージは、WIの待ちの名前と接続を確かめて直す",
     ),
-    "efficiency": ("efficiency（効率の点検）", "枯渇・コスト・採用の内訳・見送りを調べ、最大の要因を直すAWIを優先する"),
+    "efficiency": (
+        "efficiency（効率の点検）",
+        "process-loop/references/upkeep.md「効率の点検」に従って枯渇・コスト・採用の内訳・見送りを調べ、"
+        "直す要因を同節の基準で選ぶ（なければ選ばずに点検を終える）",
+    ),
     "queue": (
         "キューの再判定",
         "atk wi process-loop candidates --pullで全候補を取り直し、"
