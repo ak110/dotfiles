@@ -142,6 +142,24 @@ def test_retry_after_interrupted_branch_deletion_keeps_the_archive(
     assert _archived(repo, trial) == head
 
 
+def test_trial_archived_while_locked_is_cleared_after_its_directory_disappears(repo: pathlib.Path, clock: _Clock) -> None:
+    trial, head = _abandoned(repo, branch=True, hold=False)
+    (trial.path / "tracked.txt").write_text("未コミットの差分", encoding="utf-8")
+    git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+    assert not one_retry().removed
+    clock.now += 7 * _DAY
+    assert not one_retry().removed
+    archived = _archived(repo, trial)
+    assert archived and archived != head
+    git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+    shutil.rmtree(trial.path)
+    result = one_retry()
+    assert result.removed, result.reason
+    assert_removed(repo, trial)
+    assert _archived(repo, trial) == archived
+    assert git_repository.git_output(repo, "show", f"{archived}:tracked.txt") == "未コミットの差分"
+
+
 def test_missing_trial_of_a_living_owner_is_kept(repo: pathlib.Path, clock: _Clock) -> None:
     trial = trial_worktree.create(repo, target(), branch=True)
     git_repository.run_git(repo, "worktree", "remove", str(trial.path))

@@ -631,7 +631,10 @@ def _archive_tip(file: pathlib.Path, record: registry.Record, tip: str) -> dict[
     manifest, ref, expires, saved_location = _archive_place(file, record)
     existing = _ref_oid(record.common, ref)
     if existing not in (None, tip):
-        raise _Retained(Check.DATA.explain("既存の控えが試行と一致しない"))
+        # ディレクトリがある間に作った控えは、試行の先端を親に持ち、未コミットの差分も含む。 pyfltr: allow-comment(判断の理由)
+        if _git(record.common, "merge-base", "--is-ancestor", tip, existing, allowed=(0, 1)).returncode:
+            raise _Retained(Check.DATA.explain("既存の控えが試行と一致しない"))
+        tip = existing
     atomic_file.atomic_write(manifest, json.dumps({"common": str(record.common), "oid": tip, "expires": expires}), fsync=True)
     if existing is None:
         _git(record.common, "update-ref", "--no-deref", ref, tip, "0" * len(tip))
