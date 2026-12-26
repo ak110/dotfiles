@@ -451,9 +451,7 @@ def main(argv: list[str] | None = None) -> int:
                 _write_json(job / "result.json", {"exit_code": 1, "finished_at": _now()})
                 resume_stopped_services()
                 return _retrieve(job, wait=False)
-        code = _retrieve(job, wait=True, worker=worker)
-        worker.wait(timeout=30)
-        return code
+        return _retrieve(job, wait=True, worker=worker)
     except (OSError, ValueError, KeyError) as error:
         print(f"更新ジョブを取得・開始できません: {error}。表示された保存先とジョブIDを確認してください。", file=sys.stderr)
         return 1
