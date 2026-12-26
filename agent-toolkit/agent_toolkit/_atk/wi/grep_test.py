@@ -572,3 +572,82 @@ def test_saved_summary_preserves_all_rows_and_displays_active_only(
     assert "20261219-100001-001.md [inbox] # needle active" in out and "adopted" not in out
     assert pathlib.Path(out.splitlines()[0].removeprefix("保存先: ")).read_text(encoding="utf-8") == original
     assert "未終了: 0件" in _run_wi([*args[:-1], "--state=adopted"], tmp_path, capsys)[1]
+
+
+class TestGrepSummaryPerPattern:
+    @staticmethod
+    def _write_queue(tmp_path: pathlib.Path, common: int) -> None:
+        notes = _setup_notes(tmp_path)
+        for i in range(common):
+            path = _write_awi_file(notes, f"20261219-100000-{i:03d}.md", body=f"# 項目{i}\n\ncommon")
+            if i % 2:
+                path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
+        rare = _write_awi_file(notes, "20261219-100001-001.md", body="# 珍しい項目\n\nrare\ncommon rare")
+        rare.write_text(rare.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
+
+    def test_each_pattern_yields_same_entries_as_separate_searches(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._write_queue(tmp_path, 4)
+        words = ["common", "rare", "項目1", "absent"]
+        options = ["--summary-only", "-F", "--state=all"]
+        separate = {}
+        for word in words:
+            _, output, _ = _run_wi(["grep", *options, word], tmp_path, capsys)
+            records = [json.loads(line) for line in output.splitlines()]
+            assert all("patterns" not in record for record in records)
+            separate[word] = {record["filename"] for record in records}
+
+        code, output, error = _run_wi(["grep", *options, *(f"--regexp={word}" for word in words)], tmp_path, capsys)
+
+        assert code == 0
+        records = [json.loads(line) for line in output.splitlines()]
+        assert {word: {record["filename"] for record in records if word in record["patterns"]} for word in words} == separate
+        assert separate["absent"] == set()
+        counts = json.loads(error.split("語ごとの該当WI数: ", 1)[1].splitlines()[0])
+        assert counts == {word: len(names) for word, names in separate.items()}
+        assert records[-1]["patterns"] == ["common"]
+
+    def test_repeated_same_pattern_keeps_single_pattern_output(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._write_queue(tmp_path, 2)
+        single = _run_wi(["grep", "--summary-only", "common"], tmp_path, capsys)
+        assert _run_wi(["grep", "--summary-only", "-e", "common", "-e", "common"], tmp_path, capsys) == single
+
+    def test_saved_output_shows_rare_closed_entry_and_active_entries(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._write_queue(tmp_path, 60)
+        monkeypatch.setattr(atk, "is_agent_environment", lambda: True)
+        monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", 2048)
+
+        code, output, _ = _run_wi(["grep", "--summary-only", "--state=all", "-e", "common", "-e", "rare"], tmp_path, capsys)
+
+        assert code == 0
+        assert len(output.encode()) <= 2048
+        shown = [line for line in output.splitlines() if ".md [" in line]
+        assert shown[0] == '20261219-100001-001.md [adopted] # 珍しい項目 ["common","rare"]'
+        saved = pathlib.Path(output.splitlines()[0].removeprefix("保存先: ")).read_text(encoding="utf-8").splitlines()
+        assert len(saved) == 61
+        assert f"該当の少ない語から: 61件（ほか{61 - len(shown)}件は保存先" in output
+        active_shown = sum("[inbox]" in line for line in shown)
+        assert f"うち未終了{30 - active_shown}件" in output
+        assert active_shown == len(shown) - 1 > 0
+        assert f'語ごとの省略数: {{"common":{61 - len(shown)}}}' in output
+
+    def test_saved_output_uses_room_left_by_few_active_entries(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        for i in range(120):
+            word = "middle" if i < 30 else "common"
+            path = _write_awi_file(notes, f"20261219-100000-{i:03d}.md", body=f"# 項目{i}\n\n{word}")
+            path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
+        monkeypatch.setattr(atk, "is_agent_environment", lambda: True)
+        monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", 3072)
+
+        _, output, _ = _run_wi(["grep", "--summary-only", "--state=all", "-e", "common", "-e", "middle"], tmp_path, capsys)
+
+        assert output.count('["middle"]') == 30
+        assert '語ごとの省略数: {"common":90}' in output
