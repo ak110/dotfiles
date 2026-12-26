@@ -372,6 +372,11 @@
     max-block-size: 100%;
     overflow-y: auto;
   }
+  /* 通知を読みながら下の入力欄を使うときは、欄にも高さを残す。 pyfltr: allow-comment(判断の理由) */
+  .ui-notice[data-pinned="compact"] { max-block-size: 65%; }
+  .ui-dialog-body:has(> .ui-notice[data-pinned="compact"]:not([hidden])) {
+    scroll-padding-block-end: var(--space-2);
+  }
   /* 2件以上の知らせで、読む領域を塞がない。 pyfltr: allow-comment(判断の理由) */
   .ui-notice[data-pinned]:has(.ui-notice-text + .ui-notice-text) { max-block-size: 30svh; }
   /* 一覧の後から届く通知。一覧の行を動かさないように後ろへ置き、領域の下端に留める。

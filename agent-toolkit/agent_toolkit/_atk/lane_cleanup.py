@@ -697,7 +697,7 @@ def summarize_resources(
             "repo": rec_repo,
             "base_branch": raw.get("base_branch"),
             "remaining_wis": alloc["remaining_wis"] if alloc else [],
-            "delegate_sessions": _lane_records.delegate_sessions(alloc["lane_wis"]) if alloc else [],
+            "delegate_sessions": _lane_records.delegate_agents(alloc["lane_wis"]) if alloc else [],
             "wis_count": len(alloc["lane_wis"]) if alloc is not None else None,
             "processed_count": len(alloc["lane_wis"]) - len(alloc["remaining_wis"]) if alloc is not None else None,
             "integration_phase": phase,

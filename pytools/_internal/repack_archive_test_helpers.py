@@ -4,6 +4,7 @@ import struct
 import sys
 import tarfile
 import zipfile
+import zlib
 
 import PIL.Image
 import pytest
@@ -68,6 +69,21 @@ def _png_bytes(size: tuple[int, int] = (50, 50), color: tuple[int, int, int] = (
     buf = io.BytesIO()
     PIL.Image.new("RGB", size, color=color).save(buf, format="PNG")
     return buf.getvalue()
+
+
+def _cgbi_png_bytes() -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    red_bgra = b"\x00\x00\xff\xff"
+    rows = (b"\x00" + red_bgra * 16) * 16
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"CgBI", bytes.fromhex("50002002"))
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows, wbits=-15))
+        + chunk(b"IEND", b"")
+    )
 
 
 def _png_bytes_with_corrupt_text() -> bytes:

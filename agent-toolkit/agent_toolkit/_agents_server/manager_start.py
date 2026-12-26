@@ -413,7 +413,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                 excluded_resets[candidate] = exc.retain_until
                             if exc.next_action:
                                 candidate_actions[candidate] = exc.next_action
-                            if not quota:
+                            if exc.scope == "candidate" and not quota:
                                 await run_file_operation(
                                     stop_reasons.record,
                                     model_type,

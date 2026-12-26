@@ -25,8 +25,16 @@ _LIST_SECONDS = 60
 
 
 def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: str, *, now: float) -> str:
-    visible: set[str] = set()
-    agents = _part("担当", "atk agents list", lambda: _agents(supervisor_id, visible))
+    visible: set[str] | None = None
+
+    def read_agents() -> Iterable[str]:
+        nonlocal visible
+        listed: set[str] = set()
+        lines = list(_agents(supervisor_id, listed))
+        visible = listed
+        return lines
+
+    agents = _part("担当", "atk agents list", read_agents)
     parts = [
         f"{HEADING}（{display_time.format_display_time(now)}）\n\n"
         "スーパーバイザーが次の記録から抜き出した。この時刻より後の変化は伝言で届くので、判断に足りない値だけを元の記録から読む。",
@@ -60,7 +68,7 @@ def _throughput(directory: pathlib.Path, private_notes: pathlib.Path, now: float
     return [f"- {line}" for line in lines]
 
 
-def _lanes(supervisor_id: str, now: float, visible: set[str]) -> Iterable[str]:
+def _lanes(supervisor_id: str, now: float, visible: set[str] | None) -> Iterable[str]:
     listed = lane_records.list_resources()
     if listed["errors"]:
         raise ValueError(listed["errors"][0])
@@ -72,7 +80,9 @@ def _lanes(supervisor_id: str, now: float, visible: set[str]) -> Iterable[str]:
         yield _lane_line(record, path, callers, now, visible)
 
 
-def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset[str], now: float, visible: set[str]) -> str:
+def _lane_line(
+    record: Mapping[str, Any], path: pathlib.Path, callers: frozenset[str], now: float, visible: set[str] | None
+) -> str:
     lane = str(record.get("lane") or "")
     try:
         allocation = lane_records.allocation(dict(record))
@@ -84,9 +94,9 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
             "unleased": "。所有する会話なし",
             "foreign": "。他のセッションが所有するWIを含む",
         }[state]
-        sessions = lane_records.delegate_sessions(allocation["lane_wis"])
+        sessions = lane_records.delegate_agents(allocation["lane_wis"])
         ownership += "。委譲先: " + ("、".join(sessions) or "なし")
-        if missing := sorted(set(sessions) - visible):
+        if visible is not None and (missing := sorted(set(sessions) - visible)):
             ownership += f"。担当一覧にない{'、'.join(missing)}は`atk agents send-message`で同じセッションを続けられる"
     except Exception as error:  # noqa: BLE001  # 割当を読めない登録も、あることは示す
         wis, ownership = f"読めない（{redact_secrets(str(error))}）", ""

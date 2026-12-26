@@ -437,4 +437,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         default=None,
         help="既存の依存から外すキュー項目。複数回指定可。--depends-onとは併用できない。",
     )
-    _arguments.add_target_repo_arg(set_dependencies, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")
+    _arguments.add_target_repo_arg(
+        set_dependencies, help_extra="作業ツリーの中では、対象のWIがそのリポジトリのものかを確かめる。"
+    )

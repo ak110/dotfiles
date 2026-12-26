@@ -7,6 +7,8 @@ import pathlib
 import subprocess
 import sys
 import threading
+import time
+import types
 import typing
 
 import pytest
@@ -217,7 +219,26 @@ def test_session_readers_close_both_pipes(
         monkeypatch.setenv("FAKE_SESSION_EXIT", "7")
     elif mode == "timeout":
         monkeypatch.setenv("FAKE_SESSION_HOLD_FILE", str(tmp_path / "never-release"))
-        arguments[0:0] = ["--timeout", "3"]
+        arguments[0:0] = ["--timeout", "60"]
+        original_wait = real_popen.wait
+        monotonic = time.monotonic
+        offset = 0.0
+
+        def expire_after_output(process: subprocess.Popen[typing.Any], *args: typing.Any, **kwargs: typing.Any) -> int:
+            nonlocal offset
+            if process in sessions and not offset:
+                log_path = _log_files(engine_env)[0]
+                while not {"[stdout] session stdout line", "[stderr] session stderr line"} <= set(
+                    log_path.read_text(encoding="utf-8").splitlines()
+                ):
+                    assert process.poll() is None
+                    time.sleep(0.01)
+                offset = 60.0
+                raise subprocess.TimeoutExpired(process.args, 0)
+            return original_wait(process, *args, **kwargs)
+
+        monkeypatch.setattr(real_popen, "wait", expire_after_output)
+        monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: monotonic() + offset))
     if expected is None:
         with pytest.raises(KeyboardInterrupt if mode == "interrupt" else RuntimeError):
             _run(arguments, capsys)

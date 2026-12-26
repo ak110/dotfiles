@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from agent_toolkit._agents_server import resume_waits, state, turn_state
@@ -177,3 +179,17 @@ def test_usage_recovery_of_an_unknown_limit_needs_both_windows(
     observed = max(window["observed_at"] for window in usage_observation.latest_windows("claude", "fixture"))
     assert resume_waits.usage_recovered(None, observed - offset) is expected
     assert (resume_waits.usage_observed_at(None) is None) is (weekly is None)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize(
+    ("observed", "resets", "expected"), [(-600, 3600, False), (-10, 3600, True), (-600, -60, True)], ids=["old", "new", "reset"]
+)
+def test_unknown_limit_ignores_session_usage_seen_before_the_wait(monkeypatch, observed, resets, expected) -> None:
+    now = time.time()
+    windows = {
+        "five_hour": {"used_percent": 20.0, "observed_at": now + observed, "resets_at": now + resets},
+        "seven_day": {"used_percent": 50.0, "observed_at": now - 10, "resets_at": now + 86400},
+    }
+    monkeypatch.setattr(resume_waits, "_latest_window", windows.get)
+    assert resume_waits.usage_recovered(None, now - 300) is expected

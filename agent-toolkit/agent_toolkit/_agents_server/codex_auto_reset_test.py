@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex, codex_auto_reset, codex_weekly_reserve, launch_admission
+from agent_toolkit._agents_server import backends, codex, codex_auto_reset, codex_weekly_reserve, launch_admission, turn_state
 from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
@@ -508,3 +508,26 @@ def test_idempotency_key_ignores_jitter_of_the_same_window(jitter):
     assert codex_auto_reset.idempotency_key("known", resets_at + jitter) == key
     assert codex_auto_reset.idempotency_key("known", resets_at + 86400) != key
     assert codex_auto_reset.idempotency_key("other", resets_at) != key
+
+
+@pytest.mark.parametrize(("limit_type", "ended"), [("five_hour", True), ("seven_day", False)])
+@pytest.mark.asyncio
+async def test_child_completion_ends_a_turn_stopped_by_a_limit_without_reset(
+    tmp_path, monkeypatch, limit_type: str, ended: bool
+) -> None:
+    from agent_toolkit._common import codex_usage_limit
+
+    _settings(True)
+    limit_policies.use(monkeypatch, "codex", wait="never")
+    limit = codex_usage_limit.UsageLimitState(int(time.time()) + 3600, limit_type)
+    monkeypatch.setattr(codex_usage_limit, "from_thread", lambda *_a, **_kw: limit)
+    async with harness.environment(tmp_path, monkeypatch) as (_owner, backend, clients):
+        _record(10.0)
+        session = await backend.start("作業", str(tmp_path))
+        error = {"codexErrorInfo": "usageLimitExceeded"}
+        session.hold_result(
+            turn_state.BackgroundWait({"status": "failed", "agent_message": "途中の応答", "error": error}, None)
+        )
+        assert await backend.ended_by_connection(session) is ended
+        session.clear_hold()
+        del clients

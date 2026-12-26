@@ -246,3 +246,15 @@ def test_external_package_that_breaks_under_deferral_is_rejected(
     problems = check_entry_imports._check_deferred_use()
 
     assert (len(problems) == 1 and expected in problems[0]) if expected else not problems
+
+
+def test_missing_script_of_an_entry_with_dependencies_fails_and_the_rest_is_checked(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (_isolate_repo_root / "agent-toolkit/scripts/broken.py").write_text("import no_such_module\n", encoding="utf-8")
+    scripts = ("agent-toolkit/scripts/renamed.py", "agent-toolkit/scripts/broken.py")
+    entry = check_entry_imports._Entry("依存を持つ入口", scripts=scripts, distributions=("pytest",))
+    monkeypatch.setattr(check_entry_imports, "_ENTRIES", (entry,))
+    assert check_entry_imports.main() == 1
+    err = capsys.readouterr().err
+    assert "agent-toolkit/scripts/renamed.py" in err and "no_such_module" in err

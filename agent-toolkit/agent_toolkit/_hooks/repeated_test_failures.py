@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import re
 import shlex
 from typing import TYPE_CHECKING, NamedTuple
@@ -28,6 +29,12 @@ _RESULT_LINE = re.compile(
     re.MULTILINE | re.ASCII,
 )
 _COUNT = re.compile(r"\b(\d+) (failed|passed|errors?)\b", re.ASCII)
+_EDGE = re.compile(
+    r"^(?!.*test result:).*\b\d+ (?:failed|passed|errors?)\b.* in [\d.]+s.*\n?|^\s*Tests\s+\d.*\n?|^\s*\d+ passed \([\d.]+m?s?\)\s*?(?:\n|\Z)"
+    r"|^(?=\s*Finished .*target\(s\) in )|^(?=Running \d+ tests? using )",
+    re.MULTILINE | re.ASCII,
+)
+_RUNNER = re.compile(r"\b(?:pytest|vitest|playwright|test)\b", re.ASCII)
 _TEST_FILE = re.compile(r"[\w.-]*(?:test|spec)[\w.-]*\.(?:py|[cm]?[jt]sx?)\b", re.ASCII)
 _SELECTOR = re.compile(r"\s(?:-k|-t|-g|--grep)[\s=]")
 _EXPANSION = re.compile(r"[*${]")
@@ -110,23 +117,103 @@ def repeated_failures(payload: dict, since: float) -> dict[str, int]:
         commands.add(command)
         if logged is not None:
             read.add(logged.order)
-        failed = {name.strip() for pattern in _FAILED for name in pattern.findall(clean)}
-        # cargoは試験の実行ファイルごとに集計行を出し、速い試験では同じ行が並ぶ。 pyfltr: allow-comment(外部制約)
-        distinct = lines if any("test result:" in line for line in lines) else dict.fromkeys(lines)
-        found = [count for line in distinct for count in _COUNT.findall(line)]
-        size = sum(int(count) for count, _kind in found)
-        for name in failed:
-            counts[name] = counts.get(name, 0) + 1
-            sizes[name] = size
         ran = "" if logged is None else logged.command
-        shown = bool(found) and sum(int(count) for count, kind in found if kind == "failed") <= len(failed)
-        if shown:
+        failed: set[str] = set()
+        for part in _split_runs(ran, clean):
+            size = _total(part.found)
+            for name in part.failed:
+                if name not in failed or name not in counts:
+                    counts[name] = counts.get(name, 0) + 1
+                sizes[name] = size
+            failed |= part.failed
+            if _shows_all_failures(part.found, part.failed):
+                for name in counts.keys() - part.failed:
+                    if part.covers(name, wide=size >= sizes[name]):
+                        del counts[name]
+        found = _tallies(lines)
+        if _shows_all_failures(found, failed):
+            size = _total(found)
             counts = {
                 name: count
                 for name, count in counts.items()
                 if name in failed or not _covers(ran, name, wide=size >= sizes[name])
             }
     return {name: count for name, count in counts.items() if count >= REPEATED}
+
+
+def _tallies(lines: list[str]) -> list[tuple[str, str]]:
+    # cargoは試験の実行ファイルごとに集計行を出し、速い試験では同じ行が並ぶ。 pyfltr: allow-comment(外部制約)
+    distinct = lines if any("test result:" in line for line in lines) else dict.fromkeys(lines)
+    return [count for line in distinct for count in _COUNT.findall(line)]
+
+
+def _total(found: list[tuple[str, str]], *kinds: str) -> int:
+    return sum(int(count) for count, kind in found if not kinds or kind in kinds)
+
+
+def _shows_all_failures(found: list[tuple[str, str]], failed: set[str]) -> bool:
+    return bool(found) and _total(found, "failed") <= len(failed)
+
+
+class _Part(NamedTuple):
+    command: str
+    exact: bool
+    text: str
+    found: list[tuple[str, str]]
+    failed: set[str]
+
+    def covers(self, name: str, *, wide: bool) -> bool:
+        """どの実行がどのファイルを動かしたかを読み分けられないコマンドでは、別のファイルの試験の合格と区別できない。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if _shows_pass(self.text, name):
+            return True
+        files = set(_TEST_FILE.findall(self.command))
+        own = _TEST_FILE.search(name)
+        if files and not (own is not None and own.group() in files and (self.exact or len(files) == 1)):
+            return False
+        return _covers(self.command, name, wide=wide)
+
+
+def _split_runs(command: str, text: str) -> list[_Part]:
+    starts = [0, *(edge.end() for edge in _EDGE.finditer(text)), len(text)]
+    texts: list[str] = []
+    shown: dict[str, int] = {}
+    pending = ""
+    for start, end in itertools.pairwise(starts):
+        pending += text[start:end]
+        lines = _RESULT_LINE.findall(pending)
+        if not _tallies(lines):
+            continue
+        # 所要まで同じ集計行は、同じ実行をもう一度表示したものとして扱う。 pyfltr: allow-comment(判断の理由)
+        summary = "" if "test result:" in pending else "\n".join(lines)
+        if summary and (earlier := shown.setdefault(summary, len(texts))) < len(texts):
+            texts[earlier] += pending
+        else:
+            texts.append(pending)
+        pending = ""
+    if texts:
+        texts[-1] += pending
+    else:
+        texts = [pending]
+    statements = [part for part in _SEPARATOR.split(command.replace("\\\n", " ")) if _RUNNER.search(part)]
+    exact = len(statements) == len(texts)
+    return [
+        _Part(statements[index] if exact else command, exact, part, _tallies(_RESULT_LINE.findall(part)), _failed_names(part))
+        for index, part in enumerate(texts)
+    ]
+
+
+def _failed_names(text: str) -> set[str]:
+    return {name.strip() for pattern in _FAILED for name in pattern.findall(text)}
+
+
+def _shows_pass(text: str, name: str) -> bool:
+    escaped = re.escape(name)
+    return (
+        re.search(rf"^(?:.*\s)?PASSED {escaped}\s*$|^{escaped} PASSED(?!\S)|^test {escaped} \.\.\. ok$", text, re.MULTILINE)
+        is not None
+    )
 
 
 def _only_displays(command: str) -> bool:
@@ -184,11 +271,19 @@ def _runs(payload: dict, since: float) -> Iterator[_Run]:
             continue
         recent.append(entry)
     commands: dict[object, str] = {}
+    recorded: set[object] = set()
     for entry in reversed(recent):
         for call in record_operations.tool_calls(entry):
             commands[call.call_id] = _command(call.decoded_input)
         for result in record_operations.tool_results(entry):
+            recorded.add(result.call_id)
             yield _Run(commands.get(result.call_id), _text(result.output))
+    # Claude Codeは、`PostToolUse`を呼んだ後でその実行の結果を会話の記録へ書く（2.1.358で確認）。
+    # pyfltr: allow-comment(外部制約)
+    if payload.get("tool_use_id") not in {None, *recorded} and isinstance(response := payload.get("tool_response"), dict):
+        file = response.get("file")
+        texts = (response.get("stdout"), response.get("stderr"), file.get("content") if isinstance(file, dict) else None)
+        yield _Run(_command(payload.get("tool_input")), "\n".join(text for text in texts if isinstance(text, str)))
 
 
 def _command(arguments: object) -> str:
