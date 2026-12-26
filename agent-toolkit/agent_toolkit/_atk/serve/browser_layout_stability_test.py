@@ -106,15 +106,42 @@ async def test_measured_box_of_a_hidden_element_is_none(screen_harness: _ScreenH
     assert await measured_box(page.locator("p")) is None
 
 
+async def _settle(page: playwright.async_api.Page, edit: typing.Awaitable[None]) -> None:
+    """検索を始めるまでの待ちは時計を進めて済ませ、始まった取得と描画の終わりは実際に待つ。
+    `page.clock.install()`の後で使う。 pyfltr: allow-comment(判断の理由)
+    """
+    pending: set[playwright.async_api.Request] = set()
+
+    def started(request: playwright.async_api.Request) -> None:
+        if request.resource_type == "fetch":
+            pending.add(request)
+
+    def ended(request: playwright.async_api.Request) -> None:
+        pending.discard(request)
+
+    page.on("request", started)
+    page.on("requestfinished", ended)
+    page.on("requestfailed", ended)
+    try:
+        await edit
+        await page.clock.run_for(_SETTLE_MS)
+        idle = 0
+        while idle < 3:
+            await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+            idle = 0 if pending else idle + 1
+    finally:
+        page.remove_listener("request", started)
+        page.remove_listener("requestfinished", ended)
+        page.remove_listener("requestfailed", ended)
+
+
 async def _assert_typing_keeps_in_place(
     search: playwright.async_api.Locator, fixed: playwright.async_api.Locator, text: str, context: str
 ) -> None:
     before = await element_boxes(fixed)
-    await search.press_sequentially(text, delay=30)
-    await search.page.wait_for_timeout(_SETTLE_MS)
+    await _settle(search.page, search.press_sequentially(text, delay=30))
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の直後")
-    await search.fill("")
-    await search.page.wait_for_timeout(_SETTLE_MS)
+    await _settle(search.page, search.fill(""))
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力を消した後")
 
 
@@ -145,8 +172,7 @@ async def _assert_wi_search_loading_keeps_in_place(
     await page.unroute("**/api/entries?*", hold_entries)
     await playwright.async_api.expect(indicator).to_be_hidden()
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の読み込みの完了後")
-    await search.fill("")
-    await page.wait_for_timeout(_SETTLE_MS)
+    await _settle(page, search.fill(""))
     await playwright.async_api.expect(indicator).to_be_hidden()
 
 
@@ -155,9 +181,10 @@ async def _assert_wi_search_loading_keeps_in_place(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
+    await page.clock.install()
+    await page.goto(screen_harness.base_url + "/")
     for width in _WIDTHS:
         async with _at_viewport(page, width, 900):
-            await page.goto(screen_harness.base_url + "/")
             await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
             controls = page.locator(
                 "#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, .wi-entry-head)"
@@ -188,12 +215,13 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_search_typing_keeps_panes_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    for width in _WIDTHS:
-        async with _at_viewport(page, width, 900):
-            for path, search, item in (
-                ("/wi-processing-lists", "#plans-filter", "#screen-plans .file"),
-                ("/sessions", "#sessions-filter", "#screen-sessions .session-item"),
-            ):
+    await page.clock.install()
+    for path, search, item in (
+        ("/wi-processing-lists", "#plans-filter", "#screen-plans .file"),
+        ("/sessions", "#sessions-filter", "#screen-sessions .session-item"),
+    ):
+        for width in _WIDTHS:
+            async with _at_viewport(page, width, 900):
                 await page.goto(screen_harness.base_url + path)
                 await page.locator(item).first.wait_for(state="visible")
                 fixed = page.locator(f"{search}, .app-header, main h2:not(.visually-hidden)")

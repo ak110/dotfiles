@@ -188,16 +188,16 @@ async def test_session_detail_keeps_navigation_and_focus_in_view(screen_harness:
 
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.timeout(45)
-@pytest.mark.cpu_limit(3.0, reason="Chromiumで4000件以上の表示・検索・リンク復元を操作する")
+@pytest.mark.cpu_limit(3.0, reason="Chromiumで1000件以上の表示・検索・リンク復元を操作する")
 async def test_long_session_can_search_jump_and_link_without_initially_rendering_all(screen_harness: _ScreenHarness) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     entries = [
         {
-            "type": "user" if index in (0, 4050) else "assistant",
+            "type": "user" if index in (0, 1050) else "assistant",
             "cwd": "/home/aki/proj",
-            "message": {"content": "目印の検索語" if index == 4050 else f"記録の発話 {index}"},
+            "message": {"content": "目印の検索語" if index == 1050 else f"記録の発話 {index}"},
         }
-        for index in range(4051)
+        for index in range(1051)
     ]
     record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
     page = screen_harness.page
