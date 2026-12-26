@@ -1,3 +1,4 @@
+import datetime
 import io
 import json
 import os
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import hook
+from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import auto_sweep, finished_sessions
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import antigravity, host, notice, notice_render, rules_context, stop, transcript_scan, work_contract
@@ -125,6 +127,8 @@ def test_session_start_leaves_expired_states_to_one_daily_worker(
     manual = _aged_state("manual", days=2)
 
     assert _run(_payload(tmp_path), "SessionStart", capsys) == {}
+    assert calls == ["worker"]
+    managed_temp.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True)
     assert calls == ["worker"]
     assert stale.exists()
 
