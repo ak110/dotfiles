@@ -13,6 +13,8 @@ import pytest
 from agent_toolkit._atk import worktree_content  # noqa: E402
 from agent_toolkit._atk import worktree_stash as stash  # noqa: E402
 from agent_toolkit._common import file_lock as _file_lock  # noqa: E402
+from agent_toolkit._common import process_tree
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 
 _SCRIPT = pathlib.Path(stash.__file__).resolve().parents[1] / "atk.py"
@@ -423,3 +425,32 @@ def test_drop_partial_failure_can_retry_without_losing_protection(
     _assert_restored(first, ref, "linked")
     assert git_repository.run_git(repo, "rev-parse", "refs/stash").stdout.strip() == existing
     assert git_repository.run_git(repo, "show", "stash@{0}^3:existing.txt").stdout == "existing\n"
+
+
+@pytest.mark.parametrize(("operation", "timed_out"), [("save", "show-ref"), ("drop", "update-ref")])
+def test_git_timeout_is_not_reported_as_lock_failure(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    operation: str,
+    timed_out: str,
+) -> None:
+    repo = _make_repository(tmp_path)
+    _make_changes(repo, "kept")
+    if operation == "drop":
+        assert stash.save("kept", cwd=repo, clear=False) == 0
+        capsys.readouterr()
+    launch = git_command._launch
+
+    def stalled(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[bytes]:
+        if timed_out in command:
+            raise process_tree.CommandTimeoutError(command, 30)
+        return launch(command, **kwargs)
+
+    monkeypatch.setattr(git_command, "_launch", stalled)
+    result = stash.save("kept", cwd=repo) if operation == "save" else stash.drop("refs/worktree/kept", cwd=repo)
+
+    error = capsys.readouterr().err
+    assert result == 1
+    assert "gitが時間上限の30秒に達した" in error and "ロック" not in error
+    assert (repo / "untracked.txt").read_text(encoding="utf-8") == "kept-untracked\n"

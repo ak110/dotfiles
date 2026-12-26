@@ -435,6 +435,12 @@ class ProcessCancelled(Exception):
     pass
 
 
+class CommandTimeoutError(subprocess.TimeoutExpired, OSError):
+    """`TimeoutError`は継がない。待つ側の`except TimeoutError`が、自分の待ち時間の期限切れと取り違えるためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+
 _CANCELLED: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("process_tree_cancelled", default=None)
 
 
@@ -650,9 +656,12 @@ def run_with_timeout(
             except subprocess.TimeoutExpired:
                 stdout = stderr = None
             encoding = kwargs.get("encoding") or "utf-8"
-            error.output = stdout.encode(encoding, "replace") if isinstance(stdout, str) else stdout
-            error.stderr = stderr.encode(encoding, "replace") if isinstance(stderr, str) else stderr
-            raise
+            raise CommandTimeoutError(
+                error.cmd,
+                error.timeout,
+                output=stdout.encode(encoding, "replace") if isinstance(stdout, str) else stdout,
+                stderr=stderr.encode(encoding, "replace") if isinstance(stderr, str) else stderr,
+            ) from None
     returncode = process.returncode
     assert returncode is not None
     if check and returncode:

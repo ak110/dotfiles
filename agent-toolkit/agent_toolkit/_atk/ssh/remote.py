@@ -15,6 +15,7 @@ import typing
 
 from agent_toolkit._common import network_failures, windows_job
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.process_tree import CommandTimeoutError
 
 _LOG = logging.getLogger(__name__)
 
@@ -201,7 +202,7 @@ async def run_ssh(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except TimeoutError:
         await _terminate(proc)
-        raise subprocess.TimeoutExpired(cmd, timeout) from None
+        raise CommandTimeoutError(cmd, timeout) from None
     except asyncio.CancelledError:
         await _terminate(proc)
         raise
@@ -258,7 +259,7 @@ SESSIONS_BOOTSTRAP = remote_bootstrap("atk_serve_sessions_remote_helper.py")
 def _time_left(deadline: float, command: list[str]) -> float:
     remaining = deadline - asyncio.get_running_loop().time()
     if remaining <= 0:
-        raise subprocess.TimeoutExpired(command, 0)
+        raise CommandTimeoutError(command, 0)
     return remaining
 
 
@@ -440,7 +441,7 @@ async def _launch(
                 if returncode == _SSH_CONNECTION_FAILED:
                     raise failure
     except subprocess.TimeoutExpired as error:
-        raise subprocess.TimeoutExpired(error.cmd, timeout) from None
+        raise CommandTimeoutError(error.cmd, timeout) from None
     assert failure is not None
     raise failure
 
@@ -469,7 +470,7 @@ async def run_remote_helper(
         )
         _, stdout = await _launch(host, options, ["-c", f'"{code}"', op, *args], timeout=remaining, request=request)
     except subprocess.TimeoutExpired as error:
-        raise subprocess.TimeoutExpired(error.cmd, timeout) from None
+        raise CommandTimeoutError(error.cmd, timeout) from None
     return stdout.decode("utf-8")
 
 

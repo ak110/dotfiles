@@ -6,6 +6,7 @@ import datetime
 import json
 import pathlib
 import shlex
+import subprocess
 import typing
 
 from agent_toolkit._atk import config_repositories, config_settings, prepare_outputs
@@ -247,6 +248,8 @@ def _integration_input(args: argparse.Namespace) -> tuple[pathlib.Path, str] | N
         branch = ref.removeprefix("refs/heads/")
         if ref == branch or _lane_records.worktrees(worktree).get(str(worktree)) != branch:
             raise ValueError(Check.DATA.explain("登録とチェックアウトが一致しない"))
+    except subprocess.TimeoutExpired:
+        raise
     except (OSError, ValueError) as exc:
         raise ValueError(
             Check.MISTAKE.explain(
