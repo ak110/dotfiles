@@ -389,8 +389,8 @@ def _judge(
         plan = _plan(request, record, tree, head)
     branch, ref, report, texts, checks = _prepare(plan, request, record, tree, head, notes)
     if plan.finished:
-        _require_mergeable(tree, record["base_branch"], published, head)
-        _precheck(tree, published, head)
+        for check in _branch_checks(record, tree, published, head):
+            check()
     _require_continuable(record, plan.rows, callers)
     # 更新の前のバージョンが残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
     completed = tuple(resumed.get("completed", [])) if resumed is not None else ()
@@ -492,6 +492,15 @@ def _prepare(
     return branch, ref, report, texts, checks
 
 
+def _branch_checks(
+    record: dict[str, typing.Any], tree: pathlib.Path, published: str, head: str
+) -> tuple[typing.Callable[[], None], ...]:
+    return (
+        lambda: _require_mergeable(tree, record["base_branch"], published, head),
+        lambda: _precheck(tree, published, head),
+    )
+
+
 def _judge_next(
     request: Request,
     record: dict[str, typing.Any],
@@ -511,32 +520,32 @@ def _judge_next(
     published = request.base
     if lane_records.is_ancestor(tree, previous["head"], head):
         request = dataclasses.replace(request, base=previous["head"])
-    plan: Plan | None = None
+    plans: list[Plan] = []
     problems: list[ValueError] = []
 
+    def attempt(*checks: typing.Callable[[], None]) -> None:
+        for check in checks:
+            try:
+                check()
+            except ValueError as error:
+                problems.append(error)
+
     def decide() -> None:
-        nonlocal plan
         plan = _plan(request, record, tree, head, handed, (published,))
+        plans.append(plan)
         _prepare(plan, request, record, tree, head, locations.private_notes_root())
         _require_continuable(record, plan.rows, callers)
 
     own = {**record, "wis": [wi for wi in record.get("wis", []) if wi not in handed]}
-    for check in (
-        lambda: lane_records.require_integrable_leases(own, callers),
-        decide,
-        lambda: _require_mergeable(tree, record["base_branch"], published, head),
-        lambda: _precheck(tree, published, head),
-    ):
-        try:
-            check()
-        except ValueError as error:
-            problems.append(error)
+    attempt(lambda: lane_records.require_integrable_leases(own, callers), decide)
+    if not plans or plans[0].finished:
+        attempt(*_branch_checks(record, tree, published, head))
     if problems:
         raise ActionableError(
             "\n".join(map(str, [*problems, waiting])),
             next_action="。".join(dict.fromkeys([*map(for_error, problems), waiting.next_action])),
         )
-    return _Judged(plan, waiting=waiting)
+    return _Judged(plans[0], waiting=waiting)
 
 
 def _require_continuable(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:

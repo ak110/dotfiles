@@ -22,21 +22,19 @@ def test_public_stdio_startup_checks_protocol_and_closes_owned_process(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, behavior: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     server = _probe_server(tmp_path, behavior)
-    monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 0.5)
+    ready = tmp_path / "startup.ready"
     tasks: list[asyncio.Task[None]] = []
     fail_after = anyio.fail_after
 
     async def arm(scope: anyio.CancelScope) -> None:
-        ready = tmp_path / ("startup.ready" if behavior == "timeout" else "process.ready")
-        while not ready.exists():
+        while not ready.exists() and anyio.current_time() < scope.deadline:
             await asyncio.sleep(0.01)
-        scope.deadline = anyio.current_time() + (0.05 if behavior == "timeout" else 0.5)
+        scope.deadline = anyio.current_time()
 
     @contextlib.contextmanager
     def after_ready(delay, **kwargs):
-        controlled = delay == 0.5
-        with fail_after(30 if controlled else delay, **kwargs) as scope:
-            if controlled:
+        with fail_after(delay, **kwargs) as scope:
+            if behavior == "timeout" and delay == _warmup._STARTUP_TIMEOUT:
                 tasks.append(asyncio.create_task(arm(scope)))
             yield scope
 
@@ -52,6 +50,7 @@ def test_public_stdio_startup_checks_protocol_and_closes_owned_process(
 
     outcome = asyncio.run(check())
     assert outcome.ok is (behavior == "ready")
+    assert ready.exists() is (behavior == "timeout")
     if behavior != "ready":
         assert "MCP起動確認に失敗" in outcome.message
         assert str(server) in outcome.message
@@ -64,7 +63,6 @@ def _probe_server(tmp_path: pathlib.Path, behavior: str) -> pathlib.Path:
     server = tmp_path / "server.py"
     server.write_text(
         "import json, pathlib, sys, time\n"
-        f"pathlib.Path({str(tmp_path / 'process.ready')!r}).touch()\n"
         f"behavior = {behavior!r}\n"
         "for line in sys.stdin:\n"
         "    message = json.loads(line)\n"

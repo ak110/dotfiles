@@ -5,6 +5,11 @@
 import json
 import pathlib
 import re
+import subprocess
+import time
+from typing import Any
+
+import pytest
 
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common.session_state import state_path
@@ -26,6 +31,17 @@ _RESOURCE_PREFIX_PATTERN = re.compile(
     rf".*?\n</{_AUTO}>\n\n(?P<delivery>.*)\Z",
     re.DOTALL,
 )
+
+
+def start_timeout_when_ready(monkeypatch: pytest.MonkeyPatch, ready: pathlib.Path) -> None:
+    communicate = subprocess.Popen.communicate
+
+    def wait_ready(process: subprocess.Popen[Any], input: Any = None, timeout: float | None = None) -> tuple[Any, Any]:  # noqa: A002  # 標準の引数名とそろえる
+        while not ready.exists() and process.poll() is None:
+            time.sleep(0.01)
+        return communicate(process, input, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", wait_ready)
 
 
 def read_published(path: pathlib.Path) -> str | None:

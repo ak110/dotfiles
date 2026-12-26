@@ -9,7 +9,7 @@ from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.wi import add, layout, notices
 from agent_toolkit._atk.wi.constants import NOTICE_ACTION, QUESTION_TYPE_REPORT, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
-from agent_toolkit._common import plugin_manifest, private_notes, session_review
+from agent_toolkit._common import plugin_manifest, private_notes, process_tree, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import for_error
 
@@ -34,7 +34,7 @@ def confirm_current_account() -> bool:
         connection = subscription_connection()
         if not claude_usage_refresh.claude_account_matches(connection, None):
             claude_usage_refresh.refresh_claude(connection, None)
-    except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, StopIteration, subprocess.SubprocessError, process_tree.ReclaimError) as error:
         warn_reset_unavailable(error)
         return False
     end_skips()

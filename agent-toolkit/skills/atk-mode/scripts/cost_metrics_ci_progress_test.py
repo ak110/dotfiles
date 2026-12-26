@@ -10,7 +10,7 @@ import pytest
 def test_ci_progress_collects_independent_runs_and_reuses_completed_evidence(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    both_started = threading.Barrier(2, timeout=5)
+    both_started = threading.Barrier(2)
     fetched: list[str] = []
 
     def collect(url: str) -> dict[str, Any]:

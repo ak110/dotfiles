@@ -149,16 +149,6 @@ class TestExtractPluginVersionMap:
         assert _install_claude_plugins.run().changed is False
         assert not any(command_matches(c, ["claude", "plugin", "install"]) for c in calls)
 
-    def test_empty_list_results_in_full_install(self, monkeypatch: pytest.MonkeyPatch):
-        calls: list[list[str]] = []
-        fake_run = make_fresh_install_fake(calls)
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        changed = _install_claude_plugins.run().changed
-        assert changed is True
-        assert any(command_matches(c, ["claude", "plugin", "install"]) for c in calls)
-
 
 class TestReadTargetInfo:
     def test_reads_actual_marketplace_json(

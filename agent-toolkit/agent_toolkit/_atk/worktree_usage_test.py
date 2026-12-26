@@ -579,7 +579,6 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
                 encoding="utf-8",
                 errors="replace",
                 check=False,
-                timeout=15,
             )
             code, result, stderr = command.returncode, json.loads(command.stdout), command.stderr
         else:

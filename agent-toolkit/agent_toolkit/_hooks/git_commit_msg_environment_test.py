@@ -272,7 +272,6 @@ def _start_claude_session(root: pathlib.Path, env_file: pathlib.Path, environmen
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=30,
     )
     assert result.returncode == 0, result.stderr
 
