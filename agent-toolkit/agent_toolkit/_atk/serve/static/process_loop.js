@@ -64,6 +64,7 @@ function showPlaces(places, host, switched) {
   if (key === announcedKey && !switched) return;
   announcedKey = key;
   const shown = places.find(place => place.host === host) ?? null;
+  placeSelect.toggleAttribute("data-silent", shown !== null && !shown.answered);
   announcePlace(shown && {host, address: shown.place, name: view.names.get(host) ?? null, label: placeName(shown)});
 }
 

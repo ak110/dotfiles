@@ -27,6 +27,7 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
 from agent_toolkit._testing.message_box_support import FakeBox
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -353,7 +354,10 @@ async def test_status_changes_keep_the_tabs_in_place_and_show_the_whole_text(
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     changes: dict[str, typing.Any] = {}
-    places = [{"host": f"host-{index}", "place": f"aki@host-{index}", "name": f"aki@host-{index}"} for index in range(count)]
+    places = [
+        {"host": f"host-{index}", "place": f"aki@host-{index}", "name": f"aki@host-{index}", "answered": True}
+        for index in range(count)
+    ]
     drain = {"workers": 3, "waiting": [f"レーンlane-0{index}の仕上げとレビューの受領" for index in range(5)]}
 
     async def status(route: playwright.async_api.Route) -> None:
@@ -455,6 +459,11 @@ async def test_a_silent_place_is_named_and_does_not_cover_the_confirmation(
         return {"status": {**status, "publishes": drain.published_here()}}
 
     monkeypatch.setattr(process_loop_remote, "read", read)
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return RunningPlace("euryale", "user@euryale"), RunningPlace("stheno", "user@stheno", answered=False)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     expect = playwright.async_api.expect
     advice = "stheno.*電源とSSHの接続を確かめてください。"
 
@@ -475,6 +484,16 @@ async def test_a_silent_place_is_named_and_does_not_cover_the_confirmation(
         await expect(banner).to_contain_text(re.compile(advice))
         await expect(banner).not_to_contain_text("atk serve")
         await shot(page, "log-1280")
+        await page.set_viewport_size({"width": 320, "height": 640})
+        choice = await measure(
+            page.get_by_role("combobox", name="表示する場所"),
+            """select => { const free = select.cloneNode(true); free.removeAttribute("id");
+              free.style.cssText = "position: absolute; inline-size: max-content"; document.body.append(free);
+              const needed = free.getBoundingClientRect().width; free.remove();
+              return {needed, shown: select.getBoundingClientRect().width}; }""",
+        )
+        assert choice["shown"] >= choice["needed"] - 1, "応答しないことを示す文字が選択欄で切れた"
+        await page.set_viewport_size({"width": 1280, "height": 800})
         await page.unroute(silent_log)
         await banner.get_by_role("button", name="再取得").click()
         await expect(transcript.locator(".event").last).to_contain_text(hosts["stheno"][1][-1])
