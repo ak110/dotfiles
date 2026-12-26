@@ -418,9 +418,13 @@ def _names_only_screen_tests(config: pytest.Config) -> bool:
         path = config.invocation_params.dir / arg.partition("::")[0]
         if not path.is_file() or path.suffix != ".py":
             return False
+        try:
+            tree = ast.parse(path.read_bytes())
+        except SyntaxError, ValueError:
+            return False
         marks = [
             ast.unparse(node.value)
-            for node in ast.parse(path.read_bytes()).body
+            for node in tree.body
             if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "pytestmark"
         ]
         if not any("pytest.mark.browser" in value for value in marks):
