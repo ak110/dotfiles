@@ -119,7 +119,7 @@ def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, runn
     out = capsys.readouterr().out
     (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
-    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    monkeypatch.setattr(cli.release_items, "collect", lambda _: None)
     parser = argparse.ArgumentParser()
     cli.build_judgment_parser(parser)
     body = tmp_path / "report.md"

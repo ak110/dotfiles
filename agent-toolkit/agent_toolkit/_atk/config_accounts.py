@@ -106,15 +106,16 @@ def migrate_host_account_settings() -> list[str]:
     def merge(table: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
         moved.clear()
         table = {account: dict(row) for account, row in table.items()}
-        for key, value in [*local.items(), *shared.items()]:
-            engine = _config_settings.ACCOUNT_SETTING_ENGINE[key]
-            current = cast(str, accounts[engine])
-            targets = [current] if key in local else sorted({current} | {a for a in table if a.startswith(f"{engine}:")})
-            for account in targets:
-                row = table.setdefault(account, {})
-                if key not in row:
-                    row[key] = value
-                    moved.append(f"{key}={value} → {account}")
+        for source in (local, shared):
+            for key, value in source.items():
+                engine = _config_settings.ACCOUNT_SETTING_ENGINE[key]
+                current = cast(str, accounts[engine])
+                targets = [current] if source is local else sorted({current} | {a for a in table if a.startswith(f"{engine}:")})
+                for account in targets:
+                    row = table.setdefault(account, {})
+                    if key not in row:
+                        row[key] = value
+                        moved.append(f"{key}={value} → {account}")
         return table
 
     def normalized(table: dict[str, dict[str, str]]) -> str:

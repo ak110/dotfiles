@@ -33,6 +33,14 @@ def active(directory: pathlib.Path) -> list[str]:
     return [name for name, row in read(directory).items() if _in_progress(row)]
 
 
+def open_records(directory: pathlib.Path) -> list[pathlib.Path]:
+    return [
+        pathlib.Path(row["launch"]["record"] if "since" in row else row["record"])
+        for row in read(directory).values()
+        if _in_progress(row)
+    ]
+
+
 def _in_progress(row: dict[str, Any]) -> bool:
     return "session" in row or "since" in row
 

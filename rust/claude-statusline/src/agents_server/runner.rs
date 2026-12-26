@@ -13,7 +13,9 @@ const QUERY: &str = "
 SELECT id, parent_id, owner_writer, row,
   state IN ('starting', 'active') OR EXISTS(SELECT 1 FROM messages
     WHERE agent_id = agents.id AND kind IN ('send', 'replace') AND consumed_at IS NULL),
-  EXISTS(SELECT 1 FROM messages WHERE agent_id = agents.id AND kind = 'result' AND consumed_at IS NULL)
+  EXISTS(SELECT 1 FROM messages WHERE agent_id = agents.id AND kind = 'result' AND consumed_at IS NULL),
+  state = 'done' AND EXISTS(SELECT 1 FROM messages
+    WHERE agent_id = agents.id AND kind = 'replace' AND consumed_at IS NULL)
 FROM agents WHERE owner_root = ?1 AND state <> 'closed'";
 
 pub(super) fn append(base: &Path, root_session_id: &str, files: &mut Vec<StateFile>) {
@@ -50,7 +52,9 @@ fn read(path: &Path, root_session_id: &str) -> rusqlite::Result<Vec<StateFile>> 
         let Ok(mut value) = serde_json::from_str::<Value>(&raw) else {
             continue;
         };
-        if working && value["status"] != "starting" {
+        if row.get::<_, bool>(6)? {
+            value["status"] = Value::from("starting");
+        } else if working && value["status"] != "starting" {
             value["status"] = Value::from("running");
         }
         let Some(session) = parse_session(&value) else {

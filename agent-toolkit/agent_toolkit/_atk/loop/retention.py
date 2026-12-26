@@ -35,7 +35,9 @@ def sweep(
     supervisor = loop / "supervisor"
     for name in SUPERVISOR_EXPIRING:
         removed += _expire_files(supervisor / name, cutoff, kept, report)
-    for directory in supervisor.glob("release-*"):
+    for directory in _children(supervisor):
+        if not directory.name.startswith(("release-", "merge-queue-")) or not directory.is_dir():
+            continue
         if _key(directory) not in kept and _latest_mtime(directory) < cutoff and _remove(directory, report):
             removed.append(directory)
     publications = loop / "publications"

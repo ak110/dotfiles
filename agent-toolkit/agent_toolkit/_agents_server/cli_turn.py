@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -45,7 +46,7 @@ from agent_toolkit._common import (
     runtime_environment,
     stream_lines,
 )
-from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, diagnostic_head
+from agent_toolkit._common.diagnostic_redaction import RETAINED_BYTES, DiagnosticTail, diagnostic_excerpt
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.cli-turn")
@@ -102,7 +103,7 @@ class CliTurnManager:
     def event_session_id(payload: dict[str, Any]) -> str | None:
         raise NotImplementedError
 
-    async def process_event(self, session: SessionState, payload: dict[str, Any]) -> bool:
+    async def process_event(self, session: SessionState, payload: dict[str, Any], *, stderr: str = "") -> bool:
         raise NotImplementedError
 
     async def events(
@@ -120,9 +121,6 @@ class CliTurnManager:
         async for line in stream_lines.iter_lines(process.stdout):
             if (payload := decode_event(line)) is not None:
                 yield payload
-
-    def format_turn_prompt(self, launch_kind: LaunchKind, prompt: str) -> str:
-        return f"{self.system_prompt(launch_kind)}\n\n{prompt}"
 
     def finish_process(self, session: SessionState, returncode: int | None, stderr: str, finalized: bool) -> None:
         del session, returncode
@@ -352,7 +350,7 @@ class CliTurnManager:
         initialized: asyncio.Future[SessionState] = loop.create_future()
         task: asyncio.Task[Any] = asyncio.create_task(
             self._run(
-                self.format_turn_prompt(launch_kind, prompt),
+                prompt,
                 cwd,
                 model,
                 effort,
@@ -418,11 +416,18 @@ class CliTurnManager:
         process: asyncio.subprocess.Process | None = None
         continued = session
         stderr_text = ""
+        stderr_task = None
         finalized = False
         input_recorded = False
         root_session_id = self._root_session_id
         try:
             async with contextlib.AsyncExitStack() as resources:
+                digest = None
+                if self.PROMPT_STDIN:
+                    system = await run_file_operation(self.system_prompt, launch_kind)
+                    digest = hashlib.sha256(system.encode()).digest()
+                    if session is None or session.cli_prompt_digest != digest:
+                        prompt = f"{system}\n\n{prompt}"
                 environment = _child_env(root_session_id, session.prompt if session is not None else prompt)
                 writer_session_id = None
                 if root_session_id is not None:
@@ -456,6 +461,8 @@ class CliTurnManager:
                     )
                 except OSError as exc:
                     raise self._not_created(f"failed to start {self.NAME} ({command[0]}): {exc}") from exc
+                stderr_task = asyncio.create_task(_read_stderr(process, connection.key if connection else None))
+                resources.push_async_callback(_stop_reader, stderr_task)
                 resources.push_async_callback(_terminate, process)
                 if self.PROMPT_STDIN:
                     _send_prompt(process, prompt)
@@ -468,6 +475,7 @@ class CliTurnManager:
                         initialized.set_result(session)
                 events = self.events(process, cwd, prompt, model, effort, conversation_id, launch_kind)
                 resources.push_async_callback(events.aclose)
+                acp_result = None
                 async for payload in events:
                     if connection and (identifier := self.event_session_id(payload)):
                         await run_file_operation(connection.bind, identifier)
@@ -504,6 +512,7 @@ class CliTurnManager:
                             initialized.set_result(session)
                     if session is not None:
                         if self.RECORD_INPUT and not input_recorded:
+                            session.cli_prompt_digest = digest
                             await run_file_operation(
                                 self._append_event,
                                 session.session_id,
@@ -519,13 +528,21 @@ class CliTurnManager:
                                 },
                             )
                             input_recorded = True
+                        if self.PROMPT_STDIN:
+                            await self.process_event(session, payload)
                         event = {"timestamp": local_now(), **payload} if self.INTERACTIVE_STDIO else payload
                         await run_file_operation(self._append_event, session.session_id, event)
-                        finalized = await self.process_event(session, payload) or finalized
-                stderr_text = await _read_stderr(process)
+                        if self.INTERACTIVE_STDIO:
+                            if isinstance(payload.get("result"), dict):
+                                acp_result = payload
+                            else:
+                                await self.process_event(session, payload)
                 await process.wait()
-                if connection:
-                    stderr_text = stderr_text.replace(connection.key, "[REDACTED]")
+                if not stderr_task.done() and not (await asyncio.wait([stderr_task], timeout=1))[0]:
+                    await process_tree.close_pipes(process)
+                stderr_text = await stderr_task
+                if acp_result is not None and session is not None:
+                    finalized = await self.process_event(session, acp_result, stderr=stderr_text)
                 if session is None:
                     raise self._not_created(f"{self.NAME} ended before the init event: stderr={stderr_text}")
                 self.finish_process(session, process.returncode, stderr_text, finalized)
@@ -533,7 +550,16 @@ class CliTurnManager:
         except asyncio.CancelledError:
             raise
         except BaseException as exc:  # noqa: BLE001  # ターン境界。失敗を起動結果かセッションへ記録する
+            if (
+                stderr_task is not None
+                and stderr_task.done()
+                and not stderr_task.cancelled()
+                and stderr_task.exception() is None
+            ):
+                stderr_text = stderr_task.result()
             if not initialized.done() and (session is None or session is continued):
+                if stderr_text and type(exc) is session_errors.DelegateBackendError and stderr_text not in str(exc):
+                    exc.args = (f"{exc}: stderr={stderr_text}",)
                 initialized.set_exception(exc)
             elif session is not None:
                 if not finalized:
@@ -697,15 +723,26 @@ def _send_prompt(process: asyncio.subprocess.Process, prompt: str) -> None:
     process.stdin.close()
 
 
-async def _read_stderr(process: asyncio.subprocess.Process) -> str:
+async def _read_stderr(process: asyncio.subprocess.Process, key: str | None) -> str:
     if process.stderr is None:
         return ""
-    with contextlib.suppress(Exception):
-        read_limit = _STDERR_LIMIT_CHARS * 2
-        data = await process.stderr.read(read_limit)
-        reached = len(data) >= read_limit and not process.stderr.at_eof()
-        return diagnostic_head(data, limit_bytes=_STDERR_LIMIT_CHARS, reached_read_limit=reached)
-    return ""
+    tail = DiagnosticTail(_STDERR_LIMIT_CHARS)
+    try:
+        while chunk := await process.stderr.read(65536):
+            tail.feed(chunk)
+    except OSError as error:
+        _LOG.warning("標準エラーを最後まで読めません: %s", error)
+    excerpt = await asyncio.to_thread(tail.excerpt)
+    if excerpt.source_bytes > RETAINED_BYTES:
+        return "標準エラーが8MiBを超えたため秘匿に必要な文脈を保てません。CLIのログ出力を減らして再実行してください。"
+    text = excerpt.text.strip()
+    return text.replace(key, "[REDACTED]") if key else text
+
+
+async def _stop_reader(task: asyncio.Task[str]) -> None:
+    if not task.done() and not (await asyncio.wait([task], timeout=_STOP_TIMEOUT))[0]:
+        task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
 
 
 async def _terminate(process: asyncio.subprocess.Process) -> None:

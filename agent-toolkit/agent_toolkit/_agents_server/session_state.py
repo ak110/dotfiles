@@ -36,6 +36,7 @@ class SessionState:
     claude_api_env_file: str | None = None
     claude_credit_source: api_credits.CreditSource | None = dataclasses.field(default=None, repr=False)
     gemini_connection: str | None = None
+    cli_prompt_digest: bytes | None = None
     claude_connection: str | None = None
     confirmed_connection: str | None = None
     claude_role: str | None = None

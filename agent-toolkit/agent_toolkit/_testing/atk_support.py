@@ -119,8 +119,8 @@ def _setup_notes(tmp_path: pathlib.Path, *, legacy_layout: bool = False) -> path
 
 
 def _mark_fetched(notes: pathlib.Path, *, seconds_ago: float = 0) -> None:
-    fetch_head = notes / ".git" / "FETCH_HEAD"
-    fetch_head.parent.mkdir(exist_ok=True)
+    fetch_head = _wi_sync.sync_path(notes).with_suffix(".received")
+    fetch_head.parent.mkdir(parents=True, exist_ok=True)
     fetch_head.touch()
     fetched = time.time() - seconds_ago
     os.utime(fetch_head, (fetched, fetched))
