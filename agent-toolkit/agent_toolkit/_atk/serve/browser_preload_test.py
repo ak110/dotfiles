@@ -49,8 +49,8 @@ async def test_initial_read_uses_preloaded_or_inflight_local_sample(
             obtained.set()
         return result
 
-    def listing(all_sessions):
-        if screen == "agents" and not all_sessions:
+    def listing():
+        if screen == "agents":
             hold()
             obtained.set()
         return [{"id": "fake", "status": "稼働中", "engine": "claude", "children": []}]

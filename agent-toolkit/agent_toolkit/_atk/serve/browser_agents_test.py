@@ -255,7 +255,7 @@ async def test_agent_launch_reason_is_not_listed(
     app = _browser_app(tmp_path, plans, agent_listing=atk.serve_agent_listing)
     async with _serve(app, browser) as (_context, page, port):
         await page.set_viewport_size({"width": 320, "height": 650})
-        async with page.expect_response(re.compile(r"/api/agents/list\?")) as response:
+        async with page.expect_response("**/api/agents/list") as response:
             await page.goto(f"http://127.0.0.1:{port}/agents")
         listing = await (await response.value).json()
         children = listing["roots"][0]["children"]
