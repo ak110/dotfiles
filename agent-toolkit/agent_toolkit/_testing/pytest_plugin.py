@@ -63,6 +63,7 @@ from agent_toolkit._testing import (
     session_evidence_support,
     timeout_delivery,
     worker_budget,
+    worker_order,
     xdist_stop,
 )
 from agent_toolkit._testing import git_repository as _git_repository
@@ -516,6 +517,8 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(pytest_timeout_floor, "dotfiles-timeout-floor")
     if not config.pluginmanager.is_registered(file_shards):
         config.pluginmanager.register(file_shards, "dotfiles-file-shards")
+    if not config.pluginmanager.is_registered(worker_order):
+        config.pluginmanager.register(worker_order, "dotfiles-worker-order")
     file_shards.configure(config, pathlib.Path(__file__).with_name("test_file_seconds.json"))
     os.environ.setdefault(plugin_environment.RUNTIME_DATA_ENV, str(plugin_environment.runtime_data(os.environ)))
     os.environ.setdefault(sweep.MIN_FREE_RATIO_ENV, "0")
