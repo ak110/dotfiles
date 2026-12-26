@@ -5,9 +5,10 @@ import re
 lazy import subprocess
 lazy from collections.abc import Iterable, Sequence
 
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import git_invocation, shell_cwd
-lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
+lazy from agent_toolkit._common.bash_invocations import is_unknown_word
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._git import command as git_command
@@ -21,7 +22,6 @@ lazy from agent_toolkit._hooks.notice_text import GIT_STASH_SHARED
 lazy from agent_toolkit._hooks.pretooluse.file_reads import read_regular_text
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 
-_GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
 _GLOBAL_OPTIONS_LOCATING_REPOSITORY: frozenset[str] = frozenset({"-C", "--git-dir", "--work-tree"})
 
 
@@ -51,7 +51,7 @@ _STASH_LONG_OPTIONS_WITH_VALUE = frozenset({"--message", "--pathspec-from-file"}
 def _git_global_help(tokens: Sequence[str]) -> bool:
     options = iter(tokens)
     for token in options:
-        if token in _GLOBAL_OPTIONS_WITH_VALUE:
+        if token in GLOBAL_OPTIONS_WITH_VALUE:
             next(options, None)
         elif token in _GIT_HELP_OPTIONS or token == "--version":
             return True
@@ -138,60 +138,6 @@ git_commit_options = git_invocation.git_commit_options
 def is_new_commit_message(arguments: Sequence[str]) -> bool:
     names = {name for name, _ in git_commit_options(arguments)}
     return not (names & {"--fixup", "--squash", "-C", "--reuse-message"} or {"--amend", "--no-edit"} <= names)
-
-
-_UNCHANGING_COMMIT_OPTIONS = frozenset(
-    {
-        "-m",
-        "--message",
-        "-F",
-        "--file",
-        "-q",
-        "--quiet",
-        "-a",
-        "--all",
-        "--allow-empty",
-        "-n",
-        "--no-verify",
-    }
-)
-
-
-def commit_input_unchanged_by_options(command: str) -> bool:
-    commits = [
-        parsed[1]
-        for invocation in extract_bash_invocations(command)
-        if (parsed := git_subcommand_tokens(invocation.segment)) is not None and parsed[0] == "commit"
-    ]
-    return bool(commits) and all(
-        option in _UNCHANGING_COMMIT_OPTIONS for arguments in commits for option, _ in git_commit_options(arguments)
-    )
-
-
-def static_commit_body_safe(command: str, cwd: str) -> bool:
-    if not cwd or not re.fullmatch(r"git (?:commit\b[^\n;|&]*|add\b[^\n;|&]* && git commit\b[^\n;|&]*)", command):
-        return False
-    try:
-        settings = git_command.run(
-            ["config", "--get-regexp", r"^(core\.(hookspath|commentchar|commentstring)|commit\.cleanup)$"],
-            cwd=cwd,
-            capture_output=True,
-            timeout=3,
-        )
-        if settings.returncode != 1 or settings.stdout:
-            return False
-        hooks = git_command.run(
-            ["rev-parse", "--git-path", "hooks"],
-            cwd=cwd,
-            capture_output=True,
-            check=True,
-            text=True,
-            timeout=3,
-        )
-    except OSError, subprocess.SubprocessError:
-        return False
-    home = pathlib.Path(cwd) / hooks.stdout.rstrip("\r\n")
-    return not any((home / name).is_file() for name in ("prepare-commit-msg", "commit-msg"))
 
 
 def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:

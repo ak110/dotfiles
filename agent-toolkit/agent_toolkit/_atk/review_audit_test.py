@@ -514,7 +514,7 @@ def test_pending_fails_when_dependabot_state_cannot_be_determined(
 
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "次の操作:" in captured.err
+    assert "次の操作: Dependabot" in captured.err and "GraphQL" not in captured.err
 
 
 def test_pending_failure_names_default_branch_when_repository_lookup_is_rejected(

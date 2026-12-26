@@ -52,12 +52,17 @@ _THREADS_QUERY = (
 )
 
 
-_GRAPHQL_NEXT_ACTION = recover_from_failure(
-    component="GraphQLの照会",
-    evidence="エラー本文",
-    first_step="`gh auth status`で認証を確かめる",
-    retry="認証や接続を回復してから照会を再実行する",
-)
+def _query_next_action(component: str) -> str:
+    return recover_from_failure(
+        component=component,
+        evidence="エラー本文",
+        first_step="`gh auth status`で認証を確かめる",
+        retry="認証や接続を回復してから照会を再実行する",
+    )
+
+
+_GRAPHQL_NEXT_ACTION = _query_next_action("GraphQLの照会")
+_DEPENDABOT_NEXT_ACTION = _query_next_action("DependabotのREST APIの照会")
 
 
 def _graphql_error(reason: str) -> _next_action.ActionableError:
@@ -222,7 +227,7 @@ def _error_body(stdout: str) -> dict:
 
 
 def _dependabot_error(reason: str) -> _next_action.ActionableError:
-    return _next_action.ActionableError(reason, next_action=_GRAPHQL_NEXT_ACTION)
+    return _next_action.ActionableError(reason, next_action=_DEPENDABOT_NEXT_ACTION)
 
 
 class _NotFound(Exception):

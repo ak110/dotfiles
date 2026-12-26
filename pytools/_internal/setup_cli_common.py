@@ -417,7 +417,7 @@ def _npm_bin_unconfirmed(path: Path, package_dir: Path, target: str | None) -> s
             return None
         reason = f"package.jsonのbinの実体を直接指さないシンボリックリンク（参照先: {direct}）"
         resolved = common.safe_resolve(path)
-        if _is_relative_to(resolved, common.safe_resolve(package_dir)):
+        if resolved.is_relative_to(common.safe_resolve(package_dir)):
             return f"{reason}。最終的な参照先の{resolved}もパッケージと一緒に削除される"
         return reason
     if _is_link(path):
@@ -503,7 +503,7 @@ def _iter_noncanonical_launchers(
                 continue
             seen.add(key)
             resolved = common.safe_resolve(launcher)
-            if resolved in excluded or _is_relative_to(resolved, prefix_real):
+            if resolved in excluded or resolved.is_relative_to(prefix_real):
                 continue
             yield launcher
 
@@ -566,7 +566,7 @@ def _npm_global_root(npm: Path) -> Path | str:
         )
     prefix = common.safe_resolve(Path(prefix_result.stdout.strip()))
     root = common.safe_resolve(Path(root_result.stdout.strip()))
-    if not _is_relative_to(root, prefix):
+    if not root.is_relative_to(prefix):
         return f"npmのルート（{root}）がprefix（{prefix}）の配下ではない"
     return root
 
@@ -595,7 +595,7 @@ def _launcher_belongs_to_package(launcher: Path, package: _NpmPackage, package_n
         result is not None
         and result.returncode == 0
         and (package_name.lower() in normalized_output or package_slug in normalized_output)
-        and _is_relative_to(common.safe_resolve(Path(output)), common.safe_resolve(package.directory))
+        and common.safe_resolve(Path(output)).is_relative_to(common.safe_resolve(package.directory))
     )
 
 
@@ -702,11 +702,3 @@ def normalize_npm_package_bins(metadata: dict[object, object]) -> dict[str, str]
 
 def _npm_normalized_path(value: str) -> str:
     return posixpath.normpath("/" + value.lstrip("/"))[1:]
-
-
-def _is_relative_to(path: Path, parent: Path) -> bool:
-    try:
-        path.relative_to(parent)
-    except ValueError:
-        return False
-    return True

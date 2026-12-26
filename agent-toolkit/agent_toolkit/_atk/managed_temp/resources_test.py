@@ -105,6 +105,36 @@ def test_cleanup_keeps_unaddressable_branch_and_removes_ordinary_sibling(tmp_pat
         os.close(fd)
 
 
+@pytest.mark.parametrize("change", ["accessed", "modified"])
+def test_only_reading_during_the_check_does_not_hold_the_cache(tmp_path: pathlib.Path, change: str) -> None:
+    cache = _tagged_cache(tmp_path / "cache")
+    os.utime(cache, (1_000_000_000, 1_700_000_000))
+
+    def references() -> list[pathlib.Path]:
+        if change == "accessed":
+            os.utime(cache, ns=(1_800_000_000_000_000_000, cache.stat().st_mtime_ns))
+        else:
+            (cache / "added").touch()
+        return []
+
+    before = cache.stat()
+    stamp = resources._marker_stamp
+
+    def without_change_time(metadata: os.stat_result) -> tuple[int, ...]:
+        # `os.utime`は、読むだけでは変わらない状態変更時刻も進める。 pyfltr: allow-comment(外部制約)
+        return stamp(metadata)[:-1]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(resources, "_marker_stamp", without_change_time)
+        result = resources.cleanup_regenerable(tmp_path, references=references)
+
+    if change == "accessed":
+        assert result["removed"] == [str(cache)] and not result["retained"]
+    else:
+        assert not result["removed"] and "変化した" in result["retained"][0]["reason"]
+        assert cache.stat().st_mtime_ns != before.st_mtime_ns
+
+
 @pytest.mark.parametrize("busy", [False, True])
 def test_empty_git_markers_keep_outer_usage_scope(tmp_path: pathlib.Path, busy: bool) -> None:
     project = tmp_path / "trial"

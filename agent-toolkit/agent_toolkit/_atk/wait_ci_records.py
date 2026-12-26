@@ -349,9 +349,23 @@ def find_failures(runs: list[RunRecord], jobs: list[JobRecord]) -> list[Failure]
     return [*((run, "run") for run in failed_runs), *((job, "job") for job in failed_jobs)]
 
 
+_GITLAB_PENDING_STATUSES = frozenset(
+    {
+        "created",
+        "waiting_for_resource",
+        "preparing",
+        "waiting_for_callback",
+        "pending",
+        "running",
+        "canceling",
+        "scheduled",
+    }
+)
+_PENDING_JOB_STATUSES = _GITLAB_PENDING_STATUSES | {"queued", "in_progress", "waiting"}
+
+
 def snapshot_completed(runs: list[RunRecord], jobs: list[JobRecord]) -> bool:
-    pending = {"queued", "in_progress", "waiting", "pending", "running", "created", "preparing", "scheduled"}
-    return _all_completed(runs) and not any(job.get("status") in pending for job in jobs)
+    return _all_completed(runs) and not any(job.get("status") in _PENDING_JOB_STATUSES for job in jobs)
 
 
 def report_new_failures(

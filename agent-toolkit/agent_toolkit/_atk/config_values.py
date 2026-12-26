@@ -201,7 +201,7 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
             number = int(value)
         except ValueError as error:
             raise ValueError(Check.MISTAKE.explain(diagnostic)) from error
-        if key == "serve_port" and not 1 <= number <= 65535:
+        if not 1 <= number <= 65535:
             raise ValueError(Check.MISTAKE.explain(diagnostic))
     elif key in SERVE_HOSTS_KEYS:
         if (own := socket.gethostname()) in parse_remote_hosts(value) and not stored:

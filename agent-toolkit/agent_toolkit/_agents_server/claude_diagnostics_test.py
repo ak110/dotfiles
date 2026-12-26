@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import pathlib
 import types
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 from claude_agent_sdk import SystemMessage
 
-from agent_toolkit._agents_server import claude, resume_waits, session_errors, state
+from agent_toolkit._agents_server import claude, claude_diagnostics, resume_waits, session_errors, state
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_claude_support import _SilentClient
@@ -69,43 +70,56 @@ async def test_resume_without_debug_file_reaches_sdk(monkeypatch: pytest.MonkeyP
     assert all("debug-file" not in (value.extra_args or {}) for value in options)
 
 
-def test_debug_file_name_carries_session_id_after_initialization_unless_renaming_is_rejected(tmp_path: pathlib.Path) -> None:
-    debug_file = tmp_path / "20260916T000000000000-delegate.log"
-    debug_file.write_text("diagnostic", encoding="utf-8")
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_failure_keeps_cli_writes_after_init(tmp_path: pathlib.Path) -> None:
+    class Client(QueueClaudeClient):
+        async def receive_messages(self):
+            yield SystemMessage("init", {"session_id": "debug-failure"})
+            await release.wait()
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write("last")
+            raise RuntimeError("crashed")
 
-    renamed = claude.rename_debug_file_for_session(debug_file, "session-1", "delegate")
+    def factory(options: Any) -> Client:
+        nonlocal path
+        path = pathlib.Path(options.extra_args["debug-file"])
+        path.write_text("first", encoding="utf-8")
+        return Client([[]])
 
-    assert renamed.name == "20260916T000000000000-session-1-delegate.log"
-    assert renamed.read_text(encoding="utf-8") == "diagnostic"
-    assert not debug_file.exists()
+    path = tmp_path
+    release = asyncio.Event()
+    async with claude.ClaudeServerManager(client_factory=factory) as backend:
+        session = await backend.start("開始", str(tmp_path))
+        release.set()
+        async with backend._condition:
+            await backend._condition.wait_for(lambda: session.terminal)
+        assert session.status == "failed"
+        assert session.error and session.error["debugFile"] == str(path)
+    assert path.read_text(encoding="utf-8") == "firstlast"
 
-    missing = tmp_path / "missing" / "20260916T000000000000-delegate.log"
-    assert claude.rename_debug_file_for_session(missing, "session-1", "delegate") == missing
 
-
-def test_prepare_debug_file_drops_records_beyond_retention(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    directory = tmp_path / claude._DEBUG_LOG_DIR_NAME
-    directory.mkdir(parents=True)
-    retention = claude._DEBUG_LOG_RETENTION
-    existing = []
-    for index in range(retention + 5):
-        path = directory / f"{index:04d}.log"
-        path.write_text("記録", encoding="utf-8")
-        os.utime(path, (index, index))
-        existing.append(path)
-
-    created = claude._prepare_debug_file("delegate")
-    assert created is not None
-    created.write_text("記録", encoding="utf-8")
-
-    assert created.parent == directory
-    assert len(sorted(directory.glob("*.log"))) == retention
-    assert not existing[0].exists()
-    assert existing[-1].exists()
+def test_retention_protects_running_and_failed_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(claude_diagnostics, "_DEBUG_LOG_BYTES", 8)
+    directory = state_paths.state_dir() / claude._DEBUG_LOG_DIR_NAME
+    directory.mkdir(parents=True, exist_ok=True)
+    failed = directory / "failed.log"
+    lock = claude_diagnostics.debug_lock(failed)
+    lock.acquire()
+    failed.write_bytes(b"before failure!")
+    claude_diagnostics.finish_debug_log(failed, lock, True)
+    with contextlib.ExitStack() as stack:
+        running = [directory / f"active-{index}.log" for index in range(12)]
+        for path in running:
+            stack.enter_context(claude_diagnostics.debug_lock(path))
+            path.write_bytes(b"active")
+        for index in range(25):
+            (directory / f"success-{index}.log").write_bytes(b"ok")
+        assert claude._prepare_debug_file("delegate") is not None
+        assert all(path.read_bytes() == b"active" for path in running)
+        assert failed.read_bytes() == b"failure!"
+    assert claude._prepare_debug_file("delegate") is not None
+    assert sum(path.stat().st_size for path in directory.glob("*.log")) <= 8
 
 
 def test_assistant_message_without_text_advances_activity_time() -> None:

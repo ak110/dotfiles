@@ -55,7 +55,7 @@ def test_installs_release_matching_crate_and_repairs_stale_destination(launcher_
             assert atk.read_bytes() == _CONTENT
             atk.write_bytes(b"older launcher")
             with atk.open("rb"):
-                assert mod.setup_atk_launcher(launcher_tree, client=client).deferred
+                assert mod.setup_atk_launcher(launcher_tree, client=client).notices
             assert mod.setup_atk_launcher(launcher_tree, client=client).changed
             assert atk.read_bytes() == _CONTENT
 
@@ -213,7 +213,7 @@ def test_in_use_windows_launcher_is_preserved_until_next_update(launcher_tree: p
         with destination.open("rb") as in_use:
             result = mod.setup_atk_launcher(launcher_tree, client=client)
             assert not result.changed
-            assert result.deferred
+            assert result.notices
             assert in_use.read() == b"existing launcher"
             assert destination.read_bytes() == b"existing launcher"
         assert mod.setup_atk_launcher(launcher_tree, client=client).changed

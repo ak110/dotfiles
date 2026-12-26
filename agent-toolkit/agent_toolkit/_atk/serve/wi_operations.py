@@ -565,6 +565,3 @@ class Operations:
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
-
-    def commit(self) -> bool:
-        return awi_mutations.commit_entries(self.private_notes, lock_timeout=_WEB_LOCK_TIMEOUT).changed

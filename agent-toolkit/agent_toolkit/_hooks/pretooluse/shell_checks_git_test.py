@@ -16,6 +16,7 @@ from agent_toolkit._testing.shell_checks_support import _run_git_commit_message_
     ("command", "expected"),
     [
         ("git -C sub commit -m text", ("commit", ("-m", "text"))),
+        ("git --attr-source HEAD push origin", ("push", ("origin",))),
         ("atk run-script commit-with-timeout -- -C /repo --timeout 3 -- -m text", ("commit", ("-m", "text"))),
         ("atk run-script commit-with-timeout -- --timeout 3 -C /repo -- -m text", ("commit", ("-m", "text"))),
         ("atk run-script commit-with-timeout -- --timeout 3 -- -m text", ("commit", ("-m", "text"))),

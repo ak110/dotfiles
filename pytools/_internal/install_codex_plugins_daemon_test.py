@@ -298,7 +298,6 @@ def test_plugin_add_registers_only_hooks_that_remain_active(
     assert outcome.changed and outcome.failure is None
     assert (cache / retained_version / hook_path).is_file() is (retained_version < "1.2.3" or running)
     assert bool(registered) is expect_registration
-    assert outcome.deferred is (expect_notice == "deferred")
     assert [notice.command for notice in outcome.notices] == ([None] if expect_notice == "deferred" else [])
 
 

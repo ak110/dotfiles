@@ -722,7 +722,14 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
             root = _own_root() if ended else None
             withheld = _resupplied(selected, environment)
             body = {"direction": direction, "actor": caller, "deadline": time.time() + EFFORT_SECONDS}
-            message_id = agents_db.post(connection, agent_id, "effort", body, plugin_root=root)
+            message_id = agents_db.post(
+                connection,
+                agent_id,
+                "effort",
+                body,
+                plugin_root=root,
+                steward_after=time.time() + DIRECT_SECONDS if ended else None,
+            )
         if root is not None and message_id is not None:
             _spawn_directly(agent_id, root, withheld)
         return message_id

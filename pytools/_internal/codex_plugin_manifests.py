@@ -296,10 +296,7 @@ def _outputs(root: Path | _Files) -> dict[Path, str]:
     if _read(root, MCP_SOURCE) is not None:
         source = _load(root, MCP_SOURCE)
         _agent_mcp(source)
-        servers = source.get("mcpServers")
-        if not isinstance(servers, dict):
-            raise ValueError("agent-toolkit/.mcp.jsonはmcpServersオブジェクトを持つ必要がある")
-        shared = {name: value for name, value in servers.items() if name in SHARED_MCP_SERVER_NAMES}
+        shared = {name: value for name, value in source["mcpServers"].items() if name in SHARED_MCP_SERVER_NAMES}
         shared_source = {"mcpServers": shared}
         result[MCP_CODEX_TARGET] = json.dumps(_codex_mcp(shared_source), ensure_ascii=False, indent=2) + "\n"
         result[AGENT_MCP_TARGET] = json.dumps(_agent_mcp(shared_source), ensure_ascii=False, indent=2) + "\n"

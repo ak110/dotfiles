@@ -138,12 +138,11 @@ def find_runtime_launcher(*, windows: bool) -> Path | None:
     wrappers = wrapper_launchers()
     directories = [
         visible_bin_dir(),
-        *(Path(entry) for entry in os.environ.get("PATH", "").split(";" if windows else os.pathsep) if entry),
+        *(Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry),
     ]
     for directory in dict.fromkeys(directories):
         reference = directory / ".dotfiles-codex-native"
-        candidates = [directory / "codex.exe", directory / "codex.cmd"] if windows else [reference, directory / "codex"]
-        for candidate in candidates:
+        for candidate in (reference, directory / "codex"):
             if candidate == reference and not reference.is_symlink():
                 continue
             if candidate.is_file() and not any(candidate.samefile(wrapper) for wrapper in wrappers if wrapper.is_file()):

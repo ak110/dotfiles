@@ -31,7 +31,7 @@ def _target(tmp_path: pathlib.Path) -> pathlib.Path:
 @pytest.fixture(name="python")
 def _python(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     python = tmp_path / "host" / "python"
-    monkeypatch.setattr(_plugin_warmup, "_resolve_uv", lambda: pathlib.Path("uv"))
+    monkeypatch.setattr(_common, "resolve_uv_path", lambda: pathlib.Path("uv"))
     monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: python)
     return python
 
@@ -133,7 +133,7 @@ def test_success_does_not_report_captured_output(
 @pytest.mark.parametrize("different_keys", [False, True])
 def test_prepare_targets_groups_dependencies_and_preserves_roots(tmp_path, monkeypatch, count, different_keys):
     paths = [_target(tmp_path / str(index)) for index in range(count)]
-    monkeypatch.setattr(_plugin_warmup, "_resolve_uv", lambda: pathlib.Path("uv"))
+    monkeypatch.setattr(_common, "resolve_uv_path", lambda: pathlib.Path("uv"))
     monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
     monkeypatch.setattr(
         _plugin_warmup.plugin_environment,
@@ -155,7 +155,7 @@ def test_prepare_targets_groups_dependencies_and_preserves_roots(tmp_path, monke
 
 def test_failed_prepare_does_not_retry_same_key_or_skip_other_environment(tmp_path, monkeypatch):
     paths = [_target(tmp_path / str(index)) for index in range(3)]
-    monkeypatch.setattr(_plugin_warmup, "_resolve_uv", lambda: pathlib.Path("uv"))
+    monkeypatch.setattr(_common, "resolve_uv_path", lambda: pathlib.Path("uv"))
     monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
     monkeypatch.setattr(
         _plugin_warmup.plugin_environment,
@@ -276,7 +276,7 @@ def test_prepare_targets_skips_legacy_root_without_lock_and_prepares_others(tmp_
     (legacy_root / "pyproject.toml").write_text('[project]\nname = "agent-toolkit"\n', encoding="utf-8")
     (legacy_root / "uv.lock").write_text("version = 1\n", encoding="utf-8")
     paths = [legacy, current]
-    monkeypatch.setattr(_plugin_warmup, "_resolve_uv", lambda: pathlib.Path("uv"))
+    monkeypatch.setattr(_common, "resolve_uv_path", lambda: pathlib.Path("uv"))
     monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
     calls = []
 
@@ -328,3 +328,36 @@ def test_reclaim_failure_waits_for_output_cancellation(monkeypatch):
         assert finished.is_set()
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("codex_home", ["", "custom"])
+def test_codex_candidate_is_resolved_in_plugin_marketplace_cache(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, codex_home: str
+) -> None:
+    monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / codex_home) if codex_home else "")
+    script = (
+        tmp_path
+        / (codex_home or ".codex")
+        / "plugins"
+        / "cache"
+        / "other-marketplace"
+        / "tool"
+        / "1.0.0"
+        / "scripts"
+        / "entry.py"
+    )
+    script.parent.mkdir(parents=True)
+    script.touch()
+    response = '{"installed": [{"pluginId": "tool@other-marketplace", "enabled": true, "version": "1.0.0"}]}'
+    monkeypatch.setattr(_common, "resolve_executable", lambda *_args, **_kwargs: pathlib.Path("codex"))
+    monkeypatch.setattr(_common, "run_subprocess", lambda *_args, **_kwargs: _FakeResult(stdout=response))
+
+    target = _plugin_warmup.codex_plugin_script(
+        plugin_id="tool@other-marketplace",
+        plugin_name="tool",
+        relative_path=pathlib.Path("scripts/entry.py"),
+        tag="warmup",
+    )
+
+    assert target == script

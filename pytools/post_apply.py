@@ -189,7 +189,6 @@ class _StepResult:
     notices: tuple[post_apply_outcome.PostApplyNotice, ...] = ()
     reason: str | None = None
     detail: str | None = None
-    deferred: bool = False
     postponed: str | None = None
 
     reclaim_failed: bool = False
@@ -712,14 +711,10 @@ def _execute_step(step: _StepSpec) -> tuple[_StepResult, list[str], float]:
             logger.info("    %s: 次の操作: %s", step.name, ret.next_action, extra=log_format.LOG_ONLY)
         else:
             logger.error("    %s: 失敗: %s。次の操作: %s", step.name, ret.failure, ret.next_action, extra=log_format.SHOW)
-        failure = _StepResult(
-            name=step.name, ok=False, changed=ret.changed, notices=ret.notices, reason=ret.failure, deferred=ret.deferred
-        )
+        failure = _StepResult(name=step.name, ok=False, changed=ret.changed, notices=ret.notices, reason=ret.failure)
         return failure, list(ret.recommendations), time.monotonic() - started_at
     return (
-        _StepResult(
-            name=step.name, ok=True, changed=ret.changed, notices=ret.notices, deferred=ret.deferred, postponed=ret.postponed
-        ),
+        _StepResult(name=step.name, ok=True, changed=ret.changed, notices=ret.notices, postponed=ret.postponed),
         list(ret.recommendations),
         time.monotonic() - started_at,
     )

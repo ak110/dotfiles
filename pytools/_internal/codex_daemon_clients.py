@@ -24,7 +24,7 @@ import typing
 
 import psutil
 
-from pytools._internal import codex_daemon_turns, codex_processes, common
+from pytools._internal import codex_daemon_turns, codex_processes, codex_runtime, common
 
 _MANAGED_DAEMON_FLAG = "--managed-daemon"
 _REMOTE_CONTROL_FLAG = "--remote-control"
@@ -120,7 +120,7 @@ def _managed_daemon() -> psutil.Process | None:
 
 
 def _remote_control_enabled() -> bool:
-    path = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex") / "app-server-daemon" / "settings.json"
+    path = codex_runtime.codex_home() / "app-server-daemon" / "settings.json"
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:

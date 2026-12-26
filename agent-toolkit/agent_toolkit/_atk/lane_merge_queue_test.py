@@ -431,3 +431,18 @@ def test_repository_without_the_setting_refuses_to_land(queue: _Queue) -> None:
     queue.merge(head)
     code, _, err = queue.land(branch)
     assert code == 2 and "マージキューを使う設定がない" in err
+
+
+def test_queue_uses_the_repository_merge_target_only_for_listing(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    args = ("--worktree", str(queue.repo))
+    code, _, error = queue.flow.atk("lane", "queue", *args)
+    assert code == 2 and "--target-branch" in error
+    entry = {"path": str(queue.repo), "process_loop": True}
+    monkeypatch.setattr(lane_merge_queue.publication_scope, "repositories", lambda: {"github.com/test/repo": entry})
+    queue.git("update-ref", "refs/remotes/origin/main", queue.base)
+    queue.git("branch", "--set-upstream-to=origin/main", "main")
+    listed = json.loads(queue.flow.ok("lane", "queue", *args))
+    assert listed["target_branch"] == "main"
+    assert listed == queue.listed()
+    code, _, error = queue.flow.atk("lane", "land", *args, "--base", queue.base, "--branch", "handoff/test")
+    assert code == 2 and "--target-branch" in error

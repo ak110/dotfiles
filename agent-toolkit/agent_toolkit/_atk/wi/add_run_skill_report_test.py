@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -126,3 +127,19 @@ def test_unmarked_batch_report_passes_save_guard(notes, monkeypatch, tmp_path, w
         [] if wrong_destination else [("true", "batch-run")]
     )
     assert len(names) == (0 if wrong_destination else 1)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_report_without_source_is_accepted_as_run_skill(notes, monkeypatch, capsys, tmp_path, dry_run):
+    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", _RUN_ID)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    body = tmp_path / "report.md"
+    body.write_text("# 報告: 処理結果\n\n確認した。", encoding="utf-8")
+    argv = ["wi", "add", "--type=uwi", "--question-type=post-approval", "--target-repo", _REPO, "--body-file", str(body)]
+
+    with pytest.raises(SystemExit) as result:
+        atk.main([*argv, *(["--dry-run"] if dry_run else [])], home=tmp_path)
+
+    assert not result.value.code
+    assert "sourceが未指定" not in capsys.readouterr().err
+    assert [data["source"] for data in _saved(notes).values()] == ([] if dry_run else ["run-skill"])

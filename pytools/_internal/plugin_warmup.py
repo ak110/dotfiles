@@ -24,7 +24,7 @@ from agent_toolkit._common import (
     session_review,
 )
 
-from pytools._internal import claude_common, common, install_codex_plugins, log_format
+from pytools._internal import claude_common, codex_runtime, common, install_codex_plugins, log_format
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,7 @@ def enabled_version(installed: list[object], plugin_id: str) -> str | None:
 
 
 def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path, tag: str) -> Path | None:
+    marketplace = plugin_id.rpartition("@")[2]
     codex = common.resolve_executable("codex")
     if codex is None:
         logger.info(
@@ -54,7 +55,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
         )
         return None
     result = common.run_subprocess(
-        [str(codex), *install_codex_plugins.plugin_list_args(plugin_id.rpartition("@")[2])],
+        [str(codex), *install_codex_plugins.plugin_list_args(marketplace)],
         timeout=_CODEX_LIST_TIMEOUT,
         tag="codex",
     )
@@ -73,8 +74,8 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
             log_format.format_status(
                 tag,
                 f"Codexプラグイン一覧のJSON解析に失敗したためCodex分を除外: {error}。"
-                f"実行CLI: {codex}、マーケットプレイス: {plugin_id.rpartition('@')[2]}、終了状態: {result.returncode}。"
-                f"{shlex.join(['codex', *install_codex_plugins.plugin_list_args(plugin_id.rpartition('@')[2])])} "
+                f"実行CLI: {codex}、マーケットプレイス: {marketplace}、終了状態: {result.returncode}。"
+                f"{shlex.join(['codex', *install_codex_plugins.plugin_list_args(marketplace)])} "
                 "で一覧の応答と導入状態を確認し、不整合を修復してから`update-dotfiles`を再実行する",
             ),
         )
@@ -85,8 +86,8 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
             log_format.format_status(
                 tag,
                 f"Codexプラグイン一覧のinstalledが配列ではないためCodex分を除外。実行CLI: {codex}、"
-                f"marketplace: {plugin_id.rpartition('@')[2]}、終了状態: {result.returncode}。"
-                f"{shlex.join(['codex', *install_codex_plugins.plugin_list_args(plugin_id.rpartition('@')[2])])} "
+                f"marketplace: {marketplace}、終了状態: {result.returncode}。"
+                f"{shlex.join(['codex', *install_codex_plugins.plugin_list_args(marketplace)])} "
                 "で応答形式と導入状態を確認し、不整合を修復してから`update-dotfiles`を再実行する",
             )
         )
@@ -97,7 +98,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
             log_format.format_status(tag, "有効なCodexプラグインが無いためCodex分を除外。未導入のため対応不要"),
         )
         return None
-    codex_home = Path(os.environ.get("CODEX_HOME", install_codex_plugins.CODEX_HOME))
+    codex_home = codex_runtime.codex_home()
     if version in {"", ".", ".."} or "/" in version or "\\" in version:
         logger.warning(
             log_format.format_status(
@@ -107,7 +108,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
             )
         )
         return None
-    cache_root = codex_home / "plugins" / "cache" / claude_common.MARKETPLACE_NAME / plugin_name
+    cache_root = codex_home / "plugins" / "cache" / marketplace / plugin_name
     candidate = cache_root / version / relative_path
     if not candidate.is_file():
         logger.warning(
@@ -131,7 +132,7 @@ def prepare_targets(targets: Callable[[], list[Path]], *, tag: str) -> PreparedT
     paths = targets()
     if not paths:
         return PreparedTargets([])
-    uv = _resolve_uv()
+    uv = common.resolve_uv_path()
     if uv is None:
         return PreparedTargets([], failures=tuple(f"{target}: uvの解決に失敗: uv CLIが見つかりません" for target in paths))
     try:
@@ -332,10 +333,6 @@ def _environment_key(root: Path, python: Path, *, target: Path, tag: str) -> Pat
             )
         )
         return None
-
-
-def _resolve_uv() -> Path | None:
-    return common.resolve_executable("uv", preferred_directories=(Path.home() / ".local" / "bin",))
 
 
 def _find_python(uv: Path) -> Path:

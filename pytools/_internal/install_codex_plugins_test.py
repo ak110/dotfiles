@@ -54,6 +54,34 @@ def test_development_catalog_is_not_registered_as_an_install_source(
     assert "開発用マーケットプレイスからの導入を中止" in caplog.text
 
 
+def test_source_outside_worktree_is_skipped_with_warning(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    (plugin_env / "agent-toolkit-codex").rename(plugin_env.parent / "outside")
+    manifest = plugin_env / ".agents/plugins/marketplace.json"
+    catalog = json.loads(manifest.read_text(encoding="utf-8"))
+    catalog["plugins"][0]["source"]["path"] = "../outside"
+    manifest.write_text(json.dumps(catalog), encoding="utf-8")
+    calls: list[list[str]] = []
+    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
+
+    outcome = install_codex_plugins.run()
+
+    assert not outcome.changed and outcome.failure is None
+    assert not calls
+    assert "マニフェストが不正なためスキップ" in caplog.text
+
+
+def test_empty_codex_home_updates_default_directory(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: plugin_env.parent)
+    monkeypatch.setenv("CODEX_HOME", "")
+    legacy = _legacy_link(plugin_env)
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
+
+    assert install_codex_plugins.run().changed
+    assert not legacy.is_symlink()
+
+
 def test_registers_and_installs_with_official_cli(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: True)
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,))
@@ -172,7 +200,6 @@ def test_running_codex_updates_and_preserves_previous_caches(
 
     outcome = install_codex_plugins.run()
     assert outcome.changed is True
-    assert outcome.deferred is False
     assert calls.count(["plugin", "add", "agent-toolkit@ak110-dotfiles"]) == 1
     assert current == {"version": "1.2.3", "enabled": True}
     assert (older / "skills/older/SKILL.md").read_text(encoding="utf-8") == "older skill"
@@ -254,7 +281,6 @@ def test_plugin_update_does_not_query_running_codex(
     outcome = install_codex_plugins.run()
     assert outcome.changed is True
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] in calls
-    assert outcome.deferred is False
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -319,7 +345,6 @@ def test_post_apply_update_continues_with_new_warmup_version(
     assert all(result.ok for result in results)
     codex_result = next(result for result in results if result.name == "Codexプラグインのインストール")
     assert codex_result.changed is enabled
-    assert codex_result.deferred is False
     assert warmup_targets == [target_script if enabled else None]
     assert current == {"version": "1.2.3" if enabled else "1.2.2", "enabled": enabled}
     assert "Codexプラグインスナップショットの生成" in reached
@@ -390,7 +415,6 @@ def test_disabled_plugin_keeps_state_and_cache(
     assert previous.read_text(encoding="utf-8") == "disabled cache"
     assert legacy.is_symlink()
     assert outcome.changed is migrate_marketplace
-    assert not outcome.deferred
     assert not outcome.notices
     assert calls == (
         [["plugin", "marketplace", "remove", "ak110-dotfiles"], ["plugin", "marketplace", "add", str(plugin_env)]]
@@ -434,7 +458,6 @@ def test_enabled_companion_update_preserves_disabled_plugin(plugin_env: Path, mo
     outcome = install_codex_plugins.run()
 
     assert outcome.changed
-    assert not outcome.deferred
     assert state["installed"] == [
         {"pluginId": "agent-toolkit@ak110-dotfiles", "version": "1.2.2", "enabled": False},
         {"pluginId": "agent-basics@ak110-dotfiles", "version": "1.2.3", "enabled": True},
@@ -480,7 +503,6 @@ def test_running_codex_with_current_plugin_reports_no_deferral(plugin_env: Path,
 
     outcome = install_codex_plugins.run()
 
-    assert outcome.deferred is False
     assert not [notice for notice in outcome.notices if "を延期しました" in notice.message]
 
 

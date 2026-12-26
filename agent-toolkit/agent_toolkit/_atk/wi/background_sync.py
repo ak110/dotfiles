@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 import pathlib
@@ -16,7 +15,7 @@ import filelock
 
 from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, notes_merge, outcome
 from agent_toolkit._atk.wi import restore, sync
-from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
+from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.windows_job import start_detached_process
@@ -32,9 +31,8 @@ _FETCHED_REF = "refs/agent-toolkit/wi-sync/fetched"
 
 
 def _files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    key = hashlib.sha256(os.fsencode(notes.resolve())).hexdigest()
-    root = state_paths.state_dir() / "wi-sync"
-    return root / f"{key}.lock", root / f"{key}.json"
+    path = sync.sync_path(notes)
+    return path.with_suffix(".lock"), path.with_suffix(".json")
 
 
 def read_status(notes: pathlib.Path) -> dict:
@@ -152,6 +150,7 @@ class _Transfer:
                 raise _BranchChangedError
             self._record_upstream()
             git_sync.integrate_upstream(self.notes)
+            sync.record_pull(self.notes)
             self.last_fetch = time.time()
             self.head, upstream = git.output(["rev-parse", "HEAD", "@{u}"], self.notes).splitlines()
         return self.head != upstream
@@ -244,8 +243,8 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
 
 
 def _tell_unsynced(notes: pathlib.Path) -> None:
-    fetched = last_fetch_time(notes)
-    if fetched is not None and time.time() - fetched < _UNSYNCED_NOTICE_SECONDS:
+    fetched = sync.last_pull_time(notes)
+    if fetched is not None and 0 <= time.time() - fetched < _UNSYNCED_NOTICE_SECONDS:
         return
     print(
         f"{outcome.INFO_PREFIX}未同期の内容（最終取得: {display_time.format_display_time(fetched)}）。"
@@ -255,10 +254,8 @@ def _tell_unsynced(notes: pathlib.Path) -> None:
 
 
 def fetch_is_stale(notes: pathlib.Path) -> bool:
-    last_fetch = read_status(notes).get("last_fetch")
-    if isinstance(last_fetch, (int, float)) and time.time() - last_fetch < sync.PULL_MIN_INTERVAL_SECONDS:
-        return False
-    return not (last_fetch is None and sync.pulled_recently(notes))
+    received = sync.last_pull_time(notes)
+    return received is None or not 0 <= time.time() - received < sync.PULL_MIN_INTERVAL_SECONDS
 
 
 _quiet_checks: dict[pathlib.Path, float] = {}
@@ -278,14 +275,6 @@ def schedule_if_stale(notes: pathlib.Path) -> None:
             schedule(notes)
     except OSError:
         return
-
-
-def last_fetch_time(notes: pathlib.Path) -> float | None:
-    last_fetch = read_status(notes).get("last_fetch")
-    candidates = [last_fetch] if isinstance(last_fetch, (int, float)) else []
-    with contextlib.suppress(OSError):
-        candidates.append((notes / ".git" / "FETCH_HEAD").stat().st_mtime)
-    return max(candidates, default=None)
 
 
 @contextlib.contextmanager
@@ -423,6 +412,7 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
         return None
     if not changed:
         with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0):
+            sync.record_pull(notes)
             _report(status, "synced", last_fetch=time.time())
         return False
     worker = _start_worker(notes, "--periodic", *(["--archive"] if archive else []))

@@ -23,6 +23,7 @@ from pytools._internal import (
     codex_plugin_cache,
     codex_plugin_manifests,
     codex_processes,
+    codex_runtime,
     common,
     external_web_guidance,
     log_format,
@@ -116,69 +117,34 @@ def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[st
         return None
 
 
-def _target(root: Path, expected_name: str = "agent-toolkit") -> tuple[str, str, str] | None:
+def _local_source(root: Path, plugin_name: str) -> tuple[str, Path] | None:
     try:
         marketplace = json.loads((root / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))
-        if not isinstance(marketplace, dict):
+        entry = next(item for item in marketplace["plugins"] if isinstance(item, dict) and item.get("name") == plugin_name)
+        name, source = marketplace["name"], entry["source"]
+        if not isinstance(name, str) or source["source"] != "local" or not isinstance(source["path"], str):
             return None
-        marketplace_name = marketplace["name"]
-        entries = marketplace["plugins"]
-        if not isinstance(entries, list):
+        path = (root / source["path"]).resolve()
+        return (name, path) if path.is_relative_to(root.resolve()) else None
+    except OSError, ValueError, KeyError, StopIteration, TypeError:
+        return None
+
+
+def _target(root: Path, plugin_name: str = "agent-toolkit") -> tuple[str, str, str] | None:
+    local = _local_source(root, plugin_name)
+    if local is None:
+        return None
+    marketplace_name, source = local
+    try:
+        plugin = plugin_manifest.load(source, relative=Path(".codex-plugin/plugin.json"))
+        if plugin is None or plugin["name"] != plugin_name:
             return None
-        entry = next(
-            (item for item in entries if isinstance(item, dict) and item.get("name") == expected_name),
-            None,
-        )
-        source = entry.get("source") if isinstance(entry, dict) else None
-        if not isinstance(source, dict) or source.get("source") != "local" or not isinstance(source.get("path"), str):
-            return None
-        plugin_root = (root / source["path"]).resolve()
-        plugin_root.relative_to(root.resolve())
-        plugin = plugin_manifest.load(plugin_root, relative=Path(".codex-plugin/plugin.json"))
-        if plugin is None:
-            return None
-        plugin_name = plugin["name"]
         version = plugin["version"]
-        if not all(isinstance(value, str) for value in (marketplace_name, plugin_name, version)):
-            return None
-        if (
-            not isinstance(entry, dict)
-            or entry.get("name") != plugin_name
-            or plugin_name != expected_name
-            or not codex_plugin_cache.valid_version_name(version)
-        ):
-            return None
-        return marketplace_name, plugin_name, version
-    except OSError, json.JSONDecodeError, KeyError, IndexError, StopIteration, TypeError:
+    except OSError, ValueError, KeyError, TypeError:
         return None
-
-
-def _plugin_source(root: Path, marketplace_name: str, plugin_name: str) -> Path | None:
-    try:
-        marketplace = json.loads((root / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))
-        if not isinstance(marketplace, dict):
-            return None
-        if marketplace.get("name") != marketplace_name:
-            return None
-        entries = marketplace.get("plugins")
-        if not isinstance(entries, list):
-            return None
-        entry = next(
-            (item for item in entries if isinstance(item, dict) and item.get("name") == plugin_name),
-            None,
-        )
-        if not isinstance(entry, dict):
-            return None
-        source = entry.get("source")
-        if not isinstance(source, dict):
-            return None
-        if source.get("source") != "local" or not isinstance(source.get("path"), str):
-            return None
-        candidate = (root / source["path"]).resolve()
-        candidate.relative_to(root.resolve())
-        return candidate
-    except OSError, json.JSONDecodeError, KeyError, IndexError, StopIteration, TypeError, ValueError:
+    if not isinstance(version, str) or not codex_plugin_cache.valid_version_name(version):
         return None
+    return marketplace_name, plugin_name, version
 
 
 def _marketplace_root(data: dict[str, Any], name: str) -> Path | None:
@@ -197,9 +163,9 @@ def _migrate_cached_marketplace(root: Path, name: str, registered_root: Path) ->
     if root.name == codex_plugin_manifests.LOCAL_MARKETPLACE and registered_root == root.parent.resolve():
         restore = ["plugin", "marketplace", "add", str(registered_root)]
         return _replace_marketplace(root, name, restore)
-    if not registered_root.is_relative_to((_codex_home() / ".tmp" / "marketplaces").resolve()):
+    if not registered_root.is_relative_to((codex_runtime.codex_home() / ".tmp" / "marketplaces").resolve()):
         return False
-    source = common.read_settings_text(_codex_home() / "config.toml")
+    source = common.read_settings_text(codex_runtime.codex_home() / "config.toml")
     if source is None:
         return False
     config = tomllib.loads(source.removeprefix("\ufeff"))
@@ -230,7 +196,7 @@ def _replace_marketplace(root: Path, name: str, restore: list[str]) -> bool:
         raise RuntimeError("ローカルのマーケットプレイスの追加に失敗した。元の登録を復元済み")
     raise RuntimeError(
         "ローカルのマーケットプレイスの追加と元の登録の復元に失敗した。"
-        f"{_codex_home() / 'config.toml'}のmarketplaces.{name}を復旧する"
+        f"{codex_runtime.codex_home() / 'config.toml'}のmarketplaces.{name}を復旧する"
     )
 
 
@@ -254,14 +220,8 @@ def _installed(data: dict[str, Any], plugin_id: str) -> tuple[bool, dict[str, An
 def _outcome(
     changed: bool,
     notices: list[post_apply_outcome.PostApplyNotice] | tuple[post_apply_outcome.PostApplyNotice, ...],
-    *,
-    deferred: bool = False,
 ) -> post_apply_outcome.PostApplyOutcome:
-    return post_apply_outcome.PostApplyOutcome(changed=changed, notices=tuple(dict.fromkeys(notices)), deferred=deferred)
-
-
-def _codex_home() -> Path:
-    return Path(os.environ.get("CODEX_HOME", CODEX_HOME))
+    return post_apply_outcome.PostApplyOutcome(changed=changed, notices=tuple(dict.fromkeys(notices)))
 
 
 def _append_exception_message(error: BaseException, message: str) -> None:
@@ -299,13 +259,13 @@ def _install_hook_wrapper(root: Path) -> bool:
     if (plugin_root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
         directory = host_homes.commit_hook_directory(Path.home(), "codex")
         hooks_changed = commit_hook_environment.install(directory, plugin_root)
-        config_changed = commit_hook_environment.merge_codex_config(_codex_home() / "config.toml", directory)
+        config_changed = commit_hook_environment.merge_codex_config(codex_runtime.codex_home() / "config.toml", directory)
         return changed or hooks_changed or config_changed
     return changed
 
 
 def _saved_cache_root(marketplace_name: str, plugin_name: str) -> Path:
-    return _codex_home() / ".dotfiles-plugin-cache-saved" / marketplace_name / plugin_name
+    return codex_runtime.codex_home() / ".dotfiles-plugin-cache-saved" / marketplace_name / plugin_name
 
 
 def _check_cache(new_cache: Path, *, toolkit_plugin: bool) -> None:
@@ -373,8 +333,8 @@ def _sync_local_plugin(
     version: str,
     current: dict[str, Any] | None,
     notices: list[post_apply_outcome.PostApplyNotice],
-) -> tuple[bool, bool]:
-    cache_root = _codex_home() / "plugins" / "cache" / marketplace_name / plugin_name
+) -> bool:
+    cache_root = codex_runtime.codex_home() / "plugins" / "cache" / marketplace_name / plugin_name
     saved_root = _saved_cache_root(marketplace_name, plugin_name)
     try:
         codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=False)
@@ -384,9 +344,9 @@ def _sync_local_plugin(
         ) from error
     if current is not None and current.get("enabled") is False:
         disabled = plugin_name == "agent-toolkit" and commit_hook_environment.merge_codex_config(
-            _codex_home() / "config.toml", None
+            codex_runtime.codex_home() / "config.toml", None
         )
-        return disabled, False
+        return disabled
 
     with log_format.timed(logger, f"{plugin_name}の旧バージョンの片付け"):
         pruned = codex_plugin_cache.prune_retired_versions(
@@ -408,13 +368,12 @@ def _sync_local_plugin(
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
             if toolkit_plugin:
                 _remove_legacy_links(root)
-            return True, True
+            return True
         # 戻す前に照合すると、復元したキャッシュをCodexが選ぶ状態を見逃す。 pyfltr: allow-comment(判断の理由)
         _verify_expected_state(plugin_id, version)
     if toolkit_plugin:
-        expected_bundle = codex_hook_trust.installed_bundle(
-            _plugin_source(root, marketplace_name, plugin_name), cache_root / version
-        )
+        local = _local_source(root, plugin_name)
+        expected_bundle = codex_hook_trust.installed_bundle(None if local is None else local[1], cache_root / version)
         listing = (
             _hooks_list(registration=(plugin_id, cache_root / version, expected_bundle))
             if expected_bundle is not None
@@ -423,12 +382,11 @@ def _sync_local_plugin(
         if codex_hook_trust.notice_required(listing, plugin_id):
             notices.insert(0, codex_hook_trust.TRUST_NOTICE)
     removed_legacy_links = _remove_legacy_links(root) if toolkit_plugin else False
-    return needs_plugin_add or wrapper_changed or removed_legacy_links or pruned, False
+    return needs_plugin_add or wrapper_changed or removed_legacy_links or pruned
 
 
 def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
     changed = False
-    deferred = False
     notices: list[post_apply_outcome.PostApplyNotice] = []
     for plugin_id in _UNUSED_PLUGINS:
         installed_data = _codex_json(plugin_list_args(_marketplace_of(plugin_id)))
@@ -470,7 +428,6 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
                     ),
                 )
             )
-            deferred = True
             continue
         if not _command(["plugin", "remove", plugin_id]):
             logger.warning(
@@ -482,12 +439,12 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
             )
             continue
         changed = True
-    return _outcome(changed, notices, deferred=deferred)
+    return _outcome(changed, notices)
 
 
 def _remove_legacy_links(root: Path) -> bool:
     changed = False
-    skills = _codex_home() / "skills"
+    skills = codex_runtime.codex_home() / "skills"
     if not codex_plugin_cache.path_exists(skills):
         return False
     source_root = (root / "agent-toolkit/skills").resolve()
@@ -527,15 +484,13 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
     token = _CODEX_EXECUTABLE.set(codex)
     notices: list[post_apply_outcome.PostApplyNotice] = []
-    deferred = False
     try:
         unused_outcome = _remove_unused_plugins()
         changed = unused_outcome.changed or changed
         notices.extend(unused_outcome.notices)
-        deferred = unused_outcome.deferred
         root = common.find_dotfiles_root()
         if root is None:
-            return _outcome(changed, notices, deferred=deferred)
+            return _outcome(changed, notices)
         root = codex_plugin_manifests.local_marketplace(root)
         targets = tuple(_target(root, name) for name in _MANAGED_PLUGINS)
         if any(target is None for target in targets):
@@ -547,7 +502,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "dotfilesの作者へ報告してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=deferred)
+            return _outcome(changed, notices)
         resolved_targets = tuple(target for target in targets if target is not None)
         marketplace_name = resolved_targets[0][0]
         if marketplace_name.endswith(codex_plugin_manifests.DEVELOPMENT_MARKETPLACE_SUFFIX):
@@ -558,23 +513,14 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "update-dotfilesを再実行して正規の配布物を生成してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=deferred)
-        if any(_plugin_source(root, name, plugin) is None for name, plugin, _version in resolved_targets):
-            logger.warning(
-                log_format.format_status(
-                    "codex plugins",
-                    f"Codexプラグインのlocal sourceが不正なためスキップ。{root / '.agents/plugins/marketplace.json'}の"
-                    "sourceが作業ツリー内の実在するディレクトリを指すか確認し、update-dotfilesを再実行してください。",
-                )
-            )
-            return _outcome(changed, notices, deferred=deferred)
+            return _outcome(changed, notices)
         marketplace_data = _codex_json(["plugin", "marketplace", "list", "--json"])
         if marketplace_data is None:
-            return _outcome(changed, notices, deferred=deferred)
+            return _outcome(changed, notices)
         registered_root = _marketplace_root(marketplace_data, marketplace_name)
         if registered_root is None:
             if not _command(["plugin", "marketplace", "add", str(root)]):
-                return _outcome(changed, notices, deferred=deferred)
+                return _outcome(changed, notices)
             changed = True
         elif registered_root != root.resolve():
             if _migrate_cached_marketplace(root, marketplace_name, registered_root):
@@ -589,7 +535,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                         f'codex plugin marketplace add "{root}"で登録してupdate-dotfilesを再実行する。',
                     )
                 )
-                return _outcome(changed, notices, deferred=deferred)
+                return _outcome(changed, notices)
 
         before = _codex_json(plugin_list_args(marketplace_name))
         if before is None:
@@ -600,7 +546,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "取得できる状態にしてからupdate-dotfilesを再実行してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=deferred)
+            return _outcome(changed, notices)
         if not all(_installed(before, f"{plugin}@{marketplace_name}")[0] for _name, plugin, _version in resolved_targets):
             logger.error(
                 log_format.format_status(
@@ -609,13 +555,12 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     "取得できる状態にしてからupdate-dotfilesを再実行してください。",
                 )
             )
-            return _outcome(changed, notices, deferred=deferred)
+            return _outcome(changed, notices)
         for _name, plugin_name, version in resolved_targets:
             _known, current = _installed(before, f"{plugin_name}@{marketplace_name}")
-            plugin_changed, plugin_deferred = _sync_local_plugin(root, marketplace_name, plugin_name, version, current, notices)
-            changed = changed or plugin_changed
-            deferred = deferred or plugin_deferred
-        return _outcome(changed, notices, deferred=deferred)
+            if _sync_local_plugin(root, marketplace_name, plugin_name, version, current, notices):
+                changed = True
+        return _outcome(changed, notices)
     except RuntimeError as error:
         logger.warning(
             log_format.format_status(
@@ -624,7 +569,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 "表示された原因を解消してからupdate-dotfilesを再実行してください。",
             )
         )
-        return _outcome(changed, notices, deferred=deferred)
+        return _outcome(changed, notices)
     except Exception as error:
         _append_notices_to_exception(error, notices)
         raise

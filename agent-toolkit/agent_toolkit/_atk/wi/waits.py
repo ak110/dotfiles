@@ -121,13 +121,17 @@ def validate_cooldown_options(
     return None
 
 
-def require_recheck_procedure(body: str, name: str, *, option: str = "--recheck") -> None:
+def require_recheck_procedure(body: str, name: str, *, option: str = "--recheck", unsaved: bool = False) -> None:
     if _RECHECK_HEADING.search(body) is None:
         raise WebInputError(
             Check.MISTAKE.explain(f"{option}を付ける項目は本文に`## {RECHECK_PROCEDURE_HEADING}`の見出しが必要です: {name}"),
             next_action=(
                 f"待つ条件を確かめるコマンドか手順を書いた`## {RECHECK_PROCEDURE_HEADING}`の節を"
-                "`atk wi edit <ファイル名> --append --body-file <原稿>`で追記してから再実行する"
+                + (
+                    "原稿に足してから再実行する"
+                    if unsaved
+                    else "`atk wi edit <ファイル名> --append --body-file <原稿>`で追記してから再実行する"
+                )
             ),
         )
 

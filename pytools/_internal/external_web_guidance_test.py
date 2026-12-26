@@ -291,3 +291,28 @@ def test_installed_guidance_is_refreshed_once_a_day(monkeypatch, tmp_path, host,
     now += 24 * 60 * 60
     guidance.run(host, listing)
     assert len(resolved) == 1
+
+
+def test_empty_home_variables_use_default_directories(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_HOME", "")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "")
+    calls = []
+
+    def run_subprocess(args, **_kwargs):
+        calls.append(args)
+
+    monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
+    monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
+    monkeypatch.setattr(guidance.common, "run_subprocess", run_subprocess)
+    monkeypatch.setattr(guidance.post_apply_cache, "external_is_fresh", lambda _record: True)
+    for home in (".codex", ".claude"):
+        skill = tmp_path / home / "plugins/cache/googlechrome/modern-web-guidance/1/skills/modern-web-guidance/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.touch()
+    (tmp_path / ".codex/config.toml").write_text(
+        '[plugins."modern-web-guidance@googlechrome"]\n[marketplaces.googlechrome]\n', encoding="utf-8"
+    )
+
+    assert not guidance.run("codex")
+    assert not guidance.run("claude", claude_common.PluginListing([{"id": guidance.PLUGIN}], [{"name": "googlechrome"}]))
+    assert not calls

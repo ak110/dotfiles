@@ -418,7 +418,7 @@ def test_kept_versions_have_one_screen_summary_and_detailed_saved_reasons(
         result = prune_claude_plugin_cache.run()
     screen = [record.getMessage() for record in caplog.records if not log_format.is_log_only(record)]
     details = [record.getMessage() for record in caplog.records if log_format.is_log_only(record)]
-    assert result.deferred and not result.changed
+    assert not result.changed
     assert all(path.is_dir() for path in [*old, current])
     assert len(screen) == 1 and "3 件" in screen[0]
     assert not any("pid" in message for message in screen)
@@ -582,7 +582,7 @@ def test_version_in_use_is_left_for_the_next_run(plugins_root: Path, monkeypatch
     with monkeypatch.context() as patch:
         patch.setattr(Path, "rename", refuse)
         result = prune_claude_plugin_cache.run()
-    assert result.deferred and not result.changed and result.failure is None
+    assert not result.changed and result.failure is None
     assert (old / ".claude-plugin" / "plugin.json").is_file()
 
     assert prune_claude_plugin_cache.run().changed

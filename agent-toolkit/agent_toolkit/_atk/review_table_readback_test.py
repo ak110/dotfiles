@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
+from collections.abc import Generator
 
 import pytest
 
@@ -177,6 +179,31 @@ def test_respond_reports_body_mismatch_when_saved_response_is_altered(
     assert f"送信元本文:\n{response}" in error
     assert f"保存本文:\n{altered_response}" in error
     assert "`atk review-table respond <PATH> --row-id <ROW_ID>`" in error
+
+
+@pytest.mark.parametrize("operation", ["respond", "recheck"])
+def test_update_after_the_save_does_not_fail_the_readback(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    path = tmp_path / "review.tsv"
+    response = review_bodies.response_body("対応本文")
+    table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision())
+    if operation == "recheck":
+        assert table.respond(path, "", "", "", "", response, "", 1) == 0
+    lock = table._table_lock
+
+    @contextlib.contextmanager
+    def followed_by_another_update(target: pathlib.Path) -> Generator[None]:
+        with lock(target):
+            yield
+        target.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(table, "_table_lock", followed_by_another_update)
+    if operation == "respond":
+        assert table.respond(path, "", "", "", "", response, "", 1) == 0
+    else:
+        assert table.recheck(path, 1, "2", table.RECHECK_DONE) == 0
 
 
 def test_respond_reports_only_decoded_no_response_reason(

@@ -11,7 +11,7 @@ from typing import Literal
 
 from agent_toolkit._common import dotfiles_mode, private_directory
 
-from pytools._internal import claude_common, common, post_apply_cache
+from pytools._internal import claude_common, codex_runtime, common, post_apply_cache
 
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
@@ -45,8 +45,9 @@ def _restore_claude_registration(path: Path, previous: dict) -> None:
 
 
 def _home(host: str) -> Path:
-    variable = "CODEX_HOME" if host == "codex" else "CLAUDE_CONFIG_DIR"
-    return Path(os.environ.get(variable, str(Path.home() / (".codex" if host == "codex" else ".claude"))))
+    if host == "codex":
+        return codex_runtime.codex_home()
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
 def _is_installed(host: str, listing: claude_common.PluginListing | None) -> bool:

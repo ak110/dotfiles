@@ -4,7 +4,6 @@ $originalEncoding = [Console]::OutputEncoding
 try {
     if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
     $ErrorActionPreference = 'Stop'
-    Write-Host 'uvの導入先の記録を現在の実体へそろえるため、公式インストーラーで再導入する。'
     Remove-Item Env:UV_UNMANAGED_INSTALL -ErrorAction SilentlyContinue
     $env:UV_INSTALL_DIR = Split-Path -Parent $UvPath
     $env:UV_NO_MODIFY_PATH = '1'

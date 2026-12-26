@@ -264,8 +264,8 @@ class CommitEntriesResult:
     pushed_commits: int | None
 
 
-def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = None) -> CommitEntriesResult:
-    with _wi_sync.repo_lock(private_notes, timeout=lock_timeout):
+def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
+    with _wi_sync.repo_lock(private_notes):
         _atk_git_sync.ensure_not_rebasing(private_notes)
         has_remote = _atk_git_sync.has_remote(private_notes)
         with contextlib.suppress(ActionableError):
