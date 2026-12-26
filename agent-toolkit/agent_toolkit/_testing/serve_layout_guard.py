@@ -96,15 +96,13 @@ GROUP_GAPS_SCRIPT = """() => {
     for (const head of items.filter(item => item.matches(HEADS) && !item.control?.closest('label'))) {
       const body = head.matches('label') ? head.control : items.find(item => precedes(head, item));
       if (!body || !shown(body) || body.matches(TITLES) || box(body).top < box(head).bottom - 1) continue;
-      const first = Math.min(box(body).top, ...items.filter(item => precedes(head, item) && precedes(item, body))
-        .map(item => box(item).top).filter(top => top >= box(head).bottom - 1));
       const text = head.closest('.markdown-body');
       const above = items
         .filter(item => !text || text.contains(item))
         .filter(item => precedes(item, head) && box(item).bottom <= box(head).top + 1 && sameColumn(item, head))
         .reduce((nearest, item) => !nearest || box(item).bottom > box(nearest).bottom ? item : nearest, null);
       if (above && !above.matches(TITLES) && !(above.matches('summary') && above.parentElement.contains(head))) {
-        compare(head, body, above, first - box(head).bottom, box(head).top - box(above).bottom);
+        compare(head, body, above, box(body).top - box(head).bottom, box(head).top - box(above).bottom);
       }
     }
     for (const control of items.filter(item => item.matches('input, select, textarea'))) {
