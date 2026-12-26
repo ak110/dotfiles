@@ -56,13 +56,16 @@ def stop_leftovers(run_id: str | None) -> list[str]:
     if not run_id:
         return []
     # 列挙した後、止まる前に始まった子も止めるため、見つからなくなるまで列挙し直す。
+    # 強制終了を受けてカーネル内の待ちで残るものは、列挙に残っても止まっている。
     # pyfltr: allow-comment(判断の理由)
+    stopped: set[psutil.Process] = set()
     for _ in range(MAX_SWEEPS):
-        if not (targets := _marked_processes(run_id)):
+        if not (targets := [process for process in _marked_processes(run_id) if process not in stopped]):
             return []
-        if residual := process_tree.reclaim_processes(targets):
+        if residual := process_tree.reclaim_processes(targets, allow_kernel_wait=True):
             return [process_tree.describe(process) for process in residual]
-    return [process_tree.describe(process) for process in _marked_processes(run_id)]
+        stopped.update(targets)
+    return [process_tree.describe(process) for process in _marked_processes(run_id) if process not in stopped]
 
 
 def _marked_processes(run_id: str) -> list[psutil.Process]:
