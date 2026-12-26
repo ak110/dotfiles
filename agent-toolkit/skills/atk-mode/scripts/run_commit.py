@@ -315,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         with git_command.timeout_scope(timeout):
             resolved = _resolve_repository(parsed.repository)
     except subprocess.TimeoutExpired:
-        next_action.report_failure(
+        next_action.report_unprefixed_failure(
             f"コミット先（{parsed.repository}）の確認中に時間上限（{timeout:g}秒）に達した。コミットは開始していない",
             next_action=(
                 "コミット先の作業ツリーで`git rev-parse --show-toplevel`が応答するかを確かめてから、同じコミットを再実行する"
@@ -325,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, subprocess.SubprocessError) as error:
         resolved = f"`-C`の値（{parsed.repository}）の作業ツリーを確かめられない: {error}"
     if isinstance(resolved, str):
-        next_action.report_failure(
+        next_action.report_unprefixed_failure(
             f"{resolved}。コミットは開始していない",
             next_action=f"コミット先を絶対パスで指定して再実行する: {_USAGE_EXAMPLE}",
         )
@@ -346,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             skip_outer_slot = False
         if time.monotonic() >= deadline:
-            next_action.report_failure(
+            next_action.report_unprefixed_failure(
                 "Gitの起動前に時間上限に達した。コミットは開始していない",
                 next_action="フックの確認にかかる時間を確かめてから、同じコミットを再実行する",
             )
@@ -377,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
                 code = process.wait(timeout=max(deadline - time.monotonic(), 0))
             except subprocess.TimeoutExpired:
                 _interrupt(process)
-                next_action.report_failure(
+                next_action.report_unprefixed_failure(
                     f"Gitの起動後に時間上限（{timeout:.0f}秒）に達した",
                     next_action="フックの実行枠待ちと処理の出力、未ステージ差分が復元されたことを確認してから再実行する",
                 )
@@ -392,13 +392,13 @@ def main(argv: list[str] | None = None) -> int:
         if time.monotonic() < deadline:
             raise
 
-        next_action.report_failure(
+        next_action.report_unprefixed_failure(
             f"実行枠の順番待ちのまま時間上限（{timeout:.0f}秒）に達した。コミットは開始していない",
             next_action="実行枠を保持している検証の終了を待つか、上限を延ばして同じコミットを再実行する",
         )
         return 124
     except (OSError, process_tree.ReclaimError) as error:
-        next_action.report_failure(
+        next_action.report_unprefixed_failure(
             str(error), next_action="表示された所有プロセスとフックの退避を確認し、回収・復元後に同じコミットを再実行する"
         )
         return 125

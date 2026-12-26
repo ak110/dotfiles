@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
                     for role in draft_review_rounds.OTHER_ROLES
                 }
     except (OSError, ValueError) as error:
-        next_action.report_failure(
+        next_action.report_unprefixed_failure(
             f"2回目の合否を集計できない: {error}",
             next_action=for_error(error),
             preview_reason="2回目の合否を集計できない",
