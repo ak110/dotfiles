@@ -33,8 +33,8 @@ def collect(
     """
     if not agent_ids:
         return 0
-    steward.ensure_for_open_agents()
     with agents_db.connect(state_root) as connection:
+        steward.ensure_for_open_agents(connection)
         rows: list[dict[str, Any]] = []
         keys: list[list[str]] = []
         consumed: list[int] = []

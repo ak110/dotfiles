@@ -189,7 +189,7 @@ async def test_a_new_conversation_takes_over_the_agents_of_an_ended_one(
     assert runner_wait.targets(conversation_id, "root.json", None) == []
     assert runner_wait.targets(successor, "root.json", None) == [agent_id]
     received: list[Any] = []
-    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda: None)
+    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda _connection: None)
     assert (
         runner_wait.collect([agent_id], lambda identifier, result, _notices: {"id": identifier, **result}, received.extend) == 1
     )
@@ -241,7 +241,7 @@ async def test_another_agent_takes_over_the_children_of_an_ended_agent(
     assert runner_wait.targets("", "", None, parent=former) == []
     assert runner_wait.targets("", "", None, parent=successor) == [child]
     received: list[Any] = []
-    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda: None)
+    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda _connection: None)
     assert runner_wait.collect([child], lambda identifier, result, _notices: {"id": identifier, **result}, received.extend) == 1
     assert received[0][1]["status"] == "completed"
     assert runner_wait.targets("", "", None, parent=successor) == []

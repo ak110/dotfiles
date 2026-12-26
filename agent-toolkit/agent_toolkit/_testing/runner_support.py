@@ -145,7 +145,7 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(runner_client, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(steward, "ensure", place.ensure)
-    monkeypatch.setattr(steward, "ensure_for_open_agents", place.ensure)
+    monkeypatch.setattr(steward, "ensure_for_open_agents", lambda _connection: place.ensure())
     monkeypatch.setattr(steward, "spawn", lambda _module, agent_id, *, withheld, **_options: place.run(agent_id, withheld))
     yield place
     place.release.set()
