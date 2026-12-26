@@ -12,6 +12,7 @@ from agent_toolkit._atk import (
     lane,
     lane_integration_input,
     lane_records,
+    worktree_usage,
 )
 from agent_toolkit._testing import git_repository, legacy_registry, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
@@ -274,6 +275,49 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     assert code == 0 and result["integrated_head"] == head, stderr
     assert not (repo / "unreviewed").exists()
     assert (worktree / "unreviewed").exists()
+
+
+@pytest.mark.cpu_limit(2.0, reason="実Gitのレーンを作り、判定の後の先端の変化で断る。")
+def test_nothing_is_settled_when_a_commit_is_added_after_the_judgment(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
+    worktree = pathlib.Path(record["worktree"])
+    wi = wi_entry_files.entry_path(tmp_path / "notes", lane_wi(), state="processing")
+    before = wi.read_bytes(), pathlib.Path(record["record_path"]).read_bytes()
+    find_writers = worktree_usage.unowned_writers
+    added: list[str] = []
+
+    def commit_then_find(*args: Any) -> Any:
+        if not added:
+            added.append(git_repository.commit_all(worktree, "別の担当の成果"))
+        return find_writers(*args)
+
+    monkeypatch.setattr(worktree_usage, "unowned_writers", commit_then_find)
+    options = ("--reject", f"{lane_wi()}=対象の機能がなくなった")
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, record["initial_head"], *options))
+
+    assert code == 2 and f"{record['initial_head']}から{added[0]}へ変わった" in stderr, stderr
+    assert (wi.read_bytes(), pathlib.Path(record["record_path"]).read_bytes()) == before
+
+
+@pytest.mark.cpu_limit(2.0, reason="実Gitのレーンを作り、検証の間の先端の変化で断る。")
+def test_nothing_is_settled_when_a_commit_is_added_during_the_verification(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
+    worktree = pathlib.Path(record["worktree"])
+    wi = wi_entry_files.entry_path(tmp_path / "notes", lane_wi(), state="processing")
+    before = wi.read_bytes()
+    options = ("--reject", f"{lane_wi()}=対象の機能がなくなった")
+    commit = _verify_with(["git", "-C", str(worktree), "commit", "--quiet", "--allow-empty", "-m", "別の担当の成果"])
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, record["initial_head"], *options, *commit))
+
+    added = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    assert code == 2 and f"{record['initial_head']}から{added}へ変わった" in stderr, stderr
+    assert wi.read_bytes() == before
 
 
 @pytest.mark.parametrize("target_case", ["original", "linked", "not-checked-out"])
