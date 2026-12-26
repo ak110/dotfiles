@@ -6,9 +6,20 @@ import sys
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import subprocess_diagnostics
+
+
+def test_list_prints_public_names_that_can_be_run(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as result:
+        atk.main(["run-script", "--list"])
+    assert result.value.code == 0
+    names = capsys.readouterr().out.splitlines()
+    assert "session-review-prepare" in names
+    assert all(run_script.registered_script_path(name).is_file() for name in names)
+    assert set(names) == run_script.SCRIPT_PATHS.keys()
 
 
 @pytest.mark.parametrize("case,kind", [("weekday-queries", "dialogue"), ("verification-status", "single")])

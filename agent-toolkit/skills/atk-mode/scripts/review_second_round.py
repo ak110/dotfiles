@@ -189,7 +189,10 @@ def _second_findings(body: str, labels: tuple[str, ...], added: int) -> collecti
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="レビューの2回目の判定と、実行レビューの指摘の内訳を期間別に集計する。")
+    parser = argparse.ArgumentParser(
+        prog="atk run-script review-second-round",
+        description="レビューの2回目の判定と、実行レビューの指摘の内訳を期間別に集計する。",
+    )
     parser.add_argument("--since", required=True, metavar="DATE", help="今回の期間の開始日時。時差なしはローカル時刻。")
     parser.add_argument(
         "--until",

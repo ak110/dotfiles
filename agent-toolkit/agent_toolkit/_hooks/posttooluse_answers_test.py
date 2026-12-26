@@ -60,12 +60,12 @@ def test_free_text_content_notices_match_prompt(tmp_path: pathlib.Path, field: s
     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "事実の主張か是正を求める対象を含む場合がある" not in context
     assert "この注記は`AskUserQuestion`" not in context
-    assert "agent-toolkit:atk-mode/SKILL.md" in context
+    assert "`agent-toolkit:atk-mode/SKILL.md`「原文の保持と取り込み」に従い、現物との比較" in context
     assert "`agent-toolkit:confirm-with-user`「手段の選択」" in context
     if text.startswith("https://"):
         assert "URL（1行目）" in context
     has_example = not text.startswith("`") and "例えば" in text
-    assert ("「原文の保持と取り込み」" in context) == has_example
+    assert ("例の外にも対象があるか" in context) == has_example
 
 
 # test-copy-contract: 同じ案内の再送を抑え、例示の文が変わったときだけ新しい文を案内する契約。

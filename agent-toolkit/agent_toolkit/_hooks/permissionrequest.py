@@ -5,17 +5,16 @@
 
 import contextlib
 import json
-import os
 from typing import TypedDict
 lazy import datetime
 
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 lazy from agent_toolkit._common import delegated_session as _delegated_session
+lazy from agent_toolkit._common import file_lock as _file_lock
 lazy from agent_toolkit._common import state_paths as _state_paths
 lazy from agent_toolkit._hooks.pretooluse import setting_changes
 
 _LOG_NAME = "permissionrequest.log"
-_ROTATED_LOG_NAME = "permissionrequest.log.1"
 
 
 _LOG_SIZE_LIMIT = 1048576
@@ -85,9 +84,6 @@ def _build_record(payload_text: str) -> PermissionLogRecord:
 
 
 def _append_record(record: PermissionLogRecord) -> None:
-    log_path = _state_paths.state_dir() / _LOG_NAME
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    if log_path.exists() and log_path.stat().st_size >= _LOG_SIZE_LIMIT:
-        os.replace(log_path, log_path.with_name(_ROTATED_LOG_NAME))
-    with log_path.open("a", encoding="utf-8") as log_file:
-        log_file.write(json.dumps(record, ensure_ascii=False) + "\n")
+    _file_lock.locked_rotate_and_append(
+        _state_paths.state_dir() / _LOG_NAME, json.dumps(record, ensure_ascii=False) + "\n", _LOG_SIZE_LIMIT - 1
+    )

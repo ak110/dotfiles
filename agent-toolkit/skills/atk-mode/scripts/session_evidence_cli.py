@@ -90,6 +90,7 @@ def _codex_transcript(thread_id: str, codex_home: str | None) -> Path:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="atk run-script session-review-evidence",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="セッション記録から、発話・ツール呼び出し・集計を取り出す。結果はJSON Linesで返す。\n"
         "記録は--claude-session-id・--codex-thread-id・--transcriptのどれか1つで指す（委譲元の記録は--delegation-record）。",

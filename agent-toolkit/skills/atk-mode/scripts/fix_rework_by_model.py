@@ -177,11 +177,12 @@ def _parse_time(value: str) -> datetime.datetime:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        prog="atk run-script fix-rework",
         description=(
             "期間内の非マージコミットを、最初のCo-Authored-Byトレーラーのモデル別に数え、"
             "追加行の中央値と、3時間後から7日後までにfixで書き換えられたコミットの割合をJSONで標準出力へ書く。"
             "書かれてから7日を経ていないコミットは数えず、件数だけを示す。"
-        )
+        ),
     )
     parser.add_argument(
         "--repo",

@@ -164,11 +164,6 @@ def leased_areas() -> set[Path]:
     return areas
 
 
-def release_plugin_root_use(area: Path) -> None:
-    with plugin_root_lock(area):
-        (_directory() / f"{_key(area)}-{os.getpid()}.json").unlink(missing_ok=True)
-
-
 def _record_is_live(record: typing.Any) -> bool:
     if (
         not isinstance(record, dict)

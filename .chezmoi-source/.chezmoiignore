@@ -9,6 +9,7 @@
 .tmux.conf
 .config/user-tmpfiles.d
 .config/herdr
+.config/uv
 post-apply.sh
 {{ else }}
 AppData

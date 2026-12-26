@@ -1,6 +1,5 @@
 import asyncio
 import base64
-import contextlib
 import json
 import logging
 import pathlib
@@ -56,7 +55,7 @@ from agent_toolkit._atk.ssh.remote import read_failure_status
 from agent_toolkit._common import display_time, session_cost_records, session_cost_slim, session_parents
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import state_paths as _state_paths
-from agent_toolkit._common.async_operations import run_sync_operation
+from agent_toolkit._common.async_operations import cancel_all, run_sync_operation
 
 logger = logging.getLogger(__name__)
 
@@ -331,13 +330,11 @@ def start_remote_clients(context: SessionsContext) -> None:
 
 
 async def stop_remote_clients(context: SessionsContext) -> None:
-    for task in context.state.tasks:
-        task.cancel()
-    for task in context.state.tasks:
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    errors = await cancel_all(context.state.tasks)
     context.state.tasks.clear()
     context.state.clients.clear()
+    if errors:
+        raise BaseExceptionGroup("リモートのセッション監視の停止に失敗した", errors)
 
 
 __all__ = [

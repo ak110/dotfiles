@@ -125,6 +125,57 @@ def test_forget_exited_removes_only_discovery_files_of_exited_processes(tmp_path
     assert (tmp_path / "killed.stderr.log").exists()
 
 
+@pytest.mark.parametrize("blocked", [(), ("old.json",), ("old.load.json",), ("old.json", "old.load.json")])
+def test_forget_unpublished_counts_only_generations_with_a_deletion(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, blocked: tuple[str, ...]
+) -> None:
+    registry = OldRegistry(tmp_path)
+    registry.reserve("old", tmp_path, "1")
+    receipt = tmp_path / "old.json"
+    load = tmp_path / "old.load.json"
+    receipt.write_text(json.dumps({"process": _DEAD}), encoding="utf-8")
+    load.write_text("{}", encoding="utf-8")
+    unlink = pathlib.Path.unlink
+
+    def restricted(path: pathlib.Path, missing_ok: bool = False) -> None:
+        if path.parent == tmp_path and path.name in blocked:
+            raise PermissionError(path)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", restricted)
+    assert registry.forget_exited() == (0 if len(blocked) == 2 else 1)
+    assert registry.forget_exited() == 0
+    assert {path.name for path in (receipt, load) if path.exists()} == set(blocked)
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("bad_name", ["a", "b"])
+@pytest.mark.parametrize("broken", ["{}", "[]", '{"process":null}', '{"process":"invalid"}'])
+def test_prune_all_protects_unreadable_successor_and_continues(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str, bad_name: str, *, published: bool
+) -> None:
+    monkeypatch.setattr(service_prune, "_service_processes", list)
+    base, other = _isolated(tmp_path)
+    registry = OldRegistry(base)
+    for name in ("a", "b", "current"):
+        registry.reserve(name, tmp_path, "1")
+        if published or name == "current":
+            registry.publish(name, endpoint="unused", process=_DEAD)
+    files = {}
+    for name in ("a", "b"):
+        files[base / f"{name}.json"] = broken if name == bad_name else json.dumps({"process": _DEAD})
+        files[base / f"{name}.load.json"] = "{}"
+    for path, content in files.items():
+        path.write_text(content, encoding="utf-8")
+
+    results = dict(service_prune.prune_all(base, wait_seconds=0.0))
+
+    assert isinstance(results[base], ValueError)
+    assert {path: path.read_text(encoding="utf-8") for path in files} == files
+    report = results[other]
+    assert isinstance(report, service_prune.PruneReport) and report.removed
+
+
 def test_old_version_without_retire_request_reports_reason_without_signal(monkeypatch: pytest.MonkeyPatch) -> None:
     def unsupported(*_args: Any, **_kwargs: Any) -> None:
         raise RuntimeError("未対応の操作: request_retire")
@@ -187,17 +238,34 @@ def _area(tmp_path: pathlib.Path) -> pathlib.Path:
     return directory
 
 
+def _prune_ignoring_term(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> service_prune.PruneReport:
+    wait_exit = service_prune._wait_exit
+    term_pending = True
+
+    def wait_after_kill(targets: list[Any], seconds: float) -> list[Any]:
+        nonlocal term_pending
+        if targets and seconds and term_pending:
+            term_pending = False
+            return wait_exit(targets, 0.0)
+        return wait_exit(targets, seconds)
+
+    monkeypatch.setattr(service_prune, "_wait_exit", wait_after_kill)
+    return service_prune.prune(directory, wait_seconds=0.0, candidates=[])
+
+
 @pytest.mark.timeout(60)
 @pytest.mark.skipif(
     os.name == "nt", reason="実プロセスへのシグナルと接続の観測をLinuxで確かめる。Windowsの停止はCIで別に確かめる"
 )
-def test_unused_old_generation_that_ignores_termination_is_stopped(tmp_path: pathlib.Path) -> None:
+def test_unused_old_generation_that_ignores_termination_is_stopped(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     directory = _area(tmp_path)
     process = _spawn(_IGNORE_TERM)
     try:
         _old_generation(directory, process)
 
-        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
+        report = _prune_ignoring_term(directory, monkeypatch)
 
         assert process.wait() == -9
         assert report.stopped == report.forced == [f"1.0.0（pid {process.pid}）"]
@@ -268,7 +336,7 @@ def test_old_generation_with_only_released_records_is_stopped(
         legacy_registry.release(session_id, reason=reason, state_root=tmp_path)
         assert session_registry.resolve(session_id, state_root=tmp_path).server_instance == instance
 
-        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
+        report = _prune_ignoring_term(directory, monkeypatch)
 
         assert not report.kept
         assert report.forced == [f"1.0.0（pid {process.pid}）"]
@@ -316,7 +384,7 @@ def test_published_result_stays_readable_after_stop(
         if change != "readable":
             _change_result(result, change)
 
-        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
+        report = _prune_ignoring_term(directory, monkeypatch)
 
         assert process.wait() == -9
         assert report.forced == [f"1.0.0（pid {process.pid}）"]
@@ -520,8 +588,10 @@ def test_use_appearing_after_previous_check_stops_the_next_signal(
             return original(*args)
 
         monkeypatch.setattr(service_prune, "_hold_reason", hold_reason)
+        if use == "connection":
+            monkeypatch.setattr(service_prune, "_CONNECTION_SETTLE_SECONDS", 0.0)
 
-        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
+        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=0.0, candidates=[])
 
         assert len(calls) == appear_at
         assert process.poll() is None
@@ -539,21 +609,12 @@ def test_use_appearing_after_previous_check_stops_the_next_signal(
         process.wait()
 
 
-_RECORD_TERM = (
-    "import signal, sys, time\n"
-    "signal.signal(signal.SIGTERM, lambda *_: open(sys.argv[1], 'w').close())\n"
-    "print('ready', flush=True)\n"
-    "while True: time.sleep(1)\n"
-)
-
-
 @pytest.mark.timeout(60)
 @pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルをLinuxで確かめる")
 @pytest.mark.parametrize("reused", ["before-check", "after-check"])
 def test_reused_pid_receives_no_signal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reused: str) -> None:
     directory = _area(tmp_path)
-    marker = tmp_path / "terminated"
-    process = _spawn_with(_RECORD_TERM, str(marker))
+    process = _spawn(_IGNORE_TERM)
     try:
         identity, _instance = _old_generation(directory, process)
         if reused == "before-check":
@@ -583,10 +644,19 @@ def test_reused_pid_receives_no_signal(tmp_path: pathlib.Path, monkeypatch: pyte
 
             monkeypatch.setattr(psutil.Process, "terminate", terminate)
 
-        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
+        signals: list[int] = []
+        kill = os.kill
 
-        time.sleep(0.2)
-        assert process.poll() is None and not marker.exists()
+        def observe_signal(pid: int, sig: int) -> None:
+            if pid == process.pid and sig:
+                signals.append(sig)
+            kill(pid, sig)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "kill", observe_signal)
+            report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=0.0, candidates=[])
+
+        assert process.poll() is None and not signals
         assert not report.forced
         current = OldRegistry(directory).current()
         assert current is not None and current["generation"] == "current" and not current.get("retired")

@@ -54,20 +54,9 @@
 .settings-screen :is(input, select, textarea) {
   scroll-margin-block: var(--space-1);
 }
-.settings-field :is(input:not([type="datetime-local"]), textarea) {
-  inline-size: min(100%, 38rem);
-}
-.settings-field input[inputmode="numeric"] {
-  inline-size: min(100%, 12ch);
-}
 @media (width >= 62rem) {
   .settings-layout {
     grid-template-columns: 13rem minmax(0, 1fr);
-  }
-  .settings-nav {
-    position: sticky;
-    inset-block-start: 0;
-    align-self: start;
   }
   .settings-group-links { flex-direction: column; }
 }
@@ -140,7 +129,6 @@
 .settings-content .settings-row-body { display: grid; }
 .settings-content .settings-setting-details:empty { display: none; }
 
-.settings-content .settings-host-rows { grid-template-columns: max-content minmax(0, 1fr); }
 @media (width > 48rem) {
   .settings-content .settings-host-row { display: contents; }
 }
@@ -154,7 +142,7 @@
   align-items: baseline;
   min-inline-size: 0;
 }
-.settings-content .settings-host-value input:is([inputmode="numeric"], [inputmode="decimal"]) {
+.settings-content .settings-host-value input[inputmode="numeric"] {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
@@ -181,7 +169,6 @@
 .settings-content .settings-temporary-form > .form-actions-start { justify-self: start; }
 
 @media (width <= 48rem) {
-  .settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
   .settings-content .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
 }
 
@@ -191,7 +178,6 @@
     inset-block-start: 0;
     align-self: start;
   }
-  .settings-screen .settings-nav { position: static; align-self: stretch; }
 }
 @media (width <= 48rem) {
   .settings-content details.settings-row > summary {
@@ -208,7 +194,6 @@
     order: 3;
     color: var(--color-secondary-text);
     font-size: var(--font-size-secondary);
-    overflow-wrap: anywhere;
     text-align: start;
   }
 }
@@ -248,7 +233,7 @@
 .settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form) {
   display: grid;
 }
-.settings-content :is(.settings-repository-shared, .settings-repository-hosts, .settings-repository-host) > legend {
+.settings-content :is(.settings-repository-shared, .settings-repository-hosts) > legend {
   font-weight: var(--weight-label);
 }
 .settings-content [data-repository] .settings-host-rows { display: block; }

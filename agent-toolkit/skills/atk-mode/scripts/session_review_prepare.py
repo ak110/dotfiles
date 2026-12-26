@@ -79,7 +79,9 @@ _STATS_MAX_BYTES = 30_000
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="atk run-script session-review-prepare", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     session = parser.add_mutually_exclusive_group(required=True)
     session.add_argument("--transcript", metavar="PATH", help="Claude Codeのトランスクリプトパス。")
     session.add_argument("--codex-thread-id", metavar="ID", help="CodexのスレッドID。")
@@ -149,7 +151,6 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-max-bytes",
         type=session_conversation.positive_integer,
-        default=16000,
         help="少量表示・発話要約の文書全体のUTF-8上限（省略時は少量表示16000、発話要約30000）。",
     )
     return parser
@@ -323,10 +324,10 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         or args.conversation_until
         or args.conversation_recent is not None
         or args.conversation_after is not None
-        or args.conversation_max_bytes != 16000
-        and not args.conversation_digest
     ):
         return _missing("bundle", "会話の選択条件は--conversation-windowと併用する")
+    if args.conversation_max_bytes is not None and not (args.conversation_window or args.conversation_digest):
+        return _missing("bundle", "--conversation-max-bytesは--conversation-windowか--conversation-digestと併用する")
     if args.conversation_digest and args.conversation_window:
         return _missing("bundle", "--conversation-digestと--conversation-windowは併用できない。どちらか一方を指定する")
     if args.conversation_since and args.conversation_until and args.conversation_since > args.conversation_until:
@@ -482,9 +483,11 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
             str(main_record) if main_record else None,
         )
     )
-    conversation_limit = args.conversation_max_bytes if args.conversation_window else _CONVERSATION_MAX_BYTES
-    if args.conversation_digest:
-        conversation_limit = args.conversation_max_bytes if args.conversation_max_bytes != 16000 else _DIGEST_MAX_BYTES
+    conversation_limit = _CONVERSATION_MAX_BYTES
+    if args.conversation_window:
+        conversation_limit = args.conversation_max_bytes or 16_000
+    elif args.conversation_digest:
+        conversation_limit = args.conversation_max_bytes or _DIGEST_MAX_BYTES
     conversation_window: dict[str, Any] | None = None
     try:
         if args.conversation_digest:
