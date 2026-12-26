@@ -63,7 +63,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--answer-dispositions",
         metavar="JSON",
         help=(
-            "回答済みのUWIを--adoptか--rejectで閉じる時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）と、"
+            "回答済みのUWIを--adoptか--rejectで閉じる時に、ファイル名ごとに反映先（artifact。AWI名だけでは断り、反映箇所と判断も1行で書く）か保存対象外の理由（reason）と、"
             "読んだ最後のユーザーの投稿のID（post）を指定する。足りなければ、何も変える前に投稿と再実行の形を示す。"
         ),
     )

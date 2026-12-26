@@ -5,6 +5,7 @@ import dataclasses
 import datetime
 import json
 import re
+import shlex
 import uuid
 from collections.abc import Mapping, Sequence
 
@@ -609,6 +610,14 @@ def leaves_user_post_unanswered(body: str) -> bool:
 def last_user_post(text: str) -> Post | None:
     thread = parse_or_none(body_of(text)) if is_thread(text) else None
     return next((post for post in reversed(thread.posts) if post.is_user), None) if thread is not None else None
+
+
+def disposition_guide(name: str, post_id: str) -> str:
+    example = {name: {"artifact": "<ファイル名>の<反映箇所>に、<回答から決めたこと>と書いた", "post": post_id}}
+    return (
+        f"閉じる時の指定の例: --answer-dispositions {shlex.quote(json.dumps(example, ensure_ascii=False))}"
+        '（artifactはAWI名だけでは断る。保存しないなら、代わりに"reason": "<保存対象外の理由>"を書く）'
+    )
 
 
 def unread_user_posts(text: str, read_id: str | None) -> tuple[Post, ...]:

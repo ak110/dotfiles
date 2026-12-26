@@ -173,3 +173,19 @@ def test_confirming_an_acknowledgement_keeps_a_report_open_for_the_final_answer(
     current = path.read_text(encoding="utf-8")
     assert uwi_module.confirm_reply(notes, filename=_UWI, expected_content=current, storage=local)
     assert entries.entry_state_of(path) == after
+
+
+def test_shown_example_closes_the_question_at_the_first_attempt(
+    notes: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _question(notes)
+    _answer(notes, "A")
+    capsys.readouterr()
+    assert _atk(notes, "show", _UWI) == 0
+    shown = re.search(r"--answer-dispositions '(\{.*\})'", capsys.readouterr().out)
+    assert shown is not None
+    value = json.loads(shown[1])
+    name_only = {_UWI: {**value[_UWI], "artifact": "20261126-101303-001.md"}}
+    assert _atk(notes, "adopt", _UWI, f"--answer-dispositions={json.dumps(name_only)}") == 1
+    assert path.is_file()
+    assert _atk(notes, "adopt", _UWI, f"--answer-dispositions={shown[1]}") == 0

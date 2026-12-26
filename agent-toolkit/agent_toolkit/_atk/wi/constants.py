@@ -30,6 +30,8 @@ WI_LEGACY_LOW_KEY = "when_idle"
 type Priority = typing.Literal["high", "normal", "low"]
 WI_PRIORITIES: tuple[Priority, ...] = ("high", "normal", "low")
 
+WI_KINDS = ("feature", "bug")
+
 PERIODIC_FOLLOWUP_SOURCE = "periodic-followup"
 SURPLUS_SOURCE = "surplus-improvement"
 
