@@ -102,7 +102,7 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
         return PASSED
     if _failed_local_check(root, base):
         return FAILED
-    changed = git.output(["diff", "--name-only", "--no-renames", base, candidate], root).splitlines()
+    changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
     if result := _function_hooks_result(root, changed):
         return result
     if ci_candidate.required_reasons(changed):
