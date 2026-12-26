@@ -8,8 +8,8 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { $missing += 'git' }
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { $missing += 'uv' }
 if ($missing.Count -gt 0) {
     Write-Error ("前提条件が未インストールです: {0}`n" -f ($missing -join ', ') +
-        "README の「前提条件(要インストール)」セクションを参照してインストールしてください:`n" +
-        "  https://github.com/ak110/dotfiles#前提条件要インストール")
+        "README の「前提条件」セクションを参照してインストールしてください:`n" +
+        "  https://github.com/ak110/dotfiles#前提条件")
 }
 
 if (-not (Get-Command chezmoi -ErrorAction SilentlyContinue)) {

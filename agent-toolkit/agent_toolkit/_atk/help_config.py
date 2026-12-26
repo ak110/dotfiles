@@ -291,7 +291,6 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "このキーは端末の値として保存せず、atk serveの設定画面でも変更できる。"
             "環境変数と一時指定は行より優先する。"
             "`account_settings`を直接書き換える操作もユーザーの指示があるときだけ行う。\n"
-            "パス型のserve_*とenvファイル設定は、空文字を保持し相対パスと~をcwd基準の絶対パスへ正規化する。"
             "repositoriesは識別子をキーとするJSON mapで、edit（allow/awi/deny、必須）・path（任意）・process_loop（真偽、省略時false）・platforms（linux/windowsの配列、省略時は両方）を持つ。"
             "全体setにもreposと同じ検証を適用する。"
         ),
