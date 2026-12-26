@@ -87,7 +87,8 @@ details { margin: 16px 0; } li { overflow-wrap: anywhere; margin-block: 8px; }
 "use strict";
 const report = JSON.parse(document.getElementById("report-data").textContent);
 const byId = id => document.getElementById(id);
-const sizes = value => value === null ? "未取得" : new Intl.NumberFormat("ja-JP").format(value) + " B";
+const numbers = new Intl.NumberFormat("ja-JP");
+const sizes = value => value === null ? "未取得" : numbers.format(value) + " B";
 const delta = value => value === null ? "比較なし" : (value > 0 ? "+" : "") + sizes(value);
 const labels = {success: "取得済み", excluded: "除外", missing: "走査中に消失", unavailable: "取得不能", partial: "部分取得"};
 const kinds = {file: "ファイル", directory: "ディレクトリ", unknown: "種類未取得"};
@@ -147,21 +148,25 @@ const previousPage = byId("prev"), nextPage = byId("next");
 previousPage.addEventListener("click", () => movePage(-1, previousPage, nextPage));
 nextPage.addEventListener("click", () => movePage(1, nextPage, previousPage));
 renderRows();
+const minimumTileArea = 14 * 14; // 余白と枠があるタイルは14px四方より小さく描けない。 pyfltr: allow-comment(外部制約)
 function drawMap() {
   const map = byId("treemap"); map.replaceChildren();
   const files = report.nodes.filter(n => n.kind === "file" && n.size > 0);
   byId("map-empty").textContent = files.length ? "" : "容量を表示できる通常ファイルがない。空ディレクトリ・未取得パスは一覧を確認する。";
+  const mapWidth = map.clientWidth, mapHeight = map.clientHeight;
   const stack = [{items: files, x: 0, y: 0, w: 100, h: 100}];
   while (stack.length) {
     const r = stack.pop(); if (!r.items.length) continue;
-    if (r.items.length === 1) {
-      const n = r.items[0], tile = document.createElement("div"); tile.className = "tile";
+    const total = r.items.reduce((s,n) => s+n.size,0);
+    if (r.items.length === 1 || r.w * mapWidth * r.h * mapHeight / 10000 < minimumTileArea) {
+      const tile = document.createElement("div"); tile.className = "tile";
+      const grouped = r.items.length > 1, name = grouped ? "小さいファイル" + r.items.length + "件 計" : shown(r.items[0].path);
       Object.assign(tile.style, {left:r.x+"%", top:r.y+"%", width:r.w+"%", height:r.h+"%"});
-      tile.textContent = shown(n.path) + " " + sizes(n.size); tile.title = n.path + " " + sizes(n.size); tile.setAttribute("aria-hidden", "true"); map.append(tile); continue;
+      tile.textContent = name + " " + sizes(total); tile.title = (grouped ? name : r.items[0].path) + " " + sizes(total); tile.setAttribute("aria-hidden", "true"); map.append(tile); continue;
     }
     const mid = Math.ceil(r.items.length / 2), left = r.items.slice(0,mid), right = r.items.slice(mid);
-    const sum = items => items.reduce((s,n) => s+n.size,0), ratio = sum(left) / sum(r.items);
-    if (r.w * map.clientWidth >= r.h * map.clientHeight) {
+    const ratio = left.reduce((s,n) => s+n.size,0) / total;
+    if (r.w * mapWidth >= r.h * mapHeight) {
       stack.push({items:right,x:r.x+r.w*ratio,y:r.y,w:r.w*(1-ratio),h:r.h}, {items:left,x:r.x,y:r.y,w:r.w*ratio,h:r.h});
     } else {
       stack.push({items:right,x:r.x,y:r.y+r.h*ratio,w:r.w,h:r.h*(1-ratio)}, {items:left,x:r.x,y:r.y,w:r.w,h:r.h*ratio});

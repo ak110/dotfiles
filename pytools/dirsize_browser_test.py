@@ -1,5 +1,7 @@
+import json
 import os
 import pathlib
+import re
 import shlex
 from collections.abc import Iterator
 
@@ -66,7 +68,8 @@ def test_cli_html_candidate_selection_download_and_search(
         areas = page.locator(".tile").evaluate_all(
             "tiles => tiles.map(t => ({title:t.title, area:parseFloat(t.style.width)*parseFloat(t.style.height)}))"
         )
-        assert len(areas) == 125
+        grouped = [re.match(r"小さいファイル(\d+)件 計 ", tile["title"]) for tile in areas]
+        assert sum(int(match[1]) if match else 1 for match in grouped) == 125
         assert sum(tile["area"] for tile in areas) == pytest.approx(10000)
         wheel = next(tile for tile in areas if tile["title"].startswith(str(root / "archive" / "wheel") + " "))
 
@@ -120,6 +123,42 @@ def test_cli_html_candidate_selection_download_and_search(
         assert not errors
         assert requests == [(output / "report.html").as_uri()]
     assert calls == [["uv", "cache", "dir", "--no-config"]]
+
+
+def test_map_work_does_not_grow_with_the_number_of_files(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: playwright.sync_api.Browser,
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "file").write_bytes(b"x")
+    dirsize_test.mock_uv(monkeypatch, tmp_path / "outside")
+    output = tmp_path / "report"
+    data = dirsize_test.run_report(monkeypatch, target, output)
+    report = output / "report.html"
+    html = report.read_text(encoding="utf-8")
+    root, file = data["nodes"]
+    nodes = json.dumps(data["nodes"])
+    assert html.count(nodes) == 1
+    with browser.new_context(viewport={"width": 1200, "height": 800}) as context:
+        context.add_init_script("""
+            window.layoutReads = 0;
+            for (const name of ["clientWidth", "clientHeight"]) {
+              const original = Object.getOwnPropertyDescriptor(Element.prototype, name).get;
+              Object.defineProperty(Element.prototype, name, {get() { window.layoutReads += 1; return original.call(this); }});
+            }
+        """)
+        page = context.new_page()
+        for count in (2_000, 20_000):
+            files = [{**file, "path": f"{target}/{index}"} for index in range(count)]
+            report.write_text(html.replace(nodes, json.dumps([{**root, "size": count}, *files])), encoding="utf-8")
+            page.goto(report.as_uri())
+            playwright.sync_api.expect(page.locator("#count")).to_have_text(f"{count + 1}件（容量の降順）")
+            titles = page.locator(".tile").evaluate_all("tiles => tiles.map(tile => tile.title)")
+            assert len(titles) <= 1152 * 320 / 14**2 * 2
+            assert sum(int(re.findall(r"\d+", title)[0]) if title.startswith("小さい") else 1 for title in titles) == count
+            assert page.evaluate("layoutReads") <= 4
 
 
 def test_cli_html_paging_keeps_keyboard_operation_in_view(
