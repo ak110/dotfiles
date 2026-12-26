@@ -274,11 +274,9 @@ ASSEMBLY: dict[str, str] = {
     "HOOK_RECORD_FAILURE_RETRY": "二重実行を防ぐため元の操作は再発行せず、記録だけを回復する",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
-    "POWERSHELL_LINE_ENDINGS_BODY": "`{tool_name}.{field}`に`LF`だけの内容を検出した。この書き込みでは`UTF-8`の`BOM`が失われ"
-    "て日本語が文字化けし、`.gitattributes`の`*.ps1 text eol=crlf`規約とも一致しない。対象: {name}",
-    "POWERSHELL_LINE_ENDINGS_FIX": "`agent-basics:coding-standards/SKILL.md`「文字の扱い」に従い"
-    "、既存ファイルには`Edit`ツールを使ってください。新規ファイルは`Bash`で`UTF-8`の`BOM`と`CRLF`改行を指定して"
-    "書き込んでください。",
+    "POWERSHELL_MISSING_BOM_BODY": "`Write.content`にASCII以外の文字があり、先頭にBOMがない。"
+    "Windows PowerShell 5.1では文字化けするおそれがある。対象: {name}",
+    "POWERSHELL_MISSING_BOM_FIX": "Windows PowerShell 5.1で実行する場合は、BOM付きUTF-8で書き込んでください。",
     "UNQUOTED_HEREDOC_BLOCK": "本文のバッククォートが展開されるため、ファイルの作成や連結した処理を含め、"
     "呼び出し全体を実行しなかった。",
     "UNQUOTED_HEREDOC_TOPIC": "区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。`bash`はこの本文を展開し、置換"
