@@ -78,35 +78,46 @@ def scan_files(
     if not relative.parts or pattern.endswith(os.sep) or (os.altsep and pattern.endswith(os.altsep)):
         return []
     parts = ("**", *relative.parts) if recursive else relative.parts
-    pending = [(root, {0})]
-    files: list[Path] = []
-    while pending:
-        directory, positions = pending.pop()
-        for index in range(len(parts) - 1):
-            if index in positions and parts[index] == "**":
-                positions.add(index + 1)
-            if index in positions and parts[index] == "..":
-                pending.append((directory / "..", {index + 1}))
-        for path in scan(directory, failures, recursive=False):
-            matches = {
-                i
-                for i in positions
-                if fnmatch.fnmatch(path.name, parts[i])
-                and (not shell_glob or not path.name.startswith(".") or parts[i].startswith("."))
-            }
-            if not matches:
+    listings: dict[Path, list[Path]] = {}
+
+    def entries(directory: Path, part: str) -> Generator[Path]:
+        if directory not in listings:
+            listings[directory] = scan(directory, failures, recursive=False)
+        for path in listings[directory]:
+            if shell_glob and path.name.startswith(".") and not part.startswith("."):
                 continue
-            with failures.keep_going(path):
-                mode = _mode(path)
-                if stat.S_ISREG(mode) and len(parts) - 1 in matches:
-                    files.append(path)
-                elif stat.S_ISDIR(mode):
-                    children = {i + 1 for i in matches if parts[i] != "**" and i + 1 < len(parts)}
-                    if shell_glob or not path.is_symlink():
-                        children.update(i for i in matches if parts[i] == "**")
-                    if children:
-                        pending.append((path, children))
-    return files
+            if fnmatch.fnmatch(path.name, part):
+                yield path
+
+    def expand(directory: Path, part: str, last: bool) -> Generator[Path]:
+        if part == "..":
+            if not last:
+                yield directory / ".."
+            return
+        if part == "**" and not last:
+            yield directory
+        pending = [directory]
+        while pending:
+            for path in entries(pending.pop(), part):
+                with failures.keep_going(path):
+                    mode = _mode(path)
+                    if stat.S_ISDIR(mode):
+                        if part == "**":
+                            if not shell_glob and path.is_symlink():
+                                continue
+                            pending.append(path)
+                        if not last:
+                            yield path
+                    elif last and stat.S_ISREG(mode):
+                        yield path
+
+    matches = [root]
+    for index, part in enumerate(parts):
+        last = index + 1 == len(parts)
+        if part == "**" and not last and parts[index + 1] == "**":
+            continue
+        matches = list(dict.fromkeys(path for directory in matches for path in expand(directory, part, last)))
+    return matches
 
 
 def _mode(path: Path) -> int:
