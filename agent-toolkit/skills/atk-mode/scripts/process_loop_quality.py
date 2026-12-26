@@ -28,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
             "  observations: 観測した区間と、資料ごとの確認範囲・欠測。採用件数は自動で数えるのでadoptedは書かない。\n"
             "  decisions: 判定のidごとの結果。候補のIDをevidenceに入れる。\n"
             "    不備と確かめたものはaxesにincomplete-wiを入れ、wiに元のAWIのファイル名を書く。\n"
+            "    1つの候補に同じ評価区分の別々の指摘がある時は、判定を分け、partsに{候補のID: 候補の中の位置}を書く。\n"
             "    前回の未確定分（pending）を再判定する時は、idを変えずにatを新しい判定時刻にする。"
         ),
     )
@@ -79,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
                 {gap for observation in data.observations for gap in observation.gaps}
             ):
                 raise ValueError("準備で見つかった観測の欠落を観測記録に残す")
+            review_quality.current_decisions([data])
             if args.output.name != review_quality_sources.ATTACHMENT:
                 raise ValueError(f"報告への添付名を {review_quality_sources.ATTACHMENT} にする")
             atomic_file.atomic_write(args.output, data.model_dump_json(indent=2) + "\n")
