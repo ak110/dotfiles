@@ -156,12 +156,12 @@ async def test_irreversible_actions_require_the_danger_part(browser: playwright.
 async def test_parts_of_one_group_must_be_closer_than_the_next_group(browser: playwright.async_api.Browser) -> None:
     context = await browser.new_context(viewport={"width": 390, "height": 844})
     page = await context.new_page()
-    fields = """<div class="ui-field"><label for="a">名前</label><input id="a" aria-describedby="note">
-      <p id="note">補足</p></div>
+    fields = """<div class="ui-field"><label for="a">名前</label><input id="a" aria-describedby="note error">
+      <p id="note">補足</p><p id="error">名前を入力してください。</p></div>
       <div class="ui-field"><label for="b">場所</label><input id="b"></div>"""
     body = f'<main><h2>見出し</h2><div class="ui-stack" id="fields">{fields}</div></main>'
     await page.set_content(f'<style>{assets.CSS}</style><section class="screen">{body}</section>')
     assert await page.evaluate(GROUP_GAPS_SCRIPT) == []
     await page.locator("#fields").evaluate("fields => { fields.style.gap = '4px'; }")
     found = await page.evaluate(GROUP_GAPS_SCRIPT)
-    assert [line.split(":")[0] for line in found] == ["場所", "#note 補足"], found
+    assert [line.split(":")[0] for line in found] == ["場所", "#error 名前を入力してください。"], found

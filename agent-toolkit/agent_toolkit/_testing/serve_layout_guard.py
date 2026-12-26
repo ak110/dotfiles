@@ -67,9 +67,10 @@ ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-a
   })"""
 
 # ラベルと欄、欄とその下の補足・エラーの文、見出しと中身のように、縦に積む一組の間隔が、隣の組までの間隔より狭くない所を返す。
-# 横に並ぶ組と、見出しのすぐ下に続く組（見出しがその組を含む）は見ない。 pyfltr: allow-comment(判断の理由)
+# 横に並ぶ組、見出しのすぐ下に続く組（見出しがその組を含む）、中身がまだない見出しは見ない。 pyfltr: allow-comment(判断の理由)
 GROUP_GAPS_SCRIPT = """() => {
   const HEADS = 'label, legend, h2, h3, h4, h5, dt';
+  const TITLES = 'legend, h1, h2, h3, h4, h5';
   const WHOLE = 'button, select, summary, table, pre, .status-chip';
   const box = item => item.getBoundingClientRect();
   const shown = item => item.checkVisibility({visibilityProperty: true}) && !item.closest('.visually-hidden, svg')
@@ -94,22 +95,30 @@ GROUP_GAPS_SCRIPT = """() => {
       .filter(item => item.closest('dialog, main') === root.closest('dialog, main') && visibleItem(item));
     for (const head of items.filter(item => item.matches(HEADS) && !item.control?.closest('label'))) {
       const body = head.matches('label') ? head.control : items.find(item => precedes(head, item));
-      if (!body || !shown(body) || box(body).top < box(head).bottom - 1) continue;
+      if (!body || !shown(body) || body.matches(TITLES) || box(body).top < box(head).bottom - 1) continue;
+      const first = Math.min(box(body).top, ...items.filter(item => precedes(head, item) && precedes(item, body))
+        .map(item => box(item).top).filter(top => top >= box(head).bottom - 1));
+      const text = head.closest('.markdown-body');
       const above = items
+        .filter(item => !text || text.contains(item))
         .filter(item => precedes(item, head) && box(item).bottom <= box(head).top + 1 && sameColumn(item, head))
         .reduce((nearest, item) => !nearest || box(item).bottom > box(nearest).bottom ? item : nearest, null);
-      if (above && !above.matches('legend, h1, h2, h3, h4, h5')) {
-        compare(head, body, above, box(body).top - box(head).bottom, box(head).top - box(above).bottom);
+      if (above && !above.matches(TITLES) && !(above.matches('summary') && above.parentElement.contains(head))) {
+        compare(head, body, above, first - box(head).bottom, box(head).top - box(above).bottom);
       }
     }
     for (const control of items.filter(item => item.matches('input, select, textarea'))) {
       for (const id of (control.getAttribute('aria-describedby') || '').split(/\\s+/).filter(Boolean)) {
         const note = document.getElementById(id);
         if (!note || !shown(note) || box(note).top < box(control).bottom - 1) continue;
-        const below = items.filter(item => item.matches(HEADS) && precedes(note, item))
+        const below = items
+          .filter(item => item.matches(`${HEADS}, input, select, textarea`) && precedes(note, item))
           .filter(item => box(item).top >= box(note).bottom - 1 && sameColumn(item, note))
           .reduce((nearest, item) => !nearest || box(item).top < box(nearest).top ? item : nearest, null);
-        if (below) compare(note, control, below, box(note).top - box(control).bottom, box(below).top - box(note).bottom);
+        const joined = items
+          .filter(item => precedes(item, note) && box(item).bottom <= box(note).top + 1 && sameColumn(item, note))
+          .reduce((nearest, item) => box(item).bottom > box(nearest).bottom ? item : nearest, control);
+        if (below) compare(note, joined, below, box(note).top - box(joined).bottom, box(below).top - box(note).bottom);
       }
     }
   }
