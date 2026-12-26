@@ -394,9 +394,9 @@ async def test_agy_start_responds_before_a_slow_first_output(monkeypatch: pytest
         assert session.start_outcome_deadline == deadline, "接続を確かめる待ちと起動の待ちを足し合わせない"
 
 
-# test-copy-contract: 記録で最も遅かったAntigravityの利用上限の失敗（5.1秒）を、起動の応答の中で受け取れることを守る。
+# test-copy-contract: 最も遅い利用上限の失敗（5.1秒）とCLIの終了（0.74秒）を、起動の応答の中で待てることを守る。
 def test_agy_start_wait_covers_the_slowest_observed_limit_failure() -> None:
-    assert 5.1 < state.AGY_START_AVAILABILITY_TIMEOUT < state.START_AVAILABILITY_TIMEOUT
+    assert 5.1 + 0.74 < state.AGY_START_AVAILABILITY_TIMEOUT < state.START_AVAILABILITY_TIMEOUT
 
 
 # test-copy-contract: 初期化の試行予算と可用性待機の合計が、ホストの背景移行期限より短いことを守る。

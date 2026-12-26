@@ -68,7 +68,8 @@ SESSION_INITIALIZATION_RETRY_INTERVAL = 2.0
 # pyfltr: allow-comment(判断の理由)
 START_AVAILABILITY_TIMEOUT = 15.0
 # Antigravityは最初のモデル出力が遅く（2026-12-26の中央値16.45秒）、上限まで待つ起動が大半になる。
-# 利用上限の失敗35件（2026-12-17〜23）は依頼の送信から1.2〜5.1秒で届いたため、その最大に余裕を加えた値で打ち切る。
+# 利用上限の失敗35件（2026-12-17〜23）は依頼の送信から1.2〜5.1秒で届き、結果を確定する前に待つCLIの終了は0.57〜0.74秒だった
+# （2026-12-26に5回測定）ため、その和に余裕を加えた値で打ち切る。
 # pyfltr: allow-comment(判断の理由)
 AGY_START_AVAILABILITY_TIMEOUT = 8.0
 TERMINAL_STATUSES = turn_state.TERMINAL_STATUSES
