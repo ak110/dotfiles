@@ -197,9 +197,17 @@ def wait_for_result(
     if target_error is not None:
         message, code, next_action = target_error
         return fail(message, code, next_action=next_action)
-    if requested_id is not None and requested_id not in origins and requested_id not in route.runner_targets():
+    if (
+        requested_id is not None
+        and requested_id not in origins
+        and requested_id not in route.runner_targets()
+        and all(entry["session_id"] != requested_id for entry in released_interruptions)
+    ):
+        message = f"この会話の待機対象に含まれない担当のID: {requested_id}"
+        if released_interruptions:
+            message += "; " + wait_summary.interrupted_targets_text(released_interruptions)
         return fail(
-            f"この会話の待機対象に含まれない担当のID: {requested_id}",
+            message,
             WaitExit.USAGE,
             next_action="担当のIDを確かめるか、IDを省いて`atk agents wait`で全担当を待つ",
         )
