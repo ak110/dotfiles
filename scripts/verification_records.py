@@ -118,9 +118,10 @@ def start_review_static(repo_root: pathlib.Path) -> None:
         return
     unfinished = directory / _REVIEW_STATIC_UNFINISHED_DIR
     unfinished.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - _RETENTION_SECONDS
     for path in unfinished.iterdir():
         with contextlib.suppress(OSError):
-            if path.stat().st_mtime < time.time() - _RETENTION_SECONDS:
+            if path.stat().st_mtime < cutoff:
                 path.unlink()
     (unfinished / _git(repo_root, "rev-parse", "HEAD").stdout.strip()).touch()
 
