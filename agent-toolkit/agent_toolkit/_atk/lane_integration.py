@@ -64,9 +64,9 @@ def _update_target(
             current = _lane_records.git(target, "rev-parse", "HEAD")
             if current not in {expected, state["new_head"]}:
                 return {"expected": expected or "", "actual": current}
+        # 検証の間に足されたコミットを残して、WIを終えない。 pyfltr: allow-comment(判断の理由)
+        _lane_records.require_head(worktree, state["old_head"] if no_merge else state["new_head"])
         if not no_merge:
-            if _lane_records.git(worktree, "rev-parse", "HEAD") != state["new_head"]:
-                raise ValueError(Check.MISTAKE.explain("検証済みHEADが変わっている"))
             _lane_integration_input.assert_target_untracked_clear(target, state["new_head"])
             _lane_records.git(target, "merge", "--ff-only", state["new_head"])
         state.update(phase="git-integrated", integrated_head=_lane_records.git(target, "rev-parse", "HEAD"))
@@ -221,12 +221,6 @@ _REVIEW_AFTER_CONFLICT = (
 )
 
 
-def _changed_while_checking(head: str, current: str) -> ValueError:
-    return ValueError(
-        Check.MISTAKE.explain(f"確かめている間に、レーンの先端が{head}から{current}へ変わった。同じ指定で再実行する")
-    )
-
-
 def _verification_option(*, configured: bool) -> str:
     return "`--run-verification`" if configured else "`--run-verification '<コマンド>'`"
 
@@ -253,7 +247,7 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: boo
         ) from error
     merged = _lane_records.git(worktree, "rev-parse", "HEAD")
     if _lane_records.git(worktree, "rev-list", "--parents", "-n1", merged).split()[1:] != [head, base]:
-        raise _changed_while_checking(head, merged)
+        raise _lane_records.changed_while_checking(head, merged)
     return merged
 
 
@@ -548,7 +542,6 @@ def _judge(
     state: dict[str, typing.Any] | None = record.get("integration")
     _lane_integration_legacy.convert(state)
     names = _lane_records.allocation(record)["lane_wis"]
-    current = _lane_records.git(worktree, "rev-parse", "HEAD")
     target_head = _lane_records.git(target, "rev-parse", "HEAD")
     if state is not None and _landed(state, worktree, target_head):
         state.update(phase="git-integrated", integrated_head=target_head)
@@ -566,8 +559,7 @@ def _judge(
     if (saved := settled(record, head, request.chosen, names)) is not None:
         rows = saved["input"]["wis"]
         return _Judged(target, worktree, target_head, rows, _labels(rows), settled=saved)
-    if current != head:
-        raise _changed_while_checking(head, current)
+    _lane_records.require_head(worktree, head)
     carried: dict[str, lane_treatments.Row] = {}
     unverified = unprepared = False
     interrupted = state if state is not None and state["phase"] not in {"git-integrated", "finalized"} else None
@@ -636,6 +628,8 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     if judged.landed is not None:
         _finalize(request, record, judged.landed, judged.target)
         return _output(request, record, judged.landed, bypass_warnings)
+    # 判定の後に足されたコミットは、WIの扱いに反映していない。 pyfltr: allow-comment(判断の理由)
+    _lane_records.require_head(judged.worktree, head)
     return _land(request, record, judged, head, bypass_warnings)
 
 
