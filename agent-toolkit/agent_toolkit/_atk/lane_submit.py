@@ -28,7 +28,9 @@ _TARGET_ADVANCE_LIMIT = 5
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--lane", help="レーンの割当識別子。レーンの作業ツリーの中では要らない。", metavar="LANE")
+    parser.add_argument(
+        "--lane", help="レーンの割当識別子か表示番号（lane-NN）。レーンの作業ツリーの中では要らない。", metavar="LANE"
+    )
     parser.add_argument(
         "--repo", type=pathlib.Path, help="統合先worktreeの絶対パス。同じ--laneが複数のリポジトリにある時だけ指定する。"
     )
@@ -280,6 +282,8 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         pushed = lane_push.push(handoff, callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
+            if "waiting" in pushed:
+                output["waiting"] = pushed["waiting"]
             return _checked(output, review)
         output["report"] = report = _save(path, output)
         continued = lane_treatments.of(pushed.get("chosen", []), {"continue"})

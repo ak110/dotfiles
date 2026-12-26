@@ -244,7 +244,7 @@ _SERVE_SUBMIT_SECONDS = 3
 
 def _submit_user_service(
     command: list[str], root: pathlib.Path, log_path: pathlib.Path, env: dict[str, str], batch_env: str
-) -> None:
+) -> bool:
     from agent_toolkit._common import plugin_environment  # noqa: PLC0415
 
     names = (
@@ -281,9 +281,28 @@ def _submit_user_service(
         )
     except subprocess.TimeoutExpired as error:
         raise OSError(f"systemd-runの受付結果を{_SERVE_SUBMIT_SECONDS}秒以内に確認できない") from error
-    if result.returncode != 0:
-        diagnostic = redact_secrets(result.stderr.strip() or result.stdout.strip())
-        raise OSError(f"systemd-runが終了{result.returncode}: {diagnostic}")
+    if result.returncode == 0:
+        return True
+    if _serve_unit_running():
+        return False
+    diagnostic = redact_secrets(result.stderr.strip() or result.stdout.strip())
+    raise OSError(f"systemd-runが終了{result.returncode}: {diagnostic}")
+
+
+def _serve_unit_running() -> bool:
+    try:
+        shown = run_with_timeout(
+            ["systemctl", "--user", "show", "--property=ActiveState", "--value", f"{_SERVE_WEEKLY_UNIT}.service"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=_SERVE_SUBMIT_SECONDS,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    return shown.returncode == 0 and shown.stdout.strip() in {"active", "activating", "reloading", "deactivating"}
 
 
 class ServeLauncher:
@@ -307,8 +326,7 @@ class ServeLauncher:
         if sys.platform == "linux":
             env[plugin_environment.RUNTIME_DATA_ENV] = str(plugin_environment.runtime_data(env))
             command = diagnostic_process.command([sys.executable, "-m", "agent_toolkit.atk", "weekly", "run"])
-            _submit_user_service(command, root, log_path, env, session_review.BATCH_ENV)
-            return True
+            return _submit_user_service(command, root, log_path, env, session_review.BATCH_ENV)
         env = plugin_environment.direct_environment(root, env)
         command = diagnostic_process.command([sys.executable, str(root / "agent_toolkit" / "atk.py"), "weekly", "run"])
         with log_path.open("ab") as log:

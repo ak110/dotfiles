@@ -28,6 +28,7 @@ OMISSION_MARK = "…[省略]"
 def is_question_tool(name: str) -> bool:
     return name.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1] in {
         "askuserquestion",
+        "ask_question",
         "request_user_input",
         "request_user_input_async",
     }

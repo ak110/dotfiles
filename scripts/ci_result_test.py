@@ -291,6 +291,7 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
         "missing-marker",
         "conflicting-marker",
         "wrong-attempt",
+        "rerun-failed-jobs",
         "unexecuted-marker",
     ],
 )
@@ -301,7 +302,7 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     base = "c" * 40
     run = {
         "id": 31,
-        "run_attempt": 1,
+        "run_attempt": 2 if candidate == "rerun-failed-jobs" else 1,
         "status": "completed",
         "conclusion": "failure" if candidate == "failure" else "success",
         "head_sha": "b" * 40 if candidate == "other-sha" else sha,
@@ -335,7 +336,7 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         if key == "workflow_runs":
             assert f"head_sha={sha}" in path
             return [] if candidate == "absent" else [run]
-        assert path == f"repos/{project}/actions/runs/31/attempts/1/jobs?per_page=100"
+        assert path == f"repos/{project}/actions/runs/31/attempts/{run['run_attempt']}/jobs?per_page=100"
         return list(jobs.values())
 
     monkeypatch.setattr(ci_owner, "_paginated", pages)
@@ -344,7 +345,7 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
     ci_owner.main()
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    reused = candidate in {"success", "different-base"}
+    reused = candidate in {"success", "different-base", "rerun-failed-jobs"}
     assert values["owns"] == str(not reused).lower()
     assert values["lint_base"] == (base if candidate == "different-base" else "")
     if reused:
