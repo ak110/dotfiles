@@ -4,7 +4,6 @@ import dataclasses
 import json
 import os
 import pathlib
-import statistics
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
@@ -254,19 +253,18 @@ def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, 
 
 
 def judge_time(base: Sequence[float], candidate: Sequence[float], *, ratio: float = 1.5, slack: float = 0.0) -> Verdict:
-    """基点の反復の揺れ（最大/最小）を見積もり、候補の中央値が基点の中央値の`ratio`倍と揺れの大きい方を超えたときだけ不
-    合格にする。
-    別の負荷で両方が遅くなった場合は比が変わらないため合格する。 pyfltr: allow-comment(判断の理由)
+    """候補の最小値が、基点の最小値の`ratio`倍と`slack`の和を超えたときだけ不合格にする。
+
+    マシンの都合による遅れは測った値を大きくする方向にしか働かないため、遅れの最も少ない反復どうしを比べる。
+    pyfltr: allow-comment(判断の理由)
     """
     if len(base) < 2 or len(candidate) < 2:
-        raise ValueError("時間の判定には揺れを見積もる2回以上の反復が要る")
-    base_median, candidate_median = statistics.median(base), statistics.median(candidate)
-    noise = max(base) / max(min(base), 1e-9)
-    limit = base_median * max(ratio, noise) + slack
+        raise ValueError("時間の判定には、一時的な遅れを除くための2回以上の反復が要る")
+    limit = min(base) * ratio + slack
     return Verdict(
-        candidate_median <= limit,
-        f"基点 {[round(value, 3) for value in base]}（揺れ{noise:.2f}倍）、候補 {[round(value, 3) for value in candidate]}、"
-        f"上限 {limit:.3f}秒",
+        min(candidate) <= limit,
+        f"基点 {[round(value, 3) for value in base]}、候補 {[round(value, 3) for value in candidate]}、"
+        f"候補の最小値 {min(candidate):.3f}秒、上限 {limit:.3f}秒",
     )
 
 
