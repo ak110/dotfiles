@@ -1,0 +1,179 @@
+import ast
+import os
+import shlex
+from collections.abc import Callable, Generator
+from typing import Any
+
+import pytest
+from _pytest.mark import KeywordMatcher
+from _pytest.mark.expression import Expression
+
+from agent_toolkit._common import delegated_session, short_pytest
+from agent_toolkit._git import command as _git_command
+
+SLOT_AFTER_COUNT = pytest.StashKey[Callable[[], object]]()
+_NAMED_EXCLUDED = pytest.StashKey[dict[str, dict[str, int]]]()
+
+
+def configured_markexpr(config: pytest.Config) -> str:
+    addopts = config.getini("addopts")
+    for index, token in enumerate(addopts):
+        if token == "-m" and index + 1 < len(addopts):
+            return addopts[index + 1]
+    return ""
+
+
+def _names_only_screen_tests(config: pytest.Config) -> bool:
+    if config.args_source is not pytest.Config.ArgsSource.ARGS or not config.args:
+        return False
+    for arg in config.args:
+        path = config.invocation_params.dir / arg.partition("::")[0]
+        if not path.is_file() or path.suffix != ".py":
+            return False
+        try:
+            tree = ast.parse(path.read_bytes())
+        except SyntaxError, ValueError:
+            return False
+        marks = [
+            ast.unparse(node.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "pytestmark"
+        ]
+        if not any("pytest.mark.browser" in value for value in marks):
+            return False
+    return True
+
+
+def _applies_default_marks(config: pytest.Config) -> bool:
+    """`--collect-only`とpyfltrの起動は、既定の`-m`で外れる試験を結果から読み取るため、選び方も出力も変えない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    default = configured_markexpr(config)
+    return (
+        bool(default)
+        and config.option.markexpr == default
+        and not config.option.collectonly
+        and "_PYFLTR_PYTEST_MARK_REPORT" not in os.environ
+    )
+
+
+def select_named_screen_tests(config: pytest.Config) -> None:
+    if _applies_default_marks(config) and _names_only_screen_tests(config):
+        config.option.markexpr = "browser"
+
+
+def pytest_deselected(items: list[pytest.Item]) -> None:
+    if not items or not _applies_default_marks(config := items[0].config):
+        return
+    default = Expression.compile(config.option.markexpr)
+    keyword = Expression.compile(config.option.keyword) if config.option.keyword else None
+    named = {(config.invocation_params.dir / arg.partition("::")[0]).resolve(): arg for arg in reversed(config.args)}
+    excluded = config.stash.setdefault(_NAMED_EXCLUDED, {})
+    for item in items:
+        if (arg := named.get(item.path.resolve())) is None:
+            continue
+        if keyword is not None and not keyword.evaluate(KeywordMatcher.from_item(item)):
+            continue
+        for mark in {marker.name for marker in item.iter_markers()}:
+            if not default.evaluate(lambda name, /, *, mark=mark, **_kwargs: name == mark):
+                counts = excluded.setdefault(mark, {})
+                counts[arg] = counts.get(arg, 0) + 1
+    if hasattr(config, "workeroutput"):
+        config.workeroutput["named_excluded"] = excluded  # type: ignore[attr-defined]
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object) -> None:
+    del error  # noqa
+    node.config.stash.setdefault(_NAMED_EXCLUDED, {}).update(getattr(node, "workeroutput", {}).get("named_excluded", {}))
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True, specname="pytest_sessionfinish")
+def pytest_report_named_excluded(session: pytest.Session) -> Generator[None, object, object]:
+    result = yield
+    reporter = session.config.pluginmanager.getplugin("terminalreporter")
+    if reporter is not None and not hasattr(session.config, "workerinput"):
+        keyword = ["-k", session.config.option.keyword] if session.config.option.keyword else []
+        for mark, counts in sorted(session.config.stash.get(_NAMED_EXCLUDED, {}).items()):
+            command = shlex.join(["uv", "run", "--frozen", "pytest", "-m", mark, *keyword, *counts])
+            reporter.write_line(
+                f"指定した試験のうち、印{mark}の付いた{sum(counts.values())}件は動いていません。動かすコマンド: {command}"
+            )
+    return result
+
+
+_CI_BROWSER_TESTS = "agent-toolkit/agent_toolkit/_atk/serve"
+"""CIの`browser-e2e`が画面の試験を動かすディレクトリ。ほかの場所の画面の試験は手元でしか動かない。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
+def _targets_ci_browser_tests(config: pytest.Config) -> bool:
+    marks = config.option.markexpr
+    if "browser" not in marks or "not browser" in marks or config.option.collectonly:
+        return False
+    ci_tests = config.rootpath / _CI_BROWSER_TESTS
+    paths = [(config.invocation_params.dir / arg.partition("::")[0]).resolve() for arg in config.args]
+    return any(path.is_relative_to(ci_tests) or ci_tests.is_relative_to(path) for path in paths)
+
+
+def _is_lane_run(config: pytest.Config) -> bool:
+    if os.environ.get("CI") or not delegated_session.is_delegated(os.environ) or hasattr(config, "workerinput"):
+        return False
+    branch = _git_command.optional_stdout(["branch", "--show-current"], config.rootpath)
+    return bool(branch) and branch.strip() not in {"develop", "master", "main"}
+
+
+def counts_browser_tests(config: pytest.Config) -> bool:
+    """ファイルかディレクトリの指定は、試験を集めた後の件数で断るかを決める。
+    pyfltr: allow-comment(判断の理由)
+    """
+    return (
+        config.args_source is pytest.Config.ArgsSource.ARGS
+        and not config.option.keyword
+        and not all("::" in arg for arg in config.args)
+        and _targets_ci_browser_tests(config)
+        and _is_lane_run(config)
+    )
+
+
+def _whole_browser_refusal(detail: str) -> pytest.UsageError:
+    return pytest.UsageError(
+        "画面の試験は、並んだ担当がまとめて動かすとホストのCPUを使い切るため、"
+        f"手元では直している試験だけを{short_pytest.MAX_TARGETS}件まで動かします（{detail}）。"
+        "試験の名前（<ファイル>::<試験>）を指定するか、-kで絞ってください。"
+        "まとめて動かす場合は、実行レビューの後に`atk lane submit`がCIで確かめます。"
+        "CIだけで起きる失敗の直し方を決めるのに結果が要る時だけ、レビューの前にコミットして次を実行します: "
+        "uv run --frozen python scripts/ci_candidate.py"
+    )
+
+
+def check_lane_targets(config: pytest.Config) -> None:
+    root = config.rootpath
+    if config.args_source is pytest.Config.ArgsSource.ARGS:
+        broad = {root, root / "agent-toolkit", root / "pytools", root / "scripts"}
+        named = bool(config.option.keyword) or all("::" in arg for arg in config.args)
+        too_many_names = named and len(config.args) > short_pytest.MAX_TARGETS and _targets_ci_browser_tests(config)
+        if not too_many_names and not any(
+            (config.invocation_params.dir / arg.partition("::")[0]).resolve() in broad for arg in config.args
+        ):
+            return
+    else:
+        too_many_names = False
+    if not _is_lane_run(config):
+        return
+    if too_many_names:
+        raise _whole_browser_refusal(f"指定は{len(config.args)}件")
+    raise pytest.UsageError(
+        "レーンで広い範囲の試験を実行すると、ほかの検査が共有枠を待ち続けます。"
+        "変更した試験ファイルを指定してください。"
+        "候補全体は、実行レビューの後に次のコマンドで確かめます: uv run --frozen python scripts/ci_candidate.py"
+    )
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    if (take_slot := session.config.stash.get(SLOT_AFTER_COUNT, None)) is None:
+        return
+    if len(session.items) > short_pytest.MAX_TARGETS:
+        raise _whole_browser_refusal(f"選ばれた試験は{len(session.items)}件")
+    take_slot()

@@ -21,6 +21,8 @@ _TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".p
 _TEST_PREMISE_PATHS = frozenset(
     {
         "agent-toolkit/agent_toolkit/_testing/pytest_plugin.py",
+        "agent-toolkit/agent_toolkit/_testing/screen_test_selection.py",
+        "agent-toolkit/agent_toolkit/_testing/shared_fixtures.py",
         "agent-toolkit/agent_toolkit/_testing/browser_evidence.py",
     }
 )
