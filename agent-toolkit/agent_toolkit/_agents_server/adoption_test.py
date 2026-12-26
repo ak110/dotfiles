@@ -225,6 +225,13 @@ async def test_effort_changes_for_the_agent_and_its_launcher_only(
         with pytest.raises(ValueError, match="直接の親"):
             await runner_client.change_effort(agent_id, "up", {agents_db.AGENT_ENV: "a2-other"})
         launcher = {"CLAUDE_CODE_SESSION_ID": "root-session"}
+        abandoned = tmp_path / "abandoned"
+        abandoned.touch()
+        with agents_db.connect() as connection:
+            orphan = agents_db.post(
+                connection, agent_id, "effort", {"direction": "up", "actor": agent_id, "deadline_file": str(abandoned)}
+            )
+            assert orphan is not None
         post = agents_db.post
         clock = types.SimpleNamespace(time=lambda: time.time() - 31, monotonic=time.monotonic)
 
@@ -237,6 +244,9 @@ async def test_effort_changes_for_the_agent_and_its_launcher_only(
             patch.setattr(runner_client, "time", clock)
             patch.setattr(agents_db, "post", delayed_post)
             running = await runner_client.change_effort(agent_id, "up", launcher)
+        with agents_db.connect() as connection:
+            refusal = json.loads(agents_db.message(connection, orphan)["response"])
+            assert "待つ時間が過ぎた" in refusal["error"]["message"]
         assert (running["previous_effort"], running["effort"], running["auto_resume"]) == ("low", "medium", False)
         with monkeypatch.context() as patch:
             late = types.SimpleNamespace(time=lambda: time.time() + 31, monotonic=time.monotonic)

@@ -33,6 +33,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_replacement,
     delivery_class,
+    file_lock,
     runtime_environment,
     startup_features,
 )
@@ -470,7 +471,7 @@ class RequestHandler:
 
     async def _effort(self, message_id: int, body: Mapping[str, Any]) -> None:
         try:
-            deadline = await _effort_deadline(body)
+            deadline = await asyncio.to_thread(_effort_deadline, body)
 
             def check_deadline() -> None:
                 if deadline <= time.monotonic() or "deadline_file" in body and not pathlib.Path(body["deadline_file"]).exists():
@@ -523,16 +524,13 @@ class RequestHandler:
         return conversation_inputs.recorded(json.loads(self.agent["row"])["engine"], self.conv_id, message_id)
 
 
-async def _effort_deadline(body: Mapping[str, Any]) -> float:
+def _effort_deadline(body: Mapping[str, Any]) -> float:
     if "deadline_file" not in body:
         return time.monotonic() + body["deadline"] - time.time()
-    path = pathlib.Path(body["deadline_file"])
-    async with asyncio.timeout(30):
-        while path.parent.exists():
-            try:
-                expires = float(path.read_text(encoding="utf-8"))
-            except FileNotFoundError:
-                await asyncio.sleep(0.05)
-            else:
-                return time.monotonic() + expires - time.time()
-    return 0.0
+    try:
+        with pathlib.Path(body["deadline_file"]).open("r+b") as handle:
+            file_lock.acquire_until(handle, time.monotonic() + 30)
+            expires = handle.read()
+    except FileNotFoundError:
+        return 0.0
+    return time.monotonic() + float(expires) - time.time() if expires else 0.0

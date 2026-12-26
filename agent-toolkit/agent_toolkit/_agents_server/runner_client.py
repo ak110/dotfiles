@@ -42,6 +42,7 @@ from agent_toolkit._common import (
     connection_limit,
     delegated_session,
     delivery_class,
+    file_lock,
     runtime_environment,
     startup_features,
 )
@@ -755,20 +756,20 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
                 "deadline": time.time() + EFFORT_SECONDS,
                 "deadline_file": str(path),
             }
-            message_id = agents_db.post(
-                connection,
-                agent_id,
-                "effort",
-                body,
-                plugin_root=root,
-                steward_delay=DIRECT_SECONDS if ended else None,
-            )
-            if message_id is None:
-                raise _closed(agent_id)
-            deadline = time.time() + EFFORT_SECONDS
-            pending = area / "pending"
-            pending.write_text(str(deadline), encoding="utf-8")
-            pending.replace(path)
+            with path.open("xb") as handle:
+                file_lock.acquire_lock(handle)
+                message_id = agents_db.post(
+                    connection,
+                    agent_id,
+                    "effort",
+                    body,
+                    plugin_root=root,
+                    steward_delay=DIRECT_SECONDS if ended else None,
+                )
+                if message_id is None:
+                    raise _closed(agent_id)
+                deadline = time.time() + EFFORT_SECONDS
+                handle.write(str(deadline).encode("ascii"))
         if root is not None:
             _spawn_directly(agent_id, root, withheld)
         return message_id, deadline
