@@ -332,6 +332,7 @@ class _LocalListCache:
 @dataclasses.dataclass(slots=True)
 class SessionsState:
     record_changed: typing.Callable[[str], None] | None = None
+    host_connected: typing.Callable[[str], None] | None = None
     subscribers: set[NoticeQueue] = dataclasses.field(default_factory=set)
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 

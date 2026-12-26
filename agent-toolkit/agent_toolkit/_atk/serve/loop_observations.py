@@ -86,7 +86,12 @@ def register_history(store: retained.Observations, context: SessionsContext, dir
     def record_changed(host: str) -> None:
         store.request("loop-log", host)
 
+    def host_connected(host: str) -> None:
+        store.request("loop-host")
+        store.request("loop-log", host)
+
     context.state.record_changed = record_changed
+    context.state.host_connected = host_connected
     store.register("loop-reports", reports, 10, lambda: store.loop_hosts)
     store.register("loop-directives", directives, 10, lambda: store.loop_hosts)
     store.register("loop-log", transcript, None, lambda: store.loop_hosts)

@@ -173,10 +173,13 @@ async def test_transcript_pages_are_read_through_the_resident_helper(
     monkeypatch.setattr(resident_client.remote, "start_resident_helper", start)
     context = _context(tmp_path, remote_hosts=["busy"])
     client = _transcript_app(context, _supervisor(tmp_path / "local", running=False))
+    store = retained.for_app(client.app)
+    locate, _, _ = store.sources["loop-host"]
+    store.register("loop-host", locate, None)
     sessions.start_remote_clients(context)
     try:
         async with serving(client.app):
-            await _until(lambda: retained.for_app(client.app).get("loop-log", "busy").value)
+            await _until(lambda: store.get("loop-log", "busy").value)
             latest = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
             older = await (await client.get(f"/api/process-loop/transcript?limit=2&before={latest['before']}")).get_json()
     finally:
@@ -204,7 +207,8 @@ async def test_unrelated_record_change_does_not_reread_the_transcript(
         return result
 
     context = _context(tmp_path, remote_hosts=["busy"])
-    context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
+    peer = _Peer(running=True, answer=answer)
+    context.state.clients["busy"] = typing.cast(typing.Any, peer)
     client = _transcript_app(context, local)
 
     async with serving(client.app):
@@ -225,6 +229,7 @@ async def test_unrelated_record_change_does_not_reread_the_transcript(
         context.state.record_changed("busy")
         await _until(lambda: len(returned) == 4)
         await _until(lambda: [event["text"] for event in (store.get("loop-log", "busy").value or {})["events"]] == texts)
+        assert peer.ops.count(process_loop_remote.RUNNING) == 1
 
 
 @pytest.mark.asyncio
