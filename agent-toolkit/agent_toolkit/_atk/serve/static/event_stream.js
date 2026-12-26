@@ -1,5 +1,5 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, STALL_MS} from "./common.js";
-import {recordUpdateSuccess, recoveryDelay, setUpdateError} from "./read_status.js";
+import {recoveryDelay, setUpdateError} from "./read_status.js";
 
 const DEFAULT_STALL_MS = 45000;
 
@@ -70,7 +70,7 @@ export function connectEvents(path, handlers) {
     if (name === "open") {
       failures = 0;
       subscribed = false;
-      if (screen) recordUpdateSuccess(screen, "sse");
+      if (screen) setUpdateError(screen, "sse");
     }
     if (name === "subscribed") subscribed = true;
     if (Object.hasOwn(handlers, name)) handlers[name](event);

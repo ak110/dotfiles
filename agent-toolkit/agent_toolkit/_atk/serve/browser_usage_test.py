@@ -98,6 +98,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     finally:
         release.set()
     await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
+    await expect(page.locator("#update-status")).to_contain_text("表示は最新でないことがあります。")
     await expect(screen.get_by_text("browser-testの利用枠を取得できません。", exact=True)).to_be_visible()
     await expect(screen.get_by_text("取得失敗: Codex:", exact=False)).to_have_count(0)
     await expect(screen.get_by_role("progressbar")).to_have_attribute("value", "80")
@@ -598,6 +599,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card.get_by_text("60%", exact=True)).to_be_visible()
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
     await expect(page.locator("#update-status")).to_contain_text("Antigravityの利用枠を取得できません。")
+    await expect(page.locator("#update-status")).to_contain_text("表示は最新でないことがあります。")
     await expect(page.locator("#update-status")).to_contain_text("browser-testで「agy」を起動し")
 
     mode = "available"

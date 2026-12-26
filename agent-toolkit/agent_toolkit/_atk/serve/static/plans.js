@@ -1,7 +1,7 @@
 import {bindSearchScopeTooltip, readFailure} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
-  resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery
+  resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, setUpdateError, createReadRecovery
 } from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {createPlanPreview} from "./plans_preview.js";
@@ -53,7 +53,7 @@ function updateHostState(host, status) {
     }
   } else if (status === "connected") {
     hostFailures.delete(host);
-    recordUpdateSuccess("plans", `host:${host}`);
+    setUpdateError("plans", `host:${host}`);
   }
   hostStatus[host] = status;
 }

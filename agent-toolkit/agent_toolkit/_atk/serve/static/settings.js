@@ -120,7 +120,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       entries.set(host, {...previous, state: "error", retrying: false, reason: error.message || "設定を取得できません。"});
       if (!host) {
         setDisplayedReadError("settings", "refresh", error.message, () => loadHost("", {background: true}),
-          () => loadHost("", {retry: true}));
+          {shown: Boolean(previous.data), manual: () => loadHost("", {retry: true})});
       }
     } finally {
       reads.delete(host);
