@@ -469,6 +469,7 @@ def _registered_overrun_lanes(
                 matches[target, wi].append((worktree, indication))
 
     by_target = {repo.key: repo for repo in repositories}
+    batches: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     for row in rows:
         target = row["target"]
         repo = by_target.get(target)
@@ -477,6 +478,8 @@ def _registered_overrun_lanes(
             for lane in row["lanes"]
             if repo is None or _active_lane_matches_scope(repo, row["wi"], lane["session_id"], assigned, worktrees)
         ]
+        if len(active) == 1:
+            batches[target, active[0]["session_id"]].append(row)
         shown = {lane["lane"] for lane in active}
         live_worktrees = {assigned.lane_worktrees.get((target, lane["session_id"])) for lane in active}
         for worktree, lane in sorted(matches[target, row["wi"]], key=lambda item: str(item[1]["lane"])):
@@ -487,6 +490,19 @@ def _registered_overrun_lanes(
         row["lane_assignment"] = (
             "assigned" if active else "unknown" if incomplete or target in uncertain or repo is None else "unassigned"
         )
+
+    grouped = set()
+    for batch in batches.values():
+        if len(batch) < 2:
+            continue
+        longest = max(batch, key=lambda row: row["elapsed_seconds"])
+        grouped.update((row["target"], row["wi"]) for row in batch)
+        if longest["elapsed_seconds"] > longest["median_seconds"] * len(batch):
+            longest["batch_size"] = len(batch)
+            grouped.remove((longest["target"], longest["wi"]))
+    report.attention[:] = [
+        row for row in report.attention if row["kind"] != "time_overrun" or (row["target"], row["wi"]) not in grouped
+    ]
 
 
 def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
@@ -680,7 +696,8 @@ def format_text(report: Report) -> str:
             )
             if not lanes:
                 lanes = "レーンなし" if item.get("lane_assignment") == "unassigned" else "レーン未確認"
-            detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
+            batch = f"×{item['batch_size']}件" if "batch_size" in item else ""
+            detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒{batch}、{lanes}）"
         elif item["kind"] == "next_assignment":
             detail += f"の{len(item['wis'])}件、{item['place']}（コマンドは`atk wi process-loop candidates`の「次の割り当て」）"
         elif item["kind"] in {"processing_long", "processing_unknown"}:

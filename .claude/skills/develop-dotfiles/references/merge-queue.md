@@ -44,7 +44,6 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 
    競合したら`git -C <記録先>/tree merge --abort`し、本書「戻す」で戻す。
    残りは続ける。
-   1本だけで、`git -C <記録先>/tree merge-base --is-ancestor <base> <head>`が成功するなら、マージせずに`git -C <記録先>/tree checkout --detach <head>`とする。
 4. 依存を合わせる: `uv sync --directory <記録先>/tree --frozen`。
 5. 取り込む。
    `--branch`に、候補に入れたブランチを全部渡す。
