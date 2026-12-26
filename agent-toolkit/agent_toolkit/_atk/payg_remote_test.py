@@ -314,3 +314,16 @@ def test_representative_queries_each_host_once_per_reservation(network, monkeypa
     queried.clear()
     payg_remote.reserve(status, 5, 0)
     assert queried == [("a", "b"), ("b", "a")]
+
+
+def test_host_registered_while_waiting_to_issue_is_not_left_out(network, monkeypatch):
+    acquire = payg_remote.acquire_lock
+
+    def register(handle):
+        acquire(handle)
+        network.hosts["a"].append("c")
+
+    monkeypatch.setattr(payg_remote, "acquire_lock", register)
+    with pytest.raises(payg_spending.Refused):
+        network.launch("a", "first")
+    assert network.spending["a"].reserved_usd("claude") == 0

@@ -91,7 +91,7 @@ def _own_status(message: _Message) -> payg_budget.PaygBudgetStatus:
     return payg_budget.check_payg_budget(engine, budget, account=account, now=datetime.datetime.now(datetime.UTC))
 
 
-def _issue(message: _Message) -> dict[str, Any]:
+def _issue(message: _Message, hosts: tuple[str, ...]) -> dict[str, Any]:
     spending = payg_spending.default()
     own = _id(spending.host)
     if own != message.members[0]:
@@ -101,6 +101,8 @@ def _issue(message: _Message) -> dict[str, Any]:
     with path.open("a+b") as handle:
         acquire_lock(handle)
         try:
+            if _hosts() != hosts:
+                raise ValueError(Check.AUTHORITY.explain("共有財布の登録先が確認中に変わった"))
             query = message.model_copy(update={"op": "inspect"})
             observations = []
             for host in message.members:
@@ -121,9 +123,10 @@ def _issue(message: _Message) -> dict[str, Any]:
 def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
     message = _Message.model_validate_json(json.dumps(payload))
     own = _own_status(message)
-    if _members(payg_peers.shared_status(own, _hosts(), refresh=True)) != message.members:
+    hosts = _hosts()
+    if _members(payg_peers.shared_status(own, hosts, refresh=True)) != message.members:
         raise ValueError(Check.AUTHORITY.explain("共有財布の登録先が違う"))
     if message.op == "reserve":
-        return _issue(message)
+        return _issue(message, hosts)
     spending = payg_spending.default()
     return spending.observe(own, _id(spending.host), message.members).model_dump(mode="json")

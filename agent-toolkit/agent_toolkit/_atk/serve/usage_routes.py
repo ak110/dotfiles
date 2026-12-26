@@ -200,7 +200,7 @@ def register_usage_routes(app: quart.Quart) -> None:
             return await read_antigravity(_host)
         finally:
             if force:
-                agy_refreshing = False
+                agy_refreshing = agy_manual
 
     async def read_antigravity(_host: str) -> _Antigravity:
         nonlocal agy_reclaim
