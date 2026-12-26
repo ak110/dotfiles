@@ -36,6 +36,11 @@ if os.name == "posix":
     os.environ.pop("PYFLTR_CACHE_DIR", None)
 
 @pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config):
+    if config.args[0].endswith("browser_six_test.py"):
+        os.rename(".git", "unavailable")
+
+@pytest.hookimpl(tryfirst=True)
 def pytest_runtestloop():
     assert any(owner.pid == os.getpid() for owner in execution_slot.read_owners())
 """,
