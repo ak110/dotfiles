@@ -19,7 +19,7 @@ pytestmark = [pytest.mark.browser]
 
 
 async def _remote_runner(_host: str, op: str, _args: list[str]) -> str:
-    if op in {"agents-list", "agents-list-all"}:
+    if op == "agents-list":
         return json.dumps({"roots": [], "records": {}})
     return json.dumps({"ok": True, "entries": []})
 

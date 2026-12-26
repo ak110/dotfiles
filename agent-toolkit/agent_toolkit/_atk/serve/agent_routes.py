@@ -29,33 +29,29 @@ def _attach_record(
         row["record_error"] = "同じIDの記録が複数あり、特定できません。"
 
 
-AgentListing = Callable[[bool], list[dict[str, typing.Any]]]
+AgentListing = Callable[[], list[dict[str, typing.Any]]]
 
 
-def _empty_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
+def _empty_listing() -> list[dict[str, typing.Any]]:
     return []
 
 
 def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: AgentListing | None) -> None:
     observations = retained.for_app(app)
 
-    def register_listing(op: str) -> None:
-        async def sample(host: str) -> dict[str, typing.Any]:
-            result = await _remote_call(context, host, op, {})
-            if not isinstance(result.get("roots"), list):
-                raise ValueError("一覧の形式が不正です")
-            return result
+    async def read_remote(host: str) -> dict[str, typing.Any]:
+        result = await _remote_call(context, host, "agents-list", {})
+        if not isinstance(result.get("roots"), list):
+            raise ValueError("一覧の形式が不正です")
+        return result
 
-        observations.register(op, sample, 10, lambda: context.remote_hosts, watched_only=True)
-
-    register_listing("agents-list")
-    register_listing("agents-list-all")
+    observations.register("agents-list", read_remote, 10, lambda: context.remote_hosts, watched_only=True)
     failures: dict[str, str] = {}
     record_index = AgentRecordIndex()
     titles = TitleCache()
 
-    async def read_local(_host: str, *, terminated: bool = False) -> dict[str, typing.Any]:
-        roots = await read_thread.run(listing or _empty_listing, terminated)
+    async def read_local(_host: str) -> dict[str, typing.Any]:
+        roots = await read_thread.run(listing or _empty_listing)
         try:
             watch = context.state.record_watch
             records = await read_thread.run(
@@ -85,21 +81,19 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
     @app.get("/api/agents/list")
     async def agents_list() -> quart.Response:
         host = quart.request.args.get("host")
-        include_terminated = quart.request.args.get("terminated", "0")
-        if include_terminated not in {"0", "1"} or (host is not None and host not in context.remote_hosts):
-            raise WebInputError("ホストまたは表示条件が不正です", next_action="設定済みのホストと表示条件を選び直す")
+        if host is not None and host not in context.remote_hosts:
+            raise WebInputError("ホストが不正です", next_action="設定済みのホストを選び直す")
         if host is None:
-            payload = (
-                await read_local("", terminated=True) if include_terminated == "1" else await observations.local("local-agents")
-            )
+            payload = await observations.local("local-agents")
             roots = copy.deepcopy(payload["roots"])
             records = payload["records"]
         else:
-            op = "agents-list-all" if include_terminated == "1" else "agents-list"
             try:
-                entry = observations.get(op, host)
+                entry = observations.get("agents-list", host)
+                if entry.shown_error is not None:
+                    raise entry.shown_error
                 if entry.value is None:
-                    raise entry.error or ConnectionError("エージェント一覧を取得中です")
+                    raise ConnectionError("エージェント一覧を取得中です")
                 payload = entry.value
                 roots = copy.deepcopy(payload["roots"])
             except Exception as error:  # noqa: BLE001  # リモート読取の失敗を分類して応答へ変換する
@@ -108,7 +102,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
                 if failures.get(host) != kind:
                     reason = (
                         type(error).__name__
-                        if kind == "unknown" and (host, op) in context.state.read_diagnostics
+                        if kind == "unknown" and (host, "agents-list") in context.state.read_diagnostics
                         else diagnostic_excerpt(str(error), collapse_whitespace=True, tail_chars=500)
                     )
                     failures[host] = kind

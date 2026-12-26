@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import usage_refresh
-from agent_toolkit._atk.serve import sessions_local, sessions_remote
+from agent_toolkit._atk.serve import retained, sessions_local, sessions_remote
 from agent_toolkit._atk.ssh import remote
 from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import (
@@ -63,7 +63,7 @@ async def test_agent_record_link_and_independent_remote_failure(
     exited = threading.Event()
     recovered = threading.Event()
 
-    def agent_listing(_terminated: bool) -> list[dict[str, object]]:
+    def agent_listing() -> list[dict[str, object]]:
         return [
             {
                 "id": session_id,
@@ -106,6 +106,12 @@ async def test_agent_record_link_and_independent_remote_failure(
         recovered.set()
         await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible(timeout=45_000)
         await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
+        recovered.clear()
+        retained.for_app(app).request("agents-list")
+        await expect(remote.get_by_text("一覧を更新できません。", exact=True)).to_be_visible(timeout=15_000)
+        await expect(remote.locator('[data-agent-id="remote-recovered"]')).to_be_visible()
+        recovered.set()
+        await expect(remote.locator(".agent-host-failure")).to_be_hidden(timeout=45_000)
         record = panel.get_by_role("link", name="claude", exact=True)
         await playwright.async_api.expect(panel.locator(".agent-title", has_text="Claudeの発話")).to_be_visible()
         await record.focus()
@@ -394,7 +400,7 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
             }
         )
 
-    await page.route("**/api/agents/list?*", agents)
+    await page.route("**/api/agents/list*", agents)
     await page.goto(screen_harness.base_url + "/agents")
     expect = playwright.async_api.expect
     for width in (1280, 360):
@@ -411,11 +417,10 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_agent_screen_always_excludes_terminated_without_result(screen_harness: _ScreenHarness) -> None:
+async def test_agent_screen_has_no_display_options(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    async with page.expect_request("**/api/agents/list?*") as observed:
+    async with page.expect_request("**/api/agents/list"):
         await page.goto(screen_harness.base_url + "/agents")
-    assert "terminated=0" in (await observed.value).url
     screen = page.locator("#screen-agents")
     expect = playwright.async_api.expect
     await expect(screen.get_by_role("checkbox")).to_have_count(0)
@@ -444,7 +449,7 @@ async def test_rebuilt_hosts_ignore_the_reads_of_the_previous_list(screen_harnes
         else:
             await route.fulfill(json={"roots": [{"id": "current", "name": "現在の担当", "status": "running", "children": []}]})
 
-    await page.route("**/api/agents/list?*", answer)
+    await page.route("**/api/agents/list*", answer)
     await page.route("**/api/agents/hosts", answer)
     stopped: list[str] = []
     page.on("requestfailed", lambda request: stopped.append(request.url))
@@ -483,7 +488,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
         payload = {"error": "一覧を返せません"} if roots is None else {"roots": roots}
         await route.fulfill(json=payload)
 
-    await page.route("**/api/agents/list?*", agents)
+    await page.route("**/api/agents/list*", agents)
     expect = playwright.async_api.expect
     await page.clock.install()
     panel = page.locator("#agents-hosts")
@@ -541,7 +546,7 @@ async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarne
         root = {"id": "root", "name": "会話", "status": "running", "elapsed": elapsed["root"], "children": [child]}
         await route.fulfill(json={"roots": [root]})
 
-    await page.route("**/api/agents/list?*", agents)
+    await page.route("**/api/agents/list*", agents)
     await page.clock.install()
     await page.goto(screen_harness.base_url + "/agents")
     expect = playwright.async_api.expect

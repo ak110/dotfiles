@@ -76,7 +76,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
             await asyncio.sleep(0.01)
         before = list(calls)
         for host in context.remote_hosts:
-            assert {"agents-list", "agents-list-all", "settings", "usage"} <= {op for name, op in before if name == host}
+            assert {"agents-list", "settings", "usage"} <= {op for name, op in before if name == host}
         assert ("zeta", process_loop_remote.TRANSCRIPT) in before
         client = app.test_client()
         for _ in range(2):
@@ -178,7 +178,7 @@ async def test_initial_reads_share_inflight_local_samples(tmp_path: pathlib.Path
         calls["settings"] += 1
         return {"settings": {"number": calls["settings"]}}
 
-    def listing(_terminated: bool) -> list[dict[str, typing.Any]]:
+    def listing() -> list[dict[str, typing.Any]]:
         calls["agents"] += 1
         return []
 
@@ -255,7 +255,7 @@ async def test_preload_reads_again_when_the_unwatched_agents_sample_is_stale(tmp
     store = retained.for_app(app)
     calls = []
 
-    def listing(_terminated: bool) -> list[dict[str, typing.Any]]:
+    def listing() -> list[dict[str, typing.Any]]:
         calls.append(1)
         return []
 

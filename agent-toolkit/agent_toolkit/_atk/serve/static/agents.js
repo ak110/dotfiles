@@ -269,10 +269,9 @@ function watchHost(content, host, heading, signal) {
     if (pending || signal.aborted) return;
     pending = true;
     if (!failure.hidden) setBusy(button, true);
-    const params = new URLSearchParams({terminated: "0"});
-    if (host !== null) params.set("host", host);
+    const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
     try {
-      const payload = await fetchJson("/api/agents/list?" + params, signal, host === null && !failed && lastSuccess === undefined);
+      const payload = await fetchJson(url, signal, host === null && !failed && lastSuccess === undefined);
       if (signal.aborted) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();

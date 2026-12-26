@@ -94,7 +94,7 @@ async def test_agent_name_opens_the_session_without_reloading(
     plans = tmp_path / "plans"
     plans.mkdir()
     listing = [{"id": session_id, "status": "稼働中", "engine": "claude", "children": []}]
-    async with _serve(_browser_app(tmp_path, plans, agent_listing=lambda _terminated: listing), browser) as (_, page, port):
+    async with _serve(_browser_app(tmp_path, plans, agent_listing=lambda: listing), browser) as (_, page, port):
         expect = playwright.async_api.expect
         await page.goto(f"http://127.0.0.1:{port}/agents")
         await page.evaluate(_MARK_DOCUMENT)
