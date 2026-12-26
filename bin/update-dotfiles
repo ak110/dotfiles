@@ -56,9 +56,10 @@ fi
 entry=("$UV" run --no-project --script "${SCRIPT_DIR}/libexec/update_dotfiles.py")
 run_exit=0
 # 本体が中断せず終えた印。続行した失敗だけの終了（終了コード1）でも整理と事前構築へ進める。
-# 印は本体が作成し、整理を実行するpost-applyが回収する。外部コマンドに依存しない。
+# 印は本体が作成し、中断や整理の失敗で終わる時もこのランチャーが消す。
 # 更新中にランチャーが置換されても、解析済みの終了処理を実行する。
 {
+    trap 'rm -f -- "$prune_ready"' EXIT
     if [[ "$help_requested" == 0 && "${1:-}" != "logs" ]]; then
         if [[ -n "$python_path" ]]; then
             entry=("$python_path" "${SCRIPT_DIR}/libexec/update_script_run.py")
