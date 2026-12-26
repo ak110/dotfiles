@@ -517,16 +517,12 @@ RELEASED_ACTION = "解放済み"
 RELEASED_NEXT_ACTION = "結果は保持していない。続けるなら`atk agents send-message`で同じsession_idへ指示を送る"
 
 
-RELEASED_LIMIT = 10
+ENDED_LIMIT = 10
 
-RELEASED_OMITTED_NEXT_ACTION = (
-    "省いた委譲先も、session_idが分かれば`atk agents show`で確かめ、`atk agents send-message`で継続できる"
-)
+ENDED_OMITTED_NEXT_ACTION = "省いた担当も、session_idが分かれば`atk agents show`で確かめ、`atk agents send-message`で継続できる"
 
 
-def with_released(
-    groups: Groups,
-) -> tuple[Groups, int]:
+def with_released(groups: Groups) -> Groups:
     listed = {row["session_id"] for _, sessions in groups for row in sessions}
     roots = {root_id for root_id, _ in groups}
     added: dict[str, list[RegistryRow]] = {}
@@ -539,15 +535,7 @@ def with_released(
             row = _registry_row(path.stem, root, resolution)
             if row is not None:
                 added.setdefault(root, []).append(row)
-    omitted = 0
-    for root, rows in added.items():
-        rows.sort(
-            key=lambda item: display_time.iso_sort_key(item.get("released", {}).get("at") or item.get("started_at", "")),
-            reverse=True,
-        )
-        omitted += len(rows[RELEASED_LIMIT:])
-        added[root] = rows[:RELEASED_LIMIT]
-    merged = [
+    return [
         (
             root_id,
             sorted(
@@ -556,16 +544,32 @@ def with_released(
         )
         for root_id, sessions in groups
     ]
-    return merged, omitted
 
 
-def drop_oldest_released(groups: Groups, count: int) -> tuple[Groups, int]:
-    released = sorted(
-        (cast(RegistryRow, row) for _, sessions in groups for row in sessions if "released" in row),
-        key=lambda row: display_time.iso_sort_key(row["released"].get("at") or row.get("started_at", "")),
-    )
-    dropped = {row["session_id"] for row in released[: max(count, 0)]}
-    return [(root, [row for row in rows if row["session_id"] not in dropped]) for root, rows in groups], len(dropped)
+def _oldest_ended(sessions: Iterable[ListingRow]) -> list[ListingRow]:
+    """動作中と、未受領の結果があるものを除き、終わりが古い順に並べる。 pyfltr: allow-comment(判断の理由)"""
+
+    def ended_at(row: Mapping[str, Any]) -> Any:
+        released = (row.get("released") or {}).get("at")
+        return display_time.iso_sort_key(
+            released or row.get("finalized_at") or row.get("updated_at") or row.get("started_at", "")
+        )
+
+    ended = [row for row in sessions if row.get("status") not in {"starting", "running"} and not row["result_available"]]
+    return sorted(ended, key=ended_at)
+
+
+def _without(groups: Groups, dropped: Iterable[ListingRow]) -> tuple[Groups, int]:
+    names = {row["session_id"] for row in dropped}
+    return [(root, [row for row in rows if row["session_id"] not in names]) for root, rows in groups], len(names)
+
+
+def limit_ended(groups: Groups) -> tuple[Groups, int]:
+    return _without(groups, [row for _, sessions in groups for row in _oldest_ended(sessions)[:-ENDED_LIMIT]])
+
+
+def drop_oldest_ended(groups: Groups, count: int) -> tuple[Groups, int]:
+    return _without(groups, _oldest_ended(row for _, sessions in groups for row in sessions)[: max(count, 0)])
 
 
 def registry_session(session_id: str, root_session_id: str | None, *, physical_root: str | None = None) -> RegistryRow | None:

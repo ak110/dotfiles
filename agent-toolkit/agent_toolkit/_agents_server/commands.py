@@ -72,7 +72,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     notification_body.add_argument("--body-file", type=pathlib.Path, help="委譲元へ送る本文を保持するUTF-8ファイルの絶対パス。")
     list_ = _help.add_command(sub, "list", **_help.HELP["atk agents list"])
     list_.set_defaults(error_parser=list_)
-    list_.add_argument("--include-terminated", action="store_true", help="未回収結果を持たない終了済みセッションも含める。")
+    list_.add_argument(
+        "--include-terminated",
+        action="store_true",
+        help="未回収結果を持たない終了済みセッションも、会話ごとに終わりが新しい10件まで含める。",
+    )
     list_format = list_.add_mutually_exclusive_group()
     list_format.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する。")
     list_format.add_argument(
@@ -204,7 +208,9 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         if human:
             print(_human_list(viewer, include_terminated=args.include_terminated, now=datetime.datetime.now(datetime.UTC)))
         else:
-            groups, omitted = session_views.groups(viewer, human=False, include_terminated=args.include_terminated)
+            groups, omitted = session_listing.limit_ended(
+                session_views.groups(viewer, human=False, include_terminated=args.include_terminated)
+            )
             print(_dump(session_views.listing(groups, omitted), env))
         return 0
     if args.agents_subcommand == "logs":
@@ -265,13 +271,15 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
 def _human_list(
     viewer: session_views.Viewer, *, include_terminated: bool, now: datetime.datetime, height: int | None = None
 ) -> str:
-    groups, omitted = session_views.groups(viewer, human=True, include_terminated=include_terminated)
+    groups, omitted = session_listing.limit_ended(
+        session_views.groups(viewer, human=True, include_terminated=include_terminated)
+    )
     columns = shutil.get_terminal_size().columns
     while True:
         tree = _human_tree(groups, columns=columns, now=now)
         note = _released_note(groups, omitted)
         excess = 0 if height is None else len(tree.splitlines()) + _line_count(note, columns) - height
-        groups, dropped = session_listing.drop_oldest_released(groups, -(-excess // _MAX_ROW_LINES))
+        groups, dropped = session_listing.drop_oldest_ended(groups, -(-excess // _MAX_ROW_LINES))
         if not dropped:
             return f"{tree}\n{note}" if note else tree
         omitted += dropped
@@ -279,7 +287,7 @@ def _human_list(
 
 def _released_note(groups: session_listing.Groups, omitted: int) -> str:
     if omitted:
-        return f"解放が古い委譲先{omitted}件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}"
+        return f"終了が古い担当{omitted}件を省いた。{session_listing.ENDED_OMITTED_NEXT_ACTION}"
     if any("released" in row for _, sessions in groups for row in sessions):
         return "解放済みの委譲先は、`atk agents send-message`で同じ会話を継続できる"
     return ""

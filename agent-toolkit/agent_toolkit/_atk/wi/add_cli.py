@@ -42,6 +42,8 @@ from agent_toolkit._atk.wi.constants import (
     QUESTION_TYPE_CHOICE,
     QUESTION_TYPE_POST_APPROVAL,
     QUESTION_TYPE_REPORT,
+    WI_KINDS,
+    WI_PRIORITY_KEY,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
@@ -50,7 +52,7 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
-from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.mutations.transition_preflight import reject_agent_hold
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import session_review
@@ -81,7 +83,7 @@ def _resolve_process_wi_timing(
 
 
 def _warn_awi_kind(kind: object, name: str, *, dry_run: bool) -> None:
-    if kind in ("feature", "bug"):
+    if kind in WI_KINDS:
         return
     detail = f"原稿を確認: {name}" if dry_run else f"{name}を未分類として保存した"
     _outcome.report_warning(
@@ -235,6 +237,27 @@ def _hold_notices(
     )
 
 
+def _write_classification(args: argparse.Namespace, messages: list[str]) -> None:
+    given = {key: value for key in ("kind", WI_PRIORITY_KEY) if (value := getattr(args, key, None)) is not None}
+    if not given:
+        return
+    classified = []
+    for message in messages:
+        parsed = parse_frontmatter(normalize_newlines(message))
+        if parsed is None and message.removeprefix("\ufeff").startswith("---"):
+            classified.append(message)
+            continue
+        data, body = parsed or ({}, message)
+        for key, value in given.items():
+            if data.get(key, value) != value:
+                raise WebInputError(
+                    Check.MISTAKE.explain(f"--{key}={value}と原稿のfrontmatterの{key}: {data[key]}が違う"),
+                    next_action=f"正しい方にそろえるか、--{key}を外して再実行する",
+                )
+        classified.append(serialize_frontmatter({**data, **given}, body))
+    messages[:] = classified
+
+
 def _take_dependencies_from_bodies(args: argparse.Namespace, messages: list[str]) -> None:
     parsed = [parse_frontmatter(message) for message in messages]
     rows = [item for item in parsed if item is not None]
@@ -301,6 +324,11 @@ def _cmd_add(
         if message is None:
             sys.exit(1)
         messages = [message]
+    try:
+        _write_classification(args, messages)
+    except WebInputError as error:
+        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
+        sys.exit(1)
     _take_dependencies_from_bodies(args, messages)
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()

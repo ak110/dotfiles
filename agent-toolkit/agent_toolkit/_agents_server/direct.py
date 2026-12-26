@@ -211,7 +211,7 @@ class Conversation:
 
         def read() -> dict[str, Any]:
             viewer = session_views.viewer(environment)
-            return session_views.listing(*session_views.groups(viewer, human=False, include_terminated=include_terminated))
+            return session_views.listing(session_views.groups(viewer, human=False, include_terminated=include_terminated))
 
         return await run_file_operation(read)
 

@@ -149,13 +149,13 @@ class Assessment:
 
 
 _REASONS = {
-    "owner-alive": "ロックを作成した更新プロセスが生存中の",
-    "owner-unknown": "ロックを作成した更新プロセスの生死を確認できない",
-    "git-active": "対象を操作中のGitプロセスが生存中、または確認できない",
-    "updater-active": "他のupdate-dotfilesが生存中の",
-    "scan-unknown": "プロセスを確認できず、更新主体の不在を確かめられない",
+    "owner-alive": "ロックを作成した更新プロセスが生存中",
+    "owner-unknown": "ロックを作成した更新プロセスの生死が不明",
+    "git-active": "対象を操作中のGitプロセスが生存中か、確認不能",
+    "updater-active": "他のupdate-dotfilesが生存中",
+    "scan-unknown": "プロセスを確認できず、更新主体の不在が不明",
     "orphan": "所有者は見つからないが、期限内の同一ロックの2回連続確認が未完了",
-    "reclaim-busy": "回収の排他を取得できない、またはロックが差し替わった",
+    "reclaim-busy": "回収の排他を取得できないか、ロックが差し替わった状態",
 }
 
 
@@ -169,7 +169,7 @@ class Diagnosis:
 
     @property
     def reason(self) -> str:
-        return _REASONS.get(self.assessment.verdict, "ロックの状態を判定できない")
+        return _REASONS.get(self.assessment.verdict, "ロックの状態が判定不能")
 
     def text(self, guidance: str) -> str:
         modified = display_time.format_display_time(None if self.modified_ns is None else self.modified_ns / 1e9, seconds=True)
@@ -281,16 +281,17 @@ def release(lock: pathlib.Path, identity: os.stat_result) -> None:
         _remove_record(lock.parent, identity.st_dev, identity.st_ino)
 
 
-def _normalize_options(argv: Sequence[str]) -> list[str]:
+def _options_after_chdir(argv: Sequence[str]) -> list[str]:
+    """動いているGitは`-C`の先へ移った後なので、現在のディレクトリから照会する時に`-C`を渡すと二重に移動する。
+    pyfltr: allow-comment(外部制約)
+    """
     options: list[str] = []
     position = 1
     while position < len(argv) and argv[position].startswith("-"):
-        option = argv[position]
-        options.append(option)
-        position += 1
-        if option in GLOBAL_OPTIONS_WITH_VALUE:
-            options.append(argv[position])
-            position += 1
+        width = 2 if argv[position] in GLOBAL_OPTIONS_WITH_VALUE else 1
+        if argv[position] != "-C":
+            options += argv[position : position + width]
+        position += width
     return options
 
 
@@ -304,7 +305,7 @@ def scan_git_processes(
             if not argv or _basename(argv[0]).lower() not in _GIT_NAMES:
                 continue
 
-            options = _normalize_options(argv)
+            options = _options_after_chdir(argv)
             env = dict(base_env()) if base_env is not None else dict(os.environ)
             process_env = process.environ()
             for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):

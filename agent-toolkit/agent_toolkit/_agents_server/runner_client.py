@@ -57,6 +57,7 @@ REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_
 REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("runner_reply_awaited", default=True)
 ON_ACCEPTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar("runner_on_accepted", default=None)
 POLL_SECONDS = 0.2
+STEWARD_CHECK_SECONDS = 2.0
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
 EFFORT_SECONDS = 30.0
@@ -578,7 +579,7 @@ async def _response(message_id: int, timeout: float | None = None) -> dict[str, 
         moment = time.monotonic()
         if timeout is not None and moment - started >= timeout:
             raise TimeoutError
-        if moment - checked >= 2.0:
+        if moment - checked >= STEWARD_CHECK_SECONDS:
             checked = moment
             await asyncio.to_thread(steward.ensure)
         await asyncio.sleep(POLL_SECONDS)

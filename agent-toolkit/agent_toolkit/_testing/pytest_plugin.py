@@ -5,12 +5,14 @@ package collectorが収集順で再生成されても、フィクスチャの登
 pyfltr: allow-comment(判断の理由)
 """
 
+import ast
 import asyncio
 import contextlib
 import datetime
 import functools
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import subprocess
@@ -25,6 +27,7 @@ import psutil
 import pytest
 import watchdog.observers
 import watchdog.observers.polling
+from _pytest.mark import KeywordMatcher
 from _pytest.mark.expression import Expression
 from _pytest.terminal import TerminalReporter
 from pyfltr.command import execution_slot
@@ -73,6 +76,7 @@ from pytools._internal import pytest_verification_area
 local_time_jst = session_evidence_support.local_time_jst
 
 _SHORT_RUN = pytest.StashKey[bool]()
+_NAMED_EXCLUDED = pytest.StashKey[dict[str, dict[str, int]]]()
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -407,6 +411,81 @@ def _selects_browser(markexpr: str) -> bool:
         return False
 
 
+def _names_only_screen_tests(config: pytest.Config) -> bool:
+    if config.args_source is not pytest.Config.ArgsSource.ARGS or not config.args:
+        return False
+    for arg in config.args:
+        path = config.invocation_params.dir / arg.partition("::")[0]
+        if not path.is_file() or path.suffix != ".py":
+            return False
+        marks = [
+            ast.unparse(node.value)
+            for node in ast.parse(path.read_bytes()).body
+            if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "pytestmark"
+        ]
+        if not any("pytest.mark.browser" in value for value in marks):
+            return False
+    return True
+
+
+def _applies_default_marks(config: pytest.Config) -> bool:
+    """`--collect-only`とpyfltrの起動は、既定の`-m`で外れる試験を結果から読み取るため、選び方も出力も変えない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    default = _configured_markexpr(config)
+    return (
+        bool(default)
+        and config.option.markexpr == default
+        and not config.option.collectonly
+        and "_PYFLTR_PYTEST_MARK_REPORT" not in os.environ
+    )
+
+
+def _select_named_screen_tests(config: pytest.Config) -> None:
+    if _applies_default_marks(config) and _names_only_screen_tests(config):
+        config.option.markexpr = "browser"
+
+
+def pytest_deselected(items: list[pytest.Item]) -> None:
+    if not items or not _applies_default_marks(config := items[0].config):
+        return
+    default = Expression.compile(config.option.markexpr)
+    keyword = Expression.compile(config.option.keyword) if config.option.keyword else None
+    named = {(config.invocation_params.dir / arg.partition("::")[0]).resolve(): arg for arg in reversed(config.args)}
+    excluded = config.stash.setdefault(_NAMED_EXCLUDED, {})
+    for item in items:
+        if (arg := named.get(item.path.resolve())) is None:
+            continue
+        if keyword is not None and not keyword.evaluate(KeywordMatcher.from_item(item)):
+            continue
+        for mark in {marker.name for marker in item.iter_markers()}:
+            if not default.evaluate(lambda name, /, *, mark=mark, **_kwargs: name == mark):
+                counts = excluded.setdefault(mark, {})
+                counts[arg] = counts.get(arg, 0) + 1
+    if hasattr(config, "workeroutput"):
+        config.workeroutput["named_excluded"] = excluded  # type: ignore[attr-defined]
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object) -> None:
+    del error  # noqa
+    node.config.stash.setdefault(_NAMED_EXCLUDED, {}).update(getattr(node, "workeroutput", {}).get("named_excluded", {}))
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True, specname="pytest_sessionfinish")
+def pytest_report_named_excluded(session: pytest.Session) -> Generator[None, object, object]:
+    result = yield
+    reporter = session.config.pluginmanager.getplugin("terminalreporter")
+    if reporter is not None and not hasattr(session.config, "workerinput"):
+        keyword = ["-k", session.config.option.keyword] if session.config.option.keyword else []
+        for mark, counts in sorted(session.config.stash.get(_NAMED_EXCLUDED, {}).items()):
+            command = shlex.join(["uv", "run", "--frozen", "pytest", "-m", mark, *keyword, *counts])
+            reporter.write_line(
+                f"指定した試験のうち、印{mark}の付いた{sum(counts.values())}件は動いていません。動かすコマンド: {command}"
+            )
+    return result
+
+
 def _isolate_browser_run(config: pytest.Config) -> None:
     """起動の入口ごとに切り離すと、担当が直接起動したpytestに効かないため、共通プラグインで行う。
     `pytest.main`を呼ぶプログラムは、残りの処理を失うため置き換えない。 pyfltr: allow-comment(判断の理由)
@@ -432,6 +511,7 @@ def _isolate_browser_run(config: pytest.Config) -> None:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object]:
+    _select_named_screen_tests(config)
     _isolate_browser_run(config)
     launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
     short = launched or _is_short_run(config)
@@ -604,6 +684,16 @@ def pytest_configure(config: pytest.Config) -> None:
             )
 
     stack.callback(release_resources)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_load_initial_conftests(early_config: pytest.Config, parser: pytest.Parser) -> None:
+    # `pytest_addoption`は`-p no:xdist`の解釈より先に呼ばれ、xdistの有無を見分けられない。 pyfltr: allow-comment(外部制約)
+    if not hasattr(early_config.known_args_namespace, "numprocesses"):
+        group = parser.getgroup("xdist")
+        group._addoption("-n", "--numprocesses", help="xdistがないため使わない")
+        group.addoption("--dist", help="xdistがないため使わない")
+        group.addoption("--maxprocesses", help="xdistがないため使わない")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
