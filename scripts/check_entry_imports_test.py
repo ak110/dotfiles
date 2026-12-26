@@ -109,6 +109,7 @@ def test_stdlib_entry_points_reject_guarded_import_that_reraises(
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="Linuxではpyfltrのcheck-entry-importsが同じ検査を実行する")
 @pytest.mark.timeout(600)
+@pytest.mark.cpu_limit(10.0, reason="実在の全部の入口について、読み込む範囲を解析する")
 def test_real_entries_load_on_windows() -> None:
     assert check_entry_imports.main() == 0
 
