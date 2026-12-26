@@ -1,0 +1,316 @@
+import {SERVE_HOST, setBusy} from "./common.js";
+import {focusScreenContent} from "./shell.js";
+
+const updateErrors = new Map();
+const updateStatus = document.getElementById("update-status");
+
+let lastFocus;
+let retryFocus;
+
+function rememberRetryFocus() {
+  const editor = lastFocus?.closest("[data-editor]");
+  retryFocus = lastFocus && {node: lastFocus, id: lastFocus.id, slot: editor?.dataset.editor,
+    index: editor ? [...editor.querySelectorAll("input, select, textarea, button, summary")].indexOf(lastFocus) : -1};
+}
+
+document.addEventListener("focusin", event => {
+  if (updateStatus?.contains(event.target)) rememberRetryFocus();
+  else lastFocus = event.target;
+});
+
+export function readFailure(status, kind) {
+  if (kind === "unknown") return "unknown";
+  if (status === 404) return "missing";
+  if (!status || status >= 500 || [408, 429].includes(status)) return "temporary";
+  return "restricted";
+}
+
+const updateRetriesInProgress = new Set();
+
+function updateAdvice(keys) {
+  if (keys.includes("place")) return "";
+  const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
+  const next = host ? `${host}の電源とSSHの接続を確かめてください。` :
+    keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
+    `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
+  return `表示は最新でないことがあります。自動でやり直しています。続く時は、${next}`;
+}
+
+export function unansweredText(action, check) {
+  return `${action}か確かめられません。${SERVE_HOST}から応答がありませんでした。${check}`;
+}
+
+export function withNextAction(reason, nextAction) {
+  if (typeof nextAction !== "string" || !nextAction.trim()) return reason;
+  return `${reason.replace(/[。.]$/, "")}。次の操作: ${nextAction}`;
+}
+
+export function requireAnswer(response) {
+  if ([502, 503, 504].includes(response.status) && !response.headers.get("Content-Type")?.includes("json")) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response;
+}
+
+export async function runUpdateRetry(screen, retrieve) {
+  if (updateRetriesInProgress.has(screen)) return;
+  updateRetriesInProgress.add(screen);
+  renderUpdateStatus();
+  try {
+    await retrieve();
+  } finally {
+    updateRetriesInProgress.delete(screen);
+    renderUpdateStatus();
+  }
+}
+
+// 端末は、画面が隠れている間に通信を止め、表へ戻してから数秒は通信できないことがある。
+// 隠れている間と戻した直後の失敗は、自動のやり直しで直るまで待ってから知らせる。 pyfltr: allow-comment(外部制約)
+const RESUME_SETTLE_MS = 15_000;
+let settlingUntil = 0;
+let settlingTimer;
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  clearTimeout(settlingTimer);
+  settlingUntil = Date.now() + RESUME_SETTLE_MS;
+  settlingTimer = setTimeout(() => {
+    settlingUntil = 0;
+    renderUpdateStatus();
+  }, RESUME_SETTLE_MS);
+  renderUpdateStatus();
+  for (const history of readFailures.values()) {
+    history.count = 0;
+    retryReadNow(history);
+  }
+  for (const entry of [...displayedRetries.values()]) {
+    entry.count = 0;
+    void entry.run();
+  }
+});
+
+function renderUpdateStatus() {
+  if (!updateStatus) return;
+  const screen = document.body.dataset.screen;
+  const settling = Date.now() < settlingUntil;
+  const retrying = !settling && updateRetriesInProgress.has(screen);
+  const failures = settling ? [] : [...(updateErrors.get(screen)?.values() ?? [])];
+  const button = updateStatus.querySelector("button");
+  const panel = document.getElementById(`screen-${screen}`);
+  const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
+  const anchor = panel?.querySelector(".app-header");
+  const retryFocused = document.activeElement === button;
+  if (dialog && updateStatus.parentElement !== dialog) dialog.prepend(updateStatus);
+  if (!dialog && anchor && anchor.nextElementSibling !== updateStatus) anchor.after(updateStatus);
+  setBusy(button, retrying);
+  // 帯が出ている間だけ隠れる操作（利用枠の再取得）へも戻せるよう、先に帯を消す。 pyfltr: allow-comment(判断の理由)
+  updateStatus.hidden = failures.length === 0 && !retrying;
+  if (!failures.length && !retrying && retryFocused) {
+    const origin = retryFocus;
+    const editor = origin?.slot && [...document.querySelectorAll("[data-editor]")]
+      .find(node => node.dataset.editor === origin.slot);
+    const target = origin?.node.isConnected ? origin.node :
+      (origin?.id && document.getElementById(origin.id)) ??
+      editor?.querySelectorAll("input, select, textarea, button, summary")[origin.index];
+    if (target && !target.closest("[hidden]") && !target.disabled) target.focus({preventScroll: true});
+    else focusScreenContent(screen);
+  }
+  if (retrying) delete updateStatus.dataset.tone;
+  else updateStatus.dataset.tone = "warning";
+  const status = updateStatus.querySelector("[data-update-message]");
+  // 通信できない時は全ての読み取りが同時に失敗するため、場所を示す文のほかは1つにまとめる。
+  // pyfltr: allow-comment(判断の理由)
+  const located = failures.filter(item => item.located).map(item => item.message);
+  const general = new Set(failures.filter(item => !item.located).map(item => item.message));
+  const message = [...new Set(located), ...(general.size > 1 ? ["一部の情報を更新できません。"] : general)].join(" ");
+  // 再取得の間も失敗の文を残す。短い文へ替えると、狭い幅で帯の行数が変わり、押したボタンが動く。
+  // pyfltr: allow-comment(判断の理由)
+  updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
+  if (status.textContent !== message) status.textContent = message;
+  const advice = updateStatus.querySelector("[data-update-advice]");
+  if (advice) advice.textContent = !failures.length ? "" : updateAdvice([...updateErrors.get(screen).keys()]);
+  button.onclick = () => {
+    if (retrying) return;
+    rememberRetryFocus();
+    for (const history of readFailures.values()) {
+      if (history.screen === screen) retryReadNow(history);
+    }
+    new Set(failures.map(item => item.retry)).forEach(retry => retry());
+  };
+}
+
+if (updateStatus) {
+  const observer = new MutationObserver(renderUpdateStatus);
+  for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, {attributes: true, attributeFilter: ["open"]});
+}
+
+export function recoveryDelay(failures) {
+  return Math.min(30_000, 1500 * 2 ** Math.min(5, failures - 1));
+}
+
+const displayedRetries = new Map();
+
+export function stopDisplayedRetry(screen, key) {
+  const id = JSON.stringify([screen, key]);
+  clearTimeout(displayedRetries.get(id)?.timer);
+  displayedRetries.delete(id);
+}
+
+export function retryDisplayedRead(screen, key, retry, manual = retry) {
+  const id = JSON.stringify([screen, key]);
+  const count = (displayedRetries.get(id)?.count ?? 0) + 1;
+  stopDisplayedRetry(screen, key);
+  async function run(retrieve = retry) {
+    if (displayedRetries.get(id) !== entry || entry.pending) return;
+    clearTimeout(entry.timer);
+    entry.pending = true;
+    try {
+      await retrieve();
+    } finally {
+      if (displayedRetries.get(id) === entry) {
+        entry.pending = false;
+        entry.timer = setTimeout(run, delay);
+      }
+    }
+  }
+  const delay = recoveryDelay(count);
+  const entry = {count, pending: false, run: () => run(), timer: setTimeout(run, delay)};
+  displayedRetries.set(id, entry);
+  return () => run(manual);
+}
+
+export function setDisplayedReadError(screen, key, message, retry, manual = retry) {
+  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual));
+}
+
+export function setUpdateError(screen, key, message, retry) {
+  if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
+  const errors = updateErrors.get(screen);
+  if (message) {
+    errors.set(key, {message, retry, located: key === "place" || key.startsWith("host:")});
+  } else {
+    stopDisplayedRetry(screen, key);
+    errors.delete(key);
+  }
+  renderUpdateStatus();
+}
+
+export function recordUpdateSuccess(screen, key) {
+  setUpdateError(screen, key);
+}
+
+document.addEventListener("atk-screen-change", renderUpdateStatus);
+
+const reads = new Map();
+const readFailures = new Map();
+
+function retryReadNow(history) {
+  history.next = Date.now();
+  history.wake?.();
+}
+
+export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
+  const {signal, fresh, ...requestOptions} = options;
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const headers = new Headers(options.headers);
+  headers.delete("X-Atk-Request-Id");
+  const key = JSON.stringify([screen, url, options.method ?? "GET", options.body, [...headers], timeoutMs]);
+  let read = reads.get(key);
+  if (read && fresh) {
+    return read.finished.then(() => recoverRead(screen, url, {...requestOptions, signal}, timeoutMs));
+  }
+  if (!read) {
+    read = {clients: new Set(), controller: new AbortController()};
+    reads.set(key, read);
+    const deliver = (error, response) => {
+      if (reads.get(key) === read) reads.delete(key);
+      const waiting = [...read.clients];
+      const responses = response && waiting.map((_, index) => index ? response.clone() : response);
+      waiting.forEach((client, index) => client(error, responses?.[index]));
+    };
+    const perform = async () => {
+      let failure;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const history = readFailures.get(key);
+        const wait = (history?.next ?? 0) - Date.now();
+        if (wait > 0) {
+          await new Promise(resolve => {
+            history.wake = resolve;
+            setTimeout(resolve, wait);
+          });
+        }
+        read.controller.signal.throwIfAborted();
+        try {
+          const timeout = AbortSignal.timeout(timeoutMs);
+          const response = await fetch(url, {...requestOptions, signal: AbortSignal.any([timeout, read.controller.signal])});
+          if (response.ok || readFailure(response.status, response.headers.get("X-Atk-Read-Failure")) !== "temporary") {
+            readFailures.delete(key);
+            return response;
+          }
+          failure = {response};
+          if (!attempt) void response.text().catch(() => {});
+        } catch (error) {
+          read.controller.signal.throwIfAborted();
+          failure = {error};
+        }
+        const count = Math.min(6, (history?.count ?? 0) + 1);
+        if (readFailures.size >= 256 && !readFailures.has(key)) readFailures.delete(readFailures.keys().next().value);
+        readFailures.set(key, {screen, count, next: Date.now() + recoveryDelay(count)});
+      }
+      if (failure.response) return failure.response;
+      throw failure.error;
+    };
+    read.finished = perform().then(response => deliver(null, response), error => deliver(error));
+  }
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      read.clients.delete(settle);
+      if (!read.clients.size) {
+        if (reads.get(key) === read) reads.delete(key);
+        read.controller.abort();
+      }
+      reject(signal.reason);
+    };
+    const settle = (error, response) => {
+      signal?.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve(response);
+    };
+    read.clients.add(settle);
+    signal?.addEventListener("abort", abort, {once: true});
+  });
+}
+
+const QUIET_FAILURE_MS = 30 * 60_000;
+
+export function recentlyObserved(at) {
+  return Number.isFinite(at) && Date.now() - at < QUIET_FAILURE_MS;
+}
+
+export function createReadRecovery(signal, attempt) {
+  let timer;
+  let pending = false;
+  let failures = 0;
+  const stopTimer = () => clearTimeout(timer);
+  signal.addEventListener("abort", stopTimer, {once: true});
+  async function run() {
+    if (pending || signal.aborted) return;
+    stopTimer();
+    pending = true;
+    try {
+      if (!await attempt(failures) || signal.aborted) return;
+      failures += 1;
+      timer = setTimeout(run, recoveryDelay(failures));
+    } finally {
+      pending = false;
+    }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !failures) return;
+    failures = 0;
+    void run();
+  }, {signal});
+  return run;
+}
