@@ -124,7 +124,7 @@ def antigravity_exhausted_until(model: str | None, *, now: float) -> float | Non
         return [
             window
             for window in usage_observation.latest_windows("agy", antigravity_cli.USAGE_ACCOUNT)
-            if model in str(window.get("group") or "").split(",")
+            if antigravity_cli.in_group(model, window)
             and isinstance(used := window.get("used_percent"), (int, float))
             and used >= 100
             and isinstance(reset := window.get("resets_at"), (int, float))

@@ -281,7 +281,7 @@ def test_delegated_conversations_cannot_tell_release_or_replace(
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     for argv in (("指示B", "--keep"), ("--release", sent), ("指示C", "--replace", sent)):
         code, out = tell(*argv)
-        assert code == tell_cli.USAGE_ERROR and "ユーザーが起動したセッションだけ" in out
+        assert code == tell_cli.USAGE_ERROR and "委譲元へ伝え" in out
     assert _messages(tmp_path) == 1
 
 

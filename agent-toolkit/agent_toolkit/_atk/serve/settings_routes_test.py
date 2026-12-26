@@ -8,13 +8,15 @@ import threading
 import pytest
 import quart
 
-from agent_toolkit._atk import git_sync
+from agent_toolkit._atk import config_screen, git_sync
 from agent_toolkit._atk.loop_state import service as loop_service
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access, ssh_transport
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import network_retry, usage_settings
+from agent_toolkit._common.next_action import ActionableError, for_error, with_next_action
+from agent_toolkit._common.rejection import Check
 
 
 @pytest.fixture(autouse=True)
@@ -526,6 +528,52 @@ async def test_temporary_actions_do_not_allow_retired_keys_or_account_writes(mon
         response = await client.post("/api/settings?host=host", json={"action": "set", "key": key, "value": "true"})
         assert response.status_code == 400
     assert not sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("remote", "raised", "next_action"),
+    [
+        *(
+            (remote, raised, next_action)
+            for remote in (False, True)
+            for raised, next_action in (
+                (ValueError(Check.MISTAKE.explain("0以上の数値（USD）、またはunlimitedで指定する")), None),
+                (
+                    ActionableError("難読化した設定値を復元できない", next_action="その設定の値を入力し直して保存する"),
+                    "入力し直して",
+                ),
+            )
+        ),
+        (False, PermissionError(13, "Permission denied", "config.json"), "`config.json`の有無と"),
+        (False, TypeError("unhashable type"), "画面を再読み込みし"),
+    ],
+    ids=["explained", "own_action", "remote_explained", "remote_own_action", "file", "unexpected"],
+)
+async def test_a_refused_save_shows_an_action_only_when_the_reason_does_not_tell_it(monkeypatch, raised, next_action, remote):
+    def refuse(*_args, **_kwargs):
+        raise raised
+
+    def run(_host, operation, _body):
+        text = with_next_action(f"失敗: {raised}", for_error(raised, hint="今の値は`atk config show`で確かめる"))
+        return subprocess.CompletedProcess(operation, 2, b"", text.encode())
+
+    monkeypatch.setattr(config_screen, "update_settings", refuse)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("peer",))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: ({"settings": {"serve_host": {}}}, run))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    response = await app.test_client().post(
+        "/api/settings" + ("?host=peer" if remote else ""), json={"action": "set", "key": "serve_host", "value": "x"}
+    )
+    result = await response.get_json()
+    assert response.status_code == 400
+    assert result["error"] == str(raised).partition("\n")[0]
+    if next_action is None:
+        assert "next_action" not in result
+    else:
+        assert next_action in result["next_action"] and "理由に示した" not in result["next_action"]
 
 
 @pytest.mark.asyncio

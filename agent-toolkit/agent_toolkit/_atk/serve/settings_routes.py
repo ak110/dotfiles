@@ -16,12 +16,18 @@ from agent_toolkit._atk import (
     outcome,
 )
 from agent_toolkit._atk.serve import read_thread, remote_reads, retained, sessions_models
-from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
+from agent_toolkit._atk.serve.shell_routes import (
+    json_no_store,
+    no_store,
+    reason_without_cli_guidance,
+    render_index,
+    safe_base_path,
+)
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
 from agent_toolkit._common import env_values, storage_locations, usage_settings
-from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.next_action import GENERIC_ACTION, for_error
 
 
 class _SettingConflict(Exception):
@@ -88,6 +94,8 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unconfirmed_remote_save(f"（{reason}）" if reason else "")
     if result.returncode != 0:
         if (failure := config_access.remote_failure(result.stderr)) is not None:
+            if failure[1].startswith(GENERIC_ACTION):
+                raise ValueError(failure[0])
             raise WebInputError(failure[0], next_action=failure[1])
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
 
@@ -274,7 +282,15 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             response.status_code = 409
             return response
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
-            raise web_input_error_from(error, next_action=for_error(error, hint="受理される値は、項目の説明にある")) from error
+            if type(error) is ValueError and for_error(error).startswith(GENERIC_ACTION):
+                # 理由の文だけでは直し方が分からない失敗には、原因の側が次の操作を持つ。 pyfltr: allow-comment(判断の理由)
+                response = json_no_store({"error": reason_without_cli_guidance(str(error))})
+                response.status_code = 400
+                return response
+            # ほかの型の例外は、画面とサーバーのバージョンの違いなどで、値の形が合わない時に起きる。
+            # pyfltr: allow-comment(判断の理由)
+            known = config_screen.RELOAD_ACTION if isinstance(error, (TypeError, ValueError)) else None
+            raise web_input_error_from(error, next_action=for_error(error, known=known)) from error
         if not host:
             observations.request("local-settings", invalidate=True)
             observations.request("budget")

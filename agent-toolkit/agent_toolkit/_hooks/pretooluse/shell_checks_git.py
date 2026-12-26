@@ -18,6 +18,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     git_commit_guidance,
 )
 lazy from agent_toolkit._hooks.notice_text import GIT_STASH_SHARED
+lazy from agent_toolkit._hooks.pretooluse.file_reads import read_regular_text
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 
 _GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
@@ -344,10 +345,7 @@ def _read_commit_message_file(
             if token == "-C" and index + 1 < len(git_tokens):
                 base = base / git_tokens[index + 1]
         path = base / path
-    try:
-        return path.read_text(encoding="utf-8") if path.is_file() else None
-    except OSError, UnicodeError:
-        return None
+    return read_regular_text(path)
 
 
 _GIT_GREP_PATTERN_OPTIONS: frozenset[str] = frozenset({"-e", "--regexp"})

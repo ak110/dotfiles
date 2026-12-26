@@ -43,9 +43,9 @@ def safe_base_path(raw: str) -> str:
     return candidate
 
 
-def _reason_without_cli_guidance(error: wi_web_input.WebInputError) -> str:
-    reason, separator, guidance = error.reason.rpartition("\n")
-    return reason if separator and guidance in Check else error.reason
+def reason_without_cli_guidance(text: str) -> str:
+    reason, separator, guidance = text.rpartition("\n")
+    return reason if separator and guidance in Check else text
 
 
 def register_error_handlers(app: quart.Quart) -> None:
@@ -53,7 +53,7 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(wi_web_input.MissingTargetRepoError)
     async def missing_target_repo(error: wi_web_input.MissingTargetRepoError) -> tuple[quart.Response, int]:
         return quart.jsonify(
-            error=_reason_without_cli_guidance(error),
+            error=reason_without_cli_guidance(error.reason),
             next_action="対象リポジトリを選ぶか、本文先頭のfrontmatterにtarget_repoを指定する",
             code="missing_target_repo",
         ), 400
@@ -61,7 +61,7 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(wi_web_input.WebInputError)
     async def input_error(error: wi_web_input.WebInputError) -> tuple[quart.Response, int]:
 
-        return quart.jsonify(error=_reason_without_cli_guidance(error), next_action=error.next_action), 400
+        return quart.jsonify(error=reason_without_cli_guidance(error.reason), next_action=error.next_action), 400
 
     @app.errorhandler(_wi_operations.WebApiInputError)
     async def web_api_input_error(error: _wi_operations.WebApiInputError) -> tuple[quart.Response, int]:

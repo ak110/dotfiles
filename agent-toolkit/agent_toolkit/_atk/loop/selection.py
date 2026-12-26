@@ -11,7 +11,7 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low
+from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low, surplus
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
@@ -377,6 +377,7 @@ class _Table:
     waiting: list[_Row]
     waiting_for: list[str]
     following: str
+    idle: bool
     kept: dict[str, str]
 
 
@@ -394,6 +395,10 @@ class _Queue:
     groups: list[assignment.Group]
     following: assignment.Assignment | None
     draining: bool
+
+    @property
+    def idle(self) -> bool:
+        return not self.draining and all(row.priority == "low" for group in self.groups for row in group.members)
 
 
 def _queue(
@@ -466,6 +471,32 @@ def next_assignment(
     return NextAssignment(found.target, found.names, _place(queue, found))
 
 
+def idle_surplus(
+    directory: pathlib.Path,
+    snapshots: tuple[RepositorySnapshot, ...],
+    divisions: Mapping[str, listing_candidates.Divisions],
+) -> list[surplus.Surplus]:
+    here = observer(directory)
+    if not here.lanes_readable or here.supervisor_id is None:
+        return []
+    if not _queue(read(directory), snapshots, divisions, directory, here.supervisor_id).idle:
+        return []
+    return [item for item in surplus.find(here.supervisor_id) if item.short]
+
+
+def _surplus_lines(supervisor_id: str) -> list[str]:
+    try:
+        found = surplus.find(supervisor_id)
+    except surplus.UNREADABLE as error:
+        return [surplus.unreadable(error)]
+    if not found:
+        return []
+    return [
+        "余る見込みの枠（agent-toolkit:process-loop/SKILL.md「レーンの進め方」の改善の仕事に使う）:",
+        *(item.line for item in found),
+    ]
+
+
 def _place(queue: _Queue, found: assignment.Assignment) -> str:
     return "新しいレーン" if found.lane is None else f"{queue.own[found.target][found.lane].title}へ足す"
 
@@ -504,6 +535,7 @@ def _arrange(
         waiting,
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
         _following(queue, {item.repository.key: item for item in snapshots}),
+        queue.idle,
         {
             **dict.fromkeys(held, "先行の終了を待つ"),
             **dict.fromkeys(immediate, "すぐ処置する"),
@@ -561,6 +593,8 @@ def table(
     if undecided:
         lines += ["", f"## {UNDECIDED} {len(undecided)}件（{UNDECIDED_ACTION}）", *sorted(undecided)]
     lines += ["", f"## {found.following}"]
+    if found.idle and here.supervisor_id is not None:
+        lines += _surplus_lines(here.supervisor_id)
     if found.immediate:
         replies = {entry[0].name: _reply_guidance(entry) for item in snapshots for entry in item.candidates}
         lines += ["", f"## すぐ処置するもの {len(found.immediate)}件"]

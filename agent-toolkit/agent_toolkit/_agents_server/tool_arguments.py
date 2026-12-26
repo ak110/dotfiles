@@ -141,9 +141,9 @@ _START_VISIBLE = (
     ),
     Argument(
         "subscription_only",
-        Literal["claude", "codex"] | None,
+        Literal["claude", "codex", "agy"] | None,
         "指定した製品のサブスクリプションの枠だけで動かす。従量課金・APIクレジット・Codexのリセット権は使わず、"
-        "枠が尽きたらリセットまで待つ。担当が起動する子と孫、再開、後任にも効き、後から外せない。",
+        "枠が尽きたらリセットまで待つ（agyは待たずに失敗で終わる）。担当が起動する子と孫、再開、後任にも効き、後から外せない。",
         flags=("--subscription-only",),
     ),
 )

@@ -560,7 +560,7 @@ def _decided_payments(engine: str) -> tuple[ConnectionKind, ...]:
 
 
 def agy_credits_ready(model: str | None) -> bool:
-    if not model or not model.startswith("gemini-"):
+    if connection_limit.current() is not None or not model or not model.startswith("gemini-"):
         return False
     from agent_toolkit._atk import usage_materials
 
@@ -568,6 +568,8 @@ def agy_credits_ready(model: str | None) -> bool:
 
 
 def agy_payments(model: str | None) -> tuple[str, ...]:
+    if connection_limit.current() is not None:
+        return ("subscription",)
     base = ("subscription", "credits") if agy_credits_ready(model) else ("subscription",)
     decided = _decided_payments("agy")
     ranked = tuple(sorted(base, key=lambda kind: decided.index(kind) if kind in decided else len(decided)))

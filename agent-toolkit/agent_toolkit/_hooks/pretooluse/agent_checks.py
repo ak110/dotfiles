@@ -15,6 +15,7 @@ lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload
 lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY
+lazy from agent_toolkit._hooks.pretooluse.file_reads import read_regular_text
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
 AGENT_TOOL_NAMES = frozenset({"Agent", "Task"})
@@ -64,7 +65,9 @@ def _kill_arguments(tokens: Sequence[str]) -> dict | None:
     parser.add_argument("--arguments-file", type=pathlib.Path)
     try:
         args, unknown = parser.parse_known_args(list(tokens))
-        text = args.arguments if args.arguments_file is None else args.arguments_file.read_text(encoding="utf-8")
+        text = args.arguments if args.arguments_file is None else read_regular_text(args.arguments_file)
+        if text is None and args.arguments_file is not None:
+            return None
         written = {} if text is None else json.loads(text)
     except argparse.ArgumentError, OSError, ValueError, SystemExit:
         return None
