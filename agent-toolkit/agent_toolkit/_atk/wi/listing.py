@@ -651,12 +651,10 @@ class ProgressWiSnapshot:
 
 def _sync_progress_notes(private_notes: pathlib.Path) -> None:
     _wi_sync.ensure_mutation_allowed(private_notes)
-    with _git_command.timeout_scope(8.0):
-        if has_remote(private_notes):
-            _wi_sync.run_git(["fetch"], private_notes, forward_error_output=False)
-            _wi_sync.run_git(["merge", "--ff-only", "@{u}"], private_notes, forward_error_output=False)
-        elif _git_command.run(["remote"], cwd=private_notes, capture_output=True, check=True).stdout.strip():
-            raise ValueError("private-notesの同期先が設定されていない")
+    if has_remote(private_notes):
+        _wi_sync.pull_remote(private_notes, fetch_timeout=8.0)
+    elif _git_command.run(["remote"], cwd=private_notes, capture_output=True, check=True).stdout.strip():
+        raise ValueError("private-notesの同期先が設定されていない")
 
 
 def _current_progress(

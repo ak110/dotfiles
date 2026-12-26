@@ -271,6 +271,7 @@ class TestEditBodyFile:
         assert mutation_content.edit_entry_content(
             notes,
             state="inbox",
+            draft=None,
             filename="fb-001.md",
             content=updated,
             storage=_wi_sync.Storage(lock_timeout=2.0),
@@ -298,6 +299,7 @@ class TestEditBodyFile:
         assert mutation_content.edit_entry_content(
             notes,
             state="inbox",
+            draft=None,
             filename="fb-001.md",
             content=updated,
             storage=_wi_sync.Storage(lock_timeout=2.0),

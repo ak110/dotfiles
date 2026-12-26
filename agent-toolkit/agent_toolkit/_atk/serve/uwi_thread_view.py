@@ -4,7 +4,7 @@ import html
 import re
 from collections.abc import Callable
 
-from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._atk.wi import partial_record, uwi_thread
 from agent_toolkit._common import display_time
 
 _SOURCE_MARK = re.compile(r"^\[出所: なし\]\s*")
@@ -65,8 +65,8 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
             parts.append("</ul>" if index == current else "</ul></details>")
         parts.append("</li>")
     parts.append("</ol>")
-    if closed and thread.posts and not thread.posts[-1].is_agent and thread.tail.strip():
-        parts.append(render_markdown(thread.tail))
+    if closed and thread.posts and not thread.posts[-1].is_agent:
+        parts.append(render_markdown(partial_record.without_records(thread.tail)))
     return "".join(parts)
 
 

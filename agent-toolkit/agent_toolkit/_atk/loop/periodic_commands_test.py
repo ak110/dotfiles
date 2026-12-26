@@ -19,7 +19,7 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot, throughput
 from agent_toolkit._atk.loop_state import state_file
-from agent_toolkit._atk.wi import entry_index, listing_candidates
+from agent_toolkit._atk.wi import entry_index, listing_candidates, sync
 from agent_toolkit._common import inherited_venv, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _write_awi_file
@@ -541,15 +541,16 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     outputs: list[subprocess.CompletedProcess[str]] = []
     monkeypatch.setattr(children, "atk", read_status)
     queue.queue["unassigned"]["回答済みUWI"].update(count=1)
+    received = sync.sync_path(context.notes).with_suffix(".received")
+    received_at = 1_700_000_000.0
     with repo_lock(context.notes):
+        sync.record_pull(context.notes)
+        os.utime(received, (received_at, received_at))
         local = _write_awi_file(context.notes, scratch, target_repo=REPO)
         git_repository.run_git(context.notes, "fetch")
-        fetch = context.notes / ".git" / "FETCH_HEAD"
-        fetched_at = fetch.stat().st_mtime
         assert git_repository.git_output(context.notes, "rev-parse", "FETCH_HEAD") == published
         result = queue.run(context)
         assert git_repository.git_output(context.notes, "rev-parse", "HEAD") == before
-        assert fetch.stat().st_mtime == fetched_at
         assert local.is_file() and newly_published not in result.text
         local.unlink()
     (first,) = outputs
@@ -558,7 +559,7 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     freshness = reference["freshness"]
     assert freshness["wi_queue"] == "local_lock_deferred"
     assert freshness["wi_queue_revision"] == before != published
-    assert datetime.datetime.fromisoformat(freshness["wi_fetch_at"]).timestamp() == pytest.approx(fetched_at)
+    assert datetime.datetime.fromisoformat(freshness["wi_fetch_at"]).timestamp() == pytest.approx(received_at, rel=0, abs=0.01)
     lock = freshness["wi_queue_lock"]
     assert lock["code"] == "repo_lock_timeout" and lock["phase"] == "status_snapshot"
     assert lock["lock_wait_seconds"] >= 0 and f"PID {getpid()}" in lock["lock_holder"]
@@ -575,6 +576,7 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     assert outputs[-1].returncode == 0 and after == published
     assert last["freshness"]["wi_queue"] == "pulled"
     assert "wi_queue_lock" not in last["freshness"]
+    assert datetime.datetime.fromisoformat(last["freshness"]["wi_fetch_at"]).timestamp() > received_at
     assert [row["divisions"]["未割当"] for row in last["repositories"]] == [2]
 
 

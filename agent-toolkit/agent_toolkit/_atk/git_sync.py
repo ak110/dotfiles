@@ -177,6 +177,7 @@ def pull(
     run_git: _GitRunner = _run_git,
     result_runner: _GitResultRunner = _run_git_result,
     before_update: Callable[[], None] | None = None,
+    fetch_timeout: float | None = None,
 ) -> None:
     try:
         _pull_impl(
@@ -184,6 +185,7 @@ def pull(
             run_git=run_git,
             result_runner=result_runner,
             before_update=before_update,
+            fetch_timeout=fetch_timeout,
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
@@ -201,6 +203,7 @@ def _pull_impl(
     run_git: _GitRunner,
     result_runner: _GitResultRunner,
     before_update: Callable[[], None] | None = None,
+    fetch_timeout: float | None = None,
 ) -> None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
@@ -209,7 +212,9 @@ def _pull_impl(
         return
     if is_human_terminal():
         print(f"リモートから取得・統合して同期中: {private_notes}", file=sys.stderr, flush=True)
-    run_git(["fetch"], private_notes)
+    # 取り込みまで短い期限に含めると、作業ツリーを書き換える途中で止まりうる。 pyfltr: allow-comment(判断の理由)
+    with contextlib.nullcontext() if fetch_timeout is None else _git_command.timeout_scope(fetch_timeout):
+        run_git(["fetch"], private_notes)
     if before_update is not None:
         before_update()
     try:

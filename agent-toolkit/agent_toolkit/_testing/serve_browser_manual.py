@@ -253,7 +253,7 @@ def _seed_manual_failure_streak(supervisor: Path) -> None:
     path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
 
-def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
+def _manual_agent_listing() -> list[dict[str, typing.Any]]:
     return [
         {
             "id": "11111111-2222-3333-4444-555555555555",
@@ -290,7 +290,7 @@ def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.An
 
 
 async def _manual_remote_runner(_host: str, op: str, _args: list[str]) -> str:
-    if op in {"agents-list", "agents-list-all"}:
+    if op == "agents-list":
         child = {
             "id": "remote-delegate",
             "engine": "codex",

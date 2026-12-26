@@ -167,7 +167,7 @@ async def test_agent_actions(browser: playwright.async_api.Browser, tmp_path: pa
     plans = tmp_path / "plans"
     plans.mkdir()
     listing = [{"id": session_id, "status": "稼働中", "engine": "claude", "children": []}]
-    app = _browser_app(tmp_path, plans, agent_listing=lambda _terminated: listing)
+    app = _browser_app(tmp_path, plans, agent_listing=lambda: listing)
     async with _serve(app, browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/agents")
         record = page.locator("#agents-hosts").get_by_role("link", name="claude", exact=True)

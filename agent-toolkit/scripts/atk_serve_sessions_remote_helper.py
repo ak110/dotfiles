@@ -256,18 +256,17 @@ def _emit(payload: dict[str, typing.Any]) -> None:
 _TITLES = agent_records.TitleCache()
 
 
-def _agent_listing(include_terminated: bool) -> list[dict[str, typing.Any]]:  # noqa: FBT001
+def _agent_listing() -> list[dict[str, typing.Any]]:
     from agent_toolkit._agents_server.session_listing import serve_agent_listing
 
-    return [dict(row) for row in serve_agent_listing(include_terminated=include_terminated)]
+    return [dict(row) for row in serve_agent_listing()]
 
 
 def _agents_payload(
-    op: str,
     tracker: session_watch.RecordChangeTracker | None = None,
     record_index: agent_records.AgentRecordIndex | None = None,
 ) -> dict[str, typing.Any]:
-    roots = _agent_listing(op == "agents-list-all")
+    roots = _agent_listing()
     claude_home, codex_home, ids = host_homes.claude_config_dir(), host_homes.codex_home(), agent_records.agent_ids(roots)
     try:
         if record_index is None:
@@ -300,8 +299,8 @@ def _handle_request(
     try:
         if op == "list":
             return {"type": "response", "id": req_id, "ok": True, **_list_payload(tracker, index)}
-        if op in {"agents-list", "agents-list-all"}:
-            return {"type": "response", "id": req_id, "ok": True, **_agents_payload(op, tracker, record_index)}
+        if op == "agents-list":
+            return {"type": "response", "id": req_id, "ok": True, **_agents_payload(tracker, record_index)}
         if op == "search":
             payload = _search_payload(str(req.get("query", "")), tracker, index, str(req.get("paths", "")))
             return {"type": "response", "id": req_id, "ok": True, **payload}
@@ -415,8 +414,8 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
     if op == "read" and len(sys.argv) >= 3:
         compress, prices = (*sys.argv[3:5], None, None)[:2]
         return _read_payload(sys.argv[2], compress=compress, prices_b64=prices)
-    if op in {"agents-list", "agents-list-all"}:
-        return _agents_payload(op)
+    if op == "agents-list":
+        return _agents_payload()
     if op in process_loop_remote.OPS:
         return process_loop_remote.payload(op, process_loop_remote.cli_args(op, sys.argv[2:]))
     return None
