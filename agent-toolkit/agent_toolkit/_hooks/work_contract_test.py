@@ -71,6 +71,22 @@ def test_long_contract_is_reported_once_per_write(tmp_path: pathlib.Path, monkey
     assert work_contract.write_error("long", edit, writes=True) is None
 
 
+def test_only_edits_that_do_not_shorten_a_long_contract_are_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "work-contract.md"
+    monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
+    edit = {"file_path": str(path), "content": "本文"}
+    reported = []
+    for step, size in enumerate((4500, 4200, 4100, 4150, 3900, 4001)):
+        path.write_text("長" * size, encoding="utf-8")
+        os.utime(path, (1_000_000_000 + step, 1_000_000_000 + step))
+        if (error := work_contract.write_error("shorten", edit, writes=True)) is not None:
+            assert "3000文字以下まで短くしてください" in error
+            reported.append(size)
+    assert reported == [4500, 4150, 4001]
+
+
 def test_reading_unseen_long_contract_is_not_a_write(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "work-contract.md"
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
