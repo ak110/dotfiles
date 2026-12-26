@@ -72,7 +72,7 @@ _LITERAL_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify"
 
 
 def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
-    normalized = markdown_headings.normalize_newlines(body)
+    normalized = _frontmatter.normalize_newlines(body)
     lines = normalized.split("\n")
     excluded = [False] * len(lines)
     for token in _LITERAL_MARKDOWN.parse(normalized):
