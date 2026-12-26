@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import functools
 import json
@@ -8,7 +9,7 @@ import logging
 import pathlib
 import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from agent_toolkit._agents_server import (
@@ -147,6 +148,34 @@ def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
         ) from error
 
 
+@contextlib.contextmanager
+def _saving() -> Generator[None]:
+    try:
+        yield
+    except sqlite3.OperationalError as error:
+        if not agents_db.write_turn_missed(error):
+            raise
+        refusal = ActionableError(
+            f"担当のDBに書き込む順番が{agents_db.WRITE_WAIT_SECONDS:.0f}秒待っても回らなかったため、依頼を保存していない",
+            next_action="保存していないので、同じ内容をそのまま頼み直す。続けて失敗する時は、ホストのディスクの混み具合を確かめる",
+        )
+        session_errors.mark_start_not_created(refusal, "saving")
+        raise delivery_class.mark(refusal, delivery_class.RESENDABLE) from error
+
+
+@contextlib.contextmanager
+def _saved(agent_id: str) -> Generator[None]:
+    try:
+        yield
+    except sqlite3.OperationalError as error:
+        if not agents_db.write_turn_missed(error):
+            raise
+        raise ActionableError(
+            f"依頼は保存済みだが、担当のDBに書き込む順番が回らず、その後を確かめられない: {agent_id}",
+            next_action="同じ依頼を頼み直さず、`atk agents show <session_id>`で状態を確かめる",
+        ) from error
+
+
 async def start(
     conversation: CallerConversation,
     mode: str,
@@ -240,7 +269,9 @@ async def start(
             response = await _response(message_id, TAKE_SECONDS)
         except TimeoutError:
             refused = refuse_start(parent)
-            if await asyncio.to_thread(_withdraw, agent_id, refused):
+            with _saved(agent_id):
+                withdrawn = await asyncio.to_thread(_withdraw, agent_id, refused)
+            if withdrawn:
                 _LOG.warning("runner_not_started agent=%s", agent_id)
                 if await asyncio.to_thread(_stop_requested, agent_id):
                     raise _interrupted(agent_id) from None
@@ -296,7 +327,7 @@ async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
     # 書き込みのスレッドは取り消しで止まらないため、担当の行ができてから破棄を頼む。 pyfltr: allow-comment(外部制約)
     try:
         await creation
-    except admission.Full:
+    except ActionableError:
         return
     await asyncio.to_thread(_post, agent_id, "close", {})
 
@@ -345,7 +376,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
     @session_errors.confirm_before_creation("replacement_request")
     def request() -> int:
         root = _own_root()
-        with agents_db.connect() as connection:
+        with _saving(), agents_db.connect() as connection:
             message_id = agents_replacement.request_replacement(
                 connection,
                 agent_id,
@@ -412,7 +443,7 @@ def _taken(message_id: int) -> bool:
 
 def _create(asker: admission.Asker, new_work: bool, withheld: Mapping[str, str], **values: Any) -> int:
     model_type = values["launch"]["model_type"]
-    with admission.seat(asker, model_type=model_type, new_work=new_work), agents_db.connect() as connection:
+    with _saving(), admission.seat(asker, model_type=model_type, new_work=new_work), agents_db.connect() as connection:
         message_id = agents_db.create(connection, **values, steward_after=_steward_after(withheld, values["caller"]))
     _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
     return message_id
@@ -421,7 +452,7 @@ def _create(asker: admission.Asker, new_work: bool, withheld: Mapping[str, str],
 def _create_conversation(withheld: Mapping[str, str], **values: Any) -> int:
     agent_id, plugin_root = values["agent_id"], values["plugin_root"]
     place = {name: values[name] for name in ("owner_root", "owner_writer", "launcher", "parent_id", "caller")}
-    with agents_db.connect() as connection:
+    with _saving(), agents_db.connect() as connection:
         message_id = agents_replacement.request_replacement(
             connection,
             agent_id,
@@ -464,7 +495,7 @@ def _withdraw(agent_id: str, refused: ActionableError) -> bool:
 
 
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
-    with agents_db.connect() as connection:
+    with _saving(), agents_db.connect() as connection:
         agent = agents_db.agent(connection, agent_id)
         withheld = _resupplied(agent, runtime_environment.environment()) if agent is not None and kind == "send" else {}
         saved = {} if agent is None else json.loads(agent["caller"])
@@ -636,7 +667,9 @@ async def send(
             "delivery": "reply_queued",
             "next_action": ("追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、結果は担当の終了の後に受け取る"),
         }
-        if await asyncio.to_thread(_acknowledge, message_id, queued):
+        with _saved(agent_id):
+            acknowledged = await asyncio.to_thread(_acknowledge, message_id, queued)
+        if acknowledged:
             return queued
         response = await _response(message_id)
     if (error := response.get("error")) is not None and "message" in error:

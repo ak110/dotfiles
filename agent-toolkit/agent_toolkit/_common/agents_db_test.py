@@ -300,10 +300,11 @@ def test_failed_transaction_leaves_no_change(tmp_path: pathlib.Path) -> None:
         assert len(agents_db.open_requests(connection, "a2-one")) == 1
 
 
-def test_second_writer_is_refused_before_it_reads(tmp_path: pathlib.Path) -> None:
+def test_second_writer_is_refused_before_it_reads(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.0)
     with (
         agents_db.connect(tmp_path) as first,
-        agents_db.connect(tmp_path, wait=0) as second,
+        agents_db.connect(tmp_path) as second,
         agents_db.transaction(first),
         pytest.raises(sqlite3.OperationalError, match="locked"),
         agents_db.transaction(second),
@@ -555,7 +556,8 @@ def test_process_that_waited_behind_the_upgrade_writes_nothing(tmp_path: pathlib
         assert agents_db_storage._schema_version(connection) == agents_db_storage.SCHEMA_VERSION
         statements.clear()
         connection.execute("BEGIN IMMEDIATE")
-        with agents_db.connect(tmp_path, wait=0) as reader:
+        monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.0)
+        with agents_db.connect(tmp_path) as reader:
             assert agents_db.agent(reader, "a2-none") is None
         connection.execute("ROLLBACK")
 

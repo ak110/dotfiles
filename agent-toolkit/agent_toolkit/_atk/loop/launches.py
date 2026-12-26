@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
 
 State = Literal["pending", "full", "started", "failed"]
-_SUBMIT_SECONDS = 60
+_SUBMIT_SECONDS = agents_db.WRITE_WAIT_SECONDS + 60
 _NOT_SUBMITTED = "起動を受け付けた記録がない"
 
 
