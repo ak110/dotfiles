@@ -85,7 +85,7 @@ async def test_work_item_creation_notice_links_only_registered_names(browser_har
                     "filenames": [_RENAMED],
                     "skipped": [_TARGET],
                     "mapping": {_UNREGISTERED: _RENAMED},
-                    "warnings": [f"<b>登録結果</b> {_TARGET}"],
+                    "warnings": ["<b>登録結果</b>"],
                 },
             )
 
@@ -97,8 +97,9 @@ async def test_work_item_creation_notice_links_only_registered_names(browser_har
     notice = page.locator("#operation-notice-message")
     if batch:
         await expect(notice).to_have_text(
-            f"［WI / browser-test / {browser_harness.root} / 項目登録］1件を取り込みました。"
-            f"改名: {_UNREGISTERED} -> {_RENAMED} 警告: <b>登録結果</b> {_TARGET}"
+            f"1件を取り込みました。1件スキップ（同名の既存項目と保存内容が一致）: {_TARGET}。"
+            f"改名: {_UNREGISTERED} -> {_RENAMED} 警告: <b>登録結果</b> "
+            f"［WI / browser-test / {browser_harness.root} / 項目登録］"
         )
         await expect(notice.get_by_role("link", name=_UNREGISTERED)).to_have_count(0)
         await expect(notice.get_by_role("link", name=_TARGET, exact=True)).to_be_visible()

@@ -37,7 +37,7 @@ from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common import wi_show_attachments as _show_attachments
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, with_next_action
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 
@@ -486,7 +486,9 @@ def add_batch_entries(
     resolutions: typing.Mapping[str, str] | None = None,
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     entries = _parse_batch_entries(private_notes, texts)
-    return _save_batch_entries(private_notes, entries, now, storage, resolutions=resolutions or {})
+    mapping, skipped, warnings = _save_batch_entries(private_notes, entries, now, storage, resolutions=resolutions or {})
+    warnings.extend(with_next_action(reason, action) for reason, action in _import_warnings(entries, mapping))
+    return mapping, skipped, warnings
 
 
 def _referenced_attachments(entries: list[BatchEntry]) -> attachments.Changes | None:
@@ -697,21 +699,23 @@ def cmd_add_batch(
         print(f"  {_SKIPPED_AS_DISTINCT_HINT}")
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)
+    for reason, action in _import_warnings(entries, mapping):
+        _outcome.report_warning(reason, next_action=action)
+
+
+def _import_warnings(entries: list[BatchEntry], mapping: list[tuple[str, str]]) -> typing.Iterator[tuple[str, str]]:
     saved_names = dict(mapping)
     for entry in entries:
-        if entry.attachment_count and entry.original_name in saved_names:
-            saved = saved_names[entry.original_name]
-            _outcome.report_warning(
+        if entry.original_name not in saved_names:
+            continue
+        saved = saved_names[entry.original_name]
+        if entry.attachment_count:
+            yield (
                 f"{saved}は本文だけを取り込んだ。元のWIには添付が{entry.attachment_count}件ある",
-                next_action=f"添付を移す元から受け取り、`atk wi attach {saved} <ファイル>...`で付ける",
+                f"添付を移す元から受け取り、`atk wi attach {saved} <ファイル>...`で付ける",
             )
-        if (
-            entry.original_name in saved_names
-            and entry.frontmatter["type"] == WI_TYPE_AWI
-            and _provisional.undeliverable(entry.frontmatter, entry.body)
-        ):
-            _outcome.report_warning(
-                f"{saved_names[entry.original_name]}の`### 先行適用`は、"
-                "要る項目が欠けているか2つ以上あるため、どの担当にも配られない",
-                next_action=_provisional.FORMAT_GUIDANCE,
+        if entry.frontmatter["type"] == WI_TYPE_AWI and _provisional.undeliverable(entry.frontmatter, entry.body):
+            yield (
+                f"{saved}の`### 先行適用`は、要る項目が欠けているか2つ以上あるため、どの担当にも配られない",
+                _provisional.FORMAT_GUIDANCE,
             )

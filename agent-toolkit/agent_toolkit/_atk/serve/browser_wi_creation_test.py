@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import pathlib
@@ -10,7 +11,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._atk.wi import show, uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -106,6 +107,47 @@ async def test_batch_input_error_shows_reason_and_fix_action(browser_harness: _B
     await playwright.async_api.expect(alert).to_contain_text("再投入する")
     await playwright.async_api.expect(create_dialog.locator("#create-content")).to_have_value(invalid)
     assert not _entry_path(harness.root, "broken.md").exists()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_show_import_reports_missing_attachments_and_saved_items(
+    browser_harness: _BrowserHarness, tmp_path_factory: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path_factory.mktemp("source")
+    original = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 添付のある項目\n\nattachment:a.png\n"
+    _entry_path(source, "attached.md").write_text(original, encoding="utf-8")
+    folder = source / "attachments" / "attached"
+    folder.mkdir(parents=True)
+    for name in ("a.png", "b.png"):
+        (folder / name).write_bytes(b"image")
+    saved = _entry_path(browser_harness.root, "awi.md")
+    _entry_path(source, saved.name).write_bytes(saved.read_bytes())
+    args = argparse.Namespace(
+        filenames=["attached.md", saved.name], type=["all"], source=None, target_repo=None, skip_pull=True
+    )
+    capsys.readouterr()
+    show.cmd_show(args, source)
+    exported = capsys.readouterr().out
+
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    notice = page.locator("#operation-notice-message")
+    expect = playwright.async_api.expect
+    for kind in ("batch", "awi"):
+        await page.get_by_role("button", name="新規追加").click()
+        await page.locator("#create-kind").select_option(kind)
+        await page.locator("#create-content").fill(exported)
+        await page.locator("#create-submit-button").click()
+        await expect(notice).to_contain_text("同名の既存項目と保存内容が一致")
+        await expect(notice.get_by_role("link", name=saved.name)).to_be_visible()
+        if kind == "batch":
+            await expect(notice).to_contain_text("attached.mdは本文だけを取り込んだ。元のWIには添付が2件")
+            await expect(notice).to_contain_text("atk wi attach attached.md")
+            await page.locator("#operation-notice-close-button").click()
+        else:
+            await expect(notice).to_contain_text("2件スキップ")
+            await expect(notice).not_to_contain_text("本文だけ")
+        assert _entry_path(browser_harness.root, "attached.md").read_text(encoding="utf-8") == original
 
 
 @pytest.mark.asyncio(loop_scope="session")
