@@ -28,6 +28,24 @@ from agent_toolkit._testing.serve_support import _BATCH_TEXT, _patch_batch_repo_
 
 
 @pytest.mark.asyncio
+async def test_batch_invalid_date_is_correctable_with_same_id(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_batch_repo_operations(monkeypatch)
+    client = _serve_app(tmp_path).test_client()
+    headers = {"X-Atk-Creation-Id": "invalid-date"}
+    invalid = "20260230-000000-001.md"
+    text = _BATCH_TEXT + _BATCH_TEXT.replace("keep.md", invalid)
+    response = await client.post("/api/entries/batch", json={"text": text}, headers=headers)
+    assert response.status_code == 400
+    result = await response.get_json()
+    assert invalid in result["error"] and result["next_action"]
+    assert not _saved_files(tmp_path)
+    corrected = text.replace(invalid, "20260228-000000-001.md")
+    response = await client.post("/api/entries/batch", json={"text": corrected}, headers=headers)
+    assert response.status_code == 201
+    assert len(_saved_files(tmp_path)) == 2
+
+
+@pytest.mark.asyncio
 async def test_add_api_rejects_missing_type(tmp_path: pathlib.Path) -> None:
     app = serve_app.create_app(
         tmp_path,

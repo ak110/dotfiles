@@ -37,6 +37,7 @@ from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common import wi_show_attachments as _show_attachments
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 
@@ -569,7 +570,10 @@ def _save_batch_entries(
         renames = {original: saved for original, saved in assignments.items() if original != saved}
         contents = []
         for entry in imported:
-            path = _wi_entries.entry_path(private_notes, assignments[entry.original_name], fallback_date=now.date())
+            try:
+                path = _wi_entries.entry_path(private_notes, assignments[entry.original_name], fallback_date=now.date())
+            except ActionableError as error:
+                raise WebInputError(error.reason, next_action=error.next_action) from error
             content = _rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)
             contents.append((path, _frontmatter.normalize_newlines(_inbox_content(content)).encode("utf-8")))
         attached = _referenced_attachments(imported)
