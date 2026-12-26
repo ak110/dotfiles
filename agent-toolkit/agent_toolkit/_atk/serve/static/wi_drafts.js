@@ -144,6 +144,7 @@ export const commentDraft = bindFieldDraft({
 
 export const decisionDraft = bindFieldDraft({
   control: byId('decision-note'),
+  before: byId('decision-heading').parentElement,
   key: () => wiState.currentEntry && !byId('decision-panel').hidden
     ? `${byId('decision-panel').dataset.action}:${wiState.currentEntry.filename}` : '',
   base: () => '',

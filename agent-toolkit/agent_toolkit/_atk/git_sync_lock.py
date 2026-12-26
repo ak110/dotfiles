@@ -248,6 +248,6 @@ def assert_repo_lock_held(repo_path: pathlib.Path) -> None:
     lock = _LOCK_HELD_PATHS.paths.get(_lock_key(repo_path))
     if lock is None or not lock.is_locked:
         raise RuntimeError(
-            "不変条件違反: private_notesへのgit操作・ファイル変更は_repo_lock保持下でのみ実行できる。"
-            "呼び出し元でwith _repo_lock(private_notes):を用いること。"
+            "不変条件違反: private_notesへのgit操作・ファイル変更はrepo_lock保持下でのみ実行できる。"
+            "呼び出し元でwith repo_lock(private_notes):を用いること。"
         )

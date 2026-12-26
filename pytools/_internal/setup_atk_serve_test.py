@@ -8,6 +8,7 @@ import typing
 
 import pytest
 from agent_toolkit._atk import config as toolkit_config
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk import serve_service as service
 from agent_toolkit._atk import serve_service_state as service_state
 from agent_toolkit._atk.serve import remote_reads
@@ -382,7 +383,7 @@ class TestRunServeSettings:
 
         assert setup_atk_serve.run().changed
 
-        path = toolkit_config.process_loop_configuration_path()
+        path = config_settings.config_file_path()
         stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         assert "serve_service" not in stored
         assert not set(self._USER_KEYS) & set(stored)
@@ -395,7 +396,7 @@ class TestRunServeSettings:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         del prepared
-        path = toolkit_config.process_loop_configuration_path()
+        path = config_settings.config_file_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{broken", encoding="utf-8")
         monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: pytest.fail(str(kwargs)))

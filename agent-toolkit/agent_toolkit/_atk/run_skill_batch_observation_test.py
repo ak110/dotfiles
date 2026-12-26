@@ -121,7 +121,7 @@ def test_saved_report_without_stop_record_does_not_retry_sync(tmp_path, monkeypa
     def no_recheck(*_args, **_kwargs):
         pytest.fail("観測のために同期を照会した")
 
-    monkeypatch.setattr(add, "has_synced_run_report", no_recheck)
+    monkeypatch.setattr(add, "check_run_report_sync", no_recheck)
     monkeypatch.setattr(observation, "_has_report_identity", lambda *_: True)
     monkeypatch.setattr(session_record_paths, "stop_log_path", lambda _: tmp_path / "missing.log")
     log = tmp_path / _LOG

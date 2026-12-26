@@ -49,10 +49,6 @@ def _report_communication_gap(error: OSError | subprocess.SubprocessError) -> Ru
     return RunReportGap("リモートとの通信結果を確認できない", {"diagnostic": redact_secrets(stderr or str(error))})
 
 
-def has_synced_run_report(private_notes: pathlib.Path, *, run_id: str) -> bool:
-    return check_run_report_sync(private_notes, run_id=run_id) is None
-
-
 def check_run_report_sync(
     private_notes: pathlib.Path,
     *,

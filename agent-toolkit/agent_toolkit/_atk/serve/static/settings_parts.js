@@ -108,7 +108,7 @@ export function createRowSummary(title) {
 }
 
 export function createSettingsHostRow(host, caption) {
-  const wrapper = element("div", "", "settings-host-row");
+  const wrapper = element("div", "", "settings-host-row ui-field");
   wrapper.dataset.host = host;
   const label = element("label", caption);
   label.title = caption;

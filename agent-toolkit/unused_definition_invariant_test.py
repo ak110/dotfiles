@@ -8,6 +8,11 @@ import pytest
 from scripts.verification_scan_rules import scan_files
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_PUBLICATION = re.compile(
+    r"^[ \t]*(?:lazy[ \t]+)?from[ \t]+\S+[ \t]+import[ \t]+(?:\([^)]*\)|[^\n(]*)|^__all__[^=\n]*=[ \t]*[\[(][^\])]*[\])]",
+    re.MULTILINE,
+)
+_RENAMED = re.compile(r"\b(\w+)\s+as\s+(?!\1\b)\w+")
 _CALLED_FROM_TESTS = {
     "subscription_first",
     "save_config",
@@ -27,11 +32,6 @@ _CALLED_FROM_TESTS = {
     "REQUESTS",
     "SOURCE_PROCESS_LOOP",
     "TRACKED_OUTPUT_TARGETS",
-    "SOURCE_SUFFIXES",
-    "SKILL_INVOCATION_PATTERN",
-    "SKILL_PATH_PATTERN",
-    "QUALIFIED_RESOURCE_PATTERN",
-    "PYTHON_PATH_PATTERN",
     "basetemps",
     # 更新の途中で、旧バージョンの更新処理が新しいバージョンのこの関数を呼ぶ。 pyfltr: allow-comment(判断の理由)
     "sweep_for_update",
@@ -45,10 +45,14 @@ def _defined_names(node: ast.stmt) -> list[str]:
     return [target.id for target in targets if isinstance(target, ast.Name) and not re.fullmatch(r"__\w+__", target.id)]
 
 
+def _without_publications(text: str) -> str:
+    return _PUBLICATION.sub(lambda match: " ".join(_RENAMED.findall(match[0])), text)
+
+
 def _unused(definitions: dict[str, str], references: list[str]) -> list[str]:
     counts: collections.Counter[str] = collections.Counter()
     for text in references:
-        counts.update(_NAME.findall(text))
+        counts.update(_NAME.findall(_without_publications(text)))
     return [
         f"{path}:{node.lineno} {name}"
         for path, text in definitions.items()
@@ -78,3 +82,23 @@ def lost(): return used()
 def page(): ...
 """
     assert _unused({"a.py": text}, [text]) == ["a.py:2 UNUSED", "a.py:4 lost"]
+
+
+def test_publishing_a_name_is_not_using_it() -> None:
+    definition = """__all__ = ["lost", "used"]
+def lost(): ...
+def used(): ...
+def renamed(): ...
+"""
+    facade = """from a import (
+    lost,
+    used,
+)
+from a import lost as lost
+lazy from a import renamed as _renamed
+__all__: list[str] = [
+    "lost",
+]
+used(), _renamed()
+"""
+    assert _unused({"a.py": definition}, [definition, facade]) == ["a.py:2 lost"]

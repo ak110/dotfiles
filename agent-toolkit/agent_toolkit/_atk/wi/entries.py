@@ -42,7 +42,6 @@ __all__ = [
     "read_named_entries",
     "select_entries",
     "stamp_result",
-    "subdir",
     "validate_named_filenames",
 ]
 
@@ -51,12 +50,6 @@ __all__ = [
 class CommitMetadata:
     short_oid: str
     subject: str
-
-
-def subdir(private_notes: pathlib.Path, name: str) -> pathlib.Path:
-    path = private_notes / name
-    path.mkdir(parents=True, exist_ok=True)
-    return path
 
 
 def _split_thread_tail(body: str) -> tuple[str, str] | None:

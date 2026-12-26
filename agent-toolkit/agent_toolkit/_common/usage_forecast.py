@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import math
 import time
 from collections.abc import Mapping
@@ -12,7 +11,6 @@ from agent_toolkit._common import claude_usage_limit, display_time, usage_observ
 DAY_SECONDS = 86400
 WEEK_SECONDS = 7 * DAY_SECONDS
 SAME_WINDOW_SECONDS = usage_observation.SAME_WINDOW_SECONDS
-JST = datetime.timezone(datetime.timedelta(hours=9))
 
 
 @dataclasses.dataclass(frozen=True)

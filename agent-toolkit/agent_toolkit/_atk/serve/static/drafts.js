@@ -141,7 +141,8 @@ export function createDraftOffer(before, restore) {
     delete element.dataset.reserved;
   };
   element.append(text, button);
-  before.before(element);
+  // ラベルと欄の間に入れず、一組（ui-field）の上に置く。 pyfltr: allow-comment(判断の理由)
+  (before.closest(".ui-field") ?? before).before(element);
   return {
     get waiting() { return waiting; },
     show(detail = "") { settle(true, detail, true); },

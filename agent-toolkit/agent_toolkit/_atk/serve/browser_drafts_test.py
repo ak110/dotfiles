@@ -18,12 +18,15 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
+from agent_toolkit._testing.serve_layout_guard import GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
 
 _expect = playwright.async_api.expect
 _OFFER = "前回の書きかけを戻す"
 _AWI = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: session-review\n---\n\n# 対象\n\n本文\n"
+
+_LABEL_GAP = "node => node.getBoundingClientRect().top - node.labels[0].getBoundingClientRect().bottom"
 
 
 def _prompts(page: playwright.async_api.Page) -> list[str]:
@@ -158,9 +161,12 @@ async def test_detail_field_starts_clean_until_the_draft_is_restored(
     await page.reload()
     await start()
     top = await measure(control, "node => node.offsetTop")
+    offered = await page.evaluate(GROUP_GAPS_SCRIPT)
     await control.fill(saved + "別の文")
     await _expect(_offer(detail)).to_have_count(0)
     assert await measure(control, "node => node.offsetTop") == top
+    assert not offered + await page.evaluate(GROUP_GAPS_SCRIPT)
+    assert await measure(control, _LABEL_GAP) < 40, "ラベルと欄の間に、書きかけの案内の場所が入っている"
     await page.reload()
     await start()
     await _restore_draft(detail)

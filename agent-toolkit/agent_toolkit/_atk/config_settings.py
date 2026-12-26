@@ -69,10 +69,6 @@ def config_file_path() -> pathlib.Path:
     return config_dir() / CONFIG_FILENAME
 
 
-def process_loop_configuration_path() -> pathlib.Path:
-    return config_file_path()
-
-
 def load_config() -> dict[str, str]:
     path = config_file_path()
     if not path.exists():

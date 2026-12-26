@@ -24,12 +24,7 @@ lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_not
 _GLOBAL_OPTIONS_LOCATING_REPOSITORY: frozenset[str] = frozenset({"-C", "--git-dir", "--work-tree"})
 
 
-_GLOBAL_OPTIONS_POSSIBLY_AFFECTING_MESSAGE: frozenset[str] = frozenset(
-    {"-c", "--namespace", "--super-prefix", "--config-env", "--list-cmds"}
-)
-
-
-git_subcommand_tokens = _git_subcommand_tokens = git_invocation.git_subcommand_tokens
+git_subcommand_tokens = git_invocation.git_subcommand_tokens
 
 
 _STASH_CREATION_COMMANDS = frozenset({"push", "save", "store"})

@@ -21,7 +21,6 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
     check_run_report_sync,
     has_committed_run_report,
-    has_synced_run_report,
     print_deferral_candidates,
     print_draft_openings,
     report_dry_run_result,
@@ -730,6 +729,5 @@ __all__ = [
     "body_is_effectively_empty",
     "check_run_report_sync",
     "has_committed_run_report",
-    "has_synced_run_report",
     "normalize_cooldown_until",
 ]
