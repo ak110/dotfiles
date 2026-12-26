@@ -134,11 +134,20 @@ def decide(
     ]
     suspected = None
     if unlabeled and unlabeled_wis:
+        kept = [name for name in unlabeled_wis if name in chosen]
+        ways = []
+        if len(kept) < len(unlabeled_wis):
+            ways.append("扱わないWIを`--leave <WI>`で示す")
+        if kept:
+            ways.append(
+                f"扱いを指定したWI（{'、'.join(kept)}）は、"
+                "指定を変えずに`--force --reason <付け忘れでないと確かめた根拠>`を足す"
+            )
         suspected = (
             f"`WI:`の行がないコミット（{'、'.join(oid[:12] for oid in unlabeled)}）と、"
             f"コミットのないWI（{'、'.join(unlabeled_wis)}）の両方があり、付け忘れと見分けられない。"
             "コミットメッセージに該当する`WI: <ファイル名>`を付け、ツリーが同じなら再レビューせずに同じ`atk lane submit`を"
-            "再実行する。付け忘れでなければ、扱わないWIを`--leave <WI>`で示す"
+            f"再実行する。付け忘れでなければ、{'。'.join(ways)}"
         )
     return Decision(rows, problems, suspected)
 

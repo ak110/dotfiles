@@ -143,6 +143,10 @@ class TestBashExecutionPositions:
             ("uv run --no-project --script /repo/agent-toolkit/scripts/atk_serve_plans_remote_helper.py", True),
             ("uv run --no-project --script /repo/agent-toolkit/scripts/atk_serve_sessions_remote_helper.py", True),
             (f"uv run --no-project --script /repo/{_TOOLKIT_PREFIX}/scripts/other.py", False),
+            ("uv run -p 3.15 --project /repo/agent-toolkit /repo/agent-toolkit/agent_toolkit/hook.py", True),
+            ("uv --project /repo/agent-toolkit run /repo/agent-toolkit/agent_toolkit/hook.py", True),
+            ("uv --project=/repo/agent-toolkit run /repo/agent-toolkit/agent_toolkit/hook.py", True),
+            ("uv run -p /repo/agent-toolkit /repo/agent-toolkit/agent_toolkit/hook.py", False),
         ],
     )
     def test_agent_toolkit_entries_are_identified(self, command: str, identified: bool) -> None:

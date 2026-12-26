@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import pathlib
 from collections.abc import Iterable, Mapping
 from typing import Any, TypedDict
 
-from agent_toolkit._atk.wi import branches, constants, entry_index, readiness, uwi_scan
+from agent_toolkit._atk.wi import branches, constants, entries, entry_index, readiness, uwi_scan
 from agent_toolkit._git import remote as git_remote
 lazy from agent_toolkit._atk.loop import runner, selection
 lazy from agent_toolkit._atk.wi import listing_candidates
@@ -24,6 +25,9 @@ class Progress(TypedDict):
 class Queue:
     result: readiness.ReadinessResult = dataclasses.field(default_factory=readiness.ReadinessResult)
     divisions: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    snapshot: tuple[entries.EntryRecord, ...] = ()
+    scopes: tuple[tuple[listing_candidates.RepositorySnapshot, listing_candidates.Divisions], ...] = ()
+    here: selection.Observer | None = None
 
     def of(self, entry: entry_index.IndexedEntry) -> Progress:
         name = entry.path.name
@@ -48,25 +52,29 @@ def observe(
     target_repo: str | None = None,
     target_branch: str | None = None,
     resolver_cache: dict[str, str | None] | None = None,
+    now: datetime.datetime | None = None,
 ) -> Queue:
     cache: dict[str, str | None] = {} if resolver_cache is None else resolver_cache
     snapshot = readiness.snapshot_from_index(scanned, resolver_cache=cache)
     calculated = readiness.calculate_readiness(
         private_notes,
         git_remote.canonical_repo(target_repo, cache) if target_repo else None,
+        now=now,
         snapshot=snapshot,
         branch_settings=registry,
         target_branch=target_branch,
         resolver_cache=cache,
     )
     here = selection.observer(runner.root())
-    scopes = listing_candidates.configured_repo_snapshot(
-        private_notes, entries=snapshot, branch_settings=registry, partial_results=True
+    scopes = tuple(
+        (scope, here.divisions(scope))
+        for scope in listing_candidates.configured_repo_snapshot(
+            private_notes, entries=snapshot, branch_settings=registry, partial_results=True, now=now
+        )
+        if scope.problem is None
     )
-    divisions = {
-        name: division for scope in scopes if scope.problem is None for name, division in here.divisions(scope).of.items()
-    }
-    return Queue(calculated, divisions)
+    divisions = {name: division for _scope, found in scopes for name, division in found.of.items()}
+    return Queue(calculated, divisions, snapshot, scopes, here)
 
 
 def state_counts(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:

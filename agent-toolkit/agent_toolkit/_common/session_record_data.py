@@ -70,7 +70,10 @@ def _json_object(raw: Any) -> dict[str, Any] | None:
 
 
 def _detect_runtime(entries: list[dict[str, Any]]) -> _Runtime | None:
-    if any(entry.get("type") == "agent_toolkit_input" or isinstance(entry.get("sessionID"), str) for entry in entries):
+    if any(
+        (entry.get("type") == "agent_toolkit_input" and entry.get("engine") != "agy") or isinstance(entry.get("sessionID"), str)
+        for entry in entries
+    ):
         return "opencode"
     if any(is_agy_entry(entry) for entry in entries):
         return "agy"

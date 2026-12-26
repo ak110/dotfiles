@@ -56,8 +56,8 @@ def _part(title: str, source: str, read: Any) -> str:
 
 
 def _throughput(directory: pathlib.Path, private_notes: pathlib.Path, now: float) -> Iterable[str]:
-    data = snapshot.collect(directory, private_notes, now=now, cache_path=directory / "wi-entry-index.json")
-    return [f"- {line}" for line in snapshot.summary_lines(data)]
+    lines = snapshot.summary(directory, private_notes, now=now, cache_path=directory / "wi-entry-index.json")
+    return [f"- {line}" for line in lines]
 
 
 def _lanes(supervisor_id: str, now: float, visible: set[str]) -> Iterable[str]:
