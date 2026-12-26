@@ -195,35 +195,57 @@ def _value_flags(positionals: list[str]) -> set[str]:
             "--template",
             "-t",
             "--cache",
+            "--preview",
+            "-p",
         }
-    flags = _TEXT_FLAGS | _FILE_FLAGS | {"--target", "--template", "--milestone", "--project"}
+    flags = _TEXT_FLAGS | _FILE_FLAGS
     if positionals[0] == "release":
-        return flags | {"-n", "-t"}
+        return flags | {"-n", "-t", "--target", "--discussion-category", "--notes-start-tag", "--tag"}
     if positionals[0] == "gist":
         return _GIST_FLAGS | _GIST_FILE_FLAGS | {"--remove", "-r"}
-    if positionals[0] in {"repo", "label"}:
+    if positionals[0] == "label":
+        return {"--description", "-d", "--color", "-c", "--name", "-n"}
+    if positionals[0] == "repo":
         return {
             "--description",
             "-d",
             "--homepage",
             "-h",
-            "--color",
-            "-c",
-            "--name",
-            "-n",
+            "--gitignore",
+            "-g",
+            "--license",
+            "-l",
+            "--remote",
+            "-r",
             "--source",
             "-s",
             "--team",
-            "--clone",
+            "-t",
+            "--template",
+            "-p",
+            "--add-topic",
+            "--remove-topic",
+            "--default-branch",
+            "--squash-merge-commit-message",
+            "--visibility",
         }
+    flags |= {"--attach", "-b", "-t"}
     if positionals[1:2] in (["review"], ["merge"], ["comment"]):
-        return flags | {"-b", "-t", "-A", "--author-email", "--match-head-commit"}
+        return flags | {"-A", "--author-email", "--match-head-commit"}
     if positionals[1:2] in (["close"], ["reopen"]):
-        return flags | {"-c", "--comment", "--reason", "-r"}
-    return flags | {"-b", "-t", "--base", "--head", "--label", "--assignee", "--reviewer", "-H", "-B", "-l", "-a", "-r"}
+        return flags | {"-c", "--comment", "--reason", "-r", "--duplicate-of"}
+    flags |= {"--milestone", "-m", "--type", "--parent", "--base", "-B"}
+    if positionals[1:2] == ["edit"]:
+        return flags | {
+            f"--{action}-{field}"
+            for action in ("add", "remove")
+            for field in ("label", "assignee", "project", "reviewer", "blocked-by", "blocking", "sub-issue")
+        }
+    flags |= {"--template", "-T", "--project", "-p", "--recover", "--blocked-by", "--blocking"}
+    return flags | {"--head", "--label", "--assignee", "--reviewer", "-H", "-l", "-a", "-r"}
 
 
-def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
+def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None] | None:
     positionals = []
     repo = None
     it = iter(tokens)
@@ -241,6 +263,8 @@ def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
             repo = token[2:]
         elif not sep and name in _value_flags(positionals):
             next(it, None)
+        elif token in {"--help", "-h"}:
+            return None
     return tuple(positionals), repo
 
 
@@ -324,7 +348,7 @@ def _unread_arguments(args: tuple[str, ...], post: _Post, *, found: bool) -> Ite
 
 
 def _is_post(args: tuple[str, ...], post: _Post) -> bool:
-    if not args or "--help" in args:
+    if not args:
         return False
     if args[0] != "api":
         return (
@@ -493,7 +517,10 @@ def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[st
     hidden: list[re.Pattern[str]] = []
     posted = False
     for post in (_powershell_posts if powershell else _bash_posts)(command, cwd):
-        args, explicit_repo = _arguments(post.tokens[1:])
+        parsed = _arguments(post.tokens[1:])
+        if parsed is None:
+            continue
+        args, explicit_repo = parsed
         args = (*args[:1], *(_ALIASES.get(word, word) for word in args[1:2]), *args[2:])
         if post.tokens[0] == _SPREAD or not _is_post(args, post):
             if (pattern := _hidden_action(args, post)) is not None:
