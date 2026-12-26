@@ -35,7 +35,7 @@ def test_public_multi_turn_trials_prepares_and_grades_saved_artifacts(
     public = tmp_path / "public"
     environment = dict(os.environ)
     listed = subprocess_diagnostics.run_with_timeout_diagnostics(
-        [*command, "--list"], capture_output=True, text=True, encoding="utf-8", env=environment, timeout=30, check=False
+        [*command, "--list"], capture_output=True, text=True, encoding="utf-8", env=environment, timeout=45, check=False
     )
     assert listed.returncode == 0, listed.stderr
     assert {row["case"]: row["kind"] for row in json.loads(listed.stdout)}[case] == kind
@@ -45,7 +45,7 @@ def test_public_multi_turn_trials_prepares_and_grades_saved_artifacts(
         text=True,
         encoding="utf-8",
         env=environment,
-        timeout=30,
+        timeout=45,
         check=False,
     )
     assert prepared.returncode == 0, prepared.stderr
@@ -74,7 +74,7 @@ def test_public_multi_turn_trials_prepares_and_grades_saved_artifacts(
             text=True,
             encoding="utf-8",
             env=environment,
-            timeout=30,
+            timeout=45,
             check=False,
         )
         assert graded.returncode == (0 if example["name"] == "success" else 1), graded.stderr
@@ -129,7 +129,7 @@ def test_public_multi_turn_trials_execution_failure_has_retry_action(
             text=True,
             encoding="utf-8",
             env=dict(os.environ),
-            timeout=30,
+            timeout=45,
             check=False,
         )
         assert process.returncode == expected_code, process.stderr

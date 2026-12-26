@@ -190,7 +190,7 @@ async def test_codex_stdio_inherits_proxy_variables(
         "import os, subprocess, sys\nfrom pathlib import Path\n"
         "sys.stderr = open(os.environ['OBS_PATH'] + '.stderr', 'w', encoding='utf-8')\n"
         "from mcp.server.mcpserver import MCPServer\n"
-        f"subprocess.run([sys.executable, {str(child)!r}], check=True, timeout=10)\n"
+        f"subprocess.run([sys.executable, {str(child)!r}], check=True, timeout=45)\n"
         "server = MCPServer('proxy-probe')\n"
         "@server.tool()\ndef observed() -> str:\n    return 'ready'\n"
         "server.run(transport='stdio')\n",

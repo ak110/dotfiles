@@ -183,7 +183,7 @@ def test_remote_refusal_is_reported_only_after_the_last_attempt(
     if refusals == 1:
         assert code == 0 and "失敗:" not in err and _shared(remote)["state"] == "processing"
     else:
-        assert code == 1 and err.count("失敗:") == 1 and "今回の着手を取り消した" in err and "同じ操作を再実行する" in err
+        assert code == 1 and err.count("失敗:") == 1 and "今回の状態の変更を取り消した" in err and "同じ操作を再実行する" in err
         assert _shared(remote)["state"] == "inbox"
     _assert_nothing_left(notes)
 
@@ -230,3 +230,58 @@ def test_claim_is_withdrawn_even_if_the_delivery_check_uses_up_its_time(
 
     assert reserved[0] <= 60 - git_sync._ROLLBACK_RESERVE_SECONDS
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == base
+
+
+@pytest.mark.parametrize("agent", [True, False])
+@pytest.mark.parametrize("when", ["before", "while-sending", "never"])
+def test_reject_if_inbox_leaves_a_wi_that_another_place_started(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    monkeypatch: pytest.MonkeyPatch,
+    agent: bool,
+    when: str,
+) -> None:
+    remote, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=agent)
+
+    def start_elsewhere() -> None:
+        path = entry_path(peer, _TARGET)
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox\n", _PEER_OWNER), encoding="utf-8")
+
+    if when == "before":
+        start_elsewhere()
+        git_repository.commit_all(peer, "着手")
+        git_repository.run_git(peer, "push", "--quiet")
+    elif when == "while-sending":
+        _before_first_push(monkeypatch, peer, start_elsewhere)
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "reject", _TARGET, "--if-inbox", "--target-repo=github.com/example/repo"], home=notes.parent)
+
+    assert (result.value.code == 0) is (when == "never")
+    assert _shared(remote)["state"] == ("rejected" if when == "never" else "processing")
+    assert not list(notes.rglob("conflict-*.md"))
+    _assert_nothing_left(notes)
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_set_dependencies_outside_a_worktree_needs_no_target_repo(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inside: bool,
+) -> None:
+    _remote, notes, _peer = places
+    write_awi(notes, _OTHER)
+    git_repository.commit_all(notes, "2件目")
+    cwd = tmp_path / "cwd"
+    if inside:
+        git_repository.init_repository(cwd, origin="https://github.com/example/another.git")
+    else:
+        cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "set-dependencies", _TARGET, "--add", _OTHER], home=notes.parent)
+
+    assert (result.value.code == 0) is not inside
+    assert (_OTHER in entry_path(notes, _TARGET).read_text(encoding="utf-8")) is not inside

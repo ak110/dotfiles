@@ -299,9 +299,10 @@ class World(LaunchStops):
             raise OSError(title)
         return proposal
 
-    def close_failure(self, proposal: str, name: str | None) -> None:
+    def close_failure(self, proposal: str, name: str | None) -> bool:
         if self._pick("resolve", "closed", "failed") == "failed":
             raise OSError(proposal)
+        return True
 
     def registered_lanes(self) -> set[str] | None:
         return None

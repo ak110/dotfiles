@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._atk import config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, isolate_observation_refresh  # noqa: F401
-from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -225,27 +225,101 @@ async def test_reply_draft_reports_new_posts_and_keeps_a_lost_edit(browser_harne
     await _expect(_notice(detail)).to_have_count(0)
 
 
-@routed_responses
+@pytest.mark.parametrize("reply", [True, False], ids=["answer", "edit"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_reply_already_posted_does_not_come_back(browser_harness: _BrowserHarness) -> None:
+async def test_unsent_file_survives_matching_external_text_and_masked_name(
+    browser_harness: _BrowserHarness, reply: bool
+) -> None:
+    page, root = browser_harness.page, browser_harness.root
+    path = _entry_path(root, "target.md")
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+    detail = await _open_target(browser_harness)
+    if not reply:
+        await detail.locator("#edit-button").click()
+    control = detail.locator("#answer-input" if reply else "#edit-content")
+    await control.press("Control+End")
+    await detail.locator("#answer-attachment-input" if reply else "#edit-attachment-input").set_input_files(
+        {"name": "server.log", "mimeType": "", "buffer": b"mine"}
+    )
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+    text = await control.input_value()
+    changes = attachments.Changes(added=[("server.log", b"password=k7Qzk7Qzk7Qzk7Qzk7Qz")])
+    with changes.applied(root, path.name):
+        if reply:
+            _thread(path, uwi_thread.user_post(text))
+        else:
+            path.write_text(text + "\n", encoding="utf-8")
+    assert changes.masked == ["server.log"]
+    folder = root / "attachments/target"
+    other = (folder / "server.log").read_bytes()
+    await page.reload()
+    if not reply:
+        await detail.locator("#edit-button").click()
+    await _expect(_offer(detail)).to_be_visible()
+    await _restore_draft(detail)
+    await _expect(control).to_have_value(re.compile(r"attachment:server-2\.log"))
+    if not reply:
+        await detail.locator("#reload-edit-button").click()
+        await page.locator("#confirm-dialog").get_by_role("button", name="本文を置き換える").click()
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+    if reply:
+        await _expect(detail.locator(".uwi-post-user")).to_have_count(2)
+    else:
+        await _expect(detail).to_be_hidden()
+    assert (folder / "server.log").read_bytes() == other
+    assert (folder / "server-2.log").read_bytes() == b"mine"
+    saved = path.read_text(encoding="utf-8")
+    assert "attachment:server.log" in saved and "attachment:server-2.log" in saved
+
+
+@routed_responses
+@pytest.mark.parametrize("reply", [True, False], ids=["answer", "edit"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saved_draft_with_masked_attachment_does_not_come_back(browser_harness: _BrowserHarness, reply: bool) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")
-    _thread(path)
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
     detail = await _open_target(browser_harness)
 
     async def lose(route: playwright.async_api.Route) -> None:
         await route.fetch()
         await route.abort()
 
-    await page.route("**/api/entries/answer", lose)
-    await detail.locator("#answer-input").fill("これで進めて")
-    await detail.locator("#save-answer-button").click()
+    if reply:
+        control = detail.locator("#answer-input")
+        await control.fill("これで進めて ")
+    else:
+        await detail.locator("#edit-button").click()
+        control = detail.locator("#edit-content")
+        await control.press("Control+End")
+    prefix = "answer" if reply else "edit"
+    secret = b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"
+    await detail.locator(f"#{prefix}-attachment-input").set_input_files(
+        {"name": "server.log", "mimeType": "", "buffer": secret}
+    )
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+    await page.route("**/api/entries/answer" if reply else "**/api/entries/target.md", lose, times=1)
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
     await _expect(detail.locator("#detail-alert")).to_be_visible()
-    await page.goto(browser_harness.base_url + "/usage")
-    detail = await _open_target(browser_harness)
-    await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
-    await _expect(detail.locator("#answer-input")).to_have_value("")
+    saved = (browser_harness.root / "attachments/target/server.log").read_bytes()
+    assert secret not in saved and len(saved) != len(secret)
+    keys = "Object.keys(localStorage).filter(key => key.includes(':draft:'))"
+    assert await page.evaluate(keys)
+    await page.reload()
+    if reply:
+        await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
+        await _expect(control).to_have_value("")
+    else:
+        await detail.locator("#edit-button").click()
+        await _expect(control).to_have_value(re.compile("attachment:server.log"))
     await _expect(_offer(detail)).to_have_count(0)
+    assert await page.evaluate(keys) == []
 
 
 @pytest.mark.cpu_limit(3.0, reason="直しかけを置き換えた返信を、開き直すたびに実ブラウザーで確かめる。")

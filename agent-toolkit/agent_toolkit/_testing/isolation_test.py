@@ -763,16 +763,30 @@ def test_serve_read_outliving_the_test_stays_isolated(tmp_path: pathlib.Path) ->
     )
     (tmp_path / "leftover_test.py").write_text(
         textwrap.dedent(f"""\
-            import asyncio, os, pathlib, threading, time
+            import asyncio, os, pathlib, threading
             from agent_toolkit._atk.serve import read_thread
+
+            release = threading.Event()
+            finished = threading.Event()
 
             def test_stopped_server():
                 started, home = threading.Event(), os.environ["HOME"]
 
                 def read():
+                    thread = threading.current_thread()
+                    join = thread.join
+
+                    def join_read(timeout=None):
+                        release.set()
+                        join(timeout)
+
+                    thread.join = join_read
                     started.set()
-                    time.sleep(0.5)
-                    pathlib.Path({str(observed)!r}).write_text(str(os.environ["HOME"] == home))
+                    try:
+                        if release.wait(45):
+                            pathlib.Path({str(observed)!r}).write_text(str(os.environ["HOME"] == home))
+                    finally:
+                        finished.set()
 
                 async def serve():
                     task = asyncio.create_task(read_thread.run(read))
@@ -783,7 +797,8 @@ def test_serve_read_outliving_the_test_stays_isolated(tmp_path: pathlib.Path) ->
                 asyncio.run(serve())
 
             def test_next():
-                time.sleep(1)
+                release.set()
+                assert finished.wait(45)
         """),
         encoding="utf-8",
     )

@@ -604,10 +604,10 @@ class TestStartProcessingFailureBoundaries:
         assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout.strip() == before_head
         assert all("state: inbox" in path.read_text(encoding="utf-8") for path in (notes / "2026/10").iterdir())
         assert git_repository.run_git(notes, "status", "--porcelain").stdout == ""
-        assert "今回の着手を取り消した" not in capsys.readouterr().err
+        assert "今回の状態の変更を取り消した" not in capsys.readouterr().err
         cli_support.report_git_failure(exc_info.value, notes)
         err = capsys.readouterr().err
-        assert "今回の着手を取り消した" in err and "その項目は選び直す" in err
+        assert "今回の状態の変更を取り消した" in err and "その項目は選び直す" in err
 
 
 def test_git_head_rejects_non_oid_with_status_guidance(

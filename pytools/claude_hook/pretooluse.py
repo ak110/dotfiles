@@ -2,6 +2,7 @@ import json
 import pathlib
 import re
 import tomllib
+from typing import Any
 
 from agent_toolkit._hooks.notice import (
     formatter as _notice_formatter,
@@ -105,6 +106,7 @@ def _check_ps1_directives(tool_name: str, fields: list[tuple[str, str]], file_pa
 _PERSONAL_PROJECTS_PRIVATE: frozenset[str] = frozenset({"glatasks", "gv", "lc", "smpr"})
 _PERSONAL_PROJECTS_OSS: frozenset[str] = frozenset({"pyfltr", "pytilpack"})
 _EXTERNAL_CLI_ALLOWED: frozenset[str] = frozenset({"atk"})
+_ORDINARY_WORDS: frozenset[str] = frozenset({"rename", "verify"})
 
 _DOTFILES_SPECIFIC_NAMES_FIX = "検出した固有名を一般化した表現へ置き換え、同じ編集ツールで配布物を再編集してください。"
 _POSSIBLY_DOTFILES_NAMES_FIX = (
@@ -118,25 +120,21 @@ def _check_dotfiles_specific_names(
     if not file_path:
         return None, None
     dotfiles_root = common.find_dotfiles_root()
-    if dotfiles_root is None or not _is_in_agent_toolkit_distribution(file_path, dotfiles_root):
+    if dotfiles_root is None or not _is_in_distribution(file_path, dotfiles_root):
         return None, None
     specific_names, oss_names = _build_dotfiles_specific_names(dotfiles_root)
     specific_hits = _collect_word_hits(tool_name, fields, specific_names)
     oss_hits = _collect_word_hits(tool_name, fields, oss_names)
     specific_msg: str | None = None
     if specific_hits:
-        specific_msg = f"agent-toolkit配布物にdotfiles固有名を検出した: {'; '.join(specific_hits)}。対象: {file_path}"
+        specific_msg = f"配布物にdotfiles固有名を検出した: {'; '.join(specific_hits)}。対象: {file_path}"
     oss_msg: str | None = None
     if oss_hits:
-        oss_msg = (
-            "agent-toolkit配布物にOSSとして参照される個人プロジェクト名を検出した: "
-            + "; ".join(oss_hits)
-            + f"。対象: {file_path}"
-        )
+        oss_msg = "配布物にOSSとして参照される個人プロジェクト名を検出した: " + "; ".join(oss_hits) + f"。対象: {file_path}"
     return specific_msg, oss_msg
 
 
-def _is_in_agent_toolkit_distribution(file_path: str, dotfiles_root: pathlib.Path) -> bool:
+def _is_in_distribution(file_path: str, dotfiles_root: pathlib.Path) -> bool:
     try:
         target = pathlib.Path(file_path).expanduser()
         if not target.is_absolute():
@@ -144,17 +142,23 @@ def _is_in_agent_toolkit_distribution(file_path: str, dotfiles_root: pathlib.Pat
         target = target.resolve(strict=False)
     except ValueError, OSError:
         return False
-    for base in _agent_toolkit_distribution_roots(dotfiles_root):
-        try:
-            target.relative_to(base.resolve(strict=False))
-            return True
-        except ValueError, OSError:
-            continue
-    return False
+    marketplace = _read_marketplace(dotfiles_root)
+    # linked worktreeの配布物も対象にするため、元のリポジトリのパスではなく、同じ配布元の定義を持つルートを探す。
+    # pyfltr: allow-comment(判断の理由)
+    return any(
+        target.is_relative_to(root / plugin["source"])
+        for root in target.parents
+        if marketplace and _read_marketplace(root).get("name") == marketplace["name"]
+        for plugin in marketplace["plugins"]
+    )
 
 
-def _agent_toolkit_distribution_roots(dotfiles_root: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    return (dotfiles_root / "agent-toolkit",)
+def _read_marketplace(root: pathlib.Path) -> dict[str, Any]:
+    try:
+        data = json.loads((root / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _build_dotfiles_specific_names(dotfiles_root: pathlib.Path) -> tuple[frozenset[str], frozenset[str]]:
@@ -170,7 +174,7 @@ def _build_dotfiles_specific_names(dotfiles_root: pathlib.Path) -> tuple[frozens
     specific |= _PERSONAL_PROJECTS_PRIVATE
 
     specific -= _PERSONAL_PROJECTS_OSS
-    specific -= _EXTERNAL_CLI_ALLOWED
+    specific -= _EXTERNAL_CLI_ALLOWED | _ORDINARY_WORDS
     return frozenset(specific), _PERSONAL_PROJECTS_OSS - _EXTERNAL_CLI_ALLOWED
 
 

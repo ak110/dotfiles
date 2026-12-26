@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 
 from agent_toolkit._atk import commit_ci
+from agent_toolkit._atk.ci_query_failures import QueryFailures
 from agent_toolkit._atk.wait_ci_forge import (
     follow_target,
     gh_job_list,
@@ -18,7 +19,6 @@ from agent_toolkit._atk.wait_ci_forge import (
     parse_repository,
 )
 from agent_toolkit._atk.wait_ci_records import (
-    _MAX_CONSECUTIVE_SNAPSHOT_FAILURES,
     _NEXT_ACTION_CI_EXCLUDED,
     _NEXT_ACTION_FOLLOW_DIVERGED,
     _NEXT_ACTION_NO_CI_CONFIG,
@@ -112,7 +112,7 @@ def wait_for_completion(
     repository: str,
     sleep_fn: Callable[[float], None],
     now_fn: Callable[[], float],
-    consecutive_failures: int,
+    failures: QueryFailures,
     follow_mode: bool,
     follow_cancelled: bool,
     reported: set[str],
@@ -124,13 +124,13 @@ def wait_for_completion(
             issues += pending_registration
             expected_ids -= superseded_ids
         except RunListError as exc:
-            consecutive_failures += 1
+            failures.add(str(exc))
             elapsed = now_fn() - start
             prefix = "後続run取得失敗" if follow_mode else "run list error"
-            print_progress(elapsed, f"{prefix} (attempt {consecutive_failures}): {exc}")
-            if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
+            print_progress(elapsed, f"{prefix} (attempt {failures.count}): {exc}")
+            if failures.gives_up(timeout - elapsed):
                 return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc)), [], elapsed
-            sleep_fn(poll_interval)
+            sleep_fn(failures.pause(poll_interval, timeout - elapsed))
             continue
         elapsed = now_fn() - start
         if added := commit_ci.run_ids(candidates) - expected_ids:
@@ -138,16 +138,17 @@ def wait_for_completion(
             expected_ids |= added
         runs = select_fn(candidates)
         if issues:
-            consecutive_failures += 1
-            print_progress(elapsed, f"run候補の取得が不完全（{len(runs)}件は監視）: {'; '.join(issues)}")
+            problem = RunListError("; ".join(issues))
+            failures.add(str(problem))
+            print_progress(elapsed, f"run候補の取得が不完全（{len(runs)}件は監視）: {problem}")
             early = report_new_failures(runs, jobs, forge, repository, reported, save)
             if early is not None:
                 return early, runs, elapsed
-            if elapsed >= timeout or consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return finish(EXIT_GH_ERROR, forge_error_next_action(repository)), runs, elapsed
-            sleep_fn(poll_interval)
+            if elapsed >= timeout or failures.gives_up(timeout - elapsed):
+                return finish(EXIT_GH_ERROR, forge_error_next_action(repository, problem)), runs, elapsed
+            sleep_fn(failures.pause(poll_interval, timeout - elapsed))
             continue
-        consecutive_failures = 0
+        failures.clear()
         if len(runs) < len(expected_ids):
             noun = "期待後続run集合" if follow_mode else "期待run集合"
             print_progress(elapsed, f"{noun}の一部が取得結果から欠落（{len(runs)}/{len(expected_ids)}）")
@@ -161,8 +162,8 @@ def wait_for_completion(
             return early, runs, elapsed
         if snapshot_completed(runs, jobs):
             emit_summary(runs)
-            failures = find_failures(runs, jobs)
-            saved_logs = emit_failures(failures, forge)
+            failed = find_failures(runs, jobs)
+            saved_logs = emit_failures(failed, forge)
             state = commit_ci.judge(runs)
             if state is commit_ci.State.SUCCESS:
                 return finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
@@ -172,9 +173,9 @@ def wait_for_completion(
                 emit_cancelled_jobs(runs, jobs, forge, repository)
             if not only_cancelled or (follow_mode and not follow_cancelled):
                 failed_run = next(run for run in runs if commit_ci.run_state(run) is not commit_ci.State.SUCCESS)
-                actions = logs_next_action(failures, saved_logs, repository, forge, known_jobs=failures)
-                if not any(kind == "run" and record is failed_run for record, kind in failures) and not any(
-                    kind == "job" and record.get("runId") == failed_run.get("databaseId") for record, kind in failures
+                actions = logs_next_action(failed, saved_logs, repository, forge, known_jobs=failed)
+                if not any(kind == "run" and record is failed_run for record, kind in failed) and not any(
+                    kind == "job" and record.get("runId") == failed_run.get("databaseId") for record, kind in failed
                 ):
                     actions.append(failure_next_action(failed_run, "run", repository, forge))
                 return finish(EXIT_CI_FAILED, "。".join(actions)), runs, elapsed
@@ -256,7 +257,7 @@ def wait_for_ci(
 
             run_list_fn = list_excluded_ref_pipelines
     runs: list[RunRecord] = []
-    consecutive_failures = 0
+    failures = QueryFailures()
     expected_ids: set[int] = set()
     reported = set(reported_failures)
 
@@ -284,13 +285,17 @@ def wait_for_ci(
                 return early
             if issues:
                 raise RunListError("run候補の取得が不完全: " + "; ".join(issues))
-            consecutive_failures = 0
+            failures.clear()
         except RunListError as exc:
-            consecutive_failures += 1
+            failures.add(str(exc))
             failure = exc
-            print_progress(now_fn() - start, f"run list error (attempt {consecutive_failures}): {exc}")
-            if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
+            elapsed = now_fn() - start
+            print_progress(elapsed, f"run list error (attempt {failures.count}): {exc}")
+            if failures.gives_up(timeout - elapsed):
                 return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc, fallback=discovery_recovery))
+            if failures.limited:
+                sleep_fn(failures.pause(poll_interval, timeout - elapsed))
+                continue
         current = now_fn()
         elapsed = current - start
         if pending_registration and failure is None:
@@ -328,7 +333,7 @@ def wait_for_ci(
         repository=repository,
         sleep_fn=sleep_fn,
         now_fn=now_fn,
-        consecutive_failures=consecutive_failures,
+        failures=failures,
         follow_mode=False,
         follow_cancelled=follow_cancelled,
         reported=reported,
@@ -382,7 +387,7 @@ def _follow_cancelled(
     timeout_at = start + remaining_timeout
     follow_shas: set[str] = set()
     expected_ids: set[int] = set()
-    consecutive_failures = 0
+    failures = QueryFailures()
     judged_shas: set[str] = set()
     grace_start: float | None = None
     while True:
@@ -410,14 +415,17 @@ def _follow_cancelled(
                     return early
                 if issues:
                     raise RunListError("後続run候補の取得が不完全: " + "; ".join(issues))
-                consecutive_failures = 0
+                failures.clear()
             except RunListError as exc:
-                consecutive_failures += 1
+                failures.add(str(exc))
                 failure = exc
                 elapsed = now_fn() - start
-                print_progress(elapsed, f"後続run取得失敗 (attempt {consecutive_failures}): {exc}")
-                if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
+                print_progress(elapsed, f"後続run取得失敗 (attempt {failures.count}): {exc}")
+                if failures.gives_up(remaining_timeout - elapsed):
                     return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc))
+                if failures.limited:
+                    sleep_fn(failures.pause(poll_interval, remaining_timeout - elapsed))
+                    continue
             elapsed = now_fn() - start
             if pending_registration and failure is None:
                 print_progress(elapsed, "後続runの登録の反映待ち: " + "; ".join(pending_registration))
@@ -469,7 +477,7 @@ def _follow_cancelled(
             repository=repository,
             sleep_fn=sleep_fn,
             now_fn=now_fn,
-            consecutive_failures=consecutive_failures,
+            failures=failures,
             follow_mode=True,
             follow_cancelled=may_continue,
             reported=reported,

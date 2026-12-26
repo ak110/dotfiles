@@ -102,7 +102,7 @@ _CLOSING_WORDS = frozenset({"do", "done", "then", "elif", "else", "fi", "esac"})
 
 
 def _continues_after_errexit(command: str) -> bool:
-    active = following = False
+    active = following = condition = False
     start = 0
     tokens = bash_tokens(command)
     for index, token in enumerate((*tokens, BashToken(";", operator=True))):
@@ -111,20 +111,35 @@ def _continues_after_errexit(command: str) -> bool:
         words = [word.value for word in tokens[start:index]]
         start = index + 1
         while words and words[0] in _CLOSING_WORDS:
-            del words[0]
+            word = words.pop(0)
+            if word == "then":
+                condition = False
+            elif word in {"else", "elif"}:
+                condition, following = word == "elif", False
+        condition = condition or words[:1] == ["if"]
         if words[:1] == ["set"]:
-            for option, value in itertools.pairwise((*words[1:], "")):
-                if re.fullmatch(r"[-+][A-Za-z]*e[A-Za-z]*", option) or option[1:] == "o" and value == "errexit":
-                    active, following = option.startswith("-"), False
+            if (enabled := _set_errexit(words[1:])) is not None:
+                active, following = enabled, False
         elif words and active:
             if following:
                 return True
         else:
             continue
-        # `&&`などで続く操作は、前の失敗で止まるか、失敗した時のために書かれている。
+        # `&&`などで続く操作は、前の失敗で止まるか、失敗した時のために書かれている。`if`の条件の失敗は、分岐に使われる。
         # pyfltr: allow-comment(判断の理由)
-        following = active and words[0] != "set" and token.value in {";", "\n"}
+        following = active and not condition and words[0] != "set" and token.value in {";", "\n"}
     return False
+
+
+def _set_errexit(arguments: list[str]) -> bool | None:
+    enabled = None
+    remaining = iter(arguments)
+    for option in remaining:
+        if not re.fullmatch(r"[-+][A-Za-z]+", option):
+            break
+        if "e" in option or "o" in option and next(remaining, "") == "errexit":
+            enabled = option.startswith("-")
+    return enabled
 
 
 def _check_bash_ignored_errexit(command: str, session_id: str, actor: str) -> str | None:

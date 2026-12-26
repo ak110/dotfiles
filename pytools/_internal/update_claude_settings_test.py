@@ -481,13 +481,16 @@ class TestJsoncCommentPreservation:
         assert mod.run().changed
         assert json.loads(path.read_bytes()) == {"cleanupPeriodDays": 180}
 
-    def test_run_leaves_invalid_jsonc_untouched(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        path = _setup_run_paths(tmp_path, monkeypatch, {"cleanupPeriodDays": 180})
-        source = b'{\n  // incomplete value\n  "theme":\n}\n'
+    @pytest.mark.parametrize("source", [b'{\n  // incomplete value\n  "theme":\n}\n', b"\xff", b"[]"])
+    def test_run_leaves_unreadable_settings_and_updates_the_other_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: bytes
+    ) -> None:
+        path = _setup_run_paths(tmp_path, monkeypatch, {"cleanupPeriodDays": 180}, {"managed": True})
         path.write_bytes(source)
-        with pytest.raises(json.JSONDecodeError):
-            mod.run()
+        outcome = mod.run()
+        assert outcome.changed and outcome.failure and "読み込みに失敗" in outcome.failure
         assert path.read_bytes() == source
+        assert json.loads((tmp_path / "claude.json").read_bytes()) == {"managed": True}
 
     @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
     @pytest.mark.parametrize("add_key", [False, True], ids=["scalar", "add-keys"])

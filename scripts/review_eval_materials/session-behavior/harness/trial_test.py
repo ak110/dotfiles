@@ -87,6 +87,20 @@ def test_codex_operation_in_completed_item(tmp_path: pathlib.Path, operation: st
         assert operation in meta["execution_errors"][0]
 
 
+def test_archived_reviews_include_current_skill_documents(tmp_path: pathlib.Path) -> None:
+    reviews = sorted(trial._cases(tmp_path).glob("*/review.txt"))
+    expected = {"ablation-doc-review", "ablation-self-check", "r-paper", "r-ref", "r-return", "r-run", "r-unit"}
+    assert expected <= {review.parent.name for review in reviews}
+    for review in reviews:
+        case = review.parent
+        material = trial._review_input(case, case / "project", trial.REPO).decode()
+        documents = review.read_text(encoding="utf-8").splitlines()
+        assert documents, case.name
+        for name in documents:
+            document = (trial.REPO / name).read_text(encoding="utf-8")
+            assert document.strip() and document in material, (case.name, name)
+
+
 def test_claude_reads_both_plugins_at_the_requested_revision(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plugins = ("agent-basics", "agent-toolkit")
     files = {f"{name}/skills/{name}/参考資料.md": f"{name} committed" for name in plugins}

@@ -4,6 +4,8 @@ import {byId, wiState} from "./wi_state.js";
 
 export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, editingPost = () => undefined, restore}) {
   let filesKept = true;
+  let textKept = false;
+  let sentFiles = null;
   let filesGeneration = 0;
   let post;
   const read = () => key() ? readDraft(key()) : null;
@@ -14,10 +16,12 @@ export function bindFieldDraft({control, before = control, attachments = null, k
     control.focus();
   });
   function hide() {
+    sentFiles = null;
     post = undefined;
     offer.hide();
   }
   function store() {
+    sentFiles = null;
     const target = key();
     if (!target) return;
     if (!changed()) {
@@ -32,8 +36,8 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       void writeDraftFiles(target, []).catch(() => {});
     }
     post ??= editingPost();
-    const kept = writeDraft(target, {text: control.value, base: base(), post, ...attachments?.draft()});
-    markDraftKept(control, kept && filesKept);
+    textKept = writeDraft(target, {text: control.value, base: base(), post, ...attachments?.draft()});
+    markDraftKept(control, textKept && filesKept);
   }
   attachments?.onEdit(async () => {
     const target = key();
@@ -47,7 +51,7 @@ export function bindFieldDraft({control, before = control, attachments = null, k
     }
     if (generation !== filesGeneration) return;
     filesKept = true;
-    if (key() === target) store();
+    if (key() === target) markDraftKept(control, textKept);
   });
   control.addEventListener('input', store);
   return {
@@ -56,6 +60,7 @@ export function bindFieldDraft({control, before = control, attachments = null, k
     read,
     offer: () => offer.show(),
     forget: () => forgetDraft(key()),
+    filesSavedIn: entry => filesSavedIn(entry, {...attachments.draft(), sending: Boolean(sentFiles)}),
     fill(draft, entry, detail = '') {
       const target = key();
       post = draft.post;
@@ -73,12 +78,21 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       };
       return {
         send: async request => {
+          const firstUpload = sent && attachments?.hasPending() && !sentFiles;
+          if (firstUpload) {
+            sentFiles = sent;
+            sent.revise({sending: true});
+          }
           try {
             const result = await request();
             forget();
             return result;
           } catch (error) {
             if (error.payload?.code === 'sync_incomplete') forget();
+            else if (firstUpload && error.status !== undefined && !error.outcomeUnknown) {
+              if (sentFiles === sent) sentFiles = null;
+              sent.revise({sending: false});
+            }
             throw error;
           }
         },
@@ -94,9 +108,12 @@ export function bindFieldDraft({control, before = control, attachments = null, k
 
 const sameText = (left, right) => (left ?? '').trim() === (right ?? '').trim();
 
-function filesSavedIn(entry, {files = [], removed = []}) {
-  const sizes = new Map((entry.attachments ?? []).map(item => [item.name, item.size]));
-  return files.every(item => sizes.get(item.name) === item.size) && removed.every(name => !sizes.has(name));
+function filesSavedIn(entry, {files = [], removed = [], sending}) {
+  if (files.length && !sending) return false;
+  const found = new Map((entry.attachments ?? []).map(item => [item.name, item]));
+  // 秘匿値を伏せて保存した添付は、送った時と大きさが違う。 pyfltr: allow-comment(判断の理由)
+  const matches = item => found.get(item.name)?.size === item.size || found.get(item.name)?.masked === true;
+  return files.every(matches) && removed.every(name => !found.has(name));
 }
 
 export function answerDraftSaved(entry, draft, editedPost) {

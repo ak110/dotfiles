@@ -9,6 +9,8 @@ from agent_toolkit._atk.wi import add_drafts, batch, frontmatter
 from agent_toolkit._atk.wi import show as show_module
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_batch_support import EXISTING_TEXT as _EXISTING_TEXT
 from agent_toolkit._testing.wi_batch_support import FIXED_DT as _FIXED_DT
 from agent_toolkit._testing.wi_batch_support import FIXED_TIMESTAMP as _FIXED_TIMESTAMP
@@ -17,6 +19,21 @@ from agent_toolkit._testing.wi_batch_support import entry_text as _entry_text
 from agent_toolkit._testing.wi_batch_support import patch_repo_operations as _patch_repo_operations
 from agent_toolkit._testing.wi_batch_support import setup_notes as _setup_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
+
+
+@pytest.mark.parametrize("invalid_date", [True, False], ids=["invalid-date", "blocked-directory"])
+def test_failed_batch_leaves_no_partial_files(tmp_path: pathlib.Path, invalid_date: bool) -> None:
+    notes = git.init_repository(tmp_path / "notes", files={"2026/02": "既存"}, commit_message="initial")
+    second = "20260230-000000-001.md" if invalid_date else "20260201-000000-001.md"
+    text = _entry_text("20260101-000000-001.md") + _entry_text(second)
+
+    with pytest.raises(ActionableError if invalid_date else FileExistsError) as error:
+        batch.add_batch_entries(notes, texts=[text], now=_FIXED_DT, storage=_wi_sync.Storage(local_only=True))
+
+    if invalid_date:
+        assert second in str(error.value)
+    assert not git.git_output(notes, "status", "--porcelain", "--untracked-files=all")
+    assert not (notes / "2026/01/20260101-000000-001.md").exists()
 
 
 @pytest.mark.parametrize("incomplete", ["empty", "source", None])

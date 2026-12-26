@@ -32,6 +32,33 @@ def test_newer_duplicate_is_deleted(tmp_path: pathlib.Path) -> None:
     assert not newer.exists()
 
 
+@pytest.mark.parametrize(
+    ("pattern", "recursive", "subdirs"),
+    [
+        ("*/*.jpg", False, ("A", "B")),
+        ("**/*.jpg", False, ("A", "B")),
+        ("*.jpg", True, ("A", "B")),
+        ("**/*.jpg", False, ("A/one", "A/two", "B/one", "B/two")),
+        ("*/*.jpg", True, ("A/one", "A/two", "B/one", "B/two")),
+    ],
+)
+def test_same_timestamp_keeps_first_glob_match(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pattern: str, recursive: bool, subdirs: tuple[str, ...]
+) -> None:
+    for subdir in subdirs:
+        file = tmp_path / subdir / "same.jpg"
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"same")
+        os.utime(file, (1_000, 1_000))
+    expected = next(tmp_path.rglob(pattern) if recursive else tmp_path.glob(pattern))
+    options = ["-r"] if recursive else []
+    monkeypatch.setattr(sys, "argv", ["deletehomonym", "-n", *options, pattern, str(tmp_path)])
+    with pytest.raises(SystemExit) as result:
+        delete_homonym.main()
+    assert result.value.code == 0
+    assert list(tmp_path.rglob("same.jpg")) == [expected]
+
+
 @pytest.mark.parametrize("contents", [("one", "two"), ("one", "three")])
 @pytest.mark.parametrize("hash_only", [True, False])
 def test_different_contents_are_kept_and_reported(tmp_path: pathlib.Path, contents: tuple[str, str], hash_only: bool) -> None:

@@ -69,6 +69,10 @@ def _weekly_reached(raw: dict[str, Any]) -> tuple[bool, codex_weekly.Weekly]:
     return selected.window is not None and selected.window.usedPercent >= 100, selected
 
 
+def resettable(limit: codex_usage_limit.UsageLimitState) -> bool:
+    return limit.limit_type != "five_hour"
+
+
 def _usable(raw: dict[str, Any], selected: codex_weekly.Weekly) -> bool:
     """週次枠と、同じ利用枠の他の窓（5時間枠）がどれも上限未満で、通常の利用を拒まれていない。
     pyfltr: allow-comment(判断の理由)

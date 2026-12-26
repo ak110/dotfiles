@@ -4,6 +4,7 @@ import functools
 import json
 import pathlib
 import re
+import shlex
 import subprocess
 from collections.abc import Callable, Mapping
 
@@ -34,9 +35,17 @@ def named_followup_body(prompt: str) -> str:
     return prompt.partition(_SUPPLEMENT_BOUNDARY)[0]
 
 
+def _send_command(*given: str) -> str:
+    return f"`{shlex.join(['atk', 'agents', 'send-message', '<session_id>', *given])}`"
+
+
+def _instruction_command(instruction: str, params: Mapping[str, str]) -> str:
+    named = [part for name, value in params.items() for part in ("--param", f"{name}={value}")]
+    return _send_command("--instruction", instruction, *named)
+
+
 def _continuation_recovery(declaration: task_documents.TaskDocumentDeclaration | str | None) -> str:
-    freeform = json.dumps({"prompt": "<今回の指示と新しい入力>"}, ensure_ascii=False)
-    guidance = "同じsession_idの`atk agents send-message`へ渡す自由文の再実行形: " + freeform
+    guidance = "自由文の再実行形: " + _send_command("<今回の指示と新しい入力>")
     if isinstance(declaration, str):
         return guidance + "。役割宣言を取得できないため定型指示は確認できません: " + declaration
     if declaration is None:
@@ -44,10 +53,10 @@ def _continuation_recovery(declaration: task_documents.TaskDocumentDeclaration |
     if not declaration.continuations:
         return guidance + "。この役割に宣言された定型指示はありません"
     forms = [
-        {"instruction": item.instruction, "params": {name: f"<{name}>" for name in item.required}}
+        _instruction_command(item.instruction, {name: f"<{name}>" for name in item.required})
         for item in declaration.continuations
     ]
-    return guidance + "。定型指示の最小の再実行形: " + json.dumps(forms, ensure_ascii=False)
+    return guidance + "。定型指示の最小の再実行形: " + " / ".join(forms)
 
 
 def _rejected_unless_marked[**P, R](build: Callable[P, R]) -> Callable[P, R]:
@@ -80,12 +89,12 @@ def continuation_prompt(
         declaration = "起動記録の役割文書へ到達できません"
     if supplement is not None and (instruction is None or prompt is not None):
         raise LaunchInputError(
-            Check.MISTAKE.explain("supplementは宣言されたinstructionにだけ添えられます。追送は未配送です。"),
-            next_action="定型指示と名前付き入力にsupplementを添えるか、自由な指示なら補足もpromptに入れる",
+            Check.MISTAKE.explain("補足は宣言された定型の指示にだけ添えられます。追送は未配送です。"),
+            next_action="定型の指示と名前付き入力に補足を添えるか、自由な指示なら補足も本文に入れる",
         )
     if (prompt is None) == (instruction is None) or (prompt is not None and extra_params is not None):
         raise LaunchInputError(
-            Check.MISTAKE.explain("本文（`prompt`）か定型の指示（`instruction`）のどちらかが必要です。"),
+            Check.MISTAKE.explain("本文か定型の指示（`--instruction`）のどちらかが必要です。"),
             next_action=_continuation_recovery(declaration),
         )
     text = prompt if prompt is not None else instruction
@@ -113,12 +122,9 @@ def continuation_prompt(
         named, boundary, attached = text.partition(_SUPPLEMENT_BOUNDARY)
         if boundary:
             lines, supplement = named.strip().splitlines(), attached
-    minimal_form = json.dumps(
-        {"instruction": contract.instruction, "params": {name: f"<{name}>" for name in contract.required}},
-        ensure_ascii=False,
-    )
+    minimal_form = _instruction_command(contract.instruction, {name: f"<{name}>" for name in contract.required})
     optional = sorted(set(contract.accepted) - set(contract.required))
-    guidance = f"。任意で渡せる項目: {', '.join(optional) or 'なし'}。説明は同じ呼び出しの`prompt`に書く"
+    guidance = f"。任意で渡せる項目: {', '.join(optional) or 'なし'}。説明は`<session_id>`の次の引数に本文として書く"
     if instruction is not None and len(lines) != 1:
         raise LaunchInputError(
             Check.MISTAKE.explain(f"instructionに説明行が混在しています: {instruction}"),
@@ -133,7 +139,7 @@ def continuation_prompt(
         params = dict(extra_params or {})
     params = renamed_fields.with_accepted_names(params, contract.accepted)
     missing = [name for name in contract.required if not params.get(name)]
-    minimal = {name: params.get(name, f"<{name}>") for name in contract.required}
+    minimal = {name: params.get(name) or f"<{name}>" for name in contract.required}
     if missing and prompt is not None:
         if documents[0].name == "exec-review.subagent.md":
             _check_review_responses(launch_prompt, documents[0], None, cwd)
@@ -141,9 +147,7 @@ def continuation_prompt(
     if missing:
         raise LaunchInputError(
             Check.MISTAKE.explain(f"定型の指示に要る入力がありません: {'、'.join(missing)}"),
-            next_action="最小の再実行形: "
-            + json.dumps({"instruction": contract.instruction, "params": minimal}, ensure_ascii=False)
-            + guidance,
+            next_action="最小の再実行形: " + _instruction_command(contract.instruction, minimal) + guidance,
         )
     review_round = (
         _review_round(params["round"])
@@ -164,7 +168,7 @@ def continuation_prompt(
             raise LaunchInputError(
                 Check.MISTAKE.explain(str(error)),
                 next_action="実在するファイルの絶対パス1件か、重複の無いその非空JSON配列を渡す。最小の再実行形: "
-                + json.dumps({"instruction": contract.instruction, "params": corrected}, ensure_ascii=False),
+                + _instruction_command(contract.instruction, corrected),
             ) from error
         if contract.instruction == "レビュー指摘の対応をせよ" and name == "レビュー指摘管理表":
             for path in paths:

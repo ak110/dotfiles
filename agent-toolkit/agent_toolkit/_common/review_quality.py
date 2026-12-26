@@ -109,13 +109,8 @@ def _covered(
     return False
 
 
-def summarize(
-    batches: list[QualityBatch], since: datetime.datetime, until: datetime.datetime, *, cohort: set[str] | None = None
-) -> Summary:
-    if since.tzinfo is None or until.tzinfo is None or since >= until:
-        raise ValueError("タイムゾーン付きの開始時刻と、それより後の終了時刻を指定する")
+def current_decisions(batches: list[QualityBatch]) -> dict[str, Decision]:
     decisions: dict[str, Decision] = {}
-    observations: dict[str, Observation] = {}
     for batch in batches:
         for row in batch.decisions:
             prior = decisions.get(row.id)
@@ -123,17 +118,35 @@ def summarize(
                 raise ValueError(f"同時点の判定が競合している: {row.id}")
             if prior is None or prior.at < row.at:
                 decisions[row.id] = row
+    owners: dict[tuple[Axis, str, str], list[str]] = {}
+    for decision in decisions.values():
+        for axis in decision.axes:
+            for evidence in dict.fromkeys(decision.evidence):
+                owners.setdefault((axis, evidence, decision.parts.get(evidence, "")), []).append(decision.id)
+    if shared := [
+        f"{evidence}{f'（{part}）' if part else ''} [{axis}]: {', '.join(ids)}"
+        for (axis, evidence, part), ids in owners.items()
+        if len(ids) > 1
+    ]:
+        raise ValueError(
+            f"同じ根拠を同じ区分の複数事象に割り当てている: {' / '.join(shared)}。"
+            "別々の指摘なら、各判定のpartsに根拠の中の位置を書いて分け、同じ事象なら1つの判定にまとめる"
+        )
+    return decisions
+
+
+def summarize(
+    batches: list[QualityBatch], since: datetime.datetime, until: datetime.datetime, *, cohort: set[str] | None = None
+) -> Summary:
+    if since.tzinfo is None or until.tzinfo is None or since >= until:
+        raise ValueError("タイムゾーン付きの開始時刻と、それより後の終了時刻を指定する")
+    decisions = current_decisions(batches)
+    observations: dict[str, Observation] = {}
+    for batch in batches:
         for observation in batch.observations:
             if observation.id in observations and observations[observation.id] != observation:
                 raise ValueError(f"同じ観測IDの内容が異なる: {observation.id}")
             observations[observation.id] = observation
-    ownership: dict[tuple[Axis, str, str], str] = {}
-    for decision in decisions.values():
-        for axis in decision.axes:
-            for evidence in decision.evidence:
-                key = (axis, evidence, decision.parts.get(evidence, ""))
-                if ownership.setdefault(key, decision.id) != decision.id:
-                    raise ValueError(f"同じ根拠を同じ区分の複数事象に割り当てている: {evidence}")
     in_range = [row for row in observations.values() if row.since < until and since < row.until]
     with_adoptions = [row for row in in_range if row.adopted is not None and all(row.channels.values()) and not row.gaps]
     adopted = cohort

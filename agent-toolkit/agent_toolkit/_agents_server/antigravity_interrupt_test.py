@@ -60,8 +60,20 @@ async def test_kill_distinguishes_acp_cancel_delivery_from_terminal_result(tmp_p
         session = await backend.start("中断する作業", str(tmp_path))
         while not session.model_output_observed:
             await asyncio.sleep(0.01)
-        with pytest.raises(TimeoutError, match="delivered but the turn did not terminate"):
-            await manager.kill(session.session_id, timeout=0.3)
+        loop = asyncio.get_running_loop()
+        clock, interrupt = loop.time, backend.interrupt
+        offset = 0.0
+
+        async def deliver_then_expire(target: state.SessionState) -> None:
+            nonlocal offset
+            await interrupt(target)
+            offset = 60.0
+
+        with monkeypatch.context() as patch:
+            patch.setattr(loop, "time", lambda: clock() + offset)
+            patch.setattr(backend, "interrupt", deliver_then_expire)
+            with pytest.raises(TimeoutError, match="delivered but the turn did not terminate"):
+                await manager.kill(session.session_id, timeout=60)
         while not signal.exists():
             await asyncio.sleep(0.01)
         assert not session.terminal and session.interrupt_requested

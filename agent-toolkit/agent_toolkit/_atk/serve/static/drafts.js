@@ -38,12 +38,12 @@ export function forgetDraft(key, raw = known.get(key)) {
 }
 
 export function draftSent(key) {
-  const raw = known.get(key);
+  let raw = known.get(key);
   return {
     forget: () => forgetDraft(key, raw),
     revise(changes) {
       const draft = readDraft(key);
-      if (draft && known.get(key) === raw) writeDraft(key, {...draft, ...changes});
+      if (draft && known.get(key) === raw && writeDraft(key, {...draft, ...changes})) raw = known.get(key);
     },
   };
 }

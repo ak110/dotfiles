@@ -510,8 +510,8 @@ def usage_recovered(limit_type: str | None, since: float) -> bool:
     """
     if limit_type is None:
         session = _latest_window("five_hour")
-        ended = session is None or not _exhausted(session) or 0 < (session.get("resets_at") or 0.0) <= time.time()
-        return ended and usage_recovered("seven_day", since)
+        ended = session is None or 0 < (session.get("resets_at") or 0.0) <= time.time()
+        return (ended or usage_recovered("five_hour", since)) and usage_recovered("seven_day", since)
     latest = _latest_window(limit_type)
     return latest is not None and (latest.get("observed_at") or 0.0) > since and not _exhausted(latest)
 

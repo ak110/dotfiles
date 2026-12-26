@@ -616,6 +616,22 @@ async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_refresh_rejects_removed_host(monkeypatch):
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("current",))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    client = app.test_client()
+
+    response = await client.post("/api/settings/refresh?host=removed")
+
+    assert response.status_code == 400
+    result = await response.get_json()
+    assert "remote_hosts" in result["error"] and result["next_action"]
+    assert result == await (await client.get("/api/settings?host=removed")).get_json()
+
+
+@pytest.mark.asyncio
 async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatch, caplog):
     monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)

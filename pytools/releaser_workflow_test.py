@@ -28,6 +28,7 @@ from pytools.releaser import (
 _REPO = "github.com/octo/project"
 _SHA = "a" * 40
 _READ = ["gh", "run", "list"]
+_LIMITED = "failed to get run: HTTP 403: API rate limit exceeded for user ID 1."
 _TARGET = _ReleaseTarget("github.com", "octo/project", "master", _SHA)
 
 
@@ -349,7 +350,7 @@ def _ci_run(run_id: int, event: str, conclusion: str, name: str = "CI") -> dict[
 
 
 def _wait_for_ci_with(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *responses: list[dict[str, object]] | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *responses: list[dict[str, object]] | None, error: str = "gh: 接続できない"
 ) -> list[tuple[object, ...]]:
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
@@ -360,7 +361,7 @@ def _wait_for_ci_with(
     def fetch(*target: object, **_kwargs: object) -> RunDiscovery:
         queries.append(target[:3])
         if (runs := responses[min(len(queries), len(responses)) - 1]) is None:
-            raise RunListError("gh: 接続できない")
+            raise RunListError(error)
         return RunDiscovery(runs)
 
     monkeypatch.setattr(releaser, "_get_release_workflow_name", lambda _target: "Release")
@@ -429,6 +430,39 @@ def test_ci_query_failure_recovers_or_stops_the_release(tmp_path: Path, monkeypa
     shutil.rmtree(tmp_path / ".github")
     with pytest.raises(_ReleaserError, match="CI runを取得できません.*接続できない"):
         _wait_for_ci_with(tmp_path, monkeypatch, None)
+
+
+def test_ci_query_waits_out_a_rate_limit_until_the_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    running, done = [_ci_run(1, "push", "")], [_ci_run(1, "push", "success")]
+    assert len(_wait_for_ci_with(tmp_path, monkeypatch, running, *[None] * 5, done, error=_LIMITED)) == 7
+    shutil.rmtree(tmp_path / ".github")
+    with pytest.raises(_ReleaserError, match="利用制限") as error:
+        _wait_for_ci_with(tmp_path, monkeypatch, None, error=_LIMITED)
+    assert "gh auth status" not in str(error.value)
+
+
+@pytest.mark.usefixtures("_mock_gh_read_entry")
+@pytest.mark.parametrize("recovers", [True, False])
+def test_release_run_is_followed_through_a_rate_limit(monkeypatch: pytest.MonkeyPatch, *, recovers: bool) -> None:
+    clock, refused = [0.0], [0]
+
+    def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if args[2] == "watch":
+            return _completed_process(returncode=1)
+        if recovers and refused[0] == 5:
+            return _completed_process(stdout='{"status": "completed", "conclusion": "success"}')
+        refused[0] += 1
+        return _completed_process(returncode=1, stderr=_LIMITED)
+
+    monkeypatch.setattr(releaser.subprocess, "run", run)
+    monkeypatch.setattr(releaser.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(releaser.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    if recovers:
+        _watch_run(_REPO, 42)
+        return
+    with pytest.raises(_ReleaserError, match="利用制限.*再dispatchしない") as error:
+        _watch_run(_REPO, 42)
+    assert "gh auth status" not in str(error.value) and refused[0] >= 5
 
 
 def test_ci_does_not_wait_for_the_release_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

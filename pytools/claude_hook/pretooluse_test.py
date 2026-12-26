@@ -1,5 +1,6 @@
 import json
 import pathlib
+import shutil
 import subprocess
 
 import pytest
@@ -193,6 +194,32 @@ class TestAgentToolkitDotfilesNamesCheck:
         )
         assert result.returncode == 0
         assert "smpr" in _get_additional_context(result)
+
+    @pytest.mark.parametrize("linked", [False, True])
+    def test_every_distributed_plugin_is_checked_in_each_worktree(self, tmp_path: pathlib.Path, linked: bool) -> None:
+        manifest = pathlib.Path(".claude-plugin") / "marketplace.json"
+        root = _DOTFILES_ROOT
+        if linked:
+            root = tmp_path / "lane"
+            (root / manifest).parent.mkdir(parents=True)
+            shutil.copy(_DOTFILES_ROOT / manifest, root / manifest)
+        plugins = json.loads((_DOTFILES_ROOT / manifest).read_text(encoding="utf-8"))["plugins"]
+        assert {plugin["name"] for plugin in plugins} >= {"agent-basics", "agent-toolkit"}
+
+        def warned(path: pathlib.Path, content: str) -> str:
+            return _get_additional_context(
+                _run({"tool_name": "Write", "tool_input": {"file_path": str(path), "content": content}})
+            )
+
+        for plugin in plugins:
+            assert "glatasks" in warned(root / plugin["source"] / "skills/example/SKILL.md", "See glatasks")
+            assert not warned(root / plugin["source"] / "skills/example/SKILL.md", "`quint verify`で確かめる")
+        assert not warned(root / "docs/example.md", "See glatasks")
+
+    def test_unreadable_marketplace_keeps_other_checks_working(self, tmp_path: pathlib.Path) -> None:
+        (tmp_path / ".claude-plugin").mkdir()
+        (tmp_path / ".claude-plugin/marketplace.json").write_text("<<<<<<< HEAD", encoding="utf-8")
+        assert not pretooluse._is_in_distribution(str(tmp_path / "agent-toolkit/a.md"), tmp_path)
 
     def test_non_plan_file_still_uses_distribution_check(self) -> None:
         name = "agent" + "_toolkit_bump"

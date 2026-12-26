@@ -659,7 +659,11 @@ Codexがスレッドの購読者を判別する公開手段か、MCPプロセス
 このため`start()`と終了済みセッションの再開の直前に`uv --version`と`uvx --version`を実行し、失敗したら子を起動しない。
 MCP設定の`command`を絶対パスにする案は、`uv`の配置がホストとOSで異なり全エンドユーザーに共通の設定にできないため採らない。
 PATHからshimを外す案は作業ディレクトリのツール解決を失わせ、agents_serverが`cwd`を自動でtrustする案は任意の`cwd`のtrustの判断を担うことになるため採らない。
-trustはworktreeの環境を準備する担当が起動前に済ませる（dotfilesでは`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」、他のリポジトリではそのリポジトリの開発スキルの準備手順）。
+例外は、managed-tempにある、信頼済みリポジトリの複製である（`clone_trust.py`）。
+複製の`origin`をたどり、元の作業ツリーか、同じリポジトリとして登録した作業ツリーをmiseが信頼していれば、起動前の確認と担当のプロセスへ`MISE_TRUSTED_CONFIG_PATHS`で複製のパスを渡す。
+`mise trust`と違って、ユーザーの信頼登録に残らない。
+この変数は設定の`trusted_config_paths`を置き換えるため、設定の値も一緒に渡す（登録済みの信頼は、変数を渡しても有効なまま残る。mise 2026.12.18で確認）。
+ほかのtrustはworktreeの環境を準備する担当が起動前に済ませる（dotfilesでは`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」、他のリポジトリではそのリポジトリの開発スキルの準備手順）。
 
 ### 無人セッションの権限設定
 

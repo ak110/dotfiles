@@ -452,3 +452,45 @@ def test_run_skips_on_update_or_verification_failure(
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", fail_prepend)
 
     assert setup_herdr_cli.update() == post_apply_outcome.PostApplyOutcome()
+
+
+@pytest.mark.parametrize(
+    ("stderr", "failures", "updates"),
+    [("failed to fetch update manifest", 1, 2), ("failed to fetch update manifest", 9, 3), ("checksum mismatch", 9, 1)],
+    ids=["recovers", "keeps-failing", "other-failure"],
+)
+def test_update_retries_only_the_manifest_fetch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    stderr: str,
+    failures: int,
+    updates: int,
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
+    monkeypatch.setattr(setup_herdr_cli.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", lambda path: None)
+    launcher = tmp_path / ".local" / "bin" / "herdr"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("", encoding="utf-8")
+    attempts: list[object] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[-1] == "update":
+            attempts.append(kwargs["timeout"])
+            if len(attempts) <= failures:
+                output = f"checking stable channel for updates...\nupdate failed: {stderr}"
+                return subprocess.CompletedProcess(command, 1, "", output)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
+    recovered = updates > failures
+
+    with caplog.at_level("INFO"):
+        assert setup_herdr_cli.update().changed is recovered
+
+    assert len(attempts) == updates
+    warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warnings) == (0 if recovered else 1)
+    assert recovered or stderr in warnings[0]

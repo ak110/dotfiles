@@ -6,10 +6,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import children
-from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_scan, uwi_thread
+from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_body, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import plugin_manifest
+from agent_toolkit._common import operation_approvals, plugin_manifest
 
 
 def _repository() -> str:
@@ -111,29 +111,47 @@ def _store(notes: pathlib.Path, proposal: str, message: str) -> str:
     return name
 
 
-def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> None:
+def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> bool:
+    """ユーザーが承認以外を答えていた時だけ偽を返す（断った依頼を、金額を変えて聞き直さないため）。
+    pyfltr: allow-comment(判断の理由)
+    """
     name = name or add_drafts.registered_filename(notes, proposal)
     if name is None:
-        return
+        return True
     path = layout.entry_path(notes, name)
     if not path.exists():
-        return
+        return True
     text = path.read_text(encoding="utf-8")
     parsed = frontmatter.parse_frontmatter(text)
     if not parsed or parsed[0].get("proposal_id") != proposal or parsed[0].get("type") != "uwi":
         raise ValueError(f"復旧した失敗とUWIの記録が一致しません: {name}")
-    if layout.entry_state_of(path, text) != "inbox" or uwi_scan.is_uwi_answered(text):
-        return
+    if uwi_scan.is_uwi_answered(text):
+        return _approved(*parsed)
+    if layout.entry_state_of(path, text) != "inbox":
+        return True
     try:
         transitions.transition_entries(
             notes,
             filenames=[name],
             action="adopt",
             target_repo=_repository(),
-            note="操作の失敗が続かなくなったため、確認は不要になりました。",
+            note="操作の失敗が続かなくなったか、新しい依頼に替わったため、確認は不要になりました。",
             now=datetime.datetime.now(datetime.UTC),
             actor_is_agent=True,
         )
     except WebInputError:
-        if not uwi_scan.is_uwi_answered(layout.entry_path(notes, name).read_text(encoding="utf-8")):
+        latest = frontmatter.parse_frontmatter(layout.entry_path(notes, name).read_text(encoding="utf-8"))
+        if latest is None or not uwi_scan.is_uwi_answered(frontmatter.serialize_frontmatter(*latest)):
             raise
+        return _approved(*latest)
+    return True
+
+
+def _approved(metadata: Mapping[str, Any], body: str) -> bool:
+    parts = uwi_body.approval_parts(body)
+    if parts is None:
+        return False
+    question, answer, choices = parts
+    current = {key: value for key, value in metadata.items() if key != "operation_approval"}
+    operation_approvals.bind_answer(current, question, answer, choices=choices)
+    return "operation_approval" in current

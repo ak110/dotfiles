@@ -56,6 +56,21 @@ def _output(repo: pathlib.Path, *args: str) -> str:
     return result.stdout
 
 
+def error_detail(error: BaseException) -> str:
+    lines = []
+    current: BaseException | None = error
+    while current is not None:
+        lines.append(f"{type(current).__name__}: {current}")
+        if isinstance(current, subprocess.CalledProcessError | subprocess.TimeoutExpired):
+            outputs = (
+                value.decode("utf-8", "replace") if isinstance(value, bytes) else value or ""
+                for value in (current.stdout, current.stderr)
+            )
+            lines += [text.strip() for text in outputs if text.strip()]
+        current = current.__cause__
+    return "\n".join(lines)
+
+
 def _tree(repo: pathlib.Path, head: str) -> str:
     if _output(repo, "git", "rev-parse", "HEAD").strip() != head or _output(repo, "git", "status", "--porcelain").strip():
         raise ValueError(Check.MISTAKE.explain("CI外の検査中に候補のHEADまたは作業ツリーが変わった"))
@@ -208,8 +223,8 @@ def _archived(repo: pathlib.Path, command: str, run_id: str, version: str, *, fr
             lines = [line for chunk in chunks for line in chunk.splitlines()]
             if f"{MATCH_LABEL}{version}" not in lines:
                 return f"暫定成功: PATH上のClaude Code {version}と型のバージョンが一致した記録がない"
-    except AttributeError, KeyError, OSError, subprocess.SubprocessError, TypeError, ValueError:
-        return "pyfltrの実行記録を取得または照合できない"
+    except (AttributeError, KeyError, OSError, subprocess.SubprocessError, TypeError, ValueError) as error:
+        return f"pyfltrの実行記録を取得または照合できない: {error_detail(error)}"
     return None
 
 
