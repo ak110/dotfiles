@@ -1,7 +1,9 @@
 import argparse
+import datetime
 import hashlib
 import json
 import pathlib
+import re
 import shlex
 import socket
 import subprocess
@@ -22,6 +24,14 @@ _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
 _POLL_SECONDS = 60
+_QUEUE_CANDIDATE = re.compile(r"Merge commit '[0-9a-f]{40}' into HEAD")
+"""マージキューはブランチを指さない作業ツリーで候補を作るため、件名がこの形になる。 pyfltr: allow-comment(外部制約)"""
+_YIELD_SECONDS = 1200.0
+_YIELD_POLL_SECONDS = 180
+_NEXT_CANDIDATE_SECONDS = 300.0
+"""マージキューの候補のCIが終わってから次の候補が始まるまでは、2026年12月27日の7回で0〜5分だった。
+pyfltr: allow-comment(判断の理由)
+"""
 _DESCRIPTION = (
     "HEADのコミットをoriginの一時ブランチへプッシュし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
@@ -31,6 +41,7 @@ _DESCRIPTION = (
     "実行レビューの結果を待つ間は始めない（指摘を直すと出し直しになるため）。収束した先端は`atk lane submit`が確かめる。"
     "レビューの前に使うのは、CIだけで起きる失敗を直していて結果を見ないと次の直し方を決められない時（レビューと並べて始めない）と、--required-onlyの時に限る。"
     "--required-onlyは、手元で確かめられない変更がある時だけ候補のCIを待つ。"
+    "マージキューかリリースの候補のCIに始まっていないジョブがある間は、新しいCIを始めずに最長20分待つ（マージキューの候補は待たない）。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
     "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
@@ -81,6 +92,69 @@ def _runs(repository: str, prefix: str, sha: str) -> list[dict[str, typing.Any]]
         )
     )
     return [run for run in runs if run["headBranch"].startswith(prefix)]
+
+
+def _waiting_priority(repository: str) -> str | None:
+    fields = "databaseId,status,url,headBranch,displayTitle,updatedAt"
+    runs = json.loads(
+        _run(
+            "gh",
+            "run",
+            "list",
+            "--repo",
+            repository,
+            "--workflow",
+            "ci.yaml",
+            "--event",
+            "push",
+            "--json",
+            fields,
+            "--limit",
+            "50",
+        )
+    )
+    queue = [run for run in runs if run["headBranch"].startswith(_PREFIX) and _QUEUE_CANDIDATE.fullmatch(run["displayTitle"])]
+    releases = [run for run in runs if run["headBranch"].startswith("release/")]
+    for run in (*queue, *releases):
+        if run["status"] == "completed":
+            continue
+        jobs = json.loads(_run("gh", "run", "view", str(run["databaseId"]), "--repo", repository, "--json", "jobs"))["jobs"]
+        # 最初の数件のジョブが終わるまで、残りのジョブは一覧に出ない。 pyfltr: allow-comment(外部制約)
+        expanded = any(job["name"].startswith("common-checks / ") for job in jobs)
+        if not expanded or any(job["status"] == "queued" for job in jobs):
+            return f"始まっていないジョブがある: {run['url']}"
+    if queue and all(run["status"] == "completed" for run in queue):
+        ended = max(datetime.datetime.fromisoformat(run["updatedAt"]) for run in queue)
+        elapsed = (datetime.datetime.now(datetime.UTC) - ended).total_seconds()
+        if elapsed < _NEXT_CANDIDATE_SECONDS and _remote_heads("handoff/*"):
+            return "マージキューの次の候補がもうすぐ始まる"
+    return None
+
+
+def _yield_to_priority(repository: str) -> None:
+    """マージキューが続いてもいつかは始まるよう、待つ長さに上限を置く。 pyfltr: allow-comment(判断の理由)"""
+    if _QUEUE_CANDIDATE.fullmatch(_run("git", "log", "-1", "--format=%s")):
+        return
+    deadline = time.monotonic() + _YIELD_SECONDS
+    announced = False
+    while True:
+        try:
+            reason = _waiting_priority(repository)
+        except (subprocess.SubprocessError, ValueError, KeyError) as error:
+            print(f"ci-candidate: 先に終わらせるCIを照会できないため、待たずに始める: {_error_detail(error)}", flush=True)
+            return
+        if reason is None:
+            return
+        if time.monotonic() >= deadline:
+            print(f"ci-candidate: 最長{_YIELD_SECONDS / 60:.0f}分待ったため、候補のCIを始める（{reason}）。", flush=True)
+            return
+        if not announced:
+            print(
+                f"ci-candidate: マージキューとリリースのCIを先に進めるため、最長{_YIELD_SECONDS / 60:.0f}分待つ（{reason}）。",
+                flush=True,
+            )
+            announced = True
+        time.sleep(_YIELD_POLL_SECONDS)
 
 
 def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
@@ -317,6 +391,11 @@ def verify(
             return 0
         if local_check and (code := _check_locally(candidate)):
             return code
+        # 呼び出し元（`lane_merge_queue.py`の`_VERIFY_SECONDS`）の上限を超えないよう、待った分を差し引く。
+        # pyfltr: allow-comment(連動先)
+        started = time.monotonic()
+        _yield_to_priority(repository)
+        timeout = max(timeout - (time.monotonic() - started), 0.0)
         # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。 pyfltr: allow-comment(判断の理由)
         if (released := _missing_released(candidate)) is not None:
             # 手元の検査を省くのは列の検証だけである。 pyfltr: allow-comment(判断の理由)

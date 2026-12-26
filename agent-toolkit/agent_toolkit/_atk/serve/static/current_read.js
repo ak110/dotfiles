@@ -1,4 +1,4 @@
-import {readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./common.js";
+import {readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError, showKeptLoading} from "./common.js";
 
 export function responseFailure(response, message = `HTTP ${response.status}`) {
   return Object.assign(new Error(message), {status: response.status, kind: response.headers.get("X-Atk-Read-Failure")});
@@ -38,6 +38,7 @@ export function createCurrentRead(spec) {
   const position = spec.scroller && createReadingPosition(spec.scroller);
   let visit = Object.hasOwn(spec, "target") ? newVisit(spec.target) : null;
   let used = false;
+  let received = false;
   let running = null;
   let drawing = null;
   let queued = null;
@@ -92,16 +93,17 @@ export function createCurrentRead(spec) {
     const {visit: mine, options, opening} = request;
     const context = {
       options, opening, first: request.first, signal: request.controller.signal, positioned: false,
+      replacesKept: mine.showsKept ?? false,
       isCurrent: () => visit === mine && drawing === request,
     };
     let value;
     let failure = null;
     let released = false;
-    try {
-      value = await spec.read(mine.target, context);
-    } catch (error) {
-      failure = {error};
-    }
+    const reading = (async () => spec.read(mine.target, context))().then(result => { value = result; }, error => { failure = {error}; });
+    const mark = spec.kept && !received && request.first ? await showKept(request, context) : null;
+    await reading;
+    mark?.remove();
+    received ||= !failure;
     if (visit !== mine) return SUPERSEDED;
     if (request.outdated) return release(request);
     if (!opening && spec.paused?.()) {
@@ -120,7 +122,7 @@ export function createCurrentRead(spec) {
         await followed;
         return {outcome: "ok"};
       }
-      const kept = opening ? undefined : position?.current();
+      const kept = opening && !context.replacesKept ? undefined : position?.current();
       drawing = request;
       const drawn = spec.show(value, context);
       if (visit === mine) {
@@ -146,6 +148,26 @@ export function createCurrentRead(spec) {
     }
   }
 
+  // 画面を開いた時だけ、前回の内容を応答より先に出す。 pyfltr: allow-comment(判断の理由)
+  async function showKept(request, context) {
+    const {visit: mine} = request;
+    const keptContext = {...context, kept: true};
+    try {
+      const value = await spec.read(mine.target, keptContext);
+      if (visit !== mine || running !== request) return null;
+      drawing = request;
+      await spec.show(value, keptContext);
+      mine.showsKept = context.replacesKept = true;
+      if (!spec.keptLoading) return null;
+      return showKeptLoading(...spec.keptLoading());
+    } catch {
+      // 控えがないか、控えた時と画面のファイルが違って描けない。続く応答で描く。 pyfltr: allow-comment(判断の理由)
+      return null;
+    } finally {
+      if (drawing === request) drawing = null;
+    }
+  }
+
   function fail(mine, error, context) {
     const kind = spec.failureKind?.(error, context) ?? readFailure(error.status, error.kind);
     if (!spec.refuse && !key) return;
@@ -153,7 +175,7 @@ export function createCurrentRead(spec) {
       const after = spec.beforeNotice?.(error, context);
       const text = typeof message === "function" ? message(error) : message;
       setDisplayedReadError(screen, key, text, () => refresh(), {
-        shown: error.shown ?? !mine.opening, manual: spec.retryManually, check: error.check,
+        shown: error.shown ?? (!mine.opening || Boolean(context.replacesKept)), manual: spec.retryManually, check: error.check,
       });
       after?.();
       return;

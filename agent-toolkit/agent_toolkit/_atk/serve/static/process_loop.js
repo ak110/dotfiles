@@ -1,11 +1,11 @@
-import {SERVE_HOST, formatDisplayTime, identifierElement, recoverRead, setUpdateError, textWithIdentifiers} from "./common.js";
+import {SERVE_HOST, contentShown, formatDisplayTime, identifierElement, recoverRead, resyncWhenVisible, setUpdateError, textWithIdentifiers} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen, replaceUrl} from "./shell.js";
 import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
 import {showGlatasks} from "./process_loop_glatasks.js";
 import "./process_loop_intervene.js";
-import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, placeFailure, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
+import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, keptLoading, placeFailure, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
 import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
 import {followHost, keepTail, loadIfEmpty, loadOlderNearTop, refresh} from "./process_loop_transcript.js";
@@ -50,7 +50,7 @@ function placeName(place) {
   return place.host || place.place || SERVE_HOST;
 }
 
-function showPlaces(places, host, switched) {
+function showPlaces(places, host, switched, guessed = false) {
   const listKey = JSON.stringify(places);
   if (listKey !== placesKey) {
     placesKey = listKey;
@@ -60,6 +60,8 @@ function showPlaces(places, host, switched) {
     placeSelect.replaceChildren(...listed.map(place => new Option(`${placeName(place)}${place.answered ? "" : "（応答なし）"}`, place.host)));
   }
   placeSelect.value = host;
+  // 控えた場所は、もう動いていないことがあるため、伝言や停止の宛先にしない。 pyfltr: allow-comment(判断の理由)
+  if (guessed) return;
   const key = JSON.stringify([places, host]);
   if (key === announcedKey && !switched) return;
   announcedKey = key;
@@ -169,6 +171,7 @@ function displayStatus(data) {
     ["オーケストレーター", lastOrchestrator ?? UNKNOWN, ordinary.includes(lastOrchestrator)],
     ...(data.drain ? [["終了待ち", drainText(data.drain)]] : []),
   ]));
+  if (data.earlier) return;
   document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
     host: data.host ?? "",
     running: data.actions[SUPERVISOR_STOPPED] === false,
@@ -244,7 +247,7 @@ for (const tab of tabDefs) {
 function applyStatus(data, switched) {
   const host = data.host ?? "";
   if (switched) statusAt = null;
-  showPlaces(data.places ?? [], host, switched);
+  showPlaces(data.places ?? [], host, switched, Boolean(data.earlier));
   const key = JSON.stringify(data);
   if (key !== statusAt) {
     displayStatus(data);
@@ -254,17 +257,18 @@ function applyStatus(data, switched) {
   showSampleTime(data.stale);
   const previous = view.wanted;
   view.wanted = host;
+  view.guessed = Boolean(data.earlier);
   followHost(host, previous, switched);
   refreshReports(host);
   refreshDirectives(host);
   refreshRepositories(host);
-  prepareOtherPlaces();
+  if (!data.earlier) prepareOtherPlaces();
 }
 
 const statusRead = createCurrentRead({
-  screen: SCREEN, key: "status", message: error => error.message, target: null,
-  read: async (_target, {signal, opening}) => {
-    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
+  screen: SCREEN, key: "status", message: error => error.message, target: null, kept: true, keptLoading: keptLoading("process-loopの状況を取得中"),
+  read: async (_target, {signal, opening, kept}) => {
+    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening, kept});
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       if (view.wanted === null && !view.switching && body?.places) showPlaces(body.places, body.host, false);
@@ -272,7 +276,13 @@ const statusRead = createCurrentRead({
     }
     return response.json();
   },
-  show: data => {
+  show: (data, {kept: earlier}) => {
+    if (earlier && view.switching) return;
+    contentShown(SCREEN, {kept: earlier});
+    if (earlier) {
+      applyStatus({...data, earlier}, false);
+      return;
+    }
     const switched = view.switching !== null;
     if (switched) endSwitching();
     kept.set(`status ${data.host ?? ""}`, data);
@@ -320,6 +330,8 @@ document.addEventListener("atk-screen-change", event => {
 setInterval(() => {
   if (document.body.dataset.screen === SCREEN || Date.now() - updatedAt >= BACKGROUND_REFRESH_MS) update();
 }, REFRESH_MS);
+
+resyncWhenVisible(() => { if (document.body.dataset.screen === SCREEN) update(); }, {focus: false});
 
 const OBSERVED = {"loop-status": "status", "loop-reports": "reports", "loop-directives": "directives", "loop-repositories": "repositories"};
 document.addEventListener("atk-observation", ({detail}) => {

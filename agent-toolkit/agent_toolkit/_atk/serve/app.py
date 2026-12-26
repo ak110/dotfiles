@@ -162,6 +162,10 @@ def create_app(
     body_limit = transport.get_max_body_size
     transport.get_max_body_size = lambda: _wi_routes.upload_body_limit(body_limit() if body_limit is not None else None)
     app.asgi_app = transport  # type: ignore[method-assign,assignment]
+    if config.encrypted_transport:
+        app.asgi_app = _runtime.prepend_script(  # type: ignore[method-assign]
+            transport, "/__transport/sw.js", web_push.SHELL_WORKER_SCRIPT
+        )
     app.asgi_app = _runtime.ShutdownAwareAsgi(  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
         auth.SiteGuard(pytilpack.quart.ProxyFix(app, x_host=1)), state.shutdown_requested
     )

@@ -1,4 +1,5 @@
 import {BASE_PATH, SIGNED_IN_PASSKEY, formatDisplayTime, setBusy} from "./common.js";
+import {forgetKept} from "./kept_reads.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {holdFocus} from "./focus_keeper.js";
 import {deletePasskey, localhostUrl, registerPasskey, signOut, unusableReason} from "./passkey.js";
@@ -49,6 +50,7 @@ export function createPasskeyCard({getState, data, actions}) {
   submit.type = "submit";
   const logout = button("ログアウト", () => void run(logout, async () => {
     await signOut(BASE_PATH);
+    await forgetKept();
     location.reload();
   }), "button-secondary settings-form-start form-actions-start");
   logout.hidden = !SIGNED_IN_PASSKEY;

@@ -21,7 +21,7 @@ export function createPlanPreview({
   let previewObjectUrls = new Set();
   const previewRead = createCurrentRead({
     screen: "plans", key: "preview", message: "レビューの記録の本文を取得できません。",
-    read: readPreview, identity: html => html, show: showPreview, unchanged: hideSelectionStatus, refuse: refusePreview,
+    read: readPreview, identity: html => html, show: showPreview, unchanged: hideSelectionStatus, refuse: refusePreview, kept: true,
     scroller: () => document.getElementById("preview").closest("main"),
     onBusy: ({reading}) => setPreviewLoading(reading),
   });
@@ -69,9 +69,9 @@ export function createPlanPreview({
       : "";
   }
 
-  async function readPreview({host, path, source}, {signal, options}) {
+  async function readPreview({host, path, source}, {signal, options, kept}) {
     const response = await timedFetch(
-      "plans", `${BASE_PATH}/api/plans/file?${fileQuery(host, path, source)}`, {fresh: true, signal}, options.timing
+      "plans", `${BASE_PATH}/api/plans/file?${fileQuery(host, path, source)}`, {fresh: true, signal, kept}, options.timing
     );
     if (!response.ok) throw responseFailure(response);
     return response.text();
@@ -81,7 +81,7 @@ export function createPlanPreview({
     document.getElementById("plans-selection-status").hidden = true;
   }
 
-  function showPreview(html, {opening, isCurrent}) {
+  function showPreview(html, {opening, isCurrent, replacesKept}) {
     hideSelectionStatus();
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
@@ -92,7 +92,7 @@ export function createPlanPreview({
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
     restoreFocus();
-    if (opening) previewRead.moveTo(0);
+    if (opening && !replacesKept) previewRead.moveTo(0);
     renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
     const mermaid = preview.querySelectorAll(".mermaid-output");
     return mermaid.length > 0 ? renderMermaidDiagrams(mermaid, isCurrent) : undefined;

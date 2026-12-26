@@ -89,7 +89,8 @@ _RECORD_RELAYED_STREAMS = f"""(() => {{
     constructor(...args) {{
       const script = navigator.serviceWorker.controller?.scriptURL;
       const relayed = script && new URL(script).pathname === {json.dumps(_TRANSPORT_WORKER)};
-      if (relayed) sessionStorage.setItem('relayedStream', args[0]);
+      const encrypted = JSON.parse(document.getElementById('serve-bootstrap').textContent).encrypted_transport;
+      if (relayed && !encrypted) sessionStorage.setItem('relayedStream', args[0]);
       super(...args);
     }}
   }};
@@ -329,7 +330,10 @@ async def test_switching_keeps_screen_and_web_push(
                     await page.goto(base + "/")
                     worker = _TRANSPORT_WORKER if encrypted else _PUSH_WORKER
                     if encrypted:
+                        # 控えから開いた画面は、断られるまで暗号化の有効化に気付けない。断られた後の要求を確かめる。
+                        # pyfltr: allow-comment(判断の理由)
                         await _wait_controlled_by(page, worker)
+                        recorder.requests.clear()
                     await _wait_marker(page)
                     await _wait_async_condition(
                         page,

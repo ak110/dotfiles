@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import pathlib
 import time
 import typing
 
@@ -149,6 +150,33 @@ def respond_before_encryption(inner: typing.Any, shutdown: asyncio.Event) -> typ
             if started or not shutdown.is_set():
                 raise
             await _send_shutdown(send)
+
+    return respond
+
+
+def prepend_script(inner: typing.Any, path: str, script: pathlib.Path) -> typing.Any:
+    """pytilpackはアプリのスクリプトを自分の処理の後ろにつなぐため、画面を開く要求へ先に答えられない。
+    pyfltr: allow-comment(外部制約)
+    """
+
+    async def respond(scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
+        if scope.get("type") != "http" or scope["path"] != (scope.get("root_path") or "") + path:
+            await inner(scope, receive, send)
+            return
+        added = await read_thread.run(script.read_bytes)
+
+        async def prepend(message: dict[str, typing.Any]) -> None:
+            if message["type"] == "http.response.start":
+                headers = [
+                    (name, str(int(value) + len(added)).encode() if name.lower() == b"content-length" else value)
+                    for name, value in message["headers"]
+                ]
+                message = {**message, "headers": headers}
+            await send(message)
+            if message["type"] == "http.response.start":
+                await send({"type": "http.response.body", "body": added, "more_body": True})
+
+        await inner(scope, receive, prepend)
 
     return respond
 
