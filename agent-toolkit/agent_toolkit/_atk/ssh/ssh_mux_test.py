@@ -202,8 +202,10 @@ async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(
         assert resident.stdin is not None
         resident.stdin.close()
         assert await resident.wait() == 0
+        connection = _connection(token)
         await pass_idle_timeout()
         assert ssh_mux._lookup(token) is None
+        await connection.stop()
         renewed = await _path(transport)
         assert renewed != token
         assert launches.count == 2
@@ -223,8 +225,10 @@ async def test_disconnect_separates_unsent_from_unknown_and_only_a_new_path_reco
         )
         assert running.stdout is not None
         assert (await running.stdout.readline()).strip() == b"ready"
-        _connection(token)._process.kill()
+        connection = _connection(token)
+        connection._process.kill()
         unknown = await running.communicate()
+        await connection.stop()
         assert running.returncode == 255
         assert b"Shared connection to host closed." in unknown[1]
         assert remote.RemoteHelperError(255, unknown[1]).failure_kind == "transport"
