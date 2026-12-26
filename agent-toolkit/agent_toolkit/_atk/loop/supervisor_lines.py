@@ -37,7 +37,7 @@ def periodic_line(job: periodic.Job, done: float | None) -> str:
 
 def unsorted_line(count: int) -> str:
     return (
-        f"- 未仕分けの改善点が{count}件ある。atk run-script improvement-intake -- list --undecidedで原文を読み、"
+        f"- 未仕分けの改善点が{count}件ある。atk run-script improvement-intake -- list --undecidedで未処置と見直し対象を読み、"
         "対象のリポジトリ・意図・影響と処置をまとめて決め、decideで残す。"
     )
 
@@ -237,6 +237,8 @@ def _quoted(label: str, text: str) -> str:
 
 
 def _improvement_note(item: PendingItem) -> str:
+    if ids := item.get("improvement_ids"):
+        return "\n  改善点の受付ID（本文、通知の順）: " + " ".join(ids)
     if not (count := item.get("unsaved_improvements")):
         return ""
     return f"\n  改善点{count}件を受付へ保存できなかった。受付（atk run-script improvement-intake）の状態を直してcaptureする。"
