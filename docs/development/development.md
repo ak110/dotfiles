@@ -118,7 +118,6 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
   Python依存は`.github/workflows/audit.yaml`の`uv audit`、Rust依存は同じワークフローの`cargo-audit`で定期に監査し、Rustの検出内容はActionsの「Rust依存の監査」ログで確認する。
   Dependabot alertsの未解決分は自動コードレビュー監査（`atk review-audit pending`）で取得し、削除済みマニフェストに
   紐づく誤検知は却下し、実在する脆弱性は依存更新へ回す。
-  AWIは起票しない。
   Code Scanning由来のアラートはこの処理の対象に含めない
 
 鍵やトークンの混入は、コミット時に`gitleaks`がステージした差分から探して止める。
