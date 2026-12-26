@@ -432,6 +432,56 @@ def test_claude_session_start_uses_latest_exports_in_filename_order(tmp_path: Pa
     assert other_hook == "kept"
 
 
+_CLAUDE_GREP = """grep () {
+    [[ "$1" != -q ]] || set -- -J1 "$@"
+    ( exec -a ugrep printf '%s\\n' -G --ignore-files --hidden -I "$@" )
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("delegated", "definition", "arguments", "expected"),
+    [
+        ("1", _CLAUDE_GREP, "-r word", "-G -J2 --ignore-files --hidden -I -r word"),
+        ("1", _CLAUDE_GREP, "-q word", "-G -J2 --ignore-files --hidden -I -J1 -q word"),
+        ("1", "grep () { printf '%s\\n' --changed \"$@\"; }\n", "-r word", "--changed -r word"),
+        ("1", "", "--version", "native"),
+        ("", _CLAUDE_GREP, "-r word", "-G --ignore-files --hidden -I -r word"),
+    ],
+    ids=["search", "explicit-threads-come-later", "unknown-function", "no-function", "user-session"],
+)
+def test_delegated_claude_searches_with_two_threads(
+    tmp_path: Path, delegated: str, definition: str, arguments: str, expected: str
+) -> None:
+    bash = shutil.which("bash")
+    assert bash is not None
+    env_file = tmp_path / "sessionstart-hook-0.sh"
+    subject.persist_claude_environment(
+        _root(tmp_path / "plugin"),
+        {
+            "CLAUDE_ENV_FILE": str(env_file),
+            "AGENT_TOOLKIT_DELEGATED_SESSION": delegated,
+            subject.RUNTIME_DATA_ENV: str(tmp_path / "data"),
+        },
+    )
+    snapshot = tmp_path / "snapshot.sh"
+    snapshot.write_text(definition, encoding="utf-8", newline="\n")
+    # 会話の再開では、同じ内容が後ろの断片にも足されて2回読まれる。 pyfltr: allow-comment(外部制約)
+    command = f'set -eu; source "$1"; source "$2"; source "$2"; grep {arguments}'
+    observed = subprocess.run(
+        [bash, "--noprofile", "--norc", "-c", command, "bash", snapshot.as_posix(), env_file.as_posix()],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert observed.returncode == 0, observed.stderr
+    if expected == "native":
+        assert "grep" in observed.stdout
+    else:
+        assert observed.stdout.split() == expected.split()
+
+
 def test_bootstrap_executes_from_readonly_root_and_preserves_process_contract(
     tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, host_environ: Callable[[], dict[str, str]]
 ) -> None:
