@@ -1,20 +1,22 @@
 #!/bin/bash
 set -eu
 
+failed=0
 resolved=()
 for file in "$@"; do
     target="$file"
     if [[ "$file" != *.json ]]; then
-        dir=$(dirname "$file")
-        while [[ "$dir" != "/" && "$dir" != "." ]]; do
-            if [[ -f "$dir/.claude-plugin/plugin.json" ]]; then
-                target="$dir/.claude-plugin/plugin.json"
-                break
+        dir=$(dirname -- "$file")
+        while [[ ! -f "$dir/.claude-plugin/plugin.json" ]]; do
+            parent=$(dirname -- "$dir")
+            if [[ "$parent" == "$dir" ]]; then
+                echo "$file の検証先が見つかりません。親ディレクトリの.claude-plugin/plugin.jsonを確認してください。" >&2
+                failed=1
+                continue 2
             fi
-            parent=$(dirname "$dir")
-            [[ "$parent" == "$dir" ]] && break
             dir="$parent"
         done
+        target="$dir/.claude-plugin/plugin.json"
     fi
     duplicate=false
     for seen in "${resolved[@]}"; do
@@ -29,5 +31,6 @@ for file in "$@"; do
 done
 
 for file in "${resolved[@]}"; do
-    claude plugin validate --strict "$file"
+    claude plugin validate --strict "$file" || failed=1
 done
+exit "$failed"

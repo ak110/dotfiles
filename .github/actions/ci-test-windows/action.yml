@@ -24,10 +24,15 @@ runs:
       run: |
         $env:AGENT_TOOLKIT_WORK_RECORD = "$env:RUNNER_TEMP/perf-work-windows.jsonl"
         $name = "pytest-windows-junit-" + $env:TEST_SHARD.Replace("/", "-of-")
-        "name=$name" >> $env:GITHUB_OUTPUT
-        uv run --frozen --python 3.15 pytest -v -m windows --maxfail=0 --basetemp="$env:RUNNER_TEMP/pytest-windows" --junitxml="$env:RUNNER_TEMP/$name.xml" --test-shard="$env:TEST_SHARD"
+        $junit = "$env:RUNNER_TEMP/$name.xml"
+        uv run --frozen --python 3.15 pytest -v -m windows --maxfail=0 --basetemp="$env:RUNNER_TEMP/pytest-windows" --junitxml="$junit" --test-shard="$env:TEST_SHARD"
+        $code = $LASTEXITCODE
+        if (Test-Path -LiteralPath $junit -PathType Leaf) {
+          "name=$name" >> $env:GITHUB_OUTPUT
+        }
+        exit $code
     - name: Windows境界テストのJUnit XMLを保存
-      if: always()
+      if: ${{ !cancelled() && steps.pytest.outputs.name != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ steps.pytest.outputs.name }}-${{ github.run_attempt }}

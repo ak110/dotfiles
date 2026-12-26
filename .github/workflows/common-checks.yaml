@@ -199,11 +199,13 @@ jobs:
           # コンテナージョブではrunner.tempがコンテナー内のパスと異なるため、保存先をステップ出力で後続へ渡す。
           shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
           junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"
-          {
+          code=0
+          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}" || code=$?
+          if [[ -f "$junit" ]]; then
             echo "junit=$junit"
             echo "artifact=pytest-root-junit-$shard"
-          } >> "$GITHUB_OUTPUT"
-          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}"
+          fi >> "$GITHUB_OUTPUT"
+          if ((code != 0)); then exit "$code"; fi
           uv run --frozen python scripts/golden_paths.py check-junit "$junit"
       - name: 失敗した試験を注釈に出す
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
@@ -211,7 +213,7 @@ jobs:
           JUNIT: ${{ steps.pytest.outputs.junit }}
         run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
       - name: pytest 直下のJUnit XMLを保存
-        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
+        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。XML生成前の失敗では実行しない。
         if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -251,12 +253,14 @@ jobs:
           # コンテナージョブではrunner.tempがコンテナー内のパスと異なるため、保存先をステップ出力で後続へ渡す。
           shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
           junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"
-          {
+          code=0
+          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のジョブが担う。
+          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit || code=$?
+          if [[ -f "$junit" ]]; then
             echo "junit=$junit"
             echo "artifact=pytest-toolkit-junit-$shard"
-          } >> "$GITHUB_OUTPUT"
-          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のジョブが担う。
-          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit
+          fi >> "$GITHUB_OUTPUT"
+          if ((code != 0)); then exit "$code"; fi
           uv run --frozen python scripts/golden_paths.py check-junit "$junit"
       - name: 失敗した試験を注釈に出す
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
@@ -264,7 +268,7 @@ jobs:
           JUNIT: ${{ steps.pytest.outputs.junit }}
         run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
       - name: pytest toolkitのJUnit XMLを保存
-        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
+        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。XML生成前の失敗では実行しない。
         if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -60,13 +60,14 @@ def test_linux_install_phase_keeps_bounded_redacted_diagnostics(tmp_path: Path, 
     process = subprocess.run(
         [
             "bash",
-            str(Path(__file__).with_name("ci_linux_phase.sh")),
+            "ci_linux_phase.sh",
             "install",
             "0.5s",
             "bash",
             "-c",
             f"echo 'install.shの後処理'; echo 'token=example-install-value'; {command_tail}",
         ],
+        cwd=Path(__file__).parent,
         env={**os.environ, "RUNNER_TEMP": str(tmp_path)},
         capture_output=True,
         text=True,
@@ -127,3 +128,13 @@ def test_windows_placement_copy_boundary(
     if copy_code < 8:
         installed = profile / f"dotfiles/.github/actions/{action_name}/action.yml"
         assert installed.read_bytes() == definition.read_bytes()
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
+def test_windows_distribution_rejects_directory_instead_of_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / ".claude/rules/myprojects-common.md").mkdir(parents=True)
+    result = subprocess.run(["pwsh", "-NoProfile", "-File", "scripts/ci_verify_windows.ps1"], capture_output=True, check=False)
+    assert result.returncode == 1
+    assert b"::error::.claude/rules/myprojects-common.md" in result.stdout
