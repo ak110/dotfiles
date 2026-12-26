@@ -77,7 +77,7 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 ## 外部プロセスでの再現
 
 1. 起動条件をそろえるため、`agent-toolkit/agent_toolkit/_agents_server/claude_options.py`の`_build_options`が作る`ClaudeAgentOptions`で`ClaudeSDKClient`を構成する。
-   委譲先CLIは`--debug`でも標準エラーへログを出さないため、`ClaudeAgentOptions.extra_args`へ`--debug-file`と出力先の絶対パスを渡す。
+   委譲先CLIは`--debug`でも標準エラーへログを出さないため、`_build_options`の`debug_file`にログの出力先の絶対パスを`pathlib.Path`で渡す。
 2. 初期化へ到達させるため、`connect()`、`query()`、`receive_messages()`の順で必ず呼ぶ。
    `query()`を省くと初期化に到達しない。
 

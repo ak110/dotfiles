@@ -53,6 +53,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    atk lane land --worktree <記録先>/tree --target-branch develop --base <base> --branch <ブランチ> --branch <ブランチ>
    ```
 
+   リリースの採番だけが`develop`へ戻った時は、コマンドが合格済みの候補と自動で合わせて入れる。
    検証もこの中で動き、CI全体が要る候補では1回で10〜45分かかるので、本書「検証の待ち方」で待つ。
 
 ### 検証の待ち方
@@ -69,10 +70,10 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 | 結果 | すること |
 | --- | --- |
 | 終了0 | 取り消しのブランチなら、本書「取り消しが入った時」を行う。手順1へ戻る |
-| まだ終わっていない | 同じ引数でもう一度実行する（CIはやり直さず、続きを待つ）。2回続いたら「判定できない」と同じに扱う |
+| まだ終わっていない | 同じ引数でもう一度実行する（CIはやり直さず、続きを待つ）。2回続いたら「判定できない」と同じに扱う。リリースの戻しを待っていると出た時だけは、6回続くまで繰り返す |
 | 不合格 | 本書「不合格の時」（取り消しのブランチは「取り消しのブランチが落ちた時」） |
 | 判定できない | 変更のせいにせず、ブランチも戻さない。出力が直し方（型の用意など）を示していれば行う。10分空けて同じ引数で1回やり直し、同じなら`atk agents notify`で理由を知らせて終える。常駐が後で起こし直す |
-| `develop`が進んだ、WIかブランチが変わった | 手順1へ戻り、候補を作り直す |
+| `develop`が進んだ、作り直しが要る、WIかブランチが変わった | 手順1へ戻り、候補を作り直す |
 | ほかの理由で断られた | 理由に従って直す。同じ理由で2回断られたら、`atk agents notify`で知らせて終える |
 
 ## 不合格の時
@@ -99,7 +100,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 
 候補を変えずに、検証だけを1回やり直す（落ちたジョブだけが動く。動かし直せないrunの時だけCI全体が動く）。
 合格しても`develop`には入らない。
-本書「検証の待ち方」で待ち、終了75なら、同じコマンドで続きを待つ。
+本書「検証の待ち方」で待ち、終了75なら同じコマンドで続きを待ち、終了4なら手順1へ戻って候補を作り直す。
 
 ```sh
 env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --directory <記録先>/tree --frozen python scripts/merge_queue_verify.py "$(git -C <記録先>/tree rev-parse HEAD)"

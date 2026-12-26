@@ -11,7 +11,7 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low, surplus
+from agent_toolkit._atk.loop import assignment, judgment, periodic, replied_wis, selection_lanes, selection_low, surplus
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
@@ -629,7 +629,7 @@ def table(
         lines += ["", f"## すぐ処置するもの {len(found.immediate)}件"]
         lines += [row.line + replies[row.name] for row in found.immediate]
     written = [
-        path.name
+        path
         for item in snapshots
         for path, _repo, text, state, kind in item.candidates
         if kind == WI_TYPE_AWI
@@ -637,11 +637,14 @@ def table(
         and provisional.awaits_detail((parse_frontmatter(text) or ({}, ""))[0])
         and record.seen.get(path.name) != digests[path.name]
     ]
+    for root in notes:
+        replied = replied_wis.find(root, [path for path in written if root in path.parents])
+        written = [path for path in written if path.name not in replied]
     if written:
         lines += [
             "",
             f"## ユーザーが直接書いた新しいWI {len(written)}件（同じ本文では1回だけ出す）",
-            f"対象: {'、'.join(written)}",
+            f"対象: {'、'.join(path.name for path in written)}",
         ]
         lines.append(f"作業の完了を待たずに答える問いか是正が本文にあれば: {user_utterance.launch_for_wi()}")
     counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")

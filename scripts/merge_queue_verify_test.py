@@ -1,5 +1,7 @@
 import pathlib
 import subprocess
+import time
+import types
 
 import check_function_hooks_types
 import ci_candidate
@@ -19,6 +21,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
     monkeypatch.setattr(ci_candidate, "queue_release_action", lambda _released: "次の操作: 待つ")
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate: False)
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base: bool(calls.append(f"local {base}")))
     monkeypatch.setattr(
         ci_candidate, "verify", lambda _base, **kw: calls.append("review-static" if kw.get("local_check", True) else "ci") or 0
@@ -47,12 +50,84 @@ def test_ci_outage_is_not_a_failure(calls: list[str], monkeypatch: pytest.Monkey
     assert "--integration base" not in calls
 
 
-def test_release_during_local_checks_is_unknown(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    released = iter([None, "released"])
-    monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: next(released))
-    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: wait_ci.EXIT_TIMEOUT)
-    assert verify.main(["head"]) == verify.UNKNOWN
-    assert calls == ["local base"]
+@pytest.mark.parametrize(
+    "code, usable, expected",
+    [
+        (wait_ci.EXIT_TIMEOUT, False, verify.REBUILD),
+        (wait_ci.EXIT_TIMEOUT, True, verify.PENDING),
+        (wait_ci.EXIT_CI_FAILED, True, verify.REBUILD),
+        (wait_ci.EXIT_GH_ERROR, False, verify.UNKNOWN),
+        (wait_ci.EXIT_SUCCESS, True, verify.PASSED),
+    ],
+)
+def test_release_during_the_checks_keeps_a_usable_ci(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch, code: int, *, usable: bool, expected: int
+) -> None:
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate: usable or not calls)
+    monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: "released")
+    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: code)
+    assert verify.main(["head"]) == expected
+    assert calls == ["local base", *(["--integration base"] if expected == verify.PASSED else [])]
+
+
+@pytest.mark.parametrize("state", ["running", "succeeded", "failed-with-jobs-left"])
+def test_ci_is_usable_until_it_fails(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+    monkeypatch.setattr(
+        ci_candidate, "_remote_heads", lambda _pattern: {"ci-candidate/a": "head" if state == "running" else "x"}
+    )
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+    monkeypatch.setattr(ci_candidate, "_succeeded", lambda *_args: "url" if state == "succeeded" else None)
+    assert verify._ci_usable("head") is (state != "failed-with-jobs-left")
+
+
+@pytest.mark.parametrize("case", ["unmoved", "version", "late", "never", "code", "candidate-has-release"])
+def test_candidate_waits_for_the_release_and_carries_only_versions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    origin = tmp_path / "origin.git"
+    run_git(tmp_path, "init", "--bare", str(origin))
+    repository = init_repository(tmp_path / "repo", origin=str(origin))
+    manifest = repository / "agent-toolkit/plugin.json"
+    manifest.parent.mkdir()
+
+    def commit(version: str, code: str) -> str:
+        manifest.write_text(f'{{\n  "version": "{version}",\n  "name": "a"\n}}\n', encoding="utf-8")
+        (repository / "code.py").write_text(code, encoding="utf-8")
+        return commit_all(repository, version)
+
+    def push(oid: str, *names: str) -> None:
+        run_git(repository, "push", "--quiet", "origin", *(f"{oid}:refs/heads/{name}" for name in names))
+
+    base = commit("1.0.0", "1\n")
+    push(base, "master", "develop")
+    released = commit("1.1.0", "2\n" if case == "code" else "1\n")
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if case == "late":
+            push(released, "develop")
+
+    monkeypatch.setattr(verify, "time", types.SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+    if case == "never":
+        monkeypatch.setattr(verify, "_RELEASE_SECONDS", 0.0)
+    if case != "unmoved":
+        push(released, "master")
+    if case in {"version", "code"}:
+        push(released, "develop")
+    if case != "candidate-has-release":
+        run_git(repository, "checkout", "--quiet", base)
+    (repository / "other").write_text("候補\n", encoding="utf-8")
+    candidate = commit_all(repository, "候補")
+    monkeypatch.chdir(repository)
+
+    code = verify.main(["--carry", base, candidate])
+    last = capsys.readouterr().out.splitlines()[-1]
+    tip = {"version": released, "late": released}.get(case, base)
+    expected = {"never": verify.PENDING, "code": verify.REBUILD}.get(case, verify.PASSED)
+    assert code == expected
+    assert (last == f"統合先: {tip}") is (expected == verify.PASSED)
+    assert bool(waits) is (case == "late")
 
 
 @pytest.mark.parametrize("developed", [True, False], ids=["develop-has-release", "develop-lacks-release"])
@@ -74,8 +149,9 @@ def test_both_checks_show_the_same_action_for_a_missing_release(
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
     monkeypatch.setattr(ci_candidate, "_succeeded", lambda *_args: None)
+    monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
 
-    assert verify.main([candidate]) == verify.UNKNOWN
+    assert verify.main([candidate]) == verify.REBUILD
     queue = capsys.readouterr().out
     assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1.0, local_check=False) == wait_ci.EXIT_TIMEOUT
     ci = capsys.readouterr().out
@@ -118,7 +194,8 @@ def test_unknown_does_not_blame_the_change(calls: list[str], monkeypatch: pytest
             raise OSError("実行できない")
 
         monkeypatch.setattr(verify, "_failed_local_check", broken)
-    assert verify.main(["other" if reason == "other-head" else "head"]) == verify.UNKNOWN
+    expected = verify.REBUILD if reason == "release" else verify.UNKNOWN
+    assert verify.main(["other" if reason == "other-head" else "head"]) == expected
     assert calls == []
 
 

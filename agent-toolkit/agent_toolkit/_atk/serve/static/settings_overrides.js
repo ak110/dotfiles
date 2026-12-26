@@ -46,11 +46,8 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       const item = hostData.settings[key];
       return item.temporary && !item.read_only;
     });
-    const output = element("p", "", "settings-item-result");
-    const previous = block?.querySelector(".settings-item-result");
-    output.setAttribute("role", previous?.getAttribute("role") ?? "status");
-    output.textContent = previous?.textContent ?? "";
-    if (previous?.classList.contains("settings-long-result")) output.classList.add("settings-long-result");
+    const output = block?.querySelector(".settings-item-result") ?? element("p", "", "settings-item-result");
+    if (!output.hasAttribute("role")) output.setAttribute("role", "status");
     if (keys.length) {
       const form = element("form", "", "settings-temporary-form ui-stack");
       form.addEventListener("input", () => {

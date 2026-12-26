@@ -238,6 +238,11 @@ def _canonical_tool_call(name: str, args: dict[str, Any]) -> tuple[str, dict[str
         "StartLine": "offset",
     }
     canonical = {keys.get(key, key): value for key, value in args.items()}
+    if name == "edit_file" and isinstance(edits := canonical.pop("Edits", None), list):
+        canonical["edits"] = [
+            {keys.get(key, key): value for key, value in edit.items()} for edit in edits if isinstance(edit, dict)
+        ]
+        return "MultiEdit", canonical
     if name == "ask_question" and isinstance(canonical.get("questions"), list):
         canonical["questions"] = [
             {

@@ -104,7 +104,7 @@ def _database(path: Path) -> None:
                 "error" if failed else "output": output,
             }
             tools.append({"type": "tool", "callID": f"call-{index}", "tool": name, "state": state})
-        tokens = {"input": 100, "output": 10, "reasoning": 0, "cache": {"read": 5, "write": 2}}
+        tokens = {"input": 100, "output": 6, "reasoning": 4, "cache": {"read": 5, "write": 2}}
         _message(
             connection,
             "ses_main",
