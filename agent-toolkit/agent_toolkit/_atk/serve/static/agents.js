@@ -1,5 +1,6 @@
 import {decorateWiReferences} from "./wi_reference.js";
 import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setBusy, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
@@ -198,32 +199,28 @@ function appendRoot(list, root) {
 }
 
 function renderRoots(content, roots, heading) {
-  const activeElement = document.activeElement;
-  const focused = content.contains(activeElement) ? activeElement.closest("[data-agent-id]") : null;
+  const restoreFocus = holdFocus(content, {
+    items: itemsWith("data-agent-id"),
+    fallback: item => [item?.querySelector(":scope > .agent-row :is(.agent-name[href], summary)"), heading],
+  });
   const opened = new Set([...content.querySelectorAll(".agent-action-detail[open]")].map(
     detail => detail.closest("[data-agent-id]").dataset.agentId,
   ));
   if (!shownAgents(roots).length) {
     content.replaceChildren(agentText("empty-state", "稼働中の会話・委譲先はありません。"));
-    if (focused) heading.focus({preventScroll: true});
+    restoreFocus();
     return;
   }
   const list = agentList();
   for (const root of roots) appendRoot(list, root);
-  let sameTarget;
   for (const item of list.querySelectorAll("[data-agent-id]")) {
     if (opened.has(item.dataset.agentId)) {
       const detail = item.querySelector(":scope > .agent-row .agent-action-detail");
       if (detail) detail.open = true;
     }
-    if (item.dataset.agentId === focused?.dataset.agentId) sameTarget = item.querySelector(":scope > .agent-row");
   }
   content.replaceChildren(list);
-  if (focused) {
-    const target = activeElement.tagName === "SUMMARY" ? sameTarget?.querySelector("summary") :
-      [...(sameTarget?.querySelectorAll("a") ?? [])].find(link => link.href === activeElement.href);
-    (target ?? sameTarget?.querySelector(".agent-name[href], summary") ?? heading).focus({preventScroll: true});
-  }
+  restoreFocus();
 }
 
 function withoutElapsed(roots) {

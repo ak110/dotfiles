@@ -1,5 +1,6 @@
 import {BASE_PATH, formatDisplayTime, setBusy, textWithIdentifiers, loadingState} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
+import {holdFocus} from "./focus_keeper.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
@@ -96,7 +97,9 @@ function renderDirectiveRow(row, {releasable}) {
 function renderDirectives(kept, laneReasonState, laneReason) {
   directivesBody.hidden = false;
   keptEmpty.hidden = kept.length > 0;
+  const restoreFocus = holdFocus(keptList, {fallback: () => [keptList.querySelector("button"), directivesButton]});
   keptList.replaceChildren(...kept.map(row => renderDirectiveRow(row, {releasable: true})));
+  restoreFocus();
   const recorded = laneReasonState === "ok" && laneReason !== null && typeof laneReason === "object";
   laneReasonEmpty.hidden = recorded;
   laneReasonEmpty.textContent = laneReasonState === "none"
