@@ -19,7 +19,7 @@ def occupying(state_root: pathlib.Path | None = None) -> list[dict[str, Any]]:
     """始まる前の起動・追送・交代も、必ず始まるため含む。 pyfltr: allow-comment(判断の理由)"""
     if not agents_db.exists(state_root):
         return []
-    with agents_db.connect(state_root) as connection:
+    with agents_db.connect(state_root) as connection, agents_db.snapshot(connection):
         working = [place["id"] for place in agents_db.unsettled(connection) if agents_db.working(connection, place)]
         selected = [row for agent_id in working if (row := agents_db.agent(connection, agent_id)) is not None]
     return [

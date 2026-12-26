@@ -3,13 +3,9 @@ from __future__ import annotations
 import pathlib
 import re
 
-_OUTPUT_PATH_RE = re.compile(r"Output is being written to:\s*(/\S+)", re.IGNORECASE)
+_OUTPUT_PATH_RE = re.compile(r"Output is being written to:\s*([^\r\n]+?\.output(?![A-Za-z0-9_])|\S+)", re.IGNORECASE)
 
 
 def output_paths(text: str) -> list[str]:
-    paths: list[str] = []
-    for match in _OUTPUT_PATH_RE.finditer(text):
-        path = match.group(1).rstrip(".,;:)")
-        if pathlib.PurePath(path).is_absolute():
-            paths.append(path)
-    return paths
+    paths = [match[1].rstrip(".,;:)") for match in _OUTPUT_PATH_RE.finditer(text)]
+    return [path for path in paths if pathlib.PurePosixPath(path).is_absolute() or pathlib.PureWindowsPath(path).is_absolute()]

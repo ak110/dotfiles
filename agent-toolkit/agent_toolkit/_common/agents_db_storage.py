@@ -163,7 +163,7 @@ def transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]
     try:
         yield connection
     except BaseException:
-        connection.execute("ROLLBACK")
+        _roll_back(connection)
         raise
     connection.execute("COMMIT")
 
@@ -179,6 +179,14 @@ def snapshot(connection: sqlite3.Connection) -> Generator[None]:
     try:
         yield
     finally:
+        _roll_back(connection)
+
+
+def _roll_back(connection: sqlite3.Connection) -> None:
+    """容量不足などではSQLiteが先に取り消しており、重ねて取り消すと、その失敗が元の理由を隠す。
+    pyfltr: allow-comment(外部制約)
+    """
+    if connection.in_transaction:
         connection.execute("ROLLBACK")
 
 

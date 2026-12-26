@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import IO, Any
 
 import pytest
@@ -651,3 +651,38 @@ def test_waiting_reads_no_more_when_ended_agents_pile_up(tmp_path: pathlib.Path)
             read[turn.__name__, count] = _bytes_read() - before
     for name in ("wait_once", "runner_once", "admission_once", "listing_once"):
         assert read[name, 5000] < read[name, 50] * 2, read
+
+
+def test_an_agent_taking_a_follow_up_during_the_count_is_still_occupying(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        _create(connection)
+        connection.execute("UPDATE agents SET state='done'")
+        agents_db.post(connection, "a2-one", "send", {"prompt": "続けて"})
+    assert len(agents_capacity.occupying(tmp_path)) == 1
+    unsettled = agents_db.unsettled
+
+    def taken_after_reading(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+        places = unsettled(connection)
+        with agents_db.connect(tmp_path) as runner, agents_db.transaction(runner):
+            runner.execute("UPDATE agents SET state='active'")
+            runner.execute("UPDATE messages SET consumed_at='2026-12-26T00:00:00+09:00'")
+        return places
+
+    monkeypatch.setattr(agents_db, "unsettled", taken_after_reading)
+    assert len(agents_capacity.occupying(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("scope", [agents_db_storage.transaction, agents_db_storage.snapshot])
+def test_a_full_disk_is_reported_as_the_original_error(
+    tmp_path: pathlib.Path, scope: Callable[[sqlite3.Connection], contextlib.AbstractContextManager[object]]
+) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        pages = connection.execute("PRAGMA page_count").fetchone()[0]
+        connection.execute(f"PRAGMA max_page_count={pages}")
+        with pytest.raises(sqlite3.OperationalError, match="database or disk is full"), scope(connection):
+            connection.execute("INSERT INTO settings VALUES('key', ?)", ("x" * 1_000_000,))
+        connection.execute("PRAGMA max_page_count=1000000")
+        with agents_db_storage.transaction(connection):
+            connection.execute("INSERT INTO settings VALUES('key', 'value')")
