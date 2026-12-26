@@ -33,7 +33,13 @@ _CROSS_FILE_TESTS = (
     "skill_reference_form_invariant_test.py",
     "agent_toolkit_reference_invariant_test.py",
     "agent_toolkit_reference_headings_invariant_test.py",
+    "agent-toolkit/file_time_comparison_invariant_test.py",
+    "agent-toolkit/fixed_wait_limit_invariant_test.py",
 )
+"""マージキューの候補を実際に不合格にした、横断の試験。
+全部（91本、約50秒）を渡すと、少数の試験の上限（`short_pytest.MAX_TARGETS`）を超えて共有の実行枠を待つ。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
